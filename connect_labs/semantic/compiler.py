@@ -1004,6 +1004,14 @@ def validate_properties_doc(props_doc: dict[str, Any], llo_map: dict[Any, str] |
     )
     if llo_map:
         visible.add("llo")
+    # The opt-in plausibility walk (semantic/plausibility.py) adds its own per-entity names.
+    from connect_labs.semantic import plausibility
+
+    if plausibility.declared(ws):
+        problems.extend(
+            plausibility.problems(ws, model=model, constants=constants, aggregates=aggregates, taken=set(visible))
+        )
+        visible |= plausibility.derived_names(ws)
     for p in properties:
         problems.extend(
             _check_layer2_fragment(p.get("sql"), f"properties.{p['name']}", constants, columns=frozenset(visible))
@@ -1072,6 +1080,7 @@ def validate(
     known = {p["name"] for p in props_doc["properties"]}
     known |= {a["name"] for a in props_doc.get("aggregates") or []}
     known |= {d["name"] for d in (ws.get("derived") or [] if isinstance(ws, dict) else [])}
+    known |= _plausibility_names(ws)
     known.add(resolve_model(props_doc).row_id)
     known |= set(INTRINSIC_SCOPE_COLUMNS)
     if llo_map:
@@ -1667,8 +1676,18 @@ def _build_ctes(
     grained = _grain_measures(registry)
     grain_ctes = _grain_ctes(grained, llo_map, key, entity_worker)
     grain_cols, grain_join = _grain_join(grained, llo_map)
+    # Opt-in weight plausibility (semantic/plausibility.py): a recursive walk after
+    # visit_agg, joined like the series. Absent, every piece below is the empty string
+    # and the statement is byte-identical to what it was.
+    from connect_labs.semantic import plausibility
 
-    ctes = f"""WITH visits_all AS (
+    plaus = plausibility.declared(ws)
+    with_kw = "WITH RECURSIVE" if plaus else "WITH"
+    plaus_ctes = plausibility.ctes(ws, C, model, as_of) if plaus else ""
+    plaus_cols = "".join(f", pw.{n}" for n in sorted(plausibility.derived_names(ws))) if plaus else ""
+    plaus_join = f"\n    LEFT JOIN pw_agg pw USING ({rid})" if plaus else ""
+
+    ctes = f"""{with_kw} visits_all AS (
 {visit_sql}
 ),
 visits AS (
@@ -1689,9 +1708,9 @@ visit_agg AS (
     FROM visits
     WHERE {key} IS NOT NULL
     GROUP BY opportunity_id, {key}
-),
+),{plaus_ctes}
 base_m AS (
-    SELECT v.*{series_select},
+    SELECT v.*{series_select}{plaus_cols},
            -- The entity's key under a scope-safe name: `{rid}` is on both sides
            -- of the series join (USING keeps both). The `case` scope groups by it.
            v.{rid} AS case_id,
@@ -1700,7 +1719,7 @@ base_m AS (
                'month',
                {cohort}
            )::date AS cohort_month{llo_col}{grain_cols}
-    FROM visit_agg v{series_join}{grain_join}{worker_where}
+    FROM visit_agg v{series_join}{plaus_join}{grain_join}{worker_where}
 ),
 {prop_cte_sql},
 props AS (SELECT * FROM {final_props})"""
@@ -1918,6 +1937,12 @@ _CASE_IDENTITY = (
 )
 
 
+def _plausibility_names(ws: Any) -> set[str]:
+    from connect_labs.semantic import plausibility
+
+    return plausibility.derived_names(ws)
+
+
 def case_row_columns(props_doc: dict[str, Any]) -> frozenset[str]:
     """Every per-case column `props` carries: the aggregates, the weight-series
     derivations, the properties and base_m's own keys. What a case row may select."""
@@ -1928,6 +1953,7 @@ def case_row_columns(props_doc: dict[str, Any]) -> frozenset[str]:
         _base_columns(model)
         | {a["name"] for a in props_doc.get("aggregates") or []}
         | derived
+        | _plausibility_names(ws)
         | {p["name"] for p in props_doc.get("properties") or []}
     )
 

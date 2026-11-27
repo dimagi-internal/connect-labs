@@ -283,6 +283,46 @@ properties:              # yes/no or numeric facts about each baby
 The weight series' steps carry the previous reading and its day (`prev_w`, `prev_day`) and the one before
 (`prev2_w`, `prev2_day`), so a derived column can ask about three readings running.
 
+#### Is each weight believable? `weight_series.plausibility`
+
+Optional. It scores every weight with two checks (KMC's "% Plausible Weights"):
+
+1. **Within age bounds:** the WHO weight-for-age z-score is between `z_min` and `z_max`, at the corrected age
+   when the baby was born early. When there is no WHO value for the age (a negative corrected age, or over
+   365 days), this check does not apply.
+2. **A believable change:** the weight sits inside a band around the **last weight that passed**, not just the
+   previous one, so one wrong entry fails once instead of twice. The band is `ref x (1 - drop) - leeway_g` to
+   `ref + gain_g_per_kg_day x ref in kg x days + leeway_g`, with `drop_young` up to `young_max_days` of age and
+   `drop_old` after. It does not apply to an enrolment (seed) weight on its own, or when nothing passed before.
+
+A weight passes when no check that applies fails.
+
+```yaml
+weight_series:
+  plausibility:
+    sex: "CASE WHEN child_sex ~* '^m' THEN 1 WHEN child_sex ~* '^f' THEN 2 END"   # 1 male, 2 female
+    birth_date: 'child_dob'
+    age_offset_days: 'CASE WHEN gestational_age_wks < 37 THEN (40 - gestational_age_wks) * 7 ELSE 0 END'
+    z_min: -6
+    z_max: 5
+    seed: true      # also score the seed reading (the enrolment weight)
+    derived:        # one value per baby, over its scored weights
+      - name: pw_n
+        sql: 'COUNT(*) FILTER (WHERE scored)'
+      - name: pw_pass_n
+        sql: 'COUNT(*) FILTER (WHERE passes)'
+```
+
+- `sex`, `birth_date` and `age_offset_days` are worked out from the baby's aggregates. A weight is **scored**
+  only when the baby has a birth date and a sex.
+- The `derived` columns can read `day`, `w`, `is_seed`, `scored`, `age_days`, `corrected_age_days`, `check1`,
+  `check2`, `passes`, `ref_w` and `ref_day`. A check that does not apply is NULL.
+- Every weight counts, including ones outside the series' `valid` range: those are what this is for. Same-day
+  weights are averaged, as in the series. The seed reading's `exclude` rule is not applied either.
+- Defaults: `young_max_days` 14, `drop_young` 0.15, `drop_old` 0.10, `leeway_g` 50, `gain_g_per_kg_day` 50.
+- The WHO values ship with Labs (`semantic/who_wfa.py`, the WHO expanded tables, days 0 to 365).
+- A registry without the block compiles exactly as before.
+
 ### Case states
 
 A **case state** is something about one case, as of the report date, that a coach can talk to the worker about
