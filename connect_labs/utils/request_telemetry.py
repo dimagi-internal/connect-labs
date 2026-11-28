@@ -152,6 +152,7 @@ worker was killed shows up as ``StreamStarted - StreamFinished > 0``.
 
 from __future__ import annotations
 
+import asyncio
 import contextvars
 import functools
 import hashlib
@@ -967,6 +968,16 @@ class StreamTrace:
         self._emit("end", {"steps": self.steps, "outcome": self.outcome})
 
 
+class _ClientClosed:
+    """Stands in for the response of a request the client abandoned (see `__call__`)."""
+
+    status_code = 499
+    streaming = False
+
+
+CLIENT_CLOSED = _ClientClosed()
+
+
 class RequestTelemetryMiddleware:
     """Log a structured line for any request that looks expensive.
 
@@ -1004,16 +1015,27 @@ class RequestTelemetryMiddleware:
                 stats.note_query(sql, (time.perf_counter() - q_started) * 1000)
 
         response = None
+        observed = None
         try:
             # execute_wrapper is the supported hook and, unlike connection.queries,
             # works with DEBUG=False — which is the only mode that matters here.
             with connection.execute_wrapper(count_queries):
                 response = self.get_response(request)
+            observed = response
+        except asyncio.CancelledError:
+            # The client went away mid-request (a reload, a closed tab). Django's ASGI
+            # handler cancels the request on http.disconnect; the sync view still runs to
+            # the end and the cancellation surfaces here, with no response and no
+            # traceback. It is not a server error: count it as nginx's 499, or every
+            # impatient reload of a slow page reads as an unexplained 500 (it did:
+            # connect-web/opportunities/ after a PersonalID recovery, 2026-11-26).
+            observed = CLIENT_CLOSED
+            raise
         finally:
             duration_ms = int((time.perf_counter() - started) * 1000)
             cpu_ms = int((time.thread_time() - thread_started) * 1000)
             try:
-                self._maybe_log(request, stats, duration_ms, cpu_ms, sampled, response=response, mem=mem)
+                self._maybe_log(request, stats, duration_ms, cpu_ms, sampled, response=observed, mem=mem)
             except Exception:
                 logger.debug("request telemetry failed", exc_info=True)
             # A streaming body has not run yet: measure it to the end (#1575).
@@ -1030,7 +1052,7 @@ class RequestTelemetryMiddleware:
             # Unconditional, unlike _maybe_log: a count that only includes the
             # requests that breached a threshold is not a count.
             try:
-                emit_route_metric(request, response, duration_ms)
+                emit_route_metric(request, observed, duration_ms)
             except Exception:
                 logger.debug("route metric failed", exc_info=True)
             _stats.reset(token)

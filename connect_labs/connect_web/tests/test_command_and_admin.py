@@ -116,6 +116,26 @@ def test_import_pool_keeps_a_block_when_the_code_did_not_change(monkeypatch):
     assert PoolWorker.objects.get(phone_number="+74260000201").sign_in_blocked_reason == "locked"
 
 
+def test_import_pool_never_undoes_a_sign_in_made_meanwhile(monkeypatch):
+    """Each new web process imports the pool when the picker loads; a sign-in may be finishing in
+    another request between the import's read and its write. The import must not write the
+    password and token it read back over the new ones."""
+    import json
+
+    monkeypatch.setenv("CONNECT_WEB_POOL_JSON", json.dumps(POOL))
+    call_command("connect_web_import_pool", stdout=io.StringIO())
+    original_save = PoolWorker.save
+
+    def save_after_a_concurrent_sign_in(self, *args, **kwargs):
+        PoolWorker.objects.filter(pk=self.pk).update(personalid_password="rotated", access_token="fresh")
+        return original_save(self, *args, **kwargs)
+
+    monkeypatch.setattr(PoolWorker, "save", save_after_a_concurrent_sign_in)
+    call_command("connect_web_import_pool", stdout=io.StringIO())
+    a = PoolWorker.objects.get(phone_number="+74260000201")
+    assert a.personalid_password == "rotated" and a.access_token == "fresh"
+
+
 @pytest.mark.parametrize(
     "raw",
     [
