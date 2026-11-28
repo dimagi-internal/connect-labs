@@ -6,6 +6,25 @@
     You act as the worker you pick: everything you do lands in their real Connect opportunities.
   </p>
 
+  {% if journey_check %}
+    {# Staff only: the scheduled journey check (connect_web/journey.py), every six hours #}
+    <details class="mb-4 rounded-xl border {% if journey_check.status == 'ok' %}border-slate-200 bg-white{% elif journey_check.status == 'failed' %}border-red-200 bg-red-50{% else %}border-amber-400 bg-amber-50{% endif %} p-3 text-sm" data-testid="cw-health">
+      <summary class="cursor-pointer">
+        <span class="font-semibold">Health:</span>
+        {% if journey_check.status == 'ok' %}<span class="text-green-700"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> journey check passed</span>
+        {% elif journey_check.status == 'failed' %}<span class="text-red-800"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> journey check failed at {{ journey_check.failed_step }}</span>
+        {% else %}<span class="text-amber-900">journey check skipped</span>{% endif %}
+        <span class="text-xs text-slate-500">· {{ journey_check.started_at|timesince }} ago · {{ journey_check.worker_name }}</span>
+      </summary>
+      <p class="mt-2 text-xs text-slate-500">{{ journey_check.summary }}</p>
+      <ul class="mt-1 text-xs">
+        {% for s in journey_check.steps %}
+          <li>{% if s.ok %}<span class="text-green-700">ok</span>{% else %}<span class="text-red-700">FAIL</span>{% endif %} {{ s.step }} <span class="text-slate-500">{{ s.ms }} ms</span>{% if s.detail %} — {{ s.detail }}{% endif %}</li>
+        {% endfor %}
+      </ul>
+    </details>
+  {% endif %}
+
   {% if worker_session %}
     <div class="mb-4 flex items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50 p-3">
       <p class="min-w-0 text-sm">You're acting as <strong class="font-semibold">{{ worker_session.pool_worker.display_name }}</strong>.</p>

@@ -1,0 +1,509 @@
+"""connect_web_* MCP tools: drive Connect Web -- the worker app on the web -- as an agent.
+
+An agent checks a pool worker out (`connect_web_checkout`), then does what the worker's Android
+app does: lists opportunities, reads progress, starts learning, claims, confirms payments, and
+fills in Learn and Deliver forms on Formplayer -- so ACE can test an app without an emulator.
+
+The rules are Connect Web's own, unchanged:
+
+* **Who:** the same people as its pages (`access.can_use`: Dimagi staff, plus
+  ``CONNECT_WEB_ALLOWED_EMAILS``). Not reachable by a restricted ("no user visit data") call.
+* **As whom:** the worker the caller's labs user has checked out -- the same `WorkerSession` the
+  pages use, so a checkout made here shows on the worker picker and the other way round.
+* **What:** every call goes through `service` and the form-engine bridge (`engine`, `formplayer`),
+  so the opportunity must be the worker's own, a deliver app needs a claim, and a form session id
+  is accepted only if a navigation in this checkout opened it (`FormSession`).
+* **Never** a PersonalID or HQ token, an HQ username, a domain or a build id in a result.
+
+Screens are rendered compactly (`screens.py`): a menu's items and a case list's rows carry the
+``select`` value to pass to `connect_web_form_select` with the screen's ``path``; a form's questions
+carry ``ix``, label, type, choices (1-based), required, the current answer and any error.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from connect_labs.mcp.tool_registry import MCPToolError, register
+
+from . import api, engine, screens, service
+from .access import can_use
+from .errors import (
+    ConnectWebError,
+    GuardRefused,
+    InvalidInput,
+    NotConfigured,
+    ServiceError,
+    WorkerUnavailable,
+    user_message,
+)
+from .models import PoolWorker, WorkerSession
+
+DENIED = "Connect Web is open to Dimagi staff and people it has been opened to."
+NO_WORKER = "Check a worker out first (connect_web_checkout); connect_web_workers lists the pool."
+
+_OPP = {"type": "string", "description": "The opportunity's Connect uuid (opportunity_id) or numeric id."}
+_KIND = {"type": "string", "enum": ["learn", "deliver"], "description": "Which app: learn or deliver."}
+_SESSION = {"type": "string", "description": "The form's session_id, from the form screen."}
+#: Cases per case-list page (the player's CASES_PER_PAGE, static/connect_web/state.ts).
+CASES_PER_PAGE = 10
+
+
+def _allowed(user) -> None:
+    if not can_use(user):
+        raise MCPToolError("PERMISSION_DENIED", DENIED)
+
+
+def _session(user) -> WorkerSession:
+    _allowed(user)
+    session = service.current_session(user)
+    if session is None:
+        raise MCPToolError("NO_WORKER", NO_WORKER)
+    service.touch(session)  # in use: keeps the checkout from looking idle to a colleague
+    return session
+
+
+def _error(exc: ConnectWebError) -> MCPToolError:
+    """A Connect Web failure as an MCP error: its plain-language message, code and retryable."""
+    _status, retryable = api._status_for(exc)
+    if isinstance(exc, InvalidInput):
+        kind = "BAD_REQUEST"
+    elif isinstance(exc, NotConfigured):
+        kind = "NOT_CONFIGURED"
+    elif isinstance(exc, GuardRefused | WorkerUnavailable):
+        kind = "CONFLICT"
+    elif exc.error_code == "NO_OPPORTUNITY_ACCESS":
+        kind = "NOT_FOUND"
+    elif isinstance(exc, ServiceError):
+        kind = "UPSTREAM_ERROR"
+    else:
+        kind = "BAD_REQUEST"
+    return MCPToolError(
+        kind, user_message(exc), {"error_code": exc.error_code or type(exc).__name__, "retryable": retryable}
+    )
+
+
+def _call(fn, *args, **kwargs):
+    try:
+        return fn(*args, **kwargs)
+    except ConnectWebError as exc:
+        raise _error(exc) from None
+
+
+# ---------------------------------------------------------------------------
+# The pool
+# ---------------------------------------------------------------------------
+
+
+def _worker_row(worker: PoolWorker, held: WorkerSession | None, user) -> dict[str, Any]:
+    row: dict[str, Any] = {"worker_id": worker.pk, "name": worker.display_name}
+    if held is None:
+        row["state"] = "available"
+    elif held.user_id == user.pk:
+        row["state"] = "checked_out_by_you"
+    else:
+        row.update(
+            {
+                "state": "in_use",
+                "held_by": service.display_user(held.user),
+                "last_used_at": held.last_used_at.isoformat(timespec="seconds"),
+                "can_take_over": service.can_take_over(held),
+            }
+        )
+    if worker.sign_in_blocked_reason:
+        row["sign_in_paused"] = worker.sign_in_blocked_reason
+    return row
+
+
+@register(
+    name="connect_web_workers",
+    description=(
+        "Connect Web's pool of Connect test workers, and who has each checked out. Pick one for "
+        "connect_web_checkout. A worker in use by someone else can be taken over only once idle "
+        "(can_take_over)."
+    ),
+    input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+)
+def connect_web_workers(user) -> dict[str, Any]:
+    _allowed(user)
+    held = {s.pool_worker_id: s for s in WorkerSession.objects.filter(ended_at__isnull=True).select_related("user")}
+    workers = [_worker_row(w, held.get(w.pk), user) for w in PoolWorker.objects.filter(active=True)]
+    mine = service.current_session(user)
+    return {"workers": workers, "checked_out": mine.pool_worker.display_name if mine else None}
+
+
+@register(
+    name="connect_web_checkout",
+    description=(
+        "Act as a pool worker (by worker_id or name): every other connect_web_* tool then runs as "
+        "them, exactly like the Connect Web pages. Ends any other worker you had checked out. A "
+        "worker someone else holds is refused unless take_over=true and their session is idle. "
+        "Everything you do lands in the worker's REAL Connect opportunities."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "worker": {"type": ["string", "integer"], "description": "worker_id or name from connect_web_workers."},
+            "take_over": {"type": "boolean", "default": False},
+        },
+        "required": ["worker"],
+        "additionalProperties": False,
+    },
+    is_write=True,
+)
+def connect_web_checkout(user, worker, take_over=False) -> dict[str, Any]:
+    _allowed(user)
+    found = None
+    if isinstance(worker, int) or str(worker).strip().isdigit():
+        found = PoolWorker.objects.filter(pk=int(worker), active=True).first()
+    if found is None:
+        found = PoolWorker.objects.filter(display_name__iexact=str(worker).strip(), active=True).first()
+    if found is None:
+        raise MCPToolError("NOT_FOUND", f"No active pool worker {worker!r}; connect_web_workers lists them.")
+    session = _call(service.check_out, user, found, take_over=bool(take_over))
+    return {"checked_out": found.display_name, "worker_id": found.pk, "since": session.started_at.isoformat()}
+
+
+@register(
+    name="connect_web_release",
+    description="Stop acting as your checked-out worker (their sign-in stays on the worker for next time).",
+    input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+    is_write=True,
+)
+def connect_web_release(user) -> dict[str, Any]:
+    _allowed(user)
+    session = service.current_session(user)
+    if session is None:
+        return {"released": None}
+    service.release(session)
+    return {"released": session.pool_worker.display_name}
+
+
+# ---------------------------------------------------------------------------
+# Opportunities
+# ---------------------------------------------------------------------------
+
+
+def _opportunity_card(item: dict) -> dict[str, Any]:
+    opp = item["opp"]
+    card = {
+        "id": opp.get("id"),
+        "opportunity_id": opp.get("opportunity_id"),
+        "name": opp.get("name"),
+        "organization": opp.get("organization"),
+        "stage": item["stage"],
+        "progress": f"{item['progress_done']}/{item['progress_total'] or '?'} {item['progress_unit']}",
+        "claimed": bool(opp.get("claim")),
+        "end_date": opp.get("end_date"),
+        "learn_app": (opp.get("learn_app") or {}).get("name"),
+        "deliver_app": (opp.get("deliver_app") or {}).get("name"),
+    }
+    if item["suspended"]:
+        card["suspended"] = True
+    return card
+
+
+@register(
+    name="connect_web_opportunities",
+    description="Your checked-out worker's Connect opportunities: stage (learn / claimed / deliver) and progress.",
+    input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+)
+def connect_web_opportunities(user) -> dict[str, Any]:
+    session = _session(user)
+    items = _call(service.list_opportunities, session)
+    return {"worker": session.pool_worker.display_name, "opportunities": [_opportunity_card(i) for i in items]}
+
+
+@register(
+    name="connect_web_opportunity",
+    description=(
+        "One opportunity as the worker sees it: learn modules (done or not), assessments, whether it "
+        "can be claimed, and once claimed its deliveries and payments (payment_id for "
+        "connect_web_confirm_payment). Read it again after a submit to see Connect's progress move."
+    ),
+    input_schema={"type": "object", "properties": {"opportunity_id": _OPP}, "required": ["opportunity_id"]},
+)
+def connect_web_opportunity(user, opportunity_id) -> dict[str, Any]:
+    session = _session(user)
+    detail = _call(service.opportunity_detail, session, str(opportunity_id))
+    opp, learn = detail["opp"], detail["learn"]
+    latest = learn.get("latest_assessment") or {}
+    out: dict[str, Any] = {
+        **_opportunity_card({**detail, "opp": opp}),
+        "description": screens._text(opp.get("short_description") or opp.get("description"), 500),
+        "learn": {
+            "modules": [{"name": m["name"], "done": m["done"]} for m in learn["modules"]],
+            "modules_done": learn["modules_done"],
+            "modules_total": learn["modules_total"],
+            "assessments": len(learn["assessments"]),
+            "latest_score": latest.get("score"),
+            "passed": learn["passed"],
+            "complete": learn["complete"],
+        },
+        "can_claim": detail["can_claim"],
+    }
+    if detail["claimed"]:
+        statuses: dict[str, int] = {}
+        for d in detail["deliveries"]:
+            key = str(d.get("status") or "pending")
+            statuses[key] = statuses.get(key, 0) + 1
+        out["delivery"] = {
+            "visits": len(detail["deliveries"]),
+            "statuses": statuses,
+            "accrued": (detail["delivery"] or {}).get("payment_accrued"),
+            "max_payments": (detail["delivery"] or {}).get("max_payments"),
+            "recent": [
+                {
+                    "visit_date": d.get("visit_date"),
+                    "unit": d.get("deliver_unit_name"),
+                    "entity": d.get("entity_name"),
+                    "status": d.get("status"),
+                    "flags": list((d.get("flags") or {}).values()),
+                }
+                for d in detail["deliveries"][-10:]
+            ],
+        }
+        out["payments"] = [
+            {
+                "payment_id": p["confirm_id"],
+                "amount": p["amount"],
+                "date_paid": p["date_paid"],
+                "state": p["state"],
+            }
+            for p in detail["payments"]
+        ]
+    return out
+
+
+@register(
+    name="connect_web_start_learning",
+    description=(
+        "Accept the opportunity's invite and set up the learn app for the worker (Connect's "
+        "start_learn_app). Then open it with connect_web_form_open(app_kind='learn')."
+    ),
+    input_schema={"type": "object", "properties": {"opportunity_id": _OPP}, "required": ["opportunity_id"]},
+    is_write=True,
+)
+def connect_web_start_learning(user, opportunity_id) -> dict[str, Any]:
+    session = _session(user)
+    _call(service.start_learning, session, str(opportunity_id))
+    return {"started": True, "next": "connect_web_form_open(opportunity_id, 'learn')"}
+
+
+@register(
+    name="connect_web_claim",
+    description=(
+        "Claim the opportunity, as the app does once learning is complete (every module done and an "
+        "assessment passed; refused otherwise). Then deliver with connect_web_form_open(app_kind='deliver')."
+    ),
+    input_schema={"type": "object", "properties": {"opportunity_id": _OPP}, "required": ["opportunity_id"]},
+    is_write=True,
+)
+def connect_web_claim(user, opportunity_id) -> dict[str, Any]:
+    session = _session(user)
+    created = _call(service.claim, session, str(opportunity_id))
+    return {"claimed": True, "newly_claimed": bool(created)}
+
+
+@register(
+    name="connect_web_confirm_payment",
+    description=(
+        "Confirm (confirmed=true) or dispute (confirmed=false) that the worker received a payment "
+        "(payment_id from connect_web_opportunity)."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "opportunity_id": _OPP,
+            "payment_id": {"type": ["string", "integer"]},
+            "confirmed": {"type": "boolean", "default": True},
+        },
+        "required": ["opportunity_id", "payment_id"],
+        "additionalProperties": False,
+    },
+    is_write=True,
+)
+def connect_web_confirm_payment(user, opportunity_id, payment_id, confirmed=True) -> dict[str, Any]:
+    session = _session(user)
+    payment = str(payment_id).strip()
+    if not payment:
+        raise MCPToolError("BAD_REQUEST", "Give the payment_id from connect_web_opportunity.")
+    _call(service.confirm_payment, session, payment, bool(confirmed), opportunity_id=str(opportunity_id))
+    return {"payment_id": payment, "confirmed": bool(confirmed)}
+
+
+# ---------------------------------------------------------------------------
+# Forms
+# ---------------------------------------------------------------------------
+
+
+@register(
+    name="connect_web_form_open",
+    description=(
+        "Open the opportunity's learn or deliver app on Formplayer, as the worker, and return the first "
+        "screen: a menu (items), a case list (rows, actions) or a form (questions). Pick with "
+        "connect_web_form_select, passing the screen's path and an item's/row's `select`. Deliver "
+        "needs a claim. The first open per worker can take ~10-60 s (Formplayer installs the app)."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {"opportunity_id": _OPP, "app_kind": _KIND},
+        "required": ["opportunity_id", "app_kind"],
+        "additionalProperties": False,
+    },
+)
+def connect_web_form_open(user, opportunity_id, app_kind) -> dict[str, Any]:
+    session = _session(user)
+    result, _ = _call(engine.navigate, session, str(opportunity_id), app_kind, [], start=True)
+    return screens.render_navigation(result, [])
+
+
+@register(
+    name="connect_web_form_select",
+    description=(
+        "Pick a menu item, a case (its row's `select`, the case id) or a case-list action (`action 0`) "
+        "on the screen you are on: give that screen's `path` and the `select` value. Returns the next "
+        "screen; a form once one opens. Without selection, reloads `path` (with page/search for a case list)."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "opportunity_id": _OPP,
+            "app_kind": _KIND,
+            "selection": {"type": "string", "description": "An item's / row's / action's `select` value."},
+            "path": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "The current screen's `path` (omit or [] at the app's root menu).",
+            },
+            "page": {"type": "integer", "minimum": 0, "description": "Case list page (0-based)."},
+            "search": {"type": "string", "description": "Case list search text."},
+        },
+        "required": ["opportunity_id", "app_kind"],
+        "additionalProperties": False,
+    },
+)
+def connect_web_form_select(
+    user, opportunity_id, app_kind, selection=None, path=None, page=None, search=None
+) -> dict[str, Any]:
+    session = _session(user)
+    if path is not None and not isinstance(path, list):
+        raise MCPToolError("BAD_REQUEST", "path is the screen's `path`: a list of strings.")
+    selections = [str(s) for s in (path or [])]
+    if selection not in (None, ""):
+        selections.append(str(selection))
+    if not selections and page is None and not search:
+        result, _ = _call(engine.navigate, session, str(opportunity_id), app_kind, [])
+        return screens.render_navigation(result, [])
+    offset = None
+    if page is not None:
+        try:
+            offset = int(page) * CASES_PER_PAGE  # Formplayer's offset counts cases, as the player sends it
+        except (TypeError, ValueError):
+            raise MCPToolError("BAD_REQUEST", "page is a number.") from None
+    result, _ = _call(
+        engine.navigate,
+        session,
+        str(opportunity_id),
+        app_kind,
+        selections,
+        offset=offset,
+        search_text=search,
+        cases_per_page=CASES_PER_PAGE if offset is not None or search else None,
+    )
+    return screens.render_navigation(result, selections)
+
+
+def _form_screen(session_id: str, tree: list | None, *, errors: dict[str, str] | None = None) -> dict:
+    return screens.render_form({"session_id": session_id, "tree": tree or []}, errors=errors)
+
+
+@register(
+    name="connect_web_form_answer",
+    description=(
+        "Answer one question of an open form (its ix). Answers: text; numbers; a select's 1-based "
+        "choice number or its label; a multi-select's list of them; dates 'YYYY-MM-DD'; null clears. "
+        "Returns accepted and the form as it is now (questions appear and go as answers change "
+        "relevance); a refused answer (a constraint) comes back with its reason."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "session_id": _SESSION,
+            "ix": {"type": "string", "description": "The question's ix from the form screen."},
+            "answer": {"description": "The answer (string, number, list, or null)."},
+        },
+        "required": ["session_id", "ix"],
+        "additionalProperties": False,
+    },
+)
+def connect_web_form_answer(user, session_id, ix, answer=None) -> dict[str, Any]:
+    session = _session(user)
+    result, tree = _call(engine.answer, session, session_id, ix, answer)
+    status = result.get("status") if isinstance(result, dict) else None
+    if status == "validation-error":
+        reason = screens._text(result.get("reason") or "That answer isn't allowed here.", 300)
+        return {
+            "accepted": False,
+            "ix": ix,
+            "error": reason,
+            "form": _form_screen(session_id, tree, errors={str(ix): reason}),
+        }
+    errors = {}
+    for err_ix, err in (result.get("errors") or {}).items() if isinstance(result, dict) else []:
+        errors[err_ix] = screens._text((err or {}).get("reason") if isinstance(err, dict) else err, 300)
+    return {"accepted": True, "form": _form_screen(session_id, tree, errors=errors)}
+
+
+@register(
+    name="connect_web_form_repeat",
+    description=(
+        "Add a repeat instance (action 'add', at the repeat's ix listed under the form's `repeats`) or "
+        "remove one (action 'delete', at the instance's ix). Returns the form as it is now."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "session_id": _SESSION,
+            "ix": {"type": "string"},
+            "action": {"type": "string", "enum": ["add", "delete"]},
+        },
+        "required": ["session_id", "ix", "action"],
+        "additionalProperties": False,
+    },
+)
+def connect_web_form_repeat(user, session_id, ix, action) -> dict[str, Any]:
+    session = _session(user)
+    _result, tree = _call(engine.repeat, session, session_id, ix, action)
+    return {"form": _form_screen(session_id, tree)}
+
+
+@register(
+    name="connect_web_form_submit",
+    description=(
+        "Submit the open form with every answer it holds, as the worker's phone would: it goes to "
+        "CommCare HQ and on to Connect (REAL data). location is the form's GPS 'lat lon [altitude "
+        "[accuracy]]' (a deliver form without one may be flagged 'GPS missing'). Returns submitted, "
+        "HQ's message, or the questions that need attention. Connect's progress follows within a "
+        "minute or so (connect_web_opportunity)."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "session_id": _SESSION,
+            "location": {"type": "string", "description": "'lat lon [altitude [accuracy]]', optional."},
+        },
+        "required": ["session_id"],
+        "additionalProperties": False,
+    },
+    is_write=True,
+)
+def connect_web_form_submit(user, session_id, location=None) -> dict[str, Any]:
+    session = _session(user)
+    row = _call(engine.form_session, session, session_id)
+    tree = row.get_tree()
+    result, row = _call(engine.submit, session, session_id, location)
+    rendered = screens.render_submit(result if isinstance(result, dict) else {}, tree)
+    rendered["opportunity_id"] = row.opportunity_id
+    rendered["app_kind"] = row.app_kind
+    return rendered

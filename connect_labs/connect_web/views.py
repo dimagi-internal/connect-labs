@@ -17,7 +17,9 @@ from django.urls import reverse
 from django.views import View
 from django.views.generic import TemplateView
 
-from . import api, formplayer, pool, service
+from connect_labs.utils.dimagi_user import is_dimagi_staff
+
+from . import api, formplayer, journey, pool, service
 from .access import ConnectWebAccessMixin
 from .errors import ConnectWebError, user_message
 from .models import PoolWorker, WorkerSession
@@ -93,6 +95,9 @@ class WorkerPickerView(ConnectWebAccessMixin, TemplateView):
                 }
             )
         ctx.update({"rows": rows, "worker_session": mine})
+        if is_dimagi_staff(self.request.user):
+            # The scheduled journey check (journey.py): the last run, for staff.
+            ctx["journey_check"] = journey.latest()
         return ctx
 
     def post(self, request):

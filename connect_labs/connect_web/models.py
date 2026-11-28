@@ -147,6 +147,10 @@ class FormSession(models.Model):
     opportunity_id = models.CharField(max_length=64)
     app_kind = models.CharField(max_length=16)
     created_at = models.DateTimeField(default=timezone.now)
+    #: The form's question tree as Formplayer last sent it, JSON (encrypted: it holds answers).
+    #: Kept only for a form driven without a browser (the MCP tools, `engine.py`): a submit sends
+    #: every answer, and the browser player holds the tree itself. Dropped with the row.
+    last_tree = EncryptedTextField(blank=True, default="")
 
     class Meta:
         constraints = [
@@ -155,3 +159,44 @@ class FormSession(models.Model):
 
     def __repr__(self):
         return f"<FormSession {self.pk}: worker_session={self.worker_session_id} {self.app_kind}>"
+
+    def get_tree(self) -> list | None:
+        if not self.last_tree:
+            return None
+        try:
+            value = json.loads(self.last_tree)
+        except ValueError:
+            return None
+        return value if isinstance(value, list) else None
+
+
+class JourneyCheck(models.Model):
+    """One run of the worker journey check (`journey.py`): sign in, list, open the player, answer.
+
+    The scheduled check (`tasks.journey_check`) records every run; the worker picker shows staff
+    the latest. ``steps`` is ``[{step, ok, ms, detail}]`` -- plain text built by labs, never a
+    token or a response body.
+    """
+
+    OK, FAILED, SKIPPED = "ok", "failed", "skipped"
+    STATUSES = [(OK, "OK"), (FAILED, "Failed"), (SKIPPED, "Skipped")]
+
+    started_at = models.DateTimeField(default=timezone.now, db_index=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(max_length=16, choices=STATUSES)
+    trigger = models.CharField(max_length=32, default="schedule", help_text="schedule, command or manual")
+    worker_name = models.CharField(max_length=255, blank=True, default="")
+    submitted = models.BooleanField(default=False, help_text="The run submitted a form (canary only)")
+    failed_step = models.CharField(max_length=64, blank=True, default="")
+    summary = models.CharField(max_length=500, blank=True, default="")
+    steps = models.JSONField(default=list)
+
+    class Meta:
+        ordering = ["-started_at"]
+
+    def __repr__(self):
+        return f"<JourneyCheck {self.pk}: {self.status}>"
+
+    @property
+    def ok(self) -> bool:
+        return self.status == self.OK
