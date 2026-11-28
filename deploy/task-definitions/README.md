@@ -46,6 +46,11 @@ name `infra/labs-formplayer.yml` registers; not a secret). Its three secrets —
 secret does not exist stops every new web task from starting, so a secret reference must never land
 here before its secret does.
 
+`worker.json` carries the same URL and the same three secrets (not the pool, which lives in the
+database once imported): the worker runs Connect Web's journey check every six hours
+(`connect_labs/connect_web/journey.py`), which signs a pool worker in and drives Formplayer exactly
+as the web tier does. Both services share `labs-jj-fargate-sg`, the only group Formplayer admits.
+
 ## `LABSDATA_READER_PASSWORD` — the Data page's own database login
 
 The password of `labs_data_reader`, the Postgres role every Data page / `data_*`

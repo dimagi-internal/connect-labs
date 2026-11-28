@@ -21,36 +21,30 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import timedelta
 
 from django.core.exceptions import PermissionDenied
 from django.http import JsonResponse
 from django.middleware.csrf import CsrfViewMiddleware
-from django.utils import timezone
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 
-from . import formplayer, service
+from . import engine, formplayer, service
 from .access import can_use
 from .errors import (
     ENGINE_AUTH_FAILED,
     ENGINE_BUSY,
-    ENGINE_ERROR,
     FAILED_USER_CREATE,
-    NO_RELEASED_BUILD,
     SESSION_EXPIRED,
     SESSION_UNKNOWN,
     ConnectWebError,
     FormplayerError,
     GuardRefused,
-    HQError,
     InvalidInput,
     NotConfigured,
     ServiceError,
     WorkerUnavailable,
     user_message,
 )
-from .models import FormSession
 
 logger = logging.getLogger(__name__)
 
@@ -58,8 +52,8 @@ logger = logging.getLogger(__name__)
 MAX_JSON_BODY = 2 * 1024 * 1024
 #: Room for a multipart upload's other parts and boundaries, on top of the photo itself.
 MULTIPART_OVERHEAD = 64 * 1024
-#: How long labs remembers that it opened a form session.
-FORM_SESSION_TTL = timedelta(hours=12)
+#: How long labs remembers that it opened a form session (engine.py keeps the table).
+FORM_SESSION_TTL = engine.FORM_SESSION_TTL
 
 
 def error_response(code: str, message: str, status: int, *, retryable: bool = False) -> JsonResponse:
@@ -208,20 +202,16 @@ class _EngineView(_JSONView):
         formplayer.require_configured()
         data = self._body(request)
         tz_offset, tz_name = formplayer.clean_timezone(data.get("tz_offset_millis"), data.get("tz_from_browser"))
-        try:
-            target = formplayer.target_for(self.worker_session, opportunity_id, app_kind)
-        except HQError as exc:
-            if exc.error_code == NO_RELEASED_BUILD:  # nothing cached but the 30 s negative build entry
-                formplayer.forget_target(self.worker_session, opportunity_id, app_kind)
-            raise
-        fp = formplayer.client_for(self.worker_session, target, tz_offset_millis=tz_offset, tz_from_browser=tz_name)
-        try:
-            result = self.act(fp, data)
-        except FormplayerError as exc:
-            if exc.error_code == ENGINE_ERROR:
-                # The app may have a new release (or the target be stale): re-resolve next time.
-                formplayer.forget_target(self.worker_session, opportunity_id, app_kind, target)
-            raise
+        # The same path the MCP tools and the journey check take (engine.py): target, signed
+        # client, and a dropped target after an engine error.
+        result, target = engine.run(
+            self.worker_session,
+            opportunity_id,
+            app_kind,
+            lambda fp: self.act(fp, data),
+            tz_offset_millis=tz_offset,
+            tz_from_browser=tz_name,
+        )
         self._remember(result, target)
         return JsonResponse(result)
 
@@ -260,39 +250,19 @@ class _EngineView(_JSONView):
     # -- form sessions labs opened ------------------------------------------------------------
     def _remember(self, result: dict, target: formplayer.AppTarget) -> None:
         """Record a form session a navigation opened (one row per id; the first scope wins)."""
-        session_id = result.get("session_id") if isinstance(result, dict) else None
-        if not (isinstance(session_id, str) and formplayer.SESSION_ID_RE.match(session_id)):
-            return
-        if not isinstance(self, NavigateView):
+        session_id = engine.opened_form(result)
+        if session_id is None or not isinstance(self, NavigateView):
             return  # only a navigation opens a form; other answers just echo the id
-        FormSession.objects.bulk_create(
-            [
-                FormSession(
-                    worker_session=self.worker_session,
-                    session_id=session_id,
-                    opportunity_id=target.opportunity_id,
-                    app_kind=target.app_kind,
-                )
-            ],
-            ignore_conflicts=True,
-        )
-        FormSession.objects.filter(
-            worker_session=self.worker_session, created_at__lt=timezone.now() - FORM_SESSION_TTL
-        ).delete()
+        engine.record_form_session(self.worker_session, session_id, target)
 
     def form_session(self, fp: formplayer.Formplayer, data: dict) -> str:
         """The request's form session id, if labs opened it for this checkout, opportunity and app."""
-        session_id = formplayer.clean_session_id(data.get("session_id"))
-        known = FormSession.objects.filter(
-            worker_session=self.worker_session,
-            session_id=session_id,
+        return engine.form_session(
+            self.worker_session,
+            data.get("session_id"),
             opportunity_id=fp.target.opportunity_id,
             app_kind=fp.target.app_kind,
-            created_at__gte=timezone.now() - FORM_SESSION_TTL,
-        ).exists()
-        if not known:
-            raise InvalidInput("Start the form again.", error_code=SESSION_UNKNOWN)
-        return session_id
+        ).session_id
 
 
 class NavigateView(_EngineView):

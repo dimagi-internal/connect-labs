@@ -649,6 +649,12 @@ CONNECT_WEB_IDLE_TAKEOVER_MINUTES = env.int("CONNECT_WEB_IDLE_TAKEOVER_MINUTES",
 # The largest photo a form may attach (connect_web/formplayer.py); never above Formplayer's own
 # limit (4 MB less 1 KB).
 CONNECT_WEB_MEDIA_MAX_BYTES = env.int("CONNECT_WEB_MEDIA_MAX_BYTES", default=4 * 1048576 - 1024)
+# The journey check (connect_web/journey.py, every 6 h): the pool worker it acts as, the opportunity
+# it drives (empty: the worker's first claimed one), and the one opportunity it may submit a form on
+# (empty: it never submits; the scheduled check never does).
+CONNECT_WEB_JOURNEY_WORKER = env("CONNECT_WEB_JOURNEY_WORKER", default="ACE Test 4")
+CONNECT_WEB_JOURNEY_OPPORTUNITY = env("CONNECT_WEB_JOURNEY_OPPORTUNITY", default="")
+CONNECT_WEB_JOURNEY_CANARY_OPPORTUNITY = env("CONNECT_WEB_JOURNEY_CANARY_OPPORTUNITY", default="")
 
 # OAuth Settings
 CONNECTID_CREDENTIALS_CLIENT_ID = env("CONNECTID_CREDENTIALS_CLIENT_ID", default="")
@@ -1067,6 +1073,14 @@ CELERY_BEAT_SCHEDULE = {
     # Connect Workers (connect_labs/workers/tasks.py): which opportunities the sync identity
     # reads, hourly; and the cheap tier for each opportunity whose turn it is (30 min while
     # active, 6 h once its visits go dormant, daily when inactive), every five minutes.
+    # Connect Web (connect_labs/connect_web/journey.py): drive the worker journey through the same
+    # service + Formplayer code the UI uses -- sign in, list, open the player, answer one question,
+    # never submit -- so a broken restore, token or engine is an ERROR (Sentry) within six hours, not
+    # a person's discovery. Recorded as JourneyCheck rows; the worker picker shows staff the latest.
+    "connect-web-journey-check": {
+        "task": "connect_labs.connect_web.tasks.journey_check",
+        "schedule": crontab(minute=29, hour="*/6"),
+    },
     "workers-refresh-opportunities": {
         "task": "connect_labs.workers.tasks.refresh_opportunities",
         "schedule": crontab(minute=17),

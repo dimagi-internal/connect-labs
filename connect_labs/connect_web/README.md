@@ -34,6 +34,9 @@ HQ call itself.
 | The form player (React): menus, case list, case detail, form entry, submit                                  | `static/connect_web/`, entry `static/js/connect-web.tsx` |
 | Admin for pool workers; `connect_web_add_worker`                                                            | `admin.py`, `management/commands/`                       |
 | Fake PersonalID / Connect / HQ for tests (one `httpx.MockTransport`)                                        | `tests/fakes.py`                                         |
+| Driving the form engine without a browser (shared by the API, the MCP tools and the journey check)          | `engine.py`, `screens.py`                                |
+| MCP tools for agents (`connect_web_*`)                                                                      | `mcp_tools.py`                                           |
+| The journey check: command, Celery beat task, `JourneyCheck` records, the picker's Health strip             | `journey.py`, `tasks.py`, `management/commands/`         |
 
 Labs' record of each Connect Worker is `workers.ConnectWorker`, keyed on the PersonalID username;
 a pool worker learns that username at its first sign-in (`PoolWorker.personalid_username`) and
@@ -318,3 +321,118 @@ logged and the player carries on with what Formplayer has. A successful sync (al
 
 Not verified against a real Formplayer yet (none is deployed): the request/response shapes come from
 its source and are pinned in `tests/fixtures/formplayer_responses.json`.
+
+## Driving Connect Web without a browser
+
+`engine.py` is the one server-side path to the form engine. The browser player's API (`api.py`), the
+MCP tools and the journey check all go through it, so what one proves the others do too:
+`engine.run` resolves the app target from the worker's own list (`formplayer.target_for`), signs the
+client with the worker's HQ token, and drops the target after an engine error; `record_form_session`
+/ `form_session` keep the `FormSession` scoping table. A form driven without a browser also keeps its
+latest question tree on its `FormSession` row (`last_tree`, encrypted: it holds answers), because a
+submit sends every answer and such a caller holds no tree of its own. `screens.py` is the minimal
+Python port of the player's reading of Formplayer's JSON (`state.ts` `screenFromNavigation`,
+`tree.ts` `widgetFor`): menus, case lists and forms rendered compactly for an agent.
+
+### The MCP tools (`mcp_tools.py`)
+
+On labs' MCP server (`/mcp/`), for the same people as the pages (`access.can_use`; never a
+restricted "no user visit data" call). They act as the worker **the caller's labs user has checked
+out** — the same `WorkerSession` the pages use, so a checkout made by an agent shows on the worker
+picker. Results never carry a token, an HQ username, a domain or a build id. Writes (checkout,
+release, start learning, claim, confirm payment, submit) are rate-limited and argument-logged like
+every MCP write.
+
+| Tool                                                                                 | Does                                                                    |
+| ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| `connect_web_workers()`                                                              | The pool, and who holds each worker (`can_take_over` once idle)         |
+| `connect_web_checkout(worker, take_over=false)`                                      | Act as a worker (id or name); ends your other checkout                  |
+| `connect_web_release()`                                                              | Stop acting as them                                                     |
+| `connect_web_opportunities()`                                                        | The worker's opportunities: stage and progress                          |
+| `connect_web_opportunity(opportunity_id)`                                            | Learn modules, assessments, `can_claim`; deliveries and payments        |
+| `connect_web_start_learning(opportunity_id)`                                         | Connect's `start_learn_app`                                             |
+| `connect_web_claim(opportunity_id)`                                                  | Claim (refused until learning is complete, as the app does)             |
+| `connect_web_confirm_payment(opportunity_id, payment_id, confirmed=true)`            | Confirm or dispute a payment                                            |
+| `connect_web_form_open(opportunity_id, app_kind)`                                    | Open the learn/deliver app: the first screen (resyncs the worker first) |
+| `connect_web_form_select(opportunity_id, app_kind, selection, path, page?, search?)` | Pick a menu item / case / case-list action on the screen at `path`      |
+| `connect_web_form_answer(session_id, ix, answer)`                                    | Answer a question; the form as it is now, or why it was refused         |
+| `connect_web_form_repeat(session_id, ix, action)`                                    | Add (`add`) or remove (`delete`) a repeat instance                      |
+| `connect_web_form_submit(session_id, location?)`                                     | Submit with every answer the form holds: HQ's message or the errors     |
+
+A screen is `{"screen": "menu" | "case_list" | "form" | "unsupported", "path": [...], ...}`. A menu's
+`items` and a case list's `rows` / `actions` each carry a `select` value: pass it with the screen's
+`path` to `connect_web_form_select`. A form has `session_id` and `questions`, each with `ix`,
+`label`, `type` (the player's widget: text, int, decimal, date, select, multiselect, geo, …),
+`required`, `answer`, `answer_format`, `choices` (`[{value, label}]`, 1-based), and `error` when
+refused; plus `required_unanswered` and any `repeats`. A select may be answered by its number or its
+label. Photos, signatures, audio and case search are not supported through MCP (nor on the web, for
+the last three).
+
+**Worked example — a Learn module, answered and submitted:**
+
+```text
+connect_web_workers()                     → {"workers": [{"worker_id": 4, "name": "ACE Test 4", "state": "available"}, …]}
+connect_web_checkout(worker="ACE Test 4") → {"checked_out": "ACE Test 4", "worker_id": 4, …}
+connect_web_opportunities()               → {"opportunities": [{"opportunity_id": "3f2a…", "name": "Malaria nets", "stage": "learn", "progress": "1/2 modules", …}]}
+connect_web_start_learning(opportunity_id="3f2a…")       # once, if the invite isn't accepted yet
+connect_web_form_open(opportunity_id="3f2a…", app_kind="learn")
+  → {"screen": "menu", "path": [], "items": [{"select": "0", "label": "Module 1: Intro"}, {"select": "1", …}]}
+connect_web_form_select(opportunity_id="3f2a…", app_kind="learn", path=[], selection="0")
+  → {"screen": "menu", "path": ["0"], "items": [{"select": "0", "label": "Lesson"}, {"select": "1", "label": "Assessment"}]}
+connect_web_form_select(opportunity_id="3f2a…", app_kind="learn", path=["0"], selection="1")
+  → {"screen": "form", "session_id": "6a0c…", "questions": [
+       {"ix": "0", "label": "Welcome", "type": "label", …},
+       {"ix": "1", "label": "Which net is treated?", "type": "select", "required": true,
+        "choices": [{"value": 1, "label": "Blue"}, {"value": 2, "label": "White"}], "answer": null}, …],
+     "required_unanswered": ["1"]}
+connect_web_form_answer(session_id="6a0c…", ix="1", answer="Blue")     # or answer=1
+  → {"accepted": true, "form": {… "required_unanswered": []}}
+connect_web_form_submit(session_id="6a0c…")
+  → {"submitted": true, "message": "Thanks for submitting …", "next": "… read connect_web_opportunity …"}
+connect_web_opportunity(opportunity_id="3f2a…")                         # a minute later: progress moved
+connect_web_release()
+```
+
+Submitting is real: the form reaches CommCare HQ and Connect as if from the phone. Use a test
+opportunity.
+
+## The journey check (`journey.py`)
+
+The regressions that matter here — Formplayer refusing a restore, a stale or missing player bundle,
+an opportunity on another HQ server — surface only when a worker actually opens a form. The journey
+check does that on the server, through the same `service` and `engine` code the pages use:
+
+checkout (the pool worker `CONNECT_WEB_JOURNEY_WORKER`, default **ACE Test 4**, as the labs user
+`connect-web-journey-check`) → sign_in → opportunities → opportunity (learn / delivery progress) →
+player_bundle (the bundle is in the deployed static files) → `learn_open` / `learn_form` /
+`learn_answer` and, once claimed, the same for deliver (open the player — HQ token, restore, install
+— walk the first menu item / case each time to a form, answer one question with its current answer
+again, so nothing changes) → release. Every step is timed: `{step, ok, ms, detail}`. A worker someone
+else holds is left alone (the run is **skipped**); `take_over` takes it from an idle holder and puts
+their checkout back afterwards.
+
+**It never submits** unless asked (`--submit`) **and** `CONNECT_WEB_JOURNEY_CANARY_OPPORTUNITY` is set:
+then, on that opportunity only, it fills the required questions with plain test values, submits a
+form (deliver once claimed, else learn) and waits up to three minutes for Connect's progress to move.
+
+```bash
+manage.py connect_web_journey_check                      # step table; non-zero exit on failure (2 = skipped)
+manage.py connect_web_journey_check --worker "ACE Test 4" --opportunity <uuid or id> --json --record
+manage.py connect_web_journey_check --submit             # canary only
+```
+
+- **Scheduled:** Celery beat `connect-web-journey-check` (`tasks.journey_check`, minute 29 every six
+  hours, on the worker service — `deploy/task-definitions/worker.json` carries the Formplayer URL and
+  the three Connect Web secrets for it). Never submits. Each run is a `JourneyCheck` row.
+- **Alerting:** a failed run is an `ERROR` log line (`[connect_web] journey check FAILED for <worker>
+at <step>: …`), which labs' Sentry logging integration reports — the repo's alert path (as
+  `effectiveness.check_model_sheets` does). A skipped run is a warning.
+- **Shown:** the worker picker has a **Health** strip for staff: the last run's result, when, and
+  each step.
+- **After a deploy:** `deploy-labs.yml` has no post-deploy verification step to hang this on (it ends
+  at "services stable on this run's task definitions"), so it isn't wired in there. Run it read-only
+  from the web task definition (`run-labs-command.yml`, through a read path such as Hal's
+  `bin/hal-labs-prod-read`), e.g.
+  `from connect_labs.connect_web import journey; print(journey.format_table(journey.run()))`.
+  The bundle step only proves the bundle is deployed, not that it is current: after a change under
+  `static/connect_web/`, still check the served bundle for a new string.

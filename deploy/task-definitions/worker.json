@@ -103,11 +103,27 @@
         {
           "name": "CANOPY_MESSAGING_REPLY_WEBHOOK",
           "value": "True"
+        },
+        {
+          "name": "CONNECT_WEB_FORMPLAYER_URL",
+          "value": "http://formplayer.labs-jj.internal:8080"
         }
       ],
       "mountPoints": [],
       "volumesFrom": [],
       "secrets": [
+        {
+          "name": "CONNECT_WEB_FORMPLAYER_KEY",
+          "valueFrom": "arn:aws:secretsmanager:us-east-1:858923557655:secret:labs-jj-app-formplayer-labs-auth-key-iHPHzi"
+        },
+        {
+          "name": "CONNECT_WEB_PERSONALID_CLIENT_ID",
+          "valueFrom": "arn:aws:secretsmanager:us-east-1:858923557655:secret:labs-jj-app-connect-web-personalid-client-id-Vt25fg"
+        },
+        {
+          "name": "CONNECT_WEB_HQ_CLIENT_ID",
+          "valueFrom": "arn:aws:secretsmanager:us-east-1:858923557655:secret:labs-jj-app-connect-web-hq-client-id-iaFMPK"
+        },
         {
           "name": "DJANGO_SECRET_KEY",
           "valueFrom": "arn:aws:secretsmanager:us-east-1:858923557655:secret:labs-jj-django-secret-key-iB1rtG"
