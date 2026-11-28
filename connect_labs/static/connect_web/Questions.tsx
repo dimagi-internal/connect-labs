@@ -19,6 +19,7 @@ import React, {
   useState,
 } from 'react';
 
+import { CaptionMedia, useMedia } from './media';
 import { markdownToHtml } from './text';
 import type { Answer, FormNode } from './tree';
 import {
@@ -76,36 +77,64 @@ export function Caption({
   node,
   as: Tag = 'span',
   className = '',
+  media = true,
 }: {
   node: FormNode;
   as?: any;
   className?: string;
+  /** Show the caption's image / audio / video under the text (off where only text fits). */
+  media?: boolean;
 }) {
+  const resolve = useMedia();
+  const attached = media ? (
+    <CaptionMedia
+      image={node.caption_image}
+      audio={node.caption_audio}
+      video={node.caption_video}
+      alt={node.caption || ''}
+    />
+  ) : null;
   if (node.caption_markdown) {
     return (
-      <Tag
-        className={className}
-        dangerouslySetInnerHTML={{
-          __html: markdownToHtml(node.caption_markdown),
-        }}
-      />
+      <>
+        <Tag
+          className={className}
+          dangerouslySetInnerHTML={{
+            __html: markdownToHtml(node.caption_markdown, resolve),
+          }}
+        />
+        {attached}
+      </>
     );
   }
   return (
-    <Tag className={`${className} whitespace-pre-line`}>
-      {node.caption || ''}
-    </Tag>
+    <>
+      <Tag className={`${className} whitespace-pre-line`}>
+        {node.caption || ''}
+      </Tag>
+      {attached}
+    </>
   );
 }
 
-function Help({ text }: { text?: string | null }) {
-  if (!text) return null;
+function Help({ q }: { q: FormNode }) {
+  const resolve = useMedia();
+  const hasMedia = [q.help_image, q.help_audio, q.help_video].some((p) =>
+    resolve(p),
+  );
+  if (!q.help && !hasMedia) return null;
   return (
     <details className="mt-1 text-sm text-slate-600">
       <summary className="inline-flex min-h-11 cursor-pointer items-center gap-1 font-medium text-indigo-800">
         <i className="fa-solid fa-circle-question" aria-hidden="true" /> Help
       </summary>
-      <p className="whitespace-pre-line pb-1">{text}</p>
+      {q.help && <p className="whitespace-pre-line pb-1">{q.help}</p>}
+      <CaptionMedia
+        image={q.help_image}
+        audio={q.help_audio}
+        video={q.help_video}
+        alt={q.help || ''}
+      />
     </details>
   );
 }
@@ -738,7 +767,7 @@ export const QuestionView = memo(function QuestionView({
         data-ix={q.ix}
       >
         <Caption node={q} as="div" />
-        <Help text={q.help} />
+        <Help q={q} />
       </div>
     );
   }
@@ -793,7 +822,7 @@ export const QuestionView = memo(function QuestionView({
         htmlFor={labelFor}
         className="mb-2 block text-base font-semibold leading-snug text-slate-900"
       >
-        <Caption node={q} />
+        <Caption node={q} media={false} />
         {isRequired(q) && (
           <span className="ml-1 text-red-700" aria-hidden="true">
             *
@@ -801,6 +830,13 @@ export const QuestionView = memo(function QuestionView({
         )}
         {isRequired(q) && <span className="sr-only"> (required)</span>}
       </LabelTag>
+      {/* Outside the label, so tapping a picture or the audio controls doesn't focus the input. */}
+      <CaptionMedia
+        image={q.caption_image}
+        audio={q.caption_audio}
+        video={q.caption_video}
+        alt={q.caption || ''}
+      />
       {q.hint && (
         <p id={hintId} className="-mt-1 mb-2 text-sm text-slate-600">
           {q.hint}
@@ -820,7 +856,7 @@ export const QuestionView = memo(function QuestionView({
           {error}
         </p>
       )}
-      <Help text={q.help} />
+      <Help q={q} />
     </div>
   );
 }, sameQuestion);

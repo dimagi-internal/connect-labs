@@ -18,6 +18,8 @@ export interface Command {
   displayText: string;
   badgeText?: string | null;
   navigationState?: string | null;
+  imageUri?: string | null;
+  audioUri?: string | null;
 }
 
 export interface EntityList {

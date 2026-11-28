@@ -305,6 +305,7 @@ class FormEntryView(_SessionMixin, TemplateView):
                 "change_locale",
                 "submit",
                 "sync",
+                "media",
             )
         }
         api["progress"] = reverse("connect_web:api_progress", args=[uuid])

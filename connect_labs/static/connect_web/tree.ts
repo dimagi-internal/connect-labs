@@ -24,6 +24,12 @@ export interface FormNode {
   ix: string;
   caption?: string | null;
   caption_markdown?: string | null;
+  caption_image?: string | null;
+  caption_audio?: string | null;
+  caption_video?: string | null;
+  help_image?: string | null;
+  help_audio?: string | null;
+  help_video?: string | null;
   datatype?: string | null;
   control?: number | null;
   answer?: Answer;

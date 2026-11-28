@@ -33,6 +33,11 @@ urlpatterns = [
     ),
     # The form player's JSON API (api.py): a proxy to Formplayer, scoped on the server.
     path("api/opportunities/<str:opportunity_id>/progress/", _view(api.ProgressView), name="api_progress"),
+    path(
+        "api/opportunities/<str:opportunity_id>/<str:app_kind>/media/",
+        _view(api.MediaView),
+        name="api_media",
+    ),
     *[
         path(f"api/opportunities/<str:opportunity_id>/<str:app_kind>/{route}/", _view(view), name=f"api_{name}")
         for route, view, name in (

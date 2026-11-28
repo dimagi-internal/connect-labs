@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 
+import { MediaImage, useMedia } from './media';
 import { visibleColumns } from './state';
 import type { Command, EntityList, Notice } from './state';
 
@@ -26,6 +27,7 @@ export function MenuScreen({
   onSelect: (index: number) => void;
   busy: boolean;
 }) {
+  const resolve = useMedia();
   if (!commands.length)
     return (
       <p className="rounded-xl bg-white p-4 text-sm text-slate-500 shadow-sm">
@@ -42,14 +44,23 @@ export function MenuScreen({
             onClick={() => onSelect(c.index)}
             className="flex min-h-14 w-full items-center gap-3 rounded-xl bg-white px-4 py-3 text-left shadow-sm hover:bg-indigo-50 focus:outline-none focus:ring-2 focus:ring-indigo-600 disabled:opacity-60"
           >
-            <span
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-indigo-800"
-              aria-hidden="true"
-            >
-              <i
-                className={`fa-solid ${c.navigationState === 'JUMP' ? 'fa-file-pen' : 'fa-folder'}`}
-              />
-            </span>
+            {resolve(c.imageUri) ? (
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-50">
+                <MediaImage
+                  path={c.imageUri}
+                  className="h-12 w-12 object-contain"
+                />
+              </span>
+            ) : (
+              <span
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-indigo-800"
+                aria-hidden="true"
+              >
+                <i
+                  className={`fa-solid ${c.navigationState === 'JUMP' ? 'fa-file-pen' : 'fa-folder'}`}
+                />
+              </span>
+            )}
             <span className="min-w-0 flex-1 text-base font-medium leading-snug">
               {c.displayText}
             </span>
