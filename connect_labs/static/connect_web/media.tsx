@@ -1,0 +1,112 @@
+/**
+ * The app's multimedia in the player: question images, audio and video, and menu icons.
+ *
+ * Formplayer names media by the app's own `jr://file/...` paths (`caption_image`, `caption_audio`,
+ * `caption_video`, `help_*` on a question; `imageUri` on a menu command; `![..](jr://...)` in
+ * markdown). The player turns a path into labs' media URL for this opportunity and app
+ * (`connect_web/api.py` `MediaView`), which reads the file from the build the worker runs. Any
+ * other kind of URL is not shown: the player never loads a file from a third party.
+ */
+
+import React, { createContext, useContext, useState } from 'react';
+
+/** `jr://file/...` → labs' URL for it, or null (not an app media path, or no media endpoint). */
+export type MediaResolver = (path: string | null | undefined) => string | null;
+
+export function mediaResolver(
+  endpoint: string | null | undefined,
+): MediaResolver {
+  return (path) => {
+    if (!endpoint || typeof path !== 'string') return null;
+    const p = path.trim();
+    if (!/^jr:\/\/file\/[^\s?#]/.test(p) || p.length > 510) return null;
+    const sep = endpoint.includes('?') ? '&' : '?';
+    return `${endpoint}${sep}path=${encodeURIComponent(p)}`;
+  };
+}
+
+export const MediaContext = createContext<MediaResolver>(() => null);
+
+export function useMedia(): MediaResolver {
+  return useContext(MediaContext);
+}
+
+/** An image from the app; hidden (with a short note) if it can't be loaded. */
+export function MediaImage({
+  path,
+  alt = '',
+  className = 'mt-2 block h-auto max-h-96 w-auto max-w-full rounded-lg',
+}: {
+  path?: string | null;
+  alt?: string;
+  className?: string;
+}) {
+  const resolve = useMedia();
+  const [failed, setFailed] = useState(false);
+  const src = resolve(path);
+  if (!src) return null;
+  if (failed)
+    return (
+      <span className="mt-2 block text-xs text-slate-500">
+        <i className="fa-solid fa-image mr-1" aria-hidden="true" />
+        The picture couldn't be loaded.
+      </span>
+    );
+  return (
+    <img
+      src={src}
+      alt={alt}
+      loading="lazy"
+      decoding="async"
+      className={className}
+      onError={() => setFailed(true)}
+      data-media="image"
+    />
+  );
+}
+
+/** The image, audio and video attached to a caption (or to its help text). */
+export function CaptionMedia({
+  image,
+  audio,
+  video,
+  alt,
+}: {
+  image?: string | null;
+  audio?: string | null;
+  video?: string | null;
+  alt?: string;
+}) {
+  const resolve = useMedia();
+  const audioSrc = resolve(audio);
+  const videoSrc = resolve(video);
+  if (!resolve(image) && !audioSrc && !videoSrc) return null;
+  return (
+    <span className="block">
+      <MediaImage path={image} alt={alt} />
+      {audioSrc && (
+        <audio
+          controls
+          preload="none"
+          src={audioSrc}
+          className="mt-2 block w-full"
+          data-media="audio"
+        >
+          <a href={audioSrc}>Play the audio</a>
+        </audio>
+      )}
+      {videoSrc && (
+        <video
+          controls
+          playsInline
+          preload="metadata"
+          src={videoSrc}
+          className="mt-2 block max-h-96 w-full rounded-lg bg-black"
+          data-media="video"
+        >
+          <a href={videoSrc}>Play the video</a>
+        </video>
+      )}
+    </span>
+  );
+}

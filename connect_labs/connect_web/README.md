@@ -168,6 +168,7 @@ guard reads learn progress fresh. Learn and delivery progress are read concurren
 | `CONNECT_PRODUCTION_URL`            | `https://connect.dimagi.com`                      | Shared with the rest of labs                                  |
 | `LABS_FIELD_ENCRYPTION_KEYS`        | —                                                 | Encrypts the pool's secrets and every token at rest           |
 | `CONNECT_WEB_MEDIA_MAX_BYTES`       | 4 MB − 1 KB                                       | Largest photo; never above Formplayer's own limit             |
+| `CONNECT_WEB_MEDIA_PROXY_MAX_BYTES` | 16 MB                                             | Largest app media file (image, audio, video) labs relays      |
 
 An empty client id fails loudly (`NotConfigured`) before anything is sent — in particular before
 a recovery that would rotate the worker's password.
@@ -257,17 +258,18 @@ sha256hex(hq token) + "\n" + <the X-Labs-HQ-Host value, or ""> + "\n" + <the sig
 
 ### The API (`api.py`; all JSON; POST + CSRF except progress)
 
-| Route (`/connect-web/api/opportunities/<opp>/…`)                                          | Formplayer endpoint                                            |
-| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `<kind>/navigate/` `{selections[], offset?, search_text?, cases_per_page?}`               | `navigate_menu_start` (no selections) / `navigate_menu`        |
-| `<kind>/details/` `{selections[]}` (ending in the case id)                                | `get_details` (response key `details`)                         |
-| `<kind>/answer/` `{session_id, ix, answer}`                                               | `answer`                                                       |
-| `<kind>/answer-media/` multipart `session_id, ix, file` (JPEG/PNG by magic bytes, ≤ 4 MB) | `answer_media`                                                 |
-| `<kind>/new-repeat/`, `<kind>/delete-repeat/` `{session_id, ix}`                          | `new-repeat`, `delete-repeat`                                  |
-| `<kind>/change-locale/` `{session_id, locale}`                                            | `change_locale`                                                |
-| `<kind>/submit/` `{session_id, answers{ix: answer}, meta_location?}`                      | `submit-all` (`prevalidated: true`)                            |
-| `<kind>/sync/`                                                                            | `sync-db`                                                      |
-| `progress/?kind=learn\|deliver` (GET)                                                     | — (Connect progress of that kind, fresh: the post-submit poll) |
+| Route (`/connect-web/api/opportunities/<opp>/…`)                                          | Formplayer endpoint                                                                  |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `<kind>/navigate/` `{selections[], offset?, search_text?, cases_per_page?}`               | `navigate_menu_start` (no selections) / `navigate_menu`                              |
+| `<kind>/details/` `{selections[]}` (ending in the case id)                                | `get_details` (response key `details`)                                               |
+| `<kind>/answer/` `{session_id, ix, answer}`                                               | `answer`                                                                             |
+| `<kind>/answer-media/` multipart `session_id, ix, file` (JPEG/PNG by magic bytes, ≤ 4 MB) | `answer_media`                                                                       |
+| `<kind>/new-repeat/`, `<kind>/delete-repeat/` `{session_id, ix}`                          | `new-repeat`, `delete-repeat`                                                        |
+| `<kind>/change-locale/` `{session_id, locale}`                                            | `change_locale`                                                                      |
+| `<kind>/submit/` `{session_id, answers{ix: answer}, meta_location?}`                      | `submit-all` (`prevalidated: true`)                                                  |
+| `<kind>/sync/`                                                                            | `sync-db`                                                                            |
+| `progress/?kind=learn\|deliver` (GET)                                                     | — (Connect progress of that kind, fresh: the post-submit poll)                       |
+| `<kind>/media/?path=jr://file/...` (GET)                                                  | — (the app's media file, from HQ: see [Media](#media-images-audio-video-menu-icons)) |
 
 Scoping: the opportunity must be in the worker's own list; domain, HQ username, build id and token
 come from `formplayer.target_for` (cached 10 minutes in the worker's namespace; the form page fills
@@ -308,6 +310,33 @@ menu path items, answer shapes and sizes, `meta_location` ranges, time zone. Err
   player saw before submitting, reloading once Connect shows the form.
 - States: loading skeletons, retry on network errors, engine not configured (server-rendered and
   from the API), session expired ("Start the form again"), offline banner, leave-form confirm.
+
+### Media (images, audio, video, menu icons)
+
+Formplayer reports an app's media as the form's own `jr://file/...` paths: `caption_image`,
+`caption_audio`, `caption_video` and `help_*` on a question (`PromptToJson`), `imageUri` /
+`audioUri` on a menu command, and `![alt](jr://file/...)` inside `caption_markdown`. HQ Web Apps
+maps a path through the app document's `multimedia_map` to `/hq/multimedia/file/<type>/<id>/<name>`
+(`cloudcare/js/formplayer/app.js`, `resourceMap`); labs has no HQ web session, so `media.py` reads
+the same map from the build the worker runs:
+
+- `GET <hq>/a/<domain>/apps/download/<build_id>/media_suite.xml` (no auth, like the media profile):
+  each resource's local location (`./commcare/image/x.png` = `jr://file/commcare/image/x.png`) and
+  remote one. Only a remote location on the same HQ server under `/hq/multimedia/file/` is kept.
+  Cached a day per (HQ, domain, build) in the shared cache — a build never changes.
+- `GET <hq>/hq/multimedia/file/<type>/<id>/<name>`: public on HQ, immutable (the id names one file).
+
+The player asks `GET /connect-web/api/opportunities/<opp>/<kind>/media/?path=jr://file/...`
+(`api.MediaView`): scoped like every API call (the worker's opportunity; deliver needs a claim),
+the type chosen by labs from the extension and HQ media type (images, audio, video; anything else
+is a 404), at most `CONNECT_WEB_MEDIA_PROXY_MAX_BYTES` (16 MB; 413 past it), `nosniff` and a
+sandboxing CSP (an SVG can't run as a page on labs' origin), `Cache-Control: private, max-age=86400`
+and the multimedia id as ETag (a revalidation is a 304 with no HQ call), single `Range` requests
+(Safari plays video only with them). No credential is involved anywhere. The player shows images
+under the caption (outside the label), `<audio>` / `<video>` controls, help media inside "Help",
+menu icons in place of the folder icon, and markdown images only for `jr://file` paths (an
+`http(s)` image becomes a link; nothing is loaded from a third party). Not yet: case-list image
+columns, and media on select choices (Formplayer sends choices as text only).
 
 ### Restore freshness
 

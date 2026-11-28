@@ -21,6 +21,7 @@ import React, {
 import { ApiError, EngineClient, opportunityUrl, preparePhoto } from './api';
 import type { PlayerConfig } from './api';
 import { storeBaseline } from './progress';
+import { MediaContext, mediaResolver } from './media';
 import { BusyContext, Caption, NodeView, RepeatView } from './Questions';
 import type { QuestionHandlers } from './Questions';
 import {
@@ -100,7 +101,20 @@ function errorScreen(e: unknown): Screen {
   };
 }
 
-export function Player({
+/** The player, with the app's media (images, audio, video) resolved through labs (`media.tsx`). */
+export function Player(props: { config: PlayerConfig; client?: EngineClient }) {
+  const media = useMemo(
+    () => mediaResolver(props.config.api?.media),
+    [props.config],
+  );
+  return (
+    <MediaContext.Provider value={media}>
+      <PlayerScreens {...props} />
+    </MediaContext.Provider>
+  );
+}
+
+function PlayerScreens({
   config,
   client: injected,
 }: {

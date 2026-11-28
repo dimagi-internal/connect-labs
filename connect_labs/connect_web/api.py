@@ -21,14 +21,15 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 
 from django.core.exceptions import PermissionDenied
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.middleware.csrf import CsrfViewMiddleware
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 
-from . import engine, formplayer, service
+from . import engine, formplayer, media, service
 from .access import can_use
 from .errors import (
     ENGINE_AUTH_FAILED,
@@ -347,3 +348,51 @@ class SubmitView(_EngineView):
 class SyncView(_EngineView):
     def act(self, fp, data):
         return formplayer.sync(fp, self.worker_session)
+
+
+class MediaView(_JSONView):
+    """One of the app's media files (``?path=jr://file/...``), from the build the worker runs (`media`).
+
+    The file comes from HQ's public multimedia store, so no credential is involved; labs relays it
+    so the player stays same-origin and the type and size are labs' choice. The type comes from the
+    file's extension and HQ media type; ``nosniff`` and a sandboxing CSP keep an SVG or a mislabelled
+    file from ever running as a page on labs' origin. The browser keeps it a day, then revalidates on
+    the ETag (the HQ multimedia id, which names one immutable file) — a 304 costs no HQ call.
+    """
+
+    http_method_names = ["get", "head"]
+
+    def get(self, request, opportunity_id, app_kind):
+        if app_kind not in service.APP_KINDS:
+            return error_response("NOT_FOUND", "Unknown app.", 404)
+        jr_path = media.clean_jr_path(request.GET.get("path"))
+        target = formplayer.target_for(self.worker_session, opportunity_id, app_kind)
+        found = media.lookup(target, jr_path)
+        if found is None:
+            return error_response("NOT_FOUND", "This app has no such media file.", 404)
+        headers = {
+            "Cache-Control": f"private, max-age={media.BROWSER_MAX_AGE}",
+            "ETag": found.etag,
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+            "Accept-Ranges": "bytes",
+        }
+        if found.etag in [t.strip() for t in request.headers.get("if-none-match", "").split(",")]:
+            response = HttpResponse(status=304)
+            for name, value in headers.items():
+                response[name] = value
+            return response
+        try:
+            content = media.fetch(target.hq_base, found)
+        except media.MediaTooLarge:
+            return error_response("TOO_LARGE", "This media file is too large to show here.", 413)
+        status, body = 200, content
+        span = media.byte_range(request.headers.get("range"), len(content))
+        if span is not None:
+            status, body = 206, content[span[0] : span[1] + 1]
+            headers["Content-Range"] = f"bytes {span[0]}-{span[1]}/{len(content)}"
+        response = HttpResponse(body, status=status, content_type=found.content_type)
+        for name, value in headers.items():
+            response[name] = value
+        response["Content-Disposition"] = 'inline; filename="{}"'.format(re.sub(r"[^A-Za-z0-9._-]", "_", found.name))
+        return response

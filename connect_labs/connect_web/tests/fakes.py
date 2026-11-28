@@ -27,6 +27,43 @@ FORMPLAYER = fake_formplayer.FORMPLAYER
 #: The released build HQ's media profile names for each Connect cc_app_id.
 BUILD_IDS = {"learnapp123": "1f0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c", "deliverapp456": "0b5e4d2a9c7f4e1b8a3d6c5f2e1a9b8c"}
 
+#: HQ's public multimedia store: (media type, multimedia id, file name) -> bytes.
+MEDIA_FILES = {
+    ("CommCareImage", "7d14a64f451e74d2e41f2a367a5f27fd", "net_hung_up.png"): b"\x89PNG\r\n\x1a\nfake-png",
+    ("CommCareImage", "3ecdb1cf4cb6e9b4c6ad32aa41105cd8", "module_icon.png"): b"\x89PNG\r\n\x1a\nicon",
+    ("CommCareAudio", "aa0011223344556677889900aabbccdd", "welcome.mp3"): b"ID3" + b"a" * 97,
+    ("CommCareImage", "bb0011223344556677889900aabbccdd", "logo.svg"): b"<svg xmlns='http://www.w3.org/2000/svg'/>",
+}
+
+
+EVIL_FILE = "https://evil.example/hq/multimedia/file/CommCareImage/cc0011223344556677889900aabbccdd/elsewhere.png"
+
+
+def media_suite(host: str = HQ) -> str:
+    """A build's ``media_suite.xml`` as HQ writes it (shape from a real eu.commcarehq.org build)."""
+    rows = []
+    for (media_type, doc_id, name), folder in zip(
+        MEDIA_FILES, ["commcare/image/data/question1", "commcare/image", "commcare/audio", "commcare/image"]
+    ):
+        rows.append(f"""  <media path="../../{folder}">
+    <resource descriptor="File: {name}" lazy="false" id="media-{doc_id}-{name}" version="3">
+      <location authority="local">./{folder}/{name}</location>
+      <location authority="remote">{host}/hq/multimedia/file/{media_type}/{doc_id}/{name}</location>
+    </resource>
+  </media>""")
+    # A remote location on another server is never followed.
+    rows.append(f"""  <media path="../../commcare/image">
+    <resource descriptor="Image File: elsewhere.png" lazy="false" id="media-x" version="1">
+      <location authority="local">./commcare/image/elsewhere.png</location>
+      <location authority="remote">{EVIL_FILE}</location>
+    </resource>
+  </media>""")
+    return (
+        "<?xml version='1.0' encoding='UTF-8'?>\n<suite version=\"9\" descriptor=\"Media Suite File\">\n"
+        + "\n".join(rows)
+        + "\n</suite>\n"
+    )
+
 
 def opportunity(**overrides) -> dict:
     opp = {
@@ -148,6 +185,8 @@ class FakeServers:
         self.formplayer = fake_formplayer.FakeFormplayer()
         self.profile_status = 200
         self.profiles_served = 0
+        self.media_suites_served = 0
+        self.media_files_served = 0
 
     # -- plumbing ---------------------------------------------------------------------------
     def transport(self) -> httpx.MockTransport:
@@ -288,4 +327,22 @@ class FakeServers:
             profile = profile.replace("nets-deliver", domain).replace("deliverapp456", app_id)
             profile = profile.replace(BUILD_IDS["deliverapp456"], BUILD_IDS[app_id])
             return httpx.Response(200, content=profile.encode(), headers={"Content-Type": "application/xml"})
+        if (
+            len(parts) == 6
+            and parts[0] == "a"
+            and parts[2:4] == ["apps", "download"]
+            and parts[5] == "media_suite.xml"
+        ):
+            if request.method != "GET" or parts[4] not in BUILD_IDS.values():
+                return httpx.Response(404, text="Not found")
+            self.media_suites_served += 1
+            return httpx.Response(200, content=media_suite().encode(), headers={"Content-Type": "application/xml"})
+        if len(parts) == 6 and parts[:3] == ["hq", "multimedia", "file"]:
+            # Public on HQ: no credential may be sent.
+            assert "authorization" not in request.headers
+            content = MEDIA_FILES.get(tuple(parts[3:6]))
+            if content is None:
+                return httpx.Response(404)
+            self.media_files_served += 1
+            return httpx.Response(200, content=content, headers={"Content-Type": "application/octet-stream"})
         return httpx.Response(404)
