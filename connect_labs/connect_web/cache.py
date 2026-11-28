@@ -23,6 +23,10 @@ key                         TTL      dropped by
                                      cache while it is set (Connect hears about the form late)
 ``synced:<domain>``         1 day    when labs last asked Formplayer to sync (restore) the
                                      worker in that domain — see `formplayer.ensure_fresh`
+``warm:<host>:<domain>:<b>`` 1 day   shared: labs queued Formplayer's install of that build
+                                     (`formplayer.schedule_warm`); dropped if the queueing failed
+``apps``                    14 days  shared: the learn/deliver apps of the active opportunities
+                                     workers' lists showed (`record_apps`), for the warm beat
 =========================== ======== ===========================================================
 
 **Per request**, values are also memoised on the `WorkerSession` object a view loaded, so one
@@ -59,6 +63,10 @@ BUILD_TTL = 5 * 60
 NO_BUILD_TTL = 30
 AWAITING_TTL = 5 * 60
 SYNCED_TTL = 24 * 3600
+WARM_TTL = 24 * 3600
+APPS_TTL = 14 * 24 * 3600
+#: The most apps `record_apps` keeps (the least recently seen go first).
+MAX_APPS = 200
 #: The generation counter lives a long time; if it is ever evicted it restarts at "now".
 GEN_TTL = 7 * 24 * 3600
 
@@ -349,3 +357,59 @@ def set_no_build(host: str, domain: str, cc_app_id: str) -> None:
 
 def forget_build(host: str, domain: str, cc_app_id: str) -> None:
     _delete(_build_key(host, domain, cc_app_id))
+
+
+# -- builds labs asked Formplayer to warm, and the apps workers can see: shared ------------------
+
+
+def _warm_key(host: str, domain: str, build_id: str) -> str:
+    return f"{PREFIX}:warm:{host}:{domain}:{build_id}"
+
+
+def claim_warm(host: str, domain: str, build_id: str) -> bool:
+    """True if this caller should queue the build's warm (nobody did within `WARM_TTL`).
+
+    A cache outage answers True: warming twice is harmless, never warming is the cost to avoid.
+    """
+    return add(_warm_key(host, domain, build_id), 1, WARM_TTL) is not False
+
+
+def unclaim_warm(host: str, domain: str, build_id: str) -> None:
+    _delete(_warm_key(host, domain, build_id))
+
+
+_APPS_KEY = f"{PREFIX}:apps"
+
+
+def record_apps(apps: list[tuple[str, str, str]]) -> None:
+    """Remember ``(hq_base, domain, cc_app_id)`` triples a worker's opportunity list just showed.
+
+    One shared dict ``{"<hq_base>|<domain>|<cc_app_id>": last seen}``, at most `MAX_APPS` entries,
+    each kept `APPS_TTL`. Read-modify-write without a lock: two writers racing can drop one
+    entry, which the next list fetch puts back. Best effort, like the rest of this module.
+    """
+    if not apps:
+        return
+    current = _get(_APPS_KEY)
+    seen = dict(current) if isinstance(current, dict) else {}
+    now = time.time()
+    for hq_base, domain, cc_app_id in apps:
+        if hq_base and domain and cc_app_id:
+            seen[f"{hq_base}|{domain}|{cc_app_id}"] = now
+    fresh = {k: v for k, v in seen.items() if isinstance(v, int | float) and now - v < APPS_TTL}
+    kept = dict(sorted(fresh.items(), key=lambda kv: kv[1], reverse=True)[:MAX_APPS])
+    _set(_APPS_KEY, kept, APPS_TTL)
+
+
+def seen_apps() -> list[tuple[str, str, str]]:
+    """The apps `record_apps` kept, most recently seen first: ``[(hq_base, domain, cc_app_id)]``."""
+    current = _get(_APPS_KEY)
+    if not isinstance(current, dict):
+        return []
+    now = time.time()
+    out = []
+    for k, seen_at in sorted(current.items(), key=lambda kv: kv[1], reverse=True):
+        parts = k.split("|")
+        if len(parts) == 3 and isinstance(seen_at, int | float) and now - seen_at < APPS_TTL:
+            out.append((parts[0], parts[1], parts[2]))
+    return out

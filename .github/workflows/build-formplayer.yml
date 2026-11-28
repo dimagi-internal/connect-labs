@@ -42,8 +42,9 @@ env:
 jobs:
   # Formplayer's own tests for what the patches change: labs auth (v1 and v2 signing), HQ host
   # routing, restore/submission over a bearer token, GPS, the Sentry scrubber, the per-HQ-server
-  # sandbox key and the runtime defaults. Upstream's full suite (`build.sh --tests`, ~490 tests) is
-  # the bump procedure in formplayer/README.md; this is the fast set every PR runs.
+  # sandbox key, the runtime defaults, and the shared build cache and its warm_app endpoint.
+  # Upstream's full suite (`build.sh --tests`, ~510 tests) is the bump procedure in
+  # formplayer/README.md; this is the fast set every PR runs.
   test:
     name: Formplayer labs tests
     runs-on: ubuntu-latest
@@ -91,7 +92,8 @@ jobs:
           formplayer/build.sh --no-docker \
             --test '*LabsAuthFilterTest' --test '*LabsAuthTests' --test '*LabsHqHostInterceptorTest' \
             --test '*RestoreFactoryTest' --test '*SubmitTests' --test '*MetaLocationUtilsTest' \
-            --test '*LabsSentryConfigTest' --test '*LabsSandboxKeyTest' --test '*LabsRuntimeConfigTest'
+            --test '*LabsSentryConfigTest' --test '*LabsSandboxKeyTest' --test '*LabsRuntimeConfigTest' \
+            --test '*LabsBuildCacheTest' --test '*LabsTemplateKeyTest' --test '*LabsWarmAppTests*'
 
       - name: Summarize test results
         if: always()

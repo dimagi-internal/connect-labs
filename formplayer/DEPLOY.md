@@ -228,6 +228,52 @@ repeat step b with `ImageTag="$TAG" LabsAllowV1=false` (README.md § Signing v2 
 (`git show <previous main>:infra/labs-formplayer.yml > /tmp/fp-prev.yml`, deploy that file): the
 EFS volume was never deleted, so the old task definition works unchanged.
 
+## 10. The shared build cache (write, once: patches `0010`–`0011`)
+
+An image-only stack update: no parameter but `ImageTag` changes, and the cache is on by default
+(`LABS_BUILD_CACHE`, `formplayer/README.md` § The shared build cache). Labs needs nothing first:
+it already tolerates a Formplayer without `warm_app` (that answers 401, and labs logs
+`HTTP 401 (this Formplayer has no warm_app)` and carries on), so labs and Formplayer deploy in
+either order.
+
+```bash
+TAG=$(formplayer/build.sh --print-tag)                         # on main
+aws ecr describe-images --profile labs-read --region us-east-1 --repository-name labs-jj-formplayer \
+  --image-ids imageTag="$TAG" --query 'imageDetails[0].imagePushedAt'
+# then step 9b with ImageTag="$TAG" (keep LabsAllowV1 as it is), and wait for services-stable
+```
+
+Verify (read):
+
+```bash
+# 1. pre-warm one build from the web tier (run-labs-command.yml): expect "ok built <ms>", then "ok exists"
+manage.py connect_web_warm_apps --domain <domain> --app-id <cc_app_id>
+# 2. a worker who never opened that build on this task opens it: the line says
+#    "installed":false,"template_hit":true, and ms is about the restore alone (restored:true)
+aws logs tail /ecs/labs-jj-formplayer --profile labs-read --since 30m --filter-pattern '"template_hit"'
+# 3. the templates and the nightly cleanup
+aws logs tail /ecs/labs-jj-formplayer --profile labs-read --since 1d --filter-pattern '"labs.buildcache"'
+```
+
+Logs Insights, first opens by kind:
+
+```
+filter @message like /labs_request/ and @message like /navigate_menu_start/
+| parse @message '"ms":*,' as ms
+| parse @message '"installed":*,"restored":*,"template_hit":*,' as inst, rest, hit
+| stats count(), pct(ms, 50), pct(ms, 90) by inst, rest, hit
+```
+
+Expected: `installed:true` (the first user of a build on a task, or the warm itself) keeps
+today's cost, ~2.5 s of install (+ the restore); `template_hit:true` costs the copy (milliseconds)
+plus `app_init_ms`; with `restored:false` (a worker whose sandbox exists, on a new build) the
+request is warm-fast, as upstream no longer syncs and purges on every new build here.
+`app_init_ms` on every menu request is what a per-build in-memory platform cache could still save
+(not built: see `formplayer/README.md`).
+
+**Rollback:** step 5 with the previous tag. The templates (`dbs/@builds/`) are ignored by the old
+image and vanish with the task.
+
 ## Rollback
 
 | Situation                        | Do                                                                                                                                                                                                                                                                                                                             |

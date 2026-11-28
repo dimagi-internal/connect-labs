@@ -69,6 +69,15 @@ The infrastructure is `infra/labs-formplayer.yml`; the image build is
    same domain and username on www and eu never share cases or a sync token. Default-server and
    non-labs requests keep upstream's `dbs/<domain>/<user>`.
 
+10. **`0010` Shared build template**: in labs mode each (HQ server, domain, build id) is installed
+    once into `dbs/@builds/<host>/<domain>/<build_id>/` and every other user's app DB is a file
+    copy of it, under a per-build lock; a copy does not force the user's sync + case purge when
+    their sandbox exists. Nightly cleanup (each task, its own disk) drops idle templates,
+    superseded builds and idle user app DBs. `labs_request` gains `template_hit`,
+    `platform_cache_hit` (always false) and `app_init_ms`.
+11. **`0011` `POST /labs/warm_app`**: builds a template before the first user opens the build. A
+    labs _service_ request: v2 only, no username, `X-Labs-HQ-Token` optional.
+
 The API contract — endpoints, signing, which `app_id` to send (the released build id, not the master
 app id), submission results, the log line — is `docs/labs-mode.md` inside the patches; after a
 build it is at `formplayer/.build/src/docs/labs-mode.md`.
@@ -130,7 +139,7 @@ COMMCARE_HOST=http://localhost:8000 AUTH_KEY=secretkey REDIS_HOSTNAME=localhost 
 ```
 
 `AUTH_KEY=secretkey` is not optional: upstream's HMAC tests hard-code signatures made with it.
-At `c083486c` + `0001`–`0009`, all 491 pass (Postgres 16 locally). The PR check
+At `c083486c` + `0001`–`0011`, all 514 pass (Postgres 16 locally). The PR check
 (`build-formplayer.yml`, job `test`) runs only the labs classes, against Postgres 18 and Redis,
 with `--test` (repeatable, a Gradle test filter):
 
@@ -224,23 +233,45 @@ for that); two steady-state tasks behind a DNS name would split a user's cache b
 restore far more often. Scaling out needs username-affinity routing in front first; a bigger task
 is the easy step before that (the heap follows the task's memory).
 
-## Roadmap: a shared build cache (next phase)
+## The shared build cache (patches `0010`–`0011`)
 
-Most of a cold request is not the user's data but the **app**: every user's first request on a
-task installs the CCZ into its own app DB and builds the same in-memory platform. The next phase
-shares that work across users:
+Most of a cold request was not the user's data but the **app**: every user's first request on a
+task installed the CCZ into its own app DB (~2.5 s in production, plus a forced sync and case purge).
 
-1. **Template app DB per (HQ host, domain, build).** Install each released build once into a
-   read-mostly template (the unmounted EFS volume, or S3, is the store); a user's app DB starts as
-   a local copy instead of a fresh install.
-2. **Pre-warm.** When Connect releases a build, install it before the first worker opens it.
-3. **Per-build in-memory platform cache.** Keep the parsed suite and form definitions per build
-   in the JVM, shared by every user of that build.
-4. **Sharded services.** With app state shared and user state a cache, run several tasks with
-   username-affinity routing (consistent hashing in the web tier) instead of one large task.
+**The invariant it relies on.** A user's app DB, `dbs/<domain>[@host]/<user>/<build_id>/application_V7.db`
+(`ApplicationDBPath`), holds only what the CCZ installs: the user appears in its path, nowhere in
+its content. The install (`InstallService.configureApplication`) builds a `FormplayerConfigEngine`
+whose every table (`GLOBAL_RESOURCE_TABLE`, profile, suites, forms, properties, locale text) comes
+from the storage factory it is given (`CommCareConfigEngine`'s constructor), and every Formplayer
+installer writes through the platform's storage manager (`installers/Formplayer*Installer`), so
+nothing per-user is written. Locale text is stored in the DB itself (`FormplayerLocaleInstaller`),
+so a copy needs no CCZ on disk. The user's cases, fixtures and sync token are in `user_V7.db`
+(`UserDBPath`). A build id names one immutable build on its HQ server: upstream already relies on
+that, never reinstalling an existing app DB. The `LabsBuildCacheTest` real-CCZ test installs into
+a template, copies it and checks it loads with the same profile, entries and forms as a direct
+install.
 
-Each step is a patch here plus a template change; the per-request timing line (`ms`,
-`installed`, `restored`) is how to measure it.
+**Restore.** Upstream syncs and purges a user on every new install (`MenuSession`). The restore
+does not depend on the app (`RestoreFactory.getUserRestoreUrl` carries no app id), so a template
+copy for a user whose sandbox already exists skips that, and the user syncs on Formplayer's usual
+schedule; a user with no sandbox is restored and purged exactly as before.
+
+**Pre-warm.** Labs queues `warm_app` (Celery) the first time it resolves a newly released build,
+and hourly for the apps of the active opportunities workers' lists showed
+(`connect_web/tasks.py`); `manage.py connect_web_warm_apps` does it by hand.
+
+**Not built: a per-build in-memory platform cache.** The loaded app (`FormplayerConfigEngine` and
+its `CommCarePlatform`) is not shareable: its storages hold the request's own `SQLiteDB` (one JDBC
+connection to that user's file, closed at the end of the request), and `initEnvironment()` fills
+the request thread's `Localizer` (thread-local in Formplayer), so a cached platform used on another
+thread would have no locale text and share a connection across threads. `app_init_ms` on the
+request line measures what such a cache could save (5–10 ms on the test apps locally) before
+anyone redesigns for it.
+
+**Next.** Sharded services: with app state shared and user state a cache, run several tasks with
+username-affinity routing (consistent hashing in the web tier). The template lock is in-JVM
+(one task owns its disk); a store shared between tasks (the unmounted EFS volume, or S3) needs a
+file lock instead.
 
 ## Rollout
 

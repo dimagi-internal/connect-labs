@@ -1,0 +1,1585 @@
+From c98a8cf3e38a9a5f2132a0558f2f61771eaad300 Mon Sep 17 00:00:00 2001
+From: Jonathan Jackson <70459+jjackson@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 19:46:58 +0000
+Subject: [PATCH 10/11] Labs mode: install each build once into a shared
+ template and copy it per user
+
+A build's app DB holds only what the CCZ installs (resource table, profile, suites, forms, locale
+text, properties); the user's data is in user_V7.db. So in labs mode the first user of a
+(HQ server, domain, build id) installs it into dbs/@builds/<host>/<domain>/<build_id>/ and every
+later user's app DB is a file copy of that template, under a per-build lock (single flight,
+fallback to the upstream install on timeout or any cache I/O failure).
+
+A copied build no longer forces a sync + case purge when the user's sandbox exists: the restore URL
+carries no app id, so the user syncs on the usual schedule. A user with no sandbox is restored and
+purged exactly as upstream.
+
+Nightly cleanup (each task, its own disk): templates idle 14 days, builds older than the newest 3
+of their app (with users' copies), and user app DBs idle 14 days; nothing used in the last day.
+
+labs_request gains template_hit, platform_cache_hit (always false: the loaded platform holds the
+request's SQLite connection and thread-local localizer, so it is not shared) and app_init_ms.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../beans/auth/HqUserDetailsBean.java         |   6 +
+ .../configuration/LabsBuildCacheConfig.java   |  72 +++
+ .../formplayer/services/InstallService.java   | 169 ++++++
+ .../formplayer/services/LabsBuildCache.java   | 536 ++++++++++++++++++
+ .../sqlitedb/LabsTemplateDBPath.java          |  30 +
+ .../formplayer/util/LabsRequestStats.java     |  31 +-
+ .../formplayer/util/RequestUtils.java         |  22 +-
+ .../web/client/LabsHqHostInterceptor.java     |   2 +-
+ src/main/resources/application.properties     |   9 +
+ .../services/LabsBuildCacheTest.java          | 380 +++++++++++++
+ .../services/LabsTemplateKeyTest.java         | 100 ++++
+ 11 files changed, 1353 insertions(+), 4 deletions(-)
+ create mode 100644 src/main/java/org/commcare/formplayer/configuration/LabsBuildCacheConfig.java
+ create mode 100644 src/main/java/org/commcare/formplayer/services/LabsBuildCache.java
+ create mode 100644 src/main/java/org/commcare/formplayer/sqlitedb/LabsTemplateDBPath.java
+ create mode 100644 src/test/java/org/commcare/formplayer/services/LabsBuildCacheTest.java
+ create mode 100644 src/test/java/org/commcare/formplayer/services/LabsTemplateKeyTest.java
+
+diff --git a/src/main/java/org/commcare/formplayer/beans/auth/HqUserDetailsBean.java b/src/main/java/org/commcare/formplayer/beans/auth/HqUserDetailsBean.java
+index bf049d4d..479c3cf2 100644
+--- a/src/main/java/org/commcare/formplayer/beans/auth/HqUserDetailsBean.java
++++ b/src/main/java/org/commcare/formplayer/beans/auth/HqUserDetailsBean.java
+@@ -62,6 +62,12 @@ public class HqUserDetailsBean implements UserDetails {
+     @JsonIgnore
+     private String labsHqHost;
+ 
++    // Set only by LabsAuthFilter, on a signed labs service request (/labs/warm_app): it acts as
++    // no user and carries no token. LabsHqHostInterceptor routes its HQ calls (the CCZ download)
++    // to labsHqHost; it has no sandbox and is not a labs session.
++    @JsonIgnore
++    private boolean labsService;
++
+     @JsonIgnore
+     public boolean isLabsSession() {
+         return labsHqToken != null;
+diff --git a/src/main/java/org/commcare/formplayer/configuration/LabsBuildCacheConfig.java b/src/main/java/org/commcare/formplayer/configuration/LabsBuildCacheConfig.java
+new file mode 100644
+index 00000000..1bb07dbd
+--- /dev/null
++++ b/src/main/java/org/commcare/formplayer/configuration/LabsBuildCacheConfig.java
+@@ -0,0 +1,72 @@
++package org.commcare.formplayer.configuration;
++
++import org.apache.commons.logging.Log;
++import org.apache.commons.logging.LogFactory;
++import org.commcare.formplayer.services.LabsBuildCache;
++import org.commcare.formplayer.util.RequestUtils;
++import org.springframework.beans.factory.annotation.Value;
++import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
++import org.springframework.context.annotation.Bean;
++import org.springframework.context.annotation.Configuration;
++import org.springframework.scheduling.annotation.Scheduled;
++
++import java.io.File;
++import java.nio.file.Paths;
++import java.time.Clock;
++import java.time.Duration;
++
++/**
++ * Labs mode's shared build cache ({@link LabsBuildCache}): on with labs mode unless
++ * {@code formplayer.labs.buildCache.enabled=false}. With labs mode off there is no bean, and
++ * {@code InstallService} installs per user exactly as upstream.
++ */
++@Configuration
++@ConditionalOnProperty(value = "formplayer.labs.enabled", havingValue = "true")
++public class LabsBuildCacheConfig {
++
++    @Bean
++    @ConditionalOnProperty(value = "formplayer.labs.buildCache.enabled", havingValue = "true",
++            matchIfMissing = true)
++    public LabsBuildCache labsBuildCache(
++            @Value("${sqlite.dataDir}") String dataDir,
++            @Value("${formplayer.labs.buildCache.keepBuilds:3}") int keepBuilds,
++            @Value("${formplayer.labs.buildCache.templateMaxIdleDays:14}") int templateMaxIdleDays,
++            @Value("${formplayer.labs.buildCache.userMaxIdleDays:14}") int userMaxIdleDays,
++            @Value("${formplayer.labs.buildCache.lockWaitMs:120000}") long lockWaitMs) {
++        return new LabsBuildCache(Paths.get(dataDir.replace("/", File.separator)), keepBuilds,
++                Duration.ofDays(templateMaxIdleDays), Duration.ofDays(userMaxIdleDays), Duration.ofDays(1),
++                lockWaitMs, Clock.systemUTC());
++    }
++
++    @Bean
++    @ConditionalOnProperty(value = "formplayer.labs.buildCache.enabled", havingValue = "true",
++            matchIfMissing = true)
++    public Janitor labsBuildCacheJanitor(LabsBuildCache cache, @Value("${commcarehq.host}") String commcareHost) {
++        return new Janitor(cache, RequestUtils.hqHostSlug(commcareHost));
++    }
++
++    /**
++     * Runs {@link LabsBuildCache#cleanup} on the nightly purge's schedule
++     * ({@code commcare.formplayer.scheduledTasks.purge.cron}). Not inside {@code ScheduledTasks.purge}:
++     * that holds a cluster-wide ShedLock (one node runs it), and this cache is the task's own local
++     * disk, which every task must clean for itself.
++     */
++    public static class Janitor {
++        private final Log log = LogFactory.getLog("labs.buildcache");
++        private final LabsBuildCache cache;
++        private final String defaultHostSlug;
++
++        Janitor(LabsBuildCache cache, String defaultHostSlug) {
++            this.cache = cache;
++            this.defaultHostSlug = defaultHostSlug;
++        }
++
++        @Scheduled(cron = "${commcare.formplayer.scheduledTasks.purge.cron:0 0 0 * * *}")
++        public void cleanup() {
++            long start = System.currentTimeMillis();
++            LabsBuildCache.CleanupStats stats = cache.cleanup(defaultHostSlug);
++            log.info(String.format("Labs build cache cleanup: deleted %d template(s) and %d user app DB(s) in %d ms",
++                    stats.templates(), stats.userAppDbs(), System.currentTimeMillis() - start));
++        }
++    }
++}
+diff --git a/src/main/java/org/commcare/formplayer/services/InstallService.java b/src/main/java/org/commcare/formplayer/services/InstallService.java
+index d15a9d93..1704b066 100644
+--- a/src/main/java/org/commcare/formplayer/services/InstallService.java
++++ b/src/main/java/org/commcare/formplayer/services/InstallService.java
+@@ -5,12 +5,20 @@ import org.commcare.formplayer.exceptions.UnresolvedResourceRuntimeException;
+ import org.commcare.formplayer.installers.FormplayerInstallerFactory;
+ 
+ import datadog.trace.api.Trace;
++import okhttp3.HttpUrl;
+ import org.apache.commons.logging.Log;
+ import org.apache.commons.logging.LogFactory;
++import org.commcare.formplayer.sandbox.SqlStorage;
++import org.commcare.formplayer.sqlitedb.UserDB;
++import org.commcare.formplayer.util.LabsRequestStats;
++import org.commcare.formplayer.util.RequestUtils;
++import org.commcare.formplayer.util.SessionUtils;
+ import org.commcare.modern.reference.ArchiveFileRoot;
+ import org.commcare.modern.util.Pair;
+ import org.commcare.resources.model.UnresolvedResourceException;
++import org.commcare.suite.model.Profile;
+ import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.beans.factory.annotation.Value;
+ import org.springframework.context.annotation.Scope;
+ import org.springframework.context.annotation.ScopedProxyMode;
+ import org.springframework.stereotype.Service;
+@@ -20,10 +28,24 @@ import org.commcare.formplayer.util.Constants;
+ import org.commcare.formplayer.util.SimpleTimer;
+ import org.springframework.web.client.RestTemplate;
+ 
++import java.nio.file.Paths;
++
+ /**
+  * The InstallService handles configuring the application,
+  * either from a .ccz or .ccpr reference or existing dbs.
+  * This can involve app download, install, and initialization of resources.
++ *
++ * <p>Labs mode adds a shared build cache ({@link LabsBuildCache}): a labs request whose user has
++ * no app DB for the build gets a copy of the build's template instead of an install of its own.
++ *
++ * <p>The app loaded into memory (the {@link FormplayerConfigEngine} and its platform) is NOT
++ * cached across requests, in labs mode or not, because it is not shareable: its storages hold
++ * this request's {@code SQLiteDB} (one JDBC connection, to this user's app DB file, closed when
++ * the request ends - {@code FormplayerStorageFactory.preDestroy}), and {@code initEnvironment()}
++ * fills this thread's {@code Localizer} ({@code LocalizerManager} is thread-local in formplayer),
++ * so another request on another thread would get a platform whose locale text is missing and whose
++ * database connection another thread is using. {@code app_init_ms} on the labs request line
++ * measures what such a cache could save.
+  */
+ @Service
+ @Scope(value = "request", proxyMode = ScopedProxyMode.TARGET_CLASS)
+@@ -47,6 +69,13 @@ public class InstallService {
+     @Autowired
+     private ResponseMetaDataTracker responseMetaDataTracker;
+ 
++    // Labs mode only (LabsBuildCacheConfig); null otherwise, and then nothing here changes.
++    @Autowired(required = false)
++    private LabsBuildCache labsBuildCache;
++
++    @Value("${commcarehq.host}")
++    private String commcareHost;
++
+     private final Log log = LogFactory.getLog(InstallService.class);
+ 
+     CategoryTimingHelper.RecordingTimer installTimer;
+@@ -64,10 +93,12 @@ public class InstallService {
+                 // If the SQLiteDB exists then this was not an update
+                 // Try reusing old install, fail quietly
+                 try {
++                    long initStart = System.nanoTime();
+                     FormplayerConfigEngine engine = new FormplayerConfigEngine(
+                             storageFactory, formplayerInstallerFactory, formplayerArchiveFileRoot, restTemplate
+                     );
+                     engine.initEnvironment();
++                    LabsRequestStats.recordAppInit((System.nanoTime() - initStart) / 1_000_000);
+                     return new Pair<>(engine, false);
+                 } catch (Exception e) {
+                     log.debug("An error occurred while trying to use the old DB file for app. Error details: Got exception "
+@@ -75,6 +106,11 @@ public class InstallService {
+                 }
+             }
+ 
++            Pair<FormplayerConfigEngine, Boolean> fromTemplate = configureFromTemplate(reference, preview, sqliteDB);
++            if (fromTemplate != null) {
++                return fromTemplate;
++            }
++
+             // Wipe out folder and attempt install
+             sqliteDB.closeConnection();
+             sqliteDB.deleteDatabaseFile();
+@@ -104,6 +140,139 @@ public class InstallService {
+         }
+     }
+ 
++    /**
++     * Labs mode: make this user's app DB (which does not exist) a copy of the build's template,
++     * installing the template if there is none, and load it.
++     *
++     * <p>The second value is whether MenuSession must sync the user before using the app (upstream
++     * does on every new install). It is true only when the user has no sandbox yet: a restore is
++     * the same whichever build of the app asks for it (the restore URL carries no app id,
++     * {@code RestoreFactory.getUserRestoreUrl}), so a user whose sandbox exists keeps it and syncs
++     * on formplayer's usual schedule ({@code RestoreFactory.getSandbox}) instead of a sync and case
++     * purge on every new build. A user with no sandbox is synced (and purged) exactly as upstream.
++     *
++     * @return null when the cache does not apply or could not be used (the caller installs as
++     *     upstream does)
++     */
++    private Pair<FormplayerConfigEngine, Boolean> configureFromTemplate(String reference, boolean preview,
++            SQLiteDB sqliteDB) throws Exception {
++        LabsBuildCache.Key key = templateKey(reference, preview, storageFactory.getDomain(), storageFactory.getAppId());
++        if (key == null) {
++            return null;
++        }
++        sqliteDB.closeConnection();
++        sqliteDB.deleteDatabaseFile(); // a half-written or unreadable app DB (the reuse above failed)
++        LabsBuildCache.Result result;
++        try {
++            result = labsBuildCache.copyInto(key, templateInstaller(reference),
++                    Paths.get(sqliteDB.getDatabaseFileForDebugPurposes()));
++        } catch (LabsBuildCache.CacheFailure e) {
++            log.warn("Build cache failed for " + key + "; installing for this user instead", e);
++            sqliteDB.deleteDatabaseFile();
++            return null;
++        }
++        if (result == null) {
++            return null;
++        }
++        FormplayerConfigEngine engine;
++        try {
++            long initStart = System.nanoTime();
++            engine = new FormplayerConfigEngine(
++                    storageFactory, formplayerInstallerFactory, formplayerArchiveFileRoot, restTemplate);
++            engine.initEnvironment();
++            LabsRequestStats.recordAppInit((System.nanoTime() - initStart) / 1_000_000);
++        } catch (Exception e) {
++            log.warn("The copy of build template " + key + " did not load; installing for this user instead", e);
++            sqliteDB.closeConnection();
++            sqliteDB.deleteDatabaseFile();
++            return null;
++        }
++        if (result.installed()) {
++            responseMetaDataTracker.setNewInstall(true);
++        } else {
++            LabsRequestStats.markTemplateHit();
++        }
++        boolean hasSandbox = new UserDB(storageFactory.getDomain(), storageFactory.getUsername(),
++                storageFactory.getAsUsername()).databaseFileExists();
++        return new Pair<>(engine, !hasSandbox);
++    }
++
++    /**
++     * Labs mode: install the build's template if there is none ({@code /labs/warm_app}). The CCZ
++     * comes from the request's HQ server ({@code X-Labs-HQ-Host}, as for any labs request).
++     *
++     * @return null if the build cache is off, or another install of the build did not finish
++     *     within the lock wait
++     * @throws IllegalArgumentException if the domain or build id is not a valid name
++     */
++    public LabsBuildCache.Result warmTemplate(String domain, String buildId) throws Exception {
++        if (labsBuildCache == null) {
++            return null;
++        }
++        String reference = SessionUtils.resolveInstallReference(buildId, commcareHost, domain);
++        LabsBuildCache.Key key = templateKey(reference, false, domain, buildId);
++        if (key == null) {
++            throw new IllegalArgumentException("domain and app_id must be plain names");
++        }
++        try {
++            return labsBuildCache.warm(key, templateInstaller(reference));
++        } catch (UnresolvedResourceException e) {
++            throw new UnresolvedResourceRuntimeException(e);
++        }
++    }
++
++    public boolean isBuildCacheEnabled() {
++        return labsBuildCache != null;
++    }
++
++    /**
++     * The template a reference installs, or null when the build cache does not apply: not labs
++     * mode or not a labs request, a preview (HQ's latest save, not a fixed build), or a reference
++     * that is not HQ's CCZ download for exactly this domain and build. A build id names one
++     * immutable build on its HQ server (upstream relies on the same: it never reinstalls an
++     * existing app DB), so the key is (HQ server, domain, build id).
++     */
++    LabsBuildCache.Key templateKey(String reference, boolean preview, String domain, String appId) {
++        if (labsBuildCache == null || preview || !RequestUtils.isLabsRequest()
++                || reference == null || !reference.startsWith("http")) {
++            return null;
++        }
++        HttpUrl url = HttpUrl.parse(reference);
++        if (url == null || appId == null || !appId.equals(url.queryParameter("app_id"))
++                || !url.encodedPath().equals("/a/" + domain + "/apps/api/download_ccz/")) {
++            return null;
++        }
++        String host = RequestUtils.getLabsHqHost();
++        return LabsBuildCache.Key.of(RequestUtils.hqHostSlug(host != null ? host : commcareHost), domain, appId);
++    }
++
++    private LabsBuildCache.TemplateInstaller templateInstaller(String reference) {
++        return templateInstaller(reference, formplayerInstallerFactory, formplayerArchiveFileRoot, restTemplate);
++    }
++
++    /**
++     * Installs the CCZ at {@code reference} into a template DB: the same install a user's gets
++     * (above), with storage on the template's DB instead of the user's. Nothing in it depends on
++     * the user: the engine's storages come from the factory given here, and every installer writes
++     * through the platform's storage manager, built from that factory.
++     */
++    static LabsBuildCache.TemplateInstaller templateInstaller(String reference,
++            FormplayerInstallerFactory formplayerInstallerFactory, ArchiveFileRoot formplayerArchiveFileRoot,
++            RestTemplate restTemplate) {
++        return db -> {
++            FormplayerConfigEngine engine = new FormplayerConfigEngine(
++                    (name, type) -> new SqlStorage(db, type, name),
++                    formplayerInstallerFactory, formplayerArchiveFileRoot, restTemplate);
++            engine.initFromArchive(reference, false);
++            engine.initEnvironment();
++            Profile profile = engine.getPlatform().getCurrentProfile();
++            if (profile == null) {
++                throw new IllegalStateException("The app installed with no profile");
++            }
++            return new LabsBuildCache.BuildInfo(profile.getUniqueId(), profile.getVersion());
++        };
++    }
++
+     public SimpleTimer getInstallTimer() {
+         return installTimer;
+     }
+diff --git a/src/main/java/org/commcare/formplayer/services/LabsBuildCache.java b/src/main/java/org/commcare/formplayer/services/LabsBuildCache.java
+new file mode 100644
+index 00000000..c611c41d
+--- /dev/null
++++ b/src/main/java/org/commcare/formplayer/services/LabsBuildCache.java
+@@ -0,0 +1,536 @@
++package org.commcare.formplayer.services;
++
++import org.apache.commons.logging.Log;
++import org.apache.commons.logging.LogFactory;
++import org.commcare.formplayer.sqlitedb.LabsTemplateDBPath;
++import org.commcare.formplayer.sqlitedb.SQLiteDB;
++import org.json.JSONObject;
++
++import java.io.IOException;
++import java.io.UncheckedIOException;
++import java.nio.charset.StandardCharsets;
++import java.nio.file.DirectoryStream;
++import java.nio.file.FileAlreadyExistsException;
++import java.nio.file.Files;
++import java.nio.file.Path;
++import java.nio.file.StandardCopyOption;
++import java.nio.file.attribute.FileTime;
++import java.time.Clock;
++import java.time.Duration;
++import java.time.Instant;
++import java.util.ArrayList;
++import java.util.Comparator;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.UUID;
++import java.util.concurrent.ConcurrentHashMap;
++import java.util.concurrent.TimeUnit;
++import java.util.concurrent.locks.ReentrantLock;
++import java.util.regex.Pattern;
++import java.util.stream.Stream;
++
++/**
++ * Labs mode: one installed copy of each app build, shared by every user of it.
++ *
++ * <p>Upstream installs a build separately for every user: the first request of a (user, build)
++ * downloads the CCZ and installs it into {@code dbs/<domain>/<user>/<build_id>/application_V7.db}
++ * (seconds of parsing and SQLite writes). That DB holds only the app - the resource table, profile,
++ * suites, form definitions, locale text and properties, all read from the CCZ - so it is the same
++ * file for every user of the build. The user's own data (cases, fixtures, the sync token) is in a
++ * different file, {@code dbs/<domain>/<user>/user_V7.db}. So the first user of a build installs it
++ * once into a <b>template</b>, {@code dbs/@builds/<hq host>/<domain>/<build_id>/}, and every other
++ * user's app DB starts as a file copy of it (milliseconds).
++ *
++ * <p>Layout of a template directory: {@code application_V7.db} (never opened by SQLite once built,
++ * so it can be copied at any time), {@code build.json} (host, domain, build id, the app's id and
++ * version from its profile, when it was built) and {@code last_used} (its mtime is the last time
++ * the template was copied or warmed). '@' cannot occur in an HQ domain, so {@code @builds} never
++ * collides with a sandbox directory ({@code dbs/<domain>[@<host>]/...}).
++ *
++ * <p>Concurrency: every operation on one template holds that template's lock (in this JVM: one
++ * formplayer task owns its local disk; a store shared by several tasks would need a file lock
++ * here instead). A template is built in a staging directory and renamed into place, so a reader
++ * never sees half of one; a copy goes to a temporary name and is renamed onto the user's path.
++ */
++public class LabsBuildCache {
++
++    public static final String ROOT_NAME = "@builds";
++    static final String META_FILE = "build.json";
++    static final String LAST_USED_FILE = "last_used";
++    static final String DB_FILE = LabsTemplateDBPath.DATABASE_FILE;
++
++    // An HQ domain, a host slug (RequestUtils.hqHostSlug) or a build id: one safe path segment.
++    private static final Pattern SEGMENT = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$");
++
++    // INFO is on for this logger in application.properties (root is WARN).
++    private final Log log = LogFactory.getLog("labs.buildcache");
++
++    private final Path dataDir;
++    private final Path root;
++    private final int keepBuilds;
++    private final Duration templateMaxIdle;
++    private final Duration userMaxIdle;
++    private final Duration minIdle;
++    private final long lockWaitMs;
++    private final Clock clock;
++    private final ConcurrentHashMap<String, ReentrantLock> locks = new ConcurrentHashMap<>();
++
++    /**
++     * @param dataDir         {@code sqlite.dataDir}; templates live in {@code <dataDir>/@builds}
++     * @param keepBuilds      cleanup keeps the newest this many builds (by version) of each app
++     * @param templateMaxIdle cleanup deletes a template not used for this long
++     * @param userMaxIdle     cleanup deletes a user's app DB not used for this long
++     * @param minIdle         cleanup never deletes anything used more recently than this
++     * @param lockWaitMs      how long a request waits for another's install of the same build
++     */
++    public LabsBuildCache(Path dataDir, int keepBuilds, Duration templateMaxIdle, Duration userMaxIdle,
++            Duration minIdle, long lockWaitMs, Clock clock) {
++        this.dataDir = dataDir;
++        this.root = dataDir.resolve(ROOT_NAME);
++        this.keepBuilds = Math.max(1, keepBuilds);
++        this.templateMaxIdle = templateMaxIdle;
++        this.userMaxIdle = userMaxIdle;
++        this.minIdle = minIdle;
++        this.lockWaitMs = lockWaitMs;
++        this.clock = clock;
++    }
++
++    /** One build of one app on one HQ server: a template. */
++    public record Key(String host, String domain, String buildId) {
++
++        /** A key, or null when any part is not a safe single path segment. */
++        public static Key of(String host, String domain, String buildId) {
++            if (!isSegment(host) || !isSegment(domain) || !isSegment(buildId)) {
++                return null;
++            }
++            return new Key(host, domain, buildId);
++        }
++
++        Path dir(Path root) {
++            return root.resolve(host).resolve(domain).resolve(buildId);
++        }
++
++        String lockName() {
++            return host + "/" + domain + "/" + buildId;
++        }
++    }
++
++    /** What a template install learnt from the app's profile. */
++    public record BuildInfo(String appId, int version) {
++    }
++
++    /** Installs the build into {@code db} (an empty app DB) and describes it. */
++    @FunctionalInterface
++    public interface TemplateInstaller {
++        BuildInfo install(SQLiteDB db) throws Exception;
++    }
++
++    /**
++     * @param installed this call installed the template (false: it already existed)
++     * @param waitMs    time spent waiting for the template's lock
++     * @param installMs time spent installing it (0 when it existed)
++     * @param copyMs    time spent copying it to the user's app DB (0 for a warm)
++     */
++    public record Result(boolean installed, long waitMs, long installMs, long copyMs) {
++    }
++
++    /** A failure of the cache itself (disk, rename), not of the app: callers fall back to upstream. */
++    public static class CacheFailure extends RuntimeException {
++        CacheFailure(String message, Throwable cause) {
++            super(message, cause);
++        }
++    }
++
++    public static boolean isSegment(String value) {
++        return value != null && SEGMENT.matcher(value).matches() && !value.contains("..");
++    }
++
++    public Path getRoot() {
++        return root;
++    }
++
++    public Path templateDir(Key key) {
++        return key.dir(root);
++    }
++
++    public boolean hasTemplate(Key key) {
++        Path dir = key.dir(root);
++        return Files.isRegularFile(dir.resolve(DB_FILE)) && Files.isRegularFile(dir.resolve(META_FILE));
++    }
++
++    /**
++     * Makes {@code target} (a user's app DB file, which must not exist yet) a copy of the build's
++     * template, installing the template first if there is none.
++     *
++     * @return null if another request's install of the build did not finish within the lock wait
++     *     (the caller installs on its own, as upstream does)
++     * @throws Exception whatever the installer threw (the app failed to install: the same error
++     *     the user would have had upstream); {@link CacheFailure} if the cache's own file work failed
++     */
++    public Result copyInto(Key key, TemplateInstaller installer, Path target) throws Exception {
++        long start = System.nanoTime();
++        ReentrantLock lock = lockFor(key);
++        if (!lock.tryLock(lockWaitMs, TimeUnit.MILLISECONDS)) {
++            log.warn("Timed out waiting for the build template lock of " + key.lockName());
++            return null;
++        }
++        try {
++            long waitMs = elapsedMs(start);
++            long installStart = System.nanoTime();
++            boolean installed = ensure(key, installer);
++            long installMs = installed ? elapsedMs(installStart) : 0;
++            long copyStart = System.nanoTime();
++            copy(key.dir(root).resolve(DB_FILE), target);
++            touch(key);
++            return new Result(installed, waitMs, installMs, elapsedMs(copyStart));
++        } finally {
++            lock.unlock();
++        }
++    }
++
++    /**
++     * Installs the build's template if there is none (the pre-warm).
++     *
++     * @return null if another request's install of the build did not finish within the lock wait
++     */
++    public Result warm(Key key, TemplateInstaller installer) throws Exception {
++        long start = System.nanoTime();
++        ReentrantLock lock = lockFor(key);
++        if (!lock.tryLock(lockWaitMs, TimeUnit.MILLISECONDS)) {
++            return null;
++        }
++        try {
++            long waitMs = elapsedMs(start);
++            long installStart = System.nanoTime();
++            boolean installed = ensure(key, installer);
++            touch(key);
++            return new Result(installed, waitMs, installed ? elapsedMs(installStart) : 0, 0);
++        } finally {
++            lock.unlock();
++        }
++    }
++
++    private ReentrantLock lockFor(Key key) {
++        return locks.computeIfAbsent(key.lockName(), name -> new ReentrantLock());
++    }
++
++    /** Caller holds the key's lock. @return true if this call installed the template. */
++    private boolean ensure(Key key, TemplateInstaller installer) throws Exception {
++        if (hasTemplate(key)) {
++            return false;
++        }
++        Path dir = key.dir(root);
++        Path staging = dir.resolveSibling(key.buildId() + ".staging-" + UUID.randomUUID());
++        try {
++            Files.createDirectories(staging);
++        } catch (IOException e) {
++            throw new CacheFailure("cannot create " + staging, e);
++        }
++        boolean placed = false;
++        try {
++            SQLiteDB db = new SQLiteDB(new LabsTemplateDBPath(staging.toString()));
++            BuildInfo info;
++            try {
++                info = installer.install(db);
++            } finally {
++                db.closeConnection();
++            }
++            if (!Files.isRegularFile(staging.resolve(DB_FILE))) {
++                throw new IllegalStateException("The app install wrote no database");
++            }
++            try {
++                writeMeta(staging, key, info);
++                Files.write(staging.resolve(LAST_USED_FILE), new byte[0]);
++                if (Files.exists(dir)) {
++                    deleteTree(dir); // an incomplete leftover (no build.json): replace it
++                }
++                Files.move(staging, dir, StandardCopyOption.ATOMIC_MOVE);
++            } catch (IOException e) {
++                throw new CacheFailure("cannot place the template for " + key.lockName(), e);
++            }
++            placed = true;
++            log.info("Installed build template " + key.lockName());
++            return true;
++        } finally {
++            if (!placed) {
++                deleteTreeQuietly(staging);
++            }
++        }
++    }
++
++    private void writeMeta(Path dir, Key key, BuildInfo info) throws IOException {
++        JSONObject meta = new JSONObject();
++        meta.put("host", key.host());
++        meta.put("domain", key.domain());
++        meta.put("build_id", key.buildId());
++        meta.put("app_id", info == null || info.appId() == null ? JSONObject.NULL : info.appId());
++        meta.put("version", info == null ? -1 : info.version());
++        meta.put("built_at", clock.instant().toString());
++        Files.write(dir.resolve(META_FILE), meta.toString().getBytes(StandardCharsets.UTF_8));
++    }
++
++    private static void copy(Path source, Path target) {
++        Path parent = target.toAbsolutePath().getParent();
++        Path tmp = parent.resolve(target.getFileName() + ".copy-" + UUID.randomUUID());
++        try {
++            Files.createDirectories(parent);
++            Files.copy(source, tmp);
++            Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE);
++        } catch (FileAlreadyExistsException e) {
++            // Another request made the user's app DB meanwhile (it holds the user's lock, so this
++            // should not happen); theirs is as good as ours.
++            deleteQuietly(tmp);
++        } catch (IOException e) {
++            deleteQuietly(tmp);
++            throw new CacheFailure("cannot copy the build template to " + target, e);
++        }
++    }
++
++    private void touch(Key key) {
++        try {
++            Files.setLastModifiedTime(key.dir(root).resolve(LAST_USED_FILE), FileTime.from(clock.instant()));
++        } catch (IOException e) {
++            log.warn("Could not mark build template " + key.lockName() + " used", e);
++        }
++    }
++
++    // ---------------------------------------------------------------------------------------------
++    // Cleanup
++    // ---------------------------------------------------------------------------------------------
++
++    /** What a cleanup deleted. */
++    public record CleanupStats(int templates, int userAppDbs) {
++    }
++
++    private record Template(Key key, String appId, int version, Instant lastUsed) {
++    }
++
++    /**
++     * Deletes, oldest first, what is safe to rebuild:
++     * <ol>
++     *   <li>templates not used for {@code templateMaxIdle};</li>
++     *   <li>builds older than the newest {@code keepBuilds} of their app (by profile version, per HQ
++     *       host and domain): the template and every user's app DB of that build;</li>
++     *   <li>any user's app DB (a {@code dbs/<sandbox>/<user>/<app id>/} folder holding an
++     *       {@code application_*.db}) not used for {@code userMaxIdle}.</li>
++     * </ol>
++     * Nothing used within {@code minIdle} is deleted. A user's app DB's mtime is its last use:
++     * formplayer touches it whenever it opens it ({@code ArchivableFile.unarchiveIfArchived}). The
++     * user's own data ({@code user_*.db}) is never touched. Everything deleted is a cache: the next
++     * request copies the template again, or installs the build again.
++     *
++     * @param defaultHostSlug the slug of {@code commcarehq.host}, whose users' sandboxes are
++     *                        {@code dbs/<domain>/...} rather than {@code dbs/<domain>@<host>/...}
++     */
++    public CleanupStats cleanup(String defaultHostSlug) {
++        Instant now = clock.instant();
++        Instant protectedSince = now.minus(minIdle);
++        int templates = 0;
++        int userDbs = 0;
++
++        List<Template> all = listTemplates();
++        Map<String, List<Template>> byApp = new HashMap<>();
++        for (Template t : all) {
++            if (t.lastUsed().isBefore(now.minus(templateMaxIdle)) && t.lastUsed().isBefore(protectedSince)) {
++                templates += deleteTemplate(t.key()) ? 1 : 0;
++                continue;
++            }
++            if (t.appId() != null && t.version() >= 0) {
++                byApp.computeIfAbsent(t.key().host() + "/" + t.key().domain() + "/" + t.appId(),
++                        k -> new ArrayList<>()).add(t);
++            }
++        }
++        for (List<Template> builds : byApp.values()) {
++            builds.sort(Comparator.comparingInt(Template::version).reversed());
++            for (Template old : builds.subList(Math.min(keepBuilds, builds.size()), builds.size())) {
++                String sandbox = old.key().host().equals(defaultHostSlug)
++                        ? old.key().domain() : old.key().domain() + "@" + old.key().host();
++                userDbs += deleteUserAppDbs(dataDir.resolve(sandbox), old.key().buildId(), protectedSince);
++                if (old.lastUsed().isBefore(protectedSince)) {
++                    templates += deleteTemplate(old.key()) ? 1 : 0;
++                }
++            }
++        }
++        userDbs += deleteIdleUserAppDbs(now.minus(userMaxIdle).isBefore(protectedSince)
++                ? now.minus(userMaxIdle) : protectedSince);
++        return new CleanupStats(templates, userDbs);
++    }
++
++    private List<Template> listTemplates() {
++        List<Template> out = new ArrayList<>();
++        for (Path host : children(root)) {
++            for (Path domain : children(host)) {
++                for (Path build : children(domain)) {
++                    if (!Files.isDirectory(build)) {
++                        continue;
++                    }
++                    Key key = Key.of(host.getFileName().toString(), domain.getFileName().toString(),
++                            build.getFileName().toString());
++                    if (key == null || build.getFileName().toString().contains(".staging-")) {
++                        // a staging dir: one is only left behind by a crash mid-install
++                        if (olderThan(build, clock.instant().minus(minIdle))) {
++                            deleteTreeQuietly(build);
++                        }
++                        continue;
++                    }
++                    out.add(readTemplate(key, build));
++                }
++            }
++        }
++        return out;
++    }
++
++    private Template readTemplate(Key key, Path dir) {
++        String appId = null;
++        int version = -1;
++        try {
++            JSONObject meta = new JSONObject(Files.readString(dir.resolve(META_FILE)));
++            appId = meta.optString("app_id", null);
++            version = meta.optInt("version", -1);
++        } catch (Exception e) {
++            // no or unreadable build.json: aged out by last use only
++        }
++        Instant lastUsed = mtime(dir.resolve(LAST_USED_FILE));
++        if (lastUsed == null) {
++            lastUsed = mtime(dir);
++        }
++        return new Template(key, appId, version, lastUsed == null ? Instant.EPOCH : lastUsed);
++    }
++
++    private boolean deleteTemplate(Key key) {
++        ReentrantLock lock = lockFor(key);
++        if (!lock.tryLock()) {
++            return false; // in use right now
++        }
++        try {
++            deleteTree(key.dir(root));
++            log.info("Deleted build template " + key.lockName());
++            return true;
++        } catch (IOException e) {
++            log.warn("Could not delete build template " + key.lockName(), e);
++            return false;
++        } finally {
++            lock.unlock();
++        }
++    }
++
++    /** {@code <sandbox>/<user>/<buildId>/} folders not used since {@code cutoff}. */
++    private int deleteUserAppDbs(Path sandbox, String buildId, Instant cutoff) {
++        int deleted = 0;
++        for (Path user : children(sandbox)) {
++            Path appDir = user.resolve(buildId);
++            if (isIdleAppDir(appDir, cutoff)) {
++                deleted += deleteTreeQuietly(appDir) ? 1 : 0;
++            }
++        }
++        return deleted;
++    }
++
++    private int deleteIdleUserAppDbs(Instant cutoff) {
++        int deleted = 0;
++        for (Path sandbox : children(dataDir)) {
++            if (sandbox.getFileName().toString().equals(ROOT_NAME)) {
++                continue;
++            }
++            for (Path user : children(sandbox)) {
++                for (Path appDir : children(user)) {
++                    if (isIdleAppDir(appDir, cutoff)) {
++                        deleted += deleteTreeQuietly(appDir) ? 1 : 0;
++                    }
++                }
++            }
++        }
++        return deleted;
++    }
++
++    /** A user's app folder (it holds an application DB) whose DB was last used before cutoff. */
++    private static boolean isIdleAppDir(Path dir, Instant cutoff) {
++        if (!Files.isDirectory(dir)) {
++            return false;
++        }
++        Instant newest = null;
++        boolean isAppDir = false;
++        for (Path file : children(dir)) {
++            String name = file.getFileName().toString();
++            if (name.startsWith("application_") && (name.endsWith(".db") || name.endsWith(".db.gz"))) {
++                isAppDir = true;
++                Instant m = mtime(file);
++                if (m != null && (newest == null || m.isAfter(newest))) {
++                    newest = m;
++                }
++            }
++        }
++        return isAppDir && newest != null && newest.isBefore(cutoff);
++    }
++
++    // ---------------------------------------------------------------------------------------------
++    // File helpers
++    // ---------------------------------------------------------------------------------------------
++
++    private static List<Path> children(Path dir) {
++        List<Path> out = new ArrayList<>();
++        if (!Files.isDirectory(dir)) {
++            return out;
++        }
++        try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir)) {
++            for (Path p : stream) {
++                out.add(p);
++            }
++        } catch (IOException e) {
++            // unreadable: nothing to do here
++        }
++        return out;
++    }
++
++    private static Instant mtime(Path path) {
++        try {
++            return Files.getLastModifiedTime(path).toInstant();
++        } catch (IOException e) {
++            return null;
++        }
++    }
++
++    private static boolean olderThan(Path path, Instant cutoff) {
++        Instant m = mtime(path);
++        return m != null && m.isBefore(cutoff);
++    }
++
++    static void deleteTree(Path dir) throws IOException {
++        if (!Files.exists(dir)) {
++            return;
++        }
++        try (Stream<Path> walk = Files.walk(dir)) {
++            walk.sorted(Comparator.reverseOrder()).forEach(p -> {
++                try {
++                    Files.deleteIfExists(p);
++                } catch (IOException e) {
++                    throw new UncheckedIOException(e);
++                }
++            });
++        } catch (UncheckedIOException e) {
++            throw e.getCause();
++        }
++    }
++
++    private static boolean deleteTreeQuietly(Path dir) {
++        try {
++            deleteTree(dir);
++            return true;
++        } catch (IOException e) {
++            return false;
++        }
++    }
++
++    private static void deleteQuietly(Path file) {
++        try {
++            Files.deleteIfExists(file);
++        } catch (IOException e) {
++            // best effort
++        }
++    }
++
++    private static long elapsedMs(long startNanos) {
++        return (System.nanoTime() - startNanos) / 1_000_000;
++    }
++}
+diff --git a/src/main/java/org/commcare/formplayer/sqlitedb/LabsTemplateDBPath.java b/src/main/java/org/commcare/formplayer/sqlitedb/LabsTemplateDBPath.java
+new file mode 100644
+index 00000000..87cf0616
+--- /dev/null
++++ b/src/main/java/org/commcare/formplayer/sqlitedb/LabsTemplateDBPath.java
+@@ -0,0 +1,30 @@
++package org.commcare.formplayer.sqlitedb;
++
++import org.commcare.formplayer.util.Constants;
++
++/**
++ * Labs mode: the app DB of a shared build template ({@code services.LabsBuildCache}), at
++ * {@code <dir>/application_<version>.db} - the same file name a user's app DB has
++ * ({@link ApplicationDBPath}), so a template is copied into a user's app folder byte for byte.
++ */
++public class LabsTemplateDBPath extends DBPath {
++
++    public static final String DATABASE_NAME = "application_" + Constants.SQLITE_DB_VERSION;
++    public static final String DATABASE_FILE = DATABASE_NAME + ".db";
++
++    private final String dir;
++
++    public LabsTemplateDBPath(String dir) {
++        this.dir = dir;
++    }
++
++    @Override
++    public String getDatabasePath() {
++        return dir;
++    }
++
++    @Override
++    public String getDatabaseName() {
++        return DATABASE_NAME;
++    }
++}
+diff --git a/src/main/java/org/commcare/formplayer/util/LabsRequestStats.java b/src/main/java/org/commcare/formplayer/util/LabsRequestStats.java
+index 8f90fa34..4e0749be 100644
+--- a/src/main/java/org/commcare/formplayer/util/LabsRequestStats.java
++++ b/src/main/java/org/commcare/formplayer/util/LabsRequestStats.java
+@@ -13,11 +13,18 @@ import jakarta.servlet.http.HttpServletRequest;
+  * logger when it finishes:
+  *
+  * <pre>{"event":"labs_request","endpoint":"/navigate_menu","status":200,"ms":412,
+- *  "lock_wait_ms":0,"installed":false,"restored":true,"domain":"my-domain","sig":"v2"}</pre>
++ *  "lock_wait_ms":0,"installed":false,"restored":true,"template_hit":true,
++ *  "platform_cache_hit":false,"app_init_ms":231,"domain":"my-domain","sig":"v2"}</pre>
+  *
+  * <p>{@code restored} means the request downloaded a restore from HQ, {@code installed} that it
+  * installed an app (both from {@code ResponseMetaDataTracker}); {@code lock_wait_ms} is the time
+- * spent waiting for the user's lock ({@code LockAspect}). Never a username or a token.
++ * spent waiting for the user's lock ({@code LockAspect}). {@code template_hit} means the user's app
++ * DB was copied from a build template that already existed ({@code LabsBuildCache}) instead of
++ * installed; {@code app_init_ms} is the time spent loading the installed app into memory
++ * ({@code InstallService}: a new {@code FormplayerConfigEngine} and its {@code initEnvironment()}),
++ * summed if a request did it more than once. {@code platform_cache_hit} is always false: the loaded
++ * app is per request and per user by design (see {@code InstallService}), and the field is kept so
++ * a later cache can be measured on the same line. Never a username or a token.
+  *
+  * <p>{@code LabsAuthFilter} starts one per labs request and stores it as a request attribute; the
+  * recorders below find it through the current request and do nothing outside a labs request.
+@@ -31,6 +38,9 @@ public class LabsRequestStats {
+     private long lockWaitMs = 0;
+     private boolean installed = false;
+     private boolean restored = false;
++    private boolean templateHit = false;
++    private boolean platformCacheHit = false;
++    private long appInitMs = 0;
+     private String domain;
+     private String signature;
+ 
+@@ -70,6 +80,20 @@ public class LabsRequestStats {
+         }
+     }
+ 
++    public static void markTemplateHit() {
++        LabsRequestStats stats = current();
++        if (stats != null) {
++            stats.templateHit = true;
++        }
++    }
++
++    public static void recordAppInit(long ms) {
++        LabsRequestStats stats = current();
++        if (stats != null) {
++            stats.appInitMs += ms;
++        }
++    }
++
+     public void setDomain(String domain) {
+         this.domain = domain;
+     }
+@@ -91,6 +115,9 @@ public class LabsRequestStats {
+                 + ",\"lock_wait_ms\":" + lockWaitMs
+                 + ",\"installed\":" + installed
+                 + ",\"restored\":" + restored
++                + ",\"template_hit\":" + templateHit
++                + ",\"platform_cache_hit\":" + platformCacheHit
++                + ",\"app_init_ms\":" + appInitMs
+                 + ",\"domain\":" + (domain == null ? "null" : JSONObject.quote(domain))
+                 + ",\"sig\":" + (signature == null ? "null" : JSONObject.quote(signature))
+                 + "}";
+diff --git a/src/main/java/org/commcare/formplayer/util/RequestUtils.java b/src/main/java/org/commcare/formplayer/util/RequestUtils.java
+index eadcbfb4..be9ec59a 100644
+--- a/src/main/java/org/commcare/formplayer/util/RequestUtils.java
++++ b/src/main/java/org/commcare/formplayer/util/RequestUtils.java
+@@ -123,6 +123,26 @@ public class RequestUtils {
+         return getUserDetails().map(HqUserDetailsBean::isLabsSession).orElse(false);
+     }
+ 
++    /**
++     * @return True if the current request was authenticated by the labs backend: a worker's
++     * request ({@link #isLabsSession()}) or a labs service request ({@code /labs/warm_app}, signed
++     * but acting as no user).
++     */
++    public static boolean isLabsRequest() {
++        return getUserDetails().map(d -> d.isLabsSession() || d.isLabsService()).orElse(false);
++    }
++
++    /**
++     * @return the HQ server (scheme://host) a labs request named in X-Labs-HQ-Host, or null for
++     * the configured {@code commcarehq.host} and for every non-labs request.
++     */
++    public static String getLabsHqHost() {
++        return getUserDetails()
++                .filter(d -> d.isLabsSession() || d.isLabsService())
++                .map(HqUserDetailsBean::getLabsHqHost)
++                .orElse(null);
++    }
++
+     /**
+      * The name a user's sandbox (SQLite dirs) and sync-time key use for {@code domain}.
+      *
+@@ -153,7 +173,7 @@ public class RequestUtils {
+      * "localhost_8000_http". The host keeps only [a-z0-9.-]; '_' (which no hostname contains)
+      * separates an explicit port and a scheme other than https, so no two origins share a slug.
+      */
+-    static String hqHostSlug(String host) {
++    public static String hqHostSlug(String host) {
+         java.net.URI uri = java.net.URI.create(host.trim());
+         String name = uri.getHost() != null ? uri.getHost() : host;
+         StringBuilder slug = new StringBuilder(
+diff --git a/src/main/java/org/commcare/formplayer/web/client/LabsHqHostInterceptor.java b/src/main/java/org/commcare/formplayer/web/client/LabsHqHostInterceptor.java
+index e0c2893f..01da65d6 100644
+--- a/src/main/java/org/commcare/formplayer/web/client/LabsHqHostInterceptor.java
++++ b/src/main/java/org/commcare/formplayer/web/client/LabsHqHostInterceptor.java
+@@ -44,7 +44,7 @@ public class LabsHqHostInterceptor implements ClientHttpRequestInterceptor {
+             return null;
+         }
+         HqUserDetailsBean details = (HqUserDetailsBean)auth.getPrincipal();
+-        return details.isLabsSession() ? details.getLabsHqHost() : null;
++        return details.isLabsSession() || details.isLabsService() ? details.getLabsHqHost() : null;
+     }
+ 
+     URI rewrite(URI uri, String labsHost) throws URISyntaxException {
+diff --git a/src/main/resources/application.properties b/src/main/resources/application.properties
+index d95af7a2..20ed5f54 100644
+--- a/src/main/resources/application.properties
++++ b/src/main/resources/application.properties
+@@ -84,6 +84,13 @@ formplayer.labs.authKey=${LABS_AUTH_KEY:}
+ formplayer.labs.hqHosts=${LABS_HQ_HOSTS:https://www.commcarehq.org,https://eu.commcarehq.org,https://india.commcarehq.org}
+ # Accept v1 labs signatures (body only) as well as v2 (method, path, timestamp, token, host, body).
+ formplayer.labs.allowV1=${LABS_ALLOW_V1:true}
++# Labs build cache (services/LabsBuildCache): install each build once into a shared template under
++# <sqlite.dataDir>/@builds and copy it into each user's app DB. On with labs mode; nightly cleanup
++# keeps the newest keepBuilds builds of each app and drops what has not been used for the idle days.
++formplayer.labs.buildCache.enabled=${LABS_BUILD_CACHE:true}
++formplayer.labs.buildCache.keepBuilds=${LABS_BUILD_CACHE_KEEP_BUILDS:3}
++formplayer.labs.buildCache.templateMaxIdleDays=${LABS_BUILD_CACHE_TEMPLATE_IDLE_DAYS:14}
++formplayer.labs.buildCache.userMaxIdleDays=${LABS_BUILD_CACHE_USER_IDLE_DAYS:14}
+ server.port=${SERVER_PORT:8080}
+ redis.hostname=${REDIS_HOSTNAME:redis}
+ redis.password=${REDIS_PASSWORD:}
+@@ -107,6 +114,8 @@ spring.servlet.multipart.max-request-size=5MB
+ logging.level.root=WARN
+ # Labs mode's one JSON line per request (util.LabsRequestStats); silent unless labs mode is on.
+ logging.level.labs.request=INFO
++# Labs build cache: a line per template built or deleted, and per nightly cleanup.
++logging.level.labs.buildcache=INFO
+ logging.level.org.springframework.web=INFO
+ logging.level.org.hibernate=ERROR
+ logging.level.io.micrometer=ERROR
+diff --git a/src/test/java/org/commcare/formplayer/services/LabsBuildCacheTest.java b/src/test/java/org/commcare/formplayer/services/LabsBuildCacheTest.java
+new file mode 100644
+index 00000000..ce4b2828
+--- /dev/null
++++ b/src/test/java/org/commcare/formplayer/services/LabsBuildCacheTest.java
+@@ -0,0 +1,380 @@
++package org.commcare.formplayer.services;
++
++import static org.junit.jupiter.api.Assertions.assertArrayEquals;
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertFalse;
++import static org.junit.jupiter.api.Assertions.assertNotNull;
++import static org.junit.jupiter.api.Assertions.assertNull;
++import static org.junit.jupiter.api.Assertions.assertThrows;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++
++import org.commcare.formplayer.engine.FormplayerConfigEngine;
++import org.commcare.formplayer.installers.FormplayerInstallerFactory;
++import org.commcare.formplayer.junit.InitializeStaticsExtension;
++import org.commcare.formplayer.sandbox.SqlStorage;
++import org.commcare.formplayer.sqlitedb.LabsTemplateDBPath;
++import org.commcare.formplayer.sqlitedb.SQLiteDB;
++import org.commcare.formplayer.util.LabsRequestStats;
++import org.commcare.modern.reference.ArchiveFileRoot;
++import org.commcare.suite.model.Suite;
++import org.javarosa.core.model.FormDef;
++import org.javarosa.core.services.storage.IStorageIterator;
++import org.json.JSONObject;
++import org.junit.jupiter.api.BeforeEach;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.extension.ExtendWith;
++import org.junit.jupiter.api.io.TempDir;
++
++import java.io.File;
++import java.nio.file.Files;
++import java.nio.file.Path;
++import java.nio.file.attribute.FileTime;
++import java.sql.Connection;
++import java.sql.Statement;
++import java.time.Clock;
++import java.time.Duration;
++import java.time.Instant;
++import java.time.ZoneOffset;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.TreeSet;
++import java.util.concurrent.CountDownLatch;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.Executors;
++import java.util.concurrent.Future;
++import java.util.concurrent.TimeUnit;
++import java.util.concurrent.atomic.AtomicInteger;
++
++/**
++ * Labs build cache: one install per build shared by copies, single-flight under the build's lock,
++ * failures leave nothing behind, a real CCZ installed into a template loads from a copy exactly as
++ * from its own install, and the nightly cleanup deletes only what is idle or superseded.
++ */
++public class LabsBuildCacheTest {
++
++    private static final Instant NOW = Instant.parse("2026-11-28T12:00:00Z");
++    private static final String V7 = LabsTemplateDBPath.DATABASE_FILE;
++
++    @TempDir
++    Path dataDir;
++
++    private LabsBuildCache cache;
++    private LabsBuildCache.Key key;
++
++    @BeforeEach
++    public void setUp() {
++        cache = newCache(60_000);
++        key = LabsBuildCache.Key.of("www.commcarehq.org", "dom", "build1");
++    }
++
++    private LabsBuildCache newCache(long lockWaitMs) {
++        return new LabsBuildCache(dataDir, 2, Duration.ofDays(14), Duration.ofDays(14), Duration.ofDays(1),
++                lockWaitMs, Clock.fixed(NOW, ZoneOffset.UTC));
++    }
++
++    /** A stand-in install: one table, one row naming the build. */
++    private static LabsBuildCache.TemplateInstaller fakeInstaller(AtomicInteger count, String appId, int version) {
++        return db -> {
++            count.incrementAndGet();
++            Connection c = db.getConnection();
++            try (Statement s = c.createStatement()) {
++                s.execute("CREATE TABLE app (name TEXT)");
++                s.execute("INSERT INTO app VALUES ('" + appId + "-" + version + "')");
++            }
++            return new LabsBuildCache.BuildInfo(appId, version);
++        };
++    }
++
++    private Path userAppDb(String sandbox, String user, String buildId) {
++        return dataDir.resolve(sandbox).resolve(user).resolve(buildId).resolve(V7);
++    }
++
++    @Test
++    public void key_acceptsOnlyPlainSegments() {
++        assertNotNull(LabsBuildCache.Key.of("eu.commcarehq.org", "my-dom.x", "abc123"));
++        assertNotNull(LabsBuildCache.Key.of("localhost_8000_http", "dom", "abc"));
++        assertNull(LabsBuildCache.Key.of("www", "..", "abc"));
++        assertNull(LabsBuildCache.Key.of("www", "dom", "a/b"));
++        assertNull(LabsBuildCache.Key.of("www", "dom@eu", "abc"));
++        assertNull(LabsBuildCache.Key.of("www", "dom", ""));
++        assertNull(LabsBuildCache.Key.of(null, "dom", "abc"));
++        assertNull(LabsBuildCache.Key.of("www", "dom", "a..b"));
++    }
++
++    @Test
++    public void firstUserInstallsTheTemplate_laterUsersGetACopy() throws Exception {
++        AtomicInteger installs = new AtomicInteger();
++        LabsBuildCache.TemplateInstaller installer = fakeInstaller(installs, "app1", 5);
++
++        LabsBuildCache.Result first = cache.copyInto(key, installer, userAppDb("dom", "alice", "build1"));
++        LabsBuildCache.Result second = cache.copyInto(key, installer, userAppDb("dom", "bob", "build1"));
++
++        assertTrue(first.installed());
++        assertFalse(second.installed());
++        assertEquals(0, second.installMs());
++        assertEquals(1, installs.get());
++        assertTrue(cache.hasTemplate(key));
++        byte[] template = Files.readAllBytes(cache.templateDir(key).resolve(V7));
++        assertArrayEquals(template, Files.readAllBytes(userAppDb("dom", "alice", "build1")));
++        assertArrayEquals(template, Files.readAllBytes(userAppDb("dom", "bob", "build1")));
++        // No temporary files left next to a user's DB.
++        try (var files = Files.list(userAppDb("dom", "bob", "build1").getParent())) {
++            assertEquals(1, files.count());
++        }
++
++        JSONObject meta = new JSONObject(Files.readString(cache.templateDir(key).resolve("build.json")));
++        assertEquals("app1", meta.getString("app_id"));
++        assertEquals(5, meta.getInt("version"));
++        assertEquals("build1", meta.getString("build_id"));
++        assertEquals("www.commcarehq.org", meta.getString("host"));
++    }
++
++    @Test
++    public void warm_installsOnce() throws Exception {
++        AtomicInteger installs = new AtomicInteger();
++        assertTrue(cache.warm(key, fakeInstaller(installs, "app1", 1)).installed());
++        assertFalse(cache.warm(key, fakeInstaller(installs, "app1", 1)).installed());
++        assertFalse(cache.copyInto(key, fakeInstaller(installs, "app1", 1),
++                userAppDb("dom", "alice", "build1")).installed());
++        assertEquals(1, installs.get());
++    }
++
++    @Test
++    public void concurrentFirstUsers_installOnce() throws Exception {
++        AtomicInteger installs = new AtomicInteger();
++        LabsBuildCache.TemplateInstaller slow = db -> {
++            Thread.sleep(200);
++            return fakeInstaller(installs, "app1", 1).install(db);
++        };
++        ExecutorService pool = Executors.newFixedThreadPool(8);
++        try {
++            List<Future<LabsBuildCache.Result>> results = new ArrayList<>();
++            for (int i = 0; i < 8; i++) {
++                Path target = userAppDb("dom", "user" + i, "build1");
++                results.add(pool.submit(() -> cache.copyInto(key, slow, target)));
++            }
++            int installed = 0;
++            for (Future<LabsBuildCache.Result> r : results) {
++                installed += r.get(30, TimeUnit.SECONDS).installed() ? 1 : 0;
++            }
++            assertEquals(1, installed);
++            assertEquals(1, installs.get());
++            for (int i = 0; i < 8; i++) {
++                assertTrue(Files.isRegularFile(userAppDb("dom", "user" + i, "build1")));
++            }
++        } finally {
++            pool.shutdownNow();
++        }
++    }
++
++    @Test
++    public void lockWaitTimeout_returnsNullSoTheCallerInstallsItself() throws Exception {
++        LabsBuildCache impatient = newCache(50);
++        CountDownLatch installing = new CountDownLatch(1);
++        CountDownLatch release = new CountDownLatch(1);
++        AtomicInteger installs = new AtomicInteger();
++        Thread holder = new Thread(() -> {
++            try {
++                impatient.warm(key, db -> {
++                    installing.countDown();
++                    release.await(10, TimeUnit.SECONDS);
++                    return fakeInstaller(installs, "app1", 1).install(db);
++                });
++            } catch (Exception e) {
++                throw new RuntimeException(e);
++            }
++        });
++        holder.start();
++        assertTrue(installing.await(10, TimeUnit.SECONDS));
++        assertNull(impatient.copyInto(key, fakeInstaller(installs, "app1", 1), userAppDb("dom", "u", "build1")));
++        assertNull(impatient.warm(key, fakeInstaller(installs, "app1", 1)));
++        release.countDown();
++        holder.join(10_000);
++        assertEquals(1, installs.get());
++    }
++
++    @Test
++    public void failedInstall_leavesNoTemplateAndRethrows() throws Exception {
++        LabsBuildCache.TemplateInstaller broken = db -> {
++            db.getConnection().createStatement().execute("CREATE TABLE half (x)");
++            throw new IllegalStateException("app has errors");
++        };
++        Path target = userAppDb("dom", "alice", "build1");
++        IllegalStateException e = assertThrows(IllegalStateException.class,
++                () -> cache.copyInto(key, broken, target));
++        assertEquals("app has errors", e.getMessage());
++        assertFalse(cache.hasTemplate(key));
++        assertFalse(Files.exists(target));
++        try (var left = Files.list(cache.templateDir(key).getParent())) {
++            assertEquals(0, left.count(), "no staging directory left behind");
++        }
++        // The next request tries again.
++        AtomicInteger installs = new AtomicInteger();
++        assertTrue(cache.copyInto(key, fakeInstaller(installs, "app1", 1), target).installed());
++    }
++
++    @Test
++    public void installThatWritesNoDatabase_isNotATemplate() {
++        assertThrows(IllegalStateException.class,
++                () -> cache.warm(key, db -> new LabsBuildCache.BuildInfo("app1", 1)));
++        assertFalse(cache.hasTemplate(key));
++    }
++
++    /**
++     * The invariant the cache relies on, checked with a real CCZ: an app DB built in a template and
++     * copied to a user's path loads (FormplayerConfigEngine.initEnvironment) with the same profile,
++     * suites and forms as the app installed into that user's DB directly.
++     */
++    @Test
++    @ExtendWith(InitializeStaticsExtension.class)
++    public void realCcz_copyLoadsLikeADirectInstall() throws Exception {
++        String ccz = new File(getClass().getClassLoader().getResource("archives/basic.ccz").getPath())
++                .getAbsolutePath();
++        FormplayerInstallerFactory installers = new FormplayerInstallerFactory();
++        ArchiveFileRoot archives = new ArchiveFileRoot();
++        LabsBuildCache.TemplateInstaller installer =
++                InstallService.templateInstaller(ccz, installers, archives, null);
++
++        LabsBuildCache.Result result = cache.copyInto(key, installer, userAppDb("dom", "alice", "build1"));
++        assertTrue(result.installed());
++
++        SQLiteDB copied = new SQLiteDB(new LabsTemplateDBPath(userAppDb("dom", "alice", "build1").getParent().toString()));
++        Path directDir = dataDir.resolve("direct");
++        SQLiteDB direct = new SQLiteDB(new LabsTemplateDBPath(directDir.toString()));
++        try {
++            installer.install(direct);
++            AppShape fromCopy = load(copied, installers, archives);
++            AppShape fromDirect = load(direct, installers, archives);
++            assertEquals(fromDirect, fromCopy);
++            assertFalse(fromCopy.forms().isEmpty());
++            assertFalse(fromCopy.entries().isEmpty());
++
++            JSONObject meta = new JSONObject(Files.readString(cache.templateDir(key).resolve("build.json")));
++            assertEquals(fromCopy.appId(), meta.getString("app_id"));
++            assertEquals(fromCopy.version(), meta.getInt("version"));
++        } finally {
++            copied.closeConnection();
++            direct.closeConnection();
++        }
++    }
++
++    private record AppShape(String appId, int version, TreeSet<String> entries, TreeSet<String> forms) {
++    }
++
++    private static AppShape load(SQLiteDB db, FormplayerInstallerFactory installers, ArchiveFileRoot archives)
++            throws Exception {
++        FormplayerConfigEngine engine = new FormplayerConfigEngine(
++                (name, type) -> new SqlStorage(db, type, name), installers, archives, null);
++        engine.initEnvironment();
++        TreeSet<String> entries = new TreeSet<>();
++        for (Suite suite : engine.getPlatform().getInstalledSuites()) {
++            entries.addAll(suite.getEntries().keySet());
++        }
++        TreeSet<String> forms = new TreeSet<>();
++        IStorageIterator it = engine.getPlatform().getStorageManager()
++                .getStorage(FormDef.STORAGE_KEY).iterate();
++        while (it.hasMore()) {
++            forms.add(((FormDef)it.nextRecord()).getMainInstance().schema);
++        }
++        return new AppShape(engine.getPlatform().getCurrentProfile().getUniqueId(),
++                engine.getPlatform().getCurrentProfile().getVersion(), entries, forms);
++    }
++
++    // ---------------------------------------------------------------------------------------------
++    // Cleanup
++    // ---------------------------------------------------------------------------------------------
++
++    private LabsBuildCache.Key template(String host, String buildId, String appId, int version, Instant lastUsed)
++            throws Exception {
++        LabsBuildCache.Key k = LabsBuildCache.Key.of(host, "dom", buildId);
++        cache.warm(k, fakeInstaller(new AtomicInteger(), appId, version));
++        Files.setLastModifiedTime(cache.templateDir(k).resolve("last_used"), FileTime.from(lastUsed));
++        return k;
++    }
++
++    private Path userCopy(String sandbox, String user, String buildId, Instant lastUsed) throws Exception {
++        Path db = userAppDb(sandbox, user, buildId);
++        Files.createDirectories(db.getParent());
++        Files.write(db, new byte[]{1});
++        Files.setLastModifiedTime(db, FileTime.from(lastUsed));
++        return db;
++    }
++
++    @Test
++    public void cleanup_dropsIdleTemplatesAndSupersededBuildsOnly() throws Exception {
++        Instant recent = NOW.minus(Duration.ofHours(2));
++        Instant old = NOW.minus(Duration.ofDays(3));
++        // app1 on www: versions 1..4 (keep 2 => 3 and 4 stay). v2 was used two hours ago: protected.
++        LabsBuildCache.Key v1 = template("www.commcarehq.org", "b1", "app1", 1, old);
++        LabsBuildCache.Key v2 = template("www.commcarehq.org", "b2", "app1", 2, recent);
++        LabsBuildCache.Key v3 = template("www.commcarehq.org", "b3", "app1", 3, old);
++        LabsBuildCache.Key v4 = template("www.commcarehq.org", "b4", "app1", 4, old);
++        // The same app id on eu is another app (another server): untouched by www's versions.
++        LabsBuildCache.Key eu1 = template("eu.commcarehq.org", "e1", "app1", 1, old);
++        // An idle template: gone whatever its version.
++        LabsBuildCache.Key idle = template("www.commcarehq.org", "x1", "app9", 7, NOW.minus(Duration.ofDays(20)));
++
++        Path aliceB1 = userCopy("dom", "alice", "b1", old);
++        Path bobB1 = userCopy("dom", "bob", "b1", recent); // in use: kept
++        Path aliceB4 = userCopy("dom", "alice", "b4", old);
++        Path euB1 = userCopy("dom@eu.commcarehq.org", "alice", "e1", old);
++        Path aliceUserDb = dataDir.resolve("dom").resolve("alice").resolve("user_V7.db");
++        Files.write(aliceUserDb, new byte[]{1});
++        Files.setLastModifiedTime(aliceUserDb, FileTime.from(NOW.minus(Duration.ofDays(90))));
++
++        LabsBuildCache.CleanupStats stats = cache.cleanup("www.commcarehq.org");
++
++        assertFalse(cache.hasTemplate(v1));
++        assertTrue(cache.hasTemplate(v2), "superseded but used within a day");
++        assertTrue(cache.hasTemplate(v3));
++        assertTrue(cache.hasTemplate(v4));
++        assertTrue(cache.hasTemplate(eu1));
++        assertFalse(cache.hasTemplate(idle));
++        assertFalse(Files.exists(aliceB1.getParent()));
++        assertTrue(Files.exists(bobB1));
++        assertTrue(Files.exists(aliceB4));
++        assertTrue(Files.exists(euB1));
++        assertTrue(Files.exists(aliceUserDb), "a user's own data is never deleted");
++        assertEquals(2, stats.templates());
++        assertEquals(1, stats.userAppDbs());
++    }
++
++    @Test
++    public void cleanup_dropsUserAppDbsNotUsedForTheIdlePeriod() throws Exception {
++        Path stale = userCopy("dom", "alice", "nobuild", NOW.minus(Duration.ofDays(15)));
++        Path fresh = userCopy("dom", "alice", "other", NOW.minus(Duration.ofDays(13)));
++        Path gz = dataDir.resolve("dom").resolve("carol").resolve("zipped").resolve(V7 + ".gz");
++        Files.createDirectories(gz.getParent());
++        Files.write(gz, new byte[]{1});
++        Files.setLastModifiedTime(gz, FileTime.from(NOW.minus(Duration.ofDays(30))));
++        Path notAnApp = dataDir.resolve("dom").resolve("alice").resolve("somedir").resolve("x.txt");
++        Files.createDirectories(notAnApp.getParent());
++        Files.write(notAnApp, new byte[]{1});
++        Files.setLastModifiedTime(notAnApp, FileTime.from(NOW.minus(Duration.ofDays(30))));
++
++        LabsBuildCache.CleanupStats stats = cache.cleanup("www.commcarehq.org");
++
++        assertFalse(Files.exists(stale.getParent()));
++        assertTrue(Files.exists(fresh));
++        assertFalse(Files.exists(gz.getParent()));
++        assertTrue(Files.exists(notAnApp), "only app DB folders are deleted");
++        assertEquals(2, stats.userAppDbs());
++    }
++
++    @Test
++    public void cleanup_removesAStagingDirLeftByACrash() throws Exception {
++        Path staging = cache.getRoot().resolve("www.commcarehq.org").resolve("dom").resolve("b1.staging-abc");
++        Files.createDirectories(staging);
++        Files.setLastModifiedTime(staging, FileTime.from(NOW.minus(Duration.ofDays(2))));
++        cache.cleanup("www.commcarehq.org");
++        assertFalse(Files.exists(staging));
++    }
++
++    @Test
++    public void requestLine_carriesTheCacheFields() {
++        JSONObject line = new JSONObject(new LabsRequestStats().toJson("/navigate_menu", 200));
++        assertFalse(line.getBoolean("template_hit"));
++        assertFalse(line.getBoolean("platform_cache_hit"));
++        assertEquals(0, line.getLong("app_init_ms"));
++    }
++}
+diff --git a/src/test/java/org/commcare/formplayer/services/LabsTemplateKeyTest.java b/src/test/java/org/commcare/formplayer/services/LabsTemplateKeyTest.java
+new file mode 100644
+index 00000000..ba93d61e
+--- /dev/null
++++ b/src/test/java/org/commcare/formplayer/services/LabsTemplateKeyTest.java
+@@ -0,0 +1,100 @@
++package org.commcare.formplayer.services;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertNull;
++
++import org.commcare.formplayer.beans.auth.HqUserDetailsBean;
++import org.commcare.formplayer.util.SessionUtils;
++import org.junit.jupiter.api.AfterEach;
++import org.junit.jupiter.api.BeforeEach;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.io.TempDir;
++import org.springframework.security.core.context.SecurityContextHolder;
++import org.springframework.security.web.authentication.preauth.PreAuthenticatedAuthenticationToken;
++import org.springframework.test.util.ReflectionTestUtils;
++
++import java.nio.file.Path;
++import java.time.Clock;
++import java.time.Duration;
++
++/**
++ * Which installs the labs build cache serves: only a labs request's non-preview install of HQ's CCZ
++ * for exactly the request's domain and build, keyed by the worker's HQ server.
++ */
++public class LabsTemplateKeyTest {
++
++    private static final String WWW = "https://www.commcarehq.org";
++    private static final String EU = "https://eu.commcarehq.org";
++
++    @TempDir
++    Path dataDir;
++
++    private InstallService service;
++
++    @BeforeEach
++    public void setUp() {
++        service = new InstallService();
++        ReflectionTestUtils.setField(service, "commcareHost", WWW);
++        ReflectionTestUtils.setField(service, "labsBuildCache", new LabsBuildCache(dataDir, 3,
++                Duration.ofDays(14), Duration.ofDays(14), Duration.ofDays(1), 1000, Clock.systemUTC()));
++    }
++
++    @AfterEach
++    public void clear() {
++        SecurityContextHolder.clearContext();
++    }
++
++    private static void authenticate(String token, String host, boolean service) {
++        HqUserDetailsBean details = new HqUserDetailsBean("dom", new String[]{"dom"}, "worker1",
++                false, new String[]{}, new String[]{});
++        details.setLabsHqToken(token);
++        details.setLabsHqHost(host);
++        details.setLabsService(service);
++        SecurityContextHolder.getContext().setAuthentication(
++                new PreAuthenticatedAuthenticationToken(details, null, details.getAuthorities()));
++    }
++
++    private static String ccz(String domain, String appId) {
++        return SessionUtils.resolveInstallReference(appId, WWW, domain);
++    }
++
++    @Test
++    public void labsWorker_defaultServer() {
++        authenticate("token", null, false);
++        assertEquals(LabsBuildCache.Key.of("www.commcarehq.org", "dom", "build1"),
++                service.templateKey(ccz("dom", "build1"), false, "dom", "build1"));
++    }
++
++    @Test
++    public void labsWorker_otherServer_isItsOwnTemplate() {
++        authenticate("token", EU, false);
++        assertEquals(LabsBuildCache.Key.of("eu.commcarehq.org", "dom", "build1"),
++                service.templateKey(ccz("dom", "build1"), false, "dom", "build1"));
++    }
++
++    @Test
++    public void labsService_isKeyedLikeAWorker() {
++        authenticate(null, EU, true);
++        assertEquals(LabsBuildCache.Key.of("eu.commcarehq.org", "dom", "build1"),
++                service.templateKey(ccz("dom", "build1"), false, "dom", "build1"));
++    }
++
++    @Test
++    public void notServed() {
++        authenticate("token", null, false);
++        assertNull(service.templateKey(ccz("dom", "build1"), true, "dom", "build1"), "preview");
++        assertNull(service.templateKey(ccz("dom", "build1"), false, "dom", "build2"), "another build's CCZ");
++        assertNull(service.templateKey(ccz("other", "build1"), false, "dom", "build1"), "another domain's CCZ");
++        assertNull(service.templateKey("/tmp/app.ccz", false, "dom", "build1"), "a local file");
++        assertNull(service.templateKey(ccz("dom", "build1"), false, "dom", null));
++
++        SecurityContextHolder.clearContext();
++        assertNull(service.templateKey(ccz("dom", "build1"), false, "dom", "build1"), "not a labs request");
++        authenticate(null, null, false); // HQ session: no token, not a service
++        assertNull(service.templateKey(ccz("dom", "build1"), false, "dom", "build1"), "not a labs request");
++
++        ReflectionTestUtils.setField(service, "labsBuildCache", null);
++        authenticate("token", null, false);
++        assertNull(service.templateKey(ccz("dom", "build1"), false, "dom", "build1"), "cache off");
++    }
++}
+-- 
+2.43.0
+

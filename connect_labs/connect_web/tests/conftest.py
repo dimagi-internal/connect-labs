@@ -23,6 +23,8 @@ def _connect_web_settings(settings):
     settings.CONNECT_WEB_FORMPLAYER_URL = fakes.FORMPLAYER
     settings.CONNECT_WEB_FORMPLAYER_KEY = fakes.fake_formplayer.KEY
     settings.CONNECT_WEB_MEDIA_MAX_BYTES = 4 * 1048576 - 1024
+    # Resolving a build queues a Formplayer warm (formplayer.schedule_warm); only test_warm turns it on.
+    settings.CONNECT_WEB_WARM_APPS = False
     # Build ids and app targets are cached; no test may see another's.
     cache.clear()
     yield

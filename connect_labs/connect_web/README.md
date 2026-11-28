@@ -138,14 +138,16 @@ Namespaced per **pool worker** (the data is the worker's) with a generation coun
 (except a 30-second "no released build"). A cache outage degrades to direct fetches, never to an
 error.
 
-| Entry                              | TTL    | Dropped by                                                              |
-| ---------------------------------- | ------ | ----------------------------------------------------------------------- |
-| `opps` (the worker's list)         | 60 s   | start learning, claim, confirm payment, a submitted form                |
-| `learn:<opp>` / `deliv:<opp>`      | 30 s   | start learning (learn); claim (both); confirm payment (deliv); a submit |
-| `target:<opp>:<kind>` (app target) | 10 min | claim; an engine error or no released build                             |
-| `build:<host>:<domain>:<app>`      | 5 min  | an engine error. Shared by all workers; "no released build" kept 30 s   |
-| `awaiting:<opp>`                   | 5 min  | set by a submitted form: the opportunity page reads Connect, not cache  |
-| `synced:<domain>`                  | 1 day  | when labs last asked Formplayer to `sync-db` the worker (see below)     |
+| Entry                              | TTL     | Dropped by                                                              |
+| ---------------------------------- | ------- | ----------------------------------------------------------------------- |
+| `opps` (the worker's list)         | 60 s    | start learning, claim, confirm payment, a submitted form                |
+| `learn:<opp>` / `deliv:<opp>`      | 30 s    | start learning (learn); claim (both); confirm payment (deliv); a submit |
+| `target:<opp>:<kind>` (app target) | 10 min  | claim; an engine error or no released build                             |
+| `build:<host>:<domain>:<app>`      | 5 min   | an engine error. Shared by all workers; "no released build" kept 30 s   |
+| `awaiting:<opp>`                   | 5 min   | set by a submitted form: the opportunity page reads Connect, not cache  |
+| `synced:<domain>`                  | 1 day   | when labs last asked Formplayer to `sync-db` the worker (see below)     |
+| `warm:<host>:<domain>:<build>`     | 1 day   | shared: labs queued Formplayer's install of that build (see below)      |
+| `apps`                             | 14 days | shared: apps of the active opportunities workers' lists showed          |
 
 Within a request, values are memoised on the `WorkerSession` object, so nothing is fetched twice; a
 15-second single-flight lock keeps the player and the progress poll from both fetching the list. A
@@ -169,6 +171,15 @@ guard reads learn progress fresh. Learn and delivery progress are read concurren
 | `LABS_FIELD_ENCRYPTION_KEYS`        | —                                                 | Encrypts the pool's secrets and every token at rest           |
 | `CONNECT_WEB_MEDIA_MAX_BYTES`       | 4 MB − 1 KB                                       | Largest photo; never above Formplayer's own limit             |
 | `CONNECT_WEB_MEDIA_PROXY_MAX_BYTES` | 16 MB                                             | Largest app media file (image, audio, video) labs relays      |
+| `CONNECT_WEB_WARM_APPS`             | `True`                                            | Pre-install builds in Formplayer's shared build cache         |
+
+**Pre-warming builds** (`tasks.py`, formplayer patches `0010`–`0011`): the first time labs resolves
+a newly released build it queues `formplayer.warm_app` on Celery (once per build per day), and the
+hourly beat `connect-web-warm-apps` warms the apps workers' lists showed in the last two weeks (at
+most 40). `manage.py connect_web_warm_apps [--domain D --app-id A | --build-id B] [--hq URL]` does
+it by hand. A Formplayer without the endpoint answers 401 or 404 and is treated as "unsupported",
+so labs runs on either. The Celery worker carries `CONNECT_WEB_FORMPLAYER_URL` / `_KEY` for this
+(`deploy/task-definitions/worker.json`).
 
 An empty client id fails loudly (`NotConfigured`) before anything is sent — in particular before
 a recovery that would rotate the worker's password.

@@ -51,6 +51,10 @@ class FakeFormplayer:
         self.bodies: list[tuple[str, dict]] = []  # (endpoint, the signed JSON) of accepted calls
         self.uploads: list[tuple[str, bytes, str]] = []  # (filename, bytes, content type)
         self.responses: dict[str, object] = {}  # endpoint -> fixture name, dict, or (status, body)
+        # labs/warm_app (patch 0011): the warms accepted, and what the endpoint answers. None means
+        # an old Formplayer: it has no such route, and its filter wants a token (401).
+        self.warms: list[tuple[str | None, dict]] = []  # (X-Labs-HQ-Host, body)
+        self.warm_reply: tuple[int, dict] | None = (200, {"status": "ok", "template": "built", "ms": 9100})
         self.open_sessions = {fixture("form")["session_id"]}
         self.trees: dict[str, list] = {}  # session id -> the form's tree as answered so far
         self.navigation = {
@@ -68,6 +72,8 @@ class FakeFormplayer:
         if request.method != "POST":
             return httpx.Response(401, text="Labs auth failed: only POST is supported")
         token = request.headers.get("X-Labs-HQ-Token", "")
+        if endpoint == "labs/warm_app":
+            return self._warm(request, token)
         if not token:
             return httpx.Response(401, text="Labs auth failed: missing X-Labs-HQ-Token")
         content_type = request.headers.get("content-type", "")
@@ -99,6 +105,21 @@ class FakeFormplayer:
             return httpx.Response(401, text="Labs auth failed: restoreAs")
         self.bodies.append((endpoint, body))
         return self._respond(endpoint, body)
+
+    def _warm(self, request: httpx.Request, token: str) -> httpx.Response:
+        """A labs service request, as patch 0011 checks it: v2 only, token optional, domain + app_id."""
+        if self.warm_reply is None:
+            return httpx.Response(401, text="Labs auth failed: missing or malformed X-Labs-HQ-Token")
+        if not request.headers.get("X-Labs-Signature-V2"):
+            return httpx.Response(401, text="Labs auth failed: warm_app requires v2")
+        if refused := self._check_v2(request, "labs/warm_app", token, request.content):
+            return refused
+        body = json.loads(request.content)
+        if not body.get("domain") or not body.get("app_id"):
+            return httpx.Response(401, text="Labs auth failed: body must include domain and app_id")
+        self.warms.append((request.headers.get("X-Labs-HQ-Host"), body))
+        status, payload = self.warm_reply
+        return httpx.Response(status, json=payload)
 
     def _check_v2(self, request: httpx.Request, endpoint: str, token: str, signed: bytes) -> httpx.Response | None:
         """Signature v2, as Formplayer checks it when present (and always, once v1 alone is refused)."""

@@ -71,6 +71,8 @@ SIGNATURE_V2_HEADER = "X-Labs-Signature-V2"
 TIMESTAMP_HEADER = "X-Labs-Timestamp"
 TOKEN_HEADER = "X-Labs-HQ-Token"
 HQ_HOST_HEADER = "X-Labs-HQ-Host"
+#: Formplayer patch 0011: install a build's shared template before its first worker opens it.
+WARM_APP_ENDPOINT = "labs/warm_app"
 
 
 def hq_origin(hq_base: str) -> str:
@@ -82,7 +84,14 @@ def hq_origin(hq_base: str) -> str:
 #: Each endpoint's time budget (seconds; one attempt, never retried). Navigation and sync may
 #: restore the worker and install the app on HQ first, which takes a while; a submit goes on to HQ.
 #: The player (api.ts) gives up a little later than these.
-TIMEOUTS = {"navigate_menu_start": 75.0, "navigate_menu": 75.0, "sync-db": 75.0, "submit-all": 60.0}
+TIMEOUTS = {
+    "navigate_menu_start": 75.0,
+    "navigate_menu": 75.0,
+    "sync-db": 75.0,
+    "submit-all": 60.0,
+    # Installs a build (CCZ download + install) when it has no template yet; Celery/command only.
+    WARM_APP_ENDPOINT: 150.0,
+}
 DEFAULT_TIMEOUT = 30.0
 CONNECT_TIMEOUT = 3.0
 
@@ -204,14 +213,15 @@ def parse_build_id(profile: bytes) -> str | None:
     return match.group(1) if match else None
 
 
-def resolve_build_id(hq_base: str, domain: str, cc_app_id: str) -> str:
+def resolve_build_id(hq_base: str, domain: str, cc_app_id: str, *, warm: bool = True) -> str:
     """The released build id for Connect's `cc_app_id`, cached per (HQ, domain, app) for a few minutes.
 
     "No released build" is cached too, for 30 seconds (`cache.NO_BUILD_TTL`), so a player retrying
     against an unreleased app doesn't hammer HQ.
 
     ``GET <hq>/a/<domain>/apps/download/<cc_app_id>/media_profile.ccpr?latest=true`` — no auth;
-    `hq_base` has already been checked against ``CONNECT_WEB_HQ_HOSTS``.
+    `hq_base` has already been checked against ``CONNECT_WEB_HQ_HOSTS``. A build id read from HQ
+    queues Formplayer's install of it (`schedule_warm`) unless `warm` is False.
     """
     host = urlsplit(hq_base).netloc
     cached = lcache.get_build(host, domain, cc_app_id)
@@ -235,7 +245,104 @@ def resolve_build_id(hq_base: str, domain: str, cc_app_id: str) -> str:
         lcache.set_no_build(host, domain, cc_app_id)
         raise HQError("The app's profile names no build (PostURL)", error_code=NO_RELEASED_BUILD)
     lcache.set_build(host, domain, cc_app_id, build_id)
+    if warm:
+        schedule_warm(hq_base, domain, build_id)
     return build_id
+
+
+# ---------------------------------------------------------------------------
+# Pre-warming a build (Formplayer's shared build cache)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class WarmResult:
+    """What ``/labs/warm_app`` said. `supported` is False for a Formplayer without the endpoint."""
+
+    supported: bool
+    status: str
+    template: str | None = None
+    ms: int | None = None
+    detail: str = ""
+
+
+@sensitive_variables("headers")
+def warm_app(hq_base: str, domain: str, build_id: str) -> WarmResult:
+    """Ask Formplayer to install `build_id`'s shared template if it has none (formplayer patch 0011).
+
+    A labs *service* request: signed v2, no worker and no HQ token (the CCZ download is
+    unauthenticated on HQ), so it can run from Celery or a command. Never raises for an answer:
+    a Formplayer without the endpoint answers 401 (its filter wants a token) or 404, and that is
+    ``supported=False``, so labs keeps working on the Formplayer it has until the new one rolls out.
+    Raises `FormplayerError` only when Formplayer can't be reached.
+    """
+    require_configured()
+    body = encode({"domain": domain, "app_id": build_id})
+    hq_host = hq_origin(hq_base)
+    timestamp = _now()
+    headers = {
+        "Content-Type": "application/json",
+        TIMESTAMP_HEADER: str(timestamp),
+        SIGNATURE_V2_HEADER: sign_v2(_key(), "POST", f"/{WARM_APP_ENDPOINT}", timestamp, "", hq_host, body),
+        HQ_HOST_HEADER: hq_host,
+    }
+    try:
+        response = http.shared_client("formplayer").post(
+            f"{base_url()}/{WARM_APP_ENDPOINT}",
+            content=body,
+            headers=headers,
+            timeout=httpx.Timeout(TIMEOUTS[WARM_APP_ENDPOINT], connect=CONNECT_TIMEOUT),
+        )
+    except httpx.HTTPError as exc:
+        logger.info("connect_web formplayer.warm_app: %s", type(exc).__name__)
+        raise FormplayerError(f"The form engine could not be reached ({type(exc).__name__})") from None
+    payload = http.json_or_none(response)
+    payload = payload if isinstance(payload, dict) else {}
+    if response.status_code in (401, 404) and payload.get("status") != "disabled":
+        logger.info("connect_web formplayer.warm_app: HTTP %d (this Formplayer has no warm_app)", response.status_code)
+        return WarmResult(supported=False, status=f"http_{response.status_code}")
+    status = str(payload.get("status") or f"http_{response.status_code}")
+    result = WarmResult(
+        supported=status != "disabled",
+        status=status,
+        template=payload.get("template"),
+        ms=payload.get("ms") if isinstance(payload.get("ms"), int) else None,
+        detail=str(payload.get("exception") or "")[:300],
+    )
+    logger.info(
+        "connect_web formplayer.warm_app: %s %s/%s -> %s %s %sms",
+        urlsplit(hq_base).netloc,
+        domain,
+        build_id,
+        result.status,
+        result.template or "",
+        result.ms if result.ms is not None else "?",
+    )
+    return result
+
+
+def schedule_warm(hq_base: str, domain: str, build_id: str) -> bool:
+    """Queue a `warm_app` (Celery) for a build labs has not asked Formplayer to warm lately.
+
+    Called whenever `resolve_build_id` reads a build id from HQ: the first sight of a newly
+    released build queues its install, so by the time most workers open it the template exists.
+    Deduplicated per build for `cache.WARM_TTL` (a ``cache.add``); a cache or broker outage only
+    skips the warm. Off with ``CONNECT_WEB_WARM_APPS=False``. True when a task was queued.
+    """
+    if not getattr(settings, "CONNECT_WEB_WARM_APPS", True) or not is_configured():
+        return False
+    host = urlsplit(hq_base).netloc
+    if not lcache.claim_warm(host, domain, build_id):
+        return False
+    try:
+        from .tasks import warm_app_task
+
+        warm_app_task.delay(hq_base, domain, build_id)
+    except Exception:  # noqa: BLE001 — a broker outage must never fail a worker's request
+        logger.warning("connect_web formplayer: could not queue warm_app", exc_info=True)
+        lcache.unclaim_warm(host, domain, build_id)
+        return False
+    return True
 
 
 # ---------------------------------------------------------------------------
