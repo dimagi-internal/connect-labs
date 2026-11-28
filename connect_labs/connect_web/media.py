@@ -44,8 +44,9 @@ MAX_SUITE_BYTES = 4 * 1024 * 1024
 DEFAULT_MAX_MEDIA_BYTES = 16 * 1024 * 1024
 #: A build's media never changes; keep its map a day (shared by every worker).
 MEDIA_MAP_TTL = 24 * 3600
-#: How long the browser keeps a file before asking again (then a 304 on the same ETag).
-BROWSER_MAX_AGE = 24 * 3600
+#: How long the browser keeps a file before asking again (then a 304 on the same ETag). Short: the
+#: URL names a path, not a build, so a new release replacing the file shows within minutes.
+BROWSER_MAX_AGE = 10 * 60
 MEDIA_BUDGET_SECONDS = 30.0
 
 MEDIA_TYPES = ("CommCareImage", "CommCareAudio", "CommCareVideo")
@@ -196,12 +197,15 @@ def media_map(hq_base: str, domain: str, build_id: str) -> dict[str, tuple[str, 
         return cached
     url = f"{hq_base.rstrip('/')}/a/{quote(domain, safe='')}/apps/download/{quote(build_id, safe='')}/media_suite.xml"
     try:
-        response = http.request("GET", url, HQError, log_name="hq.media_suite")
+        content = _get_bounded(url, MAX_SUITE_BYTES, "the app's media list")
+    except MediaTooLarge:
+        logger.warning("connect_web media: media_suite.xml over %d bytes for %s/%s", MAX_SUITE_BYTES, domain, build_id)
+        content = b""
     except HQError as exc:
         if exc.status == 404:
             return {}
         raise
-    mapping = parse_media_suite(response.content, host)
+    mapping = parse_media_suite(content, host)
     lcache._set(key, mapping, MEDIA_MAP_TTL)
     return mapping
 
@@ -231,30 +235,33 @@ def file_url(hq_base: str, media: MediaFile) -> str:
     )
 
 
-def fetch(hq_base: str, media: MediaFile, limit: int | None = None) -> bytes:
-    """The file's bytes from HQ (no credential), refused past `limit` bytes without reading on."""
-    limit = max_media_bytes() if limit is None else limit
-    url = file_url(hq_base, media)
+def _get_bounded(url: str, limit: int, what: str) -> bytes:
+    """GET `url` (no credential), refused past `limit` bytes without reading the rest."""
     try:
         with http.client().stream(
             "GET", url, timeout=httpx.Timeout(MEDIA_BUDGET_SECONDS, connect=http.CONNECT_TIMEOUT)
         ) as response:
             if response.status_code != 200:
-                raise HQError("CommCare HQ didn't send the media file", status=response.status_code)
+                raise HQError(f"CommCare HQ didn't send {what}", status=response.status_code)
             declared = response.headers.get("content-length")
             if declared and declared.isdigit() and int(declared) > limit:
-                raise MediaTooLarge("The media file is too large to show here")
+                raise MediaTooLarge(f"{what} is too large")
             chunks, size = [], 0
             for chunk in response.iter_bytes():
                 size += len(chunk)
                 if size > limit:
-                    raise MediaTooLarge("The media file is too large to show here")
+                    raise MediaTooLarge(f"{what} is too large")
                 chunks.append(chunk)
             return b"".join(chunks)
     except httpx.TimeoutException:
-        raise HQError("CommCare HQ took too long to send the media file") from None
+        raise HQError(f"CommCare HQ took too long to send {what}") from None
     except httpx.HTTPError as exc:
         raise HQError(f"CommCare HQ could not be reached ({type(exc).__name__})") from None
+
+
+def fetch(hq_base: str, media: MediaFile, limit: int | None = None) -> bytes:
+    """The file's bytes from HQ (no credential), refused past `limit` bytes without reading on."""
+    return _get_bounded(file_url(hq_base, media), max_media_bytes() if limit is None else limit, "the media file")
 
 
 _RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")

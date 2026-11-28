@@ -102,6 +102,12 @@ def test_a_path_not_in_the_build_or_on_another_server_is_a_404(acting, servers):
     assert not any(r.url.host == "evil.example" for r in servers.requests)
 
 
+def test_an_oversized_media_list_is_not_read_into_memory(acting, servers, monkeypatch):
+    monkeypatch.setattr(media, "MAX_SUITE_BYTES", 100)
+    assert get(acting, NET).status_code == 404
+    assert not any(r.url.path.startswith("/hq/multimedia/") for r in servers.requests)
+
+
 def test_a_file_over_the_limit_is_refused(acting, settings):
     settings.CONNECT_WEB_MEDIA_PROXY_MAX_BYTES = 50
     response = get(acting, "jr://file/commcare/audio/welcome.mp3")

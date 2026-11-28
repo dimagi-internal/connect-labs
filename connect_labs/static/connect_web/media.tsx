@@ -42,10 +42,11 @@ export function MediaImage({
   className?: string;
 }) {
   const resolve = useMedia();
-  const [failed, setFailed] = useState(false);
+  // Which URL failed, not just "failed": a reused component given another image tries it.
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const src = resolve(path);
   if (!src) return null;
-  if (failed)
+  if (failedSrc === src)
     return (
       <span className="mt-2 block text-xs text-slate-500">
         <i className="fa-solid fa-image mr-1" aria-hidden="true" />
@@ -59,7 +60,7 @@ export function MediaImage({
       loading="lazy"
       decoding="async"
       className={className}
-      onError={() => setFailed(true)}
+      onError={() => setFailedSrc(src)}
       data-media="image"
     />
   );

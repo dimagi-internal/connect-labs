@@ -330,8 +330,9 @@ The player asks `GET /connect-web/api/opportunities/<opp>/<kind>/media/?path=jr:
 (`api.MediaView`): scoped like every API call (the worker's opportunity; deliver needs a claim),
 the type chosen by labs from the extension and HQ media type (images, audio, video; anything else
 is a 404), at most `CONNECT_WEB_MEDIA_PROXY_MAX_BYTES` (16 MB; 413 past it), `nosniff` and a
-sandboxing CSP (an SVG can't run as a page on labs' origin), `Cache-Control: private, max-age=86400`
-and the multimedia id as ETag (a revalidation is a 304 with no HQ call), single `Range` requests
+sandboxing CSP (an SVG can't run as a page on labs' origin), `Cache-Control: private, max-age=600`
+(the URL names a path, not a build, so a new release shows within minutes) and the multimedia id
+as ETag (a revalidation is a 304 with no HQ call), single `Range` requests
 (Safari plays video only with them). No credential is involved anywhere. The player shows images
 under the caption (outside the label), `<audio>` / `<video>` controls, help media inside "Help",
 menu icons in place of the folder icon, and markdown images only for `jr://file` paths (an
