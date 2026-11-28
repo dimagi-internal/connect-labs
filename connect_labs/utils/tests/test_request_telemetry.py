@@ -147,6 +147,38 @@ class TestFanoutDetection:
         assert line["route"] == "labs/workflow/<int:workflow_id>/"
         assert line["status"] == 404
 
+    def test_a_request_the_client_abandoned_is_a_499_not_a_500(self, request_obj, caplog, monkeypatch):
+        """Django's ASGI handler cancels a request on http.disconnect: the sync view runs to the
+        end, then CancelledError reaches here with no response and no traceback anywhere."""
+        import asyncio
+
+        monkeypatch.setattr(request_telemetry, "SLOW_REQUEST_MS", 0)
+        emitted = []
+        monkeypatch.setattr(request_telemetry, "emit_route_metric", lambda req, resp, ms: emitted.append(resp))
+        caplog.set_level("WARNING")
+
+        def abandoned(r):
+            raise asyncio.CancelledError()
+
+        with pytest.raises(asyncio.CancelledError):
+            _middleware(abandoned)(request_obj)
+
+        (line,) = _lines(caplog)
+        assert line["status"] == 499
+        assert request_telemetry.status_class(emitted[0].status_code) == "4xx"
+
+    def test_an_exception_that_escapes_still_counts_as_a_500(self, request_obj, caplog, monkeypatch):
+        monkeypatch.setattr(request_telemetry, "SLOW_REQUEST_MS", 0)
+        caplog.set_level("WARNING")
+
+        def boom(r):
+            raise ValueError("view exploded")
+
+        with pytest.raises(ValueError):
+            _middleware(boom)(request_obj)
+        (line,) = _lines(caplog)
+        assert line["status"] == 500
+
 
 class TestRobustness:
     def test_telemetry_never_swallows_the_response(self, request_obj):

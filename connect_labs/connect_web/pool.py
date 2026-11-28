@@ -63,14 +63,20 @@ def import_pool(raw: str) -> tuple[int, int]:
         worker = PoolWorker.objects.filter(phone_number=entry["phone"]).first()
         is_new = worker is None
         worker = worker or PoolWorker(phone_number=entry["phone"])
+        changed = ["display_name", "active", "updated_at"]
         worker.display_name = entry["name"]
         worker.active = True
         if is_new or worker.backup_code != entry["backup_code"]:
             worker.backup_code = entry["backup_code"]
             worker.sign_in_blocked_reason = ""
+            changed += ["backup_code", "sign_in_blocked_reason"]
         if entry["pin"]:
             worker.pin = entry["pin"]
-        worker.save()
+            changed.append("pin")
+        # Only the fields the pool owns. A full save would write back the PersonalID password and
+        # tokens read a moment ago — undoing a sign-in another request just finished (a rotated
+        # password lost means the next sign-in recovers, and rotates, again).
+        worker.save(update_fields=None if is_new else changed)
         created += is_new
         updated += not is_new
     return created, updated
