@@ -655,6 +655,10 @@ CONNECT_WEB_MEDIA_MAX_BYTES = env.int("CONNECT_WEB_MEDIA_MAX_BYTES", default=4 *
 CONNECT_WEB_JOURNEY_WORKER = env("CONNECT_WEB_JOURNEY_WORKER", default="ACE Test 4")
 CONNECT_WEB_JOURNEY_OPPORTUNITY = env("CONNECT_WEB_JOURNEY_OPPORTUNITY", default="")
 CONNECT_WEB_JOURNEY_CANARY_OPPORTUNITY = env("CONNECT_WEB_JOURNEY_CANARY_OPPORTUNITY", default="")
+# Pre-install app builds in Formplayer's shared build cache (connect_web/tasks.py): when labs first
+# resolves a newly released build, and hourly for the apps workers can see. Needs the Celery worker
+# to carry CONNECT_WEB_FORMPLAYER_URL / _KEY (deploy/task-definitions/worker.json).
+CONNECT_WEB_WARM_APPS = env.bool("CONNECT_WEB_WARM_APPS", default=True)
 
 # OAuth Settings
 CONNECTID_CREDENTIALS_CLIENT_ID = env("CONNECTID_CREDENTIALS_CLIENT_ID", default="")
@@ -977,6 +981,13 @@ CELERY_BEAT_SCHEDULE = {
     "effectiveness-check-model-sheets": {
         "task": "connect_labs.effectiveness.tasks.check_model_sheets",
         "schedule": crontab(minute=12, hour=6),
+    },
+    # Connect Web: keep Formplayer's shared build cache warm for the apps workers can see, so a
+    # worker's first open of a build costs only their restore (connect_web/tasks.py). A build that
+    # already has a template costs Formplayer milliseconds; a redeployed Formplayer starts empty.
+    "connect-web-warm-apps": {
+        "task": "connect_labs.connect_web.tasks.warm_seen_apps",
+        "schedule": crontab(minute=41),
     },
     "sweep-public-run-shares": {
         "task": "connect_labs.workflow.tasks.sweep_public_run_shares",

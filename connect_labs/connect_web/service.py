@@ -374,9 +374,36 @@ def _fetch_together(session: WorkerSession, jobs: dict[str, tuple[int, Callable[
 
 def _opportunities(session: WorkerSession, *, bypass: bool = False) -> list[dict]:
     """The worker's Connect list (cached `cache.OPPS_TTL`)."""
-    return lcache.cached(
-        session, "opps", lcache.OPPS_TTL, lambda: _as_worker(session, lambda c: c.list_opportunities()), bypass=bypass
-    )
+    return lcache.cached(session, "opps", lcache.OPPS_TTL, lambda: _fetch_opportunities(session), bypass=bypass)
+
+
+def _fetch_opportunities(session: WorkerSession) -> list[dict]:
+    opps = _as_worker(session, lambda c: c.list_opportunities())
+    lcache.record_apps(apps_of(opps))
+    return opps
+
+
+def apps_of(opps: Iterable[dict]) -> list[tuple[str, str, str]]:
+    """``(hq_base, domain, cc_app_id)`` of every learn and deliver app of the active opportunities.
+
+    What the warm beat (`tasks.warm_seen_apps`) pre-installs in Formplayer. An app whose HQ host
+    isn't allowed (`hq.hq_base_for`) is skipped, as the player would refuse it.
+    """
+    out = []
+    for opp in opps:
+        if not isinstance(opp, dict) or opp.get("is_active") is False:
+            continue
+        for kind in APP_KINDS:
+            app = opp.get(f"{kind}_app") or {}
+            domain, app_id = app.get("cc_domain"), app.get("cc_app_id")
+            if not domain or not app_id:
+                continue
+            try:
+                hq_base = hq.hq_base_for(app.get("install_url") or None)
+            except HQError:
+                continue
+            out.append((hq_base, str(domain), str(app_id)))
+    return out
 
 
 def list_opportunities(session: WorkerSession) -> list[dict]:

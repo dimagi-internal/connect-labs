@@ -1,0 +1,538 @@
+From 0bf6eef8510cb52bf3648af4cb7d9006c07f0b7f Mon Sep 17 00:00:00 2001
+From: Jonathan Jackson <70459+jjackson@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 19:46:58 +0000
+Subject: [PATCH 11/11] Labs mode: POST /labs/warm_app builds a build's
+ template ahead of its first user
+
+A labs service request: signed v2 only, no username, X-Labs-HQ-Token optional (the CCZ download is
+unauthenticated on HQ; with no token the canonical string hashes ""). Its principal is a service
+HqUserDetailsBean that routes the download to X-Labs-HQ-Host but is no labs session. A token-less
+request to any other route is still refused.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ docs/labs-mode.md                             |  44 +++-
+ .../application/LabsController.java           |  91 +++++++
+ .../formplayer/auth/LabsAuthFilter.java       |  49 +++-
+ .../commcare/formplayer/util/Constants.java   |   4 +
+ .../formplayer/auth/LabsWarmAppTests.java     | 236 ++++++++++++++++++
+ 5 files changed, 419 insertions(+), 5 deletions(-)
+ create mode 100644 src/main/java/org/commcare/formplayer/application/LabsController.java
+ create mode 100644 src/test/java/org/commcare/formplayer/auth/LabsWarmAppTests.java
+
+diff --git a/docs/labs-mode.md b/docs/labs-mode.md
+index 45881dcc..595c6ad2 100644
+--- a/docs/labs-mode.md
++++ b/docs/labs-mode.md
+@@ -20,6 +20,7 @@ HQ's HMAC key. It is off by default. When it is off, formplayer behaves exactly
+ | `SERVER_PORT` (8080) | `server.port` | API port. |
+ | `MANAGEMENT_SERVER_PORT` (8081) | `management.server.port` | `GET /health` (db and redis), `/health/liveness` (the JVM only: use this for a container health check), `/health/readiness`, `/info`, `/metrics`. Keep it private. |
+ | `sqlite.dataDir` (`dbs/`), `sqlite.tmpDataDir` (`tmp_dbs/`) | same | Per-user and per-app SQLite sandboxes, and the downloaded CCZs. A **rebuildable cache**: put it on fast local disk (not network storage, where every SQLite page read is a network round trip). Losing it only forces a reinstall and restore. Both directories exist in the image. |
++| `LABS_BUILD_CACHE` (true), `LABS_BUILD_CACHE_KEEP_BUILDS` (3), `LABS_BUILD_CACHE_TEMPLATE_IDLE_DAYS` (14), `LABS_BUILD_CACHE_USER_IDLE_DAYS` (14) | `formplayer.labs.buildCache.*` | The shared build cache (below) and its nightly cleanup. |
+ | `HQ_READ_TIMEOUT_MS` (900000) | `formplayer.hq.readTimeoutMs` | Read timeout on outbound HQ calls. Upstream's 15 minutes by default; labs runs 60000. |
+ | `DB_POOL_SIZE` (20), `DB_CONNECTION_TIMEOUT_MS` (10000) | `spring.datasource.hikari.*` | Postgres pool bounds. |
+ | `JPA_OPEN_IN_VIEW` (false) | `spring.jpa.open-in-view` | Off, so a request holds a DB connection only while it uses it. |
+@@ -108,9 +109,17 @@ Every labs request (rejected ones included) writes one INFO line on the `labs.re
+ it finishes:
+ 
+ ```json
+-{"event":"labs_request","endpoint":"/navigate_menu","status":200,"ms":412,"lock_wait_ms":0,"installed":false,"restored":true,"domain":"my-domain","sig":"v2"}
++{"event":"labs_request","endpoint":"/navigate_menu","status":200,"ms":412,"lock_wait_ms":0,"installed":false,"restored":true,"template_hit":true,"platform_cache_hit":false,"app_init_ms":231,"domain":"my-domain","sig":"v2"}
+ ```
+ 
++`template_hit` means the user's app DB was copied from an existing build template instead of
++installed (below); `installed` is true when the request installed a build, into a new template or,
++with the cache off or not applicable, into the user's own app DB. `app_init_ms` is the time spent
++loading the installed app into memory (a new config engine and its `initEnvironment()`); it is
++paid on every menu request. `platform_cache_hit` is always `false`: the loaded app is not shared
++between requests (it holds the request's own SQLite connection and fills the request thread's
++localizer), and the field is there so a future per-build cache is measured on the same line.
++
+ `ms` is the whole request inside formplayer; `lock_wait_ms` the time spent waiting for the user's
+ lock; `restored` that it downloaded a restore from HQ; `installed` that it installed an app; `sig`
+ the signature scheme the request was signed with, `v1` or `v2`, on rejected requests too (a 401
+@@ -118,6 +127,39 @@ with `"sig":"v2"` is a v2 request that failed verification; `null` if rejected b
+ signature was looked at). No username or token is
+ ever logged. `logging.level.labs.request=INFO` is set in `application.properties` (root is WARN).
+ 
++## The shared build cache
++
++A build's app DB (`dbs/<domain>[@<host>]/<user>/<build_id>/application_V7.db`) holds only what
++the CCZ installs: resource table, profile, suites, forms, locale text, app properties. Nothing in
++it depends on the user; the user's cases and sync token are in `user_V7.db` next to it. In labs
++mode formplayer therefore installs each (HQ server, domain, build id) **once**, into a template at
++`dbs/@builds/<host>/<domain>/<build_id>/`, and a user with no app DB for the build gets a **file
++copy** of the template (milliseconds instead of a download and install). Only labs requests use
++it, and never with `preview: true`. An in-JVM lock per build makes concurrent first users wait for
++one install (`formplayer.labs.buildCache.lockWaitMs`, 120 s, then each installs on its own).
++
++**No forced sync on a copied build.** Upstream syncs (and purges cases) on every new install.
++The restore does not depend on the app (its URL has no app id), so a user whose sandbox already
++exists keeps it on a template copy and syncs on formplayer's usual schedule. A user with no
++sandbox is restored exactly as before. For a new worker on a warm build, the first request costs
++the restore only: `"installed":false,"template_hit":true,"restored":true`.
++
++**Pre-warm: `POST /labs/warm_app`** with `{"domain": ..., "app_id": <build id>}` builds the
++template before anyone opens the build. It is a *service* request: signed v2 only (v1 is refused
++on this route), no `username`, and `X-Labs-HQ-Token` optional (the CCZ download is
++unauthenticated on HQ; when no token is sent, the token in the canonical string is empty, so
++`sha256hex("")`). `X-Labs-HQ-Host` picks the server, as for any request. Answers: 200
++`{"status":"ok","template":"built"|"exists","ms","install_ms","wait_ms"}`; 202 `{"status":"busy"}`
++(another install of the build is still running); 400 (a domain or build id that is not a plain
++name); 404 `{"status":"disabled"}` (cache off); 502 `{"status":"error","exception"}` (the app
++would not install). A token-less request to any other route is still 401.
++
++**Cleanup** runs on the nightly purge's cron, on every task for its own disk (not under the
++cluster-wide purge lock). It deletes templates unused for 14 days; builds older than the newest 3
++(by profile version) of each app, per server and domain, with every user's copy of them; and any
++user's app DB unused for 14 days. Nothing used within the last day is deleted, and `user_V7.db`
++never is. All of it is cache: the next request copies or installs again.
++
+ ## Which `app_id` to send
+ 
+ Send the **released build id**, not Connect's `cc_app_id` (the master app id). Formplayer caches
+diff --git a/src/main/java/org/commcare/formplayer/application/LabsController.java b/src/main/java/org/commcare/formplayer/application/LabsController.java
+new file mode 100644
+index 00000000..12e22ed2
+--- /dev/null
++++ b/src/main/java/org/commcare/formplayer/application/LabsController.java
+@@ -0,0 +1,91 @@
++package org.commcare.formplayer.application;
++
++import org.apache.commons.logging.Log;
++import org.apache.commons.logging.LogFactory;
++import org.commcare.formplayer.services.InstallService;
++import org.commcare.formplayer.services.LabsBuildCache;
++import org.commcare.formplayer.util.Constants;
++import org.commcare.formplayer.util.LabsRequestStats;
++import org.commcare.formplayer.util.RequestUtils;
++import org.json.JSONObject;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.MediaType;
++import org.springframework.http.ResponseEntity;
++import org.springframework.web.bind.annotation.PostMapping;
++import org.springframework.web.bind.annotation.RequestBody;
++import org.springframework.web.bind.annotation.RestController;
++
++/**
++ * Labs mode only: {@code POST /labs/warm_app} installs a build's shared template
++ * ({@code LabsBuildCache}) before its first user opens it, so that user's first request copies it
++ * instead of installing.
++ *
++ * <p>Body {@code {"domain": ..., "app_id": <build id>}}; the HQ server is the request's
++ * {@code X-Labs-HQ-Host} (absent: {@code commcarehq.host}). A labs service request
++ * ({@code LabsAuthFilter}): signed v2, no user, token optional - the CCZ download is
++ * unauthenticated on HQ, exactly as for a user's own install.
++ *
++ * <p>Answers 200 {@code {"status":"ok","template":"built"|"exists","ms","install_ms","wait_ms"}};
++ * 202 {@code {"status":"busy"}} if another install of the build is still running; 404
++ * {@code {"status":"disabled"}} when the build cache is off; 400 for a bad name; 502
++ * {@code {"status":"error","exception"}} if the app would not install. Only a labs request reaches
++ * it (403 otherwise).
++ */
++@RestController
++@ConditionalOnProperty(value = "formplayer.labs.enabled", havingValue = "true")
++public class LabsController {
++
++    private final Log log = LogFactory.getLog(LabsController.class);
++
++    @Autowired
++    private InstallService installService;
++
++    @PostMapping(value = "/" + Constants.URL_LABS_WARM_APP, produces = MediaType.APPLICATION_JSON_VALUE)
++    public ResponseEntity<String> warmApp(@RequestBody String body) {
++        long start = System.nanoTime();
++        if (!RequestUtils.isLabsRequest()) {
++            return reply(HttpStatus.FORBIDDEN, new JSONObject().put("status", "forbidden"));
++        }
++        if (!installService.isBuildCacheEnabled()) {
++            return reply(HttpStatus.NOT_FOUND, new JSONObject().put("status", "disabled"));
++        }
++        JSONObject request = new JSONObject(body);
++        String domain = request.optString("domain", null);
++        String buildId = request.optString("app_id", null);
++        if (!LabsBuildCache.isSegment(domain) || !LabsBuildCache.isSegment(buildId)) {
++            return reply(HttpStatus.BAD_REQUEST, new JSONObject().put("status", "error")
++                    .put("exception", "domain and app_id must be plain names"));
++        }
++        LabsBuildCache.Result result;
++        try {
++            result = installService.warmTemplate(domain, buildId);
++        } catch (IllegalArgumentException e) {
++            return reply(HttpStatus.BAD_REQUEST, new JSONObject().put("status", "error")
++                    .put("exception", e.getMessage()));
++        } catch (Exception e) {
++            log.warn("warm_app: build " + buildId + " in " + domain + " did not install", e);
++            return reply(HttpStatus.BAD_GATEWAY, new JSONObject().put("status", "error")
++                    .put("exception", String.valueOf(e.getMessage())));
++        }
++        if (result == null) {
++            return reply(HttpStatus.ACCEPTED, new JSONObject().put("status", "busy"));
++        }
++        if (result.installed()) {
++            LabsRequestStats.markInstalled();
++        } else {
++            LabsRequestStats.markTemplateHit();
++        }
++        return reply(HttpStatus.OK, new JSONObject()
++                .put("status", "ok")
++                .put("template", result.installed() ? "built" : "exists")
++                .put("ms", (System.nanoTime() - start) / 1_000_000)
++                .put("install_ms", result.installMs())
++                .put("wait_ms", result.waitMs()));
++    }
++
++    private static ResponseEntity<String> reply(HttpStatus status, JSONObject body) {
++        return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON).body(body.toString());
++    }
++}
+diff --git a/src/main/java/org/commcare/formplayer/auth/LabsAuthFilter.java b/src/main/java/org/commcare/formplayer/auth/LabsAuthFilter.java
+index 046d0b26..866ad6bd 100644
+--- a/src/main/java/org/commcare/formplayer/auth/LabsAuthFilter.java
++++ b/src/main/java/org/commcare/formplayer/auth/LabsAuthFilter.java
+@@ -62,7 +62,17 @@ import lombok.extern.apachecommons.CommonsLog;
+  *       {@code restoreAsCaseId} (labs always acts as the token's own user);</li>
+  *   <li>not also carry HQ's {@code X-MAC-DIGEST}.</li>
+  * </ul>
+- * Anything else gets a 401 and the chain stops. On success the principal is an
++ * Anything else gets a 401 and the chain stops.
++ *
++ * <p>One route is a <b>service request</b> instead: {@code POST /labs/warm_app} (install a build's
++ * shared template, {@code LabsController}) acts as no user. It must be signed with v2 (v1 is never
++ * accepted there, whatever {@code allowV1} says); {@code X-Labs-HQ-Token} is optional (when sent it
++ * must be well-formed, and the signature covers it; with none, the token in the canonical string
++ * is empty); the body needs {@code domain} and {@code app_id}, not {@code username}. Its principal
++ * is a service {@link HqUserDetailsBean} ({@code isLabsService()}, no token, not a labs session),
++ * and only that route ever gets one.
++ *
++ * <p>On success the principal is an
+  * {@link HqUserDetailsBean} for (username, domain) carrying the token, which
+  * {@code UserRestoreAspect} turns into {@link BearerTokenAuth} for every outbound HQ call.
+  *
+@@ -196,8 +206,13 @@ public class LabsAuthFilter extends GenericFilterBean {
+         if (signatureV2 == null && (signature == null || signature.isBlank())) {
+             return "missing " + Constants.LABS_SIGNATURE_HEADER;
+         }
+-        String token = normalizeToken(request.getHeader(Constants.LABS_HQ_TOKEN_HEADER));
+-        if (token == null) {
++        boolean service = isServiceRequest(request);
++        if (service && signatureV2 == null) {
++            return "/" + Constants.URL_LABS_WARM_APP + " requires " + Constants.LABS_SIGNATURE_V2_HEADER;
++        }
++        String tokenHeader = request.getHeader(Constants.LABS_HQ_TOKEN_HEADER);
++        String token = normalizeToken(tokenHeader);
++        if (token == null && !(service && tokenHeader == null)) {
+             return "missing or malformed " + Constants.LABS_HQ_TOKEN_HEADER;
+         }
+         String hqHostHeader = request.getHeader(Constants.LABS_HQ_HOST_HEADER);
+@@ -225,7 +240,7 @@ public class LabsAuthFilter extends GenericFilterBean {
+                 return Constants.LABS_TIMESTAMP_HEADER + " is outside the allowed window";
+             }
+             byte[] canonical = canonicalV2(request.getMethod(), request.getRequestURI(), timestamp,
+-                    token, hqHostHeader, signedBytes);
++                    token == null ? "" : token, hqHostHeader, signedBytes);
+             if (!signatureMatches(signatureV2.trim(), canonical)) {
+                 return "invalid signature";
+             }
+@@ -239,6 +254,9 @@ public class LabsAuthFilter extends GenericFilterBean {
+         } catch (JSONException e) {
+             return "body is not a JSON object";
+         }
++        if (service) {
++            return authenticateService(request, stats, body, hqHost);
++        }
+         String username = body.optString("username", null);
+         String domain = body.optString("domain", null);
+         if (username == null || username.isBlank() || domain == null || domain.isBlank()) {
+@@ -266,6 +284,29 @@ public class LabsAuthFilter extends GenericFilterBean {
+         return null;
+     }
+ 
++    static boolean isServiceRequest(HttpServletRequest request) {
++        return ("/" + Constants.URL_LABS_WARM_APP).equals(request.getRequestURI());
++    }
++
++    private String authenticateService(HttpServletRequest request, LabsRequestStats stats, JSONObject body,
++            String hqHost) {
++        String domain = body.optString("domain", null);
++        String appId = body.optString("app_id", null);
++        if (domain == null || domain.isBlank() || appId == null || appId.isBlank()) {
++            return "body must include domain and app_id";
++        }
++        HqUserDetailsBean service = new HqUserDetailsBean(domain, new String[]{domain}, "labs-service",
++                false, new String[]{}, new String[]{});
++        service.setLabsService(true);
++        service.setLabsHqHost(hqHost != null && hqHost.equals(defaultHqHost) ? null : hqHost);
++        stats.setDomain(domain);
++        PreAuthenticatedAuthenticationToken authentication = new PreAuthenticatedAuthenticationToken(
++                service, null, service.getAuthorities());
++        authentication.setDetails(detailsSource.buildDetails(request));
++        SecurityContextHolder.getContext().setAuthentication(authentication);
++        return null;
++    }
++
+     static String normalizeToken(String header) {
+         if (header == null) {
+             return null;
+diff --git a/src/main/java/org/commcare/formplayer/util/Constants.java b/src/main/java/org/commcare/formplayer/util/Constants.java
+index c9841f1b..25373966 100644
+--- a/src/main/java/org/commcare/formplayer/util/Constants.java
++++ b/src/main/java/org/commcare/formplayer/util/Constants.java
+@@ -140,6 +140,10 @@ public class Constants {
+     // Unix seconds when labs signed the request; must be within LABS_SIGNATURE_MAX_SKEW_SECONDS.
+     public static final String LABS_TIMESTAMP_HEADER = "X-Labs-Timestamp";
+     public static final long LABS_SIGNATURE_MAX_SKEW_SECONDS = 300;
++    // Labs build cache: install a build's shared template ahead of its first user
++    // (application/LabsController, services/LabsBuildCache). A labs service request: signed v2,
++    // with no user and an optional token (LabsAuthFilter).
++    public static final String URL_LABS_WARM_APP = "labs/warm_app";
+ 
+     // Datadog metrics
+     public static final String DATADOG_TIMINGS = "timings";
+diff --git a/src/test/java/org/commcare/formplayer/auth/LabsWarmAppTests.java b/src/test/java/org/commcare/formplayer/auth/LabsWarmAppTests.java
+new file mode 100644
+index 00000000..c142844a
+--- /dev/null
++++ b/src/test/java/org/commcare/formplayer/auth/LabsWarmAppTests.java
+@@ -0,0 +1,236 @@
++package org.commcare.formplayer.auth;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertFalse;
++import static org.junit.jupiter.api.Assertions.assertNull;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.Mockito.never;
++import static org.mockito.Mockito.verify;
++import static org.mockito.Mockito.when;
++import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
++import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
++import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
++
++import org.commcare.formplayer.application.LabsController;
++import org.commcare.formplayer.application.UtilController;
++import org.commcare.formplayer.beans.auth.HqUserDetailsBean;
++import org.commcare.formplayer.configuration.CacheConfiguration;
++import org.commcare.formplayer.configuration.WebSecurityConfig;
++import org.commcare.formplayer.request.MultipleReadRequestWrappingFilter;
++import org.commcare.formplayer.services.FormplayerLockRegistry;
++import org.commcare.formplayer.services.InstallService;
++import org.commcare.formplayer.services.LabsBuildCache;
++import org.commcare.formplayer.util.Constants;
++import org.commcare.formplayer.utils.TestContext;
++import org.junit.jupiter.api.AfterEach;
++import org.junit.jupiter.api.Nested;
++import org.junit.jupiter.api.Test;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
++import org.springframework.boot.test.mock.mockito.MockBean;
++import org.springframework.http.MediaType;
++import org.springframework.mock.web.MockHttpServletRequest;
++import org.springframework.mock.web.MockHttpServletResponse;
++import org.springframework.security.core.context.SecurityContextHolder;
++import org.springframework.test.context.ContextConfiguration;
++import org.springframework.test.context.TestPropertySource;
++import org.springframework.test.web.servlet.MockMvc;
++import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
++
++import java.nio.charset.StandardCharsets;
++import java.util.List;
++import java.util.concurrent.atomic.AtomicReference;
++
++/**
++ * {@code POST /labs/warm_app}: a labs service request. Signed v2 with no user and an optional
++ * token; v1 is refused there; a token-less request anywhere else is still refused; its principal
++ * routes the CCZ download to X-Labs-HQ-Host but is no labs session (no sandbox, no bearer).
++ */
++public class LabsWarmAppTests {
++
++    static final String KEY = "labs-warm-key";
++    static final String PATH = "/" + Constants.URL_LABS_WARM_APP;
++    static final String BODY = "{\"domain\":\"connect-dom\",\"app_id\":\"build123\"}";
++    static final String EU = "https://eu.commcarehq.org";
++
++    static MockHttpServletRequestBuilder signedV2(String path, String body, String token, String host)
++            throws Exception {
++        String ts = Long.toString(System.currentTimeMillis() / 1000);
++        String sig = LabsAuthFilter.sign(KEY.getBytes(StandardCharsets.UTF_8), LabsAuthFilter.canonicalV2(
++                "POST", path, ts, token == null ? "" : token, host, body.getBytes(StandardCharsets.UTF_8)));
++        MockHttpServletRequestBuilder builder = post(path)
++                .contentType(MediaType.APPLICATION_JSON)
++                .content(body)
++                .header(Constants.LABS_TIMESTAMP_HEADER, ts)
++                .header(Constants.LABS_SIGNATURE_V2_HEADER, sig);
++        if (token != null) {
++            builder = builder.header(Constants.LABS_HQ_TOKEN_HEADER, token);
++        }
++        if (host != null) {
++            builder = builder.header(Constants.LABS_HQ_HOST_HEADER, host);
++        }
++        return builder;
++    }
++
++    @Nested
++    @WebMvcTest
++    @ContextConfiguration(classes = {
++            LabsController.class,
++            UtilController.class,
++            TestContext.class,
++            WebSecurityConfig.class,
++            MultipleReadRequestWrappingFilter.class,
++            CacheConfiguration.class
++    })
++    @TestPropertySource(properties = {
++            "formplayer.labs.enabled=true",
++            "formplayer.labs.authKey=" + KEY
++    })
++    class Enabled {
++        @Autowired
++        private MockMvc mvc;
++
++        @MockBean
++        private FormplayerLockRegistry lockRegistry;
++
++        @MockBean
++        private InstallService installService;
++
++        @Test
++        public void tokenlessV2_warmsTheBuild() throws Exception {
++            when(installService.isBuildCacheEnabled()).thenReturn(true);
++            when(installService.warmTemplate("connect-dom", "build123"))
++                    .thenReturn(new LabsBuildCache.Result(true, 0, 9100, 0));
++            mvc.perform(signedV2(PATH, BODY, null, null))
++                    .andExpect(status().isOk())
++                    .andExpect(jsonPath("$.status").value("ok"))
++                    .andExpect(jsonPath("$.template").value("built"))
++                    .andExpect(jsonPath("$.install_ms").value(9100));
++            verify(installService).warmTemplate("connect-dom", "build123");
++        }
++
++        @Test
++        public void withAToken_alsoWarms_andAnExistingTemplateSaysSo() throws Exception {
++            when(installService.isBuildCacheEnabled()).thenReturn(true);
++            when(installService.warmTemplate("connect-dom", "build123"))
++                    .thenReturn(new LabsBuildCache.Result(false, 0, 0, 0));
++            mvc.perform(signedV2(PATH, BODY, "hq-token", EU))
++                    .andExpect(status().isOk())
++                    .andExpect(jsonPath("$.template").value("exists"));
++        }
++
++        @Test
++        public void busyAndDisabledAndBadNames() throws Exception {
++            when(installService.isBuildCacheEnabled()).thenReturn(true);
++            when(installService.warmTemplate("connect-dom", "build123")).thenReturn(null);
++            mvc.perform(signedV2(PATH, BODY, null, null)).andExpect(status().isAccepted())
++                    .andExpect(jsonPath("$.status").value("busy"));
++
++            String bad = "{\"domain\":\"../etc\",\"app_id\":\"build123\"}";
++            mvc.perform(signedV2(PATH, bad, null, null)).andExpect(status().isBadRequest());
++
++            when(installService.isBuildCacheEnabled()).thenReturn(false);
++            mvc.perform(signedV2(PATH, BODY, null, null)).andExpect(status().isNotFound())
++                    .andExpect(jsonPath("$.status").value("disabled"));
++        }
++
++        @Test
++        public void installFailure_is502WithTheReason() throws Exception {
++            when(installService.isBuildCacheEnabled()).thenReturn(true);
++            when(installService.warmTemplate("connect-dom", "build123"))
++                    .thenThrow(new RuntimeException("Application not found"));
++            mvc.perform(signedV2(PATH, BODY, null, null)).andExpect(status().isBadGateway())
++                    .andExpect(jsonPath("$.exception").value("Application not found"));
++        }
++
++        @Test
++        public void v1Signed_is401_evenWhileV1IsAllowedElsewhere() throws Exception {
++            mvc.perform(post(PATH).contentType(MediaType.APPLICATION_JSON).content(BODY)
++                    .header(Constants.LABS_SIGNATURE_HEADER, LabsAuthFilter.sign(
++                            KEY.getBytes(StandardCharsets.UTF_8), BODY.getBytes(StandardCharsets.UTF_8))))
++                    .andExpect(status().isUnauthorized());
++            verify(installService, never()).warmTemplate(any(), any());
++        }
++
++        @Test
++        public void badSignatureOrMissingFields_is401() throws Exception {
++            String ts = Long.toString(System.currentTimeMillis() / 1000);
++            mvc.perform(post(PATH).contentType(MediaType.APPLICATION_JSON).content(BODY)
++                    .header(Constants.LABS_TIMESTAMP_HEADER, ts)
++                    .header(Constants.LABS_SIGNATURE_V2_HEADER, "AAAA"))
++                    .andExpect(status().isUnauthorized());
++            mvc.perform(signedV2(PATH, "{\"domain\":\"connect-dom\"}", null, null))
++                    .andExpect(status().isUnauthorized());
++            // A token that is sent must be well-formed.
++            mvc.perform(signedV2(PATH, BODY, "bad token!", null)).andExpect(status().isUnauthorized());
++            verify(installService, never()).warmTemplate(any(), any());
++        }
++
++        @Test
++        public void tokenlessRequestToAnyOtherRoute_isStill401() throws Exception {
++            String body = "{\"username\":\"worker1\",\"domain\":\"connect-dom\",\"app_id\":\"build123\"}";
++            String path = "/" + Constants.URL_CLEAR_USER_DATA;
++            mvc.perform(signedV2(path, body, null, null)).andExpect(status().isUnauthorized());
++        }
++    }
++
++    @Nested
++    @WebMvcTest
++    @ContextConfiguration(classes = {
++            LabsController.class,
++            UtilController.class,
++            TestContext.class,
++            WebSecurityConfig.class,
++            MultipleReadRequestWrappingFilter.class,
++            CacheConfiguration.class
++    })
++    class Disabled {
++        @Autowired
++        private MockMvc mvc;
++
++        @MockBean
++        private FormplayerLockRegistry lockRegistry;
++
++        @Test
++        public void noLabsMode_noRouteAndNoAuth() throws Exception {
++            mvc.perform(signedV2(PATH, BODY, null, null)).andExpect(status().isForbidden());
++        }
++    }
++
++    /** The principal a warm request gets, straight from the filter. */
++    public static class Principal {
++        @AfterEach
++        public void clear() {
++            SecurityContextHolder.clearContext();
++        }
++
++        @Test
++        public void isAServicePrincipalThatRoutesToItsHost() throws Exception {
++            LabsAuthFilter filter = new LabsAuthFilter(KEY, List.of("https://www.commcarehq.org", EU),
++                    "https://www.commcarehq.org", true, () -> System.currentTimeMillis() / 1000);
++            String ts = Long.toString(System.currentTimeMillis() / 1000);
++            MockHttpServletRequest request = new MockHttpServletRequest("POST", PATH);
++            request.setContentType("application/json");
++            request.setContent(BODY.getBytes(StandardCharsets.UTF_8));
++            request.addHeader(Constants.LABS_TIMESTAMP_HEADER, ts);
++            request.addHeader(Constants.LABS_HQ_HOST_HEADER, EU);
++            request.addHeader(Constants.LABS_SIGNATURE_V2_HEADER, LabsAuthFilter.sign(
++                    KEY.getBytes(StandardCharsets.UTF_8), LabsAuthFilter.canonicalV2("POST", PATH, ts, "", EU,
++                            BODY.getBytes(StandardCharsets.UTF_8))));
++            AtomicReference<HqUserDetailsBean> seen = new AtomicReference<>();
++            filter.doFilter(request, new MockHttpServletResponse(), (req, res) -> seen.set(
++                    (HqUserDetailsBean)SecurityContextHolder.getContext().getAuthentication().getPrincipal()));
++            HqUserDetailsBean principal = seen.get();
++            assertTrue(principal.isLabsService());
++            assertFalse(principal.isLabsSession());
++            assertNull(principal.getLabsHqToken());
++            assertEquals(EU, principal.getLabsHqHost());
++            assertEquals("connect-dom", principal.getDomain());
++            assertTrue(org.commcare.formplayer.util.RequestUtils.isLabsRequest());
++            assertEquals(EU, org.commcare.formplayer.util.RequestUtils.getLabsHqHost());
++            // No sandbox keying: a service request has no user.
++            assertEquals("connect-dom", org.commcare.formplayer.util.RequestUtils.getSandboxDomain("connect-dom"));
++        }
++    }
++}
+-- 
+2.43.0
+
