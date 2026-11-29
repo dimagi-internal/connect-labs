@@ -480,9 +480,15 @@ def test_the_inbox_page_without_a_worker_goes_to_the_picker(browser):
     assert response.status_code == 302 and response["Location"] == reverse("connect_web:workers")
 
 
-def test_the_route_the_client_builds_matches(session):
-    """static/connect_web/inbox/client.ts builds `${apiBase}${channel}/send/` etc."""
+def test_the_routes_the_client_builds_match():
+    """static/connect_web/inbox/client.ts fixes INBOX_ROUTE and MESSAGES_API and builds the rest."""
+    from pathlib import Path
+
+    source = (Path(__file__).parents[2] / "static/connect_web/inbox/client.ts").read_text()
     base = reverse("connect_web:api_messages")
+    assert f"export const MESSAGES_API = '{base}';" in source
+    assert f"export const INBOX_ROUTE = '{reverse('connect_web:inbox')}';" in source
+    assert reverse("connect_web:api_notifications") == f"{base}notifications/"
     assert reverse("connect_web:api_send", args=["c1"]) == f"{base}c1/send/"
     assert reverse("connect_web:api_consent", args=["c1"]) == f"{base}c1/consent/"
     assert reverse("connect_web:api_attachment", args=["c1", "m1", "a1"]) == f"{base}c1/m1/attachments/a1/"

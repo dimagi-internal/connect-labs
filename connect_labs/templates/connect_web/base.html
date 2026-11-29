@@ -37,7 +37,7 @@
           <a href="{% url 'connect_web:inbox' %}" data-testid="cw-inbox-link" aria-label="Inbox"
              class="relative inline-flex h-11 min-w-11 items-center justify-center gap-2 rounded-lg bg-white/10 px-3 text-sm font-medium hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white">
             <i class="fa-solid fa-inbox" aria-hidden="true"></i><span class="hidden sm:inline">Inbox</span>
-            <span data-cw-inbox-badge data-url="{% url 'connect_web:api_messages' %}" hidden
+            <span data-cw-inbox-badge hidden
                   class="absolute -right-1 -top-1 min-w-5 rounded-full bg-red-600 px-1.5 text-center text-[11px] font-bold leading-5 text-white"></span>
           </a>
           <a href="{% url 'connect_web:workers' %}"

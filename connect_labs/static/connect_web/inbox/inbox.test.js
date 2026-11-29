@@ -163,11 +163,7 @@ describe('logic', () => {
 });
 
 describe('client', () => {
-  const config = {
-    csrfToken: 'csrf-1',
-    apiBase: '/cw/api/messages/',
-    notificationsUrl: '/cw/api/messages/notifications/',
-  };
+  const config = { csrfToken: 'csrf-1' };
 
   it('builds labs routes and sends the CSRF token', async () => {
     const calls = [];
@@ -180,7 +176,7 @@ describe('client', () => {
     };
     const client = new InboxClient(config, fetchImpl);
     await client.send('chan 1', 'hello', 'm1');
-    expect(calls[0].url).toBe('/cw/api/messages/chan%201/send/');
+    expect(calls[0].url).toBe('/connect-web/api/messages/chan%201/send/');
     expect(calls[0].init.method).toBe('POST');
     expect(calls[0].init.headers['X-CSRFToken']).toBe('csrf-1');
     expect(JSON.parse(calls[0].init.body)).toEqual({
@@ -188,9 +184,9 @@ describe('client', () => {
       message_id: 'm1',
     });
     await client.consent('c', true);
-    expect(calls[1].url).toBe('/cw/api/messages/c/consent/');
-    expect(attachmentUrl('/cw/api/messages/', 'c', 'm', 'a')).toBe(
-      '/cw/api/messages/c/m/attachments/a/',
+    expect(calls[1].url).toBe('/connect-web/api/messages/c/consent/');
+    expect(attachmentUrl('c', 'm', 'a')).toBe(
+      '/connect-web/api/messages/c/m/attachments/a/',
     );
   });
 

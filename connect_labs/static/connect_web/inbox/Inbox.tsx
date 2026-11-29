@@ -16,6 +16,8 @@ import { markdownToHtml } from '../text';
 import { setBadge } from './badge';
 import {
   attachmentUrl,
+  INBOX_ROUTE,
+  inboxChannelUrl,
   ChannelSummary,
   InboxClient,
   InboxConfig,
@@ -316,7 +318,7 @@ export function InboxList({
               <ChannelRow
                 key={c.channel_id}
                 channel={c}
-                href={`${config.inboxUrl}${encodeURIComponent(c.channel_id)}/`}
+                href={inboxChannelUrl(c.channel_id)}
               />
             ))}
           </ul>
@@ -354,12 +356,7 @@ function Attachments({
   return (
     <div className="mt-1 space-y-1">
       {msg.attachments.map((a) => {
-        const url = attachmentUrl(
-          config.apiBase,
-          channelId,
-          msg.message_id,
-          a.id,
-        );
+        const url = attachmentUrl(channelId, msg.message_id, a.id);
         const kind = attachmentKind(a.type);
         if (kind === 'image')
           return (
@@ -575,7 +572,7 @@ export function Conversation({
     return (
       <div className="rounded-xl bg-white p-4 text-sm shadow-sm">
         This worker has no such conversation.{' '}
-        <a className="font-semibold underline" href={config.inboxUrl}>
+        <a className="font-semibold underline" href={INBOX_ROUTE}>
           Back to the inbox
         </a>
       </div>
@@ -659,7 +656,7 @@ export function Conversation({
               )}
               <Bubble
                 config={config}
-                channelId={channelId}
+                channelId={channel ? channel.channel_id : channelId}
                 msg={m}
                 onRetry={(msg) => void deliver(msg)}
               />

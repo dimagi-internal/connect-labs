@@ -16,14 +16,8 @@ export function setBadge(el: HTMLElement, count: number) {
 }
 
 /** Start the badge poller; returns it (the Inbox page drives the badge itself instead). */
-export function mountBadge(el: HTMLElement, csrfToken = ''): Poller | null {
-  const url = el.dataset.url;
-  if (!url) return null;
-  const client = new InboxClient({
-    csrfToken,
-    apiBase: url,
-    notificationsUrl: url,
-  });
+export function mountBadge(el: HTMLElement, csrfToken = ''): Poller {
+  const client = new InboxClient({ csrfToken });
   const poller = new Poller(async () => {
     const result = await client.poll();
     setBadge(el, totalUnread(result.unread));

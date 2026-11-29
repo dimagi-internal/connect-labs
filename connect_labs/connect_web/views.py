@@ -335,13 +335,8 @@ class _InboxPage(_SessionMixin, TemplateView):
         return super().get(request, *args, **kwargs)
 
     def inbox_config(self, **extra) -> dict:
-        return {
-            "csrfToken": get_token(self.request),
-            "apiBase": reverse("connect_web:api_messages"),
-            "notificationsUrl": reverse("connect_web:api_notifications"),
-            "inboxUrl": reverse("connect_web:inbox"),
-            **extra,
-        }
+        # The routes are fixed in static/connect_web/inbox/client.ts (test_messaging pins them).
+        return {"csrfToken": get_token(self.request), **extra}
 
 
 class InboxPageView(_InboxPage):

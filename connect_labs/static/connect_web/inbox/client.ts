@@ -4,11 +4,17 @@
  */
 import { ApiError, readResponse } from '../api';
 
+/**
+ * Labs' routes, fixed here rather than read from the page, so no page text ever reaches an
+ * `href`, a `src` or a fetch. They must match `connect_web:inbox` / `api_messages` — test_messaging.py
+ * pins them.
+ */
+export const INBOX_ROUTE = '/connect-web/inbox/';
+export const MESSAGES_API = '/connect-web/api/messages/';
+export const NOTIFICATIONS_API = `${MESSAGES_API}notifications/`;
+
 export interface InboxConfig {
   csrfToken: string;
-  apiBase: string;
-  notificationsUrl: string;
-  inboxUrl: string;
   view: 'list' | 'channel';
   tab?: 'messages' | 'activity';
   channelId?: string;
@@ -79,25 +85,25 @@ type Fetch = typeof fetch;
 
 export const REQUEST_TIMEOUT_MS = 30_000;
 
-export function channelPath(base: string, channelId: string): string {
-  return `${base}${encodeURIComponent(channelId)}/`;
+export function channelPath(channelId: string): string {
+  return `${MESSAGES_API}${encodeURIComponent(channelId)}/`;
+}
+
+export function inboxChannelUrl(channelId: string): string {
+  return `${INBOX_ROUTE}${encodeURIComponent(channelId)}/`;
 }
 
 export function attachmentUrl(
-  base: string,
   channelId: string,
   messageId: string,
   attachmentId: string,
 ): string {
-  return `${channelPath(base, channelId)}${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attachmentId)}/`;
+  return `${channelPath(channelId)}${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attachmentId)}/`;
 }
 
 export class InboxClient {
   constructor(
-    private config: Pick<
-      InboxConfig,
-      'csrfToken' | 'apiBase' | 'notificationsUrl'
-    >,
+    private config: Pick<InboxConfig, 'csrfToken'>,
     private fetchImpl: Fetch = (input, init) => fetch(input, init),
   ) {}
 
@@ -133,15 +139,15 @@ export class InboxClient {
   }
 
   poll(): Promise<PollResult> {
-    return this.call(this.config.apiBase);
+    return this.call(MESSAGES_API);
   }
 
   notifications(): Promise<{ notifications: Notification[]; unread: Unread }> {
-    return this.call(this.config.notificationsUrl);
+    return this.call(NOTIFICATIONS_API);
   }
 
   conversation(channelId: string): Promise<ConversationResult> {
-    return this.call(channelPath(this.config.apiBase, channelId));
+    return this.call(channelPath(channelId));
   }
 
   send(
@@ -149,7 +155,7 @@ export class InboxClient {
     text: string,
     messageId: string,
   ): Promise<{ message: Message }> {
-    return this.call(`${channelPath(this.config.apiBase, channelId)}send/`, {
+    return this.call(`${channelPath(channelId)}send/`, {
       method: 'POST',
       body: JSON.stringify({ text, message_id: messageId }),
     });
@@ -159,7 +165,7 @@ export class InboxClient {
     channelId: string,
     consent: boolean,
   ): Promise<{ channel: ChannelSummary }> {
-    return this.call(`${channelPath(this.config.apiBase, channelId)}consent/`, {
+    return this.call(`${channelPath(channelId)}consent/`, {
       method: 'POST',
       body: JSON.stringify({ consent }),
     });
