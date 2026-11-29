@@ -172,7 +172,14 @@ def test_opportunities_and_detail(acting, servers):
     detail = tools.connect_web_opportunity(acting, OPP)
     assert detail["learn"]["modules"] == [{"name": "Intro", "done": True}, {"name": "Using nets", "done": False}]
     assert detail["can_claim"] is False and "delivery" not in detail
+    assert "claim_budget" not in detail  # Connect said nothing about the budget
     _no_secrets(detail, servers)
+
+
+def test_an_unclaimed_opportunity_says_how_many_workers_its_budget_covers(acting, servers):
+    servers.opportunities = [fakes.opportunity(total_budget=120000, budget_per_user=60000)]
+    detail = tools.connect_web_opportunity(acting, OPP)
+    assert detail["claim_budget"].startswith("the budget covers 2 workers in all")
 
 
 def test_a_claimed_opportunity_has_deliveries_and_payments(acting, servers):
@@ -221,7 +228,8 @@ def test_open_walk_answer_and_submit_a_learn_form(acting, servers):
 
     answered = tools.connect_web_form_answer(acting, SESSION_ID, "1", "Amina")
     assert answered["accepted"] is True
-    assert {q["ix"]: q for q in answered["form"]["questions"]}["1"]["answer"] == "Amina"
+    assert answered["question"]["ix"] == "1" and answered["question"]["answer"] == "Amina"
+    assert "form" not in answered and isinstance(answered["required_unanswered"], list)
     # A select by its label: sent as its 1-based number.
     tools.connect_web_form_answer(acting, SESSION_ID, "9", "Yes")
     assert servers.formplayer.body_for("answer")[-1]["answer"] == 1
@@ -241,8 +249,37 @@ def test_a_refused_answer_says_why_and_keeps_the_form(acting, servers):
     _open_form(acting)
     result = tools.connect_web_form_answer(acting, SESSION_ID, "2", 50)
     assert result["accepted"] is False and result["error"] == "Must be between 1 and 30"
-    hh_size = {q["ix"]: q for q in result["form"]["questions"]}["2"]
+    hh_size = result["question"]
     assert hh_size["answer"] == 4 and hh_size["error"] == "Must be between 1 and 30"
+    full = tools.connect_web_form_answer(acting, SESSION_ID, "2", 50, full_form=True)
+    assert {q["ix"]: q for q in full["form"]["questions"]}["2"]["error"] == "Must be between 1 and 30"
+
+
+def test_an_answer_returns_what_it_changed_not_the_whole_form(acting, servers):
+    form = _open_form(acting)
+    answered = tools.connect_web_form_answer(acting, SESSION_ID, "1", "Amina")
+    assert set(answered) <= {"accepted", "question", "appeared", "changed", "gone", "required_unanswered", "note"}
+    assert len(json.dumps(answered)) < len(json.dumps(form))
+    full = tools.connect_web_form_answer(acting, SESSION_ID, "1", "Amina", full_form=True)
+    assert {q["ix"] for q in full["form"]["questions"]} == {q["ix"] for q in form["questions"]}
+
+
+def test_form_changes_lists_what_appeared_changed_and_went():
+    before = [
+        {"type": "question", "ix": "0", "datatype": "str", "caption": "Name", "answer": None},
+        {"type": "question", "ix": "1", "datatype": "info", "caption": "You got 0 of 2 right"},
+        {"type": "question", "ix": "2", "datatype": "info", "caption": "Read module 1 again"},
+    ]
+    after = [
+        {"type": "question", "ix": "0", "datatype": "str", "caption": "Name", "answer": "A"},
+        {"type": "question", "ix": "1", "datatype": "info", "caption": "You got 1 of 2 right"},
+        {"type": "question", "ix": "3", "datatype": "str", "caption": "Age", "answer": None, "required": 1},
+    ]
+    out = tools._form_changes("s", before, after, "0", {})
+    assert out["question"]["answer"] == "A"
+    assert [q["label"] for q in out["changed"]] == ["You got 1 of 2 right"]
+    assert [q["ix"] for q in out["appeared"]] == ["3"] and out["gone"] == ["2"]
+    assert out["required_unanswered"] == ["3"]
 
 
 def test_repeats(acting, servers):

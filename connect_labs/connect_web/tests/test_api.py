@@ -456,3 +456,29 @@ def test_a_constraint_error_comes_back_as_a_result(acting, servers):
     response = post(acting, "answer", {"session_id": SESSION_ID, "ix": "2", "answer": 5})
     assert response.json()["status"] == "accepted"
     assert [q for q in response.json()["tree"] if q["ix"] == "2"][0]["answer"] == 5
+
+
+def test_answers_here_keep_an_engine_held_form_current(acting, staff, servers):
+    """A form the MCP tools opened (labs keeps its answers) and the page's API then answered: the
+    engine's submit sends the answers as they are now, not as they were before the page's."""
+    from connect_labs.connect_web import engine, screens
+    from connect_labs.connect_web.models import FormSession
+
+    _open_form(acting)
+    row = FormSession.objects.get(session_id=SESSION_ID)
+    row.last_tree = json.dumps(fake_formplayer.fixture("form")["tree"])  # as the engine keeps it
+    row.save(update_fields=["last_tree"])
+    response = post(acting, "answer", {"session_id": SESSION_ID, "ix": "1", "answer": "Amina"})
+    assert response.status_code == 200
+    kept = screens.find(FormSession.objects.get(session_id=SESSION_ID).get_tree(), "1")
+    assert kept["answer"] == "Amina"
+    engine.submit(service.current_session(staff), SESSION_ID)
+    assert servers.formplayer.body_for("submit-all")[-1]["answers"]["1"] == "Amina"
+
+
+def test_a_browser_form_still_keeps_no_answers(acting, servers):
+    from connect_labs.connect_web.models import FormSession
+
+    _open_form(acting)
+    post(acting, "answer", {"session_id": SESSION_ID, "ix": "1", "answer": "Amina"})
+    assert FormSession.objects.get(session_id=SESSION_ID).last_tree == ""

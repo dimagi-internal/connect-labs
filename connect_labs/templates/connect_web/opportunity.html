@@ -1,5 +1,5 @@
 {% extends "connect_web/base.html" %}
-{% load static %}
+{% load static connect_web_tags %}
 {% block title %}{% if opp %}{{ opp.name }}{% else %}Opportunity{% endif %}{% endblock %}
 {% block back %}
   <a href="{% url 'connect_web:opportunities' %}" aria-label="Back to my opportunities"
@@ -168,7 +168,7 @@
                   <div class="flex items-start justify-between gap-2">
                     <div class="min-w-0">
                       <p class="truncate font-medium">{{ d.entity_name|default:d.deliver_unit_name }}</p>
-                      <p class="truncate text-xs text-slate-500">{{ d.deliver_unit_name }} · {{ d.visit_date|default:"" }}</p>
+                      <p class="truncate text-xs text-slate-500">{{ d.deliver_unit_name }} · {{ d.visit_date|when }}</p>
                     </div>
                     <span class="shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold
                       {% if d.status == 'approved' %}bg-green-100 text-green-800{% elif d.status == 'rejected' %}bg-red-100 text-red-800{% else %}bg-slate-100 text-slate-700{% endif %}">{{ d.status|default:"pending"|capfirst }}</span>
@@ -196,7 +196,7 @@
               <div class="flex items-center justify-between gap-2">
                 <div>
                   <p class="font-semibold">{{ p.amount }} {{ opp.currency|default:"" }}</p>
-                  <p class="text-xs text-slate-500">Paid {{ p.date_paid|default:"—" }}</p>
+                  <p class="text-xs text-slate-500">Paid {{ p.date_paid|when|default:"—" }}</p>
                 </div>
                 <span class="rounded-full px-2 py-0.5 text-xs font-semibold
                   {% if p.state == 'confirmed' %}bg-green-100 text-green-800{% elif p.state == 'disputed' %}bg-red-100 text-red-800{% else %}bg-amber-100 text-amber-800{% endif %}">

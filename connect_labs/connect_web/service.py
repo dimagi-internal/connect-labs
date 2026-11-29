@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import re
 import time
 import uuid as uuid_lib
 from collections.abc import Callable, Iterable
@@ -457,13 +458,28 @@ def get_opportunity(session: WorkerSession, opportunity_id: str, *, bypass: bool
     return _find(_opportunities(session, bypass=True), opportunity_id)
 
 
+def _in_app_order(modules: list[dict]) -> list[dict]:
+    """Learn modules in their numbered order where their slugs are numbered (m01_program ...
+    m15_pay, kmc_learn-01 ...), compared as numbers; otherwise as Connect lists them. Connect's
+    order is neither the app's nor its ids' (seen live: Module 1, 2, 11, 12 ... 15, 3 ... 10)."""
+    keys = [_natural(m.get("slug")) for m in modules]
+    if not modules or not all(any(kind == 0 for kind, _part in key) for key in keys):
+        return list(modules)
+    return [m for _key, m in sorted(zip(keys, modules), key=lambda pair: pair[0])]
+
+
+def _natural(value: Any) -> tuple:
+    """`m2` before `m10`: digit runs compare as numbers."""
+    return tuple((0, int(p)) if p.isdigit() else (1, p) for p in re.split(r"(\d+)", str(value or "").lower()) if p)
+
+
 def learn_status(opp: dict, progress: dict) -> dict:
     """Modules with their done state, assessments, and whether learning is complete.
 
     Complete mirrors the Android app: every learn module completed AND an assessment passed.
     A completed module's ``module`` is the learn module's ``id``.
     """
-    modules = (opp.get("learn_app") or {}).get("learn_modules") or []
+    modules = _in_app_order((opp.get("learn_app") or {}).get("learn_modules") or [])
     done_keys = {str(c.get("module")) for c in (progress.get("completed_modules") or [])}
     rows = [
         {

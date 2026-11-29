@@ -239,3 +239,47 @@ def test_the_check_user_cannot_sign_in(db):
     user = journey.check_user()
     assert not user.has_usable_password() and journey.check_user() == user
     assert PoolWorker.objects.count() == 0
+
+
+def test_the_canary_runs_as_its_own_worker_from_its_path(servers, pool_worker, settings, monkeypatch):
+    settings.CONNECT_WEB_JOURNEY_WORKER = "Nobody"  # the 6-hourly check's worker is not the canary's
+    settings.CONNECT_WEB_JOURNEY_CANARY_WORKER = WORKER
+    settings.CONNECT_WEB_JOURNEY_CANARY_OPPORTUNITY = fakes.OPP_UUID
+    settings.CONNECT_WEB_JOURNEY_CANARY_PATH = "0, 0"
+    monkeypatch.setattr(journey, "PROGRESS_POLL_SECONDS", 0)
+    walked = []
+    navigate = journey.engine.navigate
+
+    def spy(ws, opp_id, kind, selections, **kwargs):
+        if not kwargs.get("start"):
+            walked.append(list(selections))
+        return navigate(ws, opp_id, kind, selections, **kwargs)
+
+    monkeypatch.setattr(journey.engine, "navigate", spy)
+    result = journey.run(submit=True, progress_wait_seconds=0)
+    assert result.worker == WORKER
+    assert walked[0] == ["0", "0"]  # straight to the configured screen, not the first item of the root
+    assert result.submitted
+
+
+def test_the_canary_task_is_off_until_an_opportunity_is_set(servers, pool_worker, settings):
+    settings.CONNECT_WEB_JOURNEY_CANARY_OPPORTUNITY = ""
+    assert tasks.journey_canary() == "off"
+    assert not JourneyCheck.objects.exists()
+
+
+def test_the_canary_task_submits_and_records(servers, pool_worker, settings, monkeypatch):
+    settings.CONNECT_WEB_JOURNEY_CANARY_WORKER = WORKER
+    settings.CONNECT_WEB_JOURNEY_CANARY_OPPORTUNITY = fakes.OPP_UUID
+    monkeypatch.setattr(journey, "PROGRESS_WAIT_SECONDS", 0)
+    tasks.journey_canary()
+    check = JourneyCheck.objects.get()
+    assert check.trigger == "canary" and check.submitted
+    assert servers.formplayer.body_for("submit-all")
+
+
+def test_the_schedule_runs_the_canary():
+    from django.conf import settings as django_settings
+
+    entry = django_settings.CELERY_BEAT_SCHEDULE["connect-web-journey-canary"]
+    assert entry["task"] == tasks.journey_canary.name
