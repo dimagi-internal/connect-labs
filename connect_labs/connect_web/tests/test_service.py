@@ -378,3 +378,26 @@ def test_hq_token_is_stored_encrypted(servers, session):
     assert token not in raw and raw.startswith("fernet1:")
     worker = PoolWorker.objects.get(pk=session.pool_worker_id)
     assert worker.get_hq_tokens()["www.commcarehq.org/nets-learn"]["token"] == token
+
+
+def test_learn_modules_come_in_their_numbered_order():
+    """Connect lists modules unordered (seen live: Module 1, 2, 11 ... 15, 3 ... 10)."""
+    slugs = ["m01_program", "m02_coach", "m11_plan", "m15_pay", "m03_consent", "m10_home"]
+    opp = {"learn_app": {"learn_modules": [{"id": i, "slug": s, "name": s} for i, s in enumerate(slugs)]}}
+    rows = service.learn_status(opp, {})["modules"]
+    assert [r["slug"] for r in rows] == ["m01_program", "m02_coach", "m03_consent", "m10_home", "m11_plan", "m15_pay"]
+
+
+def test_unnumbered_learn_modules_keep_connects_order():
+    slugs = ["weights", "basics", "nutrition"]
+    opp = {"learn_app": {"learn_modules": [{"id": i, "slug": s, "name": s} for i, s in enumerate(slugs)]}}
+    assert [r["slug"] for r in service.learn_status(opp, {})["modules"]] == slugs
+
+
+def test_connect_timestamps_read_as_dates():
+    from connect_labs.connect_web.templatetags.connect_web_tags import when
+
+    assert when("2026-10-29T14:55:57.057000Z") == "29 Oct 2026, 14:55 UTC"
+    assert when("2026-11-01T00:00:00Z") == "1 Nov 2026"
+    assert when("2026-11-15") == "15 Nov 2026"
+    assert when("") == "" and when(None) == "" and when("soon") == "soon"

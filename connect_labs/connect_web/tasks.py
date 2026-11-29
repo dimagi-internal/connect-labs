@@ -1,6 +1,7 @@
 """Celery entry points for Connect Web.
 
 `journey_check`: the journey check (`journey.py`), every six hours (CELERY_BEAT_SCHEDULE).
+`journey_canary`: the same journey submitting a form on the canary opportunity, daily.
 
 The rest keep Formplayer's shared build cache warm.
 
@@ -102,5 +103,22 @@ def journey_check() -> str:
 
     result = journey.run(submit=False)
     journey.record(result, trigger="schedule")
+    journey.alert(result)
+    return result.status
+
+
+@celery_app.task(name="connect_labs.connect_web.tasks.journey_canary", soft_time_limit=15 * 60, time_limit=16 * 60)
+def journey_canary() -> str:
+    """The canary: the journey on CONNECT_WEB_JOURNEY_CANARY_OPPORTUNITY, submitting a form for real
+    and waiting for Connect's progress to move; recorded and alerted like the check. Does nothing
+    while no canary opportunity is set (the setting is the switch)."""
+    from django.conf import settings
+
+    from . import journey
+
+    if not (getattr(settings, "CONNECT_WEB_JOURNEY_CANARY_OPPORTUNITY", "") or "").strip():
+        return "off"
+    result = journey.run(submit=True)
+    journey.record(result, trigger="canary")
     journey.alert(result)
     return result.status

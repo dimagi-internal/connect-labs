@@ -18,8 +18,11 @@ the player's bundle is there. In order:
    case lists to a form (first item each time), and **answer** a question (its current answer
    again where it has one, so nothing changes) -- the HQ token, restore, install and form entry.
 5. Only with ``submit=True`` and only on the configured canary opportunity
-   (``CONNECT_WEB_JOURNEY_CANARY_OPPORTUNITY``): **submit** a form (required questions filled with
-   plain test values), then **progress**: wait for Connect's numbers to move.
+   (``CONNECT_WEB_JOURNEY_CANARY_OPPORTUNITY``), as the canary's own pool worker
+   (``CONNECT_WEB_JOURNEY_CANARY_WORKER``, else the check's): walk to the canary's form
+   (``CONNECT_WEB_JOURNEY_CANARY_PATH``, menu selections to start from; else first items),
+   **submit** it (required questions filled with plain test values), then **progress**: wait for
+   Connect's numbers to move. The daily `tasks.journey_canary` does this once the opportunity is set.
 6. **release**: end the check's checkout (and restore a holder it took over from).
 
 Every step is timed and recorded as ``{step, ok, ms, detail}``; ``detail`` is text labs writes
@@ -235,9 +238,23 @@ def _pick_opportunity(items: list[dict], wanted: str | None) -> dict:
     return (claimed or started or usable)[0]
 
 
-def _walk_to_form(ws: WorkerSession, opp_id: str, kind: str, first: dict) -> tuple[dict, list[str]]:
-    """From the root screen, take the first item of each menu and case list until a form opens."""
-    screen = screens.render_navigation(first, [])
+def canary_path() -> list[str]:
+    """The menu selections the canary starts its walk from (``CONNECT_WEB_JOURNEY_CANARY_PATH``,
+    comma-separated, e.g. "1" for a deliver app's second menu); empty: from the root."""
+    raw = getattr(settings, "CONNECT_WEB_JOURNEY_CANARY_PATH", "") or ""
+    return [part.strip() for part in str(raw).split(",") if part.strip()]
+
+
+def _walk_to_form(
+    ws: WorkerSession, opp_id: str, kind: str, first: dict, start: list[str] | None = None
+) -> tuple[dict, list[str]]:
+    """From the root screen (or `start`'s), take the first item of each menu and case list until a
+    form opens."""
+    if start:
+        result, _ = engine.navigate(ws, opp_id, kind, list(start))
+        screen = screens.render_navigation(result, list(start))
+    else:
+        screen = screens.render_navigation(first, [])
     for _ in range(MAX_WALK):
         if screen["screen"] == "form":
             return screen, screen["path"]
@@ -320,10 +337,12 @@ def run(
     take_over: bool = False,
     user=None,
     check_bundle: bool = True,
-    progress_wait_seconds: int = PROGRESS_WAIT_SECONDS,
+    progress_wait_seconds: int | None = None,
 ) -> JourneyResult:
     """Drive the journey once; never raises for a failed step (it is in the result)."""
     result = JourneyResult(started_at=timezone.now().isoformat(timespec="seconds"))
+    if progress_wait_seconds is None:
+        progress_wait_seconds = PROGRESS_WAIT_SECONDS
     steps = _Run(result)
     canary = (getattr(settings, "CONNECT_WEB_JOURNEY_CANARY_OPPORTUNITY", "") or "").strip()
     if submit:
@@ -332,6 +351,7 @@ def run(
         if opportunity and str(opportunity) != canary:
             raise ConnectWebError("The check submits only on the configured canary opportunity.")
         opportunity = canary
+        worker = worker or (getattr(settings, "CONNECT_WEB_JOURNEY_CANARY_WORKER", "") or "").strip() or None
     else:
         opportunity = opportunity or (getattr(settings, "CONNECT_WEB_JOURNEY_OPPORTUNITY", "") or "").strip() or None
 
@@ -379,6 +399,7 @@ def run(
             steps.step("player_bundle", bundle_present, required=False)
 
         kinds = ["learn"] + (["deliver"] if state["detail"]["claimed"] and opp.get("deliver_app") else [])
+        submit_kind = kinds[-1]
         if "deliver" not in kinds:
             steps.skip("deliver_open", "the opportunity isn't claimed")
         forms: dict[str, dict] = {}
@@ -394,7 +415,8 @@ def run(
                 continue
 
             def walk(kind=kind):
-                form, path = _walk_to_form(ws, opp_id, kind, state[f"{kind}_first"])
+                start = canary_path() if submit and kind == submit_kind else None
+                form, path = _walk_to_form(ws, opp_id, kind, state[f"{kind}_first"], start)
                 forms[kind] = form
                 return f"{form['title']!r} via {path}, {len(form['questions'])} questions"
 
@@ -403,7 +425,7 @@ def run(
             steps.step(f"{kind}_answer", lambda kind=kind: _answer_one(ws, forms[kind]), required=False)
 
         if submit:
-            kind = "deliver" if "deliver" in forms else "learn"
+            kind = submit_kind
             if kind not in forms:
                 raise _Stop()
             form = forms[kind]

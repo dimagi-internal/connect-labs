@@ -651,10 +651,15 @@ CONNECT_WEB_IDLE_TAKEOVER_MINUTES = env.int("CONNECT_WEB_IDLE_TAKEOVER_MINUTES",
 CONNECT_WEB_MEDIA_MAX_BYTES = env.int("CONNECT_WEB_MEDIA_MAX_BYTES", default=4 * 1048576 - 1024)
 # The journey check (connect_web/journey.py, every 6 h): the pool worker it acts as, the opportunity
 # it drives (empty: the worker's first claimed one), and the one opportunity it may submit a form on
-# (empty: it never submits; the scheduled check never does).
+# (empty: it never submits; the 6-hourly check never does). The canary (tasks.journey_canary, daily
+# once the opportunity is set) submits there as CONNECT_WEB_JOURNEY_CANARY_WORKER (empty: the check's
+# worker), walking from CONNECT_WEB_JOURNEY_CANARY_PATH (comma-separated menu selections; empty: the
+# app's first menu item, case and form).
 CONNECT_WEB_JOURNEY_WORKER = env("CONNECT_WEB_JOURNEY_WORKER", default="ACE Test 4")
 CONNECT_WEB_JOURNEY_OPPORTUNITY = env("CONNECT_WEB_JOURNEY_OPPORTUNITY", default="")
 CONNECT_WEB_JOURNEY_CANARY_OPPORTUNITY = env("CONNECT_WEB_JOURNEY_CANARY_OPPORTUNITY", default="")
+CONNECT_WEB_JOURNEY_CANARY_WORKER = env("CONNECT_WEB_JOURNEY_CANARY_WORKER", default="")
+CONNECT_WEB_JOURNEY_CANARY_PATH = env("CONNECT_WEB_JOURNEY_CANARY_PATH", default="")
 # Pre-install app builds in Formplayer's shared build cache (connect_web/tasks.py): when labs first
 # resolves a newly released build, and hourly for the apps workers can see. Needs the Celery worker
 # to carry CONNECT_WEB_FORMPLAYER_URL / _KEY (deploy/task-definitions/worker.json).
@@ -1091,6 +1096,13 @@ CELERY_BEAT_SCHEDULE = {
     "connect-web-journey-check": {
         "task": "connect_labs.connect_web.tasks.journey_check",
         "schedule": crontab(minute=29, hour="*/6"),
+    },
+    # The canary: once a day, the same journey on CONNECT_WEB_JOURNEY_CANARY_OPPORTUNITY, submitting a
+    # form and waiting for Connect to count it (a no-op while the opportunity is unset). 10:41 UTC is
+    # mid-morning in Nigeria, inside the working hours an opportunity's form window usually allows.
+    "connect-web-journey-canary": {
+        "task": "connect_labs.connect_web.tasks.journey_canary",
+        "schedule": crontab(minute=41, hour=10),
     },
     "workers-refresh-opportunities": {
         "task": "connect_labs.workers.tasks.refresh_opportunities",

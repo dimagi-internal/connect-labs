@@ -242,6 +242,14 @@ def connect_web_opportunity(user, opportunity_id) -> dict[str, Any]:
         },
         "can_claim": detail["can_claim"],
     }
+    seats = _worker_seats(opp)
+    if seats is not None and not detail["claimed"]:
+        # Connect refuses a claim once the claims made so far leave less than one worker's budget
+        # (OPPORTUNITY_FULL), and tells a worker nothing about them: check this before the learning.
+        out["claim_budget"] = (
+            f"the budget covers {seats} worker{'s' if seats != 1 else ''} in all; "
+            "a claim is refused once that many have claimed"
+        )
     if detail["claimed"]:
         statuses: dict[str, int] = {}
         for d in detail["deliveries"]:
@@ -273,6 +281,15 @@ def connect_web_opportunity(user, opportunity_id) -> dict[str, Any]:
             for p in detail["payments"]
         ]
     return out
+
+
+def _worker_seats(opp: dict) -> int | None:
+    """How many workers the opportunity's budget covers (total budget / one worker's), if Connect says."""
+    try:
+        total, per_worker = float(opp.get("total_budget")), float(opp.get("budget_per_user"))
+    except (TypeError, ValueError):
+        return None
+    return int(total // per_worker) if per_worker > 0 and total >= 0 else None
 
 
 @register(
@@ -418,13 +435,39 @@ def _form_screen(session_id: str, tree: list | None, *, errors: dict[str, str] |
     return screens.render_form({"session_id": session_id, "tree": tree or []}, errors=errors)
 
 
+def _form_changes(session_id: str, before: list | None, after: list | None, ix: str, errors: dict[str, str]) -> dict:
+    """What an answer changed, not the whole form: the answered question, the questions that appeared
+    or changed (a relevance, a computed label such as a score), the ones that went, and what is still
+    required. A 30-question assessment re-sent in full on every answer is ~20k tokens a time."""
+    old = {q["ix"]: q for q in _form_screen(session_id, before)["questions"]}
+    screen = _form_screen(session_id, after, errors=errors)
+    now = {q["ix"]: q for q in screen["questions"]}
+    out: dict[str, Any] = {}
+    if ix in now:
+        out["question"] = now[ix]
+    appeared = [q for k, q in now.items() if k not in old and k != ix]
+    changed = [q for k, q in now.items() if k in old and k != ix and q != old[k]]
+    gone = [k for k in old if k not in now]
+    if appeared:
+        out["appeared"] = appeared
+    if changed:
+        out["changed"] = changed
+    if gone:
+        out["gone"] = gone
+    out["required_unanswered"] = screen["required_unanswered"]
+    if screen.get("note"):
+        out["note"] = screen["note"]
+    return out
+
+
 @register(
     name="connect_web_form_answer",
     description=(
         "Answer one question of an open form (its ix). Answers: text; numbers; a select's 1-based "
         "choice number or its label; a multi-select's list of them; dates 'YYYY-MM-DD'; null clears. "
-        "Returns accepted and the form as it is now (questions appear and go as answers change "
-        "relevance); a refused answer (a constraint) comes back with its reason."
+        "Returns accepted, the answered question, what the answer changed (questions that appeared, "
+        "changed -- e.g. a computed score -- or went) and required_unanswered; full_form=true returns "
+        "the whole form instead. A refused answer (a constraint) comes back with its reason."
     ),
     input_schema={
         "type": "object",
@@ -432,27 +475,36 @@ def _form_screen(session_id: str, tree: list | None, *, errors: dict[str, str] |
             "session_id": _SESSION,
             "ix": {"type": "string", "description": "The question's ix from the form screen."},
             "answer": {"description": "The answer (string, number, list, or null)."},
+            "full_form": {
+                "type": "boolean",
+                "default": False,
+                "description": "Return the whole form, not just what changed.",
+            },
         },
         "required": ["session_id", "ix"],
         "additionalProperties": False,
     },
 )
-def connect_web_form_answer(user, session_id, ix, answer=None) -> dict[str, Any]:
+def connect_web_form_answer(user, session_id, ix, answer=None, full_form=False) -> dict[str, Any]:
     session = _session(user)
+    before = None if full_form else _call(engine.form_session, session, session_id).get_tree()
     result, tree = _call(engine.answer, session, session_id, ix, answer)
+    ix = str(ix)
     status = result.get("status") if isinstance(result, dict) else None
     if status == "validation-error":
         reason = screens._text(result.get("reason") or "That answer isn't allowed here.", 300)
-        return {
-            "accepted": False,
-            "ix": ix,
-            "error": reason,
-            "form": _form_screen(session_id, tree, errors={str(ix): reason}),
-        }
+        out: dict[str, Any] = {"accepted": False, "ix": ix, "error": reason}
+        if full_form:
+            out["form"] = _form_screen(session_id, tree, errors={ix: reason})
+        else:
+            out.update(_form_changes(session_id, before, tree, ix, {ix: reason}))
+        return out
     errors = {}
     for err_ix, err in (result.get("errors") or {}).items() if isinstance(result, dict) else []:
         errors[err_ix] = screens._text((err or {}).get("reason") if isinstance(err, dict) else err, 300)
-    return {"accepted": True, "form": _form_screen(session_id, tree, errors=errors)}
+    if full_form:
+        return {"accepted": True, "form": _form_screen(session_id, tree, errors=errors)}
+    return {"accepted": True, **_form_changes(session_id, before, tree, ix, errors)}
 
 
 @register(

@@ -46,6 +46,9 @@ ANSWER_HINTS = {
 }
 
 _MAX_TEXT = 500
+#: A question's label is the form's content -- a learn module's whole lesson can be one label, and an
+#: assessment asks about all of it -- so it is cut only far beyond what a screen shows.
+_MAX_LABEL = 4000
 
 
 def _text(value: Any, limit: int = _MAX_TEXT) -> str:
@@ -143,7 +146,7 @@ def _render_question(q: dict, group: str) -> dict:
     widget = widget_for(q)
     out: dict[str, Any] = {
         "ix": q.get("ix"),
-        "label": _text(q.get("caption_markdown") or q.get("caption")),
+        "label": _text(q.get("caption_markdown") or q.get("caption"), _MAX_LABEL),
         "type": widget,
         "required": is_required(q),
     }

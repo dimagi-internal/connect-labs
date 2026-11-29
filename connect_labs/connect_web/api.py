@@ -214,6 +214,7 @@ class _EngineView(_JSONView):
             tz_from_browser=tz_name,
         )
         self._remember(result, target)
+        self._keep_tree(result)
         return JsonResponse(result)
 
     def act(self, fp: formplayer.Formplayer, data: dict) -> dict:
@@ -258,12 +259,22 @@ class _EngineView(_JSONView):
 
     def form_session(self, fp: formplayer.Formplayer, data: dict) -> str:
         """The request's form session id, if labs opened it for this checkout, opportunity and app."""
-        return engine.form_session(
+        self._form_row = engine.form_session(
             self.worker_session,
             data.get("session_id"),
             opportunity_id=fp.target.opportunity_id,
             app_kind=fp.target.app_kind,
-        ).session_id
+        )
+        return self._form_row.session_id
+
+    def _keep_tree(self, result: dict) -> None:
+        """A form labs keeps the answers of (opened through the MCP tools or the journey check) stays
+        current when the page's API answers it too: `engine.submit` sends the kept answers, so a stale
+        tree would submit the answers as they were before these (seen live: an assessment answered
+        here was submitted with only its first answer, and refused as incomplete)."""
+        row = getattr(self, "_form_row", None)
+        if row is not None and row.last_tree and isinstance(self, _TREE_CHANGING):
+            engine.keep_tree(row, result)
 
 
 class NavigateView(_EngineView):
@@ -328,6 +339,10 @@ class DeleteRepeatView(_EngineView):
 class ChangeLocaleView(_EngineView):
     def act(self, fp, data):
         return formplayer.change_locale(fp, self.form_session(fp, data), formplayer.clean_locale(data.get("locale")))
+
+
+#: The views whose response carries the form's new tree.
+_TREE_CHANGING = (AnswerView, AnswerMediaView, NewRepeatView, DeleteRepeatView, ChangeLocaleView)
 
 
 class SubmitView(_EngineView):
