@@ -26,7 +26,7 @@ from typing import Any
 
 from connect_labs.mcp.tool_registry import MCPToolError, register
 
-from . import api, engine, screens, service
+from . import api, engine, messaging, screens, service
 from .access import can_use
 from .errors import (
     ConnectWebError,
@@ -72,7 +72,7 @@ def _error(exc: ConnectWebError) -> MCPToolError:
         kind = "NOT_CONFIGURED"
     elif isinstance(exc, GuardRefused | WorkerUnavailable):
         kind = "CONFLICT"
-    elif exc.error_code == "NO_OPPORTUNITY_ACCESS":
+    elif exc.error_code in ("NO_OPPORTUNITY_ACCESS", "NO_CHANNEL"):
         kind = "NOT_FOUND"
     elif isinstance(exc, ServiceError):
         kind = "UPSTREAM_ERROR"
@@ -559,3 +559,109 @@ def connect_web_form_submit(user, session_id, location=None) -> dict[str, Any]:
     rendered["opportunity_id"] = row.opportunity_id
     rendered["app_kind"] = row.app_kind
     return rendered
+
+
+# ---------------------------------------------------------------------------
+# Messaging (PersonalID channels), as the worker's phone does it
+# ---------------------------------------------------------------------------
+
+_CHANNEL = {
+    "type": "string",
+    "description": "The channel's channel_id (or its exact name) from connect_web_messages_channels.",
+}
+
+
+def _synced(session: WorkerSession) -> str | None:
+    """Sync with PersonalID now; a failure is reported, never fatal (the stored inbox is still read)."""
+    try:
+        messaging.sync(session, force=True)
+    except ConnectWebError as exc:
+        return user_message(exc)
+    return None
+
+
+@register(
+    name="connect_web_messages_channels",
+    description=(
+        "Your checked-out worker's PersonalID messaging channels (labs, Open Chat Studio, Connect...): "
+        "channel_id, name, consent, unread count and the last message, plus unread notification count. "
+        "Syncs with PersonalID first, as the phone does. Read one with connect_web_messages_read."
+    ),
+    input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+)
+def connect_web_messages_channels(user) -> dict[str, Any]:
+    session = _session(user)
+    sync_error = _synced(session)
+    out = {
+        "worker": session.pool_worker.display_name,
+        "channels": _call(messaging.list_channels, session),
+        "unread": messaging.unread_counts(session),
+    }
+    if sync_error:
+        out["sync_error"] = sync_error
+    return out
+
+
+@register(
+    name="connect_web_messages_read",
+    description=(
+        "One channel's conversation as the worker sees it (decrypted by labs; newest 200, oldest "
+        "first): direction in (to the worker) / out (from the worker), text, time, status, "
+        "attachments. Marks the channel read. A channel that needs consent shows consent=false."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {"channel": _CHANNEL},
+        "required": ["channel"],
+        "additionalProperties": False,
+    },
+)
+def connect_web_messages_read(user, channel) -> dict[str, Any]:
+    session = _session(user)
+    sync_error = _synced(session)
+    out = _call(messaging.conversation, session, str(channel))
+    if sync_error:
+        out["sync_error"] = sync_error
+    return out
+
+
+@register(
+    name="connect_web_messages_send",
+    description=(
+        "Send a text message as the worker on one of their channels: labs encrypts it with the "
+        "channel's key and sends it through PersonalID to the channel's message server, exactly as "
+        "the phone does. It reaches a REAL program's inbox (and may be answered by an agent)."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "channel": _CHANNEL,
+            "text": {"type": "string", "minLength": 1, "maxLength": messaging.MAX_TEXT},
+        },
+        "required": ["channel", "text"],
+        "additionalProperties": False,
+    },
+    is_write=True,
+)
+def connect_web_messages_send(user, channel, text) -> dict[str, Any]:
+    session = _session(user)
+    return {"message": _call(messaging.send, session, str(channel), str(text))}
+
+
+@register(
+    name="connect_web_messages_consent",
+    description=(
+        "Turn one of the worker's messaging channels on (consent=true) or off (false), as the phone's "
+        "channel settings do. connect-id tells the channel's message server."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {"channel": _CHANNEL, "consent": {"type": "boolean"}},
+        "required": ["channel", "consent"],
+        "additionalProperties": False,
+    },
+    is_write=True,
+)
+def connect_web_messages_consent(user, channel, consent) -> dict[str, Any]:
+    session = _session(user)
+    return {"channel": _call(messaging.set_consent, session, str(channel), bool(consent))}

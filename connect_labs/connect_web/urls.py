@@ -1,7 +1,7 @@
 from django.db import transaction
 from django.urls import path
 
-from . import api, views
+from . import api, inbox, views
 
 app_name = "connect_web"
 
@@ -30,6 +30,19 @@ urlpatterns = [
         "opportunities/<str:opportunity_id>/form/<str:app_kind>/",
         _view(views.FormEntryView),
         name="form_entry",
+    ),
+    # The Inbox: PersonalID messages and notifications (messaging.py, inbox.py).
+    path("inbox/", _view(views.InboxPageView), name="inbox"),
+    path("inbox/<str:channel_id>/", _view(views.ChannelPageView), name="inbox_channel"),
+    path("api/messages/", _view(inbox.PollView), name="api_messages"),
+    path("api/messages/notifications/", _view(inbox.NotificationsView), name="api_notifications"),
+    path("api/messages/<str:channel_id>/", _view(inbox.ConversationView), name="api_conversation"),
+    path("api/messages/<str:channel_id>/send/", _view(inbox.SendView), name="api_send"),
+    path("api/messages/<str:channel_id>/consent/", _view(inbox.ConsentView), name="api_consent"),
+    path(
+        "api/messages/<str:channel_id>/<str:message_id>/attachments/<str:attachment_id>/",
+        _view(inbox.AttachmentView),
+        name="api_attachment",
     ),
     # The form player's JSON API (api.py): a proxy to Formplayer, scoped on the server.
     path("api/opportunities/<str:opportunity_id>/progress/", _view(api.ProgressView), name="api_progress"),

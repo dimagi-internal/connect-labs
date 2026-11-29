@@ -33,6 +33,13 @@
           {% endif %}
         </div>
         {% if worker_session %}
+          {# The Inbox, with the unread badge the inbox bundle keeps current (static/connect_web/inbox/badge.ts) #}
+          <a href="{% url 'connect_web:inbox' %}" data-testid="cw-inbox-link" aria-label="Inbox"
+             class="relative inline-flex h-11 min-w-11 items-center justify-center gap-2 rounded-lg bg-white/10 px-3 text-sm font-medium hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white">
+            <i class="fa-solid fa-inbox" aria-hidden="true"></i><span class="hidden sm:inline">Inbox</span>
+            <span data-cw-inbox-badge hidden
+                  class="absolute -right-1 -top-1 min-w-5 rounded-full bg-red-600 px-1.5 text-center text-[11px] font-bold leading-5 text-white"></span>
+          </a>
           <a href="{% url 'connect_web:workers' %}"
              class="inline-flex min-h-11 items-center gap-2 rounded-lg bg-white/10 px-3 text-sm font-medium hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white">
             <i class="fa-solid fa-user-group" aria-hidden="true"></i><span>Switch</span>
@@ -55,5 +62,8 @@
       {% endif %}
       {% block content %}{% endblock %}
     </main>
+    {% block shell_script %}
+      {% if worker_session %}<script src="{% static 'bundles/js/connect-web-badge-bundle.js' %}" defer></script>{% endif %}
+    {% endblock %}
   </body>
 </html>

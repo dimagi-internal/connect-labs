@@ -13,7 +13,7 @@ from urllib.parse import parse_qs
 
 import httpx
 
-from . import fake_formplayer
+from . import fake_formplayer, fake_messaging
 
 PERSONALID = "https://personalid.test"
 CONNECT = "https://connect.test"
@@ -187,6 +187,9 @@ class FakeServers:
         self.profiles_served = 0
         self.media_suites_served = 0
         self.media_files_served = 0
+        self.messaging = fake_messaging.FakeMessaging(self)
+        #: host -> handler, for extra servers a test plugs in (e.g. labs' own key endpoint)
+        self.extra_hosts: dict = {}
 
     # -- plumbing ---------------------------------------------------------------------------
     def transport(self) -> httpx.MockTransport:
@@ -224,10 +227,16 @@ class FakeServers:
             return self._hq(request, path)
         if host == FORMPLAYER:
             return self.formplayer.handle(request)
+        if host == fake_messaging.KEYS:
+            return self.messaging.key(request)
+        if host in self.extra_hosts:
+            return self.extra_hosts[host](request)
         return httpx.Response(404)
 
     # -- PersonalID --------------------------------------------------------------------------
     def _personalid(self, request, path):
+        if path.startswith("/messaging/"):
+            return self.messaging.handle(request, path)
         if path == "/users/start_configuration":
             return httpx.Response(
                 200,

@@ -1,0 +1,234 @@
+// @vitest-environment happy-dom
+// The Inbox's client, poller and pure logic (static/connect_web/inbox).
+import { describe, expect, it, vi } from 'vitest';
+
+import { setBadge } from './badge';
+import { attachmentUrl, InboxClient } from './client';
+import {
+  attachmentKind,
+  badgeText,
+  mergeOutbox,
+  newMessageId,
+  optimistic,
+  sizeLabel,
+  totalUnread,
+} from './logic';
+import { MAX_BACKOFF_MS, nextDelay, Poller } from './poller';
+
+function fakeDeps() {
+  const timers = [];
+  let hidden = false;
+  let listener = null;
+  return {
+    timers,
+    setHidden(value) {
+      hidden = value;
+      if (listener) listener();
+    },
+    deps: {
+      setTimeout: (fn, ms) => {
+        const t = { fn, ms, cleared: false };
+        timers.push(t);
+        return t;
+      },
+      clearTimeout: (t) => {
+        if (t) t.cleared = true;
+      },
+      isHidden: () => hidden,
+      onVisibilityChange: (fn) => {
+        listener = fn;
+        return () => {
+          listener = null;
+        };
+      },
+    },
+    pending() {
+      return timers.filter((t) => !t.cleared && !t.fired);
+    },
+    async fire() {
+      const t = this.pending()[0];
+      t.fired = true;
+      t.fn();
+      await new Promise((r) => setTimeout(r, 0));
+    },
+  };
+}
+
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+describe('poller', () => {
+  it('backs off exponentially, capped, and resets after a success', () => {
+    expect(nextDelay(15000, 0)).toBe(15000);
+    expect(nextDelay(15000, 1)).toBe(30000);
+    expect(nextDelay(15000, 2)).toBe(60000);
+    expect(nextDelay(15000, 10)).toBe(MAX_BACKOFF_MS);
+  });
+
+  it('polls at once, then on the interval, backing off while it fails', async () => {
+    const f = fakeDeps();
+    let fail = true;
+    const task = vi.fn(async () => {
+      if (fail) throw new Error('down');
+    });
+    const p = new Poller(task, 1000, f.deps);
+    p.start();
+    await flush();
+    expect(task).toHaveBeenCalledTimes(1);
+    expect(f.pending()[0].ms).toBe(2000); // one failure
+    await f.fire();
+    expect(f.pending()[0].ms).toBe(4000);
+    fail = false;
+    await f.fire();
+    expect(p.failures).toBe(0);
+    expect(f.pending()[0].ms).toBe(1000);
+    p.stop();
+    expect(f.pending()).toHaveLength(0);
+  });
+
+  it('makes no request while the tab is hidden, and polls at once when it comes back', async () => {
+    const f = fakeDeps();
+    const task = vi.fn(async () => {});
+    const p = new Poller(task, 1000, f.deps);
+    p.start();
+    await flush();
+    f.setHidden(true);
+    expect(f.pending()).toHaveLength(0);
+    await flush();
+    expect(task).toHaveBeenCalledTimes(1);
+    f.setHidden(false);
+    await flush();
+    expect(task).toHaveBeenCalledTimes(2);
+    expect(f.pending()).toHaveLength(1);
+    p.stop();
+  });
+
+  it('never runs two polls at once', async () => {
+    const f = fakeDeps();
+    let release;
+    const task = vi.fn(
+      () =>
+        new Promise((r) => {
+          release = r;
+        }),
+    );
+    const p = new Poller(task, 1000, f.deps);
+    p.start();
+    p.now();
+    p.now();
+    expect(task).toHaveBeenCalledTimes(1);
+    release();
+    await flush();
+    p.stop();
+  });
+});
+
+describe('logic', () => {
+  it('counts and labels unread', () => {
+    expect(totalUnread({ messages: 2, notifications: 3 })).toBe(5);
+    expect(totalUnread(null)).toBe(0);
+    expect(badgeText(0)).toBe('');
+    expect(badgeText(7)).toBe('7');
+    expect(badgeText(250)).toBe('99+');
+  });
+
+  it('keeps what this tab is sending until the server has it, in time order', () => {
+    const server = [
+      { message_id: 'a', timestamp: '2026-11-28T10:00:00Z', direction: 'in' },
+      { message_id: 'b', timestamp: '2026-11-28T10:05:00Z', direction: 'out' },
+    ];
+    const local = [
+      { ...optimistic('b', 'dup', new Date('2026-11-28T10:05:00Z')) },
+      optimistic('c', 'new', new Date('2026-11-28T10:06:00Z')),
+    ];
+    const merged = mergeOutbox(server, local);
+    expect(merged.map((m) => m.message_id)).toEqual(['a', 'b', 'c']);
+    expect(merged[1]).toBe(server[1]); // the server's copy wins
+    expect(merged[2].status).toBe('sending');
+  });
+
+  it('makes uuids for sends', () => {
+    const id = newMessageId();
+    expect(id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(newMessageId()).not.toBe(id);
+  });
+
+  it('shows only safe image types inline', () => {
+    expect(attachmentKind('image/png')).toBe('image');
+    expect(attachmentKind('image/svg+xml')).toBe('file');
+    expect(attachmentKind('audio/mpeg')).toBe('audio');
+    expect(attachmentKind('video/mp4')).toBe('video');
+    expect(attachmentKind('text/html')).toBe('file');
+    expect(sizeLabel(2048)).toBe('2 KB');
+  });
+});
+
+describe('client', () => {
+  const config = { csrfToken: 'csrf-1' };
+
+  it('builds labs routes and sends the CSRF token', async () => {
+    const calls = [];
+    const fetchImpl = async (url, init) => {
+      calls.push({ url, init });
+      return new Response(
+        JSON.stringify({ message: { message_id: 'm1', status: 'sent' } }),
+        { status: 200 },
+      );
+    };
+    const client = new InboxClient(config, fetchImpl);
+    await client.send('chan 1', 'hello', 'm1');
+    expect(calls[0].url).toBe('/connect-web/api/messages/chan%201/send/');
+    expect(calls[0].init.method).toBe('POST');
+    expect(calls[0].init.headers['X-CSRFToken']).toBe('csrf-1');
+    expect(JSON.parse(calls[0].init.body)).toEqual({
+      text: 'hello',
+      message_id: 'm1',
+    });
+    await client.consent('c', true);
+    expect(calls[1].url).toBe('/connect-web/api/messages/c/consent/');
+    expect(attachmentUrl('c', 'm', 'a')).toBe(
+      '/connect-web/api/messages/c/m/attachments/a/',
+    );
+  });
+
+  it("turns labs' error body and a network failure into ApiErrors", async () => {
+    const refused = new InboxClient(
+      config,
+      async () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              code: 'NO_CONSENT',
+              message: 'Turn it on',
+              retryable: false,
+            },
+          }),
+          { status: 409 },
+        ),
+    );
+    await expect(refused.send('c', 'x', 'm')).rejects.toMatchObject({
+      code: 'NO_CONSENT',
+      status: 409,
+    });
+    const offline = new InboxClient(config, async () => {
+      throw new TypeError('failed');
+    });
+    await expect(offline.poll()).rejects.toMatchObject({
+      code: 'NETWORK',
+      retryable: true,
+    });
+  });
+});
+
+describe('badge', () => {
+  it('shows the count, hides at zero and labels the link', () => {
+    document.body.innerHTML =
+      '<a aria-label="Inbox"><span data-cw-inbox-badge hidden></span></a>';
+    const el = document.querySelector('[data-cw-inbox-badge]');
+    setBadge(el, 3);
+    expect(el.textContent).toBe('3');
+    expect(el.hidden).toBe(false);
+    expect(el.closest('a').getAttribute('aria-label')).toBe('Inbox, 3 unread');
+    setBadge(el, 0);
+    expect(el.hidden).toBe(true);
+  });
+});

@@ -200,3 +200,105 @@ class JourneyCheck(models.Model):
     @property
     def ok(self) -> bool:
         return self.status == self.OK
+
+
+# ---------------------------------------------------------------------------
+# PersonalID messaging: what the worker's phone keeps locally (see `messaging.py`)
+# ---------------------------------------------------------------------------
+
+
+class MessageChannel(models.Model):
+    """A PersonalID messaging channel of a pool worker, as connect-id lists it, plus its key.
+
+    The key is the channel's AES-256 key, fetched from the channel's own message server
+    (``key_url``) with the worker's PersonalID token, exactly as the phone fetches it. It is kept
+    encrypted at rest and never leaves the server.
+    """
+
+    pool_worker = models.ForeignKey(PoolWorker, on_delete=models.CASCADE, related_name="message_channels")
+    channel_id = models.CharField(max_length=64)
+    name = models.CharField(max_length=255, blank=True, default="")
+    key_url = models.URLField(max_length=500, blank=True, default="")
+    consent = models.BooleanField(default=False)
+    key = EncryptedTextField(blank=True, default="")
+    key_fetched_at = models.DateTimeField(null=True, blank=True)
+    #: Why the last key fetch failed (a status and a code, never a body); cleared on success.
+    key_error = models.CharField(max_length=255, blank=True, default="")
+    last_message_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["pool_worker", "channel_id"], name="connect_web_one_channel_row")
+        ]
+
+    def __repr__(self):
+        return f"<MessageChannel {self.pk}: worker={self.pool_worker_id} {self.channel_id}>"
+
+
+class ChannelMessage(models.Model):
+    """One message on a channel, in either direction, kept as the channel's ciphertext.
+
+    ``sealed`` is the end-to-end encrypted payload exactly as PersonalID relayed it (``content``,
+    and ``rich_text`` for a rich message), encrypted again at rest: labs never stores message text
+    in the clear. It is decrypted with the channel's key only to answer a read.
+    """
+
+    IN, OUT = "in", "out"
+    DIRECTIONS = [(IN, "To the worker"), (OUT, "From the worker")]
+    RECEIVED, SENDING, SENT, FAILED = "received", "sending", "sent", "failed"
+    STATUSES = [(RECEIVED, "Received"), (SENDING, "Sending"), (SENT, "Sent"), (FAILED, "Failed")]
+
+    channel = models.ForeignKey(MessageChannel, on_delete=models.CASCADE, related_name="messages")
+    message_id = models.CharField(max_length=64)
+    direction = models.CharField(max_length=3, choices=DIRECTIONS)
+    timestamp = models.DateTimeField(default=timezone.now, db_index=True)
+    sealed = EncryptedTextField(blank=True, default="")
+    #: ``[{id, name, type, size}]`` as connect-id lists a rich message's attachments.
+    attachments = models.JSONField(default=list, blank=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(max_length=16, choices=STATUSES)
+    error = models.CharField(max_length=255, blank=True, default="")
+    read_at = models.DateTimeField(null=True, blank=True)
+    #: connect-id was told the message arrived (``update_received``).
+    acknowledged = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["timestamp", "pk"]
+        constraints = [models.UniqueConstraint(fields=["channel", "message_id"], name="connect_web_one_message_row")]
+
+    def __repr__(self):
+        return f"<ChannelMessage {self.pk}: {self.direction} {self.status}>"
+
+    def get_sealed(self) -> dict:
+        try:
+            value = json.loads(self.sealed or "{}")
+        except ValueError:
+            return {}
+        return value if isinstance(value, dict) else {}
+
+
+class WorkerNotification(models.Model):
+    """A PersonalID notification that is not a message (payment, learn or delivery progress, ...)."""
+
+    pool_worker = models.ForeignKey(PoolWorker, on_delete=models.CASCADE, related_name="notifications")
+    notification_id = models.CharField(max_length=64)
+    notification_type = models.CharField(max_length=32, blank=True, default="")
+    title = models.CharField(max_length=500, blank=True, default="")
+    body = models.TextField(blank=True, default="")
+    #: The notification's data fields (``action``, ``opportunity_id``, ``payment_id``, ...).
+    data = models.JSONField(default=dict, blank=True)
+    timestamp = models.DateTimeField(default=timezone.now, db_index=True)
+    read_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-timestamp", "-pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["pool_worker", "notification_id"], name="connect_web_one_notification_row")
+        ]
+
+    def __repr__(self):
+        return f"<WorkerNotification {self.pk}: {self.notification_type}>"

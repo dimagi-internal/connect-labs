@@ -322,3 +322,36 @@ class FormEntryView(_SessionMixin, TemplateView):
             "mediaMaxBytes": formplayer.media_max_bytes(),
         }
         return ctx
+
+
+class _InboxPage(_SessionMixin, TemplateView):
+    """The Inbox pages: a shell the inbox bundle (static/connect_web/inbox) fills in from inbox.py."""
+
+    template_name = "connect_web/inbox.html"
+
+    def get(self, request, *args, **kwargs):
+        if response := self._require_session():
+            return response
+        return super().get(request, *args, **kwargs)
+
+    def inbox_config(self, **extra) -> dict:
+        # The routes are fixed in static/connect_web/inbox/client.ts (test_messaging pins them).
+        return {"csrfToken": get_token(self.request), **extra}
+
+
+class InboxPageView(_InboxPage):
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        tab = "activity" if self.request.GET.get("tab") == "activity" else "messages"
+        ctx.update(self.shell_context())
+        ctx["inbox_config"] = self.inbox_config(view="list", tab=tab)
+        return ctx
+
+
+class ChannelPageView(_InboxPage):
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx.update(self.shell_context())
+        ctx["in_channel"] = True
+        ctx["inbox_config"] = self.inbox_config(view="channel", channelId=kwargs["channel_id"])
+        return ctx
