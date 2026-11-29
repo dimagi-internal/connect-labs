@@ -407,7 +407,7 @@ jobs:
           # env var is injected alongside so the app can report what it's running
           # (surfaced at /health/).
           PINNED_IMAGE="${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}"
-          for KIND in web worker read; do
+          for KIND in web worker; do
             jq --arg img "$PINNED_IMAGE" --arg sha "${{ github.sha }}" '
               .containerDefinitions[0].image = $img
               | .containerDefinitions[0].environment =
@@ -423,17 +423,6 @@ jobs:
             --query 'taskDefinition.taskDefinitionArn' --output text)
           echo "Registered web:    $WEB_TD"
           echo "Registered worker: $WORKER_TD"
-          # The production READ task (run-labs-command.yml mode=read, infra/PROD_READ.md): the
-          # same image, so a read always runs the live code. NEVER fails the deploy: before
-          # infra/labs-prod-read.yml exists the deploy role may not pass its task role, and
-          # the only thing that costs is read mode, which says so when it runs.
-          if READ_TD=$(aws ecs register-task-definition \
-            --cli-input-json file:///tmp/taskdef-read.json \
-            --query 'taskDefinition.taskDefinitionArn' --output text 2>/tmp/register-read.err); then
-            echo "Registered read:   $READ_TD"
-          else
-            echo "::warning::could not register the read task definition (labs-jj-prod-read): $(head -c 400 /tmp/register-read.err)"
-          fi
           echo "web_td=$WEB_TD" >> "$GITHUB_OUTPUT"
           echo "worker_td=$WORKER_TD" >> "$GITHUB_OUTPUT"
 
@@ -481,10 +470,8 @@ jobs:
             # migrations of its own (dimagi-canopy 0.18.0's canopy_host.0002_artifact
             # was skipped on 2026-10-23 because no labs migration file changed, and
             # every kept result failed on a missing table). A dependency bump with
-            # no migrations costs one no-op migrate. So does the production read login's
-            # grant list: every migrate re-applies it (post_migrate), so a change to which
-            # tables it may read lands with the deploy that ships it (infra/PROD_READ.md).
-            CHANGED=$(git diff --name-only "$DEPLOYED_TAG" "$GITHUB_SHA" -- '*/migrations/*.py' 'requirements/*.txt' 'connect_labs/labs/prod_reader.py')
+            # no migrations costs one no-op migrate.
+            CHANGED=$(git diff --name-only "$DEPLOYED_TAG" "$GITHUB_SHA" -- '*/migrations/*.py' 'requirements/*.txt')
             if [ -n "$CHANGED" ]; then
               echo "Migration files or pinned requirements changed since deployed SHA ${DEPLOYED_TAG}:"
               echo "$CHANGED"

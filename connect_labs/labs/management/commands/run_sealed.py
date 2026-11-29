@@ -12,9 +12,6 @@ AWS) as they always have; the workflow does not copy them to the Actions log.
 
 The process exits with the wrapped command's exit code, so a failure still
 fails the workflow.
-
-On the read task (``config.settings.labs_prod_read``, ``LABS_PROD_READ``) it runs only
-``shell -c <snippet>``: see infra/PROD_READ.md.
 """
 
 from __future__ import annotations
@@ -25,14 +22,9 @@ import io
 import sys
 import traceback
 
-from django.conf import settings
 from django.core.management import BaseCommand, CommandError, call_command
 
 from connect_labs.utils.sealed_output import SealedOutputError, envelope_lines, parse_recipient, seal
-
-
-def _is_shell_snippet(wrapped: list[str]) -> bool:
-    return len(wrapped) == 3 and wrapped[0] == "shell" and wrapped[1] in ("-c", "--command")
 
 
 class Command(BaseCommand):
@@ -53,11 +45,6 @@ class Command(BaseCommand):
             raise CommandError("nothing to run: pass -- <command> [args...]")
         if wrapped[0] == "run_sealed":
             raise CommandError("refusing to nest run_sealed")
-        if getattr(settings, "LABS_PROD_READ", False) and not _is_shell_snippet(wrapped):
-            # The read task (config.settings.labs_prod_read) runs one thing: a snippet. Its
-            # database login cannot write whatever runs, but a management command is code
-            # written for the app's own login and secrets, so it has no business here.
-            raise CommandError("the read task runs only `shell -c <snippet>`; got: " + wrapped[0])
 
         buf = io.StringIO()
         code = 0
