@@ -1,0 +1,25 @@
+{% extends "connect_web/base.html" %}
+{% load static %}
+{% block title %}{% if in_channel %}Conversation{% else %}Inbox{% endif %}{% endblock %}
+{% block back %}
+  <a href="{% if in_channel %}{% url 'connect_web:inbox' %}{% else %}{% url 'connect_web:opportunities' %}{% endif %}"
+     aria-label="{% if in_channel %}Back to the inbox{% else %}Back to my opportunities{% endif %}"
+     class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-white">
+    <i class="fa-solid fa-arrow-left" aria-hidden="true"></i>
+  </a>
+{% endblock %}
+{% block content %}
+  {{ inbox_config|json_script:"cw-inbox-config" }}
+  <div id="cw-inbox-root" data-testid="cw-inbox">
+    {# What a visitor sees until the bundle runs (and if JavaScript is off) #}
+    <div class="space-y-3" aria-busy="true">
+      <div class="h-6 w-1/3 animate-pulse rounded bg-slate-200"></div>
+      <div class="h-16 animate-pulse rounded-xl bg-white"></div>
+      <div class="h-16 animate-pulse rounded-xl bg-white"></div>
+      <noscript><p class="text-sm text-red-800">The inbox needs JavaScript.</p></noscript>
+    </div>
+  </div>
+{% endblock %}
+{% block shell_script %}
+  <script src="{% static 'bundles/js/connect-web-inbox-bundle.js' %}" defer></script>
+{% endblock %}

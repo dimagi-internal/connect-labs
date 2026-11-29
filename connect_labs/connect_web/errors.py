@@ -87,6 +87,12 @@ class IncorrectBackupCode(PersonalIDError):
         self.attempts_left = attempts_left
 
 
+class MessageServerError(ServiceError):
+    """A channel's message server (its ``key_url``: labs, Open Chat Studio, Connect) refused or failed."""
+
+    service = "The channel's message server"
+
+
 class ConnectAPIError(ServiceError):
     service = "Connect"
 
@@ -235,6 +241,16 @@ PLAIN_LANGUAGE = {
     SESSION_EXPIRED: "This form session has expired. Start the form again.",
     SESSION_UNKNOWN: "This form session isn't one labs opened for this worker. Start the form again.",
     NO_RELEASED_BUILD: "CommCare HQ has no released build of this app, so it can't be run yet.",
+    # Messaging (connect-id messaging/const.py ErrorCodes, and messaging.py's own)
+    "NO_USER_CONSENT": "This channel is turned off. Turn it on to send messages.",
+    "CHANNEL_DOES_NOT_EXIST": "PersonalID doesn't know this channel any more.",
+    "NO_CHANNEL": "This worker has no such messaging channel.",
+    "NO_CONSENT": "Turn this channel on before sending.",
+    "NO_CHANNEL_KEY": (
+        "Labs couldn't get this channel's key from its message server, so its messages can't be read or sent yet."
+    ),
+    "ATTACHMENT_GONE": "This attachment is no longer available.",
+    "ATTACHMENT_TOO_LARGE": "That attachment is too large to show here.",
 }
 
 

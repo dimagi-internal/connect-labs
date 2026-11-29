@@ -58,6 +58,16 @@ module.exports = {
       __dirname,
       '../connect_labs/static/js/connect-web.tsx',
     ),
+    // Connect Web's Inbox (PersonalID messages and notifications), and the top bar's unread badge
+    // (every Connect Web page; no React).
+    'connect-web-inbox': path.resolve(
+      __dirname,
+      '../connect_labs/static/js/connect-web-inbox.tsx',
+    ),
+    'connect-web-badge': path.resolve(
+      __dirname,
+      '../connect_labs/static/js/connect-web-badge.ts',
+    ),
   },
   output: {
     path: path.resolve(__dirname, '../connect_labs/static/bundles/'),

@@ -363,6 +363,34 @@ logged and the player carries on with what Formplayer has. A successful sync (al
 Not verified against a real Formplayer yet (none is deployed): the request/response shapes come from
 its source and are pinned in `tests/fixtures/formplayer_responses.json`.
 
+## Messaging and notifications (`messaging.py`, `inbox.py`, `static/connect_web/inbox`)
+
+Connect Web is a PersonalID messaging **client**, exactly like the phone, so it works with any
+message server (labs' own `connect_labs/messaging`, Open Chat Studio, Connect). The full contract
+is `messaging.py`'s docstring; in short:
+
+- `sync` (at most once per `SYNC_MIN_SECONDS` per worker): `retrieve_notifications` +
+  `retrieve_messages` with the worker's token → `MessageChannel` / `ChannelMessage` /
+  `WorkerNotification`, then `update_notification_received` and `update_received` (the receipt the
+  message server hears). connect-id only returns what was not acknowledged, so labs keeps it.
+- A channel's key is fetched from the channel's own `key_url` with the worker's token (only for a
+  channel with consent, an https URL, retried at most once a minute after a failure) and stored
+  **encrypted at rest** on the channel row. Messages are stored as the ciphertext PersonalID relayed
+  (encrypted again at rest) and decrypted only to answer a read. Nothing goes to Redis but the throttle.
+- `send` encrypts (AES-256-GCM, `connect_labs.messaging.crypto`) and posts `send_message` with a
+  browser-made uuid, so a retry is never sent twice; `set_consent` posts `update_consent` and then
+  fetches the key; `attachment` streams `messages/<id>/attachments/<id>/` (capped at 2.5 MiB) and
+  decrypts it; it is served `nosniff` + `sandbox`, inline only for png/jpeg/gif/webp/audio/video.
+- The browser never sees a token, a key or a ciphertext. The Inbox (`/connect-web/inbox/`) polls
+  (15 s list, 8 s conversation, exponential backoff to 2 min on failure, nothing while the tab is
+  hidden: `poller.ts`); the top bar's badge is a small React-free bundle (`connect-web-badge`).
+  Notifications deep-link by their `action` to the opportunity's tab (`messaging.ACTION_TABS`).
+- No push: the web has no FCM, so a message shows on the next poll.
+
+MCP: `connect_web_messages_channels`, `connect_web_messages_read(channel)`,
+`connect_web_messages_send(channel, text)`, `connect_web_messages_consent(channel, consent)`
+(a channel by id or exact name; each syncs first).
+
 ## Driving Connect Web without a browser
 
 `engine.py` is the one server-side path to the form engine. The browser player's API (`api.py`), the

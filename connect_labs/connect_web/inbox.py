@@ -1,0 +1,147 @@
+"""The Inbox's JSON API (``static/connect_web/inbox``): the worker's messages and notifications.
+
+Every endpoint acts as the labs user's checked-out worker (`api._JSONView`: signed in, allowed,
+CSRF on POST, errors as ``{"error": {code, message, retryable}}``) and goes through `messaging`,
+which holds the tokens and channel keys server-side. The browser names a channel by its id only.
+
+    GET  api/messages/                                      poll: sync (throttled), channels, unread
+    GET  api/messages/notifications/                        the activity list (marks it read)
+    GET  api/messages/<channel>/                            a conversation (marks it read)
+    POST api/messages/<channel>/send/      {text, message_id?}
+    POST api/messages/<channel>/consent/   {consent}
+    GET  api/messages/<channel>/<message>/attachments/<id>/ one attachment, decrypted
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+
+from django.http import HttpResponse, JsonResponse
+
+from . import messaging
+from .api import _JSONView, error_response
+from .errors import ConnectWebError, InvalidInput
+
+logger = logging.getLogger(__name__)
+
+#: A send or consent body is small.
+MAX_BODY = 32 * 1024
+#: Attachment types a browser may show inline; anything else downloads (never rendered on labs' origin).
+INLINE_TYPES = ("image/png", "image/jpeg", "image/gif", "image/webp", "audio/", "video/")
+
+
+class _InboxView(_JSONView):
+    def dispatch(self, request, *args, **kwargs):
+        response = super().dispatch(request, *args, **kwargs)
+        response.setdefault("Cache-Control", "no-store")
+        return response
+
+    def refuse_early(self, request):
+        if request.method == "POST" and int(request.headers.get("content-length") or 0) > MAX_BODY:
+            return error_response("TOO_LARGE", "That request is too large.", 413)
+        return None
+
+    @staticmethod
+    def body(request) -> dict:
+        try:
+            data = json.loads(request.body or b"{}")
+        except ValueError:
+            raise InvalidInput("Labs couldn't read that request.") from None
+        if not isinstance(data, dict):
+            raise InvalidInput("Labs couldn't read that request.")
+        return data
+
+    @staticmethod
+    def not_found(exc: ConnectWebError):
+        return error_response(exc.error_code, exc.user_message, 404)
+
+
+class PollView(_InboxView):
+    http_method_names = ["get"]
+
+    def get(self, request):
+        return JsonResponse(messaging.poll(self.worker_session))
+
+
+class NotificationsView(_InboxView):
+    http_method_names = ["get"]
+
+    def get(self, request):
+        items = messaging.list_notifications(self.worker_session, mark_read=request.GET.get("read") != "0")
+        return JsonResponse({"notifications": items, "unread": messaging.unread_counts(self.worker_session)})
+
+
+class ConversationView(_InboxView):
+    http_method_names = ["get"]
+
+    def get(self, request, channel_id):
+        sync_error = None
+        try:
+            messaging.sync(self.worker_session)
+        except ConnectWebError as exc:
+            sync_error = exc.user_message
+        try:
+            out = messaging.conversation(self.worker_session, channel_id)
+        except ConnectWebError as exc:
+            if exc.error_code == messaging.NO_CHANNEL:
+                return self.not_found(exc)
+            raise
+        out["unread"] = messaging.unread_counts(self.worker_session)
+        if sync_error:
+            out["sync_error"] = sync_error
+        return JsonResponse(out)
+
+
+class SendView(_InboxView):
+    http_method_names = ["post"]
+
+    def post(self, request, channel_id):
+        data = self.body(request)
+        text = data.get("text")
+        if not isinstance(text, str):
+            raise InvalidInput("Write a message first.", error_code=messaging.EMPTY_MESSAGE)
+        try:
+            message = messaging.send(self.worker_session, channel_id, text, message_id=data.get("message_id") or None)
+        except ConnectWebError as exc:
+            if exc.error_code == messaging.NO_CHANNEL:
+                return self.not_found(exc)
+            raise
+        return JsonResponse({"message": message})
+
+
+class ConsentView(_InboxView):
+    http_method_names = ["post"]
+
+    def post(self, request, channel_id):
+        consent = self.body(request).get("consent")
+        if not isinstance(consent, bool):
+            raise InvalidInput("Say whether the channel is on (consent: true or false).")
+        try:
+            channel = messaging.set_consent(self.worker_session, channel_id, consent)
+        except ConnectWebError as exc:
+            if exc.error_code == messaging.NO_CHANNEL:
+                return self.not_found(exc)
+            raise
+        return JsonResponse({"channel": channel})
+
+
+class AttachmentView(_InboxView):
+    http_method_names = ["get"]
+
+    def get(self, request, channel_id, message_id, attachment_id):
+        try:
+            content, meta = messaging.attachment(self.worker_session, channel_id, message_id, attachment_id)
+        except ConnectWebError as exc:
+            if exc.error_code in (messaging.NO_CHANNEL, messaging.ATTACHMENT_GONE):
+                return self.not_found(exc)
+            raise
+        kind = (meta["type"] or "").lower()
+        inline = kind.startswith(INLINE_TYPES)
+        response = HttpResponse(content, content_type=kind if inline else "application/octet-stream")
+        name = "".join(c for c in meta["name"] if c.isalnum() or c in "._- ")[:100] or "attachment"
+        response["Content-Disposition"] = f'{"inline" if inline else "attachment"}; filename="{name}"'
+        response["X-Content-Type-Options"] = "nosniff"
+        response["Content-Security-Policy"] = "default-src 'none'; sandbox"
+        response["Cache-Control"] = "private, max-age=3600"
+        return response
