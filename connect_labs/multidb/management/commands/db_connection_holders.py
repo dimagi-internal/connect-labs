@@ -7,9 +7,9 @@ and ace-web each hold their own connections on it. The metric cannot say which, 
 2026-11-24 the page read 104; labs itself held ~10 and canopy-web's single task held
 57-63, one idle connection per live WebSocket (canopy-web#2889).
 
-Run it on prod without AWS credentials (Hal: `bin/hal-labs-prod-read`; otherwise the
-`run-labs-command` workflow with `db_connection_holders`). Read-only: it SELECTs from
-`pg_stat_activity` and nothing else.
+An agent reads it through the labs MCP tool ``ops_db_connections`` (``connect_labs/ops``),
+which calls ``read_holders`` below; a person can run the command. Read-only: it SELECTs
+from `pg_stat_activity` and nothing else.
 
 Output, per database:
   * connections by state, how many distinct client addresses hold them (one address
@@ -63,6 +63,21 @@ def summarise(rows, top=5):
     return dict(sorted(out.items(), key=lambda kv: -kv[1]["total"]))
 
 
+def read_holders(top=5):
+    """One read of `pg_stat_activity`: ``{"total", "max_connections", "databases": summarise(...)}``.
+
+    Shared by this command and the ``ops_db_connections`` MCP tool, so the two cannot
+    disagree about what "who holds the connections" means."""
+    with connection.cursor() as cur:
+        cur.execute(ACTIVITY_SQL)
+        rows = cur.fetchall()
+        cur.execute("SHOW max_connections")
+        ceiling = cur.fetchone()[0]
+    summary = summarise(rows, top=top)
+    total = sum(db["total"] for db in summary.values())
+    return {"total": total, "max_connections": int(ceiling), "databases": summary}
+
+
 class Command(BaseCommand):
     help = "Read-only: which database, client and last statement hold the shared RDS's connections."
 
@@ -70,15 +85,9 @@ class Command(BaseCommand):
         parser.add_argument("--top", type=int, default=5, help="idle last-statement shapes per database")
 
     def handle(self, *args, **options):
-        with connection.cursor() as cur:
-            cur.execute(ACTIVITY_SQL)
-            rows = cur.fetchall()
-            cur.execute("SHOW max_connections")
-            ceiling = cur.fetchone()[0]
-        summary = summarise(rows, top=options["top"])
-        total = sum(db["total"] for db in summary.values())
-        self.stdout.write(f"client connections: {total} of max_connections {ceiling}")
-        for datname, db in summary.items():
+        holders = read_holders(top=options["top"])
+        self.stdout.write(f"client connections: {holders['total']} of max_connections {holders['max_connections']}")
+        for datname, db in holders["databases"].items():
             self.stdout.write(f"\n{datname}: {db['total']}")
             for state, st in sorted(db["states"].items(), key=lambda kv: -kv[1]["n"]):
                 self.stdout.write(
