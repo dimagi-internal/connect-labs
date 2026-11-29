@@ -49,13 +49,13 @@ Parameters:
     Type: CommaDelimitedList
     Default: ''
     Description: >-
-      The addresses canopy's cloud runners leave from, as CIDRs (`3.4.5.6/32`): the runner
-      network's EgressIp and each single runner's (canopy-web runner/ec2). Set, an agent's
+      The addresses canopy's cloud runners leave from, as CIDRs (`3.4.5.6/32`): each fleet's
+      EgressIps and each single runner's EgressIp (canopy-web runner/ec2). Set, an agent's
       session (SourceIdentity canopy-agent-*) works only from them. Empty: from anywhere.
   RunnerVpcId:
     Type: String
     Default: ''
-    Description: The runner network's VPC, whose S3 gateway endpoint calls carry aws:SourceVpc.
+    Description: The runners' VPC (the default VPC), if it has an S3 gateway endpoint, whose calls carry aws:SourceVpc instead of an address.
   RoleName:
     Type: String
     Default: labs-jj-agent-readwrite
@@ -243,9 +243,9 @@ Resources:
               - rds:StartExportTask
             Resource: '*'
           # An agent's session works only from canopy's own cloud runners (canopy-web
-          # runner/ec2/network.cfn.yaml, runner.cfn.yaml FixedEgressIp): a call made with it from
+          # runner/ec2: each box's own Elastic IP): a call made with it from
           # any other address, a laptop or wherever leaked keys were taken, is refused. S3 through
-          # the runner network's gateway endpoint carries its VPC instead of an address; a call
+          # the runners' VPC's gateway endpoint carries the VPC instead of an address; a call
           # an AWS service makes on the session's behalf carries neither and is let through.
           # Off until RunnerEgressIps names the runners' addresses.
           - !If
