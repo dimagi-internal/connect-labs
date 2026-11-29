@@ -30,6 +30,7 @@ import type {
   Rings,
   TileLayer,
 } from './geo';
+import { openCaseUrl, workAreasApiUrl } from './api';
 import type { Fix } from './mapview';
 import type { EntityList } from './state';
 
@@ -459,15 +460,9 @@ export function statusCounts(areas: WorkArea[]): Array<{
     .map(([status, count]) => ({ status, count, ...workAreaStatus(status) }));
 }
 
-export function WorkAreasHome({
-  url,
-  openUrl,
-}: {
-  /** labs' work-areas API for this opportunity. */
-  url: string;
-  /** The deliver player; `?case=<id>` opens that case. */
-  openUrl: string;
-}) {
+export function WorkAreasHome({ opportunityId }: { opportunityId: string }) {
+  // Both URLs are built from fixed routes (api.ts), never taken from the page.
+  const url = workAreasApiUrl(opportunityId);
   const [data, setData] = useState<WorkArea[] | null>(null);
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
@@ -516,7 +511,7 @@ export function WorkAreasHome({
   if (!data.length) return null; // no microplanning: nothing to show
   const area = data.find((a) => a.case_id === selected);
   const counts = statusCounts(data);
-  const caseUrl = (id: string) => `${openUrl}?case=${encodeURIComponent(id)}`;
+  const caseUrl = (id: string) => openCaseUrl(opportunityId, id);
   return (
     <section className="space-y-2" data-testid="cw-work-areas">
       <div className="flex items-center justify-between gap-2">

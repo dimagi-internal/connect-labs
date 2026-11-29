@@ -23,10 +23,10 @@ function start() {
   const areasConfig = document.getElementById('cw-work-areas-config');
   if (areas && areasConfig) {
     const c = JSON.parse(areasConfig.textContent || '{}');
-    if (typeof c.url === 'string' && typeof c.openUrl === 'string')
+    if (typeof c.opportunityId === 'string' && c.opportunityId)
       createRoot(areas).render(
         <TilesContext.Provider value={tileLayers(c.mapboxToken)}>
-          <WorkAreasHome url={c.url} openUrl={c.openUrl} />
+          <WorkAreasHome opportunityId={c.opportunityId} />
         </TilesContext.Provider>,
       );
   }

@@ -189,11 +189,9 @@ class OpportunityDetailView(_SessionMixin, TemplateView):
             # "My work areas" (static/connect_web/maps.tsx): the page's bundle asks labs for the
             # worker's work-area cases and shows the map only if there are any.
             uuid = detail["opp"]["opportunity_id"]
-            ctx["work_areas_config"] = {
-                "url": reverse("connect_web:api_work_areas", args=[uuid]),
-                "openUrl": reverse("connect_web:form_entry", args=[uuid, "deliver"]),
-                "mapboxToken": mapbox_token(),
-            }
+            # No URLs: the bundle builds them from the opportunity id and fixed routes
+            # (static/connect_web/api.ts workAreasApiUrl / openCaseUrl; test_maps.py pins them).
+            ctx["work_areas_config"] = {"opportunityId": str(uuid), "mapboxToken": mapbox_token()}
         return ctx
 
 

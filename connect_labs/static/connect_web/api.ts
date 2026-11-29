@@ -38,6 +38,18 @@ export interface PlayerConfig {
  */
 export const OPPORTUNITY_ROUTE = '/connect-web/opportunities/';
 
+/** The routes "My work areas" uses (built here, like `opportunityUrl`; test_maps.py pins them). */
+export const WORK_AREAS_API_ROUTE = '/connect-web/api/opportunities/';
+
+export function workAreasApiUrl(opportunityId: string): string {
+  return `${WORK_AREAS_API_ROUTE}${encodeURIComponent(String(opportunityId || ''))}/work-areas/`;
+}
+
+/** The deliver player opened on one case (`?case=`: the player finds the list that holds it). */
+export function openCaseUrl(opportunityId: string, caseId: string): string {
+  return `${OPPORTUNITY_ROUTE}${encodeURIComponent(String(opportunityId || ''))}/form/deliver/?case=${encodeURIComponent(caseId)}`;
+}
+
 export function opportunityUrl(
   config: Pick<PlayerConfig, 'opportunityId' | 'appKind'>,
   done = false,

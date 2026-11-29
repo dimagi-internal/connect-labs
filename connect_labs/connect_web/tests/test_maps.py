@@ -216,7 +216,7 @@ def test_only_a_public_mapbox_token_reaches_the_page(acting, servers, settings, 
     assert page.status_code == 200
     config = page.context["work_areas_config"]
     assert config["mapboxToken"] == expected
-    assert config["url"] == reverse("connect_web:api_work_areas", args=[OPP])
+    assert config["opportunityId"] == OPP
     html = page.content.decode()
     assert 'id="cw-work-areas-root"' in html and "connect-web-bundle.js" in html
     if token and not expected:
@@ -269,3 +269,9 @@ def test_a_work_area_update_photo_is_answered_with_the_name_formplayer_gives_it(
     assert submit.json()["status"] == "success"
     sent = servers.formplayer.body_for("submit-all")[-1]
     assert sent["answers"]["1"] == named and sent["meta_location"] == "12.0051 8.5151 0 8"
+
+
+def test_the_routes_the_bundle_builds_match_the_urls():
+    """static/connect_web/api.ts builds these from fixed routes (no page text becomes a URL)."""
+    assert reverse("connect_web:api_work_areas", args=["X"]) == "/connect-web/api/opportunities/X/work-areas/"
+    assert reverse("connect_web:form_entry", args=["X", "deliver"]) == "/connect-web/opportunities/X/form/deliver/"

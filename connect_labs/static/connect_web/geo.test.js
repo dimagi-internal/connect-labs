@@ -372,3 +372,16 @@ describe("finding a case in the app's case lists", () => {
     expect(caseParam('?tab=deliver')).toBeNull();
   });
 });
+
+describe('the work-area URLs are built, not read from the page', () => {
+  it('fixed routes, escaped ids', async () => {
+    const { openCaseUrl, workAreasApiUrl } = await import('./api');
+    expect(workAreasApiUrl('3f2a')).toBe(
+      '/connect-web/api/opportunities/3f2a/work-areas/',
+    );
+    expect(openCaseUrl('3f2a', 'wa 1')).toBe(
+      '/connect-web/opportunities/3f2a/form/deliver/?case=wa%201',
+    );
+    expect(openCaseUrl('a/../b', 'x')).toContain('a%2F..%2Fb');
+  });
+});
