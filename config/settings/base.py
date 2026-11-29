@@ -876,6 +876,8 @@ CHATBOT_EMBED_KEY = env("CHATBOT_EMBED_KEY", default="")
 
 # Labs MCP rate limits (per-user, per-time-window)
 MCP_WRITE_RATE_LIMIT = env("MCP_WRITE_RATE_LIMIT", default="30/m")
+# The ops_* reads of production's own statistics and audit trail (connect_labs/ops).
+MCP_OPS_RATE_LIMIT = env("MCP_OPS_RATE_LIMIT", default="120/h")
 
 # Canopy agent panel (the chat overlay on marketplace pages)
 # ------------------------------------------------------------------------------

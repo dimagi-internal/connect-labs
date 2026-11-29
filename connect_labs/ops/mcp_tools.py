@@ -1,0 +1,646 @@
+"""The ``ops_*`` MCP tools: bounded, read-only reads for diagnosing labs (``connect_labs/ops``).
+
+* ``ops_audit_events``  -- the audit trail in a window: events, or counts grouped by
+  minute/hour/source/username/path/... ("who caused this request", "load or deploy churn").
+* ``ops_db_connections`` -- who holds the shared RDS's connections (``db_connection_holders``).
+* ``ops_query_stats``   -- ``pg_stat_statements`` for labs' database, heaviest first.
+* ``ops_cache_stats``   -- Redis's counters, the visit-cache tables' sizes, and one
+  opportunity's raw visit-cache slots.
+* ``ops_user_lookup``   -- a labs username's address (or an address's username), for the
+  fix notice to the people an incident hit.
+* ``ops_ai_review_tally`` -- the AI-review tally on a labs-only audit-creation job.
+
+Every tool: Labs Admin tier, read-only at the database, bounded, audited, rate-limited
+(``access.py``). None returns an IP address, a user agent, a phone number, or a credential.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from django.conf import settings
+from django.db import OperationalError
+from django.db.models import Count, Max, Min, Q, Sum
+from django.db.models.functions import TruncHour, TruncMinute
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
+
+from connect_labs.mcp.tool_registry import MCPToolError, register
+from connect_labs.utils.dimagi_user import is_dimagi_email
+from connect_labs.utils.request_telemetry import normalize_sql
+
+from .access import read_only, record_ops_read, require_ops, safe_metadata
+
+# ---------------------------------------------------------------------------
+# ops_audit_events
+# ---------------------------------------------------------------------------
+
+#: Longest window a listing may cover, and a grouped count.
+LIST_WINDOW = timedelta(hours=24)
+GROUP_WINDOW = timedelta(days=7)
+DEFAULT_WINDOW = timedelta(hours=1)
+LIST_LIMIT_MAX = 1000
+LIST_LIMIT_DEFAULT = 200
+
+#: What a grouped count may be grouped by, and the column each one is.
+GROUP_DIMENSIONS = {
+    "minute": "minute",
+    "hour": "hour",
+    "source": "source",
+    "username": "username",
+    "path": "path",
+    "status_code": "status_code",
+    "action": "action",
+    "resource_type": "resource_type",
+    "outcome": "outcome",
+    "opportunity_id": "opportunity_id",
+}
+
+#: The columns an event carries back. Deliberately NOT here: ``ip_address``, ``user_agent``
+#: (personal, and nothing a diagnosis needs) and ``user_email`` (``ops_user_lookup`` resolves
+#: a username when a person must be written to).
+EVENT_FIELDS = (
+    "occurred_at",
+    "source",
+    "action",
+    "outcome",
+    "status_code",
+    "username",
+    "path",
+    "query_string",
+    "resource_type",
+    "resource_id",
+    "record_count",
+    "opportunity_id",
+    "program_id",
+    "request_id",
+    "labs_only",
+    "metadata",
+)
+
+
+def _when(value, name: str) -> datetime | None:
+    """An ISO-8601 timestamp as an aware datetime. A naive one is read as UTC (and said so)."""
+    if value in (None, ""):
+        return None
+    parsed = parse_datetime(str(value).strip().replace(" ", "T", 1))
+    if parsed is None:
+        raise MCPToolError("INVALID_SCHEMA", f"{name} must be an ISO-8601 timestamp, e.g. 2026-11-29T14:05:00Z.")
+    if timezone.is_naive(parsed):
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed
+
+
+def _window(start, end, cap: timedelta) -> tuple[datetime, datetime]:
+    end_at = _when(end, "end") or timezone.now()
+    start_at = _when(start, "start") or (end_at - DEFAULT_WINDOW)
+    if start_at >= end_at:
+        raise MCPToolError("INVALID_SCHEMA", "start must be before end.")
+    if end_at - start_at > cap:
+        raise MCPToolError(
+            "INVALID_SCHEMA",
+            f"That window is {end_at - start_at}; this read covers at most {cap}. Narrow it, or group "
+            "by hour (grouped counts may cover 7 days).",
+        )
+    return start_at, end_at
+
+
+def _iso(value) -> str | None:
+    return value.astimezone(UTC).isoformat().replace("+00:00", "Z") if value else None
+
+
+def _event_row(event: dict) -> dict:
+    row = {k: event.get(k) for k in EVENT_FIELDS}
+    row["occurred_at"] = _iso(row["occurred_at"])
+    row["metadata"] = safe_metadata(row.get("metadata") or {})
+    return row
+
+
+@register(
+    name="ops_audit_events",
+    description=(
+        "Labs Admin (Dimagi staff) only. Read the labs audit trail in a time window: who did what, "
+        "from where (source web/mcp/celery/system/script), on which path, with what status and how many "
+        "records. Without group_by it lists events oldest first (window <= 24h, limit <= 1000). With "
+        "group_by (any of minute, hour, source, username, path, status_code, action, resource_type, "
+        "outcome, opportunity_id) it counts events and sums record_count per group (window <= 7 days). "
+        "Filters: request_id, username, path_contains, query_string_contains, source, exclude_sources, "
+        "action, resource_type, outcome, opportunity_id, status_code_min. Times are ISO-8601; a time "
+        "with no zone is UTC. Default window: the hour before end (default now). An MCP tool's events "
+        "carry path 'mcp:<tool>'. Never returns IP addresses, user agents, emails or credentials."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "start": {"type": "string", "description": "Window start, ISO-8601 (UTC if no zone)."},
+            "end": {"type": "string", "description": "Window end, ISO-8601 (default now)."},
+            "request_id": {"type": "string"},
+            "username": {"type": "string"},
+            "path_contains": {"type": "string"},
+            "query_string_contains": {"type": "string"},
+            "source": {"type": "string", "enum": ["web", "mcp", "celery", "script", "system"]},
+            "exclude_sources": {
+                "type": "array",
+                "items": {"type": "string", "enum": ["web", "mcp", "celery", "script", "system"]},
+            },
+            "action": {"type": "string"},
+            "resource_type": {"type": "string"},
+            "outcome": {"type": "string", "enum": ["success", "failure"]},
+            "opportunity_id": {"type": "integer"},
+            "status_code_min": {"type": "integer", "minimum": 100, "maximum": 599},
+            "group_by": {"type": "array", "items": {"type": "string", "enum": sorted(GROUP_DIMENSIONS)}},
+            "limit": {"type": "integer", "minimum": 1, "maximum": LIST_LIMIT_MAX, "default": LIST_LIMIT_DEFAULT},
+        },
+        "additionalProperties": False,
+    },
+)
+def ops_audit_events(
+    user,
+    start=None,
+    end=None,
+    request_id=None,
+    username=None,
+    path_contains=None,
+    query_string_contains=None,
+    source=None,
+    exclude_sources=None,
+    action=None,
+    resource_type=None,
+    outcome=None,
+    opportunity_id=None,
+    status_code_min=None,
+    group_by=None,
+    limit=LIST_LIMIT_DEFAULT,
+) -> dict[str, Any]:
+    from connect_labs.audit_trail.models import AuditEvent
+
+    require_ops(user)
+    group_by = list(dict.fromkeys(group_by or []))
+    unknown = [g for g in group_by if g not in GROUP_DIMENSIONS]
+    if unknown:
+        raise MCPToolError("INVALID_SCHEMA", f"Cannot group by {unknown}; choose from {sorted(GROUP_DIMENSIONS)}.")
+    if "minute" in group_by and "hour" in group_by:
+        raise MCPToolError("INVALID_SCHEMA", "Group by minute or by hour, not both.")
+    start_at, end_at = _window(start, end, GROUP_WINDOW if group_by else LIST_WINDOW)
+    limit = max(1, min(int(limit or LIST_LIMIT_DEFAULT), LIST_LIMIT_MAX))
+
+    qs = AuditEvent.objects.filter(occurred_at__gte=start_at, occurred_at__lt=end_at)
+    asked: dict[str, Any] = {"start": _iso(start_at), "end": _iso(end_at)}
+    exact = {
+        "request_id": request_id,
+        "username": username,
+        "source": source,
+        "action": action,
+        "resource_type": resource_type,
+        "outcome": outcome,
+        "opportunity_id": opportunity_id,
+    }
+    for field, value in exact.items():
+        if value not in (None, ""):
+            qs = qs.filter(**{field: value})
+            asked[field] = value
+    if path_contains:
+        qs = qs.filter(path__contains=path_contains)
+        asked["path_contains"] = path_contains
+    if query_string_contains:
+        qs = qs.filter(query_string__contains=query_string_contains)
+        asked["query_string_contains"] = query_string_contains
+    if exclude_sources:
+        qs = qs.exclude(source__in=list(exclude_sources))
+        asked["exclude_sources"] = list(exclude_sources)
+    if status_code_min is not None:
+        qs = qs.filter(status_code__gte=int(status_code_min))
+        asked["status_code_min"] = int(status_code_min)
+
+    if group_by:
+        asked["group_by"] = group_by
+        if "minute" in group_by:
+            qs = qs.annotate(minute=TruncMinute("occurred_at", tzinfo=UTC))
+        if "hour" in group_by:
+            qs = qs.annotate(hour=TruncHour("occurred_at", tzinfo=UTC))
+        columns = [GROUP_DIMENSIONS[g] for g in group_by]
+        time_cols = [c for c in columns if c in ("minute", "hour")]
+        grouped = qs.values(*columns).annotate(events=Count("id"), records=Sum("record_count"))
+        grouped = grouped.order_by(*time_cols, "-events") if time_cols else grouped.order_by("-events")
+        with read_only():
+            rows = list(grouped[: limit + 1])
+        truncated = len(rows) > limit
+        rows = rows[:limit]
+        for row in rows:
+            for col in time_cols:
+                row[col] = _iso(row[col])
+        record_ops_read("ops_audit_events", record_count=len(rows), asked=asked)
+        return {
+            "window": {"start": _iso(start_at), "end": _iso(end_at)},
+            "group_by": group_by,
+            "groups": rows,
+            "truncated": truncated,
+        }
+
+    with read_only():
+        events = list(qs.order_by("occurred_at").values(*EVENT_FIELDS)[: limit + 1])
+    truncated = len(events) > limit
+    events = events[:limit]
+    record_ops_read("ops_audit_events", record_count=len(events), asked=asked)
+    return {
+        "window": {"start": _iso(start_at), "end": _iso(end_at)},
+        "events": [_event_row(e) for e in events],
+        "truncated": truncated,
+    }
+
+
+# ---------------------------------------------------------------------------
+# ops_db_connections
+# ---------------------------------------------------------------------------
+
+
+@register(
+    name="ops_db_connections",
+    description=(
+        "Labs Admin (Dimagi staff) only. Who holds the connections on the shared labs Postgres "
+        "(connect-labs, canopy-web and ace-web all use it): per database, connections by state, how many "
+        "distinct client addresses hold them (counts only, never the addresses), the oldest backend and "
+        "longest time in state, and the most common last statement on idle connections with every "
+        "literal stripped. Read this FIRST on labs-jj-rds-connections-high: DatabaseConnections counts "
+        "every app on the instance."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "top": {"type": "integer", "minimum": 1, "maximum": 20, "default": 5},
+        },
+        "additionalProperties": False,
+    },
+)
+def ops_db_connections(user, top=5) -> dict[str, Any]:
+    from connect_labs.multidb.management.commands.db_connection_holders import read_holders
+
+    require_ops(user)
+    top = max(1, min(int(top or 5), 20))
+    with read_only():
+        holders = read_holders(top=top)
+    holders["databases"] = {
+        name: {**db, "idle_last_statements": [{"n": n, "shape": shape} for n, shape in db["idle_last_statements"]]}
+        for name, db in holders["databases"].items()
+    }
+    record_ops_read("ops_db_connections", record_count=holders["total"], asked={"top": top})
+    return holders
+
+
+# ---------------------------------------------------------------------------
+# ops_query_stats
+# ---------------------------------------------------------------------------
+
+#: What ``order_by`` may be, and the column (never caller text) it sorts on.
+QUERY_ORDER = {
+    "total_exec_time": "total_exec_time",
+    "mean_exec_time": "mean_exec_time",
+    "max_exec_time": "max_exec_time",
+    "calls": "calls",
+    "rows": "rows",
+    "shared_blks_read": "shared_blks_read",
+}
+QUERY_TEXT_CHARS = 600
+
+STATEMENTS_SQL = """
+    SELECT queryid::text, calls, total_exec_time, mean_exec_time, max_exec_time, rows,
+           shared_blks_hit, shared_blks_read, query
+    FROM pg_stat_statements
+    WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
+      AND calls >= %s
+      AND (%s = '' OR query ILIKE '%%' || %s || '%%')
+    ORDER BY {order} DESC
+    LIMIT %s
+"""
+
+
+@register(
+    name="ops_query_stats",
+    description=(
+        "Labs Admin (Dimagi staff) only. pg_stat_statements for labs' own database: the heaviest "
+        "statements since the stats were last reset, ordered by total_exec_time (default), "
+        "mean_exec_time, max_exec_time, calls, rows or shared_blks_read. Statement text is "
+        "Postgres's normalised form with every remaining literal stripped. CUMULATIVE and evicting "
+        "(see info.dealloc): it names suspects, it cannot place one in a time window -- for that, "
+        "db_slowest_fp in request telemetry. query_contains filters on the statement text "
+        "(e.g. a table name)."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "order_by": {"type": "string", "enum": sorted(QUERY_ORDER), "default": "total_exec_time"},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 20},
+            "min_calls": {"type": "integer", "minimum": 1, "default": 1},
+            "query_contains": {"type": "string", "maxLength": 100},
+        },
+        "additionalProperties": False,
+    },
+)
+def ops_query_stats(user, order_by="total_exec_time", limit=20, min_calls=1, query_contains=None) -> dict[str, Any]:
+    require_ops(user)
+    order = QUERY_ORDER.get(order_by or "total_exec_time")
+    if order is None:
+        raise MCPToolError("INVALID_SCHEMA", f"order_by must be one of {sorted(QUERY_ORDER)}.")
+    limit = max(1, min(int(limit or 20), 50))
+    min_calls = max(1, int(min_calls or 1))
+    needle = (query_contains or "").strip()[:100]
+    try:
+        with read_only() as cur:
+            cur.execute("SELECT 1 FROM pg_extension WHERE extname = 'pg_stat_statements'")
+            if cur.fetchone() is None:
+                raise MCPToolError("NOT_FOUND", "pg_stat_statements is not installed in this database.")
+            cur.execute(STATEMENTS_SQL.format(order=order), [min_calls, needle, needle, limit])
+            rows = cur.fetchall()
+            info = {}
+            cur.execute("SELECT to_regclass('pg_stat_statements_info') IS NOT NULL")
+            if cur.fetchone()[0]:
+                cur.execute("SELECT dealloc, stats_reset FROM pg_stat_statements_info")
+                got = cur.fetchone()
+                if got:
+                    info = {"dealloc": got[0], "stats_reset": _iso(got[1])}
+            cur.execute("SHOW pg_stat_statements.max")
+            info["max"] = int(cur.fetchone()[0])
+    except OperationalError as e:
+        if "shared_preload_libraries" in str(e):
+            raise MCPToolError("NOT_FOUND", "pg_stat_statements is installed but not loaded on this server.") from e
+        raise
+    statements = [
+        {
+            "queryid": qid,
+            "calls": calls,
+            "total_exec_ms": round(total or 0, 1),
+            "mean_exec_ms": round(mean or 0, 2),
+            "max_exec_ms": round(mx or 0, 1),
+            "rows": nrows,
+            "shared_blks_hit": hit,
+            "shared_blks_read": read,
+            "query": normalize_sql(query or "")[:QUERY_TEXT_CHARS],
+        }
+        for qid, calls, total, mean, mx, nrows, hit, read, query in rows
+    ]
+    record_ops_read(
+        "ops_query_stats",
+        record_count=len(statements),
+        asked={"order_by": order, "limit": limit, "min_calls": min_calls, "query_contains": needle},
+    )
+    return {"order_by": order, "statements": statements, "info": info}
+
+
+# ---------------------------------------------------------------------------
+# ops_cache_stats
+# ---------------------------------------------------------------------------
+
+#: The Redis INFO fields worth reading on an incident. Key NAMES and values are never read.
+REDIS_FIELDS = (
+    "redis_version",
+    "uptime_in_seconds",
+    "connected_clients",
+    "blocked_clients",
+    "used_memory",
+    "used_memory_peak",
+    "maxmemory",
+    "maxmemory_policy",
+    "mem_fragmentation_ratio",
+    "total_commands_processed",
+    "instantaneous_ops_per_sec",
+    "keyspace_hits",
+    "keyspace_misses",
+    "evicted_keys",
+    "expired_keys",
+    "rejected_connections",
+)
+
+#: The visit-cache tables whose size an ops read reports (estimates from pg_class: no scan).
+CACHE_TABLES = (
+    "labs_raw_visit_cache",
+    "labs_computed_visit_cache",
+    "labs_computed_entity_cache",
+    "labs_computed_flw_cache",
+    "labs_raw_slot_state",
+    "labs_stage_state",
+)
+
+
+def _redis_stats() -> dict[str, Any]:
+    try:
+        from django_redis import get_redis_connection
+
+        info = get_redis_connection("default").info()
+    except Exception as e:  # noqa: BLE001 -- not Redis (tests), or unreachable: say so, don't fail the read
+        return {"available": False, "reason": type(e).__name__}
+    out: dict[str, Any] = {"available": True}
+    out.update({k: info.get(k) for k in REDIS_FIELDS if k in info})
+    hits, misses = info.get("keyspace_hits") or 0, info.get("keyspace_misses") or 0
+    out["hit_rate"] = round(hits / (hits + misses), 4) if (hits + misses) else None
+    out["keyspace"] = {
+        db: {"keys": v.get("keys"), "expires": v.get("expires")}
+        for db, v in info.items()
+        if str(db).startswith("db") and isinstance(v, dict)
+    }
+    return out
+
+
+@register(
+    name="ops_cache_stats",
+    description=(
+        "Labs Admin (Dimagi staff) only. Cache health: Redis's counters (memory, clients, hits/misses, "
+        "evictions, key counts per db -- never key names or values), the estimated size of each "
+        "visit-cache table, and, with opportunity_id, that opportunity's raw visit-cache slots: per "
+        "pipeline_id the rows held, min/max visit_count (negative = an unfinished streaming write), "
+        "when the slot was written and expires, plus its incremental slot state. N full-size slots for "
+        "one opportunity, or sentinel rows that never clear, are the tells."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {"opportunity_id": {"type": "integer"}},
+        "additionalProperties": False,
+    },
+)
+def ops_cache_stats(user, opportunity_id=None) -> dict[str, Any]:
+    from connect_labs.labs.analysis.backends.sql.models import RawSlotState, RawVisitCache
+
+    require_ops(user)
+    result: dict[str, Any] = {"redis": _redis_stats()}
+    with read_only() as cur:
+        cur.execute(
+            "SELECT c.relname, c.reltuples::bigint, pg_total_relation_size(c.oid) FROM pg_class c "
+            "WHERE c.relkind IN ('r', 'p') AND c.relname = ANY(%s) ORDER BY c.relname",
+            [list(CACHE_TABLES)],
+        )
+        result["tables"] = [
+            {"table": name, "estimated_rows": max(int(rows), 0), "total_bytes": int(size)}
+            for name, rows, size in cur.fetchall()
+        ]
+        if opportunity_id is not None:
+            slots = (
+                RawVisitCache.objects.filter(opportunity_id=int(opportunity_id))
+                .values("pipeline_id")
+                .annotate(
+                    rows=Count("id"),
+                    sentinel_rows=Count("id", filter=Q(visit_count__lt=0)),
+                    min_visit_count=Min("visit_count"),
+                    max_visit_count=Max("visit_count"),
+                    first_created=Min("created_at"),
+                    last_created=Max("created_at"),
+                    expires_at=Max("expires_at"),
+                )
+                .order_by("pipeline_id")
+            )
+            states = RawSlotState.objects.filter(opportunity_id=int(opportunity_id)).values(
+                "slot_id", "generation", "changed_through", "updated_at"
+            )
+            result["opportunity"] = {
+                "opportunity_id": int(opportunity_id),
+                "raw_slots": [
+                    {**s, **{k: _iso(s[k]) for k in ("first_created", "last_created", "expires_at")}} for s in slots
+                ],
+                "slot_states": [
+                    {**s, "changed_through": _iso(s["changed_through"]), "updated_at": _iso(s["updated_at"])}
+                    for s in states
+                ],
+            }
+    record_ops_read("ops_cache_stats", asked={"opportunity_id": opportunity_id})
+    return result
+
+
+# ---------------------------------------------------------------------------
+# ops_user_lookup
+# ---------------------------------------------------------------------------
+
+LOOKUP_MAX = 50
+
+
+@register(
+    name="ops_user_lookup",
+    description=(
+        "Labs Admin (Dimagi staff) only. Resolve labs accounts by username and/or email (up to 50 in "
+        "all): username, email, name, whether active, when they joined and last signed in, and whether "
+        "the address is Dimagi's or a labs agent account. For writing to the people an incident hit: "
+        "resolve the usernames in the evidence (audit rows, job records) here; never guess an address "
+        "from a username. Nothing else about the account (no phone number, no tokens)."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "usernames": {"type": "array", "items": {"type": "string"}, "maxItems": LOOKUP_MAX},
+            "emails": {"type": "array", "items": {"type": "string"}, "maxItems": LOOKUP_MAX},
+        },
+        "additionalProperties": False,
+    },
+)
+def ops_user_lookup(user, usernames=None, emails=None) -> dict[str, Any]:
+    from connect_labs.users.models import User
+
+    require_ops(user)
+    names = [str(u).strip() for u in (usernames or []) if str(u).strip()]
+    addresses = [str(e).strip().lower() for e in (emails or []) if str(e).strip()]
+    if not names and not addresses:
+        raise MCPToolError("INVALID_SCHEMA", "Give usernames, emails, or both.")
+    if len(names) + len(addresses) > LOOKUP_MAX:
+        raise MCPToolError("INVALID_SCHEMA", f"Look up at most {LOOKUP_MAX} accounts at a time.")
+    agent_emails = {e.lower() for e in getattr(settings, "LABS_AGENT_ACCOUNT_EMAILS", [])}
+    match = Q(username__in=names)
+    for address in addresses:
+        match |= Q(email__iexact=address)
+    with read_only():
+        found = list(
+            User.objects.filter(match)
+            .order_by("username")
+            .values("username", "email", "name", "is_active", "date_joined", "last_login")[: LOOKUP_MAX * 2]
+        )
+    for row in found:
+        email = (row.get("email") or "").lower()
+        row["date_joined"] = _iso(row["date_joined"])
+        row["last_login"] = _iso(row["last_login"])
+        row["is_dimagi"] = is_dimagi_email(email)
+        row["is_agent_account"] = email in agent_emails
+    found_names = {r["username"] for r in found}
+    found_emails = {(r.get("email") or "").lower() for r in found}
+    record_ops_read(
+        "ops_user_lookup",
+        record_count=len(found),
+        resource_id=",".join(names + addresses)[:100],
+        asked={"usernames": names, "emails": addresses},
+    )
+    return {
+        "users": found,
+        "not_found": {
+            "usernames": [n for n in names if n not in found_names],
+            "emails": [e for e in addresses if e not in found_emails],
+        },
+    }
+
+
+# ---------------------------------------------------------------------------
+# ops_ai_review_tally
+# ---------------------------------------------------------------------------
+
+#: The AI-review summary's keys (``audit.tasks._run_ai_review_on_sessions``): ids and counts.
+AI_REVIEW_FIELDS = (
+    "agent_id",
+    "agent_name",
+    "sessions_processed",
+    "total_reviewed",
+    "total_passed",
+    "total_failed",
+    "total_errors",
+    "total_skipped",
+    "cancelled",
+    "error_kinds",
+    "skip_reasons",
+    "elapsed_seconds",
+)
+
+
+@register(
+    name="ops_ai_review_tally",
+    description=(
+        "Labs Admin (Dimagi staff) only. The AI-review tally an audit-creation job wrote on its own record "
+        "(result.ai_review: agent_id, totals reviewed/passed/failed/errors/skipped, error_kinds, "
+        "skip_reasons, elapsed_seconds) -- the skip breakdown labs-jj-ai-review-empty-audit points at, "
+        "without the logs. For jobs on labs-only (synthetic) opportunities, whose records labs keeps "
+        "locally; find the job id with ops_audit_events (resource_type 'AuditCreationJob', action "
+        "'create'). A real opportunity's job lives on Connect: open it on the audit page."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {"job_id": {"type": "integer"}},
+        "required": ["job_id"],
+        "additionalProperties": False,
+    },
+)
+def ops_ai_review_tally(user, job_id) -> dict[str, Any]:
+    from connect_labs.labs.synthetic.models import LabsLocalRecord
+
+    require_ops(user)
+    with read_only():
+        job = (
+            LabsLocalRecord.objects.filter(id=int(job_id), type="AuditCreationJob")
+            .values("id", "opportunity_id", "username", "created_at", "updated_at", "data")
+            .first()
+        )
+    if job is None:
+        raise MCPToolError(
+            "NOT_FOUND",
+            f"No labs-only audit-creation job {job_id}. A real opportunity's job is on Connect: open it on "
+            "the audit page.",
+        )
+    data = job.get("data") or {}
+    result = data.get("result") or {}
+    review = result.get("ai_review")
+    tally = None
+    if isinstance(review, dict):
+        tally = {k: review.get(k) for k in AI_REVIEW_FIELDS if k in review}
+        if "error" in review:
+            tally["error"] = safe_metadata(str(review["error"]))
+    record_ops_read("ops_ai_review_tally", resource_id=job["id"], asked={"job_id": int(job_id)})
+    return {
+        "job_id": job["id"],
+        "opportunity_id": job["opportunity_id"],
+        "username": job["username"],
+        "status": data.get("status"),
+        "created_at": _iso(job["created_at"]),
+        "updated_at": _iso(job["updated_at"]),
+        "ai_review": tally,
+    }

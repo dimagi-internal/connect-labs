@@ -27,16 +27,30 @@ def enforce_write_limit(user) -> None:
 
     Caller is responsible for only calling this on write tools.
     """
+    _enforce(user, settings.MCP_WRITE_RATE_LIMIT, "writelimit", "Write")
+
+
+def enforce_ops_limit(user) -> None:
+    """Raise MCPToolError(RATE_LIMITED) if user is over the ``ops_*`` read limit.
+
+    The ops tools (``connect_labs/ops``) read the shared production database's own
+    statistics and the audit trail. Each is bounded, but a loop of them still lands on the
+    database a CPU page is about, so they have a budget of their own, apart from writes.
+    """
+    _enforce(user, settings.MCP_OPS_RATE_LIMIT, "opslimit", "Ops read")
+
+
+def _enforce(user, spec: str, bucket: str, label: str) -> None:
     if user is None or not getattr(user, "is_authenticated", False):
         return
 
-    limit_count, window_sec = _parse(settings.MCP_WRITE_RATE_LIMIT)
-    key = f"mcp:writelimit:{user.pk}"
+    limit_count, window_sec = _parse(spec)
+    key = f"mcp:{bucket}:{user.pk}"
     count = cache.get(key, 0)
     if count >= limit_count:
         raise MCPToolError(
             "RATE_LIMITED",
-            f"Write rate limit exceeded ({settings.MCP_WRITE_RATE_LIMIT}). " "Wait and retry.",
+            f"{label} rate limit exceeded ({spec}). Wait and retry.",
         )
     # Increment with expiry. Race is acceptable — off-by-one under contention.
     if count == 0:
