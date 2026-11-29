@@ -6,7 +6,6 @@ These JSON files are the source of truth for the labs ECS services:
 | ------------- | ---------------- | -------------------------------------------------------------------- |
 | `web.json`    | `labs-jj-web`    | `bash /app/docker/start` (gunicorn ASGI — `config.asgi:application`) |
 | `worker.json` | `labs-jj-worker` | `bash /app/docker/start_celery` (celery worker + beat)               |
-| `read.json`   | — (one-off)      | `run-labs-command.yml` `mode: read` (see below)                      |
 
 `deploy-labs.yml` **registers these on every deploy** (`register-task-definition`
 from the file) and points the service at that exact revision. So changing CPU,
@@ -62,19 +61,6 @@ creating or rotating it but a deploy. During the rollout of a rotation old and n
 tasks each re-set their own password on a failed login, so queries keep working.
 `labs_aws` refuses Data queries outright without it, never falling back to the
 weaker `SET ROLE`.
-
-## `read.json` — the production read task (`labs-jj-prod-read`)
-
-Not a service: the task `run-labs-command.yml` runs with `mode: read`. Same image as web
-(the deploy registers it next to web/worker with the same pinned SHA, and never fails the
-deploy if it cannot), but `config.settings.labs_prod_read`, the `labs_prod_reader` login
-(`LABS_PROD_READ_DB_*`; its password is the file's only secret, `labs-jj-app-prod-reader-password`),
-the no-permission task role `labs-jj-prod-read-task-role`, and its own log group.
-
-**Never add an app secret to it.** The settings refuse to boot with any name in
-`FORBIDDEN_ENV`, and `test_prod_read_task.py` fails when web.json or worker.json carries a secret
-that list does not name, so a new web secret must be added there too. Why, the setup order and
-the verification: `infra/PROD_READ.md`.
 
 ## `WEB_LIMIT_CONCURRENCY` — the web-tier overload valve (ships off)
 
