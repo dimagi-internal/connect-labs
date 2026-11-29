@@ -669,7 +669,10 @@ def confirm_payment(
 def form_submitted(session: WorkerSession, opportunity_uuid: str, app_kind: str) -> None:
     """A form reached HQ: Connect will count it soon. Drop what it changes and await it."""
     progress_name = lcache.learn_name if app_kind == "learn" else lcache.delivery_name
-    lcache.forget(session, "opps", progress_name(opportunity_uuid))
+    names = ["opps", progress_name(opportunity_uuid)]
+    if app_kind == "deliver":
+        names.append(f"wa:{opportunity_uuid}")  # work_areas.cache_name: a work_area_update changes a status
+    lcache.forget(session, *names)
     lcache.set_awaiting(session, opportunity_uuid)
 
 

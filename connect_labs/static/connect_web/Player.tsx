@@ -21,6 +21,7 @@ import React, {
 import { ApiError, EngineClient, opportunityUrl, preparePhoto } from './api';
 import type { PlayerConfig } from './api';
 import { storeBaseline } from './progress';
+import { MAP_CASES, TilesContext, useTiles } from './maps';
 import { MediaContext, mediaResolver } from './media';
 import { BusyContext, Caption, NodeView, RepeatView } from './Questions';
 import type { QuestionHandlers } from './Questions';
@@ -35,7 +36,9 @@ import {
 import type { FormAction, FormState, Screen } from './state';
 import {
   CASES_PER_PAGE,
+  caseParam,
   currentIndex,
+  locateCase,
   formProgress,
   formReducer,
   pagesOf,
@@ -107,9 +110,12 @@ export function Player(props: { config: PlayerConfig; client?: EngineClient }) {
     () => mediaResolver(props.config.api?.media),
     [props.config],
   );
+  const tiles = useTiles(props.config.mapboxToken);
   return (
     <MediaContext.Provider value={media}>
-      <PlayerScreens {...props} />
+      <TilesContext.Provider value={tiles}>
+        <PlayerScreens {...props} />
+      </TilesContext.Provider>
     </MediaContext.Provider>
   );
 }
@@ -143,12 +149,14 @@ function PlayerScreens({
       selections: string[],
       extra: Record<string, unknown> = {},
       { push = true, search = '' } = {},
-    ) => {
+    ): Promise<Screen | null> => {
+      const shown: { screen: Screen | null } = { screen: null };
       const run = async () => {
         setBusy(true);
         try {
           const resp = await client.navigate(selections, extra);
           const next = screenFromNavigation(resp, selections, search);
+          shown.screen = next;
           if (push && next.kind !== 'error') {
             const sel =
               'selections' in next
@@ -174,15 +182,86 @@ function PlayerScreens({
       };
       lastRequest.current = run;
       await run();
+      return shown.screen;
     },
     [client],
+  );
+
+  /** A case's details (or, for a list without details, straight on), as tapping its card does. */
+  const openCase = useCallback(
+    async (
+      selections: string[],
+      caseId: string,
+      title: string,
+      hasDetails: boolean,
+    ) => {
+      if (!hasDetails) {
+        void go([...selections, caseId]);
+        return;
+      }
+      setBusy(true);
+      try {
+        const resp = await client.details([...selections, caseId]);
+        const details = Array.isArray(resp?.details)
+          ? resp.details
+          : Array.isArray(resp?.entityDetailList)
+            ? resp.entityDetailList
+            : [];
+        history.current.push({ selections: [...selections, caseId] });
+        setScreen({ kind: 'detail', selections, caseId, title, details });
+      } catch (e) {
+        setScreen(errorScreen(e));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [client, go],
   );
 
   useEffect(() => {
     // The first navigation of a page load: labs resyncs the worker's cases first if it hasn't
     // lately (connect_web README, "Restore freshness").
-    void go([], { start: true });
-  }, [go]);
+    const wanted =
+      typeof window === 'undefined' ? null : caseParam(window.location.search);
+    if (!wanted) {
+      void go([], { start: true });
+      return;
+    }
+    // `?case=<id>` (a work area tapped on the Deliver tab's map): find the case list that holds
+    // it, then show that case as if its card had been tapped.
+    void (async () => {
+      setBusy(true);
+      let root: any;
+      try {
+        root = await client.navigate([], { start: true });
+      } catch (e) {
+        setBusy(false);
+        setScreen(errorScreen(e));
+        return;
+      }
+      history.current = [{ selections: [] }];
+      setScreen({ kind: 'loading', label: 'Finding that case in the app…' });
+      const path = await locateCase(
+        (sel, extra) => client.navigate(sel, extra),
+        wanted,
+        root,
+      );
+      setBusy(false);
+      if (!path) {
+        setScreen(screenFromNavigation(root, []));
+        setToast("That case isn't in any of this app's case lists.");
+        return;
+      }
+      const list = await go(path);
+      if (list?.kind === 'cases')
+        await openCase(
+          list.selections,
+          wanted,
+          list.title,
+          list.list.hasDetails !== false,
+        );
+    })();
+  }, [go, client, openCase]);
 
   const back = useCallback(() => {
     history.current.pop();
@@ -384,38 +463,21 @@ function PlayerScreens({
               )
             }
             onAction={(i) => void go([...screen.selections, `action ${i}`])}
-            onOpen={async (caseId) => {
-              if (screen.list.hasDetails === false) {
-                void go([...screen.selections, caseId]);
-                return;
-              }
-              setBusy(true);
-              try {
-                const resp = await client.details([
-                  ...screen.selections,
-                  caseId,
-                ]);
-                const details = Array.isArray(resp?.details)
-                  ? resp.details
-                  : Array.isArray(resp?.entityDetailList)
-                    ? resp.entityDetailList
-                    : [];
-                history.current.push({
-                  selections: [...screen.selections, caseId],
-                });
-                setScreen({
-                  kind: 'detail',
-                  selections: screen.selections,
-                  caseId,
-                  title: screen.title,
-                  details,
-                });
-              } catch (e) {
-                setScreen(errorScreen(e));
-              } finally {
-                setBusy(false);
-              }
-            }}
+            onOpen={(caseId) =>
+              void openCase(
+                screen.selections,
+                caseId,
+                screen.title,
+                screen.list.hasDetails !== false,
+              )
+            }
+            loadAll={() =>
+              client.navigate(screen.selections, {
+                search_text: screen.search || undefined,
+                offset: 0,
+                cases_per_page: MAP_CASES,
+              })
+            }
           />
         </>
       )}

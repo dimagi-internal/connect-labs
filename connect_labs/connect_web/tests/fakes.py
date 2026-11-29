@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import threading
+from pathlib import Path
 from urllib.parse import parse_qs
 
 import httpx
@@ -35,6 +36,8 @@ MEDIA_FILES = {
     ("CommCareImage", "bb0011223344556677889900aabbccdd", "logo.svg"): b"<svg xmlns='http://www.w3.org/2000/svg'/>",
 }
 
+
+WORK_AREA_RESTORE = (Path(__file__).parent / "fixtures" / "work_area_restore.xml").read_text()
 
 EVIL_FILE = "https://evil.example/hq/multimedia/file/CommCareImage/cc0011223344556677889900aabbccdd/elsewhere.png"
 
@@ -188,6 +191,11 @@ class FakeServers:
         self.media_suites_served = 0
         self.media_files_served = 0
         self.messaging = fake_messaging.FakeMessaging(self)
+        #: The worker's restore (``/a/<domain>/phone/restore/``): work-area cases and others.
+        self.restore_xml = WORK_AREA_RESTORE
+        self.restore_status = 200
+        self.restores_served = 0
+        self.valid_hq_tokens: set[str] = set()
         #: host -> handler, for extra servers a test plugs in (e.g. labs' own key endpoint)
         self.extra_hosts: dict = {}
 
@@ -317,8 +325,18 @@ class FakeServers:
             with self._lock:
                 self.hq_issued += 1
                 token = f"hq-{self.hq_issued}"
+                self.valid_hq_tokens.add(token)
             return httpx.Response(200, json={"access_token": token, "expires_in": self.hq_token_ttl})
         parts = path.strip("/").split("/")
+        if len(parts) == 4 and parts[0] == "a" and parts[2:4] == ["phone", "restore"]:
+            # The worker's OTA restore: the worker's own HQ token, as Formplayer restores.
+            auth = request.headers.get("Authorization", "")
+            if not auth.startswith("Bearer ") or auth[7:] not in self.valid_hq_tokens:
+                return httpx.Response(401, text="")
+            self.restores_served += 1
+            if self.restore_status != 200:
+                return httpx.Response(self.restore_status, text="")
+            return httpx.Response(200, content=self.restore_xml.encode(), headers={"Content-Type": "text/xml"})
         if (
             len(parts) == 6
             and parts[0] == "a"

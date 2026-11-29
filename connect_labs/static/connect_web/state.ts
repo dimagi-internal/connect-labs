@@ -27,6 +27,8 @@ export interface EntityList {
   title?: string;
   headers?: string[];
   widthHints?: number[];
+  /** Per column; `displayFormat` "Address" / "AddressPopup" mark the map's columns (geo.ts). */
+  styles?: Array<{ displayFormat?: string | null } | null>;
   entities?: Array<{ id: string; data: unknown[] }>;
   actions?: Array<{ text?: string }>;
   pageCount?: number;
@@ -346,4 +348,59 @@ export function visibleColumns(list: EntityList): number[] {
   });
   if (!out.length && (list.entities?.[0]?.data?.length ?? 0) > 0) out.push(0);
   return out;
+}
+
+/** Most navigations `locateCase` makes before giving up. */
+export const LOCATE_MAX_CALLS = 12;
+
+/**
+ * The menu path to the case list that holds `caseId` (`[...path]`, without the case id), or null:
+ * from the root menu, each menu item that isn't a form (a form would open a form session) is
+ * opened, two levels deep, and a case list is searched on its first page of 100. Used to open a
+ * work area from the Deliver tab's map in the app, wherever the app lists it.
+ */
+export async function locateCase(
+  navigate: (
+    selections: string[],
+    extra: Record<string, unknown>,
+  ) => Promise<any>,
+  caseId: string,
+  root: any,
+  maxCalls = LOCATE_MAX_CALLS,
+): Promise<string[] | null> {
+  let calls = 0;
+  const queue: Array<{ path: string[]; resp: any; depth: number }> = [
+    { path: [], resp: root, depth: 0 },
+  ];
+  while (queue.length) {
+    const { path, resp, depth } = queue.shift()!;
+    if (resp?.type !== 'commands') continue;
+    for (const c of resp.commands || []) {
+      if (c?.navigationState === 'JUMP') continue;
+      if (calls >= maxCalls) return null;
+      calls++;
+      const sel = [...path, String(c.index)];
+      let next: any;
+      try {
+        next = await navigate(sel, { cases_per_page: 100, offset: 0 });
+      } catch {
+        continue;
+      }
+      if (next?.type === 'entities') {
+        if ((next.entities || []).some((e: any) => e?.id === caseId))
+          return Array.isArray(next.selections)
+            ? next.selections.map(String)
+            : sel;
+      } else if (next?.type === 'commands' && depth < 1) {
+        queue.push({ path: sel, resp: next, depth: depth + 1 });
+      }
+    }
+  }
+  return null;
+}
+
+/** A `?case=` value worth looking for (a CommCare case id), else null. */
+export function caseParam(search: string): string | null {
+  const v = new URLSearchParams(search).get('case');
+  return v && /^[A-Za-z0-9_-]{1,64}$/.test(v) ? v : null;
 }

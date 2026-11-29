@@ -1,11 +1,14 @@
 /**
- * Connect Web (connect_labs/connect_web): the form player on the form page, and the "waiting for
- * Connect" poller on the opportunity page after a submission. One bundle for both.
+ * Connect Web (connect_labs/connect_web): the form player on the form page, and on the opportunity
+ * page the "waiting for Connect" poller after a submission and the Deliver tab's "My work areas".
+ * One bundle for all; the maps' Leaflet is a separate chunk loaded only when a map shows.
  */
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { Player } from '../connect_web/Player';
+import { TilesContext, WorkAreasHome } from '../connect_web/maps';
+import { tileLayers } from '../connect_web/geo';
 import { mountProgress } from '../connect_web/progress';
 import type { PlayerConfig } from '../connect_web/api';
 
@@ -15,6 +18,17 @@ function start() {
   if (root && configEl) {
     const config = JSON.parse(configEl.textContent || '{}') as PlayerConfig;
     createRoot(root).render(<Player config={config} />);
+  }
+  const areas = document.getElementById('cw-work-areas-root');
+  const areasConfig = document.getElementById('cw-work-areas-config');
+  if (areas && areasConfig) {
+    const c = JSON.parse(areasConfig.textContent || '{}');
+    if (typeof c.opportunityId === 'string' && c.opportunityId)
+      createRoot(areas).render(
+        <TilesContext.Provider value={tileLayers(c.mapboxToken)}>
+          <WorkAreasHome opportunityId={c.opportunityId} />
+        </TilesContext.Provider>,
+      );
   }
   const banner = document.querySelector<HTMLElement>('[data-cw-progress]');
   if (banner) mountProgress(banner);

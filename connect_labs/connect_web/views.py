@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 
+from django.conf import settings
 from django.contrib import messages
 from django.http import Http404
 from django.middleware.csrf import get_token
@@ -55,6 +56,12 @@ class _SessionMixin(ConnectWebAccessMixin):
 
     def shell_context(self) -> dict:
         return {"worker_session": self.worker_session}
+
+
+def mapbox_token() -> str:
+    """Labs' public Mapbox token (a ``pk.`` token every labs map page already ships), for map tiles."""
+    token = getattr(settings, "MAPBOX_TOKEN", None) or ""
+    return token if token.startswith("pk.") else ""
 
 
 def _log_failure(action: str, exc: Exception) -> None:
@@ -178,6 +185,13 @@ class OpportunityDetailView(_SessionMixin, TemplateView):
             progress = reverse("connect_web:api_progress", args=[detail["opp"]["opportunity_id"]])
             ctx["progress_url"] = f"{progress}?kind={submitted}"
             ctx["progress_baseline"] = api.progress_of(detail)
+        if tab == "deliver" and detail["claimed"]:
+            # "My work areas" (static/connect_web/maps.tsx): the page's bundle asks labs for the
+            # worker's work-area cases and shows the map only if there are any.
+            uuid = detail["opp"]["opportunity_id"]
+            # No URLs: the bundle builds them from the opportunity id and fixed routes
+            # (static/connect_web/api.ts workAreasApiUrl / openCaseUrl; test_maps.py pins them).
+            ctx["work_areas_config"] = {"opportunityId": str(uuid), "mapboxToken": mapbox_token()}
         return ctx
 
 
@@ -320,6 +334,7 @@ class FormEntryView(_SessionMixin, TemplateView):
             # No back/done URLs: the player builds them from opportunityId + appKind
             # (static/connect_web/api.ts opportunityUrl), so no page text becomes a navigation target.
             "mediaMaxBytes": formplayer.media_max_bytes(),
+            "mapboxToken": mapbox_token(),
         }
         return ctx
 
