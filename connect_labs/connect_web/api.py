@@ -29,7 +29,7 @@ from django.middleware.csrf import CsrfViewMiddleware
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 
-from . import engine, formplayer, media, service
+from . import engine, formplayer, media, service, work_areas
 from .access import can_use
 from .errors import (
     ENGINE_AUTH_FAILED,
@@ -153,6 +153,20 @@ class ProgressView(_JSONView):
             )
         detail = service.opportunity_detail(self.worker_session, opportunity_id)
         return JsonResponse(progress_of(detail))
+
+
+class WorkAreasView(_JSONView):
+    """The worker's Connect work areas in a claimed opportunity (`work_areas`), for "My work areas".
+
+    ``GET`` → ``{"work_areas": [...], "counts": {status: n}}``; ``?fresh=1`` skips labs' cache.
+    An unclaimed opportunity is a 409 like every deliver call.
+    """
+
+    http_method_names = ["get"]
+
+    def get(self, request, opportunity_id):
+        areas = work_areas.for_opportunity(self.worker_session, opportunity_id, fresh=request.GET.get("fresh") == "1")
+        return JsonResponse({"work_areas": areas, "counts": work_areas.summary(areas)})
 
 
 def _learn_progress(learn: dict | None) -> dict | None:

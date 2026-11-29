@@ -148,6 +148,7 @@ error.
 | `synced:<domain>`                  | 1 day   | when labs last asked Formplayer to `sync-db` the worker (see below)     |
 | `warm:<host>:<domain>:<build>`     | 1 day   | shared: labs queued Formplayer's install of that build (see below)      |
 | `apps`                             | 14 days | shared: apps of the active opportunities workers' lists showed          |
+| `wa:<opp>`                         | 5 min   | a submitted deliver form; the worker's work areas (`work_areas.py`)     |
 
 Within a request, values are memoised on the `WorkerSession` object, so nothing is fetched twice; a
 15-second single-flight lock keeps the player and the progress poll from both fetching the list. A
@@ -305,7 +306,7 @@ menu path items, answer shapes and sizes, `meta_location` ranges, time zone. Err
 - Questions (`tree.widgetFor`): text, phone/`numeric`, int, long, decimal, date, time, datetime,
   select (big radio rows), `minimal` select (dropdown), `combobox` (and any select over 30 choices:
   type to search), multi-select, labels with markdown (escaped, then a few tags), groups, field-lists,
-  repeats (add / remove), geopoint (`navigator.geolocation`), photo (`capture=environment`, shrunk
+  repeats (add / remove), geopoint (`navigator.geolocation`, or placed on a map: see [Maps](#maps-case-lists-geopoints-work-areas)), photo (`capture=environment`, shrunk
   in the browser to fit Formplayer's 4 MB), barcode as text. **Signature, audio, video and document
   upload say "can't be captured on the web yet"**; if one is required the form says it can't be
   submitted here. Case search (`type: "query"`) and multi-select case lists aren't supported yet.
@@ -362,6 +363,73 @@ logged and the player carries on with what Formplayer has. A successful sync (al
 
 Not verified against a real Formplayer yet (none is deployed): the request/response shapes come from
 its source and are pinned in `tests/fixtures/formplayer_responses.json`.
+
+## Maps (case lists, geopoints, work areas)
+
+Parity with the phone's `EntityMapActivity` / `GeoPointMapActivity` and Connect microplanning's
+work areas. The map is **Leaflet** (`static/connect_web/mapview.tsx`), loaded with `import()` only
+when a map shows: its chunk is ~43 KB gzipped, against ~450 KB for the mapbox-gl labs' dashboards
+use; it needs no WebGL (a low-end phone still gets a map) and no `blob:` workers for the CSP, and
+HQ Web Apps' case-list map is Leaflet too. Tiles: Mapbox raster streets + satellite (a layer
+switch) with labs' `MAPBOX_TOKEN` — passed to the page only if it is a public `pk.` token, as every
+labs map page already ships it — else OpenStreetMap's own tiles. Tiles are images (`img-src https:`)
+and the token-less API is labs', so `utils/csp.py` needs nothing new. Everything that decides what
+is drawn is pure and unit-tested: `geo.ts` (`geo.test.js`), and its server copy `geo.py`.
+
+**Which columns are the map's** (`geo.mapFields` / `geo.map_fields`), as the phone reads its detail
+(commcare-android `gis/EntityMapUtils.kt`):
+
+| The phone's template form | In Formplayer's case list                         | Connect Web                                              |
+| ------------------------- | ------------------------------------------------- | -------------------------------------------------------- |
+| `address`                 | `styles[i].displayFormat == "Address"`            | the location ("lat lon [alt acc]"; lat and lon are read) |
+| `address-popup`           | `displayFormat == "AddressPopup"`                 | the selected case's subtitle (as HQ Web Apps' map)       |
+| `geo_boundary`            | **dropped** — `Style` has no case for it (`null`) | the column whose every value is a ring or WKT polygon    |
+| `geo_boundary_color_hex`  | dropped likewise                                  | the column whose every value is `#RRGGBB` / `#AARRGGBB`  |
+
+A boundary is the phone's (and Connect's `bounding_box`) "lat1 lon1 lat2 lon2 …" ring — three
+vertices at least, closed if open — or WKT `POLYGON` / `MULTIPOLYGON` in lon-lat order (Connect's
+`bounding_box_wkt`). Because Formplayer drops the boundary forms, the column is found by content,
+preferring a header that says so. A list with no `address` column but a column headed "GPS",
+"Location", "Centroid"… whose every value is a point is mapped from it too.
+
+- **Case list map view.** A list with a location or boundary column gets a **List / Map** toggle
+  (the list stays the default and the accessible fallback; the choice is remembered per device).
+  The map loads the list's first 100 cases with the same search (Formplayer's largest page; the
+  phone maps every case), pins clustered on a 64 px grid above 25 pins, boundaries filled in their
+  colour, the worker's position on request ("My location": a watch, ended when the map closes). A
+  pin or an area selects its case; the card under the map has **Open**, which does what tapping the
+  case's card does (details → Continue).
+- **Geopoint map picker.** Besides "Use my location", **Pick on map**: tap to place the point, drag
+  the pin, "Move to my GPS"; the live GPS fix shows with its accuracy circle. **Use this point**
+  answers `[lat, lon, altitude, 10]` — the phone's map picker records a map-picked point with
+  accuracy 10 and the altitude it had (`GeoPointMapActivity`), so an app's accuracy check sees what
+  it would on Android.
+- **My work areas** (the Deliver tab, once claimed). Connect pushes each work area assigned to the
+  worker to HQ as a `work-area` case they own (`microplanning/serializers.py`), so it is in their
+  restore. `work_areas.py` reads it from there — `GET <hq>/a/<domain>/phone/restore/?version=2.0
+&skip_fixtures=true&device_id=connect-web-labs-work-areas` with the worker's own HQ token (never
+  from the browser; a device id of its own, so Formplayer's and a phone's sync state are untouched),
+  at most 40 MB, DTDs refused — and keeps the open `work-area` cases: name, `wa_status`, centroid,
+  outline (`bounding_box_wkt`, else `bounding_box`), expected visits, buildings, ward / LGA / state.
+  `GET /connect-web/api/opportunities/<opp>/work-areas/` (`?fresh=1` skips the 5-minute cache) feeds
+  the map: polygons coloured by status, labelled at their centre, a status legend with counts, a
+  List view. Nothing shows when there are none. **Open in the app** goes to the deliver player with
+  `?case=<id>`, which walks the app's menus (not forms, two levels, at most 12 navigations) for the
+  case list that holds the case and opens it there; Connect's mobile API has no work-area endpoint,
+  and Formplayer none that lists cases by type.
+- **`work_area_update`** (Connect's `form_receiver/processor.py`: `work_area_id`, `status`,
+  `reason`, `photo_evidence` naming one of the form's attachments) needs nothing of its own: the
+  photo goes through `answer_media`, Formplayer stores it under a generated name and answers the
+  question with that name, and submits the file under it — so `photo_evidence` matches by
+  construction (pinned in `tests/test_maps.py`).
+- **MCP.** A case-list screen says which columns its map reads (`map`), and each row carries its
+  `location` [lat, lon] and `boundary` (centre, vertex count, a 24-vertex outline, colour);
+  `connect_web_work_areas(opportunity_id)` lists the work areas.
+
+Not yet, against Android: the map shows the first 100 cases (the phone shows all); the phone's
+`geo_points` / `geo_points_colors_hex` extra points; a terrain/hybrid layer (map and satellite
+only); custom marker icons from an `image` column; reading the boundary column by its template form
+(needs Formplayer to send it — `Style` would have to keep `geo_boundary`).
 
 ## Messaging and notifications (`messaging.py`, `inbox.py`, `static/connect_web/inbox`)
 
@@ -427,6 +495,7 @@ every MCP write.
 | `connect_web_form_answer(session_id, ix, answer)`                                    | Answer a question; the form as it is now, or why it was refused         |
 | `connect_web_form_repeat(session_id, ix, action)`                                    | Add (`add`) or remove (`delete`) a repeat instance                      |
 | `connect_web_form_submit(session_id, location?)`                                     | Submit with every answer the form holds: HQ's message or the errors     |
+| `connect_web_work_areas(opportunity_id, fresh?)`                                     | The worker's Connect work areas: status, centroid, outline, counts      |
 
 A screen is `{"screen": "menu" | "case_list" | "form" | "unsupported", "path": [...], ...}`. A menu's
 `items` and a case list's `rows` / `actions` each carry a `select` value: pass it with the screen's

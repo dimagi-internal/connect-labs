@@ -19,6 +19,8 @@ import React, {
   useState,
 } from 'react';
 
+import { answerAltitude } from './geo';
+import { GeoMapPicker } from './maps';
 import { CaptionMedia, useMedia } from './media';
 import { markdownToHtml } from './text';
 import type { Answer, FormNode } from './tree';
@@ -536,6 +538,8 @@ function Combobox({ q, id, describedBy, handlers }: InputProps) {
 
 function GeoQuestion({ q, describedBy, handlers }: InputProps) {
   const value = geoValue(q.answer);
+  const [picking, setPicking] = useState(false);
+  const busy = useContext(BusyContext);
   const [state, setState] = useState<{
     busy: boolean;
     error: string;
@@ -575,7 +579,20 @@ function GeoQuestion({ q, describedBy, handlers }: InputProps) {
   };
   return (
     <div className="space-y-2" aria-describedby={describedBy}>
-      {value && (
+      {picking && (
+        <GeoMapPicker
+          initial={value}
+          altitude={answerAltitude(q.answer)}
+          busy={busy}
+          onCancel={() => setPicking(false)}
+          onUse={(answer) => {
+            setPicking(false);
+            setState({ busy: false, error: '', accuracy: null });
+            void handlers.answer(q.ix, answer);
+          }}
+        />
+      )}
+      {value && !picking && (
         <p className="rounded-xl bg-slate-50 px-3 py-2 font-mono text-sm text-slate-800">
           {value[0].toFixed(6)}, {value[1].toFixed(6)}
           {state.accuracy !== null && (
@@ -585,7 +602,7 @@ function GeoQuestion({ q, describedBy, handlers }: InputProps) {
           )}
         </p>
       )}
-      <div className="flex gap-2">
+      <div className={`flex flex-wrap gap-2 ${picking ? 'hidden' : ''}`}>
         <button
           type="button"
           onClick={capture}
@@ -602,6 +619,17 @@ function GeoQuestion({ q, describedBy, handlers }: InputProps) {
               ? 'Capture again'
               : 'Use my location'}
         </button>
+        {!picking && (
+          <button
+            type="button"
+            onClick={() => setPicking(true)}
+            className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 font-semibold text-slate-700"
+            data-testid="cw-geo-pick-map"
+          >
+            <i className="fa-solid fa-map-pin" aria-hidden="true" />
+            {value ? 'Adjust on map' : 'Pick on map'}
+          </button>
+        )}
         {value && !isRequired(q) && (
           <button
             type="button"

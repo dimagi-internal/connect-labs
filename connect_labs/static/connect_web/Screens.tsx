@@ -1,7 +1,10 @@
 /** The screens before a form: menus, case lists, a case's details. Big rows, made for thumbs. */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 
+import { hasMap, initialView, mapFields, storeView, storedView } from './geo';
+import type { CaseView } from './geo';
+import { CaseMapPanel } from './maps';
 import { MediaImage, useMedia } from './media';
 import { visibleColumns } from './state';
 import type { Command, EntityList, Notice } from './state';
@@ -94,6 +97,7 @@ export function CaseListScreen({
   onPage,
   onOpen,
   onAction,
+  loadAll,
 }: {
   list: EntityList;
   search: string;
@@ -102,16 +106,56 @@ export function CaseListScreen({
   onPage: (page: number) => void;
   onOpen: (caseId: string) => void;
   onAction: (index: number) => void;
+  /** The list's first page of up to 100 cases, for the map (geo.ts / maps.tsx). */
+  loadAll?: () => Promise<EntityList>;
 }) {
   const [query, setQuery] = useState(search);
   useEffect(() => setQuery(search), [search]);
   const columns = visibleColumns(list);
+  const fields = useMemo(() => mapFields(list), [list]);
+  const mappable = hasMap(fields) && !!loadAll;
+  const [view, setView] = useState<CaseView>(() =>
+    initialView(mappable, storedView()),
+  );
+  const showMap = mappable && view === 'map';
+  const choose = (v: CaseView) => {
+    setView(v);
+    storeView(v);
+  };
   const headers = list.headers || [];
   const entities = list.entities || [];
   const page = list.currentPage ?? 0;
   const pages = list.pageCount ?? 0;
+  // The map's own columns (a location, a boundary ring, a colour) are noise on a card.
+  const cardColumns = columns.filter(
+    (i) => i !== fields.boundary && i !== fields.color,
+  );
   return (
     <div className="space-y-3" data-testid="cw-case-list">
+      {mappable && (
+        <div
+          role="group"
+          aria-label="Show cases as"
+          className="flex rounded-xl bg-slate-200/70 p-1"
+          data-testid="cw-view-toggle"
+        >
+          {(['list', 'map'] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              aria-pressed={view === v}
+              onClick={() => choose(v)}
+              className={`inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg text-sm font-semibold ${view === v ? 'bg-white text-indigo-800 shadow-sm' : 'text-slate-600'}`}
+            >
+              <i
+                className={`fa-solid ${v === 'map' ? 'fa-map-location-dot' : 'fa-list'}`}
+                aria-hidden="true"
+              />
+              {v === 'map' ? 'Map' : 'List'}
+            </button>
+          ))}
+        </div>
+      )}
       <form
         role="search"
         onSubmit={(e) => {
@@ -158,7 +202,17 @@ export function CaseListScreen({
           one.
         </p>
       )}
-      {entities.length === 0 ? (
+      {showMap && entities.length > 0 ? (
+        <CaseMapPanel
+          list={list}
+          fields={fields}
+          shown={columns}
+          headers={headers}
+          loadAll={loadAll!}
+          onOpen={onOpen}
+          busy={busy}
+        />
+      ) : entities.length === 0 ? (
         <p className="rounded-xl bg-white p-4 text-sm text-slate-500 shadow-sm">
           {list.noItemsText ||
             (search ? 'Nothing matches that search.' : 'No cases yet.')}
@@ -166,7 +220,7 @@ export function CaseListScreen({
       ) : (
         <ul className="space-y-2">
           {entities.map((e) => {
-            const [first, ...rest] = columns;
+            const [first, ...rest] = cardColumns;
             return (
               <li key={e.id}>
                 <button
@@ -204,7 +258,7 @@ export function CaseListScreen({
           })}
         </ul>
       )}
-      {pages > 1 && (
+      {pages > 1 && !showMap && (
         <nav
           className="flex items-center justify-between gap-2"
           aria-label="Pages"

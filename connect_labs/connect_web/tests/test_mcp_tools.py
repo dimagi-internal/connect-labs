@@ -66,6 +66,7 @@ TOOLS = [
     "connect_web_form_answer",
     "connect_web_form_repeat",
     "connect_web_form_submit",
+    "connect_web_work_areas",
 ]
 WRITES = {
     "connect_web_checkout",
@@ -105,6 +106,7 @@ def test_someone_connect_web_is_not_open_to_is_refused(name, outsider):
         "connect_web_form_answer": {"session_id": SESSION_ID, "ix": "1", "answer": "x"},
         "connect_web_form_repeat": {"session_id": SESSION_ID, "ix": "15_1", "action": "add"},
         "connect_web_form_submit": {"session_id": SESSION_ID},
+        "connect_web_work_areas": {"opportunity_id": OPP},
     }.get(name, {})
     with pytest.raises(MCPToolError) as err:
         get_tool(name).handler(user=outsider, **args)

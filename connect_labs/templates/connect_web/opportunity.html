@@ -28,6 +28,8 @@
         <p class="mt-1 text-xs text-sky-800" data-cw-progress-text>CommCare HQ has the form. Connect usually picks it up within a minute or two; this page checks and updates by itself.</p>
       </div>
       {{ progress_baseline|json_script:"cw-progress-baseline" }}
+    {% endif %}
+    {% if submitted or work_areas_config %}
       <script src="{% static 'bundles/js/connect-web-bundle.js' %}" defer></script>
     {% endif %}
 
@@ -161,6 +163,11 @@
           <a href="{% url 'connect_web:form_entry' opp.opportunity_id 'deliver' %}" class="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-indigo-700 px-4 font-semibold text-white">
             <i class="fa-solid fa-plus" aria-hidden="true"></i> New visit
           </a>
+          {% if work_areas_config %}
+            {# "My work areas": the worker's Connect work-area cases on a map (static/connect_web/maps.tsx); shows nothing without any #}
+            {{ work_areas_config|json_script:"cw-work-areas-config" }}
+            <div id="cw-work-areas-root"></div>
+          {% endif %}
           {% if detail.deliveries %}
             <ul class="space-y-2">
               {% for d in detail.deliveries %}

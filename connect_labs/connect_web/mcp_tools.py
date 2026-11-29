@@ -26,7 +26,7 @@ from typing import Any
 
 from connect_labs.mcp.tool_registry import MCPToolError, register
 
-from . import api, engine, messaging, screens, service
+from . import api, engine, messaging, screens, service, work_areas
 from .access import can_use
 from .errors import (
     ConnectWebError,
@@ -281,6 +281,47 @@ def connect_web_opportunity(user, opportunity_id) -> dict[str, Any]:
             for p in detail["payments"]
         ]
     return out
+
+
+#: Vertices of a work area's outline in a result (the shape, not every surveyed point).
+WORK_AREA_OUTLINE = 24
+
+
+@register(
+    name="connect_web_work_areas",
+    description=(
+        "The worker's Connect work areas (microplanning) in a claimed opportunity, as the worker's "
+        "phone has them: each `work-area` case's name, status (NOT_VISITED, VISITED, "
+        "EXPECTED_VISIT_REACHED, REQUEST_FOR_INACCESSIBLE, INACCESSIBLE, EXCLUDED, UNASSIGNED), "
+        "centroid [lat, lon], a simplified outline, expected visits, buildings and ward/LGA/state; "
+        "plus counts by status. Empty when the opportunity doesn't use work areas. Open one in the "
+        "deliver app with connect_web_form_select (its `case_id` is the case-list row's `select`)."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "opportunity_id": _OPP,
+            "fresh": {"type": "boolean", "default": False, "description": "Re-read HQ, not labs' 5-minute cache."},
+        },
+        "required": ["opportunity_id"],
+        "additionalProperties": False,
+    },
+)
+def connect_web_work_areas(user, opportunity_id, fresh=False) -> dict[str, Any]:
+    session = _session(user)
+    areas = _call(work_areas.for_opportunity, session, str(opportunity_id), fresh=bool(fresh))
+    rows = []
+    for a in areas:
+        row = {k: a[k] for k in ("case_id", "name", "status", "status_label", "centroid") if a.get(k) is not None}
+        for k in ("expected_visit_count", "building_count", "ward", "lga", "state", "group"):
+            if a.get(k) not in (None, ""):
+                row[k] = a[k]
+        if a["polygons"]:
+            outer = [tuple(p) for p in a["polygons"][0][0]]
+            row["outline"] = [screens._round(p) for p in screens.geo.simplify(outer, WORK_AREA_OUTLINE)]
+            row["vertices"] = len(outer) - 1
+        rows.append(row)
+    return {"work_areas": rows, "counts": work_areas.summary(areas), "total": len(rows)}
 
 
 def _worker_seats(opp: dict) -> int | None:

@@ -26,6 +26,8 @@ export interface PlayerConfig {
   csrfToken: string;
   api: Record<string, string>;
   mediaMaxBytes: number;
+  /** labs' public Mapbox token (`MAPBOX_TOKEN`) for map tiles; without it, OpenStreetMap's. */
+  mapboxToken?: string | null;
 }
 
 /**

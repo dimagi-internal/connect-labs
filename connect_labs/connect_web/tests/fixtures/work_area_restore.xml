@@ -1,0 +1,47 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<OpenRosaResponse xmlns="http://openrosa.org/http/response" items="4">
+  <message nature="ota_restore_success">Successfully restored account pooluserone!</message>
+  <Sync xmlns="http://commcarehq.org/sync"><restore_id>abc123</restore_id></Sync>
+  <Registration xmlns="http://openrosa.org/user/registration"><username>pooluserone</username><uuid>hq-user-1</uuid></Registration>
+  <case xmlns="http://commcarehq.org/case/transaction/v2" case_id="0f8c3a10-aaaa-4bbb-8ccc-000000000001" date_modified="2026-11-20T10:00:00.000000Z" user_id="connect">
+    <create><case_type>work-area</case_type><case_name>KN-WA-001</case_name><owner_id>hq-user-1</owner_id></create>
+    <update>
+      <centroid>12.00510 8.51510</centroid>
+      <centroid_wkt>POINT (8.5151 12.0051)</centroid_wkt>
+      <bounding_box>12.0001 8.5101 12.0001 8.5201 12.0101 8.5201 12.0101 8.5101 12.0001 8.5101</bounding_box>
+      <bounding_box_wkt>POLYGON ((8.5101 12.0001, 8.5201 12.0001, 8.5201 12.0101, 8.5101 12.0101, 8.5101 12.0001))</bounding_box_wkt>
+      <building_count>42</building_count>
+      <expected_visit_count>30</expected_visit_count>
+      <wa_status>NOT_VISITED</wa_status>
+      <ward>Fagge</ward>
+      <work_area_group>G1</work_area_group>
+      <work_area_group_id>7</work_area_group_id>
+      <lga>Kano Municipal</lga>
+      <state>Kano</state>
+      <wag_centroid>12.01 8.52</wag_centroid>
+    </update>
+  </case>
+  <case xmlns="http://commcarehq.org/case/transaction/v2" case_id="0f8c3a10-aaaa-4bbb-8ccc-000000000002" date_modified="2026-11-21T10:00:00.000000Z" user_id="connect">
+    <create><case_type>work-area</case_type><case_name>KN-WA-002</case_name><owner_id>hq-user-1</owner_id></create>
+    <update>
+      <centroid>12.02510 8.53510</centroid>
+      <bounding_box>12.0201 8.5301 12.0201 8.5401 12.0301 8.5401 12.0301 8.5301 12.0201 8.5301</bounding_box>
+      <bounding_box_wkt></bounding_box_wkt>
+      <building_count>17</building_count>
+      <expected_visit_count>12</expected_visit_count>
+      <wa_status>EXPECTED_VISIT_REACHED</wa_status>
+      <ward>Gwale</ward>
+      <lga>Kano Municipal</lga>
+      <state>Kano</state>
+    </update>
+  </case>
+  <case xmlns="http://commcarehq.org/case/transaction/v2" case_id="5d1e2f30-bbbb-4ccc-8ddd-000000000009" date_modified="2026-11-21T10:00:00.000000Z" user_id="hq-user-1">
+    <create><case_type>household</case_type><case_name>Connect Web Test Household</case_name><owner_id>hq-user-1</owner_id></create>
+    <update><gps>12.03 8.54 0 12</gps></update>
+  </case>
+  <case xmlns="http://commcarehq.org/case/transaction/v2" case_id="0f8c3a10-aaaa-4bbb-8ccc-000000000004" date_modified="2026-11-21T10:00:00.000000Z" user_id="connect">
+    <create><case_type>work-area</case_type><case_name>KN-WA-004</case_name><owner_id>hq-user-1</owner_id></create>
+    <close/>
+  </case>
+  <fixture id="item-list:x" user_id="hq-user-1"><x/></fixture>
+</OpenRosaResponse>

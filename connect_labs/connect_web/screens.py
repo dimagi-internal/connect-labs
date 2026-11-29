@@ -18,6 +18,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from . import geo
+
 # javarosa org.javarosa.core.model.Constants
 CONTROL_IMAGE_CHOOSE = 10
 CONTROL_AUDIO_CAPTURE = 12
@@ -231,6 +233,40 @@ def _notice(result: dict) -> str | None:
     return _text(message, 300) if message else None
 
 
+#: Vertices of a boundary's outer ring an agent is shown (the shape, not every survey point).
+OUTLINE_VERTICES = 24
+
+
+def _round(p) -> list[float]:
+    return [round(p[0], 6), round(p[1], 6)]
+
+
+def _row_geo(data: list, fields: dict) -> dict:
+    """A case row's ``location`` [lat, lon] and ``boundary`` (center, outline, vertex count), if any."""
+    out: dict[str, Any] = {}
+
+    def cell(i):
+        return data[i] if i is not None and i < len(data) else None
+
+    point = geo.parse_point(cell(fields["location"]))
+    if point:
+        out["location"] = _round(point)
+    polygons = geo.parse_boundary(cell(fields["boundary"]))
+    if polygons:
+        outer = polygons[0][0]
+        boundary = {
+            "center": _round(geo.ring_center(outer)),
+            "vertices": len(outer) - 1,
+            "outline": [_round(p) for p in geo.simplify(outer, OUTLINE_VERTICES)],
+        }
+        if len(polygons) > 1:
+            boundary["polygons"] = len(polygons)
+        if color := geo.parse_color(cell(fields["color"])):
+            boundary["color"] = color
+        out["boundary"] = boundary
+    return out
+
+
 def render_navigation(result: Any, requested: list[str]) -> dict:
     """A navigation result as an agent reads it. ``path`` is what to pass back to select next."""
     result = result if isinstance(result, dict) else {}
@@ -253,16 +289,18 @@ def render_navigation(result: Any, requested: list[str]) -> dict:
         return {"screen": "menu", **base, "items": items}
     if result.get("type") == "entities":
         headers = list(result.get("headers") or [])
-        shown = [i for i, h in enumerate(headers) if h]  # an empty header is a hidden column
+        fields = geo.map_fields(result)
+        # An empty header is a hidden column; a boundary or colour column is shown as `boundary`.
+        shown = [i for i, h in enumerate(headers) if h and i not in (fields["boundary"], fields["color"])]
         rows = []
         for entity in result.get("entities") or []:
             data = entity.get("data") or []
-            rows.append(
-                {
-                    "select": entity.get("id"),
-                    "values": {headers[i]: _text(data[i] if i < len(data) else "", 200) for i in shown},
-                }
-            )
+            row = {
+                "select": entity.get("id"),
+                "values": {headers[i]: _text(data[i] if i < len(data) else "", 200) for i in shown},
+            }
+            row.update(_row_geo(data, fields))
+            rows.append(row)
         screen = {
             "screen": "case_list",
             **base,
@@ -275,6 +313,13 @@ def render_navigation(result: Any, requested: list[str]) -> dict:
             "page": int(result.get("currentPage") or 0),
             "page_count": int(result.get("pageCount") or 0),
         }
+        if fields["location"] is not None or fields["boundary"] is not None:
+            # The player shows this list on a map (List / Map toggle): say which columns it reads.
+            screen["map"] = {
+                name: headers[i] if i < len(headers) and headers[i] else f"column {i}"
+                for name, i in (("location", fields["location"]), ("boundary", fields["boundary"]))
+                if i is not None
+            }
         if not rows and result.get("noItemsText"):
             screen["empty"] = _text(result["noItemsText"], 200)
         if result.get("isMultiSelect"):

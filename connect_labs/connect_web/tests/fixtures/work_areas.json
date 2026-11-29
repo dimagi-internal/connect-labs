@@ -1,0 +1,96 @@
+{
+  "case_list": {
+    "_source": "Formplayer EntityListResponse (fp-build EntityListResponse.java, Style getters): a deliver app's work-area case list as Connect microplanning's cases fill it \u2014 name, status, centroid as an `address` column, the bounding_box ring and a colour as hidden columns (the phone's geo_boundary / geo_boundary_color_hex forms, which Formplayer sends with displayFormat null).",
+    "type": "entities",
+    "title": "Work areas",
+    "breadcrumbs": ["Microplan Deliver", "Work areas"],
+    "selections": ["1"],
+    "headers": ["Work area", "Status", "Centroid", "", ""],
+    "widthHints": [40, 30, 30, 0, 0],
+    "styles": [
+      {
+        "displayFormat": "Text",
+        "fontSize": 0,
+        "widthHint": -1,
+        "horizontalAlign": null,
+        "verticalAlign": null,
+        "showBorder": false,
+        "showShading": false
+      },
+      {
+        "displayFormat": "Text",
+        "fontSize": 0,
+        "widthHint": -1,
+        "horizontalAlign": null,
+        "verticalAlign": null,
+        "showBorder": false,
+        "showShading": false
+      },
+      {
+        "displayFormat": "Address",
+        "fontSize": 0,
+        "widthHint": -1,
+        "horizontalAlign": null,
+        "verticalAlign": null,
+        "showBorder": false,
+        "showShading": false
+      },
+      {
+        "displayFormat": null,
+        "fontSize": 0,
+        "widthHint": -1,
+        "horizontalAlign": null,
+        "verticalAlign": null,
+        "showBorder": false,
+        "showShading": false
+      },
+      {
+        "displayFormat": null,
+        "fontSize": 0,
+        "widthHint": -1,
+        "horizontalAlign": null,
+        "verticalAlign": null,
+        "showBorder": false,
+        "showShading": false
+      }
+    ],
+    "entities": [
+      {
+        "id": "0f8c3a10-aaaa-4bbb-8ccc-000000000001",
+        "data": [
+          "KN-WA-001",
+          "NOT_VISITED",
+          "12.0051 8.5151",
+          "12.0001 8.5101 12.0001 8.5201 12.0101 8.5201 12.0101 8.5101",
+          "#2563eb"
+        ],
+        "groupKey": null,
+        "altText": null
+      },
+      {
+        "id": "0f8c3a10-aaaa-4bbb-8ccc-000000000002",
+        "data": [
+          "KN-WA-002",
+          "VISITED",
+          "12.0251 8.5351 0 10",
+          "POLYGON ((8.5301 12.0201, 8.5401 12.0201, 8.5401 12.0301, 8.5301 12.0301, 8.5301 12.0201))",
+          "#ffd97706"
+        ],
+        "groupKey": null,
+        "altText": null
+      },
+      {
+        "id": "0f8c3a10-aaaa-4bbb-8ccc-000000000003",
+        "data": ["KN-WA-003", "NOT_VISITED", "", "", ""],
+        "groupKey": null,
+        "altText": null
+      }
+    ],
+    "actions": [],
+    "pageCount": 1,
+    "currentPage": 0,
+    "hasDetails": true,
+    "isMultiSelect": false,
+    "usesCaseTiles": false
+  }
+}
