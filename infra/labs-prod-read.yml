@@ -1,0 +1,185 @@
+AWSTemplateFormatVersion: '2010-09-09'
+
+# The production READ path: what `run-labs-command.yml` with `mode: read` runs on. Hal's
+# bin/hal-labs-prod-read (and anyone reading production) gets labs' live code and database, read
+# through a login that cannot write, with none of the app's secrets and no network path to Redis.
+#
+# Runbook (ordered steps, verification, rollback): infra/PROD_READ.md. Read it before applying.
+#
+# The read task definition itself is deploy/task-definitions/read.json, registered by every
+# deploy next to web/worker so its image is always the live one. This stack owns what that file
+# points at, and the one-off task that creates the Postgres login:
+#
+#   - labs-jj-prod-read-task-role: the task's role. NO permissions: a snippet calling S3, SES,
+#     ECS or anything else is AccessDenied.
+#   - labs-jj-prod-read-sg: the task's security group. No ingress. Egress: 5432 to RDS, 443 out
+#     (ECR, Secrets Manager, CloudWatch Logs -- the labs VPC has no NAT and no endpoints). It is
+#     NOT labs-jj-fargate-sg, so the Redis group (and Formplayer's) do not admit it.
+#   - an ingress rule on labs-jj-rds-sg (5432 from the group above). The RDS group itself stays
+#     out-of-band; only this rule is owned here.
+#   - /ecs/labs-jj-prod-read: the task's log group. The output itself is sealed (run_sealed);
+#     what lands here is Django's own log records.
+#   - labs-prod-read-dispatch on the deploy role: PassRole for the read task role (the execution
+#     role is already passable) and reads of the read task's log stream.
+#   - labs-jj-prod-read-setup: a one-off task definition (app image, app's own DATABASE_URL, the
+#     reader's password) that runs `manage.py prod_reader_setup --set-login`: create the
+#     labs_prod_reader role, give it LOGIN and the password, apply the grants. Rerunning it is
+#     how the password is rotated. After that, every migrate re-applies the grants.
+Description: >-
+  Labs production read path: a no-permission task role, a security group that reaches only RDS
+  (and 443 for ECR/Secrets/Logs), the read task's log group, the deploy role's PassRole for it, and
+  the one-off task that creates the labs_prod_reader Postgres login. The task definition is
+  deploy/task-definitions/read.json.
+
+Parameters:
+  ReaderPasswordSecretArn:
+    Type: String
+    AllowedPattern: '^arn:aws:secretsmanager:.+:secret:labs-jj-app-prod-reader-password-.{6}$'
+    Description: >-
+      Full ARN of labs-jj-app-prod-reader-password (random hex, 64 chars). The read task logs in
+      with it; the setup task sets it on the role.
+  AdminDatabaseUrlSecretArn:
+    Type: String
+    Default: arn:aws:secretsmanager:us-east-1:858923557655:secret:labs-jj-database-url-adP4GQ
+    Description: >-
+      The labs app's own DATABASE_URL (already read by the execution role). Used ONLY by the
+      one-off setup task, which needs the app's login to create the role and grant on its tables.
+      Never given to the read task.
+  AppImage:
+    Type: String
+    Default: 858923557655.dkr.ecr.us-east-1.amazonaws.com/labs-jj-commcare-connect:latest
+    Description: The labs app image for the setup task (:latest is the last deploy).
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Default: vpc-024df4c7bcc30cb01
+  RdsSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+    Default: sg-0b8f039813a358f85
+    Description: labs-jj-rds-sg, the labs RDS instance's group (out-of-band). Gets one ingress rule.
+  DeployRoleName:
+    Type: String
+    Default: github-actions-connect-labs-deploy
+    Description: The OIDC role connect-labs workflows assume (secrets.AWS_ROLE_ARN).
+  ExecutionRoleName:
+    Type: String
+    Default: labs-jj-ecs-task-execution-role
+    Description: >-
+      Existing execution role. Already reads labs-jj-app-* secrets (labs-agent-config.yml) and
+      labs-jj-database-url, and writes ECS logs, so nothing is granted to it here.
+
+Resources:
+  # ── Role: nothing ─────────────────────────────────────────────────────
+  TaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: labs-jj-prod-read-task-role
+      Description: >-
+        The labs production read task's role. Deliberately no policies: a read snippet has no AWS
+        API to call (infra/labs-prod-read.yml).
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ecs-tasks.amazonaws.com }
+            Action: sts:AssumeRole
+
+  # ── Network: RDS and 443, nothing else ────────────────────────────────
+  SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: labs-jj-prod-read-sg
+      GroupDescription: labs production read task - no ingress; egress to RDS 5432 and 443 only
+      VpcId: !Ref VpcId
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          DestinationSecurityGroupId: !Ref RdsSecurityGroupId
+          Description: labs RDS (as labs_prod_reader)
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+          Description: ECR image pull, Secrets Manager, CloudWatch Logs (no NAT, no VPC endpoints)
+
+  RdsIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref RdsSecurityGroupId
+      IpProtocol: tcp
+      FromPort: 5432
+      ToPort: 5432
+      SourceSecurityGroupId: !Ref SecurityGroup
+      Description: labs production read task (labs-jj-prod-read-sg)
+
+  # ── Logs ──────────────────────────────────────────────────────────────
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /ecs/labs-jj-prod-read
+      RetentionInDays: 14
+
+  # ── What run-labs-command.yml needs to run it ─────────────────────────
+  DeployRoleDispatchPolicy:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: labs-prod-read-dispatch
+      Roles: [!Ref DeployRoleName]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: PassReadTaskRole
+            Effect: Allow
+            Action: iam:PassRole
+            Resource: !GetAtt TaskRole.Arn
+            Condition:
+              StringEquals:
+                iam:PassedToService: ecs-tasks.amazonaws.com
+          - Sid: ReadTaskLogStreams
+            Effect: Allow
+            Action:
+              - logs:GetLogEvents
+              - logs:FilterLogEvents
+              - logs:DescribeLogStreams
+            Resource: !Sub 'arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/ecs/labs-jj-prod-read:*'
+
+  # ── One-off: create the labs_prod_reader login (PROD_READ.md step 3) ──
+  # Idempotent. Rerun it after rotating the password secret.
+  SetupTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: labs-jj-prod-read-setup
+      NetworkMode: awsvpc
+      RequiresCompatibilities: [FARGATE]
+      Cpu: '512'
+      Memory: '1024'
+      ExecutionRoleArn: !Sub 'arn:aws:iam::${AWS::AccountId}:role/${ExecutionRoleName}'
+      ContainerDefinitions:
+        - Name: setup
+          Image: !Ref AppImage
+          Essential: true
+          Command:
+            [python, manage.py, prod_reader_setup, --set-login, --skip-checks]
+          Environment:
+            - { Name: DJANGO_SETTINGS_MODULE, Value: config.settings.labs_aws }
+            - { Name: AWS_DEFAULT_REGION, Value: !Ref AWS::Region }
+          Secrets:
+            - { Name: DATABASE_URL, ValueFrom: !Ref AdminDatabaseUrlSecretArn }
+            - {
+                Name: LABS_PROD_READ_DB_PASSWORD,
+                ValueFrom: !Ref ReaderPasswordSecretArn,
+              }
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: setup
+
+Outputs:
+  SecurityGroupId:
+    Description: labs-jj-prod-read-sg (run-labs-command.yml finds it by name)
+    Value: !Ref SecurityGroup
+  TaskRoleArn:
+    Description: deploy/task-definitions/read.json taskRoleArn
+    Value: !GetAtt TaskRole.Arn

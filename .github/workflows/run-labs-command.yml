@@ -20,6 +20,16 @@ name: Run Labs management command
 #     code and the size of what it printed. Read the output itself in CloudWatch
 #     (the stream is named below) with AWS access, or re-run with a recipient.
 #
+# TWO MODES (`mode` input):
+#   * admin (default, unchanged): the web task definition -- the app's own DATABASE_URL (a login
+#     that can write), every app secret, the app's task role. For data loads and admin commands.
+#   * read: the production READ path (infra/PROD_READ.md). The labs-jj-prod-read task definition
+#     (deploy/task-definitions/read.json): the same live image, logged in as labs_prod_reader
+#     (SELECT only, credential tables denied, read-only by default), NO app secret (so stored
+#     tokens cannot be decrypted), no Redis, a task role with no permissions, and a security group
+#     that reaches only RDS. It runs only `shell -c <snippet>` and requires `recipient`.
+#     hal's bin/hal-labs-prod-read uses it. What a read can do is enforced by Postgres and IAM.
+#
 # AWS auth is the GitHub OIDC role (secrets.AWS_ROLE_ARN); no local creds needed.
 #
 # SECURITY: the `guard` job gates only the REF (must be main) — it does NOT gate
@@ -42,6 +52,11 @@ on:
         type: string
         required: false
         default: ''
+      mode:
+        description: 'admin (default): the web task definition, with every app secret and a login that can write. read: the read task (labs-jj-prod-read) -- SELECT-only login, no app secrets, no Redis; runs only `shell -c <snippet>` and needs a recipient. See infra/PROD_READ.md.'
+        type: choice
+        options: [admin, read]
+        default: admin
 
 env:
   AWS_REGION: us-east-1
@@ -139,7 +154,42 @@ jobs:
         env:
           MGMT_CMD: ${{ github.event.inputs.command }}
           RECIPIENT: ${{ github.event.inputs.recipient }}
+          RUN_MODE: ${{ github.event.inputs.mode || 'admin' }}
         run: |
+          # MODE: admin runs on the web task definition (container `web`) as it always has. read
+          # runs on labs-jj-prod-read (deploy/task-definitions/read.json, container `read`) in its
+          # own security group, which reaches RDS and nothing internal (infra/labs-prod-read.yml).
+          # Its database login is labs_prod_reader (SELECT only) and it holds no app secret, so
+          # what a read snippet can do is enforced by Postgres and IAM rather than by its author.
+          case "$RUN_MODE" in
+            admin) TASK_FAMILY=${{ env.ECS_WEB_SERVICE }}; CONTAINER=web; NET_CONFIG="${{ steps.netcfg.outputs.net_config }}" ;;
+            read)
+              if [ -z "$RECIPIENT" ]; then
+                echo "::error::mode=read needs a recipient: its output is only ever sealed"
+                exit 1
+              fi
+              # The read task runs a snippet and nothing else (run_sealed refuses the rest too).
+              if ! MGMT_CMD="$MGMT_CMD" python3 -c "
+          import os, shlex, sys
+          a = shlex.split(os.environ['MGMT_CMD'])
+          sys.exit(0 if len(a) == 3 and a[0] == 'shell' and a[1] in ('-c', '--command') else 1)
+          "; then
+                echo "::error::mode=read runs only: shell -c \"<snippet>\""
+                exit 1
+              fi
+              TASK_FAMILY=labs-jj-prod-read; CONTAINER=read
+              READ_SG=$(aws ec2 describe-security-groups \
+                --filters Name=group-name,Values=labs-jj-prod-read-sg \
+                --query 'SecurityGroups[0].GroupId' --output text)
+              if [ -z "$READ_SG" ] || [ "$READ_SG" = "None" ]; then
+                echo "::error::labs-jj-prod-read-sg does not exist: the read path is not set up (infra/PROD_READ.md)"
+                exit 1
+              fi
+              # Same subnets and public-IP setting as the web service; only the group differs.
+              NET_CONFIG=$(printf '%s' "${{ steps.netcfg.outputs.net_config }}" | sed -E "s/securityGroups=\[[^]]*\]/securityGroups=[$READ_SG]/")
+              ;;
+            *) echo "::error::mode must be admin or read, got: $RUN_MODE"; exit 1 ;;
+          esac
           # Build the container command array safely from the input (via env, not
           # shell interpolation, so args can't break out of the JSON / shell).
           # With a recipient the command is wrapped in run_sealed, so the task's
@@ -149,28 +199,40 @@ jobs:
             echo "::error::recipient must be a base64 raw X25519 public key (44 chars)"
             exit 1
           fi
-          OVERRIDES=$(python3 -c "
+          OVERRIDES=$(CONTAINER="$CONTAINER" python3 -c "
           import json, os, shlex
           cmd = shlex.split(os.environ['MGMT_CMD'])
           r = os.environ.get('RECIPIENT', '')
           wrap = ['run_sealed', '--recipient', r, '--'] if r else []
-          print(json.dumps({'containerOverrides': [{'name': 'web', 'command': ['python', 'manage.py'] + wrap + cmd}]}))
+          print(json.dumps({'containerOverrides': [{'name': os.environ['CONTAINER'], 'command': ['python', 'manage.py'] + wrap + cmd}]}))
           ")
           # Name the command, not its arguments: a snippet or an --email arg is
           # the dispatcher's business, not every repo reader's.
           CMD_NAME=$(python3 -c "import os,shlex; a=shlex.split(os.environ['MGMT_CMD']); print(f'{a[0]} ({len(a)-1} args)' if a else '(empty)')")
           if [ -n "$RECIPIENT" ]; then MODE=sealed; else MODE=masked; fi
-          echo "Command: $CMD_NAME | output mode: $MODE"
+          echo "Command: $CMD_NAME | output mode: $MODE | task: $RUN_MODE ($TASK_FAMILY)"
 
           TASK_DEF_ARN=$(aws ecs describe-task-definition \
-            --task-definition ${{ env.ECS_WEB_SERVICE }} \
+            --task-definition "$TASK_FAMILY" \
             --query 'taskDefinition.taskDefinitionArn' --output text)
+          if [ "$RUN_MODE" = read ]; then
+            # Registered by every deploy next to web/worker, so its image is the live one. Say so
+            # when it is not (a deploy that could not register it, e.g. before the stack existed).
+            READ_IMAGE=$(aws ecs describe-task-definition --task-definition "$TASK_DEF_ARN" \
+              --query 'taskDefinition.containerDefinitions[0].image' --output text)
+            WEB_TD=$(aws ecs describe-services --cluster ${{ env.ECS_CLUSTER }} --services ${{ env.ECS_WEB_SERVICE }} \
+              --query 'services[0].taskDefinition' --output text)
+            WEB_IMAGE=$(aws ecs describe-task-definition --task-definition "$WEB_TD" \
+              --query 'taskDefinition.containerDefinitions[0].image' --output text)
+            echo "Read task image: ${READ_IMAGE##*:} | web service image: ${WEB_IMAGE##*:}"
+            [ "$READ_IMAGE" = "$WEB_IMAGE" ] || echo "::warning::the read task runs a different image than the web service"
+          fi
 
           TASK_ARN=$(aws ecs run-task \
             --cluster ${{ env.ECS_CLUSTER }} \
             --task-definition "$TASK_DEF_ARN" \
             --launch-type FARGATE \
-            --network-configuration "${{ steps.netcfg.outputs.net_config }}" \
+            --network-configuration "$NET_CONFIG" \
             --overrides "$OVERRIDES" \
             --query 'tasks[0].taskArn' --output text)
           echo "Task: $TASK_ARN"
@@ -192,11 +254,11 @@ jobs:
           TASK_ID="${TASK_ARN##*/}"
           LOG_OPTS=$(aws ecs describe-task-definition \
             --task-definition "$TASK_DEF_ARN" \
-            --query 'taskDefinition.containerDefinitions[?name==`web`].logConfiguration.options | [0]' \
+            --query "taskDefinition.containerDefinitions[?name=='$CONTAINER'].logConfiguration.options | [0]" \
             --output json)
           LOG_GROUP=$(printf '%s' "$LOG_OPTS" | python3 -c "import sys,json; print(json.load(sys.stdin)['awslogs-group'])")
           LOG_PREFIX=$(printf '%s' "$LOG_OPTS" | python3 -c "import sys,json; print(json.load(sys.stdin)['awslogs-stream-prefix'])")
-          LOG_STREAM="$LOG_PREFIX/web/$TASK_ID"
+          LOG_STREAM="$LOG_PREFIX/$CONTAINER/$TASK_ID"
 
           # Fetch the stream to a file on the runner (never echoed), paging
           # until the forward token stops moving. Retry: CloudWatch ingestion
