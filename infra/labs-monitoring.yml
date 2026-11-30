@@ -392,8 +392,10 @@ Resources:
         its ceiling: aws rds describe-db-instances --profile labs-observe --region
         us-east-1 --db-instance-identifier labs-jj-postgres --query
         'DBInstances[0].[AllocatedStorage,MaxAllocatedStorage]'. Then FreeStorageSpace
-        Minimum at --period 3600 over 24h for the rate. labs_raw_visit_cache is
-        normally the largest table. Runbook: docs/PERFORMANCE_RUNBOOK.md §4.
+        Minimum at --period 3600 over 24h for the rate. Then WHO holds the disk (the
+        instance is shared with canopy-web and ace-web): the labs MCP tool
+        ops_db_storage, no AWS - every database's size and labs' largest tables with
+        live/dead tuples. Runbook: docs/PERFORMANCE_RUNBOOK.md §4.
       Namespace: AWS/RDS
       MetricName: FreeStorageSpace
       Dimensions:

@@ -20,6 +20,7 @@ OPS_TOOLS = {
     "ops_db_connections": {},
     "ops_query_stats": {},
     "ops_cache_stats": {},
+    "ops_db_storage": {},
     "ops_user_lookup": {"usernames": ["someone"]},
     "ops_ai_review_tally": {"job_id": 1},
 }
@@ -312,6 +313,43 @@ def test_cache_stats_without_redis_still_answers(staff):
     out = _ok(call_tool(raw, "ops_cache_stats", {}))
     assert out["redis"]["available"] is False
     assert "opportunity" not in out
+
+
+# --- ops_db_storage ---------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_db_storage_sizes_the_databases_and_the_largest_tables(staff):
+    _, raw = staff
+    out = _ok(call_tool(raw, "ops_db_storage", {"top": 5}))
+    current = [d for d in out["databases"] if d["current"]]
+    assert len(current) == 1 and current[0]["database"] == out["database"]
+    assert current[0]["total_bytes"] > 0
+    assert out["instance_bytes_readable"] >= current[0]["total_bytes"]
+    assert 0 < len(out["tables"]) <= 5
+    sizes = [t["total_bytes"] for t in out["tables"]]
+    assert sizes == sorted(sizes, reverse=True)
+    first = out["tables"][0]
+    assert first["total_bytes"] >= first["heap_bytes"]
+    assert set(first) >= {
+        "table",
+        "schema",
+        "index_bytes",
+        "toast_bytes",
+        "live_tuples",
+        "dead_tuples",
+        "last_autovacuum",
+    }
+    assert not any(t["schema"].startswith("pg_") for t in out["tables"])
+
+
+@pytest.mark.django_db
+def test_db_storage_records_who_asked(staff):
+    user, raw = staff
+    _ok(call_tool(raw, "ops_db_storage", {}))
+    event = AuditEvent.objects.filter(resource_type="ops:ops_db_storage").latest("occurred_at")
+    assert event.username == user.username
+    assert event.metadata["asked"]["top"] == 15
 
 
 # --- ops_user_lookup --------------------------------------------------------------------
