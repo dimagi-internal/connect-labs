@@ -6,6 +6,8 @@
 * ``ops_query_stats``   -- ``pg_stat_statements`` for labs' database, heaviest first.
 * ``ops_cache_stats``   -- Redis's counters, the visit-cache tables' sizes, and one
   opportunity's raw visit-cache slots.
+* ``ops_db_storage``    -- where the disk went: every database's size on the shared RDS, then
+  labs' largest tables (heap/index/toast, live/dead tuples, last vacuum).
 * ``ops_user_lookup``   -- a labs username's address (or an address's username), for the
   fix notice to the people an incident hit.
 * ``ops_ai_review_tally`` -- the AI-review tally on a labs-only audit-creation job.
@@ -501,6 +503,105 @@ def ops_cache_stats(user, opportunity_id=None) -> dict[str, Any]:
                 ],
             }
     record_ops_read("ops_cache_stats", asked={"opportunity_id": opportunity_id})
+    return result
+
+
+# ---------------------------------------------------------------------------
+# ops_db_storage
+# ---------------------------------------------------------------------------
+
+STORAGE_TOP_MAX = 50
+
+#: Every database on the instance, sized only where this login may connect (an unreadable one
+#: is listed with a null size rather than failing the whole read).
+DATABASE_SIZES_SQL = """
+    SELECT datname,
+           CASE WHEN has_database_privilege(datname, 'CONNECT') THEN pg_database_size(datname) END
+    FROM pg_database
+    WHERE datallowconn AND NOT datistemplate
+    ORDER BY 2 DESC NULLS LAST, datname
+"""
+
+#: Labs' own largest relations, heap / index / toast split, with the vacuum state that tells
+#: bloat (many dead tuples, no recent autovacuum) from growth (live tuples).
+TOP_RELATIONS_SQL = """
+    SELECT c.relname,
+           n.nspname,
+           pg_total_relation_size(c.oid),
+           pg_relation_size(c.oid),
+           pg_indexes_size(c.oid),
+           COALESCE(pg_total_relation_size(NULLIF(c.reltoastrelid, 0)), 0),
+           GREATEST(c.reltuples, 0)::bigint,
+           s.n_live_tup,
+           s.n_dead_tup,
+           s.last_autovacuum,
+           s.last_vacuum
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    LEFT JOIN pg_stat_user_tables s ON s.relid = c.oid
+    WHERE c.relkind IN ('r', 'p', 'm')
+      AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+      AND n.nspname NOT LIKE 'pg_toast%%'
+    ORDER BY pg_total_relation_size(c.oid) DESC
+    LIMIT %s
+"""
+
+
+@register(
+    name="ops_db_storage",
+    description=(
+        "Labs Admin (Dimagi staff) only. Where the disk went on the shared labs Postgres "
+        "(connect-labs, canopy-web and ace-web all use it): every database's size, then labs' own "
+        "largest tables with heap / index / toast bytes, live and dead tuples and the last vacuum. "
+        "Sizes and names only, never row content. Read this FIRST on labs-jj-rds-free-storage-low: "
+        "FreeStorageSpace is instance-wide and cannot say which app or table grew. Dead tuples far "
+        "above live ones with no recent autovacuum is bloat; live tuples is growth."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "top": {"type": "integer", "minimum": 1, "maximum": STORAGE_TOP_MAX, "default": 15},
+        },
+        "additionalProperties": False,
+    },
+)
+def ops_db_storage(user, top=15) -> dict[str, Any]:
+    require_ops(user)
+    top = max(1, min(int(top or 15), STORAGE_TOP_MAX))
+    with read_only() as cur:
+        cur.execute("SELECT current_database()")
+        current = cur.fetchone()[0]
+        cur.execute(DATABASE_SIZES_SQL)
+        databases = [
+            {"database": name, "total_bytes": int(size) if size is not None else None, "current": name == current}
+            for name, size in cur.fetchall()
+        ]
+        cur.execute(TOP_RELATIONS_SQL, [top])
+        tables = [
+            {
+                "table": relname,
+                "schema": schema,
+                "total_bytes": int(total),
+                "heap_bytes": int(heap),
+                "index_bytes": int(index),
+                "toast_bytes": int(toast),
+                "estimated_rows": int(est),
+                "live_tuples": live,
+                "dead_tuples": dead,
+                "last_autovacuum": _iso(last_auto),
+                "last_vacuum": _iso(last_manual),
+            }
+            for relname, schema, total, heap, index, toast, est, live, dead, last_auto, last_manual in cur.fetchall()
+        ]
+    sized = [d["total_bytes"] for d in databases if d["total_bytes"] is not None]
+    result = {
+        "database": current,
+        "databases": databases,
+        "instance_bytes_readable": sum(sized),
+        "unreadable_databases": [d["database"] for d in databases if d["total_bytes"] is None],
+        "tables": tables,
+    }
+    record_ops_read("ops_db_storage", record_count=len(tables), asked={"top": top})
     return result
 
 

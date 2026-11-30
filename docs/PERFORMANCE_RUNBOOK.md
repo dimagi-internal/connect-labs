@@ -500,6 +500,16 @@ aws cloudwatch get-metric-statistics --profile labs-observe --region us-east-1 \
 Allocated at the ceiling means autoscaling cannot help; a resize is a write (§6). A full disk
 also stops beat's hourly cache cleanup, so it does not recover on its own.
 
+Then find **who holds the disk** — `FreeStorageSpace` is instance-wide, and the instance is shared
+with canopy-web and ace-web. The labs MCP tool **`ops_db_storage`** (Labs Admin, no AWS) returns
+every database's size and labs' largest tables with heap / index / toast bytes, live and dead
+tuples and the last autovacuum. Dead tuples far above live ones with no recent autovacuum is bloat
+(a `VACUUM`, not a resize); live tuples is growth (find the writer, then its retention). The visit
+caches alone are in `ops_cache_stats`; they are not the only candidates. On 2026-11-30 the page
+followed ~55 GiB of growth over 2026-11-16..22 of which the visit caches held only ~27 GiB, and
+`pg_stat_statements` (`ops_query_stats` ordered by `rows`) showed the durable `workers_*` and
+`pulse_*` tables taking tens of millions of inserts — which nothing could size until this tool.
+
 **Connections are a symptom, not a cause.** Sync Django views under ASGI each
 hold a connection from the asgiref thread pool, so a request pile-up shows here
 first. High connections + low DB CPU = slow requests holding connections. Fix the
