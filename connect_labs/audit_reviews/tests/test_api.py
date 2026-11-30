@@ -113,3 +113,45 @@ def test_opportunity_names_come_from_the_viewers_session_only():
     }
     payload = {"D": {"source": {"opportunities": [{"id": 1}, {"id": 3}]}}}
     assert api_views._opportunity_names(request, payload) == {"1": "KMC Uganda"}
+
+
+def _definitions(dao, monkeypatch, *, validated=lambda request, pid: pid, **headers):
+    """Call definitions/ with the shared explain answer stubbed: returns (response, calls)."""
+    from connect_labs.workflow import views
+
+    calls = []
+
+    def explain(request, definition_id, *, program_hint):
+        calls.append((definition_id, program_hint))
+        return views.JsonResponse({"indicators": [{"id": request.GET.get("indicators")}]})
+
+    monkeypatch.setattr(views, "explain_definitions_response", explain)
+    monkeypatch.setattr(views, "_validated_program_id", validated)
+    request = RequestFactory().get(
+        f"/labs/audit-reviews/api/{WORKFLOW}/definitions/?opportunity_id=10301&indicators=pct_disc_60_28d",
+        **headers,
+    )
+    request.user = _user()
+    return api_views.definitions_api(request, WORKFLOW), calls
+
+
+def test_definitions_are_read_for_the_followed_report_in_its_own_program(dao, monkeypatch):
+    """KC Pulse (program 46) is not in the audit workflow's scope, so the sandbox refuses the page
+    naming that program; the program comes from the workflow's config instead."""
+    dao.get_definition.return_value = _definition(audit_source_program_id=46)
+    response, calls = _definitions(dao, monkeypatch, HTTP_X_LABS_SANDBOX_FOR=str(WORKFLOW))
+    assert response.status_code == 200
+    assert json.loads(response.content)["indicators"] == [{"id": "pct_disc_60_28d"}]
+    assert calls == [(SOURCE_WF, 46)]
+    dao.close.assert_called()
+
+
+def test_definitions_drop_a_program_the_viewer_may_not_use(dao, monkeypatch):
+    dao.get_definition.return_value = _definition(audit_source_program_id=46)
+    _response, calls = _definitions(dao, monkeypatch, validated=lambda request, pid: None)
+    assert calls == [(SOURCE_WF, None)]
+
+
+def test_definitions_follow_the_same_gate_as_the_rest(dao, monkeypatch):
+    _response, calls = _definitions(dao, monkeypatch, HTTP_X_LABS_SANDBOX_FOR=str(WORKFLOW + 1))
+    assert _response.status_code == 403 and calls == []

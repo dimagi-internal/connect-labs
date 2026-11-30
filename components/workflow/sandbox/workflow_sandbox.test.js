@@ -136,6 +136,14 @@ describe('routes: what a workflow can reach', () => {
         CTX,
       ).gate,
     ).toBe('read');
+    // The followed report's indicator definitions, read where that report lives (server-side).
+    expect(
+      checkFetch(
+        '/labs/audit-reviews/api/42/definitions/?opportunity_id=10&indicators=a%2Cb&format=json',
+        'GET',
+        CTX,
+      ).gate,
+    ).toBe('read');
     expect(() =>
       checkFetch(
         '/labs/audit-reviews/api/43/link-preview/?url=https%3A%2F%2Fexample.org%2F&opportunity_id=10',

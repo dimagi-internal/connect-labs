@@ -6,6 +6,8 @@
                                              type: action | comment | pin | unpin | owner
     GET  /labs/audit-reviews/api/<workflow>/link-preview/?url=<https link>&opportunity_id=<opp>
     GET  /labs/audit-reviews/api/<workflow>/ocs-bots/?opportunity_id=<opp>  the Open Chat Studio bots I can use
+    GET  /labs/audit-reviews/api/<workflow>/definitions/?opportunity_id=<opp>&indicators=<ids>[&scope&format]
+                                             the followed report's indicator definitions, read in its own scope
     POST /labs/audit-reviews/api/<workflow>/files/?opportunity_id=<opp>&name=<file name>  the file's bytes as the
                                              body; answers {"attachment": {id, name, size, type}} for an action
     GET  /labs/audit-reviews/api/<workflow>/files/<id>/?opportunity_id=<opp>  that document, as a download
@@ -174,6 +176,31 @@ def ocs_bots_api(request, workflow_id: int):
     if bots is None:
         return JsonResponse({"bots": None, "connect_url": "/labs/ocs/initiate/"})
     return JsonResponse({"bots": sorted(bots, key=lambda b: (b.get("name") or "").lower())})
+
+
+@require_GET
+def definitions_api(request, workflow_id: int):
+    """The followed report's indicator definitions (``indicator-definitions/``'s answer, same query
+    params: indicators, scope, format, download), looked up where that report lives.
+
+    The page cannot ask KC Pulse's own endpoint for them: KC Pulse is owned by a program
+    (``audit_source_program_id``) the audit workflow does not cover, so the sandbox refuses a request
+    naming it. Here the program comes from the workflow's config, not from the caller, and is
+    validated as any program scope is."""
+    from connect_labs.workflow.views import _validated_program_id, explain_definitions_response
+
+    source, dao, definition = _open(request, workflow_id)
+    if source is None:
+        return dao
+    dao.close()
+    hint = None
+    pid = service._config(definition).get("audit_source_program_id")
+    if pid:
+        try:
+            hint = _validated_program_id(request, int(pid))
+        except (TypeError, ValueError):
+            hint = None
+    return explain_definitions_response(request, source.source_workflow_id, program_hint=hint)
 
 
 @require_POST
