@@ -21,10 +21,11 @@ AWSTemplateFormatVersion: '2010-09-09'
 # Its read-only sibling is `labs-read` = labs-jj-observe-readonly
 # (labs-observe-readonly.yml): AWS ReadOnlyAccess without secret values.
 #
-# Who. canopy-web vends it only on a person's passkey-approved grant (or to an
-# agent listed as standing). Trust names canopy-web's task role, its sealed role
-# key (`canopy-sealed-labs-readwrite`, canopy-sealed-keys.yml: the key an
-# approver's browser opens, so canopy-web never holds a usable one) and Identity
+# Who. An agent gets it only on a person's passkey-approved grant (or as an
+# agent listed as standing). Trust names its sealed role key
+# (`canopy-sealed-labs-readwrite`, canopy-sealed-keys.yml: the key an approver's
+# browser opens, so canopy-web never holds a usable one; canopy-web's own task
+# role is NOT trusted) and Identity
 # Center users, and every assume must set a SourceIdentity starting `canopy-`
 # (canopy-web sets `canopy-agent-<slug>`; it is sticky, so CloudTrail names the
 # agent on every call made with these keys). The cloud runners' box brokers are
@@ -65,7 +66,10 @@ Parameters:
   BrokerRoleName:
     Type: String
     Default: canopy-web-task-role
-    Description: canopy-web's ECS task role, which vends this role to agents.
+    Description: >-
+      canopy-web's ECS task role. Not trusted to assume this role (an agent's
+      session is made with the role's own sealed key); its policies are still
+      protected from an agent's edits.
 
   AllowSsoUsers:
     Type: String
@@ -261,7 +265,6 @@ Resources:
             Condition:
               ArnLike:
                 aws:PrincipalArn:
-                  - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${BrokerRoleName}'
                   - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:user/canopy-sealed/canopy-sealed-labs-readwrite'
                   - !If
                     - TrustSso
@@ -277,7 +280,6 @@ Resources:
             Condition:
               ArnLike:
                 aws:PrincipalArn:
-                  - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${BrokerRoleName}'
                   - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:user/canopy-sealed/canopy-sealed-labs-readwrite'
                   - !If
                     - TrustSso
