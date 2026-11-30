@@ -398,7 +398,7 @@ def test_an_exit_keyword_closes_and_a_handoff_keyword_moves(client, world, fake_
     _reply(client, fake_connectid, world, "talk to a person")
     thread = Thread.objects.get()
     assert thread.handler_kind == "human" and thread.attention_reason == "Asked for a person"
-    assert ("stop", "handed off") in agent.calls
+    assert ("stop", "handed to a person") in agent.calls
     thread.close("done")
     _reply(client, fake_connectid, world, "Thanks bye!")
     second = Thread.objects.exclude(pk=thread.pk).get()

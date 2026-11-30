@@ -36,7 +36,7 @@ from connect_labs.messaging.canopy_bridge import brief as briefs
 from connect_labs.messaging.canopy_bridge import cards, conf, sdk
 from connect_labs.messaging.canopy_bridge.models import CanopySession, PendingTurn, ReplyDelivery, TurnStatus
 from connect_labs.messaging.handlers import Handler
-from connect_labs.messaging.models import Direction, Message, Thread
+from connect_labs.messaging.models import AuthorKind, Direction, Message, Thread
 
 logger = logging.getLogger(__name__)
 
@@ -113,6 +113,16 @@ def cancel_turns(thread: Thread, reason: str) -> int:
         finished_at=timezone.now(),
         detail=f"thread closed: {reason}"[:300],
         after=[],
+    )
+
+
+def hold_turns_for_staff(thread: Thread) -> int:
+    """A person took the thread: the answers the agent is still writing are not sent to the worker.
+    They are still collected (the poll keeps asking) and kept on the thread as staff-only notes,
+    so the person sees what the agent would have said. What the agent asked to happen after its
+    answer (a close, a handoff) is dropped: the thread is the person's now."""
+    return PendingTurn.objects.filter(thread=thread, status=TurnStatus.PENDING, held_for_staff_at__isnull=True).update(
+        held_for_staff_at=timezone.now(), after=[]
     )
 
 
@@ -307,9 +317,12 @@ class CanopyAgentHandler(Handler):
         end_sessions(thread, reason or "stopped")
         thread.refresh_from_db()
         if not thread.is_open:
-            # Closing, not a handoff: the answer canopy may still be writing must not reach the
-            # worker. (A handoff leaves the turn alone; ``deliver`` decides then.)
+            # Closing: the answer canopy may still be writing must not reach the worker.
             cancel_turns(thread, reason or "closed")
+        elif reason == handlers.HANDED_TO_PERSON:
+            # A person took it over: the answer is kept for them as a note, never sent.
+            hold_turns_for_staff(thread)
+        # A handoff to another agent leaves the turn alone: its answer still lands.
 
 
 # ---------------------------------------------------------------------------
@@ -346,12 +359,33 @@ def deliver(pending: PendingTurn, *, seq: int, text: str, ended: bool, error: st
         delivery = ReplyDelivery.objects.create(
             turn=locked, seq=seq, via=via, text_hash=_text_hash(text) if text else "", ended=ended, error=error[:300]
         )
-        if ended:
+        if locked.held_for_staff_at:
+            if ended:
+                locked.status = TurnStatus.CANCELLED
+                locked.finished_at = timezone.now()
+                locked.detail = "a person took the thread; the answer was kept as a staff note"
+                locked.save(update_fields=["status", "finished_at", "detail"])
+            held = True
+        else:
+            held = False
+        if ended and not held:
             locked.status = TurnStatus.DELIVERED if not error else TurnStatus.FAILED
             locked.finished_at = timezone.now()
             locked.detail = error[:300]
             locked.save(update_fields=["status", "finished_at", "detail"])
     thread, session = locked.thread, locked.session
+    agent_ref = f"{session.agent}:{session.skill}" if session.skill else session.agent
+    if held:
+        if not text:
+            return "empty"
+        from connect_labs.messaging import service
+
+        reply = cards.split(text)
+        note = service.add_note(thread, reply.text or text, author_kind=AuthorKind.AGENT, author_ref=agent_ref)
+        if reply.card_html:
+            Message.objects.filter(pk=note.pk).update(card_html=reply.card_html)
+        ReplyDelivery.objects.filter(pk=delivery.pk).update(message=note)
+        return "held_for_staff"
     outcome = "empty"
     if text:
         reply = cards.split(text)
@@ -359,7 +393,7 @@ def deliver(pending: PendingTurn, *, seq: int, text: str, ended: bool, error: st
             message = thread.send(
                 reply.text,
                 "agent",
-                f"{session.agent}:{session.skill}" if session.skill else session.agent,
+                agent_ref,
                 canopy_turn_id=locked.turn_id,
                 canopy_session_id=session.session_id,
                 brief_hash=locked.brief_hash,
@@ -413,9 +447,12 @@ def run_after(pending: PendingTurn) -> None:
 
 def fail(pending: PendingTurn, *, status: str, reason: str) -> None:
     """The turn will not be answered: a person takes the thread."""
+    held = PendingTurn.objects.filter(pk=pending.pk, held_for_staff_at__isnull=False).exists()
     updated = PendingTurn.objects.filter(pk=pending.pk, status=TurnStatus.PENDING).update(
         status=status, finished_at=timezone.now(), detail=reason[:300]
     )
+    if updated and held:
+        return  # a person already has the thread; nothing more to hand them
     if updated:
         _to_human(Thread.objects.get(pk=pending.thread_id), reason)
         pending.refresh_from_db()

@@ -83,7 +83,18 @@ def _write(client, fake_connectid, worker, *texts):
 
 
 def _agent_messages(thread):
-    return list(Message.objects.filter(thread=thread, author_kind="agent").order_by("created_at", "id"))
+    """What the agent SENT: a held answer kept as a staff note is not one."""
+    return list(
+        Message.objects.filter(thread=thread, author_kind="agent")
+        .exclude(delivery_status="note")
+        .order_by("created_at", "id")
+    )
+
+
+def _held_notes(thread):
+    return list(
+        Message.objects.filter(thread=thread, author_kind="agent", delivery_status="note").order_by("created_at", "id")
+    )
 
 
 def _converse(client, fake_connectid, world, handle_now, *texts):
@@ -599,3 +610,111 @@ def test_a_poll_and_a_send_from_another_process_name_the_person_themselves(
     _write(client, fake_connectid, world, "Thank you")
     handle_now()
     assert bridge_on.sends[-1]["text"] == "Thank you"
+
+
+def _staff(django_user_model, monkeypatch, username="nurse.joy"):
+    monkeypatch.setattr(
+        scopes, "holdings", lambda caller: scopes.Holdings(frozenset(), frozenset(), frozenset({PROGRAM}))
+    )
+    return django_user_model.objects.create_user(username=username, password="x")
+
+
+def test_an_answer_that_comes_after_a_takeover_is_kept_for_staff_not_sent(
+    client, world, fake_connectid, bridge_on, handle_now, django_user_model, monkeypatch
+):
+    """A person took the thread while the agent was still writing: the worker never gets the
+    agent's late answer, but the person sees it on the thread as a staff-only note."""
+    from connect_labs.messaging import inbox
+
+    staff = _staff(django_user_model, monkeypatch)
+    thread = _converse(client, fake_connectid, world, handle_now, "Is my payment coming?")
+    pending = PendingTurn.objects.get(thread=thread)
+    PendingTurn.objects.filter(pk=pending.pk).update(after=[{"action": "close", "reason": "resolved", "by": "agent"}])
+    inbox.take_over(staff, thread.pk)
+    pending.refresh_from_db()
+    assert pending.status == TurnStatus.PENDING and pending.held_for_staff_at and pending.after == []
+    # The poll still collects it.
+    bridge_on.finish(pending.turn_id, "Yes, it was sent on Monday.")
+    assert tasks.poll_turn(pending.pk) == "delivered"
+    thread.refresh_from_db()
+    assert _agent_messages(thread) == []
+    [note] = _held_notes(thread)
+    assert note.text == "Yes, it was sent on Monday." and note.visibility == "restricted"
+    key = Address.objects.get(worker=world).key
+    assert not any("sent on Monday" in t for t in fake_connectid.texts_to(world.username, key))
+    # The agent's close did not run under the person, and nothing asks them to reply again.
+    assert thread.is_open and thread.handler_kind == "human" and not thread.needs_attention
+    pending.refresh_from_db()
+    assert pending.status == TurnStatus.CANCELLED and "staff note" in pending.detail
+    assert tasks.poll_turn(pending.pk) == "done"
+
+
+def test_a_reply_that_takes_over_holds_the_agents_answer_too(
+    client, world, fake_connectid, bridge_on, handle_now, django_user_model, monkeypatch
+):
+    """Replying from the Inbox takes the thread over; the webhook's late answer becomes a note."""
+    from connect_labs.messaging import inbox
+
+    staff = _staff(django_user_model, monkeypatch)
+    thread = _converse(client, fake_connectid, world, handle_now, "Is my payment coming?")
+    pending = PendingTurn.objects.get(thread=thread)
+    inbox.reply(staff, thread.pk, "Hi, it went out on Monday.")
+    outcome = handler.deliver(pending, seq=0, text="Yes, it was sent on Monday.", ended=True, via="webhook")
+    assert outcome == "held_for_staff"
+    assert [n.text for n in _held_notes(thread)] == ["Yes, it was sent on Monday."]
+    # A retry of the same piece is not noted twice.
+    assert (
+        handler.deliver(pending, seq=0, text="Yes, it was sent on Monday.", ended=True, via="webhook") == "duplicate"
+    )
+    assert len(_held_notes(thread)) == 1
+    key = Address.objects.get(worker=world).key
+    texts = fake_connectid.texts_to(world.username, key)
+    assert any("went out on Monday" in t for t in texts)
+    assert not any("sent on Monday" in t for t in texts)
+
+
+def test_handing_back_does_not_release_an_answer_held_for_staff(
+    client, world, fake_connectid, bridge_on, handle_now, django_user_model, monkeypatch
+):
+    from connect_labs.messaging import inbox
+
+    staff = _staff(django_user_model, monkeypatch)
+    thread = _converse(client, fake_connectid, world, handle_now, "Is my payment coming?")
+    pending = PendingTurn.objects.get(thread=thread)
+    inbox.take_over(staff, thread.pk)
+    inbox.hand_back(staff, thread.pk)
+    assert handler.deliver(pending, seq=0, text="An old answer.", ended=True, via="webhook") == "held_for_staff"
+    assert [m.text for m in _agent_messages(thread)] == []
+    assert [n.text for n in _held_notes(thread)] == ["An old answer."]
+
+
+def test_a_held_turn_that_times_out_does_not_ask_the_person_again(
+    client, world, fake_connectid, bridge_on, handle_now, django_user_model, monkeypatch
+):
+    from connect_labs.messaging import inbox
+
+    staff = _staff(django_user_model, monkeypatch)
+    thread = _converse(client, fake_connectid, world, handle_now, "first")
+    pending = PendingTurn.objects.get(thread=thread)
+    inbox.take_over(staff, thread.pk)
+    later = timezone.now() + timedelta(seconds=conf.turn_timeout_seconds() + 5)
+    assert handler.poll(pending, now=later) == "timed_out"
+    thread.refresh_from_db()
+    assert thread.handler_kind == "human" and not thread.needs_attention
+    assert PendingTurn.objects.get(pk=pending.pk).status == TurnStatus.TIMED_OUT
+
+
+def test_the_thread_page_shows_a_held_answer_as_not_sent(
+    client, world, fake_connectid, bridge_on, handle_now, django_user_model, monkeypatch
+):
+    from connect_labs.messaging import inbox
+
+    staff = _staff(django_user_model, monkeypatch)
+    thread = _converse(client, fake_connectid, world, handle_now, "Is my payment coming?")
+    pending = PendingTurn.objects.get(thread=thread)
+    inbox.take_over(staff, thread.pk)
+    handler.deliver(pending, seq=0, text="Yes, it was sent on Monday.", ended=True, via="webhook")
+    client.force_login(staff)
+    page = client.get(f"/labs/messaging/thread/{thread.pk}/").content.decode()
+    assert 'data-testid="held-reply"' in page and "Yes, it was sent on Monday." in page
+    assert "Not sent: a person had taken over" in page
