@@ -309,3 +309,107 @@ class TestWriteAndReadBoundaries:
         legacy["data"] = {"definition_id": 7, "snapshot": snap}
         assert WorkflowRunRecord(legacy).snapshot == snap
         assert LocalLabsRecord(legacy).data["snapshot"] == snap
+
+
+class TestColumnarV2Maps:
+    """columnar/2 packs a MAP of same-keyed dicts (a worker's indicator cells) the way
+    columnar/1 packs a list of them, and still reads every columnar/1 run."""
+
+    CELLS = {
+        "pct_a": {"id": "pct_a", "n": 445, "value": 0.42, "band": "red"},
+        "pct_b": {"id": "pct_b", "n": 12, "value": None, "band": "insufficient"},
+        "adj": {"id": "adj", "n": 32, "value": 16.8, "band": "green"},
+    }
+
+    def test_a_map_of_same_keyed_dicts_is_packed_and_round_trips(self):
+        from connect_labs.workflow.run_codec import decode, encode
+
+        enc = encode({"ind": self.CELLS})
+        assert enc["ind"]["$map"] == ["pct_a", "pct_b", "adj"]
+        assert decode(enc) == {"ind": self.CELLS}
+
+    def test_byflw_shaped_snapshot_round_trips_and_shrinks(self):
+        import json
+
+        from connect_labs.workflow.run_codec import decode_snapshot, encode_snapshot
+
+        snap = {
+            "byFLW": [
+                {
+                    "key": f"1::u{i}",
+                    "flw": f"w{i}",
+                    "ind": {f"m{j}": {"id": f"m{j}", "n": i + j, "value": j / 7, "band": "green"} for j in range(40)},
+                }
+                for i in range(50)
+            ],
+            "series": {
+                "WINDOW": {
+                    "programme": {
+                        f"m{j}_28d": {"id": f"m{j}_28d", "n": j, "value": None, "band": "nodata"} for j in range(40)
+                    }
+                }
+            },
+        }
+        stored = encode_snapshot(snap)
+        assert stored["$codec"] == "columnar/2"
+        assert decode_snapshot(stored) == snap
+        assert len(json.dumps(stored)) < 0.75 * len(json.dumps(snap))
+
+    def test_maps_that_do_not_qualify_stay_dicts(self):
+        from connect_labs.workflow.run_codec import decode, encode
+
+        for value in (
+            {"a": {"x": 1}},  # one entry
+            {"a": {"x": 1}, "b": {"y": 1}},  # different keys
+            {"a": {"x": 1}, "b": 2},  # mixed
+            {"a": {}, "b": {}},  # empty records
+        ):
+            assert decode(encode(value)) == value
+            assert "$map" not in json_dumps(encode(value))
+
+    def test_user_dict_shaped_like_a_map_marker_is_escaped(self):
+        from connect_labs.workflow.run_codec import decode, encode
+
+        user = {"$map": ["k"], "$cols": ["c"], "$rows": [[1]]}
+        assert decode(encode(user)) == user
+        assert decode(encode({"x": user})) == {"x": user}
+
+    def test_a_columnar_1_run_still_decodes_exactly(self):
+        from connect_labs.workflow.run_codec import decode_snapshot
+
+        v1_value = {
+            "cases": {"$cols": ["a", "b"], "$rows": [[1, 2], [3, 4]]},
+            "odd": {"$map": ["k"], "$cols": ["c"], "$rows": [[1]]},
+        }
+        out = decode_snapshot({"$codec": "columnar/1", "value": v1_value})
+        assert out["cases"] == [{"a": 1, "b": 2}, {"a": 3, "b": 4}]
+        # columnar/1 never packed maps, so a map-shaped dict in a v1 value stays a dict
+        assert out["odd"] == {"$map": ["k"], "$cols": ["c"], "$rows": [[1]]}
+
+    def test_round_trip_is_exact_with_maps_over_arbitrary_json(self):
+        import random
+
+        from connect_labs.workflow.run_codec import decode, encode
+
+        rng = random.Random(7)
+
+        def gen(depth=0):
+            r = rng.random()
+            if depth > 3 or r < 0.3:
+                return rng.choice([None, True, 0, 1.5, "s", "$map", "$cols"])
+            if r < 0.6:
+                keys = rng.sample(["a", "b", "c", "$map", "$cols", "$rows", "$esc"], rng.randint(0, 3))
+                return {
+                    k: {kk: gen(depth + 1) for kk in keys} for k in rng.sample(["p", "q", "r", "s"], rng.randint(0, 4))
+                }
+            return [gen(depth + 1) for _ in range(rng.randint(0, 3))]
+
+        for _ in range(3000):
+            v = gen()
+            assert decode(encode(v)) == v
+
+
+def json_dumps(v):
+    import json
+
+    return json.dumps(v)
