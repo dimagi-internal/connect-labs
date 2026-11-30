@@ -4441,6 +4441,13 @@ def semantic_explain_api(request, definition_id):
       format      json (default) | md | sql
       download    1 to send md/sql/json as an attachment
     """
+    return explain_definitions_response(request, definition_id, program_hint=_run_program_hint(request))
+
+
+def explain_definitions_response(request, definition_id, *, program_hint: int | None):
+    """``semantic_explain_api``'s answer for ``definition_id``, looked up in ``program_hint``
+    when the session's scope cannot see it. The caller validates the hint (``_run_program_hint``,
+    or a scope its own server-side config names, as audit reviews do for the report it follows)."""
     from connect_labs.labs.integrations.connect.api_client import LabsAPIError
     from connect_labs.semantic.explain import UnknownIndicator, explain, to_markdown, to_sql
     from connect_labs.semantic.legacy import DEFAULT_REGISTRY_NAME
@@ -4459,7 +4466,6 @@ def semantic_explain_api(request, definition_id):
         data_access = WorkflowDataAccess(request=request)
         definition = data_access.get_definition(definition_id)
         scope_kwargs = {}
-        program_hint = _run_program_hint(request)
         if definition is None and program_hint is not None and data_access.program_id != program_hint:
             # The session's labs scope is shared by every tab, so a program report
             # left open while another tab visits an opportunity page gets that
