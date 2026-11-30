@@ -237,11 +237,9 @@ Resources:
       Description: >-
         Labs agent read-write (canopy: labs-readwrite). AdministratorAccess
         minus guardrails; production DB and backups kept.
-      # Eight hours: a session the approver's browser makes with the sealed key
-      # (canopy-sealed-keys.yml) covers a whole grant (480 minutes at most) in one
-      # touch. A session canopy-web or a person chains into this role is still an
-      # hour at most: STS caps every role-chained session there.
-      MaxSessionDuration: 28800
+      # An hour: keys taken off a runner stop working soon. A grant longer than that
+      # gets new keys from its approver (canopy-web "Make new keys for this grant").
+      MaxSessionDuration: 3600
       ManagedPolicyArns:
         - !Sub 'arn:${AWS::Partition}:iam::aws:policy/AdministratorAccess'
         - !Ref ReadWriteDenyPolicy
