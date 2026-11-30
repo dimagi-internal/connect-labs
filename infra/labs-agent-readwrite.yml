@@ -45,17 +45,6 @@ Description: >-
   deletable, no snapshot sharing).
 
 Parameters:
-  RunnerEgressIps:
-    Type: CommaDelimitedList
-    Default: ''
-    Description: >-
-      The addresses canopy's cloud runners leave from, as CIDRs (`3.4.5.6/32`): the runner
-      network's EgressIp and each single runner's (canopy-web runner/ec2). Set, an agent's
-      session (SourceIdentity canopy-agent-*) works only from them. Empty: from anywhere.
-  RunnerVpcId:
-    Type: String
-    Default: ''
-    Description: The runner network's VPC, whose S3 gateway endpoint calls carry aws:SourceVpc.
   RoleName:
     Type: String
     Default: labs-jj-agent-readwrite
@@ -87,8 +76,6 @@ Parameters:
       canopy- SourceIdentity), so a person can test it.
 
 Conditions:
-  LimitAgentsToRunners: !Not [!Equals [!Join ['', !Ref RunnerEgressIps], '']]
-  HasRunnerVpc: !Not [!Equals [!Ref RunnerVpcId, '']]
   TrustSso: !Equals [!Ref AllowSsoUsers, 'true']
 
 Resources:
@@ -242,26 +229,6 @@ Resources:
               - rds:ModifyDBClusterSnapshotAttribute
               - rds:StartExportTask
             Resource: '*'
-          # An agent's session works only from canopy's own cloud runners (canopy-web
-          # runner/ec2/network.cfn.yaml, runner.cfn.yaml FixedEgressIp): a call made with it from
-          # any other address, a laptop or wherever leaked keys were taken, is refused. S3 through
-          # the runner network's gateway endpoint carries its VPC instead of an address; a call
-          # an AWS service makes on the session's behalf carries neither and is let through.
-          # Off until RunnerEgressIps names the runners' addresses.
-          - !If
-            - LimitAgentsToRunners
-            - Sid: AgentSessionsOnlyFromCanopyRunners
-              Effect: Deny
-              Action: '*'
-              Resource: '*'
-              Condition:
-                StringLike: { 'aws:SourceIdentity': 'canopy-agent-*' }
-                NotIpAddress: { 'aws:SourceIp': !Ref RunnerEgressIps }
-                StringNotEqualsIfExists:
-                  'aws:SourceVpc':
-                    !If [HasRunnerVpc, !Ref RunnerVpcId, 'no-runner-vpc']
-                BoolIfExists: { 'aws:ViaAWSService': 'false' }
-            - !Ref AWS::NoValue
 
   ReadWriteRole:
     Type: AWS::IAM::Role
