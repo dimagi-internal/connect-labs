@@ -110,6 +110,10 @@ def stop(thread, reason: str) -> bool:
     return _call(thread, "stop", reason)
 
 
+#: The reason a handler's ``stop`` is given when a person takes the thread from it.
+HANDED_TO_PERSON = "handed to a person"
+
+
 def handoff(thread, *, to_kind: str, to_ref: str = "", note: str = "", by: str = "") -> None:
     """Hand `thread` to another handler: the old one stops, the new one is told why.
 
@@ -121,7 +125,7 @@ def handoff(thread, *, to_kind: str, to_ref: str = "", note: str = "", by: str =
 
     from_ = {"kind": thread.handler_kind, "ref": thread.handler_ref}
     if from_["kind"] != to_kind:
-        stop(thread, "handed off")
+        stop(thread, HANDED_TO_PERSON if to_kind == "human" else "handed off")
     thread.handler_kind = to_kind
     thread.handler_ref = to_ref
     fields = ["handler_kind", "handler_ref"]

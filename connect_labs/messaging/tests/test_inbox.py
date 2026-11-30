@@ -163,7 +163,7 @@ def test_a_staff_reply_is_sent_as_staff_and_takes_the_thread_over(people, channe
     thread.refresh_from_db()
     assert thread.handler_kind == "human" and thread.taken_over_by == "nurse.joy"
     assert thread.previous_handler == {"kind": "agent", "ref": "coach"}
-    assert ("stop", "handed off") in recorder.calls
+    assert ("stop", "handed to a person") in recorder.calls
 
 
 def test_hand_back_restores_the_handler_and_tells_it(people, channel, worker, recorder, run_now):

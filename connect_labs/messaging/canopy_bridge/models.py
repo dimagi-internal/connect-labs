@@ -102,6 +102,9 @@ class PendingTurn(models.Model):
     detail = models.CharField(max_length=300, blank=True, default="")
     #: What the agent asked to happen once its answer is out: [{"action": "close" | "handoff", ...}].
     after = models.JSONField(default=list, blank=True)
+    #: A person took the thread while this turn was still waiting on the agent. Its answer is
+    #: still collected, but kept on the thread as a staff-only note instead of being sent.
+    held_for_staff_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-sent_at", "-id"]
