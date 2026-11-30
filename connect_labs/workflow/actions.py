@@ -556,7 +556,11 @@ ACTION_TYPES: dict[str, ActionType] = {
                                 "type": "array",
                                 "maxItems": 50,
                                 "items": {"type": "string", "minLength": 1, "maxLength": 100},
-                                "description": "Indicator keys (e.g. 'SF_P1') this worker is coached on, worst first.",
+                                "description": (
+                                    "Indicator keys (e.g. 'SF_P1') this worker is coached on, worst first. On an "
+                                    "indicator report, when Labs writes the briefing, it covers exactly these "
+                                    "(whatever their band) instead of everything red or yellow."
+                                ),
                             },
                             PICTURE: _picture_schema(),
                             CASE: _case_schema(),
@@ -1078,9 +1082,20 @@ def _brief_workers(merged: dict, roster: dict[str, dict], briefing) -> list[dict
             continue
         who = roster[item["key"]]
         row = by_key.get(item["key"])
-        topics = coach_briefing.coachable_topics(graded, row.get("ind") or {}) if row else []
+        # The person chose this worker's metrics (the audit picker's ticked ones): brief
+        # on exactly those, whatever their band. Otherwise, everything red or yellow.
+        chosen = item.get("indicators")
+        if row and chosen:
+            topics = coach_briefing.chosen_topics(graded, row.get("ind") or {}, chosen)
+        else:
+            topics = coach_briefing.coachable_topics(graded, row.get("ind") or {}) if row else []
         if not topics and not own:
-            reason = coach_briefing.SKIP_NOTHING_OFF_TARGET if row else coach_briefing.SKIP_NOT_GRADED
+            if not row:
+                reason = coach_briefing.SKIP_NOT_GRADED
+            elif chosen:
+                reason = coach_briefing.SKIP_NONE_CHOSEN
+            else:
+                reason = coach_briefing.SKIP_NOTHING_OFF_TARGET
             skipped.append({"key": item["key"], "name": who["name"], "reason": reason})
             continue
         text, used = coach_briefing.fit_briefing(
@@ -1091,7 +1106,11 @@ def _brief_workers(merged: dict, roster: dict[str, dict], briefing) -> list[dict
             limit=_PROMPT_MAX,
         )
         item["prompt"] = text
-        item.setdefault("indicators", [t["key"] for t in used])
+        if chosen and row:
+            # What the briefing actually covers: a chosen key with no figure is dropped.
+            item["indicators"] = [t["key"] for t in used]
+        else:
+            item.setdefault("indicators", [t["key"] for t in used])
         kept.append(item)
     merged["workers"] = kept
     return skipped

@@ -52,6 +52,7 @@ COACHABLE_BANDS = ("red", "yellow")
 #: Why a worker is left out of a coaching run, said to the person confirming it.
 SKIP_NOTHING_OFF_TARGET = "nothing off target"
 SKIP_NOT_GRADED = "not graded on this run"
+SKIP_NONE_CHOSEN = "none of the chosen metrics has a figure"
 
 
 def _is_num(v: Any) -> bool:
@@ -85,6 +86,35 @@ def coachable_topics(payload: dict, cells: dict) -> list[dict]:
             continue
         topics.append(_topic(ind, meta, cell))
     topics.sort(key=lambda t: (COACHABLE_BANDS.index(t["band"]), order.get(t["key"], (float("inf"), 0))))
+    return topics
+
+
+def chosen_topics(payload: dict, cells: dict, keys) -> list[dict]:
+    """The topics a person CHOSE for a worker: the indicators in ``keys`` (the
+    "Audit bot conversation" picker's ticked metrics), whatever their band -- so a PM can
+    point the coach at one metric, or at an on-target verification figure -- and only
+    those. ``flw_applicable`` indicators the worker has a figure for; red, then yellow,
+    then the rest, each in registry order. A key the run does not grade is ignored."""
+    wanted = {str(k) for k in keys or [] if k}
+    measures = [m for m in payload.get("cMeasures") or [] if m.get("indicator") or m.get("id")]
+    by_id = {(m.get("indicator") or m.get("id")): m for m in measures}
+    order = _order(measures)
+    topics = []
+    for ind, cell in (cells or {}).items():
+        meta = by_id.get(ind)
+        if ind not in wanted or meta is None or meta.get("flw_applicable") is False or not cell:
+            continue
+        if not (_is_num(cell.get("value")) or _is_num(cell.get("numerator"))):
+            continue
+        topic = _topic(ind, meta, cell)
+        topic["band"] = topic.get("band") or "none"
+        topics.append(topic)
+
+    def rank(t):
+        b = t["band"]
+        return COACHABLE_BANDS.index(b) if b in COACHABLE_BANDS else len(COACHABLE_BANDS)
+
+    topics.sort(key=lambda t: (rank(t), order.get(t["key"], (float("inf"), 0))))
     return topics
 
 
@@ -193,7 +223,7 @@ def briefing_worker(briefing: str) -> str:
 
 
 #: How the confirm dialog names each band to the supervisor reading it.
-BAND_WORDS = {"red": "off target", "yellow": "on watch"}
+BAND_WORDS = {"red": "off target", "yellow": "on watch", "green": "on target", "none": "not banded"}
 
 _TOPIC_LINE = re.compile(
     r"^\d+\.\s+(?P<label>.*?)\s+\[(?P<key>[^\]]+)\]\s+—\s+(?P<figure>.*),\s+band\s+(?P<band>\S+)\s*$"

@@ -60,6 +60,24 @@ def test_a_cell_carrying_its_own_counts_is_used_as_is():
     assert (t["numerator"], t["denominator"], round(t["pct"])) == (3, 9, 33)
 
 
+def test_chosen_topics_are_exactly_the_chosen_ones_whatever_their_band():
+    cells = {**GRADED["byFLW"][0]["ind"], "VISITS": {"band": "green", "value": 3.0, "n": 12}}
+    topics = coach_briefing.chosen_topics(GRADED, cells, ["VISITS", "ATT_RATE", "DQ_FLAG", "PROG_ONLY", "NOPE"])
+    # Red/yellow first, then the rest in registry order; never a programme-only indicator
+    # or one the run does not grade, and an unbanded cell reads as band "none".
+    assert [(t["key"], t["band"]) for t in topics] == [
+        ("ATT_RATE", "yellow"),
+        ("VISITS", "green"),
+        ("DQ_FLAG", "unbanded"),
+    ]
+
+
+def test_a_chosen_indicator_without_a_figure_is_left_out():
+    cells = {"MTG_RATE": {"band": None, "value": None}, "VISITS": {"value": 2.0}}
+    topics = coach_briefing.chosen_topics(GRADED, cells, ["MTG_RATE", "VISITS"])
+    assert [(t["key"], t["band"]) for t in topics] == [("VISITS", "none")]
+
+
 def test_the_briefing_has_the_shape_the_coach_bot_parses():
     topics = coach_briefing.coachable_topics(GRADED, GRADED["byFLW"][0]["ind"])
     text = coach_briefing.render_briefing(
@@ -214,6 +232,47 @@ def test_the_preview_shows_each_workers_own_briefing_and_skips_nothing_to_coach(
         {"key": "10::c10", "name": "Chikondi", "reason": "not graded on this run"},
     ]
     assert out["confirm"]
+
+
+def test_chosen_metrics_brief_the_coach_on_only_those(user):
+    """The audit picker: a PM unticks metrics so the session focuses on the rest, and may
+    tick an on-target one (a verification figure) too."""
+    out = preview(
+        user,
+        wda=_wda(),
+        run=RUN,
+        definition=_definition(),
+        key="initiate_ai_coach",
+        arguments={
+            "workers": [
+                {"key": "10::a10", "indicators": ["VISITS"]},
+                {"key": "10::b10", "indicators": ["MTG_RATE"]},
+                {"key": "10::c10", "indicators": ["MTG_RATE"]},
+            ]
+        },
+        briefing=_source(),
+    )
+    asha, binta = out["workers"]
+    assert "[VISITS]" in asha["prompt"] and "[MTG_RATE]" not in asha["prompt"] and "[ATT_RATE]" not in asha["prompt"]
+    assert asha["indicators"] == ["VISITS"]
+    # Binta is on target on MTG_RATE: chosen, so she is briefed on it rather than skipped.
+    assert "[MTG_RATE]" in binta["prompt"] and "band green" in binta["prompt"]
+    assert [t["status"] for t in binta["briefing"]["topics"]] == ["on target"]
+    assert out["skipped"] == [{"key": "10::c10", "name": "Chikondi", "reason": "not graded on this run"}]
+
+
+def test_chosen_metrics_with_no_figure_skip_the_worker(user):
+    out = preview(
+        user,
+        wda=_wda(),
+        run=RUN,
+        definition=_definition(),
+        key="initiate_ai_coach",
+        arguments={"workers": [{"key": "10::a10"}, {"key": "10::b10", "indicators": ["VISITS"]}]},
+        briefing=_source(),
+    )
+    assert [w["key"] for w in out["workers"]] == ["10::a10"]
+    assert out["skipped"] == [{"key": "10::b10", "name": "Binta", "reason": "none of the chosen metrics has a figure"}]
 
 
 def test_a_workers_own_text_is_kept_inside_their_briefing(user):
