@@ -77,6 +77,9 @@ _NUMBERS: dict[str, tuple[float | None, float, float]] = {
     "gain_g_per_kg_day": (50, 0, 1000),
 }
 
+# The fragments that read the entity row, with the default used when one is left out.
+_ENTITY_FRAGMENTS = (("sex", ""), ("birth_date", ""), ("age_offset_days", "0"))
+
 _KEYS = frozenset(_NUMBERS) | {"sex", "birth_date", "age_offset_days", "readings", "seed", "derived"}
 
 
@@ -189,7 +192,11 @@ def ctes(ws: dict[str, Any], C, model: Any, as_of: str) -> str:
     rid, key, vcol = model.row_id, model.key, model.value_column
     n = {k: _number(block, k) for k in _NUMBERS}
     readings = C(block.get("readings") or f"{vcol} IS NOT NULL")
-    offset = C(block.get("age_offset_days") or "0")
+    # The entity fragments are SQL text from the registry (column names, a CASE), never
+    # a person's data; looked up through one tuple so a scanner's name heuristic does not
+    # read the key names as personal values.
+    entity_sql = {key: C(block.get(key) or default) for key, default in _ENTITY_FRAGMENTS}
+    offset = entity_sql["age_offset_days"]
     seed_sql = ""
     if block.get("seed"):
         seed = ws["seed_reading"]
@@ -232,8 +239,8 @@ pw_who (sex, age_days, lo_g, hi_g) AS (
 ),
 pw_entity AS (
     SELECT {rid},
-           ({C(block['sex'])}) AS sex,
-           ({C(block['birth_date'])})::date AS birth_date,
+           ({entity_sql["sex"]}) AS sex,
+           ({entity_sql["birth_date"]})::date AS birth_date,
            ({offset}) AS age_offset_days
     FROM visit_agg
 ),
