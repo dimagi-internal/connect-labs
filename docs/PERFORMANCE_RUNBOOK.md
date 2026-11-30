@@ -497,7 +497,10 @@ aws cloudwatch get-metric-statistics --profile labs-observe --region us-east-1 \
   --start-time <page-24h>Z --end-time <page>Z --period 3600 --statistics Minimum
 ```
 
-Allocated at the ceiling means autoscaling cannot help; a resize is a write (§6). A full disk
+The alarm fires under 8 GiB free, below autoscaling's 10%-free trigger, so a page means
+autoscaling did not grow the volume. Allocated at the ceiling means it cannot; under the ceiling,
+check for a resize in the last 6 hours (its cooldown) or growth faster than it adds space. A
+resize is a write (§6). A full disk
 also stops beat's hourly cache cleanup, so it does not recover on its own.
 
 Then find **who holds the disk** — `FreeStorageSpace` is instance-wide, and the instance is shared
