@@ -37,10 +37,14 @@ from __future__ import annotations
 
 from typing import Any
 
-CODEC_ID = "columnar/1"
+CODEC_ID = "columnar/2"
+# Versions this module can read. columnar/2 adds MAP packing (below); a columnar/1
+# envelope is decoded exactly as before, so runs stored before the bump still read.
+_READABLE = frozenset(("columnar/1", "columnar/2"))
 RUN_RECORD_TYPE = "workflow_run"
 
 _COLS = "$cols"
+_MAP = "$map"
 _ROWS = "$rows"
 _ESC = "$esc"
 _CODEC = "$codec"
@@ -50,6 +54,7 @@ _VALUE = "value"
 # with EXACTLY one of these key sets must be escaped by the encoder; any other
 # dict -- including one with a "$cols" key among others -- is unambiguous.
 _COLUMNAR_KEYS = frozenset((_COLS, _ROWS))
+_MAP_KEYS = frozenset((_MAP, _COLS, _ROWS))
 _ESC_KEYS = frozenset((_ESC,))
 
 
@@ -61,8 +66,17 @@ def encode(obj: Any) -> Any:
     list (its elements are still encoded). Non-container values pass through.
     """
     if isinstance(obj, dict):
+        # columnar/2: a map of >= 2 same-keyed dicts (a worker's indicator cells,
+        # {"pct_x": {"id", "n", "value", "band"}, ...}) stores its keys once and the
+        # values as columns, exactly as a list of same-keyed dicts does.
+        values = list(obj.values())
+        if len(values) >= 2 and isinstance(values[0], dict) and values[0]:
+            first_keys = values[0].keys()
+            if all(isinstance(v, dict) and v.keys() == first_keys for v in values):
+                cols = list(first_keys)
+                return {_MAP: list(obj.keys()), _COLS: cols, _ROWS: [[encode(v[c]) for c in cols] for v in values]}
         encoded = {k: encode(v) for k, v in obj.items()}
-        if obj.keys() == _COLUMNAR_KEYS or obj.keys() == _ESC_KEYS:
+        if obj.keys() in (_COLUMNAR_KEYS, _ESC_KEYS, _MAP_KEYS):
             return {_ESC: encoded}
         return encoded
     if isinstance(obj, list):
@@ -75,24 +89,35 @@ def encode(obj: Any) -> Any:
     return obj
 
 
-def decode(obj: Any) -> Any:
+def decode(obj: Any, maps: bool = True) -> Any:
     """Inverse of `encode`. Rows are rebuilt directly from `$cols`, so a decoded
-    element is never itself re-read as a marker."""
+    element is never itself re-read as a marker. `maps=False` reads a columnar/1
+    value, which never packed maps (a user dict shaped like a map marker was not
+    escaped then, so it must stay a plain dict)."""
     if isinstance(obj, dict):
         keys = obj.keys()
         if keys == _COLUMNAR_KEYS and isinstance(obj[_COLS], list) and isinstance(obj[_ROWS], list):
             cols = obj[_COLS]
-            return [{c: decode(v) for c, v in zip(cols, row)} for row in obj[_ROWS]]
+            return [{c: decode(v, maps) for c, v in zip(cols, row)} for row in obj[_ROWS]]
+        if (
+            maps
+            and keys == _MAP_KEYS
+            and isinstance(obj[_MAP], list)
+            and isinstance(obj[_COLS], list)
+            and isinstance(obj[_ROWS], list)
+        ):
+            cols = obj[_COLS]
+            return {k: {c: decode(v, maps) for c, v in zip(cols, row)} for k, row in zip(obj[_MAP], obj[_ROWS])}
         if keys == _ESC_KEYS and isinstance(obj[_ESC], dict):
-            return {k: decode(v) for k, v in obj[_ESC].items()}
-        return {k: decode(v) for k, v in obj.items()}
+            return {k: decode(v, maps) for k, v in obj[_ESC].items()}
+        return {k: decode(v, maps) for k, v in obj.items()}
     if isinstance(obj, list):
-        return [decode(item) for item in obj]
+        return [decode(item, maps) for item in obj]
     return obj
 
 
 def _is_envelope(value: Any) -> bool:
-    return isinstance(value, dict) and value.keys() == {_CODEC, _VALUE} and value[_CODEC] == CODEC_ID
+    return isinstance(value, dict) and value.keys() == {_CODEC, _VALUE} and value[_CODEC] in _READABLE
 
 
 def encode_snapshot(snapshot: Any) -> Any:
@@ -110,7 +135,7 @@ def decode_snapshot(snapshot: Any) -> Any:
     """The snapshot as readers expect it. Anything without the envelope -- a legacy
     plain-JSON run, or data that is already decoded -- is returned unchanged."""
     if _is_envelope(snapshot):
-        return decode(snapshot[_VALUE])
+        return decode(snapshot[_VALUE], maps=snapshot[_CODEC] != "columnar/1")
     return snapshot
 
 
