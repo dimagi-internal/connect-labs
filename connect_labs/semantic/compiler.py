@@ -1017,6 +1017,11 @@ def validate_properties_doc(props_doc: dict[str, Any], llo_map: dict[Any, str] |
             _check_layer2_fragment(p.get("sql"), f"properties.{p['name']}", constants, columns=frozenset(visible))
         )
 
+    # Registry lookup tables and the properties that interpolate from them (none: no-op).
+    from connect_labs.semantic import tables
+
+    problems.extend(tables.problems(props_doc))
+
     # Case states (a bool property's `case_state:` meta) and the per-visit case series.
     from connect_labs.semantic import case_states
 
