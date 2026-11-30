@@ -323,6 +323,40 @@ weight_series:
 - The WHO values ship with Labs (`semantic/who_wfa.py`, the WHO expanded tables, days 0 to 365).
 - A registry without the block compiles exactly as before.
 
+**A growth window from a date.** Add `anchor_date` (an entity date, e.g. `reg_form_date`) and the `derived`
+columns can also read `anchor_day` and `w_visit`, the day's average of VISIT weights only (NULL on a day with only
+the enrolment weight). KMC's growth window, "plausible visit weights from enrolment through day 42", is then
+`passes AND NOT is_seed AND day BETWEEN anchor_day AND anchor_day + 42`. Without `anchor_date` neither column
+exists and nothing changes.
+
+#### Lookup tables: `tables` and `interpolate`
+
+A registry can keep a small table as data and a property can read a value off it, so the table can be edited without
+rewriting SQL. KMC's velocity conversion table (metric 3) is one:
+
+```yaml
+tables:
+  velocity_conversion:
+    bands:                                  # columns: half-open ranges on the band value
+      - { name: '<1000', below: 1000 }
+      - { name: '1000-1499', from: 1000, below: 1500 }
+      - { name: '2000+', from: 2000 }
+    rows:                                   # out = the row's value; one cell per band
+      - { out: -4, values: [12.3, 1.6, -3.3] }
+      - { out: -3, values: [12.4, 4.4, -2.8] }
+properties:
+  - name: adj_velocity
+    interpolate: { table: velocity_conversion, band_by: start_weight_g, x: velocity, round: 1 }
+```
+
+- The band is the column whose range holds `band_by`. In that column, consecutive rows with the same value are one
+  point at the average of their `out`; between points the value is interpolated on a straight line; outside the
+  first or last point it is that end point's value. `round` rounds half away from zero, in exact decimals.
+- NULL when `band_by` or `x` is NULL.
+- The property's `sql` is written for you from the table when the registry is saved (or validated), and validation
+  refuses a property whose `sql` no longer matches its table, so an edited table can never leave a stale formula.
+- Bands must touch end to end, `out` must rise down the table, and each column must not fall.
+
 ### Case states
 
 A **case state** is something about one case, as of the report date, that a coach can talk to the worker about

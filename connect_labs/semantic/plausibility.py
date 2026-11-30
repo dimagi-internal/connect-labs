@@ -81,7 +81,12 @@ _NUMBERS: dict[str, tuple[float | None, float, float]] = {
 # (key, default when left out, cast). Emitted in this order as pw_entity's columns.
 _ENTITY_FRAGMENTS = (("sex", "", ""), ("birth_date", "", "::date"), ("age_offset_days", "0", ""))
 
-_KEYS = frozenset(_NUMBERS) | {"sex", "birth_date", "age_offset_days", "readings", "seed", "derived"}
+# With `anchor_date` declared (an entity date, e.g. enrolment), the derived fragments also see
+# `anchor_day` and `w_visit` (the day's average of VISIT weights only, NULL on a seed-only day),
+# for windows measured from that date. Undeclared: neither exists and the SQL is unchanged.
+GROWTH_COLUMNS = ("anchor_day", "w_visit")
+
+_KEYS = frozenset(_NUMBERS) | {"sex", "birth_date", "age_offset_days", "anchor_date", "readings", "seed", "derived"}
 
 
 def declared(ws: Any) -> bool:
@@ -149,7 +154,7 @@ def problems(
     for key in ("sex", "birth_date"):
         if key not in block:
             out.append(f"{label}.{key}: required")
-    for key in ("sex", "birth_date", "age_offset_days"):
+    for key in ("sex", "birth_date", "age_offset_days", "anchor_date"):
         if key in block:
             out.extend(
                 _check_layer2_fragment(
@@ -165,6 +170,8 @@ def problems(
         return out
     seen: set[str] = set()
     chain_cols = frozenset(CHAIN_COLUMNS) | {model.row_id}
+    if "anchor_date" in block:
+        chain_cols |= frozenset(GROWTH_COLUMNS)
     for d in derived:
         name = d.get("name") if isinstance(d, dict) else None
         if not isinstance(name, str) or not _IDENTIFIER.match(name):
@@ -196,9 +203,24 @@ def ctes(ws: dict[str, Any], C, model: Any, as_of: str) -> str:
     # The entity fragments are SQL text from the registry (column names, a CASE), never
     # a person's data; looked up through one tuple so a scanner's name heuristic does not
     # read the key names as personal values.
+    fragments = _ENTITY_FRAGMENTS + ((("anchor_date", "", "::date"),) if "anchor_date" in block else ())
     entity_cols = ",\n           ".join(
-        f"({C(block.get(key) or default)}){cast} AS {key}" for key, default, cast in _ENTITY_FRAGMENTS
+        f"({C(block.get(key) or default)}){cast} AS {key}" for key, default, cast in fragments
     )
+    agg_source = "pw_chain"
+    growth_cte = ""
+    if "anchor_date" in block:
+        agg_source = "pw_growth"
+        growth_cte = f"""
+pw_growth AS (
+    -- The walk's rows plus the entity's anchor date and the day's VISIT-only weight.
+    SELECT c.*, e.anchor_date AS anchor_day, v.w_visit
+    FROM pw_chain c
+    JOIN pw_entity e USING ({rid})
+    LEFT JOIN (
+        SELECT {rid}, day, AVG(w) AS w_visit FROM pw_raw WHERE NOT is_seed GROUP BY 1, 2
+    ) v USING ({rid}, day)
+),"""
     seed_sql = ""
     if block.get("seed"):
         seed = ws["seed_reading"]
@@ -291,10 +313,10 @@ pw_chain AS (
     CROSS JOIN LATERAL (
         SELECT CASE WHEN c.scored THEN COALESCE(c.check1, TRUE) AND COALESCE(x.check2, TRUE) END AS passes
     ) y
-),
+),{growth_cte}
 pw_agg AS (
     SELECT {rid},
     {pderived}
-    FROM pw_chain
+    FROM {agg_source}
     GROUP BY {rid}
 ),"""

@@ -138,7 +138,10 @@ def semantic_registry_get(user, registry_id: int, opportunity_id=None, program_i
     },
 )
 def semantic_registry_validate(user, properties_doc: dict, indicators_doc: dict, deployment: dict | None = None):
-    errors = validate_registry(properties_doc, indicators_doc, deployment)
+    from connect_labs.semantic import tables
+
+    # As the write path does: an interpolate property's sql is generated from its table.
+    errors = validate_registry(tables.fill(properties_doc), indicators_doc, deployment)
     return {"valid": not errors, "errors": errors}
 
 

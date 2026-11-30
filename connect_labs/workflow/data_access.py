@@ -2398,8 +2398,12 @@ class SemanticRegistryDataAccess(BaseDataAccess):
         description: str = "",
         is_shared: bool = False,
     ) -> SemanticRegistryRecord:
+        from connect_labs.semantic import tables
         from connect_labs.semantic.validation import assert_registry_valid
 
+        # A property that interpolates from a registry table gets its sql generated here, so
+        # the stored formula always matches the stored table (no-op when none is declared).
+        properties = tables.fill(properties)
         assert_registry_valid(properties, indicators, deployment)
 
         data = {
@@ -2463,6 +2467,10 @@ class SemanticRegistryDataAccess(BaseDataAccess):
             data["description"] = description
         if is_shared is not None:
             data["is_shared"] = is_shared
+        if properties is not None:
+            from connect_labs.semantic import tables
+
+            properties = tables.fill(properties)  # see create_registry
         for key, value in (("properties", properties), ("indicators", indicators), ("deployment", deployment)):
             if value is not None:
                 data[key] = value
