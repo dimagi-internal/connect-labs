@@ -50,8 +50,10 @@ class HQProject(models.Model):
 
     STORAGE_LIVE = "live"
     STORAGE_PERSISTENT = "persistent"
+    # Live rows are never expired: only deleting the project removes them (``purge_rows``). The label
+    # says so, because a person choosing "live" is choosing what stays in labs' database.
     STORAGE_CHOICES = [
-        (STORAGE_LIVE, "Live: fetched when asked, kept briefly"),
+        (STORAGE_LIVE, "Live: fetched when asked, kept until the project is removed"),
         (STORAGE_PERSISTENT, "Persistent: kept and refreshed on a schedule"),
     ]
 
