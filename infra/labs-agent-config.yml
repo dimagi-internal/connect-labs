@@ -2,8 +2,8 @@ AWSTemplateFormatVersion: '2010-09-09'
 
 # Labs agent config role: the role an AI agent uses to put a labs APP SECRET in
 # place (a key, a client secret) so a person never has to. canopy calls it
-# `labs-config` (`canopy aws profile --role labs-config`); canopy-web vends it
-# only to the agents settings.CANOPY_AWS_ROLE_AGENTS names.
+# `labs-config` (`canopy aws profile --role labs-config`); an agent gets it
+# only on a grant a holder of its sealed key approves.
 #
 # What it may do, and nothing else that writes:
 #
