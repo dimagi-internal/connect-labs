@@ -1,4 +1,4 @@
-function WorkflowUI({ definition, instance, scope, actions }) {
+function WorkflowUI({ definition, instance, scope, actions, view }) {
   // ══ Audit reviews ═══════════════════════════════════════════════════════════
   // Follow-up tickets for the program, LLOs and FLWs that KC Pulse shows as yellow or red.
   // The rules run on the server (connect_labs/audit_reviews); this page shows what

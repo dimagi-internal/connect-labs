@@ -108,13 +108,14 @@ function mount(world, href) {
   const back = () => { if (stack.length > 1) stack.pop(); loc = stack[stack.length - 1]; pops.slice().forEach((fn) => fn({})); };
   return { WorkflowUI: mod.exports, calls, getLoc: () => loc, back, depth: () => stack.length };
 }
-async function render(m) {
+async function render(m, props) {
   let r;
   const createNodeMock = (el) => (el.type === 'div' && /w-full/.test(el.props.className || '') && el.props.className.indexOf('mt-2.5') >= 0 ? { clientWidth: 1100 } : null);
   await TR.act(async () => {
     r = TR.create(React.createElement(m.WorkflowUI, {
       definition: { name: 'KC Audit reviews', config: {} },
       instance: { id: 30019, definition_id: 30017, opportunity_id: 1487, state: {} }, scope: { user: { name: 'Staff One' } },
+      ...(props || {}),
     }), { createNodeMock });
   });
   await TR.act(async () => { await tick(); });
@@ -1038,6 +1039,24 @@ async function typeIn(root, id, md) { await TR.act(async () => { editor(root, id
     await click(buttons(rw, 'Add as point')[0]);
     const added = mw.calls.filter((c) => c.body && c.body.op === 'add_item').pop();
     check(added && added.body.item.kind === 'point' && added.body.item.point === 'Weighing scales stock', 'a topic not on the agenda can be added as a point');
+  }
+
+  // ── What the agent panel is told: the open review and who it is about ──
+  {
+    const w = load('world2.json');
+    const flw = w.reviews.filter((x) => x.type === 'flw')[0];
+    const info = w.entityInfo[flw.ent];
+    const shared = [];
+    const ms = mount(w, 'https://labs.example.org/labs/workflow/30017/run/?run_id=30019&opportunity_id=1487&tab=reviews&review=' + flw.id);
+    await render(ms, { view: { shareSelection: (s) => shared.push(s) } });
+    const last = shared[shared.length - 1] || { drilled: {} };
+    const key = String(info.opps[0]) + '::' + info.username;
+    check(last.drilled.review_id === flw.id && last.drilled.review_level === 'flw', 'the open review is shared with the agent: ' + JSON.stringify(last.drilled));
+    check(last.drilled.worker_key === key && last.visible_ids[0] === key, 'with its worker key ' + key);
+    const mn = mount(w, 'https://labs.example.org/labs/workflow/30017/run/?run_id=30019&opportunity_id=1487&tab=reviews');
+    const none = [];
+    await render(mn, { view: { shareSelection: (s) => none.push(s) } });
+    check(none.length && none[none.length - 1].drilled.review_id === null, 'with no review open, none is shared');
   }
 
   console.log(failures ? failures + ' FAILED' : 'V8 SMOKE OK');
