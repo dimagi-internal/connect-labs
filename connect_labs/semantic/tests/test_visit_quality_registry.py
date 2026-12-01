@@ -35,7 +35,7 @@ from connect_labs.semantic.tests.pg import connect_or_skip
 from connect_labs.semantic.validation import validate_registry
 
 AS_OF = "DATE '2026-03-31'"
-NON_LLO_SCOPES = ["programme", "opportunity", "flw", "month", "opportunity_month", "flw_month", "case"]
+NON_LLO_SCOPES = ["programme", "opportunity", "flw", "month", "opportunity_month", "flw_month", "case", "worker"]
 
 
 @pytest.fixture(scope="module")

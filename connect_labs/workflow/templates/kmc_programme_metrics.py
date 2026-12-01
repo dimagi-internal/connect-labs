@@ -688,6 +688,14 @@ SNAPSHOT_SCHEMA = {
             "run to band at all — and such a worker is left OUT of that cohort rather than "
             "pooled into a catch-all"
         ),
+        "state.snapshot.byWorker": (
+            "Per-PERSON indicator results for usernames working on two or more opportunities, "
+            "graded over the person's pooled cases (the `worker` scope): {username, name, opps, "
+            "llo, ind, n}. A rate pools exactly from the person's byFLW rows, a median does not, "
+            "so the render reads a multi-opportunity worker's medians from here. Empty unless "
+            "the builder spec's `scopes` include `worker`; people on one opportunity are left "
+            "out because their byFLW row is already exact"
+        ),
         "state.snapshot.cohortEdges": (
             "The cut-points behind `byFLW[].caseloadBand`, as {caseload: [lo, hi]} — quantiles "
             "over the whole worker population, computed once here so no two readers band "

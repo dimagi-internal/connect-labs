@@ -1201,3 +1201,26 @@ class TestDailyCounts:
             as_of="2026-10-04",
         )
         assert payload["daily"]["byScope"]["all"]["2026-10"] == [1, 0, 0, 1]
+
+
+def test_byworker_carries_only_people_on_several_opportunities():
+    """`worker` rows are graded into byWorker only for a username with flw rows on
+    two or more opportunities; the row is stamped with those opportunities (the
+    availability gate) and their LLO when there is one."""
+    rows = [
+        {"scope": "flw", "opportunity_id": 1, "username": "asha", "n_cases": 1},
+        {"scope": "flw", "opportunity_id": 2, "username": "asha", "n_cases": 2},
+        {"scope": "flw", "opportunity_id": 1, "username": "ravi", "n_cases": 4},
+        {"scope": "worker", "username": "asha", "n_cases": 3},
+        {"scope": "worker", "username": "ravi", "n_cases": 4},
+    ]
+    by_scope = {}
+    for r in rows:
+        by_scope.setdefault(r["scope"], []).append(r)
+    out = snap.worker_rows(by_scope, {1: "llo-a", 2: "llo-a"})
+    assert [r["username"] for r in out] == ["asha"]
+    assert out[0]["worker_opps"] == [1, 2]
+    assert out[0]["llo"] == "llo-a"
+    assert snap.scope_opps(out[0], {}) == [1, 2]
+    # Two LLOs: no single LLO to mark credibility against.
+    assert "llo" not in snap.worker_rows(by_scope, {1: "llo-a", 2: "llo-b"})[0]
