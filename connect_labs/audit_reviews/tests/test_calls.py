@@ -83,6 +83,14 @@ def test_a_call_is_with_an_llo_the_report_knows(opened):
     assert first.call_date.isoformat() == "2026-12-03"
 
 
+def test_a_save_changes_only_what_it_names(opened):
+    note = _call(opened, calls.llos(_world(opened))[0]["key"], notes="Agreed a follow-up", attendees="Grace")
+    calls.save_note(opened, {"id": note.pk, "version": note.version, "title": "Weekly"}, user=None, by="A")
+    note.refresh_from_db()
+    assert (note.title, note.notes, note.attendees) == ("Weekly", "Agreed a follow-up", "Grace")
+    assert note.call_date.isoformat() == "2026-12-03"
+
+
 def test_a_stale_save_is_refused(opened):
     note = _call(opened, calls.llos(_world(opened))[0]["key"])
     calls.save_note(opened, {"id": note.pk, "version": note.version, "title": "Weekly"}, user=None, by="A")
@@ -220,6 +228,17 @@ def test_points_not_discussed_move_to_a_new_call_with_the_same_llo(opened):
     assert note.items.count() == 2  # left where it was
 
 
+def test_moving_a_point_again_does_not_count_it_twice(opened, monkeypatch):
+    llo = calls.llos(_world(opened))[0]["key"]
+    note = _call(opened, llo)
+    a = _add(opened, note, kind="point", point="A")
+    target = calls.carry_over(opened, note.pk, {"items": [a.pk]}, user=None, by="S")
+    monkeypatch.setattr(calls, "MAX_ITEMS", 1)
+    # The target is full, but A is already there: moving it again adds nothing, so it is allowed.
+    again = calls.carry_over(opened, note.pk, {"items": [a.pk], "to": target.pk}, user=None, by="S")
+    assert again.items.count() == 1
+
+
 def test_points_only_move_between_calls_with_the_same_llo(opened):
     first, second = calls.llos(_world(opened))[:2]
     note = _call(opened, first["key"])
@@ -249,6 +268,10 @@ def test_the_api_lists_calls_and_refuses_unknown_operations(dao, monkeypatch):  
     assert response.status_code == 200
     assert json.loads(response.content) == {"calls": [], "llos": [{"key": "llo:A", "name": "A"}]}
     assert _api("POST", {"op": "drop_table"}).status_code == 400
+
+
+def test_the_api_refuses_a_point_that_is_not_an_object(dao):  # noqa: F811
+    assert _api("POST", {"op": "add_item", "id": 1, "item": ["x"]}).status_code == 400
 
 
 def test_the_api_reads_only_its_own_workflows_calls(dao):  # noqa: F811

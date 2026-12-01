@@ -185,12 +185,14 @@ def save_note(source: AuditSource, data: dict, *, user, by: str) -> CallNote:
     The LLO is set once, when the call is made. A held call's text can still be corrected."""
     service._require_imported(source)
     now = dj_timezone.now()
-    fields = {
-        "call_date": _date(data.get("call_date")),
-        "title": _text(data.get("title"), MAX_TITLE, "The title"),
-        "attendees": _text(data.get("attendees"), MAX_ATTENDEES, "Attendees"),
-        "notes": _text(data.get("notes"), MAX_NOTES, "The notes"),
+    # Only what the request names: a save that leaves a field out keeps it as it was.
+    readers = {
+        "call_date": lambda v: _date(v),
+        "title": lambda v: _text(v, MAX_TITLE, "The title"),
+        "attendees": lambda v: _text(v, MAX_ATTENDEES, "Attendees"),
+        "notes": lambda v: _text(v, MAX_NOTES, "The notes"),
     }
+    fields = {k: read(data.get(k)) for k, read in readers.items() if k in data}
     with transaction.atomic():
         if data.get("id") is None:
             llo = data.get("llo")
@@ -475,7 +477,8 @@ def carry_over(source: AuditSource, note_id, data: dict, *, user, by: str) -> Ca
         else:
             target = save_note(source, {"llo": note.llo, "call_date": data.get("new_call_date")}, user=user, by=by)
             target = _note(source, target.pk, lock=True)
-        if target.items.count() + len(items) > MAX_ITEMS:
+        already = set(target.items.filter(carried_from__in=items).values_list("carried_from_id", flat=True))
+        if target.items.count() + len([i for i in items if i.pk not in already]) > MAX_ITEMS:
             raise Refused(f"A call can hold at most {MAX_ITEMS} points.")
         now = dj_timezone.now()
         pos = target.items.aggregate(m=Max("position"))["m"] or 0

@@ -229,19 +229,22 @@ def calls_api(request, workflow_id: int):
     op = body.get("op")
     if op not in CALL_OPS:
         return JsonResponse({"error": "Unknown call operation."}, status=400)
+    item = body.get("item") if body.get("item") is not None else {}
+    if not isinstance(item, dict):
+        return JsonResponse({"error": "A point must be an object."}, status=400)
     by = _display_name(request.user)
     out: dict = {}
     try:
         if op == "save":
             note = calls.save_note(source, body, user=request.user, by=by)
         elif op == "add_item":
-            calls.add_item(source, body.get("id"), body.get("item") or {}, user=request.user, by=by)
+            calls.add_item(source, body.get("id"), item, user=request.user, by=by)
             note = calls._note(source, body.get("id"))
         elif op == "update_item":
-            calls.update_item(source, body.get("id"), body.get("item") or {}, by=by)
+            calls.update_item(source, body.get("id"), item, by=by)
             note = calls._note(source, body.get("id"))
         elif op == "remove_item":
-            calls.remove_item(source, body.get("id"), (body.get("item") or {}).get("id"), by=by)
+            calls.remove_item(source, body.get("id"), item.get("id"), by=by)
             note = calls._note(source, body.get("id"))
         elif op == "held":
             out = calls.mark_held(source, body.get("id"), body, user=request.user, by=by)
