@@ -1,6 +1,14 @@
 from django.contrib import admin
 
-from connect_labs.audit_reviews.models import AuditSource, Decision, Review, SettingsVersion, SourceRun, TeamEvent
+from connect_labs.audit_reviews.models import (
+    AuditSource,
+    CallNote,
+    Decision,
+    Review,
+    SettingsVersion,
+    SourceRun,
+    TeamEvent,
+)
 
 
 class ReadOnlyAdmin(admin.ModelAdmin):
@@ -47,3 +55,9 @@ class ReviewAdmin(ReadOnlyAdmin):
 @admin.register(SettingsVersion)
 class SettingsVersionAdmin(ReadOnlyAdmin):
     list_display = ("source", "number", "note", "saved_by", "saved_at")
+
+
+@admin.register(CallNote)
+class CallNoteAdmin(ReadOnlyAdmin):
+    list_display = ("source", "number", "llo_name", "call_date", "status", "created_by", "updated_at")
+    exclude = ("notes", "attendees")

@@ -136,6 +136,22 @@ describe('routes: what a workflow can reach', () => {
         CTX,
       ).gate,
     ).toBe('read');
+    // LLO call notes: read, and changed as this workflow's own records.
+    expect(
+      checkFetch(
+        '/labs/audit-reviews/api/42/calls/?opportunity_id=10',
+        'GET',
+        CTX,
+      ).gate,
+    ).toBe('read');
+    expect(
+      checkFetch(
+        '/labs/audit-reviews/api/42/calls/?opportunity_id=10',
+        'POST',
+        CTX,
+        JSON.stringify({ op: 'save', llo: 'llo:A' }),
+      ).gate,
+    ).toBe('own');
     // The followed report's indicator definitions, read where that report lives (server-side).
     expect(
       checkFetch(

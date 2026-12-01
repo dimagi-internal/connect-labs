@@ -46,6 +46,25 @@ Everything is on the workflow definition's `config` (no deploy needed):
   file (at most 4 MB, the sandbox bridge's limit; documents only, `service.ATTACHMENT_TYPES`) →
   `{"attachment": {id, name, size, type}}`. Stored in Labs' private file store (`Attachment`).
 - `GET  /labs/audit-reviews/api/<workflow>/files/<id>/?opportunity_id=<opp>` that document, always as a download.
+- `GET  /labs/audit-reviews/api/<workflow>/definitions/?opportunity_id=<opp>&indicators=<ids>` the followed
+  report's indicator definitions, looked up in its own program (`audit_source_program_id`).
+- `GET  /labs/audit-reviews/api/<workflow>/calls/?opportunity_id=<opp>` → `{"calls": [...], "llos": [{key, name}]}`
+- `POST /labs/audit-reviews/api/<workflow>/calls/?opportunity_id=<opp>` `{"op", "id"?, ...}` → `{"call", "calls"}`:
+  - `save`: make a call (`llo`, `call_date`, `title`, `attendees`, `notes`) or change one (`id`, `version`).
+  - `add_item`: `item: {item_id, kind: "event"|"metric"|"point", review?, event_id?, metric?, run_id?, point?}`.
+  - `update_item` (`item: {id, point?, status?, outcome?, position?}`), `remove_item` (`item: {id}`).
+  - `held` (`call_date`?, `version`): records Share feedback · Call with LLO on every review with a
+    discussed point, then marks the call held; also answers `recorded` and `world`.
+  - `carry` (`items`, `to` or `new_call_date`): copies points not discussed to another call with the same LLO.
+
+## LLO call notes (`calls.py`)
+
+Staff notes for a call with an LLO (`CallNote`), internal to Dimagi; any number of calls per LLO. A
+point (`CallNoteItem`) comes from a review, either a team comment or action or one metric's figures in
+one week, with a copy of what it showed, or is typed on the call. A review's points go to its own LLO's
+calls (an FLW's or opportunity's LLO is its `entityInfo` parent); a program review's to any LLO's.
+Marking a call held records a Share feedback · Call with LLO action (`call_llo`, with `fields.call_date`
+and `payload.call`) on each review with a discussed point, and a held call takes no more points.
 
 ## Tests
 
