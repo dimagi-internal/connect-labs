@@ -250,3 +250,11 @@ def test_thresholds_are_config():
     p, _ = flags_of(rows, flags={"f1": {"share": 0.5}})
     assert p["w1"]["flags"]["f1"]["state"] == "passed"
     assert dq_flags.resolve_config({"flags": {"f1": {"share": 0.5}}})["flags"]["f1"]["min"] == 20
+
+
+def test_the_builder_spec_keys_can_be_written_to_a_definition():
+    """workflow_update_definition refuses snapshot_inputs keys the builder does not
+    declare; without these two the flags could be built but never switched on."""
+    from connect_labs.workflow.snapshot_builders import BUILDER_SPEC_KEYS
+
+    assert {"dq_flags", "worker_indicators"} <= BUILDER_SPEC_KEYS["semantic_snapshot"]

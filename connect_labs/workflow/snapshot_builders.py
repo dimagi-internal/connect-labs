@@ -980,5 +980,10 @@ BUILDER_SPEC_KEYS = {
         "maturity_anchor",
         # {flag: <case-index field>}: registrations by day (semantic/snapshot.py daily_counts)
         "daily",
+        # {pipeline: <visit-level alias>, ...overrides}: worker data-quality flags
+        # (semantic/dq_flags.py), stored as snapshot.dqFlags
+        "dq_flags",
+        # [indicator ids]: which indicators byWorker carries (semantic/snapshot.py)
+        "worker_indicators",
     },
 }
