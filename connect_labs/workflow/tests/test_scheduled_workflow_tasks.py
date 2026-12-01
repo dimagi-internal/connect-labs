@@ -186,10 +186,16 @@ def test_run_scheduled_workflow_forwards_cchq_token_when_available():
         access_token="tok",
         request=None,
         cchq_access_token="cchq-tok",
+        cchq_token_provider=mock.ANY,
         cadence="daily",
         opportunity_id=1237,
         program_id=None,
     )
+    # The provider asks again when called: a fill that outlasts the first token gets
+    # a current one for its HQ pipelines (visit_cache.current_cchq_token).
+    provider = run_default.call_args.kwargs["cchq_token_provider"]
+    with mock.patch("connect_labs.workflow.tasks.cchq_token_or_none", return_value="later-tok"):
+        assert provider() == "later-tok"
 
 
 @pytest.mark.django_db
@@ -220,6 +226,7 @@ def test_run_scheduled_workflow_missing_cchq_token_does_not_block_run():
         access_token="tok",
         request=None,
         cchq_access_token=None,
+        cchq_token_provider=None,
         cadence="daily",
         opportunity_id=1237,
         program_id=None,

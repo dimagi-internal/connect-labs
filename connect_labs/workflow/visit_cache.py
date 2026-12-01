@@ -110,20 +110,44 @@ def warm_images(access_token: str | None, opportunity_id: int, hold_minutes: int
     return {"visits": len(rows or []), "held_minutes": hold_minutes}
 
 
+CCHQToken = str | Callable[[], str | None] | None
+
+
+def current_cchq_token(token: CCHQToken) -> str | None:
+    """The CommCare HQ token to use NOW: a provider is asked again, a string is used as is.
+
+    A fill can outlive an HQ access token. Opp 765 (MBW) downloads its Connect visits for
+    ~10 minutes before the first HQ pipeline runs; a token read once at the start had
+    expired by then and HQ refused every HQ pipeline after it ("rejected the access
+    probe"), while a second pass minutes later, with visits cached, worked. Headless HQ
+    clients never refresh (api_client: no request), so the caller passes a provider and
+    each HQ pipeline asks it for a current token (get_valid_cchq_access_token refreshes
+    an expired one from the stored refresh_token).
+    """
+    if callable(token):
+        try:
+            return token()
+        except Exception:  # noqa: BLE001 -- a failed refresh reads as no login, as cchq_token_or_none does
+            logger.warning("could not get a current CommCare HQ token for the fill", exc_info=True)
+            return None
+    return token
+
+
 def _default_slot(
-    access_token: str | None, owner_scope: dict[str, Any], sources=None, *, cchq_access_token: str | None = None
+    access_token: str | None, owner_scope: dict[str, Any], sources=None, *, cchq_access_token: CCHQToken = None
 ):
     """The production wiring: a cache manager, a raw fetch and a pipeline run per slot.
 
     `cchq_access_token` lets a headless caller (a schedule, an MCP tool) fetch the
     workflow's CommCare HQ pipelines (cchq_forms / cchq_cases); without it those slots
-    fail with CCHQHeadlessError outside a browser session.
+    fail with CCHQHeadlessError outside a browser session. It may be a provider
+    (`current_cchq_token`): each pipeline run then asks it for a current token.
     """
     from connect_labs.labs.analysis.backends.sql.cache import SQLCacheManager
     from connect_labs.labs.analysis.pipeline import AnalysisPipeline
     from connect_labs.workflow.data_access import PipelineDataAccess
 
-    analysis = AnalysisPipeline(access_token=access_token, cchq_access_token=cchq_access_token)
+    analysis = AnalysisPipeline(access_token=access_token, cchq_access_token=current_cchq_token(cchq_access_token))
     configs: dict[int, Any] = {}
 
     def pipeline_config(pipeline_id: int):
@@ -186,7 +210,11 @@ def _default_slot(
         # THAT scope while the data runs for `opp` -- the same shape a multi-opp
         # workflow's own read has.
         # A referenced pipeline is read where it lives (its source's home_scope).
-        pda = PipelineDataAccess(access_token=access_token, cchq_access_token=cchq_access_token, **owner_scope)
+        # Asked per pipeline, not once per fill: an HQ pipeline that runs after a long
+        # Connect download must not carry a token that expired meanwhile.
+        pda = PipelineDataAccess(
+            access_token=access_token, cchq_access_token=current_cchq_token(cchq_access_token), **owner_scope
+        )
         pda.use_sources(sources)
         try:
             return pda.execute_pipeline(pipeline_id, opp)
@@ -208,7 +236,7 @@ def ensure_visit_cache(
     include_images: bool = False,
     progress: Callable | None = None,
     slot_factory: Callable | None = None,
-    cchq_access_token: str | None = None,
+    cchq_access_token: CCHQToken = None,
     on_stage: Callable[[str], None] | None = None,
 ) -> dict:
     """Make every (opportunity, pipeline) slot a workflow reads valid, and hold it.
@@ -410,7 +438,11 @@ def warm_visit_cache_in_background(
                 data_access,
                 definition_id,
                 opportunity_id=int(owner_opportunity_id),
-                cchq_access_token=cchq_token,
+                # A provider, so each HQ pipeline gets a token current when it runs, not
+                # one read before a ~10 minute Connect download (current_cchq_token).
+                # A refresh that fails falls back to the first token, so HQ refuses it with the
+                # re-auth mark and the reader is told to reconnect, as before this provider.
+                cchq_access_token=(lambda: cchq_token_or_none(user) or cchq_token) if cchq_token is not None else None,
                 on_stage=slot.report,
                 **window,
             )

@@ -830,6 +830,7 @@ import connect_labs.workflow.job_handlers  # noqa: F401, E402
 from connect_labs.labs.connect_tokens import ConnectTokenError, get_valid_access_token  # noqa: E402
 from connect_labs.labs.integrations.commcare.cchq_tokens import (  # noqa: E402
     CCHQTokenError,
+    cchq_token_or_none,
     get_valid_cchq_access_token,
 )
 from connect_labs.workflow.data_access import WorkflowDataAccess  # noqa: E402
@@ -908,6 +909,10 @@ def run_scheduled_workflow(schedule_id: int) -> dict:
             access_token=token,
             request=None,
             cchq_access_token=cchq_token,
+            # The framework's periodic save fills the cache first: a cold Connect download
+            # can outlast the HQ token read above, so its HQ pipelines ask for a current
+            # one each (visit_cache.current_cchq_token). Template hooks ignore it (**_).
+            cchq_token_provider=(lambda: cchq_token_or_none(sched.owner) or cchq_token) if cchq_token else None,
             cadence=sched.cadence,
             # The schedule's own scope. A program-owned report is invisible to an
             # opp-scoped read, so a hook that reads runs needs to know which it is.

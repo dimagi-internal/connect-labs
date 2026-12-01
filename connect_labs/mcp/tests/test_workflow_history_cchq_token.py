@@ -55,7 +55,10 @@ def test_rebuild_history_passes_the_token_or_none(user, wda, monkeypatch, token)
 
     get_tool("workflow_rebuild_history").handler(user=user, definition_id=1, program_id=60)
 
-    assert seen["cchq_access_token"] == (None if isinstance(token, Exception) else token)
+    from connect_labs.workflow.visit_cache import current_cchq_token
+
+    # A provider (asked per HQ pipeline, so a long fill cannot outlive the token), or None.
+    assert current_cchq_token(seen["cchq_access_token"]) == (None if isinstance(token, Exception) else token)
 
 
 @pytest.mark.django_db
@@ -68,7 +71,10 @@ def test_preview_as_of_passes_the_token_or_none(user, wda, monkeypatch, token):
 
     get_tool("workflow_preview_as_of").handler(user=user, definition_id=1, program_id=60, as_of="2026-10-19")
 
-    assert seen["cchq_access_token"] == (None if isinstance(token, Exception) else token)
+    from connect_labs.workflow.visit_cache import current_cchq_token
+
+    # A provider (asked per HQ pipeline, so a long fill cannot outlive the token), or None.
+    assert current_cchq_token(seen["cchq_access_token"]) == (None if isinstance(token, Exception) else token)
 
 
 @pytest.mark.django_db
@@ -81,4 +87,8 @@ def test_ensure_visit_cache_passes_the_token_or_none(user, wda, monkeypatch, tok
 
     get_tool("workflow_ensure_visit_cache").handler(user=user, definition_id=1, program_id=60)
 
-    assert seen["cchq_access_token"] == (None if isinstance(token, Exception) else token)
+    # A provider (asked per HQ pipeline, so a long fill cannot outlive the token), or None.
+    passed = seen["cchq_access_token"]
+    assert visit_cache.current_cchq_token(passed) == (None if isinstance(token, Exception) else token)
+    if isinstance(token, Exception):
+        assert passed is None, "no HQ login: nothing to ask later"

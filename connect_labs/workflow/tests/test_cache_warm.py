@@ -210,7 +210,8 @@ class TestVisitWarm:
             warm_visit_cache_in_background(
                 "tok", definition_id=5, owner_opportunity_id=523, scope={"opportunity_id": 523}, user_id=7
             )
-        assert ensure.call_args.kwargs["cchq_access_token"] == "hq-tok"
+        # A provider, asked again by each HQ pipeline (visit_cache.current_cchq_token).
+        assert visit_cache.current_cchq_token(ensure.call_args.kwargs["cchq_access_token"]) == "hq-tok"
         assert "code" not in visit_warm_slot(5).outcome()
 
     @staticmethod
