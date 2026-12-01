@@ -143,7 +143,38 @@ def scope_opps(row: dict, llo_map: dict[int, str]) -> list[int] | None:
         return [int(oid)] if oid is not None else None
     if scope == "llo":
         return [o for o, l in llo_map.items() if l == row.get("llo")]
+    if scope == "worker":
+        # Not a column of the row: the builder stamps the person's opportunities
+        # (those with a `flw` row for the username) before grading. See worker_rows.
+        return row.get("worker_opps")
     return None
+
+
+def worker_rows(by_scope: dict[str, list[dict]], llo_map: dict[int, str]) -> list[dict]:
+    """The `worker` scope rows of people on TWO OR MORE opportunities, each stamped
+    with `worker_opps` (for the availability gate) and, when all of them sit in one
+    LLO, that `llo` (for credibility).
+
+    A person on one opportunity is already exact in byFLW -- the row would repeat
+    it -- so only multi-opportunity people are kept. That bounds the stored run:
+    a saved run has a size cap, and every published indicator costs bytes per row.
+    """
+    opps_of: dict[str, set[int]] = {}
+    for r in by_scope.get("flw") or []:
+        if r.get("username") is None or r.get("opportunity_id") is None:
+            continue
+        opps_of.setdefault(str(r["username"]), set()).add(int(r["opportunity_id"]))
+    out = []
+    for r in by_scope.get("worker") or []:
+        opps = sorted(opps_of.get(str(r.get("username")), ()))
+        if len(opps) < 2:
+            continue
+        llos = {llo_map.get(o) for o in opps}
+        row = {**r, "worker_opps": opps}
+        if len(llos) == 1 and None not in llos:
+            row["llo"] = llos.pop()
+        out.append(row)
+    return sorted(out, key=lambda x: str(x.get("username")))
 
 
 def llo_of_row(row: dict, llo_map: dict[int, str]) -> str | None:
@@ -545,6 +576,24 @@ def build(
         f["caseloadBand"] = idx
         f["caseloadLabel"] = cohorts.caseload_label(idx) if idx is not None else None
 
+    # People on several opportunities, graded over their POOLED cases (`worker`
+    # scope). The render merges a person's byFLW rows into one; a rate pools
+    # exactly from those, a median does not, so it reads the median from here.
+    multi_workers = worker_rows(by_scope, llo_map)
+
+    def _worker_entry(r: dict, ms: list[dict]) -> dict:
+        username = r.get("username")
+        return {
+            "username": username,
+            "name": next((_name(o, username) for o in r["worker_opps"] if _name(o, username) != username), username),
+            "opps": r["worker_opps"],
+            "llo": r.get("llo"),
+            "ind": grade_all(r, ms, **grade_kw),
+            "n": int(float(r.get("n_cases") or 0)),
+        }
+
+    by_worker = [_worker_entry(r, measures) for r in multi_workers]
+
     # For every credibility-gated indicator, the figure pooled over the recorders
     # the workbook accepts. The programme-wide row pools EVERY LLO, so on an
     # indicator like mortality it reads lower than reality -- non-recorders
@@ -603,6 +652,7 @@ def build(
                 }
                 for r in by_scope.get("flw") or []
             ],
+            "byWorker": [_worker_entry(r, ms) for r in multi_workers],
         }
 
     def _month(r: dict) -> str:
@@ -839,6 +889,7 @@ def build(
         "byLLO": by_llo,
         "byOpp": by_opp,
         "byFLW": by_flw,
+        "byWorker": by_worker,
         # The cut-points behind `caseloadBand`, so a reader can see what
         # "similar caseload" actually meant on this run rather than trusting a
         # label. Empty when there were too few workers to band at all.

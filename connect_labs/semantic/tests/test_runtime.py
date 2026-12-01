@@ -400,3 +400,39 @@ def test_grading_off_a_materialised_extraction_changes_no_figure(fixture_visits)
     finally:
         drop_materialized(table)
     assert not materialized_exists(table)
+
+
+def test_the_worker_scope_pools_one_person_across_opportunities(fixture_visits):
+    """A person on two opportunities: their median is the median of ALL their cases,
+    not a blend of each opportunity's median. b1 (1000 g) is asha's on 10042; b2
+    (1100 g) and b3 (2000 g) are hers on 20042. Per opportunity the medians are 1000
+    and 1550; weighting those by cases gives 1366.7, the pooled median is 1100."""
+    from django.db import connection
+
+    with connection.cursor() as cur:
+        cur.execute(
+            "INSERT INTO rt_fixture_visits SELECT 'b3', visit_date, weight_g, child_alive_no, danger_sign_yes,"
+            " referred_yes, self_referral_yes, ebf_recorded, form_name, days_discharge_to_reg, birth_weight_g,"
+            " enrollment_weight_g, gestational_age_wks, kmc_hours_mean, reg_date, hospital_discharge_date,"
+            " opportunity_id, username FROM rt_fixture_visits WHERE baby_case_id = 'b2'"
+        )
+        cur.execute(
+            "UPDATE rt_fixture_visits SET opportunity_id = 20042, username = 'asha' WHERE baby_case_id <> 'b1'"
+        )
+        for baby, bw in (("b1", 1000.0), ("b2", 1100.0), ("b3", 2000.0)):
+            cur.execute("UPDATE rt_fixture_visits SET birth_weight_g = %s WHERE baby_case_id = %s", (bw, baby))
+    rows = evaluate(
+        None,
+        [10042, 20042],
+        visit_sql=fixture_visits,
+        registry_name="kmc",
+        series="KMC",
+        scopes=["flw", "worker"],
+        as_of="'2026-04-01'",
+    )
+    flw = {r["opportunity_id"]: r for r in rows if r["scope"] == "flw"}
+    worker = [r for r in rows if r["scope"] == "worker"]
+    assert {o: float(r["median_birthweight"]) for o, r in flw.items()} == {10042: 1000.0, 20042: 1550.0}
+    assert len(worker) == 1 and worker[0]["username"] == "asha"
+    assert worker[0]["n_cases"] == 3
+    assert float(worker[0]["median_birthweight"]) == 1100.0

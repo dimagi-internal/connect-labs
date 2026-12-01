@@ -100,6 +100,14 @@ SCOPES: dict[str, list[str]] = {
     # is this scope filtered to that worker (see `visit_filter`), never a second
     # implementation of the registry in the browser.
     "case": ["opportunity_id", "username", "case_id"],
+    # One row per PERSON across every opportunity in the evaluation. `flw` is a
+    # worker on one opportunity; a person working on several has one `flw` row per
+    # opportunity, and the render merging them can pool a rate (sum numerators and
+    # denominators) but not a median: a median of several medians is not the median
+    # of the pooled cases. This scope computes it over the pooled cases, in the same
+    # single GROUPING SETS pass. `username` is the Connect identity, the same on
+    # every opportunity, which is why the render already merges on it.
+    "worker": ["username"],
 }
 
 # Scope columns the CTE chain produces on its own. Anything else has to be

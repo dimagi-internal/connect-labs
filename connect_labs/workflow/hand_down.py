@@ -211,6 +211,10 @@ def slice_for_opportunity(
             "byOpp": top["byOpp"],
             "byLLO": top["byLLO"],
             "byFLW": top["byFLW"],
+            # A person's figures pooled over ALL their opportunities: another
+            # opportunity's cases are in them, so none reaches a slice. On one
+            # opportunity byFLW is already that person's exact figure.
+            "byWorker": [],
             "monthly": top["monthly"],
             "monthlyByScope": top["monthlyByScope"],
             "series": series,
@@ -241,6 +245,7 @@ _REPLACED = frozenset(
         "byOpp",
         "byLLO",
         "byFLW",
+        "byWorker",
         "monthly",
         "monthlyByScope",
         "series",
