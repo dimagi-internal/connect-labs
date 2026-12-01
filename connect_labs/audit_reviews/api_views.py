@@ -8,6 +8,8 @@
     GET  /labs/audit-reviews/api/<workflow>/ocs-bots/?opportunity_id=<opp>  the Open Chat Studio bots I can use
     GET  /labs/audit-reviews/api/<workflow>/definitions/?opportunity_id=<opp>&indicators=<ids>[&scope&format]
                                              the followed report's indicator definitions, read in its own scope
+    GET  /labs/audit-reviews/api/<workflow>/calls/?opportunity_id=<opp>     LLO call notes (calls.py)
+    POST /labs/audit-reviews/api/<workflow>/calls/?opportunity_id=<opp>     {"op", "id", ...}: change one
     POST /labs/audit-reviews/api/<workflow>/files/?opportunity_id=<opp>&name=<file name>  the file's bytes as the
                                              body; answers {"attachment": {id, name, size, type}} for an action
     GET  /labs/audit-reviews/api/<workflow>/files/<id>/?opportunity_id=<opp>  that document, as a download
@@ -27,7 +29,7 @@ import logging
 
 from django.core.cache import cache
 from django.http import FileResponse, HttpResponse, JsonResponse
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from connect_labs.audit_reviews import service
 from connect_labs.utils.dimagi_user import is_dimagi_staff
@@ -201,6 +203,59 @@ def definitions_api(request, workflow_id: int):
         except (TypeError, ValueError):
             hint = None
     return explain_definitions_response(request, source.source_workflow_id, program_hint=hint)
+
+
+#: What ``POST calls/`` can do, by ``op``. Each takes the body and returns the call it changed (or None).
+CALL_OPS = ("save", "add_item", "update_item", "remove_item", "held", "carry")
+
+
+@require_http_methods(["GET", "POST"])
+def calls_api(request, workflow_id: int):
+    """LLO call notes (``calls.py``).
+
+    GET   {"calls": [...], "llos": [{key, name}]}: every planned call and the latest held ones.
+    POST  {"op": save | add_item | update_item | remove_item | held | carry, "id": <call>, ...}:
+          answers {"call": <the call changed>, "calls": [...]}, and "world" too when holding a call
+          recorded actions on reviews."""
+    from connect_labs.audit_reviews import calls
+
+    source, dao, _definition = _open(request, workflow_id)
+    if source is None:
+        return dao
+    dao.close()
+    if request.method == "GET":
+        return JsonResponse({"calls": calls.list_notes(source), "llos": calls.llos(service.world(source))})
+    body = _body(request)
+    op = body.get("op")
+    if op not in CALL_OPS:
+        return JsonResponse({"error": "Unknown call operation."}, status=400)
+    item = body.get("item") if body.get("item") is not None else {}
+    if not isinstance(item, dict):
+        return JsonResponse({"error": "A point must be an object."}, status=400)
+    by = _display_name(request.user)
+    out: dict = {}
+    try:
+        if op == "save":
+            note = calls.save_note(source, body, user=request.user, by=by)
+        elif op == "add_item":
+            calls.add_item(source, body.get("id"), item, user=request.user, by=by)
+            note = calls._note(source, body.get("id"))
+        elif op == "update_item":
+            calls.update_item(source, body.get("id"), item, by=by)
+            note = calls._note(source, body.get("id"))
+        elif op == "remove_item":
+            calls.remove_item(source, body.get("id"), item.get("id"), by=by)
+            note = calls._note(source, body.get("id"))
+        elif op == "held":
+            out = calls.mark_held(source, body.get("id"), body, user=request.user, by=by)
+            note = calls._note(source, body.get("id"))
+            if out.get("recorded"):
+                out["world"] = service.world(source)
+        else:
+            note = calls.carry_over(source, body.get("id"), body, user=request.user, by=by)
+    except service.Refused as e:
+        return JsonResponse({"error": e.args[0] if e.args else "Refused."}, status=409)
+    return JsonResponse({**out, "call": calls.note_info(note), "calls": calls.list_notes(source)})
 
 
 @require_POST

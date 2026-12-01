@@ -547,7 +547,7 @@ export const ROUTES: readonly Route[] = [
     methods: GET,
     gate: 'read',
     path: p(
-      `/labs/audit-reviews/api/${DEF}/(world|link-preview|ocs-bots|definitions)/`,
+      `/labs/audit-reviews/api/${DEF}/(world|link-preview|ocs-bots|definitions|calls)/`,
     ),
   },
   // A document attached to an action, read back as a download.
@@ -560,7 +560,7 @@ export const ROUTES: readonly Route[] = [
     methods: POST,
     gate: 'own',
     path: p(
-      `/labs/audit-reviews/api/${DEF}/(decisions|events|files|settings|settings/preview|settings/undo)/`,
+      `/labs/audit-reviews/api/${DEF}/(decisions|events|files|calls|settings|settings/preview|settings/undo)/`,
     ),
   },
   {

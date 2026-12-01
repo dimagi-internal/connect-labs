@@ -83,11 +83,12 @@ ROUTES: tuple[Route, ...] = (
     Route(GET, r"^/tasks/api/(\d+)/$", "read"),
     Route(GET, r"^/tasks/(\d+)/ai/(sessions|transcript)/$", "read"),
     Route(GET, r"^/labs/benchmarks/api/(?<opp>\d+)/$", "read"),
-    Route(GET, r"^/labs/audit-reviews/api/(?<def>\d+)/(world|link-preview|ocs-bots|definitions)/$", "read"),
+    Route(GET, r"^/labs/audit-reviews/api/(?<def>\d+)/(world|link-preview|ocs-bots|definitions|calls)/$", "read"),
     Route(GET, r"^/labs/audit-reviews/api/(?<def>\d+)/files/(\d+)/$", "read"),
     Route(
         POST,
-        r"^/labs/audit-reviews/api/(?<def>\d+)/(decisions|events|files|settings|settings/preview|settings/undo)/$",
+        r"^/labs/audit-reviews/api/(?<def>\d+)/"
+        r"(decisions|events|files|calls|settings|settings/preview|settings/undo)/$",
         "own",
     ),
     Route(GET, r"^/microplans/boundaries/(viewport|countries)/$", "read"),

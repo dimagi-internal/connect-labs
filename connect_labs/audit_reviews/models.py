@@ -12,6 +12,8 @@ STORED, the inputs and the source of truth:
                    set a proposal aside this week.
 - ``TeamEvent``    an action or comment staff recorded on a review.
 - ``Attachment``   a document staff attached to an action (e.g. the record of an escalation).
+- ``CallNote``     staff notes for a call with an LLO, and its points (``CallNoteItem``), each
+                   taken from a review (a comment, an action or a metric's figures).
 
 DERIVED, rebuilt by ``service.recompute`` after every new run or decision, by replaying every
 stored run through the rules (``engine.py``) with the stored decisions:
@@ -245,3 +247,86 @@ class AuditWorld(models.Model):
     class Meta:
         app_label = "audit_reviews"
         db_table = "labs_audit_review_world"
+
+
+class CallNote(models.Model):
+    """Staff notes for one call with an LLO: the points to raise (``CallNoteItem``), who was on it and
+    what was said. Internal to Dimagi; nothing here is sent to the LLO. Any number of calls per LLO.
+
+    Marking a call held records a Share feedback · Call with LLO action on each discussed item's review
+    (a ``TeamEvent``); the note keeps the ids of the events it made."""
+
+    STATUS_PLANNED = "planned"
+    STATUS_HELD = "held"
+    STATUSES = [(STATUS_PLANNED, "Planned"), (STATUS_HELD, "Held")]
+
+    source = models.ForeignKey(AuditSource, on_delete=models.CASCADE, related_name="call_notes")
+    number = models.IntegerField(help_text="Shown to staff: Call 1, 2... per audit workflow.")
+    llo = models.CharField(max_length=300, help_text="The LLO's entity key: llo:<name>.")
+    llo_name = models.CharField(max_length=200, blank=True)
+    call_date = models.DateField(null=True, blank=True)
+    title = models.CharField(max_length=200, blank=True)
+    attendees = models.TextField(blank=True)
+    notes = models.TextField(blank=True, help_text="Free notes, in the timeline's Markdown.")
+    status = models.CharField(max_length=10, choices=STATUSES, default=STATUS_PLANNED)
+    held_at = models.DateTimeField(null=True, blank=True)
+    held_by = models.CharField(max_length=200, blank=True)
+    version = models.IntegerField(default=1, help_text="Bumped on every change: a stale save is refused.")
+    created_by = models.CharField(max_length=200, blank=True)
+    user = models.ForeignKey(USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField()
+    updated_by = models.CharField(max_length=200, blank=True)
+    updated_at = models.DateTimeField()
+
+    class Meta:
+        app_label = "audit_reviews"
+        db_table = "labs_audit_review_call_note"
+        constraints = [models.UniqueConstraint(fields=["source", "number"], name="audit_review_call_note_once")]
+        ordering = ["-call_date", "-number"]
+
+
+class CallNoteItem(models.Model):
+    """One point to raise on a call: a team comment or action, or a metric's figures, from a review.
+
+    ``snapshot`` is a copy taken when the point was added (the comment's text, or the metric's value and
+    band in that week), so the note reads the same after the review moves on."""
+
+    KIND_EVENT = "event"
+    KIND_METRIC = "metric"
+    KIND_POINT = "point"
+    KINDS = [(KIND_EVENT, "Comment or action"), (KIND_METRIC, "Metric"), (KIND_POINT, "Point")]
+    TO_DISCUSS = "to_discuss"
+    DISCUSSED = "discussed"
+    NOT_COVERED = "not_covered"
+    STATUSES = [(TO_DISCUSS, "To discuss"), (DISCUSSED, "Discussed"), (NOT_COVERED, "Not covered")]
+
+    note = models.ForeignKey(CallNote, on_delete=models.CASCADE, related_name="items")
+    item_id = models.CharField(max_length=60, help_text="Made by the page, so a retried add is not doubled.")
+    kind = models.CharField(max_length=10, choices=KINDS)
+    review_number = models.IntegerField(null=True, blank=True)
+    review_key = models.CharField(max_length=320, blank=True)
+    entity = models.CharField(max_length=300, blank=True)
+    entity_name = models.CharField(max_length=300, blank=True)
+    entity_type = models.CharField(max_length=20, blank=True)
+    event_id = models.CharField(max_length=60, blank=True, help_text="The comment or action (kind event).")
+    metric = models.CharField(max_length=120, blank=True, help_text="The metric id (kind metric).")
+    snapshot = models.JSONField(default=dict, blank=True)
+    point = models.TextField(blank=True, help_text="What to raise, in staff's words.")
+    status = models.CharField(max_length=12, choices=STATUSES, default=TO_DISCUSS)
+    outcome = models.TextField(blank=True, help_text="What was said on the call.")
+    position = models.IntegerField(default=0)
+    carried_from = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="carried_to"
+    )
+    recorded_event_id = models.CharField(
+        max_length=60, blank=True, help_text="The Call with LLO action this point was recorded in."
+    )
+    added_by = models.CharField(max_length=200, blank=True)
+    user = models.ForeignKey(USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    added_at = models.DateTimeField()
+
+    class Meta:
+        app_label = "audit_reviews"
+        db_table = "labs_audit_review_call_note_item"
+        constraints = [models.UniqueConstraint(fields=["note", "item_id"], name="audit_review_call_item_once")]
+        ordering = ["position", "id"]
