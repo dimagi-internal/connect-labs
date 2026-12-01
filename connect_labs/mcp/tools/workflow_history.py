@@ -61,6 +61,18 @@ def _cchq_token_for_user(user) -> str | None:
     return cchq_token_or_none(user)
 
 
+def _cchq_token_provider(user):
+    """A provider of the caller's current CommCare HQ token, or None with no HQ login.
+
+    For a fill that runs pipeline after pipeline: each HQ pipeline asks again, so a
+    token that expires during a long Connect download is refreshed rather than refused
+    (visit_cache.current_cchq_token).
+    """
+    if _cchq_token_for_user(user) is None:
+        return None
+    return lambda: _cchq_token_for_user(user)
+
+
 def _parse_date(value: str | None, field: str) -> dt.date | None:
     if not value:
         return None
@@ -524,7 +536,7 @@ def workflow_ensure_visit_cache(
                 hold_minutes=hold_minutes or DEFAULT_HOLD_MINUTES,
                 include_images=include_images,
                 progress=progress,
-                cchq_access_token=_cchq_token_for_user(user),
+                cchq_access_token=_cchq_token_provider(user),
             )
         except VisitCacheError as e:
             raise MCPToolError("NOT_FOUND" if e.code == "no_definition" else "INVALID_SCHEMA", e.message) from e

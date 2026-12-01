@@ -81,4 +81,8 @@ def test_ensure_visit_cache_passes_the_token_or_none(user, wda, monkeypatch, tok
 
     get_tool("workflow_ensure_visit_cache").handler(user=user, definition_id=1, program_id=60)
 
-    assert seen["cchq_access_token"] == (None if isinstance(token, Exception) else token)
+    # A provider (asked per HQ pipeline, so a long fill cannot outlive the token), or None.
+    passed = seen["cchq_access_token"]
+    assert visit_cache.current_cchq_token(passed) == (None if isinstance(token, Exception) else token)
+    if isinstance(token, Exception):
+        assert passed is None, "no HQ login: nothing to ask later"
