@@ -1,0 +1,34 @@
+name: Infra awaiting deploy
+
+# Templates under infra/ are deployed by hand (infra/README.md § Deploy): merging one
+# changes nothing on AWS, and deploy-labs does not touch them. This leaves an open issue
+# per changed stack so a merged-but-undeployed fix has a visible owner instead of a PR
+# that reads as done. Why it exists: tools/infra_awaiting_deploy.py's docstring.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'infra/labs-*.yml'
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: infra-awaiting-deploy
+  cancel-in-progress: false
+
+jobs:
+  flag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Open or update the stack's awaiting-deploy issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 tools/infra_awaiting_deploy.py
+          --repo "${{ github.repository }}"
+          --before "${{ github.event.before }}"
+          --after "${{ github.sha }}"

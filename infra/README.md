@@ -56,6 +56,10 @@ read-only and with no SSO needed:
 python3 tools/infra_drift.py        # exit 1 lists every stack BEHIND and the commits it is missing
 ```
 
+A merge that changes a template also opens an issue, `Deploy <stack>: merged template changes
+are not live on AWS` (`.github/workflows/infra-awaiting-deploy.yml`). Whoever deploys closes it
+once `infra_drift.py` reads `in sync`.
+
 ```bash
 aws cloudformation deploy \
   --region us-east-1 --profile labs \
