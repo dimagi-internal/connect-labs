@@ -7,7 +7,10 @@ import pytest
 
 from connect_labs.audit_reviews import call_import, calls, service
 from connect_labs.audit_reviews.models import CallNoteItem
-from connect_labs.audit_reviews.tests.test_calls import _add, _call, _world, opened  # noqa: F401  (fixture)
+
+# Fixtures: the KC Pulse runs the cases read (autouse) and a source with every proposed review open.
+from connect_labs.audit_reviews.tests.test_calls import _fake_snapshot_reads  # noqa: F401
+from connect_labs.audit_reviews.tests.test_calls import _add, _call, _world, opened  # noqa: F401
 
 pytestmark = pytest.mark.django_db
 
