@@ -263,10 +263,17 @@ def _api(method, body=None, **headers):
 
 
 def test_the_api_lists_calls_and_refuses_unknown_operations(dao, monkeypatch):  # noqa: F811
+    from connect_labs.audit_reviews import call_import
+
     monkeypatch.setattr(service, "world", lambda source, **kw: {"entityInfo": {"llo:A": {"type": "llo", "name": "A"}}})
+    monkeypatch.setattr(call_import, "reader_email", lambda: "reader@example.iam.gserviceaccount.com")
     response = _api("GET", HTTP_X_LABS_SANDBOX_FOR=str(WORKFLOW))
     assert response.status_code == 200
-    assert json.loads(response.content) == {"calls": [], "llos": [{"key": "llo:A", "name": "A"}]}
+    assert json.loads(response.content) == {
+        "calls": [],
+        "llos": [{"key": "llo:A", "name": "A"}],
+        "drive_reader": "reader@example.iam.gserviceaccount.com",
+    }
     assert _api("POST", {"op": "drop_table"}).status_code == 400
 
 

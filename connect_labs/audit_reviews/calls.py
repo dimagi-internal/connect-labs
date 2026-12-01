@@ -25,7 +25,7 @@ from django.db import transaction
 from django.db.models import Max
 from django.utils import timezone as dj_timezone
 
-from connect_labs.audit_reviews import service
+from connect_labs.audit_reviews import call_import, service
 from connect_labs.audit_reviews.models import AuditSource, CallNote, CallNoteItem, TeamEvent
 from connect_labs.audit_reviews.service import Refused, to_ms
 
@@ -81,6 +81,7 @@ def note_info(n: CallNote, items=None) -> dict:
         "title": n.title,
         "attendees": n.attendees,
         "notes": n.notes,
+        "notes_doc_url": n.notes_doc_url,
         "status": n.status,
         "held_at": to_ms(n.held_at),
         "held_by": n.held_by,
@@ -191,6 +192,7 @@ def save_note(source: AuditSource, data: dict, *, user, by: str) -> CallNote:
         "title": lambda v: _text(v, MAX_TITLE, "The title"),
         "attendees": lambda v: _text(v, MAX_ATTENDEES, "Attendees"),
         "notes": lambda v: _text(v, MAX_NOTES, "The notes"),
+        "notes_doc_url": lambda v: call_import.clean_doc_url(v),
     }
     fields = {k: read(data.get(k)) for k, read in readers.items() if k in data}
     with transaction.atomic():

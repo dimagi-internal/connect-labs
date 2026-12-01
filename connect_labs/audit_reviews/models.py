@@ -268,6 +268,11 @@ class CallNote(models.Model):
     title = models.CharField(max_length=200, blank=True)
     attendees = models.TextField(blank=True)
     notes = models.TextField(blank=True, help_text="Free notes, in the timeline's Markdown.")
+    notes_doc_url = models.CharField(
+        max_length=500,
+        blank=True,
+        help_text="The call's Gemini notes (a Google Doc). Only the link is kept: imports read it and keep nothing.",
+    )
     status = models.CharField(max_length=10, choices=STATUSES, default=STATUS_PLANNED)
     held_at = models.DateTimeField(null=True, blank=True)
     held_by = models.CharField(max_length=200, blank=True)
