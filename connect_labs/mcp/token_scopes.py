@@ -246,6 +246,8 @@ NO_USERVISIT_DATA_TOOLS: frozenset[str] = frozenset(
         "indicators_compare_criteria",
         # The cost-effectiveness explorer: arithmetic on vendored public models, nothing visit-specific.
         "cea_model_run",
+        # The CEA investigation tracker: a vendored registry and the same model arithmetic, nothing visit-specific.
+        "cea_investigations",
         # Microplans. A plan handed off from WA Revisit carries per-ward
         # figures computed from visits (children per building) -- aggregates,
         # not visits, which is on the allowed side of the line.

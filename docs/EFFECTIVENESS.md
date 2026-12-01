@@ -264,6 +264,8 @@ Cost data and Donor reports are Pulse pages under Network. Malaria PMC was retir
 An agent computes what the page shows, from the same code, and gets the page's link back:
 
 - `cea_model_run`: a model at inputs you set, with the sensitivity (inputs switched on, grouped), scenarios, places.
+- `cea_investigations`: the investigation tracker (below), with each Labs model's range worked out now and linked
+  models' published figures, read-only.
 - `cea_scenarios`, `cea_scenario_save`: save, list and open scenarios (above).
 - `cea_market_size` with `model` takes the scenario's options too: `grain`, `target` (returns the `plan`), `min_place`, `max_countries`, `trust`, `dials`, `place_risk`.
 - `cea_opportunities`: any selection of delivered opportunities with its roll-up (full tokens only).
@@ -271,6 +273,23 @@ An agent computes what the page shows, from the same code, and gets the page's l
 - `cea_market_size`: Market size. With `model` it is the page's answer (the model's own price, run at each country's
   figures, with the part that clears the bar); without it, a unit cost you set.
 - `indicators_*`: the baseline's own tools (list, select, methodology, admin_levels, compare_criteria, research).
+
+## The investigation tracker and linked models
+
+`/labs/cea/investigations/` lists every intervention the CEA team is investigating, in tiers: above the bar (Dimagi's
+models, which Labs computes), pipeline, exploratory, linked external models, and not modelling for now. It renders
+`effectiveness/data/investigations.json` (loader `effectiveness/investigations.py`); edit that file to change it,
+citing the team note each entry rests on. A Labs model's range is never typed there: it is the model at its current
+inputs and the low and high across the spec's own scenarios, worked out on every request.
+
+A **linked** model is another organisation's published model we use instead of building our own (chlorine, PMC, SMC,
+SQ-LNS). Labs holds its link, how the link was checked, and the publisher's own figure quoted with its units. It has
+no formulas, so it cannot be run (`investigations.refuse_run`; the Models page and its API say why), and wherever it
+shows it carries the label "GiveWell's model, linked; Labs does not compute it". The Models page lists the linked
+models that have a published figure under the explorer.
+
+The page is **public**, like the marketplace's calls for partners: the view has no login requirement. Owners and
+internal notes (funder and deal context) show to signed-in people only.
 
 ## Applying the models to delivered opportunities
 

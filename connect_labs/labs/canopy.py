@@ -103,6 +103,7 @@ SCOPE_TOOLS: dict[str, frozenset[str]] = {
             "indicators_research",
             "indicators_compare_criteria",
             "cea_model_run",
+            "cea_investigations",
         }
     ),
     # A person's own and shared saved scenarios and scenario groups, and the comparison of a group's scenarios

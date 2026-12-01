@@ -1,0 +1,366 @@
+{
+  "_doc": "The CEA investigation tracker: one entry per intervention the team is investigating. Written from the CEA team's meeting notes only (Connect CEAs Hub, Internal Meetings tab and its Jon/Beth/Neal sub-tab); `source_note` cites the note each entry rests on. An external link is listed only when it was opened and confirmed to be the right page (`external.checked`); a published figure only when that page or the notes state it, quoted verbatim in `published.quote`. A Labs model's range is never typed here: it is worked out live from the model's own scenarios (effectiveness/investigations.py). `owner` and `internal_note` are shown to signed-in people only; the public page drops them. Edit this file to change the tracker; there is no database table.",
+  "updated": "2026-12-01",
+  "tiers": [
+    {
+      "key": "above_bar",
+      "label": "Above the bar: Dimagi models",
+      "blurb": "Dimagi's own cost-effectiveness models. Labs runs each model's own formulas, so the range shown is worked out live."
+    },
+    {
+      "key": "pipeline",
+      "label": "Pipeline",
+      "blurb": "Dimagi models being built, or held outside Labs."
+    },
+    {
+      "key": "exploratory",
+      "label": "Exploratory",
+      "blurb": "Interventions we are thinking through. No model yet."
+    },
+    {
+      "key": "linked",
+      "label": "Linked external models",
+      "blurb": "We use another organisation's published model rather than build our own. Labs shows their published figure and does not compute it."
+    },
+    {
+      "key": "not_modelling",
+      "label": "Not modelling for now",
+      "blurb": "Programmes we decided not to seek cost-effectiveness models for at present."
+    }
+  ],
+  "entries": [
+    {
+      "key": "chc",
+      "intervention": "Child Health Campaign (CHC)",
+      "description": "Door-to-door campaigns giving children ORS and zinc, vitamin A and deworming, two rounds a year.",
+      "tier": "above_bar",
+      "dimagi_status": "Done; small edits to the live model under way.",
+      "owner": "Shayoni",
+      "labs_model": "chc",
+      "external": {
+        "url": "https://www.givewell.org/research/grants/clinton-health-access-initiative-oral-rehydration-solution-zinc-bauchi-nigeria-september-2023",
+        "title": "Clinton Health Access Initiative: Oral Rehydration Solution and Zinc Distribution in Bauchi, Nigeria (September 2023)",
+        "publisher": "GiveWell",
+        "relation": "The GiveWell grant page whose ORS and zinc model the CHC model follows (the model's own sources cite it).",
+        "checked": {
+          "on": "2026-12-01",
+          "how": "The live page returns a bot check to an automated client; read the archive.org snapshot of 20 Nov 2026 of the same URL. Title and content match."
+        }
+      },
+      "published": {
+        "text": "About 17x cash transfers (ORS and zinc in Bauchi, Nigeria)",
+        "best": 17,
+        "units": "times as cost-effective as cash transfers, in GiveWell's units at the time (2023)",
+        "quote": "We estimate that this grant is approximately 17 times as cost-effective as cash transfers, which is above our current funding bar of 10 times as cost-effective as cash.",
+        "citation": "GiveWell grant page, published January 2024"
+      },
+      "source_note": {
+        "date": "2026-11-11",
+        "text": "Shayoni is leading a bunch of small edits to MBW, CHC, and KC and will update live/public models soon."
+      }
+    },
+    {
+      "key": "mbw",
+      "intervention": "Mother Baby Wellness (MBW)",
+      "description": "Breastfeeding and newborn-care coaching for mothers, priced per mother and baby pair.",
+      "tier": "above_bar",
+      "dimagi_status": "Done; its external validity and later-children assumptions are under review.",
+      "owner": "Shayoni",
+      "labs_model": "mbw",
+      "external": {
+        "url": "https://www.givewell.org/research/grants/dimagi-mother-baby-wellness-coaching-comm-care-connect-ccc-mbw-program-design-november-2024",
+        "title": "Dimagi: Mother-Baby Wellness Coaching CommCare Connect (CCC-MBW) Program Design (November 2024)",
+        "publisher": "GiveWell",
+        "relation": "GiveWell's grant page for Dimagi's MBW programme design, whose model the MBW model follows (the model's own sources cite it).",
+        "checked": {
+          "on": "2026-12-01",
+          "how": "The live page returns a bot check to an automated client; read the archive.org snapshot of 11 May 2026 of the same URL. Title and content match."
+        }
+      },
+      "published": {
+        "text": "Around 13x GiveWell's benchmark for the grant's optionality value (GiveWell: highly uncertain)",
+        "best": 13,
+        "units": "times as cost-effective as GiveWell's funding benchmark",
+        "quote": "Our rough best guess is that this \"optionality value\" is around 13 times as cost-effective as GiveWell's funding benchmark, though this is based on highly uncertain assumptions.",
+        "citation": "GiveWell grant page, published March 2025"
+      },
+      "source_note": {
+        "date": "2026-11-30",
+        "text": "We did a deep dive into the MBW CEA with the hypothesis that some of the assumptions may have been overoptimistic."
+      },
+      "internal_note": "30 Nov deep dive: Dimagi validity factor and per-country later children (Richmond's rule) agreed in principle."
+    },
+    {
+      "key": "kc",
+      "intervention": "Kangaroo Care (KC)",
+      "description": "Kangaroo mother care support for small and vulnerable newborns, priced per small baby.",
+      "tier": "above_bar",
+      "dimagi_status": "Done; small edits to the live model under way.",
+      "owner": "Shayoni",
+      "labs_model": "kc",
+      "external": {
+        "url": "https://www.givewell.org/research/grants/ansh-kangaroo-care-scaling-grant-rajasthan-india-december-2024",
+        "title": "Ansh: Kangaroo Care Scaling Grant, Rajasthan, India (December 2024)",
+        "publisher": "GiveWell",
+        "relation": "GiveWell's grant page for Ansh's kangaroo care programme, whose model the KC model follows (the model's own sources cite it).",
+        "checked": {
+          "on": "2026-12-01",
+          "how": "The live page returns a bot check to an automated client; read the archive.org snapshot of 13 Aug 2026 of the same URL. Title and content match."
+        }
+      },
+      "published": {
+        "text": "Around 13x GiveWell's benchmark (Ansh, Rajasthan)",
+        "best": 13,
+        "units": "times as cost-effective as GiveWell's benchmark",
+        "quote": "We estimate that this program is around 13 times as cost-effective as GiveWell's benchmark, primarily due to reductions in neonatal mortality.",
+        "citation": "GiveWell grant page, published March 2025"
+      },
+      "source_note": {
+        "date": "2026-11-11",
+        "text": "Shayoni is leading a bunch of small edits to MBW, CHC, and KC and will update live/public models soon."
+      }
+    },
+    {
+      "key": "rutf",
+      "intervention": "RUTF (treating acute malnutrition)",
+      "description": "Ready-to-use therapeutic food for children with acute malnutrition.",
+      "tier": "pipeline",
+      "dimagi_status": "In progress; moves into Labs when its spec lands.",
+      "owner": "Matt Lee",
+      "labs_model": null,
+      "external": null,
+      "published": null,
+      "source_note": {
+        "date": "2026-11-11",
+        "text": "RUTF: Matt targeting delivery by 10th November ... We will prioritize getting RUTF model done quickly (Matt just sent one)"
+      },
+      "internal_note": "A first model has been sent; behind its 10 Nov target."
+    },
+    {
+      "key": "malaria_rdt",
+      "intervention": "Malaria rapid diagnostic tests (RDT)",
+      "description": "Community testing for malaria with rapid diagnostic tests.",
+      "tier": "pipeline",
+      "dimagi_status": "A Dimagi model held outside Labs; not yet shown here.",
+      "owner": null,
+      "labs_model": null,
+      "external": null,
+      "published": null,
+      "source_note": {
+        "date": "2026-11",
+        "text": "GiveWell: Malaria RDT, 5 Submitted ... CEA it depends on: Malaria RDT model (submitted) (Jon/Beth/Neal tab)"
+      },
+      "internal_note": "Submitted to GiveWell with Dimagi's Malaria RDT proposal."
+    },
+    {
+      "key": "lead",
+      "intervention": "Lead exposure: Safe Schools and eyeliners",
+      "description": "Reducing children's lead exposure, starting with Safe Schools and lead in eyeliners.",
+      "tier": "exploratory",
+      "dimagi_status": "Thinking through how to approach cost-effectiveness for the lead ideas, Safe Schools and eyeliners first. An eyeliner model with a sensitivity analysis exists outside Labs.",
+      "owner": "Richmond",
+      "labs_model": null,
+      "external": null,
+      "published": null,
+      "source_note": {
+        "date": "2026-11-11",
+        "text": "Ask Richmond to think through how we can approach CE for our various lead exposure ideas, with priority on Safe Schools and eye liners."
+      }
+    },
+    {
+      "key": "family_planning",
+      "intervention": "Family planning",
+      "description": "Community-based family planning, including postpartum family planning alongside KC and MBW.",
+      "tier": "exploratory",
+      "dimagi_status": "No model yet.",
+      "owner": null,
+      "labs_model": null,
+      "external": null,
+      "published": null,
+      "source_note": {
+        "date": "2026-11",
+        "text": "Prysm: Community-Based FP ... Family planning (no model yet) (Jon/Beth/Neal tab)"
+      },
+      "internal_note": "Needed for the Prysm family planning opportunities."
+    },
+    {
+      "key": "chlorine",
+      "intervention": "Chlorine (water treatment)",
+      "description": "Chlorinating drinking water, for example dispensers at water points or in-line chlorination.",
+      "tier": "linked",
+      "dimagi_status": "Not building our own: use GiveWell's.",
+      "owner": "Richmond (could lead)",
+      "labs_model": null,
+      "external": {
+        "url": "https://www.givewell.org/international/technical/programs/water-quality-interventions",
+        "title": "Water Quality Interventions",
+        "publisher": "GiveWell",
+        "relation": "GiveWell's intervention report on water quality interventions, including chlorine dispensers and in-line chlorination.",
+        "checked": {
+          "on": "2026-12-01",
+          "how": "Opened the live page (HTTP 200, title \"Water Quality Interventions | GiveWell\", published April 2022)."
+        }
+      },
+      "published": null,
+      "published_note": "The report states no overall multiple of GiveWell's benchmark; GiveWell's figure per programme is still to add.",
+      "source_note": {
+        "date": "2026-11-11",
+        "text": "Chlorine -- don't make our own. Get what GW has. First see what they've published"
+      }
+    },
+    {
+      "key": "sq_lns",
+      "intervention": "SQ-LNS (small-quantity lipid-based nutrient supplements)",
+      "description": "Daily nutrient supplements for young children to prevent malnutrition.",
+      "tier": "linked",
+      "dimagi_status": "Not started. Likely the same as chlorine: use GiveWell's rather than build our own.",
+      "owner": null,
+      "labs_model": null,
+      "external": null,
+      "published": null,
+      "source_note": {
+        "date": "2026-11-11",
+        "text": "SQ: planned after RUTF, not started ... SQ -- same as chlorine?"
+      }
+    },
+    {
+      "key": "pmc",
+      "intervention": "Perennial malaria chemoprevention (PMC)",
+      "description": "Preventive antimalarial doses for infants through routine visits, where malaria transmits all year.",
+      "tier": "linked",
+      "dimagi_status": "Not building our own: use GiveWell's.",
+      "owner": null,
+      "labs_model": null,
+      "external": {
+        "url": "https://www.givewell.org/research/grants/PATH-perennial-malaria-chemoprevention-pilot-democratic-republic-of-congo-november-2022",
+        "title": "PATH: Perennial Malaria Chemoprevention Pilot in the Democratic Republic of the Congo (November 2022)",
+        "publisher": "GiveWell",
+        "relation": "GiveWell's grant page and cost-effectiveness estimate for a PMC pilot in the DRC.",
+        "checked": {
+          "on": "2026-12-01",
+          "how": "The live page returns a bot check to an automated client; read the archive.org snapshot of 10 Mar 2026 of the same URL. Title and content match."
+        }
+      },
+      "published": {
+        "text": "About 24x cash transfers (best guess); 8x to 43x across GiveWell's 25th to 75th percentile on children reached",
+        "best": 24,
+        "low": 8,
+        "high": 43,
+        "units": "times as cost-effective as cash transfers, in GiveWell's units at the time (2022)",
+        "quote": "Our best guess is that this grant is ~24 times as cost-effective as cash transfers to GiveDirectly ... Our 25th-75th percentile on number reached is 200,000 to 1,800,000, which implies a range in cost-effectiveness of 8x-43x.",
+        "citation": "GiveWell grant page, published September 2023"
+      },
+      "source_note": {
+        "date": "2026-11-11",
+        "text": "PMC - don't make our own. Get what GW has."
+      },
+      "internal_note": "Dimagi's GiveWell PMC proposal carries its own submitted model."
+    },
+    {
+      "key": "smc",
+      "intervention": "Seasonal malaria chemoprevention (SMC)",
+      "description": "Preventive antimalarial drugs for young children during the high-transmission season.",
+      "tier": "linked",
+      "dimagi_status": "Not building our own: link GiveWell's.",
+      "owner": null,
+      "labs_model": null,
+      "external": {
+        "url": "https://www.givewell.org/international/technical/programs/seasonal-malaria-chemoprevention",
+        "title": "Seasonal Malaria Chemoprevention",
+        "publisher": "GiveWell",
+        "relation": "GiveWell's intervention report on SMC, with its cost-effectiveness estimates.",
+        "checked": {
+          "on": "2026-12-01",
+          "how": "Opened the live page (HTTP 200, title \"Seasonal Malaria Chemoprevention | GiveWell\", published January 2024)."
+        }
+      },
+      "published": {
+        "text": "10x to 28x GiveWell's benchmark, varying by location (as of December 2023)",
+        "low": 10,
+        "high": 28,
+        "units": "times as effective as GiveWell's benchmark",
+        "quote": "As of December 2023, we estimate that it costs approximately $2,000 to $7,000 (varying by location) to avert a death through SMC in areas where GiveWell supports SMC programs. This equates to being 10 to 28 times as effective as GiveWell's benchmark for comparing different programs.",
+        "citation": "GiveWell intervention report, published January 2024"
+      },
+      "source_note": {
+        "date": "2026-11-06",
+        "text": "malaria (PMC/SMC) links to the GiveWell CEA for now."
+      }
+    },
+    {
+      "key": "povgrad",
+      "intervention": "Poverty graduation",
+      "description": "Poverty graduation (livelihoods): measured in income per dollar, not lives saved.",
+      "tier": "not_modelling",
+      "dimagi_status": "Not seeking a model for now.",
+      "owner": null,
+      "labs_model": null,
+      "external": null,
+      "published": null,
+      "source_note": {
+        "date": "2026-11-11",
+        "text": "Programs we will not seek models for now: PovGrad"
+      }
+    },
+    {
+      "key": "readers",
+      "intervention": "Readers",
+      "description": "Listed as \"Readers\" in the notes; no further detail recorded.",
+      "tier": "not_modelling",
+      "dimagi_status": "Not seeking a model for now.",
+      "owner": null,
+      "labs_model": null,
+      "external": null,
+      "published": null,
+      "source_note": {
+        "date": "2026-11-11",
+        "text": "Programs we will not seek models for now: Readers"
+      }
+    },
+    {
+      "key": "vaccine",
+      "intervention": "Vaccines",
+      "description": "Vaccination programmes.",
+      "tier": "not_modelling",
+      "dimagi_status": "Not seeking a model for now.",
+      "owner": null,
+      "labs_model": null,
+      "external": null,
+      "published": null,
+      "source_note": {
+        "date": "2026-11-11",
+        "text": "Programs we will not seek models for now: Vaccine"
+      }
+    },
+    {
+      "key": "ecd",
+      "intervention": "Early childhood development (ECD)",
+      "description": "Early childhood development programmes.",
+      "tier": "not_modelling",
+      "dimagi_status": "Not seeking a model for now.",
+      "owner": null,
+      "labs_model": null,
+      "external": null,
+      "published": null,
+      "source_note": {
+        "date": "2026-11-11",
+        "text": "Programs we will not seek models for now: ECD"
+      }
+    },
+    {
+      "key": "mental_health",
+      "intervention": "Mental health",
+      "description": "Mental health programmes.",
+      "tier": "not_modelling",
+      "dimagi_status": "Not seeking a model for now.",
+      "owner": null,
+      "labs_model": null,
+      "external": null,
+      "published": null,
+      "source_note": {
+        "date": "2026-11-11",
+        "text": "Programs we will not seek models for now: Mental health"
+      }
+    }
+  ]
+}

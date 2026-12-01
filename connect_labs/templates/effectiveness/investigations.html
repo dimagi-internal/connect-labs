@@ -1,0 +1,88 @@
+{% extends 'base.html' %}
+{% block title %}CEA investigation tracker · Connect Labs{% endblock %}
+
+{% block css %}
+{{ block.super }}
+<style>
+  .cit { --card:#fff; --muted:#5b6170; --good:#15803d; max-width:1280px; margin:0 auto; padding:16px; color:#1f2433; }
+  .cit h1 { font-size:24px; margin:4px 0; }
+  .cit .lede { color:var(--muted); margin:0 0 16px; max-width:760px; }
+  .cit .card { background:var(--card); border-radius:10px; box-shadow:0 1px 2px rgba(0,0,0,.05); padding:16px; margin-bottom:16px; }
+  .cit h2 { font-size:17px; margin:0 0 4px; }
+  .cit .blurb { font-size:13px; color:var(--muted); margin:0 0 10px; }
+  .cit table { width:100%; border-collapse:collapse; font-size:13px; }
+  .cit th { text-align:left; font-weight:600; color:var(--muted); border-bottom:1px solid #e5e7eb; padding:6px 8px; }
+  .cit td { vertical-align:top; border-bottom:1px solid #f1f2f4; padding:8px; }
+  .cit .scroll { overflow-x:auto; }
+  .cit .pill { display:inline-block; font-size:12px; padding:2px 8px; border-radius:999px; background:#f3f4f6; color:var(--muted); margin-top:4px; }
+  .cit .pill.ok { background:#dcfce7; color:var(--good); }
+  .cit .num { font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .cit .foot { font-size:12px; color:var(--muted); }
+  .cit a { color:#3730a3; }
+</style>
+{% endblock %}
+
+{% block content %}
+{% if signed_in %}{% include "effectiveness/tabs.html" with active="investigations" %}{% endif %}
+<div class="cit" data-testid="cea-investigations">
+  <h1>CEA investigation tracker</h1>
+  <p class="lede">The interventions Dimagi is investigating for Connect, and how far each cost-effectiveness analysis has got.
+    Multiples are of GiveWell's benchmark (its funding bar is {{ data.bar|floatformat:0 }}x) unless a row says otherwise.
+    Updated {{ data.updated }}.</p>
+
+  {% for t in data.tiers %}
+  <section class="card" data-testid="tier-{{ t.key }}">
+    <h2>{{ t.label }}</h2>
+    <p class="blurb">{{ t.blurb }}</p>
+    {% if t.entries %}
+    <div class="scroll"><table>
+      <thead><tr>
+        <th>Intervention</th><th>Dimagi status</th>{% if signed_in %}<th>Owner</th>{% endif %}<th>Cost-effectiveness</th><th>External model</th>
+      </tr></thead>
+      <tbody>
+      {% for e in t.entries %}
+        <tr data-testid="inv-{{ e.key }}">
+          <td><b>{{ e.intervention }}</b><br><span class="foot">{{ e.description }}</span>
+            {% if e.linked_label %}<br><span class="pill">{{ e.linked_label }}</span>{% endif %}</td>
+          <td>{{ e.dimagi_status }}<br>{% if signed_in and e.internal_note %}<br><span class="foot">Internal: {{ e.internal_note }}</span>{% endif %}<br><span class="foot">From the CEA team's notes of {{ e.source_note.date }}.</span></td>
+          {% if signed_in %}<td>{{ e.owner|default:"–" }}</td>{% endif %}
+          <td>
+            {% if e.range %}
+              <span class="num"><b>{{ e.range.base|floatformat:1 }}x</b> base, {{ e.range.low|floatformat:1 }}x to {{ e.range.high|floatformat:1 }}x</span>
+              <br><span class="pill ok">Computed live by Labs</span>
+              <br><span class="foot">Range across the model's current inputs and its {{ e.range.scenarios }} own scenarios (connect-cea-models {{ e.range.source_commit }}).</span>
+              {% if signed_in %}<br><a href="{% url 'cea:models' %}?model={{ e.labs_model }}">Open in CEA models</a> · <a href="{% url 'cea:market' %}">Market size</a>
+              {% else %}<br><span class="foot"><a href="{% url 'cea:models' %}?model={{ e.labs_model }}">Open the model in Labs</a> (sign-in needed)</span>{% endif %}
+            {% elif e.published %}
+              {{ e.published.text }}<br><span class="foot">Units: {{ e.published.units }}. {{ e.published.citation }}.</span>
+            {% elif e.published_note %}
+              <span class="foot">{{ e.published_note }}</span>
+            {% else %}
+              <span class="foot">No figure yet.</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if e.external %}
+              <a href="{{ e.external.url }}" target="_blank" rel="noopener">{{ e.external.title }}</a>
+              <br><span class="foot">{{ e.external.publisher }}. {{ e.external.relation }}</span>
+              {% if e.range and e.published %}<br><span class="foot">Their figure: {{ e.published.text }} ({{ e.published.units }}).</span>{% endif %}
+            {% elif t.key == "linked" %}
+              <span class="foot">Link to add.</span>
+            {% else %}
+              <span class="foot">–</span>
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% else %}
+    <p class="foot">Nothing in this tier yet.</p>
+    {% endif %}
+  </section>
+  {% endfor %}
+
+  <p class="foot">{{ data.range_basis }} A linked model's figure is the publisher's own, quoted from its page in its own units; Labs does not compute it.
+    GiveWell's pages state some figures as multiples of cash transfers and others as multiples of its benchmark; each figure here keeps the unit its page used, so read the unit before comparing it with Labs' multiples.</p>
+</div>
+{% endblock %}

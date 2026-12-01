@@ -10,6 +10,8 @@ One explorer, tabs on every page (``templates/effectiveness/tabs.html``):
 * ``market/``: what it would cost to reach everyone in chosen places, and where the models say it is worth it
   (``scenarios.market``).
 * ``scenarios/``: save, list and delete scenarios (``effectiveness.saved``); ``?scenario=<id>`` opens one on a page.
+* ``investigations/``: the investigation tracker, every intervention in tiers with its range
+  (``effectiveness.investigations``). Public: readable without signing in.
 * ``workspace/``: the same scenario on a map, a preview of one layout for every page (``effectiveness.scenario``).
 
 The old addresses of these pages redirect here (see ``pulse/urls.py`` and ``labs/indicators/urls.py``).
@@ -34,6 +36,7 @@ urlpatterns = [
     path("market/plan.csv", views.MarketPlanCsvView.as_view(), name="market_plan_csv"),
     path("workspace/", views.WorkspaceView.as_view(), name="workspace"),
     path("workspace/shapes/", views.WorkspaceShapesView.as_view(), name="workspace_shapes"),
+    path("investigations/", views.InvestigationsView.as_view(), name="investigations"),
     path("groups/", views.GroupListView.as_view(), name="groups"),
     path("groups/<int:pk>/", views.GroupView.as_view(), name="group"),
     path("groups/<int:pk>/baseline/", views.GroupBaselineView.as_view(), name="group_baseline"),

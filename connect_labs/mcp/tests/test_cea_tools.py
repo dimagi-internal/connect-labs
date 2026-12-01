@@ -485,3 +485,22 @@ class TestScenarioGroupTools:
         theirs = cea.cea_scenario_group_save(bob, name="theirs")
         with pytest.raises(MCPToolError):
             cea.cea_scenario_save(ann, name="x", models=["kc"], group=theirs["id"])
+
+
+def test_cea_investigations_returns_the_tracker_with_live_ranges_and_read_only_linked_figures():
+    from connect_labs.effectiveness import investigations
+
+    got = cea.cea_investigations(None)
+    assert [t["key"] for t in got["tiers"]] == ["above_bar", "pipeline", "exploratory", "linked", "not_modelling"]
+    above = {e["labs_model"]: e for e in got["tiers"][0]["entries"]}
+    assert above["chc"]["range"]["base"] == pytest.approx(explore.run("chc")["headline"]["multiple"])
+    assert got["linked_figures"]["smc"]["label"] == investigations.LINKED_LABEL.format(publisher="GiveWell")
+    assert got["page_path"] == "/labs/cea/investigations/"
+    linked = cea.cea_investigations(None, tier="linked")
+    assert [t["key"] for t in linked["tiers"]] == ["linked"]
+    assert all(e["range"] is None for e in linked["tiers"][0]["entries"])
+
+
+def test_cea_investigations_is_in_the_targeting_read_scope_and_open_to_a_restricted_caller():
+    assert "cea_investigations" in canopy.SCOPE_TOOLS["targeting:read"]
+    assert "cea_investigations" in token_scopes.NO_USERVISIT_DATA_TOOLS
