@@ -62,9 +62,27 @@ def test_a_feature_without_a_code_or_name_is_skipped_not_invented():
     assert len([r for r in rows if r.admin_level == 3]) == 1
 
 
-def test_a_zip_missing_a_level_is_refused():
-    with pytest.raises(CommandError, match="ner_admin3.geojson"):
-        cmd.build_rows(_zip(admin1=[], admin2=[]), "NER", "u", "d")
+def test_a_set_that_stops_at_level_two_loads_its_two_levels():
+    """Somalia's COD-AB has regions and districts and no level 3."""
+    two = _zip(
+        admin1=[_feature(adm1_pcode="NE005", adm1_name="Maradi")],
+        admin2=[_feature(adm2_pcode="NE00501", adm2_name="Aguie", adm1_pcode="NE005", adm1_name="Maradi")],
+    )
+    rows = cmd.build_rows(two, "NER", "u", "d")
+    assert [(r.admin_level, r.boundary_id, r.parent_boundary_id) for r in rows] == [
+        (1, "hdx-NE005", ""),
+        (2, "hdx-NE00501", "hdx-NE005"),
+    ]
+
+
+def test_a_zip_without_level_one_is_refused():
+    with pytest.raises(CommandError, match="ner_admin1.geojson"):
+        cmd.build_rows(_zip(admin2=[], admin3=[]), "NER", "u", "d")
+
+
+def test_a_deeper_level_after_a_missing_one_is_refused():
+    with pytest.raises(CommandError, match="ner_admin2.geojson"):
+        cmd.build_rows(_zip(admin1=[], admin3=[]), "NER", "u", "d")
 
 
 def test_only_hdx_hosted_geojson_zip_is_followed():
@@ -138,3 +156,7 @@ def test_niger_prefers_the_cod_ab_set_and_other_countries_keep_the_default_order
     resolver = BoundaryResolver(sources=[])
     assert resolver._order_for("NER")[0] == "hdx"
     assert resolver._order_for("NGA")[0] == "labs"
+
+
+def test_somalia_prefers_the_cod_ab_set():
+    assert BoundaryResolver(sources=[])._order_for("SOM")[0] == "hdx"
