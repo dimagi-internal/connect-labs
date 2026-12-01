@@ -584,6 +584,11 @@ class TestDeclaredSchemaMatchesThePayload:
         props = yaml.safe_load((Path(snap.__file__).parent / "registry" / "kmc" / "properties.yml").read_text())
         if (SNAPSHOT_INPUTS.get("case_index") or {}).get("case_states") and case_states.catalog(props):
             payload["caseStateCatalog"] = case_states.catalog(props)
+        # And the worker data-quality flags, which it adds when the builder spec names
+        # a `dq_flags` pipeline (a workflow's own spec, as KC Pulse's does).
+        from connect_labs.semantic import dq_flags
+
+        payload["dqFlags"] = dq_flags.compute([], as_of="2026-11-29")
         return set(payload)
 
     def _declared_keys(self) -> set[str]:

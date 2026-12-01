@@ -215,6 +215,9 @@ def slice_for_opportunity(
             # opportunity's cases are in them, so none reaches a slice. On one
             # opportunity byFLW is already that person's exact figure.
             "byWorker": [],
+            # People flagged across ALL their opportunities: another opportunity's
+            # visits are in every figure, so none reaches a slice.
+            "dqFlags": {},
             "monthly": top["monthly"],
             "monthlyByScope": top["monthlyByScope"],
             "series": series,
@@ -246,6 +249,7 @@ _REPLACED = frozenset(
         "byLLO",
         "byFLW",
         "byWorker",
+        "dqFlags",
         "monthly",
         "monthlyByScope",
         "series",

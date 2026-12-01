@@ -332,6 +332,15 @@ def semantic_snapshot(
         # What each case state means and how to present it, as published: a saved run
         # keeps the definitions its case index was computed with.
         payload["caseStateCatalog"] = catalog
+    dq_spec = spec.get("dq_flags")
+    if dq_spec and as_of_date:
+        # Worker data-quality flags (semantic/dq_flags.py): a share of PEOPLE over a
+        # rolling window, which no registry measure can express. Computed from the
+        # visit-level pipeline the spec names, as of the same date as every figure.
+        from connect_labs.semantic import dq_flags
+
+        dq_rows = ((pipelines or {}).get(dq_spec.get("pipeline")) or {}).get("rows") or []
+        payload["dqFlags"] = dq_flags.compute(dq_rows, as_of=as_of_date, llo_map=llo_map, spec=dq_spec)
     if not embed and context.get("memo") is not None:
         # The cases this run was graded from, for the caller that hands it down to
         # the opportunity reports while they are in memory (history_rebuild, which

@@ -696,6 +696,15 @@ SNAPSHOT_SCHEMA = {
             "the builder spec's `scopes` include `worker`; people on one opportunity are left "
             "out because their byFLW row is already exact"
         ),
+        "state.snapshot.dqFlags": (
+            "Worker data-quality flags (semantic/dq_flags.py), present when the builder spec "
+            "has `dq_flags: {pipeline: <visit-level alias>, ...}`: {asOf, window, config, "
+            "domains, programme, byLLO, byOpp, byWorker}. Each worker: username, opps, the "
+            "eight flags as {state: tripped|passed|not_assessed, value, n, threshold}, "
+            "assessed, tripped, band (red|yellow|green|insufficient) and the domains tripped. "
+            "Each roll-up: workers, scored, notScored, red, yellow, green, pctRed and per-flag "
+            "{tripped, assessed}. Computed per PERSON across every opportunity in the window"
+        ),
         "state.snapshot.cohortEdges": (
             "The cut-points behind `byFLW[].caseloadBand`, as {caseload: [lo, hi]} — quantiles "
             "over the whole worker population, computed once here so no two readers band "
