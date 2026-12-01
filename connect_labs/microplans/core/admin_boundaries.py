@@ -86,8 +86,13 @@ _OVERTURE_TO_LEVEL = {v: k for k, v in _LEVEL_TO_OVERTURE.items()}
 DEFAULT_SOURCE_ORDER: tuple[str, ...] = ("labs", "geopode", "grid3", "geoboundaries", "overture")
 #: Countries where one source is the better whole set than the blended view. Niger: OCHA's COD-AB has the 8 regions,
 #: 67 departments and 266 communes; geoBoundaries' region layer merges Tahoua with Agadez and Zinder with Diffa, and
-#: blending the two would count a place twice. Settings (MICROPLANS_BOUNDARY_SOURCE_ORDER) still override.
-DEFAULT_COUNTRY_SOURCE_ORDER: dict[str, tuple[str, ...]] = {"NER": ("hdx", "geoboundaries", "overture")}
+#: blending the two would count a place twice. Somalia: COD-AB's 18 regions and 91 districts with English names and
+#: place codes, where labs had no district layer and Overture's repeats every coastal district (land and sea outlines)
+#: under Somali-Arabic names. Settings (MICROPLANS_BOUNDARY_SOURCE_ORDER) still override.
+DEFAULT_COUNTRY_SOURCE_ORDER: dict[str, tuple[str, ...]] = {
+    "NER": ("hdx", "geoboundaries", "overture"),
+    "SOM": ("hdx", "geoboundaries", "overture"),
+}
 
 # Friendly labels for the UI source picker. New sources just add an entry.
 #

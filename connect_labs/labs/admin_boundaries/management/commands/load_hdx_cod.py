@@ -7,7 +7,8 @@ resource URL is written down here), upserts levels 1 to 3 as ``source="hdx"`` ro
 and leaves every other source's rows alone (indicator values point at them).
 
 Niger is the first: ``load_hdx_cod NER cod-ab-ner`` gives 8 regions, 67 departments and 266 communes, where the
-geoBoundaries layer labs held merged Tahoua with Agadez and Zinder with Diffa (6 regions).
+geoBoundaries layer labs held merged Tahoua with Agadez and Zinder with Diffa (6 regions). Somalia's
+(``load_hdx_cod SOM cod-ab-som``) has 18 regions and 91 districts and no level 3.
 
 Usage:
     python manage.py load_hdx_cod NER cod-ab-ner
@@ -50,14 +51,25 @@ def _multi(geometry: dict) -> MultiPolygon | None:
 
 
 def build_rows(zip_bytes: bytes, iso3: str, source_url: str, dataset: str) -> list[AdminBoundary]:
-    """``AdminBoundary`` rows (unsaved) for levels 1 to 3 of a COD-AB zip."""
+    """``AdminBoundary`` rows (unsaved) for levels 1 to 3 of a COD-AB zip.
+
+    A country's set stops at its own deepest level (Somalia's has regions and
+    districts, no level 3), so the levels loaded are 1 and then each next one the
+    zip has, until the first it lacks. Level 1 is required, and a deeper level
+    after a missing one is refused: its parents would point at rows never loaded.
+    """
     prefix = iso3.lower()
     rows: list[AdminBoundary] = []
     with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
-        for level in LEVELS:
+        names = set(zf.namelist())
+        present = [level for level in LEVELS if f"{prefix}_admin{level}.geojson" in names]
+        if 1 not in present:
+            raise CommandError(f"{prefix}_admin1.geojson is not in the zip")
+        if present != list(LEVELS[: len(present)]):
+            missing = next(level for level in LEVELS if level not in present)
+            raise CommandError(f"{prefix}_admin{missing}.geojson is not in the zip, but a deeper level is")
+        for level in present:
             name = f"{prefix}_admin{level}.geojson"
-            if name not in zf.namelist():
-                raise CommandError(f"{name} is not in the zip")
             for feature in json.loads(zf.read(name)).get("features", []):
                 props, geom = feature.get("properties") or {}, _multi(feature.get("geometry") or {})
                 pcode, label = props.get(f"adm{level}_pcode"), props.get(f"adm{level}_name")
