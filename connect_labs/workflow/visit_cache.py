@@ -440,7 +440,9 @@ def warm_visit_cache_in_background(
                 opportunity_id=int(owner_opportunity_id),
                 # A provider, so each HQ pipeline gets a token current when it runs, not
                 # one read before a ~10 minute Connect download (current_cchq_token).
-                cchq_access_token=(lambda: cchq_token_or_none(user)) if cchq_token is not None else None,
+                # A refresh that fails falls back to the first token, so HQ refuses it with the
+                # re-auth mark and the reader is told to reconnect, as before this provider.
+                cchq_access_token=(lambda: cchq_token_or_none(user) or cchq_token) if cchq_token is not None else None,
                 on_stage=slot.report,
                 **window,
             )

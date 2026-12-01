@@ -68,9 +68,12 @@ def _cchq_token_provider(user):
     token that expires during a long Connect download is refreshed rather than refused
     (visit_cache.current_cchq_token).
     """
-    if _cchq_token_for_user(user) is None:
+    first = _cchq_token_for_user(user)
+    if first is None:
         return None
-    return lambda: _cchq_token_for_user(user)
+    # A refresh that fails falls back to the first token: HQ then refuses it with the
+    # re-auth mark (reconnect), rather than the fill running with no token at all.
+    return lambda: _cchq_token_for_user(user) or first
 
 
 def _parse_date(value: str | None, field: str) -> dt.date | None:

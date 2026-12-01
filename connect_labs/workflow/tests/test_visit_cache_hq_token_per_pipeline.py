@@ -127,3 +127,28 @@ def test_without_a_provider_the_plain_token_still_goes_through(monkeypatch):
 
     templates.run_default_for_definition(SimpleNamespace(id=26677), access_token="t", cchq_access_token="plain")
     assert seen["cchq_access_token"] == "plain"
+
+
+def test_a_warm_whose_refresh_fails_still_carries_the_first_token():
+    """A failed refresh must not leave the HQ pipelines with no token: the first token goes
+    on, HQ refuses it with the re-auth mark, and the reader is told to reconnect."""
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock, patch
+
+    from connect_labs.workflow.visit_cache import warm_visit_cache_in_background
+
+    ensure = MagicMock(return_value={"failed": [], "opportunities": []})
+    users = MagicMock()
+    users.objects.filter.return_value.first.return_value = SimpleNamespace(pk=7)
+    tokens = iter(["first-tok", None])
+    with (
+        patch("connect_labs.workflow.data_access.WorkflowDataAccess", return_value=MagicMock()),
+        patch.object(visit_cache, "ensure_visit_cache", ensure),
+        patch("django.contrib.auth.get_user_model", return_value=users),
+        patch("connect_labs.labs.integrations.commcare.cchq_tokens.cchq_token_or_none", lambda u: next(tokens)),
+    ):
+        warm_visit_cache_in_background(
+            "tok", definition_id=5, owner_opportunity_id=765, scope={"opportunity_id": 765}, user_id=7
+        )
+        provider = ensure.call_args.kwargs["cchq_access_token"]
+        assert visit_cache.current_cchq_token(provider) == "first-tok"
