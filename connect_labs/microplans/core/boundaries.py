@@ -48,10 +48,13 @@ def _records(frame) -> list[dict]:
     keeps it) and is not JSON: a search or map response carrying one fails to
     parse. Somalia's Berbera and Sheikh have no Overture region, for example.
     """
-    return [
-        {k: (None if isinstance(v, float) and math.isnan(v) else v) for k, v in row.items()}
-        for row in frame.to_dict("records")
-    ]
+    return _without_nan(frame.to_dict("records"))
+
+
+def _without_nan(rows: list[dict]) -> list[dict]:
+    """Rows with every float NaN replaced by None (also applied to cached rows,
+    which may have been stored before `_records` existed)."""
+    return [{k: (None if isinstance(v, float) and math.isnan(v) else v) for k, v in row.items()} for row in rows]
 
 
 def _key(prefix: str, *parts) -> str:
@@ -75,7 +78,7 @@ def list_admin_areas(
     key = _key("list", country_iso2, subtype, region, name_contains, limit)
     cached = cache.get(key)
     if cached is not None:
-        return cached
+        return _without_nan(cached)
 
     # Parameterised binds for all user-influenced values (the parquet path is a
     # module constant; LIMIT is an int cast). Same `?`-bind pattern as footprints.
@@ -172,7 +175,7 @@ def list_admin_areas_in_bbox(
     key = _key("bbox", country_iso2, bbox_wkt, subtypes, simplify, limit)
     cached = cache.get(key)
     if cached is not None:
-        return cached
+        return _without_nan(cached)
 
     # SELECT-clause binds come before WHERE binds in execution order.
     select_params: list = []
