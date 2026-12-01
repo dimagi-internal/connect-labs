@@ -258,7 +258,7 @@ def rebuild_history(
     request=None,
     today: date | None = None,
     ensure_cache: bool = True,
-    cchq_access_token: str | None = None,
+    cchq_access_token=None,  # a token, or a provider of one (visit_cache.current_cchq_token)
 ) -> dict:
     """Write one completed run per period, each computed as of that period's end.
 
@@ -524,7 +524,7 @@ def save_latest_period(
     program_id: int | None = None,
     today: date | None = None,
     data_access=None,
-    cchq_access_token: str | None = None,
+    cchq_access_token=None,  # a token, or a provider of one (visit_cache.current_cchq_token)
 ) -> dict:
     """The framework's default-run for a periodic report: save its latest complete periods.
 
@@ -712,7 +712,7 @@ def preview_as_of(
     request=None,
     progress=None,
     ensure_cache: bool = True,
-    cchq_access_token: str | None = None,
+    cchq_access_token=None,  # a token, or a provider of one (visit_cache.current_cchq_token)
 ) -> dict:
     """Grade a workflow's registry as of `as_of`, exactly as a rebuilt run would, and persist nothing.
 

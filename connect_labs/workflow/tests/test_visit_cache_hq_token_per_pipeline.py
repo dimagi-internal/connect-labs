@@ -83,3 +83,47 @@ def test_a_plain_token_still_reaches_every_pipeline(seen):
     run_pipeline(765, 26666)
 
     assert seen == ["fixed", "fixed"]
+
+
+def test_a_schedule_periodic_save_passes_the_provider_on(monkeypatch):
+    """run_default_for_definition hands a schedule's provider to save_latest_period."""
+    from types import SimpleNamespace
+
+    from connect_labs.workflow import history_rebuild, templates
+
+    seen = {}
+    monkeypatch.setattr(templates, "_definition_template_key", lambda d: None)
+    monkeypatch.setattr(templates, "definition_saves_periods", lambda d: True)
+    monkeypatch.setattr(templates, "scheduled_period", lambda d: "weekly")
+    monkeypatch.setattr(
+        history_rebuild, "save_latest_period", lambda definition, **kw: seen.update(kw) or {"ok": True}
+    )
+
+    def provider():
+        return "fresh"
+
+    templates.run_default_for_definition(
+        SimpleNamespace(id=26677),
+        access_token="t",
+        cchq_access_token="stale",
+        cchq_token_provider=provider,
+        program_id=60,
+    )
+    assert seen["cchq_access_token"] is provider
+
+
+def test_without_a_provider_the_plain_token_still_goes_through(monkeypatch):
+    from types import SimpleNamespace
+
+    from connect_labs.workflow import history_rebuild, templates
+
+    seen = {}
+    monkeypatch.setattr(templates, "_definition_template_key", lambda d: None)
+    monkeypatch.setattr(templates, "definition_saves_periods", lambda d: True)
+    monkeypatch.setattr(templates, "scheduled_period", lambda d: "weekly")
+    monkeypatch.setattr(
+        history_rebuild, "save_latest_period", lambda definition, **kw: seen.update(kw) or {"ok": True}
+    )
+
+    templates.run_default_for_definition(SimpleNamespace(id=26677), access_token="t", cchq_access_token="plain")
+    assert seen["cchq_access_token"] == "plain"

@@ -267,7 +267,7 @@ def workflow_rebuild_history(
                 dry_run=dry_run,
                 limit=limit,
                 progress=progress,
-                cchq_access_token=_cchq_token_for_user(user),
+                cchq_access_token=_cchq_token_provider(user),
             )
         except HistoryRebuildError as e:
             raise _mcp_error(e) from e
@@ -428,7 +428,7 @@ def workflow_preview_as_of(
                 program_id=program_id,
                 include_opportunities=include_opportunities,
                 progress=progress,
-                cchq_access_token=_cchq_token_for_user(user),
+                cchq_access_token=_cchq_token_provider(user),
             )
         except HistoryRebuildError as e:
             raise _mcp_error(e) from e
