@@ -268,6 +268,11 @@ class CallNote(models.Model):
     title = models.CharField(max_length=200, blank=True)
     attendees = models.TextField(blank=True)
     notes = models.TextField(blank=True, help_text="Free notes, in the timeline's Markdown.")
+    notes_doc_url = models.CharField(
+        max_length=500,
+        blank=True,
+        help_text="The call's Gemini notes (a Google Doc). Only the link is kept: imports read it and keep nothing.",
+    )
     status = models.CharField(max_length=10, choices=STATUSES, default=STATUS_PLANNED)
     held_at = models.DateTimeField(null=True, blank=True)
     held_by = models.CharField(max_length=200, blank=True)
@@ -286,15 +291,22 @@ class CallNote(models.Model):
 
 
 class CallNoteItem(models.Model):
-    """One point to raise on a call: a team comment or action, or a metric's figures, from a review.
+    """One point to raise on a call: a team comment or action, a metric's figures, or a whole review (every
+    metric under review and its latest action), from a review; or a point typed on the call.
 
-    ``snapshot`` is a copy taken when the point was added (the comment's text, or the metric's value and
-    band in that week), so the note reads the same after the review moves on."""
+    ``snapshot`` is a copy taken when the point was added (the comment's text, or the metrics' values and
+    bands in that week), so the note reads the same after the review moves on."""
 
     KIND_EVENT = "event"
     KIND_METRIC = "metric"
     KIND_POINT = "point"
-    KINDS = [(KIND_EVENT, "Comment or action"), (KIND_METRIC, "Metric"), (KIND_POINT, "Point")]
+    KIND_REVIEW = "review"
+    KINDS = [
+        (KIND_EVENT, "Comment or action"),
+        (KIND_METRIC, "Metric"),
+        (KIND_POINT, "Point"),
+        (KIND_REVIEW, "Whole review"),
+    ]
     TO_DISCUSS = "to_discuss"
     DISCUSSED = "discussed"
     NOT_COVERED = "not_covered"

@@ -206,25 +206,33 @@ def definitions_api(request, workflow_id: int):
 
 
 #: What ``POST calls/`` can do, by ``op``. Each takes the body and returns the call it changed (or None).
-CALL_OPS = ("save", "add_item", "update_item", "remove_item", "held", "carry")
+CALL_OPS = ("save", "add_item", "update_item", "remove_item", "held", "carry", "import_notes")
 
 
 @require_http_methods(["GET", "POST"])
 def calls_api(request, workflow_id: int):
     """LLO call notes (``calls.py``).
 
-    GET   {"calls": [...], "llos": [{key, name}]}: every planned call and the latest held ones.
+    GET   {"calls": [...], "llos": [{key, name}], "drive_reader": <the address to share Gemini notes with>}:
+          every planned call and the latest held ones.
     POST  {"op": save | add_item | update_item | remove_item | held | carry, "id": <call>, ...}:
           answers {"call": <the call changed>, "calls": [...]}, and "world" too when holding a call
-          recorded actions on reviews."""
-    from connect_labs.audit_reviews import calls
+          recorded actions on reviews. ``import_notes`` answers {"drafts": ...} (call_import.py) and
+          changes nothing."""
+    from connect_labs.audit_reviews import call_import, calls
 
     source, dao, _definition = _open(request, workflow_id)
     if source is None:
         return dao
     dao.close()
     if request.method == "GET":
-        return JsonResponse({"calls": calls.list_notes(source), "llos": calls.llos(service.world(source))})
+        return JsonResponse(
+            {
+                "calls": calls.list_notes(source),
+                "llos": calls.llos(service.world(source)),
+                "drive_reader": call_import.reader_email(),
+            }
+        )
     body = _body(request)
     op = body.get("op")
     if op not in CALL_OPS:
@@ -246,6 +254,9 @@ def calls_api(request, workflow_id: int):
         elif op == "remove_item":
             calls.remove_item(source, body.get("id"), item.get("id"), by=by)
             note = calls._note(source, body.get("id"))
+        elif op == "import_notes":
+            note = calls._note(source, body.get("id"))
+            out = {"drafts": call_import.draft_outcomes(note)}
         elif op == "held":
             out = calls.mark_held(source, body.get("id"), body, user=request.user, by=by)
             note = calls._note(source, body.get("id"))

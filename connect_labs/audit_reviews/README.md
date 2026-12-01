@@ -56,6 +56,8 @@ Everything is on the workflow definition's `config` (no deploy needed):
   - `held` (`call_date`?, `version`): records Share feedback · Call with LLO on every review with a
     discussed point, then marks the call held; also answers `recorded` and `world`.
   - `carry` (`items`, `to` or `new_call_date`): copies points not discussed to another call with the same LLO.
+  - `import_notes`: reads the call's Gemini notes (`notes_doc_url`, set with `save`) and answers
+    `{"drafts": {doc_name, points: {<point id>: {status, outcome}}, other_topics}}`. Stores nothing.
 
 ## LLO call notes (`calls.py`)
 
@@ -74,3 +76,12 @@ and `payload.call`) on each review with a discussed point, and a held call takes
   reference changes. When the rules change on purpose, change `engine.py` and add tests.
 - `tests/test_service.py`: sync, import, recompute and the write rules.
 - `tests/test_api.py`: who may call the API.
+
+### Gemini notes (`call_import.py`)
+
+Staff paste the link to the call's "Notes by Gemini" Google Doc on the call and share the Doc (Viewer)
+with Labs' Drive service account (`LABS_SYNTHETIC_GDRIVE_SA_KEY`; the address is `drive_reader` in
+`GET calls/`). Labs keeps only the link. Importing reads the Doc with a read-only token, asks the model
+(`claude-sonnet-4-6`, setting `AUDIT_REVIEWS_NOTES_MODEL`) for each point's status and what was said,
+and answers those drafts to the page; staff accept a draft with an ordinary `update_item`. Neither the
+Doc's text nor the drafts are stored, and only drafts for the call's own points are returned.
