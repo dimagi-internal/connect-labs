@@ -1881,6 +1881,13 @@ def execute(execution_id: int) -> None:
         if ocs is not None:
             ocs.close()
 
+    if execution.action_type == "create_connect_task":
+        # Before the status says done: a page that re-reads its tasks once the action
+        # finishes must find the assigned_tasks cache already cold, not the stale one.
+        from connect_labs.workflow.connect_task_freshness import refresh_after_new_tasks
+
+        refresh_after_new_tasks(execution, connect_token)
+
     failed = any((execution.results.get(k) or {}).get("status") != "ok" for k in execution.worker_keys())
     execution.status = Status.COMPLETED_WITH_ERRORS if failed else Status.COMPLETED
     execution.finished_at = timezone.now()
