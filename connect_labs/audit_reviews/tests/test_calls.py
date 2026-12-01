@@ -141,6 +141,36 @@ def test_a_metric_point_keeps_that_weeks_figures(opened):
         _add(opened, note, item_id="i2", kind="metric", review=review["id"], metric="not_a_metric")
 
 
+def test_a_whole_review_is_one_point_with_every_metric_under_review(opened):
+    review, llo = _review_under_an_llo(opened)
+    _comment(opened, review)
+    service.record_event(
+        opened,
+        review_key=review["key"],
+        event_id="a1",
+        type="action",
+        payload={"action": "investigate", "note": "Looked at the visits"},
+        user=None,
+        by="Staff One",
+    )
+    note = _call(opened, llo)
+    item = _add(opened, note, kind="review", review=review["id"], point="Go through everything on this FLW")
+    s = item.snapshot
+    mains = [r["metric"] for r in s["metrics"] if not r["detail"]]
+    assert sorted(mains) == sorted(review["metrics"])
+    assert all({"label", "value", "state", "runs"} <= set(r) for r in s["metrics"])
+    w = _world(opened)
+    assert s["week"] == w["runs"][w["latestRi"]]["period_end"]
+    assert s["actions"] == 1 and s["last_action"]["action"] == "investigate"
+    # Held: one Call with LLO action naming every metric under review.
+    calls.update_item(opened, note.pk, {"id": item.pk, "status": "discussed", "outcome": "Agreed a refresher"}, by="S")
+    note.refresh_from_db()
+    calls.mark_held(opened, note.pk, {"version": note.version}, user=None, by="S")
+    ev = TeamEvent.objects.get(source=opened, event_id=f"call{note.pk}-r{review['id']}")
+    assert sorted(ev.payload["metrics"]) == sorted(review["metrics"])
+    assert "Go through everything on this FLW: Agreed a refresher" in ev.payload["note"]
+
+
 def test_a_reviews_points_go_to_its_own_llos_calls(opened):
     review, llo = _review_under_an_llo(opened)
     _comment(opened, review)

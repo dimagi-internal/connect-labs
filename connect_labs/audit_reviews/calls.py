@@ -246,6 +246,19 @@ def _snapshot_event(source: AuditSource, review: dict, event_id) -> tuple[str, d
     return event_id, snap
 
 
+BAD_STATES = {"yellow", "red", "data_gap"}
+
+
+def _run_index(current: dict, run_id) -> int:
+    runs = current.get("runs") or []
+    if run_id is None:
+        return current.get("latestRi")
+    ri = next((i for i, r in enumerate(runs) if r.get("run_id") == run_id), None)
+    if ri is None:
+        raise Refused("That week is not one of the report's runs.")
+    return ri
+
+
 def _snapshot_metric(current: dict, review: dict, metric, run_id) -> tuple[str, dict]:
     hist = (
         ((current.get("history") or {}).get(review.get("ent")) or {}).get(metric) if isinstance(metric, str) else None
@@ -253,12 +266,7 @@ def _snapshot_metric(current: dict, review: dict, metric, run_id) -> tuple[str, 
     if not hist:
         raise Refused("That metric has no figures for this review.")
     runs = current.get("runs") or []
-    if run_id is None:
-        ri = current.get("latestRi")
-    else:
-        ri = next((i for i, r in enumerate(runs) if r.get("run_id") == run_id), None)
-        if ri is None:
-            raise Refused("That week is not one of the report's runs.")
+    ri = _run_index(current, run_id)
     cell = next((h for h in hist if h.get("ri") == ri), None)
     if cell is None:
         raise Refused("That metric has no figures for that week.")
@@ -278,14 +286,77 @@ def _snapshot_metric(current: dict, review: dict, metric, run_id) -> tuple[str, 
     }
 
 
+def _snapshot_review(current: dict, review: dict, run_id) -> dict:
+    """The whole review in one point: every metric under review (and the details under them) in that
+    week, how many runs each has stayed yellow, red or a data gap, and the review's latest action."""
+    ri = _run_index(current, run_id)
+    runs = current.get("runs") or []
+    run = runs[ri] if ri is not None and 0 <= ri < len(runs) else {}
+    history = (current.get("history") or {}).get(review.get("ent")) or {}
+    defs = (current.get("D") or {}).get("metrics") or {}
+    cfg = (current.get("CFG") or {}).get("metrics") or {}
+    main = [m for m in review.get("metrics") or [] if isinstance(m, str)]
+    details = [m for m, c in cfg.items() if (c or {}).get("parent") in main and m not in main and m in history]
+    rows = []
+    for mid in main + details:
+        hist = history.get(mid) or []
+        cell = next((h for h in hist if h.get("ri") == ri), None)
+        if cell is None:
+            continue
+        stayed = 0
+        for h in sorted((h for h in hist if (h.get("ri") or 0) <= ri), key=lambda h: h.get("ri") or 0, reverse=True):
+            if h.get("state") != cell.get("state") or cell.get("state") not in BAD_STATES:
+                break
+            stayed += 1
+        m = defs.get(mid) or {}
+        rows.append(
+            {
+                "metric": mid,
+                "label": m.get("title") or mid,
+                "unit": m.get("unit"),
+                "detail": mid not in main,
+                "value": cell.get("value"),
+                "n": cell.get("n"),
+                "state": cell.get("state"),
+                "change": cell.get("change"),
+                "runs": stayed,
+            }
+        )
+    if not rows:
+        raise Refused("This review has no figures for that week.")
+    actions = [e for e in review.get("events") or [] if e.get("team") and e.get("type") == "action"]
+    last = actions[-1] if actions else None
+    lp = (last or {}).get("payload") or {}
+    return {
+        "name": review.get("name"),
+        "type": review.get("type"),
+        "status": review.get("status"),
+        "opened_at": review.get("openedAt"),
+        "run_id": run.get("run_id"),
+        "week": run.get("period_end"),
+        "metrics": rows,
+        "actions": len(actions),
+        "last_action": (
+            {"action": lp.get("action"), "option": lp.get("option"), "at": last.get("t"), "by": last.get("actor")}
+            if last
+            else None
+        ),
+    }
+
+
 def add_item(source: AuditSource, note_id, data: dict, *, user, by: str) -> CallNoteItem:
-    """Add a point to a planned call: from a review (``kind`` event or metric) or typed (``point``).
-    Adding the same ``item_id`` twice keeps the first."""
+    """Add a point to a planned call: from a review (``kind`` event, metric, or review: the whole review)
+    or typed (``point``). Adding the same ``item_id`` twice keeps the first."""
     item_id = data.get("item_id")
     if not isinstance(item_id, str) or not item_id or len(item_id) > 60:
         raise Refused("A point needs an id.")
     kind = data.get("kind")
-    if kind not in (CallNoteItem.KIND_EVENT, CallNoteItem.KIND_METRIC, CallNoteItem.KIND_POINT):
+    if kind not in (
+        CallNoteItem.KIND_EVENT,
+        CallNoteItem.KIND_METRIC,
+        CallNoteItem.KIND_POINT,
+        CallNoteItem.KIND_REVIEW,
+    ):
         raise Refused("Unknown kind of point.")
     point = _text(data.get("point"), MAX_POINT, "The point")
     current = service.world(source, auto_apply=False)
@@ -304,6 +375,8 @@ def add_item(source: AuditSource, note_id, data: dict, *, user, by: str) -> Call
         event_id, snapshot = _snapshot_event(source, review, data.get("event_id"))
     elif kind == CallNoteItem.KIND_METRIC:
         metric, snapshot = _snapshot_metric(current, review, data.get("metric"), data.get("run_id"))
+    elif kind == CallNoteItem.KIND_REVIEW:
+        snapshot = _snapshot_review(current, review, data.get("run_id"))
     with transaction.atomic():
         note = _note(source, note_id, lock=True)
         _planned(note)
@@ -384,7 +457,13 @@ def remove_item(source: AuditSource, note_id, item_pk, *, by: str) -> None:
 def _call_note_text(items: list[CallNoteItem]) -> str:
     lines = []
     for i in items:
-        what = i.point or (i.snapshot or {}).get("text") or (i.snapshot or {}).get("label") or "Point"
+        s = i.snapshot or {}
+        what = i.point or s.get("text") or s.get("label")
+        if not what and i.kind == CallNoteItem.KIND_REVIEW:
+            what = "All metrics under review: " + ", ".join(
+                f"{r.get('label')} ({r.get('state')})" for r in s.get("metrics") or [] if not r.get("detail")
+            )
+        what = what or "Point"
         line = f"- {what.strip()}"
         if i.outcome:
             line += f": {i.outcome.strip()}"
@@ -417,7 +496,16 @@ def mark_held(source: AuditSource, note_id, data: dict, *, user, by: str) -> dic
             review = reviews.get(number)
             if review is None:
                 continue
-            metrics = sorted({i.metric for i in items if i.metric})
+            metrics = sorted(
+                {i.metric for i in items if i.metric}
+                | {
+                    r.get("metric")
+                    for i in items
+                    if i.kind == CallNoteItem.KIND_REVIEW
+                    for r in (i.snapshot or {}).get("metrics") or []
+                    if r.get("metric") and not r.get("detail")
+                }
+            )
             payload = {
                 "action": "share_feedback",
                 "option": "call_llo",

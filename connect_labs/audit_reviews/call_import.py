@@ -104,6 +104,12 @@ def _agenda(note: CallNote) -> list[dict]:
     for i in note.items.all():
         s = i.snapshot or {}
         what = i.point or s.get("text") or s.get("label") or i.metric or ""
+        if i.kind == CallNoteItem.KIND_REVIEW and not i.point:
+            what = "; ".join(
+                f"{r.get('label')}: {r.get('value')} {r.get('unit') or ''} ({r.get('state')})"
+                for r in s.get("metrics") or []
+                if not r.get("detail")
+            )
         if i.kind == CallNoteItem.KIND_METRIC and s.get("value") is not None:
             what = f"{what} (figure: {s.get('value')} {s.get('unit') or ''}, {s.get('state') or s.get('band') or ''})"
         out.append({"id": i.pk, "about": i.entity_name or "the LLO in general", "point": str(what)[:600]})
