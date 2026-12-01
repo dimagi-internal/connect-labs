@@ -70,3 +70,13 @@ def test_area_with_no_region_serialises_for_the_picker(overture_rows):
     berbera = next(a for a in areas if a.name == "Berbera")
     assert berbera.region == "" and berbera.ref["region"] == ""
     json.dumps([a.to_json() for a in areas], allow_nan=False)
+
+
+def test_rows_cached_before_the_fix_are_cleaned_on_read(overture_rows):
+    """A listing cached with NaN (before the fix) must not be served as-is for 30 days."""
+    overture_rows(["name", "subtype", "region", "area_km2"])
+    key = boundaries._key("list", "SO", "county", None, None, 500)
+    cache.set(key, [{"name": "Berbera", "subtype": "county", "region": float("nan"), "area_km2": float("nan")}])
+    rows = boundaries.list_admin_areas("SO", subtype="county")
+    assert rows[0]["region"] is None
+    json.dumps(rows, allow_nan=False)
