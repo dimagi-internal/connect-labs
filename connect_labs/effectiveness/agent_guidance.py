@@ -28,3 +28,37 @@ the map colouring, the selected place, the headline figures; on a group page, ea
 - page_openScenario {scenario_id}, page_openGroup {group_id}: move the person to another page.
 If an action throws, read the reason and do not retry the same input.
 """
+
+READING_FIGURES = """\
+How to read and report the cost-effectiveness figures (every cea_* tool and every page uses the same ones):
+- Model versions. Numbers come from the LIVE models (connect-cea-models at the commit the Models page shows). A link
+  with model_version=<name> shows a DRAFT, and the page says so: name the draft whenever a number comes from one and
+  never present it as Labs' published figure. cea_model_versions with a draft shows what it would change (read
+  spec_changes first). A frozen scenario was submitted to a funder: quote its frozen headline "as submitted on <date>"
+  and put today's numbers beside it when the models have moved; never replace the submitted numbers.
+- Evidence. Each model input has an evidence card (cea_model_run include ["inputs"], field evidence). Explain an
+  input's value from the card; if checked is false, say its to_confirm claims are not yet checked.
+- Stances are named judgement calls across models, set by link key st.<key>: st.confidence (off|0.8: Dimagi delivery
+  confidence on every model's effect, separate from GiveWell's external validity), st.mbw_effect (all6|home),
+  st.later (model|1.5|1|richmond, with st.repeat_enrol 0-1), st.gap (off|on), st.funging (as_model|all_1|all_093);
+  Kangaroo Care's risk by place is place_risk. Every default is the models as published; a non-default stance is a
+  choice to name. Say which stances a result rests on (stances.used).
+- source (default|givewell|ihme|average) picks which published figure a place's input rests on (today CHC's
+  under-five diarrhoea deaths). Where a source has no figure the model's own stands and the place says so. When a
+  result depends on the source, quote the place's source_spread, not one figure.
+- range: every headline carries a stated low-high range: cost, baseline and effect each +/-X% at once (default 20,
+  agreed 11 Nov 2026), low end all adverse, high end all favourable; MBW's is downside only. Quote it with every
+  headline and never call it a confidence interval.
+- Delivery: every market and plan carries FLWs, LLOs, FLW-months a year, people reached this year and over 5 and 10
+  years (different people), and dollars a year and over 5 and 10 years, from the Workforce estimates tab of Shayoni's
+  Input sheet at the scenario's reach. Report FLWs and LLOs as whole numbers; put LLOs needed beside the LLO
+  Directory's listed and have-used-Connect counts; never name organisations.
+- Dollars: when someone asks what an amount buys ("$100M a year on CHC"), set budget (dollars a year) with
+  page_changeScenario or pass budget to cea_market_size; do not convert dollars to a people target yourself.
+  plan.budget says what was spent and what stopped it. With several programmes each gets the whole budget: say so.
+- Investigations: the tracker (/labs/cea/investigations/, cea_investigations) lists every intervention in tiers. For
+  a Labs model quote the live range the tool returns. A linked model (chlorine, SQ-LNS, PMC, SMC) is another
+  organisation's published model: quote its figure with its own unit and label ("GiveWell's model, linked; Labs does
+  not compute it"), never run it or put it on Labs' scale. Missing link or figure: say "link to add" / "no figure
+  yet". The tracker page is public: on it, do not name owners or mention funder or deal notes.
+"""

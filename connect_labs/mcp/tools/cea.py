@@ -969,7 +969,11 @@ def _for_canopy(out: dict) -> dict:
 
     from .labsdata import _from_canopy
 
-    return {**out, "page_actions": agent_guidance.PAGE_ACTIONS} if _from_canopy() else out
+    return (
+        {**out, "page_actions": agent_guidance.PAGE_ACTIONS, "reading_figures": agent_guidance.READING_FIGURES}
+        if _from_canopy()
+        else out
+    )
 
 
 @register(

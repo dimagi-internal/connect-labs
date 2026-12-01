@@ -17,6 +17,8 @@ def registered() -> set[str]:
 def test_every_registered_action_is_in_the_guidance_and_nothing_else_is():
     named = set(re.findall(r"\bpage_(\w+)", agent_guidance.PAGE_ACTIONS))
     assert registered() == named
+    # the reading guide may only name actions that exist
+    assert set(re.findall(r"\bpage_(\w+)", agent_guidance.READING_FIGURES)) <= registered()
 
 
 def test_a_canopy_caller_is_given_it_and_a_person_is_not(monkeypatch):
@@ -24,5 +26,6 @@ def test_a_canopy_caller_is_given_it_and_a_person_is_not(monkeypatch):
 
     monkeypatch.setattr(labsdata, "_from_canopy", lambda: True)
     assert cea._for_canopy({"a": 1})["page_actions"] == agent_guidance.PAGE_ACTIONS
+    assert cea._for_canopy({"a": 1})["reading_figures"] == agent_guidance.READING_FIGURES
     monkeypatch.setattr(labsdata, "_from_canopy", lambda: False)
     assert cea._for_canopy({"a": 1}) == {"a": 1}
