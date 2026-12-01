@@ -63,6 +63,44 @@ def _at_version(name):
         raise MCPToolError("BAD_REQUEST", exc.message) from None
 
 
+# Stances (named judgement calls across models), the data-source policy and the stated range: the same link keys the
+# pages write (``effectiveness.stances``), so a saved scenario keeps them and a sizing reports them.
+_JUDGEMENT_PROPERTIES = {
+    "stances": {
+        "type": "object",
+        "additionalProperties": {"type": ["string", "number"]},
+        "description": (
+            "With `model` (and when saving): judgement calls that apply across models, by key, each set to one of its "
+            "options; leave one out for the models' own. confidence (off | 0.8: Dimagi delivery confidence, a factor "
+            "on every model's effect, separate from GiveWell's ev), mbw_effect (all6 = 16% | home = 12.6%), later "
+            "(model = 2.0 | 1.5 | 1 | richmond = per country from births per woman), repeat_enrol (0-1, default 0.5, "
+            "for richmond), gap (off | on: MBW's breastfeeding gap), funging (as_model | all_1 | all_093). Kangaroo "
+            "Care's risk by place is `place_risk`. The answer's `stances` lists each with what it does and its effect."
+        ),
+    },
+    "source": {
+        "type": "string",
+        "enum": ["default", "givewell", "ihme", "average"],
+        "description": (
+            "With `model`: which published figure a place's input rests on (today CHC's under-five diarrhoea deaths): "
+            "default (UN IGME, the models' own), givewell (GiveWell's own figure where published), ihme (the latest "
+            "IHME GBD release Labs holds) or average. Where a policy has no figure the model's stands and the row "
+            "says so; every row with alternatives carries `source_spread` (its result under each source)."
+        ),
+    },
+    "range_pct": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 90,
+        "description": (
+            "With `model`: X of the stated range on every result (default 20): cost, baseline and effect each ±X%, "
+            "the low end all adverse and the high end all favourable (agreed 11 Nov 2026). MBW's is downside-only. "
+            "Every result carries `range: {low, high}`."
+        ),
+    },
+}
+
+
 @register(
     name="cea_model_run",
     description=(
@@ -116,18 +154,36 @@ def _at_version(name):
                 "required": ["x", "xs", "y", "ys"],
                 "additionalProperties": False,
             },
+            "stances": {
+                **_JUDGEMENT_PROPERTIES["stances"],
+                "description": (
+                    "Judgement calls to run the model under (as for cea_market_size): their inputs go beneath "
+                    "`overrides`, and delivery confidence scales the headline. later=richmond needs a place, so it "
+                    "is refused here: use cea_market_size."
+                ),
+            },
+            "range_pct": _JUDGEMENT_PROPERTIES["range_pct"],
         },
         "additionalProperties": False,
     },
 )
 def cea_model_run(
-    user, *, model="chc", overrides=None, include=None, grid=None, sensitivity_inputs=None, model_version=None
+    user,
+    *,
+    model="chc",
+    overrides=None,
+    include=None,
+    grid=None,
+    sensitivity_inputs=None,
+    stances=None,
+    range_pct=None,
+    model_version=None,
 ):
     with _at_version(model_version):
-        return _model_run(model, overrides, include, grid, sensitivity_inputs)
+        return _model_run(model, overrides, include, grid, sensitivity_inputs, stances, range_pct)
 
 
-def _model_run(model, overrides, include, grid, sensitivity_inputs):
+def _model_run(model, overrides, include, grid, sensitivity_inputs, stances=None, range_pct=None):
     from django.urls import reverse
 
     from connect_labs.effectiveness import engine, explore
@@ -136,9 +192,36 @@ def _model_run(model, overrides, include, grid, sensitivity_inputs):
     unknown = [i for i in include if i not in INCLUDE]
     if unknown:
         raise MCPToolError("BAD_REQUEST", f"Unknown include {unknown}. Choose from {', '.join(INCLUDE)}.")
+    from connect_labs.effectiveness import ranges
+    from connect_labs.effectiveness import stances as stances_mod
+
+    link = _judgement_params({"stances": stances, "range_pct": range_pct})
+    chosen = stances_mod.from_params(link)
+    if stances_mod.choice(chosen, "later") == "richmond":
+        raise MCPToolError("BAD_REQUEST", "later=richmond is worked out per place: use cea_market_size.")
     try:
         clean = explore.clean_overrides(model, overrides)
+        stance_inputs = {k: v for k, v in stances_mod.model_overrides(chosen, model).items() if k not in clean}
+        clean = {**stance_inputs, **clean}
         out = {"model": model, "run": explore.run(model, clean)}
+        factor = stances_mod.effect_factor(chosen)
+        head = out["run"]["headline"]
+        multiple = head["multiple"] * factor
+        pct = stances_mod.range_pct(chosen)
+        out["stances"] = {
+            "used": stances_mod.phrases(chosen, True, [model]),
+            "inputs_set": stance_inputs,
+            "effect_factor": factor,
+            "multiple_after_factor": multiple,
+            "deaths_per_100k_after_factor": head["deaths_per_100k"] * factor,
+        }
+        out["range"] = {
+            **ranges.describe(pct, [model]),
+            "multiple": ranges.band(multiple, "multiple", pct, ranges.shape(model)),
+            "deaths_per_100k": ranges.band(
+                head["deaths_per_100k"] * factor, "deaths_averted", pct, ranges.shape(model)
+            ),
+        }
         if "sensitivity" in include:
             out["sensitivity"] = explore.sensitivity(model, clean, sensitivity_inputs)
         if "scenarios" in include:
@@ -371,6 +454,8 @@ _PLAN_PROPERTIES = {
     },
 }
 
+_PLAN_PROPERTIES.update(_JUDGEMENT_PROPERTIES)
+
 
 def _plan_params(
     grain="country",
@@ -398,6 +483,36 @@ def _plan_params(
     ):
         if value is not None:
             out[key] = value
+    out.update(_judgement_params(caps or {}))
+    return out
+
+
+def _judgement_params(given: dict) -> dict:
+    """The link keys for the stances, source policy and range a tool was given; anything unknown is refused with the
+    choices, so an agent never believes a stance was applied when it was not."""
+    from connect_labs.effectiveness import ranges, sources, stances
+
+    out = {}
+    for key, value in (given.get("stances") or {}).items():
+        if key == stances.REPEAT_KEY:
+            if not 0 <= float(value) <= 1:
+                raise MCPToolError("BAD_REQUEST", "repeat_enrol is a share, 0 to 1.")
+            out[stances.PREFIX + key] = value
+            continue
+        s = stances.BY_KEY.get(key)
+        if s is None or s.scenario_field:
+            known = [k for k, v in stances.BY_KEY.items() if not v.scenario_field] + [stances.REPEAT_KEY]
+            raise MCPToolError("BAD_REQUEST", f"{key!r} is not a stance: {', '.join(known)} (place_risk is its own).")
+        options = [o.key for o in s.options]
+        if str(value) not in options:
+            raise MCPToolError("BAD_REQUEST", f"{key} is one of {', '.join(options)}, not {value!r}.")
+        out[stances.PREFIX + key] = str(value)
+    if given.get("source") not in (None, sources.DEFAULT):
+        out[stances.SOURCE_KEY] = given["source"]
+    if given.get("range_pct") is not None:
+        if not 0 <= float(given["range_pct"]) <= ranges.MAX_PCT:
+            raise MCPToolError("BAD_REQUEST", f"range_pct is 0 to {ranges.MAX_PCT:g}.")
+        out[stances.RANGE_KEY] = given["range_pct"]
     return out
 
 
@@ -775,6 +890,9 @@ def _market_size_by_model(
         "places": sel["places"],
         "countries_with_no_data": sel["unsupported"],
         "market": sized,
+        # the judgement calls this answer took, what each does, and the stated range rule behind every `range`
+        "stances": payload["stances"],
+        "range": {**payload["range"], "overall": payload["overall"]["range"]},
         "explorer_path": f"{reverse(page)}?{urlencode(_with_version(payload['link']))}",
         "caveat": (
             "A year of cost to reach the people a programme can reach in these places, at the model's price. A place "
@@ -784,7 +902,9 @@ def _market_size_by_model(
             "Labs (the model itself holds one figure for the world): `market.place_risk` says whether, and "
             "`place_risk: false` gives the model's flat figures. Cost per place is the model's, not measured. "
             "`delivery` (on the market, its rows and the plan): FLWs, LLOs and people over years by the Workforce "
-            "estimates tab of Shayoni's Input sheet, at this scenario's reach; FLWs and LLOs rounded up per place."
+            "estimates tab of Shayoni's Input sheet, at this scenario's reach; FLWs and LLOs rounded up per place. "
+            "Quote a result with its `range` (the crude ±X% rule in `range.rule`) and say which `stances.used` it "
+            "rests on."
         ),
     }
     if sized.get("plan"):

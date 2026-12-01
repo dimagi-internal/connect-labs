@@ -26,6 +26,12 @@ from connect_labs.labs.chrome import NOT_USED, page_chrome
 CONTEXT_NOT_USED = method_decorator(page_chrome(labs_context=NOT_USED), name="dispatch")
 
 
+def _band(row: dict, what: str, digits: int) -> list:
+    """A result's stated range (``ranges``) as two cells."""
+    b = (row.get("range") or {}).get(what)
+    return [round(b["low"], digits), round(b["high"], digits)] if b else ["", ""]
+
+
 @CONTEXT_NOT_USED
 class MarketSizeView(ScenarioPageGate, View):
     """The page: choose places and models, change inputs, read the market. The numbers come from the API below."""
@@ -86,6 +92,10 @@ class MarketPlanCsvView(ScenarioPageGate, View):
                 "deaths averted a year",
                 "multiple of benchmark",
                 "baseline risk",
+                "multiple range low",
+                "multiple range high",
+                "deaths averted range low",
+                "deaths averted range high",
                 *delivery.csv_head(),
             ]
         )
@@ -101,6 +111,8 @@ class MarketPlanCsvView(ScenarioPageGate, View):
                     round(p["deaths_averted"], 1),
                     round(p["multiple"], 2),
                     round(p["risk"], 4) if p["risk"] is not None else "",
+                    *_band(p, "multiple", 2),
+                    *_band(p, "deaths_averted", 1),
                     *delivery.csv_cells(p.get("delivery")),
                 ]
             )
@@ -117,10 +129,21 @@ class MarketPlanCsvView(ScenarioPageGate, View):
                 round(t["deaths_averted"], 1),
                 round(t["multiple"], 2) if t["multiple"] else "",
                 "",
+                *_band(t, "multiple", 2),
+                *_band(t, "deaths_averted", 1),
                 *delivery.csv_cells(plan.get("delivery")),
             ]
         )
-        out.writerow(["cost per death averted (USD)", round(t["cost_per_death"]) if t["cost_per_death"] else ""])
+        out.writerow(
+            [
+                "cost per death averted (USD)",
+                round(t["cost_per_death"]) if t["cost_per_death"] else "",
+                "range",
+                *_band(t, "cost_per_death", 0),
+            ]
+        )
+        out.writerow(["range rule", payload["range"]["rule"], *payload["range"]["why"].values()])
+        out.writerow(["stances", "; ".join(payload["stances"]["used"]) or "the models as published"])
         out.writerow(["target", round(plan["target"]), "shortfall", round(plan["shortfall"])])
         if plan.get("budget"):
             b = plan["budget"]

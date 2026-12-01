@@ -1,0 +1,469 @@
+{
+ "_doc": "Alternative published figures for model inputs that are set per place, by (model input, country). The model's own figure (its spec's places, UN IGME / CA CODE 2024 for CHC's diarrhoea deaths) is the default and is not repeated here except where the notes quote it, as a check. Only figures with a named source: never estimated. Read by effectiveness.sources; a scenario's source= policy picks among them.",
+ "sources": {
+  "default": {
+   "label": "UN IGME (the models' own)",
+   "short": "UN IGME"
+  },
+  "givewell": {
+   "label": "GiveWell's own figure, where GiveWell has published one",
+   "short": "GiveWell"
+  },
+  "ihme": {
+   "label": "IHME GBD, the latest release Labs holds",
+   "short": "IHME GBD"
+  },
+  "who_ghe": {
+   "label": "WHO Global Health Estimates",
+   "short": "WHO GHE"
+  },
+  "average": {
+   "label": "Average of every figure Labs holds",
+   "short": "Average"
+  }
+ },
+ "inputs": {
+  "chc.deaths": {
+   "label": "Under-five diarrhoea deaths per 100,000 children, per year",
+   "default_source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+   "quoted_defaults": {
+    "COD": {
+     "value": 157.7,
+     "citation": "UN IGME / CA CODE 2024, as quoted in Connect CEAs Hub, Internal Meetings tab, 30 Nov 2026 (Shayoni, Slack excerpts on GiveWell and IHME data)"
+    },
+    "NGA": {
+     "value": 327.5,
+     "citation": "UN IGME / CA CODE 2024, as quoted in Connect CEAs Hub, Internal Meetings tab, 30 Nov 2026 (Shayoni, Slack excerpts on GiveWell and IHME data)"
+    }
+   },
+   "figures": {
+    "AGO": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 136.67,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "BDI": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 82.49,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "BEN": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 142.54,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "BFA": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 153.75,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "BWA": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 57.24,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "CAF": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 205.5,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "CIV": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 122.07,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "CMR": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 148.51,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "COD": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 144.35,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     },
+     {
+      "source": "ihme",
+      "release": "IHME GBD 2023",
+      "year": 2023,
+      "value": 44.9,
+      "citation": "IHME GBD 2023, Richmond's figure for DRC, as quoted in Connect CEAs Hub, Internal Meetings tab, 30 Nov 2026 (Shayoni, Slack excerpts on GiveWell and IHME data)"
+     }
+    ],
+    "COG": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 49.02,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "COM": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 89.82,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "ERI": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 65.21,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "ETH": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 81.57,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "GAB": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 58.86,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "GHA": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 54.26,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "GIN": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 235.3,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "GMB": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 69.84,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "GNB": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 158.32,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "GNQ": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 129.27,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "KEN": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 55.73,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "LBR": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 75.84,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "LSO": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 115.19,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "MDG": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 159.38,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "MLI": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 197.46,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "MOZ": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 74.78,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "MRT": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 73.07,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "MWI": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 57.02,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "NAM": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 53.04,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "NER": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 313.09,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "NGA": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 362.09,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     },
+     {
+      "source": "ihme",
+      "release": "IHME GBD 2019",
+      "year": 2019,
+      "value": 395.5,
+      "citation": "IHME GBD 2019, the figure GiveWell's ORS and zinc model (CHAI Nigeria) uses, as quoted in Connect CEAs Hub, Internal Meetings tab, 30 Nov 2026 (Shayoni, Slack excerpts on GiveWell and IHME data)"
+     },
+     {
+      "source": "givewell",
+      "release": "GiveWell ORS and zinc model (IHME GBD 2019)",
+      "year": 2019,
+      "value": 395.5,
+      "citation": "GiveWell's ORS and zinc model (CHAI Nigeria), which uses IHME GBD 2019, as quoted in Connect CEAs Hub, Internal Meetings tab, 30 Nov 2026 (Shayoni, Slack excerpts on GiveWell and IHME data)"
+     }
+    ],
+    "RWA": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 69.57,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "SDN": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 76.19,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "SEN": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 55.58,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "SLE": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 194.17,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "SOM": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 319.09,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "SSD": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 206.87,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "STP": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 16.12,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "SWZ": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 83.67,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "TCD": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 295.61,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "TGO": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 117.59,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "TZA": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 69.26,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "UGA": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 38.72,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "ZAF": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 71.21,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "ZMB": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 80.11,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ],
+    "ZWE": [
+     {
+      "source": "who_ghe",
+      "release": "WHO GHE 2021",
+      "year": 2021,
+      "value": 64.35,
+      "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
+     }
+    ]
+   }
+  }
+ }
+}

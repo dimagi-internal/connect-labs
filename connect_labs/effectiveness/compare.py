@@ -113,6 +113,11 @@ def settings(sc: Scenario) -> dict[str, str]:
     extras += [f"{m} input {k} = {_num(v)}" for m, ch in sc.overrides.items() for k, v in ch.items()]
     if extras:
         out["Other changes"] = "; ".join(extras)
+    from connect_labs.effectiveness import stances  # the judgement calls a scenario takes, beside its settings
+
+    used = stances.phrases(sc.stances, True, sc.models)  # place_risk has its own line, "Risk"
+    if used:
+        out["Stances"] = "; ".join(used)
     return out
 
 

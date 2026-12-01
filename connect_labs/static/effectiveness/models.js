@@ -311,6 +311,19 @@
     var pill = $('h-pill');
     pill.textContent = x.clears_bar ? 'Clears the bar' : 'Below the bar';
     pill.className = 'pill ' + (x.clears_bar ? 'ok' : 'lo');
+    // the stated range (ranges.py): the same rule as Market size and the workspace, at the model's own inputs
+    var R = D.range;
+    if (R) {
+      $('h-range').title = R.rule;
+      $('h-range').textContent =
+        R.label +
+        ': ' +
+        mult(x.multiple * R.factors.low.multiple) +
+        'x to ' +
+        mult(x.multiple * R.factors.high.multiple) +
+        'x' +
+        (R.why[D.model] ? ' (downside only)' : '');
+    }
   }
   function scale(vals) {
     var max = Math.max.apply(null, vals) * 1.05,
@@ -618,6 +631,10 @@
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   });
+
+  // The stances that apply across models, read-only here: a scenario sets them on Market size and the workspace.
+  if (window.EffStances && D.stances)
+    window.EffStances.mount($('stances'), null).draw(D.stances);
 
   syncRows();
 })();

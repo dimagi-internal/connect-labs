@@ -21,6 +21,8 @@ change made on one page is the same change on the next and any state is a link s
 * **Assumptions**: any of a model's own inputs, changed. Link key ``i.<model>.<input>``. ``place_risk=0`` switches off
   scaling a model's baseline risk to the place (``market.PLACE_RISK``).
 * **Bar**: the multiple of GiveWell's benchmark a programme must clear.
+* **Stances**: named judgement calls that apply across models (``st.<key>``), the data-source policy (``source``) and
+  the ±X% of the stated range (``range``): ``stances`` reads and writes them, ``judgement`` applies them.
 
 Only what differs from the default is written to a link, so a default scenario is the bare page. Pure: no Django, no
 database. Whether an indicator or a country exists is the baseline's to say (``people``); this module keeps what it
@@ -80,6 +82,12 @@ DIAL_DEFAULTS: dict[str, dict[str, float]] = {"kc": {"reach": 50.0}}
 
 #: Place choices a link may carry besides the ones above: the baseline reads them, a scenario only keeps them.
 PLACE_EXTRAS = ("method", "resolution", "year", "target_year", "admin_level", "rollup")
+
+
+def _stances():
+    from connect_labs.effectiveness import stances  # imports engine and sources only; kept lazy as market is
+
+    return stances
 
 
 def default_dial(model: str, knob: str) -> float:
@@ -206,6 +214,8 @@ class Scenario:
     dials: Mapping[str, Mapping[str, float]] = field(default_factory=dict)
     overrides: Mapping[str, Mapping[str, float]] = field(default_factory=dict)
     place_extras: Mapping[str, str] = field(default_factory=dict)
+    #: The stances, source policy and range that differ from the default (``stances.from_params``).
+    stances: Mapping[str, str] = field(default_factory=dict)
 
     # ---- reading
 
@@ -254,6 +264,7 @@ class Scenario:
             dials=dials,
             overrides=overrides,
             place_extras={k: str(params[k]) for k in PLACE_EXTRAS if params.get(k)},
+            stances=_stances().from_params(params),
         )
 
     # ---- what it says
@@ -292,7 +303,8 @@ class Scenario:
             "assumptions": sum(len(self.overrides.get(m, {})) for m in self.models)
             + scaled_off
             + int(self.trust != 100.0)
-            + int(self.cost_basis != "model"),
+            + int(self.cost_basis != "model")
+            + len(_stances().phrases(self.stances, True, self.models)),
         }
 
     # ---- writing
@@ -340,6 +352,7 @@ class Scenario:
         if self.cost_basis != "model":
             out["cost_basis"] = self.cost_basis
         out.update(self.place_extras)
+        out.update(_stances().to_params(self.stances))
         for m, changed in self.dials.items():
             out.update({f"{m}_{k}": _s(v) for k, v in changed.items()})
         for m, changed in self.overrides.items():
@@ -365,5 +378,6 @@ class Scenario:
             "cost_basis": self.cost_basis,
             "dials": {m: self.dials_for(m) for m in engine.MODELS},
             "overrides": {m: dict(v) for m, v in self.overrides.items()},
-            "extras": dict(self.place_extras),
+            # stance keys ride with the extras, so the page's link keeps them as it keeps any key it does not spell
+            "extras": {**self.place_extras, **_stances().to_params(self.stances)},
         }

@@ -1,0 +1,74 @@
+"""The cea_ tools take and report stances, the source policy and the stated range, as the pages do."""
+
+from __future__ import annotations
+
+import pytest
+
+from connect_labs.mcp.tests.test_cea_tools import fake_people  # noqa: F401  (a fixture)
+from connect_labs.mcp.tool_registry import MCPToolError
+from connect_labs.mcp.tools import cea
+
+
+@pytest.mark.django_db
+def test_market_size_takes_stances_and_reports_them_with_a_range_on_every_result(fake_people):  # noqa: F811
+    plain = cea.cea_market_size(None, indicator="u5mr", model="mbw")
+    got = cea.cea_market_size(
+        None, indicator="u5mr", model="mbw", stances={"confidence": "0.8", "later": "1.5"}, range_pct=10
+    )
+    a, b = plain["market"]["rows"][0], got["market"]["rows"][0]
+    assert b["multiple"] == pytest.approx(a["multiple"] * 0.8 * 1.5 / 2.0)
+    assert "st.confidence=0.8" in got["explorer_path"] and "st.later=1.5" in got["explorer_path"]
+    assert "range=10" in got["explorer_path"]
+    assert got["stances"]["used"] == [
+        "Dimagi delivery confidence: 0.8",
+        "MBW later children: 1.5 everywhere",
+        "Stated range: ±10%",
+    ]
+    assert got["range"]["pct"] == 10 and got["range"]["shapes"] == {"mbw": "downside"}
+    assert b["range"]["multiple"]["high"] == pytest.approx(b["multiple"])  # MBW: downside only
+    assert got["range"]["overall"]["multiple"]["low"] < got["market"]["totals"]["multiple"]
+
+
+@pytest.mark.django_db
+def test_market_size_takes_a_source_policy_and_gives_each_place_its_spread(fake_people):  # noqa: F811
+    got = cea.cea_market_size(None, indicator="u5mr", model="chc", source="givewell")
+    rows = {r["iso3"]: r for r in got["market"]["rows"]}
+    assert rows["NGA"]["source_spread"] and "source=givewell" in got["explorer_path"]
+    assert got["market"]["judgement"]["source_policy"] == "givewell"
+    assert got["market"]["judgement"]["source_fallback_countries"] == ["Niger"]
+
+
+@pytest.mark.parametrize(
+    "stances, why",
+    [({"later": "3"}, "later is one of"), ({"nope": "x"}, "is not a stance"), ({"repeat_enrol": 2}, "a share")],
+)
+@pytest.mark.django_db
+def test_an_unknown_stance_or_option_is_refused_with_the_choices(fake_people, stances, why):  # noqa: F811
+    with pytest.raises(MCPToolError, match=why):
+        cea.cea_market_size(None, indicator="u5mr", model="mbw", stances=stances)
+
+
+@pytest.mark.django_db
+def test_model_run_takes_stances_beneath_its_overrides_and_states_its_range():
+    got = cea.cea_model_run(None, model="mbw", stances={"mbw_effect": "home", "confidence": "0.8"}, include=[])
+    assert got["stances"]["inputs_set"] == {"diarr_red": 0.126}
+    assert got["stances"]["multiple_after_factor"] == pytest.approx(got["run"]["headline"]["multiple"] * 0.8)
+    assert got["range"]["multiple"]["high"] == pytest.approx(got["stances"]["multiple_after_factor"])
+    mine = cea.cea_model_run(
+        None, model="mbw", stances={"mbw_effect": "home"}, overrides={"diarr_red": 0.2}, include=[]
+    )
+    assert mine["run"]["overrides"]["diarr_red"] == 0.2 and mine["stances"]["inputs_set"] == {}
+    with pytest.raises(MCPToolError, match="per place"):
+        cea.cea_model_run(None, model="mbw", stances={"later": "richmond"})
+
+
+@pytest.mark.django_db
+def test_a_saved_scenario_keeps_its_stances(django_user_model):
+    user = django_user_model.objects.create_user(username="st", password="x")
+    got = cea.cea_scenario_save(
+        user, name="MBW at 1 child, gap on", models=["mbw"], stances={"later": "1", "gap": "on"}, source="ihme"
+    )
+    from connect_labs.effectiveness import saved
+
+    sc = saved.scenario_of(saved.get(user, got["id"]))
+    assert sc.stances == {"later": "1", "gap": "on", "source": "ihme"}
