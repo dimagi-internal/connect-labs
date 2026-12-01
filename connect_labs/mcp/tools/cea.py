@@ -34,6 +34,34 @@ from .indicators import _selection
 
 INCLUDE = ("sensitivity", "scenarios", "places", "inputs")
 
+#: Every tool that runs a model takes the model version to read (``effectiveness.versions``): live unless named.
+_MODEL_VERSION = {
+    "model_version": {
+        "type": "string",
+        "description": (
+            "Which model version to run: blank or `live` is what Labs serves; a draft's name (see cea_model_versions) "
+            "reads that draft's specs instead. Say which version a number came from whenever it is not live."
+        ),
+    }
+}
+
+
+def _with_version(query: dict) -> dict:
+    """A page link's query with the model version in it when that is not live, so the page shows what the tool did."""
+    from connect_labs.effectiveness import engine
+
+    return query if engine.version() == engine.LIVE else {**query, "model_version": engine.version()}
+
+
+def _at_version(name):
+    """Enter the model version a tool call names, or raise a BAD_REQUEST naming the versions there are."""
+    from connect_labs.effectiveness import engine
+
+    try:
+        return engine.using(engine.resolve(name))
+    except engine.UnknownVersion as exc:
+        raise MCPToolError("BAD_REQUEST", exc.message) from None
+
 
 @register(
     name="cea_model_run",
@@ -44,18 +72,23 @@ INCLUDE = ("sensitivity", "scenarios", "places", "inputs")
         "clears the bar. These are the models' own formulas, the same ones behind the live Sheets, the "
         "delivered-opportunity ranking and the cost-effectiveness explorer's Models page, so a figure here is the "
         'figure there. `overrides` maps an input key to a number; call with `include: ["inputs"]` to see every '
-        "input's key, unit, low and high case, meaning and source. Which components count for CHC are inputs: "
+        "input's key, unit, low and high case, meaning and source, and its evidence card from connect-cea-models "
+        "(`evidence`: research, why the model needs it, whether it holds everywhere and why, sources, and "
+        "`to_confirm`: claims nobody has checked yet, `checked: false` when there are any; quote those as not yet "
+        "checked). Which components count for CHC are inputs: "
         "`va_on` and `dw_on` are 1/0 switches for vitamin A and deworming (ORS and zinc are always in). "
         "`include` adds: `sensitivity` (default; each input with a low and high case alone, then everything switched "
         "on together worst and best, per group: baseline, counterfactual, effectiveness, cost), `scenarios` (the "
         "cases the model's builders wrote, each run), `places` (the model at each country's own published figures), "
         "`inputs`. `grid` runs two inputs against each other. The chain lists every row of the model. Returns "
         "`explorer_path`: the explorer page with these inputs set, to give the person asking. Modelled, not "
-        "measured; quote the input values you set."
+        "measured; quote the input values you set. `model_version` runs a draft instead of live; `spec` in the answer "
+        "says which version and commit it is."
     ),
     input_schema={
         "type": "object",
         "properties": {
+            **_MODEL_VERSION,
             "model": {"type": "string", "enum": ["chc", "mbw", "kc"], "default": "chc"},
             "overrides": {
                 "type": "object",
@@ -87,7 +120,14 @@ INCLUDE = ("sensitivity", "scenarios", "places", "inputs")
         "additionalProperties": False,
     },
 )
-def cea_model_run(user, *, model="chc", overrides=None, include=None, grid=None, sensitivity_inputs=None):
+def cea_model_run(
+    user, *, model="chc", overrides=None, include=None, grid=None, sensitivity_inputs=None, model_version=None
+):
+    with _at_version(model_version):
+        return _model_run(model, overrides, include, grid, sensitivity_inputs)
+
+
+def _model_run(model, overrides, include, grid, sensitivity_inputs):
     from django.urls import reverse
 
     from connect_labs.effectiveness import engine, explore
@@ -112,8 +152,11 @@ def cea_model_run(user, *, model="chc", overrides=None, include=None, grid=None,
     except explore.ExploreError as exc:
         raise MCPToolError("BAD_REQUEST", exc.message) from None
     query = {"model": model, **{f"i_{k}": v for k, v in clean.items()}}
+    if engine.version() != engine.LIVE:
+        query["model_version"] = engine.version()
     out["explorer_path"] = f"{reverse('cea:models')}?{urlencode(query)}"
     out["spec"] = {"version": engine.spec(model).get("version"), **engine.source()}
+    out["model_version"] = engine.describe()
     return out
 
 
@@ -439,6 +482,7 @@ def _is_off(switch) -> bool:
                 "description": "Carry counts to the delivery year before costing. See indicators_select.",
             },
             **_PLAN_PROPERTIES,
+            **_MODEL_VERSION,
             "dials": {
                 "type": "object",
                 "properties": {k: {"type": "number"} for k in ("extra", "effect", "reach")},
@@ -477,6 +521,62 @@ def cea_market_size(
     max_countries=None,
     cost_basis=None,
     trust=100,
+    model_version=None,
+    **caps,
+):
+    with _at_version(model_version):
+        out = _market_size(
+            indicator=indicator,
+            basis=basis,
+            unit_cost=unit_cost,
+            model=model,
+            overrides=overrides,
+            bar=bar,
+            threshold=threshold,
+            resolution=resolution,
+            method=method,
+            iso_codes=iso_codes,
+            reach=reach,
+            target_year=target_year,
+            grain=grain,
+            target=target,
+            dials=dials,
+            place_risk=place_risk,
+            min_place=min_place,
+            max_countries=max_countries,
+            cost_basis=cost_basis,
+            trust=trust,
+            **caps,
+        )
+        if model and isinstance(out, dict):
+            from connect_labs.effectiveness import engine
+
+            out["model_version"] = engine.describe()
+        return out
+
+
+def _market_size(
+    *,
+    indicator,
+    basis,
+    unit_cost,
+    model,
+    overrides,
+    bar,
+    threshold,
+    resolution,
+    method,
+    iso_codes,
+    reach,
+    target_year,
+    grain,
+    target,
+    dials,
+    place_risk,
+    min_place,
+    max_countries,
+    cost_basis,
+    trust,
     **caps,
 ):
     if model:
@@ -675,7 +775,7 @@ def _market_size_by_model(
         "places": sel["places"],
         "countries_with_no_data": sel["unsupported"],
         "market": sized,
-        "explorer_path": f"{reverse(page)}?{urlencode(payload['link'])}",
+        "explorer_path": f"{reverse(page)}?{urlencode(_with_version(payload['link']))}",
         "caveat": (
             "A year of cost to reach the people a programme can reach in these places, at the model's price. A place "
             "with no published model figures counts in the market and never in the part that clears the bar; a place "
@@ -707,30 +807,37 @@ def _saved_error(exc) -> MCPToolError:
         "ones others have shared (`mine`, `shared`), each with its `params` (the page link as a dict), `note`, "
         "`models_changed` (the programmes whose model has moved since it was saved, so its numbers may differ) and "
         "`open_path`, where it opens on the workspace. With an `id`, returns that one; add `run: true` to size its "
-        "market now, with the models as they are today (the answer `cea_market_size` gives for the same scenario)."
+        "market now, with the models as they are today (the answer `cea_market_size` gives for the same scenario), "
+        "or under a draft with `model_version`. `frozen` is set on a scenario submitted to a funder: when, `note`, "
+        "`link`, the model version and commit, and the `headline` it gave then. Quote a frozen scenario's frozen "
+        "numbers as what was submitted; with an `id`, when its models have moved since (`models_moved`), `now` is "
+        "today's headline beside them and `moves` what changed."
     ),
     input_schema={
         "type": "object",
         "properties": {
             "id": {"type": "integer"},
             "run": {"type": "boolean", "default": False},
+            **_MODEL_VERSION,
         },
         "additionalProperties": False,
     },
 )
-def cea_scenarios(user, *, id=None, run=False):
-    from connect_labs.effectiveness import explore, saved, sizing
+def cea_scenarios(user, *, id=None, run=False, model_version=None):
+    from connect_labs.effectiveness import engine, explore, frozen, saved, sizing
 
     try:
         if id is None:
             return _for_canopy(saved.listing(user))
         record = saved.get(user, id)
-        out = _for_canopy(saved.as_dict(record, user))
+        out = _for_canopy({**saved.as_dict(record, user), "frozen": frozen.view(record, current=True)})
         if run:
-            try:
-                out["market"] = sizing.market_of(saved.scenario_of(record))
-            except explore.ExploreError as exc:
-                raise MCPToolError("BAD_REQUEST", f"That scenario can no longer be run: {exc.message}") from None
+            with _at_version(model_version):
+                try:
+                    out["market"] = sizing.market_of(saved.scenario_of(record))
+                except explore.ExploreError as exc:
+                    raise MCPToolError("BAD_REQUEST", f"That scenario can no longer be run: {exc.message}") from None
+                out["model_version"] = engine.describe()
         return out
     except saved.SavedError as exc:
         raise _saved_error(exc) from None
@@ -872,11 +979,13 @@ def cea_scenario_save(
         "scenario (`reference`, default the first), the best of each result, what differs in words, and what has "
         "moved since each scenario was last baselined (`drift`). Much smaller than `cea_market_size` for the same "
         "scenarios. `rebaseline: true` (the group's owner) makes what each gives now the figure later runs are "
-        "compared with."
+        "compared with. `model_version` compares the group under a draft instead of live (re-baselining is live "
+        "only); cea_model_versions says what a draft moves against live."
     ),
     input_schema={
         "type": "object",
         "properties": {
+            **_MODEL_VERSION,
             "id": {"type": "integer"},
             "compare": {"type": "boolean", "default": True},
             "reference": {
@@ -888,7 +997,12 @@ def cea_scenario_save(
         "additionalProperties": False,
     },
 )
-def cea_scenario_groups(user, *, id=None, compare=True, reference=None, rebaseline=False):
+def cea_scenario_groups(user, *, id=None, compare=True, reference=None, rebaseline=False, model_version=None):
+    with _at_version(model_version):
+        return _scenario_groups(user, id, compare, reference, rebaseline)
+
+
+def _scenario_groups(user, id, compare, reference, rebaseline):
     from connect_labs.effectiveness import saved, scenario_groups
     from connect_labs.effectiveness.views.groups import _jsonable
 
@@ -1013,3 +1127,73 @@ def cea_investigations(user, *, tier=None):
     out["linked_figures"] = investigations.linked_figures()
     out["page_path"] = reverse("cea:investigations")
     return out
+
+
+@register(
+    name="cea_model_versions",
+    description=(
+        "Live and draft versions of the cost-effectiveness models. Live is what Labs serves; a draft is the models "
+        "vendored from another connect-cea-models branch or commit, for review before it replaces live (promotion is "
+        "vendoring that ref as live in a pull request, never a call here). With no `draft`, lists the versions (name, "
+        "commit, ref). With `draft`, re-runs the caller's own saved scenarios (or a scenario group's, `group`) under "
+        "live and under the draft and returns: `spec_changes` (per model, the inputs whose default moved, inputs and "
+        "rows added or gone, formulas changed) and, per scenario, its `live` and `draft` headline and `moves` (each "
+        "headline result that moves by more than 0.5%, with both values and the change in %). Read `spec_changes` "
+        "first: it is why the numbers move."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "draft": {"type": "string", "description": "A draft's name from the listing."},
+            "group": {"type": "integer", "description": "Compare this scenario group's scenarios, not all of yours."},
+        },
+        "additionalProperties": False,
+    },
+)
+def cea_model_versions(user, *, draft=None, group=None):
+    from connect_labs.effectiveness import engine, saved, versions
+    from connect_labs.effectiveness.views.versions import records_for
+
+    out = {"versions": versions.listing()}
+    if not draft:
+        return out
+    try:
+        out["compare"] = versions.compare_scenarios(records_for(user, group), draft)
+    except engine.UnknownVersion as exc:
+        raise MCPToolError("BAD_REQUEST", exc.message) from None
+    except saved.SavedError as exc:
+        raise _saved_error(exc) from None
+    return out
+
+
+@register(
+    name="cea_scenario_freeze",
+    is_write=True,
+    description=(
+        "Freeze one of the caller's saved scenarios as submitted to a funder, or unfreeze it (`unfreeze: true`). "
+        "Freezing keeps what the scenario gives now under the live models (deaths averted with its range, cost, cost "
+        "per death, the multiple, people, places, countries), the model version and commit, the `note` (what it was "
+        "submitted for: required) and a `link` (the proposal). A frozen scenario keeps showing those numbers as "
+        "submitted, with today's beside them when the models move; its link cannot be replaced until it is "
+        "unfrozen. Freezing takes the time a market sizing takes. Say what you are freezing before you do it."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "id": {"type": "integer"},
+            "note": {"type": "string"},
+            "link": {"type": "string", "description": "Where it went: an https:// address."},
+            "unfreeze": {"type": "boolean", "default": False},
+        },
+        "required": ["id"],
+        "additionalProperties": False,
+    },
+)
+def cea_scenario_freeze(user, *, id, note="", link="", unfreeze=False):
+    from connect_labs.effectiveness import frozen, saved
+
+    try:
+        record = frozen.unfreeze(user, id) if unfreeze else frozen.freeze(user, id, note=note, link=link)
+    except saved.SavedError as exc:
+        raise _saved_error(exc) from None
+    return {**saved.as_dict(record, user), "frozen": frozen.view(record, current=True)}

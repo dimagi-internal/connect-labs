@@ -125,7 +125,15 @@ def as_dict(record: SavedScenario, viewer) -> dict:
         "open_path": f"{reverse('cea:workspace')}?scenario={record.pk}",
         "updated_at": record.updated_at.isoformat(),
         "models_changed": changed,
+        # Submitted to a funder: the numbers as frozen, and today's beside them when the models have moved.
+        "frozen": _frozen_view(record),
     }
+
+
+def _frozen_view(record: SavedScenario) -> dict | None:
+    from connect_labs.effectiveness import frozen
+
+    return frozen.view(record)
 
 
 def listing(user) -> dict:
@@ -205,6 +213,16 @@ def save(
     if derived_from is not None:
         fields["derived_from"] = _parent(user, derived_from)
     if existing:
+        frozen_as = (existing.saved_against or {}).get("frozen")
+        if frozen_as:  # a record of what went to a funder: its link is kept, and so is the record
+            if existing.params != fields["params"]:
+                raise SavedError(
+                    f"{name!r} is frozen (submitted: {frozen_as.get('note')}). Save the change under a new name, "
+                    "or unfreeze it first.",
+                    409,
+                    id=existing.pk,
+                )
+            fields["saved_against"] = {**fields["saved_against"], "frozen": frozen_as}
         if existing.params != fields["params"]:
             fields["snapshot"] = {}  # a different scenario: its old headline is not a baseline for it
         for k, v in fields.items():

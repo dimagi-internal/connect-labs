@@ -20,7 +20,7 @@ from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
 
-from connect_labs.effectiveness import compare, explore, people, saved, sizing
+from connect_labs.effectiveness import compare, engine, explore, people, saved, sizing
 from connect_labs.effectiveness.models import SavedScenario, ScenarioGroup
 from connect_labs.effectiveness.saved import SavedError, signed_in
 
@@ -177,9 +177,13 @@ def _release() -> str:
 
 
 def _headline_key(record: SavedScenario) -> str:
+    # The model version and its commit are part of the key: a draft's headline is never served as live's.
+    models_at = f"{engine.version()}@{engine.source().get('commit')}"
     return (
         "cea:headline:"
-        + hashlib.sha1(f"{people.data_version()}|{json.dumps(record.params, sort_keys=True)}".encode()).hexdigest()
+        + hashlib.sha1(
+            f"{people.data_version()}|{models_at}|{json.dumps(record.params, sort_keys=True)}".encode()
+        ).hexdigest()
     )
 
 
@@ -211,7 +215,10 @@ def compare_group(
     """The group's visible scenarios side by side. With ``rebaseline`` (owner only) each scenario's snapshot becomes
     what it gives now. ``live=False`` computes nothing: each scenario shows today's headline if it is cached, else its
     baseline (``source`` says which), so a page can open at once and offer to check against today."""
-    live = live or rebaseline
+    if rebaseline and engine.version() != engine.LIVE:
+        raise SavedError("Re-baseline against the live models only: a draft's numbers are not a baseline.", 400)
+    # Under a draft, a cached or baselined headline is live's: compute rather than show it as the draft's.
+    live = live or rebaseline or engine.version() != engine.LIVE
     if rebaseline and group.owner_id != getattr(user, "pk", None):
         raise SavedError("Only the person who made a group can re-baseline it.", 403)
     items = []
@@ -244,4 +251,8 @@ def compare_group(
             record.save(update_fields=["snapshot", "updated_at"])
             item["snapshot"], item["baselined_at"] = item["headline"], record.snapshot["at"]
         items.append(item)
-    return {"group": as_dict(group, user, with_scenarios=False), **compare.compare(items, reference)}
+    return {
+        "group": as_dict(group, user, with_scenarios=False),
+        "model_version": engine.describe(),
+        **compare.compare(items, reference),
+    }

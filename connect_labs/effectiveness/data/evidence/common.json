@@ -1,0 +1,68 @@
+{
+  "_about": {
+    "what": "Evidence cards for inputs shared by all three models (LEVERAGE_FIXED in models/common/cea_common.py). Same fields as evidence/chc.json.",
+    "status": "Audited against the live public Sheets on 10 Nov 2026 and rewritten in plain language. Claims in to_confirm are shown in the tool as not yet checked."
+  },
+  "cards": {
+    "lv_gov_value": {
+      "research": "Not research: GiveWell's estimate of what a government dollar does elsewhere.",
+      "why": "Part of GiveWell's standard adjustment for what the money would otherwise have done.",
+      "holds": "No effect at base",
+      "holds_why": "Only used to work out the adjustment for government spending. The government share is 0% in all three models, so it does not change any result.",
+      "sources": [
+        "GiveWell, ORS and zinc spreadsheet, leverage and funging inputs"
+      ],
+      "to_confirm": []
+    },
+    "lv_other_value": {
+      "research": "Not research: GiveWell's estimate of what another funder's dollar does elsewhere.",
+      "why": "Part of GiveWell's standard adjustment for what the money would otherwise have done.",
+      "holds": "No effect at base",
+      "holds_why": "Only used to work out the adjustment for government spending. The government share is 0% in all three models, so it does not change any result.",
+      "sources": [
+        "GiveWell, ORS and zinc spreadsheet, leverage and funging inputs"
+      ],
+      "to_confirm": []
+    },
+    "lv_p_gov": {
+      "research": "Not research: GiveWell's guess.",
+      "why": "Chance the government would run the program without this funding.",
+      "holds": "No effect at base",
+      "holds_why": "Only used to work out the adjustment for government spending. The government share is 0% in all three models, so it does not change any result.",
+      "sources": [
+        "GiveWell, ORS and zinc spreadsheet, leverage and funging inputs"
+      ],
+      "to_confirm": []
+    },
+    "lv_p_other": {
+      "research": "Not research: GiveWell's guess.",
+      "why": "Chance another funder would pay for it.",
+      "holds": "No effect at base",
+      "holds_why": "Only used to work out the adjustment for government spending. The government share is 0% in all three models, so it does not change any result.",
+      "sources": [
+        "GiveWell, ORS and zinc spreadsheet, leverage and funging inputs"
+      ],
+      "to_confirm": []
+    },
+    "lv_p_none": {
+      "research": "Not research: GiveWell's guess.",
+      "why": "Chance the program would not happen at all.",
+      "holds": "No effect at base",
+      "holds_why": "Only used to work out the adjustment for government spending. The government share is 0% in all three models, so it does not change any result.",
+      "sources": [
+        "GiveWell, ORS and zinc spreadsheet, leverage and funging inputs"
+      ],
+      "to_confirm": []
+    },
+    "lv_gov_part": {
+      "research": "Not research: GiveWell's guess.",
+      "why": "Share of the program that would still happen if the government ran it.",
+      "holds": "No effect at base",
+      "holds_why": "Only used to work out the adjustment for government spending. The government share is 0% in all three models, so it does not change any result.",
+      "sources": [
+        "GiveWell, ORS and zinc spreadsheet, leverage and funging inputs"
+      ],
+      "to_confirm": []
+    }
+  }
+}

@@ -154,6 +154,9 @@
           p.set('i.' + m + '.' + k, str(s.overrides[m][k]));
         });
       });
+      // A draft model version is part of what the page is showing, so every call and link carries it (live: absent).
+      if (data.model_version && !data.model_version.live)
+        p.set('model_version', data.model_version.name);
       return p;
     }
 

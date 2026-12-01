@@ -1,0 +1,229 @@
+{
+  "_about": {
+    "what": "Evidence cards for every MBW model input. One card per input key in models/mbw/build_mbw_model.py (PLACE, PROGRAM, JUDGEMENT, FIXED). The leveraging inputs shared by all three models are in evidence/common.json. Same fields as evidence/chc.json.",
+    "status": "Audited against the live public Sheets on 10 Nov 2026 and rewritten in plain language. Claims in to_confirm are shown in the tool as not yet checked."
+  },
+  "cards": {
+    "nmr": {
+      "research": "Deaths in the first 28 days per 1,000 live births, UN IGME 2024. 6 (Sao Tome and Principe) to 39 (South Sudan), median 24.",
+      "why": "GiveWell's MBW model applies the breastfeeding effect to newborn and later infant deaths separately.",
+      "holds": "Depends on location",
+      "holds_why": "National average; DHS also gives regional rates, which the subnational view would use.",
+      "sources": [
+        "UN IGME, childmortality.org"
+      ],
+      "to_confirm": []
+    },
+    "imr": {
+      "research": "Deaths before the first birthday per 1,000 live births, UN IGME 2024. 9 to 72, median 40. Infant minus newborn deaths gives deaths after the first month, where most of the benefit is.",
+      "why": "As above.",
+      "holds": "Depends on location",
+      "holds_why": "National average.",
+      "sources": [
+        "UN IGME, childmortality.org"
+      ],
+      "to_confirm": []
+    },
+    "ebf": {
+      "research": "Share of babies under six months given only breast milk, DHS or MICS. 7% (Chad, 2022) to 83% (Burundi, 2024), median 51%.",
+      "why": "Not used by GiveWell's calculation. Only used when the breastfeeding gap setting is above 0.",
+      "holds": "Depends on location",
+      "holds_why": "Where breastfeeding is already common there should be less to gain, but a review for GiveWell found little evidence either way (see gap_on).",
+      "sources": [
+        "DHS Program and MICS surveys"
+      ],
+      "to_confirm": []
+    },
+    "cost": {
+      "research": "Not a research figure. Cost of all visits for one mother and baby pair.",
+      "why": "Benefit divided by cost per pair.",
+      "holds": "Program choice",
+      "holds_why": "Connect's estimate, $10 a pair.",
+      "sources": [],
+      "to_confirm": []
+    },
+    "later": {
+      "research": "No study. A mother who learns to breastfeed is likely to breastfeed her next children too.",
+      "why": "GiveWell counts each pair as two children and labels this its guess.",
+      "holds": "Yes",
+      "holds_why": "The same reasoning applies to Connect mothers. It is GiveWell's guess, so the low case counts one child.",
+      "sources": [
+        "GiveWell, MBW cost-effectiveness analysis, November 2024, row 12"
+      ],
+      "to_confirm": []
+    },
+    "gap_on": {
+      "research": "A review for GiveWell (Rethink Priorities, April 2026) found little evidence on whether the benefit is smaller where breastfeeding is already common (very low confidence).",
+      "why": "Our setting, 0 by default to match GiveWell, which does not scale by the gap.",
+      "holds": "Our assumption",
+      "holds_why": "Off in the base, as in GiveWell's model. You can switch it on.",
+      "sources": [
+        "Rethink Priorities for GiveWell, April 2026"
+      ],
+      "to_confirm": []
+    },
+    "gov_share": {
+      "research": "Not a research figure.",
+      "why": "GiveWell's MBW analysis makes no adjustment for government spending.",
+      "holds": "Yes",
+      "holds_why": "In Connect programs the government gives permission but does not pay for the work. 0% in all three models (decided).",
+      "sources": [
+        "GiveWell, MBW cost-effectiveness analysis, November 2024"
+      ],
+      "to_confirm": []
+    },
+    "funging": {
+      "research": "No study: GiveWell's judgement.",
+      "why": "GiveWell's MBW model applies none (1.00). CHC uses 0.93, from the CHAI Bauchi grant.",
+      "holds": "Yes",
+      "holds_why": "GiveWell set this for this program design.",
+      "sources": [
+        "GiveWell, MBW cost-effectiveness analysis, November 2024"
+      ],
+      "to_confirm": []
+    },
+    "benchmark": {
+      "research": "Not a research figure: GiveWell's yardstick, the good done by giving cash to people living in poverty.",
+      "why": "Every result is divided by this. The funding bar is 6 times it.",
+      "holds": "Yes",
+      "holds_why": "Set by GiveWell. Its MBW analysis used 0.00335, which makes results about 10% lower.",
+      "sources": [
+        "GiveWell cost-effectiveness page, September 2026"
+      ],
+      "to_confirm": []
+    },
+    "diarr_red": {
+      "research": "GiveWell's combined analysis of 6 studies of breastfeeding support that measured diarrhoea, run in Burkina Faso, Uganda, South Africa, Belarus, DR Congo, India, Syria and Mexico (Tylleskär 2011, Kramer 2001, Yotebieng 2015, Bhandari 2003, Bashour 2008, Morrow 1999): 16% less diarrhoea.",
+      "why": "The starting effect of GiveWell's MBW chain. It does not use trials of deaths directly.",
+      "holds": "Yes, with a caveat",
+      "holds_why": "GiveWell built this model for Dimagi's MBW program design grant (November 2024), so it is meant for this program. Whether Connect's visits match the support in the trials is what the validity adjustments cover.",
+      "sources": [
+        "GiveWell, MBW cost-effectiveness analysis, November 2024, Evidence from meta-analysis and Meta-analysis tabs"
+      ],
+      "to_confirm": []
+    },
+    "post_share": {
+      "research": "Global health estimates (IHME, 2019) for the poorest group of countries. GiveWell assumes that fewer bouts of diarrhoea also lower deaths from other infections, such as pneumonia and malaria. It limits causes it thinks are unlikely to be affected.",
+      "why": "Turns less diarrhoea into fewer deaths after the first month: 80% of those deaths count as ones breastfeeding could reduce.",
+      "holds": "Yes, with a caveat",
+      "holds_why": "An average for the poorest countries, not each country's own mix of causes.",
+      "sources": [
+        "GiveWell, MBW cost-effectiveness analysis, November 2024, Mortality plausibility modeling tab, row 19"
+      ],
+      "to_confirm": []
+    },
+    "neo_scale": {
+      "research": "GiveWell draws on Olufunlayo et al. 2019, a systematic review of ways to improve exclusive breastfeeding in low and middle-income countries (Maternal and Child Nutrition): support raises exclusive breastfeeding less around birth and in the first month than at 3 to 12 months (its Table 4).",
+      "why": "GiveWell scales the newborn effect by 0.70: the average of the review's effects at birth and one month, divided by the average at 3, 5 and 12 months. The review does not give this figure itself; GiveWell works it out.",
+      "holds": "Yes",
+      "holds_why": "About babies, not the program.",
+      "sources": [
+        "Olufunlayo et al. 2019",
+        "GiveWell, MBW cost-effectiveness analysis, November 2024, row 23"
+      ],
+      "to_confirm": []
+    },
+    "neo_share": {
+      "research": "Global health estimates (IHME, 2019) for the poorest group of countries: the share of newborn deaths from causes breastfeeding could reduce. Preterm birth and other newborn conditions are the main causes.",
+      "why": "The same step, for deaths in the first 28 days: 45%.",
+      "holds": "Yes, with a caveat",
+      "holds_why": "An average for the poorest countries, not each country's own mix of causes.",
+      "sources": [
+        "GiveWell, MBW cost-effectiveness analysis, November 2024, Mortality plausibility modeling tab, row 35"
+      ],
+      "to_confirm": []
+    },
+    "iv": {
+      "research": "Weaknesses in the trials behind the effect.",
+      "why": "GiveWell keeps 70%.",
+      "holds": "Yes",
+      "holds_why": "About the trials.",
+      "sources": [
+        "GiveWell, MBW cost-effectiveness analysis, November 2024, row 29"
+      ],
+      "to_confirm": [
+        "GiveWell's stated reasons for 0.7"
+      ]
+    },
+    "ev": {
+      "research": "The trials' settings may differ from the program's.",
+      "why": "GiveWell keeps 75%.",
+      "holds": "Yes",
+      "holds_why": "GiveWell set it for this program design.",
+      "sources": [
+        "GiveWell, MBW cost-effectiveness analysis, November 2024, row 30"
+      ],
+      "to_confirm": []
+    },
+    "mw_post": {
+      "research": "Not research: GiveWell's moral weights.",
+      "why": "Value of preventing a death between one month and one year.",
+      "holds": "Yes",
+      "holds_why": "Same age group.",
+      "sources": [
+        "GiveWell moral weights, 2025 revision"
+      ],
+      "to_confirm": []
+    },
+    "mw_neo": {
+      "research": "Not research: GiveWell's moral weights.",
+      "why": "Value of preventing a death in the first month.",
+      "holds": "Yes",
+      "holds_why": "Same age group.",
+      "sources": [
+        "GiveWell moral weights, 2025 revision"
+      ],
+      "to_confirm": []
+    },
+    "dev_ratio": {
+      "research": "Not one study: GiveWell's estimate, for a program that protects children from malaria in the rainy season (SMC), of the value of higher income as a share of the value from deaths averted.",
+      "why": "GiveWell uses SMC as the yardstick for development effects.",
+      "holds": "Yes",
+      "holds_why": "Same as GiveWell.",
+      "sources": [
+        "GiveWell, MBW cost-effectiveness analysis, November 2024, row 45"
+      ],
+      "to_confirm": []
+    },
+    "dev_bf": {
+      "research": "GiveWell's score of the evidence for breastfeeding's development effects against SMC's: 0.65 against 2.15.",
+      "why": "Scales the SMC yardstick: 0.30.",
+      "holds": "Yes",
+      "holds_why": "Same as GiveWell.",
+      "sources": [
+        "GiveWell, MBW cost-effectiveness analysis, November 2024, Development effects tab"
+      ],
+      "to_confirm": []
+    },
+    "dev_young": {
+      "research": "No study: the children are younger than SMC's.",
+      "why": "GiveWell doubles the development value and labels this its guess.",
+      "holds": "Yes",
+      "holds_why": "Same as GiveWell.",
+      "sources": [
+        "GiveWell, MBW cost-effectiveness analysis, November 2024, row 49"
+      ],
+      "to_confirm": []
+    },
+    "excl": {
+      "research": "Not one study: benefits outside the calculation, such as birth spacing, skin-to-skin contact, deaths of children over one and illness.",
+      "why": "GiveWell multiplies by 1.12.",
+      "holds": "Yes",
+      "holds_why": "Same as GiveWell.",
+      "sources": [
+        "GiveWell, MBW cost-effectiveness analysis, November 2024, Adjustments for excluded effects tab"
+      ],
+      "to_confirm": []
+    },
+    "ref_ebf": {
+      "research": "Exclusive breastfeeding in the trials' control groups: 18% (weighted average).",
+      "why": "Used only to scale the benefit by the breastfeeding gap.",
+      "holds": "No effect at base",
+      "holds_why": "The gap setting is 0, so this does not change the result.",
+      "sources": [
+        "GiveWell, MBW cost-effectiveness analysis, November 2024, Uptake of breastfeeding tab, row 30"
+      ],
+      "to_confirm": []
+    }
+  }
+}

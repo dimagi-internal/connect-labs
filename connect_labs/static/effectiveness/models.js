@@ -28,7 +28,12 @@
         'a',
         {
           class: 'chip' + (k === D.model ? ' on' : ''),
-          href: '?model=' + encodeURIComponent(k),
+          href:
+            '?model=' +
+            encodeURIComponent(k) +
+            (D.model_version && !D.model_version.live
+              ? '&model_version=' + encodeURIComponent(D.model_version.name)
+              : ''),
         },
         [m.label],
       );
@@ -43,12 +48,59 @@
       rel: 'noopener',
       text: 'Live Sheet',
     }),
-    ' · v' +
+    ' · ' +
+      (D.model_version ? D.model_version.label : 'Live models') +
+      ' · v' +
       String(D.spec.version || '').replace(/^v/i, '') +
       ' · ' +
       String(D.spec.commit || '').slice(0, 7),
     D.spec.drift ? h('span', { text: ' · ' + D.spec.drift }) : '',
+    D.spec.evidence_status
+      ? h('span', { text: ' · Evidence cards: ' + D.spec.evidence_status })
+      : '',
   ]);
+
+  // ---- evidence card: why an input has its value (connect-cea-models evidence/<model>.json)
+  function evidenceCard(c) {
+    if (!c) return null;
+    var rows = [];
+    if (c.research)
+      rows.push(h('p', {}, [h('b', { text: 'Research: ' }), c.research]));
+    if (c.why)
+      rows.push(
+        h('p', {}, [h('b', { text: 'Why the model needs it: ' }), c.why]),
+      );
+    if (c.holds)
+      rows.push(
+        h('p', {}, [
+          h('b', { text: 'Holds everywhere? ' }),
+          c.holds + (c.holds_why ? '. ' + c.holds_why : ''),
+        ]),
+      );
+    if (c.sources && c.sources.length)
+      rows.push(
+        h('p', {}, [h('b', { text: 'Sources: ' }), c.sources.join('; ')]),
+      );
+    if (c.not_checked)
+      rows.push(
+        h('p', { class: 'unchecked', 'data-testid': 'not-checked' }, [
+          h('b', { text: 'Not yet checked: ' }),
+          c.to_confirm.join('; ') + '.',
+        ]),
+      );
+    return h(
+      'div',
+      { class: 'evidence' },
+      [
+        h('p', {}, [
+          h('b', {
+            text:
+              'Evidence card' + (c.shared ? ' (shared by every model)' : ''),
+          }),
+        ]),
+      ].concat(rows),
+    );
+  }
 
   // ---- inputs form: one row per input, with its sensitivity switch and bar
   var included = {};
@@ -95,14 +147,27 @@
         ])
       : null;
     var more = null;
-    if (i.meaning || i.where || i.range) {
+    var ev = evidenceCard(i.evidence);
+    if (i.meaning || i.where || i.range || ev) {
       var paras = [];
       if (i.meaning) paras.push(h('p', { text: i.meaning }));
       if (i.where)
         paras.push(h('p', {}, [h('b', { text: 'Source: ' }), i.where]));
       if (i.range)
         paras.push(h('p', {}, [h('b', { text: 'Range: ' }), i.range]));
-      more = h('details', {}, [h('summary', { text: 'More' })].concat(paras));
+      if (ev) paras.push(ev);
+      more = h(
+        'details',
+        {},
+        [
+          h('summary', {
+            text:
+              i.evidence && !i.evidence.checked
+                ? 'More · evidence not yet checked'
+                : 'More',
+          }),
+        ].concat(paras),
+      );
     }
     var sw = ranged
       ? h('input', {
@@ -176,6 +241,8 @@
   }
   function query(extra) {
     var p = new URLSearchParams({ model: D.model });
+    if (D.model_version && !D.model_version.live)
+      p.set('model_version', D.model_version.name);
     Object.keys(overrides).forEach(function (k) {
       p.set('i_' + k, overrides[k]);
     });

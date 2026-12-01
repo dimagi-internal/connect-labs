@@ -14,6 +14,17 @@
   {% if loaded.derived_from %}<p class="muted" style="margin:0 0 4px">Made from <a href="{{ loaded.derived_from.open_path }}">{{ loaded.derived_from.name }}</a></p>{% endif %}
   {% if loaded.note %}<p class="note">{{ loaded.note }}</p>{% endif %}
   <ul class="sets"><li class="lead">Sets</li>{% for x in loaded.sets %}<li>{{ x }}</li>{% empty %}<li>nothing: the models as published</li>{% endfor %}</ul>
+  {% with f=loaded.frozen %}{% if f %}
+  <div class="frozen" data-testid="scenario-frozen" style="margin:8px 0 0;padding:8px 10px;border-left:3px solid #4338ca;background:#eef2ff;font-size:13px">
+    <b>Frozen: submitted {{ f.at|slice:":10" }}</b>: {{ f.note }}{% if f.link %} · <a href="{{ f.link }}" target="_blank" rel="noopener">where it went</a>{% endif %}.
+    As submitted (live models, connect-cea-models @ {{ f.commit|slice:":7" }}): {{ f.headline.multiple|floatformat:1 }}x GiveWell's benchmark,
+    {{ f.headline.deaths|floatformat:"0g" }} deaths averted a year, ${{ f.headline.cost_per_death|floatformat:"0g" }} per death averted, ${{ f.headline.cost|floatformat:"0g" }} a year.
+    {% if f.models_moved %}<br><span class="lo">The models have moved since ({{ f.models_moved|join:", " }}).</span>
+      {% if f.now %}Today: {{ f.now.multiple|floatformat:1 }}x, {{ f.now.deaths|floatformat:"0g" }} deaths averted, ${{ f.now.cost_per_death|floatformat:"0g" }} per death.
+        {% for m in f.moves %}{{ m.label }} {{ m.change_pct|floatformat:1 }}%{% if not forloop.last %}; {% endif %}{% endfor %}{% else %}Today's numbers are the ones on this page.{% endif %}
+    {% else %}<br>The models have not moved since: the numbers on this page are the ones submitted.{% endif %}
+  </div>
+  {% endif %}{% endwith %}
   {% if loaded.models_changed %}<p class="lo" style="margin:6px 0 0">The models have changed since this was saved ({{ loaded.models_changed|join:", " }}): its numbers may differ from its note.</p>{% endif %}
 </div>
 {% endif %}

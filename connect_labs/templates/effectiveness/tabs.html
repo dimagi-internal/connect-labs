@@ -8,6 +8,9 @@
   .ceatabs .ct-row { display:flex; flex-wrap:wrap; gap:6px; }
   .ceatabs a { display:block; text-decoration:none; padding:8px 14px; border:1px solid #e5e7eb; border-radius:8px; background:#fff; color:#1f2433; font-size:14px; font-weight:600; }
   .ceatabs a.on { border-color:#4338ca; background:#eef2ff; color:#3730a3; }
+  .ceatabs .ct-ver { margin:10px 0 0; padding:8px 12px; border-radius:8px; font-size:13px; background:#f9fafb; border:1px solid #e5e7eb; color:#1f2433; }
+  .ceatabs .ct-ver.draft { background:#fffbeb; border-color:#f59e0b; }
+  .ceatabs .ct-ver a { display:inline; padding:0; border:0; background:none; font-size:13px; font-weight:600; color:#4338ca; text-decoration:underline; }
 </style>
 <nav class="ceatabs" aria-label="Cost-effectiveness" data-testid="cea-tabs">
   <div class="ct-row">
@@ -19,4 +22,13 @@
     <a href="{% url 'cea:groups' %}" {% if active == "groups" %}class="on" aria-current="page"{% endif %}>Scenario groups</a>
     <a href="{% url 'cea:investigations' %}" {% if active == "investigations" %}class="on" aria-current="page"{% endif %}>Investigation tracker</a>
   </div>
+  {% comment %} Which model version this page reads (set by effectiveness.versions.ModelVersionMixin): a draft is said
+     loudly, live only when there are drafts to review. {% endcomment %}
+  {% with v=request.cea_model_version %}{% if v %}
+    {% if not v.live %}
+    <p class="ct-ver draft" data-testid="cea-model-version" role="status"><b>{{ v.label }}</b> (connect-cea-models @ {{ v.commit|slice:":7" }}{% if v.ref %}, {{ v.ref }}{% endif %}). These are NOT the numbers Labs publishes. <a href="?">Back to the live models</a> · <a href="{% url 'cea:versions' %}?draft={{ v.name|urlencode }}">What this draft changes</a></p>
+    {% elif request.cea_model_versions|length > 1 %}
+    <p class="ct-ver" data-testid="cea-model-version">Live models (connect-cea-models @ {{ v.commit|slice:":7" }}). <a href="{% url 'cea:versions' %}">Draft versions to review</a></p>
+    {% endif %}
+  {% endif %}{% endwith %}
 </nav>

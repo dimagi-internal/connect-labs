@@ -1,0 +1,163 @@
+name: Re-vendor the CEA models
+
+# Labs runs Connect's cost-effectiveness models from connect-cea-models' own spec.json files and evidence cards,
+# vendored into connect_labs/effectiveness/data/ (live). This keeps that copy current without anyone remembering to:
+# daily (and on demand) it checks out connect-cea-models main, runs `manage.py effectiveness_vendor --from` it, and
+# when a spec or an evidence card changed it runs the effectiveness tests (which prove Labs reproduces every spec's
+# own results) and opens, or updates, ONE pull request with the refresh. A person reviews and merges it: nothing here
+# changes what Labs serves by itself.
+#
+# Its other half is the daily Sheet drift check (effectiveness.tasks.check_model_sheets, shown on the CEA models page):
+# that one says "the live Sheet differs from what Labs runs"; this one brings connect-cea-models' changes into Labs.
+# A Sheet edit reaches Labs only once it is in connect-cea-models.
+#
+# connect-cea-models is a PRIVATE repo, and this workflow's GITHUB_TOKEN can only read connect-labs. It needs a
+# repository secret CEA_MODELS_TOKEN: a fine-grained token with read access to dimagi-internal/connect-cea-models
+# contents. Without it the checkout step fails with a message saying so.
+#
+# A pull request opened with GITHUB_TOKEN does not start other workflows (GitHub's rule against loops), so CI does not
+# run on it by itself: the tests run here, the result is in the PR body, and pushing any commit to the PR (or closing
+# and reopening it) starts the required checks.
+
+on:
+  schedule:
+    - cron: '30 6 * * *' # 06:30 UTC daily
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'connect-cea-models ref to vendor (default main)'
+        required: false
+        default: 'main'
+
+permissions:
+  contents: write # push the refresh branch
+  pull-requests: write # open or update the refresh PR
+  packages: read # pull the mirrored CI service images from GHCR
+
+concurrency:
+  group: cea-models-revendor
+  cancel-in-progress: false
+
+jobs:
+  revendor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      BRANCH: bot/cea-models-revendor
+      DATA: connect_labs/effectiveness/data
+      CELERY_BROKER_URL: 'redis://localhost:6379/0'
+      REDIS_URL: 'redis://localhost:6379/0'
+      DATABASE_URL: 'postgres://postgres:postgres@localhost:5432/postgres'
+      ANTHROPIC_API_KEY: 'sk-ant-ci-dummy-key-not-real'
+    services:
+      redis:
+        image: ghcr.io/dimagi-internal/connect-labs-ci-redis:6
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+        ports:
+          - 6379:6379
+      postgres:
+        image: ghcr.io/dimagi-internal/connect-labs-ci-postgis:18-3.6
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+        ports:
+          - 5432:5432
+        env:
+          POSTGRES_PASSWORD: postgres
+
+    steps:
+      - name: Check out connect-labs main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - name: Check the token for connect-cea-models is there
+        env:
+          HAS_TOKEN: ${{ secrets.CEA_MODELS_TOKEN != '' }}
+        run: |
+          if [ "$HAS_TOKEN" != "true" ]; then
+            echo "::error::Add a repository secret CEA_MODELS_TOKEN (read access to dimagi-internal/connect-cea-models contents)."
+            exit 1
+          fi
+
+      - name: Check out connect-cea-models
+        uses: actions/checkout@v7
+        with:
+          repository: dimagi-internal/connect-cea-models
+          ref: ${{ inputs.ref || 'main' }}
+          token: ${{ secrets.CEA_MODELS_TOKEN }}
+          path: .cea-models
+          fetch-depth: 1
+
+      - name: Set up the pytest environment
+        uses: ./.github/actions/setup-pytest
+        with:
+          postgres-container: ${{ job.services.postgres.id }}
+
+      - name: Vendor the specs and evidence cards
+        run: .venv/bin/python manage.py effectiveness_vendor --from .cea-models
+
+      - name: Did a spec or an evidence card change?
+        id: diff
+        run: |
+          # SOURCE.json moves with every upstream commit and cea_models.json with every derived figure; only a change to
+          # a spec or a card is worth a PR (a moved figure always comes from a moved spec).
+          if git diff --quiet -- "$DATA"/chc.json "$DATA"/kc.json "$DATA"/mbw.json "$DATA"/evidence "$DATA"/workforce.json \
+             && [ -z "$(git ls-files --others --exclude-standard -- "$DATA"/evidence)" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Labs already runs connect-cea-models' current specs and cards."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            git status --short -- "$DATA"
+          fi
+          echo "commit=$(git -C .cea-models rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Run the effectiveness tests
+        id: tests
+        if: steps.diff.outputs.changed == 'true'
+        continue-on-error: true
+        run: .venv/bin/pytest connect_labs/effectiveness connect_labs/mcp/tests/test_cea_tools.py -n logical -q
+
+      - name: Open or update the pull request
+        if: steps.diff.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COMMIT: ${{ steps.diff.outputs.commit }}
+          TESTS: ${{ steps.tests.outcome }}
+        run: |
+          short="${COMMIT:0:7}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add -- "$DATA"
+          git commit -q -m "Re-vendor the CEA models at connect-cea-models ${short}"
+          git push -f origin "$BRANCH"
+          if [ "$TESTS" = success ]; then verdict="The effectiveness tests passed on this refresh, including the one that proves Labs reproduces every spec's own results."; else verdict="**The effectiveness tests FAILED on this refresh.** Read the workflow run before merging: Labs may no longer reproduce a spec, or a test pins a value the model changed."; fi
+          {
+            echo "Labs' copy of the CEA models, refreshed from [dimagi-internal/connect-cea-models@${short}](https://github.com/dimagi-internal/connect-cea-models/commit/${COMMIT}) by the daily re-vendor ([run](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}))."
+            echo
+            echo "$verdict"
+            echo
+            echo "Merging this makes it the **live** model version: every Labs page and cea_ tool reads it. To see what it moves first, vendor the same ref as a draft (\`manage.py effectiveness_vendor --draft <name> --from <checkout> --ref ${short}\`) and open \`/labs/cea/versions/?draft=<name>\`."
+            echo
+            echo "Files changed:"
+            echo
+            git diff --stat HEAD~1 -- "$DATA" | sed 's/^/    /'
+            echo
+            echo "CI does not start on a PR the workflow token opened: push a commit or close and reopen this PR to run the required checks."
+          } > /tmp/body.md
+          existing=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')
+          if [ -n "$existing" ]; then
+            gh pr edit "$existing" --title "Re-vendor the CEA models at connect-cea-models ${short}" --body-file /tmp/body.md
+          else
+            gh pr create --base main --head "$BRANCH" \
+              --title "Re-vendor the CEA models at connect-cea-models ${short}" --body-file /tmp/body.md
+          fi
+
+      - name: Fail when the tests failed
+        if: steps.diff.outputs.changed == 'true' && steps.tests.outcome != 'success'
+        run: |
+          echo "::error::The effectiveness tests failed on the refreshed models; the PR says so."
+          exit 1

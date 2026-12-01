@@ -1,0 +1,94 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Model versions · Connect Labs{% endblock %}
+{% block css %}{{ block.super }}
+<link rel="stylesheet" href="{% static 'effectiveness/market.css' %}">
+<style>
+  .ver .sub { color: var(--muted); font-size: 13px; margin: 0 0 4px; max-width: 62em; }
+  .ver table { border-collapse: collapse; width: 100%; font-size: 13px; margin-top: 8px; }
+  .ver th, .ver td { padding: 6px 10px; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; }
+  .ver th { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .ver td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .ver .up { color: var(--good); font-weight: 600; } .ver .down { color: var(--low); font-weight: 600; }
+  .ver .still { color: var(--muted); font-size: 12px; }
+  .ver .err { color: var(--low); }
+  .ver code { font-size: 12px; }
+</style>
+{% endblock %}
+{% block content %}
+{% include "effectiveness/tabs.html" with active="groups" %}
+<div class="mk ver">
+  <h1>Model versions</h1>
+  <p class="lede">Live is what Labs serves. A draft is the models from another connect-cea-models branch or commit, shown only when asked for, so its numbers can be checked before it replaces live.</p>
+
+  <div class="card">
+    <h2>Versions</h2>
+    <table data-testid="versions">
+      <thead><tr><th>Version</th><th>connect-cea-models</th><th></th></tr></thead>
+      <tbody>
+      {% for v in versions %}
+        <tr>
+          <td><b>{{ v.label }}</b></td>
+          <td><code>{{ v.commit|slice:":7" }}</code>{% if v.ref %} ({{ v.ref }}){% elif v.branch %} ({{ v.branch }}){% endif %}</td>
+          <td>{% if not v.live %}<a href="{{ v.path }}">Compare my saved scenarios under it</a> · <a href="{% url 'cea:models' %}?model_version={{ v.name|urlencode }}">Open the models at it</a>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% if versions|length == 1 %}<p class="sub">There are no drafts. A draft is added with <code>manage.py effectiveness_vendor --draft &lt;name&gt; --from &lt;checkout&gt; --ref &lt;ref&gt;</code>.</p>{% endif %}
+    <p class="sub">Promoting a draft is vendoring its ref as live (<code>effectiveness_vendor --from &lt;checkout&gt; --ref &lt;ref&gt;</code>) in a pull request, which runs the test that Labs reproduces every spec's own results. There is no button for it.</p>
+  </div>
+
+  {% if error %}<div class="card err" role="alert">{{ error }}</div>{% endif %}
+
+  {% if data %}
+  <div class="card" data-testid="version-compare">
+    <h2>{{ data.draft.label }} against the live models</h2>
+    <p class="sub">{{ data.count }} saved scenario{{ data.count|pluralize }}{% if group %} in the group{% else %} of yours{% endif %}, each run under both. {{ data.moved }} of them move.</p>
+
+    <h3>What the draft changes in the specs</h3>
+    {% if data.spec_changes %}
+    <table>
+      <thead><tr><th>Model</th><th>Change</th></tr></thead>
+      <tbody>
+      {% for m, c in data.spec_changes.items %}
+        {% if c.version.live != c.version.draft %}<tr><td>{{ m }}</td><td>Version {{ c.version.live }} → {{ c.version.draft }}</td></tr>{% endif %}
+        {% for i in c.inputs_moved %}<tr><td>{{ m }}</td><td>Input <b>{{ i.label }}</b> (<code>{{ i.key }}</code>): {{ i.live }} → {{ i.draft }}</td></tr>{% endfor %}
+        {% if c.inputs_added %}<tr><td>{{ m }}</td><td>New inputs: {{ c.inputs_added|join:", " }}</td></tr>{% endif %}
+        {% if c.inputs_gone %}<tr><td>{{ m }}</td><td>Inputs removed: {{ c.inputs_gone|join:", " }}</td></tr>{% endif %}
+        {% if c.rows_changed %}<tr><td>{{ m }}</td><td>Formulas changed: {{ c.rows_changed|join:", " }}</td></tr>{% endif %}
+        {% if c.rows_added or c.rows_gone %}<tr><td>{{ m }}</td><td>Rows added: {{ c.rows_added|join:", "|default:"none" }}; removed: {{ c.rows_gone|join:", "|default:"none" }}</td></tr>{% endif %}
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="sub">The draft's specs are the same as live's.</p>{% endif %}
+
+    <h3>What moves in each saved scenario</h3>
+    <table data-testid="version-moves">
+      <thead><tr><th>Scenario</th><th>Result</th><th class="n">Live</th><th class="n">Draft</th><th class="n">Change</th></tr></thead>
+      <tbody>
+      {% for s in rows %}
+        {% if s.error %}
+        <tr><td><a href="{{ s.open_path }}">{{ s.name }}</a></td><td colspan="4" class="err">{{ s.error }}</td></tr>
+        {% elif s.shown %}
+          {% for m in s.shown %}
+          <tr>
+            <td>{% if forloop.first %}<a href="{{ s.open_path }}">{{ s.name }}</a> · <a href="{{ s.open_draft_path }}">open under the draft</a>{% endif %}</td>
+            <td>{{ m.label }}</td>
+            <td class="n">{{ m.live_text }}</td>
+            <td class="n">{{ m.draft_text }}</td>
+            <td class="n {% if m.better == 'high' and m.change_pct > 0 or m.better == 'low' and m.change_pct < 0 %}up{% elif m.better %}down{% endif %}">{{ m.change_text }}</td>
+          </tr>
+          {% endfor %}
+        {% else %}
+        <tr><td><a href="{{ s.open_path }}">{{ s.name }}</a></td><td colspan="4" class="still">No headline number moves by more than half a percent.</td></tr>
+        {% endif %}
+      {% empty %}
+        <tr><td colspan="5" class="still">No saved scenarios to compare. Save one on Market size or the Workspace first.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

@@ -78,7 +78,8 @@
       <a class="btn" id="check-today" href="?{% if data.reference %}ref={{ data.reference }}&{% endif %}live=1">Check against today's data</a><span>(takes about 30 seconds)</span>{% endif %}
     <label class="refpick">Compare against
       <select id="ref-pick" data-live="{% if live %}1{% endif %}">{% for c in cards %}<option value="{{ c.id }}"{% if c.reference %} selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></label>
-    {% if group.mine %}<button type="button" class="btn" id="g-baseline" title="Make these numbers the ones later runs are compared with">Re-baseline</button><span id="b-state"></span>{% endif %}
+    {% for d in request.cea_model_versions|slice:"1:" %}<a class="btn" data-testid="group-draft-compare" href="{% url 'cea:versions' %}?draft={{ d|urlencode }}&group={{ group.id }}">How draft {{ d }} moves these</a>{% endfor %}
+    {% if group.mine and request.cea_model_version.live %}<button type="button" class="btn" id="g-baseline" title="Make these numbers the ones later runs are compared with">Re-baseline</button><span id="b-state"></span>{% endif %}
   </div>
 
   <div class="cards" data-testid="group-cards">
