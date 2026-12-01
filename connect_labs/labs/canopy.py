@@ -72,6 +72,7 @@ SCOPE_TOOLS: dict[str, frozenset[str]] = {
             "workflow_run_indicators",
             "workflow_indicator_explain",
             "workflow_run_cases",
+            "workflow_run_reviews",
             "workflow_action_status",
         }
     ),
@@ -337,7 +338,7 @@ SCOPE_LABELS: dict[str, str] = {
     "marketplace:read": "look up the partner network: organisations, their history and the rounds they answered",
     "reviews:read": "read a round's applicants' answers and the reviews written on them",
     "marketplace:review": "propose AI reviews and evaluation criteria for a round; nothing is saved until you confirm",
-    "workflow:read": "read a workflow run's data, indicators and cases",
+    "workflow:read": "read a workflow run's data, indicators, cases and audit reviews",
     "workflow:act": "propose actions on a workflow run, such as messaging workers; each is sent only on your click",
     "workflow:edit": "propose changes to the workflow; each is saved only when you confirm it",
     "page:read": "read what this page is built from",

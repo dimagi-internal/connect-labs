@@ -436,6 +436,7 @@ RUN_TOOLS = frozenset(
         "workflow_run_indicators",
         "workflow_indicator_explain",
         "workflow_run_cases",
+        "workflow_run_reviews",
         "workflow_action_status",
         "workflow_run_action",
         "workflow_action_preview_view",

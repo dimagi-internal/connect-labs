@@ -115,6 +115,27 @@
       addressSet.current = true;
     } catch (e) { /* the address cannot be changed here: links still work */ }
   }, [tab, openRv, openCall, urlRead, W]);
+  // What the page's agent is told (view.shareSelection; a no-op unless the workflow shares its runs): the open
+  // review and who it is about, so "this worker" needs no lookup. The agent reads the rest with workflow_run_reviews.
+  React.useEffect(function () {
+    if (!view || !view.shareSelection || !W) return;
+    var rv = openRv && tab === 'reviews' ? W.reviews.filter(function (r) { return r.id === openRv; })[0] : null;
+    var info = rv ? entOf(rv.ent) : {};
+    var keys = rv && rv.type === 'flw' && info.username
+      ? (info.opps || []).map(function (o) { return String(o) + '::' + info.username; }) : [];
+    var opp = rv && rv.type === 'opportunity' ? Number(String(rv.ent).split(':')[1]) : null;
+    view.shareSelection({
+      visible_ids: keys,
+      drilled: {
+        review_id: rv ? rv.id : null,
+        review_level: rv ? rv.type : null,
+        review_entity: rv ? rv.ent : null,
+        review_label: rv ? (rv.name || rv.ent) : null,
+        worker_key: keys[0] || null,
+        opportunity_id: opp !== null && isFinite(opp) ? opp : null,
+      },
+    });
+  }, [W, openRv, tab]);
   // Titles for the links in the open review and in the comment being written (public pages only).
   var sComposeUrls = React.useState('');
   var composeUrls = sComposeUrls[0], setComposeUrls = sComposeUrls[1];

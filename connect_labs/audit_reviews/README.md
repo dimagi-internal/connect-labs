@@ -60,6 +60,10 @@ Everything is on the workflow definition's `config` (no deploy needed):
   - `import_notes`: reads the call's Gemini notes (`notes_doc_url`, set with `save`) and answers
     `{"drafts": {doc_name, points: {<point id>: {status, outcome}}, other_topics}}`. Stores nothing.
 
+## For an agent (`agent_view.py`)
+
+The MCP tool `workflow_run_reviews` (`mcp/tools/workflow_run.py`) reads the reviews of an audit workflow's run, read-only, as the visitor: who each is about (an FLW's worker key `<opportunity_id>::<username>`), the metrics that triggered it, its status and the actions and comments on it. `agent_view.py` shapes the world for it. The page shares the open review with its agent (`view.shareSelection`: `drilled.review_id`, `worker_key`), so the agent knows "this worker" without a call.
+
 ## LLO call notes (`calls.py`)
 
 Staff notes for a call with an LLO (`CallNote`), internal to Dimagi; any number of calls per LLO. A

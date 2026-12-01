@@ -10,6 +10,8 @@ its scope, the worker keys on screen); these read the substance live, as the cal
 * ``workflow_run_indicators``   — the graded cells, filterable by band ("red");
 * ``workflow_indicator_explain``— how an indicator is computed, from the run's registry;
 * ``workflow_run_cases``        — the run's cases by case state, per worker (case_briefing.py);
+* ``workflow_run_reviews``      — an audit-review workflow's reviews: who each is about, why, what
+                                   staff recorded (audit_reviews/agent_view.py); read-only;
 * ``workflow_run_action``       — run one of the workflow's OWN actions (the same one
                                    its button runs): a preview first, then the call
                                    that acts, carrying the preview's confirm token;
@@ -819,6 +821,157 @@ def _name_workers(r, workers: list[dict]) -> None:
         o = named.get(opp_of(w)) or {}
         w["opportunity_name"] = o.get("name")
         w["organization"] = o.get("organization")
+
+
+@register(
+    name="workflow_run_reviews",
+    description=(
+        "The AUDIT REVIEWS of an audit-review workflow's run (e.g. the KC Audit Review Portal): who each "
+        "review is about, why it was opened, where it stands and what staff recorded on it. Each review: "
+        "`id` (the page's ?review=<id>), `subject` {level: program | llo | opportunity | flw, key, label, "
+        "opportunity_ids} -- for an FLW `key` is the worker key '<opportunity_id>::<username>' that "
+        "workflow_run_cases and workflow_run_action take, plus `username` and `worker_keys` (one per "
+        "opportunity) --, `status` (open, closed_improved, closed_suspended, closed_other), `opened_at` / "
+        "`closed_at`, `metrics` (the indicators that triggered it: band and change when it opened, "
+        "`source_run_id` = the followed report's run it came from, and `latest`), and `record` (actions and "
+        "comments: author, at, text). On a run page with a review open, pass `review_ids: [<review>]` from the "
+        "page address. Read-only: it never opens, edits or closes a review. Dimagi staff only."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            **_SCOPE,
+            "review_ids": {
+                "type": "array",
+                "items": {"type": "integer"},
+                "minItems": 1,
+                "maxItems": 100,
+                "description": "Only these reviews (the page's ?review=<id>). One outside the run is refused.",
+            },
+            "status": {
+                "type": "string",
+                "description": (
+                    "Keep reviews with this status: open, closed (any closed_*), or an exact status "
+                    "(closed_improved, closed_suspended, closed_other)."
+                ),
+            },
+        },
+        "required": ["run_id"],
+        "additionalProperties": False,
+    },
+)
+def workflow_run_reviews(
+    user,
+    *,
+    run_id: int,
+    opportunity_id=None,
+    program_id=None,
+    review_ids: list[int] | None = None,
+    status: str | None = None,
+) -> dict[str, Any]:
+    from connect_labs.audit_reviews import agent_view
+    from connect_labs.audit_reviews import service as audit_service
+    from connect_labs.audit_reviews.models import AuditSource
+    from connect_labs.utils.dimagi_user import is_dimagi_staff
+    from connect_labs.workers.access import accessible_opportunity_ids
+    from connect_labs.workflow import declared_reads
+    from connect_labs.workflow.visit_cache import workflow_opportunity_ids
+
+    if isinstance(review_ids, str):  # a client with a stale schema sends "[1007]"
+        try:
+            review_ids = json.loads(review_ids)
+        except ValueError:
+            review_ids = [review_ids]
+    if isinstance(review_ids, int):
+        review_ids = [review_ids]
+    try:
+        asked = [int(i) for i in (review_ids or [])]
+    except (TypeError, ValueError) as e:
+        raise MCPToolError("INVALID_SCHEMA", "review_ids are review numbers (integers).") from e
+    if not is_dimagi_staff(user):
+        # The audit reviews API's own rule (audit_reviews/api_views.py): reviews are for Dimagi staff.
+        raise MCPToolError("PERMISSION_DENIED", "Audit reviews are for Dimagi staff.")
+    with _Run(user, run_id, opportunity_id, program_id) as r:
+        cfg = audit_service._config(r.definition)
+        if not cfg.get("audit_source_workflow_id"):
+            raise MCPToolError(
+                "INVALID_SCHEMA",
+                f"Workflow {r.definition.id} keeps no audit reviews (no config.audit_source_workflow_id).",
+            )
+        if int(cfg["audit_source_workflow_id"]) not in declared_reads.readable_definition_ids(r.definition):
+            raise MCPToolError("PERMISSION_DENIED", "The workflow does not declare the report it follows.")
+        source = AuditSource.objects.filter(workflow_id=int(r.definition.id)).first()
+        run_opps = sorted(
+            {int(o) for o in workflow_opportunity_ids(r.definition, getattr(r.run, "opportunity_id", None)) or []}
+        )
+        base = {"run_id": r.run.id, "workflow_id": r.definition.id, "page_url": r.page_url}
+        if source is None:
+            # Never opened: nothing stored yet. Reading does not create it (that is the page's first load).
+            return {**base, "reviews": [], "note": "No reviews yet: the review page has not been opened."}
+        payload = audit_service.world(source, auto_apply=False)  # never records a decision
+        in_run = agent_view.reviews_in_run(payload, run_opps)
+        by_id = {rv.get("id"): (rv, opps) for rv, opps in in_run}
+        if asked:
+            outside = sorted(i for i in asked if i not in by_id)
+            if outside:
+                raise MCPToolError(
+                    "PERMISSION_DENIED",
+                    f"Review{'' if len(outside) == 1 else 's'} {', '.join(map(str, outside))} "
+                    f"{'is' if len(outside) == 1 else 'are'} not part of run {run_id}.",
+                    {"reason": "outside_run", "outside": outside},
+                )
+            chosen = [by_id[i] for i in asked]
+        else:
+            chosen = in_run
+        chosen = [(rv, opps) for rv, opps in chosen if agent_view.status_matches(rv.get("status") or "", status)]
+        needed = sorted({o for _, opps in chosen for o in opps})
+        allowed, known = accessible_opportunity_ids(user, needed, access_token=getattr(r.wda, "access_token", None))
+        if not known:
+            raise MCPToolError("UPSTREAM_ERROR", "Could not ask Connect which opportunities you may access.")
+        missing = sorted(set(needed) - set(allowed))
+        if missing:
+            # A refusal, never a quietly shorter list: the caller must know something was withheld.
+            raise MCPToolError(
+                "PERMISSION_DENIED",
+                f"You do not have access to opportunit{'y' if len(missing) == 1 else 'ies'} "
+                f"{', '.join(map(str, missing))}, which "
+                f"{'this review is' if len(chosen) == 1 else 'these reviews are'} about.",
+                {"reason": "no_opportunity_access", "opportunity_ids": missing},
+            )
+        reviews = [agent_view.for_agent(rv, payload, opps) for rv, opps in chosen]
+        _audit_review_read(user, r, [rv["id"] for rv in reviews], needed)
+        return {
+            **base,
+            "page_scope": {"opportunity_ids": run_opps},
+            "program_name": (payload.get("source") or {}).get("program_name"),
+            "preview": bool(payload.get("preview")),
+            "computed_at": payload.get("computed_at"),
+            "reviews": reviews,
+        }
+
+
+def _audit_review_read(user, r: _Run, review_ids: list, opportunity_ids: list[int]) -> None:
+    """One audit event per opportunity read, as data_query records its reads (labsdata/service.py)."""
+    from connect_labs.audit_trail.models import Action
+    from connect_labs.audit_trail.service import record
+
+    meta = {
+        "workflow_id": r.definition.id,
+        "run_id": r.run.id,
+        "review_ids": review_ids,
+        "tool": "workflow_run_reviews",
+    }
+    for o in opportunity_ids or [None]:
+        record(
+            Action.LIST,
+            resource_type="audit_review",
+            resource_id=r.definition.id,
+            opportunity_id=o,
+            program_id=r.program_id,
+            record_count=len(review_ids),
+            metadata=meta,
+            user=user,
+        )
 
 
 def _for_the_agent(out: dict, r: _Run) -> dict:
