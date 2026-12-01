@@ -5,7 +5,8 @@ weekly indicator report (today: KC Pulse, workflow 27270) shows as yellow or red
 staff only.
 
 The page is a workflow (KC Audit reviews, workflow 30017) whose render code asks this app
-for everything it shows. The rules run here, not in the browser.
+for everything it shows. The rules run here, not in the browser. The page's source is in
+[`page/`](page/README.md), with how to build, check and publish it.
 
 ## How it works
 
