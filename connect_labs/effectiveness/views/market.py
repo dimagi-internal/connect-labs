@@ -13,7 +13,7 @@ from django.shortcuts import render
 from django.utils.decorators import method_decorator
 from django.views import View
 
-from connect_labs.effectiveness import explore, sizing
+from connect_labs.effectiveness import delivery, explore, sizing
 from connect_labs.effectiveness.scenario import Scenario
 from connect_labs.effectiveness.views.scenario_page import (
     ScenarioPageGate,
@@ -63,11 +63,17 @@ class MarketPlanCsvView(ScenarioPageGate, View):
         planned = [m for m in payload["models"] if m.get("plan")]
         if not planned:
             return HttpResponse(
-                "Give a target (target=<people>) to get a plan.", status=400, content_type="text/plain"
+                "Give a target (target=<people>) or a budget (budget=<dollars a year>) to get a plan.",
+                status=400,
+                content_type="text/plain",
             )
         m, plan = planned[0], planned[0]["plan"]
         response = HttpResponse(content_type="text/csv")
-        response["Content-Disposition"] = f'attachment; filename="plan-{m["model"]}-{int(plan["target"])}.csv"'
+        response["Content-Disposition"] = (
+            f'attachment; filename="plan-{m["model"]}-'
+            + (f'usd{int(plan["budget"]["usd"])}' if plan.get("budget") else f'{int(plan["target"])}')
+            + '.csv"'
+        )
         out = csv.writer(response)
         out.writerow(
             [
@@ -80,6 +86,7 @@ class MarketPlanCsvView(ScenarioPageGate, View):
                 "deaths averted a year",
                 "multiple of benchmark",
                 "baseline risk",
+                *delivery.csv_head(),
             ]
         )
         for i, p in enumerate(plan["places"], 1):
@@ -94,6 +101,7 @@ class MarketPlanCsvView(ScenarioPageGate, View):
                     round(p["deaths_averted"], 1),
                     round(p["multiple"], 2),
                     round(p["risk"], 4) if p["risk"] is not None else "",
+                    *delivery.csv_cells(p.get("delivery")),
                 ]
             )
         t = plan["totals"]
@@ -109,10 +117,16 @@ class MarketPlanCsvView(ScenarioPageGate, View):
                 round(t["deaths_averted"], 1),
                 round(t["multiple"], 2) if t["multiple"] else "",
                 "",
+                *delivery.csv_cells(plan.get("delivery")),
             ]
         )
         out.writerow(["cost per death averted (USD)", round(t["cost_per_death"]) if t["cost_per_death"] else ""])
         out.writerow(["target", round(plan["target"]), "shortfall", round(plan["shortfall"])])
+        if plan.get("budget"):
+            b = plan["budget"]
+            out.writerow(
+                ["budget a year (USD)", round(b["usd"]), "spent", round(b["spent"]), "stopped by", b["binds"]]
+            )
         out.writerow([])
         out.writerow(["scenario link", "&".join(f"{k}={v}" for k, v in payload["link"].items())])
         out.writerow(
@@ -120,6 +134,13 @@ class MarketPlanCsvView(ScenarioPageGate, View):
                 "note",
                 "Modelled, not measured. Kangaroo Care's baseline risk is scaled to local newborn mortality by Labs "
                 "when place_risk is on.",
+            ]
+        )
+        out.writerow(
+            [
+                "workforce",
+                f"{delivery.NOTE} Source: {delivery.source()['sheet_title'].strip()}, tab "
+                f"{delivery.source()['tab']} (snapshot {delivery.source()['snapshot_taken'][:10]}).",
             ]
         )
         return response

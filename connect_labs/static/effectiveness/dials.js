@@ -145,6 +145,17 @@
       input.addEventListener('input', function () {
         if (input.value.trim() === '') scn.setTarget(null);
       });
+      // A dollar target (effectiveness.budget): the same plan, filled until the spend reaches it.
+      var spend = number(
+        s.budget == null ? '' : s.budget,
+        function (v) {
+          scn.setLimit('budget', v);
+        },
+        { min: '0', placeholder: 'no budget' },
+      );
+      spend.addEventListener('input', function () {
+        if (spend.value.trim() === '') scn.setLimit('budget', null);
+      });
       var small = number(
         s.min_place == null ? '' : s.min_place,
         function (v) {
@@ -190,6 +201,12 @@
           input,
           noun +
             '. Leave blank for everyone it can reach; give a number and the best places are filled first.',
+        ),
+        field(
+          'Dollars a year to spend' +
+            (s.models.length > 1 ? ' (each programme)' : ''),
+          spend,
+          'A budget, e.g. 100000000 for $100M. The best places are filled first, in the same order and limits as the people plan, until the spend reaches it; with a people target too, whichever comes first.',
         ),
         h(
           'details',

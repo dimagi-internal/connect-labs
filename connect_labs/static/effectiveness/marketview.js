@@ -95,74 +95,77 @@
     function tiles(r) {
       var o = r.overall,
         floor = o.is_floor;
-      put(els.tiles, [
-        h('div', { class: 'tile' }, [
-          h('div', {
-            class: 'big',
-            text: usd(o.cost) + (floor && !o.planned ? '+' : ''),
-          }),
-          h('div', {
-            class: 'cap',
-            text: o.planned
-              ? 'a year, to reach ' + num(o.people) + ' ' + noun(r)
-              : 'a year, to reach what it can in these places (' +
-                num(o.people) +
-                ' ' +
-                noun(r) +
-                ')',
-          }),
-        ]),
-        h('div', { class: 'tile' }, [
-          h('div', { class: 'big', text: num(o.deaths_averted) }),
-          h('div', {
-            class: 'cap',
-            text:
-              'deaths averted a year' +
-              (o.cost_per_death
-                ? ' · ' + usd(o.cost_per_death) + ' per death averted'
-                : ''),
-          }),
-        ]),
-        h('div', { class: 'tile' }, [
-          h('div', {
-            class:
-              'big ' +
-              (o.multiple != null && o.multiple >= r.bar ? 'ok' : 'lo'),
-            text: mult(o.multiple),
-          }),
-          h('div', {
-            class: 'cap',
-            text:
-              "of GiveWell's benchmark" +
-              (r.models.length > 1 ? ', all together' : '') +
-              ' · the bar is ' +
-              r.bar +
-              'x',
-          }),
-        ]),
-        h('div', { class: 'tile' }, [
-          h('div', { class: 'big', text: String(r.selection.places) }),
-          h('div', {
-            class: 'cap',
-            text:
-              (r.selection.grain === 'territory'
-                ? 'territories in ' +
-                  r.selection.countries +
-                  (r.selection.countries === 1 ? ' country' : ' countries')
-                : r.selection.everywhere
-                  ? 'of ' +
-                    r.selection.africa_total +
-                    ' African countries have data'
-                  : 'countries with ' +
-                    r.selection.regions +
-                    ' regions above ' +
-                    r.selection.threshold +
-                    ' on ' +
-                    r.selection.indicator_label) +
-              (o.planned ? ', ' + o.clearing_places + ' clear the bar' : ''),
-          }),
-        ]),
-      ]);
+      put(
+        els.tiles,
+        [
+          h('div', { class: 'tile' }, [
+            h('div', {
+              class: 'big',
+              text: usd(o.cost) + (floor && !o.planned ? '+' : ''),
+            }),
+            h('div', {
+              class: 'cap',
+              text: o.planned
+                ? 'a year, to reach ' + num(o.people) + ' ' + noun(r)
+                : 'a year, to reach what it can in these places (' +
+                  num(o.people) +
+                  ' ' +
+                  noun(r) +
+                  ')',
+            }),
+          ]),
+          h('div', { class: 'tile' }, [
+            h('div', { class: 'big', text: num(o.deaths_averted) }),
+            h('div', {
+              class: 'cap',
+              text:
+                'deaths averted a year' +
+                (o.cost_per_death
+                  ? ' · ' + usd(o.cost_per_death) + ' per death averted'
+                  : ''),
+            }),
+          ]),
+          h('div', { class: 'tile' }, [
+            h('div', {
+              class:
+                'big ' +
+                (o.multiple != null && o.multiple >= r.bar ? 'ok' : 'lo'),
+              text: mult(o.multiple),
+            }),
+            h('div', {
+              class: 'cap',
+              text:
+                "of GiveWell's benchmark" +
+                (r.models.length > 1 ? ', all together' : '') +
+                ' · the bar is ' +
+                r.bar +
+                'x',
+            }),
+          ]),
+          h('div', { class: 'tile' }, [
+            h('div', { class: 'big', text: String(r.selection.places) }),
+            h('div', {
+              class: 'cap',
+              text:
+                (r.selection.grain === 'territory'
+                  ? 'territories in ' +
+                    r.selection.countries +
+                    (r.selection.countries === 1 ? ' country' : ' countries')
+                  : r.selection.everywhere
+                    ? 'of ' +
+                      r.selection.africa_total +
+                      ' African countries have data'
+                    : 'countries with ' +
+                      r.selection.regions +
+                      ' regions above ' +
+                      r.selection.threshold +
+                      ' on ' +
+                      r.selection.indicator_label) +
+                (o.planned ? ', ' + o.clearing_places + ' clear the bar' : ''),
+            }),
+          ]),
+        ].concat(window.EffDelivery ? window.EffDelivery.tiles(r) : []),
+      );
     }
 
     // What a reader must know to trust the figures: what is only a floor, what has no model figure, and the one thing
@@ -237,6 +240,8 @@
               ' more than twice (or under half) its country\'s: as often a survey artefact as a real difference, so the table marks them. Lower "trust" to see what changes without them.',
           );
       });
+      if (window.EffDelivery && window.EffDelivery.note(r))
+        lines.push(window.EffDelivery.note(r));
       var missing = r.selection.unsupported.length;
       put(
         els.note,
@@ -278,7 +283,9 @@
             kids = [
               h('h2', {
                 text:
-                  'Plan: reach ' +
+                  (p.budget
+                    ? 'Plan: spend ' + usd(p.budget.usd) + ' a year, reaching '
+                    : 'Plan: reach ') +
                   num(p.target) +
                   ' ' +
                   m.noun +
@@ -287,7 +294,18 @@
                   ')',
               }),
             ];
-          if (!p.feasible)
+          if (window.EffDelivery && p.budget)
+            kids.push(
+              h('p', { text: window.EffDelivery.budgetText(p, m.noun) }),
+            );
+          if (window.EffDelivery && p.delivery)
+            kids.push(
+              h('p', {
+                class: 'muted',
+                text: 'Delivery: ' + window.EffDelivery.line(p.delivery) + '.',
+              }),
+            );
+          if (!p.feasible && !p.budget)
             kids.push(
               h('p', {
                 class: 'err',
@@ -525,7 +543,13 @@
                             ' · ' +
                             usd(c.cost) +
                             ' · ' +
-                            mult(c.multiple),
+                            mult(c.multiple) +
+                            (window.EffDelivery && c.delivery
+                              ? ' · ' +
+                                window.EffDelivery.count(c.delivery.flws) +
+                                ' FLWs · ' +
+                                window.EffDelivery.llos(c)
+                              : ''),
                         ]);
                       })
                       .concat(

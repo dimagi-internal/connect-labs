@@ -20,7 +20,7 @@ from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
 
-from connect_labs.effectiveness import engine, result
+from connect_labs.effectiveness import engine, result, workforce_vendor
 
 SUMMARY = Path(__file__).resolve().parents[2] / "data" / "cea_models.json"
 
@@ -60,7 +60,7 @@ class Command(BaseCommand):
             )
             engine.spec.cache_clear()
             engine.source.cache_clear()
-            self.stdout.write(f"copied specs from {root}")
+            self.stdout.write(f"copied specs from {root}; workforce: {workforce_vendor.vendor(root).name}")
 
         summary = json.loads(SUMMARY.read_text(encoding="utf-8"))
         for iso2, c in summary["countries"].items():

@@ -10,6 +10,8 @@ change made on one page is the same change on the next and any state is a link s
 * **Programmes**: one or more models.
 * **Target**: how many people to reach. With one, the best places are filled first (``market.plan``), within any
   **limits** (the smallest place worth working in, the most countries).
+* **Budget**: dollars a year to spend, the same plan asked in dollars (``budget.plan``): the best places first until
+  the spend reaches it. With a target as well, whichever comes first.
 * **Trust**: how far to believe a place's own figures, from 100% (all of it) down to 0% (a territory takes its
   country's, a country takes the model's): the way to see whether a plan survives noisy data.
 * **Dials**: three plain changes to a model, the same on every page: ``extra`` (dollars a person a year the model does
@@ -189,6 +191,8 @@ class Scenario:
     iso: tuple[str, ...] = ()
     bar: float | None = None
     target: float | None = None
+    #: Dollars a year to spend (``budget.plan``); alongside or instead of ``target``.
+    budget: float | None = None
     min_place: float | None = None
     max_countries: int | None = None
     #: The ceilings that are set, ``{Cap.key: value}``.
@@ -239,6 +243,7 @@ class Scenario:
             iso=tuple(w.upper() for w in _words(params.get("iso", ""))),
             bar=number(params.get("bar"), positive=True),
             target=number(params.get("target"), positive=True),
+            budget=number(params.get("budget"), positive=True),
             min_place=number(params.get("min_place"), positive=True),
             max_countries=max(1, int(most)) if most else None,
             caps={c.key: v for c in CAPS if (v := number(params.get(c.key), positive=True)) is not None},
@@ -319,6 +324,8 @@ class Scenario:
             out["bar"] = _s(self.bar)
         if self.target is not None:
             out["target"] = _s(self.target)
+        if self.budget is not None:
+            out["budget"] = _s(self.budget)
         if self.min_place is not None:
             out["min_place"] = _s(self.min_place)
         if self.max_countries is not None:
@@ -348,6 +355,7 @@ class Scenario:
             "iso": ",".join(self.iso),
             "bar": self.resolved_bar(default_bar),
             "target": self.target,
+            "budget": self.budget,
             "min_place": self.min_place,
             "max_countries": self.max_countries,
             **{c.key: self.caps.get(c.key) for c in CAPS},

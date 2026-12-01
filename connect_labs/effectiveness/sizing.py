@@ -8,7 +8,7 @@ same payload, and no page owns arithmetic.
 
 from __future__ import annotations
 
-from connect_labs.effectiveness import explore, market, observed, people, valuation
+from connect_labs.effectiveness import budget, delivery, explore, market, observed, people, valuation
 from connect_labs.effectiveness.scenario import Scenario
 
 
@@ -99,21 +99,23 @@ def market_of(scenario: Scenario) -> dict:
                 limits=scenario.limits(),
                 observed=observed_prices.get(k),
             )
-            out = _size(k, scenario.trust / 100, run)
+            out = budget.apply(_size(k, scenario.trust / 100, run), scenario.budget, scenario.target, run["limits"])
             # A plan made at the figures as they are, and how it holds up if they are only half to be believed.
             if (
                 out.get("plan")
                 and scenario.trust >= 100
                 and (out["place_risk"]["scaled"] or out["place_risk"]["local_inputs"])
             ):
-                less = _size(k, market.CHECK_TRUST, run)
+                less = _size(k, market.CHECK_TRUST, {**run, "target": out["plan"]["target"]})  # a budget's people
                 out["plan"]["check"] = market.plan_check(out["plan"], less["rows"], less.get("plan"))
         except ZeroDivisionError:
             raise explore.ExploreError(f"Those inputs divide by zero in the {k} model.") from None
+        out = delivery.attach(out, k, scenario.overrides_for(k))  # FLWs, LLOs, people and dollars over years
         sized.append({**out, "overrides": scenario.overrides_for(k), "dials": scenario.dials_for(k)})
     return {
         "models": sized,
-        "overall": overall(sized),
+        "overall": {**overall(sized), "delivery": delivery.overall(sized)},
+        "budget": scenario.budget,
         "bar": bar,
         "target": scenario.target,
         "trust": scenario.trust,
