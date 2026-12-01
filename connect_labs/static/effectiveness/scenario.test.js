@@ -319,6 +319,16 @@ describe("apply: changing a scenario in the link's own words", () => {
     expect(() => s.apply({ models: 'nope' })).toThrow(/at least one/);
   });
 
+  it('takes a budget in dollars a year, and null takes it away', () => {
+    const s = blank();
+    s.apply({ budget: 100000000 });
+    expect(asObject(s.params())).toMatchObject({ budget: '100000000' });
+    s.apply({ budget: null });
+    expect(asObject(s.params())).not.toHaveProperty('budget');
+    s.setLimit('budget', 5e7);
+    expect(asObject(s.params()).budget).toBe('50000000');
+  });
+
   it('takes an indicator with its own threshold, and an explicit threshold over it', () => {
     const s = blank();
     s.apply({ indicator: 'u5mr' });

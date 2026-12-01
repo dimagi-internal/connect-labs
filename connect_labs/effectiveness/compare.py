@@ -92,6 +92,8 @@ def settings(sc: Scenario) -> dict[str, str]:
     out: dict[str, str] = {}
     out["Places"] = "territories" if sc.grain != DEFAULT_GRAIN else "countries"
     out["Target"] = f"{_num(sc.target)} people" if sc.target else "everyone reachable"
+    if sc.budget:
+        out["Budget"] = f"${_num(sc.budget)} a year"
     reach = [f"{m} {_num(sc.dials_for(m)['reach'])}%" for m in sc.models]
     out["Reach cap"] = ", ".join(reach)
     if any(m in market.PLACE_RISK for m in sc.models):

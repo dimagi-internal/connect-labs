@@ -128,6 +128,25 @@ downloads as a CSV (`/labs/cea/market/plan.csv`, same link keys). A place with n
 On real data the best 1M-case Kangaroo Care plan is spread over 145 territories in 26 countries, but ten countries reach the
 same million at 97% of its deaths averted: concentrating costs little, which is what the limits are for.
 
+### Delivery outputs and a dollar target
+
+Every market, row, plan, planned place and plan country carries `delivery` (`effectiveness/delivery.py`): treatments a
+year, FLWs (CHC: working in a round) and FLWs across all rounds, LLOs, FLW-months a year, different people reached over 5
+and 10 years, and dollars a year and over 5 and 10 years (a year's spend times the years). The rules are rows 31 to 40 of
+the "Workforce estimates" tab of Shayoni's "Input sheet - workforce estimates and Country data"; its assumptions, each
+with the Sheet's own label and cell, and the Sheet's own Nigeria results are vendored into
+`effectiveness/data/workforce.json` by `effectiveness_vendor --from <connect-cea-models>` (`workforce_vendor.py`, which
+refuses to vendor if a result formula is no longer the one Labs implements). Two differences, said on the page: people
+reached are the market's own at the scenario's reach (the Sheet uses a flat 50% share), and CHC's treatments a year are
+the scenario's `campaigns` input. FLWs and LLOs are rounded up per place and the places added, as connect-cea-models'
+`market.js` totals are. Where the LLO Directory lists LLOs in a plan's country (`planning/llo_counts.json`, counts only),
+the country says how many are listed and how many have used Connect beside how many are needed.
+
+`budget=<dollars a year>` (`effectiveness/budget.py`) is the plan asked in dollars: the same order, ceilings and limits
+as a people `target`, filled until the spend reaches the budget (`plan.budget`: spent, unspent, and what stopped it:
+`budget`, `target` when a people target came first, or `capacity`). With several programmes each gets the budget.
+"Spend $100M a year on CHC across Africa" is `cea_market_size(indicator="all", model="chc", budget=100000000)`.
+
 ### Scenario groups
 
 A scenario is one answer; a **group** (`models.ScenarioGroup`, rules in `scenario_groups.py`) is the question the answers

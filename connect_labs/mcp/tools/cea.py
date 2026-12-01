@@ -251,6 +251,18 @@ _PLAN_PROPERTIES = {
             "spreading the same target evenly."
         ),
     },
+    "budget": {
+        "type": "number",
+        "description": (
+            "With `model`: dollars a year to spend (e.g. 100000000 for $100M). Returns `plan` for that spend: the "
+            "best places first, in the same order and under the same limits as a `target` plan, until the spend "
+            "reaches the budget; `plan.budget` says what was spent and what stopped it (`budget`, `target` when a "
+            "people target came first, or `capacity` when the places ran out). With several programmes each gets "
+            "the budget. Every answer carries `delivery` (FLWs, LLOs, FLW-months, people over 1, 5 and 10 years, "
+            "dollars a year and over 5 and 10 years) on the market, each row, the plan, each planned place and "
+            "country (with the LLO Directory's counts); see `market.delivery.about` and `.source`."
+        ),
+    },
     "min_place": {
         "type": "number",
         "description": (
@@ -329,6 +341,7 @@ def _plan_params(
         out["grain"] = grain
     for key, value in (
         ("target", target),
+        ("budget", (caps or {}).get("budget")),  # dollars a year; arrives with the ceilings as a keyword
         ("min_place", min_place),
         ("max_countries", max_countries),
         *[(k, v) for k, v in (caps or {}).items() if k in CAP_KEYS],
@@ -645,7 +658,7 @@ def _market_size_by_model(
         raise MCPToolError("BAD_REQUEST", exc.message) from None
     sel, sized = payload["selection"], payload["models"][0]
     # The page's own link: the map and the plan are on the workspace, a country table is on Market size.
-    page = "cea:workspace" if (scenario.grain == "territory" or scenario.target) else "cea:market"
+    page = "cea:workspace" if (scenario.grain == "territory" or scenario.target or scenario.budget) else "cea:market"
     out = {
         "indicator": indicator,
         "threshold": sel["threshold"],
@@ -665,7 +678,9 @@ def _market_size_by_model(
             "with no count makes the total a floor. Kangaroo Care's risk is scaled to each place's newborn mortality "
             "by "
             "Labs (the model itself holds one figure for the world): `market.place_risk` says whether, and "
-            "`place_risk: false` gives the model's flat figures. Cost per place is the model's, not measured."
+            "`place_risk: false` gives the model's flat figures. Cost per place is the model's, not measured. "
+            "`delivery` (on the market, its rows and the plan): FLWs, LLOs and people over years by the Workforce "
+            "estimates tab of Shayoni's Input sheet, at this scenario's reach; FLWs and LLOs rounded up per place."
         ),
     }
     if sized.get("plan"):
@@ -740,7 +755,7 @@ def _for_canopy(out: dict) -> dict:
         "(input key to number; `cea_model_run` with include `inputs` lists the keys). Anything left out is the models "
         "as published. Also `grain` (country or territory), `target` (people to reach), the plan limits (`min_place`, "
         "`max_countries` and the ceilings `max_conflict`, `max_remote`), `cost_basis`, `trust` and `place_risk`, "
-        "as for cea_market_size. Returns the saved scenario and `open_path`."
+        "`budget` (dollars a year), as for cea_market_size. Returns the saved scenario and `open_path`."
     ),
     input_schema={
         "type": "object",

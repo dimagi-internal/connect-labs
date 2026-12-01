@@ -19,7 +19,8 @@
     "max_countries": "5",
     "max_conflict": "10",
     "max_remote": "25",
-    "trust": "60"
+    "trust": "60",
+    "budget": "100000000"
   },
   "state": {
     "models": ["chc", "kc"],
@@ -60,6 +61,7 @@
     "max_countries": 5,
     "max_conflict": 10.0,
     "max_remote": 25.0,
-    "trust": 60.0
+    "trust": 60.0,
+    "budget": 100000000.0
   }
 }

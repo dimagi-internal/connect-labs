@@ -1,0 +1,360 @@
+{
+ "_doc": "Written by effectiveness.workforce_vendor from connect-cea-models; do not edit by hand.",
+ "source": {
+  "repo": "dimagi-internal/connect-cea-models",
+  "commit": "f12143362dad4fc64f345f4ae2fa62ce22e7b5a5",
+  "file": "app/engine/snapshots/workforce.json",
+  "sheet_id": "1nmkkMkoWS_Tl0vHjHUDT6GObMMr8wCagnCUEgIcCnhc",
+  "sheet_title": "Input sheet - workforce estimates and Country data ",
+  "sheet_url": "https://docs.google.com/spreadsheets/d/1nmkkMkoWS_Tl0vHjHUDT6GObMMr8wCagnCUEgIcCnhc",
+  "tab": "Workforce estimates",
+  "sheet_modified": "2026-11-06T10:46:05.495Z",
+  "snapshot_taken": "2026-11-10T14:28:04Z",
+  "country": "Nigeria"
+ },
+ "programs": {
+  "chc": {
+   "column": "B",
+   "who": "Under-fives",
+   "assumptions": {
+    "share": {
+     "label": "Share of eligible people reached",
+     "row": 8,
+     "cell": "B8",
+     "value": 0.5
+    },
+    "visits_per_flw_month": {
+     "label": "Visits per FLW per month",
+     "row": 9,
+     "cell": "B9",
+     "value": 600
+    },
+    "visits_per_treatment": {
+     "label": "Average FLW visits per treatment",
+     "row": 10,
+     "cell": "B10",
+     "value": 1
+    },
+    "enrolled_per_flw_month": {
+     "label": "People enrolled per FLW per month (calculated)",
+     "row": 11,
+     "cell": "B11",
+     "value": 600,
+     "formula": "=B9/B10"
+    },
+    "flws_per_llo": {
+     "label": "FLWs per LLO",
+     "row": 12,
+     "cell": "B12",
+     "value": 125
+    },
+    "months_per_round": {
+     "label": "Months per round (CHC only)",
+     "row": 13,
+     "cell": "B13",
+     "value": 2
+    },
+    "new_share": {
+     "label": "% of people treated that are new in steady state (after year 1)",
+     "row": 14,
+     "cell": "B14",
+     "value": 0.25
+    },
+    "treatments_per_year": {
+     "label": "Treatments per year per person reached",
+     "row": 15,
+     "cell": "B15",
+     "value": 2
+    }
+   },
+   "months_worked": {
+    "per_round": true
+   },
+   "flws_all_by_rounds": true,
+   "treatments_input": "campaigns",
+   "sheet_results": {
+    "eligible": 35024258,
+    "reached": 17512129,
+    "treatments": 35024258,
+    "months_worked": 4,
+    "flws": 14594,
+    "flws_all": 29188,
+    "llos": 117,
+    "flw_months": 58376,
+    "people_5y": 35024258,
+    "people_10y": 56914419.25
+   },
+   "result_labels": {
+    "eligible": "Eligible now (CHC) or a year (MBW, KC)",
+    "reached": "People reached (CHC: children in a round. MBW, KC: a year)",
+    "treatments": "Treatments a year",
+    "months_worked": "Months worked per FLW a year",
+    "flws": "FLWs (CHC: working in a round)",
+    "flws_all": "FLWs across all rounds in a year (CHC: each round counted)",
+    "llos": "LLOs needed",
+    "flw_months": "FLW-months a year",
+    "people_5y": "Different people reached over 5 years (running total)",
+    "people_10y": "Different people reached over 10 years (running total)"
+   }
+  },
+  "mbw": {
+   "column": "C",
+   "who": "Mother and baby pairs (one per birth)",
+   "assumptions": {
+    "share": {
+     "label": "Share of eligible people reached",
+     "row": 8,
+     "cell": "C8",
+     "value": 0.5
+    },
+    "visits_per_flw_month": {
+     "label": "Visits per FLW per month",
+     "row": 9,
+     "cell": "C9",
+     "value": 90
+    },
+    "visits_per_treatment": {
+     "label": "Average FLW visits per treatment",
+     "row": 10,
+     "cell": "C10",
+     "value": 6
+    },
+    "enrolled_per_flw_month": {
+     "label": "People enrolled per FLW per month (calculated)",
+     "row": 11,
+     "cell": "C11",
+     "value": 15,
+     "formula": "=C9/C10"
+    },
+    "flws_per_llo": {
+     "label": "FLWs per LLO",
+     "row": 12,
+     "cell": "C12",
+     "value": 200
+    },
+    "months_per_round": {
+     "label": "Months per round (CHC only)",
+     "row": 13,
+     "cell": "C13",
+     "value": null
+    },
+    "new_share": {
+     "label": "% of people treated that are new in steady state (after year 1)",
+     "row": 14,
+     "cell": "C14",
+     "value": 0.3
+    },
+    "treatments_per_year": {
+     "label": "Treatments per year per person reached",
+     "row": 15,
+     "cell": "C15",
+     "value": 1
+    }
+   },
+   "months_worked": {
+    "value": 12
+   },
+   "flws_all_by_rounds": false,
+   "treatments_input": null,
+   "sheet_results": {
+    "eligible": 7764061,
+    "reached": 3882031,
+    "treatments": 3882031,
+    "months_worked": 12,
+    "flws": 21567,
+    "flws_all": 21567,
+    "llos": 108,
+    "flw_months": 258804,
+    "people_5y": 8540468.200000001,
+    "people_10y": 14363514.7
+   },
+   "result_labels": {
+    "eligible": "Eligible now (CHC) or a year (MBW, KC)",
+    "reached": "People reached (CHC: children in a round. MBW, KC: a year)",
+    "treatments": "Treatments a year",
+    "months_worked": "Months worked per FLW a year",
+    "flws": "FLWs (CHC: working in a round)",
+    "flws_all": "FLWs across all rounds in a year (CHC: each round counted)",
+    "llos": "LLOs needed",
+    "flw_months": "FLW-months a year",
+    "people_5y": "Different people reached over 5 years (running total)",
+    "people_10y": "Different people reached over 10 years (running total)"
+   }
+  },
+  "kc": {
+   "column": "D",
+   "who": "Small babies",
+   "assumptions": {
+    "share": {
+     "label": "Share of eligible people reached",
+     "row": 8,
+     "cell": "D8",
+     "value": 0.5
+    },
+    "visits_per_flw_month": {
+     "label": "Visits per FLW per month",
+     "row": 9,
+     "cell": "D9",
+     "value": 75
+    },
+    "visits_per_treatment": {
+     "label": "Average FLW visits per treatment",
+     "row": 10,
+     "cell": "D10",
+     "value": 5
+    },
+    "enrolled_per_flw_month": {
+     "label": "People enrolled per FLW per month (calculated)",
+     "row": 11,
+     "cell": "D11",
+     "value": 15,
+     "formula": "=D9/D10"
+    },
+    "flws_per_llo": {
+     "label": "FLWs per LLO",
+     "row": 12,
+     "cell": "D12",
+     "value": 150
+    },
+    "months_per_round": {
+     "label": "Months per round (CHC only)",
+     "row": 13,
+     "cell": "D13",
+     "value": null
+    },
+    "new_share": {
+     "label": "% of people treated that are new in steady state (after year 1)",
+     "row": 14,
+     "cell": "D14",
+     "value": 1
+    },
+    "treatments_per_year": {
+     "label": "Treatments per year per person reached",
+     "row": 15,
+     "cell": "D15",
+     "value": 1
+    }
+   },
+   "months_worked": {
+    "value": 12
+   },
+   "flws_all_by_rounds": false,
+   "treatments_input": null,
+   "sheet_results": {
+    "eligible": 1041859.34559,
+    "reached": 520930,
+    "treatments": 520930,
+    "months_worked": 12,
+    "flws": 2895,
+    "flws_all": 2895,
+    "llos": 20,
+    "flw_months": 34740,
+    "people_5y": 2604650,
+    "people_10y": 5209300
+   },
+   "result_labels": {
+    "eligible": "Eligible now (CHC) or a year (MBW, KC)",
+    "reached": "People reached (CHC: children in a round. MBW, KC: a year)",
+    "treatments": "Treatments a year",
+    "months_worked": "Months worked per FLW a year",
+    "flws": "FLWs (CHC: working in a round)",
+    "flws_all": "FLWs across all rounds in a year (CHC: each round counted)",
+    "llos": "LLOs needed",
+    "flw_months": "FLW-months a year",
+    "people_5y": "Different people reached over 5 years (running total)",
+    "people_10y": "Different people reached over 10 years (running total)"
+   }
+  }
+ },
+ "llo_directory": {
+  "source": "Connect LLO Directory, Organizations tab",
+  "read": "2026-10-29",
+  "file": "planning/llo_counts.json",
+  "counts": {
+   "BDI": {
+    "listed": 2,
+    "used": 0
+   },
+   "BEN": {
+    "listed": 1,
+    "used": 0
+   },
+   "CAF": {
+    "listed": 5,
+    "used": 0
+   },
+   "CIV": {
+    "listed": 4,
+    "used": 0
+   },
+   "COD": {
+    "listed": 13,
+    "used": 6
+   },
+   "ETH": {
+    "listed": 7,
+    "used": 2
+   },
+   "GHA": {
+    "listed": 15,
+    "used": 0
+   },
+   "KEN": {
+    "listed": 24,
+    "used": 6
+   },
+   "LBR": {
+    "listed": 1,
+    "used": 1
+   },
+   "MOZ": {
+    "listed": 1,
+    "used": 1
+   },
+   "MWI": {
+    "listed": 15,
+    "used": 1
+   },
+   "NAM": {
+    "listed": 1,
+    "used": 0
+   },
+   "NER": {
+    "listed": 1,
+    "used": 1
+   },
+   "NGA": {
+    "listed": 121,
+    "used": 21
+   },
+   "SLE": {
+    "listed": 8,
+    "used": 4
+   },
+   "TCD": {
+    "listed": 1,
+    "used": 1
+   },
+   "TGO": {
+    "listed": 1,
+    "used": 0
+   },
+   "TZA": {
+    "listed": 11,
+    "used": 2
+   },
+   "UGA": {
+    "listed": 24,
+    "used": 6
+   },
+   "ZMB": {
+    "listed": 6,
+    "used": 2
+   },
+   "ZWE": {
+    "listed": 1,
+    "used": 0
+   }
+  }
+ }
+}

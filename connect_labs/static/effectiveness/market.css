@@ -226,6 +226,10 @@
   color: var(--muted);
   margin-top: 3px;
 }
+/* delivery outputs (delivery.js): FLWs, LLOs, people and dollars over years, a step below the headline */
+.mk .tile.dl .big {
+  font-size: 22px;
+}
 .mk .err {
   background: #fef2f2;
   color: var(--low);

@@ -113,7 +113,7 @@
       settings: Object.fromEntries(P.scn.params().entries()),
       map_colouring: P.lens ? P.lens() : null,
       selected_place: P.selected ? P.selected() : null,
-      figures: text('#tiles', 800),
+      figures: text('#tiles', 1500),
       problem: text('#error', 300) || text('#notice', 300),
     };
   }
@@ -131,7 +131,7 @@
           return {
             ok: r.ok,
             settings: Object.fromEntries(P.scn.params().entries()),
-            figures: text('#tiles', 800),
+            figures: text('#tiles', 1500),
             problem: r.ok
               ? ''
               : text('#error', 300) || text('#notice', 300) || r.error,
@@ -140,14 +140,14 @@
       },
       {
         description:
-          'Change the open scenario’s settings in the page, as the person would with the controls; the map and figures follow. `changes` uses the link’s own keys (the same ones cea_scenario_save takes, spelt as the scenario link spells them): models (comma list: chc, kc, mbw), indicator, threshold, iso (comma list of country codes), bar, target (people), min_place, max_countries, max_conflict, max_remote, trust, place_risk (0 turns it off), grain (country or territory), cost_basis (model or observed), <model>_<dial> such as kc_reach or chc_extra (a dial is extra, effect or reach), and i.<model>.<input> for a model assumption. A value of null puts that setting back at the model’s own. It waits for the new figures and returns them with the settings, so you can report what the person now sees. This changes only what is on screen until saveScenario.',
+          'Change the open scenario’s settings in the page, as the person would with the controls; the map and figures follow. `changes` uses the link’s own keys (the same ones cea_scenario_save takes, spelt as the scenario link spells them): models (comma list: chc, kc, mbw), indicator, threshold, iso (comma list of country codes), bar, target (people), budget (dollars a year to spend, e.g. 100000000 for $100M: the best places are filled until the spend reaches it), min_place, max_countries, max_conflict, max_remote, trust, place_risk (0 turns it off), grain (country or territory), cost_basis (model or observed), <model>_<dial> such as kc_reach or chc_extra (a dial is extra, effect or reach), and i.<model>.<input> for a model assumption. A value of null puts that setting back at the model’s own. It waits for the new figures and returns them with the settings, so you can report what the person now sees. This changes only what is on screen until saveScenario.',
         parameters: {
           type: 'object',
           properties: {
             changes: {
               type: 'object',
               description:
-                'Settings to change, by link key, e.g. {"target": 1000000, "kc_reach": 80, "max_remote": null}.',
+                'Settings to change, by link key, e.g. {"target": 1000000, "kc_reach": 80, "max_remote": null} or {"budget": 100000000}.',
             },
           },
           required: ['changes'],
