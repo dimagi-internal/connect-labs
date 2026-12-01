@@ -7,6 +7,7 @@ failure this tool exists to end.
 """
 
 import importlib.util
+import json
 from pathlib import Path
 
 _SRC = Path(__file__).resolve().parents[1] / "infra_awaiting_deploy.py"
@@ -55,3 +56,23 @@ def test_body_names_the_commits_and_how_to_confirm():
     assert "- 746653170 monitoring: retune (#3321)" in body
     assert "python3 tools/infra_drift.py" in body
     assert "https://github.com/o/r/blob/main/infra/README.md#deploy" in body
+
+
+def test_lookup_lists_issues_and_never_searches(monkeypatch):
+    # Search lags a just-created issue: two merges seconds apart opened #3326 and #3327
+    # for one stack. The lookup must read the listing, which is consistent.
+    calls = []
+    title = mod.TITLE.format(stack="labs-jj-monitoring")
+
+    def fake_gh(*args):
+        calls.append(args)
+        issues = [{"number": 3327, "title": title}, {"number": 3326, "title": title}, {"number": 1, "title": "x"}]
+        return json.dumps(issues)
+
+    monkeypatch.setattr(mod, "_gh", fake_gh)
+    assert mod._open_issue_number("o/r", title) == 3326
+    assert not any("--search" in c for c in calls)
+
+
+def test_no_exact_title_match_means_none():
+    assert mod.matching_issue([{"number": 5, "title": "Deploy labs-jj-monitoring: other"}], "Deploy x") is None
