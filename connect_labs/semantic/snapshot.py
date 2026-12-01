@@ -592,7 +592,15 @@ def build(
             "n": int(float(r.get("n_cases") or 0)),
         }
 
-    by_worker = [_worker_entry(r, measures) for r in multi_workers]
+    # Only the indicators the spec names, when it names any: a person's pooled row
+    # is needed for figures that cannot be pooled from byFLW (medians), and every
+    # stored indicator costs bytes per person on a run with a size cap.
+    worker_ids = set(spec.get("worker_indicators") or [])
+
+    def _worker_measures(ms: list[dict]) -> list[dict]:
+        return [m for m in ms if m.get("indicator") in worker_ids] if worker_ids else ms
+
+    by_worker = [_worker_entry(r, _worker_measures(measures)) for r in multi_workers]
 
     # For every credibility-gated indicator, the figure pooled over the recorders
     # the workbook accepts. The programme-wide row pools EVERY LLO, so on an
@@ -652,7 +660,7 @@ def build(
                 }
                 for r in by_scope.get("flw") or []
             ],
-            "byWorker": [_worker_entry(r, ms) for r in multi_workers],
+            "byWorker": [_worker_entry(r, _worker_measures(ms)) for r in multi_workers],
         }
 
     def _month(r: dict) -> str:
