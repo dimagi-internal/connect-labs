@@ -75,21 +75,18 @@ def _gh(*args: str) -> str:
 
 
 def _open_issue_number(repo: str, title: str) -> int | None:
+    # List, never `--search`: search reads GitHub's index, which lags a just-created issue,
+    # so two merges seconds apart each "found nothing" and opened #3326 and #3327 for one
+    # stack. The plain listing reads the issues themselves.
     found = json.loads(
-        _gh(
-            "issue",
-            "list",
-            "--repo",
-            repo,
-            "--state",
-            "open",
-            "--search",
-            f'"{title}" in:title',
-            "--json",
-            "number,title",
-        )
+        _gh("issue", "list", "--repo", repo, "--state", "open", "--limit", "1000", "--json", "number,title")
     )
-    exact = [i["number"] for i in found if i["title"] == title]
+    return matching_issue(found, title)
+
+
+def matching_issue(issues: list[dict], title: str) -> int | None:
+    """The oldest open issue whose title is exactly `title` (the dedup key), else None."""
+    exact = [i["number"] for i in issues if i["title"] == title]
     return min(exact) if exact else None
 
 
