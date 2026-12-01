@@ -858,7 +858,7 @@
       "name": "Zimbabwe"
     }
   },
-  "generated": "2026-11-10",
+  "generated": "2026-12-01",
   "models": {
     "chc": {
       "label": "Connect Child Health Campaign",
@@ -879,5 +879,5 @@
       "variant": "breastfeeding support visits"
     }
   },
-  "source": "connect_labs/effectiveness/data (connect-cea-models @ 1557dc1)"
+  "source": "connect_labs/effectiveness/data (connect-cea-models @ f121433)"
 }

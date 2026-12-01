@@ -1,0 +1,117 @@
+{
+  "_about": {
+    "what": "Evidence cards for every KC model input. One card per input key in models/kc/build_kc_model.py (PROGRAM, JUDGEMENT, FIXED). The leveraging inputs shared by all three models are in evidence/common.json. Same fields as evidence/chc.json. Cards name no specific Connect program (SM: do not refer to Dimagi's specific programs).",
+    "status": "Audited against the live public Sheets on 10 Nov 2026 and rewritten in plain language. Claims in to_confirm are shown in the tool as not yet checked."
+  },
+  "cards": {
+    "cost": {
+      "research": "Not a research figure. Everything spent per small baby: at least four home visits in 60 days, nurse supervision, supplies and the Connect fee.",
+      "why": "Benefit divided by cost per baby.",
+      "holds": "Program choice",
+      "holds_why": "Connect's 2026 price per completed case, $60. The low case, $85, is GiveWell's cost for Ansh. The high case is a lower cost, $45.",
+      "sources": [],
+      "to_confirm": []
+    },
+    "effect": {
+      "research": "Two trials. In Haryana, India (Mazumder et al., Lancet 2019, babies of 1,500 to 2,250 g), kangaroo care started at home within 72 hours cut deaths by 28 days by 30% (hazard ratio 0.70, range 0.51 to 0.96). In Uganda (OMWaNA, Lancet 2024, five hospitals, babies of 700 to 2,000 g), it was started in hospital before babies were stable, and deaths by 28 days were 12% lower, which was not statistically significant (0.71 to 1.09).",
+      "why": "Our choice: 20%, between the two. GiveWell's Ansh model uses 30%.",
+      "holds": "Our assumption",
+      "holds_why": "Neither trial is exactly Connect's model of home visits after discharge. The India trial is the closer one, and the Uganda trial was in hospital. The low case is 12% and the high case is 30%.",
+      "sources": [
+        "Mazumder et al., Lancet 2019",
+        "OMWaNA trial, Uganda, 2024"
+      ],
+      "to_confirm": []
+    },
+    "post_ref": {
+      "research": "The share of enrolled small babies who would die by 28 days with usual care. GiveWell's best guess for Ansh is 12%, counted from birth. Connect's program data also informs this figure.",
+      "why": "Our choice: 13%, close to GiveWell's 12%. The low case is 8% (GiveWell's Ansh Scenario A, 7.9%) and the high case is 18%.",
+      "holds": "Our assumption",
+      "holds_why": "For a country, this tool uses a multiple of the newborn death rate instead, which you can change. Whether to count babies under 2,000 g or under 2,500 g is still being discussed.",
+      "sources": [
+        "GiveWell, Ansh kangaroo care cost-effectiveness analysis, December 2024"
+      ],
+      "to_confirm": []
+    },
+    "gov_share": {
+      "research": "Not a research figure.",
+      "why": "0% in all of GiveWell's kangaroo care models.",
+      "holds": "Yes",
+      "holds_why": "0% in all three models (decided).",
+      "sources": [
+        "GiveWell, Ansh kangaroo care cost-effectiveness analysis, December 2024"
+      ],
+      "to_confirm": []
+    },
+    "funging": {
+      "research": "No study: GiveWell's judgement.",
+      "why": "GiveWell's Ansh model applies none (1.00).",
+      "holds": "Not checked",
+      "holds_why": "Set for Ansh in Rajasthan. Whether others would pay for Connect's KC work may differ.",
+      "sources": [
+        "GiveWell, Ansh kangaroo care cost-effectiveness analysis, December 2024"
+      ],
+      "to_confirm": []
+    },
+    "benchmark": {
+      "research": "Not a research figure: GiveWell's yardstick, the good done by giving cash to people living in poverty.",
+      "why": "Every result is divided by this. The funding bar is 6 times it.",
+      "holds": "Yes",
+      "holds_why": "Set by GiveWell. Its Ansh model used 0.00335, which makes results about 10% lower.",
+      "sources": [
+        "GiveWell cost-effectiveness page, September 2026"
+      ],
+      "to_confirm": []
+    },
+    "iv": {
+      "research": "Weaknesses in the evidence behind the effect.",
+      "why": "GiveWell's Ansh model, Scenario A, keeps 80%.",
+      "holds": "Yes",
+      "holds_why": "About the evidence.",
+      "sources": [
+        "GiveWell, Ansh kangaroo care cost-effectiveness analysis, December 2024, Scenario A"
+      ],
+      "to_confirm": []
+    },
+    "ev": {
+      "research": "The studies' settings may differ from the program's.",
+      "why": "GiveWell's Ansh model, Scenario A, keeps 85%.",
+      "holds": "Yes, with a caveat",
+      "holds_why": "Set for Rajasthan, India. Sub-Saharan settings may differ; our 20% effect already sits between an Indian and a Ugandan trial.",
+      "sources": [
+        "GiveWell, Ansh kangaroo care cost-effectiveness analysis, December 2024, Scenario A"
+      ],
+      "to_confirm": []
+    },
+    "mw_neo": {
+      "research": "Not research: GiveWell's moral weights.",
+      "why": "Value of preventing a death in the first month.",
+      "holds": "Yes",
+      "holds_why": "Same age group.",
+      "sources": [
+        "GiveWell moral weights, 2025 revision"
+      ],
+      "to_confirm": []
+    },
+    "dev": {
+      "research": "Not one study: better growth and development among small babies who survive.",
+      "why": "GiveWell's Ansh and r.i.c.e. models add 15%.",
+      "holds": "Yes",
+      "holds_why": "Same as GiveWell.",
+      "sources": [
+        "GiveWell, Ansh kangaroo care cost-effectiveness analysis, December 2024"
+      ],
+      "to_confirm": []
+    },
+    "morb": {
+      "research": "Not one study: fewer infections and illnesses among small babies.",
+      "why": "GiveWell's Ansh model adds 10%.",
+      "holds": "Yes",
+      "holds_why": "Same as GiveWell.",
+      "sources": [
+        "GiveWell, Ansh kangaroo care cost-effectiveness analysis, December 2024, row 25"
+      ],
+      "to_confirm": []
+    }
+  }
+}

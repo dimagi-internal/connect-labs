@@ -7,6 +7,11 @@ formulas rather than re-typing the arithmetic, so a model changes here only when
 its spec does (``python manage.py effectiveness_vendor``), and a test proves Labs gets the
 spec's own results.
 
+**Versions.** What ``data/`` holds is the *live* version, the one every page serves. A *draft* is the same files
+vendored from another connect-cea-models ref into ``data/drafts/<name>/`` (``effectiveness_vendor --draft``); a
+request reads it only inside ``using(name)``, which every page and tool that runs a model enters when it is asked
+for ``model_version=<name>``. Promoting a draft is vendoring its ref as live.
+
 Only arithmetic, comparisons, ``IF``, ``MIN``, ``MAX``, ``SQRT`` and ``ABS`` are
 allowed, as in ``tools/export_spec.py`` upstream. A formula is parsed with ``ast``
 and walked, never ``eval``-ed.
@@ -19,6 +24,8 @@ import json
 import math
 import operator
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
 from pathlib import Path
 
@@ -43,26 +50,117 @@ _CMP = {
 _FN = {"MIN": min, "MAX": max, "SQRT": math.sqrt, "ABS": abs}
 
 
-#: Each model's spec file, fixed here: a model name is a key into this table, never part of a path.
-_SPEC_FILES = {m: DATA / f"{m}.json" for m in MODELS}
+#: The model version Labs serves unless a request asks for another: the specs vendored into ``data/``.
+LIVE = "live"
+#: Draft versions: specs vendored from another connect-cea-models ref (``effectiveness_vendor --draft <name>``), one
+#: directory each, with their own SOURCE.json. Viewable next to live; never served unless asked for by name.
+DRAFTS = DATA / "drafts"
+_DRAFT_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
+
+#: The version this request (or task) reads. A context variable, so a draft opened by one request never leaks into
+#: another thread's or task's numbers.
+_version: ContextVar[str] = ContextVar("cea_model_version", default=LIVE)
+
+
+class UnknownVersion(ValueError):
+    """A model version that does not exist, in words a person can act on (``message``)."""
+
+    def __init__(self, name: str):
+        self.message = f"There is no model version called {name!r}. The versions are: {', '.join(versions())}."
+        super().__init__(self.message)
+
+
+def valid_draft_name(name: str) -> bool:
+    return bool(_DRAFT_NAME.match(name or "")) and name != LIVE
+
+
+def versions() -> list[str]:
+    """``live`` first, then every draft on disk, by name."""
+    drafts = (
+        sorted(p.name for p in DRAFTS.iterdir() if p.is_dir() and valid_draft_name(p.name)) if DRAFTS.is_dir() else []
+    )
+    return [LIVE, *drafts]
+
+
+def _dir(name: str) -> Path:
+    """Where a version's files are. A name is checked against a fixed pattern and the directories that exist, so it
+    can never be a path of its own."""
+    if name == LIVE:
+        return DATA
+    if not valid_draft_name(name) or not (DRAFTS / name / "SOURCE.json").is_file():
+        raise UnknownVersion(name)
+    return DRAFTS / name
+
+
+def resolve(name: str | None) -> str:
+    """A requested version name, checked: blank is live; an unknown name raises ``UnknownVersion``."""
+    name = (name or "").strip() or LIVE
+    _dir(name)
+    return name
+
+
+def version() -> str:
+    """The model version being read now (``live`` unless inside ``using``)."""
+    return _version.get()
+
+
+@contextmanager
+def using(name: str | None):
+    """Read the models at version ``name`` (blank: live) inside the block."""
+    token = _version.set(resolve(name))
+    try:
+        yield _version.get()
+    finally:
+        _version.reset(token)
 
 
 @lru_cache(maxsize=None)
+def _spec(model: str, name: str) -> dict:
+    if model not in MODELS:
+        raise KeyError(f"unknown model {model!r}")
+    # A model name is a key into the fixed tuple MODELS, never part of a path on its own.
+    with (_dir(name) / f"{MODELS[MODELS.index(model)]}.json").open(encoding="utf-8") as f:
+        return json.load(f)
+
+
 def spec(model: str) -> dict:
-    """A model's vendored spec.json."""
-    try:
-        path = _SPEC_FILES[model]
-    except KeyError:
-        raise KeyError(f"unknown model {model!r}") from None
-    with path.open(encoding="utf-8") as f:
-        return json.load(f)
+    """A model's vendored spec.json, at the version being read."""
+    return _spec(model, version())
 
 
-@lru_cache(maxsize=1)
+@lru_cache(maxsize=None)
+def _source(name: str) -> dict:
+    with (_dir(name) / "SOURCE.json").open(encoding="utf-8") as f:
+        return {**json.load(f), "model_version": name}
+
+
 def source() -> dict:
-    """Which connect-cea-models commit the vendored specs came from."""
-    with (DATA / "SOURCE.json").open(encoding="utf-8") as f:
-        return json.load(f)
+    """Which connect-cea-models commit the specs being read came from, and which version (``model_version``)."""
+    return _source(version())
+
+
+def _clear() -> None:
+    _spec.cache_clear()
+    _source.cache_clear()
+
+
+#: ``engine.spec.cache_clear()`` / ``engine.source.cache_clear()`` drop every version's cached files.
+spec.cache_clear = _clear  # type: ignore[attr-defined]
+source.cache_clear = _clear  # type: ignore[attr-defined]
+
+
+def describe(name: str | None = None) -> dict:
+    """One version, for a label: its name, whether it is live, and the commit and ref it came from."""
+    name = resolve(name or version())
+    src = _source(name)
+    return {
+        "name": name,
+        "live": name == LIVE,
+        "commit": src.get("commit"),
+        "branch": src.get("branch"),
+        "ref": src.get("ref"),
+        "label": "Live models" if name == LIVE else f"Draft models: {name}",
+    }
 
 
 def defaults(model: str) -> dict:

@@ -11,10 +11,13 @@ from django.urls import reverse
 
 from connect_labs.effectiveness import engine, explore, groups, market, people, saved, valuation
 from connect_labs.effectiveness.scenario import DIALS, GRAINS, Scenario, caps_for_page, dial_defaults
+from connect_labs.effectiveness.versions import ModelVersionMixin
 from connect_labs.labs.indicators.access import OpenLocallyMixin
 
-#: Who may open a scenario page: the baseline's own gate (open on a laptop, signed in elsewhere), read in one place.
-ScenarioPageGate = OpenLocallyMixin
+
+class ScenarioPageGate(OpenLocallyMixin, ModelVersionMixin):
+    """Who may open a scenario page: the baseline's own gate (open on a laptop, signed in elsewhere), read in one
+    place; then the model version the link names (``?model_version=``, blank for live; ``effectiveness.versions``)."""
 
 
 def agent_panel(request, resource: str, backing_tool: str, filters: dict | None = None):
@@ -56,11 +59,14 @@ def scenario_or_default(request, default_grain: str | None = None) -> tuple[Scen
         except (ValueError, saved.SavedError):
             error = "That saved scenario is not available to you."
     try:
-        return (
-            Scenario.from_params(params),
-            (saved.as_dict(record, request.user) if record and not error else None),
-            error,
-        )
+        scenario = Scenario.from_params(params)
+        loaded = saved.as_dict(record, request.user) if record and not error else None
+        if loaded and (loaded.get("frozen") or {}).get("models_moved"):
+            from connect_labs.effectiveness import frozen
+
+            # submitted to a funder and the models have moved since: today's numbers beside the ones submitted
+            loaded["frozen"] = frozen.view(record, current=True)
+        return scenario, loaded, error
     except explore.ExploreError as exc:
         return Scenario(), None, exc.message
 
@@ -115,4 +121,7 @@ def page_data(request, scenario: Scenario, loaded: dict | None = None, error: st
         "api_url": reverse("cea:market_data"),
         "plan_csv_url": reverse("cea:market_plan_csv"),
         "models_url": reverse("cea:models"),
+        # Which model version the numbers are read at; scenario.js sends it with every call (blank: live).
+        "model_version": engine.describe(),
+        "model_versions": engine.versions(),
     }

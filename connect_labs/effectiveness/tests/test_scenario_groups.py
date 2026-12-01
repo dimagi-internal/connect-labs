@@ -393,7 +393,7 @@ class TestTheGroupPageIsQuickAndReadable:
 
         for page in ("cea:group", "cea:workspace", "cea:market"):
             assert canopy.PAGE_SCOPES[page] == ("targeting:read", "scenarios:read") and page in canopy.PAGE_TITLES
-        assert canopy.SCOPE_TOOLS["scenarios:read"] == {"cea_scenarios", "cea_scenario_groups"}
+        assert canopy.SCOPE_TOOLS["scenarios:read"] == {"cea_scenarios", "cea_scenario_groups", "cea_model_versions"}
         assert "scenarios:read" in canopy.SCOPE_LABELS
 
 

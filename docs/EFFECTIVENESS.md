@@ -320,6 +320,42 @@ exports a `spec.json` Labs vendors. Labs reads no Sheet at run time.
 A daily task (`tasks.check_model_sheets`, 06:12 UTC) runs the same check inside Labs, where the service account already is. On drift it logs an
 ERROR (Sentry) and the models page shows a one-line note until the specs are refreshed; a Sheet it cannot read fails the task.
 
+**Automatic re-vendor.** `.github/workflows/cea-models-revendor.yml` runs daily (06:30 UTC) and on demand: it checks out
+`connect-cea-models` main (repository secret `CEA_MODELS_TOKEN`, read access to that private repo), runs the refresh, and
+when a spec or an evidence card changed it runs the effectiveness tests and opens or updates one PR
+(`bot/cea-models-revendor`). The drift check above is its other half: drift says the live Sheet differs from what Labs
+runs; the re-vendor brings what is in `connect-cea-models` into Labs. A Sheet edit reaches Labs once it is in that repo.
+
+**Evidence cards.** The refresh also copies `connect-cea-models/evidence/{chc,mbw,kc,common}.json` into
+`effectiveness/data/evidence/` (`effectiveness.evidence`). Every model input shows its card on the models page (under
+"More"), in `cea_model_run` with `include: ["inputs"]` (`evidence`) and in the scenario pages' input metadata: what the
+research found, why the model needs it, whether it holds everywhere and why, its sources, and the claims on it nobody has
+checked yet (`to_confirm`), shown as **Not yet checked**.
+
+### Live and draft model versions
+
+*Live* is what `effectiveness/data/` holds and what every page serves. A *draft* is the models from another
+`connect-cea-models` ref, kept beside live for review:
+
+    manage.py effectiveness_vendor --draft mbw-30nov --from ../connect-cea-models --ref <branch or commit>
+    manage.py effectiveness_vendor --draft mbw-30nov --remove
+
+It lands in `effectiveness/data/drafts/<name>/` (specs, evidence, its own `SOURCE.json`) and is committed like live. Every
+page and API that runs a model takes `?model_version=<name>` (the cea_ tools take `model_version`), and a page reading a
+draft says so in a banner under the tabs. `/labs/cea/versions/?draft=<name>` (tool `cea_model_versions`) re-runs every
+saved scenario of yours (or a group's, `&group=<id>`, linked from the group page) under live and under the draft, and lists
+what the draft changes in the specs and which headline numbers move and by how much. A group cannot be re-baselined under
+a draft. **Promoting a draft** is vendoring its ref as live (`effectiveness_vendor --from <checkout> --ref <ref>`) and
+removing the draft, in one PR; there is no button.
+
+### Frozen scenarios
+
+A saved scenario that went to a funder can be **frozen** (`POST /labs/cea/scenarios/<id>/freeze/` with `{note, link}`, or
+tool `cea_scenario_freeze`): it keeps the headline it gave then, under the live models, with the model version and commit,
+in `saved_against.frozen` (no migration). The page that opens it shows the numbers as submitted, and when the models have
+moved since, today's beside them with what moved. Its link cannot be replaced until it is unfrozen; its name, note,
+sharing and group can change.
+
 ## Rebuilding it
 
 The effectiveness layer keeps no numbers of its own except saved scenarios (a link and a name, `models.SavedScenario`). Every

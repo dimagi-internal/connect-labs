@@ -46,7 +46,7 @@ def check_model_sheets() -> list[str]:
     if status["drifted"]:
         logger.error(
             "[effectiveness] live model Sheet(s) differ from the vendored spec: %s. "
-            "Refresh with effectiveness_vendor and commit.",
+            "Labs refreshes from connect-cea-models (the daily re-vendor PR), so the change must reach it first.",
             ", ".join(status["drifted"]),
         )
     return status["drifted"]

@@ -14,7 +14,8 @@ from django.shortcuts import render
 from django.utils.decorators import method_decorator
 from django.views import View
 
-from connect_labs.effectiveness import engine, explore, groups, investigations, sheet_drift, valuation
+from connect_labs.effectiveness import engine, evidence, explore, groups, investigations, sheet_drift, valuation
+from connect_labs.effectiveness.versions import ModelVersionMixin
 from connect_labs.labs.chrome import NOT_USED, page_chrome
 
 CONTEXT_NOT_USED = method_decorator(page_chrome(labs_context=NOT_USED), name="dispatch")
@@ -42,7 +43,7 @@ def _floats(raw: str) -> list[float]:
 
 
 @CONTEXT_NOT_USED
-class ModelExplorerView(LoginRequiredMixin, View):
+class ModelExplorerView(LoginRequiredMixin, ModelVersionMixin, View):
     def get(self, request):
         model, raw = _request_state(request)
         error = None
@@ -76,7 +77,10 @@ class ModelExplorerView(LoginRequiredMixin, View):
                 "version": engine.spec(model).get("version"),
                 **engine.source(),
                 "drift": sheet_drift.drift_note(),
+                "evidence_status": evidence.status(model),
             },
+            "model_version": engine.describe(),
+            "model_versions": engine.versions(),
             "run_url": request.path + "api/run/",
         }
         # Other organisations' published figures, listed beside Labs' models and never run (investigations.py).
@@ -85,7 +89,7 @@ class ModelExplorerView(LoginRequiredMixin, View):
 
 
 @CONTEXT_NOT_USED
-class ModelRunView(LoginRequiredMixin, View):
+class ModelRunView(LoginRequiredMixin, ModelVersionMixin, View):
     """``?model=chc&i_ors=0.4&s=ors,cost`` -> the run and its sensitivity over the inputs named in ``s``.
 
     ``&grid_x=cost&grid_xs=1.4,1.8&grid_y=ors&grid_ys=0.3,0.5`` adds a two-input grid.

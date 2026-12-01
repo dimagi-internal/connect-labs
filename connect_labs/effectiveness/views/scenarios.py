@@ -1,8 +1,9 @@
 """Saved scenarios over HTTP: what the scenario panel on Market size and the workspace calls.
 
 ``GET`` lists the viewer's own and the shared ones, ``POST`` saves one (``{name, params, note, shared, overwrite}``),
-and a scenario's own address reads, changes (``PATCH`` a name, note, ``shared`` or ``group``) and deletes it. All the
-rules are ``effectiveness.saved``; this only carries them.
+and a scenario's own address reads, changes (``PATCH`` a name, note, ``shared`` or ``group``) and deletes it;
+``scenarios/<id>/freeze/`` freezes it as submitted (``views.versions``). All the rules are ``effectiveness.saved``;
+this only carries them.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ import json
 from django.http import JsonResponse
 from django.views import View
 
-from connect_labs.effectiveness import saved
+from connect_labs.effectiveness import frozen, saved
 from connect_labs.effectiveness.views.scenario_page import ScenarioPageGate
 
 
@@ -55,7 +56,9 @@ class ScenarioListView(ScenarioPageGate, View):
 class ScenarioDetailView(ScenarioPageGate, View):
     def get(self, request, pk):
         try:
-            return JsonResponse(saved.as_dict(saved.get(request.user, pk), request.user))
+            record = saved.get(request.user, pk)
+            # A frozen scenario's own address computes today's numbers next to the frozen ones when the models moved.
+            return JsonResponse({**saved.as_dict(record, request.user), "frozen": frozen.view(record, current=True)})
         except saved.SavedError as exc:
             return _fail(exc)
 

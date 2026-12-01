@@ -1,0 +1,533 @@
+{
+  "_about": {
+    "what": "Evidence cards for every CHC model input. One card per input key in models/chc/build_chc_model.py (PLACE, PROGRAM, FIXED). The value itself is NOT stored here: the app and Sheet read it from the builder, so it cannot drift.",
+    "fields": {
+      "research": "What the research says: study, where, what it found, how strong.",
+      "why": "Why GiveWell (or we) use this value.",
+      "holds": "Does it hold for Connect: Yes, Yes with a caveat (never 'Partly', SM 6 Nov 2026), No, Not checked, Depends on location, Program choice, Our assumption, No effect at base.",
+      "holds_why": "The reason, and what we would use instead.",
+      "sources": "Published sources only. Nothing from any do-not-share folder.",
+      "to_confirm": "Claims not yet checked against the source. A card with items here is a draft."
+    },
+    "status": "Audited against the live public Sheets on 10 Nov 2026 and rewritten in plain language. Claims in to_confirm are shown in the tool as not yet checked."
+  },
+  "cards": {
+    "ors": {
+      "research": "Household surveys (DHS, MICS) ask whether a child under five with diarrhoea in the last two weeks was given ORS. Across the 45 countries this runs from 10% (Mali, 2024) to 85% (Sierra Leone, 2019), median 36%.",
+      "why": "GiveWell's ORS models count benefit only for children who would not otherwise get ORS, so low coverage means more children helped.",
+      "holds": "Depends on location",
+      "holds_why": "Uses each country's latest survey. Some surveys are old, and coverage may have moved since. The tool warns when a survey is old.",
+      "sources": [
+        "DHS Program and MICS surveys, via UNICEF data warehouse"
+      ],
+      "to_confirm": []
+    },
+    "deaths": {
+      "research": "How many children under five die of diarrhoea each year, per 100,000 children. From United Nations estimates (UN IGME, using its CA CODE cause-of-death figures) and UN population figures. Other estimates, from IHME and WHO, can differ by up to three times for the same country.",
+      "why": "The single biggest driver: if it doubles, the result roughly doubles. GiveWell uses a modelled national death rate in the same way.",
+      "holds": "Depends on location",
+      "holds_why": "National averages. Connect works in districts that may be above or below the national rate.",
+      "sources": [
+        "UN IGME, childmortality.org",
+        "UN WPP 2024"
+      ],
+      "to_confirm": []
+    },
+    "vas": {
+      "research": "Share of children 6 to 59 months given a vitamin A dose in the last six months, from DHS or MICS. 20% (Gabon, 2021) to 84% (Namibia, 2013), median 56%, 37 countries with a figure.",
+      "why": "A child who already had a dose gains nothing from another, so only uncovered children count.",
+      "holds": "Depends on location",
+      "holds_why": "Eight countries have no survey figure and use program records instead, which often read higher than surveys. The tool warns when this happens.",
+      "sources": [
+        "DHS Program and MICS surveys"
+      ],
+      "to_confirm": []
+    },
+    "mort659": {
+      "research": "Yearly death rate for children 6 to 59 months, worked out from United Nations estimates (UN IGME) of under-five and infant deaths. 0.0003 (Botswana) to 0.0126 (Nigeria), median 0.0041.",
+      "why": "The vitamin A benefit is a share of all-cause deaths, so it scales with this rate.",
+      "holds": "Depends on location",
+      "holds_why": "National average, same point as diarrhoea deaths.",
+      "sources": [
+        "UN IGME 2024"
+      ],
+      "to_confirm": []
+    },
+    "rota_gain": {
+      "research": "Rotavirus vaccine coverage now minus coverage in the death rate's year, from WHO and UNICEF immunisation estimates.",
+      "why": "The vaccine prevents some diarrhoea deaths, so deaths already prevented since the death rate was measured are taken out. GiveWell's CHAI Bauchi model does this.",
+      "holds": "Depends on location",
+      "holds_why": "0 for most countries, because the death rates are for 2024.",
+      "sources": [
+        "WHO and UNICEF estimates of national immunisation coverage (WUENIC)"
+      ],
+      "to_confirm": []
+    },
+    "dw_cov": {
+      "research": "Share of children dewormed in the last six months, from national household surveys (DHS). 13% (Ethiopia, 2016) to 82% (Rwanda, 2019-20), median 46%, 36 countries. Many surveys are old.",
+      "why": "Children already dewormed gain nothing from another dose.",
+      "holds": "Yes, with a caveat",
+      "holds_why": "Some uncovered children would be reached anyway, for example by child health weeks. GiveWell's own Connect pilot sheet guessed that Connect adds only 15% to 40%, and expects a trial to measure it.",
+      "sources": [
+        "DHS Program, indicator CN_MIAC_C_DWM",
+        "GiveWell, Connect pilot cost-effectiveness spreadsheet, June 2024"
+      ],
+      "to_confirm": []
+    },
+    "worm": {
+      "research": "How heavy worm infections are compared with Busia, Kenya, in 1998, where the income trial ran. GiveWell gives a figure for each area its deworming grantees work in. The 9.3% starting figure is the median of 19 countries in GiveWell's END Fund, SCI and Sightsavers spreadsheets. This tool has a figure for 21 of the 45 countries, from 0.9% (Uganda) to 21% (Mauritania).",
+      "why": "Lighter infections mean a smaller income gain, so GiveWell scales the trial result by this.",
+      "holds": "Yes, with a caveat",
+      "holds_why": "The other 24 countries have no GiveWell figure and use the middle value. The figures are for the areas GiveWell's grantees serve, which may not be where Connect works.",
+      "sources": [
+        "GiveWell, SCI worm burden spreadsheet, January 2022",
+        "GiveWell END Fund, SCI and Sightsavers cost-effectiveness spreadsheets"
+      ],
+      "to_confirm": []
+    },
+    "cost": {
+      "research": "Not a research figure. Connect's September 2026 estimate, all in: commodities, local partner costs and the platform fee.",
+      "why": "Every GiveWell model divides benefit by cost per person reached.",
+      "holds": "Program choice",
+      "holds_why": "Connect's own estimate. Halving it doubles the result.",
+      "sources": [
+        "Connect program budget estimate, September 2026"
+      ],
+      "to_confirm": []
+    },
+    "campaigns": {
+      "research": "Not a research figure. How many door-to-door rounds a year.",
+      "why": "GiveWell's ORS models assume one distribution covers the year.",
+      "holds": "Program choice",
+      "holds_why": "Base 2: vitamin A and deworming are given every six months. The value of the second round for ORS is our assumption.",
+      "sources": [],
+      "to_confirm": []
+    },
+    "second": {
+      "research": "No study has measured the value of a second ORS round.",
+      "why": "Connect's assumption, with no published source: a second round six months after the first counts as 0.8 of the first, on the view that most of the rise in ORS use comes in the first six months.",
+      "holds": "Our assumption",
+      "holds_why": "GiveWell has one distribution covering the whole year's bouts of diarrhoea, so this does not come from GiveWell. No study has measured it.",
+      "sources": [],
+      "to_confirm": []
+    },
+    "episodes": {
+      "research": "IHME estimates about 1.8 diarrhoea bouts a year for children under five: 2.5 for infants, 1.7 for ages 1 to 4.",
+      "why": "GiveWell assumes families can treat every bout in the year, and its cost per child pays for a course for each.",
+      "holds": "Yes, with a caveat",
+      "holds_why": "Connect leaves two co-packs per child against about 1.8 bouts, so it roughly matches. One co-pack with no restock would cover about 55%.",
+      "sources": [
+        "GiveWell, ORS and zinc cost-effectiveness spreadsheet, August 2023 (bouts from IHME)"
+      ],
+      "to_confirm": []
+    },
+    "va_effect": {
+      "research": "The vitamin A trials found 19% fewer deaths on average for children 6 to 59 months. Most ran 30 to 40 years ago, when infection and deficiency were more common, and a more recent large trial in India found a much smaller effect.",
+      "why": "GiveWell's April 2026 update estimates 1% to 11% fewer deaths in the settings it models today. The 6% used here is OUR choice, the midpoint of that range, not a GiveWell figure.",
+      "holds": "Yes, with a caveat",
+      "holds_why": "GiveWell works out a figure for each location it models: 1.3% to 11.1% across 33 locations in its Helen Keller spreadsheet, median 2.9%. Our model uses one figure everywhere, and our 6% midpoint is about twice GiveWell's median location.",
+      "sources": [
+        "GiveWell blog, April 2026: vitamin A supplementation update",
+        "GiveWell podcast episode 27, April 2026",
+        "GiveWell, Helen Keller Intl vitamin A cost-effectiveness spreadsheet"
+      ],
+      "to_confirm": []
+    },
+    "va_cost": {
+      "research": "Not a research figure.",
+      "why": "Any vitamin A cost not already in the cost per visit.",
+      "holds": "Program choice",
+      "holds_why": "0 while the capsule is inside the $1.80.",
+      "sources": [],
+      "to_confirm": []
+    },
+    "va_diarr": {
+      "research": "No published figure. Diarrhoea causes only a small share of child deaths.",
+      "why": "Our assumption, so a child saved by vitamin A and also by ORS is not counted twice.",
+      "holds": "Our assumption",
+      "holds_why": "0.4 is on the cautious side. At 0 the result goes up by about 2%.",
+      "sources": [],
+      "to_confirm": []
+    },
+    "dw_on": {
+      "research": "Not a research figure.",
+      "why": "Child health campaigns usually give deworming with vitamin A.",
+      "holds": "Program choice",
+      "holds_why": "On in the base. It can be switched off, and the tool then counts neither its cost nor its benefit.",
+      "sources": [],
+      "to_confirm": []
+    },
+    "dw_cost": {
+      "research": "UNICEF indicative price for albendazole 400 mg chewable tablets: $3.66 per 100, about $0.04 each.",
+      "why": "Extra cost of the tablet.",
+      "holds": "Program choice",
+      "holds_why": "0 where the Ministry of Health supplies donated tablets.",
+      "sources": [
+        "UNICEF Supply Catalogue, accessed 13 October 2026"
+      ],
+      "to_confirm": []
+    },
+    "dw_age": {
+      "research": "The income evidence is from children about 7 to 14 at treatment. Follow-ups found that children under five at the time also gained in learning scores years later (Ozier 2018, Kenya; Croke 2014, Uganda, ages 1 to 7). No study has measured their adult income.",
+      "why": "Our assumption. 1 treats a year of deworming at ages 1 to 4 as worth a year at school age, as GiveWell's own Connect pilot sheet does.",
+      "holds": "No",
+      "holds_why": "Connect deworms ages 1 to 4, unlike the trial. The value matches GiveWell's pilot sheet but has no direct evidence; low case 0.5.",
+      "sources": [
+        "GiveWell, Connect pilot cost-effectiveness spreadsheet, June 2024",
+        "Ozier 2018",
+        "Croke 2014"
+      ],
+      "to_confirm": []
+    },
+    "dw_wait": {
+      "research": "Not measured. A child dewormed at ages 1 to 4 starts work later than a school-age child.",
+      "why": "GiveWell's note on deworming assumes children treated at about 9 start substantive work at about 17, which gives its 8 years. Connect deworms children aged 1 to 4, about 3 on average, so the same reasoning gives about 14. The model uses 15, GiveWell's figure for lead exposure, which starts at birth.",
+      "holds": "Yes, with a caveat",
+      "holds_why": "Set for children of Connect's age, using GiveWell's reasoning. GiveWell notes its own 8 years is not based on rigorous analysis. The low case is 17 and the high case is 11.",
+      "sources": [
+        "GiveWell, parameter note on the years until deworming income gains",
+        "GiveWell, Deworm the World cost-effectiveness analysis, 2024",
+        "GiveWell, Pure Earth grant cost-effectiveness spreadsheet"
+      ],
+      "to_confirm": []
+    },
+    "arm": {
+      "research": "See the two trial effect cards below.",
+      "why": "Door to door raises ORS use more than free pickup.",
+      "holds": "Yes",
+      "holds_why": "Connect campaigns are door to door.",
+      "sources": [],
+      "to_confirm": []
+    },
+    "rota_on": {
+      "research": "See rotavirus coverage gained.",
+      "why": "GiveWell's CHAI Bauchi model applies it.",
+      "holds": "Yes",
+      "holds_why": "Same method.",
+      "sources": [
+        "GiveWell, CHAI Bauchi ORS and zinc model, 2023"
+      ],
+      "to_confirm": []
+    },
+    "scaling": {
+      "research": "Not a research figure.",
+      "why": "Puts a death rate on another source's level.",
+      "holds": "Yes",
+      "holds_why": "1, the rate as entered.",
+      "sources": [],
+      "to_confirm": []
+    },
+    "gov_share": {
+      "research": "Not a research figure.",
+      "why": "GiveWell decides for each program whether to adjust for government spending: none in the CHAI Bauchi grant, a 100% guess in its general model for government-run programs.",
+      "holds": "Yes",
+      "holds_why": "In Connect campaigns the organisation pays for the work and the government gives permission, as in CHAI Bauchi. 0% in all three models (decided).",
+      "sources": [
+        "GiveWell, CHAI Bauchi grant page, September 2023",
+        "GiveWell, ORS and zinc model, August 2023"
+      ],
+      "to_confirm": []
+    },
+    "funging": {
+      "research": "No study. GiveWell's judgement of the chance others would have paid for the program anyway.",
+      "why": "Set on the CHAI Bauchi grant page. GiveWell's general ORS model uses 0.968 for its low-income case.",
+      "holds": "Not checked",
+      "holds_why": "Set for a CHAI grant. Whether other funders would pay for Connect campaigns may differ.",
+      "sources": [
+        "GiveWell, CHAI Bauchi grant page, September 2023"
+      ],
+      "to_confirm": []
+    },
+    "benchmark": {
+      "research": "Not a research figure: GiveWell's yardstick, the good done by giving cash to people living in poverty.",
+      "why": "Every result is divided by this. The funding bar is 6 times it.",
+      "holds": "Yes",
+      "holds_why": "Set by GiveWell. Its 2023 ORS analysis used 0.00335, which makes results about 10% lower.",
+      "sources": [
+        "GiveWell cost-effectiveness page, September 2026"
+      ],
+      "to_confirm": []
+    },
+    "arm_d2d": {
+      "research": "Wagner, Asiimwe, Dow and Levine, PLOS Medicine 2019: a cluster randomised trial in Mukono, Jinja and Buikwe districts, Uganda. Free ORS brought to the home raised ORS use to 77%, against 56% in the control group (about 19 percentage points after the trial's adjustment); price mattered more than convenience.",
+      "why": "GiveWell's CHAI Bauchi model takes the door-to-door arm: of children who would not otherwise have had ORS, 46.9% get it. That is the trial's rise (77% against 56%) as a share of the children in the control group who did not get ORS.",
+      "holds": "Yes, with a caveat",
+      "holds_why": "Same delivery: free, door to door. But it is one trial in one region of Uganda, which the discount for using a trial elsewhere is meant to cover.",
+      "sources": [
+        "Wagner et al., PLOS Medicine 16(1): e1002734, 2019"
+      ],
+      "to_confirm": []
+    },
+    "arm_free": {
+      "research": "Same trial, free pickup arm (families collect the free ORS).",
+      "why": "GiveWell's general ORS model uses this arm: 39.9%.",
+      "holds": "No",
+      "holds_why": "Connect delivers door to door, so this arm is only an alternative setting.",
+      "sources": [
+        "Wagner et al., PLOS Medicine 2019"
+      ],
+      "to_confirm": []
+    },
+    "iv": {
+      "research": "The trial relied on what families reported and was not blinded.",
+      "why": "Reported use tends to overstate real use, so GiveWell counts 80% of the effect.",
+      "holds": "Yes",
+      "holds_why": "About the trial, not the program.",
+      "sources": [
+        "GiveWell, ORS and zinc analysis, August 2023"
+      ],
+      "to_confirm": []
+    },
+    "ev": {
+      "research": "Trial in three districts of central and eastern Uganda, families followed for a short time.",
+      "why": "GiveWell counts 85% of the effect for external validity: in the trial, health workers visited homes and gave parents vouchers, and many redeemed them for ORS before their child was sick, which a program may not repeat.",
+      "holds": "Not checked",
+      "holds_why": "Connect works in places such as rural northern Nigeria where ORS use starts lower. The gap could be bigger or smaller; no evidence either way.",
+      "sources": [
+        "GiveWell, ORS and zinc analysis, August 2023",
+        "GiveWell, Oral Rehydration Solution (ORS) and Zinc intervention report, givewell.org/international/technical/programs/oral-rehydration-solution-zinc"
+      ],
+      "to_confirm": []
+    },
+    "indirect": {
+      "research": "Diarrhoea also contributes to deaths recorded under other causes, such as pneumonia and malnutrition.",
+      "why": "GiveWell adds half as many deaths again for every death caused by diarrhoea. This is GiveWell's assumption, not a study result: it starts from its estimate for seasonal malaria chemoprevention and assumes a smaller effect, because ORS treats an illness rather than preventing one.",
+      "holds": "Yes",
+      "holds_why": "About children, not the program.",
+      "sources": [
+        "GiveWell, ORS and zinc analysis, August 2023",
+        "GiveWell, Oral Rehydration Solution (ORS) and Zinc intervention report, givewell.org/international/technical/programs/oral-rehydration-solution-zinc"
+      ],
+      "to_confirm": []
+    },
+    "ors_red": {
+      "research": "Munos, Walker and Black 2010 (International Journal of Epidemiology) pooled three non-randomised studies: 69% fewer diarrhoea deaths at about 74% coverage. Assuming a straight line, they projected 93% at full coverage. They rate the evidence low quality. There are no randomised trials of ORS on deaths.",
+      "why": "GiveWell does not fully trust 93%, so it discounts it twice by 0.8: 93% x 0.8 x 0.8 = 59.5%. It counts no extra death benefit from zinc.",
+      "holds": "Yes",
+      "holds_why": "Same product. Holds if families mix and use ORS correctly, which depends on how well frontline workers show them. Not measured.",
+      "sources": [
+        "Munos, Walker and Black, Int J Epidemiol 2010, PMC2845864",
+        "GiveWell, ORS and zinc analysis, August 2023"
+      ],
+      "to_confirm": []
+    },
+    "rota_share": {
+      "research": "Share of diarrhoea deaths caused by rotavirus: 35.2%, GBD 2021.",
+      "why": "Used only by the rotavirus adjustment.",
+      "holds": "Yes",
+      "holds_why": "Global figure; only matters where coverage gained is above 0.",
+      "sources": [
+        "GBD 2021 Diarrhoeal Diseases Collaborators, Lancet Infectious Diseases 2024"
+      ],
+      "to_confirm": []
+    },
+    "rota_eff": {
+      "research": "Rotavirus vaccine efficacy against death: 46%.",
+      "why": "From GiveWell's CHAI Bauchi model. Used only by the rotavirus adjustment.",
+      "holds": "Yes",
+      "holds_why": "Only matters where coverage gained is above 0.",
+      "sources": [
+        "GiveWell, CHAI Bauchi ORS and zinc model, 2023"
+      ],
+      "to_confirm": [
+        "The study GiveWell takes 46% from"
+      ]
+    },
+    "rota_adj": {
+      "research": "Vaccines work less well in high-mortality countries.",
+      "why": "GiveWell's CHAI Bauchi model applies 0.81 to efficacy.",
+      "holds": "Yes",
+      "holds_why": "Only matters where coverage gained is above 0.",
+      "sources": [
+        "GiveWell, CHAI Bauchi ORS and zinc model, 2023"
+      ],
+      "to_confirm": []
+    },
+    "va_age": {
+      "research": "Not research: vitamin A is given from 6 months, so it covers 54 of the 60 months before age five.",
+      "why": "54 divided by 60.",
+      "holds": "Yes",
+      "holds_why": "Assumes children reached are spread evenly by age.",
+      "sources": [],
+      "to_confirm": []
+    },
+    "va_years": {
+      "research": "One dose protects for about six months.",
+      "why": "Why vitamin A programs give a dose every six months.",
+      "holds": "Yes",
+      "holds_why": "Same dose. Also why a second round adds real vitamin A benefit.",
+      "sources": [
+        "GiveWell, vitamin A supplementation report"
+      ],
+      "to_confirm": []
+    },
+    "uv": {
+      "research": "Not research: GiveWell's moral weights, partly from surveys of people in low-income countries.",
+      "why": "Value of preventing the death of a child under five, in GiveWell's units.",
+      "holds": "Yes",
+      "holds_why": "Same age group.",
+      "sources": [
+        "GiveWell moral weights, 2025 revision"
+      ],
+      "to_confirm": []
+    },
+    "mshare": {
+      "research": "Not one study: GiveWell's judgement that about 10% of the benefit comes from illness avoided and better development.",
+      "why": "The model adds that 10% by dividing by 0.9.",
+      "holds": "Yes",
+      "holds_why": "Same as GiveWell.",
+      "sources": [
+        "GiveWell, ORS and zinc analysis, August 2023"
+      ],
+      "to_confirm": []
+    },
+    "excl": {
+      "research": "Not one study: a small allowance for benefits the model does not count, such as zinc shortening illness.",
+      "why": "GiveWell multiplies by 1.011.",
+      "holds": "Yes",
+      "holds_why": "Connect gives zinc in the co-pack, as assumed.",
+      "sources": [
+        "GiveWell, ORS and zinc analysis, August 2023"
+      ],
+      "to_confirm": []
+    },
+    "dw_age_share": {
+      "research": "Not research: deworming is given from 12 months, so it covers 48 of the 60 months before age five.",
+      "why": "48 divided by 60.",
+      "holds": "Yes",
+      "holds_why": "Assumes children reached are spread evenly by age.",
+      "sources": [],
+      "to_confirm": []
+    },
+    "dw_itt": {
+      "research": "The Kenya deworming trial (Miguel and Kremer 2004, schools in Busia, 1998) and its follow-ups into adult life found higher adult income for children assigned to treatment, about 11.5%.",
+      "why": "The starting point of GiveWell's whole deworming income chain.",
+      "holds": "Yes, with a caveat",
+      "holds_why": "Same drug, but the trial treated school-age children with heavy infections. Age is handled by the age adjustment and burden by worm burden.",
+      "sources": [
+        "GiveWell, Deworm the World cost-effectiveness analysis, 2024, row 7"
+      ],
+      "to_confirm": []
+    },
+    "dw_cov_t": {
+      "research": "Not every child assigned to treatment was dewormed: 75% were.",
+      "why": "Converts the effect on those assigned into the effect on those treated.",
+      "holds": "Yes",
+      "holds_why": "About the trial.",
+      "sources": [
+        "GiveWell, Deworm the World cost-effectiveness analysis, 2024, row 8"
+      ],
+      "to_confirm": []
+    },
+    "dw_cov_c": {
+      "research": "A few control children were dewormed: 5%.",
+      "why": "As above.",
+      "holds": "Yes",
+      "holds_why": "About the trial.",
+      "sources": [
+        "GiveWell, Deworm the World cost-effectiveness analysis, 2024, row 9"
+      ],
+      "to_confirm": []
+    },
+    "dw_repl": {
+      "research": "One trial, a long chain from infection to adult income, and heavier infections then than now.",
+      "why": "GiveWell counts 13% of the trial's income effect.",
+      "holds": "Yes",
+      "holds_why": "Same as GiveWell; the age gap is a separate input.",
+      "sources": [
+        "GiveWell, Deworm the World cost-effectiveness analysis, 2024, row 11"
+      ],
+      "to_confirm": []
+    },
+    "dw_sched": {
+      "research": "A year of treatment in the trial was heavier than a program year today.",
+      "why": "GiveWell takes 10% off.",
+      "holds": "Yes, with a caveat",
+      "holds_why": "Connect gives one tablet a round; at 2 rounds the schedule is closer to the trial's.",
+      "sources": [
+        "GiveWell, Deworm the World cost-effectiveness analysis, 2024, row 12"
+      ],
+      "to_confirm": []
+    },
+    "dw_years": {
+      "research": "Baird et al. 2016: the treatment group had 2.41 more years of deworming than control.",
+      "why": "Gain per year of deworming = trial effect / 2.41.",
+      "holds": "Yes",
+      "holds_why": "About the trial.",
+      "sources": [
+        "Baird et al. 2016",
+        "GiveWell, Deworm the World cost-effectiveness analysis, 2024, row 13"
+      ],
+      "to_confirm": []
+    },
+    "dw_fade": {
+      "research": "Later follow-ups found smaller income effects than earlier ones.",
+      "why": "GiveWell takes 10% off the present value (its April 2023 update on deworming and decay).",
+      "holds": "Yes",
+      "holds_why": "Same as GiveWell.",
+      "sources": [
+        "GiveWell, Deworm the World cost-effectiveness analysis, 2024, row 22",
+        "GiveWell, April 2023 update on deworming and decay"
+      ],
+      "to_confirm": []
+    },
+    "dw_hh": {
+      "research": "Not one study: income is shared within the household.",
+      "why": "GiveWell doubles the value of an income gain.",
+      "holds": "Yes",
+      "holds_why": "Same as GiveWell.",
+      "sources": [
+        "GiveWell, Deworm the World cost-effectiveness analysis, 2024, row 25"
+      ],
+      "to_confirm": []
+    },
+    "dw_life": {
+      "research": "Not research: a working life.",
+      "why": "GiveWell counts the gain over 40 working years.",
+      "holds": "Yes",
+      "holds_why": "Same as GiveWell; when the years start is the wait input.",
+      "sources": [
+        "GiveWell, Deworm the World cost-effectiveness analysis, 2024, rows 19 and 21"
+      ],
+      "to_confirm": []
+    },
+    "dw_disc": {
+      "research": "Not research: GiveWell's standard discount rate.",
+      "why": "Future income discounted at 4% a year.",
+      "holds": "Yes",
+      "holds_why": "Same as GiveWell.",
+      "sources": [
+        "GiveWell, Deworm the World cost-effectiveness analysis, 2024, row 16"
+      ],
+      "to_confirm": []
+    },
+    "dw_units": {
+      "research": "Not research: a conversion GiveWell uses.",
+      "why": "Turns a gain in income into GiveWell's units of value.",
+      "holds": "Yes",
+      "holds_why": "Arithmetic.",
+      "sources": [
+        "GiveWell, Deworm the World cost-effectiveness analysis, 2024, row 44"
+      ],
+      "to_confirm": []
+    },
+    "dw_excl": {
+      "research": "Not one study: GiveWell's net allowance for effects outside the income chain (direct health, HIV, deaths, anaemia, reinvested income, less possible harms and drug resistance).",
+      "why": "GiveWell multiplies by 1.073. Its organisation-level adjustments are not carried, as the ORS chain carries none.",
+      "holds": "Yes, with a caveat",
+      "holds_why": "Set for school-age programs; the health effects for under-fives may differ.",
+      "sources": [
+        "GiveWell, Deworm the World cost-effectiveness analysis, 2024, rows 96 to 110"
+      ],
+      "to_confirm": []
+    },
+    "va_on": {
+      "research": "Not a research figure.",
+      "why": "Whether the visit also gives children aged 6 months and over a vitamin A dose.",
+      "holds": "Program choice",
+      "holds_why": "On in the base. Switched off, the result is for the visit without vitamin A. The cost per visit stays the same.",
+      "sources": [],
+      "to_confirm": []
+    }
+  }
+}

@@ -1,7 +1,9 @@
 """Reading the live model Sheets, and remembering whether they have drifted.
 
 ``effectiveness_check_sheets`` is the by-hand report; ``tasks.check_model_sheets`` runs the same
-comparison daily and leaves the answer here for the models page to show. The comparison itself is
+comparison daily and leaves the answer here for the models page to show. It is the other half of the daily re-vendor
+(``.github/workflows/cea-models-revendor.yml``): that one brings connect-cea-models' changes into Labs as a PR; this
+one says when the live Sheets have moved away from what Labs runs. The comparison itself is
 ``sheets_check.compare`` (pure); this module is the part that touches Google and the cache.
 """
 
@@ -75,4 +77,13 @@ def drift_note() -> str:
     if not got or not got.get("drifted"):
         return ""
     names = ", ".join(got["drifted"])
-    return f"The live Sheet for {names} has changed since this copy was taken ({got['checked_at'][:10]})."
+    with engine.using(engine.LIVE):
+        commit = (engine.source().get("commit") or "")[:7]
+    # The two daily checks, linked: this one compares the live Sheets with what Labs runs; the re-vendor workflow
+    # (.github/workflows/cea-models-revendor.yml) opens a PR when connect-cea-models itself changes. A Sheet change
+    # reaches Labs only once it is in connect-cea-models.
+    return (
+        f"The live Sheet for {names} differs from what Labs runs (connect-cea-models @ {commit}), checked "
+        f"{got['checked_at'][:10]}. Labs picks a change up when it reaches connect-cea-models: the daily re-vendor "
+        "opens a pull request for it."
+    )

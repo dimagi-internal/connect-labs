@@ -142,7 +142,10 @@
         (s.mine ? '' : s.owner + ' · ') +
         new Date(s.updated_at).toLocaleDateString() +
         (s.mine && s.shared ? ' · shared' : '') +
-        (s.models_changed.length ? ' · models changed' : '');
+        (s.models_changed.length ? ' · models changed' : '') +
+        (s.frozen
+          ? ' · frozen (submitted ' + s.frozen.at.slice(0, 10) + ')'
+          : '');
       // A long note is a paragraph of results; the list shows the sentence that says what the scenario is.
       var gist = s.note ? s.note.split('. ')[0].replace(/\.$/, '') + '.' : '';
       return h(
