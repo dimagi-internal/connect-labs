@@ -87,9 +87,12 @@ def _dir(name: str) -> Path:
     can never be a path of its own."""
     if name == LIVE:
         return DATA
-    if not valid_draft_name(name) or not (DRAFTS / name / "SOURCE.json").is_file():
+    # The path comes from a listing of the drafts directory, never from the request: the name only selects one.
+    on_disk = {p.name: p for p in DRAFTS.iterdir() if p.is_dir()} if DRAFTS.is_dir() else {}
+    found = on_disk.get(name) if valid_draft_name(name) else None
+    if found is None or not (found / "SOURCE.json").is_file():
         raise UnknownVersion(name)
-    return DRAFTS / name
+    return found
 
 
 def resolve(name: str | None) -> str:
