@@ -20,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 
 from django.core.cache import cache
 
@@ -38,6 +39,19 @@ CACHE_TTL_SECONDS = 60 * 60 * 24 * 30  # 30 days — admin boundaries are stable
 
 # Overture subtypes that make sense as a sampling-area choice, coarse → fine.
 PICKABLE_SUBTYPES = ("region", "county", "locality")
+
+
+def _records(frame) -> list[dict]:
+    """A DuckDB result frame as plain dicts, with every missing value as None.
+
+    DuckDB hands a NULL to pandas as NaN, which is truthy (so `value or ""`
+    keeps it) and is not JSON: a search or map response carrying one fails to
+    parse. Somalia's Berbera and Sheikh have no Overture region, for example.
+    """
+    return [
+        {k: (None if isinstance(v, float) and math.isnan(v) else v) for k, v in row.items()}
+        for row in frame.to_dict("records")
+    ]
 
 
 def _key(prefix: str, *parts) -> str:
@@ -92,7 +106,7 @@ def list_admin_areas(
         """,
         params,
     ).df()
-    result = rows.to_dict("records")
+    result = _records(rows)
     cache.set(key, result, CACHE_TTL_SECONDS)
     logger.info("rooftop boundaries listed: %d areas (%s/%s)", len(result), country_iso2, subtype)
     return result
@@ -187,7 +201,7 @@ def list_admin_areas_in_bbox(
         select_params + params,
     ).df()
     result = []
-    for r in rows.to_dict("records"):
+    for r in _records(rows):
         geom = r.pop("geom", None)
         r["geometry"] = json.loads(geom) if geom else None
         result.append(r)
