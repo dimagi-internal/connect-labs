@@ -14,7 +14,7 @@ from django.shortcuts import render
 from django.utils.decorators import method_decorator
 from django.views import View
 
-from connect_labs.effectiveness import engine, explore, groups, sheet_drift, valuation
+from connect_labs.effectiveness import engine, explore, groups, investigations, sheet_drift, valuation
 from connect_labs.labs.chrome import NOT_USED, page_chrome
 
 CONTEXT_NOT_USED = method_decorator(page_chrome(labs_context=NOT_USED), name="dispatch")
@@ -47,7 +47,12 @@ class ModelExplorerView(LoginRequiredMixin, View):
         model, raw = _request_state(request)
         error = None
         if model not in engine.MODELS:
-            model, error = DEFAULT_MODEL, f"Unknown model {model!r}; showing {DEFAULT_MODEL}."
+            try:
+                investigations.refuse_run(model)
+                error = f"Unknown model {model!r}; showing {DEFAULT_MODEL}."
+            except investigations.LinkedModelError as exc:
+                error = exc.message
+            model = DEFAULT_MODEL
         try:
             overrides = explore.clean_overrides(model, raw)
             run = explore.run(model, overrides)
@@ -74,7 +79,9 @@ class ModelExplorerView(LoginRequiredMixin, View):
             },
             "run_url": request.path + "api/run/",
         }
-        return render(request, "effectiveness/models.html", {"data": data})
+        # Other organisations' published figures, listed beside Labs' models and never run (investigations.py).
+        linked = investigations.linked_models()
+        return render(request, "effectiveness/models.html", {"data": data, "linked": linked})
 
 
 @CONTEXT_NOT_USED
@@ -86,6 +93,10 @@ class ModelRunView(LoginRequiredMixin, View):
 
     def get(self, request):
         model, raw = _request_state(request)
+        try:
+            investigations.refuse_run(model)
+        except investigations.LinkedModelError as exc:
+            return JsonResponse({"error": exc.message}, status=400)
         try:
             overrides = explore.clean_overrides(model, raw)
             out = {

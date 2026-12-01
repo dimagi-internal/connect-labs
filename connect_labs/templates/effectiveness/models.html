@@ -138,6 +138,27 @@
   </div>
 </div>
 
+{% if linked %}
+<div class="cem">
+  <div class="card" id="linked-models" data-testid="linked-models">
+    <h2>Linked models: published by others, not computed by Labs</h2>
+    <p class="foot">We use these organisations' own models rather than build our own. Labs shows their published figure, in their units, and cannot run them with the inputs above. The full list is on the <a href="{% url 'cea:investigations' %}">investigation tracker</a>.</p>
+    <div class="scroll"><table>
+      <thead><tr><th>Intervention</th><th>Published figure</th><th>Source</th></tr></thead>
+      <tbody>
+      {% for e in linked %}
+        <tr>
+          <td><b>{{ e.intervention }}</b><br><span class="pill">{{ e.linked_label }}</span></td>
+          <td>{{ e.published.text }}<br><span class="foot">Units: {{ e.published.units }}</span></td>
+          <td><a href="{{ e.external.url }}" target="_blank" rel="noopener">{{ e.external.title }}</a><br><span class="foot">{{ e.published.citation }}</span></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </div>
+</div>
+{% endif %}
+
 {{ data|json_script:"explore-data" }}
 <script src="{% static 'effectiveness/ui.js' %}"></script>
 <script src="{% static 'effectiveness/models.js' %}"></script>

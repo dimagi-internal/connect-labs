@@ -13,6 +13,10 @@ Public inputs and arithmetic on vendored models: nothing here is specific to the
 name, as the scenario panel on Market size and the workspace does, under the same rules (``effectiveness.saved``): a
 scenario is private until shared, and a saved name is replaced only when asked.
 
+``cea_investigations`` returns the investigation tracker (``effectiveness.investigations``): every intervention the
+team is investigating, with each Labs model's range worked out now and other organisations' published figures for the
+linked models, read-only. Same scope as ``cea_model_run``.
+
 ``cea_opportunities`` is the other half: the same models applied to what Connect actually delivered, read
 from ``effectiveness.implementation`` (the Implementations page's figures, one function for every roll-up). It
 carries what each opportunity cost and how many people it reached, so it is for full tokens only, not the
@@ -955,3 +959,42 @@ def cea_scenario_group_save(
     except saved.SavedError as exc:
         raise _saved_error(exc) from None
     return {**scenario_groups.as_dict(group, user), "created": created}
+
+
+@register(
+    name="cea_investigations",
+    description=(
+        "The CEA investigation tracker: every intervention the CEA team is investigating, in tiers (`above_bar`: "
+        "Dimagi's own models, which Labs computes; `pipeline`; `exploratory`; `linked`: another organisation's "
+        "published model we use instead of building our own; `not_modelling`: not seeking a model for now). Each "
+        "entry has the intervention, a plain description, Dimagi's status, the owner named in the team's notes, the "
+        "external model's link and publisher where one was opened and confirmed (`external`, null means a link is "
+        "still to add), the publisher's own figure quoted with its page and units (`published`), and the note it "
+        "rests on (`source_note`). For a Labs model (`labs_model`), `range` is worked out now from the model's own "
+        "formulas: `base` at its current inputs, `low`..`high` across those and the spec's own scenarios. A linked "
+        "model's figure is read-only: Labs does not compute it, cannot run it with `cea_model_run`, and its units "
+        "(e.g. multiples of cash transfers) may differ from Labs' multiples of GiveWell's benchmark, so quote it with "
+        "its unit and label. Optional `tier` filters to one tier. Returns `page_path`, the tracker page (public)."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "tier": {
+                "type": "string",
+                "enum": ["above_bar", "pipeline", "exploratory", "linked", "not_modelling"],
+            },
+        },
+        "additionalProperties": False,
+    },
+)
+def cea_investigations(user, *, tier=None):
+    from django.urls import reverse
+
+    from connect_labs.effectiveness import investigations
+
+    out = investigations.tracker()
+    if tier:
+        out["tiers"] = [t for t in out["tiers"] if t["key"] == tier]
+    out["linked_figures"] = investigations.linked_figures()
+    out["page_path"] = reverse("cea:investigations")
+    return out

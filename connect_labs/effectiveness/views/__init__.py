@@ -6,6 +6,7 @@ from connect_labs.effectiveness.views.implementation import (
     ImplementationOppView,
     ImplementationView,
 )
+from connect_labs.effectiveness.views.investigations import InvestigationsView
 from connect_labs.effectiveness.views.market import MarketPlanCsvView, MarketSizeDataView, MarketSizeView
 from connect_labs.effectiveness.views.models import ModelExplorerView, ModelRunView
 from connect_labs.effectiveness.views.scenarios import ScenarioDetailView, ScenarioListView
@@ -18,6 +19,7 @@ __all__ = [
     "ImplementationDataView",
     "ImplementationOppView",
     "ImplementationView",
+    "InvestigationsView",
     "MarketPlanCsvView",
     "MarketSizeDataView",
     "MarketSizeView",
