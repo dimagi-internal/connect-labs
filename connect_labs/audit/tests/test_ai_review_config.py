@@ -139,3 +139,24 @@ def test_blank_image_path_is_ignored():
     related_fields, ai_reviewers = build_review_config([{"image_path": "", "reviewers": []}])
     assert related_fields == []
     assert ai_reviewers == {}
+
+
+def test_context_field_keep_before_last_is_carried_onto_the_rule():
+    related_fields, _ = build_review_config(
+        [{"image_path": "doc_photo", "reviewers": []}],
+        context_fields=[
+            {"image_path": "doc_photo", "field_path": "entity_name", "label": "Mother", "keep_before_last": " - "},
+            {"image_path": "doc_photo", "field_path": "display_baby_name", "label": "Baby"},
+        ],
+    )
+    by_path = {r["field_path"]: r for r in related_fields if r["field_path"]}
+    assert by_path["entity_name"]["keep_before_last"] == " - "
+    assert "keep_before_last" not in by_path["display_baby_name"]
+
+
+def test_context_field_keep_before_last_ignores_a_non_string():
+    related_fields, _ = build_review_config(
+        [{"image_path": "doc_photo", "reviewers": []}],
+        context_fields=[{"image_path": "doc_photo", "field_path": "entity_name", "keep_before_last": 3}],
+    )
+    assert all("keep_before_last" not in r for r in related_fields)

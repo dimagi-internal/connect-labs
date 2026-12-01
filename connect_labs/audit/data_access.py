@@ -245,6 +245,11 @@ class AuditCriteria:
                     "label": rf.get("label", ""),
                     "filter_by_image": rf.get("filter_by_image") or rf.get("filterByImage", False),
                     "filter_by_field": rf.get("filter_by_field") or rf.get("filterByField", False),
+                    **(
+                        {"keep_before_last": rf["keep_before_last"]}
+                        if isinstance(rf.get("keep_before_last"), str) and rf.get("keep_before_last")
+                        else {}
+                    ),
                 }
                 for rf in related_fields_raw
                 # Require image_path; field_path is optional (image-only filter rules are valid)
@@ -933,6 +938,15 @@ class AuditDataAccess(BaseDataAccess):
     # =========================================================================
 
     @staticmethod
+    def _keep_before_last(value: str | None, separator) -> str | None:
+        """The text before the separator's last occurrence (a context field's
+        "keep_before_last"), so "Amina Bello - 0803..." can show as "Amina
+        Bello". A value without the separator, or no separator, is unchanged."""
+        if value is None or not isinstance(separator, str) or not separator or separator not in value:
+            return value
+        return value.rsplit(separator, 1)[0].strip()
+
+    @staticmethod
     def _extract_field_value(data: dict, path: str) -> str | None:
         """
         Extract a value from form data using slash-separated path or field name search.
@@ -1053,6 +1067,7 @@ class AuditDataAccess(BaseDataAccess):
                     if rule.get("image_path") == question_id:
                         field_path = rule.get("field_path", "")
                         value = self._extract_field_value(form_data, field_path)
+                        value = self._keep_before_last(value, rule.get("keep_before_last"))
                         if value is not None:
                             image_related_fields.append(
                                 {

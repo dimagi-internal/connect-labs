@@ -16,6 +16,10 @@ image_audits (from the creation wizard):
 context_fields (slim agent-less display):
     [{"image_path": "form/scale_photo", "field_path": "form/child_id", "label": "Child ID"}]
 
+    An optional "keep_before_last" (a separator such as " - ") shows only the
+    text before the separator's last occurrence, e.g. "Amina Bello - 0803..."
+    shows as "Amina Bello". Values without the separator show unchanged.
+
 related_fields rules consumed by AuditDataAccess:
     {image_path, field_path, label, filter_by_image, filter_by_field}
 
@@ -40,14 +44,17 @@ def _filter_rule(image_path: str) -> dict:
     }
 
 
-def _value_rule(image_path: str, field_path: str, label: str = "") -> dict:
-    return {
+def _value_rule(image_path: str, field_path: str, label: str = "", keep_before_last: str = "") -> dict:
+    rule = {
         "image_path": image_path,
         "field_path": field_path,
         "label": label,
         "filter_by_image": False,
         "filter_by_field": False,
     }
+    if keep_before_last:
+        rule["keep_before_last"] = keep_before_last
+    return rule
 
 
 def build_review_config(
@@ -93,6 +100,14 @@ def build_review_config(
         image_path = (cf or {}).get("image_path")
         field_path = (cf or {}).get("field_path")
         if image_path and field_path:
-            related_fields.append(_value_rule(image_path, field_path, cf.get("label", "")))
+            keep = cf.get("keep_before_last")
+            related_fields.append(
+                _value_rule(
+                    image_path,
+                    field_path,
+                    cf.get("label", ""),
+                    keep if isinstance(keep, str) else "",
+                )
+            )
 
     return related_fields, ai_reviewers
