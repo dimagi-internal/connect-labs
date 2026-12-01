@@ -14,7 +14,17 @@ from django.shortcuts import render
 from django.utils.decorators import method_decorator
 from django.views import View
 
-from connect_labs.effectiveness import engine, evidence, explore, groups, investigations, sheet_drift, valuation
+from connect_labs.effectiveness import (
+    engine,
+    evidence,
+    explore,
+    groups,
+    investigations,
+    ranges,
+    sheet_drift,
+    stances,
+    valuation,
+)
 from connect_labs.effectiveness.versions import ModelVersionMixin
 from connect_labs.labs.chrome import NOT_USED, page_chrome
 
@@ -82,6 +92,12 @@ class ModelExplorerView(LoginRequiredMixin, ModelVersionMixin, View):
             "model_version": engine.describe(),
             "model_versions": engine.versions(),
             "run_url": request.path + "api/run/",
+            # the judgement calls that apply across models, and the stated range rule, at the model's own inputs
+            "stances": stances.describe({}, [model]),
+            "range": {
+                **ranges.describe(ranges.DEFAULT_PCT, [model]),
+                "factors": ranges.factors(ranges.DEFAULT_PCT, ranges.shape(model)),
+            },
         }
         # Other organisations' published figures, listed beside Labs' models and never run (investigations.py).
         linked = investigations.linked_models()

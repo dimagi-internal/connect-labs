@@ -172,6 +172,13 @@ def attach_risk(found: dict) -> dict:
             got_figure = baselines.place_figure(cap.indicator, p["iso3"], boundary)
             if got_figure:
                 p["measures"][cap.field], p["measures_how"][cap.field] = got_figure
+        # births per woman, for MBW's later children by Richmond's rule (``stances.later_richmond``)
+        # (a territory with none of its own takes its country's: fertility varies less within a country than mortality)
+        tfr = baselines.place_figure("tfr", p["iso3"], boundary) or (
+            baselines.place_figure("tfr", p["iso3"], None) if boundary is not None else None
+        )
+        if tfr:
+            p["measures"]["tfr"], p["measures_how"]["tfr"] = tfr
         if territory:
             local = {}
             for model in engine.MODELS:

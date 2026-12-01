@@ -229,86 +229,135 @@
       [h('h2', {}, [h('span', { text: MV.placeLabel(c) }), close])].concat(
         c.rows.map(function (o) {
           var x = o.row;
-          return h('div', { class: 'mline' }, [
-            h('b', { text: D.models[o.model].label }),
-            h('span', {
-              text:
-                num(x.units) +
-                (x.partial ? '+' : '') +
-                ' ' +
-                o.noun +
-                ' it can reach (of ' +
-                num(x.units_all) +
-                ')',
-            }),
-            h('span', {
-              text:
-                '$' +
-                x.cost_per_person.toFixed(2) +
-                ' each, ' +
-                usd(x.market_usd) +
-                ' a year',
-            }),
-            h('span', {
-              text:
-                num(x.deaths_averted) +
-                ' deaths averted' +
-                (x.cost_per_death
-                  ? ', ' + usd(x.cost_per_death) + ' each'
-                  : ''),
-            }),
-            x.risk != null
-              ? h('span', {
-                  title: MV.riskTitle(x),
-                  text:
-                    'baseline risk ' +
-                    MV.pct(x.risk) +
-                    (x.risk_basis === 'place'
-                      ? ', scaled to this place'
-                      : ", the model's own") +
-                    (x.far_from_country
-                      ? " ⚠ far from its country's figure: check the source"
-                      : ''),
-                })
-              : null,
-            x.measure != null
-              ? h('span', {
-                  class: 'muted',
-                  text:
-                    'newborn mortality ' +
-                    x.measure.toFixed(1) +
-                    (x.measure_country
-                      ? ' (its country: ' + x.measure_country.toFixed(1) + ')'
-                      : '') +
-                    (x.measure_how ? ' · ' + x.measure_how : ''),
-                })
-              : null,
-            x.local_inputs && x.local_inputs.length
-              ? h('span', {
-                  class: 'muted',
-                  text: 'its own figures for: ' + x.local_inputs.join(', '),
-                })
-              : null,
-            h('span', {
-              class: x.clears_bar ? 'ok' : 'lo',
-              text: x.modelled
-                ? MV.mult(x.multiple) +
-                  ' of the benchmark' +
-                  (x.clears_bar ? ': clears ' + last.bar + 'x' : '')
-                : 'no model figure for this place',
-            }),
-            x.planned
-              ? h('span', {
-                  class: 'ok',
-                  text: 'in the plan: ' + num(x.planned) + ' reached',
-                })
-              : null,
-            h('a', {
-              class: 'link',
-              href: modelLink(o.model, overrides[o.model]),
-              text: 'Open in CEA models',
-            }),
-          ]);
+          return h(
+            'div',
+            { class: 'mline' },
+            [
+              h('b', { text: D.models[o.model].label }),
+              h('span', {
+                text:
+                  num(x.units) +
+                  (x.partial ? '+' : '') +
+                  ' ' +
+                  o.noun +
+                  ' it can reach (of ' +
+                  num(x.units_all) +
+                  ')',
+              }),
+              h('span', {
+                text:
+                  '$' +
+                  x.cost_per_person.toFixed(2) +
+                  ' each, ' +
+                  usd(x.market_usd) +
+                  ' a year',
+              }),
+              h('span', {
+                text:
+                  num(x.deaths_averted) +
+                  ' deaths averted' +
+                  (x.cost_per_death
+                    ? ', ' + usd(x.cost_per_death) + ' each'
+                    : ''),
+              }),
+              x.risk != null
+                ? h('span', {
+                    title: MV.riskTitle(x),
+                    text:
+                      'baseline risk ' +
+                      MV.pct(x.risk) +
+                      (x.risk_basis === 'place'
+                        ? ', scaled to this place'
+                        : ", the model's own") +
+                      (x.far_from_country
+                        ? " ⚠ far from its country's figure: check the source"
+                        : ''),
+                  })
+                : null,
+              x.measure != null
+                ? h('span', {
+                    class: 'muted',
+                    text:
+                      'newborn mortality ' +
+                      x.measure.toFixed(1) +
+                      (x.measure_country
+                        ? ' (its country: ' + x.measure_country.toFixed(1) + ')'
+                        : '') +
+                      (x.measure_how ? ' · ' + x.measure_how : ''),
+                  })
+                : null,
+              x.local_inputs && x.local_inputs.length
+                ? h('span', {
+                    class: 'muted',
+                    text: 'its own figures for: ' + x.local_inputs.join(', '),
+                  })
+                : null,
+              h('span', {
+                class: x.clears_bar ? 'ok' : 'lo',
+                text: x.modelled
+                  ? MV.mult(x.multiple) +
+                    ' of the benchmark' +
+                    (x.clears_bar ? ': clears ' + last.bar + 'x' : '')
+                  : 'no model figure for this place',
+              }),
+              x.range && x.range.multiple
+                ? h('span', {
+                    class: 'muted',
+                    title: last.range ? last.range.rule : null,
+                    text:
+                      'stated ' +
+                      window.EffStances.rangeText(x.range.multiple) +
+                      ', ' +
+                      window.EffStances.rangeText(x.range.deaths_averted, num) +
+                      ' deaths averted',
+                  })
+                : null,
+            ]
+              .concat(
+                window.EffStances.spreadLines(x).map(function (t, i) {
+                  return h('span', {
+                    class: 'muted',
+                    text: (i === 0 ? 'by source: ' : '') + t,
+                  });
+                }),
+              )
+              .concat([
+                (x.stance_notes || [])
+                  .filter(function (n) {
+                    return n.kind === 'later' || n.fallback;
+                  })
+                  .map(function (n) {
+                    return h('span', {
+                      class: 'muted',
+                      text:
+                        n.kind === 'later'
+                          ? 'later children ' +
+                            n.value.toFixed(2) +
+                            (n.fallback
+                              ? ': ' + n.how
+                              : ' (Richmond’s rule, ' +
+                                n.births_per_woman.toFixed(1) +
+                                ' births per woman' +
+                                (n.how ? ', ' + n.how : '') +
+                                ')')
+                          : 'no ' +
+                            n.source +
+                            ' figure here: the model’s own is used',
+                    });
+                  })[0] || null,
+                x.planned
+                  ? h('span', {
+                      class: 'ok',
+                      text: 'in the plan: ' + num(x.planned) + ' reached',
+                    })
+                  : null,
+                h('a', {
+                  class: 'link',
+                  href: modelLink(o.model, overrides[o.model]),
+                  text: 'Open in CEA models',
+                }),
+              ]),
+          );
         }),
       ),
     );
@@ -348,6 +397,7 @@
     $('notice').hidden = false;
     $('notice').textContent = D.error + ' Showing the models as published.';
   }
+  var stances = window.EffStances.mount($('stances'), scn);
   scn.onChange(function (_, kind) {
     if (kind === 'grain') {
       selected = null;
@@ -392,6 +442,7 @@
       places = MV.byPlace(r);
       if (selected && !places[selected]) selected = null;
       view.draw(r);
+      stances.draw(r.stances);
       drawLensButtons();
       paint();
       drawDetail();

@@ -115,6 +115,7 @@ def size(
     trust: float = 1.0,
     limits: PlanLimits | None = None,
     observed: dict | None = None,
+    adjust=None,
 ) -> dict:
     """The model's market over ``places`` = ``{key: {"name", "iso3", "units", "measures", "inputs"}}``, at each
     place's figures.
@@ -130,7 +131,9 @@ def size(
     nothing says it does. With a ``target`` the best places are filled first (``plan``), within ``limits``. With
     ``observed`` (``{iso3: observed.Observed}`` for this model) a country with delivery behind it is priced at
     ``observed.blend`` instead of the model's figure, and every row says what the model and the observed price were;
-    without it the model's figure is used everywhere.
+    without it the model's figure is used everywhere. ``adjust(place, inputs) -> (inputs, notes)`` (``stances.
+    place_adjuster``) puts the scenario's per-place stances and source policy on a place's inputs, beneath
+    ``overrides``; its notes go on the row as ``stance_notes``.
     """
     unit = UNITS[model]
     dial = {**KNOB_DEFAULT, **(dials or {})}
@@ -144,6 +147,9 @@ def size(
             # the place's own figures for the model's place inputs, believed to the extent of `trust`
             for k, v in (p.get("inputs") or {}).items():
                 base = {**base, k: _pull(v, base.get(k, v), trust)}
+        notes = []
+        if adjust is not None:
+            base, notes = adjust(p, base)
         inputs = {**base, **(overrides or {})}
         scale = local = country = se = shared = None
         if risk is not None:
@@ -212,6 +218,7 @@ def size(
                 "risk_se": se,
                 "risk_shared_se": shared,
                 "risk_raw": (p.get("measures_raw") or {}).get(risk.measure) if risk is not None else None,
+                "stance_notes": notes,
                 **(spread or {}),
             }
         )

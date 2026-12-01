@@ -92,6 +92,25 @@
       return r.models.length === 1 ? r.models[0].noun : 'people';
     }
 
+    // The stated range under a headline (ranges.py), labelled with its rule; nothing when the answer has none.
+    function bandLine(r, what) {
+      var o = r.overall,
+        S = window.EffStances;
+      if (!o.range || !S) return null;
+      var parts = what
+        .map(function (w) {
+          var t = S.rangeText(o.range[w[0]], w[1]);
+          return t ? t + w[2] : '';
+        })
+        .filter(Boolean);
+      if (!parts.length) return null;
+      return h('div', {
+        class: 'cap range',
+        title: r.range ? r.range.rule : null,
+        text: (r.range ? r.range.label + ': ' : '') + parts.join(' · '),
+      });
+    }
+
     function tiles(r) {
       var o = r.overall,
         floor = o.is_floor;
@@ -124,6 +143,10 @@
                   ? ' · ' + usd(o.cost_per_death) + ' per death averted'
                   : ''),
             }),
+            bandLine(r, [
+              ['deaths_averted', num, ''],
+              ['cost_per_death', usd, ' per death'],
+            ]),
           ]),
           h('div', { class: 'tile' }, [
             h('div', {
@@ -141,6 +164,7 @@
                 r.bar +
                 'x',
             }),
+            bandLine(r, [['multiple', mult, '']]),
           ]),
           h('div', { class: 'tile' }, [
             h('div', { class: 'big', text: String(r.selection.places) }),
@@ -164,7 +188,16 @@
                 (o.planned ? ', ' + o.clearing_places + ' clear the bar' : ''),
             }),
           ]),
-        ].concat(window.EffDelivery ? window.EffDelivery.tiles(r) : []),
+          // which judgement calls these figures rest on: read by a person and by the page agent (`figures`)
+          window.EffStances
+            ? h('div', {
+                class: 'cap stances-used',
+                text: window.EffStances.used(r),
+              })
+            : null,
+        ]
+          .concat(window.EffDelivery ? window.EffDelivery.tiles(r) : [])
+          .filter(Boolean),
       );
     }
 
@@ -398,6 +431,13 @@
                 text: mult(t.multiple),
               }),
               " of GiveWell's benchmark.",
+              t.range && window.EffStances
+                ? ' (' +
+                  window.EffStances.rangeText(t.range.multiple) +
+                  '; ' +
+                  window.EffStances.rangeText(t.range.deaths_averted, num) +
+                  ' deaths averted)'
+                : '',
             ]),
           );
           if (p.even && p.gain) {
@@ -859,7 +899,16 @@
               h('td', {
                 class: 'n ' + (x.clears_bar ? 'ok' : 'lo'),
                 title:
-                  x.multiple_low != null
+                  (x.range && x.range.multiple && window.EffStances
+                    ? 'Stated ' +
+                      window.EffStances.rangeText(x.range.multiple) +
+                      (x.source_spread
+                        ? '. By source: ' +
+                          window.EffStances.spreadLines(x).join('; ')
+                        : '') +
+                      '. '
+                    : '') +
+                  (x.multiple_low != null
                     ? '90% range from its newborn mortality interval: ' +
                       mult(x.multiple_low) +
                       ' to ' +
@@ -869,7 +918,7 @@
                           x.risk_raw.toFixed(1) +
                           " per 1,000, was pulled toward the country's)"
                         : '')
-                    : null,
+                    : ''),
                 text: x.modelled ? mult(x.multiple) : 'no model figure',
               }),
             );

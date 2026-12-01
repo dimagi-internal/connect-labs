@@ -10,6 +10,7 @@
   var scn = window.EffScenario.create(D);
   window.EffScenarios.mount($('scenarios'), scn, D);
   window.EffDials.mount($('controls'), scn, D);
+  var stances = window.EffStances.mount($('stances'), scn);
   var view = window.EffMarketView.create(
     {
       tiles: $('tiles'),
@@ -42,6 +43,8 @@
     function (r) {
       say('');
       view.draw(r);
+      stances.draw(r.stances);
+      window.EffStances.drawSpread($('spread'), r);
     },
     say,
   );

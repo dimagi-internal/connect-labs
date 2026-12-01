@@ -8,7 +8,7 @@ same payload, and no page owns arithmetic.
 
 from __future__ import annotations
 
-from connect_labs.effectiveness import budget, delivery, explore, market, observed, people, valuation
+from connect_labs.effectiveness import budget, delivery, explore, judgement, market, observed, people, valuation
 from connect_labs.effectiveness.scenario import Scenario
 
 
@@ -39,6 +39,7 @@ def _size(model: str, trust: float, run: dict) -> dict:
         trust=trust,
         limits=run["limits"],
         observed=run.get("observed"),
+        adjust=run.get("adjust"),
     )
 
 
@@ -99,7 +100,9 @@ def market_of(scenario: Scenario) -> dict:
                 limits=scenario.limits(),
                 observed=observed_prices.get(k),
             )
+            run = judgement.prepare(scenario, k, run)  # the scenario's stances, source policy and confidence
             out = budget.apply(_size(k, scenario.trust / 100, run), scenario.budget, scenario.target, run["limits"])
+            judgement.spread_rows(k, out, run)
             # A plan made at the figures as they are, and how it holds up if they are only half to be believed.
             if (
                 out.get("plan")
@@ -112,15 +115,18 @@ def market_of(scenario: Scenario) -> dict:
             raise explore.ExploreError(f"Those inputs divide by zero in the {k} model.") from None
         out = delivery.attach(out, k, scenario.overrides_for(k))  # FLWs, LLOs, people and dollars over years
         sized.append({**out, "overrides": scenario.overrides_for(k), "dials": scenario.dials_for(k)})
-    return {
-        "models": sized,
-        "overall": {**overall(sized), "delivery": delivery.overall(sized)},
-        "budget": scenario.budget,
-        "bar": bar,
-        "target": scenario.target,
-        "trust": scenario.trust,
-        "grain": scenario.grain,
-        "selection": people.describe(question, found, everywhere),
-        "changes": scenario.changes(),
-        "link": scenario.to_params(),
-    }
+    return judgement.finish(
+        scenario,
+        {
+            "models": sized,
+            "overall": {**overall(sized), "delivery": delivery.overall(sized)},
+            "budget": scenario.budget,
+            "bar": bar,
+            "target": scenario.target,
+            "trust": scenario.trust,
+            "grain": scenario.grain,
+            "selection": people.describe(question, found, everywhere),
+            "changes": scenario.changes(),
+            "link": scenario.to_params(),
+        },
+    )

@@ -20,6 +20,7 @@
     <div class="results">
       <div class="card"><div class="tiles" id="tiles"></div><p class="muted" id="sel-note" style="margin:10px 0 0"></p></div>
       <div class="card plan" id="plan" hidden></div>
+      <div class="card" id="spread" hidden></div>
       <div class="card">
         <h2>By programme</h2>
         <div id="by-model"></div>
@@ -34,6 +35,7 @@
     <div class="controls">
       <div class="card" id="scenarios"></div>
       <div class="card" id="controls"></div>
+      <div class="card stances" id="stances"></div>
     </div>
   </div>
 </div>
@@ -46,6 +48,7 @@
 <script src="{% static 'effectiveness/scenarios.js' %}"></script>
 <script src="{% static 'effectiveness/delivery.js' %}"></script>
 <script src="{% static 'effectiveness/marketview.js' %}"></script>
+<script src="{% static 'effectiveness/stances.js' %}"></script>
 <script src="{% static 'effectiveness/market.js' %}"></script>
 
 {% if canopy_panel %}{% include "canopy_host/panel.html" %}{% endif %}

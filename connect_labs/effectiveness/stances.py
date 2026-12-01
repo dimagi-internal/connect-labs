@@ -1,0 +1,428 @@
+"""Stances: the judgement calls that apply across models, named, with their options, who raised them and their effect.
+
+"The MBW vs. KC result rests on two GiveWell judgment calls. Decide one stance and apply it to both models" (the
+Jon/Beth/Neal tab), and the 30 Nov 2026 notes add more of the same kind. Each was a fixed number inside one model; here
+each is a ``Stance``: a key, a plain label, its options (each option sets some of the models' own inputs, or is a
+factor applied after the model), its default, who raised and who decided it, and when.
+
+**Every default is the models' current behaviour**, so a scenario that names no stance gives the published result.
+
+A scenario carries its stances in the link (``st.<key>=<option>``), so a saved scenario keeps them, along with two
+settings of the same kind that are not about one model's inputs: ``source=`` (which published figure a place's input
+rests on, ``sources``) and ``range=`` (the ±X% of the stated range, ``ranges``). ``Scenario.stances`` holds all three,
+only where they differ from the default.
+
+Where a stance acts:
+
+* an input stance (MBW's evidence set, later children, the breastfeeding gap, funging) sets the model's own inputs,
+  beneath anything the person sets by hand (``i.<model>.<input>`` still wins);
+* later children by Richmond's rule is per place: it needs the place's fertility (``tfr``, Labs' indicator) and falls
+  back to the model's own 2.0, saying so, where Labs holds none;
+* Dimagi delivery confidence is a factor on every model's effect, applied in one place (``sizing``, through the effect
+  dial's arithmetic, ``result.scale_multiple``), separate from GiveWell's external validity ``ev`` in each model;
+* Kangaroo Care's risk by place is the scenario's existing ``place_risk`` switch, registered here so it is listed with
+  the rest; its link key and default are unchanged.
+
+Pure: no Django.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+
+from connect_labs.effectiveness import engine, ranges, sources
+
+PREFIX = "st."
+SOURCE_KEY = "source"
+RANGE_KEY = "range"
+REPEAT_KEY = "repeat_enrol"
+DEFAULT_REPEAT = 0.5
+
+#: Richmond's rule for later children (30 Nov 2026), as implemented (see ``later_richmond``).
+LATER_WEIGHT = 0.75  # a later baby counts at 75%
+AFTER_SHARE = 0.5  # of a mother's other births, the share that come after the one she is enrolled for
+LATER_CAP = 2.0
+
+
+@dataclass(frozen=True)
+class Option:
+    key: str
+    label: str
+    #: The models' own inputs this option sets: ``{model: {input: value}}``.
+    sets: Mapping[str, Mapping[str, float]] = field(default_factory=dict)
+    #: A factor on every model's effect, applied after the model.
+    factor: float = 1.0
+    #: A rule worked out per place (``PER_PLACE``), instead of one value everywhere.
+    per_place: str | None = None
+    note: str = ""
+
+
+@dataclass(frozen=True)
+class Stance:
+    key: str
+    label: str
+    what: str
+    options: tuple[Option, ...]
+    default: str
+    models: tuple[str, ...]
+    raised: str
+    decided: str
+    #: A stance that is an existing scenario setting (its own link key), not ``st.<key>``.
+    scenario_field: str | None = None
+
+    def option(self, key: str | None) -> Option:
+        return next((o for o in self.options if o.key == key), self.default_option)
+
+    @property
+    def default_option(self) -> Option:
+        return next(o for o in self.options if o.key == self.default)
+
+
+STANCES: tuple[Stance, ...] = (
+    Stance(
+        "confidence",
+        "Dimagi delivery confidence",
+        "A factor on every model's effect for how sure we are of our own programme quality. Separate from GiveWell's "
+        "external validity (ev), which each model keeps.",
+        (
+            Option("off", "Off (1.0)", note="The models as published."),
+            Option("0.8", "0.8", factor=0.8, note="Shayoni's 80%, temporary while confidence in delivery is lower."),
+        ),
+        "off",
+        ("chc", "kc", "mbw"),
+        "Shayoni, 30 Nov 2026 (MBW deep dive: multiply by 0.8, a Dimagi validity)",
+        'Neal, 30 Nov 2026: "might need both. The Dimagi validity is temporary". Not yet the default: off until '
+        "Jon decides (review decision 3).",
+    ),
+    Stance(
+        "mbw_effect",
+        "MBW effect size: which trials",
+        "How much less diarrhoea babies get when their mothers receive breastfeeding support (MBW's diarr_red).",
+        (
+            Option("all6", "All 6 trials, 16%", {"mbw": {"diarr_red": 0.16}}, note="GiveWell's MBW model (Nov 2024)."),
+            Option(
+                "home",
+                "Home-based trials, 12.6%",
+                {"mbw": {"diarr_red": 0.126}},
+                note="The home-based trials in GiveWell's pooled set (Richmond).",
+            ),
+        ),
+        "all6",
+        ("mbw",),
+        "Richmond, 30 Nov 2026: use 12.6% from the home-based trials directly",
+        "Neal, 30 Nov 2026: switch to 12.6% if we think it is more accurate, not to meet the confidence need. Open.",
+    ),
+    Stance(
+        "later",
+        "MBW later children",
+        "Children who benefit per mother and baby pair, counting her later children (MBW's later).",
+        (
+            Option("model", "Model default (2.0)", {"mbw": {"later": 2.0}}, note="GiveWell's guess (Nov 2024)."),
+            Option("1.5", "1.5 everywhere", {"mbw": {"later": 1.5}}, note="Neal leans to 1.5 for all scenarios."),
+            Option("1", "1 (this baby only)", {"mbw": {"later": 1.0}}, note="Neal's scenario 2 for Nigeria."),
+            Option(
+                "richmond",
+                "Per country (Richmond's rule)",
+                per_place="later_richmond",
+                note="1 + 0.75 x (births per woman - 1) x 0.5 x (1 - repeat enrolment), at most 2.",
+            ),
+        ),
+        "model",
+        ("mbw",),
+        "Shayoni (1.5 or 1, from the Pakistan study) and Richmond (per country), 30 Nov 2026",
+        "Shayoni and Neal, 30 Nov 2026: use Richmond's rule. Whether non-base scenarios use 1.5: open.",
+    ),
+    Stance(
+        "gap",
+        "MBW breastfeeding gap",
+        "Whether MBW's benefit shrinks where most babies are already exclusively breastfed (MBW's gap_on).",
+        (
+            Option("off", "Full benefit everywhere (0)", {"mbw": {"gap_on": 0}}, note="As GiveWell."),
+            Option("on", "Scale by the gap (1)", {"mbw": {"gap_on": 1}}),
+        ),
+        "off",
+        ("mbw",),
+        "Jon/Beth/Neal tab (Nov 2026): MBW gives full benefit even where most babies are already breastfed",
+        "Not decided.",
+    ),
+    Stance(
+        "funging",
+        "Funging",
+        "GiveWell's adjustment for money that would have come from elsewhere (each model's funging).",
+        (
+            Option("as_model", "As each model has it (CHC 0.93, MBW and KC 1.0)"),
+            Option("all_1", "Harmonised at 1.0", {m: {"funging": 1.0} for m in ("chc", "kc", "mbw")}),
+            Option("all_093", "Harmonised at 0.93", {m: {"funging": 0.93} for m in ("chc", "kc", "mbw")}),
+        ),
+        "as_model",
+        ("chc", "kc", "mbw"),
+        "Jon/Beth/Neal tab (Nov 2026): CHC uses 0.93, MBW and KC 1.00",
+        "Not decided.",
+    ),
+    Stance(
+        "kc_place_risk",
+        "Kangaroo Care risk by place",
+        "Scale KC's 13% baseline risk by each place's newborn mortality (a Labs reading) or use the model's one "
+        "figure everywhere. The scenario's place_risk switch.",
+        (
+            Option("on", "Scaled to the place (Labs)"),
+            Option("off", "The model's 13% everywhere"),
+        ),
+        "on",
+        ("kc",),
+        "Labs (calibrated on the model's own Nigeria, Liberia and Uganda scenarios)",
+        "Shayoni, 30 Oct 2026: KC is not scaled by place in the model. Labs' default stays on until the spec settles.",
+        scenario_field="place_risk",
+    ),
+)
+BY_KEY = {s.key: s for s in STANCES}
+
+
+# ---------------------------------------------------------------------------------------------------- the link
+
+
+def _number(v, lo: float, hi: float) -> float | None:
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return None
+    return x if lo <= x <= hi else None
+
+
+def from_params(params: Mapping[str, str]) -> dict[str, str]:
+    """The stances, source policy and range a link sets, only where they differ from the default. Anything
+    unrecognised is dropped, as the rest of a scenario's link degrades to the default."""
+    out: dict[str, str] = {}
+    for s in STANCES:
+        if s.scenario_field:
+            continue
+        v = str(params.get(PREFIX + s.key, "")).strip()
+        if v and v != s.default and any(o.key == v for o in s.options):
+            out[s.key] = v
+    rep = _number(params.get(PREFIX + REPEAT_KEY), 0.0, 1.0)
+    if rep is not None and rep != DEFAULT_REPEAT:
+        out[REPEAT_KEY] = _fmt(rep)
+    pol = str(params.get(SOURCE_KEY, "")).strip()
+    if pol in sources.POLICIES and pol != sources.DEFAULT:
+        out[SOURCE_KEY] = pol
+    pct = _number(params.get(RANGE_KEY), 0.0, ranges.MAX_PCT)
+    if pct is not None and pct != ranges.DEFAULT_PCT:
+        out[RANGE_KEY] = _fmt(pct)
+    return out
+
+
+def to_params(settings: Mapping[str, str]) -> dict[str, str]:
+    out = {}
+    for k, v in settings.items():
+        if k in (SOURCE_KEY, RANGE_KEY):
+            out[k] = v
+        else:
+            out[PREFIX + k] = v
+    return out
+
+
+def link_keys() -> list[str]:
+    """Every link key this module reads, for a tool or an agent to name."""
+    return [PREFIX + s.key for s in STANCES if not s.scenario_field] + [PREFIX + REPEAT_KEY, SOURCE_KEY, RANGE_KEY]
+
+
+def _fmt(v: float) -> str:
+    return str(int(v)) if float(v).is_integer() else repr(float(v))
+
+
+def choice(settings: Mapping[str, str], key: str) -> str:
+    return settings.get(key, BY_KEY[key].default)
+
+
+def repeat_enrol(settings: Mapping[str, str]) -> float:
+    return float(settings.get(REPEAT_KEY, DEFAULT_REPEAT))
+
+
+def source_policy(settings: Mapping[str, str]) -> str:
+    return settings.get(SOURCE_KEY, sources.DEFAULT)
+
+
+def range_pct(settings: Mapping[str, str]) -> float:
+    return float(settings.get(RANGE_KEY, ranges.DEFAULT_PCT))
+
+
+# ---------------------------------------------------------------------------------------------------- applying
+
+
+def later_richmond(births_per_woman: float, repeat: float = DEFAULT_REPEAT) -> float:
+    """Children who benefit per pair by Richmond's rule (30 Nov 2026), as implemented:
+
+        later = 1 + 0.75 x (births per woman - 1) x 0.5 x (1 - repeat enrolment), at most 2
+
+    The enrolled baby counts in full (the 1). A mother's other births are births per woman less this one; on average
+    half of them come after the one she is enrolled for (the 0.5; the same halving as Shayoni's "births per woman / 2"
+    reading of the Pakistan study). Each later baby counts at 75%, and the share of mothers Connect would enrol again
+    for a later pregnancy is taken out (those babies are counted at their own enrolment), 50% until there is data.
+
+    With the literal reading that counts every other birth as a later one (no 0.5), Nigeria (4.6 births per woman,
+    DHS 2024 in Labs) comes to 2.35, capped at 2; this reading gives 1.68, the nearer to the notes' "about 1.5"."""
+    raw = 1 + LATER_WEIGHT * max(0.0, births_per_woman - 1) * AFTER_SHARE * (1 - repeat)
+    return min(LATER_CAP, raw)
+
+
+def effect_factor(settings: Mapping[str, str]) -> float:
+    """The factor applied after every model (Dimagi delivery confidence)."""
+    f = 1.0
+    for s in STANCES:
+        if not s.scenario_field:
+            f *= s.option(choice(settings, s.key)).factor
+    return f
+
+
+def model_overrides(settings: Mapping[str, str], model: str) -> dict[str, float]:
+    """The model's own inputs the stances set everywhere (not per place). Defaults set the models' own values, so
+    nothing moves."""
+    out: dict[str, float] = {}
+    for s in STANCES:
+        if s.scenario_field or model not in s.models or s.key not in settings:
+            continue
+        out.update(s.option(settings[s.key]).sets.get(model, {}))
+    return out
+
+
+def place_adjuster(settings: Mapping[str, str], model: str) -> Callable[[dict, dict], tuple[dict, list]] | None:
+    """What ``market.size`` calls for each place to put the per-place stances and the source policy on its inputs:
+    ``adjust(place, inputs) -> (inputs, notes)``. None when nothing here is per place for this model."""
+    later = model == "mbw" and choice(settings, "later") == "richmond"
+    policy = source_policy(settings)
+    by_source = policy != sources.DEFAULT and bool(sources.inputs_for(model))
+    if not (later or by_source):
+        return None
+    rep = repeat_enrol(settings)
+
+    def adjust(place: dict, inputs: dict) -> tuple[dict, list]:
+        notes = []
+        out = dict(inputs)
+        if by_source:
+            own = {**engine.defaults(model), **((engine.country(model, place["iso3"]) or {}).get("inputs") or {})}
+            full = {**own, **out}
+            moved, used = sources.apply(policy, model, place["iso3"], full, own)
+            for u in used:
+                out[u["input"]] = moved[u["input"]]
+                notes.append({"kind": "source", **u})
+        if later:
+            tfr = (place.get("measures") or {}).get("tfr")
+            if tfr:
+                out["later"] = later_richmond(tfr, rep)
+                notes.append(
+                    {
+                        "kind": "later",
+                        "value": out["later"],
+                        "births_per_woman": tfr,
+                        "how": (place.get("measures_how") or {}).get("tfr"),
+                        "fallback": False,
+                    }
+                )
+            else:
+                notes.append(
+                    {
+                        "kind": "later",
+                        "value": engine.defaults(model)["later"],
+                        "births_per_woman": None,
+                        "fallback": True,
+                        "how": "Labs holds no fertility figure for this place: the model's own 2.0 is used.",
+                    }
+                )
+        return out, notes
+
+    return adjust
+
+
+# ---------------------------------------------------------------------------------------------------- describing
+
+
+def _headline(model: str, overrides: dict, factor: float = 1.0) -> float:
+    from connect_labs.effectiveness import result
+
+    return result.OUTPUTS[model](engine.run(model, overrides))[0] * factor
+
+
+def effects(stance: Stance) -> dict[str, list[dict]]:
+    """Each option's effect on each model it touches: the model's own headline multiple (its own inputs, before any
+    place) under that option, against the default."""
+    out = {}
+    for m in stance.models:
+        base = _headline(m, stance.default_option.sets.get(m, {}), stance.default_option.factor)
+        rows = []
+        for o in stance.options:
+            if o.per_place or stance.scenario_field:
+                rows.append({"option": o.key, "multiple": None, "per_place": True})
+                continue
+            x = _headline(m, o.sets.get(m, {}), o.factor)
+            rows.append({"option": o.key, "multiple": x, "change_pct": (x / base - 1) * 100 if base else None})
+        out[m] = rows
+    return out
+
+
+def describe(settings: Mapping[str, str], models=None, place_risk: bool = True) -> dict:
+    """Everything a Stances panel, an MCP answer or an agent needs: each stance with its options, the current and
+    default choices, who raised and decided it, and its effect on each model; then the source policy and the range."""
+    shown = []
+    for s in STANCES:
+        current = ("on" if place_risk else "off") if s.scenario_field else choice(settings, s.key)
+        shown.append(
+            {
+                "key": s.key,
+                "link_key": s.scenario_field or PREFIX + s.key,
+                "label": s.label,
+                "what": s.what,
+                "models": list(s.models),
+                "in_play": models is None or any(m in models for m in s.models),
+                "options": [
+                    {
+                        "key": o.key,
+                        "label": o.label,
+                        "note": o.note,
+                        "factor": o.factor,
+                        "per_place": bool(o.per_place),
+                    }
+                    for o in s.options
+                ],
+                "default": s.default,
+                "current": current,
+                "changed": current != s.default,
+                "current_label": s.option(current).label,
+                "raised": s.raised,
+                "decided": s.decided,
+                "effects": effects(s),
+            }
+        )
+    return {
+        "stances": shown,
+        "repeat_enrol": {"link_key": PREFIX + REPEAT_KEY, "value": repeat_enrol(settings), "default": DEFAULT_REPEAT},
+        "source": {
+            "link_key": SOURCE_KEY,
+            "current": source_policy(settings),
+            "choices": sources.policy_choices(),
+            "inputs": {m: sources.inputs_for(m) for m in engine.MODELS if sources.inputs_for(m)},
+        },
+        "range": {"link_key": RANGE_KEY, "pct": range_pct(settings), "default": ranges.DEFAULT_PCT},
+        "used": phrases(settings, place_risk, models),
+    }
+
+
+def phrases(settings: Mapping[str, str], place_risk: bool = True, models=None) -> list[str]:
+    """The stances a scenario uses, where they differ from the default, as short phrases ("MBW later children: 1.5
+    everywhere"): what a scenario's summary says it used."""
+    out = []
+    for s in STANCES:
+        if models is not None and not any(m in models for m in s.models):
+            continue
+        current = ("on" if place_risk else "off") if s.scenario_field else choice(settings, s.key)
+        if current != s.default:
+            label = s.option(current).label
+            if s.key == "later" and current == "richmond":
+                label += f", repeat enrolment {repeat_enrol(settings):.0%}"
+            out.append(f"{s.label}: {label}")
+    touches = models is None or any(sources.inputs_for(m) for m in models)
+    if source_policy(settings) != sources.DEFAULT and touches:
+        out.append(f"Data source: {sources.labels()[source_policy(settings)]['label']}")
+    if range_pct(settings) != ranges.DEFAULT_PCT:
+        out.append(f"Stated range: ±{range_pct(settings):g}%")
+    return out

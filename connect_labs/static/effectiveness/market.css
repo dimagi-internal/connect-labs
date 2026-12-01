@@ -567,3 +567,35 @@
   font-weight: 600;
   margin: 10px 0 2px;
 }
+
+/* Stances, the data-source policy and the stated range (stances.js). */
+.mk .tile .cap.range {
+  margin-top: 4px;
+  font-size: 12px;
+}
+.mk .tile.stances-used,
+.mk .cap.stances-used {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--muted);
+}
+.stances .stance {
+  margin: 10px 0;
+  padding-left: 8px;
+  border-left: 3px solid var(--rule);
+}
+.stances .stance.changed {
+  border-left-color: var(--acc);
+}
+.stances .stance select,
+.stances .stance input {
+  margin-left: 4px;
+  max-width: 100%;
+}
+.stances .stance.sub {
+  display: block;
+  font-size: 13px;
+}
+.stances .small {
+  font-size: 12px;
+}
