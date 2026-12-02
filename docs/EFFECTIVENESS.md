@@ -328,11 +328,13 @@ exports a `spec.json` Labs vendors. Labs reads no Sheet at run time.
 A daily task (`tasks.check_model_sheets`, 06:12 UTC) runs the same check inside Labs, where the service account already is. On drift it logs an
 ERROR (Sentry) and the models page shows a one-line note until the specs are refreshed; a Sheet it cannot read fails the task.
 
-**Automatic re-vendor.** `.github/workflows/cea-models-revendor.yml` runs daily (06:30 UTC) and on demand: it checks out
-`connect-cea-models` main (repository secret `CEA_MODELS_TOKEN`, read access to that private repo), runs the refresh, and
-when a spec or an evidence card changed it runs the effectiveness tests and opens or updates one PR
-(`bot/cea-models-revendor`). The drift check above is its other half: drift says the live Sheet differs from what Labs
-runs; the re-vendor brings what is in `connect-cea-models` into Labs. A Sheet edit reaches Labs once it is in that repo.
+**Automatic re-vendor.** ACE runs `scripts/cea_models_sync.sh` daily (a canopy schedule on ACE's runner, with ACE's own
+GitHub access, because `connect-cea-models` is private and this repository holds no secret that can read it). It
+fetches `connect-cea-models` main, runs the refresh, and when a spec, an evidence card or the workforce file changed it
+opens or updates one PR (`ace/cea-models-sync`) with auto-merge armed; CI runs the effectiveness tests, including the
+one that proves Labs reproduces every spec's own results. After the merge ACE deploys Labs and checks the live version.
+The drift check above is its other half: drift says the live Sheet differs from what Labs runs; the re-vendor brings
+what is in `connect-cea-models` into Labs. A Sheet edit reaches Labs once it is in that repo.
 
 **Evidence cards.** The refresh also copies `connect-cea-models/evidence/{chc,mbw,kc,common}.json` into
 `effectiveness/data/evidence/` (`effectiveness.evidence`). Every model input shows its card on the models page (under

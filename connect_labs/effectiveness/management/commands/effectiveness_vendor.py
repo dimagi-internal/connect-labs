@@ -153,7 +153,7 @@ class Command(BaseCommand):
                 f"connect_labs/effectiveness/data (connect-cea-models @ {engine.source()['commit'][:7]})"
             )
         # Dated only when a figure moved, so a re-vendor that changes nothing leaves the file (and the daily
-        # re-vendor workflow's diff) alone.
+        # re-vendor's diff, scripts/cea_models_sync.sh) alone.
         before = json.loads(SUMMARY.read_text(encoding="utf-8"))
         if {k: v for k, v in before.items() if k != "generated"} != {
             k: v for k, v in summary.items() if k != "generated"
