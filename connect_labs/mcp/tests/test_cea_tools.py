@@ -270,9 +270,9 @@ def test_a_scenario_that_cannot_run_is_refused_in_words(fake_people, kw, words):
 @pytest.mark.django_db
 def test_every_requested_country_left_out_is_named_with_why(fake_people):
     """connect-labs#3371: a code outside Labs' scope used to vanish, neither counted nor reported."""
-    got = cea.cea_market_size(None, indicator="all", model="chc", iso_codes=["NGA", "NER", "IND", "PAK"])
-    assert got["countries_with_no_data"] == ["TUN", "India", "Pakistan"]
-    assert [(e["iso3"], e["why"]) for e in got["not_sized"]] == [("IND", "out_of_scope"), ("PAK", "out_of_scope")]
+    got = cea.cea_market_size(None, indicator="all", model="chc", iso_codes=["NGA", "NER", "FRA", "XYZ"])
+    assert got["countries_with_no_data"] == ["TUN", "France", "XYZ"]
+    assert [(e["iso3"], e["why"]) for e in got["not_sized"]] == [("FRA", "out_of_scope"), ("XYZ", "unknown_code")]
     assert all(e["reason"] for e in got["not_sized"])
 
 

@@ -97,16 +97,17 @@ def not_sized_entry(iso3: str, name: str, why: str) -> dict:
     return {"iso3": iso3, "name": name, "why": why, "reason": NOT_SIZED_REASONS[why]}
 
 
-def with_requested(selection: dict, requested) -> dict:
-    """``describe``'s answer with the requested countries the baseline never saw: outside Labs' scope (the question
-    keeps only the countries Labs covers), or not a country code at all. Every requested country not sized is then
-    named with why (connect-labs#3371); ``unsupported`` stays the names of those that lack data, as it always was."""
+def with_requested(selection: dict, requested, asked=()) -> dict:
+    """``describe``'s answer with the requested countries the baseline never saw (``asked`` is what it was asked:
+    the question keeps only the countries Labs answers for): outside Labs' scope, or not a country code at all. Every
+    requested country not sized is then named with why (connect-labs#3371); ``unsupported`` stays the names of those
+    that lack data, as it always was."""
     from connect_labs.microplans.core import iso as iso_names
 
-    seen = {e["iso3"] for e in selection.get("not_sized", [])}
+    skip = {c.upper() for c in asked} | {e["iso3"] for e in selection.get("not_sized", [])}
     extra = []
     for code in dict.fromkeys(c.upper() for c in requested or ()):
-        if code in ISO_CODES or code in seen:
+        if code in skip:
             continue
         name = iso_names.country_name(code)
         extra.append(not_sized_entry(code, name or code, "out_of_scope" if name else "unknown_code"))

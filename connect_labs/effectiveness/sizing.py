@@ -126,7 +126,9 @@ def market_of(scenario: Scenario) -> dict:
             "target": scenario.target,
             "trust": scenario.trust,
             "grain": scenario.grain,
-            "selection": people.with_requested(people.describe(question, found, everywhere), scenario.iso),
+            "selection": people.with_requested(
+                people.describe(question, found, everywhere), scenario.iso, question.iso_codes
+            ),
             "changes": scenario.changes(),
             "link": scenario.to_params(),
         },

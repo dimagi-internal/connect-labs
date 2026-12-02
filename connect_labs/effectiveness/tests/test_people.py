@@ -123,25 +123,27 @@ def test_every_country_left_out_everywhere_is_named_with_why(places):
 
 
 def test_a_requested_country_outside_labs_scope_is_named_not_dropped():
-    selection = people.with_requested({"unsupported": ["Somalia"], "not_sized": []}, ("ner", "IND", "PAK", "XYZ"))
+    selection = people.with_requested(
+        {"unsupported": ["Somalia"], "not_sized": []}, ("ner", "IND", "PAK", "XYZ"), asked=("NER", "SOM")
+    )
     assert [(e["iso3"], e["name"], e["why"]) for e in selection["not_sized"]] == [
         ("IND", "India", "out_of_scope"),
         ("PAK", "Pakistan", "out_of_scope"),
         ("XYZ", "XYZ", "unknown_code"),
     ]
     assert selection["unsupported"] == ["Somalia", "India", "Pakistan", "XYZ"]
-    assert people.with_requested({"unsupported": []}, ("NER",)) == {"unsupported": []}
+    assert people.with_requested({"unsupported": []}, ("NER",), asked=("NER",)) == {"unsupported": []}
 
 
 def test_the_market_sizes_it_says_so_on_its_row_and_names_what_it_left_out(places):
     from connect_labs.effectiveness import sizing
 
-    got = sizing.market_of(Scenario.from_params({"models": "chc", "iso": "NGA,SOM,IND"}))
+    got = sizing.market_of(Scenario.from_params({"models": "chc", "iso": "NGA,SOM,FRA"}))
     rows = {r["iso3"]: r for r in got["models"][0]["rows"]}
     assert rows["SOM"]["sized_at"] == "country" and rows["SOM"]["units_all"] == 500_000
     assert rows["SOM"]["market_usd"] > 0 and rows["SOM"]["deaths_averted"] > 0
     assert "sized_at" not in rows["NGA"]
     sel = got["selection"]
     assert sel["sized_nationally"] == ["Somalia"] and sel["countries"] == 2
-    assert [(e["iso3"], e["why"]) for e in sel["not_sized"]] == [("IND", "out_of_scope")]
-    assert sel["unsupported"] == ["India"]
+    assert [(e["iso3"], e["why"]) for e in sel["not_sized"]] == [("FRA", "out_of_scope")]
+    assert sel["unsupported"] == ["France"]
