@@ -76,8 +76,14 @@ def _open(request, workflow_id: int):
     if definition is None:
         dao.close()
         return None, JsonResponse({"error": "No such workflow."}, status=404), None
+    report = service._config(definition).get("audit_source_workflow_id")
+    if report and int(report) not in declared_reads.readable_definition_ids(definition):
+        dao.close()
+        return None, JsonResponse({"error": "The workflow does not declare the report it follows."}, status=403), None
     try:
-        source = service.open_source(definition, **scope)
+        source = service.open_source(
+            definition, **scope, may_read_workflow=lambda wf, sc: _can_read_workflow(request, wf, sc)
+        )
     except service.Refused as e:
         dao.close()
         return None, JsonResponse({"error": str(e)}, status=400), None
@@ -85,6 +91,24 @@ def _open(request, workflow_id: int):
         dao.close()
         return None, JsonResponse({"error": "The workflow does not declare the report it follows."}, status=403), None
     return source, dao, definition
+
+
+def _can_read_workflow(request, workflow_id: int, scope: dict) -> bool:
+    """Whether this person can read ``workflow_id`` in ``scope``, with their own sign-in (the records
+    API checks their access to that opportunity or program)."""
+    from connect_labs.workflow.data_access import WorkflowDataAccess
+
+    try:
+        dao = WorkflowDataAccess(request=request, **scope)
+    except ValueError:
+        return False
+    try:
+        return dao.get_definition(int(workflow_id)) is not None
+    except Exception:  # noqa: BLE001 -- unreadable means not readable; never move on a failed check
+        logger.warning("audit_reviews: could not check access to workflow %s", workflow_id, exc_info=True)
+        return False
+    finally:
+        dao.close()
 
 
 def _body(request) -> dict:

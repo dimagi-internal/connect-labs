@@ -25,19 +25,20 @@ for everything it shows. The rules run here, not in the browser. The page's sour
 
 Everything is on the workflow definition's `config` (no deploy needed):
 
-| Key                        | Meaning                                                                              |
-| -------------------------- | ------------------------------------------------------------------------------------ |
-| `audit_source_workflow_id` | The report followed. Must also be in `read_workflows`.                               |
-| `audit_source_program_id`  | Program that owns the report, if not this opportunity (KC Pulse 30534: program 46).  |
-| `audit_go_live_run_id`     | First source run that can open reviews; earlier runs are history. None: a preview.   |
-| `audit_mode`               | `test` while trying it out.                                                          |
-| `audit_setup`              | Registry set-up: `pool`, `parents`, `supporting`, `known`, `registry`.               |
-| `audit_program_name`       | Shown on the page.                                                                   |
-| `audit_decisions_run_id`   | A run whose state holds decisions saved by the old browser-only page; imported once. |
+| Key                            | Meaning                                                                                                                                                                                                   |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `audit_source_workflow_id`     | The report followed. Must also be in `read_workflows`.                                                                                                                                                    |
+| `audit_source_program_id`      | Program that owns the report, if not this opportunity (KC Pulse 30534: program 46).                                                                                                                       |
+| `audit_go_live_run_id`         | First source run that can open reviews; earlier runs are history. None: a preview.                                                                                                                        |
+| `audit_mode`                   | `test` while trying it out.                                                                                                                                                                               |
+| `audit_setup`                  | Registry set-up: `pool`, `parents`, `supporting`, `known`, `registry`.                                                                                                                                    |
+| `audit_program_name`           | Shown on the page.                                                                                                                                                                                        |
+| `audit_decisions_run_id`       | A run whose state holds decisions saved by the old browser-only page; imported once.                                                                                                                      |
+| `audit_moved_from_workflow_id` | The audit workflow this one replaces (moving scope, e.g. opportunity 1487 to program 46, means a copy). Opened the first time, the copy takes over its reviews, decisions, call notes and settings, once. |
 
 ## API (through the sandbox bridge, `components/workflow/sandbox/routes.ts`)
 
-- `GET  /labs/audit-reviews/api/<workflow>/world/?opportunity_id=<opp>`
+- `GET  /labs/audit-reviews/api/<workflow>/world/?opportunity_id=<opp>` (or `?program_id=<program>` for a program-owned workflow)
 - `POST /labs/audit-reviews/api/<workflow>/decisions/` `{"decisions": [{"kind": "open"|"close"|"dismiss", "entity", "status"?, "note"?}]}`
 - `POST /labs/audit-reviews/api/<workflow>/events/` `{"review_key", "id", "type": "action"|"comment", "payload"}`
   An action's `payload.attachments` names uploaded documents by id. For `"action": "escalate"` the

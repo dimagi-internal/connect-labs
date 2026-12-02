@@ -746,7 +746,7 @@
         var ent = entOf(rv.ent);
         var opps = (ent.opps || []).map(Number).filter(Boolean);
         var uname = ent.username || String(rv.ent).replace(/^flw:/, '');
-        var wkey = (opps[0] || SCOPE_OPP) + '::' + uname;
+        var wkey = (opps[0] || WORKER_OPP) + '::' + uname;
         var test = W.source.mode === 'test';
         setModal(null);
         Object.keys(bySetup).reduce(function (p, sid) {
