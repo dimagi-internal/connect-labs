@@ -352,6 +352,18 @@ def refresh_opportunity_countries() -> int:
             PulseOpportunity.objects.filter(opportunity_id=opp_id).exclude(country=country).update(country=country)
         )
 
+    # A country set by hand (``PulseCountryOverride``) fills in only where no visit says where the work was: GPS wins.
+    from connect_labs.pulse.models import PulseCountryOverride
+
+    for opp_id, country in PulseCountryOverride.objects.values_list("opportunity_id", "country"):
+        if opp_id in modal:
+            continue
+        updated += (
+            PulseOpportunity.objects.filter(opportunity_id=opp_id)
+            .exclude(country=country.upper())
+            .update(country=country.upper())
+        )
+
     # Works denormalise country from their opportunity, so a newly-derived
     # country has to be pushed onto rows already stored — otherwise money-by-
     # country stays empty for all historical work.

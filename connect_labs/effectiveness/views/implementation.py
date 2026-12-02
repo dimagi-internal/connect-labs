@@ -72,6 +72,7 @@ class ImplementationView(LoginRequiredMixin, View):
         "model_label",
         "status_text",
         "country_name",
+        "country_basis",
         "lat",
         "lon",
         "total_usd",

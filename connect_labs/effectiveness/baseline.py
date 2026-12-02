@@ -17,9 +17,11 @@ coverage for the zone, and the country's diarrhoea death rate scaled by the
 zone's child mortality.
 
 Inputs with no recipe (CHC's worm burden and rotavirus gain, for example) always
-take the country figure and say so. KC has no location inputs at all: the model's risk is
-13% for enrolled small babies in every place (SM, 30 Oct 2026). Sizing a market scales it to the place anyway, as a
-labelled Labs reading (``market.PLACE_RISK``), from the newborn mortality ``Baselines.newborn_mortality`` returns.
+take the country figure and say so. KC has no location inputs in the model: its risk is 13%
+for enrolled small babies in every place. Labs scales that risk to the place (``place_risk.PLACE_RISK``), from the
+newborn mortality ``Baselines.newborn_mortality`` returns, wherever a place is valued: Market size, the Workspace and,
+since the owner's decision of 2026-12-02 (superseding the 30 Oct 2026 note that KC is not scaled by place), the
+delivered-opportunity ranking, where ``for_area`` returns it as the area's ``post_ref``.
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import NamedTuple
 
-from connect_labs.effectiveness import engine, mortality
+from connect_labs.effectiveness import engine, mortality, place_risk
 from connect_labs.labs.admin_boundaries.models import AdminBoundary
 from connect_labs.labs.indicators import boundaries as boundary_set
 from connect_labs.labs.indicators.models import IndicatorValue
@@ -262,15 +264,17 @@ class _Ctx:
 class Baselines:
     """Resolve location inputs for many areas of one or more countries, in a bounded number of queries."""
 
-    def __init__(self, boundaries: list[AdminBoundary]):
+    def __init__(self, boundaries: list[AdminBoundary], countries=()):
+        """``countries``: alpha-3 codes whose national series to load even with no boundary of theirs (a delivery
+        valued at its country's figures still needs the country's newborn mortality for ``place_risk``)."""
         self._resolver = BulkResolver(boundaries) if boundaries else None
         self._isos = sorted({b.iso_code for b in boundaries})
         self._births_audit: dict[str, dict] | None = None
         self._levels: dict[str, float | None] = {}
         self._country_rows: dict[str, dict[str, list]] = {}
-        if not boundaries:  # country figures only: no database needed
+        isos = {b.iso_code for b in boundaries} | {c for c in countries if c}
+        if not isos:  # the models' country figures only: no database needed
             return
-        isos = {b.iso_code for b in boundaries}
         # Only the numbers: a boundary row carries its whole geometry, and a country's
         # mortality series is ~35 years x 3 measures (loading the boundary with each
         # row ran a production task out of memory, 2026-11-09).
@@ -314,7 +318,31 @@ class Baselines:
                 )
             v.country_value = country
             out[key] = v
+        risk = place_risk.PLACE_RISK.get(model)
+        if risk is not None and risk.measure == "nmr" and risk.input not in out:
+            v = self._place_risk(model, risk, iso3, boundary, place.get("name") or iso3)
+            if v is not None:
+                out[risk.input] = v
         return out
+
+    def _place_risk(self, model, risk, iso3: str, boundary: AdminBoundary | None, country_name: str) -> Value | None:
+        """The model's risk input scaled to the area's newborn mortality (``place_risk``), or None when Labs holds no
+        newborn mortality for the area or its country: the model's own risk then stands, as it always did."""
+        nmr = self.newborn_mortality(iso3, boundary)
+        if nmr is None:
+            return None
+        default = engine.defaults(model)[risk.input]
+        national = self.newborn_mortality(iso3, None) if boundary is not None else nmr
+        local = boundary is not None and nmr.kind in ("own", "ratio")
+        return Value(
+            risk.input,
+            place_risk.scaled(model, default, nmr.value),
+            LEVEL_NAMES.get(boundary.admin_level, f"ADM{boundary.admin_level}") if local else "country",
+            boundary.name if local else country_name,
+            f"newborn mortality {nmr.value:.1f} per 1,000",
+            f"the model's {default:.3g} x the {risk.label} here / {risk.reference} ({nmr.how})",
+            place_risk.scaled(model, default, national.value) if national else None,
+        )
 
     def births_check(self, iso3: str) -> dict | None:
         """Our births for a country beside the UN's (``derive.births_audit``): ``{ratio, ours, wpp, off}``, or None

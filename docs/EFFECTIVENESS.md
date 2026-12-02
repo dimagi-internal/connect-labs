@@ -56,9 +56,17 @@ place", SM, 30 Oct 2026), so every country came back at $60 and 10.3x and the mo
 Its own scenarios say it varies: 18% "like Nigeria", 15.2% "like Liberia", 9.6% "like Uganda", which are 4.62, 4.62 and
 4.51 times each country's national neonatal mortality (39.0, 32.9, 21.3 per 1,000). So **a labelled Labs reading, on by
 default and switchable off (`place_risk=0`)**: the risk is scaled by the place's neonatal mortality from the point where it
-is the model's 13% (28.4 per 1,000, `market.PLACE_RISK`; `test_market` pins the three anchors to 3%). Nothing else about the
-model changes, and a risk you set yourself is scaled to the place, not replaced by it. Implementations still value KC with the
-model's flat figure.
+is the model's 13% (28.4 per 1,000, `place_risk.PLACE_RISK`; `test_market` pins the three anchors to 3%). Nothing else about
+the model changes, and a risk you set yourself is scaled to the place, not replaced by it. **Implementations value delivered
+KC the same way** (owner decision, 2026-12-02): `Baselines.for_area` returns the area's scaled `post_ref`, so each opportunity
+is valued at the newborn mortality of the places its visits fell in, or of its country when it has no placed visits, and the
+model's flat 13% only where Labs holds no newborn mortality at all.
+
+**A country set by hand.** An opportunity's country is the modal country of its visits' GPS. One whose app recorded no
+location has none, so it is left out of every country figure, this ranking included. A person who knows where it ran records
+it with `manage.py pulse_set_country <opp> <alpha-2> --note "<evidence>"` (`PulseCountryOverride`). GPS always wins: the
+override applies only to an opportunity none of whose visits has a country. Its row then says `country_basis: set by hand`, and
+it is valued at its country's figures.
 
 **Territories.** Neonatal mortality is held nationally for every African country and below the country for about 24
 (`Baselines.newborn_mortality`): the territory's own figure, else the country's scaled by how the territory's under-five
