@@ -19,8 +19,9 @@
         "chc.deaths: under-five diarrhoea deaths per 100,000 children per year (model uses the same definition: per 100,000 children under five)",
         "The model's current figures are UN IGME / CA CODE 2024 deaths over UN WPP 2024 population, not GBD; this file is the alternative source the input card names."
       ],
-      "rows": 45,
-      "pulled": "2026-12-02"
+      "rows": 47,
+      "pulled": "2026-12-02",
+      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding.."
     },
     "u5_diarrhea_death_rate_2019.csv": {
       "tool": "get_cause_burden",
@@ -40,8 +41,9 @@
         "chc.deaths: under-five diarrhoea deaths per 100,000 children per year (model uses the same definition: per 100,000 children under five)",
         "GiveWell's ORS models used GBD 2019. These are GBD 2023's estimates FOR the year 2019 (re-estimated in the GBD 2023 round), NOT figures from the GBD 2019 release; values differ from the GBD 2019 release GiveWell read."
       ],
-      "rows": 45,
-      "pulled": "2026-12-02"
+      "rows": 47,
+      "pulled": "2026-12-02",
+      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding.."
     },
     "u5_diarrhea_death_rate_2021.csv": {
       "tool": "get_cause_burden",
@@ -61,8 +63,9 @@
         "chc.deaths: under-five diarrhoea deaths per 100,000 children per year (model uses the same definition: per 100,000 children under five)",
         "With the 2019 file, gives the average of 2019 and 2021 used in some GiveWell models. These are GBD 2023's estimates FOR the year 2021, NOT figures from the GBD 2021 release."
       ],
-      "rows": 45,
-      "pulled": "2026-12-02"
+      "rows": 47,
+      "pulled": "2026-12-02",
+      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding.."
     },
     "rotavirus_share_u5_diarrhea_deaths_2023.csv": {
       "tool": "get_etiology",
@@ -82,8 +85,9 @@
       "informs": [
         "chc.rota_share: model uses one global figure, 35.2%, from GBD 2021 (Lancet Infectious Diseases 2024), all ages. This file is GBD 2023, under-five, per country, for 2023: a different release, age band and geography. It is a per-location alternative, not a check of the 35.2%."
       ],
-      "rows": 45,
-      "pulled": "2026-12-02"
+      "rows": 47,
+      "pulled": "2026-12-02",
+      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding.."
     },
     "child_mortality_6_59m_lifetable_2023.csv": {
       "tool": "get_mortality_probability",
@@ -100,8 +104,9 @@
       "informs": [
         "chc.mort659: yearly all-cause death rate for children 6-59 months. Mismatch: GBD publishes no 6-59 month band (get_mortality_probability rejected age_group '6-59 months'; the published child bands are under 5, <1, neonatal bands, 1-5 months, 6-11 months, 12 to 23 months, 2 to 4, 1 to 4). The 6-11 + 12-23 + 2-4 bands cover exactly 6-59 months, so derived_annual_rate_6_59m matches the input's definition, but the annualisation assumes a constant hazard over the 54 months, which overstates the rate at ages 2-4 and understates it at 6-11 months. derived_annual_rate_1_4y reproduces the model's own method (yearly rate for ages one to four, applied to 6-59 months) on GBD inputs instead of UN IGME."
       ],
-      "rows": 45,
-      "pulled": "2026-12-02"
+      "rows": 47,
+      "pulled": "2026-12-02",
+      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding.."
     },
     "intestinal_nematode_prevalence_u5_2023.csv": {
       "tool": "get_cause_burden",
@@ -120,8 +125,9 @@
       "informs": [
         "chc.worm (reference only, see below)"
       ],
-      "rows": 45,
-      "pulled": "2026-12-02"
+      "rows": 47,
+      "pulled": "2026-12-02",
+      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding.."
     },
     "intestinal_nematode_prevalence_5_14_2023.csv": {
       "tool": "get_cause_burden",
@@ -140,8 +146,9 @@
       "informs": [
         "chc.worm (reference only). The model input is NOT a prevalence: it is worm burden as a share of the level in Busia, Kenya, 1998 (the Miguel-Kremer trial), taken from GiveWell's deworming spreadsheets (median 9.3%; Kenya 21%). Kenya is in this file (5-14: 13.158%; under 5: 6.212%) but that is national Kenya in 2023, not Busia in 1998. To use GBD here one would need (a) the same quantity for Busia 1998 as the denominator, which GBD does not provide at that geography (Kenya admin1 exists in GBD but a 1998 Busia baseline on GBD's scale was not pulled and may not be comparable), and (b) GiveWell's own construction (it weights by species and infection intensity, which a total any-intensity prevalence does not capture). Ratio of a location's prevalence to Kenya's is a rough proxy only, not GiveWell's measure. No transformation was applied."
       ],
-      "rows": 45,
-      "pulled": "2026-12-02"
+      "rows": 47,
+      "pulled": "2026-12-02",
+      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding.."
     },
     "vitamin_a_deficiency_sev_u5_2023.csv": {
       "tool": "get_sev",
@@ -159,8 +166,9 @@
       "informs": [
         "chc.vas context only. The model's vas is the share of children 6-59 months who received a vitamin A dose in the last six months (DHS/MICS). GBD has no vitamin A supplementation coverage; that comes from UNICEF / DHS / MICS. Also relevant to chc.va_effect, which GiveWell scales by local deficiency."
       ],
-      "rows": 45,
-      "pulled": "2026-12-02"
+      "rows": 47,
+      "pulled": "2026-12-02",
+      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding.."
     },
     "vitamin_a_deficiency_paf_u5_deaths_2023.csv": {
       "tool": "get_risk_attributable_burden",
@@ -180,8 +188,9 @@
       "informs": [
         "chc.va_effect / chc.vas context: how much under-five mortality GBD attributes to vitamin A deficiency per country. Not an input the model reads directly."
       ],
-      "rows": 45,
-      "pulled": "2026-12-02"
+      "rows": 47,
+      "pulled": "2026-12-02",
+      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding.."
     },
     "u5_population_2023.csv": {
       "tool": "get_population",
@@ -199,8 +208,9 @@
       "informs": [
         "Denominator behind the GBD diarrhoea death rates; scale for converting rates to counts. The model's current deaths figures use UN WPP 2024 population instead."
       ],
-      "rows": 45,
-      "pulled": "2026-12-02"
+      "rows": 47,
+      "pulled": "2026-12-02",
+      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding.."
     }
   },
   "not_available": {

@@ -69,7 +69,7 @@ from collections import defaultdict
 import httpx
 
 from connect_labs.labs.indicators import boundaries
-from connect_labs.labs.indicators.africa import ISO_CODES, M49_SUBREGION, name_for
+from connect_labs.labs.indicators.africa import ISO_CODES, M49_SUBREGION, M49_SUBREGION_BEYOND_AFRICA, name_for
 from connect_labs.labs.indicators.models import License, Source
 from connect_labs.labs.indicators.sources.base import Row
 
@@ -203,7 +203,7 @@ def load(iso_codes: list[str] | None = None, payload: dict | None = None) -> lis
             national += 1
             continue
 
-        region = M49_SUBREGION.get(iso)
+        region = M49_SUBREGION.get(iso) or M49_SUBREGION_BEYOND_AFRICA.get(iso)
         reg = _latest(by_area.get(region or "", []))
         if reg is None or (value := _float(reg["_value"])) is None:
             missing.append(iso)

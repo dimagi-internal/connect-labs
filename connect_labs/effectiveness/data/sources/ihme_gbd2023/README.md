@@ -19,4 +19,6 @@ Citation: Institute for Health Metrics and Evaluation (IHME). Global Burden of D
   GBD publishes a 95% uncertainty interval it is kept as `<col>_lower` / `<col>_upper`.
 - Combined sexes (`both`) is GBD's own both-sexes estimate, not an average of male and female.
 - The 45 sub-Saharan countries the CEA specs cover (spec `places`), by GBD name.
+- Plus India and Pakistan (added 2026-12-02, Community Health RFI 2026 priority countries), in every file
+  except `mbw/non_exclusive_breastfeeding_exposure_2023.csv`, which GBD does not estimate for them.
 - Numbers are copied from the tool's CSV output (unrounded there) to 3-4 significant decimals.

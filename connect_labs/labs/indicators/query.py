@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from connect_labs.labs.indicators import availability
 from connect_labs.labs.indicators import boundaries as boundary_set
 from connect_labs.labs.indicators import measures, methods
-from connect_labs.labs.indicators.africa import ISO_CODES
+from connect_labs.labs.indicators.africa import ISO_CODES, SCOPE
 from connect_labs.labs.indicators.resolve import Selection, select_above
 
 DEFAULT_THRESHOLD = 80.0
@@ -70,10 +70,14 @@ def iso_codes_param(request) -> list[str]:
     proposal. Unknown codes are dropped rather than passed through: a
     misspelled ISO would otherwise silently return an empty selection, which
     reads as "nowhere qualifies" rather than "that is not a country".
+
+    A named country is kept when Labs answers for it (``africa.SCOPE``: Africa
+    plus the countries beyond it, India and Pakistan); a blank one still means
+    Africa only, so "all of Africa" never quietly includes India.
     """
     raw = request.GET.get("iso", "")
     wanted = [c.strip().upper() for c in raw.replace(" ", ",").split(",") if c.strip()]
-    kept = [c for c in wanted if c in ISO_CODES]
+    kept = [c for c in wanted if c in SCOPE]
     return kept or list(ISO_CODES)
 
 

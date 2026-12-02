@@ -239,6 +239,26 @@ national_igme 54/55 · subnational_igme 25/55 · subnational_relevelled 41/55
 21/21 targetable indicators have data
 ```
 
+### Countries beyond Africa (India, Pakistan)
+
+`africa.BEYOND_AFRICA` countries are never in a default run; load them by name,
+in this order. `indicators_bootstrap --iso IND,PAK` would run `births` before the
+raster population stages, and their states are too large for WorldPop's hosted
+service, so births would come out empty on the first pass.
+
+```bash
+make manage CMD="load_africa_boundaries --iso IND,PAK"
+make manage CMD="link_admin_parents --iso IND,PAK"
+for s in mortality calibrate fertility; do make manage CMD="load_indicators --iso IND,PAK --stage $s"; done
+make manage CMD="load_indicators --iso IND,PAK --stage population --source hapi"
+make manage CMD="load_indicators --iso IND,PAK --stage population_raster --levels 1"
+make manage CMD="load_indicators --iso IND,PAK --stage population_agesex --levels 1"
+for s in births lbw child_health national_survey unicef; do make manage CMD="load_indicators --iso IND,PAK --stage $s"; done
+```
+
+India: 36 states and union territories; Pakistan: 7 units. Pakistan has no
+national UNICEF-WHO low-birthweight estimate and carries Southern Asia's.
+
 ## Run it
 
 ```bash

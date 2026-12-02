@@ -55,7 +55,11 @@ from django.db.models.expressions import RawSQL
 
 from connect_labs.labs.admin_boundaries.models import AdminBoundary
 from connect_labs.labs.indicators import boundaries as boundary_set
-from connect_labs.labs.indicators.africa import ISO_CODES
+
+# Every country Labs answers for, India and Pakistan included: a snapshot is a mirror of what is loaded, and one
+# that left them out would let a restore-from-snapshot rebuild quietly lose them. Pruning is per (indicator,
+# country), so an older Africa-only snapshot still cannot touch them.
+from connect_labs.labs.indicators.africa import SCOPE_CODES
 from connect_labs.labs.indicators.models import NON_COMMERCIAL, IndicatorValue
 
 #: Bump when a column changes so an old snapshot fails loudly rather than
@@ -113,7 +117,7 @@ def _boundary_rows(iso_codes: list[str] | None):
     """Attribute rows plus the concatenated geometry they index into."""
     # owned() already restricts to this app's source *and* its levels; naming the
     # levels a second time here is how the two copies drift apart.
-    qs = boundary_set.owned().filter(iso_code__in=iso_codes or ISO_CODES)
+    qs = boundary_set.owned().filter(iso_code__in=iso_codes or SCOPE_CODES)
     # Quantize in the database rather than in Python: PostGIS zeroes the low
     # mantissa bits in place, and GEOS has no equivalent that keeps the WKB
     # byte-identical to what a re-import will produce.
@@ -174,7 +178,7 @@ def _boundary_rows(iso_codes: list[str] | None):
 
 
 def _value_rows(iso_codes: list[str] | None):
-    qs = IndicatorValue.objects.filter(iso_code__in=iso_codes or ISO_CODES)
+    qs = IndicatorValue.objects.filter(iso_code__in=iso_codes or SCOPE_CODES)
     for v in qs.select_related("boundary").iterator(chunk_size=2000):
         yield {
             "boundary_source": v.boundary.source,
@@ -206,7 +210,7 @@ def export(iso_codes: list[str] | None = None, include_geometry: bool = True) ->
 
     licenses = sorted(
         set(
-            IndicatorValue.objects.filter(iso_code__in=iso_codes or ISO_CODES)
+            IndicatorValue.objects.filter(iso_code__in=iso_codes or SCOPE_CODES)
             .values_list("license_code", flat=True)
             .distinct()
         )
@@ -215,11 +219,11 @@ def export(iso_codes: list[str] | None = None, include_geometry: bool = True) ->
     manifest = {
         "schema_version": SCHEMA_VERSION,
         "created_at": datetime.now(UTC).isoformat(),
-        "countries": sorted(iso_codes or ISO_CODES),
+        "countries": sorted(iso_codes or SCOPE_CODES),
         "counts": {
             "boundaries": len(boundary_rows),
-            "values": IndicatorValue.objects.filter(iso_code__in=iso_codes or ISO_CODES).count(),
-            "indicators": IndicatorValue.objects.filter(iso_code__in=iso_codes or ISO_CODES)
+            "values": IndicatorValue.objects.filter(iso_code__in=iso_codes or SCOPE_CODES).count(),
+            "indicators": IndicatorValue.objects.filter(iso_code__in=iso_codes or SCOPE_CODES)
             .values("indicator")
             .distinct()
             .count(),

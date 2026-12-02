@@ -37,7 +37,7 @@ from collections import defaultdict
 
 import httpx
 
-from connect_labs.labs.indicators.africa import ISO_CODES, name_for
+from connect_labs.labs.indicators.africa import SCOPE_CODES, name_for
 from connect_labs.labs.indicators.models import License, Source
 from connect_labs.labs.indicators.sources.base import BoundaryMatcher, Row
 
@@ -67,7 +67,7 @@ COUNTRY_ALIASES = {
 
 
 def _iso_index() -> dict[str, str]:
-    idx = {name_for(c).lower(): c for c in ISO_CODES}
+    idx = {name_for(c).lower(): c for c in SCOPE_CODES}
     idx.update(COUNTRY_ALIASES)
     return idx
 
