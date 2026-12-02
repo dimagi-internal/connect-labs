@@ -120,7 +120,7 @@ def sync_due(limit: int = RUN_LIMIT) -> dict:
                 result = sync_opportunity(source, opp)
                 report["synced"].append(result["opportunity_id"])
             except Exception as exc:  # noqa: BLE001 -- recorded on the row; the next opportunity still runs
-                logger.warning("[workers] sync of opp %s failed: %s", opp.opportunity_id, exc)
+                logger.warning("[workers] sync of opp %s failed: %s", opp.opportunity_id, exc, exc_info=True)
                 report["failed"][opp.opportunity_id] = str(exc)[:300]
     return report
 

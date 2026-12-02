@@ -530,12 +530,12 @@ def work_to_fields(record: dict, opportunity=None) -> dict | None:
         "payment_date": _parse_ts(record.get("payment_date")),
         "approved_count": int(record.get("saved_approved_count") or 0),
         "completed_count": int(record.get("saved_completed_count") or 0),
-        "usd_to_worker": _decimal_or_none(record.get("saved_payment_accrued_usd")),
-        "usd_to_org": _decimal_or_none(record.get("saved_org_payment_accrued_usd")),
+        "usd_to_worker": decimal_or_none(record.get("saved_payment_accrued_usd")),
+        "usd_to_org": decimal_or_none(record.get("saved_org_payment_accrued_usd")),
     }
 
 
-def _decimal_or_none(raw):
+def decimal_or_none(raw):
     if raw in (None, "", "None"):
         return None
     try:

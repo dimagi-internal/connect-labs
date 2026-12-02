@@ -67,7 +67,8 @@ def _task(**kw):
 
 
 def _payment(**kw):
-    row = {"username": ALICE, "created_at": "2026-10-05T10:00:00Z", "amount": 500, "payment_unit": 3}
+    # Connect serialises a Decimal as a string.
+    row = {"username": ALICE, "created_at": "2026-10-05T10:00:00Z", "amount": "500.00", "payment_unit": 3}
     row.update(kw)
     return row
 
@@ -139,12 +140,42 @@ def test_first_sync_builds_workers_memberships_history_and_state():
     assert opp.coverage["visits_thin"]["complete"] is False  # no visit cache in this test
 
 
+def test_payment_amounts_are_added_up_from_the_strings_connect_sends():
+    _opp()
+    _run(
+        _fake(
+            payments=[
+                _payment(),
+                _payment(created_at="2026-10-06T10:00:00Z", amount="250.50"),
+                _payment(created_at="2026-10-07T10:00:00Z", amount=None),
+            ]
+        )
+    )
+    payment = WorkerState.objects.get(membership__worker__username=ALICE).facets["payment"]
+    assert payment["paid_total"] == 750.5 and payment["payments"] == 3
+
+
 def test_a_second_identical_sync_writes_nothing():
     _opp()
     _run(_fake())
     before = WorkerEvent.objects.count()
     report = _run(_fake())
     assert report["events"] == 0 and WorkerEvent.objects.count() == before
+
+
+def test_only_snapshots_that_changed_are_rewritten():
+    _opp()
+    _run(_fake())
+    written = dict(WorkerSnapshot.objects.values_list("kind", "last_seen_at"))
+    _run(_fake(tasks_=[_task(due_date="2026-10-25")], payments=[]))
+    after = dict(WorkerSnapshot.objects.values_list("kind", "last_seen_at"))
+    assert after["completed_module"] == written["completed_module"]
+    assert after["assigned_tasks"] > written["assigned_tasks"]
+    assert WorkerSnapshot.objects.get(kind="assigned_tasks").data["due_date"] == "2026-10-25"
+
+    # A row that went and came back unchanged is live again.
+    _run(_fake())
+    assert WorkerSnapshot.objects.get(kind="payment").gone_at is None
 
 
 def test_changes_between_pulls_become_events():

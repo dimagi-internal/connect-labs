@@ -386,7 +386,12 @@ def _diff_kind(opp: OpportunitySync, kind: str, rows: list[dict], workers: dict,
                     last_seen_at=now,
                 )
             )
-        else:
+        elif (
+            prev.data_hash != digest
+            or prev.gone_at is not None
+            or prev.worker_id != (worker.pk if worker is not None else None)
+        ):
+            # An unchanged row is not rewritten: an opportunity holds thousands and most never change again.
             prev.worker, prev.data, prev.data_hash, prev.last_seen_at, prev.gone_at = worker, data, digest, now, None
             to_update.append(prev)
     WorkerSnapshot.objects.bulk_create(to_create, batch_size=1000, ignore_conflicts=True)
