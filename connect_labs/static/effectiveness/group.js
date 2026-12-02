@@ -110,6 +110,20 @@
       });
     });
 
+  // "What we know so far" shows its first lines; "Show all" opens the rest (and hides itself when nothing is cut).
+  var body = document.getElementById('g-summary-body');
+  var more = document.getElementById('g-summary-more');
+  if (body && more) {
+    if (body.scrollHeight <= body.clientHeight + 2) {
+      body.classList.add('open');
+      more.hidden = true;
+    }
+    more.addEventListener('click', function () {
+      var open = body.classList.toggle('open');
+      more.textContent = open ? 'Show less' : 'Show all';
+    });
+  }
+
   // "Compare against": choosing a scenario reloads the page with it as the reference.
   var pick = document.getElementById('ref-pick');
   if (pick)

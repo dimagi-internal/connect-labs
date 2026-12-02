@@ -12,18 +12,28 @@
     return v == null ? '–' : Math.round(v).toLocaleString('en-US');
   }
 
-  // The four tiles' words, without the DOM: [big figure, caption] each.
-  function tileTexts(d) {
+  // The FLW tile's caption, for the scenario's own programmes: only a campaign works in rounds, so only a scenario with
+  // the Child Health Campaign in it speaks of them.
+  function flwCaption(d, models) {
+    var rounds = !models || models.indexOf('chc') >= 0;
+    if (rounds && d.flws_all != null && d.flws_all !== d.flws)
+      return (
+        'FLWs working at once (Child Health Campaign: in a round' +
+        (models && models.length > 1 ? '; the other programmes all year' : '') +
+        ') · ' +
+        count(d.flws_all) +
+        ' across all rounds · ' +
+        count(d.flw_months) +
+        ' FLW-months a year'
+      );
+    return 'FLWs needed · ' + count(d.flw_months) + ' FLW-months a year';
+  }
+
+  // The four tiles' words, without the DOM: [big figure, caption] each. `models` are the scenario's programmes.
+  function tileTexts(d, models) {
     if (!d || !d.places) return [];
     return [
-      [
-        count(d.flws),
-        'FLWs (CHC: working in a round) · ' +
-          count(d.flws_all) +
-          ' across all rounds · ' +
-          count(d.flw_months) +
-          ' FLW-months a year',
-      ],
+      [count(d.flws), flwCaption(d, models)],
       [count(d.llos), 'LLOs needed, rounded up place by place'],
       [
         U.num(d.people_10y),
@@ -46,7 +56,10 @@
 
   function tiles(r) {
     var h = U.h;
-    return tileTexts((r.overall || {}).delivery).map(function (t) {
+    var models = (r.models || []).map(function (m) {
+      return m.model;
+    });
+    return tileTexts((r.overall || {}).delivery, models).map(function (t) {
       return h('div', { class: 'tile dl' }, [
         h('div', { class: 'big', text: t[0] }),
         h('div', { class: 'cap', text: t[1] }),

@@ -13,10 +13,11 @@ import json
 
 from django.http import JsonResponse
 from django.shortcuts import render
+from django.utils.dateparse import parse_datetime
 from django.utils.decorators import method_decorator
 from django.views import View
 
-from connect_labs.effectiveness import saved, scenario_groups
+from connect_labs.effectiveness import compare, saved, scenario_groups
 from connect_labs.effectiveness.views import scenario_page
 from connect_labs.effectiveness.views.scenario_page import ScenarioPageGate
 from connect_labs.labs.chrome import NOT_USED, page_chrome
@@ -39,6 +40,15 @@ def _body(request) -> dict:
 
 
 # ------------------------------------------------------------------------------------------------- laying it out
+
+
+def when(iso: str | None):
+    """A stored ISO time as a datetime for the template's ``date`` filter (None stays None)."""
+    return parse_datetime(iso) if iso else None
+
+
+#: What a card says in place of a comparison when its programme is not the reference's.
+NOT_COMPARED = "Different programme from the reference, so not compared"
 
 
 def show(unit: str, v) -> str:
@@ -67,7 +77,7 @@ def table(data: dict) -> dict:
         cells = []
         for s in scenarios:
             v = (s.get("headline") or {}).get(r["key"])
-            d = s["delta"].get(r["key"])
+            d = s["delta"].get(r["key"]) if s.get("comparable", True) else None
             drift = (s.get("drift") or {}).get(r["key"])
             cells.append(
                 {
@@ -172,6 +182,7 @@ def charts(data: dict) -> list[dict]:
                     "id": s["id"],
                     "name": s["name"],
                     "short": short[s["id"]],
+                    "programmes": s.get("programmes"),
                     "text": show(unit, v),
                     "width": 0 if v is None else v / top * 100,
                     "lo": None if lo is None else lo / top * 100,
@@ -188,7 +199,8 @@ def charts(data: dict) -> list[dict]:
 
 
 def landing(group: dict) -> dict:
-    """A group as its landing card: what it is, and each scenario with what it gave (from what is stored)."""
+    """A group as its landing card: what it is, who made it and when, the programmes in it, and each scenario with
+    what it gave (from what is stored)."""
     rows = []
     for s in group["scenarios"]:
         h = s.get("headline") or {}
@@ -201,26 +213,41 @@ def landing(group: dict) -> dict:
                 "open_path": s["open_path"],
                 "deaths": show("count", h.get("deaths")) if h else None,
                 "multiple": show("multiple", h.get("multiple")) if h else None,
+                "programmes": " + ".join(compare.programme(m) for m in s.get("models") or []),
             }
         )
     best = max((s["headline"]["deaths"] for s in group["scenarios"] if s.get("headline")), default=None)
     worst = min((s["headline"]["deaths"] for s in group["scenarios"] if s.get("headline")), default=None)
     return {
         **group,
+        "created": when(group.get("created_at")),
+        "updated": when(group.get("updated_at")),
         "rows": rows,
         "span": None if best is None else f"{show('count', worst)} to {show('count', best)} deaths averted a year",
     }
 
 
 def cards(data: dict) -> list[dict]:
-    """One card a scenario: its name, the one thing it changes, and its headline."""
+    """One card a scenario: what it is (programme, countries, grain), who made it and when, what it changes, and
+    its headline. A scenario of another programme than the reference's is shown, but not compared with it."""
     out = []
     for s in data["scenarios"]:
         h = s.get("headline") or {}
+        comparable = s.get("comparable", True)
         out.append(
             {
                 "id": s["id"],
                 "name": s["name"],
+                "programmes": s.get("programmes"),
+                "countries": h.get("countries"),
+                "places": h.get("places"),
+                "grain": s.get("grain"),
+                "owner": s.get("owner"),
+                "created": when(s.get("created_at")),
+                "updated": when(s.get("updated_at")),
+                "baselined": when(s.get("baselined_at")),
+                "comparable": comparable,
+                "not_compared": None if comparable else NOT_COMPARED,
                 "open_path": s["open_path"],
                 "why": first_sentence(s.get("note")),
                 "note": s.get("note", ""),
@@ -237,7 +264,7 @@ def cards(data: dict) -> list[dict]:
                 "cost": show("usd", h.get("cost")),
                 "per_death": show("usd", h.get("cost_per_death")),
                 "best": [r["label"] for r in data["attributes"] if r["key"] in s["best"] and r.get("headline")],
-                "delta": s["delta"].get("deaths"),
+                "delta": s["delta"].get("deaths") if comparable else None,
                 "moved": bool(s.get("drift")),
                 "error": s.get("error"),
                 "models_changed": s.get("models_changed"),
@@ -277,6 +304,12 @@ class GroupView(ScenarioPageGate, View):
                 "cards": cards(data),
                 "charts": charts(data),
                 "sections": sections(data["group"]["summary"]),
+                "group_dates": {
+                    "created": when(data["group"].get("created_at")),
+                    "updated": when(data["group"].get("updated_at")),
+                    "baselined": when(data["group"].get("last_baselined")),
+                },
+                "model_version": data["model_version"],
                 "live": live,
                 "page_facts": {
                     **scenario_page.api_data(request),

@@ -63,6 +63,7 @@ def as_dict(group: ScenarioGroup, viewer, *, with_scenarios: bool = True, headli
         "mine": signed_in(viewer) and group.owner_id == viewer.pk,
         "owner": getattr(group.owner, "name", "") or group.owner.get_username(),
         "path": reverse("cea:group", args=[group.pk]),
+        "created_at": group.created_at.isoformat(),
         "updated_at": group.updated_at.isoformat(),
     }
     if with_scenarios:
@@ -74,6 +75,10 @@ def as_dict(group: ScenarioGroup, viewer, *, with_scenarios: bool = True, headli
                 "position": s.position,
                 "derived_from": s.derived_from_id,
                 "open_path": f"{reverse('cea:workspace')}?scenario={s.pk}",
+                "models": _models_of(s),
+                "created_at": s.created_at.isoformat(),
+                "updated_at": s.updated_at.isoformat(),
+                "baselined_at": (s.snapshot or {}).get("at"),
                 # what it gave (today's if cached, else its baseline's): nothing is computed to list a group
                 **({"headline": peek(s)[0]} if headlines else {}),
             }
@@ -82,12 +87,26 @@ def as_dict(group: ScenarioGroup, viewer, *, with_scenarios: bool = True, headli
     return out
 
 
+def _models_of(record: SavedScenario) -> list[str]:
+    """The programmes a saved scenario runs, read from its link without running it."""
+    try:
+        return list(saved.scenario_of(record).models)
+    except explore.ExploreError:
+        return []
+
+
 def listing(user, *, headlines: bool = False) -> list[dict]:
-    """The groups the viewer owns, then the ones others have shared, each with a count and its scenario names (and,
-    with ``headlines``, what each gave, without computing anything)."""
+    """The groups the viewer may see, the most recently changed first, each with a count, its scenario names and
+    their programmes (and, with ``headlines``, what each gave, without computing anything)."""
     rows = list(_visible(user).select_related("owner"))
-    ordered = sorted(rows, key=lambda g: (not (signed_in(user) and g.owner_id == user.pk), g.name))
-    return [as_dict(g, user, headlines=headlines) for g in ordered]
+    ordered = sorted(rows, key=lambda g: g.updated_at, reverse=True)
+    out = []
+    for g in ordered:
+        d = as_dict(g, user, headlines=headlines)
+        d["models"] = list(dict.fromkeys(m for sc in d["scenarios"] for m in sc["models"]))
+        d["programmes"] = [compare.programme(m) for m in d["models"]]
+        out.append(d)
+    return out
 
 
 def save(
@@ -232,6 +251,9 @@ def compare_group(
             "open_path": f"{reverse('cea:workspace')}?scenario={record.pk}",
             "snapshot": record.snapshot.get("headline") if record.snapshot else None,
             "baselined_at": (record.snapshot or {}).get("at"),
+            "owner": saved._owner_label(record),
+            "created_at": record.created_at.isoformat(),
+            "updated_at": record.updated_at.isoformat(),
             "models_changed": [],
         }
         try:
@@ -251,8 +273,9 @@ def compare_group(
             record.save(update_fields=["snapshot", "updated_at"])
             item["snapshot"], item["baselined_at"] = item["headline"], record.snapshot["at"]
         items.append(item)
+    baselines = [i["baselined_at"] for i in items if i.get("baselined_at")]
     return {
-        "group": as_dict(group, user, with_scenarios=False),
+        "group": {**as_dict(group, user, with_scenarios=False), "last_baselined": max(baselines, default=None)},
         "model_version": engine.describe(),
         **compare.compare(items, reference),
     }

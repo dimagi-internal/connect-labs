@@ -108,3 +108,23 @@ describe('byPlace', () => {
     expect(b.best).toBeNull();
   });
 });
+
+describe('coverageCaption', () => {
+  it('counts the countries asked for when some were named, not 55 African ones', () => {
+    const r = {
+      link: { iso: 'NER,IND,PAK' },
+      selection: { countries: 3, africa_total: 55 },
+    };
+    expect(MV.coverageCaption(r)).toBe(
+      'of the 3 countries asked for have data',
+    );
+  });
+  it('speaks of Africa only when no country was named', () => {
+    expect(
+      MV.coverageCaption({
+        link: {},
+        selection: { countries: 40, africa_total: 55 },
+      }),
+    ).toBe('of 55 African countries have data');
+  });
+});

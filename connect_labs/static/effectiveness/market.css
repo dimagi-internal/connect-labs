@@ -599,3 +599,70 @@
 .stances .small {
   font-size: 12px;
 }
+
+/* The by-place table's note under it (what a "*" means). */
+.mk table caption.foot {
+  caption-side: bottom;
+  text-align: left;
+  font-size: 12px;
+  color: var(--muted);
+  padding: 6px 0 0;
+}
+
+/* What a scenario is: programme, countries, places, baseline, models (provenance.js). */
+.mk .scn-facts dl.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 12px;
+  margin: 0;
+  font-size: 13px;
+}
+.mk .scn-facts dl.facts dt {
+  color: var(--muted);
+}
+.mk .scn-facts dl.facts dd {
+  margin: 0;
+}
+.mk .scn-head .made {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 0 0 4px;
+}
+
+/* Where these numbers come from (provenance.js). */
+.mk details.prov > summary {
+  cursor: pointer;
+  font-size: 14px;
+}
+.mk details.prov .prov-line {
+  font-size: 13px;
+}
+.mk details.prov h3 {
+  font-size: 14px;
+  margin: 14px 0 4px;
+}
+.mk details.prov h4 {
+  font-size: 13px;
+  margin: 10px 0 4px;
+}
+.mk details.prov p,
+.mk details.prov li {
+  font-size: 13px;
+}
+.mk details.prov ul {
+  list-style: disc;
+  padding-left: 20px;
+  margin: 4px 0;
+}
+.mk table.prov-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 12px;
+}
+.mk table.prov-table th,
+.mk table.prov-table td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: top;
+}

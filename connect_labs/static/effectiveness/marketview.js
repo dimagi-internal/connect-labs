@@ -41,6 +41,23 @@
         : '')
     );
   }
+  // How many of the countries asked for have data. Countries beyond Africa can be named, so "of 55 African
+  // countries" is said only when no country was named and the scope is Africa's.
+  function coverageCaption(r) {
+    var asked = String((r.link || {}).iso || '')
+      .split(',')
+      .filter(Boolean);
+    if (asked.length)
+      return (
+        'of the ' +
+        asked.length +
+        (asked.length === 1 ? ' country' : ' countries') +
+        ' asked for ' +
+        (r.selection.countries === 1 ? 'has' : 'have') +
+        ' data'
+      );
+    return 'of ' + r.selection.africa_total + ' African countries have data';
+  }
   function placeLabel(x) {
     return x.name === x.country ? x.name : x.name + ', ' + x.country;
   }
@@ -176,9 +193,7 @@
                     r.selection.countries +
                     (r.selection.countries === 1 ? ' country' : ' countries')
                   : r.selection.everywhere
-                    ? 'of ' +
-                      r.selection.africa_total +
-                      ' African countries have data'
+                    ? coverageCaption(r)
                     : 'countries with ' +
                       r.selection.regions +
                       ' regions above ' +
@@ -824,6 +839,12 @@
         return v[0] - u[0] || v[1] - u[1];
       });
       var shown = showAll ? rows : rows.slice(0, 12);
+      // A baseline risk with a "*" is the model's one figure, not this place's: the table says so under it.
+      var starred =
+        anyRisk &&
+        shown.some(function (o) {
+          return o.x.risk != null && o.x.risk_basis !== 'place';
+        });
       els.more.hidden = rows.length <= 12;
       els.more.textContent = showAll
         ? 'Show fewer'
@@ -832,7 +853,7 @@
       var many = r.models.length > 1;
       var head = (many ? ['Place', 'Programme'] : ['Place']).concat(
         hasPlan ? ['Planned'] : [],
-        ['People', 'A year, each', 'Market', 'Deaths a year'],
+        ['People', 'A year, each', 'Market', 'Deaths averted a year'],
         anyRisk ? ['Baseline risk'] : [],
         capCols.map(function (c) {
           return c.column;
@@ -960,6 +981,13 @@
             return tr;
           }),
         ),
+        starred
+          ? h('caption', {
+              class: 'foot',
+              'data-testid': 'risk-star-note',
+              text: "* Baseline risk: the model's own figure, the same in every place (risk by place is off, or the place has no figure of its own). Deaths averted a year are the deaths the programme prevents, not all deaths.",
+            })
+          : null,
       ]);
     }
 
@@ -1002,5 +1030,6 @@
     pct: pct,
     placeLabel: placeLabel,
     riskTitle: riskTitle,
+    coverageCaption: coverageCaption,
   };
 })();

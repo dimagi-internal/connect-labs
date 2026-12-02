@@ -14,6 +14,7 @@
   <h1>Workspace <span class="muted">(preview)</span></h1>
   <p class="lede">One scenario: the places, the programmes and what you assume about them. The map and the numbers follow it.</p>
   {% include "effectiveness/scenario_header.html" with loaded=data.loaded %}
+  <div class="card scn-facts" id="scn-facts" data-testid="scenario-facts-card"></div>
   <div id="notice" class="err" hidden></div>
   <div id="error" class="err" hidden></div>
 
@@ -37,6 +38,7 @@
         <div class="scroll"><table id="rows"></table></div>
         <p style="margin:8px 0 0"><button type="button" class="btn" id="more" hidden>Show all places</button></p>
       </div>
+      <details class="card prov" id="provenance" data-testid="provenance"><summary><b>Where these numbers come from</b></summary></details>
     </div>
 
     <div class="controls">
@@ -58,6 +60,7 @@
 <script src="{% static 'effectiveness/delivery.js' %}"></script>
 <script src="{% static 'effectiveness/marketview.js' %}"></script>
 <script src="{% static 'effectiveness/stances.js' %}"></script>
+<script src="{% static 'effectiveness/provenance.js' %}"></script>
 <script src="{% static 'effectiveness/areamap.js' %}"></script>
 <script src="{% static 'effectiveness/workspace.js' %}"></script>
 

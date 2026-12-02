@@ -43,6 +43,10 @@
     function (r) {
       say('');
       view.draw(r);
+      if (window.EffProvenance) {
+        window.EffProvenance.drawFacts($('scn-facts'), r, D);
+        window.EffProvenance.drawPanel($('provenance'), r, D);
+      }
       stances.draw(r.stances);
       window.EffStances.drawSpread($('spread'), r);
     },

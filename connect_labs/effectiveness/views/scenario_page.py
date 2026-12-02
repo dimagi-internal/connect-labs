@@ -81,6 +81,36 @@ def api_data(request) -> dict:
     }
 
 
+def counts_sources() -> dict:
+    """Where the counts of people a scenario sizes come from, in words, for the "Where these numbers come from" panel.
+    The years are the source modules' own, so the words follow a re-load."""
+    from connect_labs.labs.indicators import measures
+    from connect_labs.labs.indicators.sources import worldpop_agesex, worldpop_raster
+
+    years = sorted({worldpop_raster.YEAR, worldpop_agesex.YEAR})
+    span = f"{years[0]}–{str(years[-1])[2:]}" if len(years) > 1 else str(years[0])
+    return {
+        "short": f"WorldPop {span}",
+        "people": (
+            f"People: WorldPop's {worldpop_raster.YEAR} total population and its {worldpop_agesex.YEAR} age bands "
+            "(1 km grids, adjusted to the UN's national totals), added up inside each place's boundaries."
+        ),
+        "births": (
+            "Births: worked out from WorldPop's under-1 population and the infant mortality rate "
+            "(births = under-1 ÷ (1 − IMR/1,000)), and checked against the UN World Population Prospects' births for "
+            "the country."
+        ),
+        "lbw": (
+            "Low-birthweight births: births × the country's UNICEF-WHO low-birthweight rate. Where a country "
+            "publishes none, its UN subregion's rate stands in, and the place is marked as using a regional rate."
+        ),
+        "by_model": {
+            k: {"measure": u.measure, "label": measures.get(u.measure).label, "noun": u.noun}
+            for k, u in market.UNITS.items()
+        },
+    }
+
+
 def page_data(request, scenario: Scenario, loaded: dict | None = None, error: str | None = None) -> dict:
     """The JSON a scenario page embeds: the starting state and everything its controls need to draw themselves."""
     meta = explore.models()
@@ -124,4 +154,5 @@ def page_data(request, scenario: Scenario, loaded: dict | None = None, error: st
         # Which model version the numbers are read at; scenario.js sends it with every call (blank: live).
         "model_version": engine.describe(),
         "model_versions": engine.versions(),
+        "counts": counts_sources(),
     }

@@ -16,7 +16,20 @@
   .grp .tag { font-size: 11px; color: var(--acc); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
   .grp .acts { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin-top: auto; padding-top: 6px; }
   .grp .btn.ghost { color: var(--muted); }
-  .grp .acts.manage { margin-top: 0; border-top: 1px dashed var(--line, #e5e7eb); padding-top: 6px; }
+  .grp details.arrange { margin-top: 2px; border-top: 1px dashed var(--line, #e5e7eb); padding-top: 4px; font-size: 12px; }
+  .grp details.arrange > summary { cursor: pointer; color: var(--muted); font-size: 12px; list-style: none; }
+  .grp details.arrange > summary::before { content: '⋯ '; }
+  .grp details.arrange .acts { margin-top: 4px; padding-top: 0; }
+  .grp .prov { font-size: 12px; color: var(--muted); margin: 0; }
+  .grp .what { font-size: 12px; color: var(--ink); margin: 0; }
+  .grp .what b { color: var(--acc); }
+  .grp .nc { font-size: 12px; color: var(--muted); font-style: italic; margin: 0; }
+  .grp .summary-top .shead { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .grp .summary-top .clamp { max-height: 7.5em; overflow: hidden; position: relative; }
+  .grp .summary-top .clamp::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2em; background: linear-gradient(rgba(255,255,255,0), #fff); }
+  .grp .summary-top .clamp.open { max-height: none; }
+  .grp .summary-top .clamp.open::after { display: none; }
+  .grp .summary-top h3 { font-size: 14px; margin: 8px 0 0; }
   .grp .refpick { display: inline-flex; align-items: center; gap: 6px; }
   .grp .refpick select { width: auto; max-width: 28em; padding: 4px 8px; }
   .grp .why { font-size: 13px; color: var(--muted); margin: 0; }
@@ -70,42 +83,77 @@
   {% else %}
   <p class="sub" style="margin:0"><a href="{% url 'cea:groups' %}">Scenario groups</a></p>
   <h1>{{ group.name }}</h1>
+  <p class="prov" data-testid="group-provenance">Made by {{ group.owner }} · created {{ group_dates.created|date:"j M Y" }} · last changed {{ group_dates.updated|date:"j M Y" }} · {% if group_dates.baselined %}figures last saved {{ group_dates.baselined|date:"j M Y" }}{% else %}no figures saved yet{% endif %} · {{ model_version.label }}{% if model_version.commit %} (connect-cea-models @ {{ model_version.commit|slice:":7" }}){% endif %}</p>
   {% if group.question %}<p class="q">{{ group.question }}</p>{% endif %}
 
+  <div class="card acc summary-top" data-testid="group-summary">
+    <div class="shead"><h2 style="margin:0">What we know so far</h2>{% if group_dates.updated %}<span class="prov">updated {{ group_dates.updated|date:"j M Y" }}</span>{% endif %}</div>
+    {% if sections %}
+    <div class="clamp" id="g-summary-body">
+      {% for sec in sections %}
+      <h3>{{ sec.title }}</h3>
+      {% for b in sec.blocks %}
+        {% if b.kind == "ul" %}<ul>{% for i in b.items %}<li>{{ i }}</li>{% endfor %}</ul>
+        {% elif b.kind == "ol" %}<ol>{% for i in b.items %}<li>{{ i }}</li>{% endfor %}</ol>
+        {% else %}{% for i in b.items %}<p>{{ i }}</p>{% endfor %}{% endif %}
+      {% endfor %}
+      {% endfor %}
+    </div>
+    <p style="margin:4px 0 0"><button type="button" class="btn small ghost" id="g-summary-more" data-testid="group-summary-more">Show all</button></p>
+    {% else %}
+    <p class="muted" style="margin:0">No summary yet. Write what the scenarios showed, what was decided and what is open, so whoever picks this up can start here.</p>
+    {% endif %}
+    {% if group.mine %}
+    <details style="margin-top:6px"><summary class="muted">Edit the question and summary</summary>
+      <p><label>Question<br><textarea id="g-question" rows="2" style="width:100%">{{ group.question }}</textarea></label></p>
+      <p><label>Summary (a line starting <code>## </code> opens a section; <code>- </code> makes a list)<br><textarea id="g-summary" rows="12" style="width:100%">{{ group.summary }}</textarea></label></p>
+      <p><button type="button" class="btn" id="g-save">Save</button>
+        <button type="button" class="btn danger" id="g-delete" title="Delete the group; its scenarios are kept">Delete this group</button>
+        <span class="muted" id="g-state"></span></p>
+    </details>
+    {% endif %}
+  </div>
+
   <div class="status" id="status">
-    {% if live %}<span>Today's numbers, from the data and models as they are now.</span>
-    {% else %}<span>{% if baselined %}Numbers as they were when last baselined{% else %}Numbers as of today{% endif %}.</span>
-      <a class="btn" id="check-today" href="?{% if data.reference %}ref={{ data.reference }}&{% endif %}live=1">Check against today's data</a><span>(takes about 30 seconds)</span>{% endif %}
+    {% if live %}<span data-testid="group-figures-when">Figures are worked out now, from today's models ({{ model_version.label|lower }}{% if model_version.commit %}, connect-cea-models @ {{ model_version.commit|slice:":7" }}{% endif %}) and data. Each scenario's saved figures are kept, so its card can say what moved.</span>
+    {% else %}<span data-testid="group-figures-when">Each card says where its figures come from: worked out from today's models and data, or{% if baselined %} the figures saved on the date it gives{% else %} today's{% endif %}.</span>
+      <a class="btn" id="check-today" href="?{% if data.reference %}ref={{ data.reference }}&{% endif %}live=1" title="Work every scenario out again from today's models and data">Work out today's figures</a><span>(about 30 seconds)</span>{% endif %}
     <label class="refpick">Compare against
       <select id="ref-pick" data-live="{% if live %}1{% endif %}">{% for c in cards %}<option value="{{ c.id }}"{% if c.reference %} selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></label>
     {% for d in request.cea_model_versions|slice:"1:" %}<a class="btn" data-testid="group-draft-compare" href="{% url 'cea:versions' %}?draft={{ d|urlencode }}&group={{ group.id }}">How draft {{ d }} moves these</a>{% endfor %}
-    {% if group.mine and request.cea_model_version.live %}<button type="button" class="btn" id="g-baseline" title="Make these numbers the ones later runs are compared with">Re-baseline</button><span id="b-state"></span>{% endif %}
+    {% if group.mine and request.cea_model_version.live %}<button type="button" class="btn" id="g-baseline" title="Replace each scenario's saved figures with today's: later changes are measured from these">Save today's figures</button><span id="b-state"></span>{% endif %}
   </div>
 
   <div class="cards" data-testid="group-cards">
     {% for c in cards %}
     <div class="sc{% if c.reference %} ref{% endif %}" data-scenario="{{ c.id }}">
+      <p class="what" data-testid="card-what"><b>{{ c.programmes|default:"Programme unknown" }}</b>{% if c.countries %} · {{ c.countries }} countr{{ c.countries|pluralize:"y,ies" }}{% endif %}{% if c.grain == "territory" %}{% if c.places %}, {{ c.places }} territories{% else %} · by territory{% endif %}{% else %} · whole countries{% endif %}</p>
       <h3>{{ c.name }}</h3>
+      <p class="prov" data-testid="card-made">Made by {{ c.owner }} · created {{ c.created|date:"j M Y" }} · changed {{ c.updated|date:"j M Y" }}</p>
+      <p class="prov" data-testid="card-figures">{% if c.source == "today" %}Figures: worked out from today's models and data{% if c.baselined %} (saved figures from {{ c.baselined|date:"j M Y" }} kept){% endif %}{% elif c.baselined %}Figures: saved {{ c.baselined|date:"j M Y" }}, not worked out again since{% else %}Figures: none yet{% endif %}</p>
       {% if c.why %}<p class="why">{{ c.why }}</p>{% endif %}
-      {% if c.changes %}<ul class="chg" title="What it changes from {{ c.changes_from }}">{% for x in c.changes %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+      {% if c.not_compared %}<p class="nc" data-testid="card-not-compared">{{ c.not_compared }}</p>
+      {% elif c.changes %}<ul class="chg" title="What it changes from {{ c.changes_from }}">{% for x in c.changes %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
       {% if c.error %}<p class="lo" style="margin:0">Cannot run: {{ c.error }}</p>{% endif %}
       <div class="big">{{ c.deaths }}<small>deaths averted a year{% if c.range %} · {{ c.range }}{% endif %}</small></div>
       <div class="stats"><span><b>{{ c.multiple }}</b>benchmark</span><span><b>{{ c.cost }}</b>a year</span><span><b>{{ c.per_death }}</b>per death</span></div>
       {% if c.delta is not None %}<span class="delta">{{ c.delta|floatformat:1 }}% deaths vs the reference</span>{% endif %}
       {% if c.best %}<span class="badge">Best: {{ c.best|join:", " }}</span>{% endif %}
-      {% if c.moved %}<span class="moved">Has moved since it was baselined</span>{% endif %}
-      {% if c.models_changed %}<span class="moved">Models changed since it was saved</span>{% endif %}
+      {% if c.moved %}<span class="moved">Moved since its saved figures{% if c.baselined %} of {{ c.baselined|date:"j M Y" }}{% endif %}</span>{% endif %}
+      {% if c.models_changed %}<span class="moved">The models have changed since it was saved ({{ c.models_changed|join:", " }})</span>{% endif %}
       <div class="acts">
         <a class="btn small" href="{{ c.open_path }}" title="Open this scenario in the Workspace to see its map and change it">Open in Workspace &rarr;</a>
         {% if c.reference %}<span class="tag">The reference</span>{% else %}<a class="btn small ghost" href="?ref={{ c.id }}{% if live %}&live=1{% endif %}" title="Show every other scenario as a change from this one">Compare against this</a>{% endif %}
       </div>
       {% if group.mine %}
-      <div class="acts manage" data-testid="card-manage">
-        <button type="button" class="btn small ghost" data-act="earlier" data-id="{{ c.id }}"{% if forloop.first %} disabled{% endif %}>&larr; Earlier</button>
-        <button type="button" class="btn small ghost" data-act="later" data-id="{{ c.id }}"{% if forloop.last %} disabled{% endif %}>Later &rarr;</button>
+      <details class="arrange"><summary>Arrange</summary>
+      <div class="acts" data-testid="card-manage">
+        <button type="button" class="btn small ghost" data-act="earlier" data-id="{{ c.id }}"{% if forloop.first %} disabled{% endif %} title="Move this card one place to the left (the order only; nothing about the scenario changes)">&larr; Move left</button>
+        <button type="button" class="btn small ghost" data-act="later" data-id="{{ c.id }}"{% if forloop.last %} disabled{% endif %} title="Move this card one place to the right (the order only; nothing about the scenario changes)">Move right &rarr;</button>
         <button type="button" class="btn small ghost" data-act="out" data-id="{{ c.id }}" data-name="{{ c.name }}" title="Keep the scenario, but take it out of this group">Remove from group</button>
-        <button type="button" class="btn small danger" data-act="delete" data-id="{{ c.id }}" data-name="{{ c.name }}" title="Delete the scenario for good">Delete</button>
+        <button type="button" class="btn small danger" data-act="delete" data-id="{{ c.id }}" data-name="{{ c.name }}" title="Delete the scenario for good (you are asked to confirm)">Delete…</button>
       </div>
+      </details>
       {% endif %}
     </div>
     {% endfor %}
@@ -118,7 +166,7 @@
         <h3>{{ ch.title }}</h3><p>{{ ch.hint }}</p>
         {% for r in ch.rows %}
         <div class="bar{% if r.best %} best{% endif %}{% if r.reference %} ref{% endif %}" title="{{ r.name }}: {{ r.text }}{% if r.range %} ({{ r.range }}){% endif %}">
-          <div class="nm" title="{{ r.name }}">{{ r.short }}</div>
+          <div class="nm" title="{{ r.name }}">{{ r.short }}{% if r.programmes %}<small>{{ r.programmes }}</small>{% endif %}</div>
           <div class="track">
             <div class="fill" style="width: {{ r.width|floatformat:1 }}%"></div>
             {% if r.lo is not None %}<div class="whisk" style="left: {{ r.lo|floatformat:1 }}%; width: {{ r.span|floatformat:1 }}%"></div>{% endif %}
@@ -136,14 +184,14 @@
     <div class="scroll">
     <table class="cmp" data-testid="group-compare">
       <thead><tr><th></th>
-        {% for s in scenarios %}<th>{{ s.name }}</th>{% endfor %}
+        {% for s in scenarios %}<th>{{ s.name }}<span class="delta">{{ s.programmes }}</span></th>{% endfor %}
       </tr></thead>
       <tbody>
         <tr class="sec"><th colspan="{{ scenarios|length|add:1 }}">What it sets (a difference is shaded)</th></tr>
         {% for r in table.settings %}
         <tr class="{% if r.varies %}varies{% endif %}"><th>{{ r.label }}</th>{% for c in r.cells %}<td>{{ c.text }}</td>{% endfor %}</tr>
         {% endfor %}
-        <tr class="sec"><th colspan="{{ scenarios|length|add:1 }}">What it gave (best in green; change against the reference)</th></tr>
+        <tr class="sec"><th colspan="{{ scenarios|length|add:1 }}">What it gave (best in green; change against the reference, for the same programme only)</th></tr>
         {% for r in table.results %}
         <tr><th>{{ r.label }}</th>{% for c in r.cells %}<td class="n {% if c.best %}best{% endif %}">{{ c.text }}{% if c.delta %}<span class="delta">{{ c.delta }}</span>{% endif %}{% if c.was %}<span class="was">was {{ c.was }}</span>{% endif %}</td>{% endfor %}</tr>
         {% endfor %}
@@ -154,29 +202,6 @@
     </div>
   </details>
 
-  <div class="card acc" data-testid="group-summary">
-    <h2 style="margin:0 0 4px">What we know so far</h2>
-    {% for sec in sections %}
-    <details{% if forloop.first %} open{% endif %}><summary>{{ sec.title }}</summary>
-      {% for b in sec.blocks %}
-        {% if b.kind == "ul" %}<ul>{% for i in b.items %}<li>{{ i }}</li>{% endfor %}</ul>
-        {% elif b.kind == "ol" %}<ol>{% for i in b.items %}<li>{{ i }}</li>{% endfor %}</ol>
-        {% else %}{% for i in b.items %}<p>{{ i }}</p>{% endfor %}{% endif %}
-      {% endfor %}
-    </details>
-    {% empty %}
-    <p class="muted" style="margin:0">No summary yet. Write what the scenarios showed, what was decided and what is open, so whoever picks this up can start here.</p>
-    {% endfor %}
-    {% if group.mine %}
-    <details style="margin-top:6px"><summary class="muted">Edit the question and summary</summary>
-      <p><label>Question<br><textarea id="g-question" rows="2" style="width:100%">{{ group.question }}</textarea></label></p>
-      <p><label>Summary (a line starting <code>## </code> opens a section; <code>- </code> makes a list)<br><textarea id="g-summary" rows="12" style="width:100%">{{ group.summary }}</textarea></label></p>
-      <p><button type="button" class="btn" id="g-save">Save</button>
-        <button type="button" class="btn danger" id="g-delete" title="Delete the group; its scenarios are kept">Delete this group</button>
-        <span class="muted" id="g-state"></span></p>
-    </details>
-    {% endif %}
-  </div>
   {% endif %}
 </div>
 {{ page_facts|json_script:"group-data" }}

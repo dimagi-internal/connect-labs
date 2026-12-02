@@ -9,12 +9,30 @@ declared once (``RESULTS``), so the group page, the agent tool and the snapshot 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 
 from connect_labs.effectiveness import market
 from connect_labs.effectiveness.scenario import CAPS, COST_BASES, DEFAULT_GRAIN, Scenario
 
 #: A change in a headline smaller than this (relative) is not a change worth saying.
 DRIFT = 0.005
+
+
+@lru_cache(maxsize=None)
+def _labels() -> dict[str, str]:
+    from connect_labs.effectiveness import explore
+
+    return {k: v["label"].removeprefix("Connect ") for k, v in explore.models().items()}
+
+
+def programme(model: str) -> str:
+    """A programme's name as a person says it ("Kangaroo Care", not "kc")."""
+    return _labels().get(model, model.upper())
+
+
+def programmes(models) -> str:
+    """The programmes a scenario runs, by name: "Kangaroo Care", or "Child Health Campaign + Mother Baby Wellness"."""
+    return " + ".join(programme(m) for m in models)
 
 
 @dataclass(frozen=True)
@@ -94,7 +112,7 @@ def settings(sc: Scenario) -> dict[str, str]:
     out["Target"] = f"{_num(sc.target)} people" if sc.target else "everyone reachable"
     if sc.budget:
         out["Budget"] = f"${_num(sc.budget)} a year"
-    reach = [f"{m} {_num(sc.dials_for(m)['reach'])}%" for m in sc.models]
+    reach = [f"{programme(m)} {_num(sc.dials_for(m)['reach'])}%" for m in sc.models]
     out["Reach cap"] = ", ".join(reach)
     if any(m in market.PLACE_RISK for m in sc.models):
         out["Risk"] = "scaled to each place's mortality" if sc.place_risk else "the model's one figure everywhere"
@@ -109,8 +127,8 @@ def settings(sc: Scenario) -> dict[str, str]:
         + ([f"at most {sc.max_countries} countries"] if sc.max_countries else [])
     )
     out["Limits"] = "; ".join(limits) if limits else "none"
-    extras = [f"{m} {k} {_num(v)}" for m, ch in sc.dials.items() for k, v in ch.items() if k != "reach"]
-    extras += [f"{m} input {k} = {_num(v)}" for m, ch in sc.overrides.items() for k, v in ch.items()]
+    extras = [f"{programme(m)} {k} {_num(v)}" for m, ch in sc.dials.items() for k, v in ch.items() if k != "reach"]
+    extras += [f"{programme(m)} input {k} = {_num(v)}" for m, ch in sc.overrides.items() for k, v in ch.items()]
     if extras:
         out["Other changes"] = "; ".join(extras)
     from connect_labs.effectiveness import stances  # the judgement calls a scenario takes, beside its settings
@@ -129,10 +147,34 @@ def sets(sc: Scenario) -> list[str]:
     return [f"{k}: {mine[k]}" for k in keep]
 
 
-def differences(a: Scenario, b: Scenario) -> list[str]:
-    """What ``b`` changes from ``a``, as phrases ("Limits: none → conflict at most 10")."""
-    x, y = settings(a), settings(b)
-    return [f"{k}: {x.get(k, '–')} → {y.get(k, '–')}" for k in dict.fromkeys([*x, *y]) if x.get(k) != y.get(k)]
+#: What a setting a scenario leaves out (``settings`` lists only those that apply) means, for a difference.
+UNSET = {"Budget": "no budget", "Other changes": "none", "Risk": "not used"}
+
+
+def _comparable_settings(sc: Scenario) -> dict[str, str]:
+    """``settings`` with its one "Stances" line opened into each stance, the defaults included, so that two
+    scenarios are compared stance by stance and a stance both share is never a difference."""
+    from connect_labs.effectiveness import stances
+
+    out = {k: v for k, v in settings(sc).items() if k != "Stances"}
+    return {**out, **stances.items(sc.stances, sc.models)}
+
+
+def differences(a: Scenario, b: Scenario, who: str = "the reference") -> list[str]:
+    """What ``b`` changes from ``a`` (``who``), in words: "Limits: remote at most 40 (the reference has none)".
+    Only what differs is said; a setting the two share never is."""
+    x, y = _comparable_settings(a), _comparable_settings(b)
+    out = []
+    for k in dict.fromkeys([*x, *y]):
+        was, now = x.get(k, UNSET.get(k, "–")), y.get(k, UNSET.get(k, "–"))
+        if was != now:
+            out.append(f"{k}: {now} ({who} has {was})")
+    return out
+
+
+def same_programmes(a: Scenario, b: Scenario) -> bool:
+    """Whether two scenarios run the same programme(s): only then are their numbers compared."""
+    return set(a.models) == set(b.models)
 
 
 # ----------------------------------------------------------------------------------------------------- comparing
@@ -160,9 +202,12 @@ def compare(items: list[dict], reference: int | None = None) -> dict:
     if not items:
         return {"attributes": [vars(r) for r in RESULTS], "reference": None, "scenarios": []}
     ref = next((i for i in items if i["id"] == reference), items[0])
+    # Numbers are compared only between scenarios of the same programme(s) as the reference: "best" and "vs the
+    # reference" across Kangaroo Care and a child health campaign would compare unlike things.
+    alike = [i for i in items if same_programmes(i["scenario"], ref["scenario"])]
     best: dict[str, float] = {}
     for r in RESULTS:
-        vals = [i["headline"][r.key] for i in items if i.get("headline") and i["headline"].get(r.key) is not None]
+        vals = [i["headline"][r.key] for i in alike if i.get("headline") and i["headline"].get(r.key) is not None]
         if r.better and vals:
             # a "best" means something only when ONE scenario is ahead on it: a tie for the top is nobody's win
             top = max(vals) if r.better == "high" else min(vals)
@@ -174,23 +219,33 @@ def compare(items: list[dict], reference: int | None = None) -> dict:
         h = i.get("headline") or {}
         # what a scenario changes is read against the one it was made from (when that is here), else the reference
         parent = by_id.get(i.get("derived_from")) or ref
-        if parent is i:
+        if parent is i or (parent and not same_programmes(parent["scenario"], i["scenario"])):
             parent = None
+        comparable = same_programmes(i["scenario"], ref["scenario"])
         delta = {}
         for r in RESULTS:
             a, b = (ref.get("headline") or {}).get(r.key), h.get(r.key)
-            if a and b is not None and i is not ref:
+            if a and b is not None and i is not ref and comparable:
                 delta[r.key] = (b - a) / abs(a) * 100
+        who = "the reference" if parent is ref else f"“{parent['name']}”" if parent else ""
         out.append(
             {
                 **{k: v for k, v in i.items() if k != "scenario"},
+                "models": list(i["scenario"].models),
+                "programmes": programmes(i["scenario"].models),
+                "grain": i["scenario"].grain,
+                "comparable": comparable,
                 "settings": settings(i["scenario"]),
                 "sets": sets(i["scenario"]),
-                "differs": differences(parent["scenario"], i["scenario"]) if parent else [],
+                "differs": differences(parent["scenario"], i["scenario"], who) if parent else [],
                 "differs_from": {"id": parent["id"], "name": parent["name"]} if parent else None,
                 "delta": delta,
                 "drift": moved(i.get("snapshot"), h) if i.get("snapshot") else None,
-                "best": [k for k, v in best.items() if h.get(k) is not None and abs(h[k] - v) < 1e-9 * max(abs(v), 1)],
+                "best": (
+                    [k for k, v in best.items() if h.get(k) is not None and abs(h[k] - v) < 1e-9 * max(abs(v), 1)]
+                    if comparable
+                    else []
+                ),
             }
         )
     return {"attributes": [vars(r) for r in RESULTS], "reference": ref["id"], "scenarios": out}
