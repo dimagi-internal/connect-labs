@@ -11,7 +11,7 @@
   set its service areas on the map, and issue or revoke links for them.
 * ``/solicitations/<call>/area-links/`` -- a call's managers: issue or revoke links
   that set its area limits. The limits themselves are edited on the call's edit page.
-* ``/solicitations/area-links/`` -- platform support: choose many directory
+* ``/solicitations/area-links/`` -- Dimagi staff (`geography.may_ask_many`): choose many directory
   organisations (by name, country, EOI round, or those that have not said where
   they work) and make a link for each, as a table or a CSV, or open an email to
   their contacts that gives each person their own link when it is sent.
@@ -318,8 +318,8 @@ class BulkAreaLinksView(SignedInPage):
 
     def _require(self):
         access.require(
-            self.da().caller.is_operator,
-            "Only platform support can make links for many organisations at once.",
+            geography.may_ask_many(self.da().caller),
+            "Only Dimagi staff can make links for many organisations at once.",
         )
 
     def _filters(self, source):

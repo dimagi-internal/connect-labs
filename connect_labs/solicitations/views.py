@@ -29,7 +29,7 @@ from django.views.decorators.http import require_POST
 from django.views.generic import TemplateView
 
 from connect_labs.microplans.core.solicitation_snapshot import build_plan_snapshot
-from connect_labs.solicitations import access, demo, evidence, past_calls, service_areas, vocabulary
+from connect_labs.solicitations import access, demo, evidence, geography, past_calls, service_areas, vocabulary
 from connect_labs.solicitations.answers import answer_blocks, answer_rows, answer_text, question_blocks
 from connect_labs.solicitations.data_access import AlreadyAwarded, SolicitationsDataAccess, by_public_id
 from connect_labs.solicitations.forms import NEW_ORG, ReviewForm, SolicitationForm, SolicitationResponseForm
@@ -876,6 +876,7 @@ class ManageSolicitationsView(SignedInPage):
             org.call_count = counts.get(org.pk, 0)
         ctx["orgs"] = self.orgs
         ctx["is_operator"] = self.da().caller.is_operator
+        ctx["may_ask_many"] = geography.may_ask_many(self.da().caller)
         return ctx
 
 
@@ -905,7 +906,7 @@ class OrgManageView(SignedInPage):
                 "solicitations": calls,
                 "other_orgs": [o for o in da.manageable_orgs() if o.pk != self.org.pk],
                 "is_operator": da.caller.is_operator and not da.caller.is_member(self.org),
-                "is_support": da.caller.is_operator,
+                "may_ask_many": geography.may_ask_many(da.caller),
             }
         )
         return ctx
