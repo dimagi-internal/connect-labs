@@ -620,7 +620,7 @@ describe('reads of other workflows are bound to the ones this one declares', () 
     '/labs/workflow/api/77/semantic/',
     '/labs/workflow/api/flw-audit-report-history/?definition_id=77',
     '/labs/workflow/api/flw-daily-summary-history/?definition_id=77',
-    '/labs/audit-reviews/api/77/open-reviews/?program_id=46',
+    '/labs/audit-reviews/api/77/open-reviews/?opportunity_id=10',
   ])('refuses an undeclared workflow: %s', (url) => {
     expect(() => checkFetch(url, 'GET', CTX)).toThrow(/does not cover/);
   });
@@ -630,8 +630,8 @@ describe('reads of other workflows are bound to the ones this one declares', () 
     '/labs/workflow/api/42/runs/history/?keys=snapshot.meta',
     '/labs/workflow/api/31/indicator-definitions/',
     '/labs/workflow/api/flw-audit-report-history/?definition_id=31',
-    '/labs/audit-reviews/api/31/open-reviews/?program_id=46',
-    '/labs/audit-reviews/api/42/open-reviews/?program_id=46',
+    '/labs/audit-reviews/api/31/open-reviews/?opportunity_id=10',
+    '/labs/audit-reviews/api/42/open-reviews/?opportunity_id=10',
   ])('allows a declared one (or its own): %s', (url) => {
     expect(() => checkFetch(url, 'GET', CTX)).not.toThrow();
   });
