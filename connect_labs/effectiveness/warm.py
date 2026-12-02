@@ -24,13 +24,13 @@ MOST_SAVED = 50
 
 
 def questions() -> list[tuple]:
-    """The ``(question, grain)`` pairs worth having ready, each once: Africa-wide at every grain (what a page opens
-    on), then what each recently changed saved scenario asks."""
+    """The ``(question, grain, everywhere)`` triples worth having ready, each once: Africa-wide at every grain (what a
+    page opens on), then what each recently changed saved scenario asks."""
     found: dict[tuple, tuple] = {}
 
     def add(scenario: Scenario) -> None:
-        question, _ = people.question_for(scenario)
-        found.setdefault((question.cache_key(), scenario.grain), (question, scenario.grain))
+        question, everywhere = people.question_for(scenario)
+        found.setdefault((question.cache_key(), scenario.grain, everywhere), (question, scenario.grain, everywhere))
 
     for grain in GRAINS:
         add(Scenario.from_params({"grain": grain}))
@@ -47,8 +47,8 @@ def questions() -> list[tuple]:
 def warm() -> list[dict]:
     """Make each question's people-by-place now (a no-op for one already kept). Returns what each took, in seconds."""
     out = []
-    for question, grain in questions():
+    for question, grain, everywhere in questions():
         started = time.monotonic()
-        people.people_by_place(question, grain)
+        people.people_by_place(question, grain, everywhere=everywhere)
         out.append({"grain": grain, "question": question.cache_key(), "seconds": round(time.monotonic() - started, 2)})
     return out

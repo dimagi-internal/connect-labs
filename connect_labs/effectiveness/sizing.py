@@ -86,7 +86,7 @@ def market_of(scenario: Scenario) -> dict:
     """
     question, everywhere = people.question_for(scenario)
     bar = scenario.resolved_bar(valuation.bar())
-    found = people.people_by_place(question, scenario.grain)
+    found = people.people_by_place(question, scenario.grain, everywhere=everywhere)
     observed_prices = observed_costs() if scenario.cost_basis == "observed" else {}
     sized = []
     for k in scenario.models:
@@ -126,7 +126,7 @@ def market_of(scenario: Scenario) -> dict:
             "target": scenario.target,
             "trust": scenario.trust,
             "grain": scenario.grain,
-            "selection": people.describe(question, found, everywhere),
+            "selection": people.with_requested(people.describe(question, found, everywhere), scenario.iso),
             "changes": scenario.changes(),
             "link": scenario.to_params(),
         },

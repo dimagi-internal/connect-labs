@@ -198,7 +198,7 @@ def fake_people(monkeypatch):
     monkeypatch.setattr(
         people,
         "people_by_place",
-        lambda question, grain="country": {**people.group_selection(_FakeSelection(), "country"), "grain": grain},
+        lambda question, grain="country", **_: {**people.group_selection(_FakeSelection(), "country"), "grain": grain},
     )
 
 
@@ -265,6 +265,15 @@ def test_a_scenario_that_cannot_run_is_refused_in_words(fake_people, kw, words):
     with pytest.raises(MCPToolError) as e:
         cea.cea_market_size(None, **{"indicator": "u5mr", "model": "kc", **kw})
     assert e.value.code == "BAD_REQUEST" and words in str(e.value)
+
+
+@pytest.mark.django_db
+def test_every_requested_country_left_out_is_named_with_why(fake_people):
+    """connect-labs#3371: a code outside Labs' scope used to vanish, neither counted nor reported."""
+    got = cea.cea_market_size(None, indicator="all", model="chc", iso_codes=["NGA", "NER", "IND", "PAK"])
+    assert got["countries_with_no_data"] == ["TUN", "India", "Pakistan"]
+    assert [(e["iso3"], e["why"]) for e in got["not_sized"]] == [("IND", "out_of_scope"), ("PAK", "out_of_scope")]
+    assert all(e["reason"] for e in got["not_sized"])
 
 
 def test_market_size_needs_a_model_or_a_unit_cost():

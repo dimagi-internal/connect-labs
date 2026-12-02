@@ -14,7 +14,11 @@ def ann(django_user_model):
 @pytest.fixture
 def made(monkeypatch):
     calls = []
-    monkeypatch.setattr(people, "people_by_place", lambda question, grain: calls.append((question.cache_key(), grain)))
+    monkeypatch.setattr(
+        people,
+        "people_by_place",
+        lambda question, grain, everywhere=False: calls.append((question.cache_key(), grain)),
+    )
     return calls
 
 

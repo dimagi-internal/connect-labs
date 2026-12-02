@@ -967,7 +967,10 @@ def _market_size_by_model(
         "grain": scenario.grain,
         "countries": sel["countries"],
         "places": sel["places"],
+        # names, as ever; ``not_sized`` is every requested country left out, each with why (connect-labs#3371)
         "countries_with_no_data": sel["unsupported"],
+        "not_sized": sel.get("not_sized", []),
+        "sized_nationally": sel.get("sized_nationally", []),
         "market": sized,
         # the judgement calls this answer took, what each does, and the stated range rule behind every `range`
         "stances": payload["stances"],
@@ -976,7 +979,9 @@ def _market_size_by_model(
         "caveat": (
             "A year of cost to reach the people a programme can reach in these places, at the model's price. A place "
             "with no published model figures counts in the market and never in the part that clears the bar; a place "
-            "with no count makes the total a floor. Kangaroo Care's risk is scaled to each place's newborn mortality "
+            "with no count makes the total a floor. With indicator 'all', a country no survey can place is sized whole"
+            " from its own counts (`sized_nationally`, its rows `sized_at: country`); every requested country left "
+            "out is in `not_sized` with why. Kangaroo Care's risk is scaled to each place's newborn mortality "
             "by "
             "Labs (the model itself holds one figure for the world): `market.place_risk` says whether, and "
             "`place_risk: false` gives the model's flat figures. Cost per place is the model's, not measured. "
