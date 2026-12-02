@@ -160,6 +160,5 @@ The call's page shows these areas on a map, as a dashed outline, so applicants k
 
 A call started from a micro-plan offers its plans instead, as described above. A call offers one or the other, never both.
 
-### Saying Where You Would Work
-
-When you respond to a call that is not tied to a micro-plan, the response form has a **Where would you do this work?** map. Pick the areas you would work in, at whatever level fits your organisation: a whole state, a district, or a handful of wards. Each area you pick appears below the map with its level (for example "Kano · State" or "
+**Setting area limits without a login — geography links:**
+If the person who needs to draw the call's area limits does not have a Connect Labs account, you can send them a private geography link instead. On the call's edit form, under **Where the work happens**, click **Area links** to open the links page. Click **Issue link**, optionally set how many days it should last (up to 90; the default is 30
