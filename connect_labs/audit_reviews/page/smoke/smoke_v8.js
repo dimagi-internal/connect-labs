@@ -836,10 +836,21 @@ async function typeIn(root, id, md) { await TR.act(async () => { editor(root, id
     const mm = mount(w, 'https://labs.example.org/labs/workflow/30017/run/?run_id=30019&opportunity_id=1487&tab=reviews&review=1004');
     const rr = await render(mm);
     const figRow = rr.root.findAll((n) => n.type === 'tr' && /↳/.test(text(n)) && /figure only/.test(text(n)))[0];
-    check(!!figRow && /17/.test(text(figRow)) && text(figRow).indexOf('–') < 0, 'a figure with no thresholds shows its value each week under its metric');
+    const cells = figRow ? figRow.findAll((n) => n.type === 'div' && n.props.title !== undefined) : [];
+    // A week before the figure's first run shows · (not in that run); every other week shows exactly 17.
+    check(cells.filter((c) => text(c).trim() === '17').length >= 3 && cells.every((c) => ['17', '·'].indexOf(text(c).trim()) >= 0), 'a figure with no thresholds shows its value in every week under its metric (' + cells.map((c) => text(c).trim()).join(',') + ')');
     const ms = mount(w, 'https://labs.example.org/labs/workflow/30017/run/?run_id=30019&opportunity_id=1487&tab=settings');
     const rs = await render(ms);
     check(/Figures without colour thresholds/.test(text(rs.root)), 'Settings lists the figures with no colour thresholds');
+    const chip = rs.root.findAll((n) => n.type === 'button' && text(n).trim() !== 'Edit' && n.props.title === 'Edit ' + text(n).trim())[0];
+    if (chip) {
+      await click(chip);
+      const d1 = rs.root.findAll((n) => n.type === 'aside')[0];
+      check(!!d1 && /Shown under/.test(text(d1)), 'a figure shown under a metric opens its own drawer from the chip');
+      await click(rs.root.findAll((n) => n.type === 'button' && text(n).trim() === 'Done')[0]);
+    } else {
+      check(false, 'the supporting detail chip opens the figure (found no chip)');
+    }
     const figList = rs.root.findAll((n) => n.type === 'details' && /Figures without colour thresholds/.test(text(n)))[0];
     const editBtns = figList ? figList.findAll((n) => n.type === 'button' && text(n).trim() === 'Edit') : [];
     if (editBtns.length) {

@@ -98,7 +98,12 @@
           {kids.length ? (
             <div className="mt-0.5 flex flex-wrap items-center gap-1.5 pt-2" style={{ borderTop: '1px solid ' + C.lineSoft }}>
               <span className="text-xs" style={{ color: C.muted }}>Supporting detail:</span>
-              {kids.map(function (d) { return <span key={d} className="rounded-full px-2 text-xs" style={{ background: '#f3f4f6', color: C.muted }}>{mTitle(d)}</span>; })}
+              {kids.map(function (d) {
+                return (
+                  <button key={d} type="button" title={'Edit ' + mTitle(d)} onClick={function () { setDrawerMetric(d); }}
+                    className="rounded-full px-2 text-xs hover:underline" style={{ background: '#f3f4f6', color: C.muted, border: 'none', cursor: 'pointer' }}>{mTitle(d)}</button>
+                );
+              })}
             </div>
           ) : null}
         </div>

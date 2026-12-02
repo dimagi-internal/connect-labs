@@ -145,3 +145,12 @@ def test_a_worker_on_several_opportunities_gets_counts_added_up_and_other_figure
     cells = ents["flw:u1"]["cells"]
     assert cells["deaths_n"] == {"band": "unbanded", "value": 3, "n": 40, "pooled": 2}
     assert cells["too_fast"]["value"] is None  # a rate cannot be added up without its numerator
+
+
+def test_a_figure_whose_kind_is_not_given_is_not_assumed_to_be_a_count():
+    # KC Pulse's measures say kind: count; a measure that does not say is not added up on a guess.
+    D = _figures_data([_w("1", 2, 0.1), _w("2", 1, 0.3)])
+    del D["metrics"]["deaths_n"]["kind"]
+    pf = engine.detect_scales(D)
+    cells = engine.build_run_entities(D, pf, D["runs"][0], engine.default_flw_key)["flw:u1"]["cells"]
+    assert cells["deaths_n"]["value"] is None

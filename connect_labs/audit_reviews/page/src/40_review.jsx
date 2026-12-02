@@ -506,8 +506,11 @@
                             (joined ? ' · joined this review' : '') +
                             as.map(function (a) { return '\n• ' + actLabel(a.payload.action) + (a.payload.option && optionsCatalog(W.settings)[a.payload.option] ? ' — ' + optionsCatalog(W.settings)[a.payload.option].label : '') + ' (' + fmtDate(a.t) + ')'; }).join('') +
                             (STATE_HELP[st] ? '\n' + STATE_HELP[st] : '') : 'Not in this run';
-                          var text = !h ? '·' : st === 'too_few' ? 'n<' + ((W.D.metrics[m] || {}).min_den || 10) : figure && h.value != null ? fmtVal(m, h.value) : st === 'na' ? '–' : fmtVal(m, h.value);
-                          if (figure && h) tip = (h.value != null ? fmtVal(m, h.value) : 'No figure') + (h.pooled > 1 ? ' · ' + ((W.D.metrics[m] || {}).kind === 'count' ? 'added up over ' + h.pooled + ' opportunities' : 'cannot be combined over ' + h.pooled + ' opportunities') : '') + ' · no colour thresholds';
+                          var text = !h ? '·' : figure && h.value != null ? fmtVal(m, h.value) : st === 'too_few' ? 'n<' + ((W.D.metrics[m] || {}).min_den || 10) : st === 'na' ? '–' : fmtVal(m, h.value);
+                          if (figure && h) {
+                            var how = { counts: 'pooled over ', sum: 'added up over ' }[(W.CFG.metrics[m] || {}).pool] || 'cannot be combined over ';
+                            tip = (h.value != null ? fmtVal(m, h.value) : 'No figure') + ' · n=' + h.n + (h.pooled > 1 ? ' · ' + how + h.pooled + ' opportunities' : '') + ' · no colour thresholds';
+                          }
                           var col = (isDetail ? PALE : FILL)[st] || FILL.na;
                           return (
                             <td key={cri} className="p-0">
