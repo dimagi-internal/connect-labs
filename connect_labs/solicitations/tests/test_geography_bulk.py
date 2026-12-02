@@ -2,8 +2,9 @@
 
 What these pin (geography.directory_orgs / issue_links_for, BulkAreaLinksView,
 communication_kinds.GeographyLinksKind):
-  * only platform support reaches the page, and making links for a set refuses the
-    whole set if any one is not the caller's to set;
+  * only Dimagi staff (`is_dimagi_staff`: the staff flag OR a Dimagi sign-in) reach the
+    page, and they may ask any DIRECTORY organisation; anyone else's set is refused
+    whole if any one is not theirs to set;
   * "Make links" shows one fresh link per ticked organisation, once; the CSV carries
     the same and the contacts' addresses;
   * "Email their contacts" opens a draft addressed to the directory's contacts, with
@@ -207,3 +208,34 @@ def test_only_support_may_draft_it(directory):
 
     with pytest.raises(PermissionDenied):
         service.create_draft(make_user("member"), KIND, params={"org_slugs": ["bay-health"]})
+
+
+def test_a_dimagi_sign_in_without_the_staff_flag_reaches_the_page(client, directory):
+    """An OAuth-created labs user never gets is_staff; a Dimagi address is enough (owner, 2026-12-02)."""
+    client.force_login(make_user("jonathan", email="jjackson@dimagi.com"))
+    page = client.get(reverse(URL))
+    assert page.status_code == 200 and "Bay Health" in page.content.decode()
+
+
+def test_dimagi_staff_ask_directory_organisations_but_no_others(directory):
+    from connect_labs.labs.models import LabsOrg
+
+    caller = access.Caller(user=make_user("dimagi-person", email="person@dimagi.com"))
+    made = geography.issue_links_for(caller, [directory["bay"], directory["kano"]])
+    assert {row["org"].pk for row in made} == {directory["bay"].pk, directory["kano"].pk}
+    outsider = LabsOrg.objects.get(slug="not-in-directory")
+    with pytest.raises(PermissionDenied):
+        geography.issue_links_for(caller, [outsider])
+
+
+def test_the_entry_shows_for_a_dimagi_sign_in(client, directory):
+    client.force_login(make_user("dimagi-entry", email="entry@dimagi.com"))
+    assert (
+        'data-testid="bulk-area-links-entry"'
+        in client.get(reverse("solicitations:manage_list"), follow=True).content.decode()
+    )
+    client.force_login(make_user("outsider"))
+    assert (
+        'data-testid="bulk-area-links-entry"'
+        not in client.get(reverse("solicitations:manage_list"), follow=True).content.decode()
+    )

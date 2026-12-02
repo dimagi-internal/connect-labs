@@ -9,7 +9,7 @@
         <p class="text-sm text-gray-600">A call belongs to an organisation. Pick the one you are working for.</p>
     </div>
 
-    {% if is_operator %}
+    {% if may_ask_many %}
     <a href="{% url 'solicitations:bulk_area_links' %}" class="bg-white rounded-lg shadow-sm p-4 sm:p-5 mb-6 flex items-center justify-between gap-4 hover:shadow-md transition-shadow" data-testid="bulk-area-links-entry">
         <span class="min-w-0"><span class="font-semibold text-gray-900"><i class="fa-solid fa-map-location-dot mr-2 text-gray-400"></i>Ask organisations where they work</span>
         <span class="block text-sm text-gray-600">Choose directory organisations and make each a no-login link to the map, or email their contacts.</span></span>

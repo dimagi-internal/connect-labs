@@ -136,7 +136,29 @@ def set_org_areas(caller, org, raw, *, user=None) -> OrgServiceAreas:
     return record
 
 
-def issue_link(caller, *, org=None, solicitation=None, label: str = "", days: int | None = None, user=None):
+def may_ask_many(caller) -> bool:
+    """May ask directory organisations where they work, many at once: Dimagi staff.
+
+    `utils.dimagi_user.is_dimagi_staff` (the staff flag OR a Dimagi sign-in), not
+    `is_operator`: asking an organisation in the directory to say where it works is
+    Dimagi's job, and an OAuth-created labs user never gets the staff flag (owner,
+    2026-12-02). It covers organisations in the directory only (`directory_orgs`).
+    """
+    from connect_labs.utils.dimagi_user import is_dimagi_staff
+
+    return is_dimagi_staff(access.caller_for(caller).user)
+
+
+def issue_link(
+    caller,
+    *,
+    org=None,
+    solicitation=None,
+    label: str = "",
+    days: int | None = None,
+    user=None,
+    _for_directory: bool = False,
+):
     """A new link and its raw token -- the only time the token exists.
 
     Pass ``org`` for a link that sets that organisation's service areas, or
@@ -154,7 +176,8 @@ def issue_link(caller, *, org=None, solicitation=None, label: str = "", days: in
             raise ValidationError({"solicitation": "this call has no owning organisation to issue a link for"})
         kind, target_org = KIND_CALL, solicitation.owner_org
     else:
-        _require_org(caller, org)
+        if not _for_directory:
+            _require_org(caller, org)
         kind, target_org = KIND_ORG, org
     raw = _tokens.new_token()
     link = GeographyLink.objects.create(
@@ -288,18 +311,27 @@ def directory_orgs(*, q: str = "", country: str = "", round_slug: str = "", miss
     return orgs
 
 
+def _in_directory(org) -> bool:
+    from connect_labs.marketplace.models import OrgProfile
+
+    return OrgProfile.objects.filter(org=org).exists()
+
+
 def issue_links_for(caller, orgs, *, days=None, label: str = "", user=None, request=None) -> list[dict]:
     """One new link per organisation: [{org, link, url}]. The raw tokens exist only in the result.
 
     Checked per organisation, so a caller who may manage some of them and not others
     is refused for the whole set before any link is made.
     """
-    refused = [o.name for o in orgs if not access.can_manage_org(caller, o)]
+    # Dimagi staff may ask any DIRECTORY organisation (one with a marketplace profile);
+    # anyone else only the organisations they manage.
+    asker = may_ask_many(caller)
+    refused = [o.name for o in orgs if not (asker and _in_directory(o)) and not access.can_manage_org(caller, o)]
     if refused:
         raise PermissionDenied("You can't set where these organisations work: " + ", ".join(refused))
     out = []
     with transaction.atomic():
         for org in orgs:
-            link, raw = issue_link(caller, org=org, label=label, days=days, user=user)
+            link, raw = issue_link(caller, org=org, label=label, days=days, user=user, _for_directory=asker)
             out.append({"org": org, "link": link, "url": link_url(request, raw)})
     return out

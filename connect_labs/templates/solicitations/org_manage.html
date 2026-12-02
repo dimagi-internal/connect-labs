@@ -31,7 +31,7 @@
                 <a href="{% url 'solicitations:org_areas' org_slug=org.slug %}" class="button button-sm outline-style whitespace-nowrap">
                     <i class="fa-solid fa-map-location-dot mr-1"></i> Where we work
                 </a>
-                {% if is_support %}
+                {% if may_ask_many %}
                 <a href="{% url 'solicitations:bulk_area_links' %}" class="button button-sm outline-style whitespace-nowrap" data-testid="bulk-area-links-entry">
                     <i class="fa-solid fa-envelope-open-text mr-1"></i> Ask organisations where they work
                 </a>
