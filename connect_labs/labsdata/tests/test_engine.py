@@ -3,6 +3,7 @@
 Fixture data is invented (no real visits, no names): this repo is public.
 """
 
+import json
 from datetime import date, timedelta
 
 import pytest
@@ -228,3 +229,30 @@ def test_the_row_cap_says_where_it_came_from(cache):
     # More than labs allows: held to the hard cap.
     held = run_query([HELD], "SELECT visit_id FROM visits", max_rows=engine.HARD_MAX_ROWS + 1)
     assert held.row_cap == {"limit": engine.HARD_MAX_ROWS, "source": "hard"}
+
+
+def _plan_nodes(node):
+    yield node
+    for child in node.get("Plans", []):
+        yield from _plan_nodes(child)
+
+
+def test_the_generation_is_computed_once_for_an_opportunity_the_planner_has_not_seen():
+    """An opportunity cached since the last ANALYZE is not in the planner's statistics, so it
+    expects one row and nests the "which generation" aggregate per visit. On 9,822 visits that
+    made COUNT(*) run past the statement timeout (2026-12-02). It must run once, not per row."""
+    RawVisitCache.objects.bulk_create(
+        [_visit(opp, i, "home", visit_count=100) for opp in range(1000, 1020) for i in range(100)]
+    )
+    with connection.cursor() as cursor:
+        cursor.execute("ANALYZE labs_raw_visit_cache")
+    RawVisitCache.objects.bulk_create([_visit(HELD.id, i, "home", visit_count=300) for i in range(300)])
+
+    cte, params = engine.visits_cte([HELD])
+    with connection.cursor() as cursor:
+        cursor.execute(f"EXPLAIN (ANALYZE, FORMAT JSON) WITH {cte} SELECT COUNT(*) FROM visits", params)
+        plan = cursor.fetchone()[0]
+    plan = json.loads(plan) if isinstance(plan, str) else plan
+    reads = [n for n in _plan_nodes(plan[0]["Plan"]) if n.get("Relation Name") == "labs_raw_visit_cache"]
+    assert len(reads) == 2, reads  # the generation, and the visits
+    assert [n["Actual Loops"] for n in reads] == [1, 1]

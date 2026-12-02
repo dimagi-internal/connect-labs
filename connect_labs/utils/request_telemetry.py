@@ -660,6 +660,29 @@ def emit_route_metric(request, response, duration_ms: int) -> None:
     metrics_logger.info(json.dumps(line, separators=(",", ":")))
 
 
+#: ``status_class`` of an MCP tool call that failed. Not "5xx": the HTTP answer is a 200,
+#: and the 5xx pages rank ``status_class = '5xx'`` by route.
+TOOL_ERROR_CLASS = "tool_error"
+
+
+def emit_tool_metric(tool_name: str, duration_ms: int, *, ok: bool) -> None:
+    """The same EMF line for one MCP tool call, with route ``mcp:<tool>``.
+
+    ``/mcp/`` is mounted outside Django's handler, so ``emit_route_metric`` never sees
+    it, while the ALB counts it in the labs target group: on 2026-12-02 slow MCP
+    calls paged labs-jj-alb-latency-high and the route ranking named pages that were
+    fine. ``tool_name`` must be a registered tool's, which bounds the dimension. Never
+    raises: a metric must not fail a tool call.
+    """
+    if not ROUTE_METRICS_ENABLED:
+        return
+    try:
+        line = route_metric_line(f"mcp:{tool_name}", "POST", "2xx" if ok else TOOL_ERROR_CLASS, duration_ms)
+        metrics_logger.info(json.dumps(line, separators=(",", ":")))
+    except Exception:  # noqa: BLE001
+        logger.warning("could not write the MCP tool metric", exc_info=True)
+
+
 # Memory
 # ------
 # Per-PROCESS numbers (see "Memory, not just time" above). Both readers return None

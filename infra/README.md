@@ -313,7 +313,8 @@ no `PutMetricData` call, no stack to deploy:
 
 `route` is the URL pattern template (`labs/workflow/<int:workflow_id>/`), never the
 raw path; anything that did not resolve (404s, scanners) is `unmatched`, and a
-non-standard method is `OTHER`, so cardinality is bounded by the urlconf. EMF copies
+non-standard method is `OTHER`, so cardinality is bounded by the urlconf. An MCP tool call is
+`mcp:<tool>` (registered tools only), with `tool_error` as the status class of a failed one. EMF copies
 every key of the line into the log event, so the line holds the two values and three
 dimensions and nothing else — no ids, usernames or query strings; a test pins that.
 Unlike the diagnostic lines it covers **every** request (it is not threshold-gated or

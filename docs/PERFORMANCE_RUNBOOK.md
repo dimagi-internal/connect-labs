@@ -342,6 +342,14 @@ Swap `SUM(RequestLatency)` for `MAX(RequestLatency)` to find the single slowest 
 `WHERE status_class = '5xx'` to `SUM(RequestCount)` for errors (§10). The route names the view;
 the app telemetry below says why it was expensive.
 
+A route `mcp:<tool>` is an agent's MCP tool call (`status_class = 'tool_error'` when the tool
+failed; the HTTP answer is still a 200). `/mcp/` is in the labs target group, so a few slow calls
+in a quiet period page `labs-jj-alb-latency-high` on their own. Who made them, and whether they
+timed out: `ops_audit_events` with `source: "mcp"` over the window (`mcp:data_query` failures carry
+`metadata.error`). The ALB's `target_s` for a streamed MCP answer is time to FIRST byte, so a
+group of calls all near 15.1s is the keepalive ping, not how long the calls took (2026-12-02:
+`data_query` hit its 20s limit 13 times in 7 minutes and the ALB showed 15.1s for each).
+
 `labs-jj-alb-latency-high` reads the **labs web target group** only, and judges a 5-minute
 period only if it had **40+ requests** (`LatencyMinRequests`, #2768). Below that, p95 is the
 slowest one or two requests. The ALB-wide p95 also counts canopy-web, whose night-time p95

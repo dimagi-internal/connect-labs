@@ -56,6 +56,7 @@ from mcp.types import ToolAnnotations
 
 from connect_labs.audit_trail.context import audit_context, get_audit_context
 from connect_labs.labs.integrations.connect.api_client import LabsAPIError
+from connect_labs.utils.request_telemetry import emit_tool_metric
 
 from . import token_scopes
 from .models import MCPAccessToken, MCPAuditLog
@@ -605,11 +606,16 @@ def _run_registry_tool(
         # ...or, for a call from a View, its Canopy-View: the person's own click.
         execution.bound_view(_call_view(spec, arguments, call)),
     ):
-        started = _call_started.set(time.monotonic())
+        began = time.monotonic()
+        started = _call_started.set(began)
+        ok = False
         try:
-            return _run_registry_tool_inner(spec, arguments, user, progress, actor_header)
+            result = _run_registry_tool_inner(spec, arguments, user, progress, actor_header)
+            ok = True
+            return result
         finally:
             _call_started.reset(started)
+            emit_tool_metric(spec.name, round((time.monotonic() - began) * 1000), ok=ok)
 
 
 def _call_execution(tool_name: str, arguments: dict):
