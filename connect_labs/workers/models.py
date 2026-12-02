@@ -264,6 +264,7 @@ class WorkerSnapshot(models.Model):
     data = models.JSONField(default=dict, blank=True)
     data_hash = models.CharField(max_length=64, blank=True, default="")
     first_seen_at = models.DateTimeField(default=timezone.now)
+    # When the row was last written: first seen, changed, or back after going. Not every sync.
     last_seen_at = models.DateTimeField(default=timezone.now)
     gone_at = models.DateTimeField(null=True, blank=True)
 

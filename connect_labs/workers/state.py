@@ -20,6 +20,8 @@ from datetime import timedelta
 from django.conf import settings
 from django.utils import timezone
 
+from connect_labs.pulse.normalize import decimal_or_none
+
 from . import events as ev
 from .connect_facade.shapes import parse_ts
 from .models import Confidence, Stage, WorkerEvent, WorkerMembership, WorkerSnapshot, WorkerState
@@ -111,7 +113,8 @@ def facets_for(membership: WorkerMembership, *, now=None) -> dict:
     paid_dates = [d for d in paid_dates if d]
     payment = {
         "accrued": membership.payment_accrued,
-        "paid_total": sum((p.get("amount") or 0) for p in payments),
+        # Connect sends a payment's amount as a string ("500.00").
+        "paid_total": float(sum(decimal_or_none(p.get("amount")) or 0 for p in payments)),
         "payments": len(payments),
         "last_paid": max(paid_dates).isoformat() if paid_dates else None,
     }
