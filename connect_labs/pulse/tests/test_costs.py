@@ -351,6 +351,18 @@ class TestTheTwoViews:
         assert dossier["invoices"][0]["kind"] == "fixed cost"
         assert dossier["invoices"][0]["basis"] == costs.BASIS_CONNECT
 
+    def test_the_dossier_carries_the_budget_in_usd_only_when_it_is_known(self, client, portfolio):
+        from connect_labs.pulse.models import PulseOpportunity
+
+        client.force_login(portfolio)
+        opp = PulseOpportunity.objects.get(opportunity_id=1)
+        assert client.get(reverse("pulse:api_opp") + "?id=1").json()["budget"]["total_budget_usd"] is None
+        opp.total_budget, opp.usd_rate = 1_000_000, "0.0007"
+        opp.save()
+        budget = client.get(reverse("pulse:api_opp") + "?id=1").json()["budget"]
+        assert budget["total_budget_usd"] == 700.0
+        assert (budget["cohorts_with_budget"], budget["cohorts"]) == (1, 1)
+
     def test_a_donor_report_names_fixed_costs_in_either_view(self, client, portfolio):
         import re
 

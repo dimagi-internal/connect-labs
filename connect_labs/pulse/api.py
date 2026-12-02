@@ -2207,6 +2207,19 @@ def _last_end_date(cohorts) -> str | None:
     return max(ends).isoformat() if ends else None
 
 
+def _budget_usd(cohorts) -> dict:
+    """Connect's ``total_budget`` for these cohorts in USD (each at its own ``usd_rate``). ``total_budget_usd`` is None
+    unless every cohort's budget and rate are known: a partial sum would read as a smaller budget, not a missing one.
+    """
+    known = [o for o in cohorts if o.total_budget is not None and o.usd_rate is not None]
+    total = sum(float(o.total_budget) * float(o.usd_rate) for o in known)
+    return {
+        "total_budget_usd": round(total, 2) if cohorts and len(known) == len(cohorts) else None,
+        "cohorts_with_budget": len(known),
+        "cohorts": len(cohorts),
+    }
+
+
 class OpportunityView(View):
     """Everything the opportunity dossier shows, for one engagement.
 
@@ -2376,6 +2389,9 @@ class OpportunityView(View):
                     rate="rate",
                     units=approved_works,
                 ),
+                # Connect's budget for the engagement, in USD at each cohort's own rate: how far along a live
+                # opportunity is (``money.per_service_usd`` over it), which the invoices build reads.
+                "budget": _budget_usd(cohorts),
                 # Every invoice Connect holds for this opportunity, with the USD
                 # figure labs uses and on what basis (see pulse/costs.py).
                 "invoices": [
