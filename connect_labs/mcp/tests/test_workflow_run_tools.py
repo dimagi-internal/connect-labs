@@ -4,6 +4,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from django.contrib.auth import get_user_model
+from django.core.signing import TimestampSigner
 
 import connect_labs.mcp.tools.workflow_run as wa
 from connect_labs.mcp.tool_registry import MCPToolError, get_tool
@@ -472,10 +473,13 @@ def test_the_view_preview_has_the_picture_inline_and_the_viewers_token(user, act
     assert out["executions"] == []
 
 
-def test_the_view_preview_links_the_full_size_picture(user, actionable, canopy, settings):
+def test_the_view_preview_links_the_full_size_picture(user, actionable, canopy, settings, monkeypatch):
     # The inline copy is scaled to the chat panel; the View opens this link in a new
     # tab (ui/open-link) when the picture is clicked.
     settings.LABS_PUBLIC_URL = "https://labs.example.org"
+    # The link is signed with the second it was made: hold it still across the two previews.
+    now = TimestampSigner().timestamp()
+    monkeypatch.setattr(TimestampSigner, "timestamp", lambda self: now)
     agent = _coach_preview(user)["workers"][0].get("image") or {}
     image = _coach_preview(user, tool="workflow_action_preview_view")["workers"][0]["image"]
     assert image["data_uri"].startswith("data:image/png;base64,")

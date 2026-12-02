@@ -189,6 +189,12 @@ def visits_cte(opps: list[Opportunity]) -> tuple[str, list]:
     finalized ``visit_count`` label behind, and serving both would count every
     visit twice (see ``SQLCacheManager._one_generation``). Unfinalized writers
     carry negative sentinels, hence ``> 0``.
+
+    ``explorer_generations`` is MATERIALIZED so it is computed once. An opportunity
+    loaded since the last ANALYZE is missing from the planner's statistics, so the
+    planner expects one visit row and puts this aggregate on the inner side of a nested
+    loop, re-reading the whole slot per visit: on 9,822 visits a bare COUNT(*) ran past
+    the 20s limit (2026-12-02, paged labs-jj-alb-latency-high).
     """
     if not opps:
         raise QueryError("no_opportunities", "pick at least one opportunity")
@@ -200,7 +206,7 @@ def visits_cte(opps: list[Opportunity]) -> tuple[str, list]:
     columns = ", ".join(f"r.{c}" for c in _CACHE_COLUMNS)
     sql = f"""
 explorer_opportunities (opportunity_id, opportunity_name, llo) AS (VALUES {values}),
-explorer_generations AS (
+explorer_generations AS MATERIALIZED (
     SELECT opportunity_id, MAX(visit_count) AS visit_count
     FROM public.labs_raw_visit_cache
     WHERE pipeline_id = %s AND visit_count > 0 AND opportunity_id = ANY(%s)
@@ -338,7 +344,7 @@ def pipeline_cte(rel, index: int, fields: list[tuple[str, str]], opps: list[Oppo
     selects += [f"{_field_expr(rel.fields_column, key, kind, params)} AS {_quote(key)}" for key, kind in fields]
     body_where = _current_rows(rel, "c", params, [o.id for o in opps], now)
     sql = f"""
-{gen} AS (
+{gen} AS MATERIALIZED (
     SELECT c.opportunity_id, MAX(c.visit_count) AS visit_count
     FROM public.{rel.table} c WHERE {gen_where}
     GROUP BY c.opportunity_id
