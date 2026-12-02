@@ -98,9 +98,14 @@ def test_bedrock_only_for_embeddings():
 def test_no_commitments_quota_raises_or_silenced_alarms():
     st = _statements()
     commitments = _actions(st["NoLongTermCommitments"])
-    for action in ("savingsplans:CreateSavingsPlan", "ec2:PurchaseReservedInstancesOffering",
-                   "rds:PurchaseReservedDBInstancesOffering", "aws-marketplace:Subscribe",
-                   "shield:CreateSubscription", "route53domains:RegisterDomain"):
+    for action in (
+        "savingsplans:CreateSavingsPlan",
+        "ec2:PurchaseReservedInstancesOffering",
+        "rds:PurchaseReservedDBInstancesOffering",
+        "aws-marketplace:Subscribe",
+        "shield:CreateSubscription",
+        "route53domains:RegisterDomain",
+    ):
         assert action in commitments, action
     assert "servicequotas:RequestServiceQuotaIncrease" in _actions(st["NoQuotaRaises"])
     alarms = _actions(st["NoSilencingCostAlerts"])
@@ -114,12 +119,16 @@ def test_guardrail_stack_alerts_monthly_daily_and_on_anomalies():
     resources = _doc("labs-cost-guardrails.yml")["Resources"]
     monthly = resources["MonthlyBudget"]["Properties"]
     assert monthly["Budget"]["TimeUnit"] == "MONTHLY"
-    kinds = {(n["Notification"]["NotificationType"], n["Notification"]["Threshold"])
-             for n in monthly["NotificationsWithSubscribers"]}
+    kinds = {
+        (n["Notification"]["NotificationType"], n["Notification"]["Threshold"])
+        for n in monthly["NotificationsWithSubscribers"]
+    }
     assert kinds == {("ACTUAL", 80), ("ACTUAL", 100), ("FORECASTED", 100)}
     assert resources["DailyBudget"]["Properties"]["Budget"]["TimeUnit"] == "DAILY"
     assert {resources[b]["Properties"]["Budget"]["BudgetName"] for b in ("MonthlyBudget", "DailyBudget")} == {
-        "labs-jj-monthly-cost", "labs-jj-daily-cost"}
+        "labs-jj-monthly-cost",
+        "labs-jj-daily-cost",
+    }
     assert resources["ServiceAnomalyMonitor"]["Properties"]["MonitorDimension"] == "SERVICE"
     sub = resources["AnomalyEmail"]["Properties"]
     assert sub["Subscribers"] == [{"Type": "EMAIL", "Address": "AlertEmail"}]

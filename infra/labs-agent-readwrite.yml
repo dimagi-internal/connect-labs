@@ -310,14 +310,16 @@ Resources:
             Resource: !Sub 'arn:${AWS::Partition}:ec2:*:${AWS::AccountId}:instance/*'
             Condition:
               StringLike:
-                ec2:InstanceType: [p*, g*, inf*, trn*, dl*, f*, x*, u-*, u7*, hpc*, vt*, mac*]
+                ec2:InstanceType:
+                  [p*, g*, inf*, trn*, dl*, f*, x*, u-*, u7*, hpc*, vt*, mac*]
           - Sid: NoResizingToGpuOrSpecialty
             Effect: Deny
             Action: ec2:ModifyInstanceAttribute
             Resource: '*'
             Condition:
               StringLike:
-                ec2:Attribute/InstanceType: [p*, g*, inf*, trn*, dl*, f*, x*, u-*, u7*, hpc*, vt*, mac*]
+                ec2:Attribute/InstanceType:
+                  [p*, g*, inf*, trn*, dl*, f*, x*, u-*, u7*, hpc*, vt*, mac*]
           # Services that rent GPUs or big clusters by the hour; none in use.
           - Sid: NoUnusedComputeServices
             Effect: Deny
