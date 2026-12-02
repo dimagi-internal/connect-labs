@@ -58,7 +58,7 @@ python3 tools/infra_drift.py        # exit 1 lists every stack BEHIND and the co
 
 A merge that changes a template also opens an issue, `Deploy <stack>: merged template changes
 are not live on AWS` (`.github/workflows/infra-awaiting-deploy.yml`). Whoever deploys closes it
-once `infra_drift.py` reads `in sync`.
+once `infra_drift.py` reads `in sync` with no `STALE PARAM` line.
 
 ```bash
 aws cloudformation deploy \
@@ -108,9 +108,18 @@ aws cloudformation deploy \
     --capabilities CAPABILITY_NAMED_IAM \
     --parameters $(tr '\n' ' ' < /tmp/params.txt)
 
-  # review, then:
+  # review (a changed Default must show up as a change), then:
   aws cloudformation execute-change-set --profile labs \
     --stack-name labs-jj-monitoring --change-set-name my-change
+  ```
+
+- **A changed parameter `Default` needs an explicit override.** `UsePreviousValue` keeps
+  the stored value, so a merged retune of a `Default` deploys cleanly and changes nothing.
+  `infra_drift.py` prints each one as `STALE PARAM` with the override. In the recipe above,
+  replace that key's line in `/tmp/params.txt` before creating the change set, e.g.
+
+  ```bash
+  sed -i.bak 's/^ParameterKey=RdsFreeStorageThresholdBytes,.*/ParameterKey=RdsFreeStorageThresholdBytes,ParameterValue=8589934592/' /tmp/params.txt
   ```
 
 - **Verify a new metric filter actually matches**, since one that matches nothing

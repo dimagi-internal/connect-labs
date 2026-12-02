@@ -22,7 +22,18 @@ whitespace normalised). Then:
                   a hand-edited copy. Read it before deploying over it.
   NOT DEPLOYED    no such stack
 
-Exit 0 when every stack is in sync, 1 when any is BEHIND or UNKNOWN, 2 when
+The body is not the whole answer. A change to a parameter's `Default` never reaches a
+stack that already exists: every update keeps the stored value (`UsePreviousValue`,
+and `aws cloudformation deploy` does the same on its own). So the free-storage retune
+(#3321, 20 GiB -> 8 GiB, a Default) would still have paged at 20 GiB after a clean
+deploy, with the body matching. Each stack's live values are therefore compared too:
+
+  STALE PARAM     the live value is an EARLIER Default of that parameter, not the
+                  ref's: pass the printed override in the deploy
+
+A live value that was never a Default is an operator's choice and is not reported.
+
+Exit 0 when every stack is in sync, 1 when any is BEHIND, UNKNOWN or STALE, 2 when
 it could not read AWS or git. Read-only: it runs as `labs-observe`, which is
 allowed `cloudformation:GetTemplate`/`DescribeStacks` and nothing that
 writes; `--profile` or env LABS_PERF_PROFILE overrides.
@@ -94,6 +105,47 @@ def match_history(deployed: str, history: list[tuple[str, str, str]]) -> dict:
     return {"state": "unknown", "deployed_sha": None, "undeployed": []}
 
 
+_PARAM = re.compile(r"^  (\w+):\s*(?:#.*)?$")
+_DEFAULT = re.compile(r"^    Default:\s*(.*)$")
+
+
+def parameter_defaults(text: str) -> dict[str, str]:
+    """`Parameters:` name -> Default, as the string CloudFormation stores.
+
+    Read by indentation, not YAML: the templates carry `!Ref`-style tags a plain loader
+    rejects, and this tool is stdlib-only. Parameters without a Default are absent.
+    """
+    out: dict[str, str] = {}
+    inside, name = False, None
+    for line in text.replace("\r\n", "\n").split("\n"):
+        if line and not line[0].isspace() and not line.startswith("#"):
+            inside, name = line.startswith("Parameters:"), None
+        elif not inside:
+            continue
+        elif m := _PARAM.match(line):
+            name = m.group(1)
+        elif name and (m := _DEFAULT.match(line)):
+            raw = m.group(1).strip()
+            if raw[:1] in ("'", '"'):
+                out[name] = raw[1 : raw.index(raw[0], 1)]
+            else:
+                out[name] = re.split(r"\s+#", raw)[0]
+    return out
+
+
+def stale_parameters(live: dict[str, str], history: list[tuple[str, str, str, str]]) -> list[dict]:
+    """Live values that are a superseded Default. `history` is newest first, as in match_history."""
+    if not history:
+        return []
+    current = parameter_defaults(history[0][3])
+    older = [parameter_defaults(text) for _, _, _, text in history[1:]]
+    return [
+        {"name": name, "live": live[name], "default": default}
+        for name, default in sorted(current.items())
+        if name in live and live[name] != default and any(d.get(name) == live[name] for d in older)
+    ]
+
+
 def _run(cmd: list[str]) -> str:
     return subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
 
@@ -142,6 +194,12 @@ def deployed_template(stack: str, profile: str) -> str | None:
     return body if isinstance(body, str) else json.dumps(body, indent=2)
 
 
+def deployed_parameters(stack: str, profile: str) -> dict[str, str]:
+    cmd = ["aws", "cloudformation", "describe-stacks", "--profile", profile, "--region", REGION]
+    out = json.loads(_run([*cmd, "--stack-name", stack, "--output", "json"]))
+    return {p["ParameterKey"]: p.get("ParameterValue", "") for p in out["Stacks"][0].get("Parameters", [])}
+
+
 def templates(ref: str) -> list[str]:
     names = _run(["git", "-C", str(REPO), "ls-tree", "--name-only", ref, "infra/"]).split()
     return sorted(n for n in names if Path(n).name.startswith("labs-") and n.endswith(".yml"))
@@ -162,11 +220,20 @@ def main(argv: list[str] | None = None) -> int:
             body = deployed_template(stack, args.profile)
             if body is None:
                 results.append(
-                    {"template": path, "stack": stack, "state": "not_deployed", "deployed_sha": None, "undeployed": []}
+                    {
+                        "template": path,
+                        "stack": stack,
+                        "state": "not_deployed",
+                        "deployed_sha": None,
+                        "undeployed": [],
+                        "stale_parameters": [],
+                    }
                 )
                 continue
-            res = match_history(body, git_history(args.ref, path, args.history))
-            results.append({"template": path, "stack": stack, **res})
+            history = git_history(args.ref, path, args.history)
+            res = match_history(body, history)
+            stale = stale_parameters(deployed_parameters(stack, args.profile), history)
+            results.append({"template": path, "stack": stack, **res, "stale_parameters": stale})
     except (subprocess.CalledProcessError, RuntimeError, FileNotFoundError) as exc:
         detail = getattr(exc, "stderr", "") or str(exc)
         print(f"infra_drift: could not read: {detail.strip()}", file=sys.stderr)
@@ -188,7 +255,13 @@ def main(argv: list[str] | None = None) -> int:
                     "               deployed body matches no commit on "
                     f"{args.ref}: diff it before deploying over it"
                 )
-    return 1 if any(r["state"] in ("behind", "unknown") for r in results) else 0
+            for p in r["stale_parameters"]:
+                print(
+                    f"               STALE PARAM {p['name']}: live {p['live']}, template default now {p['default']}. "
+                    "A deploy keeps the live value unless you override it:"
+                )
+                print(f"                 ParameterKey={p['name']},ParameterValue={p['default']}")
+    return 1 if any(r["state"] in ("behind", "unknown") or r["stale_parameters"] for r in results) else 0
 
 
 if __name__ == "__main__":
