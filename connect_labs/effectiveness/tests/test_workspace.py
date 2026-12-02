@@ -38,6 +38,15 @@ class TestPage:
         ignore = {"shapes_url", "csrf"}
         assert {k: v for k, v in data.items() if k not in ignore} == {k: v for k, v in same.items() if k not in ignore}
 
+    def test_on_a_phone_the_tabs_are_one_row_and_the_numbers_come_before_the_settings(self, client_in):
+        # The phone layout is CSS: the page opts in (scn-page), the tabs carry their one-row rule, and the headline
+        # tiles are the first card of the results, ahead of the controls in the page.
+        for page in ("cea:workspace", "cea:market"):
+            body = client_in.get(reverse(page), {"models": "kc", "grain": "country"}).content.decode()
+            assert 'class="mk scn-page"' in body
+            assert "@media (max-width: 700px)" in body and "flex-wrap:nowrap" in body
+            assert body.index('id="tiles"') < body.index('class="controls"')
+
     def test_the_workspace_starts_at_territories_and_market_size_at_countries(self, client_in):
         def state(page, **q):
             body = client_in.get(reverse(page), q).content.decode()

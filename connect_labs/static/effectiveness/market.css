@@ -666,3 +666,62 @@
   text-align: left;
   vertical-align: top;
 }
+
+/* Phones and narrow windows (the layout is already one column below 901px). The headline numbers come before the
+   long facts card, the place-by-place detail and the settings: .layout and .results step aside (display: contents) so
+   their cards can be put in order. Wide screens are untouched. */
+@media (max-width: 900px) {
+  .mk.scn-page {
+    display: flex;
+    flex-direction: column;
+  }
+  .mk.scn-page > .layout,
+  .mk.scn-page > .layout > .results {
+    display: contents;
+  }
+  .mk.scn-page > .scn-facts,
+  .mk.scn-page > .layout > .results > :not(:first-child),
+  .mk.scn-page > .layout > .controls {
+    order: 1;
+  }
+}
+@media (max-width: 700px) {
+  .mk {
+    padding: 14px 12px 88px;
+  }
+  .mk .card {
+    padding: 14px 12px;
+  }
+  .mk .tile .big {
+    font-size: 26px;
+  }
+  /* The place (or row label) stays put while the numbers scroll past it. */
+  .mk .scroll > table:not(.prov-table) > * > tr > :first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: #fff;
+  }
+  .mk .scroll > table > tbody > tr > td:first-child {
+    min-width: 7.5em;
+    max-width: 11em;
+    white-space: normal;
+  }
+  .mk tr.pick:hover > td:first-child,
+  .mk tr.sel > td:first-child {
+    background: #eef2ff;
+  }
+  .mk .scn-facts dl.facts {
+    grid-template-columns: minmax(0, 7.5em) minmax(0, 1fr);
+  }
+  .mk .head .sortl {
+    flex-wrap: wrap;
+  }
+  /* Where these numbers come from: wider cells, so a long source note is a few lines, not a narrow column. */
+  .mk table.prov-table td {
+    min-width: 9em;
+  }
+  .mk table.prov-table td:last-child {
+    min-width: 16em;
+  }
+}

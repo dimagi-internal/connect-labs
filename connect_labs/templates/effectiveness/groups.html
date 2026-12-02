@@ -21,6 +21,12 @@
   .mk .grow .res b { display: block; font-size: 14px; }
   .mk .grow .res span { font-size: 11px; color: var(--muted); }
   .mk .gfoot { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
+  /* Phones: a scenario's figures and its button go under its name, not beside it. */
+  @media (max-width: 600px) {
+    .mk .gcard { padding: 14px 12px; }
+    .mk .grow { grid-template-columns: 28px minmax(0, 1fr); gap: 4px 10px; }
+    .mk .grow .res, .mk .grow .btn { grid-column: 2; justify-self: start; text-align: left; white-space: normal; }
+  }
 </style>
 {% endblock %}
 {% block content %}
