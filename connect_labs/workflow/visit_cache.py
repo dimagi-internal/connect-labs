@@ -28,7 +28,8 @@ workflow's scope, for each pipeline it reads:
 The hold is BOUNDED on purpose. Expiry is load-bearing: the periodic full re-read
 is the only thing that picks up a visit's status changing on review (see
 `_try_delta_refresh`). Holding long enough to finish a job is safe; holding
-indefinitely would freeze statuses, so `hold_minutes` is capped.
+indefinitely would freeze statuses, so `hold_minutes` is capped (a hold may run up to
+`cache.HOLD_SLACK` past it, so that repeating it writes nothing).
 
 Rolling, like the history rebuild: `limit` opportunities per call, a cursor back,
 and one progress ping per opportunity. A cold 12-opportunity cohort is minutes of

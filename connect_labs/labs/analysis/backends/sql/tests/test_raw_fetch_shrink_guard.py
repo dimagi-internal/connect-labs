@@ -145,6 +145,25 @@ class TestExtendRawCacheTtl:
         row = RawVisitCache.objects.get(opportunity_id=OPP_ID, pipeline_id=SLOT)
         assert row.expires_at == far_future
 
+    def test_repeating_a_hold_rewrites_nothing_until_the_slack_is_spent(self, monkeypatch):
+        """Every pipeline of a workflow holds the one shared slot; only the first should write."""
+        manager = _seed_expired_cache(10)
+        start = timezone.now()
+        assert manager.extend_raw_cache_ttl(minutes=90) == 10
+        sibling = SQLCacheManager(opportunity_id=OPP_ID, pipeline_id=9999)
+        monkeypatch.setattr(timezone, "now", lambda: start + timedelta(minutes=14))
+        assert sibling.extend_raw_cache_ttl(minutes=90) == 0
+        # ...and the window asked for is still met when the write is skipped.
+        assert not RawVisitCache.objects.filter(expires_at__lt=start + timedelta(minutes=14 + 90)).exists()
+        monkeypatch.setattr(timezone, "now", lambda: start + timedelta(minutes=16))
+        assert sibling.extend_raw_cache_ttl(minutes=90) == 10
+
+    def test_a_short_extension_lands_exactly_where_asked(self):
+        manager = _seed_expired_cache(1)
+        manager.extend_raw_cache_ttl(minutes=10)
+        row = RawVisitCache.objects.get(opportunity_id=OPP_ID, pipeline_id=SLOT)
+        assert row.expires_at <= timezone.now() + timedelta(minutes=10)
+
     def test_does_not_touch_sentinel_rows(self):
         manager = SQLCacheManager(opportunity_id=OPP_ID, pipeline_id=PIPELINE_ID)
         manager.store_raw_visits_start(visit_count=5)
