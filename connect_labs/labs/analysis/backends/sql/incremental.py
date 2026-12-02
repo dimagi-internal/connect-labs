@@ -27,8 +27,9 @@ Every stage's state is saved in the transaction that writes its rows, so a run t
 part way resumes where it stopped. All of it runs on the default connection, which for a
 CommCare project kept in a customer's database is that database (``hqdata.redirect``).
 
-Adding a source: a feed has ``catch_up(opportunity_id, slot_id, state, report=None) -> int``
-and registers in ``FEEDS``. The stages need nothing more: they read ``changed_at`` and the
+Adding a source: a feed has ``catch_up(opportunity_id, slot_id, state, report=None) -> int`` and
+``rows_sql(slot_id) -> str`` (the slot's rows with their contents, see ``source_rows_cte``), and
+registers in ``FEEDS``. The stages need nothing more: they read ``changed_at`` and the
 slot's state, whoever wrote them. Connect's visits export has no feed yet; its writers stamp
 ``changed_at`` and mark a whole replacement (``cache.note_replaced``) so that adding one there is the
 feed alone.
@@ -94,6 +95,19 @@ def maintains_in_place(config) -> bool:
 def feed_for(config):
     module, _, name = FEEDS[config.data_source.type].rpartition(".")
     return getattr(importlib.import_module(module), name)(config.data_source)
+
+
+def source_rows_cte(config) -> str:
+    """``labs_raw_visit_cache AS (...)`` for a WITH clause when the source's contents are read from where they
+    are kept, not from the slot; ``""`` for every other source.
+
+    A CTE named like the table stands in for it throughout the statement, so every query written over the raw
+    table reads such a source with nothing else changed. (Inside the CTE the name still means the table: the
+    WITH is not recursive.) NOT MATERIALIZED, so the statement's own conditions reach the slot's indexes.
+    """
+    if not maintains_in_place(config):
+        return ""
+    return f"labs_raw_visit_cache AS NOT MATERIALIZED (\n{feed_for(config).rows_sql(config.raw_slot_id)}\n)"
 
 
 def _int31(text: str) -> int:
@@ -395,11 +409,16 @@ def _finish(state: StageState, slot: RawSlotState) -> None:
     state.save(update_fields=["generation", "changed_through", "cursor", "updated_at"])
 
 
-def _changed_keys(opportunity_id: int, slot_id: int, state: StageState, through, key_sql: str) -> list[str]:
+def _changed_keys(config, opportunity_id: int, state: StageState, through, key_sql: str) -> list[str]:
     """The distinct keys (as the cache stores them: text, ``""`` for none) of the rows changed since ``state``."""
-    where = f"{_scope(opportunity_id, slot_id)} AND {_after(_lower(state))} AND changed_at <= {_ts(through)}"
+    where = (
+        f"{_scope(opportunity_id, config.raw_slot_id)} AND {_after(_lower(state))} AND changed_at <= {_ts(through)}"
+    )
+    cte = source_rows_cte(config)
     with connection.cursor() as cursor:
-        cursor.execute(f"SELECT DISTINCT ({key_sql})::text FROM labs_raw_visit_cache WHERE {where}")
+        cursor.execute(
+            f"{f'WITH {cte} ' if cte else ''}SELECT DISTINCT ({key_sql})::text FROM labs_raw_visit_cache WHERE {where}"
+        )
         return sorted({row[0] or "" for row in cursor.fetchall()})
 
 
@@ -418,7 +437,7 @@ def _maintain_flw(config, opportunity_id: int, slot: RawSlotState) -> dict:
     followable = not config.joins and not any(f.pre_aggregate_by for f in config.fields)
     keys = None
     if not new and followable and state.generation == slot.generation and slot.changed_through is not None:
-        keys = _changed_keys(opportunity_id, slot.slot_id, state, slot.changed_through, "username")
+        keys = _changed_keys(config, opportunity_id, state, slot.changed_through, "username")
         if len(keys) > DIRTY_KEY_LIMIT:
             keys = None
     if keys == []:
@@ -463,7 +482,7 @@ def _maintain_entity(config, opportunity_id: int, slot: RawSlotState) -> dict:
         and state.generation == slot.generation
         and slot.changed_through is not None
     ):
-        keys = _changed_keys(opportunity_id, slot.slot_id, state, slot.changed_through, entity_key_sql(config))
+        keys = _changed_keys(config, opportunity_id, state, slot.changed_through, entity_key_sql(config))
         if len(keys) > DIRTY_KEY_LIMIT:
             keys = None
     if keys == []:

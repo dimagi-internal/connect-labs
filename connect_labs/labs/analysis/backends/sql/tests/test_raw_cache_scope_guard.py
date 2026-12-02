@@ -71,6 +71,9 @@ def _shapes():
     ]
     yield "plain", _config(fields=list(plain))
     yield "hq forms", _config(pipeline_id=5501, source="cchq_forms", fields=list(plain))
+    stored = _config(fields=list(plain))
+    stored.data_source = DataSourceConfig(type="hq_store", project_id=7, store_kind="forms")
+    yield "stored CommCare forms", stored
     yield "status filter", _config(fields=list(plain), filters={"status": ["approved"]})
     yield "pre-aggregated", _config(
         fields=[

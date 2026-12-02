@@ -350,3 +350,137 @@ def test_writes_to_a_project_take_turns(project):
     with connection.cursor() as cursor:
         cursor.execute("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND objid = %s", [project.pk])
         assert cursor.fetchone()[0] == 0
+
+
+# -- contents come from the store, not from the slot's copy ------------------------------------------------
+
+
+def per_case(project, alice):
+    return make_pipeline(
+        project,
+        created_by=alice,
+        name="cases",
+        store_kind="cases",
+        schema={
+            "grouping_key": "username",
+            "terminal_stage": "visit_level",
+            "fields": [
+                {"name": "n", "path": "case.case_name"},
+                {"name": "dob", "path": "case.properties.dob"},
+                {"name": "modified", "path": "case.last_modified"},
+                {"name": "mother", "path": "case.indices.parent.case_id"},
+            ],
+        },
+    )
+
+
+def grouped(project, alice):
+    return make_pipeline(
+        project,
+        created_by=alice,
+        name="grouped",
+        schema={
+            "grouping_key": "username",
+            "terminal_stage": "entity",
+            "group_by": ["username", "weight"],
+            "fields": [
+                {"name": "weight", "path": "form.weight"},
+                {"name": "forms", "path": "form.meta.username", "aggregation": "count"},
+            ],
+        },
+    )
+
+
+def a_case(project, case_id="c1", name="Baby A", **extra):
+    return HQCase(
+        project_id=project.pk,
+        case_id=case_id,
+        case_type="child",
+        case_name=name,
+        last_modified=datetime(2026, 11, 2, 9, 15, 30, 123456, tzinfo=timezone.utc),
+        properties={"dob": "2026-09-30"},
+        indices={"parent": {"case_id": "m1"}},
+        **extra,
+    )
+
+
+@pytest.mark.parametrize("build", [per_worker, per_visit, per_weight, per_case, grouped])
+def test_every_stage_reads_the_stored_contents_not_the_copy(alice, project, build):
+    """With the copies emptied and every stage built again, each kind of pipeline gives the same answer."""
+    sync_like(project, form_row(project, "f1", "ann", "3.5"), form_row(project, "f2", "bob", "2.0"))
+    LabsStore().upsert_cases([a_case(project)])
+    pipeline = build(project, alice)
+    before = run_pipeline(alice, project, pipeline)
+    assert before["rows"]
+    RawVisitCache.objects.update(form_json={})
+    StageState.objects.all().delete()
+    assert run_pipeline(alice, project, pipeline)["rows"] == before["rows"]
+
+
+def test_changed_entities_are_found_from_the_stored_contents(alice, project, stages):
+    """The entity key is in the contents, so finding which entities a sync touched reads the store too."""
+    sync_like(project, form_row(project, "f1", "ann", "1"))
+    pipeline = per_weight(project, alice)
+    run_pipeline(alice, project, pipeline)
+    real = incremental.feed_for
+
+    def feed_then_empty(config):
+        feed = real(config)
+        catch_up = feed.catch_up
+
+        def wrapped(*args, **kwargs):
+            read = catch_up(*args, **kwargs)
+            RawVisitCache.objects.update(form_json={})
+            return read
+
+        feed.catch_up = wrapped
+        return feed
+
+    sync_like(project, form_row(project, "f2", "bob", "2"))
+    with mock.patch.object(incremental, "feed_for", side_effect=feed_then_empty):
+        rows = run_pipeline(alice, project, pipeline)["rows"]
+    assert stages[-1]["entity"] == {"mode": "incremental", "groups": 1}
+    assert {row["entity_id"] for row in rows} == {"1", "2"}
+
+
+def test_two_projects_with_the_same_form_id_read_their_own_contents(alice, project):
+    from connect_labs.hqdata.access import create_project
+
+    other = create_project(alice, "other", hq_host="www.commcarehq.org", can_read_domain=lambda: True)
+    sync_like(project, form_row(project, "f1", "ann", "1"))
+    sync_like(other, form_row(other, "f1", "ann", "9"))
+    weights = {p.pk: run_pipeline(alice, p, per_visit(p, alice))["rows"][0]["weight"] for p in (project, other)}
+    assert weights == {project.pk: 1.0, other.pk: 9.0}
+
+
+def test_comparing_the_copies_with_the_store(alice, project):
+    from connect_labs.hqdata.pipeline_feed import compare_copies
+
+    sync_like(project, *[form_row(project, f"f{i}", "ann", str(i)) for i in range(5)])
+    LabsStore().upsert_cases([a_case(project)])
+    run_pipeline(alice, project, per_worker(project, alice))
+    run_pipeline(alice, project, per_case(project, alice))
+    case_slot = RawVisitCache.objects.get(visit_id="c1").pipeline_id
+    form_slot = RawVisitCache.objects.get(visit_id="f0").pipeline_id
+
+    def compare(slot, **kwargs):
+        with connection.cursor() as cursor:
+            return compare_copies(cursor, project.scope_id, slot, **kwargs)
+
+    assert compare(case_slot)["equal"] == 1
+    RawVisitCache.objects.filter(visit_id="f1").update(form_json={"tampered": True})
+    RawVisitCache.objects.filter(visit_id="f2").update(form_json={})
+    HQForm.objects.filter(form_id="f3").delete()
+    sync_like(project, form_row(project, "f4", "ann", "44"))
+    result = compare(form_slot)
+    assert result == {
+        "rows": 5,
+        "without_copy": 1,
+        "equal": 1,
+        "differ": 1,
+        "awaiting_catch_up": 1,
+        "not_in_store": 1,
+        "next_after": None,
+    }
+    first = compare(form_slot, limit=2)
+    assert first["rows"] == 2 and compare(form_slot, after=first["next_after"])["rows"] == 3

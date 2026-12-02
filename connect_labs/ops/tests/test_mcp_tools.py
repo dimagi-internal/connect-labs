@@ -21,6 +21,7 @@ OPS_TOOLS = {
     "ops_query_stats": {},
     "ops_cache_stats": {},
     "ops_db_storage": {},
+    "ops_store_copies": {"opportunity_id": -1_000_000_001, "slot_id": -5},
     "ops_user_lookup": {"usernames": ["someone"]},
     "ops_ai_review_tally": {"job_id": 1},
 }
