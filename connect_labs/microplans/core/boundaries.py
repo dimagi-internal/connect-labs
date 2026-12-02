@@ -223,3 +223,36 @@ def list_admin_areas_in_bbox(
     cache.set(key, result, CACHE_TTL_SECONDS)
     logger.info("rooftop boundaries in bbox: %d areas (%s)", len(result), country_iso2)
     return result
+
+
+def division_coverage(country_iso2: str) -> dict:
+    """How much of a country's land each Overture subtype covers, and the land itself.
+
+    ``{"country_km2": float | None, "share": {subtype: fraction}}``. A complete layer
+    (regions, counties) sums to about 1.0; Somalia's 89 "localities" are scattered
+    villages that sum to about 0.0 (release 2026-10-21.0: SO county 1.0, locality
+    0.0; KE locality 0.59; NG locality 0.42). Maritime outlines are left out, as in
+    every listing. Cached like the listings.
+    """
+    key = _key("coverage", country_iso2)
+    cached = cache.get(key)
+    if cached is not None:
+        return cached
+    con = overture.connect()
+    rows = con.execute(
+        f"""
+        SELECT subtype, sum(ST_Area_Spheroid(geometry)) / 1e6 AS km2
+        FROM read_parquet('{_division_area()}', filename=false, hive_partitioning=true)
+        WHERE country = ? AND {LAND_ONLY} AND subtype IN ('country', 'region', 'county', 'locality')
+        GROUP BY subtype
+        """,
+        [country_iso2],
+    ).fetchall()
+    km2 = {subtype: float(area or 0) for subtype, area in rows}
+    country = km2.pop("country", 0.0) or None
+    result = {
+        "country_km2": country,
+        "share": {subtype: (area / country if country else None) for subtype, area in km2.items()},
+    }
+    cache.set(key, result, CACHE_TTL_SECONDS)
+    return result

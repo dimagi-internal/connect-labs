@@ -998,7 +998,9 @@ class TestViewportEndpoint:
 class TestCountryLevels:
     """Countries differ in depth: the levels on offer come from the data."""
 
-    def test_levels_are_what_any_source_has_for_the_country(self):
+    def test_levels_are_what_any_source_has_for_the_country(self, monkeypatch):
+        # Coverage unknown (no country outline): an unknown coverage never hides a level.
+        monkeypatch.setattr(ab.boundaries, "division_coverage", lambda a2: {"country_km2": None, "share": {}})
         _make_boundary("Borno", 1, _SQUARE, "ng-bo")
         _make_boundary("Settlement", 4, _SQUARE, "ng-s1")
 
@@ -1013,13 +1015,61 @@ class TestCountryLevels:
         assert resolver.levels_for("NGA") == [1, 2, 4]
         assert resolver.levels_for("KEN") == [1, 2]
 
-    def test_the_levels_endpoint_needs_a_login_and_a_country(self, client, django_user_model):
+    def test_the_levels_endpoint_needs_a_login_and_a_country(self, client, django_user_model, monkeypatch):
         from django.urls import reverse
+
+        monkeypatch.setattr(
+            ab.boundaries,
+            "division_coverage",
+            lambda a2: {"country_km2": 900000.0, "share": {"region": 1.0, "county": 1.0, "locality": 0.42}},
+        )
 
         url = reverse("microplans:boundary_levels")
         assert client.get(url + "?iso=NG").status_code in (302, 403)
         _login_labs(client, django_user_model)
         assert client.get(url).status_code == 400
         body = client.get(url + "?iso=NG").json()
-        # No labs boundaries here, so Overture's three levels
-        assert body == {"status": "ok", "country": "NGA", "levels": [1, 2, 3]}
+        # No labs boundaries here, so Overture's levels; its localities cover 42% of
+        # the country, so Level 3 is reported and not offered.
+        assert body["levels"] == [1, 2]
+        assert body["coverage"]["3"] == {"source": "overture", "coverage": 0.42, "offered": False}
+        assert body["coverage"]["1"]["offered"] is True
+
+
+@pytest.mark.django_db
+class TestLevelCoverage:
+    """A level is offered only when the source that would draw it covers the country."""
+
+    def test_a_scatter_of_villages_is_not_a_level(self, monkeypatch):
+        # Somalia on Overture 2026-10-21.0: regions and counties cover it, 89 localities do not.
+        monkeypatch.setattr(
+            ab.boundaries,
+            "division_coverage",
+            lambda a2: {"country_km2": 635556.0, "share": {"region": 1.0, "county": 1.0, "locality": 0.0002}},
+        )
+        resolver = BoundaryResolver(sources=[OvertureBoundarySource()])
+        assert resolver.levels_for("SOM") == [1, 2]
+        assert resolver.level_coverage("SOM")[3]["offered"] is False
+
+    def test_labs_coverage_is_its_areas_against_the_country(self, monkeypatch):
+        from django.core.cache import cache
+
+        cache.clear()
+        # _SQUARE is 0.2 x 0.2 degrees at 11N: about 480 km2.
+        _make_boundary("Borno", 1, _SQUARE, "ng-bo")
+        _make_boundary("Ward", 3, _INSIDE, "ng-w1")
+        monkeypatch.setattr(ab.boundaries, "division_coverage", lambda a2: {"country_km2": 500.0, "share": {}})
+        labs = LabsAdminBoundarySource()
+        assert 0.9 < labs.coverage("NGA", 1) < 1.0
+        assert labs.coverage("NGA", 3) < 0.01
+        resolver = BoundaryResolver(sources=[labs], country_order={"NGA": ("labs",)})
+        assert resolver.levels_for("NGA") == [1]
+
+    def test_unknown_coverage_keeps_the_level(self, monkeypatch):
+        def broken(a2):
+            raise RuntimeError("no snapshot")
+
+        monkeypatch.setattr(ab.boundaries, "division_coverage", broken)
+        resolver = BoundaryResolver(sources=[OvertureBoundarySource()])
+        assert resolver.levels_for("SOM") == [1, 2, 3]
+        assert all(row["coverage"] is None for row in resolver.level_coverage("SOM").values())

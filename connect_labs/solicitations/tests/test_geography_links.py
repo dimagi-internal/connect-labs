@@ -193,8 +193,11 @@ def test_boundary_endpoints_work_behind_the_token_without_a_login(client, org, m
     from connect_labs.microplans.core import admin_boundaries
 
     class Resolver:
-        def levels_for(self, country):
-            return [1, 2]
+        def level_coverage(self, country):
+            return {
+                1: {"source": "hdx", "coverage": 1.0, "offered": True},
+                2: {"source": "hdx", "coverage": 1.0, "offered": True},
+            }
 
     monkeypatch.setattr(admin_boundaries, "get_resolver", lambda: Resolver())
     _, raw = geography.issue_link(access.Caller(user=member), org=org, user=member)
