@@ -19,6 +19,7 @@ from . import communications  # noqa: F401  -- communications_* (drafts only; a 
 from . import costs_ledger  # noqa: F401  -- costs_ledger_* and costs_reconstructed_invoices (pulse.ledger)
 from . import coverage_check  # noqa: F401  -- registers microplans_coverage_check (buildings reached)
 from . import funds  # noqa: F401
+from . import geography  # noqa: F401  -- registers org_service_areas_* and geography_link_*
 from . import indicators  # noqa: F401  -- registers the indicators_* tools
 from . import jobs  # noqa: F401  -- registers job_status, job_cancel (mcp/jobs.py)
 from . import labs_context  # noqa: F401
@@ -37,7 +38,6 @@ from . import sample_ids  # noqa: F401
 from . import scope_config  # noqa: F401  -- registers labs_config_*
 from . import semantic  # noqa: F401
 from . import solicitations  # noqa: F401
-from . import geography  # noqa: F401  -- registers org_service_areas_* and geography_link_*
 from . import supply_chain  # noqa: F401  -- registers supply_* from the operation registry
 from . import synthetic  # noqa: F401  -- registers synthetic_*, incl. synthetic_env_{list,get,ensure}
 from . import synthetic_tasks  # noqa: F401  -- registers task_create_synthetic
