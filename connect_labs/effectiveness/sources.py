@@ -27,7 +27,7 @@ What the setting moves, as matched sets (review section 5): a set is chosen whol
 
 What it does not move, by the review's recommendation: cause and risk SHARES (``rota_share``, ``post_share``,
 ``neo_share``) stay the models' own GBD-based figures under every method (rule 4: shares may cross families; moving
-them to GBD 2023 is one later change, once the IHME licence is settled); survey COVERAGE (``ors``, ``vas``,
+them to GBD 2023 is one later change); survey COVERAGE (``ors``, ``vas``,
 ``dw_cov``, ``ebf``) is never projected (the review's back-test, section 4.2); CHC ``mort659`` stays the UN estimate.
 
 Each method (``resolve``):
@@ -36,8 +36,7 @@ Each method (``resolve``):
 * ``average``: the geometric mean of each family in ``sources`` holding the place, one vote per family (a lineage:
   GiveWell's Nigeria figure is GBD 2019, so beside GBD 2023 it is dropped as superseded), latest release only, part by
   part of a matched set.
-* ``conservative``: per place, the whole family (of ``sources``) that gives the lowest result. Biased down by
-  construction and it reorders places: not for ranking.
+* ``conservative``: per place, the whole family (of ``sources``) that gives the lowest result.
 * ``projected``: the ``latest`` figure carried from its own year to ``baseline_year`` on the same family and release's
   own trend (``project``): r = ln(x(t) / x(t0)) / (t - t0), |r| at most ``MAX_RATE`` a year, carried at most
   ``MAX_YEARS`` years. GBD's trend is its own series in the extracts (NMR 2018 and 2023; diarrhoea 2019, 2021, 2023;
@@ -47,9 +46,6 @@ Each method (``resolve``):
 Every resolved figure says how it was made, in the ``baseline.Value.how`` style ("geometric mean of UN IGME 157.7 and
 IHME GBD 2023 44.9 = 84.1"). ``spread`` lists each family's figure for a place, so a page can always show the result
 under each ("9.9x using the UN estimate; other published estimates give 4.8x to 9.3x").
-
-GBD 2023 figures are non-commercial: they appear only on pages behind the Labs login (the public investigation tracker
-never runs a baseline method), ``test_baseline_method`` holds that.
 
 Pure apart from ``_igme_series`` (Labs' indicator table, read lazily and optional).
 """
@@ -174,7 +170,7 @@ GBD_FILES = {
 GBD_YEAR = 2023
 GBD_CITE = (
     "IHME Global Burden of Disease Study 2023, pulled through the IHME GBD MCP on 2026-12-02 "
-    "(data/sources/ihme_gbd2023/{file}). Non-commercial licence: inside Dimagi only."
+    "(data/sources/ihme_gbd2023/{file})."
 )
 
 
@@ -353,11 +349,7 @@ def label(settings: Mapping[str, str]) -> str:
     if m == "average":
         return "Blend of published estimates (" + ", ".join(families()[f]["short"] for f in fams) + ")"
     if m == "conservative":
-        return (
-            "Lowest published estimate (conservative: "
-            + ", ".join(families()[f]["short"] for f in fams)
-            + "). Not for ranking"
-        )
+        return "Lowest published estimate (conservative: " + ", ".join(families()[f]["short"] for f in fams) + ")"
     year = year_of(settings)
     return names[0] + (f", carried to {year}" if year else " (no year given: not carried)")
 
@@ -430,8 +422,6 @@ def describe(settings: Mapping[str, str]) -> dict:
             "figures under every method; survey coverage (ORS, vitamin A, deworming, breastfeeding) is never "
             "projected; CHC's mort659 stays the UN estimate."
         ),
-        "not_for_ranking": method(settings) == "conservative",
-        "internal": any(families()[f].get("internal") for f in sources_of(settings)),
         "legacy_note": LEGACY_NOTE,
     }
 

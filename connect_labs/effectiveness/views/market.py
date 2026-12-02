@@ -158,7 +158,6 @@ class MarketPlanCsvView(ScenarioPageGate, View):
                 "method " + b["method"],
                 "sources " + ",".join(b["sources"]),
                 f"year {b['baseline_year']}" if b["baseline_year"] else "",
-                "IHME GBD figures: inside Dimagi only (non-commercial licence)" if b["internal"] else "",
             ]
         )
         out.writerow(["target", round(plan["target"]), "shortfall", round(plan["shortfall"])])

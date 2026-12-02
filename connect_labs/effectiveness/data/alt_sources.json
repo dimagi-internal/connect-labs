@@ -1,5 +1,5 @@
 {
- "_doc": "Published figures for model inputs that are set per place, beside the models' own, by (model input, country), and the source families a scenario's baseline method chooses among (effectiveness.sources). The models' own figures (UN IGME / CA CODE 2024 for CHC's diarrhoea deaths, UN IGME 2024 for MBW's newborn and infant mortality) are the `igme` family and are read from the model specs, not repeated here except where the notes quote them, as a check. IHME GBD 2023 figures (`gbd`) are read from data/sources/ihme_gbd2023/ (licence: inside Dimagi only). Only figures with a named source: never estimated.",
+ "_doc": "Published figures for model inputs that are set per place, beside the models' own, by (model input, country), and the source families a scenario's baseline method chooses among (effectiveness.sources). The models' own figures (UN IGME / CA CODE 2024 for CHC's diarrhoea deaths, UN IGME 2024 for MBW's newborn and infant mortality) are the `igme` family and are read from the model specs, not repeated here except where the notes quote them, as a check. IHME GBD 2023 figures (`gbd`) are read from data/sources/ihme_gbd2023/. Only figures with a named source: never estimated.",
  "families": {
   "igme": {
    "label": "UN estimate (IGME 2024)",
@@ -13,8 +13,7 @@
    "short": "IHME GBD 2023",
    "release": "IHME GBD 2023",
    "lineage": "gbd",
-   "internal": true,
-   "what": "IHME Global Burden of Disease 2023, one release for every place. Non-commercial licence: inside Dimagi only until the licence is settled"
+   "what": "IHME Global Burden of Disease 2023, one release for every place."
   },
   "givewell": {
    "label": "GiveWell's own figure",

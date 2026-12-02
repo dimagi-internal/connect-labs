@@ -1,9 +1,7 @@
 # IHME GBD 2023 extracts for the CEA models
 
 Pulled through the IHME GBD 2023 MCP (`https://gbdmcp.healthdata.org/mcp`, ACE's IHME account,
-ace@dimagi-ai.com), starting 2026-12-02. Licence: IHME's free tier is non-commercial; Dimagi is in
-licence discussions with IHME (Jon, 2026-12-01). Do not publish these figures outside Dimagi until
-that is settled.
+ace@dimagi-ai.com), starting 2026-12-02.
 
 Citation: Institute for Health Metrics and Evaluation (IHME). Global Burden of Disease Study 2023.
 
