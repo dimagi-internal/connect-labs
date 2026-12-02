@@ -59,7 +59,19 @@ def test_listed_areas_carry_none_not_nan(overture_rows):
 
 
 def test_bbox_areas_carry_none_not_nan(overture_rows):
-    overture_rows(["name", "subtype", "region", "area_km2", "geom"])
+    overture_rows(
+        [
+            "name",
+            "subtype",
+            "region",
+            "area_km2",
+            "geom",
+            "40.0 AS xmin",
+            "0.0 AS ymin",
+            "52.0 AS xmax",
+            "12.0 AS ymax",
+        ]
+    )
     rows = boundaries.list_admin_areas_in_bbox("SO", "POLYGON((40 0,52 0,52 12,40 12,40 0))", subtypes=["county"])
     json.dumps(rows, allow_nan=False)
 
