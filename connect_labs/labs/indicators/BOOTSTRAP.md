@@ -315,9 +315,8 @@ Nothing needs credentials. All are public APIs.
 | WorldPop              | age–sex population, the only source of `pop_u1`      | **daily quota**                     |
 | World Bank            | national fertility fallback                          | CC BY 4.0                           |
 
-**No IHME.** Its non-commercial agreement excludes for-profit entities and their
-employees, and forbids re-hosting. Nobody should register a healthdata.org
-account on a dimagi.com address.
+**IHME GBD** figures are not loaded as indicators here; the CEA models read the GBD 2023 extracts in
+`connect_labs/effectiveness/data/sources/ihme_gbd2023/` (pulled through IHME's GBD MCP).
 
 ### WorldPop's daily quota
 

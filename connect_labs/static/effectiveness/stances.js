@@ -190,18 +190,6 @@
             '. Where a source has no figure for a place, the UN estimate stands and the place says so.',
         }),
         h('div', { class: 'muted small', text: b.not_moved }),
-        b.not_for_ranking
-          ? h('div', {
-              class: 'lo small',
-              text: 'The lowest published estimate per place is biased down and reorders places: not for ranking.',
-            })
-          : null,
-        b.internal
-          ? h('div', {
-              class: 'lo small',
-              text: 'IHME GBD figures are under a non-commercial licence: inside Dimagi only until it is settled.',
-            })
-          : null,
         h('div', { class: 'muted small', text: b.legacy_note }),
       ]);
     }
@@ -363,7 +351,7 @@
           class: 'muted',
           text:
             (model || '').toUpperCase() +
-            ' at each country’s own figures, under each published source Labs holds. IHME GBD figures: inside Dimagi only.',
+            ' at each country’s own figures, under each published source Labs holds.',
         }),
       ].concat(
         shown.map(function (r) {

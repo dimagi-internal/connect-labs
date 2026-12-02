@@ -66,9 +66,8 @@ UN WPP would be the natural fertility fallback but now returns **401** on its
 data endpoints; its indicator and location metadata are still open, the values
 are not.
 
-**No IHME.** Its non-commercial agreement excludes for-profit entities _and
-their employees_, and forbids re-hosting. Nobody should register a
-healthdata.org account on a dimagi.com address.
+**IHME GBD** figures are not loaded as indicators here; the CEA models read the GBD 2023 extracts in
+`connect_labs/effectiveness/data/sources/ihme_gbd2023/` (pulled through IHME's GBD MCP).
 
 ## Births are derived, not measured
 

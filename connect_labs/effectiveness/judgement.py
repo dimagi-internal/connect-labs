@@ -140,7 +140,6 @@ def _bracket(r: dict, spread: list[dict], base: dict, figs: list[dict]) -> dict:
         "low": min(others) if others else None,
         "high": max(others) if others else None,
         "disagree": sources.disagree(figs),
-        "not_for_ranking": sources.method(base) == "conservative",
     }
     text = f"{_mult(r['multiple'])} using {out['using']}."
     if len(others) == 1:
@@ -149,8 +148,6 @@ def _bracket(r: dict, spread: list[dict], base: dict, figs: list[dict]) -> dict:
         text += f" Other published estimates give {_mult(out['low'])} to {_mult(out['high'])}."
     if out["disagree"]:
         text += " Published estimates disagree by more than 2x here. Check before quoting."
-    if out["not_for_ranking"]:
-        text += " The lowest estimate per place: not for ranking."
     out["text"] = text
     return out
 

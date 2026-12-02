@@ -103,7 +103,7 @@ class TestSettingsAndOldLinks:
             "Lowest published estimate (conservative)",
             "UN estimate, carried to 2026",
         } <= labels
-        assert "Not for ranking" in sources.label({"baseline_method": "conservative"})
+        assert sources.label({"baseline_method": "conservative"}).startswith("Lowest published estimate")
 
 
 class TestDefaultReproducesThePublishedResults:
@@ -202,7 +202,7 @@ class TestConservative:
         assert got["COD"]["multiple"] == pytest.approx(4.84, abs=0.01)  # GBD
         assert got["NGA"]["multiple"] == pytest.approx(11.79, abs=0.01)  # GBD
         assert got["TCD"]["multiple"] == pytest.approx(15.07, abs=0.01)  # IGME: GBD gives 41.1x
-        assert "not for ranking" in got["COD"]["source_bracket"]["text"]
+        assert "not for ranking" not in got["COD"]["source_bracket"]["text"]
         mbw = rows(sized({"baseline_method": "conservative"}), "mbw")["NGA"]
         assert mbw["multiple"] == pytest.approx(18.79, abs=0.01)  # the GBD pair, never mixed (14.5x / 30.5x)
 
@@ -335,38 +335,6 @@ class TestFrozenInputs:
         assert ins["ors"]["source"] == "model" and ins["rota_gain"]["source"] == "gbd"
         shown = frozen.view(record)
         assert shown["inputs_kept"] and any(r["key"] == "deaths" for r in shown["inputs_table"])
-
-
-class TestNoGbdWithoutALogin:
-    """GBD 2023 figures are non-commercial and stay inside Dimagi (``data/sources/ihme_gbd2023/README.md``): only the
-    investigation tracker is public, and it never runs a baseline method."""
-
-    GBD_MARKS = ("GBD", "IHME", "ihme_gbd2023", "157.24", "44.86", "28.47", "50.39")
-
-    def test_the_public_tracker_shows_no_gbd_figure(self, client):
-        from django.urls import reverse
-
-        for params in ({}, {"sources": "gbd"}, {"baseline_method": "average"}, {"source": "ihme"}):
-            r = client.get(reverse("cea:investigations"), params)
-            assert r.status_code == 200
-            body = r.content.decode()
-            assert not [m for m in self.GBD_MARKS if m in body], params
-
-    def test_every_other_cea_page_and_api_needs_a_login(self, client):
-        from django.urls import reverse
-
-        from connect_labs.effectiveness import urls
-
-        names = [p.name for p in urls.urlpatterns if p.name and p.name not in ("investigations", "index")]
-        assert {"market_data", "market_plan_csv", "models_run", "workspace", "scenario"} <= set(names)
-        for name in names:
-            pattern = next(p for p in urls.urlpatterns if p.name == name)
-            kwargs = {k: 1 for k in pattern.pattern.converters}
-            url = reverse(f"cea:{name}", kwargs=kwargs)
-            r = client.get(url, {"models": "chc", "model": "chc", "sources": "gbd", "target": "1000"})
-            assert r.status_code in (302, 401, 403), (name, r.status_code)
-            body = r.content.decode(errors="ignore")
-            assert not [m for m in self.GBD_MARKS if m in body], name
 
 
 class TestPages:

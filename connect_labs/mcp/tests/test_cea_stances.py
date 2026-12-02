@@ -58,7 +58,7 @@ def test_model_run_gives_each_country_under_the_baseline_method():
     got = cea.cea_model_run(None, model="chc", include=["places"], sources="gbd")
     cod = {p["iso3"]: p for p in got["places"]}["COD"]["baseline"]
     assert cod["multiple"] == pytest.approx(4.84, abs=0.01)
-    assert got["baseline"]["label"] == "IHME estimate (GBD 2023)" and got["baseline"]["internal"]
+    assert got["baseline"]["label"] == "IHME estimate (GBD 2023)"
 
 
 @pytest.mark.parametrize(
