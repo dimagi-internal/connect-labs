@@ -352,3 +352,72 @@ def run_import(*, people_reached, spreadsheet_id: str | None = None, dry_run: bo
     finally:
         cache.delete(LOCK_KEY)
     return summary
+
+
+def build_inputs(*, people_reached) -> dict:
+    """What the invoices build needs from Labs, per real opportunity, in the shape of its ``src/`` files.
+
+    ``opportunities``: id, name, org_slug, program_id, active (0/1), ``start_date`` (first approved visit) and
+    ``end_date`` (Connect's), ``total_usd`` (what Connect and Labs recorded, BEFORE the reconstructed invoices: what the
+    invoices are built against), ``per_service_usd`` (service delivery accrued), ``budget_usd`` (Connect's
+    ``total_budget`` at the opportunity's own rate; blank when unknown) and ``reached`` (people reached, as every cost
+    per person uses; ``people_reached`` is passed in, as for ``run_import``: Pulse never imports effectiveness).
+    ``invoices``: every invoice Connect holds, by opportunity and number, so a bill numbered with a
+    Connect invoice is matched exactly. ``programmes``: id and name. The build's rules are in its own project
+    (``connect/connect-invoicing``, ``allocate.py``); Labs only supplies the facts.
+    """
+    from django.db.models import Min
+
+    from connect_labs.pulse import costs
+    from connect_labs.pulse.models import PulseEvent, PulseOpportunity, PulseProgram
+
+    opps = list(PulseOpportunity.objects.filter(is_test=False).order_by("opportunity_id"))
+    ids = [o.opportunity_id for o in opps]
+    cost_of = costs.opportunity_costs(ids)
+    reached = people_reached(ids)
+    first = dict(
+        PulseEvent.objects.filter(opportunity_id__in=ids, status="approved")
+        .values("opportunity_id")
+        .annotate(t=Min("field_ts"))
+        .values_list("opportunity_id", "t")
+    )
+
+    def r2(x) -> float:
+        return round(float(x), 2)
+
+    rows, invoices = [], []
+    for o in opps:
+        c = cost_of.get(o.opportunity_id)
+        budget = (
+            r2(Decimal(o.total_budget) * o.usd_rate) if o.total_budget is not None and o.usd_rate is not None else None
+        )
+        rows.append(
+            {
+                "id": o.opportunity_id,
+                "name": o.name,
+                "org_slug": o.org_slug,
+                "program_id": o.program_id,
+                "active": int(bool(o.is_active)),
+                "start_date": first[o.opportunity_id].date().isoformat() if first.get(o.opportunity_id) else None,
+                "end_date": o.end_date.isoformat() if o.end_date else None,
+                "total_usd": r2(c.recorded_usd) if c else 0.0,
+                "per_service_usd": r2(c.per_service_usd) if c else 0.0,
+                "budget_usd": budget,
+                "reached": (reached.get(o.opportunity_id) or {}).get("reached", 0),
+            }
+        )
+        for inv in c.invoices if c else []:
+            invoices.append(
+                {
+                    "opportunity_id": o.opportunity_id,
+                    "invoice_number": inv.invoice_number,
+                    "date": inv.date.isoformat() if inv.date else None,
+                    "usd": r2(inv.usd) if inv.usd is not None else None,
+                }
+            )
+    pids = sorted({o.program_id for o in opps if o.program_id is not None})
+    programmes = [
+        {"program_id": pid, "name": name}
+        for pid, name in PulseProgram.objects.filter(program_id__in=pids).values_list("program_id", "name")
+    ]
+    return {"opportunities": rows, "invoices": invoices, "programmes": programmes}

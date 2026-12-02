@@ -158,3 +158,23 @@ def costs_reconstructed_invoices(user, opportunity_ids=None, program_id=None, or
         "counted_usd": round(sum(float(r.amount_usd) for r in rows if r.counted), 2),
         "invoices": [_invoice(r) for r in rows],
     }
+
+
+@register(
+    name="costs_build_inputs",
+    description=(
+        "What the invoices build (canopy project connect/connect-invoicing) needs from Labs, per real opportunity: "
+        "`opportunities` (id, name, org_slug, program_id, active, start_date = first approved visit, end_date, "
+        "total_usd = what Connect and Labs recorded BEFORE the reconstructed invoices, per_service_usd = service "
+        "delivery accrued, budget_usd = Connect's budget in USD or null, reached), `invoices` (every invoice Connect "
+        "holds: opportunity, number, date, usd) and `programmes`. Read-only; for Dimagi members and platform support."
+    ),
+    input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+    long_running=True,
+)
+def costs_build_inputs(user) -> dict[str, Any]:
+    from connect_labs.effectiveness.implementation.reach import people_reached
+    from connect_labs.pulse import ledger
+
+    _refuse_unless_dimagi(user)
+    return ledger.build_inputs(people_reached=people_reached)

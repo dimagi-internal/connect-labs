@@ -33,6 +33,16 @@ makes it with `costs_ledger_sheet_create`, or adopts one a person made (give the
 
 Labs writes nothing back to the sheet.
 
+## What the build reads from Labs
+
+`costs_build_inputs` (MCP, Dimagi members and platform support; `pulse.ledger.build_inputs`) returns, per real
+opportunity, the facts the build's allocation rules need: what Connect and Labs recorded **before** the reconstructed
+invoices (`total_usd`, so a rebuild never nets against its own output), service delivery accrued (`per_service_usd`),
+Connect's budget in USD (`budget_usd`, null when unknown), the first approved visit and Connect's end date (the delivery
+window), people reached, and every invoice Connect holds by number. The rules themselves (exact Connect invoice number,
+then the bill's date against each opportunity's window, the pair's gap as the ceiling, a live opportunity counting by
+how far along it is) live in the build, `connect/connect-invoicing` `allocate.py`.
+
 ## The import
 
 `costs_ledger_import` (MCP, Dimagi members and platform support; `dry_run` to preview) or
