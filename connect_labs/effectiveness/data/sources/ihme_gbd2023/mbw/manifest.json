@@ -19,7 +19,8 @@
       "informs": [
         "mbw.ebf: closest GBD measure (direction only; different construct)"
       ],
-      "pulled": "2026-12-02"
+      "pulled": "2026-12-02",
+      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding.."
     },
     "non_exclusive_breastfeeding_exposure_2023.csv": {
       "tool": "get_risk_exposure",
@@ -36,7 +37,7 @@
       "units": "proportion (0-1)",
       "uncertainty": "95% UI kept for male; female mean kept as a check",
       "sex": "GBD publishes this series by sex only (no both-sexes estimate), so male and female are kept. Male and female means differ by at most 1.3e-7 in every row.",
-      "coverage": "41 of 45 countries. Ethiopia, Kenya, Nigeria and South Africa return no national rows for this slice (tool: 'location-coverage gap in this dataset ... NOT absence from GBD 2023'); retried as a 4-country call, still empty.",
+      "coverage": "41 of 45 countries. Ethiopia, Kenya, Nigeria and South Africa return no national rows for this slice (tool: 'location-coverage gap in this dataset ... NOT absence from GBD 2023'); retried as a 4-country call, still empty. India and Pakistan (added to the other files 2026-12-02) also return no rows for this slice (tool: '2 of the 2 requested locations returned no rows ... location-coverage gap'), so they are absent here too.",
       "not_the_ebf_indicator": "The three categories are a partial set (the exclusive-breastfeeding category is not published). The tool states series must never be summed; 1 - (None + Partial + Predominant) would be our own calculation, not a GBD estimate, and was not done. These are GBD model outputs, not the DHS/MICS EBF survey indicator.",
       "informs": [
         "mbw.ebf: cross-check of breastfeeding pattern by country (not a substitute)"
@@ -69,7 +70,8 @@
       "informs": [
         "mbw.post_share / mbw.neo_share: plausibility check on the size of the breastfeeding-attributable share"
       ],
-      "pulled": "2026-12-02"
+      "pulled": "2026-12-02",
+      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding.."
     },
     "diarrhea_lri_share_postneonatal_2023.csv": {
       "tool": "get_cause_burden",
@@ -97,7 +99,8 @@
       "informs": [
         "mbw.post_share"
       ],
-      "pulled": "2026-12-02"
+      "pulled": "2026-12-02",
+      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding.."
     }
   },
   "not_available": [

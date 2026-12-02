@@ -16,7 +16,8 @@
       "informs": [
         "kc.post_ref: GiveWell's Ansh method, risk for an LBW baby = NMR x PAF / LBW share"
       ],
-      "pulled": "2026-12-02"
+      "pulled": "2026-12-02",
+      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding.."
     },
     "neonatal_preterm_deaths_share_2023.csv": {
       "tool": "get_cause_burden",
@@ -37,7 +38,8 @@
       "informs": [
         "kc.post_ref: alternative numerator for GiveWell's method (NMR x share of neonatal deaths from LBW/short gestation / LBW birth share)"
       ],
-      "pulled": "2026-12-02"
+      "pulled": "2026-12-02",
+      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding.."
     }
   }
 }

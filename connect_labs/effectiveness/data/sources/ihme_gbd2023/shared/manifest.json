@@ -15,7 +15,8 @@
         "kc.post_ref (via place risk scaling / GiveWell formula)",
         "mbw.nmr"
       ],
-      "pulled": "2026-12-02"
+      "pulled": "2026-12-02",
+      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding.."
     },
     "nmr_2018.csv": {
       "tool": "get_mortality_probability",
@@ -34,7 +35,8 @@
         "kc.post_ref: trend / projection of newborn risk 2018-2023",
         "mbw.nmr: trend check"
       ],
-      "pulled": "2026-12-02"
+      "pulled": "2026-12-02",
+      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding.."
     },
     "live_births_2023.csv": {
       "tool": "get_population",
@@ -52,7 +54,8 @@
         "kc: denominator for neonatal deaths per birth and market size",
         "mbw: births per place (pairs reachable)"
       ],
-      "pulled": "2026-12-02"
+      "pulled": "2026-12-02",
+      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding.."
     },
     "imr_2023.csv": {
       "tool": "get_mortality_probability",
@@ -71,7 +74,8 @@
       "informs": [
         "mbw.imr (imr minus nmr = post-neonatal deaths)"
       ],
-      "pulled": "2026-12-02"
+      "pulled": "2026-12-02",
+      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding.."
     }
   }
 }
