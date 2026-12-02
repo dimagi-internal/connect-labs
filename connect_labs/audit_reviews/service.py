@@ -132,18 +132,28 @@ def _config(definition) -> dict:
     return dict(data.get("config") or getattr(definition, "config", None) or {})
 
 
-def _take_over_moved_source(definition, old_workflow_id: int, source_wf: int, scope: dict) -> None:
+def _take_over_moved_source(definition, old_workflow_id: int, source_wf: int, scope: dict, may_read_workflow) -> None:
     """A workflow can't change scope, so an audit workflow moves (say from an opportunity to its
     program) as a copy whose config names the original (``audit_moved_from_workflow_id``). The first
     time the copy is opened, it takes over the original's reviews, decisions, call notes and settings,
     and they stop belonging to the original. Only once, only when the copy has no reviews of its own,
-    and only from an original that follows the same report."""
+    and only from an original that follows the same report and that the person opening the copy can
+    read in its own scope (``may_read_workflow(workflow_id, scope)``, checked before anything moves).
+    Without that check (a background sync, which acts for no one in particular) nothing moves."""
     new_id = int(definition.id)
-    if old_workflow_id == new_id or AuditSource.objects.filter(workflow_id=new_id).exists():
+    if may_read_workflow is None or old_workflow_id == new_id:
         return
+    if AuditSource.objects.filter(workflow_id=new_id).exists():
+        return
+    found = AuditSource.objects.filter(workflow_id=old_workflow_id).first()
+    if found is None:
+        return
+    old_scope = {"opportunity_id": found.opportunity_id} if found.opportunity_id else {"program_id": found.program_id}
+    if not may_read_workflow(old_workflow_id, old_scope):
+        raise Refused(f"You cannot read workflow {old_workflow_id}, so its reviews cannot move here.")
     with transaction.atomic():
-        old = AuditSource.objects.select_for_update().filter(workflow_id=old_workflow_id).first()
-        if old is None:
+        old = AuditSource.objects.select_for_update().filter(pk=found.pk, workflow_id=old_workflow_id).first()
+        if old is None or AuditSource.objects.filter(workflow_id=new_id).exists():
             return
         if old.source_workflow_id != source_wf:
             raise Refused(
@@ -162,7 +172,7 @@ def _take_over_moved_source(definition, old_workflow_id: int, source_wf: int, sc
     )
 
 
-def open_source(definition, *, opportunity_id=None, program_id=None) -> AuditSource:
+def open_source(definition, *, opportunity_id=None, program_id=None, may_read_workflow=None) -> AuditSource:
     """The AuditSource for an audit workflow, kept in step with its definition's config.
 
     The config is where the workflow is set up (no deploy needed to change it):
@@ -180,7 +190,9 @@ def open_source(definition, *, opportunity_id=None, program_id=None) -> AuditSou
         "program_id": program_id,
     }
     if cfg.get("audit_moved_from_workflow_id"):
-        _take_over_moved_source(definition, int(cfg["audit_moved_from_workflow_id"]), int(source_wf), defaults)
+        _take_over_moved_source(
+            definition, int(cfg["audit_moved_from_workflow_id"]), int(source_wf), defaults, may_read_workflow
+        )
     source, _ = AuditSource.objects.get_or_create(workflow_id=int(definition.id), defaults=defaults)
     wanted = {
         "source_workflow_id": int(source_wf),

@@ -81,13 +81,50 @@ def test_a_copy_in_the_program_takes_over_the_originals_reviews_once():
     from connect_labs.audit_reviews.models import AuditSource
 
     old = AuditSource.objects.create(workflow_id=100, source_workflow_id=500, opportunity_id=1487)
-    moved = service.open_source(_definition(200, audit_moved_from_workflow_id=100), program_id=46)
+    asked = []
+    moved = service.open_source(
+        _definition(200, audit_moved_from_workflow_id=100),
+        program_id=46,
+        may_read_workflow=lambda wf, sc: asked.append((wf, sc)) or True,
+    )
+    assert asked == [(100, {"opportunity_id": 1487})]  # checked in the original's own scope
     assert moved.pk == old.pk  # the same reviews, decisions, call notes and settings
     assert (moved.workflow_id, moved.opportunity_id, moved.program_id) == (200, None, 46)
     # The original no longer has them: opening it starts afresh.
     assert service.open_source(_definition(100), opportunity_id=1487).pk != old.pk
     # And opening the copy again takes nothing more.
-    assert service.open_source(_definition(200, audit_moved_from_workflow_id=100), program_id=46).pk == old.pk
+    again = service.open_source(
+        _definition(200, audit_moved_from_workflow_id=100), program_id=46, may_read_workflow=_yes
+    )
+    assert again.pk == old.pk
+
+
+def _yes(wf, sc):
+    return True
+
+
+@pytest.mark.django_db
+def test_nothing_moves_for_someone_who_cannot_read_the_original():
+    from connect_labs.audit_reviews.models import AuditSource
+
+    AuditSource.objects.create(workflow_id=100, source_workflow_id=500, opportunity_id=1487)
+    with pytest.raises(service.Refused, match="cannot read workflow 100"):
+        service.open_source(
+            _definition(200, audit_moved_from_workflow_id=100), program_id=46, may_read_workflow=lambda wf, sc: False
+        )
+    assert AuditSource.objects.get(workflow_id=100).opportunity_id == 1487
+    assert not AuditSource.objects.filter(workflow_id=200).exists()
+
+
+@pytest.mark.django_db
+def test_a_background_sync_never_moves_reviews():
+    from connect_labs.audit_reviews.models import AuditSource
+
+    old = AuditSource.objects.create(workflow_id=100, source_workflow_id=500, opportunity_id=1487)
+    got = service.open_source(_definition(200, audit_moved_from_workflow_id=100), program_id=46)
+    assert got.pk != old.pk  # no one vouched for the reads, so the copy starts on its own
+    old.refresh_from_db()
+    assert old.workflow_id == 100
 
 
 @pytest.mark.django_db
@@ -96,7 +133,9 @@ def test_a_copy_that_already_has_reviews_takes_nothing():
 
     old = AuditSource.objects.create(workflow_id=100, source_workflow_id=500, opportunity_id=1487)
     own = AuditSource.objects.create(workflow_id=200, source_workflow_id=500, program_id=46)
-    got = service.open_source(_definition(200, audit_moved_from_workflow_id=100), program_id=46)
+    got = service.open_source(
+        _definition(200, audit_moved_from_workflow_id=100), program_id=46, may_read_workflow=_yes
+    )
     assert got.pk == own.pk
     old.refresh_from_db()
     assert old.workflow_id == 100
@@ -108,5 +147,5 @@ def test_reviews_of_another_report_cannot_be_taken_over():
 
     AuditSource.objects.create(workflow_id=100, source_workflow_id=999, opportunity_id=1487)
     with pytest.raises(service.Refused, match="follows report 999"):
-        service.open_source(_definition(200, audit_moved_from_workflow_id=100), program_id=46)
+        service.open_source(_definition(200, audit_moved_from_workflow_id=100), program_id=46, may_read_workflow=_yes)
     assert AuditSource.objects.get(workflow_id=100).source_workflow_id == 999
