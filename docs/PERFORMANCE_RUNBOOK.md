@@ -19,13 +19,17 @@ behind each threshold.
 `--profile labs-observe`: the read-only `labs-jj-observe-readonly` role
 (connect-labs#2770), no SSO approval. `perf_triage.py` uses it by default; an
 agent gets the profile from `canopy aws profile --role labs-observe`, a human
-from the chained profile in `infra/README.md`. Only three things here stay on
-the admin `--profile labs` SSO session: **raw application log events**
-(`/ecs/labs-jj-*`, denied to labs-observe), **raw ALB access logs** in S3 (§3),
-and **writes** (§6). `perf_triage.py --profile labs` is the override if a read
-is ever denied.
+from the chained profile in `infra/README.md`. Since 2026-11-24 the role also
+reads raw application logs (`/ecs/labs-jj-*`) and raw ALB access logs (§3). Only
+**writes** (§6) need more. `perf_triage.py --profile labs` is the override if a
+read is ever denied.
 
-**Most log questions do not need SSO.** labs-observe reads the scrubbed
+**Background tasks fail without paging.** Celery logs `succeeded` for a task that
+caught every item's error and returned them, so no alarm sees it.
+`python3 tools/worker_failures.py --hours 24` lists tasks that returned failures,
+raised, or are scheduled but no longer exist.
+
+**Start with the scrubbed logs.** labs-observe reads the
 `/labs-jj/observe/*` groups: `request-telemetry` (every `slow_request` and
 `stream_end` line, with the `cpu_ms`/`db_ms`/`outbound_ms` split),
 `alb-requests` (per-request status, including `460` for a client that left) and
