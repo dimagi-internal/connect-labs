@@ -145,6 +145,8 @@
     </table>
   </div>
 
+  <div class="card stances" id="stances"></div>
+
   <div class="controls" id="controls">
     <span style="color:var(--muted)">Show:</span>
     <label class="chip"><input type="checkbox" data-model="chc" checked><span class="sw" style="background:var(--chc)"></span>Child Health Campaign</label>
@@ -230,6 +232,8 @@
 {{ page|json_script:"cea-data" }}
 <script>window.MAPBOX_TOKEN = "{{ mapbox_token|escapejs }}";</script>
 <script src="https://api.mapbox.com/mapbox-gl-js/v3.4.0/mapbox-gl.js"></script>
+<script src="{% static 'effectiveness/ui.js' %}"></script>
+<script src="{% static 'effectiveness/stances.js' %}"></script>
 <script src="{% static 'effectiveness/implementation.js' %}"></script>
 
 {% endblock %}

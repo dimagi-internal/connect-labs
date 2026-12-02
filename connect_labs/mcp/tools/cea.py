@@ -346,7 +346,11 @@ ROW_FIELDS = (
         "level and source, the model's chain, and `explore` links to open it in the model explorer with its "
         "place and cost set. Rows are ranked by multiple; `limit` caps how many come back (the roll-up always "
         "covers the whole selection). Modelled, not measured; cost includes invoices paid through a "
-        "programme's cost-only opportunities."
+        "programme's cost-only opportunities. The same judgement calls as Market size and the Workspace apply: "
+        "`baseline_method` (latest, average, conservative, projected), `sources` (source families: igme, gbd, "
+        'givewell, survey), `baseline_year` and `stances` ({key: option}, e.g. {"confidence": "0.8"}); '
+        "omit them for the models as published. The answer's `stances` says what was used, and `detail` adds "
+        "`by_source`: the opportunity's multiple on each published source Labs holds for its country."
     ),
     input_schema={
         "type": "object",
@@ -360,6 +364,15 @@ ROW_FIELDS = (
             "modelled_only": {"type": "boolean", "default": True},
             "limit": {"type": "integer", "default": 25, "minimum": 1, "maximum": 300},
             "detail": {"type": "boolean", "default": False},
+            "baseline_method": {"type": "string", "enum": ["latest", "average", "conservative", "projected"]},
+            "sources": {"type": "array", "items": {"type": "string", "enum": ["igme", "gbd", "givewell", "survey"]}},
+            "baseline_year": {"type": "integer", "minimum": 2000, "maximum": 2050},
+            "stances": {
+                "type": "object",
+                "additionalProperties": {"type": ["string", "number"]},
+                "description": "Stance key to option, as cea_market_size takes them (confidence, mbw_effect, later, "
+                "repeat_enrol, gap, funging).",
+            },
         },
         "additionalProperties": False,
     },
@@ -376,10 +389,23 @@ def cea_opportunities(
     modelled_only=True,
     limit=25,
     detail=False,
+    baseline_method=None,
+    sources=None,
+    baseline_year=None,
+    stances=None,
 ):
     from connect_labs.effectiveness import implementation as cea
+    from connect_labs.effectiveness import stances as st
 
-    data = cea.ranking()
+    params = {f"{st.PREFIX}{k}": str(v) for k, v in (stances or {}).items()}
+    if baseline_method:
+        params["baseline_method"] = baseline_method
+    if sources:
+        params["sources"] = ",".join(sources)
+    if baseline_year:
+        params["baseline_year"] = str(baseline_year)
+    settings = st.from_params(params)
+    data = cea.ranking(settings=settings)
     wanted = set(opportunity_ids or [])
     want_country = (country or "").strip().lower()
     rows = [
@@ -405,19 +431,21 @@ def cea_opportunities(
         "programmes": cea.programmes(rows),
         "rows": [{k: r.get(k) for k in ROW_FIELDS} for r in shown],
         "spec": {"generated": data["generated"], "source": data["source"]},
+        "stances": {k: (data.get("stances") or {}).get(k) for k in ("used", "baseline")},
     }
     if detail:
         if len(rows) != 1:
             raise MCPToolError(
                 "BAD_REQUEST", f"`detail` needs exactly one opportunity; this selection has {len(rows)}."
             )
-        d = cea.opportunity_detail(rows[0]["id"])
+        d = cea.opportunity_detail(rows[0]["id"], settings)
         r = (d or {}).get("result") or {}
         out["detail"] = {
             "placement": d.get("placement") if d else None,
             "areas": r.get("areas"),
             "other_inputs": r.get("other_inputs"),
             "explore": (d or {}).get("explore") or [],
+            "by_source": (d or {}).get("by_source") or [],
         }
     return out
 

@@ -15,7 +15,9 @@ from connect_labs.effectiveness.implementation.whatif import (
 
 def view(params, data: dict | None = None) -> dict:
     """The page's view under ``params``: what-if applied, filtered, ranked, with its roll-up and programme split."""
-    data = data if data is not None else cached_ranking()
+    from connect_labs.effectiveness import stances
+
+    data = data if data is not None else cached_ranking(stances.from_params(params))
     what_if = what_if_from(params, data["bar_x"])
     flt = filters_from(params)
     rows = [r for r in apply_what_if(data["rows"], what_if) if passes(r, flt)]
@@ -27,4 +29,6 @@ def view(params, data: dict | None = None) -> dict:
         "what_if": what_if,
         "filters": flt,
         "bar_x": what_if["bar"],
+        # the stances and baseline method the figures rest on, for the page's Stances panel
+        "stances": data.get("stances"),
     }

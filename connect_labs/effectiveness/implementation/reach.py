@@ -92,6 +92,12 @@ def opportunity_areas(opps, reach_of: dict) -> dict:
                 "visits": a.visits,
                 "share": a.visits / total,
                 "inputs": resolver.for_area(key, iso3, a.boundary),
+                # births per woman, for MBW's later children by Richmond's rule when a scenario asks for it
+                "tfr": (
+                    resolver.place_figure("tfr", iso3, a.boundary)
+                    or resolver.place_figure("tfr", iso3, None)
+                    or (None,)
+                )[0],
             }
             for a in areas
         ]

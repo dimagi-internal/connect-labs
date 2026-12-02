@@ -584,6 +584,26 @@ class PulseCountryOverride(models.Model):
         return f"{self.opportunity_id} -> {self.country}"
 
 
+class PulseServiceOverride(models.Model):
+    """A delivery type set by a person where Connect's is wrong for the work.
+
+    ``PulseOpportunity.service_slug`` is Connect's programme delivery type (else a name-based guess), and it picks the
+    cost-effectiveness model. A programme Connect recorded as a non-managed or legacy type that in fact ran a modelled
+    intervention (Solina's August 2024 Child Health Campaign, in the "Legacy Real Program") is then never valued. A
+    person who knows records the right type here, with the evidence in ``note``; it wins over Connect's each refresh
+    (``ingest.refresh_opportunities`` and ``reclassify_opportunities``), and ``pulse_set_service`` sets and clears it.
+    """
+
+    opportunity_id = models.IntegerField(unique=True)
+    service_slug = models.CharField(max_length=48, help_text="e.g. chc, mbw, kmc")
+    note = models.CharField(max_length=300, help_text="Why: the evidence for the type")
+    set_by = models.CharField(max_length=120, blank=True)
+    set_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.opportunity_id} -> {self.service_slug}"
+
+
 class PulseScalar(models.Model):
     """All-time figures refreshed on the cheap tier (lifetime visits, opp counts…)."""
 
