@@ -8,6 +8,8 @@
     GET  /labs/audit-reviews/api/<workflow>/ocs-bots/?opportunity_id=<opp>  the Open Chat Studio bots I can use
     GET  /labs/audit-reviews/api/<workflow>/definitions/?opportunity_id=<opp>&indicators=<ids>[&scope&format]
                                              the followed report's indicator definitions, read in its own scope
+    GET  /labs/audit-reviews/api/<workflow>/open-reviews/?program_id=<program>  open reviews by entity, for a page
+         that declares this workflow (KC Pulse's "Review #N" links); never syncs or changes anything
     GET  /labs/audit-reviews/api/<workflow>/calls/?opportunity_id=<opp>     LLO call notes (calls.py)
     POST /labs/audit-reviews/api/<workflow>/calls/?opportunity_id=<opp>     {"op", "id", ...}: change one
     POST /labs/audit-reviews/api/<workflow>/files/?opportunity_id=<opp>&name=<file name>  the file's bytes as the
@@ -227,6 +229,49 @@ def definitions_api(request, workflow_id: int):
         except (TypeError, ValueError):
             hint = None
     return explain_definitions_response(request, source.source_workflow_id, program_hint=hint)
+
+
+@require_GET
+def open_reviews_api(request, workflow_id: int):
+    """The reviews open now, one per entity, for another page to link to: KC Pulse shows "Review #N" on
+    each row and opens the review in the portal. Read-only.
+
+    Answers ``{"workflow_id", "reviews": {<entity>: {"id", "type", "name"}}}``, entities keyed as the
+    portal keys them (``program``, ``llo:<name>``, ``opp:<id>``, ``flw:<username>``). Only for Dimagi
+    staff, and from a sandboxed page only when its workflow declares this one (``read_workflows``).
+    Unlike ``world/`` it never syncs, opens or moves anything: it reads the stored result."""
+    from connect_labs.audit_reviews.models import AuditSource
+    from connect_labs.workflow import declared_reads
+    from connect_labs.workflow.data_access import WorkflowDataAccess
+
+    if not request.user.is_authenticated:
+        return HttpResponse(status=401)
+    if not is_dimagi_staff(request.user):
+        return JsonResponse({"error": "Audit reviews are for Dimagi staff."}, status=403)
+    refused = declared_reads.refusal(request, workflow_id)
+    if refused is not None:
+        return refused
+    scope = _scope(request)
+    if not scope:
+        return JsonResponse({"error": "opportunity_id or program_id is required."}, status=400)
+    try:
+        dao = WorkflowDataAccess(request=request, **scope)
+    except ValueError:
+        return HttpResponse(status=401)
+    try:
+        definition = dao.get_definition(workflow_id)  # the viewer must be able to read the portal itself
+    finally:
+        dao.close()
+    if definition is None:
+        return JsonResponse({"error": "No such workflow."}, status=404)
+    source = AuditSource.objects.filter(workflow_id=int(workflow_id)).first()
+    payload = service.world(source, auto_apply=False) if source is not None else {}
+    reviews = {
+        rv["ent"]: {"id": rv["id"], "type": rv.get("type"), "name": rv.get("name")}
+        for rv in payload.get("reviews") or []
+        if rv.get("status") == "open" and rv.get("ent")
+    }
+    return JsonResponse({"workflow_id": int(workflow_id), "reviews": reviews})
 
 
 #: What ``POST calls/`` can do, by ``op``. Each takes the body and returns the call it changed (or None).

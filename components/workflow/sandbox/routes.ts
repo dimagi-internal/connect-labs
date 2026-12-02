@@ -547,7 +547,7 @@ export const ROUTES: readonly Route[] = [
     methods: GET,
     gate: 'read',
     path: p(
-      `/labs/audit-reviews/api/${DEF}/(world|link-preview|ocs-bots|definitions|calls)/`,
+      `/labs/audit-reviews/api/${DEF}/(world|link-preview|ocs-bots|definitions|calls|open-reviews)/`,
     ),
   },
   // A document attached to an action, read back as a download.
