@@ -156,9 +156,8 @@ A call that is not started from a micro-plan has a **Where the work happens** se
 
 To choose an area, pick the country, then click the area on the map, or search for it by name in the map's panel. Clicking picks the smallest area under your pointer (usually a ward). To take the larger area around it, use **Select parent** in the panel's **Inspect** tab.
 
+The **Pick by** buttons let you select all areas at a given administrative level at once — for example, all districts in a state. Only levels that actually cover the country are offered: if a country's data includes only regions and districts, you will see only those two levels as options. Levels that exist in the underlying data but cover only a scattered handful of locations are not shown, so every offered level gives you a complete, usable picture of the country.
+
 The call's page shows these areas on a map, as a dashed outline, so applicants know where the work is before they start.
 
-A call started from a micro-plan offers its plans instead, as described above. A call offers one or the other, never both.
-
-**Setting area limits without a login — geography links:**
-If the person who needs to draw the call's area limits does not have a Connect Labs account, you can send them a private geography link instead. On the call's edit form, under **Where the work happens**, click **Area links** to open the links page. Click **Issue link**, optionally set how many days it should last (up to 90; the default is 30
+A call started from a micro-plan offers its plans instead, as described above. A call offers one or the other,
