@@ -197,3 +197,18 @@ def test_the_check_user_cannot_sign_in(db):
     user = journey.check_user()
     assert not user.has_usable_password() and journey.check_user() == user
     assert PoolWorker.objects.count() == 0
+
+
+def test_the_removed_canary_beat_entry_is_dropped():
+    import importlib
+
+    from django.apps import apps
+    from django_celery_beat.models import IntervalSchedule, PeriodicTask
+
+    migration = importlib.import_module("connect_labs.connect_web.migrations.0005_drop_canary_beat_entry")
+    every_day = IntervalSchedule.objects.create(every=1, period="days")
+    PeriodicTask.objects.create(name=migration.OLD_NAME, task="gone", interval=every_day)
+    PeriodicTask.objects.create(name="connect-web-journey-check", task=tasks.journey_check.name, interval=every_day)
+    migration.drop(apps, None)
+    names = PeriodicTask.objects.filter(name__startswith="connect-web-journey").values_list("name", flat=True)
+    assert list(names) == ["connect-web-journey-check"]
