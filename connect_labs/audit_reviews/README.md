@@ -39,6 +39,7 @@ Everything is on the workflow definition's `config` (no deploy needed):
 ## API (through the sandbox bridge, `components/workflow/sandbox/routes.ts`)
 
 - `GET  /labs/audit-reviews/api/<workflow>/world/?opportunity_id=<opp>` (or `?program_id=<program>` for a program-owned workflow)
+- `GET  /labs/audit-reviews/api/<workflow>/open-reviews/?program_id=<program>`: the reviews open now, by entity (`{"reviews": {<entity>: {id, type, name}}}`), for a page that declares this workflow in `read_workflows` (KC Pulse's "Review #N" links). Read-only: never syncs, opens or moves anything.
 - `POST /labs/audit-reviews/api/<workflow>/decisions/` `{"decisions": [{"kind": "open"|"close"|"dismiss", "entity", "status"?, "note"?}]}`
 - `POST /labs/audit-reviews/api/<workflow>/events/` `{"review_key", "id", "type": "action"|"comment", "payload"}`
   An action's `payload.attachments` names uploaded documents by id. For `"action": "escalate"` the
