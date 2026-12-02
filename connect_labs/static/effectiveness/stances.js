@@ -1,10 +1,11 @@
-/* Stances, the data-source policy and the stated range, on a page (effectiveness/stances.py, sources.py, ranges.py).
+/* Stances, the baseline method and the stated range, on a page (effectiveness/stances.py, sources.py, ranges.py).
  *
  * The panel lists each judgement call that applies across models: what it does, the choice now, the alternatives with
  * their effect on each model's own headline, and who raised and decided it. A change is written to the scenario by
- * its link key (`st.<key>`, `source`, `range`, `place_risk`) through `scn.apply`, as the agent and a pasted link do,
- * so the page's link and a saved scenario keep it. The pure helpers (`rangeText`, `spreadLines`, `used`) are what the
- * results view and the workspace's place detail call. */
+ * its link key (`st.<key>`, `baseline_method` / `sources` / `baseline_year`, `range`, `place_risk`) through
+ * `scn.apply`, as the agent and a pasted link do, so the page's link and a saved scenario keep it. The pure helpers
+ * (`rangeText`, `spreadLines`, `bracketText`, `used`, `baselinePatch`) are what the results view and the workspace's
+ * place detail call. */
 (function () {
   'use strict';
   var UI = window.EffUI;
@@ -22,19 +23,50 @@
     return 'range ' + fmt(b.low) + ' to ' + fmt(b.high);
   }
 
-  // A row's result under each source Labs holds for it, the model's own first.
+  // A row's result under each published source Labs holds for it, the UN estimate first.
   function spreadLines(row) {
     return (row.source_spread || []).map(function (s) {
+      var vals = s.values
+        ? Object.keys(s.values)
+            .map(function (k) {
+              return (
+                (Object.keys(s.values).length > 1 ? k + ' ' : '') +
+                s.values[k].toFixed(1)
+              );
+            })
+            .join(', ')
+        : s.value.toFixed(1);
       return (
         s.short +
-        (s.release && s.source !== 'default' ? ' (' + s.release + ')' : '') +
+        (s.release && s.release !== s.short ? ' (' + s.release + ')' : '') +
         ': ' +
-        s.value.toFixed(1) +
+        vals +
         ' → ' +
         mult(s.multiple) +
-        (s.exact ? '' : ' (at its country’s figures)')
+        (s.multiple_low != null
+          ? ' (' + mult(s.multiple_low) + ' to ' + mult(s.multiple_high) + ')'
+          : '') +
+        (s.superseded ? ' · superseded, not in the range' : '') +
+        (s.shown_only ? ' · same lineage as the UN estimate' : '') +
+        (s.exact === false ? ' (at its country’s figures)' : '')
       );
     });
+  }
+
+  // "9.9x using the UN estimate (IGME 2024). Other published estimates give 4.8x to 9.3x." (judgement._bracket)
+  function bracketText(row) {
+    return (row && row.source_bracket && row.source_bracket.text) || '';
+  }
+
+  // The link patch for one of the Baseline control's choices: every key set or cleared, so choices never mix.
+  function baselinePatch(choice) {
+    var p = choice.params || {};
+    return {
+      baseline_method: p.baseline_method || null,
+      sources: p.sources || null,
+      baseline_year: p.baseline_year || null,
+      source: null,
+    };
   }
 
   // The stances a payload's scenario uses, as one line, or the models as published.
@@ -98,6 +130,82 @@
       return s;
     }
 
+    // The Baseline control: which published figures a place's mortality inputs rest on (sources.py, the methods
+    // review of 2 Dec 2026). A link can name any method and sources; the control offers the review's six.
+    function baselineControl(b) {
+      if (!b) return null;
+      var known = b.choices.some(function (c) {
+        return c.key === b.current;
+      });
+      var opts = b.choices.map(function (c) {
+        return h('option', {
+          value: c.key,
+          selected: c.key === b.current,
+          text:
+            c.label +
+            (c.params && !Object.keys(c.params).length ? ' (default)' : ''),
+        });
+      });
+      if (!known)
+        opts.unshift(
+          h('option', { value: b.current, selected: true, text: b.label }),
+        );
+      var sel = h('select', { disabled: !scn, 'aria-label': 'Baseline' }, opts);
+      sel.addEventListener('change', function () {
+        var c = b.choices.filter(function (x) {
+          return x.key === sel.value;
+        })[0];
+        if (c) scn.apply(baselinePatch(c));
+      });
+      var year = null;
+      if (b.method === 'projected' && scn) {
+        year = h('input', {
+          type: 'number',
+          min: '2000',
+          max: '2050',
+          step: '1',
+          value: String(b.baseline_year || ''),
+          'aria-label': 'Carry to year',
+        });
+        year.addEventListener('change', function () {
+          scn.apply({ baseline_year: year.value || null });
+        });
+      }
+      return h('div', { class: 'stance' + (b.default ? '' : ' changed') }, [
+        h('label', {}, [h('b', { text: 'Baseline' }), ' ', sel]),
+        year
+          ? h('label', { class: 'stance sub' }, ['Carry to year ', year])
+          : null,
+        h('div', {
+          class: 'muted',
+          text:
+            'Which published figures a place’s mortality inputs rest on (' +
+            Object.keys(b.inputs)
+              .map(function (m) {
+                return m.toUpperCase() + ': ' + b.inputs[m];
+              })
+              .join('; ') +
+            '). Now: ' +
+            b.label +
+            '. Where a source has no figure for a place, the UN estimate stands and the place says so.',
+        }),
+        h('div', { class: 'muted small', text: b.not_moved }),
+        b.not_for_ranking
+          ? h('div', {
+              class: 'lo small',
+              text: 'The lowest published estimate per place is biased down and reorders places: not for ranking.',
+            })
+          : null,
+        b.internal
+          ? h('div', {
+              class: 'lo small',
+              text: 'IHME GBD figures are under a non-commercial licence: inside Dimagi only until it is settled.',
+            })
+          : null,
+        h('div', { class: 'muted small', text: b.legacy_note }),
+      ]);
+    }
+
     function draw(info) {
       if (!info) return;
       var kids = [
@@ -154,45 +262,7 @@
           );
         }
       });
-      var src = h(
-        'select',
-        { disabled: !scn, 'aria-label': 'Data source' },
-        info.source.choices.map(function (c) {
-          return h('option', {
-            value: c.key,
-            selected: c.key === info.source.current,
-            text: c.label + (c.key === 'default' ? ' (default)' : ''),
-          });
-        }),
-      );
-      src.addEventListener('change', function () {
-        set('source', src.value, src.value === 'default');
-      });
-      kids.push(
-        h(
-          'div',
-          {
-            class:
-              'stance' + (info.source.current !== 'default' ? ' changed' : ''),
-          },
-          [
-            h('label', {}, [h('b', { text: 'Data source' }), ' ', src]),
-            h('div', {
-              class: 'muted',
-              text:
-                'Which published figure a place’s input rests on (today: ' +
-                Object.keys(info.source.inputs)
-                  .map(function (m) {
-                    return (
-                      m.toUpperCase() + ' ' + info.source.inputs[m].join(', ')
-                    );
-                  })
-                  .join('; ') +
-                '). Where a source has no figure for a place, the model’s stands.',
-            }),
-          ],
-        ),
-      );
+      kids.push(baselineControl(info.baseline));
       var pct = h('input', {
         type: 'number',
         min: '0',
@@ -226,6 +296,9 @@
           });
           patch[info.repeat_enrol.link_key] = null;
           patch.source = null;
+          patch.baseline_method = null;
+          patch.sources = null;
+          patch.baseline_year = null;
           patch.range = null;
           scn.apply(patch);
         });
@@ -248,7 +321,9 @@
               { class: 'mline' },
               [
                 h('b', { text: r.name + ' · ' + m.model.toUpperCase() }),
-                h('span', { text: 'now ' + mult(r.multiple) }),
+                h('span', {
+                  text: bracketText(r) || 'now ' + mult(r.multiple),
+                }),
               ].concat(
                 spreadLines(r).map(function (t) {
                   return h('span', { class: 'muted', text: t });
@@ -266,15 +341,55 @@
         h('h2', { text: 'Source spread' }),
         h('p', {
           class: 'muted',
-          text: 'Each place’s multiple under every published figure Labs holds for its inputs (one figure changed, all else as this scenario has it).',
+          text: 'Each place’s multiple under every published source Labs holds for its mortality inputs (that source’s matched set, all else as this scenario has it). A superseded release is shown but kept out of the range; WHO GHE is CA CODE’s older vintage, shown beside, never a separate vote.',
         }),
       ].concat(lines.slice(0, 60)),
+    );
+  }
+
+  // The Models page: each country at its own figures, its result under each published source (judgement.country_rows).
+  function drawCountries(el, rows, model) {
+    if (!el) return;
+    var shown = (rows || []).filter(function (r) {
+      return r.source_spread && r.source_spread.length;
+    });
+    el.hidden = !shown.length;
+    if (!shown.length) return;
+    put(
+      el,
+      [
+        h('h2', { text: 'Source spread by country' }),
+        h('p', {
+          class: 'muted',
+          text:
+            (model || '').toUpperCase() +
+            ' at each country’s own figures, under each published source Labs holds. IHME GBD figures: inside Dimagi only.',
+        }),
+      ].concat(
+        shown.map(function (r) {
+          return h(
+            'div',
+            { class: 'mline' },
+            [
+              h('b', { text: r.name }),
+              h('span', { text: bracketText(r) }),
+            ].concat(
+              spreadLines(r).map(function (t) {
+                return h('span', { class: 'muted', text: t });
+              }),
+            ),
+          );
+        }),
+      ),
     );
   }
 
   window.EffStances = {
     mount: mount,
     drawSpread: drawSpread,
+    drawCountries: drawCountries,
+    bracketText: bracketText,
+    baselinePatch: baselinePatch,
     rangeText: rangeText,
     spreadLines: spreadLines,
     used: used,

@@ -1,25 +1,42 @@
 {
- "_doc": "Alternative published figures for model inputs that are set per place, by (model input, country). The model's own figure (its spec's places, UN IGME / CA CODE 2024 for CHC's diarrhoea deaths) is the default and is not repeated here except where the notes quote it, as a check. Only figures with a named source: never estimated. Read by effectiveness.sources; a scenario's source= policy picks among them.",
- "sources": {
-  "default": {
-   "label": "UN IGME (the models' own)",
-   "short": "UN IGME"
+ "_doc": "Published figures for model inputs that are set per place, beside the models' own, by (model input, country), and the source families a scenario's baseline method chooses among (effectiveness.sources). The models' own figures (UN IGME / CA CODE 2024 for CHC's diarrhoea deaths, UN IGME 2024 for MBW's newborn and infant mortality) are the `igme` family and are read from the model specs, not repeated here except where the notes quote them, as a check. IHME GBD 2023 figures (`gbd`) are read from data/sources/ihme_gbd2023/ (licence: inside Dimagi only). Only figures with a named source: never estimated.",
+ "families": {
+  "igme": {
+   "label": "UN estimate (IGME 2024)",
+   "short": "UN IGME",
+   "release": "UN IGME 2024",
+   "lineage": "igme",
+   "what": "UN IGME, with CA CODE for causes of death: the models' own figures"
+  },
+  "gbd": {
+   "label": "IHME estimate (GBD 2023)",
+   "short": "IHME GBD 2023",
+   "release": "IHME GBD 2023",
+   "lineage": "gbd",
+   "internal": true,
+   "what": "IHME Global Burden of Disease 2023, one release for every place. Non-commercial licence: inside Dimagi only until the licence is settled"
   },
   "givewell": {
-   "label": "GiveWell's own figure, where GiveWell has published one",
-   "short": "GiveWell"
+   "label": "GiveWell's own figure",
+   "short": "GiveWell",
+   "release": "GiveWell's own (IHME GBD 2019)",
+   "lineage": "gbd",
+   "what": "The figure GiveWell published for the place, where it has one (Nigeria's is IHME GBD 2019 as GiveWell used it); elsewhere the UN estimate stands"
   },
-  "ihme": {
-   "label": "IHME GBD, the latest release Labs holds",
-   "short": "IHME GBD"
+  "survey": {
+   "label": "Survey (DHS/MICS)",
+   "short": "Survey",
+   "release": "latest DHS/MICS",
+   "lineage": "survey",
+   "what": "DHS/MICS directly. Labs holds no survey figure for the mortality inputs yet, so the UN estimate stands"
   },
   "who_ghe": {
-   "label": "WHO Global Health Estimates",
-   "short": "WHO GHE"
-  },
-  "average": {
-   "label": "Average of every figure Labs holds",
-   "short": "Average"
+   "label": "WHO Global Health Estimates 2021",
+   "short": "WHO GHE 2021",
+   "release": "WHO GHE 2021",
+   "lineage": "igme",
+   "shown_only": true,
+   "what": "For child causes of death the same CA CODE lineage as the UN estimate, an older vintage: shown beside, never a separate vote"
   }
  },
  "inputs": {
@@ -116,13 +133,6 @@
       "year": 2021,
       "value": 144.35,
       "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
-     },
-     {
-      "source": "ihme",
-      "release": "IHME GBD 2023",
-      "year": 2023,
-      "value": 44.9,
-      "citation": "IHME GBD 2023, Richmond's figure for DRC, as quoted in Connect CEAs Hub, Internal Meetings tab, 30 Nov 2026 (Shayoni, Slack excerpts on GiveWell and IHME data)"
      }
     ],
     "COG": [
@@ -314,13 +324,6 @@
       "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
      },
      {
-      "source": "ihme",
-      "release": "IHME GBD 2019",
-      "year": 2019,
-      "value": 395.5,
-      "citation": "IHME GBD 2019, the figure GiveWell's ORS and zinc model (CHAI Nigeria) uses, as quoted in Connect CEAs Hub, Internal Meetings tab, 30 Nov 2026 (Shayoni, Slack excerpts on GiveWell and IHME data)"
-     },
-     {
       "source": "givewell",
       "release": "GiveWell ORS and zinc model (IHME GBD 2019)",
       "year": 2019,
@@ -463,6 +466,236 @@
       "citation": "WHO Global Health Estimates 2021: under-five diarrhoeal deaths / under-five population, as connect-cea-models data/ssa_inputs.csv (diarr_mort_per100k_2021, f121433) holds them"
      }
     ]
+   }
+  }
+ },
+ "rota_vaccine": {
+  "_doc": "Rotavirus vaccine (last dose) coverage, WHO/UNICEF WUENIC via UNICEF's immunisation data, as connect-cea-models data/ssa_inputs.csv (rota_pct, rota_year, rota_first_year, f121433) holds it: the latest coverage and the first year with any coverage. Blank: no WUENIC estimate (no vaccine). Labs holds no year-by-year series, so a gain is worked out only where the vaccine came after a death rate's year.",
+  "countries": {
+   "AGO": {
+    "coverage": 0.48,
+    "coverage_year": 2025,
+    "first_year": 2014
+   },
+   "BEN": {
+    "coverage": 0.64,
+    "coverage_year": 2025,
+    "first_year": 2020
+   },
+   "BWA": {
+    "coverage": 0.76,
+    "coverage_year": 2025,
+    "first_year": 2012
+   },
+   "BFA": {
+    "coverage": 0.86,
+    "coverage_year": 2025,
+    "first_year": 2013
+   },
+   "BDI": {
+    "coverage": 0.89,
+    "coverage_year": 2025,
+    "first_year": 2014
+   },
+   "CMR": {
+    "coverage": 0.8,
+    "coverage_year": 2025,
+    "first_year": 2014
+   },
+   "CAF": {
+    "coverage": null,
+    "coverage_year": null,
+    "first_year": null
+   },
+   "TCD": {
+    "coverage": 0.25,
+    "coverage_year": 2025,
+    "first_year": 2025
+   },
+   "COM": {
+    "coverage": null,
+    "coverage_year": null,
+    "first_year": null
+   },
+   "COD": {
+    "coverage": 0.63,
+    "coverage_year": 2025,
+    "first_year": 2019
+   },
+   "COG": {
+    "coverage": 0.74,
+    "coverage_year": 2025,
+    "first_year": 2014
+   },
+   "CIV": {
+    "coverage": 0.59,
+    "coverage_year": 2025,
+    "first_year": 2017
+   },
+   "GNQ": {
+    "coverage": null,
+    "coverage_year": null,
+    "first_year": null
+   },
+   "ERI": {
+    "coverage": 0.97,
+    "coverage_year": 2025,
+    "first_year": 2014
+   },
+   "SWZ": {
+    "coverage": 0.84,
+    "coverage_year": 2025,
+    "first_year": 2015
+   },
+   "ETH": {
+    "coverage": 0.79,
+    "coverage_year": 2025,
+    "first_year": 2014
+   },
+   "GAB": {
+    "coverage": null,
+    "coverage_year": null,
+    "first_year": null
+   },
+   "GMB": {
+    "coverage": 0.83,
+    "coverage_year": 2025,
+    "first_year": 2013
+   },
+   "GHA": {
+    "coverage": 0.93,
+    "coverage_year": 2025,
+    "first_year": 2012
+   },
+   "GIN": {
+    "coverage": null,
+    "coverage_year": null,
+    "first_year": null
+   },
+   "GNB": {
+    "coverage": 0.86,
+    "coverage_year": 2025,
+    "first_year": 2016
+   },
+   "KEN": {
+    "coverage": 0.79,
+    "coverage_year": 2025,
+    "first_year": 2014
+   },
+   "LSO": {
+    "coverage": 0.87,
+    "coverage_year": 2025,
+    "first_year": 2018
+   },
+   "LBR": {
+    "coverage": 0.83,
+    "coverage_year": 2025,
+    "first_year": 2016
+   },
+   "MDG": {
+    "coverage": 0.57,
+    "coverage_year": 2025,
+    "first_year": 2014
+   },
+   "MWI": {
+    "coverage": 0.89,
+    "coverage_year": 2025,
+    "first_year": 2012
+   },
+   "MLI": {
+    "coverage": 0.8,
+    "coverage_year": 2025,
+    "first_year": 2014
+   },
+   "MRT": {
+    "coverage": 0.86,
+    "coverage_year": 2025,
+    "first_year": 2014
+   },
+   "MOZ": {
+    "coverage": 0.7,
+    "coverage_year": 2025,
+    "first_year": 2015
+   },
+   "NAM": {
+    "coverage": 0.75,
+    "coverage_year": 2025,
+    "first_year": 2015
+   },
+   "NER": {
+    "coverage": 0.91,
+    "coverage_year": 2025,
+    "first_year": 2014
+   },
+   "NGA": {
+    "coverage": 0.47,
+    "coverage_year": 2025,
+    "first_year": 2022
+   },
+   "RWA": {
+    "coverage": 0.98,
+    "coverage_year": 2025,
+    "first_year": 2012
+   },
+   "STP": {
+    "coverage": 0.87,
+    "coverage_year": 2025,
+    "first_year": 2016
+   },
+   "SEN": {
+    "coverage": 0.9,
+    "coverage_year": 2025,
+    "first_year": 2015
+   },
+   "SLE": {
+    "coverage": 0.88,
+    "coverage_year": 2025,
+    "first_year": 2014
+   },
+   "SOM": {
+    "coverage": 0.23,
+    "coverage_year": 2025,
+    "first_year": 2025
+   },
+   "ZAF": {
+    "coverage": 0.65,
+    "coverage_year": 2025,
+    "first_year": 2009
+   },
+   "SSD": {
+    "coverage": 0.22,
+    "coverage_year": 2025,
+    "first_year": 2025
+   },
+   "SDN": {
+    "coverage": 0.65,
+    "coverage_year": 2025,
+    "first_year": 2011
+   },
+   "TZA": {
+    "coverage": 0.81,
+    "coverage_year": 2025,
+    "first_year": 2013
+   },
+   "TGO": {
+    "coverage": 0.91,
+    "coverage_year": 2025,
+    "first_year": 2014
+   },
+   "UGA": {
+    "coverage": 0.73,
+    "coverage_year": 2025,
+    "first_year": 2018
+   },
+   "ZMB": {
+    "coverage": 0.8,
+    "coverage_year": 2025,
+    "first_year": 2014
+   },
+   "ZWE": {
+    "coverage": 0.85,
+    "coverage_year": 2025,
+    "first_year": 2014
    }
   }
  }

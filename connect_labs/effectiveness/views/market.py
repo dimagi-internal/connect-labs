@@ -96,9 +96,12 @@ class MarketPlanCsvView(ScenarioPageGate, View):
                 "multiple range high",
                 "deaths averted range low",
                 "deaths averted range high",
+                "baseline inputs (source, release)",
+                "multiple under other published estimates",
                 *delivery.csv_head(),
             ]
         )
+        by_key = {r["key"]: r for r in m["rows"]}
         for i, p in enumerate(plan["places"], 1):
             out.writerow(
                 [
@@ -113,6 +116,7 @@ class MarketPlanCsvView(ScenarioPageGate, View):
                     round(p["risk"], 4) if p["risk"] is not None else "",
                     *_band(p, "multiple", 2),
                     *_band(p, "deaths_averted", 1),
+                    *_baseline_cells(by_key.get(p["key"]) or {}),
                     *delivery.csv_cells(p.get("delivery")),
                 ]
             )
@@ -131,6 +135,8 @@ class MarketPlanCsvView(ScenarioPageGate, View):
                 "",
                 *_band(t, "multiple", 2),
                 *_band(t, "deaths_averted", 1),
+                "",
+                "",
                 *delivery.csv_cells(plan.get("delivery")),
             ]
         )
@@ -144,6 +150,17 @@ class MarketPlanCsvView(ScenarioPageGate, View):
         )
         out.writerow(["range rule", payload["range"]["rule"], *payload["range"]["why"].values()])
         out.writerow(["stances", "; ".join(payload["stances"]["used"]) or "the models as published"])
+        b = payload["stances"]["baseline"]
+        out.writerow(
+            [
+                "baseline",
+                b["label"],
+                "method " + b["method"],
+                "sources " + ",".join(b["sources"]),
+                f"year {b['baseline_year']}" if b["baseline_year"] else "",
+                "IHME GBD figures: inside Dimagi only (non-commercial licence)" if b["internal"] else "",
+            ]
+        )
         out.writerow(["target", round(plan["target"]), "shortfall", round(plan["shortfall"])])
         if plan.get("budget"):
             b = plan["budget"]
@@ -167,3 +184,16 @@ class MarketPlanCsvView(ScenarioPageGate, View):
             ]
         )
         return response
+
+
+def _baseline_cells(row: dict) -> list[str]:
+    """A plan place's moved baseline inputs with their source and release, and its range under other published
+    estimates (``judgement.spread_rows``)."""
+    moved = "; ".join(
+        f"{n['input']} {n['value']:.4g} ({n['release']})"
+        for n in row.get("stance_notes") or []
+        if n.get("kind") == "source" and not n.get("derived")
+    )
+    b = row.get("source_bracket") or {}
+    other = f"{b['low']:.1f}x to {b['high']:.1f}x" if b.get("low") is not None else ""
+    return [moved, other]

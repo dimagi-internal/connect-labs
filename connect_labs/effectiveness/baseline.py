@@ -417,3 +417,14 @@ class Baselines:
                     "ratio",
                 )
         return Nmr(national, "the country's IGME estimate", national_se) if national is not None else None
+
+
+def national_series(iso3: str, measure: str, source: str = "igme") -> tuple[tuple[int, float], ...]:
+    """One source's national series for a measure, oldest first, as ``((year, value), ...)``: what the baseline
+    method's ``projected`` reads a trend from (``sources.project``). Empty where Labs holds none."""
+    rows = (
+        IndicatorValue.objects.filter(source=source, indicator=measure, admin_level=0, iso_code=(iso3 or "").upper())
+        .order_by("year")
+        .values_list("year", "value")
+    )
+    return tuple((int(y), float(v)) for y, v in rows)

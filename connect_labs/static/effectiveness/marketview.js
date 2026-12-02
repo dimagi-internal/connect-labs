@@ -903,7 +903,9 @@
                     ? 'Stated ' +
                       window.EffStances.rangeText(x.range.multiple) +
                       (x.source_spread
-                        ? '. By source: ' +
+                        ? '. ' +
+                          window.EffStances.bracketText(x) +
+                          ' By source: ' +
                           window.EffStances.spreadLines(x).join('; ')
                         : '') +
                       '. '

@@ -8,7 +8,11 @@ to a funder, the figures it gave then are a record. Freezing keeps that record o
 * ``at``, ``note`` and ``link`` (the proposal, or wherever it went), and who froze it;
 * the model version and commit, and each model's spec version, it was frozen against;
 * the headline it gave then (``compare.headline``: deaths averted with its range, cost, cost per death, the multiple,
-  people, places, countries) and the link it gave it for.
+  people, places, countries) and the link it gave it for;
+* the baseline method it ran under (``baseline``: method, sources, year and label) and every location input each place
+  ran at (``inputs``: per model, per place, each input's value, source, release, method and how, from
+  ``judgement.baseline_inputs``), so the numbers can be shown and reproduced even after the indicator database or a
+  source file is reloaded (the methods review, section 4.8).
 
 A frozen scenario's link cannot be replaced (``saved.save`` refuses it until it is unfrozen); its name, note, sharing
 and group can still change. ``view`` shows the frozen numbers, and, when the models have moved since, today's next to
@@ -47,7 +51,8 @@ def freeze(user, pk: int, *, note: str = "", link: str = "") -> SavedScenario:
     with engine.using(engine.LIVE):
         try:
             scenario = saved.scenario_of(record)
-            headline = compare.headline(sizing.market_of(scenario))
+            payload = sizing.market_of(scenario)
+            headline = compare.headline(payload)
         except explore.ExploreError as exc:
             raise saved.SavedError(
                 f"That scenario can no longer be run, so it cannot be frozen: {exc.message}"
@@ -66,10 +71,55 @@ def freeze(user, pk: int, *, note: str = "", link: str = "") -> SavedScenario:
             "versions": stamp["versions"],
             "params": record.params,
             "headline": headline,
+            "baseline": frozen_baseline(scenario),
+            "inputs": frozen_inputs(payload),
         },
     }
     record.save(update_fields=["saved_against", "updated_at"])
     return record
+
+
+def frozen_baseline(scenario) -> dict:
+    from connect_labs.effectiveness import sources, stances
+
+    b = stances.baseline(scenario.stances)
+    return {
+        "method": sources.method(b),
+        "sources": list(sources.sources_of(b)),
+        "baseline_year": sources.year_of(b),
+        "label": sources.label(b),
+    }
+
+
+#: The order of each frozen input's fields (``inputs`` keeps them as lists, so a large plan stays small).
+INPUT_FIELDS = ("key", "value", "source", "release", "method", "how")
+
+
+def frozen_inputs(payload: dict) -> dict:
+    """``{model: {"fields": INPUT_FIELDS, "places": {place key: {"name", "iso3", "inputs": [[...], ...]}}}}``."""
+    out = {}
+    for m in payload["models"]:
+        places = {}
+        for r in m["rows"]:
+            places[r["key"]] = {
+                "name": r["name"],
+                "iso3": r["iso3"],
+                "inputs": [[i.get(f) for f in INPUT_FIELDS] for i in r.get("baseline_inputs") or []],
+            }
+        out[m["model"]] = {"fields": list(INPUT_FIELDS), "places": places}
+    return out
+
+
+def inputs_table(got: dict, limit: int = 40) -> list[dict]:
+    """A frozen record's inputs as rows a page lists: ``{"model", "place", "key", "value", "source", "release",
+    "method", "how"}``, the first ``limit`` places of each model."""
+    rows = []
+    for model, block in (got.get("inputs") or {}).items():
+        fields = block.get("fields") or list(INPUT_FIELDS)
+        for p in list((block.get("places") or {}).values())[:limit]:
+            for vals in p["inputs"]:
+                rows.append({"model": model, "place": p["name"], **dict(zip(fields, vals))})
+    return rows
 
 
 def unfreeze(user, pk: int) -> SavedScenario:
@@ -92,6 +142,8 @@ def view(record: SavedScenario, *, current: bool = False) -> dict | None:
     if not got:
         return None
     out = {k: v for k, v in got.items() if k != "params"}
+    out["inputs_table"] = inputs_table(got)
+    out["inputs_kept"] = bool(got.get("inputs"))
     with engine.using(engine.LIVE):
         try:
             scenario = saved.scenario_of(record)
