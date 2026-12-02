@@ -1,0 +1,145 @@
+{
+  "source": "IHME GBD 2023 via gbdmcp.healthdata.org (MCP), account ace@dimagi-ai.com",
+  "files": {
+    "non_exclusive_breastfeeding_sev_2023.csv": {
+      "tool": "get_sev",
+      "args": {
+        "risk_name": "Non-exclusive breastfeeding",
+        "age_group": "by_age",
+        "year": 2023,
+        "locations": "45 CEA countries (ISO3)",
+        "fmt": "csv",
+        "language": "en"
+      },
+      "measure": "Summary exposure value (SEV) for non-exclusive breastfeeding, babies aged 1-5 months, both sexes",
+      "units": "SEV, 0-1 (0 = no excess risk, 1 = whole population at maximum risk)",
+      "uncertainty": "95% UI kept",
+      "rows_kept": "1-5 months band only. by_age returns two bands for this risk: Late Neonatal and 1-5 months; they agree to 3 decimals in all 45 countries (e.g. Nigeria 0.4303 vs 0.4302). age_group='1-5 months' directly is refused by get_sev (allowed: age_standardized, all_ages, under_5, under_1, neonatal, 0-14, <20, <70), hence by_age.",
+      "not_the_ebf_indicator": "SEV is a risk-weighted exposure index, not a prevalence. It is NOT the DHS/MICS exclusive-breastfeeding rate (share of babies under 6 months given only breast milk) and must not be read as 1 - ebf.",
+      "informs": [
+        "mbw.ebf: closest GBD measure (direction only; different construct)"
+      ],
+      "pulled": "2026-12-02"
+    },
+    "non_exclusive_breastfeeding_exposure_2023.csv": {
+      "tool": "get_risk_exposure",
+      "args": {
+        "risk_name": "Suboptimal breastfeeding",
+        "series": "Non-Exclusive",
+        "age_group": "1-5 months",
+        "year": 2023,
+        "locations": "45 CEA countries (ISO3)",
+        "fmt": "csv",
+        "language": "en"
+      },
+      "measure": "GBD raw modelled exposure: share of babies aged 1-5 months in each non-exclusive breastfeeding category (series 247 None = not breastfed, 248 Partial, 249 Predominant)",
+      "units": "proportion (0-1)",
+      "uncertainty": "95% UI kept for male; female mean kept as a check",
+      "sex": "GBD publishes this series by sex only (no both-sexes estimate), so male and female are kept. Male and female means differ by at most 1.3e-7 in every row.",
+      "coverage": "41 of 45 countries. Ethiopia, Kenya, Nigeria and South Africa return no national rows for this slice (tool: 'location-coverage gap in this dataset ... NOT absence from GBD 2023'); retried as a 4-country call, still empty.",
+      "not_the_ebf_indicator": "The three categories are a partial set (the exclusive-breastfeeding category is not published). The tool states series must never be summed; 1 - (None + Partial + Predominant) would be our own calculation, not a GBD estimate, and was not done. These are GBD model outputs, not the DHS/MICS EBF survey indicator.",
+      "informs": [
+        "mbw.ebf: cross-check of breastfeeding pattern by country (not a substitute)"
+      ],
+      "pulled": "2026-12-02"
+    },
+    "suboptimal_breastfeeding_paf_2023.csv": {
+      "tool": "get_risk_attributable_burden",
+      "args": {
+        "risk_name": "Suboptimal breastfeeding",
+        "cause_name": "All causes",
+        "measure": "deaths",
+        "year": 2023,
+        "locations": "45 CEA countries (ISO3)",
+        "fmt": "csv",
+        "language": "en",
+        "age_group": [
+          "Neonatal",
+          "1-5 months",
+          "6-11 months",
+          "<1 year"
+        ]
+      },
+      "calls": "one call per age_group (4 calls, 45 rows each); a single 'Post Neonatal' band is not published ('Do not sum or combine bands').",
+      "measure": "Population attributable fraction: share of all-cause deaths in the age band attributable to suboptimal breastfeeding (non-exclusive under 6 months + discontinued 6-23 months), with attributable death counts",
+      "units": "percent (0-100); deaths",
+      "uncertainty": "95% UI kept",
+      "columns_dropped": "rate per 100,000 and male/female columns",
+      "relation_to_model": "Different construct from mbw.post_share (0.80452) and mbw.neo_share (0.44892). Those are GiveWell's capped shares of ALL deaths from causes breastfeeding could plausibly reduce (GBD 2019 cause shares, low SDI) - an upper envelope that the model then multiplies by an effect size. The PAF here is GBD's own estimate of the share of deaths that would not occur if exposure were at the theoretical minimum, i.e. it already includes GBD's relative risks. Do not substitute one for the other. GBD's neonatal PAF is small because the risk is modelled only from the Late Neonatal band (7-27 days) on, and the 6-11 months PAF is small because only discontinued breastfeeding applies there.",
+      "informs": [
+        "mbw.post_share / mbw.neo_share: plausibility check on the size of the breastfeeding-attributable share"
+      ],
+      "pulled": "2026-12-02"
+    },
+    "diarrhea_lri_share_postneonatal_2023.csv": {
+      "tool": "get_cause_burden",
+      "args": {
+        "cause_name": [
+          "Diarrheal diseases",
+          "Lower respiratory infections"
+        ],
+        "measure": "deaths",
+        "age_group": [
+          "1-5 months",
+          "6-11 months"
+        ],
+        "year": 2023,
+        "locations": "45 CEA countries (ISO3)",
+        "fmt": "csv",
+        "language": "en"
+      },
+      "calls": "4 calls (2 causes x 2 bands), 45 rows each. GBD 2023 publishes no 'Post Neonatal' (1-11 months) band for deaths; summing the two bands would not be a GBD estimate, so the bands are kept separate.",
+      "measure": "Share of all-cause deaths in the age band whose underlying cause is diarrheal diseases / lower respiratory infections, with death counts",
+      "units": "percent (0-100); deaths",
+      "uncertainty": "95% UI kept for percent; count is the point estimate only",
+      "columns_dropped": "rate per 100,000, count intervals, male/female columns",
+      "relation_to_model": "GBD 2023 analogue of the two largest causes inside mbw.post_share (GBD 2019, low SDI). post_share also includes other infections (malaria, other enteric, etc.) and caps some causes, so these two shares are a component, not a replacement.",
+      "informs": [
+        "mbw.post_share"
+      ],
+      "pulled": "2026-12-02"
+    }
+  },
+  "not_available": [
+    {
+      "wanted": "Raw exclusive-breastfeeding prevalence (the EBF category itself)",
+      "tool": "get_risk_exposure",
+      "args": {
+        "risk_name": "Non-exclusive breastfeeding"
+      },
+      "result": "'Non-exclusive breastfeeding' resolved, but it has no exposure series in this dataset. Under the parent 'Suboptimal breastfeeding' only None / Partial / Predominant (and Discontinued, 6-23 months) are published, no Exclusive category; see non_exclusive_breastfeeding_exposure_2023.csv."
+    },
+    {
+      "wanted": "Non-exclusive breastfeeding exposure for Ethiopia, Kenya, Nigeria, South Africa (1-5 months, 2023)",
+      "tool": "get_risk_exposure",
+      "result": "4 of the 4 requested locations returned no rows for this slice ('Most often a location-coverage gap in this dataset ... NOT absence from GBD 2023'). Nigeria's all-ages slice exists only for 2022 (seen on a single-location call)."
+    },
+    {
+      "wanted": "SEV for the 1-5 months band directly",
+      "tool": "get_sev",
+      "args": {
+        "age_group": "1-5 months"
+      },
+      "result": "Error: SEV data not available at age group '1-5 months'. Taken from age_group='by_age' instead."
+    },
+    {
+      "wanted": "Suboptimal breastfeeding PAF and diarrhea/LRI cause shares for one post-neonatal (1-11 months) band",
+      "tools": [
+        "get_risk_attributable_burden",
+        "get_cause_burden"
+      ],
+      "args": {
+        "age_group": "Post Neonatal"
+      },
+      "result": "GBD 2023 does not publish deaths / risk-attributable deaths for 'Post Neonatal'. Published under-1 bands: Early Neonatal, Late Neonatal, Neonatal, 1-5 months, 6-11 months, <1 year."
+    },
+    {
+      "wanted": "Uncertainty intervals for infant mortality (1q0)",
+      "tool": "get_mortality_probability",
+      "args": {
+        "age_group": "under_1"
+      },
+      "result": "Custom age interval path carries no intervals (not published)."
+    }
+  ]
+}
