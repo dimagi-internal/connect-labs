@@ -38,6 +38,7 @@ doing if labs proves long-lived enough to justify the import work.
 | `labs-observe-readonly.yml`  | `labs-jj-observe-readonly` role (canopy `labs-read`): AWS ReadOnlyAccess (raw logs, objects, task definitions, CloudTrail) plus metrics/alarms/metadata, with explicit denies on secret values, KMS decrypt and exec                                                                                                                                                                                                                                 | canopy runner instance roles + canopy-web's task role (they need their own `sts:AssumeRole` grant), Identity Center        |
 | `canopy-sealed-keys.yml`     | One IAM user per labs agent role (`/canopy-sealed/canopy-sealed-labs-{read,readwrite,config}`) whose only right is to assume that role with a `canopy-agent-*` SourceIdentity. canopy-web stores each user's access key only sealed in a person's browser (canopy-web `/aws-keys`), so it carries the key but cannot use it; keys are made by an admin with `aws iam create-access-key`, never in the stack.                                         | — (users; each role's trust names its own user)                                                                            |
 | `labs-agent-readwrite.yml`   | `labs-jj-agent-readwrite` role (canopy `labs-readwrite`): AdministratorAccess minus guardrails (no org/SSO/IAM-user changes, no edits to the access roles, no audit tampering, production DB/backups not deletable, no snapshot sharing)                                                                                                                                                                                                             | canopy-web's task role, its sealed key user (`canopy-sealed-keys.yml`), Identity Center (with a `canopy-*` SourceIdentity) |
+| `labs-cost-guardrails.yml`   | Cost alarms: a monthly cost budget (80%/100% actual, 100% forecast), a daily cost budget, and Cost Anomaly Detection on every service, all emailing `AlertEmail`. Alert only; see "Cost guardrails"                                                                                                                                                                                                                                                  | — (budgets and an anomaly monitor; labs-readwrite cannot change them)                                                      |
 | `labs-agent-config.yml`      | `labs-jj-agent-config` role (canopy `labs-config`): create and update app secrets named `labs-jj-app-*` without ever reading a value, plus labs-read's reads; grants the task execution role GetSecretValue on `labs-jj-app-*`; IAM/Organizations changes and secret deletes denied                                                                                                                                                                  | canopy-web's task role, its sealed key user (`canopy-sealed-keys.yml`), Identity Center (with a `canopy-*` SourceIdentity) |
 | `labs-media.yml`             | `labs-media-uploads` inline policy: Get/Put on `media/*` in the exports bucket, where `default_storage` (supply documents) writes                                                                                                                                                                                                                                                                                                                    | ECS task role, the exports bucket (private; its ListBucket grant is out-of-band)                                           |
 | `labs-overture.yml`          | `labs-overture-snapshots` inline policy: Delete on `overture/snapshots/*` in the exports bucket, so `overture_refresh` can prune Overture snapshots older than the rollback (Get/Put/List are out-of-band)                                                                                                                                                                                                                                           | ECS task role, the exports bucket                                                                                          |
@@ -443,7 +444,14 @@ fully operational: **AdministratorAccess** with these guardrails (explicit denie
   `canopy-web-task-role`, SSO roles) or their policies; reading and passing them is fine;
 - no CloudTrail stop/delete/update;
 - `labs-jj-postgres` cannot be deleted; automated backups, clusters and snapshots not
-  named `labs-jj-agent-*` cannot be deleted; no snapshot sharing or export.
+  named `labs-jj-agent-*` cannot be deleted; no snapshot sharing or export;
+- cost (`labs-jj-agent-readwrite-cost-deny`): nothing outside us-east-1 but the global
+  services; no GPU, accelerator, FPGA, high-memory, HPC or Mac instances, and no
+  SageMaker, GameLift, Braket, Deadline, EMR or Redshift; Bedrock only for the
+  embedding models; no reservations, Savings Plans, capacity blocks, dedicated hosts,
+  Marketplace subscriptions, Shield Advanced, domain registrations or support-plan
+  changes; no quota raises; the cost budgets, anomaly monitor and
+  `labs-jj-cost-guardrails` stack cannot be changed. See "Cost guardrails".
 
 The `labs-jj-agent-pgclient` task (psql, no secrets, no task role) stays for querying
 agent-made database copies.
@@ -460,6 +468,38 @@ aws cloudformation deploy --profile labs --region us-east-1 \
   --stack-name labs-jj-agent-readwrite \
   --template-file infra/labs-agent-readwrite.yml \
   --capabilities CAPABILITY_NAMED_IAM
+```
+
+### Cost guardrails (`labs-cost-guardrails.yml` + labs-readwrite's cost deny)
+
+AWS has no hard spending cap for this account, so a compromised system (canopy-web can
+reach labs-readwrite) could run up a large bill before anyone saw it. The cap is built
+from three layers (AWS Well-Architected COST02-BP05):
+
+1. **The spend rate is bounded.** Service quotas are account-wide: no role can exceed
+   them. GPU and specialty EC2 quotas belong at 0 (a Support case: quota decreases are
+   not self-service). Payer-account SCPs (region lock, instance allowlist, and the
+   Bedrock-blocking AI budget, which only the payer can create) cover every role,
+   including SSO admins. labs-readwrite's own cost deny is a narrower backstop: an IAM
+   deny binds only that role, and an admin session can still create a new role without
+   it, which is why the quotas and SCPs are the real cap.
+2. **Overspend is noticed within a day.** `labs-jj-cost-guardrails`: the monthly
+   budget emails at 80% and 100% of actual and at 100% forecast; the daily budget emails
+   the day spend passes the line; Cost Anomaly Detection emails daily for anomalies of
+   at least `AnomalyThresholdUsd`. Billing data lands at least once a day, so this is
+   the fastest AWS can say.
+3. **The alarms cannot be silenced from labs-readwrite.** Its cost deny refuses
+   budget, anomaly and stack changes, and quota raises.
+
+Everything the cost deny refuses was unused when it was written (2026-12-02: all spend
+in us-east-1, no Bedrock spend, no GPU or reserved capacity). If an agent genuinely
+needs one, change the policy here and redeploy; don't route around it.
+
+```bash
+aws cloudformation deploy --profile labs --region us-east-1 \
+  --stack-name labs-jj-cost-guardrails \
+  --template-file infra/labs-cost-guardrails.yml \
+  --parameter-overrides AlertEmail=jjackson@dimagi.com
 ```
 
 ### Deploy: observe pipeline (scrubbed derivatives)
