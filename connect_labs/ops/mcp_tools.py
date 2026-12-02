@@ -8,6 +8,7 @@
   opportunity's raw visit-cache slots.
 * ``ops_db_storage``    -- where the disk went: every database's size on the shared RDS, then
   labs' largest tables (heap/index/toast, live/dead tuples, last vacuum).
+* ``ops_store_copies``  -- whether a CommCare project slot's copied contents equal the store's.
 * ``ops_user_lookup``   -- a labs username's address (or an address's username), for the
   fix notice to the people an incident hit.
 * ``ops_ai_review_tally`` -- the AI-review tally on a labs-only audit-creation job.
@@ -602,6 +603,51 @@ def ops_db_storage(user, top=15) -> dict[str, Any]:
         "tables": tables,
     }
     record_ops_read("ops_db_storage", record_count=len(tables), asked={"top": top})
+    return result
+
+
+# ---------------------------------------------------------------------------
+# ops_store_copies
+# ---------------------------------------------------------------------------
+
+COPIES_LIMIT_MAX = 50_000
+
+
+@register(
+    name="ops_store_copies",
+    description=(
+        "Labs Admin (Dimagi staff) only. Whether the form or case contents copied into one CommCare project's "
+        "visit-cache slot equal the project's stored rows, a batch at a time. Counts only, never content: equal, "
+        "differ, awaiting_catch_up (the store changed since the slot last caught up), without_copy (the slot holds "
+        "no contents) and not_in_store. Pipelines read contents from the store, so a copy is dead weight once "
+        "differ is 0. opportunity_id is the project's negative scope id and slot_id its slot, both listed by "
+        "ops_cache_stats. Pass next_after back as after to carry on. Only projects kept in labs' own database."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "opportunity_id": {"type": "integer", "maximum": -1_000_000_000},
+            "slot_id": {"type": "integer"},
+            "after": {"type": "string", "maxLength": 255, "default": ""},
+            "limit": {"type": "integer", "minimum": 1, "maximum": COPIES_LIMIT_MAX, "default": 20_000},
+        },
+        "required": ["opportunity_id", "slot_id"],
+        "additionalProperties": False,
+    },
+)
+def ops_store_copies(user, opportunity_id, slot_id, after="", limit=20_000) -> dict[str, Any]:
+    from connect_labs.hqdata.pipeline_feed import compare_copies
+
+    require_ops(user)
+    with read_only() as cur:
+        result = compare_copies(
+            cur, int(opportunity_id), int(slot_id), after=after, limit=min(int(limit), COPIES_LIMIT_MAX)
+        )
+    record_ops_read(
+        "ops_store_copies",
+        record_count=result["rows"],
+        asked={"opportunity_id": opportunity_id, "slot_id": slot_id, "limit": limit},
+    )
     return result
 
 

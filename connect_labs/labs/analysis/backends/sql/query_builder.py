@@ -1472,7 +1472,11 @@ def _build_cte_prologue(
 ) -> str:
     """Build the leading `WITH ...` clause for top-level builders.
 
-    Two kinds of CTE may stack:
+    First, for a source whose contents are kept elsewhere in the database (a CommCare
+    project), a CTE that stands in for `labs_raw_visit_cache` itself
+    (`incremental.source_rows_cte`); everything after it reads that.
+
+    Then two kinds of CTE may stack:
       1. `_visits_with_joins` — JOIN-extended visit source, materialized
          once so per-row JSON path extraction below hash-probes one
          instance instead of re-running the LEFT JOIN to the joined
@@ -1489,7 +1493,9 @@ def _build_cte_prologue(
 
     Returns "" when no CTE is needed.
     """
-    cte_parts: list[str] = []
+    from connect_labs.labs.analysis.backends.sql.incremental import source_rows_cte
+
+    cte_parts: list[str] = [cte] if (cte := source_rows_cte(config)) else []
     visits_cte_body = _visit_source_cte_body(config, opportunity_id)
     if visits_cte_body is not None:
         cte_parts.append(f"{_JOINED_VISITS_CTE} AS MATERIALIZED (\n{visits_cte_body}\n)")
@@ -2378,7 +2384,8 @@ def build_multi_opportunity_visit_extraction(
         *extra_predicates,
     ]
     source, where_sql = _raw_visit_source(select_clause, " AND ".join(where))
-    return f"""SELECT DISTINCT ON (opportunity_id, visit_id)
+    with_clause = _build_cte_prologue(config, opps[0], include_owners=False)
+    return f"""{with_clause}SELECT DISTINCT ON (opportunity_id, visit_id)
     {select_clause}
 FROM {source} AS labs_raw_visit_cache
 WHERE {where_sql}
