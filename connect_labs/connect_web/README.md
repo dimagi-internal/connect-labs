@@ -549,26 +549,11 @@ again, so nothing changes) → release. Every step is timed: `{step, ok, ms, det
 else holds is left alone (the run is **skipped**); `take_over` takes it from an idle holder and puts
 their checkout back afterwards.
 
-**It never submits** unless asked (`--submit`) **and** `CONNECT_WEB_JOURNEY_CANARY_OPPORTUNITY` is set:
-then, on that opportunity only, as `CONNECT_WEB_JOURNEY_CANARY_WORKER` (else the check's worker), it
-walks from `CONNECT_WEB_JOURNEY_CANARY_PATH` (comma-separated menu selections, e.g. `1` for a deliver
-app's second menu; else the first item each time), fills the required questions with plain test
-values, submits the form (deliver once claimed, else learn) and waits up to three minutes for
-Connect's progress to move. Choose a form whose required questions those values satisfy (the first
-choice of a select, `1` for a number, today for a date): a follow-up visit usually does; a
-registration with a phone-number constraint does not.
-
-**The canary** is that, daily: Celery beat `connect-web-journey-canary` (`tasks.journey_canary`,
-10:41 UTC) runs `journey.run(submit=True)` once `CONNECT_WEB_JOURNEY_CANARY_OPPORTUNITY` is set (the
-setting is the switch; unset, the task returns "off"), records it (trigger `canary`) and alerts like
-the check. Each run is a real visit on the canary opportunity, so it uses up that worker's visit
-budget there (one a day). Set in `deploy/task-definitions/{web,worker}.json`: the Kangaroo Care Kano
-opportunity as ACE Test 3, path `1` (Home Visits → first case → the visit form).
+**It never submits a form**, so nothing reaches HQ or Connect.
 
 ```bash
 manage.py connect_web_journey_check                      # step table; non-zero exit on failure (2 = skipped)
 manage.py connect_web_journey_check --worker "ACE Test 4" --opportunity <uuid or id> --json --record
-manage.py connect_web_journey_check --submit             # canary only
 ```
 
 - **Scheduled:** Celery beat `connect-web-journey-check` (`tasks.journey_check`, minute 29 every six
