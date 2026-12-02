@@ -547,8 +547,15 @@ export const ROUTES: readonly Route[] = [
     methods: GET,
     gate: 'read',
     path: p(
-      `/labs/audit-reviews/api/${DEF}/(world|link-preview|ocs-bots|definitions|calls|open-reviews)/`,
+      `/labs/audit-reviews/api/${DEF}/(world|link-preview|ocs-bots|definitions|calls)/`,
     ),
+  },
+  // The reviews open on this workflow, or on one it declares (read_workflows):
+  // KC Pulse links its rows to the audit review portal's open reviews.
+  {
+    methods: GET,
+    gate: 'read',
+    path: p(`/labs/audit-reviews/api/${REL}/open-reviews/`),
   },
   // A document attached to an action, read back as a download.
   {
