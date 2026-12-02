@@ -162,8 +162,24 @@
   // The server read the URL (what_if_from) and sent what it understood; the page does not parse it again.
   var W = JSON.parse(JSON.stringify(D.view.what_if));
   var V = D.view;
+  // The stances and baseline method (effectiveness/stances.py, sources.py): the link keys the server reads, kept as
+  // the URL gives them; the server says what it understood in V.stances.
+  var SETTINGS = {};
+  new URLSearchParams(location.search).forEach(function (v, k) {
+    if (
+      /^st\./.test(k) ||
+      ['baseline_method', 'sources', 'baseline_year', 'range'].indexOf(k) >= 0
+    )
+      SETTINGS[k] = v;
+  });
+  function addSettings(p) {
+    Object.keys(SETTINGS).forEach(function (k) {
+      p.set(k, SETTINGS[k]);
+    });
+  }
   function writeUrl() {
     var p = new URLSearchParams();
+    addSettings(p);
     if (W.basis !== DEF.basis) p.set('basis', W.basis);
     if (W.rank !== DEF.rank) p.set('rank', W.rank);
     if (W.bar !== DEF.bar) p.set('bar', W.bar);
@@ -1130,8 +1146,9 @@
 
   var current = [];
   function params() {
-    // What the server needs to work the view out: the what-if (as the URL keeps it) and the filters.
+    // What the server needs to work the view out: the stances, the what-if (as the URL keeps it) and the filters.
     var p = new URLSearchParams();
+    addSettings(p);
     if (W.basis !== DEF.basis) p.set('basis', W.basis);
     if (W.rank !== DEF.rank) p.set('rank', W.rank);
     if (W.bar !== DEF.bar) p.set('bar', W.bar);
@@ -1186,8 +1203,25 @@
           if (mine !== asked || !v.rows) return;
           V = v;
           render();
+          if (stancePanel) stancePanel.draw(V.stances);
         });
     }, 150);
+  }
+  // The Stances panel, shared with Market size and the Workspace: a change is a patch of link keys (null = default).
+  var stancePanel = null;
+  var stanceEl = document.getElementById('stances');
+  if (stanceEl && window.EffStances && V.stances) {
+    stancePanel = window.EffStances.mount(stanceEl, {
+      apply: function (patch) {
+        Object.keys(patch).forEach(function (k) {
+          if (patch[k] == null || patch[k] === '') delete SETTINGS[k];
+          else SETTINGS[k] = String(patch[k]);
+        });
+        writeUrl();
+        draw();
+      },
+    });
+    stancePanel.draw(V.stances);
   }
   render();
   initMap();

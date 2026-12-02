@@ -188,6 +188,9 @@ def refresh_opportunities(client) -> dict:
             }
         )
 
+    from connect_labs.pulse.models import PulseServiceOverride
+
+    service_set = dict(PulseServiceOverride.objects.values_list("opportunity_id", "service_slug"))
     seen = 0
     opp_rows: list[dict] = []
     for row in opps:
@@ -215,7 +218,7 @@ def refresh_opportunities(client) -> dict:
                 "is_active": bool(row.get("is_active")),
                 "end_date": row.get("end_date") or None,
                 "lifetime_visit_count": row.get("visit_count") or 0,
-                "service_slug": delivery[:48] or service_slug_for(name),
+                "service_slug": service_set.get(opp_id) or delivery[:48] or service_slug_for(name),
             }
         )
         seen += 1
@@ -397,7 +400,10 @@ def reclassify_opportunities() -> int:
     blank). An opportunity whose program is no longer mirrored keeps the
     type Connect gave it when it was.
     """
+    from connect_labs.pulse.models import PulseServiceOverride
+
     programs = {p.program_id: p for p in PulseProgram.objects.all()}
+    set_by_hand = dict(PulseServiceOverride.objects.values_list("opportunity_id", "service_slug"))
     changed = []
     for opp in PulseOpportunity.objects.all():
         program = programs.get(opp.program_id)
@@ -405,7 +411,9 @@ def reclassify_opportunities() -> int:
         is_test = is_test_opportunity(
             name=opp.name, org_slug=opp.org_slug, program_is_test=program_is_test, connect_is_test=opp.connect_is_test
         )
-        if program and program.delivery_type:
+        if opp.opportunity_id in set_by_hand:  # a person's correction wins over Connect's type (PulseServiceOverride)
+            service = set_by_hand[opp.opportunity_id]
+        elif program and program.delivery_type:
             service = program.delivery_type
         elif opp.service_slug in ("", "other"):
             service = service_slug_for(opp.name)

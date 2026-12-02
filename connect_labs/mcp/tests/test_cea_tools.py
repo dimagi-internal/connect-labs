@@ -144,7 +144,7 @@ class TestOpportunities:
         monkeypatch.setattr(
             pulse_cea,
             "opportunity_detail",
-            lambda i: {
+            lambda i, settings=None: {
                 "placement": {"areas": 1},
                 "result": {"areas": [{"name": "Kaduna"}], "other_inputs": []},
                 "explore": [{"path": "/labs/cea/models/?model=chc"}],

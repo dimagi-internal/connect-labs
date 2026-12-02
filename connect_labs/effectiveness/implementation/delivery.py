@@ -40,7 +40,9 @@ def headline_level(areas: list) -> str:
     return f"{level} · {round(local_inputs)} of {n_inputs}"
 
 
-def value(service: str, country: str, total_usd: float, reached: int, areas: list | None = None) -> dict:
+def value(
+    service: str, country: str, total_usd: float, reached: int, areas: list | None = None, settings: dict | None = None
+) -> dict:
     """The CEA for one delivery, run through the models' own formulas (``connect_labs.effectiveness``).
 
     ``areas`` is the place layer for where its visits happened (``result.evaluate``);
@@ -84,7 +86,7 @@ def value(service: str, country: str, total_usd: float, reached: int, areas: lis
                 ),
             }
         ]
-    r = result.evaluate(key, iso3, areas, reached, total_usd, m["bar_x"])
+    r = result.evaluate(key, iso3, areas, reached, total_usd, m["bar_x"], settings=settings)
     for k in ("model_x", "model_cost_per_person", "model_deaths_per_100k", "country_model_x", "x"):
         out[k] = r[k]
     out["baseline_level"] = headline_level(areas)

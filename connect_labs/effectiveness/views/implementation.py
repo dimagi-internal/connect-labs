@@ -28,9 +28,9 @@ class ImplementationOppView(LoginRequiredMixin, View):
     def get(self, request, opp_id):
         from django.http import Http404, JsonResponse
 
-        from connect_labs.effectiveness import implementation
+        from connect_labs.effectiveness import implementation, stances
 
-        detail = implementation.opportunity_detail(opp_id)
+        detail = implementation.opportunity_detail(opp_id, stances.from_params(request.GET))
         if detail is None:
             raise Http404("No such opportunity")
         if request.GET.get("format") == "json":
@@ -96,9 +96,9 @@ class ImplementationView(LoginRequiredMixin, View):
 
         from django.http import HttpResponse, JsonResponse
 
-        from connect_labs.effectiveness import implementation
+        from connect_labs.effectiveness import implementation, stances
 
-        data = implementation.ranking()
+        data = implementation.ranking(settings=stances.from_params(request.GET))
         fmt = request.GET.get("format")
         if fmt == "json":
             return JsonResponse(data)

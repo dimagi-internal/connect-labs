@@ -117,7 +117,8 @@ class TestSteadyStateWritesNothing:
         ingest.refresh_opportunities(patched)
         with CaptureQueriesContext(connection) as ctx:
             ingest.refresh_opportunities(patched)
-        assert len(ctx.captured_queries) <= 6, [q["sql"][:80] for q in ctx.captured_queries]
+        # 7: one fixed read of the hand-set delivery types (PulseServiceOverride), not one per row
+        assert len(ctx.captured_queries) <= 7, [q["sql"][:80] for q in ctx.captured_queries]
 
     def test_a_real_change_is_still_written(self, patched):
         """Cheapness must not cost correctness."""

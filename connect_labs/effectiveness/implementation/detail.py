@@ -7,7 +7,7 @@ from connect_labs.effectiveness.implementation.catalog import STATUS_COST_POOLED
 from connect_labs.effectiveness.implementation.reach import opportunity_areas
 
 
-def opportunity_detail(opp_id: int) -> dict | None:
+def opportunity_detail(opp_id: int, settings: dict | None = None) -> dict | None:
     """One opportunity end to end: where, baseline, model, cost and result, every step shown.
 
     Ranked among the opportunities it shares a programme and partner with, so
@@ -23,7 +23,7 @@ def opportunity_detail(opp_id: int) -> dict | None:
     peers = PulseOpportunity.objects.filter(is_test=False, opportunity_id=opp_id)
     if o.program_id is not None and o.org_slug:
         peers = PulseOpportunity.objects.filter(is_test=False, program_id=o.program_id, org_slug=o.org_slug)
-    data = ranking(peers)
+    data = ranking(peers, settings=settings)
     row = next(r for r in data["rows"] if r["id"] == opp_id)
     out = {
         "row": row,
@@ -32,6 +32,8 @@ def opportunity_detail(opp_id: int) -> dict | None:
         "placed_at": data["placed_at"],
         "result": None,
         "placement": None,
+        "stances": data.get("stances"),
+        "by_source": [],
     }
     key, iso3 = row["model"], iso3_for(row["country"])
     if key is None or iso3 is None:
@@ -57,9 +59,38 @@ def opportunity_detail(opp_id: int) -> dict | None:
             }
         ]
     total = 0.0 if row["status"] == STATUS_COST_POOLED else row["total_usd"]
-    out["result"] = result.evaluate(key, iso3, areas, row["reached"], total, data["bar_x"], detail=True)
+    out["result"] = result.evaluate(
+        key, iso3, areas, row["reached"], total, data["bar_x"], detail=True, settings=settings
+    )
+    out["by_source"] = by_source(key, iso3, areas, row["reached"], total, data["bar_x"], settings)
     out["model_meta"] = models()["models"][key]
     out["explore"] = explore_links(key, row, out["result"])
+    return out
+
+
+def by_source(key: str, iso3: str, areas: list, reached: int, total: float, bar_x: float, settings) -> list[dict]:
+    """The opportunity's multiple on each published source Labs holds for its country ("9.9x on the UN estimate, 4.8x
+    on GBD 2023"), each run as the ``latest`` method on that one source family with every other stance as chosen, so
+    a reader sees how much the answer rests on which source. Empty when Labs holds only one."""
+    from connect_labs.effectiveness import result, sources
+
+    held = [f for f in sources.held(key, iso3) if not sources.families().get(f["family"], {}).get("shown_only")]
+    if len({f["family"] for f in held}) < 2:
+        return []
+    keep = {k: v for k, v in (settings or {}).items() if k not in (sources.METHOD_KEY, sources.SOURCES_KEY)}
+    out = []
+    for fam in dict.fromkeys(f["family"] for f in held):
+        st = {**keep, sources.METHOD_KEY: "latest", sources.SOURCES_KEY: fam}
+        r = result.evaluate(key, iso3, areas, reached, total, bar_x, settings=st)
+        out.append(
+            {
+                "source": fam,
+                "short": sources.families()[fam]["short"],
+                "x": r["x"],
+                "model_x": r["model_x"],
+                "deaths_averted": r["deaths_averted"],
+            }
+        )
     return out
 
 

@@ -126,17 +126,48 @@ def evaluate(
     bar_x: float,
     *,
     detail: bool = False,
+    settings: dict | None = None,
 ) -> dict:
     """Value one delivery.
 
-    ``areas``: ``[{"name", "level", "share", "inputs": {key: baseline.Value}}]``;
+    ``areas``: ``[{"name", "level", "share", "inputs": {key: baseline.Value}, "tfr"?}]``;
     an empty list values it at the country's figures. Shares must sum to 1.
+
+    ``settings`` are a scenario's stances and baseline method (``stances.from_params``), as Market size and the
+    Workspace take them; none, or the defaults, is the models as published. They act per area exactly as they act on
+    a market's place (``stances.place_adjuster``, ``sources.kc_risk``, ``stances.effect_factor``), so a delivered
+    opportunity and a planned one are valued under the same judgement calls. Each area carries the ``notes`` saying
+    what moved.
     """
+    from connect_labs.effectiveness import stances
+
+    settings = settings or {}
+    stance_inputs = stances.model_overrides(settings, model)
+    adjust = stances.place_adjuster(settings, model)
+    factor = stances.effect_factor(settings)
+    kc = risk = None
+    if model == "kc":
+        from connect_labs.effectiveness import place_risk, sources
+
+        base, risk = stances.baseline(settings), place_risk.PLACE_RISK["kc"]
+        if not sources.is_default(base):
+            kc = sources.kc_risk(base, iso3)
     per_area = []
     for a in areas:
-        overrides = {k: v.value for k, v in a["inputs"].items()}
+        overrides = {**stance_inputs, **{k: v.value for k, v in a["inputs"].items()}}
+        notes = []
+        if adjust is not None:
+            overrides, notes = adjust(
+                {"iso3": iso3, "measures": {"tfr": a.get("tfr")} if a.get("tfr") else {}}, overrides
+            )
+        if kc is not None and risk.input in a["inputs"]:
+            # the place's newborn mortality on the chosen family, over that family's own reference (rule 3)
+            overrides[risk.input] = overrides[risk.input] * kc["factor"] * risk.reference / kc["reference"]
+            notes.append({"kind": "source", "input": risk.input, "value": overrides[risk.input], "how": kc["how"],
+                          "source": kc["family"], "reference": kc["reference"]})  # fmt: skip
         o = engine.run(model, overrides)
         x, price, d = OUTPUTS[model](o)
+        x, d = x * factor, d * factor
         entry = {
             "name": a["name"],
             "level": a["level"],
@@ -146,6 +177,7 @@ def evaluate(
             "price": price,
             "deaths_per_100k": d,
             "inputs": {k: v.as_dict() for k, v in a["inputs"].items()},
+            "notes": notes,
         }
         if detail:
             labels = _row_labels(model)

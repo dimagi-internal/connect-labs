@@ -62,6 +62,20 @@ KC the same way** (owner decision, 2026-12-02): `Baselines.for_area` returns the
 is valued at the newborn mortality of the places its visits fell in, or of its country when it has no placed visits, and the
 model's flat 13% only where Labs holds no newborn mortality at all.
 
+**Implementations under a scenario's stances** (owner, 2026-12-02). The ranking, its page, `cea_opportunities` and each
+opportunity's page take the same settings as Market size and the Workspace: `baseline_method`, `sources`,
+`baseline_year` and every `st.<key>` stance (`stances.from_params`), in the link or the tool's arguments. They act per
+area of a delivery exactly as on a market's place (`result.evaluate`: `stances.place_adjuster` moves a place's mortality
+inputs to the chosen family keeping the area's pattern, `sources.kc_risk` puts Kangaroo Care's risk on that family's
+newborn mortality and reference, `stances.effect_factor` and `model_overrides` apply the judgement calls). No settings is
+the models as published. The page has the shared Stances panel; every answer carries `stances` (what was used), and an
+opportunity's page lists its multiple on each published source Labs holds for its country (`by_source`).
+
+**A delivery type set by hand.** Connect's programme delivery type picks the model. One recorded wrongly (a Child
+Health Campaign under a "non-managed" legacy programme) is never valued, so a person records the right type with
+`manage.py pulse_set_service <opp> <type> --note "<evidence>"` (`PulseServiceOverride`); it wins over Connect's on every
+refresh. Seeded: 263, Solina's August 2024 Child Health Campaign.
+
 **A country set by hand.** An opportunity's country is the modal country of its visits' GPS. One whose app recorded no
 location has none, so it is left out of every country figure, this ranking included. A person who knows where it ran records
 it with `manage.py pulse_set_country <opp> <alpha-2> --note "<evidence>"` (`PulseCountryOverride`). GPS always wins: the

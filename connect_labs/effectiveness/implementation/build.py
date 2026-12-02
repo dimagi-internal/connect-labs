@@ -24,8 +24,11 @@ RANKING_CACHE_KEY = "pulse:cea:ranking:v1"
 RANKING_CACHE_SECONDS = 60
 
 
-def ranking(opps_qs=None) -> dict:
-    """Every real opportunity, modelled ones ranked by multiple at their actual cost."""
+def ranking(opps_qs=None, settings: dict | None = None) -> dict:
+    """Every real opportunity, modelled ones ranked by multiple at their actual cost.
+
+    ``settings``: a scenario's stances and baseline method (``stances.from_params``); none is the models as
+    published. Every row and the answer say which were used (``stances``)."""
     from connect_labs.pulse.models import PulseOpportunity
 
     if opps_qs is None:
@@ -88,10 +91,12 @@ def ranking(opps_qs=None) -> dict:
         }
         if o.opportunity_id in pooled_into:
             # Its spend is already inside the delivery rows above; valuing it again would count it twice.
-            row.update(value(row["service"], country, 0.0, 0))
+            row.update(value(row["service"], country, 0.0, 0, settings=settings))
             row["status"] = STATUS_COST_POOLED
         else:
-            row.update(value(row["service"], country, total, reached, areas_of.get(o.opportunity_id)))
+            row.update(
+                value(row["service"], country, total, reached, areas_of.get(o.opportunity_id), settings=settings)
+            )
         row["areas_n"] = len(areas_of.get(o.opportunity_id) or [])
         row["status_text"] = STATUS_TEXT[row["status"]]
         rows.append(row)
@@ -124,6 +129,7 @@ def ranking(opps_qs=None) -> dict:
         },
         "source": m["source"],
         "generated": m["generated"],
+        "stances": _stances(settings),
     }
 
 
@@ -145,8 +151,25 @@ def placed_at():
     return places.placed_at()
 
 
-def cached_ranking() -> dict:
-    """The ranking, kept for a minute: a slider moved ten times a second must not read the database ten times."""
+def _stances(settings) -> dict:
+    """What the answer rests on: every stance and the baseline method, as the Stances panel draws them."""
+    from connect_labs.effectiveness import stances
+
+    out = stances.describe(settings or {}, ["chc", "mbw", "kc"])
+    # Kangaroo Care's risk by place is always on here: a delivery is valued where it happened (owner, 2026-12-02)
+    out["stances"] = [s for s in out["stances"] if s["link_key"] != "place_risk"]
+    return out
+
+
+def cached_ranking(settings: dict | None = None) -> dict:
+    """The ranking, kept for a minute per set of stances: a slider moved ten times a second must not read the database
+    ten times."""
+    import hashlib
+    import json
+
     from django.core.cache import cache
 
-    return cache.get_or_set(RANKING_CACHE_KEY, ranking, RANKING_CACHE_SECONDS)
+    key = RANKING_CACHE_KEY
+    if settings:
+        key += ":" + hashlib.sha1(json.dumps(settings, sort_keys=True).encode()).hexdigest()[:12]
+    return cache.get_or_set(key, lambda: ranking(settings=settings), RANKING_CACHE_SECONDS)
