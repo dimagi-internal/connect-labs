@@ -73,6 +73,24 @@
   .cmp .delta { display: block; color: var(--muted); font-size: 11px; font-weight: 400; }
   .cmp .was { display: block; color: var(--low); font-size: 11px; font-weight: 400; }
   .cmp tr.varies td { background: #fffbeb; }
+  /* Phones: the "Compare against" menu and the bar values stay on the screen; the comparison table wraps its headings
+     and keeps each row's label in view while it scrolls sideways (market.css). */
+  @media (max-width: 700px) {
+    .grp .refpick { flex-wrap: wrap; max-width: 100%; min-width: 0; }
+    .grp .refpick select { max-width: 100%; min-width: 0; }
+    .grp .status > span { min-width: 0; }
+    .grp .charts { grid-template-columns: minmax(0, 1fr); }
+    .grp .bar { grid-template-columns: minmax(96px, 38%) minmax(0, 1fr); }
+    .grp .track { margin-right: 3.6em; }
+    .grp .stats b { overflow-wrap: anywhere; }
+    .cmp { font-size: 12px; }
+    .cmp th { white-space: normal; }
+    .cmp thead th { min-width: 9em; max-width: 13em; }
+    .cmp td { min-width: 8em; }
+    .cmp tbody tr:not(.sec) > th { min-width: 7em; max-width: 9em; }
+    .cmp tr.varies > th { background: #fffbeb; }
+    .cmp tr.sec > th { position: static; }
+  }
 </style>
 {% endblock %}
 {% block content %}

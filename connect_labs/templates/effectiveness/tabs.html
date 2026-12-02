@@ -11,6 +11,20 @@
   .ceatabs .ct-ver { margin:10px 0 0; padding:8px 12px; border-radius:8px; font-size:13px; background:#f9fafb; border:1px solid #e5e7eb; color:#1f2433; }
   .ceatabs .ct-ver.draft { background:#fffbeb; border-color:#f59e0b; }
   .ceatabs .ct-ver a { display:inline; padding:0; border:0; background:none; font-size:13px; font-weight:600; color:#4338ca; text-decoration:underline; }
+  /* A phone: one row that scrolls sideways (the current tab is scrolled into view below), not five rows of tabs. */
+  @media (max-width: 700px) {
+    .ceatabs { padding:10px 12px 0; }
+    .ceatabs .ct-row { flex-wrap:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch; scrollbar-width:none; padding-right:28px;
+      -webkit-mask-image:linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image:linear-gradient(to right, #000 calc(100% - 28px), transparent); }
+    .ceatabs .ct-row::-webkit-scrollbar { display:none; }
+    .ceatabs .ct-row a { flex:none; white-space:nowrap; padding:7px 12px; font-size:13px; }
+  }
+  /* A wide table on a phone says it scrolls (the .wide mark is set below). */
+  @media (max-width: 700px) {
+    .mk .scroll.wide::before { content:'Scroll sideways for more \2192'; display:block; position:sticky; left:0; width:max-content; font-size:11px; color:#6b7280; padding:0 0 4px; }
+    .mk .scroll.wide { border-right:3px solid #e5e7eb; }
+    .mk .scroll.wide.at-end { border-right-color:transparent; }
+  }
 </style>
 <nav class="ceatabs" aria-label="Cost-effectiveness" data-testid="cea-tabs">
   <div class="ct-row">
@@ -32,3 +46,33 @@
     {% endif %}
   {% endif %}{% endwith %}
 </nav>
+<script>
+  // Phones: keep the current tab in view in the one-row tab strip, and mark each wide table's scroll box (.mk .scroll)
+  // so the CSS above can say it scrolls. Tables are drawn after load (and in <details>), so re-mark on changes.
+  (function () {
+    var row = document.querySelector('.ceatabs .ct-row'), on = row && row.querySelector('a.on');
+    if (on && row.scrollWidth > row.clientWidth) {
+      var r = row.getBoundingClientRect(), a = on.getBoundingClientRect();
+      row.scrollLeft += a.left - r.left - (r.width - a.width) / 2;
+    }
+    var queued = false;
+    function edge(el) { el.classList.toggle('at-end', el.scrollLeft + el.clientWidth >= el.scrollWidth - 2); }
+    function mark() {
+      queued = false;
+      document.querySelectorAll('.mk .scroll').forEach(function (el) {
+        el.classList.toggle('wide', el.scrollWidth > el.clientWidth + 1);
+        edge(el);
+        if (!el.dataset.edge) { el.dataset.edge = '1'; el.addEventListener('scroll', function () { edge(el); }, { passive: true }); }
+      });
+    }
+    function later() { if (!queued) { queued = true; requestAnimationFrame(mark); } }
+    function start() {
+      mark();
+      window.addEventListener('resize', later);
+      document.addEventListener('toggle', later, true);
+      var mk = document.querySelector('.mk');
+      if (mk && window.MutationObserver) new MutationObserver(later).observe(mk, { childList: true, subtree: true });
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+  })();
+</script>
