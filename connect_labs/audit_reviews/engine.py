@@ -98,6 +98,12 @@ def _band_count(m: dict | None) -> int:
     return len((m or {}).get("bands") or [])
 
 
+def is_figure_only(m: dict | None) -> bool:
+    """A measure with no colour thresholds (a count, or a rate the registry does not grade). It can be
+    shown under a metric as supporting detail, as a plain figure, but it can never open a review."""
+    return _band_count(m) < 2
+
+
 def _num(x) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool)
 
@@ -230,6 +236,11 @@ def detect_scales(D: dict) -> dict:
         # A range measure's thresholds are ranges: read the numbers inside them. (The browser engine
         # compared the ranges themselves, which JavaScript quietly makes false.)
         bands_big = any(b > 1.5 for b in _band_numbers(m.get("bands")))
+        if is_figure_only(m):
+            # No thresholds to read the scale from. KC Pulse saves every % as a fraction, so a % figure
+            # that never goes above 1 is one.
+            pf[mid] = 100 if mx <= 1.0001 else 1
+            continue
         pf[mid] = 100 if (mx <= 1.0001 and bands_big) else 1
     return pf
 
@@ -369,6 +380,23 @@ def build_run_entities(D: dict, pf: dict, run: dict, flw_key: Callable[[dict], s
                         "n": den,
                         "pooled": len(rows),
                     }
+                elif is_figure_only(D["metrics"].get(mid)):
+                    # No colour to take the worst of. A count adds up across the worker's opportunities;
+                    # any other figure cannot be combined without its numerator, so it is left blank
+                    # rather than showing one opportunity's figure as the worker's.
+                    present = [c for c in ((r.get("cells") or {}).get(mid) for r in rows) if c]
+                    if not present:
+                        continue
+                    if (D["metrics"].get(mid) or {}).get("kind") == "count":
+                        vals = [c.get("value") for c in present if c.get("value") is not None]
+                        cells[mid] = {
+                            "band": "unbanded",
+                            "value": sum(vals) if vals else None,
+                            "n": sum(c.get("n") or 0 for c in present),
+                            "pooled": len(rows),
+                        }
+                    else:
+                        cells[mid] = {"band": "unbanded", "value": None, "n": 0, "pooled": len(rows)}
                 else:
                     best = None
                     for r in rows:
@@ -392,6 +420,29 @@ def build_run_entities(D: dict, pf: dict, run: dict, flw_key: Callable[[dict], s
     return out
 
 
+def _figure_only_config(D: dict, mid: str, saved: dict, parent: dict) -> dict:
+    """A measure with no colour thresholds: off until someone shows it under a metric. It is never
+    "under review" (it has no colour to open a review on) and never arrives as New."""
+    m = D["metrics"][mid]
+    cfg = {
+        "role": "detail" if parent.get(mid) else "off",
+        "parent": parent.get(mid),
+        "levels": [lv for lv in LEVELS if lv != "flw"] if m.get("flw_applicable") is False else list(LEVELS),
+        "initiateOn": [],
+        "persistence": 1,
+        "pool": "counts" if (D.get("pool") or {}).get(mid) else "sum" if m.get("kind") == "count" else "none",
+        "figureOnly": True,
+        "autoAdded": False,
+        "confirmed": True,
+    }
+    s = (saved.get("metrics") or {}).get(mid)
+    if s:
+        cfg.update({k: v for k, v in s.items() if k in ("role", "parent", "levels")})
+    if cfg["role"] == "main":
+        cfg["role"] = "detail"
+    return cfg
+
+
 def default_config(D: dict, saved: dict | None = None) -> dict:
     """Starting settings. `saved` (the stored settings) wins wherever it says something."""
     saved = saved or {}
@@ -400,7 +451,8 @@ def default_config(D: dict, saved: dict | None = None) -> dict:
     metrics = {}
     for mid in js_keys(D["metrics"]):
         m = D["metrics"][mid]
-        if _band_count(m) < 2:
+        if is_figure_only(m):
+            metrics[mid] = _figure_only_config(D, mid, saved, parent)
             continue
         # As in the browser, where an empty list is truthy: a saved list, even an empty one, wins.
         known = saved.get("knownMetrics")

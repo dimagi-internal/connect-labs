@@ -209,6 +209,7 @@ function WorkflowUI({ definition, instance, scope, actions, view }) {
     if (v == null) return '–';
     var m = W.D.metrics[id] || {};
     var x = v * (W.pf[id] || 1);
+    if (m.kind === 'count') return String(Math.round(x));
     return m.unit === '%' ? x.toFixed(0) + '%' : Math.abs(x) < 100 ? x.toFixed(1) : String(Math.round(x));
   }
   function hist(ent, m) { return ((W.history.get(ent) || {})[m]) || []; }

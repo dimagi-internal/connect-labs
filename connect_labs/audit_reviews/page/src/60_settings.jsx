@@ -72,7 +72,9 @@
   function setMetrics() {
     var ids = Object.keys(W.CFG.metrics);
     var mains = ids.filter(function (id) { return effMetric(id).role === 'main'; });
-    var others = ids.filter(function (id) { var m = effMetric(id); return m.role !== 'main' && !(m.role === 'detail' && m.parent && mains.indexOf(m.parent) >= 0); });
+    var unplaced = ids.filter(function (id) { var m = effMetric(id); return m.role !== 'main' && !(m.role === 'detail' && m.parent && mains.indexOf(m.parent) >= 0); });
+    var others = unplaced.filter(function (id) { return !effMetric(id).figureOnly; });
+    var figures = unplaced.filter(function (id) { return effMetric(id).figureOnly; });
     var known = curSettings().knownMetrics || W.D.knownMetrics || null;
     var fresh = ids.filter(function (id) { return W.CFG.metrics[id].autoAdded && !(known && known.indexOf(id) >= 0); });
     var cat = optionsCatalog(curSettings());
@@ -96,7 +98,12 @@
           {kids.length ? (
             <div className="mt-0.5 flex flex-wrap items-center gap-1.5 pt-2" style={{ borderTop: '1px solid ' + C.lineSoft }}>
               <span className="text-xs" style={{ color: C.muted }}>Supporting detail:</span>
-              {kids.map(function (d) { return <span key={d} className="rounded-full px-2 text-xs" style={{ background: '#f3f4f6', color: C.muted }}>{mTitle(d)}</span>; })}
+              {kids.map(function (d) {
+                return (
+                  <button key={d} type="button" title={'Edit ' + mTitle(d)} onClick={function () { setDrawerMetric(d); }}
+                    className="rounded-full px-2 text-xs hover:underline" style={{ background: '#f3f4f6', color: C.muted, border: 'none', cursor: 'pointer' }}>{mTitle(d)}</button>
+                );
+              })}
             </div>
           ) : null}
         </div>
@@ -131,6 +138,23 @@
             })}</ul>
           </div>
         ) : null}
+        {figures.length ? (
+          <details className="px-4.5 py-2" style={Object.assign({}, CARD, { padding: '8px 18px' })}>
+            <summary className="cursor-pointer py-1.5 text-sm font-semibold" style={{ color: C.deep }}>
+              Figures without colour thresholds <span className="text-xs font-normal" style={{ color: C.hint }}>{figures.length}</span>
+            </summary>
+            <p className="m-0 py-1 text-xs" style={{ color: C.muted }}>Counts and other figures KC Pulse reports with no colours. They cannot open reviews, but any of them can be shown under a metric as supporting detail: select Edit, choose Supporting detail, then the metric to show it under.</p>
+            <ul>{figures.map(function (id) {
+              var m = effMetric(id);
+              return (
+                <li key={id} className="flex items-center justify-between gap-2 py-2" style={{ borderBottom: '1px solid ' + C.lineSoft }}>
+                  <span>{M(id)} <span className="text-xs" style={{ color: C.muted }}>{m.role === 'off' ? 'off' : 'supporting detail, not shown under a metric'}</span></span>
+                  {btn('Edit', function () { setDrawerMetric(id); }, { small: true })}
+                </li>
+              );
+            })}</ul>
+          </details>
+        ) : null}
         <p className="m-0 rounded-lg px-3 py-2.5 text-xs" style={{ border: '1px dashed ' + C.line, color: C.muted }}>
           When the registry publishes a new banded last-28-days metric, it appears here as <b>New</b>. It starts as supporting detail, so it cannot open reviews until someone puts it under review.
         </p>
@@ -155,9 +179,10 @@
           <div className="flex items-center justify-between gap-2"><h2 style={H2}>{mTitle(id)}</h2>{btn('Done', function () { setDrawerMetric(null); }, { small: true })}</div>
           <p className="m-0 font-mono text-xs" style={{ color: C.muted }}>{id}</p>
           <div className="flex flex-col gap-1.5"><span style={DLAB}>Role</span>
-            {seg([['main', 'Under review'], ['detail', 'Supporting detail'], ['off', 'Off']], m.role, function (r) {
+            {seg((m.figureOnly ? [] : [['main', 'Under review']]).concat([['detail', 'Supporting detail'], ['off', 'Off']]), m.role, function (r) {
               edit(mTitle(id) + ': ' + ({ main: 'under review', detail: 'supporting detail', off: 'off' })[r], function (s) { metricSet(s, id, { role: r }); });
             }, 'Role')}
+            {m.figureOnly ? <p className="m-0 text-xs" style={{ color: C.muted }}>This metric has no colour thresholds, so it cannot open reviews. As supporting detail it shows its figure each week under the metric you choose.</p> : null}
           </div>
           {m.role === 'main' ? (
             <div className="flex flex-col gap-3.5">

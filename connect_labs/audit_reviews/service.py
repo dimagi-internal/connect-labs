@@ -474,6 +474,7 @@ def _metrics_from(measures) -> dict:
             "flw_applicable": m.get("flw_applicable"),
             "plain": m.get("plain"),
             "category": m.get("category"),
+            "kind": m.get("kind"),
         }
     return out
 
@@ -1170,6 +1171,9 @@ def validate_settings(source: AuditSource, settings: dict) -> dict:
             if not isinstance(m["role"], str) or m["role"] not in ROLES:
                 raise Refused(f"{mid}: role must be main, detail or off.")
             cm["role"] = m["role"]
+            definition = ((current.get("D") or {}).get("metrics") or {}).get(mid)
+            if cm["role"] == "main" and engine.is_figure_only(definition):
+                raise Refused(f"{mid}: it has no colour thresholds, so it can only be supporting detail or off.")
         if "levels" in m:
             cm["levels"] = _ids(m["levels"], levels, f"{mid}: levels")
         if "initiateOn" in m:

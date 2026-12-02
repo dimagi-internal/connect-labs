@@ -45,9 +45,28 @@ def _without_escalate(cfg):
     return cfg
 
 
+def _figure_only(D):
+    return {mid for mid, m in (D.get("metrics") or {}).items() if engine.is_figure_only(m)}
+
+
+def _without_figures(world, figures):
+    """Measures with no colour thresholds became optional supporting detail after the browser engine was
+    retired (their own rules are in test_engine_rules.py), so they are left out of the comparison."""
+    world = dict(world)
+    world["pf"] = {k: v for k, v in world["pf"].items() if k not in figures}
+    world["entityInfo"] = {
+        k: {**e, "cells": {m: c for m, c in (e.get("cells") or {}).items() if m not in figures}}
+        for k, e in world["entityInfo"].items()
+    }
+    world["history"] = {k: {m: h for m, h in H.items() if m not in figures} for k, H in world["history"].items()}
+    return world
+
+
 @pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES])
 def test_config_matches(case):
     got = _without_escalate(engine.default_config(case["D"], case["saved"]))
+    figures = _figure_only(case["D"])
+    got["metrics"] = {k: v for k, v in got["metrics"].items() if k not in figures}
     assert _norm(got) == _norm(case["config"])
 
 
@@ -55,8 +74,9 @@ def test_config_matches(case):
 def test_world_matches(case):
     cfg = engine.default_config(case["D"], case["saved"])
     world = engine.replay(case["D"], cfg, case["decisions"], case["opts"])
-    got = _norm(json.loads(json.dumps(_serialize(world))))
-    want = _norm(case["world"])
+    figures = _figure_only(case["D"])
+    got = _norm(_without_figures(json.loads(json.dumps(_serialize(world))), figures))
+    want = _norm(_without_figures(case["world"], figures))
     for key in want:
         assert got[key] == want[key], key
 

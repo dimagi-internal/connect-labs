@@ -488,6 +488,7 @@
                     var m = row[0], isDetail = row[1];
                     var hs = hist(rv.ent, m);
                     var last = hs[hs.length - 1];
+                    var figure = !!(W.CFG.metrics[m] || {}).figureOnly;
                     return (
                       <tr key={m}>
                         <td className={isDetail ? 'pl-4 text-xs' : 'pt-2'} style={{ color: isDetail ? C.muted : C.fg }}>
@@ -505,7 +506,11 @@
                             (joined ? ' · joined this review' : '') +
                             as.map(function (a) { return '\n• ' + actLabel(a.payload.action) + (a.payload.option && optionsCatalog(W.settings)[a.payload.option] ? ' — ' + optionsCatalog(W.settings)[a.payload.option].label : '') + ' (' + fmtDate(a.t) + ')'; }).join('') +
                             (STATE_HELP[st] ? '\n' + STATE_HELP[st] : '') : 'Not in this run';
-                          var text = !h ? '·' : st === 'too_few' ? 'n<' + ((W.D.metrics[m] || {}).min_den || 10) : st === 'na' ? '–' : fmtVal(m, h.value);
+                          var text = !h ? '·' : figure && h.value != null ? fmtVal(m, h.value) : st === 'too_few' ? 'n<' + ((W.D.metrics[m] || {}).min_den || 10) : st === 'na' ? '–' : fmtVal(m, h.value);
+                          if (figure && h) {
+                            var how = { counts: 'pooled over ', sum: 'added up over ' }[(W.CFG.metrics[m] || {}).pool] || 'cannot be combined over ';
+                            tip = (h.value != null ? fmtVal(m, h.value) : 'No figure') + ' · n=' + h.n + (h.pooled > 1 ? ' · ' + how + h.pooled + ' opportunities' : '') + ' · no colour thresholds';
+                          }
                           var col = (isDetail ? PALE : FILL)[st] || FILL.na;
                           return (
                             <td key={cri} className="p-0">
@@ -522,7 +527,7 @@
                           );
                         })}
                         <td className="pl-2 text-xs">
-                          {last ? (isDetail ? <span style={{ color: C.hint }}>{CHANGE_LABEL[last.change] || last.change}</span>
+                          {last ? (isDetail ? <span style={{ color: C.hint }}>{figure ? 'figure only' : CHANGE_LABEL[last.change] || last.change}</span>
                             : <span>{stateChip(last.state, CHANGE_LABEL[last.change] || last.change)}
                               {['stayed_yellow', 'stayed_red', 'stayed_data_gap'].indexOf(last.change) >= 0 ? <span style={{ color: '#9d174d', fontWeight: 500 }}> {badStreak(rv.ent, m)} runs</span> : null}</span>) : null}
                         </td>
