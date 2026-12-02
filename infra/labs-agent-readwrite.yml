@@ -16,7 +16,10 @@ AWSTemplateFormatVersion: '2010-09-09'
 #   * no CloudTrail stop/delete/update, so every call stays on the record;
 #   * production data stays in the account and recoverable: labs-jj-postgres
 #     cannot be deleted, automated backups, clusters and snapshots an agent did
-#     not make cannot be deleted, and no snapshot is shared or exported.
+#     not make cannot be deleted, and no snapshot is shared or exported;
+#   * cost (ReadWriteCostDenyPolicy): us-east-1 only, no GPU/specialty
+#     instances or GPU-renting services, Bedrock only for embeddings, no
+#     reservations or subscriptions, no quota raises, cost alerts untouchable.
 #
 # Its read-only sibling is `labs-read` = labs-jj-observe-readonly
 # (labs-observe-readonly.yml): AWS ReadOnlyAccess without secret values.
@@ -230,6 +233,180 @@ Resources:
               - rds:StartExportTask
             Resource: '*'
 
+  # Cost guardrails (Jonathan, 2026-12-02): what a stolen labs-readwrite session
+  # could otherwise spend. Everything here was unused when written (all spend in
+  # us-east-1, no Bedrock spend, no GPU or reserved capacity). Its own policy so
+  # the deny above stays under the managed-policy size limit; named
+  # labs-jj-agent-*, so NoChangingAccessRoles protects it too. It bounds THIS
+  # role only: the account-wide caps are the service quotas and the payer's
+  # SCPs (infra/README.md, "Cost guardrails").
+  ReadWriteCostDenyPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub '${RoleName}-cost-deny'
+      Description: >-
+        Cost backstop for labs-jj-agent-readwrite: us-east-1 only, no GPU or
+        specialty instances, no Bedrock beyond embeddings, no long-term
+        commitments, no quota raises, budgets and anomaly alerts untouchable.
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          # Every service outside us-east-1, except the global ones (AWS's
+          # region-deny example list, plus billing).
+          - Sid: UsEast1Only
+            Effect: Deny
+            NotAction:
+              - a4b:*
+              - acm:*
+              - aws-marketplace-management:*
+              - aws-marketplace:*
+              - aws-portal:*
+              - billing:*
+              - budgets:*
+              - ce:*
+              - cloudfront:*
+              - config:*
+              - cur:*
+              - directconnect:*
+              - ec2:DescribeRegions
+              - ec2:DescribeTransitGateways
+              - ec2:DescribeVpnGateways
+              - fms:*
+              - freetier:*
+              - globalaccelerator:*
+              - health:*
+              - iam:*
+              - importexport:*
+              - invoicing:*
+              - kms:*
+              - networkmanager:*
+              - organizations:*
+              - payments:*
+              - pricing:*
+              - route53:*
+              - route53domains:*
+              - s3:GetAccountPublic*
+              - s3:ListAllMyBuckets
+              - s3:ListMultiRegionAccessPoints
+              - s3:PutAccountPublic*
+              - shield:*
+              - sts:*
+              - support:*
+              - tax:*
+              - trustedadvisor:*
+              - waf-regional:*
+              - waf:*
+              - wafv2:*
+            Resource: '*'
+            Condition:
+              StringNotEquals:
+                aws:RequestedRegion: !Ref AWS::Region
+          # GPU, accelerator, FPGA, high-memory, HPC and Mac instances: none in use.
+          - Sid: NoGpuOrSpecialtyInstances
+            Effect: Deny
+            Action:
+              - ec2:RunInstances
+              - ec2:StartInstances
+            Resource: !Sub 'arn:${AWS::Partition}:ec2:*:${AWS::AccountId}:instance/*'
+            Condition:
+              StringLike:
+                ec2:InstanceType: [p*, g*, inf*, trn*, dl*, f*, x*, u-*, u7*, hpc*, vt*, mac*]
+          - Sid: NoResizingToGpuOrSpecialty
+            Effect: Deny
+            Action: ec2:ModifyInstanceAttribute
+            Resource: '*'
+            Condition:
+              StringLike:
+                ec2:Attribute/InstanceType: [p*, g*, inf*, trn*, dl*, f*, x*, u-*, u7*, hpc*, vt*, mac*]
+          # Services that rent GPUs or big clusters by the hour; none in use.
+          - Sid: NoUnusedComputeServices
+            Effect: Deny
+            Action:
+              - sagemaker:*
+              - gamelift:*
+              - braket:*
+              - deadline:*
+              - elasticmapreduce:*
+              - emr-serverless:*
+              - emr-containers:*
+              - redshift:*
+              - redshift-serverless:*
+            Resource: '*'
+          # Bedrock: only the embedding models canopy-web's memory uses.
+          - Sid: BedrockEmbeddingsOnly
+            Effect: Deny
+            Action: bedrock:InvokeModel*
+            NotResource:
+              - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/cohere.embed-*'
+              - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/amazon.titan-embed-*'
+          - Sid: NoBedrockJobsOrCapacity
+            Effect: Deny
+            Action:
+              - bedrock:CreateModelInvocationJob
+              - bedrock:CreateProvisionedModelThroughput
+              - bedrock:UpdateProvisionedModelThroughput
+              - bedrock:CreateModelCustomizationJob
+              - bedrock:CreateMarketplaceModelEndpoint
+              - bedrock:InvokeAgent
+              - bedrock:InvokeInlineAgent
+              - bedrock:InvokeFlow
+              - bedrock:RetrieveAndGenerate
+              - bedrock-mantle:CreateInference
+            Resource: '*'
+          # Charges that outlive the session: reservations, plans, subscriptions.
+          - Sid: NoLongTermCommitments
+            Effect: Deny
+            Action:
+              - savingsplans:CreateSavingsPlan
+              - ec2:PurchaseReservedInstancesOffering
+              - ec2:PurchaseHostReservation
+              - ec2:PurchaseScheduledInstances
+              - ec2:PurchaseCapacityBlock
+              - ec2:AllocateHosts
+              - ec2:CreateCapacityReservation
+              - ec2:CreateCapacityReservationFleet
+              - rds:PurchaseReservedDBInstancesOffering
+              - elasticache:PurchaseReservedCacheNodesOffering
+              - es:PurchaseReservedInstanceOffering
+              - dynamodb:PurchaseReservedCapacityOfferings
+              - memorydb:PurchaseReservedNodesOffering
+              - aws-marketplace:Subscribe
+              - aws-marketplace:AcceptAgreementRequest
+              - shield:CreateSubscription
+              - route53domains:RegisterDomain
+              - route53domains:TransferDomain
+              - supportplans:CreateSupportPlanSchedule
+              - outposts:CreateOrder
+            Resource: '*'
+          # The account-wide caps stay where an admin set them.
+          - Sid: NoQuotaRaises
+            Effect: Deny
+            Action:
+              - servicequotas:RequestServiceQuotaIncrease
+              - servicequotas:PutServiceQuotaIncreaseRequestIntoTemplate
+              - servicequotas:AssociateServiceQuotaTemplate
+            Resource: '*'
+          # The alarms that would report all of the above (labs-cost-guardrails.yml).
+          - Sid: NoSilencingCostAlerts
+            Effect: Deny
+            Action:
+              - budgets:ModifyBudget
+              - budgets:UpdateBudgetAction
+              - budgets:DeleteBudgetAction
+              - ce:UpdateAnomalyMonitor
+              - ce:DeleteAnomalyMonitor
+              - ce:UpdateAnomalySubscription
+              - ce:DeleteAnomalySubscription
+            Resource: '*'
+          - Sid: CostGuardrailStackUntouchable
+            Effect: Deny
+            Action:
+              - cloudformation:DeleteStack
+              - cloudformation:UpdateStack
+              - cloudformation:CreateChangeSet
+              - cloudformation:ExecuteChangeSet
+            Resource: !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/labs-jj-cost-guardrails/*'
+
   ReadWriteRole:
     Type: AWS::IAM::Role
     Properties:
@@ -243,6 +420,7 @@ Resources:
       ManagedPolicyArns:
         - !Sub 'arn:${AWS::Partition}:iam::aws:policy/AdministratorAccess'
         - !Ref ReadWriteDenyPolicy
+        - !Ref ReadWriteCostDenyPolicy
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement:

@@ -1,0 +1,129 @@
+AWSTemplateFormatVersion: '2010-09-09'
+
+# Labs cost guardrails (Jonathan, 2026-12-02): the alarms that say the labs
+# bill is running away, so a compromised system is noticed in hours, not at
+# the end of the month.
+#
+#   * a monthly cost budget: email at 80% and 100% of actual spend, and when
+#     the month's forecast passes 100% (forecasts need ~5 weeks of history);
+#   * a daily cost budget: email the day spend passes the daily line, the
+#     fastest signal Budgets has (billing data lands at least once a day);
+#   * Cost Anomaly Detection on every service: a daily email for any anomaly
+#     whose total impact is at least AnomalyThresholdUsd.
+#
+# They only alert. What caps the spend rate is the service quotas and the
+# payer's SCPs (infra/README.md, "Cost guardrails"); labs-readwrite cannot
+# change these budgets, monitors or this stack (labs-agent-readwrite.yml,
+# ReadWriteCostDenyPolicy), so an admin deploys it:
+#
+#   aws cloudformation deploy --profile labs --region us-east-1 \
+#     --stack-name labs-jj-cost-guardrails \
+#     --template-file infra/labs-cost-guardrails.yml \
+#     --parameter-overrides AlertEmail=jjackson@dimagi.com
+#
+# Normal spend when written: ~$1,020/month, ~$34/day (bin/ada-aws-spend in
+# the ada repo explains where it goes).
+
+Description: >-
+  Labs cost guardrails: monthly and daily cost budgets and Cost Anomaly
+  Detection, emailing AlertEmail.
+
+Parameters:
+  AlertEmail:
+    Type: String
+    AllowedPattern: '^[^@\s]+@[^@\s]+$'
+    Description: Who is emailed when a budget or anomaly fires.
+
+  MonthlyBudgetUsd:
+    Type: Number
+    Default: 1200
+    Description: Monthly cost line (normal ~$1,020).
+
+  DailyBudgetUsd:
+    Type: Number
+    Default: 100
+    Description: >-
+      Daily cost line (normal ~$34; month-start charges and tax land on single
+      days, so it sits well above the average).
+
+  AnomalyThresholdUsd:
+    Type: Number
+    Default: 50
+    Description: Smallest anomaly (total impact, USD) worth an email.
+
+Resources:
+  MonthlyBudget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: labs-jj-monthly-cost
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: !Ref MonthlyBudgetUsd
+          Unit: USD
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 80
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - { SubscriptionType: EMAIL, Address: !Ref AlertEmail }
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - { SubscriptionType: EMAIL, Address: !Ref AlertEmail }
+        - Notification:
+            NotificationType: FORECASTED
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - { SubscriptionType: EMAIL, Address: !Ref AlertEmail }
+
+  DailyBudget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: labs-jj-daily-cost
+        BudgetType: COST
+        TimeUnit: DAILY
+        BudgetLimit:
+          Amount: !Ref DailyBudgetUsd
+          Unit: USD
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - { SubscriptionType: EMAIL, Address: !Ref AlertEmail }
+
+  # One per account may watch by SERVICE; this is it.
+  ServiceAnomalyMonitor:
+    Type: AWS::CE::AnomalyMonitor
+    Properties:
+      MonitorName: labs-jj-services
+      MonitorType: DIMENSIONAL
+      MonitorDimension: SERVICE
+
+  AnomalyEmail:
+    Type: AWS::CE::AnomalySubscription
+    Properties:
+      SubscriptionName: labs-jj-anomalies
+      Frequency: DAILY
+      MonitorArnList:
+        - !Ref ServiceAnomalyMonitor
+      Subscribers:
+        - { Type: EMAIL, Address: !Ref AlertEmail }
+      ThresholdExpression: !Sub '{"Dimensions":{"Key":"ANOMALY_TOTAL_IMPACT_ABSOLUTE","MatchOptions":["GREATER_THAN_OR_EQUAL"],"Values":["${AnomalyThresholdUsd}"]}}'
+
+Outputs:
+  MonitorArn:
+    Description: The service anomaly monitor.
+    Value: !Ref ServiceAnomalyMonitor
