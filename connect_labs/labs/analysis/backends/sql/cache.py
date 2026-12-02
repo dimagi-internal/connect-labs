@@ -163,6 +163,22 @@ def _raise_if_duplicate_visit_ids(visit_dicts, opportunity_id) -> None:
 # Production: 1 hour. Local dev: configurable via PIPELINE_CACHE_TTL_HOURS.
 DEFAULT_TTL_HOURS = 1
 
+# A hold writes this much past what was asked, so asking again soon writes nothing.
+# Moving an expiry rewrites every row of the slot (and its index entries), and holds
+# repeat: each pipeline of a workflow holds the opportunity's one shared visits slot,
+# and each batch of a history rebuild holds them all. Aiming at exactly now + minutes
+# made every repeat a full rewrite that bought seconds.
+HOLD_SLACK = timedelta(minutes=15)
+# Shorter extensions (the shrink guard's re-check, lending to a peer's rebuild) are short
+# on purpose and land exactly where they were asked to.
+HOLD_SLACK_FROM_MINUTES = 60
+
+
+def _hold_window(now, minutes: int):
+    """``(needed, write)``: rows expiring before ``needed`` are moved to ``write``."""
+    needed = now + timedelta(minutes=minutes)
+    return needed, needed + HOLD_SLACK if minutes >= HOLD_SLACK_FROM_MINUTES else needed
+
 
 def _parse_date(value) -> date | None:
     """Parse a date value from various formats."""
@@ -460,7 +476,8 @@ class SQLCacheManager:
         Never extends a SHORT slot (fewer rows than its label, see
         ``whole_raw_visit_count``): its expiry is what replaces it, and a hold
         (``ensure_visit_cache`` holds for up to three hours) would otherwise keep a
-        partial copy in service long after its TTL. Returns the rows extended.
+        partial copy in service long after its TTL. Returns the rows extended: 0 when
+        they already last that long (see ``HOLD_SLACK``).
         """
         generation = self.raw_generation(ignore_ttl=True)
         if generation is not None and generation[1] < generation[0]:
@@ -472,11 +489,11 @@ class SQLCacheManager:
                 generation[0],
             )
             return 0
-        new_expiry = timezone.now() + timedelta(minutes=minutes)
+        needed, new_expiry = _hold_window(timezone.now(), minutes)
         return RawVisitCache.objects.filter(
             **self._raw_filter(),
             visit_count__gt=0,
-            expires_at__lt=new_expiry,
+            expires_at__lt=needed,
         ).update(expires_at=new_expiry)
 
     def hold_computed_caches(self, minutes: int) -> int:
@@ -487,7 +504,8 @@ class SQLCacheManager:
         history rebuild) otherwise watches them expire and get deleted mid-walk. Only
         rows still unexpired are touched, so this never resurrects stale results, and
         only forward (`expires_at__lt`), so it never shortens a longer-lived entry.
-        Returns the number of rows held.
+        Returns the number of rows moved: 0 when they already last that long (see
+        ``HOLD_SLACK``).
         """
         from connect_labs.labs.analysis.backends.sql.models import (
             ComputedEntityCache,
@@ -496,14 +514,14 @@ class SQLCacheManager:
         )
 
         now = timezone.now()
-        new_expiry = now + timedelta(minutes=minutes)
+        needed, new_expiry = _hold_window(now, minutes)
         held = 0
         for model in (ComputedVisitCache, ComputedEntityCache, ComputedFLWCache):
             held += model.objects.filter(
                 opportunity_id=self.opportunity_id,
                 pipeline_id=self.pipeline_id,
                 expires_at__gt=now,
-                expires_at__lt=new_expiry,
+                expires_at__lt=needed,
             ).update(expires_at=new_expiry)
         return held
 

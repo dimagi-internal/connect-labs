@@ -208,6 +208,8 @@ class TestComputedHold:
         assert dead.expires_at < now, "an expired row is not resurrected"
         assert long_lived.expires_at > now + timedelta(hours=4), "a longer-lived row is never shortened"
 
+        assert SQLCacheManager(523, pipeline_id=19776).hold_computed_caches(90) == 0, "a repeat rewrites nothing"
+
 
 class TestExtendIfHeld:
     """One sync per RUN: a later batch of a history rebuild only extends the holds.
