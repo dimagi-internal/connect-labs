@@ -46,7 +46,10 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import Any
 
-ENGINE_VERSION = 1
+#: Part of every stored result's fingerprint: bump it whenever the rules or what they output change, so
+#: results computed by the old rules are recomputed. 2: measures with no colour thresholds became optional
+#: supporting detail ("figure only", #3353).
+ENGINE_VERSION = 2
 
 NEGATIVE_DEFAULT = [
     "new_yellow",
