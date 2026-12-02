@@ -2,8 +2,8 @@ AWSTemplateFormatVersion: '2010-09-09'
 
 # Labs agent config role: the role an AI agent uses to put a labs APP SECRET in
 # place (a key, a client secret) so a person never has to. canopy calls it
-# `labs-config` (`canopy aws profile --role labs-config`); canopy-web vends it
-# only to the agents settings.CANOPY_AWS_ROLE_AGENTS names.
+# `labs-config` (`canopy aws profile --role labs-config`); an agent gets it
+# only on a grant a holder of its sealed key approves.
 #
 # What it may do, and nothing else that writes:
 #
@@ -20,11 +20,12 @@ AWSTemplateFormatVersion: '2010-09-09'
 # the app at the next deploy. Wiring a secret into the app is a reviewed PR to
 # those files; deleting one is a person's act.
 #
-# Who. Trust names only canopy-web's task role (which vends the role) and
+# Who. Trust names only its sealed role key (`canopy-sealed-labs-config`,
+# canopy-sealed-keys.yml: the key an approver's browser opens, so canopy-web
+# never holds a usable one; canopy-web's own task role is NOT trusted) and
 # Identity Center users, and every assume must set a SourceIdentity starting
-# `canopy-` (canopy-web sets `canopy-agent-<slug>`; CloudTrail names the agent
-# on every call). canopy-web's task role must also be allowed to assume it
-# (canopy-web deploy/aws/canopy-web-task-role.cfn.yaml, VendLabsConfig).
+# `canopy-` (sessions are stamped `canopy-agent-<slug>`; CloudTrail names the
+# agent on every call).
 #
 #   aws cloudformation deploy --profile labs --region us-east-1 \
 #     --stack-name labs-jj-agent-config \
@@ -56,11 +57,6 @@ Parameters:
     Type: String
     Default: labs-jj-ecs-task-execution-role
     Description: The labs ECS task execution role, which reads secrets at task start.
-
-  BrokerRoleName:
-    Type: String
-    Default: canopy-web-task-role
-    Description: canopy-web's ECS task role, which vends this role to agents.
 
   AllowSsoUsers:
     Type: String
@@ -175,7 +171,6 @@ Resources:
             Condition:
               ArnLike:
                 aws:PrincipalArn:
-                  - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${BrokerRoleName}'
                   - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:user/canopy-sealed/canopy-sealed-labs-config'
                   - !If
                     - TrustSso
@@ -191,7 +186,6 @@ Resources:
             Condition:
               ArnLike:
                 aws:PrincipalArn:
-                  - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${BrokerRoleName}'
                   - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:user/canopy-sealed/canopy-sealed-labs-config'
                   - !If
                     - TrustSso

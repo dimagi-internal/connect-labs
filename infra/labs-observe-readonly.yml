@@ -86,11 +86,11 @@ Parameters:
 
   BrokerRoleName:
     Type: String
-    Default: canopy-web-task-role
+    Default: ''
     Description: >-
-      canopy-web's own ECS task role. Trusting it lets canopy-web vend one-hour
-      observe credentials to an authenticated agent (laptop or cloud) with no
-      SSO approval. Empty = do not trust canopy-web.
+      A role trusted to assume this one on agents' behalf. Empty (the default):
+      canopy-web holds no AWS role over this one; an agent's session is made with
+      the role's own sealed key (canopy-sealed-keys.yml).
 
   AllowSsoUsers:
     Type: String
