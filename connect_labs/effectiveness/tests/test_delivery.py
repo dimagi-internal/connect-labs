@@ -196,7 +196,7 @@ def test_sizing_answers_a_budget_with_its_delivery_in_one_call(db, monkeypatch):
     from connect_labs.effectiveness import people, sizing
 
     found = {"places": {}, "method": "test", "grain": "country", "regions": 0, "unsupported": []}
-    monkeypatch.setattr(people, "people_by_place", lambda q, grain="country": found)
+    monkeypatch.setattr(people, "people_by_place", lambda q, grain="country", **_: found)
     monkeypatch.setattr(people, "for_model", lambda f, k: PEOPLE)
     monkeypatch.setattr(people, "describe", lambda q, f, e: {"countries": 3})
     out = sizing.market_of(Scenario.from_params({"models": "chc", "budget": "50000000"}))
@@ -220,7 +220,7 @@ def test_spend_100m_a_year_on_chc_across_africa_is_one_tool_call(db, monkeypatch
     from connect_labs.mcp.tools import cea
 
     found = {"places": {}, "method": "test", "grain": "country", "regions": 0, "unsupported": []}
-    monkeypatch.setattr(people, "people_by_place", lambda q, grain="country": found)
+    monkeypatch.setattr(people, "people_by_place", lambda q, grain="country", **_: found)
     monkeypatch.setattr(people, "for_model", lambda f, k: PEOPLE)
     monkeypatch.setattr(
         people,

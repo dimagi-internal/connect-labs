@@ -80,7 +80,7 @@ class TestGrain:
 class TestFromTerritoriesToAPlan:
     @pytest.fixture
     def sized(self, nigeria, monkeypatch):
-        def found(question, grain="country"):
+        def found(question, grain="country", **_):
             return people.attach_risk(people.group_selection(selection(nigeria), grain))
 
         monkeypatch.setattr(people, "people_by_place", found)
@@ -168,7 +168,7 @@ class TestEveryModelAtTheTerritoryGrain:
         monkeypatch.setattr(
             people,
             "people_by_place",
-            lambda q, grain="country": people.attach_risk(people.group_selection(selection(nigeria), grain)),
+            lambda q, grain="country", **_: people.attach_risk(people.group_selection(selection(nigeria), grain)),
         )
         rows = {
             r["name"]: r
@@ -189,7 +189,7 @@ class TestTrustAndTheCheck:
         monkeypatch.setattr(
             people,
             "people_by_place",
-            lambda q, grain="country": people.attach_risk(people.group_selection(selection(nigeria), grain)),
+            lambda q, grain="country", **_: people.attach_risk(people.group_selection(selection(nigeria), grain)),
         )
         return lambda params: sizing.market_of(Scenario.from_params(params))
 
@@ -231,7 +231,7 @@ class TestThePlanAsASpreadsheet:
         monkeypatch.setattr(
             people,
             "people_by_place",
-            lambda q, grain="country": people.attach_risk(people.group_selection(selection(nigeria), grain)),
+            lambda q, grain="country", **_: people.attach_risk(people.group_selection(selection(nigeria), grain)),
         )
         client.force_login(django_user_model.objects.create_user(username="csv", password="x"))
         return client

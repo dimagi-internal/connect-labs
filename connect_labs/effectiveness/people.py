@@ -11,6 +11,7 @@ A place is a country or, at the ``territory`` grain, a state or province: the sa
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 from types import SimpleNamespace
 
@@ -21,7 +22,7 @@ from connect_labs.effectiveness.baseline import Baselines
 from connect_labs.effectiveness.scenario import CAPS, EVERYWHERE, Scenario
 from connect_labs.labs.indicators import boundaries as boundary_set
 from connect_labs.labs.indicators import measures, response_cache
-from connect_labs.labs.indicators.africa import ISO_CODES
+from connect_labs.labs.indicators.africa import ISO_CODES, name_for
 from connect_labs.labs.indicators.query import Question, float_param, indicator_param
 
 #: The burden indicators the market page offers for choosing places (higher means more need).
@@ -29,6 +30,10 @@ TARGET_INDICATORS = ("u5mr", "nmr", "diarrhoea_prevalence")
 #: "Everywhere with data" (``scenario.EVERYWHERE``): the indicator that has values in the most countries, with no
 #: threshold, so the market is every place the baseline can count people in rather than only the highest-burden ones.
 EVERYWHERE_INDICATOR = "diarrhoea_prevalence"
+#: How "everywhere" sizes a country its indicator cannot place (no survey there: Somalia, South Sudan): from the
+#: counts of its regions, at country level, by the national method that has a figure for nearly every country. Any
+#: under-five mortality clears 0, so this picks the country whole; the indicator itself is never used for the sizing.
+NATIONAL_FALLBACK_INDICATOR, NATIONAL_FALLBACK_METHOD = "u5mr", "national_igme"
 
 
 def question_for(scenario: Scenario) -> tuple[Question, bool]:
@@ -70,6 +75,48 @@ def describe(question: Question, found: dict, everywhere: bool) -> dict:
         "everywhere": everywhere,
         "regions": found["regions"],
         "unsupported": found["unsupported"],
+        "not_sized": found.get("not_sized", []),
+        "sized_nationally": found.get("sized_nationally", []),
+    }
+
+
+#: Why a requested country is not in the market, by kind; ``below_threshold`` is the one that is not a lack of data.
+NOT_SIZED_REASONS = {
+    "out_of_scope": "outside Labs' country scope: Labs holds no boundaries or counts for it",
+    "unknown_code": "not a country code Labs knows",
+    "no_boundaries": "Labs holds no boundaries for it, so there is nothing to count people in",
+    "no_counts": "no population or birth counts for its regions",
+    "no_national_estimate": "no figure to place it by, and no national under-five mortality to size it whole",
+    "no_indicator_data": "no figure for the indicator by this method, so it cannot be judged against the threshold",
+    "no_level": "no boundaries at the admin level asked for",
+    "below_threshold": "none of its places clears the threshold",
+}
+
+
+def not_sized_entry(iso3: str, name: str, why: str) -> dict:
+    return {"iso3": iso3, "name": name, "why": why, "reason": NOT_SIZED_REASONS[why]}
+
+
+def with_requested(selection: dict, requested, asked=()) -> dict:
+    """``describe``'s answer with the requested countries the baseline never saw (``asked`` is what it was asked:
+    the question keeps only the countries Labs answers for): outside Labs' scope, or not a country code at all. Every
+    requested country not sized is then named with why (connect-labs#3371); ``unsupported`` stays the names of those
+    that lack data, as it always was."""
+    from connect_labs.microplans.core import iso as iso_names
+
+    skip = {c.upper() for c in asked} | {e["iso3"] for e in selection.get("not_sized", [])}
+    extra = []
+    for code in dict.fromkeys(c.upper() for c in requested or ()):
+        if code in skip:
+            continue
+        name = iso_names.country_name(code)
+        extra.append(not_sized_entry(code, name or code, "out_of_scope" if name else "unknown_code"))
+    if not extra:
+        return selection
+    return {
+        **selection,
+        "not_sized": [*selection.get("not_sized", []), *extra],
+        "unsupported": [*selection.get("unsupported", []), *(e["name"] for e in extra)],
     }
 
 
@@ -135,7 +182,8 @@ def attach_risk(found: dict) -> dict:
         return found
     territory = found["grain"] == "territory"
     if territory:
-        baselines = Baselines(list(found["boundaries"].values()))
+        # a country sized whole (``sized_at: country``) has no region: it takes its country's figures
+        baselines = Baselines([b for b in found["boundaries"].values() if b is not None], countries=isos)
     else:
         baselines = Baselines(list(boundary_set.owned().filter(iso_code__in=isos, admin_level=0)))
     country = {iso: baselines.newborn_mortality(iso, None) for iso in isos}
@@ -225,20 +273,104 @@ def data_version() -> str:
 PEOPLE_TTL_SECONDS = 24 * 60 * 60
 
 
-def people_by_place(question: Question, grain: str = "country") -> dict:
+def people_by_place(question: Question, grain: str = "country", everywhere: bool = False) -> dict:
     """``group_selection`` for the question with each place's risk, kept with the data (a selection resolves hundreds
-    of regions, and a territory grain resolves every one of them)."""
+    of regions, and a territory grain resolves every one of them).
+
+    ``everywhere`` (``question_for``'s second answer): the indicator only picks places, so a country it cannot place
+    is sized from its own counts at country level (``size_nationally``) instead of left out. A real question (an
+    indicator with a threshold) never does that: a country with no figure cannot be judged above or below it, so it
+    is reported in ``not_sized``, not sized."""
     key = (
-        "market:people:v4:"
-        + hashlib.sha1(f"{response_cache.data_version()}|{grain}|{question.cache_key()}".encode()).hexdigest()
+        "market:people:v5:"
+        + hashlib.sha1(
+            f"{response_cache.data_version()}|{grain}|{everywhere}|{question.cache_key()}".encode()
+        ).hexdigest()
     )
     got = cache.get(key)
     if got is not None:
         return got
-    out = attach_risk(group_selection(question.select(extra_counts=market.count_measures()), grain))
+    selection = question.select(extra_counts=market.count_measures())
+    found = group_selection(selection, grain)
+    national = None
+    if everywhere:
+        wanted = [c.upper() for c in question.iso_codes]
+        missing = sorted(set(wanted) - {a.iso_code for a in selection.areas})
+        if missing:
+            national = size_nationally(question, missing, grain)
+            found["places"].update(national["places"])
+            found["boundaries"].update(national["boundaries"])
+            found["regions"] += national["regions"]
+            found["sized_nationally"] = sorted({p["country"] for p in national["places"].values()})
+    found["not_sized"] = not_sized(question, selection, found, national, everywhere)
+    found["unsupported"] = [e["name"] for e in found["not_sized"] if e["why"] != "below_threshold"]
+    out = attach_risk(found)
     out.pop("boundaries", None)
     cache.set(key, out, PEOPLE_TTL_SECONDS)
     return out
+
+
+def size_nationally(question: Question, isos: list[str], grain: str) -> dict:
+    """The countries ``isos`` sized whole from the counts of their regions (``NATIONAL_FALLBACK_METHOD``), one place
+    each at every grain, marked ``sized_at: country``. One place, not its regions with the country's rates copied on:
+    nothing placed its regions, so a row per region would claim a finer answer than Labs has. A country with no count
+    at all is left out (it would add a row of nothing); ``not_sized`` says why."""
+    ask = dataclasses.replace(
+        question,
+        indicator=NATIONAL_FALLBACK_INDICATOR,
+        threshold=0.0,
+        iso_codes=tuple(isos),
+        method=NATIONAL_FALLBACK_METHOD,
+        rollup=True,
+        admin_level=None,
+    )
+    selection = ask.select(extra_counts=market.count_measures())
+    selection.areas = [a for a in selection.areas if any(a.counts.get(m) is not None for m in market.count_measures())]
+    got = group_selection(selection, "country")
+    places, boundaries = {}, {}
+    for iso, p in got["places"].items():
+        key = iso if grain == "country" else f"country:{iso}"
+        places[key] = {
+            **p,
+            "name": p["country"],
+            "sized_at": "country",
+            "sized_by": NATIONAL_FALLBACK_METHOD,
+        }
+        boundaries[key] = None  # no region: the country's own figures (``attach_risk``)
+    return {"places": places, "boundaries": boundaries, "regions": got["regions"], "selection": selection}
+
+
+def not_sized(question: Question, selection, found: dict, national: dict | None, everywhere: bool) -> list[dict]:
+    """Every country the question asked about that has no place in ``found``, with why (``NOT_SIZED_REASONS``)."""
+    sized = {p["iso3"] for p in found["places"].values()}
+    wanted = [c.upper() for c in question.iso_codes]
+    missing = [iso for iso in wanted if iso not in sized]
+    if not missing:
+        return []
+    names = {name_for(iso): iso for iso in missing}
+    why: dict[str, str] = {}
+    if everywhere:
+        bounded = set(boundary_set.owned().filter(iso_code__in=missing).values_list("iso_code", flat=True).distinct())
+        answered = set(national["selection"].countries_supported) if national else set()
+        for iso in missing:
+            if iso not in bounded:
+                why[iso] = "no_boundaries"
+            elif national is not None and name_for(iso) not in answered:
+                why[iso] = "no_national_estimate"
+            else:
+                why[iso] = "no_counts"
+    else:
+        for listed, kind in (
+            (selection.countries_unsupported, "no_indicator_data"),
+            (selection.skipped_no_data, "no_indicator_data"),
+            (selection.countries_missing_level, "no_level"),
+        ):
+            for name in listed:
+                if name in names:
+                    why.setdefault(names[name], kind)
+        for iso in missing:
+            why.setdefault(iso, "below_threshold")
+    return [not_sized_entry(iso, name_for(iso), why[iso]) for iso in sorted(missing, key=name_for)]
 
 
 def for_model(found: dict, model: str) -> dict:
@@ -259,6 +391,7 @@ def for_model(found: dict, model: str) -> dict:
             "measures_shared_se": p.get("measures_shared_se", {}),
             "measures_raw": p.get("measures_raw", {}),
             "births_off": p.get("births_off", False),
+            **({"sized_at": p["sized_at"], "sized_by": p["sized_by"]} if p.get("sized_at") else {}),
         }
         for key, p in found["places"].items()
     }

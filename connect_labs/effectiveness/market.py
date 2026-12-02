@@ -217,6 +217,8 @@ def size(
                 "risk_shared_se": shared,
                 "risk_raw": (p.get("measures_raw") or {}).get(risk.measure) if risk is not None else None,
                 "stance_notes": notes,
+                # a country the baseline could not place, sized whole from its counts (``people.size_nationally``)
+                **({"sized_at": p["sized_at"], "sized_by": p.get("sized_by")} if p.get("sized_at") else {}),
                 **(spread or {}),
             }
         )

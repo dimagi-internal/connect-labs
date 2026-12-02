@@ -275,7 +275,20 @@
       });
       if (window.EffDelivery && window.EffDelivery.note(r))
         lines.push(window.EffDelivery.note(r));
-      var missing = r.selection.unsupported.length;
+      // every requested country left out, with why (a country below the threshold is not a lack of data)
+      var left = (r.selection.not_sized || []).filter(function (e) {
+          return e.why !== 'below_threshold';
+        }),
+        missing = left.length || r.selection.unsupported.length,
+        national = r.selection.sized_nationally || [];
+      if (national.length)
+        lines.push(
+          national.length +
+            (national.length === 1 ? ' country' : ' countries') +
+            ' no survey can place (' +
+            national.join(', ') +
+            ') sized whole, from the population and births of its regions.',
+        );
       put(
         els.note,
         lines
@@ -290,10 +303,16 @@
                       css: { cursor: 'pointer' },
                       text:
                         missing +
-                        (missing === 1 ? ' country has' : ' countries have') +
-                        ' no data',
+                        (missing === 1 ? ' country is' : ' countries are') +
+                        ' not sized',
                     }),
-                    r.selection.unsupported.join(', ') + '.',
+                    left.length
+                      ? left
+                          .map(function (e) {
+                            return e.name + ': ' + e.reason;
+                          })
+                          .join('; ') + '.'
+                      : r.selection.unsupported.join(', ') + '.',
                   ]),
                 ]
               : [],

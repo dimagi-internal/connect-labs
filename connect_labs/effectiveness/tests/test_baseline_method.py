@@ -44,7 +44,7 @@ def sized(monkeypatch):
         "regions": 3,
         "unsupported": [],
     }
-    monkeypatch.setattr(people, "people_by_place", lambda question, grain="country": {**found, "grain": grain})
+    monkeypatch.setattr(people, "people_by_place", lambda question, grain="country", **_: {**found, "grain": grain})
 
     def run(params):
         return sizing.market_of(Scenario.from_params({"models": "chc,mbw,kc", **params}))

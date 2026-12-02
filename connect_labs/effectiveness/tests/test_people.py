@@ -32,3 +32,118 @@ def test_the_indicator_choices_lead_with_everywhere():
     choices = people.indicator_choices()
     assert choices[0] == {"key": "all", "label": "Everywhere with data", "threshold": None}
     assert {c["key"] for c in choices[1:]} <= set(people.TARGET_INDICATORS)
+
+
+# --- a country no survey can place is still sized "everywhere"; every country left out is named with why ---
+
+
+@pytest.fixture
+def places(db):
+    """Nigeria, surveyed (diarrhoea in both states); Somalia, never surveyed but counted (IGME's national under-five
+    mortality, and population and births in its regions); Liberia, outlined but never counted."""
+    from django.core.cache import cache
+
+    from connect_labs.effectiveness.tests.helpers import boundary, value
+
+    cache.clear()
+    ng = boundary(0, "Nigeria", "NGA", 0, 0, size=2)
+    value(ng, "u5mr", 100.0, source="igme")
+    for name, bid, x, d, u5 in (("Kano", "NGA-KN", 0, 30.0, 1_000_000), ("Lagos", "NGA-LA", 1, 10.0, 500_000)):
+        state = boundary(1, name, bid, x, 0)
+        value(state, "diarrhoea_prevalence", d, source="dhs")
+        value(state, "pop_u5", u5)
+        value(state, "births", u5 / 4)
+        value(state, "births_lbw", u5 / 40)
+    so = boundary(0, "Somalia", "SOM", 10, 0, size=2, iso="SOM")
+    value(so, "u5mr", 110.0, source="igme")
+    for name, bid, x, u5 in (("Banadir", "SOM-BN", 10, 300_000), ("Bari", "SOM-BR", 11, 200_000)):
+        region = boundary(1, name, bid, x, 0, iso="SOM")
+        value(region, "pop_u5", u5)
+        value(region, "births", u5 / 4)
+        value(region, "births_lbw", u5 / 40)
+    lr = boundary(0, "Liberia", "LBR", 20, 0, size=2, iso="LBR")
+    value(lr, "u5mr", 70.0, source="igme")
+    boundary(1, "Montserrado", "LBR-MO", 20, 0, iso="LBR")
+
+
+def _found(params, grain="country"):
+    q, everywhere = people.question_for(Scenario.from_params({**params, "grain": grain}))
+    return people.people_by_place(q, grain, everywhere=everywhere)
+
+
+def test_everywhere_sizes_a_country_no_survey_can_place_from_its_own_counts(places):
+    found = _found({"iso": "NGA,SOM"})
+    so = found["places"]["SOM"]
+    assert so["counts"] == {"pop_u5": 500_000, "births": 125_000, "births_lbw": 12_500}
+    assert (so["sized_at"], so["sized_by"]) == ("country", people.NATIONAL_FALLBACK_METHOD)
+    assert "sized_at" not in found["places"]["NGA"]
+    assert found["sized_nationally"] == ["Somalia"] and found["unsupported"] == [] and found["not_sized"] == []
+
+
+def test_a_country_already_sized_is_unchanged_by_it(places):
+    from django.core.cache import cache
+
+    q, _ = people.question_for(Scenario.from_params({"iso": "NGA,SOM"}))
+    before = people.people_by_place(q, "country", everywhere=False)  # the answer as it was: Somalia left out
+    cache.clear()
+    after = people.people_by_place(q, "country", everywhere=True)
+    assert set(before["places"]) == {"NGA"} and before["unsupported"] == ["Somalia"]
+    assert after["places"]["NGA"] == before["places"]["NGA"]
+
+
+def test_at_the_territory_grain_it_is_one_place_at_its_countrys_figures(places):
+    found = _found({"iso": "NGA,SOM"}, grain="territory")
+    whole = [p for p in found["places"].values() if p["iso3"] == "SOM"]
+    assert len(whole) == 1 and whole[0]["name"] == "Somalia" and whole[0]["sized_at"] == "country"
+    assert whole[0]["counts"]["pop_u5"] == 500_000
+    assert sorted(p["name"] for p in found["places"].values() if p["iso3"] == "NGA") == ["Kano", "Lagos"]
+
+
+def test_with_a_threshold_a_country_with_no_figure_is_reported_not_sized(places):
+    found = _found({"indicator": "diarrhoea_prevalence", "threshold": "20", "iso": "NGA,SOM"})
+    assert {p["iso3"] for p in found["places"].values()} == {"NGA"}
+    why = {e["iso3"]: e["why"] for e in found["not_sized"]}
+    assert why == {"SOM": "no_indicator_data"} and found["unsupported"] == ["Somalia"]
+    assert "sized_nationally" not in found
+
+
+def test_below_the_threshold_is_named_but_is_not_a_lack_of_data(places):
+    found = _found({"indicator": "diarrhoea_prevalence", "threshold": "50", "iso": "NGA"})
+    assert found["places"] == {} and found["unsupported"] == []
+    assert [e["why"] for e in found["not_sized"]] == ["below_threshold"]
+
+
+def test_every_country_left_out_everywhere_is_named_with_why(places):
+    found = _found({"iso": "NGA,SOM,LBR,ERI"})
+    assert {p["iso3"] for p in found["places"].values()} == {"NGA", "SOM"}
+    why = {e["iso3"]: (e["name"], e["why"]) for e in found["not_sized"]}
+    assert why == {"LBR": ("Liberia", "no_counts"), "ERI": ("Eritrea", "no_boundaries")}
+    assert all(e["reason"] == people.NOT_SIZED_REASONS[e["why"]] for e in found["not_sized"])
+    assert sorted(found["unsupported"]) == ["Eritrea", "Liberia"]
+
+
+def test_a_requested_country_outside_labs_scope_is_named_not_dropped():
+    selection = people.with_requested(
+        {"unsupported": ["Somalia"], "not_sized": []}, ("ner", "IND", "PAK", "XYZ"), asked=("NER", "SOM")
+    )
+    assert [(e["iso3"], e["name"], e["why"]) for e in selection["not_sized"]] == [
+        ("IND", "India", "out_of_scope"),
+        ("PAK", "Pakistan", "out_of_scope"),
+        ("XYZ", "XYZ", "unknown_code"),
+    ]
+    assert selection["unsupported"] == ["Somalia", "India", "Pakistan", "XYZ"]
+    assert people.with_requested({"unsupported": []}, ("NER",), asked=("NER",)) == {"unsupported": []}
+
+
+def test_the_market_sizes_it_says_so_on_its_row_and_names_what_it_left_out(places):
+    from connect_labs.effectiveness import sizing
+
+    got = sizing.market_of(Scenario.from_params({"models": "chc", "iso": "NGA,SOM,FRA"}))
+    rows = {r["iso3"]: r for r in got["models"][0]["rows"]}
+    assert rows["SOM"]["sized_at"] == "country" and rows["SOM"]["units_all"] == 500_000
+    assert rows["SOM"]["market_usd"] > 0 and rows["SOM"]["deaths_averted"] > 0
+    assert "sized_at" not in rows["NGA"]
+    sel = got["selection"]
+    assert sel["sized_nationally"] == ["Somalia"] and sel["countries"] == 2
+    assert [(e["iso3"], e["why"]) for e in sel["not_sized"]] == [("FRA", "out_of_scope")]
+    assert sel["unsupported"] == ["France"]
