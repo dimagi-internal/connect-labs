@@ -1,4 +1,6 @@
-"""What solicitations writes: a directory round's applicants, each with their own link.
+"""What solicitations writes: a directory round's applicants, each with their own link; and
+directory organisations asked where they work, each person with their own geography link
+(`GeographyLinksKind`, below).
 
 Whoever reviews a directory round (an EOI imported from the LLO Directory)
 writes one message to chosen applicant organisations. Each person named on an
@@ -16,7 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.urls import reverse
 
 from connect_labs.communications import kinds
@@ -223,3 +225,153 @@ class SolicitationNoticeKind(kinds.Kind):
 
 
 kinds.register(SolicitationNoticeKind())
+
+
+GEOGRAPHY_LINK_SHOWN_IN_RECORD = "[link to the map]"
+
+GEOGRAPHY_SUBJECT = "Where does {org_name} work?"
+GEOGRAPHY_BODY = (
+    "Dear {first_name},\n\n"
+    "We are building a picture of where the organisations in our network work, so we can match them with "
+    "the right calls for partners. Could you mark on a map the areas where {org_name} works?\n\n"
+    "The link below opens the map. No login is needed: pick the countries, regions or districts you work "
+    "in and save. You can come back to the same link to change them until {expires}.\n\n"
+    "{link}\n\n"
+    "Please don't forward it outside {org_name}: anyone with the link can change your areas."
+)
+
+
+class GeographyLinksKind(kinds.Kind):
+    """A message to chosen directory organisations, each person with their own geography link.
+
+    The link sets where the organisation works, without a login
+    (`solicitations.geography`). It is issued only when the message is really
+    sent, one per person, and the stored copy says ``[link to the map]``: it is a
+    credential. Only platform support (who may set any organisation's areas)
+    prepares and sends it, to the contacts the directory holds for each
+    organisation.
+    """
+
+    key = "solicitations.geography_links"
+    label = "Ask organisations where they work"
+    about_model = ""
+    placeholders = ("first_name", "name", "org_name", "expires", "link")
+    recipients_editable = False
+    emails_editable = False
+    description = (
+        "A message to chosen organisations in the marketplace directory, each contact with their own private "
+        "link to a map where they set where their organisation works, no login needed. Pass `org_slugs` "
+        "(directory organisations) in params, and optionally `days` (how long each link lasts, 1-90, "
+        "default 30). Recipients are the contacts the directory holds for each organisation. Platform "
+        "support only."
+    )
+
+    def can_send(self, caller, about, communication=None) -> bool:
+        return bool(caller.is_operator)
+
+    def new_draft(self, caller, about, params: dict) -> DraftSpec:
+        from connect_labs.labs.models import LabsOrg
+        from connect_labs.solicitations import geography
+
+        if not caller.is_operator:
+            raise PermissionDenied("Only platform support can ask organisations where they work.")
+        slugs = [s for s in (params.get("org_slugs") or []) if s]
+        if not slugs:
+            raise ValidationError({"org_slugs": "choose at least one organisation"})
+        days = params.get("days") or geography.DEFAULT_DAYS
+        try:
+            days = int(days)
+        except (TypeError, ValueError):
+            raise ValidationError({"days": "a whole number of days"}) from None
+        if not 1 <= days <= geography.MAX_DAYS:
+            raise ValidationError({"days": f"a link lasts between 1 and {geography.MAX_DAYS} days"})
+        orgs = {
+            o.slug: o
+            for o in LabsOrg.objects.filter(slug__in=slugs, marketplace_profile__isnull=False).prefetch_related(
+                "contacts"
+            )
+        }
+        unknown = sorted(set(slugs) - set(orgs))
+        if unknown:
+            raise ValidationError({"org_slugs": f"not organisations in the directory: {', '.join(unknown)}"})
+        recipients = []
+        for slug in sorted(orgs, key=lambda s: orgs[s].name.lower()):
+            org = orgs[slug]
+            contacts = [c for c in org.contacts.all() if "@" in (c.email or "")]
+            if not contacts:
+                recipients.append(
+                    RecipientSpec(
+                        org=org, label=org.name, included=False, ref={"note": "no contact email in the directory"}
+                    )
+                )
+            for contact in contacts:
+                recipients.append(
+                    RecipientSpec(email=contact.email, name=contact.full_name, org=org, label=org.name, included=True)
+                )
+        return DraftSpec(
+            title=f"Where do you work? ({len(orgs)} organisation{'s' if len(orgs) != 1 else ''})",
+            subject=GEOGRAPHY_SUBJECT,
+            body=GEOGRAPHY_BODY,
+            recipients=recipients,
+            context={"days": days},
+        )
+
+    def _values(self, communication, recipient) -> dict:
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        org_name = recipient.org.name if recipient.org_id else ""
+        days = int((communication.context or {}).get("days") or 30)
+        return {
+            "first_name": recipient.first_name or (f"{org_name} team" if org_name else "colleague"),
+            "name": recipient.name or org_name,
+            "org_name": org_name,
+            "expires": (timezone.now() + timedelta(days=days)).strftime("%-d %B %Y"),
+        }
+
+    def fill(self, communication, recipient, about, *, sending: bool, caller) -> Filled:
+        values = self._values(communication, recipient)
+        recorded = {**values, "link": GEOGRAPHY_LINK_SHOWN_IN_RECORD}
+        if not sending:
+            return Filled(values=recorded, recorded=recorded)
+        from connect_labs.solicitations import geography
+
+        link, raw = geography.issue_link(
+            caller,
+            org=recipient.org,
+            label=f"emailed to {recipient.email}"[: geography.MAX_LABEL],
+            days=(communication.context or {}).get("days"),
+            user=caller.user,
+        )
+        url = geography.link_url(caller.request, raw)
+        return Filled(values={**values, "link": url}, recorded=recorded, effects={"geography_link_id": link.pk})
+
+    def before_send(self, communication, about, caller) -> None:
+        from connect_labs.marketplace.models import OrgContact
+
+        included = list(communication.recipients.filter(included=True).select_related("org"))
+        # Checked again now, from the directory itself: a link goes only to an
+        # address the directory holds for that organisation, and to nobody else.
+        allowed = {
+            (c.org_id, c.email.lower()) for c in OrgContact.objects.filter(org__in=[r.org_id for r in included])
+        }
+        refused = []
+        for r in included:
+            if (r.org_id, (r.email or "").lower()) not in allowed:
+                refused.append(r.label or r.email or r.name)
+            elif r.cc:
+                refused.append(f"{r.label or r.email} (copied to {', '.join(r.cc)})")
+        if refused:
+            raise ValidationError(
+                {
+                    "recipients": "These can't be sent a link from here (not a contact the directory holds for "
+                    "that organisation, or copied to someone else): " + ", ".join(refused) + "."
+                }
+            )
+        if "{link}" not in communication.body and not all("{link}" in (r.body or "") for r in included):
+            communication.body = communication.body.rstrip() + "\n\n{link}"
+            communication.save(update_fields=["body"])
+
+
+kinds.register(GeographyLinksKind())

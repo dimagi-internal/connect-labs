@@ -237,3 +237,69 @@ def serialize_link(link: GeographyLink) -> dict:
         "issued_by": getattr(link.issued_by, "email", "") or getattr(link.issued_by, "username", "") or "",
         "saves": link.saves.count(),
     }
+
+
+# -- many organisations at once ----------------------------------------------------
+
+
+def directory_orgs(*, q: str = "", country: str = "", round_slug: str = "", missing_only: bool = False):
+    """Directory organisations (those with a marketplace profile), filtered for the bulk links page.
+
+    `round_slug` narrows to the organisations that applied to that directory round;
+    `missing_only` to those that have not said where they work. Each comes back with
+    `contact_count`, `has_areas` and `profile_countries` set.
+    """
+    from django.db.models import Count, Exists, OuterRef
+
+    from connect_labs.labs.models import LabsOrg
+
+    qs = (
+        LabsOrg.objects.filter(marketplace_profile__isnull=False)
+        .select_related("marketplace_profile")
+        .annotate(
+            contact_count=Count("contacts", distinct=True),
+            has_areas=Exists(OrgServiceAreas.objects.filter(org=OuterRef("pk")).exclude(areas=[])),
+        )
+        .order_by("name")
+    )
+    if q:
+        qs = qs.filter(name__icontains=q.strip())
+    if missing_only:
+        qs = qs.filter(has_areas=False)
+    if round_slug:
+        from connect_labs.solicitations import communication_kinds
+        from connect_labs.solicitations.local_models import Solicitation
+
+        round_ = Solicitation.objects.directory_rounds().filter(slug=round_slug).first()
+        ids = [a.org.pk for a in communication_kinds.applicants(round_)[0]] if round_ is not None else []
+        qs = qs.filter(pk__in=ids)
+    orgs = list(qs)
+    country = (country or "").strip().lower()
+    for org in orgs:
+        profile = org.marketplace_profile
+        org.profile_countries = [str(c) for c in (profile.countries or [])]
+    if country:
+        orgs = [
+            o
+            for o in orgs
+            if country == (o.marketplace_profile.country_iso3 or "").lower()
+            or any(country in c.lower() for c in o.profile_countries)
+        ]
+    return orgs
+
+
+def issue_links_for(caller, orgs, *, days=None, label: str = "", user=None, request=None) -> list[dict]:
+    """One new link per organisation: [{org, link, url}]. The raw tokens exist only in the result.
+
+    Checked per organisation, so a caller who may manage some of them and not others
+    is refused for the whole set before any link is made.
+    """
+    refused = [o.name for o in orgs if not access.can_manage_org(caller, o)]
+    if refused:
+        raise PermissionDenied("You can't set where these organisations work: " + ", ".join(refused))
+    out = []
+    with transaction.atomic():
+        for org in orgs:
+            link, raw = issue_link(caller, org=org, label=label, days=days, user=user)
+            out.append({"org": org, "link": link, "url": link_url(request, raw)})
+    return out
