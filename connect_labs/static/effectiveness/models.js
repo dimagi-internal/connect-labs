@@ -293,9 +293,18 @@
             return;
           }
           showError('');
-          draw(res.j.run, res.j.sensitivity);
+          try {
+            draw(res.j.run, res.j.sensitivity);
+          } catch (e) {
+            // A drawing fault is not a server that failed to answer: say which.
+            console.error(e);
+            showError(
+              'Part of this page failed to draw; the figures above may be incomplete.',
+            );
+          }
         })
-        .catch(function () {
+        .catch(function (e) {
+          console.error(e);
           showError('The server did not respond. Try again.');
         });
     }, 200);

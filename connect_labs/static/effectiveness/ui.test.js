@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 globalThis.window = globalThis.window || globalThis;
 // eslint-disable-next-line no-eval
 eval(readFileSync(new URL('./ui.js', import.meta.url), 'utf8'));
-const { num, usd } = window.EffUI;
+const { num, usd, put } = window.EffUI;
 
 describe('num', () => {
   it('writes thousands and millions the short way', () => {
@@ -30,5 +30,24 @@ describe('usd', () => {
     expect(usd(60_000_000)).toBe('$60.0M');
     expect(usd(2_566)).toBe('$3K');
     expect(usd(1_250_000_000)).toBe('$1.25B');
+  });
+});
+
+describe('put', () => {
+  it('skips a null or undefined child, as h() does, instead of throwing', () => {
+    const kids = [];
+    const el = {
+      firstChild: null,
+      removeChild() {},
+      appendChild(n) {
+        if (n == null || typeof n !== 'object')
+          throw new TypeError("parameter 1 is not of type 'Node'");
+        kids.push(n);
+      },
+    };
+    const a = { id: 'a' };
+    const b = { id: 'b' };
+    put(el, [a, null, b, undefined]);
+    expect(kids).toEqual([a, b]);
   });
 });

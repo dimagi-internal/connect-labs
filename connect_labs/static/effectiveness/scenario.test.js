@@ -376,6 +376,33 @@ describe('settled: waiting for the figures after a change', () => {
     vi.useRealTimers();
   });
 
+  it('calls a page that fails to draw a drawing fault, not a server that did not respond', async () => {
+    vi.useFakeTimers();
+    globalThis.fetch = vi.fn(() =>
+      Promise.resolve({ ok: true, json: () => Promise.resolve({ cost: 0 }) }),
+    );
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const s = blank();
+    const said = [];
+    const done = s.settled();
+    s.follow(
+      '/api',
+      () => {
+        throw new TypeError("parameter 1 is not of type 'Node'");
+      },
+      (m) => said.push(m),
+    );
+    await vi.advanceTimersByTimeAsync(300);
+    const r = await done;
+    expect(r.ok).toBe(false);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatch(/failed to draw/);
+    expect(said[0]).not.toMatch(/did not respond/);
+    expect(err).toHaveBeenCalled();
+    err.mockRestore();
+    vi.useRealTimers();
+  });
+
   it('gives up with a reason when no answer comes', async () => {
     vi.useFakeTimers();
     const s = blank();

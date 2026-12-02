@@ -30,9 +30,11 @@
     return e;
   }
 
+  // Like h(), a null or undefined child is skipped, so `cond ? node : null` works in both.
   function put(el, nodes) {
     while (el.firstChild) el.removeChild(el.firstChild);
-    nodes.forEach(function (n) {
+    (nodes || []).forEach(function (n) {
+      if (n == null) return;
       el.appendChild(typeof n === 'string' ? document.createTextNode(n) : n);
     });
   }
