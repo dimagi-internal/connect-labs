@@ -11,6 +11,7 @@
   </div>
   {% endif %}
   <h2>{{ loaded.name }}</h2>
+  <p class="made" data-testid="scenario-made">Saved scenario · made by {{ loaded.owner }}{% if loaded.mine %} (you){% endif %} · created {{ loaded.created_at|slice:":10" }} · last changed {{ loaded.updated_at|slice:":10" }}{% if loaded.baselined_at %} · figures last saved in its group {{ loaded.baselined_at|slice:":10" }}{% endif %}</p>
   {% if loaded.derived_from %}<p class="muted" style="margin:0 0 4px">Made from <a href="{{ loaded.derived_from.open_path }}">{{ loaded.derived_from.name }}</a></p>{% endif %}
   {% if loaded.note %}<p class="note">{{ loaded.note }}</p>{% endif %}
   <ul class="sets"><li class="lead">Sets</li>{% for x in loaded.sets %}<li>{{ x }}</li>{% empty %}<li>nothing: the models as published</li>{% endfor %}</ul>

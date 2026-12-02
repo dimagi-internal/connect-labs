@@ -415,6 +415,26 @@ def describe(settings: Mapping[str, str], models=None, place_risk: bool = True) 
     }
 
 
+def items(settings: Mapping[str, str], models=None) -> dict[str, str]:
+    """Every stance that applies to ``models`` with what it is set to, the defaults included, keyed by its label
+    (place_risk is the scenario's own "Risk" setting, so it is left out). Two scenarios are compared stance by stance
+    on this, so one that both share is never said to differ."""
+    out = {}
+    for s in STANCES:
+        if s.scenario_field or (models is not None and not any(m in models for m in s.models)):
+            continue
+        current = choice(settings, s.key)
+        label = s.option(current).label
+        if s.key == "later" and current == "richmond":
+            label += f", repeat enrolment {repeat_enrol(settings):.0%}"
+        out[s.label] = label
+    b = baseline(settings)
+    out["Baseline"] = sources.label(b)
+    out["Counts"] = f"projected to {sources.year_of(b)}" if sources.year_of(b) else "as published"
+    out["Stated range"] = f"±{range_pct(settings):g}%"
+    return out
+
+
 def phrases(settings: Mapping[str, str], place_risk: bool = True, models=None) -> list[str]:
     """The stances a scenario uses, where they differ from the default, as short phrases ("MBW later children: 1.5
     everywhere"): what a scenario's summary says it used."""

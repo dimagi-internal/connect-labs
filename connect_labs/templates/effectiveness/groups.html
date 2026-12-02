@@ -27,7 +27,7 @@
 {% include "effectiveness/tabs.html" with active="groups" %}
 <div class="mk">
   <h1>Scenario groups</h1>
-  <p class="lede">A group is one question and the scenarios tried against it. Compare them side by side, or open any one in the Workspace to change it.</p>
+  <p class="lede">A group is one question and the scenarios tried against it. Compare them side by side, or open any one in the Workspace to change it. The most recently changed group is first.</p>
   {% for g in groups %}
   <section class="card gcard" data-testid="group-card">
     <div class="ghead">
@@ -37,22 +37,24 @@
       </div>
       <a class="btn primary" href="{{ g.path }}">Compare the {{ g.rows|length }} scenario{{ g.rows|length|pluralize }} &rarr;</a>
     </div>
-    <div class="gmeta">
+    <div class="gmeta" data-testid="group-meta">
       <span><b>{{ g.rows|length }}</b> scenario{{ g.rows|length|pluralize }}</span>
+      {% if g.programmes %}<span>Programme{{ g.programmes|length|pluralize }}: <b>{{ g.programmes|join:", " }}</b></span>{% endif %}
       {% if g.span %}<span>{{ g.span }}</span>{% endif %}
-      <span>{% if g.mine %}yours{% else %}by {{ g.owner }}{% endif %}{% if g.shared %} · shared{% endif %}</span>
+      <span>Made by {{ g.owner }}{% if g.mine %} (you){% endif %}{% if g.shared %} · shared{% endif %}</span>
+      <span>created {{ g.created|date:"j M Y" }} · last changed {{ g.updated|date:"j M Y" }}</span>
     </div>
     <div class="grows">
       {% for r in g.rows %}
       <div class="grow">
         <span class="num">{{ r.number }}</span>
-        <div><a class="sname" href="{{ r.open_path }}">{{ r.name }}</a>{% if r.why %}<p class="why">{{ r.why }}</p>{% endif %}</div>
-        <div class="res">{% if r.deaths %}<b>{{ r.deaths }}</b><span>deaths a year · {{ r.multiple }}</span>{% endif %}</div>
+        <div><a class="sname" href="{{ r.open_path }}">{{ r.name }}</a>{% if r.programmes %}<p class="why"><b>{{ r.programmes }}</b></p>{% endif %}{% if r.why %}<p class="why">{{ r.why }}</p>{% endif %}</div>
+        <div class="res">{% if r.deaths %}<b>{{ r.deaths }}</b><span>deaths averted a year · {{ r.multiple }}</span>{% endif %}</div>
         <a class="btn small" href="{{ r.open_path }}">Open in Workspace</a>
       </div>
       {% endfor %}
     </div>
-    <p class="gfoot">Numbers are as of the last baseline. Opening a scenario shows it with today's data.</p>
+    <p class="gfoot">Each figure is the scenario's saved one, or today's where it has already been worked out. Opening a scenario works it out from today's models and data.</p>
   </section>
   {% empty %}
   <div class="card"><p class="muted" style="margin:0">No groups yet. Save a scenario into a group from the Workspace or with the agent tools.</p></div>

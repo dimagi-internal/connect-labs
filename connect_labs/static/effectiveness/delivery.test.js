@@ -38,6 +38,14 @@ describe('tileTexts', () => {
     expect(t[2][1]).toContain('35.0M over 5');
     expect(t[3][1]).toContain('$64.0M a year');
   });
+  it('speaks of rounds only for a scenario with the Child Health Campaign in it', () => {
+    expect(D.tileTexts(d, ['chc'])[0][1]).toContain(
+      'Child Health Campaign: in a round',
+    );
+    const kc = D.tileTexts({ ...d, flws_all: d.flws }, ['kc'])[0][1];
+    expect(kc).not.toMatch(/CHC|round/);
+    expect(kc).toContain('FLWs needed');
+  });
   it('has nothing to say with nothing reached', () => {
     expect(D.tileTexts({ places: 0 })).toEqual([]);
     expect(D.tileTexts(null)).toEqual([]);

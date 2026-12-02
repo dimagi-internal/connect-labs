@@ -29,8 +29,20 @@ class TestWhatAScenarioSets:
         assert "Trust in place figures: 80%" in got
 
     def test_the_difference_between_two_scenarios_is_in_words(self):
-        assert compare.differences(sc(), sc(max_remote="40")) == ["Limits: none → remote at most 40"]
+        assert compare.differences(sc(), sc(max_remote="40")) == ["Limits: remote at most 40 (the reference has none)"]
         assert compare.differences(sc(), sc()) == []
+
+    def test_a_stance_both_share_is_never_a_difference_and_a_default_is_named_not_a_dash(self):
+        blend = {"baseline_method": "average"}
+        assert compare.differences(sc(**blend), sc(**blend, max_remote="40")) == [
+            "Limits: remote at most 40 (the reference has none)"
+        ]
+        got = compare.differences(sc(**blend), sc())
+        assert len(got) == 1 and got[0].startswith("Baseline: UN estimate") and "the reference has" in got[0]
+        assert "–" not in got[0] and "→" not in got[0]
+
+    def test_settings_name_the_programme_not_its_code(self):
+        assert compare.settings(sc())["Reach cap"].startswith("Kangaroo Care ")
 
 
 class TestComparing:
@@ -50,7 +62,7 @@ class TestComparing:
             two["delta"]["deaths"] == pytest.approx(20.0) and "deaths" in two["best"] and "deaths" not in one["best"]
         )
         assert "cost_per_death" in one["best"]  # lower is better: 100/1000 beats 130/1200
-        assert two["differs"] == ["Limits: none → remote at most 40"] and one["differs"] == []
+        assert two["differs"] == ["Limits: remote at most 40 (the reference has none)"] and one["differs"] == []
         assert two["differs_from"] == {"id": 1, "name": "S1"} and one["differs_from"] is None
 
     def test_a_scenario_is_read_against_the_one_it_was_made_from_when_that_is_in_the_group(self):
@@ -59,8 +71,18 @@ class TestComparing:
         c["derived_from"] = 2
         got = compare.compare([a, b, c])["scenarios"][2]
         assert got["differs_from"]["id"] == 2 and got["differs"] == [
-            "Limits: remote at most 40 → conflict at most 10; remote at most 40"
+            "Limits: conflict at most 10; remote at most 40 (“S2” has remote at most 40)"
         ]
+
+    def test_a_scenario_of_another_programme_is_shown_but_not_compared(self):
+        got = compare.compare(
+            [self.item(1, 1000, 100.0), self.item(2, 9000, 100.0, models="mbw"), self.item(3, 1200, 130.0)]
+        )["scenarios"]
+        kc, mbw, kc2 = got
+        assert mbw["comparable"] is False and mbw["delta"] == {} and mbw["best"] == [] and mbw["differs"] == []
+        assert mbw["programmes"] == "Mother Baby Wellness" and kc["programmes"] == "Kangaroo Care"
+        # the best is among the reference's programme only: MBW's 9,000 does not take it from KC's 1,200
+        assert kc2["comparable"] and "deaths" in kc2["best"] and kc2["delta"]["deaths"] == pytest.approx(20.0)
 
     def test_when_scenarios_are_alike_on_a_result_nobody_is_best_on_it(self):
         got = compare.compare([self.item(1, 1000, 100.0), self.item(2, 1000, 100.0, max_remote="40")])["scenarios"]
@@ -211,7 +233,7 @@ class TestComparingAGroup:
         data = scenario_groups.compare_group(ann, self.group(ann))
         names = [s["name"] for s in data["scenarios"]]
         assert names == ["one", "two"] and data["group"]["summary"] == "What we know."
-        assert data["scenarios"][1]["differs"] == ["Limits: none → remote at most 40"]
+        assert data["scenarios"][1]["differs"] == ["Limits: remote at most 40 (the reference has none)"]
 
     def test_rebaselining_stores_what_each_gives_and_later_drift_shows_against_it(
         self, ann, fake_headline, monkeypatch
@@ -257,7 +279,7 @@ class TestPages:
             "Why two.",
             "Deaths averted a year",
             "Limits",
-            "none → remote at most 40",
+            "Limits: remote at most 40 (the reference has none)",
             'data-testid="group-compare"',
         ):
             assert want in body
@@ -272,6 +294,13 @@ class TestPages:
         body = client.get(reverse("cea:groups")).content.decode()
         assert "A million" in body and 'data-testid="group-card"' in body
         assert "Compare the 2 scenarios" in body and body.count("Open in Workspace") == 2
+        # who made it, when, and the programmes in it
+        assert "Made by" in body and "created" in body and "last changed" in body and "Kangaroo Care" in body
+
+    def test_the_list_is_the_most_recently_changed_group_first(self, ann, seen):
+        newer, _ = scenario_groups.save(ann, "Newer")
+        assert [g["name"] for g in scenario_groups.listing(ann)][0] == "Newer"
+        assert scenario_groups.listing(ann)[1]["programmes"] == ["Kangaroo Care"]
 
     def test_a_group_is_made_edited_baselined_and_deleted_over_http(self, client, ann, seen):
         made = client.post(
@@ -324,6 +353,14 @@ class TestPages:
         assert 'data-testid="scenario-header"' in body
         assert "A million" in body and "scenario 2 of 2" in body and "Why two." in body
         assert "Limits: remote at most 40" in body and "&larr; Previous" in body and "Compare all 2" in body
+        # who made it and when, and the panel that says where its numbers come from
+        assert 'data-testid="scenario-made"' in body and "made by" in body and "last changed" in body
+        assert 'data-testid="provenance"' in body and "Where these numbers come from" in body
+        data = json.loads(re.search(r'id="scenario-data"[^>]*>(.*?)</script>', body, re.S).group(1))
+        assert (
+            data["counts"]["short"].startswith("WorldPop")
+            and data["counts"]["by_model"]["kc"]["measure"] == "births_lbw"
+        )
 
 
 @pytest.mark.django_db
@@ -375,8 +412,11 @@ class TestTheGroupPageIsQuickAndReadable:
 
         monkeypatch.setattr(scenario_groups, "headline_for", boom)
         body = client.get(reverse("cea:group", args=[seen.pk])).content.decode()
-        assert 'data-testid="group-cards"' in body and "20,000" in body and "Check against today" in body
-        assert 'data-testid="group-charts"' in body and "baselined" in body
+        assert 'data-testid="group-cards"' in body and "20,000" in body and "Work out today's figures" in body
+        assert 'data-testid="group-charts"' in body and "Figures: saved" in body
+        # each card says what it is, who made it and when, and the reorder buttons read as places, not time
+        assert "Kangaroo Care" in body and "Made by" in body and "created" in body and "last changed" in body
+        assert "Move left" in body and "Earlier" not in body and "Save today's figures" in body
 
     def test_the_summary_is_sections_you_open_not_a_wall_of_text(self):
         from connect_labs.effectiveness.views.groups import first_sentence, sections

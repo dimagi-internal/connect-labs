@@ -473,7 +473,7 @@ class TestScenarioGroupTools:
         assert listed[0]["summary"] == "So far." and len(listed[0]["scenarios"]) == 2
         got = cea.cea_scenario_groups(ann, id=g["id"], reference=a["id"])
         assert got["reference"] == a["id"] and "scenario" not in got["scenarios"][0]
-        assert got["scenarios"][0]["differs"] == ["Limits: none → remote at most 40"]
+        assert got["scenarios"][0]["differs"] == ["Limits: remote at most 40 (the reference has none)"]
         assert cea.cea_scenario_groups(ann, id=g["id"], compare=False)["summary"] == "So far."
 
     def test_delete_a_scenario_or_a_group_and_only_your_own(self, ann, django_user_model):

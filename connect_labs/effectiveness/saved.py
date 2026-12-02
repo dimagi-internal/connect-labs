@@ -121,6 +121,7 @@ def as_dict(record: SavedScenario, viewer) -> dict:
         "shared": record.shared,
         "mine": signed_in(viewer) and record.owner_id == viewer.pk,
         "owner": _owner_label(record),
+        "created_at": record.created_at.isoformat(),
         # Opens it on the workspace by id: follows the record, where ``params`` is the link as it was saved.
         "open_path": f"{reverse('cea:workspace')}?scenario={record.pk}",
         "updated_at": record.updated_at.isoformat(),

@@ -446,6 +446,10 @@
       places = MV.byPlace(r);
       if (selected && !places[selected]) selected = null;
       view.draw(r);
+      if (window.EffProvenance) {
+        window.EffProvenance.drawFacts($('scn-facts'), r, D);
+        window.EffProvenance.drawPanel($('provenance'), r, D);
+      }
       stances.draw(r.stances);
       drawLensButtons();
       paint();
