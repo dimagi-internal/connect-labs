@@ -407,14 +407,14 @@ admin account with a **customer-managed policy reference** to
 `labs-jj-observe-readonly` (the managed policy this stack creates), and assign it
 to this account.
 
-Verify after deploy that the denies hold (each must say `AccessDenied`):
+Verify after deploy that reads work and the denies hold:
 
 ```bash
 aws cloudwatch describe-alarms --alarm-name-prefix labs-jj- --profile labs-observe --query 'length(MetricAlarms)'   # works
-aws logs filter-log-events --log-group-name /ecs/labs-jj-web --limit 1 --profile labs-observe                        # AccessDenied
-aws ecs describe-task-definition --task-definition labs-jj-web --profile labs-observe                                # AccessDenied
+aws logs filter-log-events --log-group-name /ecs/labs-jj-web --limit 1 --profile labs-observe                        # works
+aws ecs describe-task-definition --task-definition labs-jj-web --profile labs-observe                                # works
 aws secretsmanager get-secret-value --secret-id labs-jj-umami-app-secret --profile labs-observe                       # AccessDenied
-aws ecs describe-tasks --cluster labs-jj-cluster --tasks "$(aws ecs list-tasks --cluster labs-jj-cluster --profile labs-observe --query 'taskArns[0]' --output text)" --profile labs-observe  # AccessDenied
+aws ecs describe-tasks --cluster labs-jj-cluster --tasks "$(aws ecs list-tasks --cluster labs-jj-cluster --profile labs-observe --query 'taskArns[0]' --output text)" --profile labs-observe  # works
 ```
 
 It can also read the **scrubbed** groups `/labs-jj/observe/*` (written by
