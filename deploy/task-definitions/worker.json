@@ -107,18 +107,6 @@
         {
           "name": "CONNECT_WEB_FORMPLAYER_URL",
           "value": "http://formplayer.labs-jj.internal:8080"
-        },
-        {
-          "name": "CONNECT_WEB_JOURNEY_CANARY_OPPORTUNITY",
-          "value": "73985c73-08b9-40e8-a2b7-3f2e550ca2f1"
-        },
-        {
-          "name": "CONNECT_WEB_JOURNEY_CANARY_WORKER",
-          "value": "ACE Test 3"
-        },
-        {
-          "name": "CONNECT_WEB_JOURNEY_CANARY_PATH",
-          "value": "1"
         }
       ],
       "mountPoints": [],

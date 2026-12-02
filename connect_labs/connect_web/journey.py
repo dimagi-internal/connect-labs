@@ -17,13 +17,8 @@ the player's bundle is there. In order:
    (``navigate_menu_start``, resyncing the worker first as the player does), **walk** menus and
    case lists to a form (first item each time), and **answer** a question (its current answer
    again where it has one, so nothing changes) -- the HQ token, restore, install and form entry.
-5. Only with ``submit=True`` and only on the configured canary opportunity
-   (``CONNECT_WEB_JOURNEY_CANARY_OPPORTUNITY``), as the canary's own pool worker
-   (``CONNECT_WEB_JOURNEY_CANARY_WORKER``, else the check's): walk to the canary's form
-   (``CONNECT_WEB_JOURNEY_CANARY_PATH``, menu selections to start from; else first items),
-   **submit** it (required questions filled with plain test values), then **progress**: wait for
-   Connect's numbers to move. The daily `tasks.journey_canary` does this once the opportunity is set.
-6. **release**: end the check's checkout (and restore a holder it took over from).
+   It never submits a form, so nothing reaches HQ or Connect.
+5. **release**: end the check's checkout (and restore a holder it took over from).
 
 Every step is timed and recorded as ``{step, ok, ms, detail}``; ``detail`` is text labs writes
 (an error's plain-language message and code), never a token or a response body.
@@ -56,10 +51,6 @@ CHECK_NAME = "Connect Web journey check"
 PLAYER_BUNDLE = "bundles/js/connect-web-bundle.js"
 #: Menus and case lists walked through before giving up on reaching a form.
 MAX_WALK = 8
-#: How long the canary waits for Connect to count a submitted form, and how often it looks.
-PROGRESS_WAIT_SECONDS = 180
-PROGRESS_POLL_SECONDS = 5
-
 #: Widgets the check knows a harmless test answer for.
 _TEST_ANSWERS: dict[str, Callable[[dict], Any]] = {
     "text": lambda q: "Journey check",
@@ -93,7 +84,6 @@ class Step:
 class JourneyResult:
     status: str = JourneyCheck.OK  # ok | failed | skipped
     worker: str = ""
-    submitted: bool = False
     started_at: str = ""
     steps: list[Step] = field(default_factory=list)
 
@@ -120,7 +110,6 @@ class JourneyResult:
             "status": self.status,
             "ok": self.ok,
             "worker": self.worker,
-            "submitted": self.submitted,
             "started_at": self.started_at,
             "summary": self.summary,
             "steps": [asdict(s) for s in self.steps],
@@ -238,23 +227,9 @@ def _pick_opportunity(items: list[dict], wanted: str | None) -> dict:
     return (claimed or started or usable)[0]
 
 
-def canary_path() -> list[str]:
-    """The menu selections the canary starts its walk from (``CONNECT_WEB_JOURNEY_CANARY_PATH``,
-    comma-separated, e.g. "1" for a deliver app's second menu); empty: from the root."""
-    raw = getattr(settings, "CONNECT_WEB_JOURNEY_CANARY_PATH", "") or ""
-    return [part.strip() for part in str(raw).split(",") if part.strip()]
-
-
-def _walk_to_form(
-    ws: WorkerSession, opp_id: str, kind: str, first: dict, start: list[str] | None = None
-) -> tuple[dict, list[str]]:
-    """From the root screen (or `start`'s), take the first item of each menu and case list until a
-    form opens."""
-    if start:
-        result, _ = engine.navigate(ws, opp_id, kind, list(start))
-        screen = screens.render_navigation(result, list(start))
-    else:
-        screen = screens.render_navigation(first, [])
+def _walk_to_form(ws: WorkerSession, opp_id: str, kind: str, first: dict) -> tuple[dict, list[str]]:
+    """From the root screen, take the first item of each menu and case list until a form opens."""
+    screen = screens.render_navigation(first, [])
     for _ in range(MAX_WALK):
         if screen["screen"] == "form":
             return screen, screen["path"]
@@ -299,31 +274,6 @@ def _tree_of(ws: WorkerSession, session_id: str) -> list | None:
     return engine.form_session(ws, session_id).get_tree()
 
 
-def _fill_required(ws: WorkerSession, session_id: str) -> int:
-    """Give every required unanswered question a test answer (the canary's submit). Returns how many."""
-    filled = 0
-    for _ in range(3):  # an answer can make new required questions relevant
-        tree = _tree_of(ws, session_id) or []
-        rendered, _ = screens.render_tree(tree)
-        todo = [q for q in rendered if q["required"] and q["type"] != "label" and screens.is_empty(q.get("answer"))]
-        if not todo:
-            return filled
-        for q in todo:
-            if not _answerable(q):
-                raise ConnectWebError(f"Required question {q['ix']} ({q['type']}) can't be answered by the check.")
-            engine.answer(ws, session_id, q["ix"], _TEST_ANSWERS[q["type"]](screens.find(tree, q["ix"]) or {}))
-            filled += 1
-    return filled
-
-
-def _progress_count(ws: WorkerSession, opp_id: str, kind: str) -> int:
-    data = service.progress(ws, opp_id, kind)
-    if kind == "learn":
-        learn = data["learn"] or {}
-        return int(learn.get("modules_done") or 0) + len(learn.get("assessments") or [])
-    return len((data["delivery"] or {}).get("deliveries") or [])
-
-
 # ---------------------------------------------------------------------------
 # The run
 # ---------------------------------------------------------------------------
@@ -333,27 +283,14 @@ def run(
     *,
     worker: str | int | None = None,
     opportunity: str | None = None,
-    submit: bool = False,
     take_over: bool = False,
     user=None,
     check_bundle: bool = True,
-    progress_wait_seconds: int | None = None,
 ) -> JourneyResult:
-    """Drive the journey once; never raises for a failed step (it is in the result)."""
+    """Drive the journey once; never submits, never raises for a failed step (it is in the result)."""
     result = JourneyResult(started_at=timezone.now().isoformat(timespec="seconds"))
-    if progress_wait_seconds is None:
-        progress_wait_seconds = PROGRESS_WAIT_SECONDS
     steps = _Run(result)
-    canary = (getattr(settings, "CONNECT_WEB_JOURNEY_CANARY_OPPORTUNITY", "") or "").strip()
-    if submit:
-        if not canary:
-            raise ConnectWebError("Submitting needs CONNECT_WEB_JOURNEY_CANARY_OPPORTUNITY (a canary opportunity).")
-        if opportunity and str(opportunity) != canary:
-            raise ConnectWebError("The check submits only on the configured canary opportunity.")
-        opportunity = canary
-        worker = worker or (getattr(settings, "CONNECT_WEB_JOURNEY_CANARY_WORKER", "") or "").strip() or None
-    else:
-        opportunity = opportunity or (getattr(settings, "CONNECT_WEB_JOURNEY_OPPORTUNITY", "") or "").strip() or None
+    opportunity = opportunity or (getattr(settings, "CONNECT_WEB_JOURNEY_OPPORTUNITY", "") or "").strip() or None
 
     state: dict[str, Any] = {}
     try:
@@ -399,7 +336,6 @@ def run(
             steps.step("player_bundle", bundle_present, required=False)
 
         kinds = ["learn"] + (["deliver"] if state["detail"]["claimed"] and opp.get("deliver_app") else [])
-        submit_kind = kinds[-1]
         if "deliver" not in kinds:
             steps.skip("deliver_open", "the opportunity isn't claimed")
         forms: dict[str, dict] = {}
@@ -415,8 +351,7 @@ def run(
                 continue
 
             def walk(kind=kind):
-                start = canary_path() if submit and kind == submit_kind else None
-                form, path = _walk_to_form(ws, opp_id, kind, state[f"{kind}_first"], start)
+                form, path = _walk_to_form(ws, opp_id, kind, state[f"{kind}_first"])
                 forms[kind] = form
                 return f"{form['title']!r} via {path}, {len(form['questions'])} questions"
 
@@ -424,38 +359,6 @@ def run(
                 continue
             steps.step(f"{kind}_answer", lambda kind=kind: _answer_one(ws, forms[kind]), required=False)
 
-        if submit:
-            kind = submit_kind
-            if kind not in forms:
-                raise _Stop()
-            form = forms[kind]
-
-            def do_submit():
-                state["baseline"] = _progress_count(ws, opp_id, kind)
-                filled = _fill_required(ws, form["session_id"])
-                response, _row = engine.submit(ws, form["session_id"])
-                rendered = screens.render_submit(response, None)
-                if not rendered["submitted"]:
-                    raise ConnectWebError(f"{rendered['message']} {rendered.get('errors') or ''}".strip())
-                result.submitted = True
-                return f"{kind} form submitted ({filled} answers filled): {rendered['message']}"
-
-            steps.step("submit", do_submit)
-
-            def moved():
-                deadline = time.monotonic() + progress_wait_seconds
-                baseline = state["baseline"]
-                while True:
-                    now = _progress_count(ws, opp_id, kind)
-                    if now > baseline:
-                        return f"{kind} progress {baseline} → {now}"
-                    if time.monotonic() >= deadline:
-                        raise ConnectWebError(
-                            f"Connect's {kind} progress stayed at {baseline} for {progress_wait_seconds} s."
-                        )
-                    time.sleep(PROGRESS_POLL_SECONDS)
-
-            steps.step("progress", moved)
     except Skipped as exc:
         result.status = JourneyCheck.SKIPPED
         result.steps.append(Step("checkout", False, 0, f"skipped: {exc}"))
@@ -500,7 +403,6 @@ def record(result: JourneyResult, *, trigger: str) -> JourneyCheck:
         status=result.status,
         trigger=trigger,
         worker_name=result.worker,
-        submitted=result.submitted,
         failed_step=result.failed_step,
         summary=result.summary,
         steps=[asdict(s) for s in result.steps],
@@ -532,6 +434,4 @@ def format_table(result: JourneyResult | dict) -> str:
     lines = [f"{r[0]:<{widths[0]}}  {r[1]:<{widths[1]}}  {r[2]:>{widths[2]}}  {r[3]}" for r in rows]
     lines.insert(1, "-" * min(120, max(len(line) for line in lines)))
     header = f"Connect Web journey: {data['status'].upper()} -- worker {data['worker'] or '?'}"
-    if data.get("submitted"):
-        header += " (submitted a form)"
     return "\n".join([header, *lines])
