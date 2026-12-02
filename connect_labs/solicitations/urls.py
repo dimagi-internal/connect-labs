@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import geography_views, views
 
 app_name = "solicitations"
 
@@ -32,6 +32,29 @@ urlpatterns = [
     path("response/<int:pk>/award/", views.AwardView.as_view(), name="award"),
     path("response/<int:pk>/review/", views.ReviewView.as_view(), name="review"),
     path("review/<int:pk>/delete/", views.DeleteReviewView.as_view(), name="review_delete"),
+    # Where an organisation works (members), and links that set it or a call's area limits (managers).
+    path("o/<str:org_slug>/areas/", geography_views.OrgAreasView.as_view(), name="org_areas"),
+    path("<int:pk>/area-links/", geography_views.CallAreaLinksView.as_view(), name="call_area_links"),
+    # The page behind a geography link, and the boundary endpoints its map reads (token, no login).
+    path("g/<str:token>/", geography_views.GeographyLinkPage.as_view(), name="geography_link"),
+    path(
+        "g/<str:token>/boundaries/viewport/",
+        geography_views.LinkBoundaryViewportView.as_view(),
+        name="geography_link_viewport",
+    ),
+    path(
+        "g/<str:token>/boundaries/levels/",
+        geography_views.LinkBoundaryLevelsView.as_view(),
+        name="geography_link_levels",
+    ),
+    path(
+        "g/<str:token>/boundaries/areas/", geography_views.LinkBoundaryAreasView.as_view(), name="geography_link_areas"
+    ),
+    path(
+        "g/<str:token>/boundaries/geometry/",
+        geography_views.LinkBoundaryGeometryView.as_view(),
+        name="geography_link_geometry",
+    ),
     # AI-assisted criteria generation for the create form.
     path("api/generate-criteria/", views.generate_criteria_api, name="generate_criteria"),
 ]

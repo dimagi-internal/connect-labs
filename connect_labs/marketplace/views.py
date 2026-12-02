@@ -819,11 +819,23 @@ def organisation(request, slug):
         else PulseOpportunity.objects.none()
     )
 
+    # Where it says it works: admin areas set by its members or through a geography link
+    # (solicitations/geography.py). Drawn read-only; members get a link to change them.
+    from connect_labs.solicitations import geography, service_areas
+    from connect_labs.solicitations.views import _area_picker
+
+    org_service_areas = geography.org_areas(org)
+
     return render(
         request,
         "marketplace/organisation.html",
         {
             "org": org,
+            "service_area_names": service_areas.describe(org_service_areas),
+            "service_area_picker": (
+                _area_picker(request, "org-areas", initial=org_service_areas) if org_service_areas else None
+            ),
+            "can_edit_service_areas": access.can_manage_org(request, org),
             "profile": getattr(org, "marketplace_profile", None),
             "contacts": org.contacts.all(),
             "responses": responses,

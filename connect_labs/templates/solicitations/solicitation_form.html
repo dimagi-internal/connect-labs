@@ -372,6 +372,12 @@
                 {% for err in form.service_area_limits.errors %}<p class="mt-2 text-sm text-red-600">{{ err }}</p>{% endfor %}
             </div>
             {{ form.service_area_limits }}
+            {% if not is_create and solicitation %}
+            <p class="text-xs text-gray-500 mt-4">
+                <i class="fa-solid fa-link mr-1"></i>Someone without a Connect Labs account can set these through a private link:
+                <a class="text-brand-cornflower-blue hover:underline" href="{% url 'solicitations:call_area_links' pk=solicitation.public_id %}">area links</a>.
+            </p>
+            {% endif %}
             <p class="text-xs text-gray-500 mt-4">
                 To offer specific study areas instead, start the call from a micro-plan: respondents then pick from its plans.
             </p>

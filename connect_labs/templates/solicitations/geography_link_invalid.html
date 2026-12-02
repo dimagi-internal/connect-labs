@@ -1,0 +1,27 @@
+{% load static %}<!DOCTYPE html>
+{% comment %}
+One page for a geography link that never existed, expired or was revoked -- byte
+for byte the same, with no CSRF token and no date in it. Standalone because the
+labs base template carries a per-request CSRF token.
+{% endcomment %}
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="same-origin">
+  <title>Link not valid · Connect Labs</title>
+  {% include 'favicon.html' %}
+  <link rel="stylesheet" href="{% static 'bundles/css/vendors.css' %}">
+  <link rel="stylesheet" href="{% static 'bundles/css/tailwind.css' %}">
+</head>
+<body class="bg-stone-100 font-work-sans">
+  <div class="max-w-2xl mx-auto px-4 py-12">
+    <div class="bg-white rounded-xl shadow-sm p-8">
+      <h1 class="text-xl font-semibold text-brand-deep-purple mb-2">This link can't be used</h1>
+      <p class="text-sm text-gray-700">It may have expired or been withdrawn, or part of it may be missing.</p>
+      <p class="text-sm text-gray-600 mt-2">Ask whoever sent it to you for a new one.</p>
+    </div>
+  </div>
+</body>
+</html>

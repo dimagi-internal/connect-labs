@@ -1,0 +1,239 @@
+"""Geography links and organisation service areas: the one place they are read and written.
+
+Who may do what:
+
+* An organisation's service areas: its members and platform support
+  (`access.can_manage_org`), signed in; or anyone holding a usable link of kind
+  ``org`` for it.
+* A call's area limits: whoever manages the call (`access.can_manage`), signed in,
+  through the call's edit page; or anyone holding a usable link of kind ``call``.
+* Issuing and revoking a link needs the same standing as the change it allows,
+  checked when it is issued. A link is the issuer's permission handed to one
+  person for a while: it expires (30 days by default, at most 90), can be revoked,
+  and records every save.
+
+A call that offers its micro-plan's study areas (``plans``) has no area limits to
+set, so no call link is issued for one, and a link issued before plans were added
+refuses to save.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+from datetime import timedelta
+
+from django.conf import settings
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
+from django.utils import timezone
+
+from connect_labs.solicitations import access, service_areas
+from connect_labs.solicitations.geography_models import (
+    KIND_CALL,
+    KIND_ORG,
+    GeographyLink,
+    GeographyLinkSave,
+    OrgServiceAreas,
+)
+from connect_labs.supply_chain.update_links import tokens as _tokens
+
+DEFAULT_DAYS = 30
+MAX_DAYS = 90
+MAX_LABEL = 255
+
+
+# -- tokens ------------------------------------------------------------------------
+
+
+def hash_token(raw: str) -> str:
+    """A keyed hash in its own key context, so no other link's token can ever match."""
+    key = f"geography-link:{settings.SECRET_KEY}".encode()
+    return hmac.new(key, raw.encode(), hashlib.sha256).hexdigest()
+
+
+def find_usable_link(raw) -> GeographyLink | None:
+    """The link this token belongs to if it can still be used; None otherwise.
+
+    One answer for a token that never existed, expired or was revoked, so the
+    page behind a link cannot tell a guesser which guesses were once real.
+    """
+    if not raw or not isinstance(raw, str) or len(raw) > _tokens.MAX_TOKEN_LENGTH:
+        return None
+    digest = hash_token(raw)
+    link = GeographyLink.objects.filter(token_hash=digest).select_related("org", "solicitation").first()
+    if link is None or not hmac.compare_digest(link.token_hash, digest) or not link.is_usable:
+        return None
+    return link
+
+
+# -- reading -----------------------------------------------------------------------
+
+
+def org_areas(org) -> list[dict]:
+    """The areas an organisation says it works in ([] if it has not said)."""
+    record = OrgServiceAreas.objects.filter(org=org).first()
+    return list(record.areas) if record else []
+
+
+def org_areas_record(org) -> OrgServiceAreas | None:
+    return OrgServiceAreas.objects.filter(org=org).first()
+
+
+def current_areas(link: GeographyLink) -> list[dict]:
+    """What the link's target holds now: the organisation's areas, or the call's limits."""
+    if link.kind == KIND_CALL:
+        return list(link.solicitation.service_area_limits or [])
+    return org_areas(link.org)
+
+
+def links_for(*, org=None, solicitation=None):
+    """The links issued for one organisation's areas, or for one call, newest first."""
+    qs = GeographyLink.objects.select_related("org", "solicitation", "issued_by")
+    if solicitation is not None:
+        return qs.filter(kind=KIND_CALL, solicitation=solicitation)
+    return qs.filter(kind=KIND_ORG, org=org)
+
+
+# -- permissions -------------------------------------------------------------------
+
+
+def _require_org(caller, org) -> None:
+    if not access.can_manage_org(caller, org):
+        raise PermissionDenied(f"Only members of {org.name} (or platform support) can set where it works.")
+
+
+def _require_call(caller, solicitation) -> None:
+    if not access.can_manage(caller, solicitation):
+        raise PermissionDenied("Only the organisation that owns this call (or platform support) can change it.")
+
+
+def _refuse_plan_call(solicitation) -> None:
+    if service_areas.area_mode(solicitation) == service_areas.AREA_MODE_PLANS:
+        raise ValidationError(
+            {"service_area_limits": "this call offers its micro-plan's study areas, so it has no area limits to set"}
+        )
+
+
+# -- writing -----------------------------------------------------------------------
+
+
+def _resolve(raw, field: str) -> list[dict]:
+    areas = service_areas.normalise(raw, field=field)
+    if not areas:
+        raise ValidationError({field: "Pick at least one area."})
+    return areas
+
+
+def set_org_areas(caller, org, raw, *, user=None) -> OrgServiceAreas:
+    """A signed-in member (or support) sets where their organisation works."""
+    _require_org(caller, org)
+    areas = _resolve(raw, "service_areas")
+    record, _ = OrgServiceAreas.objects.update_or_create(
+        org=org,
+        defaults={"areas": areas, "updated_at": timezone.now(), "updated_by": user, "updated_via": None},
+    )
+    return record
+
+
+def issue_link(caller, *, org=None, solicitation=None, label: str = "", days: int | None = None, user=None):
+    """A new link and its raw token -- the only time the token exists.
+
+    Pass ``org`` for a link that sets that organisation's service areas, or
+    ``solicitation`` for one that sets that call's area limits.
+    """
+    if (org is None) == (solicitation is None):
+        raise ValidationError({"target": "name an organisation or a call, not both"})
+    days = DEFAULT_DAYS if days in (None, "") else int(days)
+    if not 1 <= days <= MAX_DAYS:
+        raise ValidationError({"days": f"a link lasts between 1 and {MAX_DAYS} days"})
+    if solicitation is not None:
+        _require_call(caller, solicitation)
+        _refuse_plan_call(solicitation)
+        if solicitation.owner_org is None:
+            raise ValidationError({"solicitation": "this call has no owning organisation to issue a link for"})
+        kind, target_org = KIND_CALL, solicitation.owner_org
+    else:
+        _require_org(caller, org)
+        kind, target_org = KIND_ORG, org
+    raw = _tokens.new_token()
+    link = GeographyLink.objects.create(
+        kind=kind,
+        org=target_org,
+        solicitation=solicitation,
+        label=(label or "").strip()[:MAX_LABEL],
+        token_hash=hash_token(raw),
+        token_hint=_tokens.hint(raw),
+        expires_at=timezone.now() + timedelta(days=days),
+        issued_by=user,
+    )
+    return link, raw
+
+
+def revoke_link(caller, link: GeographyLink, *, user=None) -> GeographyLink:
+    if link.kind == KIND_CALL:
+        _require_call(caller, link.solicitation)
+    else:
+        _require_org(caller, link.org)
+    if link.revoked_at is None:
+        link.revoked_at = timezone.now()
+        link.revoked_by = user
+        link.save(update_fields=["revoked_at", "revoked_by"])
+    return link
+
+
+@transaction.atomic
+def save_through_link(link: GeographyLink, raw) -> list[dict]:
+    """Set the link's target to the areas posted. Returns the stored areas."""
+    link = GeographyLink.objects.select_for_update(of=("self",)).select_related("org", "solicitation").get(pk=link.pk)
+    if not link.is_usable:
+        raise PermissionDenied("This link can no longer be used.")
+    now = timezone.now()
+    if link.kind == KIND_CALL:
+        solicitation = link.solicitation
+        _refuse_plan_call(solicitation)
+        areas = _resolve(raw, "service_area_limits")
+        solicitation.service_area_limits = areas
+        solicitation.save(update_fields=["service_area_limits"])
+    else:
+        areas = _resolve(raw, "service_areas")
+        OrgServiceAreas.objects.update_or_create(
+            org=link.org, defaults={"areas": areas, "updated_at": now, "updated_by": None, "updated_via": link}
+        )
+    link.last_used_at = now
+    link.save(update_fields=["last_used_at"])
+    GeographyLinkSave.objects.create(
+        link=link, saved_at=now, area_count=len(areas), summary="\n".join(service_areas.describe(areas))
+    )
+    return areas
+
+
+def link_url(request_or_none, raw: str) -> str:
+    """The absolute URL of a link's page."""
+    from django.urls import reverse
+
+    path = reverse("solicitations:geography_link", kwargs={"token": raw})
+    if request_or_none is not None:
+        return request_or_none.build_absolute_uri(path)
+    base = (getattr(settings, "LABS_PUBLIC_URL", "") or "").rstrip("/")
+    return f"{base}{path}"
+
+
+def serialize_link(link: GeographyLink) -> dict:
+    return {
+        "id": link.pk,
+        "kind": link.kind,
+        "org": link.org.slug,
+        "org_name": link.org.name,
+        "solicitation_id": link.solicitation.public_id if link.solicitation_id else None,
+        "solicitation_title": link.solicitation.title if link.solicitation_id else None,
+        "label": link.label,
+        "token_hint": link.token_hint,
+        "state": link.state,
+        "created_at": link.created_at.isoformat(),
+        "expires_at": link.expires_at.isoformat(),
+        "revoked_at": link.revoked_at.isoformat() if link.revoked_at else None,
+        "last_used_at": link.last_used_at.isoformat() if link.last_used_at else None,
+        "issued_by": getattr(link.issued_by, "email", "") or getattr(link.issued_by, "username", "") or "",
+        "saves": link.saves.count(),
+    }

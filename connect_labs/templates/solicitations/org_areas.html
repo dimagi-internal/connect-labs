@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block css %}
+  {{ block.super }}
+  <link href="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.css" rel="stylesheet">
+{% endblock css %}
+
+{% block title %}Where {{ org.name }} works · Solicitations{% endblock %}
+
+{% block content %}
+<div class="max-w-screen-xl mx-auto px-0 sm:px-4 py-4 sm:py-6 space-y-6">
+  <nav class="flex flex-wrap items-center gap-2 text-sm text-gray-500">
+    <a href="{% url 'solicitations:org_manage' org_slug=org.slug %}" class="hover:text-brand-cornflower-blue">{{ org.name }}</a>
+    <i class="fa-solid fa-chevron-right text-xs"></i>
+    <span class="text-gray-700 font-medium">Where it works</span>
+  </nav>
+
+  {% if error %}<div class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" data-testid="geo-error">{{ error }}</div>{% endif %}
+
+  <div class="bg-white rounded-xl shadow-sm p-5 sm:p-8">
+    <h1 class="text-2xl font-semibold text-brand-deep-purple mb-2"><i class="fa-solid fa-map-location-dot mr-2"></i>Where {{ org.name }} works</h1>
+    <p class="text-sm text-gray-600 mb-1">The areas {{ org.name }} works in, at whatever level fits. Choose the level under <strong>Pick by</strong>, then click areas or search by name, and save.</p>
+    {% if record %}<p class="text-xs text-gray-500 mb-4">Last saved {{ record.updated_at|date:"j M Y H:i" }}{% if record.updated_via %} through the link &ldquo;{{ record.updated_via.label|default:record.updated_via.token_hint }}&rdquo;{% elif record.updated_by %} by {{ record.updated_by.email|default:record.updated_by.username }}{% endif %}.</p>{% endif %}
+    <form method="post">{% csrf_token %}
+      <input type="hidden" name="action" value="save">
+      {% include "solicitations/_service_area_picker.html" with picker=picker %}
+      <input type="hidden" name="areas" id="org-areas-input" value="">
+      <button type="submit" class="mt-4 button button-sm primary-dark"><i class="fa-solid fa-floppy-disk mr-1"></i>Save</button>
+    </form>
+  </div>
+
+  {% with what="where "|add:org.name|add:" works" %}
+  {% include "solicitations/_geography_links.html" %}
+  {% endwith %}
+</div>
+{% endblock %}
+
+{% block javascript %}
+  {{ block.super }}
+  <script src="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.js"></script>
+  {% include "solicitations/_service_area_scripts.html" %}
+{% endblock javascript %}

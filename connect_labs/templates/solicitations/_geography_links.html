@@ -1,0 +1,54 @@
+{% comment %}
+  Issue and revoke geography links. `links`, `new_link`, `new_url`, `default_days`,
+  `max_days` from geography_views; `what` names what a link sets.
+{% endcomment %}
+<div class="bg-white rounded-xl shadow-sm p-5 sm:p-8" id="geo-links">
+  <h2 class="text-xl font-semibold text-brand-deep-purple mb-2"><i class="fa-solid fa-link mr-2"></i>Links that set {{ what }} without a login</h2>
+  <p class="text-sm text-gray-600 mb-4">A private link for someone without a Connect Labs account. Whoever holds it can set {{ what }} until it expires or you revoke it. Every save is recorded.</p>
+
+  {% if new_url %}
+  <div class="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-4" data-testid="geo-new-link">
+    <p class="text-sm font-semibold text-amber-900 mb-1">Copy this link now. It is shown only once.</p>
+    <input type="text" readonly value="{{ new_url }}" class="w-full font-mono text-xs border border-amber-300 rounded px-2 py-1 bg-white" onclick="this.select()">
+    <p class="text-xs text-amber-800 mt-1">Expires {{ new_link.expires_at|date:"j M Y" }}.</p>
+  </div>
+  {% endif %}
+
+  <form method="post" class="flex flex-wrap items-end gap-3 mb-6">{% csrf_token %}
+    <input type="hidden" name="action" value="issue">
+    <label class="text-sm text-gray-700">Label (who it's for)
+      <input type="text" name="label" maxlength="255" class="block mt-1 border border-gray-300 rounded px-2 py-1 text-sm w-64">
+    </label>
+    <label class="text-sm text-gray-700">Days it lasts
+      <input type="number" name="days" min="1" max="{{ max_days }}" value="{{ default_days }}" class="block mt-1 border border-gray-300 rounded px-2 py-1 text-sm w-24">
+    </label>
+    <button type="submit" class="button button-sm primary-dark"><i class="fa-solid fa-plus mr-1"></i>New link</button>
+  </form>
+
+  {% if links %}
+  <table class="w-full text-sm">
+    <thead><tr class="text-left text-gray-500 border-b"><th class="py-2">Link</th><th>Status</th><th>Expires</th><th>Last used</th><th>Saves</th><th></th></tr></thead>
+    <tbody>
+    {% for l in links %}
+      <tr class="border-b border-gray-100">
+        <td class="py-2">{{ l.label|default:"(no label)" }} <span class="font-mono text-xs text-gray-400">{{ l.token_hint }}…</span></td>
+        <td>{{ l.state }}</td>
+        <td>{{ l.expires_at|date:"j M Y" }}</td>
+        <td>{{ l.last_used_at|date:"j M Y H:i"|default:"never" }}</td>
+        <td>{{ l.saves.count }}</td>
+        <td class="text-right">
+          {% if l.state == "active" %}
+          <form method="post" class="inline">{% csrf_token %}
+            <input type="hidden" name="action" value="revoke"><input type="hidden" name="link_id" value="{{ l.pk }}">
+            <button type="submit" class="text-red-700 hover:underline text-xs">Revoke</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="text-sm text-gray-500">No links yet.</p>
+  {% endif %}
+</div>

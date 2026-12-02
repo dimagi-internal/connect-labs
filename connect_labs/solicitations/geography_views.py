@@ -1,0 +1,319 @@
+"""Geography pages: where an organisation works, and the links that set it without a login.
+
+* ``/solicitations/g/<token>/`` -- the page behind a geography link. It
+  authenticates nobody: the token stands in for a login (see `geography.py`). It
+  shows one map, the existing service-area picker, and saves the areas picked
+  to the link's target: an organisation's service areas or a call's area limits.
+* ``/solicitations/g/<token>/boundaries/...`` -- the four boundary endpoints the
+  picker reads (viewport, levels, areas, geometry), behind the same token instead
+  of a login. They serve public geography only; nothing about the link's target.
+* ``/solicitations/o/<org>/areas/`` -- an organisation's members (and support):
+  set its service areas on the map, and issue or revoke links for them.
+* ``/solicitations/<call>/area-links/`` -- a call's managers: issue or revoke links
+  that set its area limits. The limits themselves are edited on the call's edit page.
+
+A raw token is shown once, on the response to the request that issued it, never
+in a redirect: a Location header and the next page's URL would put it in browser
+history and access logs.
+"""
+
+from __future__ import annotations
+
+from django.contrib import messages
+from django.core.cache import cache
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.http import Http404
+from django.shortcuts import redirect, render
+from django.urls import reverse
+from django.utils.decorators import method_decorator
+from django.views import View
+from django.views.decorators.cache import never_cache
+
+from connect_labs.audit_trail.context import get_audit_context
+from connect_labs.microplans import views as microplans_views
+from connect_labs.solicitations import access, geography, service_areas
+from connect_labs.solicitations.geography_models import KIND_CALL, GeographyLink
+from connect_labs.solicitations.views import SignedInPage, _area_picker, _org_or_404, _solicitation_or_404
+
+BAD_TOKEN_LIMIT = 30
+BAD_TOKEN_WINDOW = 10 * 60
+# Generous for a person, low enough that a leaked link cannot be hammered.
+SAVE_LIMIT = 30
+SAVE_WINDOW = 60 * 60
+# The load balancer appends the address it saw, so its entry is the rightmost one.
+_TRUSTED_PROXY_HOPS = 1
+
+
+def _client_address(request) -> str:
+    forwarded = [part.strip() for part in request.headers.get("x-forwarded-for", "").split(",") if part.strip()]
+    if len(forwarded) >= _TRUSTED_PROXY_HOPS:
+        return forwarded[-_TRUSTED_PROXY_HOPS]
+    return request.META.get("REMOTE_ADDR", "") or "unknown"
+
+
+def _count(key, window) -> int:
+    if cache.add(key, 1, window):
+        return 1
+    try:
+        return cache.incr(key)
+    except ValueError:
+        cache.set(key, 1, window)
+        return 1
+
+
+def _private(response):
+    """Headers for a page whose URL is a credential (same rules as a Supply update link)."""
+    response["X-Robots-Tag"] = "noindex, nofollow"
+    # same-origin, not no-referrer: under no-referrer a form POST's Origin is "null"
+    # and Django's CSRF check refuses every save (supply_chain/update_links/views.py).
+    response["Referrer-Policy"] = "same-origin"
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+def _not_valid(request, status=404):
+    # The same bytes for every failure, so a guesser learns nothing from the difference.
+    return _private(render(request, "solicitations/geography_link_invalid.html", status=status))
+
+
+class _LinkGate(View):
+    """Find the usable link for the token in the URL, or answer with the one refusal."""
+
+    def dispatch(self, request, *args, **kwargs):
+        audit = get_audit_context()
+        if audit is not None:
+            # The audit trail is append-only: record the route, never the credential.
+            audit.path = reverse("solicitations:geography_link", kwargs={"token": "redacted"})
+        address = _client_address(request)
+        if (cache.get(f"solicitations:geo-link:bad:{address}") or 0) >= BAD_TOKEN_LIMIT:
+            return _not_valid(request, status=429)
+        token = kwargs.pop("token", None)
+        link = geography.find_usable_link(token)
+        if link is None:
+            _count(f"solicitations:geo-link:bad:{address}", BAD_TOKEN_WINDOW)
+            return _not_valid(request)
+        self.link, self.token = link, token
+        return self.handle(request, *args, **kwargs)
+
+    def handle(self, request, *args, **kwargs):
+        return View.dispatch(self, request, *args, **kwargs)
+
+
+def _link_picker(request, token, *, initial):
+    urls = {
+        name: reverse(f"solicitations:geography_link_{name}", kwargs={"token": token})
+        for name in ("viewport", "levels", "areas", "geometry")
+    }
+    return _area_picker(
+        request,
+        "geo",
+        initial=initial,
+        input_id="geo-areas-input",
+        urls=urls,
+        empty_text="Nothing picked yet.",
+    )
+
+
+@method_decorator(never_cache, name="dispatch")
+class GeographyLinkPage(_LinkGate):
+    template_name = "solicitations/geography_link.html"
+
+    def _page(self, request, *, areas, saved=False, error="", status=200):
+        context = {
+            "link": self.link,
+            "is_call": self.link.kind == KIND_CALL,
+            "target_name": self.link.target_name,
+            "areas": areas,
+            "area_names": service_areas.describe(areas),
+            "picker": _link_picker(request, self.token, initial=areas),
+            "saved": saved,
+            "error": error,
+        }
+        return _private(render(request, self.template_name, context, status=status))
+
+    def get(self, request):
+        return self._page(request, areas=geography.current_areas(self.link))
+
+    def post(self, request):
+        if _count(f"solicitations:geo-link:save:{self.link.pk}", SAVE_WINDOW) > SAVE_LIMIT:
+            return self._page(
+                request,
+                areas=geography.current_areas(self.link),
+                error="Too many saves through this link in the last hour. Try again later.",
+                status=429,
+            )
+        raw = request.POST.get("areas", "")
+        try:
+            areas = geography.save_through_link(self.link, raw)
+        except ValidationError as exc:
+            message = " ".join(m for msgs in exc.message_dict.values() for m in msgs)
+            return self._page(request, areas=service_areas_or_current(self.link, raw), error=message, status=400)
+        except PermissionDenied:
+            return _not_valid(request)
+        self.link.refresh_from_db()
+        return self._page(request, areas=areas, saved=True)
+
+
+def service_areas_or_current(link, raw) -> list[dict]:
+    """What to redraw after a refused save: what was posted if it still resolves, else what is stored."""
+    try:
+        return service_areas.normalise(raw, field="areas") or geography.current_areas(link)
+    except ValidationError:
+        return geography.current_areas(link)
+
+
+def _boundary_view(target):
+    """A boundary endpoint behind a link's token instead of a login (public geography only)."""
+
+    # `_LinkGate.dispatch` comes first in the MRO and hands straight to View.dispatch,
+    # so `target`'s LoginRequiredMixin never runs: the token has stood in for it.
+    class LinkBoundary(_LinkGate, target):
+        pass
+
+    LinkBoundary.__name__ = f"Link{target.__name__}"
+    return method_decorator(never_cache, name="dispatch")(LinkBoundary)
+
+
+LinkBoundaryViewportView = _boundary_view(microplans_views.BoundaryViewportView)
+LinkBoundaryLevelsView = _boundary_view(microplans_views.BoundaryLevelsView)
+LinkBoundaryAreasView = _boundary_view(microplans_views.BoundaryAreasView)
+LinkBoundaryGeometryView = _boundary_view(microplans_views.BoundaryGeometryView)
+
+
+# -- signed-in pages ----------------------------------------------------------------
+
+
+def _issue_or_revoke(view, request, *, org=None, solicitation=None):
+    """The links half of both manage pages. Returns (new_link, new_url) for an issue, else (None, None)."""
+    caller = view.da().caller
+    action = request.POST.get("action")
+    if action == "issue":
+        link, raw = geography.issue_link(
+            caller,
+            org=org,
+            solicitation=solicitation,
+            label=request.POST.get("label", ""),
+            days=request.POST.get("days") or None,
+            user=request.user,
+        )
+        return link, geography.link_url(request, raw)
+    if action == "revoke":
+        qs = geography.links_for(org=org, solicitation=solicitation)
+        link = qs.filter(pk=request.POST.get("link_id")).first()
+        if link is None:
+            raise Http404("Link not found")
+        geography.revoke_link(caller, link, user=request.user)
+        messages.success(request, f"Revoked the link ending …{link.token_hint}.")
+    return None, None
+
+
+class OrgAreasView(SignedInPage):
+    """Where an organisation works: its members set it on the map and hand out links to set it."""
+
+    template_name = "solicitations/org_areas.html"
+
+    def _org(self, slug):
+        org = _org_or_404(slug)
+        access.require(
+            access.can_manage_org(self.da().caller, org),
+            f"Only members of {org.name} (or platform support) can set where it works.",
+        )
+        return org
+
+    def _render(self, request, org, *, new_link=None, new_url=None, error="", posted=None, status=200):
+        record = geography.org_areas_record(org)
+        areas = posted if posted is not None else (list(record.areas) if record else [])
+        ctx = self.get_context_data(
+            org=org,
+            record=record,
+            areas=areas,
+            area_names=service_areas.describe(areas),
+            picker=_area_picker(
+                request,
+                "org",
+                initial=areas,
+                input_id="org-areas-input",
+                empty_text="Nothing picked yet.",
+            ),
+            links=list(geography.links_for(org=org)),
+            new_link=new_link,
+            new_url=new_url,
+            error=error,
+            max_days=geography.MAX_DAYS,
+            default_days=geography.DEFAULT_DAYS,
+        )
+        return _private(self.render_to_response(ctx, status=status))
+
+    def get(self, request, org_slug):
+        return self._render(request, self._org(org_slug))
+
+    def post(self, request, org_slug):
+        org = self._org(org_slug)
+        try:
+            if request.POST.get("action") == "save":
+                geography.set_org_areas(self.da().caller, org, request.POST.get("areas", ""), user=request.user)
+                messages.success(request, f"Saved where {org.name} works.")
+                return redirect("solicitations:org_areas", org_slug=org.slug)
+            new_link, new_url = _issue_or_revoke(self, request, org=org)
+        except ValidationError as exc:
+            message = " ".join(m for msgs in exc.message_dict.values() for m in msgs)
+            return self._render(request, org, error=message, status=400)
+        if new_link is None:
+            return redirect("solicitations:org_areas", org_slug=org.slug)
+        return self._render(request, org, new_link=new_link, new_url=new_url)
+
+
+class CallAreaLinksView(SignedInPage):
+    """Links that let someone set one call's area limits without signing in."""
+
+    template_name = "solicitations/call_area_links.html"
+
+    def _call(self, pk):
+        solicitation = _solicitation_or_404(self.da(), pk)
+        access.require(
+            access.can_manage(self.da().caller, solicitation),
+            "Only the organisation that owns this call (or platform support) can change it.",
+        )
+        return solicitation
+
+    def _render(self, request, solicitation, *, new_link=None, new_url=None, error="", status=200):
+        limits = list(solicitation.service_area_limits or [])
+        ctx = self.get_context_data(
+            solicitation=solicitation,
+            uses_plans=service_areas.area_mode(solicitation) == service_areas.AREA_MODE_PLANS,
+            limit_names=service_areas.describe(limits),
+            picker=_area_picker(request, "limits", initial=limits, empty_text="Anywhere: no limits set."),
+            links=list(geography.links_for(solicitation=solicitation)),
+            new_link=new_link,
+            new_url=new_url,
+            error=error,
+            max_days=geography.MAX_DAYS,
+            default_days=geography.DEFAULT_DAYS,
+        )
+        return _private(self.render_to_response(ctx, status=status))
+
+    def get(self, request, pk):
+        return self._render(request, self._call(pk))
+
+    def post(self, request, pk):
+        solicitation = self._call(pk)
+        try:
+            new_link, new_url = _issue_or_revoke(self, request, solicitation=solicitation)
+        except ValidationError as exc:
+            message = " ".join(m for msgs in exc.message_dict.values() for m in msgs)
+            return self._render(request, solicitation, error=message, status=400)
+        if new_link is None:
+            return redirect("solicitations:call_area_links", pk=solicitation.public_id)
+        return self._render(request, solicitation, new_link=new_link, new_url=new_url)
+
+
+__all__ = [
+    "GeographyLink",
+    "GeographyLinkPage",
+    "LinkBoundaryViewportView",
+    "LinkBoundaryLevelsView",
+    "LinkBoundaryAreasView",
+    "LinkBoundaryGeometryView",
+    "OrgAreasView",
+    "CallAreaLinksView",
+]
