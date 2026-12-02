@@ -1,0 +1,77 @@
+{
+  "source": "IHME GBD 2023 via gbdmcp.healthdata.org (MCP), account ace@dimagi-ai.com",
+  "files": {
+    "nmr_2023.csv": {
+      "tool": "get_mortality_probability",
+      "args": {
+        "age_group": "neonatal",
+        "year": 2023,
+        "locations": "45 CEA countries (ISO3)"
+      },
+      "measure": "Probability of death in the neonatal period (0-27 days), all causes",
+      "units": "deaths per 1,000 live births",
+      "uncertainty": "not published on this path (custom age interval)",
+      "informs": [
+        "kc.post_ref (via place risk scaling / GiveWell formula)",
+        "mbw.nmr"
+      ],
+      "pulled": "2026-12-02"
+    },
+    "nmr_2018.csv": {
+      "tool": "get_mortality_probability",
+      "args": {
+        "age_group": "neonatal",
+        "year": 2018,
+        "locations": "45 CEA countries (ISO3)",
+        "fmt": "csv",
+        "language": "en"
+      },
+      "measure": "Probability of death in the neonatal period (0-27 days), all causes, 2018 (same call as nmr_2023.csv with year 2018)",
+      "units": "deaths per 1,000 live births",
+      "uncertainty": "not published on this path (custom age interval)",
+      "columns_dropped": "male and female columns (both-sexes kept)",
+      "informs": [
+        "kc.post_ref: trend / projection of newborn risk 2018-2023",
+        "mbw.nmr: trend check"
+      ],
+      "pulled": "2026-12-02"
+    },
+    "live_births_2023.csv": {
+      "tool": "get_population",
+      "args": {
+        "measure": "live_births",
+        "year": 2023,
+        "locations": "45 CEA countries (ISO3)",
+        "fmt": "csv",
+        "language": "en"
+      },
+      "measure": "Live births, 2023, both sexes",
+      "units": "count of live births",
+      "uncertainty": "95% UI kept (lower/upper)",
+      "informs": [
+        "kc: denominator for neonatal deaths per birth and market size",
+        "mbw: births per place (pairs reachable)"
+      ],
+      "pulled": "2026-12-02"
+    },
+    "imr_2023.csv": {
+      "tool": "get_mortality_probability",
+      "args": {
+        "age_group": "under_1",
+        "year": 2023,
+        "locations": "45 CEA countries (ISO3)",
+        "fmt": "csv",
+        "language": "en"
+      },
+      "measure": "Probability of death before age 1 (1q0, infant mortality), all causes, 2023",
+      "units": "deaths per 1,000 live births",
+      "uncertainty": "not published on this path (custom age interval)",
+      "path_choice": "Custom age interval age_group='under_1' is the only path that returns a cumulative infant probability. measure='age_specific' (checked for Nigeria) returns q(x) per life-table band (Early Neonatal, Late Neonatal, 1-5 months, 6-11 months) WITH intervals but no under-1 row; chaining the bands into 1q0 would be our own calculation, not a GBD estimate, so it was not done. Same path as nmr_2023.csv, so nmr and imr are consistent.",
+      "columns_dropped": "male and female columns (both-sexes kept)",
+      "informs": [
+        "mbw.imr (imr minus nmr = post-neonatal deaths)"
+      ],
+      "pulled": "2026-12-02"
+    }
+  }
+}

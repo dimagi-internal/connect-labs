@@ -1,0 +1,46 @@
+location_name,location_id,year,age_group,sev,sev_lower,sev_upper
+Angola,168,2023,1-5 months,0.3510,0.2434,0.4845
+Benin,200,2023,1-5 months,0.3437,0.2239,0.4916
+Botswana,193,2023,1-5 months,0.4035,0.2794,0.5701
+Burkina Faso,201,2023,1-5 months,0.3362,0.1934,0.5293
+Burundi,175,2023,1-5 months,0.1221,0.0820,0.1721
+Cameroon,202,2023,1-5 months,0.4140,0.2597,0.6069
+Central African Republic,169,2023,1-5 months,0.3413,0.2182,0.4880
+Chad,204,2023,1-5 months,0.5501,0.3256,0.8050
+Comoros,176,2023,1-5 months,0.5355,0.3668,0.7317
+Congo,170,2023,1-5 months,0.4148,0.2756,0.5966
+Côte d'Ivoire,205,2023,1-5 months,0.4502,0.2727,0.6714
+Democratic Republic of the Congo,171,2023,1-5 months,0.3022,0.2063,0.4353
+Equatorial Guinea,172,2023,1-5 months,0.4724,0.3159,0.6613
+Eritrea,178,2023,1-5 months,0.2171,0.1173,0.3492
+Eswatini,197,2023,1-5 months,0.3691,0.2620,0.4982
+Ethiopia,179,2023,1-5 months,0.2282,0.1426,0.3308
+Gabon,173,2023,1-5 months,0.5673,0.3769,0.7965
+Gambia,206,2023,1-5 months,0.2784,0.1709,0.3981
+Ghana,207,2023,1-5 months,0.2941,0.1873,0.4167
+Guinea,208,2023,1-5 months,0.4469,0.2839,0.6439
+Guinea-Bissau,209,2023,1-5 months,0.2846,0.1633,0.4364
+Kenya,180,2023,1-5 months,0.3117,0.2114,0.4311
+Lesotho,194,2023,1-5 months,0.2517,0.1808,0.3361
+Liberia,210,2023,1-5 months,0.2792,0.1811,0.3986
+Madagascar,181,2023,1-5 months,0.2891,0.1877,0.4096
+Malawi,182,2023,1-5 months,0.2230,0.1618,0.2924
+Mali,211,2023,1-5 months,0.3756,0.2300,0.5481
+Mauritania,212,2023,1-5 months,0.3351,0.2021,0.4991
+Mozambique,184,2023,1-5 months,0.3674,0.2445,0.5200
+Namibia,195,2023,1-5 months,0.3676,0.2637,0.4912
+Niger,213,2023,1-5 months,0.4555,0.2617,0.6795
+Nigeria,214,2023,1-5 months,0.4302,0.2890,0.6086
+Rwanda,185,2023,1-5 months,0.0845,0.0550,0.1187
+Sao Tome and Principe,215,2023,1-5 months,0.1983,0.1303,0.2727
+Senegal,216,2023,1-5 months,0.3309,0.1979,0.5130
+Sierra Leone,217,2023,1-5 months,0.3422,0.2330,0.4694
+Somalia,187,2023,1-5 months,0.5082,0.2974,0.7621
+South Africa,196,2023,1-5 months,0.4963,0.3730,0.6435
+South Sudan,435,2023,1-5 months,0.3304,0.1985,0.5018
+Sudan,522,2023,1-5 months,0.2558,0.1643,0.3814
+Togo,218,2023,1-5 months,0.2756,0.1802,0.3831
+Uganda,190,2023,1-5 months,0.2074,0.1468,0.2835
+United Republic of Tanzania,189,2023,1-5 months,0.2662,0.1837,0.3692
+Zambia,191,2023,1-5 months,0.2091,0.1427,0.2941
+Zimbabwe,198,2023,1-5 months,0.3546,0.2425,0.4960
