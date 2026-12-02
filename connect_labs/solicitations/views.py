@@ -218,7 +218,7 @@ def _with_response_counts(calls):
     return calls
 
 
-def _area_picker(request, name, *, initial=(), limits=(), input_id="", empty_text=""):
+def _area_picker(request, name, *, initial=(), limits=(), input_id="", empty_text="", urls=None):
     """One service-area map for `_service_area_picker.html`.
 
     With `input_id` it is a picker writing to that hidden input, searching and
@@ -249,7 +249,9 @@ def _area_picker(request, name, *, initial=(), limits=(), input_id="", empty_tex
                 "countries": iso.all_countries(),
                 "input_id": input_id,
                 "csrf": get_token(request),
-                "urls": {
+                # A page behind a geography link passes its own token-scoped endpoints.
+                "urls": urls
+                or {
                     "viewport": reverse("microplans:boundary_viewport"),
                     "levels": reverse("microplans:boundary_levels"),
                     "areas": reverse("microplans:boundary_areas"),

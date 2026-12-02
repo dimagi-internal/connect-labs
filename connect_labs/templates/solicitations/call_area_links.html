@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block css %}
+  {{ block.super }}
+  <link href="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.css" rel="stylesheet">
+{% endblock css %}
+
+{% block title %}Area links · {{ solicitation.title }} · Solicitations{% endblock %}
+
+{% block content %}
+<div class="max-w-screen-xl mx-auto px-0 sm:px-4 py-4 sm:py-6 space-y-6">
+  <nav class="flex flex-wrap items-center gap-2 text-sm text-gray-500">
+    <a href="{% url 'solicitations:edit' pk=solicitation.public_id %}" class="hover:text-brand-cornflower-blue">{{ solicitation.title }}</a>
+    <i class="fa-solid fa-chevron-right text-xs"></i>
+    <span class="text-gray-700 font-medium">Area links</span>
+  </nav>
+
+  {% if error %}<div class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" data-testid="geo-error">{{ error }}</div>{% endif %}
+
+  <div class="bg-white rounded-xl shadow-sm p-5 sm:p-8">
+    <h1 class="text-2xl font-semibold text-brand-deep-purple mb-2"><i class="fa-solid fa-map-location-dot mr-2"></i>Where this call covers</h1>
+    {% if uses_plans %}
+      <p class="text-sm text-gray-600">This call offers its micro-plan's study areas, so it has no area limits to set and no links can be issued for it.</p>
+    {% else %}
+      <p class="text-sm text-gray-600 mb-4">{% if limit_names %}Now: {{ limit_names|join:"; " }}.{% else %}Now: anywhere (no limits set).{% endif %} Change them yourself on the <a class="text-brand-cornflower-blue hover:underline" href="{% url 'solicitations:edit' pk=solicitation.public_id %}#where-card">call's edit page</a>, or send a link below.</p>
+      {% include "solicitations/_service_area_picker.html" with picker=picker %}
+    {% endif %}
+  </div>
+
+  {% if not uses_plans %}
+  {% with what="this call's area limits" %}
+  {% include "solicitations/_geography_links.html" %}
+  {% endwith %}
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block javascript %}
+  {{ block.super }}
+  <script src="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.js"></script>
+  {% include "solicitations/_service_area_scripts.html" %}
+{% endblock javascript %}

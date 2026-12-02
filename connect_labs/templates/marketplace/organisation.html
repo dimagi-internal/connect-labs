@@ -7,6 +7,11 @@ refuses to open. <details> needs no JavaScript at all.
 {% endcomment %}
 {% block title %}{{ org.name }}{% endblock %}
 
+{% block css %}
+  {{ block.super }}
+  {% if service_area_picker %}<link href="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.css" rel="stylesheet">{% endif %}
+{% endblock css %}
+
 {% block content %}
 <div class="max-w-screen-2xl mx-auto px-0 sm:px-4 py-5 sm:py-6">
 
@@ -120,6 +125,20 @@ refuses to open. <details> needs no JavaScript at all.
     </div>
 
     <div class="lg:col-span-2 space-y-4 sm:space-y-6">
+      <div class="bg-white rounded-lg shadow-sm overflow-hidden" data-testid="org-service-areas">
+        <div class="px-4 sm:px-6 py-3 bg-gray-50 border-b border-gray-200 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <h2 class="text-sm font-semibold text-gray-700 uppercase tracking-wider">Where it works</h2>
+          {% if can_edit_service_areas %}<a href="{% url 'solicitations:org_areas' org_slug=org.slug %}" class="text-sm text-brand-indigo hover:text-brand-deep-purple">{% if service_area_picker %}Change{% else %}Set the areas{% endif %}, or send a link</a>{% endif %}
+        </div>
+        <div class="px-4 sm:px-6 py-4">
+          {% if service_area_picker %}
+            <p class="text-sm text-gray-700 mb-3">{{ service_area_names|join:"; " }}</p>
+            {% include "solicitations/_service_area_picker.html" with picker=service_area_picker height="h-72" %}
+          {% else %}
+            <p class="text-sm text-gray-500">Not set yet.</p>
+          {% endif %}
+        </div>
+      </div>
       <div class="bg-white rounded-lg shadow-sm overflow-hidden">
         <div class="px-4 sm:px-6 py-3 bg-gray-50 border-b border-gray-200 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <h2 class="text-sm font-semibold text-gray-700 uppercase tracking-wider">Service delivery on Connect</h2>
@@ -203,3 +222,11 @@ refuses to open. <details> needs no JavaScript at all.
   </div>
 </div>
 {% endblock %}
+
+{% block javascript %}
+  {{ block.super }}
+  {% if service_area_picker %}
+  <script src="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.js"></script>
+  {% include "solicitations/_service_area_scripts.html" %}
+  {% endif %}
+{% endblock javascript %}

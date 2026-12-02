@@ -28,6 +28,9 @@
                 <a href="{% url 'solicitations:org_page' org_slug=org.slug %}" class="button button-sm outline-style whitespace-nowrap">
                     <i class="fa-solid fa-up-right-from-square mr-1"></i> Public page
                 </a>
+                <a href="{% url 'solicitations:org_areas' org_slug=org.slug %}" class="button button-sm outline-style whitespace-nowrap">
+                    <i class="fa-solid fa-map-location-dot mr-1"></i> Where we work
+                </a>
                 <a href="{% url 'solicitations:create' %}?owner={{ org.slug }}" class="button button-sm primary-dark whitespace-nowrap">
                     <i class="fa-solid fa-plus mr-1"></i> New call
                 </a>

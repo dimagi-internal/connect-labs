@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block css %}
+  {{ block.super }}
+  <link href="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.css" rel="stylesheet">
+{% endblock css %}
+
+{% block title %}{% if is_call %}Where this call covers{% else %}Where {{ target_name }} works{% endif %} · Connect Labs{% endblock %}
+
+{% block content %}
+<div class="max-w-screen-lg mx-auto px-0 sm:px-4 py-4 sm:py-8">
+  <div class="bg-white rounded-xl shadow-sm p-5 sm:p-8">
+    {% if is_call %}
+      <p class="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-1">{{ link.org.name }}</p>
+      <h1 class="text-2xl font-semibold text-brand-deep-purple mb-2">Where &ldquo;{{ target_name }}&rdquo; covers</h1>
+      <p class="text-sm text-gray-700 mb-4">Pick the areas this call covers. Respondents will only be able to offer work inside them.</p>
+    {% else %}
+      <h1 class="text-2xl font-semibold text-brand-deep-purple mb-2">Where {{ target_name }} works</h1>
+      <p class="text-sm text-gray-700 mb-4">Pick the areas {{ target_name }} works in, at whatever level fits: whole countries, or regions, districts or wards within them.</p>
+    {% endif %}
+    <p class="text-xs text-gray-500 mb-4">Choose the level under <strong>Pick by</strong>, then click areas on the map (click again to drop one) or search by name. Then press <strong>Save</strong>. You don't need an account: this private link lets you set this until {{ link.expires_at|date:"j M Y" }}.</p>
+
+    {% if saved %}
+    <div class="mb-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800" data-testid="geo-saved">
+      <i class="fa-solid fa-circle-check mr-1"></i>Saved: {{ area_names|join:"; " }}.
+    </div>
+    {% endif %}
+    {% if error %}
+    <div class="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" data-testid="geo-error">{{ error }}</div>
+    {% endif %}
+
+    <form method="post">{% csrf_token %}
+      {% include "solicitations/_service_area_picker.html" with picker=picker %}
+      <input type="hidden" name="areas" id="geo-areas-input" value="">
+      <button type="submit" class="mt-4 inline-flex items-center px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700">
+        <i class="fa-solid fa-floppy-disk mr-2"></i>Save
+      </button>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block javascript %}
+  {{ block.super }}
+  <script src="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.js"></script>
+  {% include "solicitations/_service_area_scripts.html" %}
+{% endblock javascript %}
