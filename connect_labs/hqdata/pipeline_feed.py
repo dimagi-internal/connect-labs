@@ -1,8 +1,10 @@
 """A CommCare project's stored rows as a change feed for a pipeline's raw slot (``incremental``).
 
-The slot holds the project's forms (or cases) in the shape ``pipeline_source`` gives them, written
-straight from the store's table by one SQL statement per chunk: nothing passes through Python, so
-there is no ceiling on how many rows a pipeline reads.
+The slot holds one row per form (or case) the project has, written straight from the store's table by
+one SQL statement per chunk: nothing passes through Python, so there is no ceiling on how many rows a
+pipeline reads. It does not hold their contents: the store is in the same database, and queries over
+the slot take ``form_json`` from there (``StoreFeed.rows_sql``), in the shape ``pipeline_source`` gives it.
+The slot is for which rows the source has and when each last changed.
 
 What changed is read from ``change_seq`` (``models.ChangeNumber``), the transaction that last wrote
 a row, in ``(change_seq, id)`` order from where the slot's cursor stopped. Writes to a project's
@@ -10,12 +12,8 @@ rows take turns (``Store.write_lock``), so a batch still being written will comm
 above everything already committed, and the cursor never passes a row that commits later. Rows
 from before change numbers existed read as 0 and come first.
 
-Queries over the slot do not read the contents it holds: they take ``form_json`` from the store's own row
-(``StoreFeed.rows_sql``), which is in the same database. The slot is for which rows the source has and when
-each last changed.
-
-A row the source no longer offers (deleted or archived) is deleted from the slot. A
-row whose content is unchanged is left alone, so the overlap a delta sync re-reads costs nothing
+A row the source no longer offers (deleted or archived) is deleted from the slot. A row whose content is
+unchanged (by its ``content_hash``) is left alone, so the overlap a delta sync re-reads costs nothing
 downstream.
 """
 
@@ -44,7 +42,7 @@ _RAW_COLUMNS = (
     "opportunity_id, pipeline_id, visit_count, expires_at, created_at, visit_id, username, deliver_unit, "
     "deliver_unit_id, entity_id, entity_name, visit_date, status, reason, location, flagged, flag_reason, "
     "form_json, completed_work, status_modified_date, review_status, review_created_on, justification, "
-    "date_created, completed_work_id, images, images_fetched, user_id, user_visit_id, changed_at"
+    "date_created, completed_work_id, images, images_fetched, user_id, user_visit_id, content_hash, changed_at"
 )
 
 
@@ -83,7 +81,7 @@ _KINDS = {
             "s.form_id, "
             "COALESCE(NULLIF(s.form_json #>> '{form,meta,username}', ''), s.form_json #>> '{form,meta,userID}', ''), "
             "'', NULL, '', '', (s.received_on AT TIME ZONE 'UTC')::date, 'approved', '', '', false, '{}'::jsonb, "
-            "s.form_json, '{}'::jsonb, NULL, '', NULL, '', s.received_on, NULL, '[]'::jsonb, false, '', ''"
+            "'{}'::jsonb, '{}'::jsonb, NULL, '', NULL, '', s.received_on, NULL, '[]'::jsonb, false, '', ''"
         ),
     },
     "cases": {
@@ -96,8 +94,7 @@ _KINDS = {
             "s.case_id, '', '', NULL, s.case_id, s.case_name, "
             "(COALESCE(s.last_modified, s.date_opened) AT TIME ZONE 'UTC')::date, 'approved', '', '', false, "
             "'{}'::jsonb, "
-            f"{_CASE_JSON}, "
-            "'{}'::jsonb, NULL, '', NULL, '', s.date_opened, NULL, '[]'::jsonb, false, '', ''"
+            "'{}'::jsonb, '{}'::jsonb, NULL, '', NULL, '', s.date_opened, NULL, '[]'::jsonb, false, '', ''"
         ),
     },
 }
@@ -110,7 +107,12 @@ _SPAN = (
 
 #: Columns a re-written row may have changed. A row with none changed is not touched, so it neither
 #: moves ``changed_at`` nor counts as an update.
-_CHANGES = ("username", "entity_id", "entity_name", "visit_date", "date_created", "form_json")
+_CHANGES = ("username", "entity_id", "entity_name", "visit_date", "date_created")
+
+
+def _hash(contents: str) -> str:
+    """A fingerprint of a jsonb expression. (sha256, not md5: a customer's server may run in FIPS mode.)"""
+    return f"encode(sha256(convert_to(({contents})::text, 'UTF8')), 'hex')"
 
 
 class StoreFeed:
@@ -191,11 +193,14 @@ class StoreFeed:
         params["lo_seq"], params["lo_id"] = position.get("seq", -1), position.get("id", 0)
         remaining = self.remaining(position)
 
-        update_set = ", ".join(f"{c} = EXCLUDED.{c}" for c in (*_CHANGES, "changed_at"))
+        update_set = ", ".join(f"{c} = EXCLUDED.{c}" for c in (*_CHANGES, "form_json", "content_hash", "changed_at"))
         differs = " OR ".join(f"r.{c} IS DISTINCT FROM EXCLUDED.{c}" for c in _CHANGES)
+        # A row written before fingerprints holds the contents themselves: take its fingerprint from them.
+        differs += f" OR COALESCE(r.content_hash, {_hash('r.form_json')}) IS DISTINCT FROM EXCLUDED.content_hash"
         insert = (
             f"INSERT INTO labs_raw_visit_cache AS r ({_RAW_COLUMNS}) "
-            f"SELECT %(opp)s, %(slot)s, %(label)s, %(expiry)s, now(), {kind['select']}, %(stamp)s "
+            f"SELECT %(opp)s, %(slot)s, %(label)s, %(expiry)s, now(), {kind['select']}, "
+            f"{_hash(kind['json'])}, %(stamp)s "
             f"FROM {table} s WHERE {_SPAN} AND {kind['narrowed']} AND {kind['offered']} "
             "ON CONFLICT (opportunity_id, pipeline_id, visit_count, visit_id) "
             f"DO UPDATE SET {update_set} WHERE {differs} "

@@ -81,6 +81,10 @@ class RawVisitCache(models.Model):
     # it to carry only what changed into the stages computed from the slot. NULL on rows written
     # before it existed.
     changed_at = models.DateTimeField(null=True, blank=True)
+    # A fingerprint of the row's contents, for a source whose contents are read from where they are
+    # kept: ``form_json`` is then empty, and this is how a changed row is told from a re-sent one.
+    # NULL on every other row, and on rows written before it existed (their ``form_json`` is compared).
+    content_hash = models.CharField(max_length=64, null=True, blank=True)
 
     class Meta:
         app_label = "labs"

@@ -5,6 +5,7 @@ transaction that wrote it, so a test that wrote everything in one transaction co
 write from an earlier one. Every row and name here is invented.
 """
 
+import json
 from datetime import datetime, timezone
 from unittest import mock
 
@@ -302,8 +303,20 @@ def test_the_slot_holds_what_the_python_normalisers_would_have(alice, project):
             "visit_date": row.visit_date.isoformat(),
             "entity_id": row.entity_id,
             "entity_name": row.entity_name,
-            "form_json": row.form_json,
+            "form_json": contents(row),
         }
+
+    def contents(row):
+        """What a query over the slot reads as ``form_json``; the slot itself holds none of it."""
+        from connect_labs.hqdata.pipeline_feed import StoreFeed
+        from connect_labs.labs.analysis.config import DataSourceConfig
+
+        assert row.form_json == {} and len(row.content_hash) == 64
+        kind = "forms" if row.visit_id == "f1" else "cases"
+        feed = StoreFeed(DataSourceConfig(type="hq_store", project_id=project.pk, store_kind=kind))
+        with connection.cursor() as cursor:
+            cursor.execute(f"SELECT form_json FROM ({feed.rows_sql(row.pipeline_id)}) q")
+            return json.loads(cursor.fetchone()[0])
 
     form = HQForm.objects.get(form_id="f1")
     assert stored("f1") == expected(normalize_cchq_form_to_visit_dict(form.form_json, 0))
@@ -406,13 +419,13 @@ def a_case(project, case_id="c1", name="Baby A", **extra):
 
 @pytest.mark.parametrize("build", [per_worker, per_visit, per_weight, per_case, grouped])
 def test_every_stage_reads_the_stored_contents_not_the_copy(alice, project, build):
-    """With the copies emptied and every stage built again, each kind of pipeline gives the same answer."""
+    """Whatever the slot itself holds, each kind of pipeline gives the same answer."""
     sync_like(project, form_row(project, "f1", "ann", "3.5"), form_row(project, "f2", "bob", "2.0"))
     LabsStore().upsert_cases([a_case(project)])
     pipeline = build(project, alice)
     before = run_pipeline(alice, project, pipeline)
     assert before["rows"]
-    RawVisitCache.objects.update(form_json={})
+    RawVisitCache.objects.update(form_json={"form": {"weight": "999"}, "case": {"case_name": "wrong"}})
     StageState.objects.all().delete()
     assert run_pipeline(alice, project, pipeline)["rows"] == before["rows"]
 
@@ -430,7 +443,7 @@ def test_changed_entities_are_found_from_the_stored_contents(alice, project, sta
 
         def wrapped(*args, **kwargs):
             read = catch_up(*args, **kwargs)
-            RawVisitCache.objects.update(form_json={})
+            RawVisitCache.objects.update(form_json={"form": {"weight": "999"}})
             return read
 
         feed.catch_up = wrapped
@@ -453,6 +466,41 @@ def test_two_projects_with_the_same_form_id_read_their_own_contents(alice, proje
     assert weights == {project.pk: 1.0, other.pk: 9.0}
 
 
+def hold_copies(project):
+    """Make the slots look as they did before ``content_hash``: the contents themselves, and no fingerprint."""
+    from connect_labs.hqdata.pipeline_feed import _KINDS
+
+    with connection.cursor() as cursor:
+        for kind in _KINDS.values():
+            cursor.execute(
+                f"UPDATE labs_raw_visit_cache r SET form_json = {kind['json']}, content_hash = NULL "
+                f"FROM {kind['table']} s WHERE s.project_id = %(p)s AND s.{kind['id']} = r.visit_id",
+                {"p": project.pk},
+            )
+
+
+def test_rows_from_before_fingerprints_are_changed_only_when_their_contents_are(alice, project, stages):
+    sync_like(project, form_row(project, "f1", "ann", "1"), form_row(project, "f2", "bob", "2"))
+    pipeline = per_visit(project, alice)
+    run_pipeline(alice, project, pipeline)
+    hold_copies(project)
+    # A full re-read sends every form again; only f2 is different.
+    sync_like(project, form_row(project, "f1", "ann", "1"), form_row(project, "f2", "bob", "5"))
+    rows = run_pipeline(alice, project, pipeline)["rows"]
+    assert stages[-1]["visits"]["rows"] == 1 and sorted(row["weight"] for row in rows) == [1.0, 5.0]
+    assert RawVisitCache.objects.get(visit_id="f1").content_hash is None
+    assert RawVisitCache.objects.get(visit_id="f2").form_json == {}
+
+
+def test_a_re_sent_form_is_not_a_change(alice, project, stages):
+    sync_like(project, form_row(project, "f1", "ann", "1"))
+    pipeline = per_visit(project, alice)
+    run_pipeline(alice, project, pipeline)
+    sync_like(project, form_row(project, "f1", "ann", "1"))
+    run_pipeline(alice, project, pipeline)
+    assert stages[-1]["visits"] == {"mode": "current"}
+
+
 def test_comparing_the_copies_with_the_store(alice, project):
     from connect_labs.hqdata.pipeline_feed import compare_copies
 
@@ -460,6 +508,7 @@ def test_comparing_the_copies_with_the_store(alice, project):
     LabsStore().upsert_cases([a_case(project)])
     run_pipeline(alice, project, per_worker(project, alice))
     run_pipeline(alice, project, per_case(project, alice))
+    hold_copies(project)
     case_slot = RawVisitCache.objects.get(visit_id="c1").pipeline_id
     form_slot = RawVisitCache.objects.get(visit_id="f0").pipeline_id
 
