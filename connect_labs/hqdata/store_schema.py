@@ -12,7 +12,7 @@ import re
 from connect_labs.hqdata.models import HQCase, HQForm
 
 VERSION_TABLE = "labs_commcare_schema_version"
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 SCHEMA_NAME_RE = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
 
 
@@ -92,8 +92,14 @@ def _step_4(connection) -> None:
                 editor.create_model(model)
 
 
+def _step_5(connection) -> None:
+    """The fingerprint a slot row carries instead of a copy of its contents (``labs`` 0044)."""
+    with connection.cursor() as cursor:
+        cursor.execute("ALTER TABLE labs_raw_visit_cache ADD COLUMN IF NOT EXISTS content_hash varchar(64) NULL")
+
+
 #: version -> the step that brings a store TO that version.
-_STEPS = {1: _step_1, 2: _step_2, 3: _step_3, 4: _step_4}
+_STEPS = {1: _step_1, 2: _step_2, 3: _step_3, 4: _step_4, 5: _step_5}
 
 
 def _exists(cursor, table: str) -> bool:

@@ -71,9 +71,10 @@ _CASE_FIELDS = [
 def drop_labs_cache_copies(project_id: int) -> None:
     """Delete what labs' own database holds of a project's cached rows, whichever store the project uses.
 
-    ``RawVisitCache`` keeps a ``form_json`` copy of every staged row, and the computed caches
-    keep what pipelines built from them. A project that moved to a customer's database, or was
-    deleted, must not leave those behind in labs. Never raises: purging the rows already happened.
+    ``RawVisitCache`` keeps a row per form or case (names, and contents on rows from before
+    ``content_hash``), and the computed caches keep what pipelines built from them. A project that
+    moved to a customer's database, or was deleted, must not leave those behind in labs. Never
+    raises: purging the rows already happened.
     """
     try:
         from connect_labs.hqdata.scope import hq_scope_id
