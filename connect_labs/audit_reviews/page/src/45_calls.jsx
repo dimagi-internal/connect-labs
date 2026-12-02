@@ -12,7 +12,7 @@
       .then(function (j) { setCallsData({ status: 'ready', list: j.calls || [], llos: j.llos || [], driveReader: j.drive_reader || null, error: null }); })
       .catch(function (e) { setCallsData(function (prev) { return Object.assign({}, prev, { status: 'error', error: String((e && e.message) || e) }); }); });
   }
-  React.useEffect(function () { if (W) loadCalls(); }, [W ? 1 : 0, WF_ID, SCOPE_OPP, reloadKey]);
+  React.useEffect(function () { if (W) loadCalls(); }, [W ? 1 : 0, WF_ID, QS, reloadKey]);
 
   // One change to a call. Resolves to the server's answer (null on failure, already toasted).
   function callOp(body, msg) {

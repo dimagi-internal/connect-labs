@@ -6,10 +6,14 @@ function WorkflowUI({ definition, instance, scope, actions, view }) {
   // comments and settings back. Built from src/*.jsx by build.py; edit those, not render.jsx.
   var cfgDef = (definition && definition.config) || {};
   var WF_ID = (definition && (definition.id || definition.definition_id)) || (instance && instance.definition_id);
+  // The workflow's own scope: an opportunity, or a program (the portal moved to program 46).
+  var OWN_PROGRAM = (instance && instance.program_id) || (definition && definition.program_id) || null;
   var SCOPE_OPP = (instance && instance.opportunity_id) || (definition && definition.opportunity_id) ||
-    cfgDef.audit_source_opportunity_id;
+    (OWN_PROGRAM ? null : cfgDef.audit_source_opportunity_id);
+  // A worker key names an opportunity; a program-owned portal falls back to the configured one.
+  var WORKER_OPP = SCOPE_OPP || cfgDef.audit_source_opportunity_id;
   var API = '/labs/audit-reviews/api/' + WF_ID + '/';
-  var QS = '?opportunity_id=' + SCOPE_OPP;
+  var QS = SCOPE_OPP ? '?opportunity_id=' + SCOPE_OPP : '?program_id=' + OWN_PROGRAM;
   var R = (typeof window !== 'undefined' && window.LabsReport) || null;
 
   // ── Look: Labs' own brand tokens (tailwind/tailwind.css), set inline so they always render ──
@@ -105,7 +109,7 @@ function WorkflowUI({ definition, instance, scope, actions, view }) {
       .then(function (j) { if (!cancelled) setRemote({ status: 'ready', payload: j, error: null }); })
       .catch(function (e) { if (!cancelled) setRemote({ status: 'error', payload: null, error: String((e && e.message) || e) }); });
     return function () { cancelled = true; };
-  }, [WF_ID, SCOPE_OPP, reloadKey]);
+  }, [WF_ID, QS, reloadKey]);
 
   // ── Toasts, and saving ─────────────────────────────────────────────────────────
   var sToast = React.useState(null);
@@ -338,7 +342,7 @@ function WorkflowUI({ definition, instance, scope, actions, view }) {
   function flwKey(ent) {
     var e = entOf(ent);
     var opps = (e.opps || []).map(Number).filter(Boolean);
-    return (opps[0] || SCOPE_OPP) + '::' + (e.username || String(ent).replace(/^flw:/, ''));
+    return (opps[0] || WORKER_OPP) + '::' + (e.username || String(ent).replace(/^flw:/, ''));
   }
   function inLatestRun(k) {
     var h = W.history.get(k) || {};

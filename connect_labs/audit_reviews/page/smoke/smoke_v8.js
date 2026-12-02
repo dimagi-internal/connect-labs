@@ -862,6 +862,20 @@ async function typeIn(root, id, md) { await TR.act(async () => { editor(root, id
     }
   }
 
+  // ── A portal owned by a program (moved from opportunity 1487 to program 46) reads its API there ──
+  {
+    const w = load('world2.json');
+    const mm = mount(w, 'https://labs.example.org/labs/workflow/30900/run/?run_id=30901&program_id=46&tab=reviews');
+    const rr = await render(mm, {
+      definition: { id: 30900, name: 'KC Audit reviews', program_id: 46, config: { audit_source_opportunity_id: 1487, audit_source_program_id: 46 } },
+      instance: { id: 30901, definition_id: 30900, program_id: 46, state: {} },
+    });
+    const worldCall = mm.calls.find((c) => /\/world\//.test(c.url));
+    check(!!worldCall && /^\/labs\/audit-reviews\/api\/30900\/world\/\?program_id=46$/.test(worldCall.url), 'a program-owned portal asks its API in its program: ' + (worldCall && worldCall.url));
+    check(!mm.calls.some((c) => /audit-reviews/.test(c.url) && /opportunity_id=/.test(c.url)), 'and never names an opportunity');
+    check(/Reviews/.test(text(rr.root)), 'and the page draws');
+  }
+
   // ── KC Pulse in its program (30534, program 46): links and definitions name the program ──
   {
     const w = load('world2.json');

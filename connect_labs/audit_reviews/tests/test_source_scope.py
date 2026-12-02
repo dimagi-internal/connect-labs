@@ -65,3 +65,48 @@ def test_sync_lists_the_report_runs_in_its_own_scope_as_the_same_person(monkeypa
 def test_without_a_sign_in_the_report_cannot_be_read_elsewhere():
     with pytest.raises(service.Refused, match="no sign-in"):
         service._source_dao(SimpleNamespace(), {"program_id": 46})
+
+
+# ---------------------------------------------------------------------------
+# Moving the portal: a copy in another scope takes over the original's reviews
+# ---------------------------------------------------------------------------
+
+
+def _definition(wf_id, **cfg):
+    return SimpleNamespace(id=wf_id, data={"config": {"audit_source_workflow_id": 500, **cfg}})
+
+
+@pytest.mark.django_db
+def test_a_copy_in_the_program_takes_over_the_originals_reviews_once():
+    from connect_labs.audit_reviews.models import AuditSource
+
+    old = AuditSource.objects.create(workflow_id=100, source_workflow_id=500, opportunity_id=1487)
+    moved = service.open_source(_definition(200, audit_moved_from_workflow_id=100), program_id=46)
+    assert moved.pk == old.pk  # the same reviews, decisions, call notes and settings
+    assert (moved.workflow_id, moved.opportunity_id, moved.program_id) == (200, None, 46)
+    # The original no longer has them: opening it starts afresh.
+    assert service.open_source(_definition(100), opportunity_id=1487).pk != old.pk
+    # And opening the copy again takes nothing more.
+    assert service.open_source(_definition(200, audit_moved_from_workflow_id=100), program_id=46).pk == old.pk
+
+
+@pytest.mark.django_db
+def test_a_copy_that_already_has_reviews_takes_nothing():
+    from connect_labs.audit_reviews.models import AuditSource
+
+    old = AuditSource.objects.create(workflow_id=100, source_workflow_id=500, opportunity_id=1487)
+    own = AuditSource.objects.create(workflow_id=200, source_workflow_id=500, program_id=46)
+    got = service.open_source(_definition(200, audit_moved_from_workflow_id=100), program_id=46)
+    assert got.pk == own.pk
+    old.refresh_from_db()
+    assert old.workflow_id == 100
+
+
+@pytest.mark.django_db
+def test_reviews_of_another_report_cannot_be_taken_over():
+    from connect_labs.audit_reviews.models import AuditSource
+
+    AuditSource.objects.create(workflow_id=100, source_workflow_id=999, opportunity_id=1487)
+    with pytest.raises(service.Refused, match="follows report 999"):
+        service.open_source(_definition(200, audit_moved_from_workflow_id=100), program_id=46)
+    assert AuditSource.objects.get(workflow_id=100).source_workflow_id == 999

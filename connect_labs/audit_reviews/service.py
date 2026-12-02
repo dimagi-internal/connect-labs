@@ -132,6 +132,36 @@ def _config(definition) -> dict:
     return dict(data.get("config") or getattr(definition, "config", None) or {})
 
 
+def _take_over_moved_source(definition, old_workflow_id: int, source_wf: int, scope: dict) -> None:
+    """A workflow can't change scope, so an audit workflow moves (say from an opportunity to its
+    program) as a copy whose config names the original (``audit_moved_from_workflow_id``). The first
+    time the copy is opened, it takes over the original's reviews, decisions, call notes and settings,
+    and they stop belonging to the original. Only once, only when the copy has no reviews of its own,
+    and only from an original that follows the same report."""
+    new_id = int(definition.id)
+    if old_workflow_id == new_id or AuditSource.objects.filter(workflow_id=new_id).exists():
+        return
+    with transaction.atomic():
+        old = AuditSource.objects.select_for_update().filter(workflow_id=old_workflow_id).first()
+        if old is None:
+            return
+        if old.source_workflow_id != source_wf:
+            raise Refused(
+                f"Workflow {old_workflow_id} follows report {old.source_workflow_id}, not {source_wf}, "
+                "so its reviews cannot move here."
+            )
+        old.workflow_id = new_id
+        old.opportunity_id = scope.get("opportunity_id")
+        old.program_id = scope.get("program_id")
+        old.save(update_fields=["workflow_id", "opportunity_id", "program_id", "updated_at"])
+    logger.warning(
+        "audit_reviews: workflow %s took over the reviews of workflow %s (now scoped %s)",
+        new_id,
+        old_workflow_id,
+        scope,
+    )
+
+
 def open_source(definition, *, opportunity_id=None, program_id=None) -> AuditSource:
     """The AuditSource for an audit workflow, kept in step with its definition's config.
 
@@ -149,6 +179,8 @@ def open_source(definition, *, opportunity_id=None, program_id=None) -> AuditSou
         "opportunity_id": opportunity_id,
         "program_id": program_id,
     }
+    if cfg.get("audit_moved_from_workflow_id"):
+        _take_over_moved_source(definition, int(cfg["audit_moved_from_workflow_id"]), int(source_wf), defaults)
     source, _ = AuditSource.objects.get_or_create(workflow_id=int(definition.id), defaults=defaults)
     wanted = {
         "source_workflow_id": int(source_wf),
