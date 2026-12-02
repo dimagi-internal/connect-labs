@@ -3566,6 +3566,41 @@
     "UN IGME infant and under-five death rates are close, so almost no deaths at ages 1 to 4 and vitamin A adds very little.",
     "Deworming coverage from a 2015 survey."
    ]
+  },
+  "IND": {
+   "name": "India",
+   "inputs": {
+    "ors": 0.606,
+    "deaths": 18.32,
+    "vas": 0.591,
+    "mort659": 0.000828,
+    "rota_gain": 0.0,
+    "dw_cov": 0.314,
+    "worm": 0.093
+   },
+   "notes": [
+    "Vitamin A coverage from a 2016 survey.",
+    "UN IGME infant and under-five death rates are close, so almost no deaths at ages 1 to 4 and vitamin A adds very little.",
+    "Deworming coverage from a 2015-16 survey.",
+    "No GiveWell worm burden figure, median used (9.3%)."
+   ]
+  },
+  "PAK": {
+   "name": "Pakistan",
+   "inputs": {
+    "ors": 0.374,
+    "deaths": 94.43,
+    "vas": 0.752,
+    "mort659": 0.002041,
+    "rota_gain": 0.0,
+    "dw_cov": 0.208,
+    "worm": 0.0291
+   },
+   "notes": [
+    "ORS use from a 2018 survey.",
+    "Vitamin A coverage from a 2018 survey.",
+    "Deworming coverage from a 2017-18 survey."
+   ]
   }
  }
 }

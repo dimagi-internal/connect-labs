@@ -76,7 +76,7 @@ class TestEngineLayer:
 
     def test_places_carry_the_inputs_that_reproduce_them(self):
         got = explore.places("chc")
-        assert len(got) == 45 and got[0]["x"] >= got[-1]["x"]
+        assert len(got) == 47 and got[0]["x"] >= got[-1]["x"]  # the 45 sub-Saharan countries, India and Pakistan
         p = got[0]
         assert explore.run("chc", p["inputs"])["headline"]["multiple"] == pytest.approx(p["x"])
 
