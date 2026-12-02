@@ -40,6 +40,12 @@ CACHE_TTL_SECONDS = 60 * 60 * 24 * 30  # 30 days — admin boundaries are stable
 # Overture subtypes that make sense as a sampling-area choice, coarse → fine.
 PICKABLE_SUBTYPES = ("region", "county", "locality")
 
+# Overture keeps a land and a maritime outline for every coastal division, under
+# the same name and region (Somalia: 24 of its 113 counties). A picker listing
+# both shows each coastal district twice, and a pick may resolve to the one at
+# sea. Only land outlines are offered; `class` is null-safe for older releases.
+LAND_ONLY = "coalesce(class, 'land') <> 'maritime'"
+
 
 def _records(frame) -> list[dict]:
     """A DuckDB result frame as plain dicts, with every missing value as None.
@@ -57,8 +63,13 @@ def _without_nan(rows: list[dict]) -> list[dict]:
     return [{k: (None if isinstance(v, float) and math.isnan(v) else v) for k, v in row.items()} for row in rows]
 
 
+# Bumped when what a listing returns changes, so a cached answer from before is not
+# served for the rest of its 30 days (2: maritime outlines left out).
+KEY_VERSION = "2"
+
+
 def _key(prefix: str, *parts) -> str:
-    h = hashlib.sha256("|".join([overture.active_release(), *map(str, parts)]).encode()).hexdigest()[:24]
+    h = hashlib.sha256("|".join([overture.active_release(), KEY_VERSION, *map(str, parts)]).encode()).hexdigest()[:24]
     return f"rooftop:boundaries:{prefix}:{h}"
 
 
@@ -82,7 +93,7 @@ def list_admin_areas(
 
     # Parameterised binds for all user-influenced values (the parquet path is a
     # module constant; LIMIT is an int cast). Same `?`-bind pattern as footprints.
-    where = ["country = ?"]
+    where = ["country = ?", LAND_ONLY]
     params: list = [country_iso2]
     if subtype:
         where.append("subtype = ?")
@@ -135,7 +146,8 @@ def get_admin_area_geojson(country_iso2: str, name: str, subtype: str, region: s
     if region and not whole_country:
         where.append("region = ?")
         params.append(region)
-    order = "ORDER BY ST_Area(geometry)" if whole_country else ""
+    # Land before maritime for every subtype (a coastal district has both, under one name).
+    order = "ORDER BY coalesce(class, 'land') = 'maritime'" + (", ST_Area(geometry)" if whole_country else "")
 
     con = overture.connect()
     rows = con.execute(
@@ -185,7 +197,7 @@ def list_admin_areas_in_bbox(
     else:
         geom_sql = "ST_AsGeoJSON(geometry) AS geom"
 
-    where = ["country = ?", "ST_Intersects(geometry, ST_GeomFromText(?))"]
+    where = ["country = ?", "ST_Intersects(geometry, ST_GeomFromText(?))", LAND_ONLY]
     params: list = [country_iso2, bbox_wkt]
     where.append("subtype IN (" + ",".join("?" for _ in subtypes) + ")")
     params.extend(subtypes)
