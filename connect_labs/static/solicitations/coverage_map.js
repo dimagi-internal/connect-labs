@@ -89,6 +89,7 @@
     var map = new mapboxgl.Map({
       container: el,
       style: 'mapbox://styles/mapbox/light-v11',
+      projection: 'mercator', // flat, like the area picker beside it
       attributionControl: false,
     });
     map.addControl(

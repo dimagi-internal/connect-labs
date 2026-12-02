@@ -582,6 +582,10 @@
       map = new mapboxgl.Map({
         container: opts.mapEl,
         style: 'mapbox://styles/mapbox/light-v11',
+        // Flat, not Mapbox v3's default globe: picking areas means reading borders
+        // side by side, and the globe curves the edges of the view away (owner,
+        // 2026-12-02). The same choice as the indicators and CEA maps.
+        projection: 'mercator',
         center: [15, 5],
         zoom: 2,
       });
