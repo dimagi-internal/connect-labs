@@ -23,6 +23,14 @@
       {% if f.now %}Today: {{ f.now.multiple|floatformat:1 }}x, {{ f.now.deaths|floatformat:"0g" }} deaths averted, ${{ f.now.cost_per_death|floatformat:"0g" }} per death.
         {% for m in f.moves %}{{ m.label }} {{ m.change_pct|floatformat:1 }}%{% if not forloop.last %}; {% endif %}{% endfor %}{% else %}Today's numbers are the ones on this page.{% endif %}
     {% else %}<br>The models have not moved since: the numbers on this page are the ones submitted.{% endif %}
+    {% if f.baseline %}<br>Baseline: {{ f.baseline.label }}.{% endif %}
+    {% if f.inputs_kept %}
+    <details data-testid="frozen-inputs" style="margin-top:6px"><summary>The inputs behind these numbers, as frozen</summary>
+      <table class="small" style="font-size:12px;margin-top:4px"><thead><tr><th>Model</th><th>Place</th><th>Input</th><th>Value</th><th>Source</th><th>Release</th><th>Method</th><th>How</th></tr></thead><tbody>
+      {% for i in f.inputs_table %}<tr><td>{{ i.model|upper }}</td><td>{{ i.place }}</td><td>{{ i.key }}</td><td>{{ i.value|floatformat:4 }}</td><td>{{ i.source }}</td><td>{{ i.release|default:"" }}</td><td>{{ i.method }}</td><td>{{ i.how }}</td></tr>{% endfor %}
+      </tbody></table>
+    </details>
+    {% else %}<br><span class="muted">Frozen before Labs kept the inputs behind a headline: only the headline is on record.</span>{% endif %}
   </div>
   {% endif %}{% endwith %}
   {% if loaded.models_changed %}<p class="lo" style="margin:6px 0 0">The models have changed since this was saved ({{ loaded.models_changed|join:", " }}): its numbers may differ from its note.</p>{% endif %}

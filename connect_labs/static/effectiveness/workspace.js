@@ -312,6 +312,9 @@
                       ' deaths averted',
                   })
                 : null,
+              window.EffStances.bracketText(x)
+                ? h('span', { text: window.EffStances.bracketText(x) })
+                : null,
             ]
               .concat(
                 window.EffStances.spreadLines(x).map(function (t, i) {
@@ -340,9 +343,10 @@
                                 ' births per woman' +
                                 (n.how ? ', ' + n.how : '') +
                                 ')')
-                          : 'no ' +
-                            n.source +
-                            ' figure here: the model’s own is used',
+                          : n.how ||
+                            'no ' +
+                              n.source +
+                              ' figure here: the UN estimate is used',
                     });
                   })[0] || null,
                 x.planned

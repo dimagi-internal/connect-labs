@@ -22,32 +22,92 @@ describe('rangeText', () => {
 });
 
 describe('spreadLines', () => {
-  it('gives the result under each source, naming the release', () => {
+  it('gives the result under each source, naming the release, its interval and what is kept out', () => {
     const row = {
       source_spread: [
         {
-          source: 'default',
+          source: 'igme',
           short: 'UN IGME',
           release: 'UN IGME / CA CODE 2024',
+          values: { deaths: 157.7 },
           value: 157.7,
           multiple: 9.93,
           exact: true,
         },
         {
-          source: 'ihme',
-          short: 'IHME GBD',
+          source: 'gbd',
+          short: 'IHME GBD 2023',
           release: 'IHME GBD 2023',
-          value: 44.9,
+          values: { deaths: 44.859 },
+          value: 44.859,
           multiple: 4.84,
+          multiple_low: 3.7,
+          multiple_high: 6.9,
+          exact: true,
+        },
+        {
+          source: 'givewell',
+          short: 'GiveWell',
+          release: 'GiveWell ORS and zinc model (IHME GBD 2019)',
+          values: { deaths: 395.5 },
+          value: 395.5,
+          multiple: 20.46,
+          superseded: true,
           exact: true,
         },
       ],
     };
     expect(S.spreadLines(row)).toEqual([
-      'UN IGME: 157.7 → 9.9x',
-      'IHME GBD (IHME GBD 2023): 44.9 → 4.8x',
+      'UN IGME (UN IGME / CA CODE 2024): 157.7 → 9.9x',
+      'IHME GBD 2023: 44.9 → 4.8x (3.7x to 6.9x)',
+      'GiveWell (GiveWell ORS and zinc model (IHME GBD 2019)): 395.5 → 20.5x · superseded, not in the range',
     ]);
     expect(S.spreadLines({})).toEqual([]);
+  });
+
+  it('names each part of a matched pair', () => {
+    const row = {
+      source_spread: [
+        {
+          source: 'gbd',
+          short: 'IHME GBD 2023',
+          release: 'IHME GBD 2023',
+          values: { nmr: 28.47, imr: 50.392 },
+          multiple: 18.79,
+        },
+      ],
+    };
+    expect(S.spreadLines(row)).toEqual([
+      'IHME GBD 2023: nmr 28.5, imr 50.4 → 18.8x',
+    ]);
+  });
+});
+
+describe('bracketText and baselinePatch', () => {
+  it('reads the bracket line a row carries', () => {
+    const text =
+      '9.9x using the UN estimate (IGME 2024). Other published estimates give 4.8x to 9.3x.';
+    expect(S.bracketText({ source_bracket: { text } })).toBe(text);
+    expect(S.bracketText({})).toBe('');
+  });
+
+  it('sets every baseline key or clears it, and drops an old source key', () => {
+    expect(
+      S.baselinePatch({
+        params: { baseline_method: 'average', sources: 'igme,gbd' },
+      }),
+    ).toEqual({
+      baseline_method: 'average',
+      sources: 'igme,gbd',
+      baseline_year: null,
+      source: null,
+    });
+    expect(S.baselinePatch({ params: {} })).toEqual({
+      baseline_method: null,
+      sources: null,
+      baseline_year: null,
+      source: null,
+    });
   });
 });
 

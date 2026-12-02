@@ -321,6 +321,10 @@ class Scenario:
             out["threshold"] = _s(self.threshold)
         if self.iso:
             out["iso"] = ",".join(self.iso)
+        # the baseline method's year projects the counts too, unless the place question names its own target_year
+        year = self.stances.get("baseline_year")
+        if year and "target_year" not in out:
+            out["target_year"] = year
         return out
 
     def to_params(self) -> dict[str, str]:

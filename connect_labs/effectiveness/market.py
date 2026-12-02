@@ -102,6 +102,7 @@ def size(
     limits: PlanLimits | None = None,
     observed: dict | None = None,
     adjust=None,
+    risk_source=None,
 ) -> dict:
     """The model's market over ``places`` = ``{key: {"name", "iso3", "units", "measures", "inputs"}}``, at each
     place's figures.
@@ -119,7 +120,9 @@ def size(
     ``observed.blend`` instead of the model's figure, and every row says what the model and the observed price were;
     without it the model's figure is used everywhere. ``adjust(place, inputs) -> (inputs, notes)`` (``stances.
     place_adjuster``) puts the scenario's per-place stances and source policy on a place's inputs, beneath
-    ``overrides``; its notes go on the row as ``stance_notes``.
+    ``overrides``; its notes go on the row as ``stance_notes``. ``risk_source(place) -> {"factor", "reference", ...}
+    | None`` (``sources.kc_risk``, the scenario's baseline method) puts the place's risk measure on another source's
+    level, with the reference re-derived on that source so the pair stays matched; its note goes on the row too.
     """
     unit = UNITS[model]
     dial = {**KNOB_DEFAULT, **(dials or {})}
@@ -141,9 +144,18 @@ def size(
         if risk is not None:
             local = (p.get("measures") or {}).get(risk.measure)
             country = (p.get("measures") or {}).get(f"{risk.measure}_country")
+            reference = risk.reference
+            moved = risk_source(p) if (risk_source is not None and local) else None
+            if moved:
+                local, country, reference = (
+                    local * moved["factor"],
+                    country and country * moved["factor"],
+                    moved["reference"],
+                )
+                notes = [*notes, {**moved, "kind": "source", "input": risk.measure, "value": local}]
             if local:
-                believed = _pull(local, country or risk.reference, trust)
-                scale = believed / risk.reference
+                believed = _pull(local, country or reference, trust)
+                scale = believed / reference
                 inputs[risk.input] = inputs.get(risk.input, engine.defaults(model)[risk.input]) * scale
                 se = (p.get("measures_se") or {}).get(risk.measure)
                 shared = (p.get("measures_shared_se") or {}).get(risk.measure)

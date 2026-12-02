@@ -20,8 +20,10 @@ from connect_labs.effectiveness import (
     explore,
     groups,
     investigations,
+    judgement,
     ranges,
     sheet_drift,
+    sources,
     stances,
     valuation,
 )
@@ -93,7 +95,10 @@ class ModelExplorerView(LoginRequiredMixin, ModelVersionMixin, View):
             "model_versions": engine.versions(),
             "run_url": request.path + "api/run/",
             # the judgement calls that apply across models, and the stated range rule, at the model's own inputs
-            "stances": stances.describe({}, [model]),
+            "stances": stances.describe(sources.from_params(request.GET), [model]),
+            # each country under the link's baseline method, and its result under every published source (GBD:
+            # inside Dimagi only, which this page's login keeps it)
+            "baseline_spread": judgement.country_rows(model, sources.from_params(request.GET)),
             "range": {
                 **ranges.describe(ranges.DEFAULT_PCT, [model]),
                 "factors": ranges.factors(ranges.DEFAULT_PCT, ranges.shape(model)),

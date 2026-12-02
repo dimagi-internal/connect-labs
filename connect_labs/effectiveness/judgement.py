@@ -1,12 +1,15 @@
-"""Where a scenario's stances, source policy and stated range meet a sizing: the two hooks ``sizing.market_of`` calls.
+"""Where a scenario's stances, baseline method and stated range meet a sizing: the hooks ``sizing.market_of`` calls.
 
 ``prepare`` turns one model's run into the run the stances ask for: their input settings beneath the person's own
 (``i.<model>.<input>`` still wins), the delivery-confidence factor on the effect dial (the one place it is applied, for
-every model), and the per-place adjuster (later children by Richmond's rule, the source policy). ``finish`` adds to the
-answer what a reader needs to read it: the stances used, each place's source spread, and the ±X% band on every result
-(``ranges``).
+every model), the per-place adjuster (later children by Richmond's rule, the baseline method's CHC and MBW figures) and
+KC's risk by place on the method's source (``risk_source``). ``spread_rows`` puts on each place its result under every
+published source Labs holds (``source_spread``), the one-line bracket a page shows beside the headline
+(``source_bracket``: "9.9x using the UN estimate (IGME 2024). Other published estimates give 4.8x to 9.3x.") and the
+location inputs the place ran at, each with its source, release and method (``baseline_inputs``: what a frozen
+scenario keeps). ``finish`` adds the stances used and the ±X% band on every result (``ranges``).
 
-The stances themselves are ``stances``; the figures behind a source policy are ``sources``.
+The stances themselves are ``stances``; the figures behind a baseline method are ``sources``.
 """
 
 from __future__ import annotations
@@ -18,27 +21,56 @@ from connect_labs.effectiveness import engine, ranges, result, sources, stances
 EXACT_SPREAD_PLACES = 400
 
 
+def _kc_hook(base: dict):
+    def risk_source(place):
+        got = sources.kc_risk(base, place["iso3"])
+        if got is None:
+            return None
+        local = (place.get("measures") or {}).get("nmr")
+        country = (place.get("measures") or {}).get("nmr_country")
+        return {
+            "factor": got["factor"],
+            "reference": got["reference"],
+            "reference_how": got["reference_how"],
+            "source": got["family"],
+            "families": got["families"],
+            "release": got["release"],
+            "year": got.get("projected_to") or got["year"],
+            "method": sources.method(base),
+            "how": got["how"],
+            "citation": got.get("citation"),
+            "fallback": got["fallback"],
+            "raw_measure": local,
+            "raw_country": country,
+        }
+
+    return risk_source
+
+
 def prepare(scenario, model: str, run: dict) -> dict:
     """``run`` (``sizing``'s keyword set for ``market.size``) with the scenario's stances on it."""
     st = scenario.stances
+    base = stances.baseline(st)
     out = dict(run)
     out["overrides"] = {**stances.model_overrides(st, model), **(run.get("overrides") or {})}
     factor = stances.effect_factor(st)
     if factor != 1.0:
         out["dials"] = {**run["dials"], "effect": run["dials"]["effect"] * factor}
     record: dict = {}
-    adjust = stances.place_adjuster(st, model)
-    if sources.inputs_for(model):
-        # record each place's inputs before and after, for the spread
-        inner = adjust
+    inner = stances.place_adjuster(st, model, out["overrides"])
 
-        def adjust(place, inputs, _inner=inner):
-            got, notes = _inner(place, inputs) if _inner else (inputs, [])
-            record[(place["iso3"], place["name"])] = (dict(inputs), dict(got))
-            return got, notes
+    def adjust(place, inputs, _inner=inner):
+        # record each place's inputs before and after, for the spread and the inputs a freeze keeps
+        got, notes = _inner(place, inputs) if _inner else (inputs, [])
+        record[(place["iso3"], place["name"])] = (dict(inputs), dict(got))
+        return got, notes
 
     out["adjust"] = adjust
+    if model == "kc" and not sources.is_default(base):
+        out["risk_source"] = _kc_hook(base)
     out["_record"] = record
+    out["_trust"] = scenario.trust / 100
+    out["_baseline"] = base
     return out
 
 
@@ -49,32 +81,129 @@ def _x_and_d(model: str, inputs: dict) -> tuple[float, float]:
     return result.OUTPUTS[model](o)[0], market.UNITS[model].deaths_per_100k(o)
 
 
+def _alt_inputs(model: str, iso3: str, before: dict, fig: dict, values: dict | None = None) -> dict:
+    """A place's inputs with one family's figures for the model's set (levelled by the country's ratio), CHC's
+    ``rota_gain`` worked out again for that family's year."""
+    own = sources._own(model, iso3)
+    alt = dict(before)
+    for k, v in (values or fig["values"]).items():
+        alt[k] = before[k] * v / own[k] if own.get(k) and k in before else v
+    if model == "chc":
+        alt["rota_gain"] = sources.rota_gain_for(iso3, fig["year"], own.get("rota_gain", 0.0))[0]
+    return alt
+
+
+def _kc_risk_at(r: dict, fig: dict, trust: float, post_ref: float) -> float:
+    """KC's risk at a place on one family's newborn mortality, with that family's own reference."""
+    from connect_labs.effectiveness import market
+
+    note = next((n for n in r.get("stance_notes") or [] if n.get("kind") == "source"), None)
+    local = note["raw_measure"] if note else r["measure"]
+    country = note["raw_country"] if note else r["measure_country"]
+    own = sources._figure("igme", "kc", r["iso3"])
+    factor = fig["values"]["nmr"] / own["values"]["nmr"] if own else 1.0
+    ref = sources.kc_reference(fig["source"])[0]
+    believed = market._pull(local * factor, (country * factor) if country else ref, trust)
+    return post_ref * believed / ref
+
+
+def _using(r: dict, base: dict) -> str:
+    if sources.is_default(base):
+        return "the UN estimate (IGME 2024)"
+    fell = [n for n in r.get("stance_notes") or [] if n.get("kind") == "source" and n.get("fallback")]
+    if fell:
+        return (
+            "the UN estimate (IGME 2024), as "
+            + sources.families()[sources.sources_of(base)[0]]["short"]
+            + (" holds no figure here")
+        )
+    return sources.phrase(base)
+
+
+def _mult(x: float) -> str:
+    return f"{x:.1f}x"
+
+
+def _bracket(r: dict, spread: list[dict], base: dict, figs: list[dict]) -> dict:
+    used = set()
+    note = next((n for n in r.get("stance_notes") or [] if n.get("kind") == "source"), None)
+    if sources.method(base) in ("latest", "projected"):
+        used = {note["source"]} if note else {"igme"}
+        if sources.method(base) == "projected" and sources.year_of(base):
+            used = set()  # a carried figure is no published one: every published one is "other"
+    others = [
+        s["multiple"] for s in spread if s["multiple"] is not None and not s["superseded"] and s["source"] not in used
+    ]
+    out = {
+        "multiple": r["multiple"],
+        "using": _using(r, base),
+        "low": min(others) if others else None,
+        "high": max(others) if others else None,
+        "disagree": sources.disagree(figs),
+        "not_for_ranking": sources.method(base) == "conservative",
+    }
+    text = f"{_mult(r['multiple'])} using {out['using']}."
+    if len(others) == 1:
+        text += f" Another published estimate gives {_mult(others[0])}."
+    elif others:
+        text += f" Other published estimates give {_mult(out['low'])} to {_mult(out['high'])}."
+    if out["disagree"]:
+        text += " Published estimates disagree by more than 2x here. Check before quoting."
+    if out["not_for_ranking"]:
+        text += " The lowest estimate per place: not for ranking."
+    out["text"] = text
+    return out
+
+
 def spread_rows(model: str, sized: dict, run: dict) -> None:
     """Call straight after the main sizing (a later sizing at another trust overwrites the record).
 
-    Put ``source_spread`` on each place row the registry holds other figures for: the row's multiple and deaths
-    averted under each source, all else as the scenario has it."""
+    Put ``source_spread`` and ``source_bracket`` on each place row Labs holds other published figures for (the row's
+    multiple and deaths averted under each source's figures, all else as the scenario has it), and
+    ``baseline_inputs`` on every row."""
     record = run.get("_record") or {}
     user = run.get("overrides") or {}
+    base = run.get("_baseline") or {}
+    trust = run.get("_trust", 1.0)
     exact = len(sized["rows"]) <= EXACT_SPREAD_PLACES
     cache: dict = {}
     for r in sized["rows"]:
         own = {**engine.defaults(model), **((engine.country(model, r["iso3"]) or {}).get("inputs") or {})}
-        figs = sources.spread(model, r["iso3"], own)
+        before, after = record.get((r["iso3"], r["name"]), (own, own))
+        r["baseline_inputs"] = baseline_inputs(model, r, after, user, base)
+        figs = sources.spread(model, r["iso3"])
         if not figs or r["multiple"] is None:
             continue
-        before, after = record.get((r["iso3"], r["name"]), (own, own)) if exact else (own, own)
+        if model == "kc" and r.get("risk_basis") != "place":
+            continue
+        if not exact:
+            before, after = own, own
         key = None if exact else r["iso3"]
         if key in cache:
             ratios = cache[key]
         else:
-            now = _x_and_d(model, {**after, **user})
             ratios = []
-            for f in figs:
-                country = own[f["input"]]
-                alt = {**before, f["input"]: before[f["input"]] * f["value"] / country if country else f["value"]}
-                x, d = _x_and_d(model, {**alt, **user})
-                ratios.append((f, x / now[0] if now[0] else None, d / now[1] if now[1] else None))
+            if model == "kc":
+                post_ref = {**engine.defaults("kc"), **after, **user}["post_ref"]
+                now = _x_and_d(model, {**after, **user, "post_ref": r["risk"]})
+                for f in figs:
+                    risk = _kc_risk_at(r, f, trust, post_ref)
+                    x, d = _x_and_d(model, {**after, **user, "post_ref": risk})
+                    ratios.append((f, x / now[0] if now[0] else None, d / now[1] if now[1] else None, None, risk))
+            else:
+                now = _x_and_d(model, {**after, **user})
+                for f in figs:
+                    x, d = _x_and_d(model, {**_alt_inputs(model, r["iso3"], before, f), **user})
+                    band = None
+                    if f.get("interval") and len(f["values"]) == 1:
+                        k = next(iter(f["values"]))
+                        if k in f["interval"]:
+                            lo, hi = (
+                                _x_and_d(model, {**_alt_inputs(model, r["iso3"], before, f, {k: v}), **user})[0]
+                                for v in f["interval"][k]
+                            )
+                            band = (lo / now[0], hi / now[0]) if now[0] else None
+                    ratios.append((f, x / now[0] if now[0] else None, d / now[1] if now[1] else None, band, None))
             if key:
                 cache[key] = ratios
         r["source_spread"] = [
@@ -82,20 +211,94 @@ def spread_rows(model: str, sized: dict, run: dict) -> None:
                 "source": f["source"],
                 "short": f["short"],
                 "release": f.get("release"),
-                "input": f["input"],
-                "value": f["value"],
+                "year": f.get("year"),
+                "input": next(iter(f["values"])),
+                "value": next(iter(f["values"].values())),
+                "values": f["values"],
                 "citation": f.get("citation"),
+                "superseded": f["superseded"],
+                "shown_only": f["shown_only"],
                 "multiple": r["multiple"] * rx if rx is not None else None,
+                "multiple_low": r["multiple"] * band[0] if band else None,
+                "multiple_high": r["multiple"] * band[1] if band else None,
                 "deaths_averted": r["deaths_averted"] * rd if (rd is not None and r["deaths_averted"]) else None,
+                "risk": risk,
                 "exact": exact,
             }
-            for f, rx, rd in ratios
+            for f, rx, rd, band, risk in ratios
         ]
+        r["source_bracket"] = _bracket(r, r["source_spread"], base, figs)
+
+
+def baseline_inputs(model: str, r: dict, after: dict, user: dict, base: dict) -> list[dict]:
+    """Every location input a place ran at: ``{"key", "value", "source", "release", "method", "how"}`` (the review's
+    section 4.8 shape, ``baseline.Value.as_dict`` in spirit), so a frozen scenario can show and reproduce them."""
+    notes = {n["input"]: n for n in r.get("stance_notes") or [] if n.get("kind") == "source"}
+    meth = sources.method(base)
+    spec = engine.spec(model)
+    version = spec.get("version")
+    country = (engine.country(model, r["iso3"]) or {}).get("inputs") or {}
+    keys = [i["key"] for i in spec["inputs"] if i["block"] == "location"]
+    if model == "kc":
+        keys = ["post_ref"]
+    out = []
+    for k in keys:
+        if model == "kc":
+            n = notes.get("nmr")
+            scaled = r.get("risk_basis") == "place"
+            out.append(
+                {
+                    "key": "post_ref",
+                    "value": r.get("risk"),
+                    "source": (n["source"] if n else "igme") if scaled else "model",
+                    "release": (n["release"] if n else "UN IGME 2024") if scaled else f"connect-cea-models {version}",
+                    "method": meth if scaled else "model",
+                    "how": (
+                        (
+                            f"13% x place newborn mortality {r.get('measure') or 0:.1f} / reference "
+                            f"{(n or {}).get('reference', 28.4):.1f}" + (f"; {n['how']}" if n else "")
+                        )
+                        if scaled
+                        else "the model's 13% (risk by place off)"
+                    ),
+                }
+            )
+            continue
+        v = {**engine.defaults(model), **after, **user}.get(k)
+        if k in user:
+            row = {"source": "scenario", "release": None, "method": "set", "how": "set in this scenario"}
+        elif k in notes:
+            n = notes[k]
+            row = {"source": n["source"], "release": n["release"], "method": n["method"], "how": n["how"]}
+        elif k in (r.get("local_inputs") or []):
+            row = {
+                "source": "labs",
+                "release": None,
+                "method": "place",
+                "how": "Labs' own figure for the place (baseline layer), levelled to the country",
+            }
+        elif k in country:
+            row = {
+                "source": "model",
+                "release": f"connect-cea-models {version}",
+                "method": "latest",
+                "how": "the model's own country figure",
+            }
+        else:
+            row = {
+                "source": "model",
+                "release": f"connect-cea-models {version}",
+                "method": "default",
+                "how": "the model's default (no country figure)",
+            }
+        out.append({"key": k, "value": v, **row})
+    return out
 
 
 def finish(scenario, payload: dict) -> dict:
-    """The answer with the stances used, the source policy's fallbacks and the stated range on every result."""
+    """The answer with the stances used, the baseline method's fallbacks and the stated range on every result."""
     st = scenario.stances
+    base = stances.baseline(st)
     for m in payload["models"]:
         fell_back = sorted(
             {
@@ -109,8 +312,10 @@ def finish(scenario, payload: dict) -> dict:
             1 for r in m["rows"] for n in r.get("stance_notes") or [] if n["kind"] == "later" and n["fallback"]
         )
         m["judgement"] = {
-            "source_policy": stances.source_policy(st),
-            "source_fallback_countries": fell_back,
+            "baseline": sources.label(base),
+            "baseline_method": sources.method(base),
+            "baseline_sources": list(sources.sources_of(base)),
+            "baseline_fallback_countries": fell_back,
             "later_fallback_places": no_tfr,
             "effect_factor": stances.effect_factor(st),
             "stance_inputs": stances.model_overrides(st, m["model"]),
@@ -118,3 +323,84 @@ def finish(scenario, payload: dict) -> dict:
         }
     payload["stances"] = stances.describe(st, list(scenario.models), scenario.place_risk)
     return ranges.attach(payload, stances.range_pct(st))
+
+
+def country_rows(model: str, base: dict, overrides: dict | None = None) -> list[dict]:
+    """Each country the model publishes figures for, at its own figures: its result under the scenario's baseline
+    method (``multiple``, with how each moved input was made), its result under every published source Labs holds
+    (``source_spread``) and the bracket line (``source_bracket``). KC's countries are MBW's (its risk by place is
+    13% x the country's newborn mortality / the reference, risk by place on, believed fully)."""
+    overrides = overrides or {}
+    places = engine.spec(sources._spec_model(model)).get("places") or {}
+    out = []
+    for iso3, p in places.items():
+        own = {**engine.defaults(model), **((engine.country(model, iso3) or {}).get("inputs") or {})}
+        if model == "kc":
+            nmr = sources._figure("igme", "kc", iso3)
+            if nmr is None:
+                continue
+            got = sources.kc_risk(base, iso3)
+            factor, ref = (got["factor"], got["reference"]) if got else (1.0, 28.4)
+            risk = own["post_ref"] * nmr["values"]["nmr"] * factor / ref
+            inputs = {**own, **overrides, "post_ref": overrides.get("post_ref", risk)}
+            notes = [{"kind": "source", "input": "nmr", **_brief(got)}] if got else []
+            row = {"iso3": iso3, "name": p.get("name") or iso3, "risk": inputs["post_ref"], "stance_notes": notes}
+            row["multiple"], row["deaths_averted"] = _x_and_d(model, inputs)
+            figs = sources.spread(model, iso3)
+            spread = []
+            for f in figs:
+                r_f = own["post_ref"] * f["values"]["nmr"] / sources.kc_reference(f["source"])[0]
+                x, _ = _x_and_d(model, {**own, **overrides, "post_ref": r_f})
+                spread.append({**_spread_entry(f), "multiple": x, "risk": r_f})
+        else:
+            if not (p.get("inputs") or {}):
+                continue
+            adjust = stances.place_adjuster(base, model, overrides)
+            inputs, notes = adjust({"iso3": iso3, "name": p.get("name")}, dict(own)) if adjust else (own, [])
+            row = {"iso3": iso3, "name": p.get("name") or iso3, "stance_notes": notes}
+            row["multiple"], row["deaths_averted"] = _x_and_d(model, {**inputs, **overrides})
+            figs = sources.spread(model, iso3)
+            spread = []
+            for f in figs:
+                x, _ = _x_and_d(model, {**_alt_inputs(model, iso3, own, f), **overrides})
+                entry = {**_spread_entry(f), "multiple": x}
+                if f.get("interval") and len(f["values"]) == 1:
+                    k = next(iter(f["values"]))
+                    if k in f["interval"]:
+                        entry["multiple_low"], entry["multiple_high"] = (
+                            _x_and_d(model, {**_alt_inputs(model, iso3, own, f, {k: v}), **overrides})[0]
+                            for v in f["interval"][k]
+                        )
+                spread.append(entry)
+        row["source_spread"] = spread
+        if spread:
+            row["source_bracket"] = _bracket(row, spread, base, figs)
+        out.append(row)
+    out.sort(key=lambda r: -(r["multiple"] or 0))
+    return out
+
+
+def _brief(got: dict) -> dict:
+    return {
+        "source": got["family"],
+        "release": got["release"],
+        "how": got["how"],
+        "fallback": got["fallback"],
+        "reference": got.get("reference"),
+    }
+
+
+def _spread_entry(f: dict) -> dict:
+    return {
+        "source": f["source"],
+        "short": f["short"],
+        "release": f["release"],
+        "year": f["year"],
+        "input": next(iter(f["values"])),
+        "value": next(iter(f["values"].values())),
+        "values": f["values"],
+        "superseded": f["superseded"],
+        "shown_only": f["shown_only"],
+        "citation": f["citation"],
+        "exact": True,
+    }

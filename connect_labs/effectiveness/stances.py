@@ -8,9 +8,10 @@ factor applied after the model), its default, who raised and who decided it, and
 **Every default is the models' current behaviour**, so a scenario that names no stance gives the published result.
 
 A scenario carries its stances in the link (``st.<key>=<option>``), so a saved scenario keeps them, along with two
-settings of the same kind that are not about one model's inputs: ``source=`` (which published figure a place's input
-rests on, ``sources``) and ``range=`` (the ±X% of the stated range, ``ranges``). ``Scenario.stances`` holds all three,
-only where they differ from the default.
+settings of the same kind that are not about one model's inputs: the baseline method (``baseline_method=``,
+``sources=``, ``baseline_year=``: which published figures a place's mortality inputs rest on and how several are
+combined, ``sources``; an old link's ``source=`` is read as one of them) and ``range=`` (the ±X% of the stated range,
+``ranges``). ``Scenario.stances`` holds them all, only where they differ from the default.
 
 Where a stance acts:
 
@@ -34,7 +35,9 @@ from dataclasses import dataclass, field
 from connect_labs.effectiveness import engine, ranges, sources
 
 PREFIX = "st."
-SOURCE_KEY = "source"
+#: An old link's data-source key, read as a baseline method (``sources.LEGACY``); never written.
+SOURCE_KEY = sources.LEGACY_KEY
+BASELINE_KEYS = (sources.METHOD_KEY, sources.SOURCES_KEY, sources.YEAR_KEY)
 RANGE_KEY = "range"
 REPEAT_KEY = "repeat_enrol"
 DEFAULT_REPEAT = 0.5
@@ -203,9 +206,7 @@ def from_params(params: Mapping[str, str]) -> dict[str, str]:
     rep = _number(params.get(PREFIX + REPEAT_KEY), 0.0, 1.0)
     if rep is not None and rep != DEFAULT_REPEAT:
         out[REPEAT_KEY] = _fmt(rep)
-    pol = str(params.get(SOURCE_KEY, "")).strip()
-    if pol in sources.POLICIES and pol != sources.DEFAULT:
-        out[SOURCE_KEY] = pol
+    out.update(sources.from_params(params))
     pct = _number(params.get(RANGE_KEY), 0.0, ranges.MAX_PCT)
     if pct is not None and pct != ranges.DEFAULT_PCT:
         out[RANGE_KEY] = _fmt(pct)
@@ -215,7 +216,7 @@ def from_params(params: Mapping[str, str]) -> dict[str, str]:
 def to_params(settings: Mapping[str, str]) -> dict[str, str]:
     out = {}
     for k, v in settings.items():
-        if k in (SOURCE_KEY, RANGE_KEY):
+        if k in (*BASELINE_KEYS, RANGE_KEY):
             out[k] = v
         else:
             out[PREFIX + k] = v
@@ -224,7 +225,7 @@ def to_params(settings: Mapping[str, str]) -> dict[str, str]:
 
 def link_keys() -> list[str]:
     """Every link key this module reads, for a tool or an agent to name."""
-    return [PREFIX + s.key for s in STANCES if not s.scenario_field] + [PREFIX + REPEAT_KEY, SOURCE_KEY, RANGE_KEY]
+    return [PREFIX + s.key for s in STANCES if not s.scenario_field] + [PREFIX + REPEAT_KEY, *BASELINE_KEYS, RANGE_KEY]
 
 
 def _fmt(v: float) -> str:
@@ -239,8 +240,9 @@ def repeat_enrol(settings: Mapping[str, str]) -> float:
     return float(settings.get(REPEAT_KEY, DEFAULT_REPEAT))
 
 
-def source_policy(settings: Mapping[str, str]) -> str:
-    return settings.get(SOURCE_KEY, sources.DEFAULT)
+def baseline(settings: Mapping[str, str]) -> dict[str, str]:
+    """The baseline-method settings in a scenario's stances (none at the default)."""
+    return {k: settings[k] for k in BASELINE_KEYS if k in settings}
 
 
 def range_pct(settings: Mapping[str, str]) -> float:
@@ -286,26 +288,37 @@ def model_overrides(settings: Mapping[str, str], model: str) -> dict[str, float]
     return out
 
 
-def place_adjuster(settings: Mapping[str, str], model: str) -> Callable[[dict, dict], tuple[dict, list]] | None:
-    """What ``market.size`` calls for each place to put the per-place stances and the source policy on its inputs:
-    ``adjust(place, inputs) -> (inputs, notes)``. None when nothing here is per place for this model."""
+def place_adjuster(
+    settings: Mapping[str, str], model: str, overrides: Mapping[str, float] | None = None
+) -> Callable[[dict, dict], tuple[dict, list]] | None:
+    """What ``market.size`` calls for each place to put the per-place stances and the baseline method on its inputs:
+    ``adjust(place, inputs) -> (inputs, notes)``. None when nothing here is per place for this model. KC's baseline
+    method acts on its risk by place, not its inputs (``risk_source``). ``overrides`` (the person's own inputs) are
+    what the conservative method's per-place lowest result is judged at."""
     later = model == "mbw" and choice(settings, "later") == "richmond"
-    policy = source_policy(settings)
-    by_source = policy != sources.DEFAULT and bool(sources.inputs_for(model))
+    by_source = model != "kc" and not sources.is_default(baseline(settings)) and bool(sources.inputs_for(model))
     if not (later or by_source):
         return None
     rep = repeat_enrol(settings)
+    base = baseline(settings)
 
     def adjust(place: dict, inputs: dict) -> tuple[dict, list]:
         notes = []
         out = dict(inputs)
         if by_source:
-            own = {**engine.defaults(model), **((engine.country(model, place["iso3"]) or {}).get("inputs") or {})}
-            full = {**own, **out}
-            moved, used = sources.apply(policy, model, place["iso3"], full, own)
+            full = {**engine.defaults(model), **out}
+
+            def result_of(values, _full=full):
+                from connect_labs.effectiveness import result
+
+                own = sources._own(model, place["iso3"])
+                moved = {k: _full[k] * v / own[k] if own.get(k) else v for k, v in values.items()}
+                return result.OUTPUTS[model](engine.run(model, {**_full, **moved, **(overrides or {})}))[0]
+
+            moved, used = sources.apply(base, model, place["iso3"], full, result_of)
             for u in used:
                 out[u["input"]] = moved[u["input"]]
-                notes.append({"kind": "source", **u})
+                notes.append(u)
         if later:
             tfr = (place.get("measures") or {}).get("tfr")
             if tfr:
@@ -396,12 +409,7 @@ def describe(settings: Mapping[str, str], models=None, place_risk: bool = True) 
     return {
         "stances": shown,
         "repeat_enrol": {"link_key": PREFIX + REPEAT_KEY, "value": repeat_enrol(settings), "default": DEFAULT_REPEAT},
-        "source": {
-            "link_key": SOURCE_KEY,
-            "current": source_policy(settings),
-            "choices": sources.policy_choices(),
-            "inputs": {m: sources.inputs_for(m) for m in engine.MODELS if sources.inputs_for(m)},
-        },
+        "baseline": sources.describe(baseline(settings)),
         "range": {"link_key": RANGE_KEY, "pct": range_pct(settings), "default": ranges.DEFAULT_PCT},
         "used": phrases(settings, place_risk, models),
     }
@@ -420,9 +428,11 @@ def phrases(settings: Mapping[str, str], place_risk: bool = True, models=None) -
             if s.key == "later" and current == "richmond":
                 label += f", repeat enrolment {repeat_enrol(settings):.0%}"
             out.append(f"{s.label}: {label}")
-    touches = models is None or any(sources.inputs_for(m) for m in models)
-    if source_policy(settings) != sources.DEFAULT and touches:
-        out.append(f"Data source: {sources.labels()[source_policy(settings)]['label']}")
+    b = baseline(settings)
+    if not sources.is_default(b):
+        out.append(f"Baseline: {sources.label(b)}")
+    elif sources.year_of(b):
+        out.append(f"Baseline: counts projected to {sources.year_of(b)}")
     if range_pct(settings) != ranges.DEFAULT_PCT:
         out.append(f"Stated range: ±{range_pct(settings):g}%")
     return out

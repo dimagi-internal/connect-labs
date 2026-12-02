@@ -33,9 +33,32 @@ def test_market_size_takes_stances_and_reports_them_with_a_range_on_every_result
 def test_market_size_takes_a_source_policy_and_gives_each_place_its_spread(fake_people):  # noqa: F811
     got = cea.cea_market_size(None, indicator="u5mr", model="chc", source="givewell")
     rows = {r["iso3"]: r for r in got["market"]["rows"]}
-    assert rows["NGA"]["source_spread"] and "source=givewell" in got["explorer_path"]
-    assert got["market"]["judgement"]["source_policy"] == "givewell"
-    assert got["market"]["judgement"]["source_fallback_countries"] == ["Niger"]
+    assert rows["NGA"]["source_spread"] and "sources=givewell" in got["explorer_path"]
+    assert got["market"]["judgement"]["baseline_sources"] == ["givewell"]
+    assert got["market"]["judgement"]["baseline_fallback_countries"] == ["Niger"]
+    new = cea.cea_market_size(None, indicator="u5mr", model="chc", baseline_method="latest", sources="givewell")
+    assert new["explorer_path"] == got["explorer_path"]
+
+
+@pytest.mark.django_db
+def test_market_size_takes_a_baseline_method_and_refuses_an_unknown_one(fake_people):  # noqa: F811
+    got = cea.cea_market_size(None, indicator="u5mr", model="mbw", baseline_method="average")
+    assert "baseline_method=average" in got["explorer_path"]
+    row = {r["iso3"]: r for r in got["market"]["rows"]}["NGA"]
+    assert row["source_bracket"]["text"].startswith("22.2x using a blend of published estimates")
+    assert {i["key"]: i for i in row["baseline_inputs"]}["nmr"]["method"] == "average"
+    with pytest.raises(MCPToolError, match="baseline_method is one of"):
+        cea.cea_market_size(None, indicator="u5mr", model="mbw", baseline_method="median")
+    with pytest.raises(MCPToolError, match="sources are"):
+        cea.cea_market_size(None, indicator="u5mr", model="mbw", sources="unicef")
+
+
+@pytest.mark.django_db
+def test_model_run_gives_each_country_under_the_baseline_method():
+    got = cea.cea_model_run(None, model="chc", include=["places"], sources="gbd")
+    cod = {p["iso3"]: p for p in got["places"]}["COD"]["baseline"]
+    assert cod["multiple"] == pytest.approx(4.84, abs=0.01)
+    assert got["baseline"]["label"] == "IHME estimate (GBD 2023)" and got["baseline"]["internal"]
 
 
 @pytest.mark.parametrize(
@@ -71,4 +94,4 @@ def test_a_saved_scenario_keeps_its_stances(django_user_model):
     from connect_labs.effectiveness import saved
 
     sc = saved.scenario_of(saved.get(user, got["id"]))
-    assert sc.stances == {"later": "1", "gap": "on", "source": "ihme"}
+    assert sc.stances == {"later": "1", "gap": "on", "sources": "gbd"}

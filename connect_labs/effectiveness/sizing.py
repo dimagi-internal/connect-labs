@@ -40,6 +40,7 @@ def _size(model: str, trust: float, run: dict) -> dict:
         limits=run["limits"],
         observed=run.get("observed"),
         adjust=run.get("adjust"),
+        risk_source=run.get("risk_source"),
     )
 
 

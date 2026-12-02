@@ -156,39 +156,43 @@ class TestStances:
 
     def test_stances_ride_in_the_pages_extras_so_the_page_link_keeps_them(self):
         sc = Scenario.from_params({"models": "mbw", "st.gap": "on", "source": "ihme"})
-        assert sc.to_state(6.0)["extras"] == {"st.gap": "on", "source": "ihme"}
+        assert sc.to_state(6.0)["extras"] == {"st.gap": "on", "sources": "gbd"}
         assert Scenario.from_params(sc.to_params()) == sc
 
 
 class TestSourcePolicy:
-    def test_the_notes_drc_and_nigeria_figures_reproduce(self, sized):
+    """An old link's source= is read as a baseline method (the full method tests are test_baseline_method.py)."""
+
+    def test_the_notes_drc_figures_reproduce_through_the_old_links(self, sized):
         assert rows(sized({}), "chc")["COD"]["multiple"] == pytest.approx(9.93, abs=0.01)
         assert rows(sized({"source": "ihme"}), "chc")["COD"]["multiple"] == pytest.approx(4.84, abs=0.01)
-        assert rows(sized({"source": "givewell"}), "chc")["NGA"]["multiple"] == pytest.approx(21.45, abs=0.01)
+        # GiveWell's Nigeria figure is GBD 2019: before Nigeria's 2022 rotavirus vaccine, so today's 47% coverage is
+        # taken out (rule 2), 20.5x; deaths alone gave 21.45x
+        assert rows(sized({"source": "givewell"}), "chc")["NGA"]["multiple"] == pytest.approx(20.46, abs=0.01)
 
     def test_a_policy_with_no_figure_for_a_place_keeps_the_models_and_says_so(self, sized):
         got = sized({"source": "givewell"})
         chc = next(m for m in got["models"] if m["model"] == "chc")
         assert rows(got, "chc")["COD"]["multiple"] == pytest.approx(9.93, abs=0.01)
-        assert chc["judgement"]["source_fallback_countries"] == ["Democratic Republic of the Congo"]
+        assert chc["judgement"]["baseline_fallback_countries"] == ["Democratic Republic of the Congo"]
 
-    def test_average_is_every_distinct_figure_held(self):
-        got = sources.pick("average", "chc", "deaths", "NGA", 327.53)
-        assert got["value"] == pytest.approx((327.53 + 362.09 + 395.5) / 3)
+    def test_average_is_now_the_geometric_blend_of_igme_and_gbd_2023(self):
+        got = sources.resolve(sources.from_params({"source": "average"}), "chc", "NGA")
+        assert got["values"]["deaths"] == pytest.approx((327.53 * 157.241) ** 0.5)
 
     def test_each_place_carries_its_result_under_every_source(self, sized):
         spread = {s["source"]: s for s in rows(sized({}), "chc")["COD"]["source_spread"]}
-        assert set(spread) == {"default", "who_ghe", "ihme"}
-        assert spread["default"]["multiple"] == pytest.approx(9.93, abs=0.01)
-        assert spread["ihme"]["multiple"] == pytest.approx(4.84, abs=0.01)
-        assert spread["ihme"]["release"] == "IHME GBD 2023" and "Richmond" in spread["ihme"]["citation"]
-        assert not rows(sized({}), "mbw")["NGA"].get("source_spread")
+        assert set(spread) == {"igme", "who_ghe", "gbd"}
+        assert spread["igme"]["multiple"] == pytest.approx(9.93, abs=0.01)
+        assert spread["gbd"]["multiple"] == pytest.approx(4.84, abs=0.01)
+        assert spread["gbd"]["release"] == "IHME GBD 2023" and "ihme_gbd2023" in spread["gbd"]["citation"]
+        assert rows(sized({}), "mbw")["NGA"]["source_spread"]
 
     def test_every_alternative_figure_has_a_named_source(self):
         for entry in sources.registry()["inputs"].values():
             for figs in entry["figures"].values():
                 for f in figs:
-                    assert f["citation"] and f["release"] and f["year"] and f["source"] in sources.labels()
+                    assert f["citation"] and f["release"] and f["year"] and f["source"] in sources.families()
 
 
 class TestRange:
@@ -271,8 +275,8 @@ class TestPages:
         from django.urls import reverse
 
         got = signed_in.get(reverse("cea:market_data"), {"models": "chc", "source": "ihme"}).json()
-        assert got["stances"]["source"]["current"] == "ihme" and got["overall"]["range"]["multiple"]
-        assert got["link"]["source"] == "ihme"
+        assert got["stances"]["baseline"]["sources"] == ["gbd"] and got["overall"]["range"]["multiple"]
+        assert got["link"]["sources"] == "gbd" and "source" not in got["link"]
 
     def test_the_models_page_shows_the_stances_and_the_range_rule(self, signed_in):
         from django.urls import reverse

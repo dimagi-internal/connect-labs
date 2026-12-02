@@ -635,6 +635,12 @@
   // The stances that apply across models, read-only here: a scenario sets them on Market size and the workspace.
   if (window.EffStances && D.stances)
     window.EffStances.mount($('stances'), null).draw(D.stances);
+  if (window.EffStances && D.baseline_spread)
+    window.EffStances.drawCountries(
+      $('baseline-spread'),
+      D.baseline_spread,
+      D.model,
+    );
 
   syncRows();
 })();

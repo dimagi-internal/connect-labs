@@ -43,9 +43,18 @@ How to read and report the cost-effectiveness figures (every cea_* tool and ever
   st.later (model|1.5|1|richmond, with st.repeat_enrol 0-1), st.gap (off|on), st.funging (as_model|all_1|all_093);
   Kangaroo Care's risk by place is place_risk. Every default is the models as published; a non-default stance is a
   choice to name. Say which stances a result rests on (stances.used).
-- source (default|givewell|ihme|average) picks which published figure a place's input rests on (today CHC's
-  under-five diarrhoea deaths). Where a source has no figure the model's own stands and the place says so. When a
-  result depends on the source, quote the place's source_spread, not one figure.
+- Baseline method (link keys baseline_method, sources, baseline_year; the page's "Baseline" control): which published
+  figures a place's mortality inputs rest on (CHC under-five diarrhoea deaths, MBW newborn and infant mortality as a
+  pair, KC's risk by place with its reference re-derived on the same source). latest (default) with sources=igme is
+  the UN estimate (IGME 2024), the models' own; sources=gbd is the IHME estimate (GBD 2023), one release everywhere;
+  average is the geometric blend, one vote per source family; conservative is the lowest published estimate per place
+  (never use it to rank places); projected carries the latest figure to baseline_year on the same source's trend
+  (coverage is never projected). Cause shares stay the models' own. An old link's source= still works (ihme = gbd;
+  average now means the geometric blend of IGME and GBD 2023). Say which baseline a number uses (its label), and
+  quote the place's source_bracket line ("9.9x using the UN estimate (IGME 2024). Other published estimates give 4.8x
+  to 9.3x.") whenever the result depends on the source; flag "sources disagree by more than 2x" where it says so.
+  IHME GBD figures are under a non-commercial licence: use them inside Dimagi only, and never put one in anything
+  that goes outside Dimagi (a funder deck, an email to a partner) until the licence is settled.
 - range: every headline carries a stated low-high range: cost, baseline and effect each +/-X% at once (default 20,
   agreed 11 Nov 2026), low end all adverse, high end all favourable; MBW's is downside only. Quote it with every
   headline and never call it a confidence interval.

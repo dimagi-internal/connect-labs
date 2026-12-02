@@ -78,14 +78,48 @@ _JUDGEMENT_PROPERTIES = {
             "Care's risk by place is `place_risk`. The answer's `stances` lists each with what it does and its effect."
         ),
     },
+    "baseline_method": {
+        "type": "string",
+        "enum": ["latest", "average", "conservative", "projected"],
+        "description": (
+            "With `model`: how a place's mortality inputs (CHC under-five diarrhoea deaths, MBW newborn and infant "
+            "mortality as a pair, KC's risk by place with its reference re-derived on the same source) are taken "
+            "from the published `sources`: latest (default: the first source holding the place, one pinned release "
+            "everywhere), average (geometric mean, one vote per source family, latest release, matched sets kept), "
+            "conservative (per place the source giving the lowest result: not for ranking) or projected (the latest "
+            "figure carried to `baseline_year` on the same source's own trend, capped at 5% a year and 5 years; "
+            "coverage is never projected). Cause shares stay the models' own. Every row with other published "
+            "figures carries `source_spread` and `source_bracket` (its result under each source, and the line "
+            "'9.9x using the UN estimate; other published estimates give 4.8x to 9.3x'); `baseline_inputs` lists "
+            "every location input a place ran at, with source, release and method. GBD figures are inside-Dimagi "
+            "only (IHME licence): never quote one outside Dimagi."
+        ),
+    },
+    "sources": {
+        "type": "string",
+        "description": (
+            "With `model`: comma list of source families, in order: igme (UN IGME / CA CODE 2024, the models' own), "
+            "gbd (IHME GBD 2023), givewell (GiveWell's own published figure: Nigeria's diarrhoea deaths, GBD 2019 as "
+            "GiveWell used it; the UN estimate elsewhere), survey (DHS/MICS: Labs holds no survey mortality yet, so "
+            "the UN estimate stands). Default igme; igme,gbd for average and conservative."
+        ),
+    },
+    "baseline_year": {
+        "type": "integer",
+        "minimum": 2000,
+        "maximum": 2050,
+        "description": (
+            "With `model`: the year `projected` carries rates to; under any method it also projects the place "
+            "counts to that year (unless target_year is set)."
+        ),
+    },
     "source": {
         "type": "string",
         "enum": ["default", "givewell", "ihme", "average"],
         "description": (
-            "With `model`: which published figure a place's input rests on (today CHC's under-five diarrhoea deaths): "
-            "default (UN IGME, the models' own), givewell (GiveWell's own figure where published), ihme (the latest "
-            "IHME GBD release Labs holds) or average. Where a policy has no figure the model's stands and the row "
-            "says so; every row with alternatives carries `source_spread` (its result under each source)."
+            "Deprecated alias, still read: default = latest&sources=igme, ihme = latest&sources=gbd, givewell = "
+            "latest&sources=givewell, average = average&sources=igme,gbd (now the geometric blend, not the old "
+            "arithmetic mean of every figure held). Use baseline_method and sources."
         ),
     },
     "range_pct": {
@@ -163,6 +197,15 @@ _JUDGEMENT_PROPERTIES = {
                 ),
             },
             "range_pct": _JUDGEMENT_PROPERTIES["range_pct"],
+            **{
+                k: {
+                    **_JUDGEMENT_PROPERTIES[k],
+                    "description": _JUDGEMENT_PROPERTIES[k]["description"]
+                    + " Here it acts on `places` (include it): each country carries `baseline`, its result under the "
+                    "method, every source's result and the bracket line.",
+                }
+                for k in ("baseline_method", "sources", "baseline_year", "source")
+            },
         },
         "additionalProperties": False,
     },
@@ -178,12 +221,22 @@ def cea_model_run(
     stances=None,
     range_pct=None,
     model_version=None,
+    baseline_method=None,
+    sources=None,
+    baseline_year=None,
+    source=None,
 ):
+    baseline = {
+        "baseline_method": baseline_method,
+        "sources": sources,
+        "baseline_year": baseline_year,
+        "source": source,
+    }
     with _at_version(model_version):
-        return _model_run(model, overrides, include, grid, sensitivity_inputs, stances, range_pct)
+        return _model_run(model, overrides, include, grid, sensitivity_inputs, stances, range_pct, baseline)
 
 
-def _model_run(model, overrides, include, grid, sensitivity_inputs, stances=None, range_pct=None):
+def _model_run(model, overrides, include, grid, sensitivity_inputs, stances=None, range_pct=None, baseline=None):
     from django.urls import reverse
 
     from connect_labs.effectiveness import engine, explore
@@ -193,9 +246,10 @@ def _model_run(model, overrides, include, grid, sensitivity_inputs, stances=None
     if unknown:
         raise MCPToolError("BAD_REQUEST", f"Unknown include {unknown}. Choose from {', '.join(INCLUDE)}.")
     from connect_labs.effectiveness import ranges
+    from connect_labs.effectiveness import sources as sources_mod
     from connect_labs.effectiveness import stances as stances_mod
 
-    link = _judgement_params({"stances": stances, "range_pct": range_pct})
+    link = _judgement_params({"stances": stances, "range_pct": range_pct, **(baseline or {})})
     chosen = stances_mod.from_params(link)
     if stances_mod.choice(chosen, "later") == "richmond":
         raise MCPToolError("BAD_REQUEST", "later=richmond is worked out per place: use cea_market_size.")
@@ -227,7 +281,14 @@ def _model_run(model, overrides, include, grid, sensitivity_inputs, stances=None
         if "scenarios" in include:
             out["scenarios"] = explore.scenarios(model)
         if "places" in include:
-            out["places"] = [{k: v for k, v in p.items() if k != "inputs"} for p in explore.places(model)]
+            from connect_labs.effectiveness import judgement
+
+            by_place = {r["iso3"]: r for r in judgement.country_rows(model, stances_mod.baseline(chosen), clean)}
+            out["places"] = [
+                {**{k: v for k, v in p.items() if k != "inputs"}, "baseline": by_place.get(p.get("iso3"))}
+                for p in explore.places(model)
+            ]
+            out["baseline"] = sources_mod.describe(stances_mod.baseline(chosen))
         if "inputs" in include:
             out["inputs"] = explore.inputs(model)
         if grid:
@@ -508,8 +569,25 @@ def _judgement_params(given: dict) -> dict:
         if str(value) not in options:
             raise MCPToolError("BAD_REQUEST", f"{key} is one of {', '.join(options)}, not {value!r}.")
         out[stances.PREFIX + key] = str(value)
-    if given.get("source") not in (None, sources.DEFAULT):
-        out[stances.SOURCE_KEY] = given["source"]
+    legacy = given.get("source")
+    if legacy is not None and legacy not in sources.LEGACY:
+        raise MCPToolError("BAD_REQUEST", f"source is one of {', '.join(sources.LEGACY)}, not {legacy!r}.")
+    asked = {k: given.get(k) for k in stances.BASELINE_KEYS if given.get(k) not in (None, "")}
+    if legacy and not asked.get(sources.METHOD_KEY) and not asked.get(sources.SOURCES_KEY):
+        asked = {**sources.LEGACY[legacy], **asked}
+    if asked.get(sources.METHOD_KEY) and asked[sources.METHOD_KEY] not in sources.METHODS:
+        raise MCPToolError(
+            "BAD_REQUEST",
+            f"baseline_method is one of {', '.join(sources.METHODS)}, not {asked[sources.METHOD_KEY]!r}.",
+        )
+    if asked.get(sources.SOURCES_KEY) is not None:
+        raw = asked[sources.SOURCES_KEY]
+        items = raw if isinstance(raw, list) else str(raw).split(",")
+        bad = [x for x in items if str(x).strip().lower() not in (*sources.FAMILIES, "ihme")]
+        if bad:
+            raise MCPToolError("BAD_REQUEST", f"sources are {', '.join(sources.FAMILIES)}; not {bad}.")
+        asked[sources.SOURCES_KEY] = ",".join(str(x).strip() for x in items)
+    out.update(stances.to_params(sources.from_params(asked)))
     if given.get("range_pct") is not None:
         if not 0 <= float(given["range_pct"]) <= ranges.MAX_PCT:
             raise MCPToolError("BAD_REQUEST", f"range_pct is 0 to {ranges.MAX_PCT:g}.")
@@ -930,9 +1008,9 @@ def _saved_error(exc) -> MCPToolError:
         "`open_path`, where it opens on the workspace. With an `id`, returns that one; add `run: true` to size its "
         "market now, with the models as they are today (the answer `cea_market_size` gives for the same scenario), "
         "or under a draft with `model_version`. `frozen` is set on a scenario submitted to a funder: when, `note`, "
-        "`link`, the model version and commit, and the `headline` it gave then. Quote a frozen scenario's frozen "
-        "numbers as what was submitted; with an `id`, when its models have moved since (`models_moved`), `now` is "
-        "today's headline beside them and `moves` what changed."
+        "`link`, the model version and commit, the `headline` it gave then, its `baseline` method and the `inputs` "
+        "behind it. Quote a frozen scenario's frozen numbers as what was submitted; with an `id`, when its models "
+        "have moved since (`models_moved`), `now` is today's headline beside them and `moves` what changed."
     ),
     input_schema={
         "type": "object",
@@ -1298,9 +1376,12 @@ def cea_model_versions(user, *, draft=None, group=None):
         "Freeze one of the caller's saved scenarios as submitted to a funder, or unfreeze it (`unfreeze: true`). "
         "Freezing keeps what the scenario gives now under the live models (deaths averted with its range, cost, cost "
         "per death, the multiple, people, places, countries), the model version and commit, the `note` (what it was "
-        "submitted for: required) and a `link` (the proposal). A frozen scenario keeps showing those numbers as "
-        "submitted, with today's beside them when the models move; its link cannot be replaced until it is "
-        "unfrozen. Freezing takes the time a market sizing takes. Say what you are freezing before you do it."
+        "submitted for: required) and a `link` (the proposal), the baseline method it ran under (`frozen.baseline`) "
+        "and every location input each place ran at with its value, source, release and method (`frozen.inputs`, "
+        "and `frozen.inputs_table` for reading), so the numbers can be reproduced. A frozen scenario keeps showing "
+        "those numbers as submitted, with today's beside them when the models move; its link cannot be replaced "
+        "until it is unfrozen. Freezing takes the time a market sizing takes. Say what you are freezing before you "
+        "do it."
     ),
     input_schema={
         "type": "object",
