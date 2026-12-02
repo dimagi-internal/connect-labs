@@ -48,12 +48,18 @@ def _open_new(source):
         ({"options": {"call": {"label": "", "action": "investigate"}}}, "label"),
         ({"options": {"call": {"label": "Call", "action": "fly"}}}, "unknown action"),
         ({"metrics": {"m_missed_28d": {"parent": MAIN_A}, MAIN_A: {"role": "off"}}}, "parent metric is turned off"),
+        ({"metrics": {"c_on_time_28d": {"role": "main"}}}, "no colour thresholds"),
         ("not an object", "object"),
     ],
 )
 def test_invalid_settings_are_refused_with_the_reason(live, bad, match):
     with pytest.raises(service.Refused, match=match):
         service.validate_settings(live, bad)
+
+
+def test_a_figure_without_thresholds_can_be_shown_under_a_metric(live):
+    out = service.validate_settings(live, {"metrics": {"c_on_time_28d": {"role": "detail", "parent": MAIN_A}}})
+    assert out["metrics"]["c_on_time_28d"] == {"role": "detail", "parent": MAIN_A}
 
 
 # ---------------------------------------------------------------------------

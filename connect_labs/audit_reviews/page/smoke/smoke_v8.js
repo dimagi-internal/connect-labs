@@ -825,6 +825,32 @@ async function typeIn(root, id, md) { await TR.act(async () => { editor(root, id
       'Settings offers Escalate for FLWs, never for the program');
   }
 
+  // ── Figures with no colour thresholds, shown as supporting detail ──
+  {
+    const w = load('world2.json');
+    w.D.metrics.c_on_time_28d.kind = 'count';
+    const fig = { role: 'detail', parent: 'm_on_time_28d', levels: ['program', 'llo', 'opportunity', 'flw'], initiateOn: [], persistence: 1, pool: 'sum', figureOnly: true, autoAdded: false, confirmed: true };
+    w.CFG.metrics.c_on_time_28d = fig;
+    w.CFG.metrics.c_visits_28d = Object.assign({}, fig, { role: 'off', parent: null });
+    w.history['flw:worker01'].c_on_time_28d = w.history['flw:worker01'].m_on_time_28d.map((h) => ({ ri: h.ri, band: 'unbanded', state: 'na', value: 17, n: 24, change: 'na' }));
+    const mm = mount(w, 'https://labs.example.org/labs/workflow/30017/run/?run_id=30019&opportunity_id=1487&tab=reviews&review=1004');
+    const rr = await render(mm);
+    const figRow = rr.root.findAll((n) => n.type === 'tr' && /↳/.test(text(n)) && /figure only/.test(text(n)))[0];
+    check(!!figRow && /17/.test(text(figRow)) && text(figRow).indexOf('–') < 0, 'a figure with no thresholds shows its value each week under its metric');
+    const ms = mount(w, 'https://labs.example.org/labs/workflow/30017/run/?run_id=30019&opportunity_id=1487&tab=settings');
+    const rs = await render(ms);
+    check(/Figures without colour thresholds/.test(text(rs.root)), 'Settings lists the figures with no colour thresholds');
+    const figList = rs.root.findAll((n) => n.type === 'details' && /Figures without colour thresholds/.test(text(n)))[0];
+    const editBtns = figList ? figList.findAll((n) => n.type === 'button' && text(n).trim() === 'Edit') : [];
+    if (editBtns.length) {
+      await click(editBtns[0]);
+      const dlg = rs.root.findAll((n) => n.type === 'aside')[0];
+      check(dlg && !/Under review/.test(text(dlg).split('Thresholds')[0].replace(/This metric has no colour/, '')) && /cannot open reviews/.test(text(dlg)), 'a figure cannot be put under review');
+    } else {
+      check(false, 'Settings offers Edit on a figure (found none)');
+    }
+  }
+
   // ── KC Pulse in its program (30534, program 46): links and definitions name the program ──
   {
     const w = load('world2.json');

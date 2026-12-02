@@ -59,7 +59,8 @@ def test_a_range_measure_and_count_measures_can_be_replayed():
         ],
     }
     cfg = engine.default_config(D)
-    assert cfg["metrics"]["deaths"]["role"] == "detail" and "count" not in cfg["metrics"]
+    assert cfg["metrics"]["deaths"]["role"] == "detail"
+    assert cfg["metrics"]["count"]["figureOnly"] and cfg["metrics"]["count"]["role"] == "off"
     world = engine.replay(D, cfg, {}, {"goLiveRunId": 2})
     assert world["pf"]["deaths"] == 100
     assert [p["cls"] for p in world["proposalsByRun"][2]] == ["open"]
@@ -71,3 +72,76 @@ def test_a_range_measure_with_malformed_ranges_has_no_colour():
         m = {**MID2, "bands": bands}
         D = _data(m, 0.08)
         assert engine.grade(D, {"m": 100}, "m", 0.08, 50) == "unbanded", bands
+
+
+# Figures with no colour thresholds, shown as supporting detail
+
+
+def _figures_data(workers):
+    return {
+        "metrics": {
+            "main": {"unit": "%", "direction": "higher", "bands": [50, 30], "min_den": 10},
+            "deaths_n": {"unit": "n", "direction": "none", "min_den": 1, "kind": "count"},
+            "too_fast": {"unit": "%", "direction": "none", "min_den": 10},
+        },
+        "parents": {"deaths_n": "main"},
+        "knownMetrics": ["main"],
+        "runs": [
+            {
+                "run_id": 1,
+                "period_end": "2026-11-22",
+                "programme": {
+                    "main": {"band": "red", "value": 0.2, "n": 40},
+                    "deaths_n": {"band": "unbanded", "value": 3, "n": 40},
+                    "too_fast": {"band": "unbanded", "value": 0.12, "n": 40},
+                },
+                "llo": {},
+                "opportunity": {},
+                "worker": workers,
+            }
+        ],
+    }
+
+
+def _w(opp, deaths, too_fast):
+    return {
+        "key": "u1|" + opp,
+        "username": "u1",
+        "opp": opp,
+        "llo": "L",
+        "cells": {
+            "main": {"band": "red", "value": 0.2, "n": 20},
+            "deaths_n": {"band": "unbanded", "value": deaths, "n": 20},
+            "too_fast": {"band": "unbanded", "value": too_fast, "n": 20},
+        },
+    }
+
+
+def test_a_figure_without_thresholds_can_be_supporting_detail_but_never_under_review():
+    D = _figures_data([])
+    cfg = engine.default_config(D)
+    assert cfg["metrics"]["deaths_n"]["role"] == "detail"  # named under a metric in the set-up
+    assert cfg["metrics"]["deaths_n"]["parent"] == "main"
+    assert cfg["metrics"]["too_fast"]["role"] == "off"  # off until someone shows it
+    assert not cfg["metrics"]["too_fast"]["autoAdded"]  # never arrives as New
+    saved = {"metrics": {"too_fast": {"role": "main", "parent": "main"}}}
+    assert engine.default_config(D, saved)["metrics"]["too_fast"]["role"] == "detail"
+
+
+def test_a_figure_shows_its_value_and_opens_nothing():
+    D = _figures_data([])
+    cfg = engine.default_config(D, {"metrics": {"too_fast": {"role": "detail", "parent": "main"}}})
+    world = engine.replay(D, cfg, {}, {"goLiveRunId": 1})
+    assert world["pf"]["too_fast"] == 100  # a fraction, shown as a %
+    h = world["history"]["program"]
+    assert h["deaths_n"][-1]["value"] == 3 and h["deaths_n"][-1]["state"] == "na"
+    assert [p["metrics"] for p in world["proposalsByRun"][0]] == [["main"]]
+
+
+def test_a_worker_on_several_opportunities_gets_counts_added_up_and_other_figures_blank():
+    D = _figures_data([_w("1", 2, 0.1), _w("2", 1, 0.3)])
+    pf = engine.detect_scales(D)
+    ents = engine.build_run_entities(D, pf, D["runs"][0], engine.default_flw_key)
+    cells = ents["flw:u1"]["cells"]
+    assert cells["deaths_n"] == {"band": "unbanded", "value": 3, "n": 40, "pooled": 2}
+    assert cells["too_fast"]["value"] is None  # a rate cannot be added up without its numerator
