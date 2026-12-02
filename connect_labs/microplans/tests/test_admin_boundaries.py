@@ -862,11 +862,14 @@ class TestWholeCountries:
         # A map's name for a country need not be Overture's, so only the code is matched;
         # of its land and maritime outlines, the smaller (land) one comes first.
         assert ran["params"] == ["CI", "country"]
-        assert "names.primary = ?" not in ran["sql"] and "ORDER BY ST_Area(geometry)" in ran["sql"]
+        assert "names.primary = ?" not in ran["sql"]
+        assert "ORDER BY coalesce(class, 'land') = 'maritime', ST_Area(geometry)" in ran["sql"]
 
+        # A named area is matched by name; of a coastal one's land and maritime outlines,
+        # the land one comes first (#3345). No size ordering is needed there.
         boundaries.get_admin_area_geojson("NG", "Jere", "county", region="NG-BO")
         assert ran["params"] == ["NG", "county", "Jere", "NG-BO"]
-        assert "ORDER BY" not in ran["sql"]
+        assert "ORDER BY coalesce(class, 'land') = 'maritime' LIMIT 1" in ran["sql"]
 
 
 @pytest.mark.django_db
