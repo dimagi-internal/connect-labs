@@ -1,0 +1,43 @@
+{
+  "source": "IHME GBD 2023 via gbdmcp.healthdata.org (MCP), account ace@dimagi-ai.com",
+  "files": {
+    "lbwsg_paf_neonatal_deaths_2023.csv": {
+      "tool": "get_risk_attributable_burden",
+      "args": {
+        "risk_name": "Low birth weight and short gestation",
+        "cause_name": "All causes",
+        "age_group": "Neonatal",
+        "measure": "deaths",
+        "year": 2023
+      },
+      "measure": "Share of all-cause neonatal deaths attributable to low birth weight and short gestation (PAF), with attributable death counts",
+      "units": "percent (0-100); deaths",
+      "uncertainty": "95% UI kept",
+      "informs": [
+        "kc.post_ref: GiveWell's Ansh method, risk for an LBW baby = NMR x PAF / LBW share"
+      ],
+      "pulled": "2026-12-02"
+    },
+    "neonatal_preterm_deaths_share_2023.csv": {
+      "tool": "get_cause_burden",
+      "args": {
+        "cause_name": "Neonatal preterm birth",
+        "measure": "deaths",
+        "age_group": "neonatal",
+        "year": 2023,
+        "locations": "45 CEA countries (ISO3)",
+        "fmt": "csv",
+        "language": "en"
+      },
+      "measure": "Share of all-cause neonatal (0-27 days) deaths whose underlying cause is 'Neonatal preterm birth', with the death count",
+      "units": "percent (0-100); deaths",
+      "uncertainty": "95% UI kept for percent and count (GBD's published share interval; count interval does not rescale to it)",
+      "columns_dropped": "rate per 100,000 and male/female columns",
+      "note": "Cause-of-death share (one underlying cause per death), not the LBW/short-gestation PAF in lbwsg_paf_neonatal_deaths_2023.csv, which counts every death the risk contributes to across causes and is therefore much larger.",
+      "informs": [
+        "kc.post_ref: alternative numerator for GiveWell's method (NMR x share of neonatal deaths from LBW/short gestation / LBW birth share)"
+      ],
+      "pulled": "2026-12-02"
+    }
+  }
+}
