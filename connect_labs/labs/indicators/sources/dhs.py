@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 
+from connect_labs.labs.indicators.africa import BEYOND_AFRICA
 from connect_labs.labs.indicators.models import License, Source
 from connect_labs.labs.indicators.sources.base import BoundaryMatcher, Row, http_json
 
@@ -170,7 +171,12 @@ def survey_index() -> dict[str, dict]:
 
 
 def african_countries() -> dict[str, str]:
-    """DHS 2-letter code → ISO-3, for African countries only."""
+    """DHS 2-letter code → ISO-3, for African countries and the named few beyond Africa.
+
+    Africa by DHS's own region name, as it always was; plus ``africa.BEYOND_AFRICA``
+    (India's NFHS and Pakistan's DHS) by ISO-3. The loaders still keep only the
+    countries they were asked for, so naming no country loads Africa alone.
+    """
     data = http_json(
         f"{API}/countries",
         {
@@ -182,7 +188,8 @@ def african_countries() -> dict[str, str]:
     return {
         c["DHS_CountryCode"]: c["ISO3_CountryCode"]
         for c in data
-        if "Africa" in (c.get("RegionName") or "") and c.get("ISO3_CountryCode")
+        if c.get("ISO3_CountryCode")
+        and ("Africa" in (c.get("RegionName") or "") or c["ISO3_CountryCode"] in BEYOND_AFRICA)
     }
 
 

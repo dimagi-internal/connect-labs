@@ -53,7 +53,10 @@ class Command(BaseCommand):
     help = "Load targeting indicators from DHS, UN IGME, WorldPop, and derivations"
 
     def add_arguments(self, parser):
-        parser.add_argument("--iso", help="Comma-separated ISO-3 codes; default is all of Africa")
+        parser.add_argument(
+            "--iso",
+            help="Comma-separated ISO-3 codes; default is all of Africa (name IND,PAK for the countries beyond it)",
+        )
         parser.add_argument(
             "--stage",
             choices=STAGES,

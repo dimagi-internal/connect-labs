@@ -7,6 +7,10 @@ add no information about need.
     python manage.py load_africa_boundaries
     python manage.py load_africa_boundaries --iso NGA,KEN --clear
     python manage.py load_africa_boundaries --missing-only
+    python manage.py load_africa_boundaries --iso IND,PAK   # the countries beyond Africa (africa.BEYOND_AFRICA)
+
+With no ``--iso`` it loads Africa only. The countries beyond it are loaded the
+same way, from the same source, only when named.
 """
 
 from __future__ import annotations
@@ -15,7 +19,7 @@ from django.core.management.base import BaseCommand
 
 from connect_labs.labs.admin_boundaries.services import GeoBoundariesLoader
 from connect_labs.labs.indicators import boundaries
-from connect_labs.labs.indicators.africa import ISO_CODES, name_for
+from connect_labs.labs.indicators.africa import BEYOND_AFRICA, ISO_CODES, name_for
 
 LEVELS = [0, 1]
 
@@ -48,7 +52,10 @@ class Command(BaseCommand):
     help = "Load ADM0 and ADM1 boundaries for African countries from geoBoundaries (CC BY 4.0)"
 
     def add_arguments(self, parser):
-        parser.add_argument("--iso", help="Comma-separated ISO-3 codes; default is all of Africa")
+        parser.add_argument(
+            "--iso",
+            help="Comma-separated ISO-3 codes; default is all of Africa (name IND,PAK for the countries beyond it)",
+        )
         parser.add_argument("--clear", action="store_true", help="Delete existing rows for each country first")
         parser.add_argument(
             "--adm2",
@@ -119,3 +126,10 @@ class Command(BaseCommand):
             f"Africa now holds {counts.filter(admin_level=0).count()} ADM0 "
             f"and {counts.filter(admin_level=1).count()} ADM1 boundaries"
         )
+        beyond = [c for c in codes if c in BEYOND_AFRICA]
+        if beyond:
+            extra = boundaries.owned().filter(iso_code__in=beyond, admin_level__in=LEVELS)
+            self.stdout.write(
+                f"Beyond Africa ({', '.join(beyond)}): {extra.filter(admin_level=0).count()} ADM0 "
+                f"and {extra.filter(admin_level=1).count()} ADM1 boundaries"
+            )

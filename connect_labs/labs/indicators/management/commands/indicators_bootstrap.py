@@ -35,7 +35,10 @@ class Command(BaseCommand):
     help = "Load every boundary and indicator the targeting surface needs, in dependency order"
 
     def add_arguments(self, parser):
-        parser.add_argument("--iso", help="Comma-separated ISO-3 codes; default is all of Africa")
+        parser.add_argument(
+            "--iso",
+            help="Comma-separated ISO-3 codes; default is all of Africa (name IND,PAK for the countries beyond it)",
+        )
         parser.add_argument(
             "--skip-boundaries",
             action="store_true",

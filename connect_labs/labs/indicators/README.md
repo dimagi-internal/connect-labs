@@ -45,6 +45,21 @@ a loader — never new aggregation code.
 | `sources/`            | one loader per upstream; `base.py` is the only writer      |
 | `views.py`, `urls.py` | the map page and its JSON APIs                             |
 
+## Countries beyond Africa
+
+`africa.py` holds two sets. `ISO_CODES` (Africa, 55) is the default everywhere:
+a page, loader or tool that is not told which countries means Africa, and the
+pages that say "Africa" count only these. `SCOPE` adds `BEYOND_AFRICA`, today
+India and Pakistan (two of the Community Health RFI 2026's 12 priority
+countries), which are answered for only when named: `?iso=IND`,
+`iso_codes=["IND","PAK"]`, `--iso IND,PAK`. They are loaded with the same
+loaders and sources as an African country. Two differences worth knowing: the
+UNICEF-WHO low-birthweight series has no national estimate for Pakistan, so it
+carries the Southern Asia aggregate as a regional proxy; and their states are
+too large for WorldPop's hosted service, so their population comes from the
+WorldPop rasters (`population_raster`, `population_agesex`). See BOOTSTRAP.md
+for the load sequence.
+
 ## Sources
 
 None require credentials. All permit commercial use except WHO GHO, which is
