@@ -42,7 +42,7 @@
       {% if g.programmes %}<span>Programme{{ g.programmes|length|pluralize }}: <b>{{ g.programmes|join:", " }}</b></span>{% endif %}
       {% if g.span %}<span>{{ g.span }}</span>{% endif %}
       <span>Made by {{ g.owner }}{% if g.mine %} (you){% endif %}{% if g.shared %} · shared{% endif %}</span>
-      <span>created {{ g.created|date:"j M Y" }} · last changed {{ g.updated|date:"j M Y" }}</span>
+      <span>created {{ g.created|date:"j M Y, H:i" }} · last changed {{ g.updated|date:"j M Y, H:i" }}</span>
     </div>
     <div class="grows">
       {% for r in g.rows %}
