@@ -165,55 +165,43 @@ def get_admin_area_geojson(country_iso2: str, name: str, subtype: str, region: s
     return geom
 
 
-def list_admin_areas_in_bbox(
-    country_iso2: str,
-    bbox_wkt: str,
-    subtypes: tuple[str, ...] | list[str] | None = None,
-    simplify: float | None = None,
-    limit: int = 1500,
-) -> list[dict]:
-    """List admin areas *with geometry* intersecting a bbox, for the map layer.
+#: A whole-country layer is fetched once per simplification bucket; full resolution
+#: is floored at ~20 m so a country's finest layer stays a bounded cache entry.
+MIN_LAYER_TOLERANCE = 0.0002
+#: Enough for any country's counties (India: 787) and most localities (India: 5,360).
+MAX_LAYER_ROWS = 20000
 
-    Mirrors `list_admin_areas` but (a) filters spatially by `ST_Intersects` against
-    the viewport polygon, (b) returns each area's GeoJSON geometry (optionally
-    `ST_Simplify`-ed by `simplify` degrees for a lighter payload), and (c) orders
-    largest-first so a `limit` cut keeps the most prominent boundaries.
 
-    `country_iso2` is required — it prunes the country-partitioned parquet so a
-    bbox scan doesn't read the whole global file. Returns dicts:
-    {name, subtype, region, area_km2, geometry}.
+def country_layer(country_iso2: str, subtypes, simplify: float | None) -> list[dict]:
+    """Every land division of ``subtypes`` in a country, with geometry and its bbox, largest first.
+
+    One S3 read per (country, subtypes, tolerance), cached like the listings. The
+    map layer used to scan the country's parquet for EVERY pan (a new bbox is a new
+    cache key), 3-10 s for an Overture-backed country; the picker aborts a pending
+    fetch on each move, so while someone panned nothing ever arrived and the last
+    country's outlines stayed on screen (Jonathan, 2026-12-02: Yemen/Saudi viewports
+    aborted after 2.8-10.5 s). Viewports are now cut from this list in memory.
     """
     subtypes = tuple(subtypes) if subtypes else PICKABLE_SUBTYPES
-    key = _key("bbox", country_iso2, bbox_wkt, subtypes, simplify, limit)
+    tolerance = max(float(simplify or 0), MIN_LAYER_TOLERANCE)
+    key = _key("layer", country_iso2, subtypes, tolerance)
     cached = cache.get(key)
     if cached is not None:
         return _without_nan(cached)
-
-    # SELECT-clause binds come before WHERE binds in execution order.
-    select_params: list = []
-    if simplify:
-        geom_sql = "ST_AsGeoJSON(ST_Simplify(geometry, ?)) AS geom"
-        select_params.append(float(simplify))
-    else:
-        geom_sql = "ST_AsGeoJSON(geometry) AS geom"
-
-    where = ["country = ?", "ST_Intersects(geometry, ST_GeomFromText(?))", LAND_ONLY]
-    params: list = [country_iso2, bbox_wkt]
-    where.append("subtype IN (" + ",".join("?" for _ in subtypes) + ")")
-    params.extend(subtypes)
-
     con = overture.connect()
     rows = con.execute(
         f"""
         SELECT names.primary AS name, subtype, region,
                round(ST_Area_Spheroid(geometry)/1e6, 1) AS area_km2,
-               {geom_sql}
+               ST_AsGeoJSON(ST_Simplify(geometry, ?)) AS geom,
+               bbox.xmin AS xmin, bbox.ymin AS ymin, bbox.xmax AS xmax, bbox.ymax AS ymax
         FROM read_parquet('{_division_area()}', filename=false, hive_partitioning=true)
-        WHERE {' AND '.join(where)} AND names.primary IS NOT NULL
+        WHERE country = ? AND {LAND_ONLY}
+          AND subtype IN ({",".join("?" for _ in subtypes)}) AND names.primary IS NOT NULL
         ORDER BY area_km2 DESC
-        LIMIT {int(limit)}
+        LIMIT {MAX_LAYER_ROWS}
         """,
-        select_params + params,
+        [tolerance, country_iso2, *subtypes],
     ).df()
     result = []
     for r in _records(rows):
@@ -221,8 +209,41 @@ def list_admin_areas_in_bbox(
         r["geometry"] = json.loads(geom) if geom else None
         result.append(r)
     cache.set(key, result, CACHE_TTL_SECONDS)
-    logger.info("rooftop boundaries in bbox: %d areas (%s)", len(result), country_iso2)
+    logger.info("rooftop boundaries layer: %d areas (%s %s @%s)", len(result), country_iso2, subtypes, tolerance)
     return result
+
+
+def _extent(bbox_wkt: str) -> tuple[float, float, float, float]:
+    from django.contrib.gis.geos import GEOSGeometry
+
+    return GEOSGeometry(bbox_wkt).extent
+
+
+def list_admin_areas_in_bbox(
+    country_iso2: str,
+    bbox_wkt: str,
+    subtypes: tuple[str, ...] | list[str] | None = None,
+    simplify: float | None = None,
+    limit: int = 1500,
+) -> list[dict]:
+    """List admin areas *with geometry* whose extent meets a bbox, for the map layer.
+
+    Cut in memory from `country_layer` (one cached read per country and zoom bucket),
+    largest first so a `limit` cut keeps the most prominent boundaries. The test is
+    on each area's bounding box, a superset of `ST_Intersects` that only ever adds
+    an outline just off-screen. Returns dicts: {name, subtype, region, area_km2, geometry}.
+    """
+    xmin, ymin, xmax, ymax = _extent(bbox_wkt)
+    out = []
+    for r in country_layer(country_iso2, subtypes, simplify):
+        if r.get("xmin") is not None and (
+            r["xmax"] < xmin or r["xmin"] > xmax or r["ymax"] < ymin or r["ymin"] > ymax
+        ):
+            continue
+        out.append({k: r.get(k) for k in ("name", "subtype", "region", "area_km2", "geometry")})
+        if len(out) >= int(limit):
+            break
+    return out
 
 
 def division_coverage(country_iso2: str) -> dict:

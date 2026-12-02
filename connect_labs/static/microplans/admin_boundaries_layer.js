@@ -117,6 +117,7 @@
     let availableSources = [];
     let sourceLabels = {};
     let features = []; // current viewport features
+    let drawnIso = null; // the country the drawn features were fetched for
     let truncated = false;
     let pinned = null; // pinned inspect HTML (click)
     let fetchCtrl = null;
@@ -417,6 +418,14 @@
       // neighbour, which then wrongly empties the map when you zoom into the
       // program's real country (the bbox already scopes labs geographically).
       if (iso && (hostIso || source !== 'labs')) params.set('iso', iso);
+      // A different country is coming: take the last one's outlines off now, so they
+      // are never shown as if they were this country's while the fetch runs (or is
+      // aborted by the next pan).
+      if (hostIso && drawnIso && hostIso !== drawnIso && map.getSource(SRC)) {
+        features = [];
+        map.getSource(SRC).setData({ type: 'FeatureCollection', features });
+        drawnIso = null;
+      }
       if (source) params.set('source', source);
       const level = getLevel();
       if (level != null) params.set('level', String(level));
@@ -451,6 +460,7 @@
         if (sourcePicker) source = data.source || source;
         ensureLayers();
         map.getSource(SRC).setData({ type: 'FeatureCollection', features });
+        drawnIso = hostIso || null;
         renderSourceOptions();
         // search is country-wide + user-driven, so it doesn't re-run on viewport refresh
         setStatus(

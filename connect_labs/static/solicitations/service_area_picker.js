@@ -279,7 +279,12 @@
         } catch (e) {
           found = null;
         }
-        if (!found) return; // keep what we have; the next move asks again
+        if (!found) {
+          // Keep what we have, and forget we asked, so the next move asks again
+          // (without this a failed request left the levels stuck for the country).
+          if (levelsFor === iso) levelsFor = null;
+          return;
+        }
         levelsByCountry.set(iso, found);
       }
       if (iso !== country()) return; // the map moved on meanwhile

@@ -66,3 +66,45 @@ def test_answers_cached_before_the_change_are_not_reused(monkeypatch):
     before = boundaries._key("list", "SO", "county")
     monkeypatch.setattr(boundaries, "KEY_VERSION", "1")
     assert boundaries._key("list", "SO", "county") != before
+
+
+class _Layer:
+    """Two counties: one in the west of the bbox, one far east. Counts reads."""
+
+    def __init__(self):
+        self.reads = 0
+
+    def execute(self, sql, params=None):
+        self.reads += 1
+        return self
+
+    def df(self):
+        return duckdb.sql("""
+            SELECT * FROM (VALUES
+              ('West', 'county', 'SO-AW', 10.0, '{"type":"Point","coordinates":[43,10]}', 42.0, 9.0, 44.0, 11.0),
+              ('East', 'county', 'SO-BR', 5.0, '{"type":"Point","coordinates":[50,10]}', 49.0, 9.0, 51.0, 11.0)
+            ) t(name, subtype, region, area_km2, geom, xmin, ymin, xmax, ymax)
+            """).df()
+
+
+def test_a_pan_in_the_same_country_reads_overture_once_and_cuts_by_bbox(monkeypatch):
+    """Each pan used to scan the country's parquet (3-10 s); now one read per country and zoom bucket."""
+    cache.clear()
+    con = _Layer()
+    monkeypatch.setattr(boundaries, "_division_area", lambda: "unused")
+    monkeypatch.setattr(boundaries.overture, "active_release", lambda: "test")
+    monkeypatch.setattr(boundaries.overture, "connect", lambda: con)
+    west = boundaries.list_admin_areas_in_bbox("SO", "POLYGON((41 8,45 8,45 12,41 12,41 8))", ["county"], 0.01)
+    both = boundaries.list_admin_areas_in_bbox("SO", "POLYGON((41 8,52 8,52 12,41 12,41 8))", ["county"], 0.01)
+    assert [r["name"] for r in west] == ["West"]
+    assert [r["name"] for r in both] == ["West", "East"]
+    assert set(west[0]) == {"name", "subtype", "region", "area_km2", "geometry"}
+    assert con.reads == 1
+    # Largest first, and the limit still cuts.
+    assert [
+        r["name"]
+        for r in boundaries.list_admin_areas_in_bbox(
+            "SO", "POLYGON((41 8,52 8,52 12,41 12,41 8))", ["county"], 0.01, limit=1
+        )
+    ] == ["West"]
+    cache.clear()
