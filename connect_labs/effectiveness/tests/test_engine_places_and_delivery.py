@@ -57,6 +57,17 @@ class TestEngine:
                 assert r["price"] == pytest.approx(c[m]["unit_cost"], rel=1e-12)
                 assert r["deaths_per_100k"] == pytest.approx(c[m]["deaths_per_100k"], rel=1e-12)
 
+    def test_india_and_pakistan_are_places_beside_the_45(self):
+        # connect-cea-models 3f012ac adds IND and PAK (its EXTRA_PLACES) to the CHC and MBW specs, from the same
+        # sources and scripts as the 45; their multiples are connect-cea-models' own non_ssa_results.json.
+        want = {("chc", "IND"): 1.8415, ("chc", "PAK"): 4.8074, ("mbw", "IND"): 7.2464, ("mbw", "PAK"): 14.3568}
+        for (m, iso3), x in want.items():
+            place = engine.country(m, iso3)
+            got = engine.run(m, place["inputs"])["full_x" if m == "chc" else "x"]
+            assert round(got, 4) == x, (m, iso3)
+        for m in ("chc", "mbw"):
+            assert len(engine.spec(m)["places"]) == 47
+
     def test_kc_risk_is_the_models_13_percent_everywhere(self):
         xs = {c["kc"]["x"] for c in SUMMARY["countries"].values()}
         assert len(xs) == 1

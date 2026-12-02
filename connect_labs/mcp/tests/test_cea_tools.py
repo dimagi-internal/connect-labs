@@ -40,7 +40,7 @@ def test_include_adds_what_is_asked_for_and_nothing_else():
     assert "sensitivity" in base and "scenarios" not in base and "places" not in base and "inputs" not in base
     more = cea.cea_model_run(None, include=["scenarios", "places", "inputs"])
     assert "sensitivity" not in more
-    assert len(more["scenarios"]) == 6 and len(more["places"]) == 45 and all("inputs" not in p for p in more["places"])
+    assert len(more["scenarios"]) == 6 and len(more["places"]) == 47 and all("inputs" not in p for p in more["places"])
     assert {i["key"] for i in more["inputs"]} >= {"ors", "cost", "va_on", "funging"}
 
 

@@ -1915,6 +1915,24 @@
     "ebf": 0.424
    },
    "notes": []
+  },
+  "IND": {
+   "name": "India",
+   "inputs": {
+    "nmr": 16.7,
+    "imr": 23.3,
+    "ebf": 0.6369
+   },
+   "notes": []
+  },
+  "PAK": {
+   "name": "Pakistan",
+   "inputs": {
+    "nmr": 36.1,
+    "imr": 48.2,
+    "ebf": 0.475
+   },
+   "notes": []
   }
  }
 }
