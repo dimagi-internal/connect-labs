@@ -34,6 +34,7 @@ urlpatterns = [
     path("review/<int:pk>/delete/", views.DeleteReviewView.as_view(), name="review_delete"),
     # Where an organisation works (members), and links that set it or a call's area limits (managers).
     path("o/<str:org_slug>/areas/", geography_views.OrgAreasView.as_view(), name="org_areas"),
+    path("area-links/", geography_views.BulkAreaLinksView.as_view(), name="bulk_area_links"),
     path("<int:pk>/area-links/", geography_views.CallAreaLinksView.as_view(), name="call_area_links"),
     # The page behind a geography link, and the boundary endpoints its map reads (token, no login).
     path("g/<str:token>/", geography_views.GeographyLinkPage.as_view(), name="geography_link"),

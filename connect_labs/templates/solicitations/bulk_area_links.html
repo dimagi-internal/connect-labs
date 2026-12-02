@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+
+{% block title %}Ask organisations where they work · Solicitations{% endblock %}
+
+{% block content %}
+<div class="max-w-screen-xl mx-auto px-0 sm:px-4 py-4 sm:py-6 space-y-6">
+  <div class="bg-white rounded-xl shadow-sm p-5 sm:p-8">
+    <h1 class="text-2xl font-semibold text-brand-deep-purple mb-2"><i class="fa-solid fa-map-location-dot mr-2"></i>Ask organisations where they work</h1>
+    <p class="text-sm text-gray-600">Tick the directory organisations you want to ask. For each one you can make a private link to a map where they set where they work, with no login: as a list to copy, as a CSV, or as an email to their contacts in which each person gets their own link. Links are shown once, can be revoked from the organisation's "Where it works" page, and every save is recorded.</p>
+  </div>
+
+  {% if error %}<div class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" data-testid="bulk-error">{{ error }}</div>{% endif %}
+
+  {% if results %}
+  <div class="rounded-xl border border-amber-300 bg-amber-50 p-5" data-testid="bulk-results">
+    <p class="text-sm font-semibold text-amber-900 mb-3">Copy these links now. They are shown only once.</p>
+    <table class="w-full text-sm">
+      <thead><tr class="text-left text-amber-900 border-b border-amber-200"><th class="py-2">Organisation</th><th>Link</th><th>Expires</th></tr></thead>
+      <tbody>
+      {% for row in results %}
+        <tr class="border-b border-amber-100">
+          <td class="py-2 pr-3">{{ row.org.name }}</td>
+          <td class="pr-3"><input type="text" readonly value="{{ row.url }}" class="w-full font-mono text-xs border border-amber-300 rounded px-2 py-1 bg-white" onclick="this.select()"></td>
+          <td class="whitespace-nowrap">{{ row.link.expires_at|date:"j M Y" }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  <form method="get" class="bg-white rounded-xl shadow-sm p-5 flex flex-wrap items-end gap-3">
+    <label class="text-sm text-gray-700">Name
+      <input type="text" name="q" value="{{ filters.q }}" class="block mt-1 border border-gray-300 rounded px-2 py-1 text-sm w-56">
+    </label>
+    <label class="text-sm text-gray-700">Country
+      <input type="text" name="country" value="{{ filters.country }}" placeholder="Somalia or SOM" class="block mt-1 border border-gray-300 rounded px-2 py-1 text-sm w-40">
+    </label>
+    <label class="text-sm text-gray-700">Applied to round
+      <select name="round" class="block mt-1 border border-gray-300 rounded px-2 py-1 text-sm max-w-xs">
+        <option value="">Any</option>
+        {% for r in rounds %}<option value="{{ r.slug }}"{% if r.slug == filters.round_slug %} selected{% endif %}>{{ r.title }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="text-sm text-gray-700 flex items-center gap-2 pb-1">
+      <input type="checkbox" name="missing" value="1"{% if filters.missing_only %} checked{% endif %}> Only those that haven't said where they work
+    </label>
+    <button type="submit" class="button button-sm"><i class="fa-solid fa-filter mr-1"></i>Filter</button>
+  </form>
+
+  <form method="post" class="bg-white rounded-xl shadow-sm p-5 sm:p-8" data-testid="bulk-form">{% csrf_token %}
+    <input type="hidden" name="q" value="{{ filters.q }}">
+    <input type="hidden" name="country" value="{{ filters.country }}">
+    <input type="hidden" name="round" value="{{ filters.round_slug }}">
+    {% if filters.missing_only %}<input type="hidden" name="missing" value="1">{% endif %}
+
+    <p class="text-sm text-gray-600 mb-3">{{ orgs|length }} organisation{{ orgs|length|pluralize }}.
+      <button type="button" class="text-brand-indigo hover:underline" onclick="document.querySelectorAll('input[name=org]').forEach(c => c.checked = true)">Tick all</button> ·
+      <button type="button" class="text-brand-indigo hover:underline" onclick="document.querySelectorAll('input[name=org]').forEach(c => c.checked = false)">Clear</button>
+    </p>
+
+    <div class="max-h-[32rem] overflow-y-auto border border-gray-100 rounded mb-5">
+      <table class="w-full text-sm">
+        <thead class="sticky top-0 bg-white"><tr class="text-left text-gray-500 border-b"><th class="py-2 pl-2 w-8"></th><th>Organisation</th><th>Countries</th><th>Contacts</th><th>Where it works</th></tr></thead>
+        <tbody>
+        {% for org in orgs %}
+          <tr class="border-b border-gray-100">
+            <td class="py-2 pl-2"><input type="checkbox" name="org" value="{{ org.slug }}"{% if org.slug in selected %} checked{% endif %}></td>
+            <td><a href="{% url 'solicitations:org_areas' org_slug=org.slug %}" class="text-brand-indigo hover:underline">{{ org.name }}</a></td>
+            <td class="text-gray-600">{{ org.profile_countries|join:", " }}</td>
+            <td>{{ org.contact_count }}</td>
+            <td>{% if org.has_areas %}<span class="text-green-700">set</span>{% else %}<span class="text-gray-400">not yet</span>{% endif %}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="5" class="py-4 text-center text-gray-500">No directory organisations match.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="flex flex-wrap items-end gap-3">
+      <label class="text-sm text-gray-700">Days each link lasts
+        <input type="number" name="days" min="1" max="{{ max_days }}" value="{{ default_days }}" class="block mt-1 border border-gray-300 rounded px-2 py-1 text-sm w-24">
+      </label>
+      <label class="text-sm text-gray-700">Label (for the links list)
+        <input type="text" name="label" maxlength="255" class="block mt-1 border border-gray-300 rounded px-2 py-1 text-sm w-56">
+      </label>
+      <button type="submit" name="action" value="links" class="button button-sm primary-dark"><i class="fa-solid fa-link mr-1"></i>Make links</button>
+      <button type="submit" name="action" value="csv" class="button button-sm"><i class="fa-solid fa-file-csv mr-1"></i>Make links as CSV</button>
+      <button type="submit" name="action" value="email" class="button button-sm"><i class="fa-solid fa-envelope mr-1"></i>Email their contacts</button>
+    </div>
+    <p class="text-xs text-gray-500 mt-2">"Email their contacts" opens a draft in the outbox to check before sending. Each contact the directory holds gets their own link, made only when you send; organisations with no contact email are listed but left out.</p>
+  </form>
+</div>
+{% endblock %}

@@ -875,6 +875,7 @@ class ManageSolicitationsView(SignedInPage):
         for org in self.orgs:
             org.call_count = counts.get(org.pk, 0)
         ctx["orgs"] = self.orgs
+        ctx["is_operator"] = self.da().caller.is_operator
         return ctx
 
 
@@ -904,6 +905,7 @@ class OrgManageView(SignedInPage):
                 "solicitations": calls,
                 "other_orgs": [o for o in da.manageable_orgs() if o.pk != self.org.pk],
                 "is_operator": da.caller.is_operator and not da.caller.is_member(self.org),
+                "is_support": da.caller.is_operator,
             }
         )
         return ctx

@@ -11,6 +11,10 @@
   set its service areas on the map, and issue or revoke links for them.
 * ``/solicitations/<call>/area-links/`` -- a call's managers: issue or revoke links
   that set its area limits. The limits themselves are edited on the call's edit page.
+* ``/solicitations/area-links/`` -- platform support: choose many directory
+  organisations (by name, country, EOI round, or those that have not said where
+  they work) and make a link for each, as a table or a CSV, or open an email to
+  their contacts that gives each person their own link when it is sent.
 
 A raw token is shown once, on the response to the request that issued it, never
 in a redirect: a Location header and the next page's URL would put it in browser
@@ -307,7 +311,97 @@ class CallAreaLinksView(SignedInPage):
         return self._render(request, solicitation, new_link=new_link, new_url=new_url)
 
 
+class BulkAreaLinksView(SignedInPage):
+    """Links for many organisations at once: on the page, as a CSV, or in an email to their contacts."""
+
+    template_name = "solicitations/bulk_area_links.html"
+
+    def _require(self):
+        access.require(
+            self.da().caller.is_operator,
+            "Only platform support can make links for many organisations at once.",
+        )
+
+    def _filters(self, source):
+        return {
+            "q": (source.get("q") or "").strip(),
+            "country": (source.get("country") or "").strip(),
+            "round_slug": (source.get("round") or "").strip(),
+            "missing_only": source.get("missing") in ("1", "on", "true"),
+        }
+
+    def _render(self, request, filters, *, results=None, error="", selected=(), status=200):
+        from connect_labs.solicitations.local_models import Solicitation
+
+        ctx = self.get_context_data(
+            orgs=geography.directory_orgs(**filters),
+            filters=filters,
+            rounds=list(Solicitation.objects.directory_rounds().order_by("-pk").only("slug", "title")),
+            results=results,
+            error=error,
+            selected=set(selected),
+            max_days=geography.MAX_DAYS,
+            default_days=geography.DEFAULT_DAYS,
+        )
+        return _private(self.render_to_response(ctx, status=status))
+
+    def get(self, request):
+        self._require()
+        return self._render(request, self._filters(request.GET))
+
+    def post(self, request):
+        self._require()
+        filters = self._filters(request.POST)
+        slugs = [s for s in request.POST.getlist("org") if s]
+        action = request.POST.get("action")
+        try:
+            if not slugs:
+                raise ValidationError({"org": "Tick at least one organisation."})
+            days = request.POST.get("days") or None
+            if action == "email":
+                from connect_labs.communications import service as comms
+
+                communication = comms.create_draft(
+                    request, "solicitations.geography_links", params={"org_slugs": slugs, "days": days}
+                )
+                return redirect("communications:detail", pk=communication.pk)
+            orgs = [o for o in geography.directory_orgs() if o.slug in set(slugs)]
+            if len(orgs) != len(set(slugs)):
+                raise ValidationError({"org": "Some of the ticked organisations are not in the directory."})
+            results = geography.issue_links_for(
+                self.da().caller,
+                orgs,
+                days=days,
+                label=request.POST.get("label", "") or "made for many organisations",
+                user=request.user,
+                request=request,
+            )
+        except ValidationError as exc:
+            message = " ".join(m for msgs in exc.message_dict.values() for m in msgs)
+            return self._render(request, filters, error=message, selected=slugs, status=400)
+        if action == "csv":
+            return _private(_links_csv(results))
+        return self._render(request, filters, results=results, selected=slugs)
+
+
+def _links_csv(results):
+    import csv
+
+    from django.http import HttpResponse
+
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = 'attachment; filename="geography-links.csv"'
+    writer = csv.writer(response)
+    writer.writerow(["organisation", "slug", "link", "expires", "contact_emails"])
+    for row in results:
+        org = row["org"]
+        emails = "; ".join(c.email for c in org.contacts.all() if c.email)
+        writer.writerow([org.name, org.slug, row["url"], row["link"].expires_at.date().isoformat(), emails])
+    return response
+
+
 __all__ = [
+    "BulkAreaLinksView",
     "GeographyLink",
     "GeographyLinkPage",
     "LinkBoundaryViewportView",

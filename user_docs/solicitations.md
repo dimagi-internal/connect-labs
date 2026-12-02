@@ -161,4 +161,17 @@ The call's page shows these areas on a map, as a dashed outline, so applicants k
 A call started from a micro-plan offers its plans instead, as described above. A call offers one or the other, never both.
 
 **Setting area limits without a login — geography links:**
-If the person who needs to draw the call's area limits does not have a Connect Labs account, you can send them a private geography link instead. On the call's edit form, under **Where the work happens**, click **Area links** to open the links page. Click **Issue link**, optionally set how many days it should last (up to 90; the default is 30
+If the person who needs to draw the call's area limits does not have a Connect Labs account, you can send them a private geography link instead. On the call's edit form, under **Where the work happens**, click **Area links** to open the links page. Click **Issue link**, optionally set how many days it should last (up to 90; the default is 30 days), and copy the link: it is shown only once. Whoever holds it can set the call's area limits until it expires or you revoke it on the same page, and every save is recorded.
+
+### Asking Many Organisations Where They Work
+
+Platform support can ask many directory organisations at once to mark where they work, without them needing a login. Open **Manage calls**, then **Ask organisations where they work** (also at `/solicitations/area-links/`).
+
+1. Narrow the list by name, country, the EOI round they applied to, or **Only those that haven't said where they work**, then tick the organisations you want.
+2. Choose how many days each link lasts (up to 90; the default is 30).
+3. Then either:
+   - **Make links**: one private link per organisation, shown once on the page to copy and send yourself.
+   - **Make links as CSV**: the same, as a spreadsheet with each organisation's link and its contacts' email addresses.
+   - **Email their contacts**: opens a draft in the outbox addressed to the contacts the directory holds for each organisation. Check it and send it from there. Each person gets their own link, made only when you send, and the copy labs keeps never contains it. Organisations with no contact email are listed but left out.
+
+Each link opens a map where the organisation picks the countries, regions, districts or wards it works in and saves. What they save appears on the organisation's marketplace page under **Where it works**. You can see and revoke any organisation's links from its **Where we work** page.
