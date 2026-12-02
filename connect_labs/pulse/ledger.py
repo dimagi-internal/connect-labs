@@ -358,7 +358,7 @@ def build_inputs(*, people_reached) -> dict:
     """What the invoices build needs from Labs, per real opportunity, in the shape of its ``src/`` files.
 
     ``opportunities``: id, name, org_slug, program_id, active (0/1), ``start_date`` (first approved visit) and
-    ``end_date`` (Connect's), ``total_usd`` (what Connect and Labs recorded, BEFORE the reconstructed invoices: what the
+    ``end_date`` (Connect's), ``total_usd`` (Connect and Labs recorded, BEFORE the reconstructed invoices, what the
     invoices are built against), ``per_service_usd`` (service delivery accrued), ``budget_usd`` (Connect's
     ``total_budget`` at the opportunity's own rate; blank when unknown) and ``reached`` (people reached, as every cost
     per person uses; ``people_reached`` is passed in, as for ``run_import``: Pulse never imports effectiveness).
