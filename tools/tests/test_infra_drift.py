@@ -56,3 +56,51 @@ def test_line_endings_and_trailing_space_are_not_a_change():
 def test_stack_names_follow_the_readme():
     assert infra_drift.stack_for("infra/labs-monitoring.yml") == "labs-jj-monitoring"
     assert infra_drift.stack_for("infra/labs-observe-readonly.yml") == "labs-jj-observe"
+
+
+def _template(default):
+    return (
+        "Parameters:\n"
+        "  # a comment\n"
+        "  Threshold:\n"
+        "    Type: Number\n"
+        f"    Default: {default} # why\n"
+        "    Description: >-\n"
+        "      Default: not this one\n"
+        "  Email:\n"
+        "    Type: String\n"
+        "    Default: ''\n"
+        "\n"
+        "Resources:\n"
+        "  Alarm:\n"
+        "    Default: 999\n"
+    )
+
+
+PARAM_HISTORY = [("bbb", "2026-11-30", "retune", _template(8)), ("aaa", "2026-10-30", "baseline", _template(20))]
+
+
+def test_defaults_are_read_from_the_parameters_block_only():
+    assert infra_drift.parameter_defaults(_template(8)) == {"Threshold": "8", "Email": ""}
+
+
+def test_a_live_value_left_at_the_old_default_is_stale_even_when_the_body_is_in_sync():
+    # labs-jj-rds-free-storage-low: carrying parameters forward keeps 20 GiB under the new template.
+    assert infra_drift.match_history(_template(8), PARAM_HISTORY)["state"] == "in_sync"
+    assert infra_drift.stale_parameters({"Threshold": "20", "Email": ""}, PARAM_HISTORY) == [
+        {"name": "Threshold", "live": "20", "default": "8"}
+    ]
+
+
+def test_the_new_default_and_an_operators_own_value_are_not_stale():
+    assert infra_drift.stale_parameters({"Threshold": "8", "Email": "hal@x"}, PARAM_HISTORY) == []
+    assert infra_drift.stale_parameters({"Threshold": "15"}, PARAM_HISTORY) == []
+
+
+def test_main_exits_1_and_prints_the_override_when_only_a_parameter_is_stale(monkeypatch, capsys):
+    monkeypatch.setattr(infra_drift, "templates", lambda ref: ["infra/labs-monitoring.yml"])
+    monkeypatch.setattr(infra_drift, "deployed_template", lambda stack, profile: _template(8))
+    monkeypatch.setattr(infra_drift, "deployed_parameters", lambda stack, profile: {"Threshold": "20"})
+    monkeypatch.setattr(infra_drift, "git_history", lambda ref, path, limit: PARAM_HISTORY)
+    assert infra_drift.main([]) == 1
+    assert "ParameterKey=Threshold,ParameterValue=8" in capsys.readouterr().out
