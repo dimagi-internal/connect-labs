@@ -250,6 +250,7 @@ ROW_FIELDS = (
     "program_id",
     "service_name",
     "country_name",
+    "country_basis",
     "active",
     "status",
     "status_text",

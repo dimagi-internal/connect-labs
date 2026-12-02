@@ -47,6 +47,7 @@ def ranking(opps_qs=None) -> dict:
         for o in opps
     }
     pooled_usd, pooled_from, pooled_into = pool_cost_only(opps, own_usd, reach_of)
+    set_by_hand = _hand_set_countries(ids)
     areas_of = opportunity_areas(opps, reach_of)
 
     rows = []
@@ -67,6 +68,10 @@ def ranking(opps_qs=None) -> dict:
             "service_name": service_label(o.service_slug),
             "country": country,
             "country_name": (loc or {}).get("name") or COUNTRY_NAMES.get(country) or country or "Unknown",
+            # where the country came from: the visits' GPS, or a person (``PulseCountryOverride``) when none has GPS
+            "country_basis": (
+                ("set by hand" if set_by_hand.get(o.opportunity_id) == country else "gps") if country else None
+            ),
             "lat": centre[0] if centre else None,
             "lon": centre[1] if centre else None,
             "active": bool(o.is_active),
@@ -119,6 +124,18 @@ def ranking(opps_qs=None) -> dict:
         },
         "source": m["source"],
         "generated": m["generated"],
+    }
+
+
+def _hand_set_countries(ids) -> dict[int, str]:
+    """``{opportunity id: alpha-2}`` for the countries a person set (``PulseCountryOverride``)."""
+    from connect_labs.pulse.models import PulseCountryOverride
+
+    return {
+        oid: c.upper()
+        for oid, c in PulseCountryOverride.objects.filter(opportunity_id__in=ids).values_list(
+            "opportunity_id", "country"
+        )
     }
 
 

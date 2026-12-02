@@ -183,7 +183,14 @@ def attach_risk(found: dict) -> dict:
             local = {}
             for model in engine.MODELS:
                 values = baselines.for_area(model, p["iso3"], boundary)
-                own = {k: v.value for k, v in values.items() if v.level not in LABS_NOT_LOCAL}
+                # a place's risk input is scaled by ``market.size`` from ``measures`` (``place_risk``), with
+                # ``trust``; taking ``for_area``'s already-scaled one as well would scale it twice
+                risk = market.PLACE_RISK.get(model)
+                own = {
+                    k: v.value
+                    for k, v in values.items()
+                    if v.level not in LABS_NOT_LOCAL and not (risk is not None and k == risk.input)
+                }
                 if own:
                     local[model] = own
             p["inputs"] = local

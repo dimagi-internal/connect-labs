@@ -109,8 +109,26 @@ class TestBaseline:
         v = baseline.Baselines([lagos]).for_area("chc", "NGA", lagos)
         assert v["deaths"].level == "model country figure"
 
-    def test_kc_has_no_place_inputs(self, nigeria):
-        assert baseline.Baselines([nigeria["kano"]]).for_area("kc", "NGA", nigeria["kano"]) == {}
+    def test_kc_risk_is_scaled_to_the_areas_newborn_mortality(self, nigeria):
+        # Owner decision 2026-12-02: a delivered Kangaroo Care opportunity is valued at the newborn mortality of the
+        # places it worked in, as Market size sizes one (``place_risk``): the model's 13% x local NMR / 28.4.
+        v = baseline.Baselines([nigeria["kano"], nigeria["lagos"]])
+        kano = v.for_area("kc", "NGA", nigeria["kano"])["post_ref"]
+        assert kano.value == pytest.approx(0.13 * 40 / 28.4)
+        assert kano.level == "state or province"
+        assert kano.measured_at == "Kano"
+        assert kano.country_value == pytest.approx(0.13 * 30 / 28.4)
+        # Lagos has no newborn mortality of its own: the country's, scaled by its under-five mortality (50 / 100).
+        lagos = v.for_area("kc", "NGA", nigeria["lagos"])["post_ref"]
+        assert lagos.value == pytest.approx(0.13 * 15 / 28.4)
+
+    def test_kc_at_country_figures_takes_the_countrys_newborn_mortality(self, nigeria):
+        v = baseline.Baselines([], countries=["NGA"]).for_area("kc", "NGA", None)["post_ref"]
+        assert v.value == pytest.approx(0.13 * 30 / 28.4)
+        assert v.level == "country"
+
+    def test_kc_with_no_newborn_mortality_keeps_the_models_own_risk(self):
+        assert baseline.Baselines([]).for_area("kc", "NGA", None) == {}
 
 
 # ------------------------------------------------------------- one delivery
@@ -231,3 +249,92 @@ class TestEndToEnd:
         assert data["result"]["areas"][0]["inputs"]["ors"]["value"] == pytest.approx(0.20)
         assert any(c["key"] == "full_x" for c in data["result"]["areas"][0]["chain"])
         assert client.get(reverse("cea:implementation_opp", args=[999])).status_code == 404
+
+    def test_kangaroo_care_in_kano_is_valued_at_kanos_newborn_mortality(self, nigeria, client, django_user_model):
+        # Owner decision 2026-12-02: delivered Kangaroo Care is valued at the newborn mortality where it worked.
+        _opp(4, service="kmc")
+        for i in range(10):
+            _visit(4, 0.5, 0.5)
+            _work(4, 60.0, f"baby-{i}")
+        places.refresh({4: "NGA"})
+        row = next(r for r in cea.ranking()["rows"] if r["id"] == 4)
+        flat = result.model_country_result("kc", "NGA")
+        # Kano's newborn mortality (40) is above the model's reference (28.4): worth more than at the flat 13%.
+        assert row["model_x"] == pytest.approx(flat["x"] * 40 / 28.4, rel=0.02)
+        assert row["baseline_level"] == "state or province · 1 of 1"
+        client.force_login(django_user_model.objects.create_user(username="k", email="k@x.org", password="x"))
+        data = client.get(reverse("cea:implementation_opp", args=[4]) + "?format=json").json()
+        post_ref = data["result"]["areas"][0]["inputs"]["post_ref"]
+        assert post_ref["value"] == pytest.approx(0.13 * 40 / 28.4)
+        assert post_ref["measured_at"] == "Kano"
+
+    def test_kangaroo_care_with_no_gps_takes_its_countrys_newborn_mortality(self, nigeria):
+        _opp(5, service="kmc")
+        for i in range(10):
+            _work(5, 60.0, f"baby-{i}")
+        row = next(r for r in cea.ranking()["rows"] if r["id"] == 5)
+        flat = result.model_country_result("kc", "NGA")
+        assert row["model_x"] == pytest.approx(flat["x"] * 30 / 28.4, rel=0.02)
+        assert row["baseline_level"] == "country"
+
+
+@pytest.mark.django_db
+class TestCountrySetByHand:
+    """An opportunity whose visits carry no GPS gets the country a person recorded (``PulseCountryOverride``)."""
+
+    def test_an_opportunity_with_no_gps_takes_the_hand_set_country_and_is_valued(self, nigeria):
+        from connect_labs.pulse import ingest
+        from connect_labs.pulse.models import PulseCountryOverride
+
+        _opp(6, country="")
+        for i in range(10):
+            _work(6, 1.0, f"child-{i}")
+        assert next(r for r in cea.ranking()["rows"] if r["id"] == 6)["status"] == "no_country_data"
+        PulseCountryOverride.objects.create(opportunity_id=6, country="ng", note="programme names Nigeria")
+        ingest.refresh_opportunity_countries()
+        assert PulseOpportunity.objects.get(opportunity_id=6).country == "NG"
+        row = next(r for r in cea.ranking()["rows"] if r["id"] == 6)
+        assert row["status"] == "modelled"
+        assert row["country_basis"] == "set by hand"
+        assert row["baseline_level"] == "country"
+
+    def test_gps_wins_over_a_hand_set_country(self, nigeria):
+        from connect_labs.pulse import ingest
+        from connect_labs.pulse.models import PulseCountryOverride
+
+        _opp(7, country="")
+        PulseEvent.objects.create(
+            connect_visit_id=99001,
+            opportunity_id=7,
+            field_ts=dt.datetime(2026, 3, 1, tzinfo=dt.timezone.utc),
+            sync_ts=dt.datetime(2026, 3, 1, tzinfo=dt.timezone.utc),
+            lat=0.5,
+            lon=0.5,
+            status="approved",
+            country="NG",
+        )
+        PulseCountryOverride.objects.create(opportunity_id=7, country="ZM", note="a wrong guess")
+        ingest.refresh_opportunity_countries()
+        assert PulseOpportunity.objects.get(opportunity_id=7).country == "NG"
+        assert next(r for r in cea.ranking()["rows"] if r["id"] == 7)["country_basis"] == "gps"
+
+    def test_the_command_sets_lists_and_clears(self, nigeria):
+        from io import StringIO
+
+        from django.core.management import CommandError, call_command
+
+        from connect_labs.pulse.models import PulseCountryOverride
+
+        _opp(8, country="")
+        with pytest.raises(CommandError):
+            call_command("pulse_set_country", "8", "NG")  # no evidence given
+        with pytest.raises(CommandError):
+            call_command("pulse_set_country", "8", "XX", note="not a country")
+        out = StringIO()
+        call_command("pulse_set_country", "8", "ng", note="programme names Nigeria", by="me", stdout=out)
+        assert "8 -> NG; the opportunity now reads NG" in out.getvalue()
+        out = StringIO()
+        call_command("pulse_set_country", list=True, stdout=out)
+        assert "8\tNG\tme\tprogramme names Nigeria" in out.getvalue()
+        call_command("pulse_set_country", "8", clear=True, stdout=StringIO())
+        assert not PulseCountryOverride.objects.filter(opportunity_id=8).exists()

@@ -44,14 +44,16 @@ def opportunity_detail(opp_id: int) -> dict | None:
     )
     areas = opportunity_areas([o], {}).get(opp_id)
     if not areas:
-        from connect_labs.effectiveness import baseline
+        from connect_labs.effectiveness import baseline, place_risk
 
         areas = [
             {
                 "name": row["country_name"],
                 "level": "country",
                 "share": 1.0,
-                "inputs": baseline.Baselines([]).for_area(key, iso3, None),
+                "inputs": baseline.Baselines([], countries=[iso3] if key in place_risk.PLACE_RISK else ()).for_area(
+                    key, iso3, None
+                ),
             }
         ]
     total = 0.0 if row["status"] == STATUS_COST_POOLED else row["total_usd"]

@@ -30,6 +30,7 @@ from dataclasses import dataclass
 
 from connect_labs.effectiveness import engine, explore, groups, mortality, reliability, result
 from connect_labs.effectiveness.observed import blend
+from connect_labs.effectiveness.place_risk import PLACE_RISK, PlaceRisk  # noqa: F401  (re-exported)
 from connect_labs.effectiveness.scenario import CAPS, KNOB_DEFAULT, PlanLimits
 
 #: A place whose figure is more than this many times its country's, either way, is flagged: such a gap is as often a
@@ -61,22 +62,7 @@ UNITS = {
 }
 
 
-@dataclass(frozen=True)
-class PlaceRisk:
-    """A model input that is a risk, and the baseline measure that says how risky a place is."""
-
-    input: str
-    measure: str
-    #: The value of ``measure`` at which the model's own input is right (it is that input's published value).
-    reference: float
-    label: str
-
-
-#: Kangaroo Care's ``post_ref`` (the 28-day death risk of an enrolled small baby, 13%) scales with a place's neonatal
-#: mortality (per 1,000 live births). ``reference`` is the mortality at which 13% holds: the model's own scenarios
-#: put a small baby's risk at 18% for Nigeria (national mortality 39.0), 15.2% for Liberia (32.9) and 9.6% for Uganda
-#: (21.3), 4.62, 4.62 and 4.51 times it, so 13% sits at 13 / 4.58 = 28.4. ``test_market`` pins the three anchors.
-PLACE_RISK = {"kc": PlaceRisk("post_ref", "nmr", 28.4, "newborn mortality")}
+# ``PlaceRisk`` and ``PLACE_RISK`` live in ``place_risk``: the delivered-opportunity ranking scales the same risk.
 
 
 def count_measures() -> tuple[str, ...]:

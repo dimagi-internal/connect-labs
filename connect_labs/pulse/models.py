@@ -564,6 +564,26 @@ class PulseRollup(models.Model):
         indexes = [models.Index(fields=["bucket_hour", "status"])]
 
 
+class PulseCountryOverride(models.Model):
+    """A country set by a person for an opportunity whose visits carry no GPS.
+
+    ``PulseOpportunity.country`` is the modal country of an opportunity's visits (``ingest.
+    refresh_opportunity_countries``), and nothing else says where one ran. An opportunity whose app never recorded a
+    location therefore has none, and every country-scoped figure, the cost-effectiveness ranking included, leaves it
+    out. A person who knows where it ran records it here, with the evidence in ``note``. GPS always wins: the refresh
+    applies an override only to an opportunity none of whose stored visits has a country.
+    """
+
+    opportunity_id = models.IntegerField(unique=True)
+    country = models.CharField(max_length=2, help_text="ISO alpha-2, e.g. ZM")
+    note = models.CharField(max_length=300, help_text="Why: the evidence for the country")
+    set_by = models.CharField(max_length=120, blank=True)
+    set_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.opportunity_id} -> {self.country}"
+
+
 class PulseScalar(models.Model):
     """All-time figures refreshed on the cheap tier (lifetime visits, opp counts…)."""
 

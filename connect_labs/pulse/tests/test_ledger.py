@@ -220,3 +220,27 @@ class TestCreateSheet:
         with pytest.raises(ledger.ImportFailed) as e:
             self._run(_answer(200, meta), None, {}, spreadsheet_id="s" * 30)
         assert e.value.code == "NO_ACCESS" and "labs@sa.example" in str(e.value)
+
+
+@pytest.mark.django_db
+class TestBuildInputs:
+    """What the invoices build reads from Labs: recorded cost BEFORE the reconstructed invoices, dates, budget."""
+
+    def test_one_row_per_opportunity_with_what_the_build_needs(self):
+        TestImport()._world()
+        TestImport()._run()  # opp 1 now carries counted reconstructed invoices
+        from connect_labs.pulse.models import PulseOpportunity
+
+        PulseOpportunity.objects.filter(opportunity_id=1).update(total_budget=10_000_000, usd_rate="0.0007")
+        got = ledger.build_inputs(people_reached=lambda ids: {1: {"reached": 300}, 2: {"reached": 100}})
+        one = next(r for r in got["opportunities"] if r["id"] == 1)
+        assert one["total_usd"] == 3000.0  # Connect's 3,000, not the 6,750 with the reconstructed invoices
+        assert one["per_service_usd"] == 3000.0
+        assert one["budget_usd"] == 7000.0
+        assert one["reached"] == 300 and one["program_id"] == 24
+        assert next(r for r in got["opportunities"] if r["id"] == 2)["budget_usd"] is None
+        assert set(got) == {"opportunities", "invoices", "programmes"}
+
+    def test_only_dimagi_may_read_them(self):
+        with mock.patch.object(tools, "_may_import", return_value=False), pytest.raises(MCPToolError):
+            tools.costs_build_inputs(None)

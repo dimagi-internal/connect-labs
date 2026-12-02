@@ -61,6 +61,7 @@ class TestValue:
         assert out["status"] == cea.STATUS_MODELLED
         assert out["x"] == pytest.approx(ng["x"])
 
+    @pytest.mark.django_db  # KC reads the country's newborn mortality (``place_risk``); none here, so the model's 13%
     def test_twice_the_price_halves_the_multiple(self):
         ke = cea.models()["countries"]["KE"]["kc"]
         out = cea.value("kmc", "KE", total_usd=ke["unit_cost"] * 2 * 50, reached=50)

@@ -21,7 +21,7 @@ def headline_level(areas: list) -> str:
     The most local level any input used (district, then state or province), and
     how many of the model's place inputs used a local figure, by visit share:
     "state or province · 3 of 9". "country" when every input took the country
-    figure; "no place inputs" for a model without any (KC).
+    figure; "no place inputs" when the area has none (KC where Labs holds no newborn mortality).
     """
     counts: dict[str, float] = {}
     n_inputs = 0
@@ -45,9 +45,10 @@ def value(service: str, country: str, total_usd: float, reached: int, areas: lis
 
     ``areas`` is the place layer for where its visits happened (``result.evaluate``);
     without it the delivery is valued at its country's figures, as the published
-    per-country results are. No database access unless ``areas`` needs it.
+    per-country results are. No database access unless ``areas`` needs it, or the model scales its risk to
+    the place (``place_risk``: Kangaroo Care reads the country's newborn mortality).
     """
-    from connect_labs.effectiveness import baseline, result
+    from connect_labs.effectiveness import baseline, place_risk, result
 
     m = models()
     key = SERVICE_MODEL.get(service or "")
@@ -78,7 +79,9 @@ def value(service: str, country: str, total_usd: float, reached: int, areas: lis
                 "name": (m["countries"].get((country or "").upper()) or {}).get("name") or country,
                 "level": "country",
                 "share": 1.0,
-                "inputs": baseline.Baselines([]).for_area(key, iso3, None),
+                "inputs": baseline.Baselines([], countries=[iso3] if key in place_risk.PLACE_RISK else ()).for_area(
+                    key, iso3, None
+                ),
             }
         ]
     r = result.evaluate(key, iso3, areas, reached, total_usd, m["bar_x"])
