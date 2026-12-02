@@ -9,6 +9,8 @@
   'use strict';
 
   var EVERYWHERE = 'all';
+  var DRAW_FAILED =
+    'Part of this page failed to draw; the figures above may be incomplete.';
   var COUNTRY = 'country';
 
   function clone(o) {
@@ -403,11 +405,20 @@
                     error: res.j.error || 'That did not run.',
                   });
                 } else {
-                  onData(res.j);
+                  // A page that fails to draw is not a server that failed to answer: say which.
+                  try {
+                    onData(res.j);
+                  } catch (e) {
+                    console.error(e);
+                    onError(DRAW_FAILED);
+                    settle({ ok: false, error: DRAW_FAILED });
+                    return;
+                  }
                   settle({ ok: true });
                 }
               })
-              .catch(function () {
+              .catch(function (e) {
+                console.error(e);
                 if (mine === seq) {
                   onError('The server did not respond. Try again.');
                   settle({ ok: false, error: 'The server did not respond.' });
