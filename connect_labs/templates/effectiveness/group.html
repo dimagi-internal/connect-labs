@@ -83,11 +83,11 @@
   {% else %}
   <p class="sub" style="margin:0"><a href="{% url 'cea:groups' %}">Scenario groups</a></p>
   <h1>{{ group.name }}</h1>
-  <p class="prov" data-testid="group-provenance">Made by {{ group.owner }} · created {{ group_dates.created|date:"j M Y" }} · last changed {{ group_dates.updated|date:"j M Y" }} · {% if group_dates.baselined %}figures last saved {{ group_dates.baselined|date:"j M Y" }}{% else %}no figures saved yet{% endif %} · {{ model_version.label }}{% if model_version.commit %} (connect-cea-models @ {{ model_version.commit|slice:":7" }}){% endif %}</p>
+  <p class="prov" data-testid="group-provenance">Made by {{ group.owner }} · created {{ group_dates.created|date:"j M Y, H:i" }} · last changed {{ group_dates.updated|date:"j M Y, H:i" }} · {% if group_dates.baselined %}figures last saved {{ group_dates.baselined|date:"j M Y, H:i" }}{% else %}no figures saved yet{% endif %} · {{ model_version.label }}{% if model_version.commit %} (connect-cea-models @ {{ model_version.commit|slice:":7" }}){% endif %}</p>
   {% if group.question %}<p class="q">{{ group.question }}</p>{% endif %}
 
   <div class="card acc summary-top" data-testid="group-summary">
-    <div class="shead"><h2 style="margin:0">What we know so far</h2>{% if group_dates.updated %}<span class="prov">updated {{ group_dates.updated|date:"j M Y" }}</span>{% endif %}</div>
+    <div class="shead"><h2 style="margin:0">What we know so far</h2>{% if group_dates.updated %}<span class="prov">updated {{ group_dates.updated|date:"j M Y, H:i" }}</span>{% endif %}</div>
     {% if sections %}
     <div class="clamp" id="g-summary-body">
       {% for sec in sections %}
@@ -129,8 +129,8 @@
     <div class="sc{% if c.reference %} ref{% endif %}" data-scenario="{{ c.id }}">
       <p class="what" data-testid="card-what"><b>{{ c.programmes|default:"Programme unknown" }}</b>{% if c.countries %} · {{ c.countries }} countr{{ c.countries|pluralize:"y,ies" }}{% endif %}{% if c.grain == "territory" %}{% if c.places %}, {{ c.places }} territories{% else %} · by territory{% endif %}{% else %} · whole countries{% endif %}</p>
       <h3>{{ c.name }}</h3>
-      <p class="prov" data-testid="card-made">Made by {{ c.owner }} · created {{ c.created|date:"j M Y" }} · changed {{ c.updated|date:"j M Y" }}</p>
-      <p class="prov" data-testid="card-figures">{% if c.source == "today" %}Figures: worked out from today's models and data{% if c.baselined %} (saved figures from {{ c.baselined|date:"j M Y" }} kept){% endif %}{% elif c.baselined %}Figures: saved {{ c.baselined|date:"j M Y" }}, not worked out again since{% else %}Figures: none yet{% endif %}</p>
+      <p class="prov" data-testid="card-made">Made by {{ c.owner }} · created {{ c.created|date:"j M Y, H:i" }} · changed {{ c.updated|date:"j M Y, H:i" }}</p>
+      <p class="prov" data-testid="card-figures">{% if c.source == "today" %}Figures: worked out from today's models and data{% if c.baselined %} (saved figures from {{ c.baselined|date:"j M Y, H:i" }} kept){% endif %}{% elif c.baselined %}Figures: saved {{ c.baselined|date:"j M Y, H:i" }}, not worked out again since{% else %}Figures: none yet{% endif %}</p>
       {% if c.why %}<p class="why">{{ c.why }}</p>{% endif %}
       {% if c.not_compared %}<p class="nc" data-testid="card-not-compared">{{ c.not_compared }}</p>
       {% elif c.changes %}<ul class="chg" title="What it changes from {{ c.changes_from }}">{% for x in c.changes %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
@@ -139,7 +139,7 @@
       <div class="stats"><span><b>{{ c.multiple }}</b>benchmark</span><span><b>{{ c.cost }}</b>a year</span><span><b>{{ c.per_death }}</b>per death</span></div>
       {% if c.delta is not None %}<span class="delta">{{ c.delta|floatformat:1 }}% deaths vs the reference</span>{% endif %}
       {% if c.best %}<span class="badge">Best: {{ c.best|join:", " }}</span>{% endif %}
-      {% if c.moved %}<span class="moved">Moved since its saved figures{% if c.baselined %} of {{ c.baselined|date:"j M Y" }}{% endif %}</span>{% endif %}
+      {% if c.moved %}<span class="moved">Moved since its saved figures{% if c.baselined %} of {{ c.baselined|date:"j M Y, H:i" }}{% endif %}</span>{% endif %}
       {% if c.models_changed %}<span class="moved">The models have changed since it was saved ({{ c.models_changed|join:", " }})</span>{% endif %}
       <div class="acts">
         <a class="btn small" href="{{ c.open_path }}" title="Open this scenario in the Workspace to see its map and change it">Open in Workspace &rarr;</a>

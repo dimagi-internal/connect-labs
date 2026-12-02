@@ -208,7 +208,7 @@ def compare(items: list[dict], reference: int | None = None) -> dict:
     best: dict[str, float] = {}
     for r in RESULTS:
         vals = [i["headline"][r.key] for i in alike if i.get("headline") and i["headline"].get(r.key) is not None]
-        if r.better and vals:
+        if r.better and len(vals) > 1:  # alone in its programme, a scenario is nobody's best
             # a "best" means something only when ONE scenario is ahead on it: a tie for the top is nobody's win
             top = max(vals) if r.better == "high" else min(vals)
             if sum(1 for v in vals if abs(v - top) < 1e-9 * max(abs(top), 1)) == 1:

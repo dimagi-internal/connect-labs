@@ -83,6 +83,9 @@ class TestComparing:
         assert mbw["programmes"] == "Mother Baby Wellness" and kc["programmes"] == "Kangaroo Care"
         # the best is among the reference's programme only: MBW's 9,000 does not take it from KC's 1,200
         assert kc2["comparable"] and "deaths" in kc2["best"] and kc2["delta"]["deaths"] == pytest.approx(20.0)
+        # a scenario alone in its programme is nobody's best
+        alone = compare.compare([self.item(1, 1000, 100.0, models="mbw"), self.item(2, 9000, 100.0)])["scenarios"]
+        assert alone[0]["best"] == []
 
     def test_when_scenarios_are_alike_on_a_result_nobody_is_best_on_it(self):
         got = compare.compare([self.item(1, 1000, 100.0), self.item(2, 1000, 100.0, max_remote="40")])["scenarios"]
