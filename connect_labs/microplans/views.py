@@ -551,11 +551,20 @@ class BoundaryLevelsView(LoginRequiredMixin, View):
         if not country:
             return JsonResponse({"status": "error", "detail": "iso=<country code> is required."}, status=400)
         try:
-            levels = get_resolver().levels_for(country)
+            coverage = get_resolver().level_coverage(country)
         except Exception:  # noqa: BLE001
             logger.exception("microplans boundary levels failed (iso=%s)", country)
             return JsonResponse({"status": "error", "detail": "Boundary levels lookup failed."}, status=502)
-        return JsonResponse({"status": "ok", "country": country, "levels": levels})
+        # `levels` are the ones a picker offers; `coverage` says why each was or was not.
+        levels = [lvl for lvl, row in coverage.items() if row["offered"]]
+        return JsonResponse(
+            {
+                "status": "ok",
+                "country": country,
+                "levels": levels,
+                "coverage": {str(lvl): row for lvl, row in coverage.items()},
+            }
+        )
 
 
 class BoundaryAreasView(LoginRequiredMixin, View):

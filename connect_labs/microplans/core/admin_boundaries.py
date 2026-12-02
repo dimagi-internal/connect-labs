@@ -487,8 +487,24 @@ def tolerance_for_zoom(zoom: float | None) -> float:
     return 0.03
 
 
+#: A level is offered on the area picker only when the source that would draw it
+#: covers at least this share of the country's land. Measured on Overture
+#: 2026-10-21.0: complete layers cover 0.91-1.0 (Malawi's three regions 0.83, the
+#: lake is not in them); patchy ones 0.42-0.59 (Nigeria, Kenya localities); scattered
+#: villages 0.0-0.03 (Somalia, Niger, Ethiopia, Uganda localities). A level nobody
+#: can click everywhere is not a level to pick by.
+MIN_LEVEL_COVERAGE = 0.8
+
+
 class BoundarySource:
     name = "base"
+
+    def coverage(self, country3: str, level: int) -> float | None:
+        """The share of the country's land this source's areas at ``level`` cover.
+
+        None when it cannot be worked out; an unknown coverage never hides a level.
+        """
+        return None
 
     def covers(self, country3: str, level: int) -> bool:
         raise NotImplementedError
@@ -525,6 +541,12 @@ class OvertureBoundarySource(BoundarySource):
     """Overture divisions — global default. Narrows children by region code."""
 
     name = "overture"
+
+    def coverage(self, country3: str, level: int) -> float | None:
+        a2 = iso.to_alpha2(country3)
+        if not a2 or level not in _LEVEL_TO_OVERTURE:
+            return None
+        return boundaries.division_coverage(a2)["share"].get(_LEVEL_TO_OVERTURE[level], 0.0)
 
     def covers(self, country3: str, level: int) -> bool:
         return level in _LEVEL_TO_OVERTURE and iso.to_alpha2(country3) is not None
@@ -618,6 +640,32 @@ class LabsAdminBoundarySource(BoundarySource):
     def covers(self, country3: str, level: int) -> bool:
         a3 = iso.to_alpha3(country3) or country3
         return self._scoped(self._model().objects.filter(iso_code=a3, admin_level=level)).exists()
+
+    def coverage(self, country3: str, level: int) -> float | None:
+        """This source's areas at ``level`` against the country's land (Overture's
+        country outline, the one global reference). Equal-area projection, as the
+        viewport's ordering uses. Cached a day: a load changes it, nothing else."""
+        from django.contrib.gis.db.models import Sum
+        from django.contrib.gis.db.models.functions import Area, Transform
+        from django.core.cache import cache
+
+        a3 = iso.to_alpha3(country3) or country3
+        a2 = iso.to_alpha2(a3)
+        if not a2:
+            return None
+        key = f"labs-boundaries:coverage:v1:{self.name}:{self.db_source or 'all'}:{a3}:{int(level)}"
+        cached = cache.get(key)
+        if cached is not None:
+            return cached
+        country = boundaries.division_coverage(a2)["country_km2"]
+        if not country:
+            return None
+        total = self._scoped(self._model().objects.filter(iso_code=a3, admin_level=level)).aggregate(
+            km2=Sum(Area(Transform("geometry", 6933)))
+        )["km2"]
+        share = (total.sq_km if total is not None else 0.0) / country
+        cache.set(key, share, 60 * 60 * 24)
+        return share
 
     def levels(self, country3: str) -> list[int]:
         a3 = iso.to_alpha3(country3) or country3
@@ -824,13 +872,38 @@ class BoundaryResolver:
         return self._sources.get("overture") or next(iter(self._sources.values()))
 
     def levels_for(self, country3: str) -> list[int]:
-        """The sub-national levels this country has boundaries for in any source,
-        coarse to fine. Countries differ: some stop at two levels, some go to four."""
+        """The sub-national levels worth picking by in this country, coarse to fine.
+
+        A level is offered when some source has boundaries for it AND the source the
+        map would use (`source_for`) covers most of the country (`MIN_LEVEL_COVERAGE`).
+        Countries differ: some stop at two levels, some go to four, and some have a
+        third "level" that is only a scatter of villages (Somalia's Overture
+        localities), which a person cannot pick by. See `level_coverage`.
+        """
+        return [lvl for lvl, row in self.level_coverage(country3).items() if row["offered"]]
+
+    def level_coverage(self, country3: str) -> dict[int, dict]:
+        """Per sub-national level: the source the map would use, its share of the
+        country's land, and whether the level is offered. Unknown coverage (None)
+        keeps a level: this rule hides what it can measure, never what it cannot."""
         a3 = iso.to_alpha3(country3) or (country3 or "").upper()
         found: set[int] = set()
         for src in self._sources.values():
             found.update(lvl for lvl in src.levels(a3) if lvl >= LEVEL_REGION)
-        return sorted(found)
+        out: dict[int, dict] = {}
+        for lvl in sorted(found):
+            src = self.source_for(a3, lvl)
+            try:
+                share = src.coverage(a3, lvl)
+            except Exception:  # noqa: BLE001 -- a coverage outage must not hide a level
+                logger.exception("boundary coverage failed (%s level %s, %s)", a3, lvl, src.name)
+                share = None
+            out[lvl] = {
+                "source": src.name,
+                "coverage": None if share is None else round(share, 3),
+                "offered": share is None or share >= MIN_LEVEL_COVERAGE,
+            }
+        return out
 
     def describe(self, country3: str) -> dict:
         """Per-level default source + the full pickable-source list, for the UI."""
