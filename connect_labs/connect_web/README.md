@@ -558,6 +558,29 @@ connect_web_release()
 Submitting is real: the form reaches CommCare HQ and Connect as if from the phone. Use a test
 opportunity.
 
+## Custom pages: the headless API (`headless.py`) and Sprouts
+
+Connect Web can carry a fully custom UI that still reads and writes a Connect opportunity's
+CommCare app as the checked-out worker. Underneath is a headless JSON API over `engine.py` (the
+one server-side path to Formplayer), with the player API's scoping (the worker's own opportunity,
+a claim for deliver, server-chosen user / domain / build / token), CSRF, the 2 MB body limit and
+plain-language errors (404 for a menu, form or question the app doesn't have):
+
+| Route (`/connect-web/api/opportunities/<opp>/<kind>/…`)                                 | Does                                                                                                                                                                                                                                                                                                                                                                                     |
+| --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cases/` `{module, form?, fresh?}`                                                      | Walks the menus by label to the module's case list (through the follow-up `form` when the module shows forms first), reads every page (100 a page, at most 50) and returns `{title, columns, cases: [{case_id, <header>: value}]}`. `fresh` resyncs from HQ first.                                                                                                                       |
+| `fill-form/` `{module, form, case_id?, answers: {question id: answer}, meta_location?}` | Opens the form on the case (or a registration form, also as a case-list action), answers by question id (the last segment of the question's binding; a select by label or number), only what changes, one at a time so the form's logic runs, then submits with every answer the form holds. `{submitted, message, errors?}`; a submit drops what it changes (`service.form_submitted`). |
+
+**Sprouts** (`/connect-web/x/sprouts/`, `/connect-web/x/sprouts/report/<facility_month case id>/`;
+`views.SproutsPageView`, `templates/connect_web/sprouts.html`, `static/connect_web/sprouts/`, entry
+`static/js/connect-web-sprouts.tsx`) is the first such page: a newborn-screening coordinator's home
+and a hospital's monthly report, desktop-only, with its own look (`sprouts.css`, Nunito). It uses the
+worker's claimed opportunity whose deliver app has a "Babies" menu (a "Sprouts" one tried first), or
+`?opportunity=<uuid>`. Everything shown comes from `baby` and `facility_month` cases (`model.ts`,
+unit-tested in `model.test.js`); "Save report" submits one "Update screens" per changed baby and one
+"Update monthly report" (with a "Report updated" history entry), then reads both lists back. The
+coordinator's name in the home header and the rail's icons are fixed text.
+
 ## The journey check (`journey.py`)
 
 The regressions that matter here — Formplayer refusing a restore, a stale or missing player bundle,
