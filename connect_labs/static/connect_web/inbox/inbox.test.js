@@ -14,6 +14,7 @@ import {
   mergeOutbox,
   newMessageId,
   optimistic,
+  shortTime,
   sizeLabel,
   totalUnread,
 } from './logic';
@@ -163,6 +164,24 @@ describe('logic', () => {
     expect(attachmentKind('video/mp4')).toBe('video');
     expect(attachmentKind('text/html')).toBe('file');
     expect(sizeLabel(2048)).toBe('2 KB');
+  });
+});
+
+describe('shortTime', () => {
+  const now = new Date(2026, 11, 3, 12, 0);
+
+  it('shows a morning time without a leading zero', () => {
+    const today = shortTime(new Date(2026, 11, 3, 9, 5).toISOString(), now);
+    expect(today).toMatch(/^9:05/);
+    const thisWeek = shortTime(new Date(2026, 11, 1, 7, 30).toISOString(), now);
+    expect(thisWeek).toMatch(/^\S+ 7:30/);
+  });
+
+  it('shows an older message by its date, and nothing for a bad time', () => {
+    expect(shortTime(new Date(2026, 10, 3, 9, 5).toISOString(), now)).toMatch(
+      /3/,
+    );
+    expect(shortTime('not a time', now)).toBe('');
   });
 });
 

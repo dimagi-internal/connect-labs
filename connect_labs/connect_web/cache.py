@@ -27,6 +27,12 @@ key                         TTL      dropped by
                                      (`formplayer.schedule_warm`); dropped if the queueing failed
 ``apps``                    14 days  shared: the learn/deliver apps of the active opportunities
                                      workers' lists showed (`record_apps`), for the warm beat
+``att:<message>:<att>``     1 day    never (attachments are immutable): an attachment's
+                                     CIPHERTEXT as PersonalID served it, still sealed with the
+                                     channel key (`messaging.attachment`), outside the generation
+``att-warm``                5 min    set when a poll queues the card warm
+                                     (`messaging.schedule_card_warm`), so it runs at most once
+                                     per window per worker
 =========================== ======== ===========================================================
 
 **Per request**, values are also memoised on the `WorkerSession` object a view loaded, so one
@@ -34,7 +40,8 @@ request never fetches the same thing twice, and a short single-flight lock (``ca
 keeps the player and the progress poll from both fetching the list at once.
 
 **Never cached:** the result of a POST, Formplayer responses or form state, tokens (they stay in
-Postgres, encrypted — Redis is shared and unencrypted), and errors (except the 30-second "no
+Postgres, encrypted — Redis is shared and unencrypted), anything decrypted (a message attachment is
+cached only as the ciphertext the channel key opens), and errors (except the 30-second "no
 released build"). **A cache failure is never an error:** every read falls back to a direct
 fetch, every write is best-effort (labs' Redis client already swallows connection errors with
 ``IGNORE_EXCEPTIONS``; this module also catches anything else a backend raises).
@@ -65,6 +72,8 @@ AWAITING_TTL = 5 * 60
 SYNCED_TTL = 24 * 3600
 WARM_TTL = 24 * 3600
 APPS_TTL = 14 * 24 * 3600
+ATTACHMENT_TTL = 24 * 3600
+ATTACHMENT_WARM_TTL = 5 * 60
 #: The most apps `record_apps` keeps (the least recently seen go first).
 MAX_APPS = 200
 #: The generation counter lives a long time; if it is ever evicted it restarts at "now".
@@ -330,6 +339,40 @@ def last_synced(worker, domain: str) -> float | None:
 
 def mark_synced(worker, domain: str) -> None:
     _set(_synced_key(worker, domain), time.time(), SYNCED_TTL)
+
+
+# -- message attachments: ciphertext only, per worker, outside the generation ------------------
+
+
+def _attachment_key(worker, message_id: str, attachment_id: str) -> str:
+    return f"{PREFIX}:w:{_worker_id(worker)}:att:{message_id}:{attachment_id}"
+
+
+def get_attachment(worker, message_id: str, attachment_id: str) -> bytes | None:
+    """An attachment's ciphertext as PersonalID served it, or None."""
+    value = _get(_attachment_key(worker, message_id, attachment_id))
+    return value if isinstance(value, bytes) else None
+
+
+def set_attachment(worker, message_id: str, attachment_id: str, blob: bytes) -> None:
+    """Keep an attachment's ciphertext. Never pass decrypted bytes: Redis is shared and unencrypted."""
+    _set(_attachment_key(worker, message_id, attachment_id), blob, ATTACHMENT_TTL)
+
+
+def has_attachment(worker, message_id: str, attachment_id: str) -> bool:
+    try:
+        return bool(django_cache.has_key(_attachment_key(worker, message_id, attachment_id)))
+    except Exception:  # noqa: BLE001
+        logger.warning("connect_web cache: has_key failed", exc_info=True)
+        return False
+
+
+def claim_attachment_warm(worker) -> bool:
+    """True if this caller should queue the worker's card warm (nobody did within `ATTACHMENT_WARM_TTL`).
+
+    A cache outage answers False: the warm only fills the cache, so without one there is nothing to do.
+    """
+    return add(f"{PREFIX}:w:{_worker_id(worker)}:att-warm", 1, ATTACHMENT_WARM_TTL) is True
 
 
 # -- the released build id: shared, not per worker ------------------------------------------------

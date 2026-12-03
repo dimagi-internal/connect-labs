@@ -40,6 +40,16 @@ def servers(monkeypatch):
     return fake
 
 
+@pytest.fixture(autouse=True)
+def card_warms(monkeypatch):
+    """Card warms the Inbox's poll queues (`messaging.schedule_card_warm`), recorded instead of sent to a broker."""
+    from connect_labs.connect_web import tasks
+
+    calls = []
+    monkeypatch.setattr(tasks.warm_cards_task, "delay", lambda *args: calls.append(args))
+    return calls
+
+
 @pytest.fixture
 def pool_worker(db):
     return PoolWorker.objects.create(phone_number="+74260000001", display_name="Test Worker 1", backup_code="123456")

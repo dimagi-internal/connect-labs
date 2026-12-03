@@ -78,6 +78,9 @@ MAX_TEXT = 4000
 MAX_ATTACHMENT_BYTES = 2_621_440 + crypto.NONCE_BYTES + crypto.TAG_BYTES
 #: How many messages a conversation read returns (the newest).
 CONVERSATION_LIMIT = 200
+#: The most card pages one `warm_cards` run fetches, and how many recent messages it looks through.
+WARM_CARDS = 20
+WARM_SCAN = 200
 #: How much of the last message a channel row shows.
 PREVIEW_CHARS = 120
 MESSAGING = "MESSAGING"
@@ -589,6 +592,7 @@ def poll(session: WorkerSession) -> dict[str, Any]:
         logger.info("connect_web messaging: sync failed: %s", exc)
         sync_error = exc
     out: dict[str, Any] = {"unread": unread_counts(session), "channels": list_channels(session)}
+    schedule_card_warm(session)
     if sync_error is not None:
         out["sync_error"] = sync_error.user_message
     return out
@@ -711,8 +715,7 @@ def attachment(session: WorkerSession, channel_id: str, message_id: str, attachm
         message_uuid, attachment_uuid = uuid_lib.UUID(message_id), uuid_lib.UUID(attachment_id)
     except ValueError:
         raise ConnectWebError("No such attachment.", error_code=ATTACHMENT_GONE) from None
-    url = f"{_base()}/messaging/messages/{message_uuid}/attachments/{attachment_uuid}/"
-    blob = _as_worker(session, lambda token: _fetch_capped(url, token))
+    blob = _attachment_blob(session, message_uuid, attachment_uuid)
     try:
         content = crypto.decrypt_attachment(key, blob)
     except crypto.DecryptionError:
@@ -723,6 +726,80 @@ def attachment(session: WorkerSession, channel_id: str, message_id: str, attachm
         "type": meta.get("type") or "",
         "card": bool(entry and entry.get("id") == attachment_id),
     }
+
+
+def _attachment_blob(session: WorkerSession, message_uuid: uuid_lib.UUID, attachment_uuid: uuid_lib.UUID) -> bytes:
+    """An attachment's ciphertext: from the cache, else from PersonalID (and then cached).
+
+    Only the ciphertext is cached, still sealed with the channel key. Attachments are immutable.
+    """
+    worker = session.pool_worker_id
+    message_id, attachment_id = str(message_uuid), str(attachment_uuid)
+    blob = lcache.get_attachment(worker, message_id, attachment_id)
+    if blob is None:
+        url = f"{_base()}/messaging/messages/{message_id}/attachments/{attachment_id}/"
+        blob = _as_worker(session, lambda token: _fetch_capped(url, token))
+        lcache.set_attachment(worker, message_id, attachment_id, blob)
+    return blob
+
+
+def _recent_cards(worker) -> list[tuple[str, str]]:
+    """``(message_id, attachment_id)`` of the worker's most recent card pages, newest first."""
+    out = []
+    recent = (
+        ChannelMessage.objects.filter(channel__pool_worker=worker, channel__consent=True, direction=ChannelMessage.IN)
+        .exclude(attachments=[])
+        .order_by("-timestamp", "-pk")[:WARM_SCAN]
+    )
+    for message in recent:
+        entry = _card_entry(message)
+        if entry and int(entry.get("size") or 0) <= MAX_ATTACHMENT_BYTES:
+            out.append((message.message_id, str(entry["id"])))
+            if len(out) == WARM_CARDS:
+                break
+    return out
+
+
+def warm_cards(session: WorkerSession) -> int:
+    """Fetch the ciphertext of the worker's recent card pages that aren't cached yet. Returns how many.
+
+    An optimisation: an attachment that is gone or too large is skipped; any other failure (an
+    ended session, a refused sign-in, PersonalID unreachable) stops the run. Nothing is decrypted.
+    """
+    warmed = 0
+    for message_id, attachment_id in _recent_cards(session.pool_worker_id):
+        try:
+            message_uuid, attachment_uuid = uuid_lib.UUID(message_id), uuid_lib.UUID(attachment_id)
+        except ValueError:
+            continue
+        if lcache.has_attachment(session.pool_worker_id, str(message_uuid), str(attachment_uuid)):
+            continue
+        try:
+            _attachment_blob(session, message_uuid, attachment_uuid)
+        except ConnectWebError as exc:
+            if exc.error_code in (ATTACHMENT_GONE, ATTACHMENT_TOO_LARGE) or getattr(exc, "status", None) == 404:
+                continue  # this one can't be fetched; the rest still can
+            logger.info("connect_web messaging: card warm stopped for worker %s: %s", session.pool_worker_id, exc)
+            break
+        warmed += 1
+    return warmed
+
+
+def schedule_card_warm(session: WorkerSession) -> bool:
+    """Queue `warm_cards` for the session (Celery), at most once per `cache.ATTACHMENT_WARM_TTL` per worker.
+
+    A cache or broker outage only skips the warm. True when a task was queued.
+    """
+    if not lcache.claim_attachment_warm(session.pool_worker_id):
+        return False
+    try:
+        from .tasks import warm_cards_task
+
+        warm_cards_task.delay(session.pk)
+    except Exception:  # noqa: BLE001 — a broker outage must never fail a worker's poll
+        logger.warning("connect_web messaging: could not queue warm_cards", exc_info=True)
+        return False
+    return True
 
 
 @sensitive_variables("token")

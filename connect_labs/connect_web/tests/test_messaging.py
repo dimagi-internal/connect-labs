@@ -321,6 +321,42 @@ def test_an_attachment_is_fetched_decrypted_and_capped(session, fake, monkeypatc
         messaging.attachment(session, channel_id, message_id, msg["attachments"][0]["id"])
 
 
+def _attachment_fetches(servers):
+    return [r for r in servers.requests if "/attachments/" in r.url.path]
+
+
+def test_an_attachment_is_fetched_once_and_cached_only_as_ciphertext(session, fake, servers):
+    from connect_labs.connect_web import cache as lcache
+
+    channel_id = fake.add_channel()
+    picture = b"\x89PNG\r\n\x1a\n" + b"p" * 500
+    message_id = fake.add_message(channel_id, "", attachments=[("photo.png", "image/png", picture)])
+    messaging.sync(session)
+    attachment_id = messaging.conversation(session, channel_id)["messages"][0]["attachments"][0]["id"]
+
+    first, _ = messaging.attachment(session, channel_id, message_id, attachment_id)
+    second, _ = messaging.attachment(session, channel_id, message_id, attachment_id)
+    assert first == second == picture
+    assert len(_attachment_fetches(servers)) == 1
+    stored = lcache.get_attachment(session.pool_worker_id, message_id, attachment_id)
+    assert stored == fake.attachments[(message_id, attachment_id)] and picture not in stored
+
+
+def test_an_attachment_is_served_when_the_cache_is_down(session, fake, monkeypatch):
+    from connect_labs.connect_web import cache as lcache
+
+    class Down:
+        def __getattr__(self, name):
+            raise ConnectionError("cache down")
+
+    channel_id = fake.add_channel()
+    message_id = fake.add_message(channel_id, "", attachments=[("photo.png", "image/png", b"pic")])
+    messaging.sync(session)
+    attachment_id = messaging.conversation(session, channel_id)["messages"][0]["attachments"][0]["id"]
+    monkeypatch.setattr(lcache, "django_cache", Down())
+    assert messaging.attachment(session, channel_id, message_id, attachment_id)[0] == b"pic"
+
+
 # -- cards (connect-id format: card-html) --------------------------------------------------------
 
 CARD = b"<!doctype html><html><body style='margin:0'><h1>Paid: 6 USD</h1><script>alert(1)</script></body></html>"
@@ -391,6 +427,67 @@ def test_an_html_file_that_is_not_a_card_still_downloads(browser, session, fake)
     response = browser.get(reverse("connect_web:api_attachment", args=[channel_id, message_id, att["id"]]))
     assert response["Content-Type"] == "application/octet-stream"
     assert response["Content-Disposition"].startswith("attachment")
+
+
+def test_a_poll_queues_the_card_warm_at_most_once_per_window(session, fake, card_warms):
+    messaging.poll(session)
+    messaging.poll(session)
+    assert card_warms == [(session.pk,)]
+
+
+def test_the_card_warm_fetches_uncached_card_pages_only(session, fake, servers):
+    from connect_labs.connect_web import cache as lcache
+    from connect_labs.connect_web import tasks
+
+    channel_id, first = _card_message(fake)
+    second = fake.add_message(
+        channel_id, "", attachments=[("index.html", "text/html", CARD)], message_format="card-html"
+    )
+    fake.add_message(channel_id, "A file", attachments=[("photo.png", "image/png", b"pic")])
+    messaging.sync(session)
+    cards = {
+        m["message_id"]: m["card"]["attachment_id"]
+        for m in messaging.conversation(session, channel_id)["messages"]
+        if m["card"]
+    }
+    messaging.attachment(session, channel_id, first, cards[first])
+    servers.requests.clear()
+
+    assert tasks.warm_cards_task(session.pk) == 1
+    assert [r.url.path.split("/")[3] for r in _attachment_fetches(servers)] == [second]
+    assert (
+        lcache.get_attachment(session.pool_worker_id, second, cards[second])
+        == fake.attachments[(second, cards[second])]
+    )
+    assert tasks.warm_cards_task(session.pk) == 0
+    servers.requests.clear()
+    messaging.attachment(session, channel_id, second, cards[second])
+    assert _attachment_fetches(servers) == []
+
+
+def test_the_card_warm_caps_how_many_pages_it_fetches(session, fake, servers, monkeypatch):
+    monkeypatch.setattr(messaging, "WARM_CARDS", 2)
+    channel_id = fake.add_channel()
+    for _ in range(3):
+        fake.add_message(channel_id, "", attachments=[("index.html", "text/html", CARD)], message_format="card-html")
+    messaging.sync(session)
+    assert messaging.warm_cards(session) == 2
+
+
+def test_the_card_warm_skips_a_gone_page_and_does_nothing_for_an_ended_session(session, fake, servers):
+    from connect_labs.connect_web import tasks
+
+    channel_id, gone = _card_message(fake)
+    fake.add_message(channel_id, "", attachments=[("index.html", "text/html", CARD)], message_format="card-html")
+    messaging.sync(session)
+    for key in [k for k in fake.attachments if k[0] == gone]:
+        del fake.attachments[key]
+    assert messaging.warm_cards(session) == 1
+
+    service.release(session)
+    servers.requests.clear()
+    assert tasks.warm_cards_task(session.pk) == 0
+    assert _attachment_fetches(servers) == []
 
 
 # -- labs' own key endpoint, as a message server Connect Web is a client of --------------------
