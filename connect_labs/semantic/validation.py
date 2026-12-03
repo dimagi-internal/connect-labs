@@ -128,6 +128,12 @@ def validate_registry(
     errors.extend(display_problems(registry, props_doc))
     errors.extend(credibility_problems(registry, settings or {}))
 
+    # 5. Targets an indicator is graded against (semantic/targets.py), and the measures
+    #    that name one.
+    from connect_labs.semantic import targets
+
+    errors.extend(targets.problems(deployment.get("targets"), registry.get("measures")))
+
     return errors
 
 

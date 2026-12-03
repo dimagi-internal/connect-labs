@@ -564,6 +564,31 @@ asks_as: { ever_danger_sign: danger_visits, referred: referral_visits }
 
 These are facts the data itself can't tell you. That's why they live in the registry, and why [adding an opportunity means editing it](#recommendations) (recommendation 4).
 
+#### Targets: indicators graded against a plan
+
+Some indicators compare what happened with what an organisation committed to, for example "% enrollment on target". The commitment is a plan, not something the cases can tell you, so it's a deployment fact too:
+
+```yaml
+targets:
+  enrollment:
+    unit: registered babies
+    source: revised monthly enrollment targets
+    llos:
+      EHA:  { monthly: { '2026-07': 192, '2026-08': 192, '2027-04': 0 } }
+      PIPN: { monthly: { '2026-07': 1108, '2026-08': 1107 } }
+```
+
+An indicator names the plan in `meta.target`. Its own `sql` is the count being compared:
+
+```yaml
+- name: enrol_on_target_28d
+  sql: '{registered_cases_28d_numerator}'
+  meta: { indicator: enrol_on_target_28d, unit: '%', direction: mid2, bands: [[100, 120], [80, 150]],
+          min_denominator: 10, window: last_28_days, target: { table: enrollment, window_days: 28 } }
+```
+
+When a run is saved, each organisation's figure is its count over its target for the window, which is the `window_days` days ending on the run's date. Each organisation's total is spread evenly over every day from its first to its last month with a target above 0. The programme figure adds up only the organisations that have a target. The % is rounded to a whole number before it is coloured. Below `min_denominator` (a target under 10) there's no figure. Opportunities and workers have no cells, because targets are set per organisation. The saved run also keeps the targets it was graded against (`targets` in the snapshot), so a report can show them.
+
 ### How a report reads it (display)
 
 The generic indicator reports — **Indicator Programme Report**, its **Indicator Worker Review** and the **Indicator Opportunity Report** ([Shared Report Templates](shared-report-templates.md)) — have no page code of their own for a programme. Everything a reader sees about the programme comes from the registry. So a new programme gets the whole programme → organisation → opportunity → worker → case drill by writing a registry, not a page.

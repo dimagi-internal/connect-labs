@@ -48,8 +48,9 @@ from typing import Any
 
 #: Part of every stored result's fingerprint: bump it whenever the rules or what they output change, so
 #: results computed by the old rules are recomputed. 2: measures with no colour thresholds became optional
-#: supporting detail ("figure only", #3353).
-ENGINE_VERSION = 2
+#: supporting detail ("figure only", #3353). 3: a % whose thresholds pass 100 (enrollment on target) is
+#: still read as a fraction above 1.
+ENGINE_VERSION = 3
 
 NEGATIVE_DEFAULT = [
     "new_yellow",
@@ -244,7 +245,11 @@ def detect_scales(D: dict) -> dict:
             # that never goes above 1 is one.
             pf[mid] = 100 if mx <= 1.0001 else 1
             continue
-        pf[mid] = 100 if (mx <= 1.0001 and bands_big) else 1
+        # A fraction can pass 1 when the thresholds do: "% enrollment on target" is 1.15 at 115% and
+        # its bands run to 150. So the ceiling for "still a fraction" is the larger of 1 and twice the
+        # top threshold (as a fraction); with thresholds up to 50 points this is the old rule exactly.
+        top = max(_band_numbers(m.get("bands")) or [0])
+        pf[mid] = 100 if (bands_big and mx <= max(1.0001, 2 * top / 100)) else 1
     return pf
 
 
