@@ -2,12 +2,15 @@
 
 import json
 import re
+from pathlib import Path
 
 import pytest
 from django.contrib.gis.geos import MultiPolygon, Polygon
 from django.urls import reverse
 
 from connect_labs.labs.admin_boundaries.models import AdminBoundary
+
+STATIC_CSS = Path(__file__).resolve().parents[2] / "static" / "effectiveness" / "market.css"
 
 
 @pytest.fixture
@@ -38,14 +41,17 @@ class TestPage:
         ignore = {"shapes_url", "csrf"}
         assert {k: v for k, v in data.items() if k not in ignore} == {k: v for k, v in same.items() if k not in ignore}
 
-    def test_on_a_phone_the_tabs_are_one_row_and_the_numbers_come_before_the_settings(self, client_in):
-        # The phone layout is CSS: the page opts in (scn-page), the tabs carry their one-row rule, and the headline
-        # tiles are the first card of the results, ahead of the controls in the page.
+    def test_on_a_phone_the_tabs_are_one_row_and_the_settings_stack_above_the_numbers(self, client_in):
+        # The phone layout is CSS: the page opts in (scn-page), the tabs carry their one-row rule, and below 900px the
+        # settings rail (its sections collapsed, rail.js) comes before the results; the tiles stay first of them.
         for page in ("cea:workspace", "cea:market"):
             body = client_in.get(reverse(page), {"models": "kc", "grain": "country"}).content.decode()
             assert 'class="mk scn-page"' in body
             assert "@media (max-width: 700px)" in body and "flex-wrap:nowrap" in body
             assert body.index('id="tiles"') < body.index('class="controls"')
+        css = STATIC_CSS.read_text(encoding="utf-8")
+        phone = css[css.index("/* the title, the scenario and its summary, then the settings") :]
+        assert ".controls {\n    order: 1;" in phone and ".results > * {\n    order: 2;" in phone
 
     def test_the_workspace_starts_at_territories_and_market_size_at_countries(self, client_in):
         def state(page, **q):

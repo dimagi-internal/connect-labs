@@ -1,5 +1,6 @@
-{% comment %} The scenario a page opened, above its numbers: what it is called, which question it belongs to, what it sets,
-   and the ones either side of it in its group. `loaded` is `saved.as_dict` of the saved scenario (None for a link). {% endcomment %}
+{% comment %} The scenario a page opened, above its numbers: what it is called, which question it belongs to, and the ones
+   either side of it in its group. What it sets is the summary card under it, by area (provenance.js), said once.
+   `loaded` is `saved.as_dict` of the saved scenario (None for a link). {% endcomment %}
 {% if loaded %}
 <div class="card scn-head" data-testid="scenario-header">
   {% if loaded.group %}
@@ -14,7 +15,6 @@
   <p class="made" data-testid="scenario-made">Saved scenario · made by {{ loaded.owner }}{% if loaded.mine %} (you){% endif %} · created {{ loaded.created_at|slice:":10" }} · last changed {{ loaded.updated_at|slice:":10" }}{% if loaded.baselined_at %} · figures last saved in its group {{ loaded.baselined_at|slice:":10" }}{% endif %}</p>
   {% if loaded.derived_from %}<p class="muted" style="margin:0 0 4px">Made from <a href="{{ loaded.derived_from.open_path }}">{{ loaded.derived_from.name }}</a></p>{% endif %}
   {% if loaded.note %}<p class="note">{{ loaded.note }}</p>{% endif %}
-  <ul class="sets"><li class="lead">Sets</li>{% for x in loaded.sets %}<li>{{ x }}</li>{% empty %}<li>nothing: the models as published</li>{% endfor %}</ul>
   {% with f=loaded.frozen %}{% if f %}
   <div class="frozen" data-testid="scenario-frozen" style="margin:8px 0 0;padding:8px 10px;border-left:3px solid #4338ca;background:#eef2ff;font-size:13px">
     <b>Frozen: submitted {{ f.at|slice:":10" }}</b>: {{ f.note }}{% if f.link %} · <a href="{{ f.link }}" target="_blank" rel="noopener">where it went</a>{% endif %}.

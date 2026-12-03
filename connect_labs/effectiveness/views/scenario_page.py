@@ -97,6 +97,8 @@ def page_data(request, scenario: Scenario, loaded: dict | None = None, error: st
         "state": state,
         # The scenario as opened, in the CEA's own terms (``describe``); each answer from the API carries its own.
         "description": describe.describe(scenario),
+        # The settings rail: one section per area, the settings each holds (``describe.rail``, from ``AREA_OF``).
+        "rail": describe.rail(),
         # the shared area picker (static/labs/area_picker.js): Labs' countries, and where a country's regions are
         "area_picker": {
             "countries": place_set.scope_countries(),

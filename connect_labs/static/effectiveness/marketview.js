@@ -107,6 +107,17 @@
     return out;
   }
 
+  // What each headline tile rests on, named by the areas the settings and the summary use (describe.py, rail.js).
+  var TILE_AREAS = {
+    cost: 'Rests on Places (who is counted) and Cost (the price per person and how much of each place is reached).',
+    deaths:
+      'Rests on Baseline (how big the problem is), Counterfactual (what happens without the programme) and Effectiveness (how much the programme changes it), over the people Places and Cost reach.',
+    multiple:
+      'Rests on all four areas: Baseline, Counterfactual, Effectiveness and Cost; the bar is under Other assumptions.',
+    places:
+      'The places the scenario sizes (Places), and how many clear the bar.',
+  };
+
   function create(els, data, opts) {
     opts = opts || {};
     var showAll = false,
@@ -145,7 +156,7 @@
       put(
         els.tiles,
         [
-          h('div', { class: 'tile' }, [
+          h('div', { class: 'tile', title: TILE_AREAS.cost }, [
             h('div', {
               class: 'big',
               text: usd(o.cost) + (floor && !o.planned ? '+' : ''),
@@ -161,7 +172,7 @@
                   ')',
             }),
           ]),
-          h('div', { class: 'tile' }, [
+          h('div', { class: 'tile', title: TILE_AREAS.deaths }, [
             h('div', { class: 'big', text: num(o.deaths_averted) }),
             h('div', {
               class: 'cap',
@@ -176,7 +187,7 @@
               ['cost_per_death', usd, ' per death'],
             ]),
           ]),
-          h('div', { class: 'tile' }, [
+          h('div', { class: 'tile', title: TILE_AREAS.multiple }, [
             h('div', {
               class:
                 'big ' +
@@ -194,7 +205,7 @@
             }),
             bandLine(r, [['multiple', mult, '']]),
           ]),
-          h('div', { class: 'tile' }, [
+          h('div', { class: 'tile', title: TILE_AREAS.places }, [
             h('div', { class: 'big', text: String(r.selection.places) }),
             h('div', {
               class: 'cap',

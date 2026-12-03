@@ -1,8 +1,11 @@
-/* The scenario's controls: where, which programmes, how many people, the bar, three dials per programme, and every
+/* The scenario's controls: which programmes, where, how many people, the bar, three dials per programme, and every
  * assumption behind them.
  *
- * One panel, mounted by Market size and by the workspace, so the controls are the same and a change on one page is the
- * same change on the next. It changes the scenario (`EffScenario`) and draws nothing else. */
+ * Shared by Market size and the workspace, so the controls are the same and a change on one page is the same change on
+ * the next. `controls(scn, data)` gives one function per control; each draws a fresh control from the scenario's state
+ * and changes the scenario (`EffScenario`) and nothing else. The settings rail (rail.js) decides which CEA area each
+ * sits in. Every input, select and checkbox carries `data-control`: the link key it sets, so a line that describes a
+ * setting can find its control. */
 (function () {
   'use strict';
   var U = window.EffUI;
@@ -32,56 +35,55 @@
     return el;
   }
 
-  function mount(root, scn, data) {
+  // A number that may be left blank: blank calls `clear`.
+  function optional(value, on, clear, attrs) {
+    var el = number(value == null ? '' : value, on, attrs);
+    el.addEventListener('input', function () {
+      if (el.value.trim() === '') clear();
+    });
+    return el;
+  }
+
+  function controls(scn, data) {
     var s = scn.state;
-    var summary = h('p', { class: 'muted', css: { margin: '8px 0 0' } });
-    var places = h('div');
-    var grainBox = h('div', { class: 'seg' });
-    var chips = h('div', { class: 'models' });
-    var targetBox = h('div');
-    var riskBox = h('div');
-    var trustBox = h('div');
-    var costBox = h('div');
-    var dialsBox = h('div');
-    var inputsBox = h('div');
     var EVERYWHERE = window.EffScenario.EVERYWHERE;
 
-    // ---- where
-    function drawPlaces() {
-      var ind = h(
-        'select',
-        {},
-        data.indicators.map(function (i) {
-          return h('option', {
-            value: i.key,
-            text: i.label,
-            selected: i.key === s.indicator ? true : null,
+    // ---- programmes
+    function models() {
+      return h(
+        'div',
+        { class: 'models' },
+        Object.keys(data.models).map(function (k) {
+          var on = s.models.indexOf(k) >= 0;
+          var box = h('input', {
+            type: 'checkbox',
+            checked: on ? true : null,
+            'data-control': 'models',
+            value: k,
           });
+          box.addEventListener('change', function () {
+            scn.toggleModel(k, box.checked);
+            // The last programme cannot be switched off: put the box back.
+            box.checked = s.models.indexOf(k) >= 0;
+          });
+          return h('label', { class: 'mchip' + (on ? ' on' : '') }, [
+            box,
+            h('span', {}, [data.models[k].label]),
+          ]);
         }),
       );
-      ind.value = s.indicator;
-      ind.addEventListener('change', function () {
-        scn.setIndicator(ind.value);
-        thr.hidden = s.indicator === EVERYWHERE;
-        thrInput.value = s.threshold == null ? '' : String(s.threshold);
-      });
-      var thrInput = number(
-        s.threshold == null ? '' : s.threshold,
-        function (v) {
-          scn.set({ threshold: v });
-        },
-      );
-      var thr = field('Above', thrInput);
-      thr.hidden = s.indicator === EVERYWHERE;
-      put(places, [field('Where', ind), thr, wherePicker()]);
     }
 
-    // Which countries, and which regions within a country: the shared area picker (static/labs/area_picker.js) where
+    // ---- places
+    // Which countries, and which regions within a country: Labs' shared area picker (static/labs/area_picker.js) where
     // the page loads it and says what it may offer (`data.area_picker`), else the ISO codes typed in.
-    function wherePicker() {
+    function where() {
       var cfg = data.area_picker;
       if (cfg && window.AreaPicker) {
-        var box = h('div', { 'data-testid': 'scn-area-picker' });
+        var box = h('div', {
+          'data-testid': 'scn-area-picker',
+          'data-control': 'iso',
+        });
         window.AreaPicker.create({
           mode: 'list',
           el: box,
@@ -107,6 +109,7 @@
         type: 'text',
         value: s.iso,
         placeholder: 'NGA, NER, TCD',
+        'data-control': 'iso',
       });
       iso.addEventListener('input', function () {
         scn.set({ iso: iso.value });
@@ -114,205 +117,235 @@
       return field('Countries (ISO codes, blank for all Africa)', iso);
     }
 
-    // Countries are what the models hold figures for; territories (states and provinces) are where the best places show.
-    var GRAIN_LABEL = { country: 'Countries', territory: 'Territories' };
-    function drawGrain() {
-      put(
-        grainBox,
-        data.grains.map(function (g) {
-          var b = h('button', {
-            type: 'button',
-            class: 'btn' + (g === s.grain ? ' on' : ''),
-            text: GRAIN_LABEL[g],
+    // Choose places by burden: an indicator, and the level a place must reach on it.
+    function burden() {
+      var ind = h(
+        'select',
+        { 'data-control': 'indicator' },
+        data.indicators.map(function (i) {
+          return h('option', {
+            value: i.key,
+            text: i.label,
+            selected: i.key === s.indicator ? true : null,
           });
-          b.addEventListener('click', function () {
-            if (s.grain !== g) {
-              scn.setGrain(g);
-              drawGrain();
-            }
-          });
-          return b;
         }),
       );
-    }
-
-    // ---- programmes, how many people, and each one's dials
-    function drawChips() {
-      put(
-        chips,
-        Object.keys(data.models).map(function (k) {
-          var on = s.models.indexOf(k) >= 0;
-          var box = h('input', {
-            type: 'checkbox',
-            checked: on ? true : null,
-          });
-          box.addEventListener('change', function () {
-            scn.toggleModel(k, box.checked);
-            // The last programme cannot be switched off: put the box back.
-            box.checked = s.models.indexOf(k) >= 0;
-          });
-          return h('label', { class: 'mchip' + (on ? ' on' : '') }, [
-            box,
-            h('span', {}, [data.models[k].label]),
-          ]);
-        }),
-      );
-    }
-
-    function drawTarget() {
-      var noun = data.models[s.models[0]].noun;
-      var input = number(
-        s.target == null ? '' : s.target,
+      ind.value = s.indicator;
+      var thrInput = number(
+        s.threshold == null ? '' : s.threshold,
         function (v) {
-          scn.setTarget(v);
+          scn.set({ threshold: v });
         },
-        { min: '0', placeholder: 'everyone it can reach' },
+        { 'data-control': 'threshold' },
       );
-      input.addEventListener('input', function () {
-        if (input.value.trim() === '') scn.setTarget(null);
+      var thr = field('At least', thrInput);
+      thr.hidden = s.indicator === EVERYWHERE;
+      ind.addEventListener('change', function () {
+        scn.setIndicator(ind.value);
+        thr.hidden = s.indicator === EVERYWHERE;
+        thrInput.value = s.threshold == null ? '' : String(s.threshold);
       });
-      // A dollar target (effectiveness.budget): the same plan, filled until the spend reaches it.
-      var spend = number(
-        s.budget == null ? '' : s.budget,
-        function (v) {
-          scn.setLimit('budget', v);
-        },
-        { min: '0', placeholder: 'no budget' },
-      );
-      spend.addEventListener('input', function () {
-        if (spend.value.trim() === '') scn.setLimit('budget', null);
-      });
-      var small = number(
-        s.min_place == null ? '' : s.min_place,
-        function (v) {
-          scn.setLimit('min_place', v);
-        },
-        { min: '0', placeholder: 'no minimum' },
-      );
-      small.addEventListener('input', function () {
-        if (small.value.trim() === '') scn.setLimit('min_place', null);
-      });
-      var most = number(
-        s.max_countries == null ? '' : s.max_countries,
-        function (v) {
-          scn.setLimit('max_countries', Math.floor(v));
-        },
-        { min: '1', step: '1', placeholder: 'no limit' },
-      );
-      most.addEventListener('input', function () {
-        if (most.value.trim() === '') scn.setLimit('max_countries', null);
-      });
-      // One control per ceiling the page was given (`data.caps`, from scenario.CAPS).
-      var caps = (data.caps || []).map(function (c) {
-        var box = number(
-          s[c.key] == null ? '' : s[c.key],
-          function (v) {
-            scn.setLimit(c.key, v);
-          },
-          { min: '0', placeholder: 'no ceiling' },
-        );
-        box.addEventListener('input', function () {
-          if (box.value.trim() === '') scn.setLimit(c.key, null);
-        });
-        return field(
-          c.label + ' (' + c.unit + ')',
-          box,
-          c.hint + ' A multiple is never changed by it.',
-        );
-      });
-      put(targetBox, [
+      return h('div', {}, [
         field(
-          'People to reach' +
-            (s.models.length > 1 ? ' (each programme, in its own unit)' : ''),
-          input,
-          noun +
-            '. Leave blank for everyone it can reach; give a number and the best places are filled first.',
+          'Choose places by burden',
+          ind,
+          'Everywhere keeps every place; an indicator keeps the places at or above a level.',
         ),
-        field(
-          'Dollars a year to spend' +
-            (s.models.length > 1 ? ' (each programme)' : ''),
-          spend,
-          'A budget, e.g. 100000000 for $100M. The best places are filled first, in the same order and limits as the people plan, until the spend reaches it; with a people target too, whichever comes first.',
-        ),
-        h(
-          'details',
-          {
-            class: 'mi',
-            open:
-              s.min_place != null ||
-              s.max_countries != null ||
-              (data.caps || []).some(function (c) {
-                return s[c.key] != null;
-              })
-                ? true
-                : null,
-          },
-          [
-            h('summary', { text: 'Plan limits' }),
-            field(
-              'Smallest place worth working in (people it can give)',
-              small,
-              'A place that can give fewer is left out of the plan.',
-            ),
-          ]
-            .concat(caps)
-            .concat([
-              field(
-                'Most countries',
-                most,
-                'Keeps to the countries the best plan leans on most; the plan says how many it takes to reach the target at all.',
-              ),
-            ]),
-        ),
+        thr,
       ]);
     }
 
+    // Countries are what the models hold figures for; territories (states and provinces) are where the best places show.
+    var GRAIN_LABEL = { country: 'Countries', territory: 'Territories' };
+    function grain() {
+      var box = h('div', { class: 'seg' });
+      function draw() {
+        put(
+          box,
+          data.grains.map(function (g) {
+            var b = h('button', {
+              type: 'button',
+              class: 'btn' + (g === s.grain ? ' on' : ''),
+              text: GRAIN_LABEL[g],
+              'data-control': 'grain',
+              'aria-pressed': g === s.grain ? 'true' : 'false',
+            });
+            b.addEventListener('click', function () {
+              if (s.grain !== g) {
+                scn.setGrain(g);
+                draw();
+              }
+            });
+            return b;
+          }),
+        );
+      }
+      draw();
+      return h('div', { class: 'f' }, [h('span', { text: 'Grain' }), box]);
+    }
+
+    // ---- the plan
+    function target() {
+      var noun = data.models[s.models[0]].noun;
+      return field(
+        'People to reach' +
+          (s.models.length > 1 ? ' (each programme, in its own unit)' : ''),
+        optional(
+          s.target,
+          function (v) {
+            scn.setTarget(v);
+          },
+          function () {
+            scn.setTarget(null);
+          },
+          {
+            min: '0',
+            placeholder: 'everyone it can reach',
+            'data-control': 'target',
+          },
+        ),
+        noun +
+          '. Leave blank for everyone it can reach; give a number and the best places are filled first.',
+      );
+    }
+
+    // A dollar target (effectiveness.budget): the same plan, filled until the spend reaches it.
+    function budget() {
+      return field(
+        'Dollars a year to spend' +
+          (s.models.length > 1 ? ' (each programme)' : ''),
+        optional(
+          s.budget,
+          function (v) {
+            scn.setLimit('budget', v);
+          },
+          function () {
+            scn.setLimit('budget', null);
+          },
+          { min: '0', placeholder: 'no budget', 'data-control': 'budget' },
+        ),
+        'A budget, e.g. 100000000 for $100M. The best places are filled first, in the same order and limits as the people plan, until the spend reaches it; with a people target too, whichever comes first.',
+      );
+    }
+
+    function limit(key, label, hint, attrs) {
+      return field(
+        label,
+        optional(
+          s[key],
+          function (v) {
+            scn.setLimit(key, key === 'max_countries' ? Math.floor(v) : v);
+          },
+          function () {
+            scn.setLimit(key, null);
+          },
+          Object.assign({ min: '0', 'data-control': key }, attrs),
+        ),
+        hint,
+      );
+    }
+
+    function minPlace() {
+      return limit(
+        'min_place',
+        'Smallest place worth working in (people it can give)',
+        'A place that can give fewer is left out of the plan.',
+        { placeholder: 'no minimum' },
+      );
+    }
+
+    function maxCountries() {
+      return limit(
+        'max_countries',
+        'Most countries',
+        'Keeps to the countries the best plan leans on most; the plan says how many it takes to reach the target at all.',
+        { min: '1', step: '1', placeholder: 'no limit' },
+      );
+    }
+
+    // One control per ceiling the page was given (`data.caps`, from scenario.CAPS).
+    function caps() {
+      var list = data.caps || [];
+      if (!list.length) return null;
+      return h(
+        'div',
+        {},
+        list.map(function (c) {
+          return limit(
+            c.key,
+            c.label + ' (' + c.unit + ')',
+            c.hint + ' A multiple is never changed by it.',
+            { placeholder: 'no ceiling' },
+          );
+        }),
+      );
+    }
+
+    // ---- baseline
     // Only a programme whose baseline risk can be scaled to the place has this switch (Kangaroo Care).
-    function drawRisk() {
+    function risk() {
       var scaled = s.models.filter(function (m) {
         return data.place_risk[m];
       });
-      if (!scaled.length) return put(riskBox, []);
+      if (!scaled.length) return null;
       var r = data.place_risk[scaled[0]];
       var box = h('input', {
         type: 'checkbox',
         checked: s.place_risk ? true : null,
+        'data-control': 'place_risk',
       });
       box.addEventListener('change', function () {
         scn.setPlaceRisk(box.checked);
       });
-      put(riskBox, [
+      var input = data.models[scaled[0]].inputs.filter(function (i) {
+        return i.key === r.input;
+      })[0];
+      return h('div', { class: 'stance' + (s.place_risk ? '' : ' changed') }, [
         h('label', { class: 'f chk' }, [
           box,
-          " Scale baseline risk to each place's " + r.label,
+          ' Scale ' +
+            data.models[scaled[0]].label +
+            "'s baseline risk to each place's " +
+            r.label,
         ]),
         h('small', {
           class: 'hint',
           text:
-            'The model itself uses one figure for every place (' +
-            String(
-              Math.round(
-                data.models[scaled[0]].inputs.filter(function (i) {
-                  return i.key === r.input;
-                })[0].value * 100,
-              ),
-            ) +
-            '%). Cost-effectiveness is proportional to it, so by default it is scaled to local ' +
+            'The model itself uses one figure for every place' +
+            (input ? ' (' + String(Math.round(input.value * 100)) + '%)' : '') +
+            '. Cost-effectiveness is proportional to it, so by default it is scaled to local ' +
             r.label +
             ", from the model's own country scenarios. Switch off for the model's flat figures.",
         }),
       ]);
     }
 
-    function drawCost() {
+    function trust() {
+      return field(
+        "Trust each place's own figures (%)",
+        number(
+          s.trust,
+          function (v) {
+            scn.setTrust(v);
+          },
+          { min: '0', max: '100', step: '5', 'data-control': 'trust' },
+        ),
+        "100 uses them fully. Lower pulls a territory toward its country's figure and a country toward the model's, " +
+          'to see whether a plan survives noisy survey data. A plan also says how it holds up at 50.',
+      );
+    }
+
+    // ---- cost
+    function costBasis() {
       var box = h('input', {
         type: 'checkbox',
         checked: s.cost_basis === 'observed' ? true : null,
+        'data-control': 'cost_basis',
       });
       box.addEventListener('change', function () {
         scn.setCostBasis(box.checked ? 'observed' : 'model');
       });
-      put(costBox, [
+      return h('div', {}, [
         h('label', { class: 'f chk' }, [
           box,
           ' Price from delivered programmes where there are some',
@@ -324,62 +357,62 @@
       ]);
     }
 
-    function drawTrust() {
-      var input = number(
-        s.trust,
-        function (v) {
-          scn.setTrust(v);
-        },
-        { min: '0', max: '100', step: '5' },
-      );
-      put(trustBox, [
-        field(
-          "Trust each place's own figures (%)",
-          input,
-          "100 uses them fully. Lower pulls a territory toward its country's figure and a country toward the model's, " +
-            'to see whether a plan survives noisy survey data. A plan also says how it holds up at 50.',
+    // ---- other
+    function bar() {
+      return field(
+        "GiveWell's bar (x)",
+        number(
+          s.bar,
+          function (v) {
+            scn.set({ bar: v }, 'bar');
+          },
+          { 'data-control': 'bar' },
         ),
-      ]);
+        'The multiple of GiveWell’s benchmark a place must reach to count as clearing it.',
+      );
     }
 
-    function drawDials() {
-      put(
-        dialsBox,
+    // ---- the dials: one knob, a row per programme in play
+    function dial(knob) {
+      var d = data.dials.filter(function (x) {
+        return x.key === knob;
+      })[0];
+      if (!d) return null;
+      return h(
+        'div',
+        { class: 'dials' },
         s.models.map(function (m) {
-          return h(
-            'div',
-            { class: 'dials' },
-            [h('div', { class: 'gt', text: data.models[m].label })].concat(
-              data.dials.map(function (d) {
-                var start = scn.dialDefault(m, d.key);
-                var row = h('div', { class: 'ir' });
-                var input = number(s.dials[m][d.key], function (v) {
-                  scn.setDial(m, d.key, v);
-                  row.classList.toggle('changed', v !== start);
-                });
-                row.classList.toggle('changed', s.dials[m][d.key] !== start);
-                put(row, [
-                  h('div', { title: d.hint }, [
-                    d.label,
-                    h('small', {
-                      text:
-                        d.unit +
-                        (start !== d.default
-                          ? ' · this programme starts at ' + start
-                          : ''),
-                    }),
-                  ]),
-                  input,
-                ]);
-                return row;
-              }),
-            ),
+          var start = scn.dialDefault(m, d.key);
+          var row = h('div', { class: 'ir' });
+          var input = number(
+            s.dials[m][d.key],
+            function (v) {
+              scn.setDial(m, d.key, v);
+              row.classList.toggle('changed', v !== start);
+            },
+            { 'data-control': m + '_' + d.key, 'aria-label': d.label },
           );
+          row.classList.toggle('changed', s.dials[m][d.key] !== start);
+          put(row, [
+            h('div', { title: d.hint }, [
+              d.label +
+                (s.models.length > 1 ? ' · ' + data.models[m].label : ''),
+              h('small', {
+                text:
+                  d.unit +
+                  (start !== d.default
+                    ? ' · this programme starts at ' + start
+                    : ''),
+              }),
+            ]),
+            input,
+          ]);
+          return row;
         }),
       );
     }
 
-    // ---- every assumption behind the dials, by the four questions that decide an answer
+    // ---- every assumption of one area, per programme: the model's value, and this scenario's
     function inputRow(model, i) {
       var over = s.overrides[model] || {};
       var row = h('div', {
@@ -388,102 +421,71 @@
       var cur = over.hasOwnProperty(i.key) ? over[i.key] : i.value;
       put(row, [
         h('div', {}, [i.label, h('small', { text: 'model: ' + i.value })]),
-        number(cur, function (v) {
-          scn.setInput(model, i.key, v, i.value);
-          row.classList.toggle(
-            'changed',
-            (s.overrides[model] || {}).hasOwnProperty(i.key),
-          );
-        }),
+        number(
+          cur,
+          function (v) {
+            scn.setInput(model, i.key, v, i.value);
+            row.classList.toggle(
+              'changed',
+              (s.overrides[model] || {}).hasOwnProperty(i.key),
+            );
+          },
+          { 'data-control': 'i.' + model + '.' + i.key, 'aria-label': i.label },
+        ),
       ]);
       return row;
     }
 
-    function drawInputs() {
-      put(
-        inputsBox,
-        s.models.map(function (k) {
-          var m = data.models[k],
-            kids = [h('summary', { text: m.label + ': all assumptions' })];
-          data.blocks.forEach(function (b) {
-            var rows = m.inputs.filter(function (i) {
-              return i.group === b.key;
-            });
-            if (!rows.length) return;
-            kids.push(h('div', { class: 'gt', text: b.title }));
-            rows.forEach(function (i) {
-              kids.push(inputRow(k, i));
-            });
-          });
-          return h('details', { class: 'mi' }, kids);
-        }),
+    function inputs(group, title) {
+      var kids = [];
+      var changed = 0;
+      s.models.forEach(function (k) {
+        var m = data.models[k];
+        var rows = m.inputs.filter(function (i) {
+          return i.group === group;
+        });
+        if (!rows.length) return;
+        if (s.models.length > 1)
+          kids.push(h('div', { class: 'gt', text: m.label }));
+        rows.forEach(function (i) {
+          if ((s.overrides[k] || {}).hasOwnProperty(i.key)) changed++;
+          kids.push(inputRow(k, i));
+        });
+      });
+      if (!kids.length) return null;
+      return h(
+        'details',
+        { class: 'mi', open: changed ? true : null, 'data-inputs': group },
+        [
+          h('summary', {
+            text:
+              'Every ' +
+              String(title || group).toLowerCase() +
+              ' input' +
+              (changed ? ' (' + changed + ' changed)' : ''),
+          }),
+        ].concat(kids),
       );
     }
 
-    function drawSummary() {
-      var c = scn.changes(),
-        n = c.dials + c.assumptions;
-      var kids = [
-        n
-          ? n +
-            (n === 1 ? ' change' : ' changes') +
-            ' from the models as published'
-          : 'The models as published',
-      ];
-      if (n) {
-        var undo = h('button', {
-          type: 'button',
-          class: 'btn',
-          text: 'Reset',
-          css: { marginLeft: '8px' },
-        });
-        undo.addEventListener('click', function () {
-          scn.reset();
-        });
-        kids.push(undo);
-      }
-      put(summary, kids);
-    }
-
-    var barInput = number(s.bar, function (v) {
-      scn.set({ bar: v }, 'bar');
-    });
-    function drawAll() {
-      drawPlaces();
-      drawGrain();
-      drawChips();
-      drawTarget();
-      drawRisk();
-      drawTrust();
-      drawCost();
-      drawDials();
-      drawInputs();
-      drawSummary();
-      barInput.value = String(s.bar);
-    }
-
-    put(root, [
-      h('h2', { text: 'Places' }),
-      places,
-      grainBox,
-      h('h2', { text: 'Programmes', css: { marginTop: '16px' } }),
-      chips,
-      targetBox,
-      riskBox,
-      trustBox,
-      costBox,
-      h('h2', { text: 'Dials', css: { marginTop: '16px' } }),
-      dialsBox,
-      field("GiveWell's bar (x)", barInput),
-      summary,
-      inputsBox,
-    ]);
-    drawAll();
-    scn.onChange(function (_, kind) {
-      drawSummary();
-      if (kind === 'models' || kind === 'reset') drawAll();
-    });
+    return {
+      models: models,
+      where: where,
+      burden: burden,
+      grain: grain,
+      target: target,
+      budget: budget,
+      min_place: minPlace,
+      max_countries: maxCountries,
+      caps: caps,
+      risk: risk,
+      trust: trust,
+      cost_basis: costBasis,
+      bar: bar,
+      dial: dial,
+      inputs: inputs,
+    };
   }
 
-  window.EffDials = { mount: mount };
+  window.EffDials = { controls: controls, field: field };
 })();

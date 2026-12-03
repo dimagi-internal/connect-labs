@@ -18,7 +18,7 @@
 
   var scn = window.EffScenario.create(D);
   window.EffScenarios.mount($('scenarios'), scn, D);
-  window.EffDials.mount($('controls'), scn, D);
+  var rail = window.EffRail.mount($('controls'), scn, D);
 
   // The grain is in the address bar always: a link with none means the page's own start (territories here), so a country
   // grain has to say so.
@@ -414,7 +414,6 @@
     $('notice').hidden = false;
     $('notice').textContent = D.error + ' Showing the models as published.';
   }
-  var stances = window.EffStances.mount($('stances'), scn);
   scn.onChange(function (_, kind) {
     if (kind === 'grain') {
       selected = null;
@@ -426,6 +425,8 @@
   window.EffPage = {
     scn: scn,
     data: D,
+    // Open one area of the settings (programmes, places, baseline, counterfactual, effectiveness, cost, other, plan).
+    openSettings: rail.focus,
     setLens: setLens,
     lens: function () {
       return lens;
@@ -459,11 +460,11 @@
       places = MV.byPlace(r);
       if (selected && !places[selected]) selected = null;
       view.draw(r);
-      if (window.EffProvenance) {
-        window.EffProvenance.drawFacts($('scn-facts'), r, D);
-        window.EffProvenance.drawPanel($('provenance'), r, D);
-      }
-      stances.draw(r.stances);
+      rail.draw(r);
+      window.EffProvenance.drawSummary($('scn-summary'), r, D, {
+        places: scn.places(),
+        onPick: rail.focus,
+      });
       drawLensButtons();
       paint();
       drawDetail();
