@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# Daily re-vendor of the CEA models into Labs, run by ACE (a canopy schedule on ACE's runner, with ACE's own GitHub
+# access: connect-cea-models is private and this repository holds no secret that can read it). It replaces the
+# retired .github/workflows/cea-models-revendor.yml and does the same steps (docs/EFFECTIVENESS.md § Automatic re-vendor):
+#
+#   1. fetch dimagi-internal/connect-cea-models main into $CEA_MODELS_DIR (cloned on first run);
+#   2. run `manage.py effectiveness_vendor --from` it in this checkout;
+#   3. when a spec, an evidence card or the workforce file changed, commit the refresh to ONE branch
+#      (ace/cea-models-sync), force-push it, open or update its PR and arm squash auto-merge. CI runs the
+#      effectiveness tests, including the one that proves Labs reproduces every spec's own results.
+#
+# Its LAST line is the result, one of:
+#   SYNC: up to date @ <sha>
+#   SYNC: PR <url> @ <sha>
+#   SYNC: FAILED <what failed>
+#
+# Run it from a clean checkout of connect-labs main (the caller does `git fetch && git reset --hard origin/main`).
+#
+# Python environment: $CEA_ENV_PY (default ~/work/cea-env/venv/bin/python). effectiveness_vendor needs Django's
+# imports, not a database or Redis. To rebuild it:
+#   python3 -m venv ~/work/cea-env/venv && ~/work/cea-env/venv/bin/pip install -r requirements-dev.txt
+# (run from the connect-labs checkout).
+#
+# The body is one function called on the last line, so bash has read all of it before the script checks out a branch.
+
+set -uo pipefail
+
+main() {
+  local here repo models py branch data sha short url existing body
+  here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  repo="$(cd "$here/.." && pwd)"
+  models="${CEA_MODELS_DIR:-$(dirname "$repo")/connect-cea-models}"
+  py="${CEA_ENV_PY:-$HOME/work/cea-env/venv/bin/python}"
+  branch="ace/cea-models-sync"
+  data="connect_labs/effectiveness/data"
+
+  fail() { echo "SYNC: FAILED $*"; exit 1; }
+
+  [ -x "$py" ] || fail "no Python environment at ${py%/bin/python} (rebuild: python3 -m venv ${py%/bin/python} && ${py%/python}/pip install -r $repo/requirements-dev.txt)"
+  command -v gh >/dev/null || fail "gh is not installed"
+
+  if [ ! -d "$models/.git" ]; then
+    gh repo clone dimagi-internal/connect-cea-models "$models" -- -q || fail "could not clone dimagi-internal/connect-cea-models into $models"
+  fi
+  git -C "$models" fetch -q origin main && git -C "$models" reset -q --hard origin/main \
+    || fail "could not fetch connect-cea-models main into $models"
+  sha="$(git -C "$models" rev-parse HEAD)"
+  short="${sha:0:7}"
+
+  cd "$repo" || fail "no checkout at $repo"
+  [ -z "$(git status --porcelain -- "$data")" ] || fail "$repo has uncommitted changes under $data; reset it to origin/main first"
+
+  local log
+  log="$(mktemp)"
+  if ! DJANGO_SETTINGS_MODULE=config.settings.test \
+      DATABASE_URL="${DATABASE_URL:-postgres://unused:unused@localhost:1/unused}" \
+      CELERY_BROKER_URL="${CELERY_BROKER_URL:-redis://localhost:1/0}" \
+      REDIS_URL="${REDIS_URL:-redis://localhost:1/0}" \
+      ANTHROPIC_API_KEY="${ANTHROPIC_API_KEY:-unused}" \
+      "$py" manage.py effectiveness_vendor --from "$models" >"$log" 2>&1; then
+    tail -5 "$log"
+    fail "manage.py effectiveness_vendor --from $models exited non-zero (last lines above)"
+  fi
+  tail -2 "$log"
+
+  # SOURCE.json moves with every upstream commit and cea_models.json with every derived figure; only a change to a
+  # spec, a card or the workforce file is worth a PR (a moved figure always comes from a moved spec).
+  if git diff --quiet -- "$data"/chc.json "$data"/kc.json "$data"/mbw.json "$data"/evidence "$data"/workforce.json \
+     && [ -z "$(git ls-files --others --exclude-standard -- "$data"/evidence)" ]; then
+    git checkout -q -- "$data"
+    echo "SYNC: up to date @ $sha"
+    return 0
+  fi
+
+  git checkout -q -B "$branch" || fail "could not create branch $branch"
+  git add -- "$data"
+  git -c user.name="ACE" -c user.email="ace@dimagi-ai.com" commit -q -m "Re-vendor the CEA models at connect-cea-models ${short}" \
+    || fail "could not commit the refresh"
+  git push -q -f origin "$branch" >/dev/null 2>&1 || fail "could not push $branch"
+
+  body="$(mktemp)"
+  {
+    echo "Labs' copy of the CEA models, refreshed from [dimagi-internal/connect-cea-models@${short}](https://github.com/dimagi-internal/connect-cea-models/commit/${sha}) by ACE's daily re-vendor (\`scripts/cea_models_sync.sh\`)."
+    echo
+    echo "CI runs the effectiveness tests, including the one that proves Labs reproduces every spec's own results; auto-merge is armed, so it merges only when they pass."
+    echo
+    echo "Merging this makes it the **live** model version: every Labs page and cea_ tool reads it. To see what it moves first, vendor the same ref as a draft (\`manage.py effectiveness_vendor --draft <name> --from <checkout> --ref ${short}\`) and open \`/labs/cea/versions/?draft=<name>\`."
+    echo
+    echo "Files changed:"
+    echo
+    git diff --stat HEAD~1 -- "$data" | sed 's/^/    /'
+  } >"$body"
+
+  existing="$(gh pr list --head "$branch" --state open --json number --jq '.[0].number')"
+  if [ -n "$existing" ]; then
+    gh pr edit "$existing" --title "Re-vendor the CEA models at connect-cea-models ${short}" --body-file "$body" >/dev/null \
+      || fail "could not update PR #$existing"
+    url="$(gh pr view "$existing" --json url --jq .url)"
+  else
+    url="$(gh pr create --base main --head "$branch" \
+      --title "Re-vendor the CEA models at connect-cea-models ${short}" --body-file "$body")" \
+      || fail "could not open the PR for $branch"
+  fi
+  gh pr merge "$url" --squash --auto >/dev/null || fail "could not arm auto-merge on $url"
+
+  git checkout -q --detach origin/main 2>/dev/null || true
+  echo "SYNC: PR $url @ $sha"
+}
+
+main "$@"
