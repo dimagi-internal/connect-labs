@@ -3,29 +3,28 @@
 {% block title %}Scenario groups · Connect Labs{% endblock %}
 {% block css %}{{ block.super }}<link rel="stylesheet" href="{% static 'effectiveness/market.css' %}">
 <style>
-  .mk .gcard { padding: 18px 20px; }
-  .mk .ghead { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
-  .mk .ghead h2 { font-size: 18px; margin: 0; }
-  .mk .ghead h2 a { color: var(--ink); }
-  .mk .ghead h2 a:hover { color: var(--acc); }
-  .mk .gq { color: var(--ink); margin: 4px 0 0; max-width: 62em; }
-  .mk .gmeta { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0 14px; font-size: 12px; color: var(--muted); }
-  .mk .gmeta b { color: var(--ink); font-weight: 600; }
-  .mk .grows { border-top: 1px solid var(--rule); }
-  .mk .grow { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto auto; gap: 4px 14px; align-items: center; padding: 10px 4px; border-bottom: 1px solid var(--rule); }
-  .mk .grow:hover { background: #f9fafb; }
-  .mk .grow .num { width: 22px; height: 22px; border-radius: 999px; background: #eef2ff; color: #3730a3; font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
-  .mk .grow .sname { font-weight: 600; color: var(--ink); }
-  .mk .grow .why { margin: 0; font-size: 12px; color: var(--muted); }
-  .mk .grow .res { text-align: right; font-size: 13px; white-space: nowrap; }
-  .mk .grow .res b { display: block; font-size: 14px; }
-  .mk .grow .res span { font-size: 11px; color: var(--muted); }
+  .mk .glist { overflow-x: auto; }
+  .mk table.gl { border-collapse: collapse; width: 100%; font-size: 13px; }
+  .mk table.gl th, .mk table.gl td { padding: 10px 10px; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; }
+  .mk table.gl thead th { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; white-space: nowrap; background: #f9fafb; }
+  .mk table.gl tbody tr:hover > td { background: #f9fafb; }
+  .mk table.gl .gname { font-weight: 600; font-size: 14px; color: var(--ink); }
+  .mk table.gl .gname:hover { color: var(--acc); }
+  .mk table.gl .gq { display: block; margin: 3px 0 0; max-width: 46em; color: var(--ink); font-size: 13px; }
+  .mk table.gl .n { text-align: right; white-space: nowrap; }
+  .mk table.gl .count { border-bottom: 1px dotted var(--muted); cursor: help; }
+  .mk table.gl .sub2 { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .mk table.gl .who { font-size: 12px; color: var(--muted); white-space: nowrap; }
   .mk .gfoot { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
-  /* Phones: a scenario's figures and its button go under its name, not beside it. */
-  @media (max-width: 600px) {
-    .mk .gcard { padding: 14px 12px; }
-    .mk .grow { grid-template-columns: 28px minmax(0, 1fr); gap: 4px 10px; }
-    .mk .grow .res, .mk .grow .btn { grid-column: 2; justify-self: start; text-align: left; white-space: normal; }
+  /* Phones: each group is a block of labelled lines, its name first. */
+  @media (max-width: 700px) {
+    .mk table.gl thead { display: none; }
+    .mk table.gl, .mk table.gl tbody, .mk table.gl tr { display: block; }
+    .mk table.gl tr { padding: 10px 2px; border-bottom: 1px solid var(--rule); }
+    .mk table.gl td { display: flex; gap: 8px; border: 0; padding: 3px 0; text-align: left; white-space: normal; }
+    .mk table.gl td.nm { display: block; }
+    .mk table.gl td[data-label]::before { content: attr(data-label); flex: 0 0 7.5em; color: var(--muted); font-size: 12px; }
+    .mk table.gl .who { white-space: normal; }
   }
 </style>
 {% endblock %}
@@ -33,37 +32,28 @@
 {% include "effectiveness/tabs.html" with active="groups" %}
 <div class="mk">
   <h1>Scenario groups</h1>
-  <p class="lede">A group is one question and the scenarios tried against it. Compare them side by side, or open any one in the Workspace to change it. The most recently changed group is first.</p>
-  {% for g in groups %}
-  <section class="card gcard" data-testid="group-card">
-    <div class="ghead">
-      <div>
-        <h2><a href="{{ g.path }}">{{ g.name }}</a></h2>
-        {% if g.question %}<p class="gq">{{ g.question }}</p>{% endif %}
-      </div>
-      <a class="btn primary" href="{{ g.path }}">Compare the {{ g.rows|length }} scenario{{ g.rows|length|pluralize }} &rarr;</a>
-    </div>
-    <div class="gmeta" data-testid="group-meta">
-      <span><b>{{ g.rows|length }}</b> scenario{{ g.rows|length|pluralize }}</span>
-      {% if g.programmes %}<span>Programme{{ g.programmes|length|pluralize }}: <b>{{ g.programmes|join:", " }}</b></span>{% endif %}
-      {% if g.span %}<span>{{ g.span }}</span>{% endif %}
-      <span>Made by {{ g.owner }}{% if g.mine %} (you){% endif %}{% if g.shared %} · shared{% endif %}</span>
-      <span>created {{ g.created|date:"j M Y, H:i" }} · last changed {{ g.updated|date:"j M Y, H:i" }}</span>
-    </div>
-    <div class="grows">
-      {% for r in g.rows %}
-      <div class="grow">
-        <span class="num">{{ r.number }}</span>
-        <div><a class="sname" href="{{ r.open_path }}">{{ r.name }}</a>{% if r.programmes %}<p class="why"><b>{{ r.programmes }}</b></p>{% endif %}{% if r.why %}<p class="why">{{ r.why }}</p>{% endif %}</div>
-        <div class="res">{% if r.deaths %}<b>{{ r.deaths }}</b><span>deaths averted a year · {{ r.multiple }}</span>{% endif %}</div>
-        <a class="btn small" href="{{ r.open_path }}">Open in Workspace</a>
-      </div>
-      {% endfor %}
-    </div>
-    <p class="gfoot">Each figure is the scenario's saved one, or today's where it has already been worked out. Opening a scenario works it out from today's models and data.</p>
-  </section>
-  {% empty %}
+  <p class="lede">A group is one question and the scenarios tried against it. Open one to compare its scenarios side by side, or open any scenario in the Workspace to change it. The most recently changed group is first.</p>
+  {% if groups %}
+  <div class="card glist">
+  <table class="gl" data-testid="groups-table">
+    <thead><tr><th>Group</th><th>Programmes</th><th class="n">Scenarios</th><th>Range across its scenarios</th><th>Made by</th><th></th></tr></thead>
+    <tbody>
+    {% for g in groups %}
+    <tr data-testid="group-row">
+      <td class="nm"><a class="gname" href="{{ g.path }}">{{ g.name }}</a>{% if g.question %}<span class="gq">{{ g.question }}</span>{% endif %}</td>
+      <td data-label="Programmes">{{ g.programmes|join:", "|default:"–" }}</td>
+      <td class="n" data-label="Scenarios"><span class="count" title="{% for r in g.rows %}{{ r.number }}. {{ r.name }}{% if r.deaths %} ({{ r.deaths }} deaths averted a year · {{ r.multiple }}){% endif %}{% if not forloop.last %}&#10;{% endif %}{% endfor %}">{{ g.rows|length }}</span></td>
+      <td data-label="Range">{{ g.span|default:"–" }}</td>
+      <td data-label="Made by"><span class="who">{{ g.owner }}{% if g.mine %} (you){% endif %}{% if g.shared %} · shared{% endif %}<span class="sub2">created {{ g.created|date:"j M Y" }} · last changed {{ g.updated|date:"j M Y, H:i" }}</span></span></td>
+      <td><a class="btn small primary" style="white-space:nowrap" href="{{ g.path }}">Open &rarr;</a></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="gfoot">Each figure is the scenario's saved one, or today's where it has already been worked out. Hover over a count for the scenarios in the group.</p>
+  </div>
+  {% else %}
   <div class="card"><p class="muted" style="margin:0">No groups yet. Save a scenario into a group from the Workspace or with the agent tools.</p></div>
-  {% endfor %}
+  {% endif %}
 </div>
 {% endblock %}

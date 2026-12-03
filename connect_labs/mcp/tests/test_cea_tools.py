@@ -501,6 +501,12 @@ class TestScenarioGroupTools:
         assert got["reference"] == a["id"] and "scenario" not in got["scenarios"][0]
         assert got["scenarios"][0]["differs"] == ["Limits: remote at most 40 (the reference has none)"]
         assert cea.cea_scenario_groups(ann, id=g["id"], compare=False)["summary"] == "So far."
+        # only the scenarios asked for, measured from the first of them when the reference is not among them
+        c = cea.cea_scenario_save(ann, name="three", models=["kc"], target=1_000_000, max_conflict=10)
+        cea.cea_scenario_group_save(ann, name="A million", overwrite=True, scenario_ids=[b["id"], a["id"], c["id"]])
+        some = cea.cea_scenario_groups(ann, id=g["id"], scenario_ids=[c["id"], a["id"]], reference=b["id"])
+        assert [s["id"] for s in some["scenarios"]] == [a["id"], c["id"]] and some["reference"] == a["id"]
+        assert some["selected"] == [a["id"], c["id"]]
 
     def test_delete_a_scenario_or_a_group_and_only_your_own(self, ann, django_user_model):
         bob = django_user_model.objects.create_user(username="bob2", password="x")
@@ -589,6 +595,11 @@ class TestByCountryTools:
         assert niger["deaths"] == max(deaths) and not got["additive"]
         assert niger["path"].endswith(f"?group={g['id']}")
         assert got["csv_path"] == f"/labs/cea/groups/{g['id']}/by-country.csv"
+        one = cea.cea_scenario_groups(ann, id=g["id"], by_country=True, scenario_ids=[b["id"]])
+        assert (
+            len(one["columns"]) == 1 and one["columns"][0]["scenario_id"] == b["id"] and one["selected"] == [b["id"]]
+        )
+        assert one["csv_path"] == f"/labs/cea/groups/{g['id']}/by-country.csv?sel={b['id']}"
 
     def test_country_inputs_list_every_input_and_what_the_scenario_changed(self, ann, fake_people):
         s = cea.cea_scenario_save(
