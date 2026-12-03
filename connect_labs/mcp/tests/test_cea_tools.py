@@ -145,6 +145,17 @@ class TestOpportunities:
         assert [r["id"] for r in cea.cea_opportunities(None, country="NG")["rows"]] == [1, 2]
         assert [r["id"] for r in cea.cea_opportunities(None, model="mbw")["rows"]] == [3]
 
+    def test_each_row_carries_the_pages_footnote_markers_and_its_country_link(self, ranking, monkeypatch):
+        from connect_labs.effectiveness import register, sources
+
+        monkeypatch.setattr(register, "fallbacks", lambda model, iso3, today=None: [])
+        monkeypatch.setattr(sources, "spread", lambda model, iso3: [])
+        got = cea.cea_opportunities(None, program_id=7, stances={"confidence": "0.8"})
+        assert [n["key"] for n in got["notes"]] == ["stances"]
+        assert [r["notes"] for r in got["rows"]] == [[1], [1]]
+        assert got["rows"][0]["country_path"].startswith("/labs/cea/countries/NGA/?models=chc&iso=NGA")
+        assert "notes" not in ranking[0]  # the ranking's own rows are not touched
+
     def test_unmodelled_rows_are_left_out_unless_asked_for_by_id(self, ranking):
         assert 4 not in [r["id"] for r in cea.cea_opportunities(None)["rows"]]
         assert [r["id"] for r in cea.cea_opportunities(None, opportunity_ids=[4])["rows"]] == [4]

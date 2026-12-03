@@ -43,6 +43,12 @@
   .cea .tbl-scroll { overflow-x:auto; }
   .cea .tip { position:fixed; pointer-events:none; background:#111827; color:#fff; font-size:12px; line-height:1.45; padding:8px 10px;
               border-radius:6px; max-width:320px; z-index:50; display:none; box-shadow:0 4px 14px rgba(0,0,0,.2); }
+  .cea sup.fn { color:var(--acc, #4338ca); font-weight:600; font-size:10px; margin-left:2px; cursor:help; }
+  .cea sup.fn .fn-more { border-bottom:1px dotted currentColor; }
+  .cea ol.fnotes { font-size:12px; margin:10px 0 0; padding-left:0; list-style:none; color:var(--muted); }
+  .cea ol.fnotes .fn-n { color:var(--acc, #4338ca); display:inline-block; min-width:2.2em; }
+  .cea ol.fnotes li { margin:2px 0; }
+  .cea td.c-country_name a { color:inherit; text-decoration:underline; text-decoration-color:#cbd5e1; }
   .cea .notes { font-size:12.5px; color:var(--muted); line-height:1.55; }
   .cea .notes b { color:var(--ink); }
   .cea a { color:#4338ca; }
@@ -195,6 +201,7 @@
         <div class="sort-sm"><label for="sort-sm">Sort by</label><select id="sort-sm"></select>
       <button type="button" class="btn" id="sort-dir" aria-label="Reverse the sort order">⇅</button></div>
     <div class="tbl-wrap"><table id="tbl"></table></div>
+    <div id="impl-notes" class="impl-notes" data-testid="impl-notes"></div>
   </div>
 
   <details class="card notes"><summary style="cursor:pointer;font-weight:600;font-size:14px">How these numbers are made</summary>
@@ -234,6 +241,7 @@
 <script src="https://api.mapbox.com/mapbox-gl-js/v3.4.0/mapbox-gl.js"></script>
 <script src="{% static 'effectiveness/ui.js' %}"></script>
 <script src="{% static 'effectiveness/stances.js' %}"></script>
+<script src="{% static 'effectiveness/bycountry.js' %}"></script>
 <script src="{% static 'effectiveness/implementation.js' %}"></script>
 
 {% endblock %}

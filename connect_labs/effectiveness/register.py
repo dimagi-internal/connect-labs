@@ -394,6 +394,9 @@ def country(scenario, iso3: str, *, label: str | None = None, sizing_of=None) ->
         "programmes": programmes,
         "notes": table["notes"],
         "row_notes": (row or {}).get("notes", []),
+        "table_notes": table.get("table_notes", []),
+        # what the country's own notes say, in a few words, beside its name
+        "row_note_shorts": [n["short"] for n in table["notes"] if n["n"] in (row or {}).get("notes", [])],
         "stances_used": payload["stances"]["used"],
         "baseline": payload["stances"]["baseline"]["label"],
         "counts_sources": words,
