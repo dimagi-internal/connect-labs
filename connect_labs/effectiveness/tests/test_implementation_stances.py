@@ -86,7 +86,10 @@ class TestStancesOnImplementations:
             pytest.skip("no GBD newborn mortality vendored for Nigeria")
         _campaign(2, service="kmc")
         gbd = stances.from_params({"sources": "gbd"})
-        k = sources.kc_risk(stances.baseline(gbd), "NGA")
+        # Kano is a state GBD estimates in its own right: its risk is GBD's own Kano newborn mortality over GBD's
+        # reference, in place of the fixture's 40 per 1,000 over 28.4 (sources.kc_risk with the area)
+        k = sources.kc_risk(stances.baseline(gbd), "NGA", place_name="Kano", local_nmr=40.0)
+        assert k["area"] is True
         expected = _row(2)["model_x"] * k["factor"] * 28.4 / k["reference"]
         assert _row(2, gbd)["model_x"] == pytest.approx(expected, rel=1e-6)
 

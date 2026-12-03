@@ -364,3 +364,12 @@ class TestCountrySetByHand:
         assert "8\tNG\tme\tprogramme names Nigeria" in out.getvalue()
         call_command("pulse_set_country", "8", clear=True, stdout=StringIO())
         assert not PulseCountryOverride.objects.filter(opportunity_id=8).exists()
+
+
+@pytest.mark.django_db
+def test_a_district_knows_its_state_and_a_state_itself(nigeria):
+    from connect_labs.effectiveness.tests.helpers import boundary
+
+    ward = boundary(2, "Kano Municipal", "NGA-KN-1", 0.2, 0.2, size=0.3)
+    got = places.adm1_names([nigeria["kano"], ward])
+    assert got == {nigeria["kano"].pk: "Kano", ward.pk: "Kano"}

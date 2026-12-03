@@ -1,0 +1,145 @@
+country_iso3,location_id,location_name
+NGA,25318,Abia
+NGA,25319,Adamawa
+NGA,25320,Akwa Ibom
+NGA,25321,Anambra
+NGA,25322,Bauchi
+NGA,25323,Bayelsa
+NGA,25324,Benue
+NGA,25325,Borno
+NGA,25326,Cross River
+NGA,25327,Delta
+NGA,25328,Ebonyi
+NGA,25329,Edo
+NGA,25330,Ekiti
+NGA,25331,Enugu
+NGA,25332,FCT (Abuja)
+NGA,25333,Gombe
+NGA,25334,Imo
+NGA,25335,Jigawa
+NGA,25336,Kaduna
+NGA,25337,Kano
+NGA,25338,Katsina
+NGA,25339,Kebbi
+NGA,25340,Kogi
+NGA,25341,Kwara
+NGA,25342,Lagos
+NGA,25343,Nasarawa
+NGA,25344,Niger
+NGA,25345,Ogun
+NGA,25346,Ondo
+NGA,25347,Osun
+NGA,25348,Oyo
+NGA,25349,Plateau
+NGA,25350,Rivers
+NGA,25351,Sokoto
+NGA,25352,Taraba
+NGA,25353,Yobe
+NGA,25354,Zamfara
+KEN,35617,Baringo
+KEN,35618,Bomet
+KEN,35619,Bungoma
+KEN,35620,Busia
+KEN,35621,Elgeyo-Marakwet
+KEN,35622,Embu
+KEN,35623,Garissa
+KEN,35624,Homa Bay
+KEN,35625,Isiolo
+KEN,35626,Kajiado
+KEN,35627,Kakamega
+KEN,35628,Kericho
+KEN,35629,Kiambu
+KEN,35630,Kilifi
+KEN,35631,Kirinyaga
+KEN,35632,Kisii
+KEN,35633,Kisumu
+KEN,35634,Kitui
+KEN,35635,Kwale
+KEN,35636,Laikipia
+KEN,35637,Lamu
+KEN,35638,Machakos
+KEN,35639,Makueni
+KEN,35640,Mandera
+KEN,35641,Marsabit
+KEN,35642,Meru
+KEN,35643,Migori
+KEN,35644,Mombasa
+KEN,35645,Murang'a
+KEN,35646,Nairobi
+KEN,35647,Nakuru
+KEN,35648,Nandi
+KEN,35649,Narok
+KEN,35650,Nyamira
+KEN,35651,Nyandarua
+KEN,35652,Nyeri
+KEN,35653,Samburu
+KEN,35654,Siaya
+KEN,35655,Taita Taveta
+KEN,35656,Tana River
+KEN,35657,Tharaka Nithi
+KEN,35658,Trans Nzoia
+KEN,35659,Turkana
+KEN,35660,Uasin Gishu
+KEN,35661,Vihiga
+KEN,35662,Wajir
+KEN,35663,West Pokot
+ETH,44852,Tigray
+ETH,44853,Afar
+ETH,44854,Amhara
+ETH,44855,Oromia
+ETH,44856,Somali
+ETH,44857,Benishangul-Gumuz
+ETH,44859,Harari
+ETH,44860,Gambella
+ETH,44861,Addis Ababa
+ETH,44862,Dire Dawa
+ETH,95069,"Southern Nations, Nationalities, and Peoples"
+ETH,94364,South West
+ETH,60908,Sidama
+ZAF,482,Eastern Cape
+ZAF,483,Free State
+ZAF,484,Gauteng
+ZAF,485,KwaZulu-Natal
+ZAF,486,Limpopo
+ZAF,487,Mpumalanga
+ZAF,488,North-West
+ZAF,489,Northern Cape
+ZAF,490,Western Cape
+IND,4841,Andhra Pradesh
+IND,4842,Arunachal Pradesh
+IND,4843,Assam
+IND,4844,Bihar
+IND,4846,Chhattisgarh
+IND,4849,Delhi
+IND,4850,Goa
+IND,4851,Gujarat
+IND,4852,Haryana
+IND,4853,Himachal Pradesh
+IND,4854,Jammu & Kashmir and Ladakh
+IND,4855,Jharkhand
+IND,4856,Karnataka
+IND,4857,Kerala
+IND,4859,Madhya Pradesh
+IND,4860,Maharashtra
+IND,4861,Manipur
+IND,4862,Meghalaya
+IND,4863,Mizoram
+IND,4864,Nagaland
+IND,4865,Odisha
+IND,4867,Punjab
+IND,4868,Rajasthan
+IND,4869,Sikkim
+IND,4870,Tamil Nadu
+IND,4871,Telangana
+IND,4872,Tripura
+IND,4873,Uttar Pradesh
+IND,4874,Uttarakhand
+IND,4875,West Bengal
+IND,44538,Other Union Territories
+PAK,53615,Azad Jammu & Kashmir
+PAK,53616,Balochistan
+PAK,53617,Gilgit-Baltistan
+PAK,53618,Islamabad Capital Territory
+PAK,53619,Khyber Pakhtunkhwa
+PAK,53620,Punjab
+PAK,53621,Sindh

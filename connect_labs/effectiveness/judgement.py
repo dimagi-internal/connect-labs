@@ -30,13 +30,15 @@ DISAGREE_INPUTS = {
 
 def _kc_hook(base: dict):
     def risk_source(place):
-        got = sources.kc_risk(base, place["iso3"])
-        if got is None:
-            return None
         local = (place.get("measures") or {}).get("nmr")
         country = (place.get("measures") or {}).get("nmr_country")
+        got = sources.kc_risk(base, place["iso3"], place_name=place.get("name"), local_nmr=local)
+        if got is None:
+            return None
         return {
             "factor": got["factor"],
+            "country_factor": got["country_factor"],
+            "area": bool(got.get("area")),
             "reference": got["reference"],
             "reference_how": got["reference_how"],
             "source": got["family"],
