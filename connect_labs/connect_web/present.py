@@ -63,6 +63,8 @@ def presentable(view):
     @wraps(view)
     def wrapped(request, *args, **kwargs):
         on = _remember(request)
+        # Templates read it to keep test tooling (the worker switch) off the phone's screen.
+        request.connect_web_present = on
         if not on:
             return view(request, *args, **kwargs)
         framed = _is_framed(request)
