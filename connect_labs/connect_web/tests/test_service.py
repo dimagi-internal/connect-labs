@@ -186,9 +186,17 @@ def test_list_summaries(servers, session):
         fakes.opportunity(),
         fakes.opportunity(opportunity_id="u2", claim={"max_payments": 20}, deliver_progress=0),
         fakes.opportunity(opportunity_id="u3", claim={"max_payments": 20}, deliver_progress=5),
+        fakes.opportunity(opportunity_id="u4", learn_progress={"total_modules": 6, "completed_modules": 0}),
     ]
     items = service.list_opportunities(session)
-    assert [(i["stage_label"], i["progress_pct"]) for i in items] == [("Learn", 50), ("Claimed", 0), ("Deliver", 25)]
+    assert [(i["stage_label"], i["progress_pct"]) for i in items] == [
+        ("Learn", 50),
+        ("Claimed", 0),
+        ("Deliver", 25),
+        ("New", 0),
+    ]
+    assert [i["is_new"] for i in items] == [False, False, False, True]
+    assert {i["stage"] for i in items[:1] + items[3:]} == {"learn"}
 
 
 def test_detail_merges_learn_progress_before_claim(servers, session):
