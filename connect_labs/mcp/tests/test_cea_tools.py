@@ -44,6 +44,21 @@ def test_include_adds_what_is_asked_for_and_nothing_else():
     assert {i["key"] for i in more["inputs"]} >= {"ors", "cost", "va_on", "funging"}
 
 
+def test_each_place_says_where_its_figures_come_from():
+    # connect-cea-models 82fdea8 adds input_sources per place; the tool carries it read-only.
+    got = {p["iso3"]: p for p in cea.cea_model_run(None, model="chc", include=["places"])["places"]}
+    for iso3 in ("NGA", "SOM", "IND", "PAK"):
+        assert set(got[iso3]["input_sources"]) == {"ors", "deaths", "vas", "mort659", "rota_gain", "dw_cov", "worm"}
+    assert got["SOM"]["input_sources"]["vas"]["basis"] == "admin"
+    assert got["PAK"]["input_sources"]["worm"] == {
+        "value": 0.0291,
+        "source": "GiveWell SCI worm workbook (Jan 2022)",
+        "year": 2022,
+        "basis": "modelled",
+        "note": got["PAK"]["input_sources"]["worm"]["note"],
+    }
+
+
 def test_a_grid_runs_two_inputs_against_each_other():
     got = cea.cea_model_run(None, include=[], grid={"x": "cost", "xs": [1.44, 2.5], "y": "ors", "ys": [0.2, 0.6]})
     assert len(got["grid"]["multiples"]) == 2 and len(got["grid"]["multiples"][0]) == 2

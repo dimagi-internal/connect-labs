@@ -250,3 +250,13 @@ def location_keys(model: str) -> list[str]:
 def country(model: str, iso3: str) -> dict | None:
     """A country's location inputs from the spec (``places``), or None if the model has none for it."""
     return (spec(model).get("places") or {}).get((iso3 or "").upper())
+
+
+def place_input_sources(model: str, iso3: str) -> dict:
+    """Where each of a country's location inputs comes from, as the spec says (connect-cea-models'
+    ``input_sources``): ``{key: {"value", "source", "year", "basis", "note"}}``, ``basis`` one of survey, admin,
+    modelled, median, default (that repo's README, "Where each place's figures come from"). Empty when the model has
+    no figures for the place or the vendored spec predates ``input_sources``. Read-only: the numbers the engine runs
+    on are ``country()["inputs"]``.
+    """
+    return dict((country(model, iso3) or {}).get("input_sources") or {})

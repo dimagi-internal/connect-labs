@@ -1518,7 +1518,30 @@
     "imr": 32.1,
     "ebf": 0.327
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 18.1,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 32.1,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.327,
+     "source": "Inquérito de Indicadores Múltiplos e de Saúde em Angola 2023–2024. Luanda Angola INE MINSA MINPLAN e ICF",
+     "year": 2023,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "BEN": {
    "name": "Benin",
@@ -1527,7 +1550,30 @@
     "imr": 45.2,
     "ebf": 0.4495
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 27.2,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 45.2,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.4495,
+     "source": "Enquête par Grappes à Indicateurs Multiples Bénin 2021-2022 Rapport des résultats de l’enquête",
+     "year": 2021,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "BWA": {
    "name": "Botswana",
@@ -1536,7 +1582,30 @@
     "imr": 32.1,
     "ebf": 0.2999
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 17.6,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 32.1,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.2999,
+     "source": "Botswana 2017 Demographic Survey",
+     "year": 2017,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "BFA": {
    "name": "Burkina Faso",
@@ -1545,7 +1614,30 @@
     "imr": 43.6,
     "ebf": 0.5126
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 23.8,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 43.6,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.5126,
+     "source": "Enquête Démographique et de Santé du Burkina Faso 2021. Ouagadougou Burkina Faso et Rockville Maryland USA INSD et ICF",
+     "year": 2021,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "BDI": {
    "name": "Burundi",
@@ -1554,7 +1646,30 @@
     "imr": 30.5,
     "ebf": 0.833
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 19.1,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 30.5,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.833,
+     "source": "Enquete Nationale sur la Situation Nutritrionnelle et de Mortalite Au Burundi (ENSNMB 2024) basée sur la méthodologie SMART",
+     "year": 2024,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "CMR": {
    "name": "Cameroon",
@@ -1563,7 +1678,30 @@
     "imr": 40.2,
     "ebf": 0.3941
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 24.8,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 40.2,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.3941,
+     "source": "Enquête Démographique et de Santé du Cameroun 2018. Yaoundé Cameroun et Rockville Maryland USA INS et ICF. 2020",
+     "year": 2018,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "CAF": {
    "name": "Central African Republic",
@@ -1572,7 +1710,30 @@
     "imr": 58.8,
     "ebf": 0.3615
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 29.9,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 58.8,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.3615,
+     "source": "MICS6-RCA Enquête par grappes à indicateurs multiples 2018-2019 Rapport final. Bangui République Centrafricaine ICASEES",
+     "year": 2019,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "TCD": {
    "name": "Chad",
@@ -1581,7 +1742,30 @@
     "imr": 56.3,
     "ebf": 0.0735
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 30.4,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 56.3,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.0735,
+     "source": "ENQUETE NATIONALE DE NUTRITION ET DE MORTALITE RETROSPECTIVE (SMART)",
+     "year": 2022,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "COM": {
    "name": "Comoros",
@@ -1590,7 +1774,30 @@
     "imr": 35.0,
     "ebf": 0.2257
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 22.1,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 35.0,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.2257,
+     "source": "Comoros 2022 Multiple Indicator Cluster Survey",
+     "year": 2022,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "COG": {
    "name": "Congo",
@@ -1599,7 +1806,30 @@
     "imr": 27.0,
     "ebf": 0.3286
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 16.5,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 27.0,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.3286,
+     "source": "Enquête par grappes à indicateurs multiples (MICS5 2014-2015) Rapport final. Brazzaville Congo Institut National de la Statistique et UNICEF.",
+     "year": 2014,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "CIV": {
    "name": "Côte d'Ivoire",
@@ -1608,7 +1838,30 @@
     "imr": 44.8,
     "ebf": 0.3396
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 27.4,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 44.8,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.3396,
+     "source": "Enquête Démographique et de Santé de Côte d’Ivoire 2021. Rockville Maryland USA INS/Côte d’Ivoire et ICF",
+     "year": 2021,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "COD": {
    "name": "Democratic Republic of the Congo",
@@ -1617,7 +1870,30 @@
     "imr": 56.4,
     "ebf": 0.5226
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 23.6,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 56.4,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.5226,
+     "source": "Enquête Démographique et de Santé EDS-RDC III 2023–24",
+     "year": 2023,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "GNQ": {
    "name": "Equatorial Guinea",
@@ -1626,7 +1902,30 @@
     "imr": 47.6,
     "ebf": 0.074
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 26.3,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 47.6,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.074,
+     "source": "Encuesta demográfica y de salud en Guinea Ecuatorial (EDSGE-I). Demographic and Health Surveys. Guinea Ecuatorial y Calverton Maryland USA MSBS MEPIP e ICF 2012.",
+     "year": 2011,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "ERI": {
    "name": "Eritrea",
@@ -1635,7 +1934,30 @@
     "imr": 24.7,
     "ebf": 0.687
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 15.6,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 24.7,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.687,
+     "source": "Eritrea population and health survey 2010. Asmara Eritrea National Statistics Office and Fafo Institute for Applied International Studies 2013.",
+     "year": 2010,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "SWZ": {
    "name": "Eswatini",
@@ -1644,7 +1966,30 @@
     "imr": 42.2,
     "ebf": 0.5401
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 25.0,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 42.2,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.5401,
+     "source": "Eswatini Multiple Indicator Cluster Survey 2021-2022",
+     "year": 2021,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "ETH": {
    "name": "Ethiopia",
@@ -1653,7 +1998,30 @@
     "imr": 34.5,
     "ebf": 0.573
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 25.2,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 34.5,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.573,
+     "source": "Ethiopia DHS 2024-25 (ET2024DHS), DHS Program Indicator Data API",
+     "year": 2024,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "GAB": {
    "name": "Gabon",
@@ -1662,7 +2030,30 @@
     "imr": 25.9,
     "ebf": 0.1936
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 16.3,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 25.9,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.1936,
+     "source": "Gabon Enquête Démographique et de Santé (EDSG-III) 2019-2021",
+     "year": 2020,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "GMB": {
    "name": "Gambia",
@@ -1671,7 +2062,30 @@
     "imr": 32.7,
     "ebf": 0.5363
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 23.0,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 32.7,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.5363,
+     "source": "The Gambia Demographic and Health Survey 2019- 20. Banjul The Gambia and Rockville Maryland USA GBoS and ICF",
+     "year": 2020,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "GHA": {
    "name": "Ghana",
@@ -1680,7 +2094,30 @@
     "imr": 27.5,
     "ebf": 0.5259
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 18.1,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 27.5,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.5259,
+     "source": "Ghana Demographic and Health Survey 2022",
+     "year": 2022,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "GIN": {
    "name": "Guinea",
@@ -1689,7 +2126,30 @@
     "imr": 59.8,
     "ebf": 0.437
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 29.8,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 59.8,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.437,
+     "source": "EVALUATION NATIONALE DE LA SITUATION NUTRITIONNELLE PAR LA METHODOLOGIE SMART EN GUINEE 2022",
+     "year": 2022,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "GNB": {
    "name": "Guinea-Bissau",
@@ -1698,7 +2158,30 @@
     "imr": 42.1,
     "ebf": 0.5935
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 32.0,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 42.1,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.5935,
+     "source": "Inquérito aos Indicadores Múltiplos (MICS5) 2018-2019 Relatório Final. Bissau Guiné-Bissau Ministério da Economia e Finanças e Direcção Geral do Plano/ Instituto Nacional de Estatística (INE).",
+     "year": 2019,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "KEN": {
    "name": "Kenya",
@@ -1707,7 +2190,30 @@
     "imr": 34.2,
     "ebf": 0.5971
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 20.7,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 34.2,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.5971,
+     "source": "Kenya Demographic and Health Survey 2022",
+     "year": 2022,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "LSO": {
    "name": "Lesotho",
@@ -1716,7 +2222,30 @@
     "imr": 56.3,
     "ebf": 0.6074
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 28.5,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 56.3,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.6074,
+     "source": "Lesotho Demograhic and Health Survey 2023-24",
+     "year": 2024,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "LBR": {
    "name": "Liberia",
@@ -1725,7 +2254,30 @@
     "imr": 63.2,
     "ebf": 0.5523
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 32.9,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 63.2,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.5523,
+     "source": "Liberia Demographic and Health Survey 2019-20. Monrovia Liberia and Rockville Maryland USA/ Liberia Institute of Statistics and Geo-Information Services (LISGIS) Ministry of Health [Liberia] and ICF. 2021.",
+     "year": 2019,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "MDG": {
    "name": "Madagascar",
@@ -1734,7 +2286,30 @@
     "imr": 43.0,
     "ebf": 0.5441
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 23.1,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 43.0,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.5441,
+     "source": "Enquête Démographique et de Santé à Madagascar 2021 Indicateurs Clés. Antananarivo Madagascar et Rockville Maryland USA INSTAT et ICF.",
+     "year": 2021,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "MWI": {
    "name": "Malawi",
@@ -1743,7 +2318,30 @@
     "imr": 38.0,
     "ebf": 0.601
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 23.6,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 38.0,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.601,
+     "source": "Malawi DHS 2024 (MW2024DHS), DHS Program Indicator Data API",
+     "year": 2024,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "MLI": {
    "name": "Mali",
@@ -1752,7 +2350,30 @@
     "imr": 47.5,
     "ebf": 0.404
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 28.0,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 47.5,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.404,
+     "source": "Septième Enquête Démographique et de Santé au Mali 2023–2024",
+     "year": 2024,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "MRT": {
    "name": "Mauritania",
@@ -1761,7 +2382,30 @@
     "imr": 30.2,
     "ebf": 0.409
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 20.8,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 30.2,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.409,
+     "source": "Enquête Démographique et de Santé en Mauritanie 2019-2021. Nouakchott Mauritanie et Rockville Maryland USA ONS MS et ICF.",
+     "year": 2020,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "MOZ": {
    "name": "Mozambique",
@@ -1770,7 +2414,30 @@
     "imr": 43.7,
     "ebf": 0.555
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 25.1,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 43.7,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.555,
+     "source": "Inquérito Demográfico e de Saúde em Moçambique 2022–23",
+     "year": 2022,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "NAM": {
    "name": "Namibia",
@@ -1779,7 +2446,30 @@
     "imr": 36.4,
     "ebf": 0.4832
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 21.4,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 36.4,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.4832,
+     "source": "The Namibia demographic and health survey 2013. Demographic and Health Surveys. Windhoek Namibia and Rockville Maryland USA MoHSS and ICF International 2014",
+     "year": 2013,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "NER": {
    "name": "Niger",
@@ -1788,7 +2478,30 @@
     "imr": 65.6,
     "ebf": 0.2451
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 32.8,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 65.6,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.2451,
+     "source": "Enquete Nutritionnelle et de Mortalite Retrospective au Niger",
+     "year": 2022,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "NGA": {
    "name": "Nigeria",
@@ -1797,7 +2510,30 @@
     "imr": 69.8,
     "ebf": 0.2878
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 39.0,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 69.8,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.2878,
+     "source": "Nigeria Demographic and Health Survey 2023–24",
+     "year": 2024,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "RWA": {
    "name": "Rwanda",
@@ -1806,7 +2542,30 @@
     "imr": 29.4,
     "ebf": 0.818
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 17.4,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 29.4,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.818,
+     "source": "Rwanda DHS 2025 (RW2025DHS), DHS Program Indicator Data API",
+     "year": 2025,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "STP": {
    "name": "Sao Tome and Principe",
@@ -1815,7 +2574,30 @@
     "imr": 9.2,
     "ebf": 0.6306
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 6.4,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 9.2,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.6306,
+     "source": "Inquérito de Indicadores Múltiplos 2019 Relatório final. São Tomé São Tomé e Príncipe Instituto Nacional de Estatística e Fundo das Nações Unidas para a Infância",
+     "year": 2019,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "SEN": {
    "name": "Senegal",
@@ -1824,7 +2606,30 @@
     "imr": 28.9,
     "ebf": 0.344
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 20.9,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 28.9,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.344,
+     "source": "Sénégal Enquête Démographique et de Santé Continue (EDS Continue) 2023",
+     "year": 2023,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "SLE": {
    "name": "Sierra Leone",
@@ -1833,7 +2638,30 @@
     "imr": 54.6,
     "ebf": 0.5089
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 28.3,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 54.6,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.5089,
+     "source": "Sierra Leone 2021 National Nutrition Survey",
+     "year": 2021,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "SOM": {
    "name": "Somalia",
@@ -1842,7 +2670,30 @@
     "imr": 65.4,
     "ebf": 0.337
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 34.2,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 65.4,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.337,
+     "source": "The Somali Health and Demographic Survey 2020",
+     "year": 2018,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "ZAF": {
    "name": "South Africa",
@@ -1851,7 +2702,30 @@
     "imr": 24.2,
     "ebf": 0.3161
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 12.4,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 24.2,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.3161,
+     "source": "South Africa Demographic and Health Survey 2016. Pretoria South Africa and Rockville Maryland USA NDoH Stats SA SAMRC and ICF",
+     "year": 2016,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "SSD": {
    "name": "South Sudan",
@@ -1860,7 +2734,30 @@
     "imr": 71.9,
     "ebf": 0.4454
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 39.5,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 71.9,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.4454,
+     "source": "South Sudan Household Survey 2010. Final Report (MICS4). Juba South Sudan 2013.",
+     "year": 2010,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "SDN": {
    "name": "Sudan",
@@ -1869,7 +2766,30 @@
     "imr": 42.9,
     "ebf": 0.546
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 23.7,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 42.9,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.546,
+     "source": "Multiple Indicator Cluster Survey 2014 of Sudan Final Report. Khartoum Sudan UNICEF and Central Bureau of Statistics (CBS) February 2016.",
+     "year": 2014,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "TGO": {
    "name": "Togo",
@@ -1878,7 +2798,30 @@
     "imr": 34.8,
     "ebf": 0.6433
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 22.6,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 34.8,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.6433,
+     "source": "MICS6 TOGO 2017 Rapport final. Lomé Togo",
+     "year": 2017,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "UGA": {
    "name": "Uganda",
@@ -1887,7 +2830,30 @@
     "imr": 35.9,
     "ebf": 0.6546
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 21.3,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 35.9,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.6546,
+     "source": "Uganda Demographic and Health Survey 2016. Kampala Uganda and Rockville Maryland USA UBOS and ICF. 2018",
+     "year": 2016,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "TZA": {
    "name": "United Republic of Tanzania",
@@ -1896,7 +2862,30 @@
     "imr": 28.7,
     "ebf": 0.643
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 19.9,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 28.7,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.643,
+     "source": "The 2022 Tanzania Demographic and Health Survey and Malaria Indicator Survey",
+     "year": 2022,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "ZMB": {
    "name": "Zambia",
@@ -1905,7 +2894,30 @@
     "imr": 34.6,
     "ebf": 0.641
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 21.4,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 34.6,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.641,
+     "source": "Zambia Demographic and Health Survey 2024",
+     "year": 2024,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "ZWE": {
    "name": "Zimbabwe",
@@ -1914,7 +2926,30 @@
     "imr": 62.4,
     "ebf": 0.424
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 33.7,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 62.4,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.424,
+     "source": "Zimbabwe Demographic and Health Survey 2023–24",
+     "year": 2024,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "IND": {
    "name": "India",
@@ -1923,7 +2958,30 @@
     "imr": 23.3,
     "ebf": 0.6369
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 16.7,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 23.3,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.6369,
+     "source": "National Family Health Survey (NFHS-5) 2019-21 India. Mumbai IIPS",
+     "year": 2020,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   },
   "PAK": {
    "name": "Pakistan",
@@ -1932,7 +2990,30 @@
     "imr": 48.2,
     "ebf": 0.475
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "nmr": {
+     "value": 36.1,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Neonatal deaths per 1,000 live births."
+    },
+    "imr": {
+     "value": 48.2,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Infant deaths per 1,000 live births."
+    },
+    "ebf": {
+     "value": 0.475,
+     "source": "Pakistan DHS 2017-18 (PK2017DHS), DHS Program Indicator Data API",
+     "year": 2018,
+     "basis": "survey",
+     "note": "Infants under 6 months exclusively breastfed (UNICEF global database)."
+    }
+   }
   }
  }
 }
