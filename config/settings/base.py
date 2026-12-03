@@ -1135,6 +1135,12 @@ CELERY_BEAT_SCHEDULE = {
         "task": "connect_labs.pulse.tasks.fold_events_to_grid",
         "schedule": crontab(hour=3, minute=20),
     },
+    # Where we work: place the spine in admin areas once the night's fold has
+    # run, so the page reads one stored payload instead of a spatial join.
+    "pulse-where-we-work": {
+        "task": "connect_labs.pulse.tasks.build_where_we_work",
+        "schedule": crontab(hour=4, minute=10),
+    },
     # Recompute the cached display summary before its TTL lapses, so the
     # ~18s full-history aggregation never runs on a viewer's first paint.
     "pulse-summary-warm": {

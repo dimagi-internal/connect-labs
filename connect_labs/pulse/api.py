@@ -22,7 +22,7 @@ from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
 from django.views import View
 
-from connect_labs.pulse import connectivity, costs, groups, live
+from connect_labs.pulse import connectivity, costs, groups, live, where
 from connect_labs.pulse.client import PulseAuthError, get_poller_user
 from connect_labs.pulse.ingest import SCALAR_SCOPE_DRIFT
 from connect_labs.pulse.models import (
@@ -2416,3 +2416,33 @@ class OpportunityView(View):
                 "points": points,
             }
         )
+
+
+class _WhereBase(View):
+    """The stored where-we-work payload. **Login only.**
+
+    Unlike the rest of this read API it is not open to a public token: the
+    payload names delivery partners per admin area, which is exactly what
+    ``_partner_names_allowed`` exists to withhold. Failing closed on the whole
+    endpoint is simpler and safer than redacting a nested payload.
+    """
+
+    key = ""
+
+    def get(self, request):
+        if not (getattr(request, "user", None) is not None and request.user.is_authenticated):
+            return JsonResponse({"error": "sign in to labs to see this"}, status=403)
+        row = PulseScalar.objects.filter(key=self.key).first()
+        if row is None:
+            return JsonResponse({"error": "not built yet", "built": False}, status=404)
+        response = JsonResponse(row.value)
+        response["Cache-Control"] = "private, max-age=300"
+        return response
+
+
+class WhereView(_WhereBase):
+    key = where.SCALAR_KEY
+
+
+class WhereGeoView(_WhereBase):
+    key = where.GEO_SCALAR_KEY
