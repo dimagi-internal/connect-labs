@@ -78,6 +78,7 @@ export interface PollResult {
   unread: Unread;
   channels: ChannelSummary[];
   sync_error?: string;
+  syncing?: boolean;
 }
 
 export interface ConversationResult {
@@ -85,6 +86,7 @@ export interface ConversationResult {
   messages: Message[];
   unread: Unread;
   sync_error?: string;
+  syncing?: boolean;
 }
 
 type Fetch = typeof fetch;

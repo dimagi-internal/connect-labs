@@ -39,6 +39,7 @@ import {
   totalUnread,
   nearBottom,
   scrollToEnd,
+  followUpMs,
 } from './logic';
 import { CONVERSATION_INTERVAL_MS, POLL_INTERVAL_MS, Poller } from './poller';
 
@@ -54,6 +55,12 @@ function useBadge(unread: Unread | null) {
     const el = document.querySelector<HTMLElement>('[data-cw-inbox-badge]');
     if (el) setBadge(el, totalUnread(unread));
   }, [unread]);
+}
+
+function useFollowUp() {
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  return timer;
 }
 
 function usePoller(task: () => Promise<unknown>, intervalMs: number) {
@@ -245,12 +252,17 @@ export function InboxList({
   const [loadingActivity, setLoadingActivity] = useState(false);
   useBadge(unread);
 
+  const followUp = useFollowUp();
   const poller = usePoller(async () => {
     try {
       const result = await client.poll();
       setChannels(result.channels);
       setUnread(result.unread);
       setError(result.sync_error || '');
+      const soon = followUpMs({ syncing: result.syncing });
+      window.clearTimeout(followUp.current);
+      if (soon !== null)
+        followUp.current = window.setTimeout(() => poller.now(), soon);
     } catch (e) {
       setError(message(e));
       throw e;
@@ -650,8 +662,10 @@ export function Conversation({
   const [text, setText] = useState('');
   const [busyConsent, setBusyConsent] = useState(false);
   const lastCount = useRef(0);
+  const sentAt = useRef<number | null>(null);
   useBadge(unread);
 
+  const followUp = useFollowUp();
   const poller = usePoller(async () => {
     try {
       const result = await client.conversation(channelId);
@@ -659,6 +673,21 @@ export function Conversation({
       setMessages(result.messages);
       setUnread(result.unread);
       setError(result.sync_error || '');
+      const since = sentAt.current;
+      const replied =
+        since !== null &&
+        result.messages.some(
+          (m) => m.direction === 'in' && Date.parse(m.timestamp) > since,
+        );
+      if (replied) sentAt.current = null;
+      const soon = followUpMs({
+        syncing: result.syncing,
+        sentAt: sentAt.current,
+        replied,
+      });
+      window.clearTimeout(followUp.current);
+      if (soon !== null)
+        followUp.current = window.setTimeout(() => poller.now(), soon);
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) {
         setGone(true);
@@ -721,6 +750,7 @@ export function Conversation({
       setOutbox((box) =>
         box.map((m) => (m.message_id === sent.message_id ? sent : m)),
       );
+      sentAt.current = Date.parse(sent.timestamp) || Date.now();
       poller.now();
     } catch (e) {
       setOutbox((box) =>
@@ -866,7 +896,9 @@ export function Conversation({
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) onSend();
           }}
           placeholder={
-            canSend ? 'Write a message' : 'Messaging is off for this channel'
+            canSend || !channel
+              ? 'Write a message'
+              : 'Messaging is off for this channel'
           }
           className="max-h-40 min-h-11 flex-1 resize-none rounded-xl [field-sizing:content] border border-slate-300 bg-white px-3 py-2 text-[15px] focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-slate-50"
         />

@@ -26,6 +26,7 @@ import logging
 
 from django.http import HttpResponse, JsonResponse
 
+from . import cache as lcache
 from . import messaging
 from .api import _JSONView, error_response
 from .errors import ConnectWebError, InvalidInput
@@ -118,8 +119,9 @@ class ConversationView(_InboxView):
 
     def get(self, request, channel_id):
         sync_error = None
+        syncing = False
         try:
-            messaging.sync(self.worker_session)
+            syncing = messaging.refresh(self.worker_session)
         except ConnectWebError as exc:
             sync_error = exc.user_message
         try:
@@ -129,6 +131,8 @@ class ConversationView(_InboxView):
                 return self.not_found(exc)
             raise
         out["unread"] = messaging.unread_counts(self.worker_session)
+        out["syncing"] = syncing
+        sync_error = sync_error or lcache.sync_failed(self.worker_session.pool_worker)
         if sync_error:
             out["sync_error"] = sync_error
         return JsonResponse(out)

@@ -21,6 +21,8 @@ key                         TTL      dropped by
   … no released build       30 s     (negative entry, the only cached error)
 ``awaiting:<opp>``          5 min    set when a form is submitted: progress reads bypass the
                                      cache while it is set (Connect hears about the form late)
+``msgsync-failed``          2 min    set when a background message sync fails (the poll reports it);
+                                     cleared by the next sync that succeeds
 ``synced:<domain>``         1 day    when labs last asked Formplayer to sync (restore) the
                                      worker in that domain — see `formplayer.ensure_fresh`
 ``warm:<host>:<domain>:<b>`` 1 day   shared: labs queued Formplayer's install of that build
@@ -66,6 +68,7 @@ T = TypeVar("T")
 PREFIX = "cw:v1"
 
 OPPS_TTL = 60
+SYNC_FAILED_TTL = 120
 LEARN_TTL = 30
 DELIVERY_TTL = 30
 TARGET_TTL = 10 * 60
@@ -346,6 +349,24 @@ def mark_synced(worker, domain: str) -> None:
 
 
 # -- message attachments: ciphertext only, per worker, outside the generation ------------------
+
+
+def _sync_failed_key(worker) -> str:
+    return f"{PREFIX}:w:{_worker_id(worker)}:msgsync-failed"
+
+
+def set_sync_failed(worker, message: str) -> None:
+    """A background message sync failed: what the worker's next poll says (`SYNC_FAILED_TTL`)."""
+    _set(_sync_failed_key(worker), message, SYNC_FAILED_TTL)
+
+
+def sync_failed(worker) -> str | None:
+    value = _get(_sync_failed_key(worker))
+    return value if isinstance(value, str) else None
+
+
+def clear_sync_failed(worker) -> None:
+    _delete(_sync_failed_key(worker))
 
 
 def _attachment_key(worker, message_id: str, attachment_id: str) -> str:

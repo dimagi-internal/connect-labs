@@ -713,3 +713,55 @@ def test_the_messaging_tools_drive_a_conversation(staff, session, fake):
     assert err.value.code == "NOT_FOUND"
     for result in (channels, read, sent):
         assert fake.keys[channel_id] not in json.dumps(result) and "pid-access" not in json.dumps(result)
+
+
+# -- a poll never waits on connect-id once labs holds the worker's messages --------------------
+
+
+def test_the_first_poll_syncs_in_the_request(session, fake, background_syncs):
+    channel_id = fake.add_channel()
+    fake.add_message(channel_id, "Hello")
+    out = messaging.poll(session)
+    assert out["syncing"] is False and background_syncs == []
+    assert out["channels"][0]["last_message"]["preview"] == "Hello"
+
+
+def test_a_later_poll_answers_from_labs_and_syncs_in_the_background(session, fake, monkeypatch):
+    from django.core.cache import cache
+
+    from connect_labs.connect_web import tasks
+
+    channel_id = fake.add_channel()
+    fake.add_message(channel_id, "Stored")
+    messaging.poll(session)
+    queued = []
+    monkeypatch.setattr(tasks.sync_messages_task, "delay", lambda *args: queued.append(args))
+    fake.add_message(channel_id, "New on connect-id")
+    cache.clear()  # past the throttle
+    out = messaging.poll(session)
+    assert out["syncing"] is True and queued == [(session.pk,)]
+    assert out["channels"][0]["last_message"]["preview"] == "Stored"
+    tasks.sync_messages_task(*queued[0])
+    assert messaging.poll(session)["channels"][0]["last_message"]["preview"] == "New on connect-id"
+
+
+def test_a_background_sync_is_throttled_like_an_inline_one(session, fake, background_syncs):
+    fake.add_message(fake.add_channel(), "Hello")
+    messaging.poll(session)
+    first = messaging.poll(session)
+    second = messaging.poll(session)
+    assert first["syncing"] is False and second["syncing"] is False
+    assert background_syncs == []
+
+
+def test_a_recovered_background_sync_clears_its_error(session, fake, servers):
+    from django.core.cache import cache
+
+    fake.add_message(fake.add_channel(), "Kept")
+    messaging.sync(session)
+    servers.force_status["/messaging/retrieve_notifications/"] = 503
+    cache.clear()
+    assert "sync_error" in messaging.poll(session)
+    del servers.force_status["/messaging/retrieve_notifications/"]
+    cache.delete(messaging._sync_key(session.pool_worker_id))
+    assert "sync_error" not in messaging.poll(session)
