@@ -49,7 +49,7 @@ def test_kangaroo_care_starts_at_the_most_it_can_reach_and_the_others_at_everyon
     assert Scenario.from_params({"models": "kc", "kc_reach": "50"}).to_params() == {"models": "kc"}
     # 100% is a change for kc, and it is kept
     assert Scenario.from_params({"models": "kc", "kc_reach": "100"}).to_params() == {"models": "kc", "kc_reach": "100"}
-    assert dial_defaults()["kc"] == {"extra": 0.0, "effect": 100.0, "reach": 50.0}
+    assert dial_defaults()["kc"] == {"extra": 0.0, "effect": 100.0, "reach": 50.0, "counted": 100.0}
 
 
 def test_the_extra_cost_dial_may_go_below_zero_and_the_others_may_not():
@@ -76,13 +76,13 @@ def test_a_territory_grain_asks_the_baseline_for_every_state_not_a_country_folde
     assert "rollup" not in Scenario.from_params({"indicator": "u5mr"}).place_params()
 
 
-def test_dials_are_the_implementation_pages_dials_spelled_the_same_way():
-    from connect_labs.effectiveness.implementation import KNOB_DEFAULT as impl_defaults
-    from connect_labs.effectiveness.implementation import what_if_from
+def test_implementations_reads_its_dials_as_every_scenario_page_does():
+    from connect_labs.effectiveness.implementation import scenario_of
 
-    assert impl_defaults is KNOB_DEFAULT and [d["key"] for d in DIALS] == list(KNOB_DEFAULT)
-    link = {"chc_reach": "40", "chc_effect": "80", "chc_extra": "1"}
-    assert what_if_from(link, 6.0, ["chc"])["m"]["chc"] == Scenario.from_params(link).dials_for("chc")
+    assert [d["key"] for d in DIALS] == list(KNOB_DEFAULT)
+    link = {"chc_counted": "40", "chc_effect": "80", "chc_extra": "-1"}
+    assert scenario_of(link).dials_for("chc") == Scenario.from_params(link).dials_for("chc")
+    assert scenario_of(link).dials_for("chc")["counted"] == 40.0
 
 
 def test_a_link_that_names_nothing_real_degrades_instead_of_failing():
@@ -112,7 +112,8 @@ def test_the_places_are_handed_to_the_baseline_in_its_own_keys():
 
 def test_a_page_starts_from_every_choice_written_out():
     state = Scenario.from_params({"chc_reach": "50"}).to_state(default_bar=6.0)
-    assert state["bar"] == 6.0 and state["dials"]["chc"] == {"extra": 0.0, "effect": 100.0, "reach": 50.0}
+    assert state["bar"] == 6.0
+    assert state["dials"]["chc"] == {"extra": 0.0, "effect": 100.0, "reach": 50.0, "counted": 100.0}
     assert set(state["dials"]) == {"chc", "kc", "mbw"}
 
 

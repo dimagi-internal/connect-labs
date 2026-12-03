@@ -91,8 +91,12 @@ def counts_sources() -> dict:
     return people.counts_sources()
 
 
-def page_data(request, scenario: Scenario, loaded: dict | None = None, error: str | None = None) -> dict:
-    """The JSON a scenario page embeds: the starting state and everything its controls need to draw themselves."""
+def page_data(
+    request, scenario: Scenario, loaded: dict | None = None, error: str | None = None, page: str = describe.MARKET
+) -> dict:
+    """The JSON a scenario page embeds: the starting state and everything its controls need to draw themselves.
+    ``page`` (``describe.LEAVES_OUT``) is which page: its rail and description leave out what it has no control
+    for."""
     meta = explore.models()
     bar = valuation.bar()
     state = scenario.to_state(bar)
@@ -100,9 +104,9 @@ def page_data(request, scenario: Scenario, loaded: dict | None = None, error: st
     return {
         "state": state,
         # The scenario as opened, in the CEA's own terms (``describe``); each answer from the API carries its own.
-        "description": describe.describe(scenario),
+        "description": describe.describe(scenario, page=page),
         # The settings rail: one section per area, the settings each holds (``describe.rail``, from ``AREA_OF``).
-        "rail": describe.rail(),
+        "rail": describe.rail(page),
         # the shared area picker (static/labs/area_picker.js): Labs' countries, and where a country's regions are
         "area_picker": {
             "countries": place_set.scope_countries(),
@@ -121,7 +125,8 @@ def page_data(request, scenario: Scenario, loaded: dict | None = None, error: st
         },
         "indicators": people.indicator_choices(),
         "blocks": [{"key": g, "title": groups.TITLES[g]} for g in groups.KEY_GROUPS],
-        "dials": list(DIALS),
+        # the dials this page uses (a market's reach, a delivery's people counted: ``describe.LEAVES_OUT``)
+        "dials": [d for d in DIALS if f"dial.{d['key']}" not in describe.LEAVES_OUT[page]],
         "dial_defaults": dial_defaults(),
         "caps": caps_for_page(),
         "place_risk": {

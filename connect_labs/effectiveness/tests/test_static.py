@@ -54,6 +54,7 @@ PAGES = {
         "stances.js",
         "rail.js",
         "bycountry.js",
+        "implview.js",
         "implementation.js",
     ],
 }

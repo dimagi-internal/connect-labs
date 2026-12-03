@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // The settings rail (./rail.js) and the summary above it (./provenance.js drawSummary): the rail's sections are the
-// server's (effectiveness/tests/rail_contract.json is describe.rail(), held to it by test_rail.py), every setting in them
+// server's (effectiveness/tests/rail_contract.json is every page's describe.rail(page), held to it by test_rail.py),
+// every setting in any of them
 // has a control, a line of the summary leads to its control, and the places are the shared area picker's.
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -22,12 +23,14 @@ for (const f of [
   load(f);
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const RAIL = JSON.parse(
+// every page's rail ({market, implementation}); Market size's is the one these tests draw
+const RAILS = JSON.parse(
   readFileSync(
     join(HERE, '../../effectiveness/tests/rail_contract.json'),
     'utf8',
   ),
 );
+const RAIL = RAILS.market;
 
 const input = (key, label, group, value) => ({
   key,
@@ -227,8 +230,8 @@ function setup() {
 }
 
 describe('the rail is the server’s areas', () => {
-  it('has a control for every setting the server places in a section', () => {
-    for (const sec of RAIL)
+  it('has a control for every setting the server places in a section, on every page', () => {
+    for (const sec of Object.values(RAILS).flat())
       for (const key of sec.settings)
         expect(key in window.EffRail.CONTROL_OF, key).toBe(true);
   });

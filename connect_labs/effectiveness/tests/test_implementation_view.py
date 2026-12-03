@@ -1,4 +1,5 @@
-"""The Implementation view: what-if, filters, ranking and roll-up are worked out on the server.
+"""The Implementation view: the scenario's dials, the page's price, filters, ranking and roll-up, worked out on the
+server (``implementation.pageview``, ``page.view``).
 
 The page used to do this in JavaScript. ``test_it_agrees_with_the_formulas_the_page_used`` is written from that
 JavaScript's own arithmetic and holds the server to it across a grid of settings, so moving the arithmetic did not
@@ -66,41 +67,43 @@ def _unmodelled(i):
     )
 
 
-def _what_if(**params):
-    return cea.what_if_from(params, BAR, ["chc", "mbw", "kc"])
+def _priced(rows, **params):
+    """``rows`` under the scenario and the page's view a link sets, as the page's view prices them."""
+    sc = cea.scenario_of(params)
+    return cea.reprice_rows(rows, sc, cea.view_from(params)["price"], sc.resolved_bar(BAR))
 
 
-class TestWhatIf:
+class TestTheDialsAndThePrice:
     def test_the_defaults_change_no_number(self):
-        (r,) = cea.apply_what_if([_row(1)], _what_if())
+        (r,) = _priced([_row(1)])
         assert r["x"] == pytest.approx(10.0) and r["deaths_averted"] == pytest.approx(0.5)
         assert r["cost_per_death"] == pytest.approx(8000.0) and r["reached"] == 1000 and r["clears_bar"] is True
 
     def test_half_the_effect_halves_the_multiple_and_the_deaths(self):
-        (r,) = cea.apply_what_if([_row(1)], _what_if(chc_effect="50"))
+        (r,) = _priced([_row(1)], chc_effect="50")
         assert r["x"] == pytest.approx(5.0) and r["deaths_averted"] == pytest.approx(0.25)
         assert r["clears_bar"] is False  # 5x is under the 6x bar
 
     def test_extra_cost_lowers_the_multiple(self):
-        (r,) = cea.apply_what_if([_row(1)], _what_if(chc_extra="4"))
+        (r,) = _priced([_row(1)], chc_extra="4")
         assert r["cost_per_person"] == pytest.approx(8.0) and r["x"] == pytest.approx(5.0)
 
     def test_the_models_own_price_values_the_people_at_the_models_multiple(self):
-        (r,) = cea.apply_what_if([_row(1)], _what_if(basis="model"))
+        (r,) = _priced([_row(1)], price="model")
         assert r["x"] == pytest.approx(20.0) and r["cost_used"] == pytest.approx(2.0 * 1000)
 
     def test_counting_fewer_people_for_the_same_spend_raises_their_cost(self):
-        (r,) = cea.apply_what_if([_row(1)], _what_if(chc_reach="50"))
+        (r,) = _priced([_row(1)], chc_counted="50")
         assert r["reached"] == pytest.approx(500) and r["cost_per_person"] == pytest.approx(8.0)
 
     def test_the_bar_moves_who_clears_it(self):
         rows = [_row(1), _row(2, x=4.0, model_x=8.0)]
-        assert [r["clears_bar"] for r in cea.apply_what_if(rows, _what_if(bar="12"))] == [False, False]
-        assert [r["clears_bar"] for r in cea.apply_what_if(rows, _what_if(bar="3"))] == [True, True]
+        assert [r["clears_bar"] for r in _priced(rows, bar="12")] == [False, False]
+        assert [r["clears_bar"] for r in _priced(rows, bar="3")] == [True, True]
 
     def test_an_unmodelled_row_is_left_alone_and_the_input_rows_are_not_mutated(self):
         base = _row(1)
-        out = cea.apply_what_if([base, _unmodelled(2)], _what_if(chc_effect="10"))
+        out = _priced([base, _unmodelled(2)], chc_effect="10")
         assert base["x"] == 10.0 and out[1]["x"] is None and out[1]["status"] == "no_model"
 
     def test_it_agrees_with_the_formulas_the_page_used(self):
@@ -118,8 +121,7 @@ class TestWhatIf:
         for basis, extra, effect, reach in itertools.product(
             ("actual", "model"), (0, 0.7, 3), (25, 100, 140), (40, 100)
         ):
-            wi = _what_if(basis=basis, chc_extra=str(extra), chc_effect=str(effect), chc_reach=str(reach))
-            (r,) = cea.apply_what_if([base], wi)
+            (r,) = _priced([base], price=basis, chc_extra=str(extra), chc_effect=str(effect), chc_counted=str(reach))
             x, deaths, cpd, cost, cpp, people = page(base, basis, extra, effect, reach)
             assert (
                 r["x"],
@@ -139,23 +141,32 @@ class TestWhatIf:
 
 
 class TestParsing:
-    def test_a_bad_value_falls_back_to_the_default(self):
-        wi = _what_if(basis="nonsense", rank="whatever", bar="-3", chc_effect="lots", chc_extra="-1", mbw_reach="nan")
-        assert wi["basis"] == "actual" and wi["rank"] == "x" and wi["bar"] == BAR
-        assert wi["m"]["chc"] == {"extra": 0.0, "effect": 100.0, "reach": 100.0} and wi["m"]["mbw"]["reach"] == 100.0
+    """The dials are the scenario's (``Scenario.from_params``, as Market size reads them); the price, the ranking and
+    the filters are the page's own view (``pageview.view_from``)."""
 
-    def test_good_values_are_kept(self):
-        wi = _what_if(basis="model", rank="cost_per_death", bar="8", kc_effect="80")
-        assert (wi["basis"], wi["rank"], wi["bar"], wi["m"]["kc"]["effect"]) == ("model", "cost_per_death", 8.0, 80.0)
+    def test_a_bad_value_falls_back_to_the_default(self):
+        sc = cea.scenario_of({"bar": "-3", "chc_effect": "lots", "mbw_counted": "nan"})
+        assert sc.resolved_bar(BAR) == BAR
+        assert sc.dials_for("chc")["effect"] == 100.0 and sc.dials_for("mbw")["counted"] == 100.0
+        shown = cea.view_from({"price": "nonsense", "rank": "whatever"})
+        assert shown["price"] == "actual" and shown["rank"] == "x"
+
+    def test_good_values_are_kept_and_extra_cost_may_be_below_zero(self):
+        sc = cea.scenario_of({"bar": "8", "kc_effect": "80", "chc_extra": "-1"})
+        assert (sc.resolved_bar(BAR), sc.dials_for("kc")["effect"], sc.dials_for("chc")["extra"]) == (8.0, 80.0, -1.0)
+        assert cea.view_from({"price": "model", "rank": "cost_per_death"})["rank"] == "cost_per_death"
+
+    def test_basis_is_the_old_name_of_price(self):
+        assert cea.view_from({"basis": "model"})["price"] == "model"
+
+    def test_every_programme_unless_the_link_names_some(self):
+        assert sorted(cea.scenario_of({}).models) == sorted(cea.models()["models"])
+        assert cea.scenario_of({"models": "chc,zzz"}).models == ("chc",)
 
     def test_filters(self):
-        flt = cea.filters_from(
-            {"models": "chc,zzz", "country": " Nigeria ", "active": "1", "min_spend": "500", "q": " Ruwoyd "}
-        )
-        assert flt["models"] == ["chc"] and flt["country"] == "Nigeria" and flt["active"] is True
+        flt = cea.view_from({"country": " Nigeria ", "active": "1", "min_spend": "500", "q": " Ruwoyd "})
+        assert flt["country"] == "Nigeria" and flt["active"] is True
         assert flt["min_spend"] == 500.0 and flt["q"] == "ruwoyd" and flt["modelled"] is False
-        assert cea.filters_from({})["models"] == list(cea.models()["models"])
-        assert cea.filters_from({"models": ""})["models"] == []
 
 
 class TestSelectAndRank:
@@ -178,8 +189,8 @@ class TestSelectAndRank:
     ]
 
     def _select(self, **params):
-        flt = cea.filters_from(params)
-        return [r["id"] for r in self.ROWS if cea.passes(r, flt)]
+        sc, flt = cea.scenario_of(params), cea.view_from(params)
+        return [r["id"] for r in self.ROWS if cea.passes(r, flt, sc.models)]
 
     def test_each_filter(self):
         assert self._select() == [1, 2, 3, 4]
@@ -201,10 +212,11 @@ class TestSelectAndRank:
     def test_view_returns_the_selection_ranked_and_rolled_up(self, monkeypatch):
         monkeypatch.setattr(page, "programmes", lambda rows: [{"program_id": 7, "n": len(rows)}])
         data = {"rows": [dict(r) for r in self.ROWS], "bar_x": BAR}
-        got = cea.view({"models": "chc", "rank": "deaths_averted"}, data)
+        params = {"models": "chc", "rank": "deaths_averted"}
+        got = cea.view(cea.scenario_of(params), params, data)
         assert [r["id"] for r in got["rows"]] == [3, 1, 4] and got["totals"]["opportunities"] == 3
         assert got["totals"] == cea.rollup(got["rows"]) and got["programmes"] == [{"program_id": 7, "n": 3}]
-        assert got["what_if"]["rank"] == "deaths_averted" and got["bar_x"] == BAR
+        assert got["view"]["rank"] == "deaths_averted" and got["bar_x"] == BAR
 
     def test_the_multiple_of_a_rollup_is_weighted_by_the_cost_it_was_valued_at(self, monkeypatch):
         monkeypatch.setattr(page, "programmes", lambda rows: [])
@@ -221,11 +233,11 @@ class TestSelectAndRank:
                 model_x=20.0,
             ),
         ]
-        got = cea.view({"basis": "model"}, {"rows": rows, "bar_x": BAR})
+        got = cea.view(cea.scenario_of({}), {"price": "model"}, {"rows": rows, "bar_x": BAR})
         # Valued at the models' price both rows cost $2,000 and give the model's 20x.
         assert got["totals"]["portfolio_x"] == pytest.approx(20.0)
         assert got["totals"]["cost_per_death"] == pytest.approx(4000.0 / 1.0)
-        # The spend shown is what was actually paid, whatever the what-if.
+        # The spend shown is what was actually paid, whatever the price.
         assert got["totals"]["spend"] == pytest.approx(5000.0)
 
 
@@ -242,15 +254,15 @@ class TestPageAndApi:
     def test_the_api_returns_the_view(self, client_in):
         from django.urls import reverse
 
-        got = client_in.get(reverse("cea:implementation_view"), {"basis": "model", "rank": "total_usd"}).json()
-        assert set(got) >= {"rows", "totals", "programmes", "what_if", "filters", "bar_x"}
-        assert got["what_if"]["basis"] == "model" and got["what_if"]["rank"] == "total_usd"
+        got = client_in.get(reverse("cea:implementation_view"), {"price": "model", "rank": "total_usd"}).json()
+        assert set(got) >= {"rows", "totals", "programmes", "view", "bar_x", "description", "stances"}
+        assert got["view"]["price"] == "model" and got["view"]["rank"] == "total_usd"
 
     def test_the_page_embeds_the_view_the_url_asks_for(self, client_in):
         from django.urls import reverse
 
         body = client_in.get(reverse("cea:implementation"), {"bar": "9", "chc_effect": "60"}).content.decode()
-        assert '"view_url"' in body and '"what_if"' in body and '"bar": 9.0' in body and '"effect": 60.0' in body
+        assert '"api_url"' in body and '"bar_x": 9.0' in body and '"effect": 60.0' in body
 
     def test_both_need_a_login(self, client):
         from django.urls import reverse
@@ -326,7 +338,7 @@ class TestFootnotes:
     def test_the_view_returns_the_notes_with_the_rows_and_marks_the_bar_it_was_asked_for(self, inputs, monkeypatch):
         monkeypatch.setattr(page, "programmes", lambda rows: [])  # programme names are the database's
         data = {"rows": [_row(1)], "bar_x": BAR}
-        got = page.view({"bar": "12"}, data)  # re-priced, it is 10x
+        got = page.view(cea.scenario_of({"bar": "12"}), {}, data)  # re-priced, it is 10x
         assert [n["key"] for n in got["notes"]][0] == "below_bar"
         assert "under 12x" in got["notes"][0]["text"] and got["rows"][0]["notes"][0] == 1
         assert "notes" not in data["rows"][0]  # the cached ranking's own rows are not touched

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from connect_labs.effectiveness import engine
 from connect_labs.effectiveness.implementation.catalog import (
     STATUS_COST_POOLED,
     STATUS_MODELLED,
@@ -15,6 +16,7 @@ from connect_labs.effectiveness.implementation.delivery import value
 from connect_labs.effectiveness.implementation.pooling import pool_cost_only
 from connect_labs.effectiveness.implementation.reach import centres, opportunity_areas, people_reached
 from connect_labs.effectiveness.implementation.totals import programmes, rollup
+from connect_labs.effectiveness.scenario import Scenario
 from connect_labs.pulse import costs
 from connect_labs.pulse.normalize import COUNTRY_NAMES, service_label
 
@@ -24,11 +26,13 @@ RANKING_CACHE_KEY = "pulse:cea:ranking:v1"
 RANKING_CACHE_SECONDS = 60
 
 
-def ranking(opps_qs=None, settings: dict | None = None) -> dict:
+def ranking(opps_qs=None, scenario: Scenario | None = None) -> dict:
     """Every real opportunity, modelled ones ranked by multiple at their actual cost.
 
-    ``settings``: a scenario's stances and baseline method (``stances.from_params``); none is the models as
-    published. Every row and the answer say which were used (``stances``)."""
+    ``scenario``: what each delivery is valued under, as Market size and the Workspace read a link: its stances,
+    baseline method and the person's own model inputs (its dials re-price the rows after, ``pageview``); none is the
+    models as published. The answer says which stances were used (``stances``)."""
+    scenario = scenario or Scenario()
     from connect_labs.pulse.models import PulseOpportunity
 
     if opps_qs is None:
@@ -91,11 +95,11 @@ def ranking(opps_qs=None, settings: dict | None = None) -> dict:
         }
         if o.opportunity_id in pooled_into:
             # Its spend is already inside the delivery rows above; valuing it again would count it twice.
-            row.update(value(row["service"], country, 0.0, 0, settings=settings))
+            row.update(value(row["service"], country, 0.0, 0, scenario=scenario))
             row["status"] = STATUS_COST_POOLED
         else:
             row.update(
-                value(row["service"], country, total, reached, areas_of.get(o.opportunity_id), settings=settings)
+                value(row["service"], country, total, reached, areas_of.get(o.opportunity_id), scenario=scenario)
             )
         row["areas_n"] = len(areas_of.get(o.opportunity_id) or [])
         row["status_text"] = STATUS_TEXT[row["status"]]
@@ -129,7 +133,7 @@ def ranking(opps_qs=None, settings: dict | None = None) -> dict:
         },
         "source": m["source"],
         "generated": m["generated"],
-        "stances": _stances(settings),
+        "stances": _stances(scenario.stances),
     }
 
 
@@ -155,21 +159,23 @@ def _stances(settings) -> dict:
     """What the answer rests on: every stance and the baseline method, as the Stances panel draws them."""
     from connect_labs.effectiveness import stances
 
-    out = stances.describe(settings or {}, ["chc", "mbw", "kc"])
+    out = stances.describe(settings or {}, list(engine.MODELS))
     # Kangaroo Care's risk by place is always on here: a delivery is valued where it happened (owner, 2026-12-02)
     out["stances"] = [s for s in out["stances"] if s["link_key"] != "place_risk"]
     return out
 
 
-def cached_ranking(settings: dict | None = None) -> dict:
-    """The ranking, kept for a minute per set of stances: a slider moved ten times a second must not read the database
-    ten times."""
+def cached_ranking(scenario: Scenario | None = None) -> dict:
+    """The ranking, kept for a minute per valuation (stances, baseline method and the person's own inputs; the dials
+    and the page's view do not change it): a slider moved ten times a second must not read the database ten times."""
     import hashlib
     import json
 
     from django.core.cache import cache
 
+    scenario = scenario or Scenario()
+    valued_under = {"stances": dict(scenario.stances), "inputs": {m: dict(v) for m, v in scenario.overrides.items()}}
     key = RANKING_CACHE_KEY
-    if settings:
-        key += ":" + hashlib.sha1(json.dumps(settings, sort_keys=True).encode()).hexdigest()[:12]
-    return cache.get_or_set(key, lambda: ranking(settings=settings), RANKING_CACHE_SECONDS)
+    if scenario.stances or scenario.overrides:
+        key += ":" + hashlib.sha1(json.dumps(valued_under, sort_keys=True).encode()).hexdigest()[:12]
+    return cache.get_or_set(key, lambda: ranking(scenario=scenario), RANKING_CACHE_SECONDS)

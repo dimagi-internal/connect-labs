@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from urllib.parse import urlencode
 
-from connect_labs.effectiveness.scenario import CAP_KEYS, CAPS  # pure: the ceilings a plan can be held to
+from connect_labs.effectiveness.scenario import CAP_KEYS, CAPS, KNOBS  # pure: the plan's ceilings, the dials
 
 from ..tool_registry import MCPToolError, register
 from .indicators import _selection
@@ -352,7 +352,10 @@ ROW_FIELDS = (
         "level and source, the model's chain, and `explore` links to open it in the model explorer with its "
         "place and cost set. Rows are ranked by multiple; `limit` caps how many come back (the roll-up always "
         "covers the whole selection). Modelled, not measured; cost includes invoices paid through a "
-        "programme's cost-only opportunities. The same judgement calls as Market size and the Workspace apply: "
+        "programme's cost-only opportunities. It reads the same scenario as the Implementations page and "
+        "Market size, spelled the same way: per-model `dials` ({model: {extra, effect, counted}}), the person's own "
+        "model `overrides` ({model: {input: value}}), `bar`, `range_pct`, `price` (actual: what was paid plus "
+        "extra; model: the model's own price), and the judgement calls: "
         "`baseline_method` (latest, average, conservative, projected), `sources` (source families: igme, gbd, "
         'givewell, survey), `baseline_year` and `stances` ({key: option}, e.g. {"confidence": "0.8"}); '
         "omit them for the models as published. The answer's `stances` says what was used, and `detail` adds "
@@ -385,6 +388,25 @@ ROW_FIELDS = (
                 "description": "Stance key to option, as cea_market_size takes them (confidence, mbw_effect, later, "
                 "repeat_enrol, gap, funging).",
             },
+            "range_pct": {"type": "number", "minimum": 0},
+            "dials": {
+                "type": "object",
+                "description": "Per model, as cea_scenario_save takes them: {model: {extra, effect, counted}}. "
+                "`counted` is the share of a delivery's people believed (100 = all); `reach` is a market's.",
+                "additionalProperties": {
+                    "type": "object",
+                    "properties": {k: {"type": "number"} for k in KNOBS},
+                    "additionalProperties": False,
+                },
+            },
+            "overrides": {
+                "type": "object",
+                "description": "The person's own model inputs, {model: {input: value}}, as cea_scenario_save takes "
+                "them (the Models page lists each model's inputs).",
+                "additionalProperties": {"type": "object", "additionalProperties": {"type": "number"}},
+            },
+            "bar": {"type": "number", "exclusiveMinimum": 0},
+            "price": {"type": "string", "enum": ["actual", "model"], "default": "actual"},
         },
         "additionalProperties": False,
     },
@@ -405,26 +427,42 @@ def cea_opportunities(
     sources=None,
     baseline_year=None,
     stances=None,
+    range_pct=None,
+    dials=None,
+    overrides=None,
+    bar=None,
+    price="actual",
 ):
+    from connect_labs.effectiveness import explore
     from connect_labs.effectiveness import implementation as cea
-    from connect_labs.effectiveness import stances as st
 
-    params = {f"{st.PREFIX}{k}": str(v) for k, v in (stances or {}).items()}
-    if baseline_method:
-        params["baseline_method"] = baseline_method
-    if sources:
-        params["sources"] = ",".join(sources)
-    if baseline_year:
-        params["baseline_year"] = str(baseline_year)
-    settings = st.from_params(params)
-    data = cea.ranking(settings=settings)
+    # the same link the Implementations page writes, read the same way (``implementation.scenario_of``, ``view``)
+    params = _judgement_params(
+        {
+            "stances": stances,
+            "baseline_method": baseline_method,
+            "sources": sources,
+            "baseline_year": baseline_year,
+            "range_pct": range_pct,
+        }
+    )
+    params.update(_per_model_params(dials, overrides))
+    if bar is not None:
+        params["bar"] = bar
+    params["price"] = price
+    try:
+        scenario = cea.scenario_of(params)
+    except explore.ExploreError as exc:
+        raise MCPToolError("BAD_REQUEST", exc.message) from None
+    data = cea.cached_ranking(scenario)
+    every = cea.view(scenario, params, data)["rows"]
     from connect_labs.effectiveness.implementation.page import footnote as footnote_rows
 
     wanted = set(opportunity_ids or [])
     want_country = (country or "").strip().lower()
     rows = [
         r
-        for r in data["rows"]
+        for r in every
         if (not wanted or r["id"] in wanted)
         and (program_id is None or r["program_id"] == program_id)
         and (not org_slug or r["org_slug"] == org_slug)
@@ -436,13 +474,14 @@ def cea_opportunities(
         rows = [r for r in rows if r["status"] == cea.STATUS_MODELLED]
     if wanted and len(wanted - {r["id"] for r in data["rows"]}) == len(wanted):
         raise MCPToolError("NOT_FOUND", f"None of opportunities {sorted(wanted)} is a real (non-test) opportunity.")
-    shown = [dict(r) for r in sorted(rows, key=lambda r: (r["rank"] is None, r["rank"] or 0, -r["total_usd"]))[:limit]]
+    shown = [dict(r) for r in rows[:limit]]  # in the page's order (``pageview.rank_rows``)
     # the Implementations page's footnotes for these rows: each row's `notes` are markers into `notes`
-    notes = footnote_rows(shown, settings, data["bar_x"])
+    bar_x = scenario.resolved_bar(data["bar_x"])
+    notes = footnote_rows(shown, scenario.stances, bar_x)
     out = {
         "count": len(rows),
         "shown": len(shown),
-        "bar_x": data["bar_x"],
+        "bar_x": bar_x,
         "rollup": cea.rollup(rows),
         "programmes": cea.programmes(rows),
         "rows": [{k: r.get(k) for k in ROW_FIELDS} for r in shown],
@@ -455,7 +494,7 @@ def cea_opportunities(
             raise MCPToolError(
                 "BAD_REQUEST", f"`detail` needs exactly one opportunity; this selection has {len(rows)}."
             )
-        d = cea.opportunity_detail(rows[0]["id"], settings)
+        d = cea.opportunity_detail(rows[0]["id"], scenario, params)
         r = (d or {}).get("result") or {}
         out["detail"] = {
             "placement": d.get("placement") if d else None,
@@ -611,6 +650,29 @@ def _plan_params(
     return out
 
 
+def _per_model_params(dials: dict | None, overrides: dict | None) -> dict:
+    """The link keys for per-model dials (``{model: {dial: value}}`` -> ``<model>_<dial>``) and the person's own model
+    inputs (``{model: {input: value}}`` -> ``i.<model>.<input>``), as every scenario page spells them; a model or dial
+    that does not exist is refused in words (an input is checked by ``Scenario.from_params``)."""
+    from connect_labs.effectiveness import engine
+
+    out = {}
+    for kind, per_model in (("dials", dials), ("overrides", overrides)):
+        for model, changes in (per_model or {}).items():
+            if model not in engine.MODELS:
+                raise MCPToolError(
+                    "BAD_REQUEST", f"`{kind}` names {model!r}, which is not a model: {', '.join(engine.MODELS)}."
+                )
+            for key, value in changes.items():
+                if kind == "dials":
+                    if key not in KNOBS:
+                        raise MCPToolError("BAD_REQUEST", f"{key!r} is not a dial: {', '.join(KNOBS)}.")
+                    out[f"{model}_{key}"] = value
+                else:
+                    out[f"i.{model}.{key}"] = value
+    return out
+
+
 def _judgement_params(given: dict) -> dict:
     """The link keys for the stances, source policy and range a tool was given; anything unknown is refused with the
     choices, so an agent never believes a stance was applied when it was not."""
@@ -741,7 +803,7 @@ def _is_off(switch) -> bool:
             **_MODEL_VERSION,
             "dials": {
                 "type": "object",
-                "properties": {k: {"type": "number"} for k in ("extra", "effect", "reach")},
+                "properties": {k: {"type": "number"} for k in KNOBS},
                 "additionalProperties": False,
                 "description": (
                     "With `model`: `extra` dollars a person a year the model does not count (below zero when delivery "
@@ -1250,7 +1312,7 @@ def _for_canopy(out: dict) -> dict:
                 "type": "object",
                 "additionalProperties": {
                     "type": "object",
-                    "properties": {k: {"type": "number"} for k in ("extra", "effect", "reach")},
+                    "properties": {k: {"type": "number"} for k in KNOBS},
                     "additionalProperties": False,
                 },
             },
@@ -1300,8 +1362,7 @@ def cea_scenario_save(
     derived_from=None,
     **caps,
 ):
-    from connect_labs.effectiveness import engine, saved
-    from connect_labs.effectiveness.scenario import KNOBS
+    from connect_labs.effectiveness import saved
 
     params = {"models": ",".join(models), "indicator": indicator}
     if threshold is not None:
@@ -1311,19 +1372,7 @@ def cea_scenario_save(
     if bar is not None:
         params["bar"] = bar
     params.update(_plan_params(grain, target, min_place, max_countries, cost_basis, trust, place_risk, caps))
-    for kind, per_model in (("dials", dials), ("overrides", overrides)):
-        for model, changes in (per_model or {}).items():
-            if model not in engine.MODELS:
-                raise MCPToolError(
-                    "BAD_REQUEST", f"`{kind}` names {model!r}, which is not a model: {', '.join(engine.MODELS)}."
-                )
-            for key, value in changes.items():
-                if kind == "dials":
-                    if key not in KNOBS:
-                        raise MCPToolError("BAD_REQUEST", f"{key!r} is not a dial: {', '.join(KNOBS)}.")
-                    params[f"{model}_{key}"] = value
-                else:
-                    params[f"i.{model}.{key}"] = value
+    params.update(_per_model_params(dials, overrides))
     try:
         record, created = saved.save(
             user, name, params, note=note, shared=shared, overwrite=overwrite, group=group, derived_from=derived_from

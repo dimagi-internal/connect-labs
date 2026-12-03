@@ -1,74 +1,46 @@
-"""The Implementations page's view: the cached ranking with the what-if applied, filtered, ordered and rolled up."""
+"""The Implementations page's view: the cached ranking under the scenario, re-priced by its dials, filtered,
+ordered and rolled up, with the scenario described for the settings rail."""
 
 from __future__ import annotations
 
 from urllib.parse import urlencode
 
+from connect_labs.effectiveness import describe
 from connect_labs.effectiveness.implementation.build import cached_ranking
 from connect_labs.effectiveness.implementation.catalog import models
+from connect_labs.effectiveness.implementation.pageview import passes, rank_rows, reprice_rows, view_from
 from connect_labs.effectiveness.implementation.totals import programmes, rollup
-from connect_labs.effectiveness.implementation.whatif import (
-    apply_what_if,
-    filters_from,
-    passes,
-    rank_rows,
-    what_if_from,
-)
-
-#: What the Implementations page's settings rail leaves out (``describe.rail``): deliveries happened where they
-#: happened, so there are no places to choose and no plan; a delivery's people are counted, so how far to trust a
-#: place's estimate (``trust``) and the model-or-observed price for people not yet reached (``cost_basis``) do not
-#: apply; Kangaroo Care's risk is always scaled to the place a delivery reached (``build._stances``).
-RAIL_LEAVES_OUT = ("places", "plan", "trust", "place_risk", "cost_basis", "st.kc_place_risk")
+from connect_labs.effectiveness.scenario import Scenario
 
 
-def scenario_of(params):
-    """The scenario a link describes, as Implementations reads it: every programme unless the link names some.
-    Raises ``explore.ExploreError`` for an input that is not one of its model's."""
-    from connect_labs.effectiveness.scenario import Scenario
-
+def scenario_of(params) -> Scenario:
+    """The scenario a link describes, as Implementations reads it: ``Scenario.from_params``, every programme unless
+    the link names some. Raises ``explore.ExploreError`` for an input that is not one of its model's."""
     params = dict(params.items())
     params.setdefault("models", ",".join(models()["models"]))
     return Scenario.from_params(params)
 
 
-def settings_from(params) -> dict:
-    """What the ranking is worked out under: the stances and baseline method (``stances.from_params``) and the
-    person's own model inputs (``i.<model>.<input>``, as a scenario link carries them; ``stances.model_overrides``
-    applies them). The dials (``<model>_<dial>``) re-price rows after (``apply_what_if``), so they are not here."""
-    from connect_labs.effectiveness import stances
-
-    sc = scenario_of(params)
-    out = dict(stances.from_params(params))
-    for m, inputs in sorted(sc.overrides.items()):
-        for k, v in sorted(inputs.items()):
-            out[f"i.{m}.{k}"] = v
-    return out
-
-
-def view(params, data: dict | None = None) -> dict:
-    """The page's view under ``params``: what-if applied, filtered, ranked, with its roll-up and programme split,
-    and the scenario described in the CEA's areas (``describe``) for the settings rail's badges."""
-    from connect_labs.effectiveness import describe
-
-    settings = settings_from(params)
-    data = data if data is not None else cached_ranking(settings)
-    what_if = what_if_from(params, data["bar_x"])
-    flt = filters_from(params)
-    rows = [r for r in apply_what_if(data["rows"], what_if) if passes(r, flt)]
-    rows = rank_rows(rows, what_if["rank"])
-    notes = footnote(rows, settings, what_if["bar"])
+def view(scenario: Scenario, params, data: dict | None = None) -> dict:
+    """The page's view: the ranking under ``scenario`` (``cached_ranking``), each row re-priced by its dials, then the
+    page's own view (``pageview.view_from(params)``: price, rank, filters) applied, with its roll-up, programme split,
+    footnotes and the scenario described in the CEA's areas (``describe``, for the settings rail's badges)."""
+    data = data if data is not None else cached_ranking(scenario)
+    shown = view_from(params)
+    bar = scenario.resolved_bar(data["bar_x"])
+    rows = [r for r in reprice_rows(data["rows"], scenario, shown["price"], bar) if passes(r, shown, scenario.models)]
+    rows = rank_rows(rows, shown["rank"])
+    notes = footnote(rows, scenario.stances, bar)
     return {
         "rows": rows,
         "notes": notes,
         "totals": rollup(rows),
         "programmes": programmes(rows),
-        "what_if": what_if,
-        "filters": flt,
-        "bar_x": what_if["bar"],
-        # the stances and baseline method the figures rest on, for the page's Stances panel
+        "view": shown,
+        "bar_x": bar,
+        # the stances and baseline method the figures rest on, for the rail's judgement calls
         "stances": data.get("stances"),
-        "description": describe.describe(scenario_of(params)),
+        "description": describe.describe(scenario, page=describe.IMPLEMENTATION),
     }
 
 

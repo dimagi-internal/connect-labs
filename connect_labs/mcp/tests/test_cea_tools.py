@@ -104,7 +104,9 @@ def _row(i, **kw):
         "reach_basis": "distinct_people",
         "cost_per_person": 2.0,
         "model_cost_per_person": 1.84,
-        "model_x": 20.0,
+        # the model's figures re-pricing gives these rows' own multiple and deaths at their cost ($2 a person)
+        "model_x": 30.0 / i * 2.0 / 1.84,
+        "model_deaths_per_100k": 400.0,
         "x": 30.0 / i,
         "clears_bar": True,
         "deaths_averted": 2.0 * i,
@@ -129,8 +131,12 @@ class TestOpportunities:
             _row(4, status="no_model", status_text="No model", rank=None, model=None),
         ]
         data = {"rows": rows, "bar_x": 6, "generated": "2026-11-10", "source": "src", "totals": {}, "programmes": []}
-        monkeypatch.setattr(cea, "ranking", lambda *a, **k: data)
-        monkeypatch.setattr(cea, "programmes", lambda rs: [{"program_id": r["program_id"]} for r in rs])
+        from connect_labs.effectiveness.implementation import page
+
+        monkeypatch.setattr(cea, "cached_ranking", lambda *a, **k: data)
+        by_programme = lambda rs: [{"program_id": r["program_id"]} for r in rs]  # noqa: E731
+        monkeypatch.setattr(cea, "programmes", by_programme)
+        monkeypatch.setattr(page, "programmes", by_programme)
         return rows
 
     def test_it_ranks_filters_and_rolls_up_exactly_the_selection(self, ranking):
@@ -170,7 +176,7 @@ class TestOpportunities:
         monkeypatch.setattr(
             pulse_cea,
             "opportunity_detail",
-            lambda i, settings=None: {
+            lambda i, scenario=None, params=None: {
                 "placement": {"areas": 1},
                 "result": {"areas": [{"name": "Kaduna"}], "other_inputs": []},
                 "explore": [{"path": "/labs/cea/models/?model=chc"}],

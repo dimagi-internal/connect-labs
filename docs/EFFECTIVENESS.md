@@ -38,7 +38,7 @@ that can be reached; link key `<model>_<dial>`), any model **assumptions** (`i.<
 from a link and written back to one, and only what differs from the default is written, so the default scenario is the bare
 page. A dial starts at its model's own value (`scenario.DIAL_DEFAULTS`): Kangaroo Care enrols small babies at home through
 visits and starts at reaching half of a place's cases (owner, 17 Nov 2026); the others start at all of them. The dials are the
-Implementations what-if's (`whatif.py` imports them), and `result.scale_multiple` is the one statement of how cost and effect
+Implementations dials (`implementation/pageview.py` reads them from the scenario), and `result.scale_multiple` is the one statement of how cost and effect
 move a multiple, used by `result.reprice` (a delivery) and `market.size` (a market).
 
 `sizing.market_of(scenario)` is the answer Market size and the workspace both draw (`cea:market_data`); `people.question_for`
@@ -71,17 +71,23 @@ newborn mortality and reference, `stances.effect_factor` and `model_overrides` a
 the default baseline method (below). The page has the shared Stances panel; every answer carries `stances` (what was used), and an
 opportunity's page lists its multiple on each published source Labs holds for its country (`by_source`).
 
-**The same controls as the scenario pages** (owner, 2026-12-03). Implementations mounts the scenario pages' own
-controls: `scenario.js` holds the state and the link, the settings rail (`rail.js`, with `dials.js` and `stances.js`)
-draws every control, and saved scenarios open here as there (`?scenario=<id>`). The server's rail leaves out what a
-delivery does not use (`implementation.RAIL_LEAVES_OUT`: places, the plan, `trust`, `place_risk`, `cost_basis`, KC's
-risk switch), so programmes, the dials, every model input (`i.<model>.<input>`, applied to the ranking through
-`stances.model_overrides`), the stances, the baseline method, the bar and the range are set and spelled exactly as on
-Market size. Here the dials start at the models' own (a delivery's people are counted, so Kangaroo Care's 50% reach
-start does not apply) and "reach" reads "people counted". The page's own view keys (`basis`, `rank` and the filters)
-ride in the link beside the scenario (`scn.ui`, sent with `follow(..., {sendUi: true})`). Every row of the ranked chart,
-the scatter, the map and the table opens its opportunity's page under the same link; the ranked chart's rows are one
-height, the bar's thickness the spend.
+**One scenario, every page** (owner, 2026-12-03). Implementations reads the same `Scenario` as Market size and the
+Workspace (`implementation.scenario_of`: `Scenario.from_params`, every programme unless the link names some; a saved
+one opens with `?scenario=<id>`), and mounts the same controls (`scenario.js`, the rail `rail.js` with `dials.js`
+and `stances.js`, `scenarios.js`). What each page shows is declared once, `describe.LEAVES_OUT`: the rail
+(`describe.rail(page)`), the description (`describe.describe(sc, page=...)`) and the dials a page sends
+(`scenario_page.page_data(..., page=...)`) all read it. A market sizes what COULD be reached (`dial.reach`, the most of
+a place's cases); a delivery counts what WAS (`dial.counted`, the share of its people believed), so each page has
+its own dial and neither shares a key with a different meaning. The ranking takes the scenario (`build.ranking`,
+`cached_ranking`, keyed by what changes a valuation: stances, baseline method, the person's inputs), and
+`result.evaluate` applies a delivery's inputs in Market size's order: the area's own figures, moved by the per-place
+stances, under the stances' model inputs and then the person's own. The dials and the page's own view (`price`,
+`rank` and the filters; `implementation/pageview.py`) re-price each row after; the opportunity page a row opens
+(`opportunity_detail(opp, scenario, params)`), the CSV and JSON, and `cea_opportunities` (which takes the same
+`dials`, `overrides`, `bar`, `range_pct` and judgement calls as the other tools, through `_per_model_params` and
+`_judgement_params`) all go through the same code, so a figure is the same wherever it is read. The page script is
+`implview.js` (draws the server's view) beside `implementation.js` (the wiring), as `marketview.js` beside `market.js`.
+Every chart row, scatter point, map point and table row opens its opportunity under the same link.
 
 **GBD's own state figures** (2026-12-03). `data/sources/ihme_gbd2023/subnational/` holds GBD 2023's estimates for the
 states and provinces it models in the CEA countries (Nigeria, Kenya, Ethiopia, South Africa, India, Pakistan; 144 units,
@@ -314,7 +320,7 @@ turns a run into a multiple and holds the one re-pricing formula (`reprice`); `e
 
 `implementation/` is split along its seams, each module one concern: `catalog` (which model values which delivery),
 `reach` and `pooling` (what Pulse knows: people, places, where a cost-only opportunity's spend goes), `delivery`
-(valuing one delivery), `totals` (roll-ups), `build` (the ranking), `whatif` (the what-if, filters and ordering, pure),
+(valuing one delivery), `totals` (roll-ups), `build` (the ranking), `pageview` (the page's own view, price, ranking and filters, and the scenario's dials on each row, pure), `page` (the view under a scenario),
 `page` (the page's view of the ranking) and `detail` (one opportunity end to end).
 
 The baseline is read through its public modules: `labs/indicators/query.py` turns a query string into a `Question` that

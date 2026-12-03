@@ -216,8 +216,6 @@ def from_params(params: Mapping[str, str]) -> dict[str, str]:
 def to_params(settings: Mapping[str, str]) -> dict[str, str]:
     out = {}
     for k, v in settings.items():
-        if k.startswith("i."):
-            continue  # a model input a page carries beside the stances (``model_overrides``), not a stance
         if k in (*BASELINE_KEYS, RANGE_KEY):
             out[k] = v
         else:
@@ -287,10 +285,6 @@ def model_overrides(settings: Mapping[str, str], model: str) -> dict[str, float]
         if s.scenario_field or model not in s.models or s.key not in settings:
             continue
         out.update(s.option(settings[s.key]).sets.get(model, {}))
-    # the person's own inputs (``i.<model>.<input>``, as a scenario link spells them; Implementations carries them in
-    # its settings) are set after the stances, so a value typed in wins over a judgement call's
-    prefix = f"i.{model}."
-    out.update({k[len(prefix) :]: float(v) for k, v in settings.items() if k.startswith(prefix)})
     return out
 
 

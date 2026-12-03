@@ -127,23 +127,26 @@ def evaluate(
     *,
     detail: bool = False,
     settings: dict | None = None,
+    own_inputs: dict | None = None,
 ) -> dict:
     """Value one delivery.
 
     ``areas``: ``[{"name", "level", "share", "inputs": {key: baseline.Value}, "tfr"?}]``;
     an empty list values it at the country's figures. Shares must sum to 1.
 
-    ``settings`` are a scenario's stances and baseline method (``stances.from_params``), as Market size and the
-    Workspace take them; none, or the defaults, is the models as published. They act per area exactly as they act on
-    a market's place (``stances.place_adjuster``, ``sources.kc_risk``, ``stances.effect_factor``), so a delivered
-    opportunity and a planned one are valued under the same judgement calls. Each area carries the ``notes`` saying
-    what moved.
+    ``settings`` are a scenario's stances and baseline method (``Scenario.stances``) and ``own_inputs`` the person's
+    own values for this model's inputs (``Scenario.overrides_for``), as Market size and the Workspace take them;
+    none is the models as published. They act per area exactly as on a market's place (``market.size``): the area's
+    own figures, moved by the per-place stances and baseline method (``stances.place_adjuster``), beneath the
+    stances' model inputs and then the person's own (``stances.model_overrides``, ``own_inputs``); Kangaroo Care's
+    risk then scaled to the place (``sources.kc_risk``); the effect by delivery confidence (``stances.effect_factor``).
+    So a delivered opportunity and a planned one are valued the same way. Each area's ``notes`` say what moved.
     """
     from connect_labs.effectiveness import stances
 
     settings = settings or {}
-    stance_inputs = stances.model_overrides(settings, model)
-    adjust = stances.place_adjuster(settings, model)
+    on_top = {**stances.model_overrides(settings, model), **(own_inputs or {})}
+    adjust = stances.place_adjuster(settings, model, on_top)
     factor = stances.effect_factor(settings)
     kc = risk = None
     if model == "kc":
@@ -154,7 +157,7 @@ def evaluate(
             kc = True  # worked out per area below: a state GBD estimates takes its own newborn mortality
     per_area = []
     for a in areas:
-        overrides = {**stance_inputs, **{k: v.value for k, v in a["inputs"].items()}}
+        overrides = {k: v.value for k, v in a["inputs"].items()}
         notes = []
         if adjust is not None:
             place = {
@@ -164,6 +167,7 @@ def evaluate(
                 "measures": {"tfr": a["tfr"]} if a.get("tfr") else {},
             }
             overrides, notes = adjust(place, overrides)
+        overrides = {**overrides, **on_top}
         if kc is not None and risk.input in a["inputs"]:
             # the place's newborn mortality on the chosen family, over that family's own reference (rule 3); the
             # area's own NMR is what its post_ref was scaled from (place_risk: default x NMR / reference)
