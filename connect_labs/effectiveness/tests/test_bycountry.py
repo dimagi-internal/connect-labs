@@ -387,7 +387,7 @@ class TestPages:
         )
         body = got.content.decode()
         assert got.status_code == 200 and 'data-testid="country-register"' in body
-        assert "Children already receiving vitamin A supplements" in body and "Deworming coverage" in body
+        assert "Children already receiving vitamin A supplements" in body and "dewormed in the last six months" in body
         data = client.get(
             reverse("cea:country", args=["NGA"]),
             {"models": "chc", "indicator": "u5mr", "threshold": 80, "i.chc.cost": "2", "format": "json"},

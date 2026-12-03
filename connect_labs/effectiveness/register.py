@@ -144,7 +144,8 @@ def why_weak(entry: dict, today: datetime.date | None = None) -> str | None:
         return "median of other countries used"
     if basis == "admin":
         return f"admin data{f' ({year})' if year else ''}, no survey figure"
-    if basis == "default":
+    if basis == "default" and "rule" not in (entry.get("source") or "").lower():
+        # a default the model's own rule sets (CHC's rotavirus gain is 0 where the vaccine came first) is no fallback
         return "the model's default"
     if basis == "regional":
         return "a regional figure"
@@ -165,8 +166,8 @@ def _labels_at(model: str, version: str) -> dict[str, dict]:
 
 
 def fallbacks(model: str, iso3: str, today: datetime.date | None = None) -> list[dict]:
-    """The model's place inputs for a country that rest on a fallback: ``[{"key", "label", "why", "note", "year"}]``,
-    in the spec's order."""
+    """The model's place inputs for a country that rest on a fallback: ``[{"key", "label", "why", "note", "year",
+    "source", "basis"}]``, in the spec's order."""
     labels = _labels(model)
     out = []
     for key, entry in place_input_sources(model, iso3).items():
@@ -179,6 +180,8 @@ def fallbacks(model: str, iso3: str, today: datetime.date | None = None) -> list
                     "why": why,
                     "note": entry.get("note"),
                     "year": entry.get("year"),
+                    "source": entry.get("source"),
+                    "basis": entry.get("basis"),
                 }
             )
     return out

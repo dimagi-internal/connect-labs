@@ -143,12 +143,18 @@ def for_row(model: str, row: dict, bar: float) -> list[Note]:
 
 
 def for_inputs(model: str, weak: list[dict]) -> list[Note]:
-    """A note per place input that rests on a fallback (``register.fallbacks``), naming the input and its year."""
+    """A note per place input that rests on a fallback (``register.fallbacks``): the input, why it is weak, its
+    source, and the models' own word on it where that explains the fallback."""
     code = programme_code(model)
     out = []
     for w in weak:
-        said = w["note"] or w["why"]
-        out.append(Note("input_fallback", f"{code} input: {w['label']}: {said.rstrip('.')} ({w['why']})."))
+        text = f"{code} input: {w['label']}: {w['why']}"
+        if w.get("source") and w["source"] not in w["why"]:
+            text += f" ({w['source']})"
+        note = (w.get("note") or "").strip().rstrip(".")
+        if note and (w.get("basis") != "survey" or "publish" in note.lower()):
+            text += f". {note}"
+        out.append(Note("input_fallback", text + "."))
     return out
 
 
