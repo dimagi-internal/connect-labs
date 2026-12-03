@@ -12,6 +12,7 @@ import {
   cardHeight,
   listedAttachments,
   mergeOutbox,
+  nearBottom,
   newMessageId,
   optimistic,
   shortTime,
@@ -287,5 +288,16 @@ describe('cards', () => {
     const m = optimistic('id-1', 'hi');
     expect(m.card).toBeNull();
     expect(m.format).toBe('');
+  });
+});
+
+describe('nearBottom', () => {
+  it('is true at the end of the page and within the slack', () => {
+    expect(nearBottom(2000, 1200, 800)).toBe(true);
+    expect(nearBottom(2000, 1100, 800)).toBe(true);
+  });
+
+  it('is false when the reader has scrolled up', () => {
+    expect(nearBottom(2000, 600, 800)).toBe(false);
   });
 });

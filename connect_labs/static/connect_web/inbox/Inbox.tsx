@@ -37,6 +37,8 @@ import {
   shortTime,
   sizeLabel,
   totalUnread,
+  nearBottom,
+  scrollToEnd,
 } from './logic';
 import { CONVERSATION_INTERVAL_MS, POLL_INTERVAL_MS, Poller } from './poller';
 
@@ -647,7 +649,6 @@ export function Conversation({
   const [gone, setGone] = useState(false);
   const [text, setText] = useState('');
   const [busyConsent, setBusyConsent] = useState(false);
-  const listEnd = useRef<HTMLDivElement | null>(null);
   const lastCount = useRef(0);
   useBadge(unread);
 
@@ -673,9 +674,35 @@ export function Conversation({
     [messages, outbox],
   );
 
+  // Follow the conversation's end while the reader is there: a new message, and a card that
+  // grows once it has loaded, keep the newest message above the composer.
+  const atEnd = useRef(true);
+  const list = useRef<HTMLOListElement | null>(null);
   useEffect(() => {
-    if (shown.length > lastCount.current && listEnd.current) {
-      listEnd.current.scrollIntoView({ block: 'end' });
+    const onScroll = () => {
+      const doc = document.documentElement;
+      atEnd.current = nearBottom(
+        doc.scrollHeight,
+        window.scrollY,
+        window.innerHeight,
+      );
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+  useEffect(() => {
+    if (!list.current || typeof ResizeObserver === 'undefined')
+      return undefined;
+    const observer = new ResizeObserver(() => {
+      if (atEnd.current) scrollToEnd();
+    });
+    observer.observe(list.current);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    if (shown.length > lastCount.current) {
+      atEnd.current = true;
+      scrollToEnd();
     }
     lastCount.current = shown.length;
   }, [shown.length]);
@@ -755,7 +782,7 @@ export function Conversation({
             onTurnOff={() => {
               if (
                 window.confirm(
-                  `Turn off messages from ${channel.name}? They won't be able to message this worker until it's turned on again.`,
+                  `Turn off messages from ${channel.name}? They won't be able to message you until you turn it on again.`,
                 )
               )
                 void setConsent(false);
@@ -770,8 +797,8 @@ export function Conversation({
           data-testid="cw-consent-prompt"
         >
           <p className="mb-2">
-            <strong>{channel.name}</strong> would like to send this worker
-            messages. Turn the channel on to read and reply.
+            <strong>{channel.name}</strong> would like to send you messages.
+            Turn the channel on to read and reply.
           </p>
           <button
             type="button"
@@ -790,7 +817,7 @@ export function Conversation({
           onRetry={() => poller.now()}
         />
       )}
-      <ol className="flex-1 space-y-2 pb-3" aria-live="polite">
+      <ol ref={list} className="flex-1 space-y-2 pb-3" aria-live="polite">
         {messages === null && (
           <li className="h-12 w-2/3 animate-pulse rounded-2xl bg-white" />
         )}
@@ -820,7 +847,6 @@ export function Conversation({
           );
         })}
       </ol>
-      <div ref={listEnd} />
       <form
         onSubmit={onSend}
         className="sticky bottom-0 -mx-3 flex items-end gap-2 border-t border-slate-200 bg-slate-100 px-3 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] pt-2"

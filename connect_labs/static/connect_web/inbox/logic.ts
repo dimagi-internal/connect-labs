@@ -125,3 +125,18 @@ export function cardHeight(data: unknown): number | null {
   if (!Number.isFinite(h) || h <= 0) return null;
   return Math.min(CARD_MAX_HEIGHT, Math.max(CARD_MIN_HEIGHT, Math.ceil(h)));
 }
+
+/** Whether a page scrolled to `scrollY` shows its end, within `slack` pixels. */
+export function nearBottom(
+  scrollHeight: number,
+  scrollY: number,
+  viewportHeight: number,
+  slack = 120,
+): boolean {
+  return scrollHeight - (scrollY + viewportHeight) <= slack;
+}
+
+/** Scroll the page to its very end, below the sticky composer. */
+export function scrollToEnd(): void {
+  window.scrollTo({ top: document.documentElement.scrollHeight });
+}
