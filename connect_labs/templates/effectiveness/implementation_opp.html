@@ -159,15 +159,15 @@
     {% else %}
     <p class="muted">{{ row.status_text }}: no multiple at actual cost.</p>
     {% endif %}
-    {% if d.stances.used %}
-    <p class="meta" data-testid="stances-used">Valued under: {{ d.stances.used|join:"; " }}.</p>
+    {% if d.valued_under %}
+    <p class="meta" data-testid="stances-used">Valued under the settings it was opened with: {{ d.valued_under|join:"; " }}.</p>
     {% else %}
-    <p class="meta" data-testid="stances-used">Valued with the models as published (UN IGME figures, every stance at its default).</p>
+    <p class="meta" data-testid="stances-used">Valued with the models as published (every setting at the model's own).</p>
     {% endif %}
     {% if d.by_source %}
     <p class="meta" data-testid="by-source">On each published source Labs holds for this country:
       {% for s in d.by_source %}{{ s.short }} <b>{{ s.x|floatformat:1 }}x</b>{% if not forloop.last %} · {% endif %}{% endfor %}.
-      Choose the baseline on the Implementations page's Stances panel, or add <code>?sources=gbd</code> (or
+      Choose the baseline in the Implementations page's Settings, or add <code>?sources=gbd</code> (or
       <code>?baseline_method=average</code>) to this page's link.</p>
     {% endif %}
     <p class="sub" style="margin-top:12px"><a href="?format=json">This page as JSON</a></p>

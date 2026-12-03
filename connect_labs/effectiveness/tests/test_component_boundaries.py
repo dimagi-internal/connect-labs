@@ -39,7 +39,7 @@ PURE_CORE = (
     "reliability.py",
     "scenario.py",
     "implementation/catalog.py",
-    "implementation/whatif.py",
+    "implementation/pageview.py",
 )
 #: The only effectiveness modules that read the baseline packages.
 READS_BASELINE = {

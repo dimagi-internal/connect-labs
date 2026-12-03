@@ -16,27 +16,34 @@ from connect_labs.labs.chrome import NOT_USED, page_chrome
 CONTEXT_NOT_USED = method_decorator(page_chrome(labs_context=NOT_USED), name="dispatch")
 
 
+def _scenario(request):
+    """The scenario an Implementations link describes, as Market size and the Workspace read one (``?scenario=<id>``
+    opens a saved one, any other key changes it), every programme unless it names some; and the link's keys with the
+    saved scenario's under them, for the page's own view (``pageview.view_from``). ``(scenario, loaded, error,
+    params)``; a link that cannot be run is the models as published and says why (``error``)."""
+    from connect_labs.effectiveness import implementation
+    from connect_labs.effectiveness.views.scenario_page import scenario_or_default
+
+    scenario, loaded, error = scenario_or_default(request, default_models=",".join(implementation.models()["models"]))
+    params = {**scenario.to_params(), **dict(request.GET.items())}
+    return scenario, loaded, error, params
+
+
 @CONTEXT_NOT_USED
 class ImplementationOppView(LoginRequiredMixin, View):
-    """One opportunity's cost-effectiveness, end to end (`pulse.implementation.opportunity_detail`).
-
-    Where its visits happened, the baseline there and where each figure came from,
-    the model's other inputs, its observed people and cost, and the result.
-    ``?format=json`` returns the same structure.
-    """
+    """One opportunity's cost-effectiveness, end to end (``implementation.opportunity_detail``), under the same
+    settings as the Implementations page that opened it (its link). ``?format=json`` returns the same structure."""
 
     def get(self, request, opp_id):
         from django.http import Http404, JsonResponse
 
-        from connect_labs.effectiveness import explore, implementation, stances
+        from connect_labs.effectiveness import implementation
 
-        try:
-            settings = implementation.settings_from(request.GET)
-        except explore.ExploreError:
-            settings = stances.from_params(request.GET)
-        detail = implementation.opportunity_detail(opp_id, settings)
+        scenario, _loaded, error, params = _scenario(request)
+        detail = implementation.opportunity_detail(opp_id, scenario, params)
         if detail is None:
             raise Http404("No such opportunity")
+        detail["error"] = error
         if request.GET.get("format") == "json":
             return JsonResponse(detail, json_dumps_params={"default": str})
         return render(request, "effectiveness/implementation_opp.html", {"d": detail})
@@ -44,31 +51,25 @@ class ImplementationOppView(LoginRequiredMixin, View):
 
 @CONTEXT_NOT_USED
 class ImplementationDataView(LoginRequiredMixin, View):
-    """The Implementation view as JSON: what-if and filters in the query string, the ranked, rolled-up rows back.
-
-    The page's own parameters (``basis``, ``rank``, ``bar``, ``<model>_<extra|effect|reach>``, ``models``,
-    ``country``, ``active``, ``modelled``, ``min_spend``, ``q``); see ``implementation.view``.
-    """
+    """The Implementations page's view as JSON (``implementation.view``): the scenario and the page's own view keys in
+    the query string, the ranked, re-priced, filtered and rolled-up rows back."""
 
     def get(self, request):
         from django.http import JsonResponse
 
-        from connect_labs.effectiveness import explore, implementation
+        from connect_labs.effectiveness import implementation
 
-        try:
-            return JsonResponse(implementation.view(request.GET))
-        except explore.ExploreError as exc:
-            return JsonResponse({"error": exc.message}, status=400)
+        scenario, _loaded, error, params = _scenario(request)
+        if error:
+            return JsonResponse({"error": error}, status=400)
+        return JsonResponse(implementation.view(scenario, params))
 
 
 @CONTEXT_NOT_USED
 class ImplementationView(LoginRequiredMixin, View):
-    """Every opportunity ranked against Connect's cost-effectiveness models.
-
-    Total cost and people reached come from Pulse; the per-country multiples come
-    from Connect's CEA models (`effectiveness/implementation.py`). ``?format=json`` and ``?format=csv``
-    return the same rows the page draws.
-    """
+    """Every opportunity ranked against Connect's cost-effectiveness models, under a scenario set with the same
+    controls as Market size and the Workspace. ``?format=json`` and ``?format=csv`` return the rows the page draws
+    (the view under the same link)."""
 
     CSV_COLS = [
         "rank",
@@ -101,38 +102,30 @@ class ImplementationView(LoginRequiredMixin, View):
     def get(self, request):
         import csv
 
+        from django.conf import settings
         from django.http import HttpResponse, JsonResponse
 
         from connect_labs.effectiveness import implementation
-        from connect_labs.effectiveness.views.scenario_page import scenario_or_default
 
-        # the same scenario as Market size and the Workspace read (a saved one with ?scenario=<id>), every programme
-        # unless the link names some; the page's own view keys (basis, rank, the filters) ride beside it
-        scenario, loaded, error = scenario_or_default(
-            request, default_models=",".join(implementation.models()["models"])
-        )
-        params = {**dict(request.GET.items()), **scenario.to_params()}
-        params.pop("scenario", None)
-        data = implementation.ranking(settings=implementation.settings_from(params))
+        scenario, loaded, error, params = _scenario(request)
+        data = implementation.cached_ranking(scenario)
+        shown = implementation.view(scenario, params, data)
         fmt = request.GET.get("format")
         if fmt == "json":
-            return JsonResponse(data)
+            return JsonResponse({**data, **shown})
         if fmt == "csv":
             response = HttpResponse(content_type="text/csv")
             response["Content-Disposition"] = 'attachment; filename="connect-cea-ranking.csv"'
             writer = csv.writer(response)
             writer.writerow(self.CSV_COLS)
-            for r in data["rows"]:
+            for r in shown["rows"]:
                 writer.writerow(["" if r.get(c) is None else r.get(c) for c in self.CSV_COLS])
             return response
-        from django.conf import settings
-
-        # The page draws a view the server worked out (what-if, filters, ranking, roll-up) and asks for a new one
-        # when either changes; every row is not sent twice, so the base ranking's rows stay out of the page data.
+        # The page draws a view the server worked out and asks for a new one when anything changes; the base
+        # ranking's rows are not sent twice.
         page = {k: v for k, v in data.items() if k != "rows"}
         page["countries"] = sorted({r["country_name"] for r in data["rows"]})
-        page["view"] = implementation.view(params, data)
-        page["view_url"] = reverse("cea:implementation_view")
+        page["view"] = shown
         page.update(scenario_data(request, scenario, loaded, error, data))
         return render(
             request,
@@ -142,34 +135,17 @@ class ImplementationView(LoginRequiredMixin, View):
 
 
 def scenario_data(request, scenario, loaded, error, data) -> dict:
-    """What the shared scenario controls need on Implementations (``scenario_page.page_data``, the same as Market
-    size and the Workspace), with what differs here: the rail leaves out places, the plan and the settings a delivery
-    does not use (``implementation.RAIL_LEAVES_OUT``); the dials start at the models' own (a delivery's people are
-    counted, so Kangaroo Care's "most you can reach" start of 50% does not apply), and the reach dial says what it
-    means here."""
-    from connect_labs.effectiveness import describe, implementation
-    from connect_labs.effectiveness.scenario import DIALS, KNOB_DEFAULT
+    """What the shared scenario controls need (``scenario_page.page_data``, as on Market size and the Workspace) for
+    Implementations (``describe.IMPLEMENTATION``: its rail and description leave out what a delivery does not use),
+    with where its view and its opportunities' pages are."""
+    from connect_labs.effectiveness import describe
     from connect_labs.effectiveness.views.scenario_page import page_data
 
-    out = page_data(request, scenario, loaded, error)
-    out["rail"] = describe.rail(leave_out=implementation.RAIL_LEAVES_OUT)
-    out["dial_defaults"] = {m: dict(KNOB_DEFAULT) for m in out["dial_defaults"]}
-    out["state"]["dials"] = {
-        m: {k: scenario.dials.get(m, {}).get(k, v) for k, v in KNOB_DEFAULT.items()} for m in out["state"]["dials"]
-    }
-    out["dials"] = [
-        (
-            {**d, "label": "People counted", "unit": "% of those reached", "hint": IMPL_REACH_HINT}
-            if d["key"] == "reach"
-            else d
-        )
-        for d in DIALS
-    ]
+    out = page_data(request, scenario, loaded, error, page=describe.IMPLEMENTATION)
     out["bar"] = data["bar_x"]
     out["api_url"] = reverse("cea:implementation_view")
+    # an opportunity's page, with 0 standing in for its id
+    out["opp_url"] = reverse("cea:implementation_opp", args=[0])
     # the models' metadata: the ranking's (price, unit) and the scenario controls' (inputs, noun) together
     out["models"] = {k: {**out["models"].get(k, {}), **v} for k, v in data["models"].items()}
     return out
-
-
-IMPL_REACH_HINT = "The share of the people counted you believe are distinct people reached"

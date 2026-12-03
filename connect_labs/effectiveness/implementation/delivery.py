@@ -11,6 +11,7 @@ from connect_labs.effectiveness.implementation.catalog import (
     iso3_for,
     models,
 )
+from connect_labs.effectiveness.scenario import Scenario
 
 LOCAL_LEVELS = ("district", "state or province")
 
@@ -41,7 +42,12 @@ def headline_level(areas: list) -> str:
 
 
 def value(
-    service: str, country: str, total_usd: float, reached: int, areas: list | None = None, settings: dict | None = None
+    service: str,
+    country: str,
+    total_usd: float,
+    reached: int,
+    areas: list | None = None,
+    scenario: Scenario | None = None,
 ) -> dict:
     """The CEA for one delivery, run through the models' own formulas (``connect_labs.effectiveness``).
 
@@ -86,7 +92,10 @@ def value(
                 ),
             }
         ]
-    r = result.evaluate(key, iso3, areas, reached, total_usd, m["bar_x"], settings=settings)
+    sc = scenario or Scenario()
+    r = result.evaluate(
+        key, iso3, areas, reached, total_usd, m["bar_x"], settings=sc.stances, own_inputs=sc.overrides_for(key)
+    )
     for k in ("model_x", "model_cost_per_person", "model_deaths_per_100k", "country_model_x", "x"):
         out[k] = r[k]
     out["baseline_level"] = headline_level(areas)

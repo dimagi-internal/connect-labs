@@ -31,6 +31,7 @@
     'dial.extra': 'dial',
     'dial.effect': 'dial',
     'dial.reach': 'dial',
+    'dial.counted': 'dial',
     'st.confidence': 'stance',
     'st.mbw_effect': 'stance',
     'st.later': 'stance',

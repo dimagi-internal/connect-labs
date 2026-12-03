@@ -46,8 +46,10 @@ GRAINS = ("country", "territory")
 COST_BASES = ("model", "observed")
 DEFAULT_GRAIN = "country"
 
-#: The three dials, in the order a page shows them. ``extra`` is dollars (and may be negative: delivery cheaper than
-#: the model); ``effect`` and ``reach`` are percent.
+#: The dials, in the order a page shows them. ``extra`` is dollars (and may be negative: delivery cheaper than
+#: the model); ``effect``, ``reach`` and ``counted`` are percent.
+#: ``reach`` (the most of a place's cases) is a market's, ``counted`` (the share of a delivery's people believed) a
+#: delivery's: each page shows the one it uses (``describe.LEAVES_OUT``).
 DIALS: tuple[dict, ...] = (
     {
         "key": "extra",
@@ -72,6 +74,14 @@ DIALS: tuple[dict, ...] = (
         "default": 100.0,
         "signed": False,
         "hint": "The most of a place's cases the programme can reach: nobody reaches all of them",
+    },
+    {
+        "key": "counted",
+        "label": "People counted",
+        "unit": "% of those reached",
+        "default": 100.0,
+        "signed": False,
+        "hint": "The share of the people a delivery counted you believe are distinct people reached",
     },
 )
 KNOBS = tuple(d["key"] for d in DIALS)

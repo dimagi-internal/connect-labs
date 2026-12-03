@@ -80,6 +80,7 @@ AREA_OF: dict[str, str] = {
     "dial.extra": "cost",
     "dial.effect": "effectiveness",
     "dial.reach": "cost",
+    "dial.counted": "cost",
     # the stances, the baseline method and the range
     "st.confidence": "effectiveness",
     "st.mbw_effect": "effectiveness",
@@ -114,14 +115,35 @@ RAIL_HINTS = {
 }
 
 
-def rail(leave_out: tuple[str, ...] = ()) -> list[dict]:
+#: The pages that let a person set a scenario, and what each leaves out of it (sections and settings): the rail draws
+#: no control for these and the description never names them, so a page shows exactly what it uses. Market size and
+#: the Workspace plan where to work; Implementations values deliveries that happened, so it has no places to choose
+#: and no plan, counts its people (``dial.counted``, not a place's ``dial.reach``), neither trusts nor prices an
+#: estimate (``trust``, ``cost_basis``) and always scales Kangaroo Care's risk to the place a delivery reached.
+MARKET = "market"
+IMPLEMENTATION = "implementation"
+LEAVES_OUT: dict[str, tuple[str, ...]] = {
+    MARKET: ("dial.counted",),
+    IMPLEMENTATION: (PLACES, PLAN, "trust", "place_risk", "cost_basis", "st.kc_place_risk", "dial.reach"),
+}
+
+
+def _setting(item: dict) -> str:
+    """The setting a described line is about, as ``AREA_OF`` names it."""
+    if item.get("kind") == "dial":
+        return "dial." + item["key"].rsplit(".", 1)[-1]
+    return item.get("setting") or item.get("control") or ""
+
+
+def rail(page: str = MARKET) -> list[dict]:
     """The settings rail (static/effectiveness/rail.js), generated from ``AREA_OF`` so a control cannot sit in one area
     on the page and be described in another: one section per area in ``RAIL_ORDER``, each with its title, hint and the
     settings ``AREA_OF`` places there (in ``AREA_OF``'s order); ``inputs`` where the section also lists each model's
     own assumptions of that area (``groups.GROUPS``, the Models page's lists).
 
-    ``leave_out``: sections and settings a page does not honour (Implementations values deliveries that happened, so
-    it has no places to choose and no plan); a section left with nothing to set is dropped."""
+    ``page`` (``LEAVES_OUT``): the sections and settings that page has no control for are left out; a section left
+    with nothing to set is dropped."""
+    leave_out = LEAVES_OUT[page]
     out = []
     for key in RAIL_ORDER:
         if key in leave_out:
@@ -492,6 +514,7 @@ def _area(sc: Scenario, area: str) -> tuple[list[dict], list[dict]]:
         for m in sc.models:
             head.append(
                 {
+                    "setting": "dial.reach",
                     "label": _with("Most you can reach", m, sc.models),
                     "value": f"{_num(sc.dial(m, 'reach'))}% of a " "place's cases",
                     "changed": sc.dial(m, "reach") != default_dial(m, "reach"),
@@ -569,12 +592,16 @@ def _plan(sc: Scenario) -> list[dict]:
 # ---------------------------------------------------------------------------------------------------- the whole
 
 
-def describe(sc: Scenario, payload: dict | None = None) -> dict:
+def describe(sc: Scenario, payload: dict | None = None, page: str = MARKET) -> dict:
     """The scenario in the CEA's own terms (see the module's docstring). ``payload`` (``sizing.market_of``'s answer)
-    adds how many places and countries came back; nothing else in it is read."""
+    adds how many places and countries came back; nothing else in it is read. ``page`` leaves out what that page has
+    no control for (``LEAVES_OUT``), as its rail does."""
+    leave_out = set(LEAVES_OUT[page])
     areas = []
     for key in groups.ORDER:
         items, head = _area(sc, key)
+        items = [i for i in items if _setting(i) not in leave_out]
+        head = [h for h in head if h.get("setting") not in leave_out]
         for h in head:
             h.setdefault("changed", False)
         changes = [i for i in items if i["changed"]]
@@ -592,7 +619,7 @@ def describe(sc: Scenario, payload: dict | None = None) -> dict:
                 "reads": [{**h, "model_value": None} for h in head if not h["changed"]] + changes,
             }
         )
-    plan = _plan(sc)
+    plan = [] if PLAN in leave_out else _plan(sc)
     plan_set = [i for i in plan if i["changed"]]
     pl = places(sc, payload)
     progs = [{"key": m, "name": programme(m)} for m in sc.models]
@@ -611,7 +638,13 @@ def describe(sc: Scenario, payload: dict | None = None) -> dict:
             "changes": plan_set,
         },
         "summary": {
-            "text": " · ".join([" + ".join(p["name"] for p in progs), pl["text"]]),
+            # a page with no places to choose (Implementations) values each delivery where it happened
+            "text": " · ".join(
+                [
+                    " + ".join(p["name"] for p in progs),
+                    "where each was delivered" if PLACES in leave_out else pl["text"],
+                ]
+            ),
             "badges": badges,
             "changed": sum(a["changed"] for a in areas),
         },

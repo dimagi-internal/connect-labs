@@ -29,8 +29,18 @@ def test_every_setting_sits_in_the_section_of_the_area_describe_gives_it_and_onl
         for key in section["settings"]:
             assert key not in placed, f"{key} is in two sections"
             placed[key] = section["key"]
-    expected = {k: a for k, a in describe.AREA_OF.items() if a != describe.BY_PART}
+    expected = {
+        k: a
+        for k, a in describe.AREA_OF.items()
+        if a != describe.BY_PART and k not in describe.LEAVES_OUT[describe.MARKET]
+    }
     assert placed == expected
+
+
+def test_every_setting_has_a_control_on_some_page():
+    """Each page leaves out what it does not use (``describe.LEAVES_OUT``); nothing is left out of every page."""
+    drawn = {k for page in describe.LEAVES_OUT for s in describe.rail(page) for k in s["settings"]}
+    assert drawn == {k for k, a in describe.AREA_OF.items() if a != describe.BY_PART}
 
 
 def test_each_key_area_lists_the_models_own_assumptions_and_nothing_else_does():
@@ -38,9 +48,10 @@ def test_each_key_area_lists_the_models_own_assumptions_and_nothing_else_does():
 
 
 def test_the_contract_the_script_is_tested_against_is_the_rail_itself():
-    """Regenerate with: ``python -c "import json; from connect_labs.effectiveness import describe;
-    print(json.dumps(describe.rail(), indent=2))" > connect_labs/effectiveness/tests/rail_contract.json``."""
-    assert json.loads(CONTRACT.read_text(encoding="utf-8")) == describe.rail()
+    """Every page's rail (``describe.LEAVES_OUT``). Regenerate with: ``python -c "import json; from
+    connect_labs.effectiveness import describe; print(json.dumps({p: describe.rail(p) for p in describe.LEAVES_OUT},
+    indent=2))" > connect_labs/effectiveness/tests/rail_contract.json``."""
+    assert json.loads(CONTRACT.read_text(encoding="utf-8")) == {p: describe.rail(p) for p in describe.LEAVES_OUT}
 
 
 @pytest.fixture

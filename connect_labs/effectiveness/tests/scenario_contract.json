@@ -45,17 +45,20 @@
       "chc": {
         "extra": 0.0,
         "effect": 100.0,
-        "reach": 50.0
+        "reach": 50.0,
+        "counted": 100.0
       },
       "kc": {
         "extra": 2.5,
         "effect": 100.0,
-        "reach": 50.0
+        "reach": 50.0,
+        "counted": 100.0
       },
       "mbw": {
         "extra": 0.0,
         "effect": 100.0,
-        "reach": 100.0
+        "reach": 100.0,
+        "counted": 100.0
       }
     },
     "overrides": {
