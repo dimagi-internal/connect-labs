@@ -232,7 +232,7 @@ class StartLearningView(_ActionView):
 
     def act(self, request, opportunity_id):
         service.start_learning(self.worker_session, opportunity_id)
-        return "Learning started. The learn app is ready for this worker."
+        return "Learning started."
 
     def success_redirect(self, request, opportunity_id):
         # "Start learning" on the Learn tab goes straight on to the player once Connect has said yes.
