@@ -1,0 +1,79 @@
+[
+  {
+    "key": "programmes",
+    "title": "Programmes",
+    "hint": "Which programmes the scenario runs",
+    "settings": ["models"],
+    "inputs": false
+  },
+  {
+    "key": "places",
+    "title": "Places",
+    "hint": "Where they run, and at what grain",
+    "settings": [
+      "indicator",
+      "threshold",
+      "iso",
+      "regions",
+      "grain",
+      "place_extras"
+    ],
+    "inputs": false
+  },
+  {
+    "key": "baseline",
+    "title": "Baseline",
+    "hint": "How big the problem is",
+    "settings": [
+      "trust",
+      "place_risk",
+      "st.kc_place_risk",
+      "baseline_method",
+      "sources",
+      "baseline_year"
+    ],
+    "inputs": true
+  },
+  {
+    "key": "counterfactual",
+    "title": "Counterfactual",
+    "hint": "What happens without the programme",
+    "settings": ["st.funging"],
+    "inputs": true
+  },
+  {
+    "key": "effectiveness",
+    "title": "Effectiveness",
+    "hint": "How much the programme changes it",
+    "settings": [
+      "dial.effect",
+      "st.confidence",
+      "st.mbw_effect",
+      "st.later",
+      "st.repeat_enrol",
+      "st.gap"
+    ],
+    "inputs": true
+  },
+  {
+    "key": "cost",
+    "title": "Cost",
+    "hint": "What it costs, and what is delivered",
+    "settings": ["cost_basis", "dial.extra", "dial.reach"],
+    "inputs": true
+  },
+  {
+    "key": "other",
+    "title": "Other assumptions",
+    "hint": "Published and fixed values, and judgement calls",
+    "settings": ["bar", "range"],
+    "inputs": false
+  },
+  {
+    "key": "plan",
+    "title": "Plan",
+    "hint": "The limits that make a plan something a team can run",
+    "settings": ["target", "budget", "min_place", "max_countries", "caps"],
+    "inputs": false
+  }
+]

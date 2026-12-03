@@ -102,6 +102,35 @@ HEADLINE_INPUT = {
 }
 
 
+#: The scenario pages' settings rail, top to bottom: what runs, where, the CEA's areas in their order, then the plan.
+RAIL_ORDER = (PROGRAMMES, PLACES, *groups.ORDER, PLAN)
+PLAN_HINT = "The limits that make a plan something a team can run"
+RAIL_TITLES = {PROGRAMMES: "Programmes", PLACES: "Places", **groups.TITLES, PLAN: "Plan"}
+RAIL_HINTS = {
+    PROGRAMMES: "Which programmes the scenario runs",
+    PLACES: "Where they run, and at what grain",
+    **groups.HINTS,
+    PLAN: PLAN_HINT,
+}
+
+
+def rail() -> list[dict]:
+    """The settings rail (static/effectiveness/rail.js), generated from ``AREA_OF`` so a control cannot sit in one area
+    on the page and be described in another: one section per area in ``RAIL_ORDER``, each with its title, hint and the
+    settings ``AREA_OF`` places there (in ``AREA_OF``'s order); ``inputs`` where the section also lists each model's
+    own assumptions of that area (``groups.GROUPS``, the Models page's lists)."""
+    return [
+        {
+            "key": key,
+            "title": RAIL_TITLES[key],
+            "hint": RAIL_HINTS[key],
+            "settings": [k for k, area in AREA_OF.items() if area == key],
+            "inputs": key in groups.KEY_GROUPS,
+        }
+        for key in RAIL_ORDER
+    ]
+
+
 def area_of_override(model: str, key: str) -> str:
     return groups.group_of(model, key)
 
@@ -551,7 +580,7 @@ def describe(sc: Scenario, payload: dict | None = None) -> dict:
         "areas": areas,
         "plan": {
             "title": "Plan",
-            "hint": "The limits that make a plan something a team can run",
+            "hint": PLAN_HINT,
             "items": plan,
             "changes": plan_set,
         },

@@ -395,12 +395,13 @@ class TestPages:
         body = client.get(reverse("cea:workspace"), {"scenario": second.pk}).content.decode()
         assert 'data-testid="scenario-header"' in body
         assert "A million" in body and "scenario 2 of 2" in body and "Why two." in body
-        assert "Most people beyond two hours&#x27; walk of care: 40% of a place&#x27;s people" in body
         assert "&larr; Previous" in body and "Compare all 2" in body
-        # who made it and when, and the panel that says where its numbers come from
+        # who made it and when; what it sets is said once, by area, in the summary drawn from its description
         assert 'data-testid="scenario-made"' in body and "made by" in body and "last changed" in body
-        assert 'data-testid="provenance"' in body and "Where these numbers come from" in body
+        assert 'data-testid="scenario-summary"' in body
         data = json.loads(re.search(r'id="scenario-data"[^>]*>(.*?)</script>', body, re.S).group(1))
+        plan = {i["label"]: i["value"] for i in data["description"]["plan"]["changes"]}
+        assert plan["Most people beyond two hours' walk of care"] == "40% of a place's people"
         assert (
             data["counts"]["short"].startswith("WorldPop")
             and data["counts"]["by_model"]["kc"]["measure"] == "births_lbw"

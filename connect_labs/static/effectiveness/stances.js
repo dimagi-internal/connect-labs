@@ -97,8 +97,10 @@
     return parts.join(', ');
   }
 
-  // The panel: `scn` is the page's scenario (scenario.js), or null for a read-only panel (the Models page).
-  function mount(el, scn) {
+  // One control per judgement call, for the Stances panel and for the settings rail (rail.js), which puts each in its
+  // CEA area. `scn` is the page's scenario, or null for read-only controls (the Models page). Each control carries
+  // `data-control` set to its link key, so a line that describes it can find it.
+  function controls(scn) {
     function set(key, value, isDefault) {
       var patch = {};
       patch[key] = isDefault ? null : value;
@@ -108,7 +110,11 @@
     function select(stance) {
       var s = h(
         'select',
-        { disabled: !scn, 'aria-label': stance.label },
+        {
+          disabled: !scn,
+          'aria-label': stance.label,
+          'data-control': stance.link_key,
+        },
         stance.options.map(function (o) {
           var eff = effectText(stance, o.key);
           return h('option', {
@@ -130,9 +136,56 @@
       return s;
     }
 
+    // One stance: its choice, what it does, the chosen option's note, and who raised and decided it.
+    function stance(st) {
+      var opt = st.options.filter(function (o) {
+        return o.key === st.current;
+      })[0];
+      return h('div', { class: 'stance' + (st.changed ? ' changed' : '') }, [
+        h('label', {}, [h('b', { text: st.label }), ' ', select(st)]),
+        h('div', { class: 'muted', text: st.what }),
+        // the chosen option's note, and who raised and decided it: there for whoever asks, not in the way
+        h('details', { class: 'why' }, [
+          h('summary', { text: 'Who decided' }),
+          opt && opt.note ? h('div', { class: 'muted', text: opt.note }) : null,
+          h('div', {
+            class: 'muted small',
+            text: 'Raised: ' + st.raised + '. Decided: ' + st.decided,
+          }),
+        ]),
+      ]);
+    }
+
+    // MBW's later children by Richmond's rule: how many mothers Connect would enrol again (only while that rule is on).
+    function repeat(info) {
+      var later = (info.stances || []).filter(function (st) {
+        return st.key === 'later';
+      })[0];
+      if (!scn || !later || later.current !== 'richmond') return null;
+      var rep = h('input', {
+        type: 'number',
+        min: '0',
+        max: '1',
+        step: '0.05',
+        value: String(info.repeat_enrol.value),
+        'data-control': info.repeat_enrol.link_key,
+      });
+      rep.addEventListener('change', function () {
+        set(
+          info.repeat_enrol.link_key,
+          rep.value,
+          Number(rep.value) === info.repeat_enrol.default,
+        );
+      });
+      return h('label', { class: 'stance sub' }, [
+        'Share of mothers Connect would enrol again ',
+        rep,
+      ]);
+    }
+
     // The Baseline control: which published figures a place's mortality inputs rest on (sources.py, the methods
     // review of 2 Dec 2026). A link can name any method and sources; the control offers the review's six.
-    function baselineControl(b) {
+    function baseline(b) {
       if (!b) return null;
       var known = b.choices.some(function (c) {
         return c.key === b.current;
@@ -150,7 +203,15 @@
         opts.unshift(
           h('option', { value: b.current, selected: true, text: b.label }),
         );
-      var sel = h('select', { disabled: !scn, 'aria-label': 'Baseline' }, opts);
+      var sel = h(
+        'select',
+        {
+          disabled: !scn,
+          'aria-label': 'Mortality estimates',
+          'data-control': 'baseline_method',
+        },
+        opts,
+      );
       sel.addEventListener('change', function () {
         var c = b.choices.filter(function (x) {
           return x.key === sel.value;
@@ -166,13 +227,14 @@
           step: '1',
           value: String(b.baseline_year || ''),
           'aria-label': 'Carry to year',
+          'data-control': 'baseline_year',
         });
         year.addEventListener('change', function () {
           scn.apply({ baseline_year: year.value || null });
         });
       }
       return h('div', { class: 'stance' + (b.default ? '' : ' changed') }, [
-        h('label', {}, [h('b', { text: 'Baseline' }), ' ', sel]),
+        h('label', {}, [h('b', { text: 'Mortality estimates' }), ' ', sel]),
         year
           ? h('label', { class: 'stance sub' }, ['Carry to year ', year])
           : null,
@@ -194,6 +256,66 @@
       ]);
     }
 
+    // The stated range: ±X% on cost, baseline and effect at once.
+    function range(info) {
+      var pct = h('input', {
+        type: 'number',
+        min: '0',
+        max: '90',
+        step: '5',
+        value: String(info.range.pct),
+        disabled: !scn,
+        'data-control': 'range',
+      });
+      pct.addEventListener('change', function () {
+        set('range', pct.value, Number(pct.value) === info.range.default);
+      });
+      return h(
+        'div',
+        {
+          class:
+            'stance' +
+            (Number(info.range.pct) !== Number(info.range.default)
+              ? ' changed'
+              : ''),
+        },
+        [
+          h('label', {}, [h('b', { text: 'Stated range ±' }), pct, '%']),
+          h('div', {
+            class: 'muted',
+            text: 'Cost, baseline and effect each ±X% at once (agreed 11 Nov 2026); MBW’s range is downside only. Shown beside every result.',
+          }),
+        ],
+      );
+    }
+
+    // Every stance, the baseline method and the range back at the models' own (a link patch).
+    function resetPatch(info) {
+      var patch = {};
+      (info.stances || []).forEach(function (st) {
+        patch[st.link_key] = null;
+      });
+      patch[info.repeat_enrol.link_key] = null;
+      patch.source = null;
+      patch.baseline_method = null;
+      patch.sources = null;
+      patch.baseline_year = null;
+      patch.range = null;
+      return patch;
+    }
+
+    return {
+      stance: stance,
+      repeat: repeat,
+      baseline: baseline,
+      range: range,
+      resetPatch: resetPatch,
+    };
+  }
+
+  // The panel: `scn` is the page's scenario (scenario.js), or null for a read-only panel (the Models page).
+  function mount(el, scn) {
+    var C = controls(scn);
     function draw(info) {
       if (!info) return;
       var kids = [
@@ -211,66 +333,11 @@
       ];
       info.stances.forEach(function (st) {
         if (!st.in_play) return;
-        var opt = st.options.filter(function (o) {
-          return o.key === st.current;
-        })[0];
-        kids.push(
-          h('div', { class: 'stance' + (st.changed ? ' changed' : '') }, [
-            h('label', {}, [h('b', { text: st.label }), ' ', select(st)]),
-            h('div', { class: 'muted', text: st.what }),
-            opt && opt.note
-              ? h('div', { class: 'muted', text: opt.note })
-              : null,
-            h('div', {
-              class: 'muted small',
-              text: 'Raised: ' + st.raised + '. Decided: ' + st.decided,
-            }),
-          ]),
-        );
-        if (st.key === 'later' && st.current === 'richmond' && scn) {
-          var rep = h('input', {
-            type: 'number',
-            min: '0',
-            max: '1',
-            step: '0.05',
-            value: String(info.repeat_enrol.value),
-          });
-          rep.addEventListener('change', function () {
-            set(
-              info.repeat_enrol.link_key,
-              rep.value,
-              Number(rep.value) === info.repeat_enrol.default,
-            );
-          });
-          kids.push(
-            h('label', { class: 'stance sub' }, [
-              'Share of mothers Connect would enrol again ',
-              rep,
-            ]),
-          );
-        }
+        kids.push(C.stance(st));
+        if (st.key === 'later') kids.push(C.repeat(info));
       });
-      kids.push(baselineControl(info.baseline));
-      var pct = h('input', {
-        type: 'number',
-        min: '0',
-        max: '90',
-        step: '5',
-        value: String(info.range.pct),
-        disabled: !scn,
-      });
-      pct.addEventListener('change', function () {
-        set('range', pct.value, Number(pct.value) === info.range.default);
-      });
-      kids.push(
-        h('div', { class: 'stance' }, [
-          h('label', {}, [h('b', { text: 'Stated range ±' }), pct, '%']),
-          h('div', {
-            class: 'muted',
-            text: 'Cost, baseline and effect each ±X% at once (agreed 11 Nov 2026); MBW’s range is downside only. Shown beside every result.',
-          }),
-        ]),
-      );
+      kids.push(C.baseline(info.baseline));
+      kids.push(C.range(info));
       if (scn && info.used && info.used.length) {
         var reset = h('button', {
           type: 'button',
@@ -278,17 +345,7 @@
           text: 'Back to the models’ own stances',
         });
         reset.addEventListener('click', function () {
-          var patch = {};
-          info.stances.forEach(function (st) {
-            patch[st.link_key] = null;
-          });
-          patch[info.repeat_enrol.link_key] = null;
-          patch.source = null;
-          patch.baseline_method = null;
-          patch.sources = null;
-          patch.baseline_year = null;
-          patch.range = null;
-          scn.apply(patch);
+          scn.apply(C.resetPatch(info));
         });
         kids.push(h('p', {}, [reset]));
       }
@@ -374,6 +431,7 @@
 
   window.EffStances = {
     mount: mount,
+    controls: controls,
     drawSpread: drawSpread,
     drawCountries: drawCountries,
     bracketText: bracketText,

@@ -14,9 +14,11 @@ the map colouring, the selected place, the headline figures; on a group page, ea
 - Prefer an action to the cea_* tool when the person is on the page and the change is theirs to see: it changes
   what is on screen, which a saved row in the database does not. Use cea_scenario_save / cea_scenario_group_save when
   there is no page, or to build several scenarios in one go.
-- page_changeScenario {changes}: change settings the way the controls do, by link key (models, target, min_place,
-  max_countries, max_conflict, max_remote, trust, place_risk, grain, cost_basis, <model>_<dial>, i.<model>.<input>);
-  null puts a setting back at the model's own. It changes only what is on screen until page_saveScenario.
+- page_changeScenario {changes}: change settings the way the controls do, by link key (models, iso, regions, target,
+  min_place, max_countries, max_conflict, max_remote, trust, place_risk, grain, cost_basis, <model>_<dial>,
+  i.<model>.<input>, st.<stance>); null puts a setting back at the model's own. It changes only what is on screen
+  until page_saveScenario. The page's settings are grouped by the CEA's areas (Programmes, Places, Baseline,
+  Counterfactual, Effectiveness, Cost, Other, Plan), as describe.AREA_OF places each key.
 - page_resetScenario, page_setMapColouring {lens: market|worth|plan}, page_selectPlace {place}.
 - page_saveScenario {name, note, shared, group_id}, page_updateScenario {name, note, shared},
   page_moveScenarioToGroup {group_id | new_group_name}, page_createGroup {name, question, summary}.
