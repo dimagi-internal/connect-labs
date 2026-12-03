@@ -1,0 +1,137 @@
+[
+ {
+  "file": "diarrhea_lri_share_postneonatal_2023.csv",
+  "tool": "get_cause_burden",
+  "arguments": {
+   "cause_name": [
+    "Diarrheal diseases",
+    "Lower respiratory infections"
+   ],
+   "measure": "deaths",
+   "age_group": [
+    "1-5 months",
+    "6-11 months"
+   ],
+   "year": 2023,
+   "locations": "144 subnational units from subnational/units.csv, passed as location_id strings",
+   "fmt": "csv",
+   "language": "en"
+  },
+  "measure": "Share of all-cause deaths in the age band whose underlying cause is diarrheal diseases / lower respiratory infections, with death counts",
+  "year": 2023,
+  "units": "percent (0-100); deaths",
+  "informs": [
+   "mbw.post_share"
+  ],
+  "pulled": "2026-12-03",
+  "rows": 288,
+  "missing_units": [],
+  "notes": "4 calls (2 causes x 2 bands), 144 unit rows each, plus Nigeria (214) as a check row: its values reproduce the country file exactly (1-5 months diarrhea 17.162 / 9.229 / 28.154, 16734.0 deaths), then dropped. Columns: *_pct = percent_combined with percent_lower/upper_combined; *_deaths = count_combined (point only). One row per unit and band; bands kept separate (no Post Neonatal band published). Values at 5 significant figures. Every returned location_id checked against units.csv; non-unit rows dropped."
+ },
+ {
+  "file": "non_exclusive_breastfeeding_exposure_2023.csv",
+  "tool": "get_risk_exposure",
+  "arguments": {
+   "risk_name": "Suboptimal breastfeeding",
+   "series": "Non-Exclusive",
+   "age_group": "1-5 months",
+   "year": 2023,
+   "locations": "144 subnational units from subnational/units.csv, passed as location_id strings",
+   "fmt": "csv",
+   "language": "en"
+  },
+  "measure": "GBD raw modelled exposure: share of babies aged 1-5 months in each non-exclusive breastfeeding category (series 247 None = not breastfed, 248 Partial, 249 Predominant)",
+  "year": 2023,
+  "units": "proportion (0-1)",
+  "informs": [
+   "mbw.ebf: cross-check of breastfeeding pattern by country (not a substitute)"
+  ],
+  "pulled": "2026-12-03",
+  "rows": 339,
+  "missing_units": [
+   "IND:Other Union Territories (44538)",
+   "IND:Andhra Pradesh (4841)",
+   "IND:Arunachal Pradesh (4842)",
+   "IND:Assam (4843)",
+   "IND:Bihar (4844)",
+   "IND:Chhattisgarh (4846)",
+   "IND:Delhi (4849)",
+   "IND:Goa (4850)",
+   "IND:Gujarat (4851)",
+   "IND:Haryana (4852)",
+   "IND:Himachal Pradesh (4853)",
+   "IND:Jammu & Kashmir and Ladakh (4854)",
+   "IND:Jharkhand (4855)",
+   "IND:Karnataka (4856)",
+   "IND:Kerala (4857)",
+   "IND:Madhya Pradesh (4859)",
+   "IND:Maharashtra (4860)",
+   "IND:Manipur (4861)",
+   "IND:Meghalaya (4862)",
+   "IND:Mizoram (4863)",
+   "IND:Nagaland (4864)",
+   "IND:Odisha (4865)",
+   "IND:Punjab (4867)",
+   "IND:Rajasthan (4868)",
+   "IND:Sikkim (4869)",
+   "IND:Tamil Nadu (4870)",
+   "IND:Telangana (4871)",
+   "IND:Tripura (4872)",
+   "IND:Uttar Pradesh (4873)",
+   "IND:Uttarakhand (4874)",
+   "IND:West Bengal (4875)"
+  ],
+  "notes": "All 144 in one call is refused (3 series x 145 locations > 400-row render limit), so the same arguments were run in two location chunks (NGA+KEN with Angola as a check row; ETH+ZAF+IND+PAK, re-run with the KEN ids added so the answer was saved to file; the overlapping KEN rows were identical). Angola check row reproduces the country file (None 0.0510/0.0408/0.0638), then dropped. Unlike the national level, GBD returns this series for the Nigerian, Kenyan, Ethiopian, South African and Pakistani subnational units (113 units x 3 categories). All 31 Indian states return no rows (confirmed with a separate India-only call: '4 of the 4 requested locations returned no rows for this slice ... location-coverage gap'), so India is absent. Columns: category = series suffix (None/Partial/Predominant); prop_male/_lower/_upper = mean/lower/upper_male; prop_female = mean_female. GBD publishes this series by sex only. Male and female means differ by up to 2.2e-4 (in Sidama, South West and SNNP, Ethiopia), by <1e-6 elsewhere. Series must never be summed; 1 - sum is not a GBD estimate. Values at 5 significant figures. Every returned location_id checked against units.csv; non-unit rows dropped."
+ },
+ {
+  "file": "non_exclusive_breastfeeding_sev_2023.csv",
+  "tool": "get_sev",
+  "arguments": {
+   "risk_name": "Non-exclusive breastfeeding",
+   "age_group": "by_age",
+   "year": 2023,
+   "locations": "144 subnational units from subnational/units.csv, passed as location_id strings",
+   "fmt": "csv",
+   "language": "en"
+  },
+  "measure": "Summary exposure value (SEV) for non-exclusive breastfeeding, babies aged 1-5 months, both sexes",
+  "year": 2023,
+  "units": "SEV, 0-1 (0 = no excess risk, 1 = whole population at maximum risk)",
+  "informs": [
+   "mbw.ebf: closest GBD measure (direction only; different construct)"
+  ],
+  "pulled": "2026-12-03",
+  "rows": 144,
+  "missing_units": [],
+  "notes": "One call; by_age returned Late Neonatal and 1-5 months for all 144 units; only the 1-5 months band kept, as in the country file. Columns sev/sev_lower/sev_upper = sev_combined/lower_combined/upper_combined. Nigeria (214) included as a check row (0.4302 / 0.2890 / 0.6086, matches the country file), then dropped. SEV is a risk-weighted index, not the DHS/MICS EBF rate. Values at 5 significant figures. Every returned location_id checked against units.csv; non-unit rows dropped."
+ },
+ {
+  "file": "suboptimal_breastfeeding_paf_2023.csv",
+  "tool": "get_risk_attributable_burden",
+  "arguments": {
+   "risk_name": "Suboptimal breastfeeding",
+   "cause_name": "All causes",
+   "measure": "deaths",
+   "year": 2023,
+   "locations": "144 subnational units from subnational/units.csv, passed as location_id strings",
+   "fmt": "csv",
+   "language": "en",
+   "age_group": [
+    "Neonatal",
+    "1-5 months",
+    "6-11 months",
+    "<1 year"
+   ]
+  },
+  "measure": "Population attributable fraction: share of all-cause deaths in the age band attributable to suboptimal breastfeeding (non-exclusive under 6 months + discontinued 6-23 months), with attributable death counts",
+  "year": 2023,
+  "units": "percent (0-100); deaths",
+  "informs": [
+   "mbw.post_share / mbw.neo_share: plausibility check on the size of the breastfeeding-attributable share"
+  ],
+  "pulled": "2026-12-03",
+  "rows": 576,
+  "missing_units": [],
+  "notes": "One call per age_group (4 calls, 144 unit rows each). Angola (168) included as a check row and reproduces the country file (e.g. 1-5 months 8.232 / 4.918 / 12.245, 1093.5 deaths), then dropped. Columns: paf_pct* = percent_combined/lower/upper; attrib_deaths* = count_combined/lower/upper. Same caveats as the country file (different construct from mbw.post_share / neo_share). Values at 5 significant figures. Every returned location_id checked against units.csv; non-unit rows dropped."
+ }
+]

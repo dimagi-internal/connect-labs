@@ -166,3 +166,26 @@ def opportunity_places(opp_ids) -> dict[int, Placement]:
         ]
         out[opp] = Placement(areas=areas, visits=r["visits"], unplaced=r["visits"] - placed)
     return out
+
+
+def adm1_names(bounds) -> dict:
+    """``{boundary pk: the name of the state or province it is in}``: its own name for an ADM1, the ADM1 of the same
+    boundary set that holds a point inside it for an ADM2 (one geometry load per country)."""
+    from shapely import wkb
+    from shapely.prepared import prep
+
+    bounds = list(bounds)
+    out = {b.pk: b.name for b in bounds if b.admin_level == 1}
+    lower = [b for b in bounds if b.admin_level >= 2]
+    for iso in {b.iso_code for b in lower}:
+        states = [
+            (name, prep(wkb.loads(bytes(geom.wkb))))
+            for name, geom in boundary_set.owned().filter(iso_code=iso, admin_level=1).values_list("name", "geometry")
+            if geom is not None
+        ]
+        for b in (b for b in lower if b.iso_code == iso):
+            if b.geometry is None:
+                continue
+            point = wkb.loads(bytes(b.geometry.wkb)).representative_point()
+            out[b.pk] = next((name for name, shape in states if shape.contains(point)), None)
+    return out

@@ -315,7 +315,9 @@ def place_adjuster(
                 moved = {k: _full[k] * v / own[k] if own.get(k) else v for k, v in values.items()}
                 return result.OUTPUTS[model](engine.run(model, {**_full, **moved, **(overrides or {})}))[0]
 
-            moved, used = sources.apply(base, model, place["iso3"], full, result_of)
+            moved, used = sources.apply(
+                base, model, place["iso3"], full, result_of, place_name=place.get("adm1") or place.get("name")
+            )
             for u in used:
                 out[u["input"]] = moved[u["input"]]
                 notes.append(u)

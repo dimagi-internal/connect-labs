@@ -71,6 +71,16 @@ newborn mortality and reference, `stances.effect_factor` and `model_overrides` a
 the models as published. The page has the shared Stances panel; every answer carries `stances` (what was used), and an
 opportunity's page lists its multiple on each published source Labs holds for its country (`by_source`).
 
+**GBD's own state figures** (2026-12-03). `data/sources/ihme_gbd2023/subnational/` holds GBD 2023's estimates for the
+states and provinces it models in the CEA countries (Nigeria, Kenya, Ethiopia, South Africa, India, Pakistan; 144 units,
+every extract the country files have). When a scenario's baseline method takes GBD (`sources=gbd`, or a blend or the
+conservative method that includes it), a place that is one of those units, or a district inside one
+(`places.adm1_names`), is put on GBD's own figure for it (`sources.gbd_unit`, `resolve(area=...)`): diarrhoea deaths for
+CHC, newborn and infant mortality as a pair for MBW, newborn mortality for Kangaroo Care's risk (over GBD's own
+reference). The UN estimate's figure for the same area is the place's resolved value, so a blend averages the two state
+figures. Every other place keeps the country rule (its pattern, levelled to the chosen national figure), and each note
+says which (`area`).
+
 **A delivery type set by hand.** Connect's programme delivery type picks the model. One recorded wrongly (a Child
 Health Campaign under a "non-managed" legacy programme) is never valued, so a person records the right type with
 `manage.py pulse_set_service <opp> <type> --note "<evidence>"` (`PulseServiceOverride`); it wins over Connect's on every

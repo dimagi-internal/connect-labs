@@ -151,20 +151,29 @@ def evaluate(
 
         base, risk = stances.baseline(settings), place_risk.PLACE_RISK["kc"]
         if not sources.is_default(base):
-            kc = sources.kc_risk(base, iso3)
+            kc = True  # worked out per area below: a state GBD estimates takes its own newborn mortality
     per_area = []
     for a in areas:
         overrides = {**stance_inputs, **{k: v.value for k, v in a["inputs"].items()}}
         notes = []
         if adjust is not None:
-            overrides, notes = adjust(
-                {"iso3": iso3, "measures": {"tfr": a.get("tfr")} if a.get("tfr") else {}}, overrides
-            )
+            place = {
+                "iso3": iso3,
+                # the state or province the area is in, so a state GBD estimates takes its own figures (sources)
+                "name": a.get("adm1") or a.get("name"),
+                "measures": {"tfr": a["tfr"]} if a.get("tfr") else {},
+            }
+            overrides, notes = adjust(place, overrides)
         if kc is not None and risk.input in a["inputs"]:
-            # the place's newborn mortality on the chosen family, over that family's own reference (rule 3)
-            overrides[risk.input] = overrides[risk.input] * kc["factor"] * risk.reference / kc["reference"]
-            notes.append({"kind": "source", "input": risk.input, "value": overrides[risk.input], "how": kc["how"],
-                          "source": kc["family"], "reference": kc["reference"]})  # fmt: skip
+            # the place's newborn mortality on the chosen family, over that family's own reference (rule 3); the
+            # area's own NMR is what its post_ref was scaled from (place_risk: default x NMR / reference)
+            local_nmr = a["inputs"][risk.input].value * risk.reference / engine.defaults(model)[risk.input]
+            got = sources.kc_risk(base, iso3, place_name=a.get("adm1") or a.get("name"), local_nmr=local_nmr)
+            if got is not None:
+                overrides[risk.input] = overrides[risk.input] * got["factor"] * risk.reference / got["reference"]
+                notes.append({"kind": "source", "input": risk.input, "value": overrides[risk.input], "how": got["how"],
+                              "source": got["family"], "reference": got["reference"],
+                              "area": bool(got.get("area"))})  # fmt: skip
         o = engine.run(model, overrides)
         x, price, d = OUTPUTS[model](o)
         x, d = x * factor, d * factor
