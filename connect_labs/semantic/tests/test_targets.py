@@ -176,3 +176,8 @@ class TestValidation:
         facts = normalise_deployment_facts({"targets": PLANS})
         assert facts["targets"]["enrollment"]["llos"]["EHA"]["monthly"]["2026-07"] == 192
         assert normalise_deployment_facts(None)["targets"] == {}
+
+    def test_other_keys_are_kept(self):
+        plans = {"enrollment": {"goal": {"program": 17893}, "llos": {"EHA": {"before_window": 12, "monthly": EHA}}}}
+        out = targets.normalise(plans)["enrollment"]
+        assert out["goal"] == {"program": 17893} and out["llos"]["EHA"]["before_window"] == 12

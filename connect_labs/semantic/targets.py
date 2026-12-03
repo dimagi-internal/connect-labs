@@ -60,10 +60,13 @@ def normalise(doc: Any) -> dict[str, dict]:
         llos = {}
         for llo, t in (table.get("llos") or {}).items():
             monthly = (t or {}).get("monthly") if isinstance(t, dict) else None
+            # Other keys an LLO carries (e.g. `before_window`, enrolments before the plan
+            # that a cumulative view counts in) are kept as written.
             llos[str(llo)] = {
+                **({k: v for k, v in t.items() if k != "monthly"} if isinstance(t, dict) else {}),
                 "monthly": {
                     str(m): v for m, v in (monthly or {}).items() if isinstance(v, Real) and not isinstance(v, bool)
-                }
+                },
             }
         out[str(name)] = {**{k: v for k, v in table.items() if k != "llos"}, "llos": llos}
     return out
