@@ -497,6 +497,7 @@ export function CardFrame({ url }: { url: string }) {
         ref={frame}
         src={url}
         title="Card"
+        loading="lazy"
         sandbox="allow-scripts"
         referrerPolicy="no-referrer"
         onLoad={onLoad}

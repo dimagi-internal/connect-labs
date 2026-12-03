@@ -264,6 +264,29 @@ def fetch(hq_base: str, media: MediaFile, limit: int | None = None) -> bytes:
     return _get_bounded(file_url(hq_base, media), max_media_bytes() if limit is None else limit, "the media file")
 
 
+#: Media files up to this size are kept in labs' cache: a build's files never change, and every
+#: worker's first view would otherwise wait on HQ for each image.
+CACHE_MAX_BYTES = 512 * 1024
+CACHE_TTL = 24 * 60 * 60
+
+
+def _file_key(hq_base: str, media: MediaFile) -> str:
+    return f"{lcache.PREFIX}:mediafile:{urlsplit(hq_base).netloc}:{media.doc_id}"
+
+
+def fetch_cached(hq_base: str, media: MediaFile) -> bytes:
+    """`fetch`, kept in labs' cache for a day when small (`CACHE_MAX_BYTES`). Best effort: a cache
+    outage only means fetching from HQ."""
+    key = _file_key(hq_base, media)
+    cached = lcache._get(key)
+    if isinstance(cached, bytes):
+        return cached
+    content = fetch(hq_base, media)
+    if len(content) <= CACHE_MAX_BYTES:
+        lcache._set(key, content, CACHE_TTL)
+    return content
+
+
 _RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
 
 
