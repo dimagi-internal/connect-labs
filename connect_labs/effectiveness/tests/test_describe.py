@@ -55,7 +55,7 @@ class TestEachArea:
         d = describe.describe(sc(models="mbw"))
         assert d["summary"]["changed"] == 0 and d["summary"]["badges"] == []
         heads = {a["key"]: [h["value"] for h in a["headline"]] for a in d["areas"]}
-        assert heads["baseline"] == ["UN estimate (IGME 2024) (the models' own)"]
+        assert heads["baseline"] == ["Most recent estimate per place (UN IGME, IHME GBD 2023) (the default)"]
         assert heads["effectiveness"] == ["16.0% (model)"]
         assert heads["cost"][0] == "$10.00 per mother and baby pair, all visits (model)"
         assert heads["counterfactual"] == ["1.000 (model)"]
