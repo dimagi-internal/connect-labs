@@ -528,3 +528,77 @@ def test_cea_investigations_returns_the_tracker_with_live_ranges_and_read_only_l
 def test_cea_investigations_is_in_the_targeting_read_scope_and_open_to_a_restricted_caller():
     assert "cea_investigations" in canopy.SCOPE_TOOLS["targeting:read"]
     assert "cea_investigations" in token_scopes.NO_USERVISIT_DATA_TOOLS
+
+
+# ------------------------------------------------------------------------------------------- one row per country
+
+
+@pytest.mark.django_db
+def test_market_size_by_country_is_the_pages_table_for_several_programmes(fake_people):
+    from connect_labs.effectiveness import bycountry, sizing
+    from connect_labs.effectiveness.scenario import Scenario
+
+    got = cea.cea_market_size(None, indicator="u5mr", models=["chc", "mbw", "kc"], by_country=True)
+    t = got["by_country"]
+    assert [c["model"] for c in t["columns"]] == ["chc", "mbw", "kc"]
+    assert sorted(r["iso3"] for r in t["rows"]) == ["NER", "NGA"]
+    page = sizing.market_of(Scenario.from_params(_params(got)))
+    paths = [r.pop("path") for r in t["rows"]]
+    assert t == bycountry.of_scenario(page)
+    assert paths[0].startswith("/labs/cea/countries/") and "models=chc%2Cmbw%2Ckc" in paths[0]
+    assert got["csv_path"].startswith("/labs/cea/market/by-country.csv?")
+    assert all({"n", "key", "short", "text"} <= set(n) for n in t["notes"])
+
+
+@pytest.mark.django_db
+def test_several_programmes_need_by_country_and_overrides_need_one(fake_people):
+    with pytest.raises(MCPToolError, match="by_country"):
+        cea.cea_market_size(None, indicator="u5mr", models=["chc", "mbw"])
+    with pytest.raises(MCPToolError, match="single model"):
+        cea.cea_market_size(None, indicator="u5mr", models=["chc", "mbw"], by_country=True, overrides={"cost": 2})
+
+
+@pytest.mark.django_db
+class TestByCountryTools:
+    @pytest.fixture
+    def ann(self, django_user_model):
+        return django_user_model.objects.create_user(username="ann", password="x")
+
+    def test_a_group_by_country_has_a_column_group_per_scenario(self, ann, fake_people):
+        a = cea.cea_scenario_save(ann, name="S — CHC as published", models=["chc"], indicator="u5mr")
+        b = cea.cea_scenario_save(
+            ann, name="S — MBW with 30 Nov changes", models=["mbw"], indicator="u5mr", iso_codes=["NGA"]
+        )
+        g = cea.cea_scenario_group_save(ann, name="Twelve", scenario_ids=[a["id"], b["id"]])
+        got = cea.cea_scenario_groups(ann, id=g["id"], by_country=True)
+        assert [c["label"] for c in got["columns"]] == ["CHC — as published", "MBW — with 30 Nov changes"]
+        niger = next(r for r in got["rows"] if r["iso3"] == "NER")
+        # scenarios are alternatives: a country's deaths are the most any gives, never their sum
+        deaths = [c["deaths"] for c in niger["cells"].values() if c and c.get("deaths") is not None]
+        assert niger["deaths"] == max(deaths) and not got["additive"]
+        assert niger["path"].endswith(f"?group={g['id']}")
+        assert got["csv_path"] == f"/labs/cea/groups/{g['id']}/by-country.csv"
+
+    def test_country_inputs_list_every_input_and_what_the_scenario_changed(self, ann, fake_people):
+        s = cea.cea_scenario_save(
+            ann, name="Cheap CHC", models=["chc"], indicator="u5mr", overrides={"chc": {"cost": 2}}
+        )
+        got = cea.cea_country_inputs(ann, iso3="nga", scenario_id=s["id"])
+        assert got["iso3"] == "NGA" and got["page_path"] == f"/labs/cea/countries/NGA/?scenario={s['id']}"
+        reg = got["registers"][0]
+        inputs = {i["key"]: i for i in reg["programmes"][0]["inputs"]}
+        assert inputs["cost"]["ran_at"] == 2.0 and inputs["cost"]["changed_by"] == "this scenario"
+        assert inputs["dw_cov"]["year"] == 2018 and inputs["dw_cov"]["basis"] == "survey"
+        assert reg["programmes"][0]["counts"]["present"] == 1_500_000
+
+    def test_country_inputs_take_a_link_and_a_group(self, ann, fake_people):
+        got = cea.cea_country_inputs(None, iso3="SOM", params={"models": "chc", "indicator": "u5mr"})
+        reg = got["registers"][0]
+        assert reg["country"] in ("SOM", "Somalia") and not reg["sized"]
+        weak = {w["key"] for w in reg["programmes"][0]["fallbacks"]}
+        assert {"vas", "dw_cov", "worm"} <= weak
+
+    def test_the_country_tool_reads_as_the_visitor(self):
+        from connect_labs.labs import canopy
+
+        assert "cea_country_inputs" in canopy.SCOPE_TOOLS["scenarios:read"]

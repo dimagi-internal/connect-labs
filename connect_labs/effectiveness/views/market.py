@@ -13,7 +13,7 @@ from django.shortcuts import render
 from django.utils.decorators import method_decorator
 from django.views import View
 
-from connect_labs.effectiveness import delivery, explore, sizing
+from connect_labs.effectiveness import bycountry, delivery, explore, sizing
 from connect_labs.effectiveness.scenario import Scenario
 from connect_labs.effectiveness.views.scenario_page import (
     ScenarioPageGate,
@@ -47,13 +47,42 @@ class MarketSizeView(ScenarioPageGate, View):
 
 
 class MarketSizeDataView(ScenarioPageGate, View):
-    """``?models=chc,kc&indicator=u5mr&threshold=80&iso=NGA,NER&chc_reach=50&i.chc.cost=2`` -> each model's market."""
+    """``?models=chc,kc&indicator=u5mr&threshold=80&iso=NGA,NER&chc_reach=50&i.chc.cost=2`` -> each model's market,
+    and the same answer one row per country with its footnotes (``by_country``)."""
 
     def get(self, request):
         try:
-            return JsonResponse(sizing.market_of(Scenario.from_params(request.GET)))
+            payload = sizing.market_of(Scenario.from_params(request.GET))
         except explore.ExploreError as exc:
             return JsonResponse({"error": exc.message}, status=400)
+        return JsonResponse({**payload, "by_country": bycountry.of_scenario(payload)})
+
+
+def write_csv(rows: list[list], filename: str) -> HttpResponse:
+    """A spreadsheet of ``rows`` as a download."""
+    response = HttpResponse(content_type="text/csv")
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    csv.writer(response).writerows(rows)
+    return response
+
+
+def link_of(params: dict) -> str:
+    return "&".join(f"{k}={v}" for k, v in params.items())
+
+
+class MarketByCountryCsvView(ScenarioPageGate, View):
+    """The scenario one row per country, a column group per programme, footnotes at the end: the table Market size and
+    the Workspace show under "By country"."""
+
+    def get(self, request):
+        try:
+            payload = sizing.market_of(Scenario.from_params(request.GET))
+        except explore.ExploreError as exc:
+            return HttpResponse(exc.message, status=400, content_type="text/plain")
+        table = bycountry.of_scenario(payload)
+        title = "By country: " + " + ".join(c["programme"] for c in table["columns"])
+        name = "by-country-" + "-".join(m["model"] for m in payload["models"]) + ".csv"
+        return write_csv(bycountry.csv_rows(table, title, link_of(payload["link"])), name)
 
 
 class MarketPlanCsvView(ScenarioPageGate, View):

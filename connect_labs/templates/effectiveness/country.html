@@ -1,0 +1,96 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}{{ country }} · inputs · Connect Labs{% endblock %}
+{% block css %}{{ block.super }}
+<link rel="stylesheet" href="{% static 'effectiveness/market.css' %}">
+<style>
+  .ctry .sub { color: var(--muted); font-size: 13px; margin: 0 0 4px; }
+  .ctry h2 { margin: 0 0 4px; }
+  .ctry h3 { font-size: 15px; margin: 14px 0 4px; }
+  .ctry .facts { font-size: 13px; margin: 4px 0 8px; }
+  .ctry table { font-size: 13px; }
+  .ctry td.note { font-size: 12px; color: var(--muted); max-width: 32em; }
+  .ctry tr.moved td { background: #fffbeb; }
+  .ctry tr.weak td.src { color: var(--low); }
+  .ctry sup { color: var(--acc); font-weight: 600; margin-left: 1px; }
+  .ctry ol.notes { font-size: 13px; margin: 6px 0 0; padding-left: 26px; }
+  .ctry ol.notes li { margin: 2px 0; }
+  .ctry details > summary { cursor: pointer; font-weight: 600; font-size: 14px; margin: 10px 0 4px; }
+</style>
+{% endblock %}
+{% block content %}
+{% include "effectiveness/tabs.html" with active="market" %}
+<div class="mk ctry">
+  <p class="sub" style="margin:0">{% if group_id %}<a href="{% url 'cea:group' group_id %}">Back to the group</a>{% else %}<a href="{% url 'cea:market' %}">Market size</a>{% endif %}</p>
+  <h1 data-testid="country-title">{{ country }} <span class="muted">({{ iso3 }})</span></h1>
+  <p class="lede">Every input each programme's model ran at in {{ country }}: the model's own value, the value this scenario ran at, where it came from, and whether Labs changed it. Then the counts of people and where they come from.</p>
+
+  {% for reg in registers %}
+  <div class="card" data-testid="country-register">
+    <h2>{{ reg.scenario|default:"This scenario" }}</h2>
+    {% if reg.error %}<p class="lo">{{ reg.error }}</p>{% endif %}
+    {% if reg.programmes %}
+    <p class="facts">Mortality baseline: {{ reg.baseline }}{% if reg.stances_used %} · Stances: {{ reg.stances_used|join:"; " }}{% endif %} · {{ reg.model_version.label }}{% if reg.model_version.commit %} (connect-cea-models @ {{ reg.model_version.commit|slice:":7" }}){% endif %}{% if reg.open_path %} · <a href="{{ reg.open_path }}">Open the scenario in the Workspace &rarr;</a>{% endif %}</p>
+    {% if reg.not_sized %}<p class="lo" data-testid="country-not-sized">Not sized in this scenario: {{ reg.not_sized.reason }}.</p>{% endif %}
+
+    <div class="scroll"><table data-testid="country-results">
+      <thead><tr><th>Programme</th><th class="n">Multiple</th><th class="n">People reached</th><th class="n">Cost a year</th><th class="n">Deaths averted a year</th><th>Notes</th></tr></thead>
+      <tbody>
+      {% for p in reg.programmes %}
+        <tr><td>{{ p.programme }}</td>
+          {% if p.result and not p.result.missing %}
+          <td class="n {% if p.result.clears %}ok{% else %}lo{% endif %}">{% if p.result.multiple is not None %}{{ p.result.multiple|floatformat:1 }}x{% else %}not valued{% endif %}</td>
+          <td class="n">{{ p.result.people|floatformat:"0g" }}{% if p.result.floor %}+{% endif %}</td>
+          <td class="n">${{ p.result.cost|floatformat:"0g" }}</td>
+          <td class="n">{{ p.result.deaths|floatformat:"0g" }}</td>
+          <td>{% for n in p.result.notes %}<sup>{{ n }}</sup>{% endfor %}</td>
+          {% else %}<td class="n">–</td><td class="n">–</td><td class="n">–</td><td class="n">–</td><td>{% for n in p.result.notes %}<sup>{{ n }}</sup>{% endfor %}</td>{% endif %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    <p class="muted" style="font-size:12px;margin:4px 0 0">The bar is {{ reg.bar }}x GiveWell's benchmark.{% if reg.row_notes %} About the country:{% for n in reg.row_notes %}<sup>{{ n }}</sup>{% endfor %}{% endif %}</p>
+
+    {% for p in reg.programmes %}
+    <h3 data-testid="country-programme">{{ p.programme }}: the inputs it ran at</h3>
+    {% if not p.inputs %}<p class="muted">Not in this scenario's places here.</p>{% endif %}
+    {% for sec in p.sections %}
+    <details{% if sec.open %} open{% endif %}><summary>{{ sec.title }} ({{ sec.inputs|length }})</summary>
+    <div class="scroll"><table class="prov-table" data-testid="country-inputs">
+      <thead><tr><th>Input</th><th class="n">The model's value</th><th class="n">This scenario ran at</th><th>Changed by Labs</th><th>Source</th><th>Year</th><th>Basis</th><th>Note</th></tr></thead>
+      <tbody>
+      {% for i in sec.inputs %}
+      <tr class="{% if i.labs_changed %}moved{% endif %}{% if i.weak %} weak{% endif %}" title="{{ i.where|default:'' }}">
+        <td>{{ i.label }}</td>
+        <td class="n">{{ i.model_shown }}{% if i.model_value_is == "default" and i.block == "location" %} <span class="muted">(default)</span>{% endif %}</td>
+        <td class="n">{{ i.ran_shown }}</td>
+        <td>{% if i.labs_changed %}{{ i.changed_by }}{% else %}–{% endif %}</td>
+        <td class="src">{{ i.source|default:"–" }}{% if i.weak %} <span class="lo">({{ i.weak }})</span>{% endif %}</td>
+        <td>{{ i.year|default:"–" }}</td>
+        <td>{{ i.basis|default:"–" }}</td>
+        <td class="note">{% if i.note %}{{ i.note }}{% elif i.how %}{{ i.how }}{% endif %}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    </details>
+    {% endfor %}
+    {% if p.counts.places %}
+    <p class="facts" data-testid="country-counts"><b>Counts.</b> {{ p.counts.present|floatformat:"0g" }} {{ p.noun }}{% if p.counts.places > 1 %} in {{ p.counts.places }} places{% endif %}; the programme reaches at most {{ p.counts.reach_pct|floatformat:"0" }}% of them: {{ p.counts.reached|floatformat:"0g" }}.
+      {% if p.counts.sized_at == "country" %}Sized at country level (no survey places it by region).{% endif %}
+      {% if p.counts.regional_proxy %}Uses its UN subregion's low-birthweight rate.{% endif %}
+      {% if p.counts.births_vs_wpp is not None %}Our births here are {% widthratio p.counts.births_vs_wpp 1 100 %}% of the UN's{% if p.counts.births_off %}, more than 15% apart{% endif %}.{% endif %}
+      {% if p.counts.partial %}Some areas have no count: a floor.{% endif %}</p>
+    <ul class="facts muted">{% for w in p.counts.words %}<li>{{ w }}</li>{% endfor %}</ul>
+    {% endif %}
+    {% endfor %}
+
+    {% if reg.notes %}
+    <h3>Notes</h3>
+    <ol class="notes" data-testid="country-notes">{% for n in reg.notes %}<li value="{{ n.n }}">{{ n.text }}</li>{% endfor %}</ol>
+    {% endif %}
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

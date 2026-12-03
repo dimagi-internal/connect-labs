@@ -192,10 +192,34 @@ decided, what is open: written to be read cold by whoever continues) and its sce
   the same scenarios), `cea_scenario_group_save` makes or updates a group (question, summary, `scenario_ids` in order),
   `cea_scenario_save` takes `group` and `derived_from`, and `cea_scenario_delete` deletes a scenario or a group (a group's
   scenarios are kept).
+* **By country across these scenarios.** The group page's table (`groups/<id>/by-country/`, CSV at
+  `groups/<id>/by-country.csv`; `scenario_groups.by_country`, shaped by `bycountry.of_group`): one row per country, a column
+  group per scenario and programme headed with the programme and the scenario's short name, the best column per country,
+  totals per scenario with the part that clears the bar, and numbered footnotes (below). A country a scenario does not size
+  shows no figures there, with a note saying why. Each scenario is sized once for both this and the comparison (cached
+  together).
 * **Managing them on the pages.** The owner of a group can move a scenario earlier or later, remove it from the group, or
   delete it from the group page, and delete the group. In the Workspace, a saved scenario of yours has a Group selector
   (move into a group, a new one, or out) and a Delete button. Over HTTP a scenario's `PATCH` takes `group` (an id, or null
   to take it out; left out, it stays), and `DELETE` removes it.
+
+### One row per country, footnotes, and the input register
+* **`bycountry.py`** reshapes a sizing one row per country: `of_scenario` (a column group per programme; Market size and the
+  Workspace show it under "By country" whenever a scenario has more than one programme, with "By place and programme" a
+  click away; CSV at `market/by-country.csv?<scenario>`) and `of_group` (above). A country sized as territories adds them
+  up, its multiple blended by spend; no number is worked out anew.
+* **`footnotes.py`** is the one vocabulary (`KINDS`): below the bar, not valued (no model inputs), sized at country level,
+  regional low-birthweight rate, published sources disagree by more than 2x (quoting the bracket), births far from the UN's,
+  partial counts, KC's single risk figure, far from its country's figure, a model input that is a fallback (median, admin
+  data, a survey ten or more years old, an older survey because the newer one is not published), the baseline source or
+  fertility figure missing, stances applied, not in a scenario, a scenario that cannot run, whole market not the plan. Each
+  distinct note is numbered once per table and listed in full under it; a figure carries only its markers. Usage terms are
+  not notes.
+* **`register.py`** is a country's input register: for each programme, every model input with the model's value, the value
+  the scenario ran at, source, year, basis (`register.BASES`) and whether Labs changed it (and how), then the counts and where
+  they come from. Where each place input came from is read from the specs' `input_sources` when they carry it, else from
+  their free-text `notes`. Page `countries/<ISO3>/` (with a scenario's link, `?scenario=<id>`, or `?group=<id>` for every
+  scenario of a group), linked from each country in the tables; `?format=json` and the `cea_country_inputs` tool return it.
 
 ### Speed
 
@@ -289,7 +313,8 @@ An agent computes what the page shows, from the same code, and gets the page's l
 - `cea_investigations`: the investigation tracker (below), with each Labs model's range worked out now and linked
   models' published figures, read-only.
 - `cea_scenarios`, `cea_scenario_save`: save, list and open scenarios (above).
-- `cea_market_size` with `model` takes the scenario's options too: `grain`, `target` (returns the `plan`), `min_place`, `max_countries`, `trust`, `dials`, `place_risk`.
+- `cea_market_size` with `model` takes the scenario's options too: `grain`, `target` (returns the `plan`), `min_place`, `max_countries`, `trust`, `dials`, `place_risk`. `models` + `by_country` returns the by-country table with its footnotes; so do `cea_scenario_groups(id, by_country=true)` for a group and `cea_scenarios(id, run=true, by_country=true)`.
+- `cea_country_inputs(iso3, scenario_id | group_id | params)`: a country's input register (above).
 - `cea_opportunities`: any selection of delivered opportunities with its roll-up (full tokens only).
 - Costs paid outside Connect (from Intacct) reach every figure as reconstructed invoices: see [COSTS_LEDGER.md](COSTS_LEDGER.md).
 - `cea_market_size`: Market size. With `model` it is the page's answer (the model's own price, run at each country's

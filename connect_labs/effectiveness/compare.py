@@ -98,6 +98,25 @@ def headline(payload: dict) -> dict:
     return out
 
 
+#: What may divide a shared start of scenario names from the rest.
+SEPARATORS = (" · ", " — ", " - ", ": ")
+
+
+def shortened(names: list[str], ids: list[int]) -> dict[int, str]:
+    """The scenarios' names without what they all start with ("KC 1M · ", "Scoping 12 — "), so a chart label or a
+    column heading says what differs. Cut only at a separator (``SEPARATORS``), never inside a word."""
+    prefix = ""
+    if len(names) > 1:
+        first, last = min(names), max(names)
+        i = 0
+        while i < min(len(first), len(last)) and first[i] == last[i]:
+            i += 1
+        prefix = first[:i]
+        cut = max((prefix.rfind(sep) + len(sep) for sep in SEPARATORS if sep in prefix), default=0)
+        prefix = prefix[:cut]
+    return {i: (n[len(prefix) :] if prefix else n) for i, n in zip(ids, names, strict=True)}
+
+
 # ----------------------------------------------------------------------------------------------------- settings
 
 

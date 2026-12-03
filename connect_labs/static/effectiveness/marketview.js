@@ -100,6 +100,7 @@
   function create(els, data, opts) {
     opts = opts || {};
     var showAll = false,
+      layout = null,
       planAll = false,
       last = null,
       selected = null,
@@ -790,7 +791,63 @@
       return current;
     }
 
+    // Several programmes read best one row per country (`effectiveness.bycountry`); the row per place and programme
+    // stays a click away. One programme has only the one layout.
+    function layoutOf(r) {
+      if (!(r.models.length > 1 && r.by_country && els.byCountry))
+        return 'place';
+      return layout || 'country';
+    }
+
+    function layoutToggle(r, current) {
+      if (!els.layout) return;
+      if (layoutOf(r) === 'place' && !(r.models.length > 1 && r.by_country)) {
+        put(els.layout, []);
+        return;
+      }
+      put(
+        els.layout,
+        [
+          ['country', 'By country'],
+          ['place', 'By place and programme'],
+        ].map(function (o) {
+          var b = h('button', {
+            type: 'button',
+            class: 'btn small' + (o[0] === current ? ' on' : ''),
+            'aria-pressed': o[0] === current ? 'true' : 'false',
+            'data-testid': 'layout-' + o[0],
+            text: o[1],
+          });
+          b.addEventListener('click', function () {
+            layout = o[0];
+            if (last) table(last);
+          });
+          return b;
+        }),
+      );
+    }
+
     function table(r) {
+      var lay = layoutOf(r);
+      layoutToggle(r, lay);
+      if (els.byCountry) els.byCountry.hidden = lay !== 'country';
+      els.rows.hidden = lay === 'country';
+      if (els.sort && els.sort.parentNode)
+        els.sort.parentNode.hidden = lay === 'country';
+      if (els.title)
+        els.title.textContent = lay === 'country' ? 'By country' : 'By place';
+      if (lay === 'country') {
+        els.more.hidden = true;
+        window.EffByCountry.draw(els.byCountry, r.by_country, {
+          csvHref: opts.byCountryCsvHref ? opts.byCountryCsvHref() : null,
+          countryHref: opts.countryHref
+            ? function (row) {
+                return opts.countryHref(row.iso3);
+              }
+            : null,
+        });
+        return;
+      }
       var rows = [],
         hasPlan = r.models.some(function (m) {
           return m.plan;

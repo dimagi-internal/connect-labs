@@ -14,6 +14,9 @@ One explorer, tabs on every page (``templates/effectiveness/tabs.html``):
   (``effectiveness.investigations``). Public: readable without signing in.
 * ``versions/``: live and draft model versions; ``?draft=<name>`` re-runs saved scenarios under both
   (``effectiveness.versions``).
+* ``countries/<ISO3>/``: one country's input register under a scenario (``?scenario=<id>``, a scenario's link, or
+  ``?group=<id>`` for each scenario of a group): every model input, where it came from and what Labs did to it
+  (``effectiveness.register``).
 * ``workspace/``: the same scenario on a map, a preview of one layout for every page (``effectiveness.scenario``).
 
 The old addresses of these pages redirect here (see ``pulse/urls.py`` and ``labs/indicators/urls.py``).
@@ -36,12 +39,16 @@ urlpatterns = [
     path("market/", views.MarketSizeView.as_view(), name="market"),
     path("market/api/", views.MarketSizeDataView.as_view(), name="market_data"),
     path("market/plan.csv", views.MarketPlanCsvView.as_view(), name="market_plan_csv"),
+    path("market/by-country.csv", views.MarketByCountryCsvView.as_view(), name="market_by_country_csv"),
+    path("countries/<str:iso3>/", views.CountryView.as_view(), name="country"),
     path("workspace/", views.WorkspaceView.as_view(), name="workspace"),
     path("workspace/shapes/", views.WorkspaceShapesView.as_view(), name="workspace_shapes"),
     path("investigations/", views.InvestigationsView.as_view(), name="investigations"),
     path("groups/", views.GroupListView.as_view(), name="groups"),
     path("groups/<int:pk>/", views.GroupView.as_view(), name="group"),
     path("groups/<int:pk>/baseline/", views.GroupBaselineView.as_view(), name="group_baseline"),
+    path("groups/<int:pk>/by-country/", views.GroupByCountryView.as_view(), name="group_by_country"),
+    path("groups/<int:pk>/by-country.csv", views.GroupByCountryCsvView.as_view(), name="group_by_country_csv"),
     path("scenarios/", views.ScenarioListView.as_view(), name="scenarios"),
     path("scenarios/<int:pk>/", views.ScenarioDetailView.as_view(), name="scenario"),
     path("scenarios/<int:pk>/freeze/", views.ScenarioFreezeView.as_view(), name="scenario_freeze"),

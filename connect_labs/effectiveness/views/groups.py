@@ -145,23 +145,10 @@ CHARTS = (
 )
 
 
-def shortened(names: list[str], ids: list[int]) -> dict[int, str]:
-    """The scenarios' names without what they all start with ("KC 1M · "), so a chart label says what differs."""
-    prefix = ""
-    if len(names) > 1:
-        first, last = min(names), max(names)
-        i = 0
-        while i < min(len(first), len(last)) and first[i] == last[i]:
-            i += 1
-        prefix = first[:i]
-        prefix = prefix[: prefix.rfind(" · ") + 3] if " · " in prefix else ""
-    return {i: (n[len(prefix) :] if prefix else n) for i, n in zip(ids, names, strict=True)}
-
-
 def charts(data: dict) -> list[dict]:
     """The scenarios as horizontal bars on one scale per result, best marked, with the range where there is one."""
     by_key = {r["key"]: r for r in data["attributes"]}
-    short = shortened([s["name"] for s in data["scenarios"]], [s["id"] for s in data["scenarios"]])
+    short = compare.shortened([s["name"] for s in data["scenarios"]], [s["id"] for s in data["scenarios"]])
     out = []
     for key, title, hint, ranged in CHARTS:
         unit = by_key[key]["unit"]
@@ -349,6 +336,46 @@ class GroupView(ScenarioPageGate, View):
         except saved.SavedError as exc:
             return _fail(exc)
         return JsonResponse({"deleted": pk})
+
+
+def with_paths(table: dict, query: str) -> dict:
+    """Each row with the path of its country page (``query`` says which scenario or group it opens under)."""
+    from django.urls import reverse
+
+    for r in table["rows"]:
+        r["path"] = f"{reverse('cea:country', args=[r['iso3']])}?{query}"
+    return table
+
+
+class GroupByCountryView(ScenarioPageGate, View):
+    """The group's scenarios one row per country, a column group per scenario and programme, with every footnote
+    (``scenario_groups.by_country``): what the group page's "By country across these scenarios" draws."""
+
+    def get(self, request, pk):
+        try:
+            group = scenario_groups.get(request.user, pk)
+            return JsonResponse(with_paths(scenario_groups.by_country(request.user, group), f"group={pk}"))
+        except saved.SavedError as exc:
+            return _fail(exc)
+
+
+class GroupByCountryCsvView(ScenarioPageGate, View):
+    """The same table as a spreadsheet, the footnotes at the end."""
+
+    def get(self, request, pk):
+        from connect_labs.effectiveness import bycountry
+        from connect_labs.effectiveness.views.market import write_csv
+
+        try:
+            group = scenario_groups.get(request.user, pk)
+            table = scenario_groups.by_country(request.user, group)
+        except saved.SavedError as exc:
+            return _fail(exc)
+        title = f"{group.name}: by country across these scenarios"
+        from django.urls import reverse
+
+        link = request.build_absolute_uri(reverse("cea:group", args=[pk]))
+        return write_csv(bycountry.csv_rows(table, title, link), f"group-{pk}-by-country.csv")
 
 
 class GroupBaselineView(ScenarioPageGate, View):
