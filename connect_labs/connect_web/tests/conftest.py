@@ -51,6 +51,21 @@ def card_warms(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def background_syncs(monkeypatch):
+    """Message syncs a poll queues (`messaging.schedule_sync`): recorded, and run at once as a worker would."""
+    from connect_labs.connect_web import tasks
+
+    calls = []
+
+    def run(*args):
+        calls.append(args)
+        tasks.sync_messages_task(*args)
+
+    monkeypatch.setattr(tasks.sync_messages_task, "delay", run)
+    return calls
+
+
+@pytest.fixture(autouse=True)
 def player_warms(monkeypatch):
     """Player warms a checkout or an opportunity page queues (`service.schedule_player_warm`), recorded
     instead of sent to a broker."""

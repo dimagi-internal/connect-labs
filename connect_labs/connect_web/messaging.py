@@ -583,18 +583,51 @@ def list_notifications(session: WorkerSession, *, mark_read: bool = False, limit
     return out
 
 
-def poll(session: WorkerSession) -> dict[str, Any]:
-    """The Inbox's poll: sync (throttled), then the channels and unread counts from the database."""
-    sync_error = None
-    try:
+def refresh(session: WorkerSession) -> bool:
+    """Bring the worker's messages up to date for a page that is about to answer from the database.
+
+    While labs holds nothing for the worker yet, the sync runs here (there is nothing else to show).
+    After that it runs in the background (`schedule_sync`), so a slow connect-id never holds the
+    page: the page answers with what labs holds and polls again shortly. True when a background sync
+    was queued. Raises like `sync` only for the inline case.
+    """
+    if not MessageChannel.objects.filter(pool_worker=session.pool_worker).exists():
         sync(session)
+        return False
+    return schedule_sync(session)
+
+
+def schedule_sync(session: WorkerSession) -> bool:
+    """Queue `sync` for the session (Celery), under the same throttle as `sync` itself.
+
+    A throttled call, or a cache or broker outage, queues nothing. True when a task was queued.
+    """
+    if lcache.add(_sync_key(session.pool_worker_id), 1, SYNC_MIN_SECONDS) is False:
+        return False
+    try:
+        from .tasks import sync_messages_task
+
+        sync_messages_task.delay(session.pk)
+    except Exception:  # noqa: BLE001 — a broker outage must never fail a worker's poll
+        logger.warning("connect_web messaging: could not queue a sync", exc_info=True)
+        return False
+    return True
+
+
+def poll(session: WorkerSession) -> dict[str, Any]:
+    """The Inbox's poll: the channels and unread counts from the database, kept fresh by `refresh`."""
+    sync_error = None
+    syncing = False
+    try:
+        syncing = refresh(session)
     except ConnectWebError as exc:
         logger.info("connect_web messaging: sync failed: %s", exc)
         sync_error = exc
-    out: dict[str, Any] = {"unread": unread_counts(session), "channels": list_channels(session)}
+    out: dict[str, Any] = {"unread": unread_counts(session), "channels": list_channels(session), "syncing": syncing}
     schedule_card_warm(session)
-    if sync_error is not None:
-        out["sync_error"] = sync_error.user_message
+    failed = sync_error.user_message if sync_error is not None else lcache.sync_failed(session.pool_worker)
+    if failed:
+        out["sync_error"] = failed
     return out
 
 

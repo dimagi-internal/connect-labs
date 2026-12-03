@@ -13,6 +13,9 @@ import {
   listedAttachments,
   mergeOutbox,
   nearBottom,
+  followUpMs,
+  FOLLOW_UP_MS,
+  AWAIT_REPLY_MS,
   newMessageId,
   optimistic,
   shortTime,
@@ -299,5 +302,27 @@ describe('nearBottom', () => {
 
   it('is false when the reader has scrolled up', () => {
     expect(nearBottom(2000, 600, 800)).toBe(false);
+  });
+});
+
+describe('followUpMs', () => {
+  it('polls again soon while labs is syncing', () => {
+    expect(followUpMs({ syncing: true })).toBe(FOLLOW_UP_MS);
+  });
+
+  it('polls soon after a send until a reply comes, for a while', () => {
+    const now = 1_000_000;
+    expect(followUpMs({ sentAt: now - 5_000, replied: false, now })).toBe(
+      FOLLOW_UP_MS,
+    );
+    expect(followUpMs({ sentAt: now - 5_000, replied: true, now })).toBeNull();
+    expect(
+      followUpMs({ sentAt: now - AWAIT_REPLY_MS - 1, replied: false, now }),
+    ).toBeNull();
+  });
+
+  it('keeps the usual pace otherwise', () => {
+    expect(followUpMs({})).toBeNull();
+    expect(followUpMs({ syncing: false, sentAt: null })).toBeNull();
   });
 });

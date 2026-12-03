@@ -140,3 +140,20 @@ export function nearBottom(
 export function scrollToEnd(): void {
   window.scrollTo({ top: document.documentElement.scrollHeight });
 }
+
+/** How soon to poll again after one answered, sooner than the usual pace: `null` to keep the pace. */
+export const FOLLOW_UP_MS = 1_500;
+export const AWAIT_REPLY_MS = 90_000;
+
+export function followUpMs(opts: {
+  syncing?: boolean;
+  sentAt?: number | null;
+  replied?: boolean;
+  now?: number;
+}): number | null {
+  if (opts.syncing) return FOLLOW_UP_MS;
+  const now = opts.now ?? Date.now();
+  if (opts.sentAt && !opts.replied && now - opts.sentAt < AWAIT_REPLY_MS)
+    return FOLLOW_UP_MS;
+  return null;
+}
