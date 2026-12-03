@@ -67,14 +67,23 @@ class Command(BaseCommand):
             self._link(iso, relink=opts["relink"], dry_run=opts["dry_run"])
 
     def _link(self, iso: str, *, relink: bool, dry_run: bool) -> None:
-        sources = set(
-            AdminBoundary.objects.filter(iso_code=iso, admin_level=2).values_list("source", flat=True).distinct()
-        )
-        src = parent_source(sources)
+        # The level directly above, or level 1 where the country has no level 2 at all
+        # (India, Pakistan and others hold ADM1 only: targeting's geoBoundaries ADM2 is
+        # loaded just where an ADM2 estimate exists, so it is not added here to fill the gap).
+        parent_level, src = 2, None
+        for parent_level in (2, 1):
+            sources = set(
+                AdminBoundary.objects.filter(iso_code=iso, admin_level=parent_level)
+                .values_list("source", flat=True)
+                .distinct()
+            )
+            src = parent_source(sources)
+            if src is not None:
+                break
         if src is None:
-            self.stdout.write(f"{iso}: no level-2 rows to link to; skipped")
+            self.stdout.write(f"{iso}: no level-1 or level-2 rows to link to; skipped")
             return
-        parents = AdminBoundary.objects.filter(iso_code=iso, admin_level=2, source=src)
+        parents = AdminBoundary.objects.filter(iso_code=iso, admin_level=parent_level, source=src)
         level1 = dict(AdminBoundary.objects.filter(iso_code=iso, admin_level=1).values_list("boundary_id", "name"))
         children = AdminBoundary.objects.filter(iso_code=iso, admin_level=3)
         if not relink:
@@ -92,7 +101,10 @@ class Command(BaseCommand):
             if dry_run:
                 continue
             extra = dict(child.extra or {})
-            names = {"level1": level1.get(parent.parent_boundary_id, ""), "level2": parent.name}
+            if parent_level == 2:
+                names = {"level1": level1.get(parent.parent_boundary_id, ""), "level2": parent.name}
+            else:
+                names = {"level1": parent.name}
             extra["parent_names"] = {k: v for k, v in names.items() if v}
             child.parent_boundary_id = parent.boundary_id
             child.extra = extra
@@ -100,6 +112,6 @@ class Command(BaseCommand):
 
         verb = "would link" if dry_run else "linked"
         self.stdout.write(
-            f"{iso}: {verb} {linked} level-3 rows to {src} level 2 ({by_overlap} by largest overlap); "
+            f"{iso}: {verb} {linked} level-3 rows to {src} level {parent_level} ({by_overlap} by largest overlap); "
             f"{len(unmatched)} without a parent{': ' + ', '.join(unmatched[:10]) if unmatched else ''}"
         )

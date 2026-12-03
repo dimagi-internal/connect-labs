@@ -88,3 +88,14 @@ def test_a_null_geoboundaries_name_is_stored_as_unnamed_not_null():
     assert row.name == UNNAMED_AREA
     assert row.name_local == ""
     assert row.boundary_id == "DZA-x1"
+
+
+def test_a_country_with_no_level_2_links_level_3_to_level_1():
+    region = _b(1, "Punjab", 0, 0, 2, "geoboundaries")
+    tehsil = _b(3, "Lahore City", 0.2, 0.2, 0.3, "geoboundaries")
+    out = StringIO()
+    call_command("link_level3_parents", iso="KEN", stdout=out)
+    tehsil.refresh_from_db()
+    assert tehsil.parent_boundary_id == region.boundary_id
+    assert tehsil.extra["parent_names"] == {"level1": "Punjab"}
+    assert "to geoboundaries level 1" in out.getvalue()
