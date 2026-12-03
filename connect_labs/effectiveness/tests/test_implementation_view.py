@@ -256,3 +256,72 @@ class TestPageAndApi:
         from django.urls import reverse
 
         assert client.get(reverse("cea:implementation_view")).status_code == 302
+
+
+class TestFootnotes:
+    """The Implementations ranking marks each multiple with the footnotes Market size and a group use (one vocabulary,
+    ``footnotes``), numbered once under the table, and links each country to its inputs under the page's settings."""
+
+    @pytest.fixture
+    def inputs(self, monkeypatch):
+        from connect_labs.effectiveness import register, sources
+
+        weak = {
+            ("chc", "NGA"): [
+                {"label": "Deworming", "why": "median of other countries used", "source": None, "basis": "median"}
+            ]
+        }
+        figs = [
+            {"source": "igme", "release": "UN IGME 2024", "values": {"u5_diar": 100.0}},
+            {"source": "gbd", "release": "IHME GBD 2023", "values": {"u5_diar": 300.0}},
+        ]
+        monkeypatch.setattr(register, "fallbacks", lambda model, iso3, today=None: weak.get((model, iso3), []))
+        monkeypatch.setattr(sources, "spread", lambda model, iso3: figs if (model, iso3) == ("chc", "NGA") else [])
+
+    def test_each_figure_carries_the_notes_that_apply_numbered_once(self, inputs):
+        rows = [
+            _row(1),
+            _row(2, x=3.0, clears_bar=False),
+            _row(3, country="UG", country_name="Uganda", model="mbw"),
+            _unmodelled(4),
+        ]
+        notes = page.footnote(rows, {"confidence": "0.8"}, BAR)
+        kind = {n["n"]: n["key"] for n in notes}
+        assert [kind[n] for n in rows[0]["notes"]] == ["input_fallback", "sources_disagree", "stances"]
+        assert [kind[n] for n in rows[1]["notes"]] == ["below_bar", "input_fallback", "sources_disagree", "stances"]
+        assert [kind[n] for n in rows[2]["notes"]] == ["stances"]
+        assert rows[3]["notes"] == []
+        # one number per note, however many rows it marks; each note marked at least once (no orphans)
+        assert len({n["text"] for n in notes}) == len(notes)
+        assert {n["n"] for n in notes} == {m for r in rows for m in r["notes"]}
+        below = next(n for n in notes if n["key"] == "below_bar")
+        assert below["text"] == "Below the bar: under 6x GiveWell's benchmark."
+        stance = [n["text"] for n in notes if n["key"] == "stances"]
+        assert stance[0] == "CHC runs under the stances set on this page: Dimagi delivery confidence: 0.8."
+        disagree = next(n for n in notes if n["key"] == "sources_disagree")
+        assert disagree["text"].startswith("CHC: published estimates of ") and "UN IGME 2024 100.0" in disagree["text"]
+
+    def test_the_models_as_published_carry_no_stance_note_and_a_country_links_with_the_settings(self, inputs):
+        from urllib.parse import parse_qs, urlparse
+
+        rows = [_row(1), _unmodelled(2)]
+        notes = page.footnote(rows, {}, BAR)
+        assert "stances" not in {n["key"] for n in notes}
+        rows = [_row(1)]
+        page.footnote(rows, {"confidence": "0.8", "baseline_method": "average"}, BAR)
+        url = urlparse(rows[0]["country_path"])
+        assert url.path == "/labs/cea/countries/NGA/" and rows[0]["iso3"] == "NGA"
+        assert parse_qs(url.query) == {
+            "models": ["chc"],
+            "iso": ["NGA"],
+            "st.confidence": ["0.8"],
+            "baseline_method": ["average"],
+        }
+
+    def test_the_view_returns_the_notes_with_the_rows_and_marks_the_bar_it_was_asked_for(self, inputs, monkeypatch):
+        monkeypatch.setattr(page, "programmes", lambda rows: [])  # programme names are the database's
+        data = {"rows": [_row(1)], "bar_x": BAR}
+        got = page.view({"bar": "12"}, data)  # re-priced, it is 10x
+        assert [n["key"] for n in got["notes"]][0] == "below_bar"
+        assert "under 12x" in got["notes"][0]["text"] and got["rows"][0]["notes"][0] == 1
+        assert "notes" not in data["rows"][0]  # the cached ranking's own rows are not touched

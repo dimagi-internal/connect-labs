@@ -24,6 +24,7 @@ from connect_labs.effectiveness import market
 #: Every kind of note, with its short label: the vocabulary a reader learns once.
 KINDS: dict[str, str] = {
     "below_bar": "below the bar",
+    "some_below": "some of its territories below the bar",
     "not_valued": "no model inputs: not valued",
     "sized_nationally": "sized at country level",
     "regional_lbw": "regional low-birthweight rate",
@@ -74,7 +75,7 @@ def for_row(model: str, row: dict, bar: float) -> list[Note]:
             )
         )
     elif row.get("multiple") is not None and not row.get("clears_bar"):
-        out.append(Note("below_bar", f"Below the bar: under {bar:g}x GiveWell's benchmark."))
+        out.append(below_bar(bar))
     if row.get("sized_at") == "country":
         out.append(
             Note(
@@ -169,6 +170,36 @@ def disagree_over_places(code: str, got: list[dict | None]) -> Note:
     return Note("sources_disagree", disagree_text(code, merged))
 
 
+def below_bar(bar: float) -> Note:
+    return Note("below_bar", f"Below the bar: under {bar:g}x GiveWell's benchmark.")
+
+
+def some_below(bar: float) -> Note:
+    """A country sized as several territories that clears the bar as a whole (its multiple blended by spend) while
+    some of its territories do not: said once, not "below the bar" on a figure that clears it."""
+    return Note(
+        "some_below",
+        f"Clears the bar as a whole, but some of its territories are under {bar:g}x GiveWell's benchmark.",
+    )
+
+
+def births_off_over_places(got: list[float | None]) -> Note:
+    """One "births far from the UN's" note for a country sized as several territories: the comparison is the
+    country's, so it is said once, with the range over its territories."""
+    pcts = [p for p in got if p is not None]
+    if not pcts:
+        said = ""
+    elif min(pcts) == max(pcts) or len(pcts) == 1:
+        said = f" (ours are {pcts[0] * 100:.0f}% of the UN's)"
+    else:
+        said = f" (ours run from {min(pcts) * 100:.0f}% to {max(pcts) * 100:.0f}% of the UN's across its places)"
+    return Note(
+        "births_off",
+        f"Births more than 15% from the UN World Population Prospects'{said}, so the counts are less sure.",
+        "row",
+    )
+
+
 def for_inputs(model: str, weak: list[dict]) -> list[Note]:
     """A note per place input that rests on a fallback (``register.fallbacks``): the input, why it is weak, its
     source, and the models' own word on it where that explains the fallback."""
@@ -185,13 +216,12 @@ def for_inputs(model: str, weak: list[dict]) -> list[Note]:
     return out
 
 
-def for_column(model: str, used: list[str]) -> list[Note]:
-    """The stances a programme ran under, named, where any differ from the models as published."""
+def for_column(model: str, used: list[str], whose: str = "this scenario's stances") -> list[Note]:
+    """The stances a programme ran under, named, where any differ from the models as published. ``whose`` names
+    them ("this scenario's stances"; on Implementations, "the stances set on this page")."""
     if not used:
         return []
-    return [
-        Note("stances", f"{programme_code(model)} runs under this scenario's stances: {'; '.join(used)}.", "column")
-    ]
+    return [Note("stances", f"{programme_code(model)} runs under {whose}: {'; '.join(used)}.", "column")]
 
 
 def not_in(label: str, entry: dict | None) -> Note:

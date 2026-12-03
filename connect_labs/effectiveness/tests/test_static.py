@@ -43,7 +43,7 @@ PAGES = {
         "agent.js",
     ],
     "group.html": ["ui.js", "api.js", "bycountry.js", "group.js", "agent.js"],
-    "implementation.html": ["ui.js", "stances.js", "implementation.js"],
+    "implementation.html": ["ui.js", "stances.js", "bycountry.js", "implementation.js"],
 }
 
 

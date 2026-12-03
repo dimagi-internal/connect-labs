@@ -300,6 +300,71 @@ class TestScenarioTable:
         ]
         assert t["rows"][0]["cells"]["chc"]["notes"] == [said[0]["n"]]
 
+    def test_a_country_of_territories_is_below_the_bar_only_when_its_blended_figure_is(self):
+        # Nigeria at territory grain: one territory under the bar, the country (blended by spend) well over it
+        kano = row(key="k", name="Kano", multiple=30.0, market_usd=30_000.0)
+        lagos = row(key="l", name="Lagos", multiple=4.0, market_usd=10_000.0, clears_bar=False)
+        t = bycountry.of_scenario(payload([model("mbw", [kano, lagos])]))
+        cell = t["rows"][0]["cells"]["mbw"]
+        kinds = [t["notes"][n - 1]["key"] for n in cell["notes"]]
+        assert cell["clears"] and "below_bar" not in kinds and kinds == ["some_below"]
+        # all under the bar as a whole: "below the bar", once
+        low = [row(key=k, name=k, multiple=3.0, clears_bar=False) for k in "abc"]
+        t = bycountry.of_scenario(payload([model("chc", low)]))
+        assert [t["notes"][n - 1]["key"] for n in t["rows"][0]["cells"]["chc"]["notes"]] == ["below_bar"]
+
+    def test_a_countrys_territories_carry_each_distinct_note_once(self, monkeypatch):
+        monkeypatch.setattr(
+            register,
+            "fallbacks",
+            lambda model, iso3, today=None: [
+                {"label": f"Input {i}", "why": "median of other countries used", "source": None, "basis": "median"}
+                for i in range(3)
+            ],
+        )
+        places = [
+            row(key=str(i), name=f"T{i}", regional_proxy=True, births_off=True, births_vs_wpp=0.7 + i / 100)
+            for i in range(12)
+        ]
+        t = bycountry.of_scenario(payload([model("kc", places)]))
+        r = t["rows"][0]
+        cell = r["cells"]["kc"]
+        assert len(cell["notes"]) == len(set(cell["notes"])) == 4  # regional LBW and three inputs, each once
+        births = [n for n in t["notes"] if n["key"] == "births_off"]
+        assert len(births) == 1 and "from 70% to 81% of the UN's across its places" in births[0]["text"]
+        assert r["notes"] == [births[0]["n"]]
+
+    def test_every_footnote_is_marked_somewhere_in_the_table(self, monkeypatch):
+        """No orphan notes: each note listed under the table is pointed to by a column, the table, a row or a cell."""
+        monkeypatch.undo()
+        p = payload(
+            [
+                model(
+                    "chc",
+                    [row("SOM", "Somalia", sized_at="country"), row("NER", "Niger", multiple=2.0, clears_bar=False)],
+                ),
+                model(
+                    "kc",
+                    [row("SSD", "South Sudan", sized_at="country", births_off=True, births_vs_wpp=0.6, risk=0.13)],
+                ),
+            ],
+            link={"models": "chc,kc", "st.confidence": "0.8"},
+        )
+        t = bycountry.of_scenario(p)
+        marked = set(t["table_notes"])
+        for c in t["columns"]:
+            marked |= set(c["notes"])
+        for r in t["rows"]:
+            marked |= set(r["notes"])
+            for cell in r["cells"].values():
+                marked |= set((cell or {}).get("notes") or [])
+        assert {n["n"] for n in t["notes"]} == marked
+        # the row-scope notes (sized at country level, births far from the UN's) are on the country itself
+        som = next(r for r in t["rows"] if r["iso3"] == "SOM")
+        ssd = next(r for r in t["rows"] if r["iso3"] == "SSD")
+        assert {t["notes"][n - 1]["key"] for n in som["notes"]} == {"sized_nationally"}
+        assert {t["notes"][n - 1]["key"] for n in ssd["notes"]} == {"sized_nationally", "births_off"}
+
     def test_a_countrys_own_notes_go_on_the_row_and_input_fallbacks_on_the_programme(self, monkeypatch):
         monkeypatch.undo()
         t = bycountry.of_scenario(payload([model("chc", [row("SOM", "Somalia", sized_at="country")])]))
@@ -362,10 +427,12 @@ class TestScenarioTable:
         t = bycountry.of_group(items)
         assert [c["label"] for c in t["columns"]] == ["CHC — blend", "KC — scaled", "KC — flat"]
         assert t["shared_stances"] == ["Baseline: Blend of published estimates (UN IGME, IHME GBD 2023)"]
-        assert t["caption"] == (
+        assert t["caption"].startswith(
             "Every column except KC — flat runs under: Baseline: Blend of published estimates (UN IGME, IHME GBD "
-            "2023). KC — flat uses no baseline figure: its risk is the model's 13% everywhere."
+            "2023). KC — flat uses no baseline figure: its risk is the model's 13% everywhere. "
         )
+        # two KC columns: alternatives, so the caption says "highest" picks among them
+        assert "Columns of the same programme (KC) are alternative versions of it" in t["caption"]
         kinds = [t["notes"][n - 1]["text"] for c in t["columns"] for n in c["notes"]]
         assert kinds == [
             "KC runs under this scenario's stances: Kangaroo Care risk by place: The model's 13% everywhere."
@@ -428,6 +495,43 @@ class TestScenarioTable:
         assert foot[0] == 1 and foot[1] == "below the bar" and "6x" in foot[2]
 
 
+class TestCountryRegister:
+    def test_the_countrys_own_notes_are_marked_beside_its_name_and_no_note_is_orphaned(self, monkeypatch):
+        """The country page lists every note of its table; each is marked on a programme, its result, the
+        country's name (row notes: sized at country level, births far from the UN's) or the figures as a whole."""
+        from django.template.loader import render_to_string
+
+        from connect_labs.effectiveness import engine, people
+        from connect_labs.effectiveness.scenario import Scenario
+
+        monkeypatch.setattr(register, "_inputs", lambda *a, **k: [])
+        monkeypatch.setattr(people, "counts_sources", lambda: {"people": "p", "births": "b", "lbw": "l"})
+        monkeypatch.setattr(engine, "describe", lambda: {"label": "Live models"})
+        p = payload(
+            [
+                model("chc", [row("SSD", "South Sudan", sized_at="country", births_off=True, births_vs_wpp=0.6)]),
+                model(
+                    "mbw", [row("SSD", "South Sudan", sized_at="country", multiple=3.0, clears_bar=False)], plan=True
+                ),
+            ],
+            link={"models": "chc,mbw", "st.confidence": "0.8"},
+        )
+        p["stances"] = {"used": [], "baseline": {"label": "UN estimate (IGME 2024)"}}
+        reg = register.country(Scenario.from_params(p["link"]), "SSD", sizing_of=lambda sc: p)
+        kinds = {n["n"]: n["key"] for n in reg["notes"]}
+        assert sorted(kinds[n] for n in reg["row_notes"]) == ["births_off", "sized_nationally"]
+        assert reg["row_note_shorts"] == ["sized at country level", "births far from the UN's"]
+        marked = set(reg["row_notes"]) | set(reg["table_notes"])
+        for prog in reg["programmes"]:
+            marked |= set(prog["column_notes"]) | set((prog["result"] or {}).get("notes") or [])
+        assert set(kinds) == marked
+        html = render_to_string(
+            "effectiveness/country.html", {"registers": [{**reg, "sections": []}], "country": "South Sudan"}
+        )
+        assert 'data-testid="country-row-notes"' in html
+        assert f'<b>South Sudan</b><sup class="fn">{",".join(map(str, reg["row_notes"]))}</sup>' in html
+
+
 @pytest.mark.usefixtures("no_input_notes")
 class TestGroupTable:
     def items(self):
@@ -465,8 +569,64 @@ class TestGroupTable:
         assert all(r["cells"]["s9.kc"] is None for r in t["rows"]) and t["totals"]["s9.kc"] is None
 
     def test_the_best_is_named_by_its_column(self):
-        nga = next(r for r in bycountry.of_group(self.items())["rows"] if r["iso3"] == "NGA")
+        t = bycountry.of_group(self.items())
+        nga = next(r for r in t["rows"] if r["iso3"] == "NGA")
         assert nga["best"]["label"] == "MBW — with 30 Nov changes"
+        # one column per programme: the short label is the programme's code, and "best" is the reading
+        assert nga["best"]["short"] == "MBW" and not t["alternatives"] and t["best_heading"] == "Best"
+
+    def test_alternatives_of_a_programme_are_told_apart_and_the_highest_picks_among_them(self):
+        blend = {"baseline_method": "average"}  # the baseline the group shares: said once, never a variant
+
+        def it(i, short, models, link=None, mult=10.0):
+            return {
+                "id": i,
+                "name": f"Scoping 12 — {short}",
+                "short": short,
+                "payload": payload(
+                    [model(m, [row("NGA", multiple=mult + j)]) for j, m in enumerate(models)],
+                    link=link or {"models": ",".join(models), **blend},
+                ),
+            }
+
+        items = [
+            it(22, "CHC, blend IGME 2024 + GBD 2023", ["chc"], mult=9.8),
+            it(23, "MBW, blend IGME 2024 + GBD 2023", ["mbw"], mult=29.1),
+            it(
+                24,
+                "MBW with 30 Nov deep-dive changes",
+                ["mbw"],
+                {"models": "mbw", "st.confidence": "0.8", **blend},
+                13.9,
+            ),
+            it(25, "KC, risk scaled by place, blend IGME + GBD", ["kc"], mult=12.4),
+            it(26, "KC, model's flat 13% risk", ["kc"], {"models": "kc", "place_risk": "0"}, 10.3),
+        ]
+        t = bycountry.of_group(items)
+        assert [c["short"] for c in t["columns"]] == [
+            "CHC",
+            "MBW (published)",
+            "MBW (30 Nov deep-dive)",
+            "KC (risk by place)",
+            "KC (flat 13%)",
+        ]
+        assert t["alternatives"] and t["best_heading"] == "Highest multiple"
+        assert "Columns of the same programme (MBW and KC) are alternative versions of it" in t["caption"]
+        nga = t["rows"][0]
+        assert nga["best"]["short"] == "MBW (published)" and nga["best"]["multiple"] == 29.1
+        assert [(b["short"], b["multiple"]) for b in nga["best_per_programme"]] == [
+            ("CHC", 9.8),
+            ("MBW (published)", 29.1),
+            ("KC (risk by place)", 12.4),
+        ]
+        sheet = bycountry.csv_rows(t, "Group")
+        assert sheet[1][-3:] == ["highest multiple", "highest per programme", "country notes"]
+        line = next(r for r in sheet if r and r[0] == "Nigeria")
+        assert line[-3:-1] == ["MBW (published) (29.1x)", "CHC 9.8x; MBW (published) 29.1x; KC (risk by place) 12.4x"]
+
+    def test_a_long_variant_is_cut_at_a_word(self):
+        assert bycountry.variant("with a very long name for a scenario variant", []) == "a very long name for…"
+        assert bycountry.variant("", ["Dimagi delivery confidence: 0.8"]) == ""
 
     def test_shared_name_starts_are_cut_at_a_dash_too(self):
         from connect_labs.effectiveness.compare import shortened

@@ -329,6 +329,9 @@ ROW_FIELDS = (
     "cost_per_death",
     "baseline_level",
     "areas_n",
+    "iso3",
+    "country_path",
+    "notes",
 )
 
 
@@ -351,7 +354,10 @@ ROW_FIELDS = (
         "`baseline_method` (latest, average, conservative, projected), `sources` (source families: igme, gbd, "
         'givewell, survey), `baseline_year` and `stances` ({key: option}, e.g. {"confidence": "0.8"}); '
         "omit them for the models as published. The answer's `stances` says what was used, and `detail` adds "
-        "`by_source`: the opportunity's multiple on each published source Labs holds for its country."
+        "`by_source`: the opportunity's multiple on each published source Labs holds for its country. Each row's "
+        "`notes` are footnote markers into the answer's `notes` (below the bar, a model input of its country that "
+        "is a fallback, published estimates that differ by more than 2x, the stances applied: quote a figure "
+        "with them), and `country_path` opens its country's inputs under the same settings."
     ),
     input_schema={
         "type": "object",
@@ -407,6 +413,8 @@ def cea_opportunities(
         params["baseline_year"] = str(baseline_year)
     settings = st.from_params(params)
     data = cea.ranking(settings=settings)
+    from connect_labs.effectiveness.implementation.page import footnote as footnote_rows
+
     wanted = set(opportunity_ids or [])
     want_country = (country or "").strip().lower()
     rows = [
@@ -423,7 +431,9 @@ def cea_opportunities(
         rows = [r for r in rows if r["status"] == cea.STATUS_MODELLED]
     if wanted and len(wanted - {r["id"] for r in data["rows"]}) == len(wanted):
         raise MCPToolError("NOT_FOUND", f"None of opportunities {sorted(wanted)} is a real (non-test) opportunity.")
-    shown = sorted(rows, key=lambda r: (r["rank"] is None, r["rank"] or 0, -r["total_usd"]))[:limit]
+    shown = [dict(r) for r in sorted(rows, key=lambda r: (r["rank"] is None, r["rank"] or 0, -r["total_usd"]))[:limit]]
+    # the Implementations page's footnotes for these rows: each row's `notes` are markers into `notes`
+    notes = footnote_rows(shown, settings, data["bar_x"])
     out = {
         "count": len(rows),
         "shown": len(shown),
@@ -431,6 +441,7 @@ def cea_opportunities(
         "rollup": cea.rollup(rows),
         "programmes": cea.programmes(rows),
         "rows": [{k: r.get(k) for k in ROW_FIELDS} for r in shown],
+        "notes": notes,
         "spec": {"generated": data["generated"], "source": data["source"]},
         "stances": {k: (data.get("stances") or {}).get(k) for k in ("used", "baseline")},
     }

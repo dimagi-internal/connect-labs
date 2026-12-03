@@ -987,6 +987,17 @@
             '/labs/cea/implementation/opp/' + encodeURIComponent(r.id) + '/';
           xa.title = 'How this was worked out, end to end';
           td.appendChild(xa);
+          // the footnotes that apply to this figure, listed once under the table (bycountry.js draws them)
+          if (window.EffByCountry && r.notes && r.notes.length)
+            window.EffByCountry.marks(r.notes, V.notes).forEach(function (m) {
+              td.appendChild(m);
+            });
+        } else if (c[0] === 'country_name' && r.country_path) {
+          var ca = node('a', '', v == null ? '–' : v);
+          ca.href = r.country_path;
+          ca.title =
+            'Every input behind ' + v + ', under the stances set on this page';
+          td.appendChild(ca);
         } else {
           td.appendChild(
             document.createTextNode(c[3] ? c[3](v, r) : v == null ? '–' : v),
@@ -1003,6 +1014,14 @@
       tbody.appendChild(tr);
     });
     t.replaceChildren(thead, tbody);
+    var notesBox = document.getElementById('impl-notes');
+    if (notesBox && window.EffByCountry)
+      notesBox.replaceChildren.apply(
+        notesBox,
+        V.notes && V.notes.length
+          ? [window.EffByCountry.noteList(V.notes, 'impl-notes-list')]
+          : [],
+      );
     sortSel.value = sortKey || '';
     t.querySelectorAll('th').forEach(function (th) {
       th.addEventListener('click', function () {
