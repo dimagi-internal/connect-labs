@@ -2833,7 +2833,58 @@
    },
    "notes": [
     "No DHS deworming figure, median used (46%)."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.387,
+     "source": "Demographic and Household Survey 2023-24 Key Indicators Report",
+     "year": 2024,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 136.98,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.275,
+     "source": "Angola DHS 2023-24 (AO2023DHS), DHS Program Indicator Data API",
+     "year": 2024,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.004386,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2014, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.46,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No DHS deworming figure."
+    },
+    "worm": {
+     "value": 0.1975,
+     "source": "GiveWell SCI worm workbook (Jan 2022)",
+     "year": 2022,
+     "basis": "modelled",
+     "note": "GiveWell's worm burden adjustment, the mean of the country's programme areas on the Deworm the World, END Fund, SCI Foundation and Sightsavers tabs (data/raw/givewell/)."
+    }
+   }
   },
   "BEN": {
    "name": "Benin",
@@ -2850,7 +2901,58 @@
     "Vitamin A coverage from a 2018 survey.",
     "Deworming coverage from a 2017-18 survey.",
     "No GiveWell worm burden figure, median used (9.3%)."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.148,
+     "source": "Multiple Indicator Cluster Survey 2021-2022",
+     "year": 2022,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 134.22,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.522,
+     "source": "Benin DHS 2017-18 (BJ2017DHS), DHS Program Indicator Data API",
+     "year": 2018,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.007832,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2020, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.383,
+     "source": "Benin DHS 2017-18 (BJ2017DHS), DHS Program Indicator Data API",
+     "year": 2017,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.093,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No GiveWell worm burden figure."
+    }
+   }
   },
   "BWA": {
    "name": "Botswana",
@@ -2869,7 +2971,58 @@
     "UN IGME infant and under-five death rates are close, so almost no deaths at ages 1 to 4 and vitamin A adds very little.",
     "No DHS deworming figure, median used (46%).",
     "No GiveWell worm burden figure, median used (9.3%)."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.429,
+     "source": "Family Health Survey 2007",
+     "year": 2007,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 47.08,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.0,
+     "source": "UNICEF Global Database - Vitamin A Supplementation Two-Dose Coverage",
+     "year": 2022,
+     "basis": "admin",
+     "note": "No survey figure; admin data often reads higher than surveys."
+    },
+    "mort659": {
+     "value": 0.000313,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2012, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.46,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No DHS deworming figure."
+    },
+    "worm": {
+     "value": 0.093,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No GiveWell worm burden figure."
+    }
+   }
   },
   "BFA": {
    "name": "Burkina Faso",
@@ -2885,7 +3038,58 @@
    "notes": [
     "Deworming coverage from a 2010 survey.",
     "No GiveWell worm burden figure, median used (9.3%)."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.342,
+     "source": "Demographic and Health Survey 2021",
+     "year": 2021,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 121.89,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.37,
+     "source": "Burkina Faso DHS 2021 (BF2021DHS), DHS Program Indicator Data API",
+     "year": 2021,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.008273,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2013, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.128,
+     "source": "Burkina Faso DHS 2010 (BF2010DHS), DHS Program Indicator Data API",
+     "year": 2010,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.093,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No GiveWell worm burden figure."
+    }
+   }
   },
   "BDI": {
    "name": "Burundi",
@@ -2902,7 +3106,58 @@
     "ORS use from a 2017 survey.",
     "Vitamin A coverage from a 2017 survey.",
     "Deworming coverage from a 2016-17 survey."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.356,
+     "source": "Demographic and Health Survey 2016-2017",
+     "year": 2017,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 62.52,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.687,
+     "source": "Burundi DHS 2016-17 (BU2016DHS), DHS Program Indicator Data API",
+     "year": 2017,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.004298,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2014, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.676,
+     "source": "Burundi DHS 2016-17 (BU2016DHS), DHS Program Indicator Data API",
+     "year": 2016,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.1259,
+     "source": "GiveWell SCI worm workbook (Jan 2022)",
+     "year": 2022,
+     "basis": "modelled",
+     "note": "GiveWell's worm burden adjustment, the mean of the country's programme areas on the Deworm the World, END Fund, SCI Foundation and Sightsavers tabs (data/raw/givewell/)."
+    }
+   }
   },
   "CMR": {
    "name": "Cameroon",
@@ -2919,7 +3174,58 @@
     "ORS use from a 2018 survey.",
     "Vitamin A coverage from a 2018 survey.",
     "Deworming coverage from a 2018 survey."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.179,
+     "source": "Demographic and Health Survey 2018",
+     "year": 2018,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 145.49,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.545,
+     "source": "Cameroon DHS 2018 (CM2018DHS), DHS Program Indicator Data API",
+     "year": 2018,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.006467,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2014, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.533,
+     "source": "Cameroon DHS 2018 (CM2018DHS), DHS Program Indicator Data API",
+     "year": 2018,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.0761,
+     "source": "GiveWell SCI worm workbook (Jan 2022)",
+     "year": 2022,
+     "basis": "modelled",
+     "note": "GiveWell's worm burden adjustment, the mean of the country's programme areas on the Deworm the World, END Fund, SCI Foundation and Sightsavers tabs (data/raw/givewell/)."
+    }
+   }
   },
   "CAF": {
    "name": "Central African Republic",
@@ -2937,7 +3243,58 @@
     "Vitamin A coverage from 2023 admin data (no survey figure), which often reads higher than surveys.",
     "No DHS deworming figure, median used (46%).",
     "No GiveWell worm burden figure, median used (9.3%)."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.234,
+     "source": "Multiple Indicator Cluster Survey 2018-2019",
+     "year": 2019,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 272.02,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.76,
+     "source": "UNICEF Global Database - Vitamin A Supplementation Two-Dose Coverage",
+     "year": 2023,
+     "basis": "admin",
+     "note": "No survey figure; admin data often reads higher than surveys."
+    },
+    "mort659": {
+     "value": 0.008311,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "No rotavirus vaccine introduction recorded, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.46,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No DHS deworming figure."
+    },
+    "worm": {
+     "value": 0.093,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No GiveWell worm burden figure."
+    }
+   }
   },
   "TCD": {
    "name": "Chad",
@@ -2955,7 +3312,58 @@
     "Vitamin A coverage from a 2015 survey.",
     "Rotavirus vaccine introduced in 2025, after the 2024 death rate, so today's coverage (25%) is taken out.",
     "Deworming coverage from a 2014-15 survey."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.174,
+     "source": "Multiple Indicator Cluster Survey 2019",
+     "year": 2019,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 196.54,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.441,
+     "source": "Chad DHS 2014-15 (TD2014DHS), DHS Program Indicator Data API",
+     "year": 2015,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.011041,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.25,
+     "source": "WHO/UNICEF estimates of national immunisation coverage (WUENIC), rotavirus",
+     "year": 2025,
+     "basis": "modelled",
+     "note": "Vaccine introduced in 2025, after the 2024 death rate, so today's coverage is taken out."
+    },
+    "dw_cov": {
+     "value": 0.266,
+     "source": "Chad DHS 2014-15 (TD2014DHS), DHS Program Indicator Data API",
+     "year": 2014,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.1953,
+     "source": "GiveWell SCI worm workbook (Jan 2022)",
+     "year": 2022,
+     "basis": "modelled",
+     "note": "GiveWell's worm burden adjustment, the mean of the country's programme areas on the Deworm the World, END Fund, SCI Foundation and Sightsavers tabs (data/raw/givewell/)."
+    }
+   }
   },
   "COM": {
    "name": "Comoros",
@@ -2973,7 +3381,58 @@
     "UN IGME infant and under-five death rates are close, so almost no deaths at ages 1 to 4 and vitamin A adds very little.",
     "Deworming coverage from a 2012 survey.",
     "No GiveWell worm burden figure, median used (9.3%)."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.349,
+     "source": "Multiple Indicator Cluster Survey 2022",
+     "year": 2022,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 44.38,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.485,
+     "source": "Comoros DHS 2012 (KM2012DHS), DHS Program Indicator Data API",
+     "year": 2012,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.001026,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "No rotavirus vaccine introduction recorded, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.56,
+     "source": "Comoros DHS 2012 (KM2012DHS), DHS Program Indicator Data API",
+     "year": 2012,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.093,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No GiveWell worm burden figure."
+    }
+   }
   },
   "COG": {
    "name": "Congo",
@@ -2991,7 +3450,58 @@
     "Vitamin A coverage from a 2012 survey.",
     "Deworming coverage from a 2011-12 survey.",
     "No GiveWell worm burden figure, median used (9.3%)."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.269,
+     "source": "Multiple Indicator Cluster Survey 2014-2015",
+     "year": 2015,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 47.69,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.649,
+     "source": "Congo DHS 2011-12 (CG2011DHS), DHS Program Indicator Data API",
+     "year": 2012,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.003131,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2014, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.767,
+     "source": "Congo DHS 2011-12 (CG2011DHS), DHS Program Indicator Data API",
+     "year": 2011,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.093,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No GiveWell worm burden figure."
+    }
+   }
   },
   "CIV": {
    "name": "Côte d'Ivoire",
@@ -3006,7 +3516,58 @@
    },
    "notes": [
     "Deworming coverage from a 2011-12 survey."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.173,
+     "source": "Demographic and Health Survey 2021 (Key indicators)",
+     "year": 2021,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 121.52,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.46,
+     "source": "Cote d'Ivoire DHS 2021 (CI2021DHS), DHS Program Indicator Data API",
+     "year": 2021,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.005183,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2017, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.367,
+     "source": "Cote d'Ivoire DHS 2011-12 (CI2012DHS), DHS Program Indicator Data API",
+     "year": 2012,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.0926,
+     "source": "GiveWell SCI worm workbook (Jan 2022)",
+     "year": 2022,
+     "basis": "modelled",
+     "note": "GiveWell's worm burden adjustment, the mean of the country's programme areas on the Deworm the World, END Fund, SCI Foundation and Sightsavers tabs (data/raw/givewell/)."
+    }
+   }
   },
   "COD": {
    "name": "Democratic Republic of the Congo",
@@ -3021,7 +3582,58 @@
    },
    "notes": [
     "Deworming coverage from a 2013-14 survey."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.348,
+     "source": "Demographic and Health Surveys (DHS) 2023-2024",
+     "year": 2024,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 157.7,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.525,
+     "source": "Congo Democratic Republic DHS 2023-24 (CD2023DHS), DHS Program Indicator Data API",
+     "year": 2024,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.00893,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2019, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.606,
+     "source": "Congo Democratic Republic DHS 2013-14 (CD2013DHS), DHS Program Indicator Data API",
+     "year": 2013,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.0998,
+     "source": "GiveWell SCI worm workbook (Jan 2022)",
+     "year": 2022,
+     "basis": "modelled",
+     "note": "GiveWell's worm burden adjustment, the mean of the country's programme areas on the Deworm the World, END Fund, SCI Foundation and Sightsavers tabs (data/raw/givewell/)."
+    }
+   }
   },
   "GNQ": {
    "name": "Equatorial Guinea",
@@ -3039,7 +3651,58 @@
     "Vitamin A coverage from 2023 admin data (no survey figure), which often reads higher than surveys.",
     "No DHS deworming figure, median used (46%).",
     "No GiveWell worm burden figure, median used (9.3%)."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.404,
+     "source": "Demographic and Health Survey 2011",
+     "year": 2011,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 141.16,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.08,
+     "source": "UNICEF Global Database - Vitamin A Supplementation Two-Dose Coverage",
+     "year": 2023,
+     "basis": "admin",
+     "note": "No survey figure; admin data often reads higher than surveys."
+    },
+    "mort659": {
+     "value": 0.005389,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "No rotavirus vaccine introduction recorded, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.46,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No DHS deworming figure."
+    },
+    "worm": {
+     "value": 0.093,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No GiveWell worm burden figure."
+    }
+   }
   },
   "ERI": {
    "name": "Eritrea",
@@ -3057,7 +3720,58 @@
     "Vitamin A coverage from 2021 admin data (no survey figure), which often reads higher than surveys.",
     "No DHS deworming figure, median used (46%).",
     "No GiveWell worm burden figure, median used (9.3%)."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.434,
+     "source": "Population and Health Survey 2010",
+     "year": 2010,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 37.39,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.78,
+     "source": "UNICEF Global Database - Vitamin A Supplementation Two-Dose Coverage",
+     "year": 2021,
+     "basis": "admin",
+     "note": "No survey figure; admin data often reads higher than surveys."
+    },
+    "mort659": {
+     "value": 0.002469,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2014, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.46,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No DHS deworming figure."
+    },
+    "worm": {
+     "value": 0.093,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No GiveWell worm burden figure."
+    }
+   }
   },
   "SWZ": {
    "name": "Eswatini",
@@ -3075,7 +3789,58 @@
     "UN IGME infant and under-five death rates are close, so almost no deaths at ages 1 to 4 and vitamin A adds very little.",
     "Deworming coverage from a 2006-07 survey.",
     "No GiveWell worm burden figure, median used (9.3%)."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.679,
+     "source": "Central Statistical Office (CSO). 2023. Eswatini Multiple Indicator Cluster Survey 2021-2022; Survey Findings Report. Mbabane; Eswatini: Central Statistical Office (CSO).",
+     "year": 2022,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 62.91,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.805,
+     "source": "Eswatini DHS 2006-07 (SZ2006DHS), DHS Program Indicator Data API",
+     "year": 2007,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.000758,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2015, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.467,
+     "source": "Eswatini DHS 2006-07 (SZ2006DHS), DHS Program Indicator Data API",
+     "year": 2006,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.093,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No GiveWell worm burden figure."
+    }
+   }
   },
   "ETH": {
    "name": "Ethiopia",
@@ -3090,7 +3855,58 @@
    },
    "notes": [
     "Deworming coverage from a 2016 survey."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.257,
+     "source": "Ethiopia DHS 2024-25 (ET2024DHS), DHS Program Indicator Data API; births in the five years preceding the survey",
+     "year": 2025,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 67.35,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.374,
+     "source": "Ethiopia DHS 2024-25 (ET2024DHS), DHS Program Indicator Data API",
+     "year": 2025,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.002603,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2014, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.127,
+     "source": "Ethiopia DHS 2016 (ET2016DHS), DHS Program Indicator Data API",
+     "year": 2016,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.0394,
+     "source": "GiveWell SCI worm workbook (Jan 2022)",
+     "year": 2022,
+     "basis": "modelled",
+     "note": "GiveWell's worm burden adjustment, the mean of the country's programme areas on the Deworm the World, END Fund, SCI Foundation and Sightsavers tabs (data/raw/givewell/)."
+    }
+   }
   },
   "GAB": {
    "name": "Gabon",
@@ -3106,7 +3922,58 @@
    "notes": [
     "Deworming coverage from a 2019-21 survey.",
     "No GiveWell worm burden figure, median used (9.3%)."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.2,
+     "source": "Demographic and Health Survey 2019-2021",
+     "year": 2021,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 37.0,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.195,
+     "source": "Gabon DHS 2019-21 (GA2019DHS), DHS Program Indicator Data API",
+     "year": 2021,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.001722,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "No rotavirus vaccine introduction recorded, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.678,
+     "source": "Gabon DHS 2019-21 (GA2019DHS), DHS Program Indicator Data API",
+     "year": 2019,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.093,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No GiveWell worm burden figure."
+    }
+   }
   },
   "GMB": {
    "name": "Gambia",
@@ -3122,7 +3989,58 @@
    "notes": [
     "Deworming coverage from a 2019-20 survey.",
     "No GiveWell worm burden figure, median used (9.3%)."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.443,
+     "source": "The Gambia Demographic and Health Survey 2019-20",
+     "year": 2020,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 69.83,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.564,
+     "source": "Gambia DHS 2019-20 (GM2019DHS), DHS Program Indicator Data API",
+     "year": 2020,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.002519,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2013, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.394,
+     "source": "Gambia DHS 2019-20 (GM2019DHS), DHS Program Indicator Data API",
+     "year": 2019,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.093,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No GiveWell worm burden figure."
+    }
+   }
   },
   "GHA": {
    "name": "Ghana",
@@ -3138,7 +4056,58 @@
    "notes": [
     "Deworming coverage from a 2014 survey.",
     "No GiveWell worm burden figure, median used (9.3%)."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.398,
+     "source": "Demographic and Health Survey 2022",
+     "year": 2022,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 60.17,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.746,
+     "source": "Ghana DHS 2022 (GH2022DHS), DHS Program Indicator Data API",
+     "year": 2023,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.002156,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2012, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.383,
+     "source": "Ghana DHS 2014 (GH2014DHS), DHS Program Indicator Data API",
+     "year": 2014,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.093,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No GiveWell worm burden figure."
+    }
+   }
   },
   "GIN": {
    "name": "Guinea",
@@ -3156,7 +4125,58 @@
     "Vitamin A coverage from a 2018 survey.",
     "Deworming coverage from a 2018 survey.",
     "No GiveWell worm burden figure, median used (9.3%)."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.549,
+     "source": "Demographic and Health Survey 2018",
+     "year": 2018,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 230.36,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.411,
+     "source": "Guinea DHS 2018 (GN2018DHS), DHS Program Indicator Data API",
+     "year": 2018,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.008709,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "No rotavirus vaccine introduction recorded, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.374,
+     "source": "Guinea DHS 2018 (GN2018DHS), DHS Program Indicator Data API",
+     "year": 2018,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.093,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No GiveWell worm burden figure."
+    }
+   }
   },
   "GNB": {
    "name": "Guinea-Bissau",
@@ -3173,7 +4193,58 @@
     "ORS use from a 2019 survey.",
     "Vitamin A coverage from 2023 admin data (no survey figure), which often reads higher than surveys.",
     "No DHS deworming figure, median used (46%)."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.3,
+     "source": "Multiple Indicator Cluster Survey 2018-2019",
+     "year": 2019,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 130.6,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.73,
+     "source": "UNICEF Global Database - Vitamin A Supplementation Two-Dose Coverage",
+     "year": 2023,
+     "basis": "admin",
+     "note": "No survey figure; admin data often reads higher than surveys."
+    },
+    "mort659": {
+     "value": 0.006659,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2016, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.46,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No DHS deworming figure."
+    },
+    "worm": {
+     "value": 0.0137,
+     "source": "GiveWell SCI worm workbook (Jan 2022)",
+     "year": 2022,
+     "basis": "modelled",
+     "note": "GiveWell's worm burden adjustment, the mean of the country's programme areas on the Deworm the World, END Fund, SCI Foundation and Sightsavers tabs (data/raw/givewell/)."
+    }
+   }
   },
   "KEN": {
    "name": "Kenya",
@@ -3189,7 +4260,58 @@
    "notes": [
     "UN IGME infant and under-five death rates are close, so almost no deaths at ages 1 to 4 and vitamin A adds very little.",
     "Deworming coverage from a 2014 survey."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.483,
+     "source": "Demographic and Health Survey 2022",
+     "year": 2022,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 56.16,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.636,
+     "source": "Kenya DHS 2022 (KE2022DHS), DHS Program Indicator Data API",
+     "year": 2022,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.001218,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2014, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.222,
+     "source": "Kenya DHS 2014 (KE2014DHS), DHS Program Indicator Data API",
+     "year": 2014,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.2052,
+     "source": "GiveWell SCI worm workbook (Jan 2022)",
+     "year": 2022,
+     "basis": "modelled",
+     "note": "GiveWell's worm burden adjustment, the mean of the country's programme areas on the Deworm the World, END Fund, SCI Foundation and Sightsavers tabs (data/raw/givewell/)."
+    }
+   }
   },
   "LSO": {
    "name": "Lesotho",
@@ -3206,7 +4328,58 @@
     "UN IGME infant and under-five death rates are close, so almost no deaths at ages 1 to 4 and vitamin A adds very little.",
     "Deworming coverage from a 2014 survey.",
     "No GiveWell worm burden figure, median used (9.3%)."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.355,
+     "source": "Ministry of Health [Lesotho] and ICF. 2024. Lesotho Demographic and Health Survey 202324: Final Report. Maseru; Lesotho; and Rockville; Maryland; USA: Ministry of Health and ICF.",
+     "year": 2024,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 94.17,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.696,
+     "source": "Lesotho DHS 2023-24 (LS2023DHS), DHS Program Indicator Data API",
+     "year": 2024,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.00096,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2018, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.222,
+     "source": "Lesotho DHS 2014 (LS2014DHS), DHS Program Indicator Data API",
+     "year": 2014,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.093,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No GiveWell worm burden figure."
+    }
+   }
   },
   "LBR": {
    "name": "Liberia",
@@ -3221,7 +4394,58 @@
    },
    "notes": [
     "Deworming coverage from a 2019-20 survey."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.541,
+     "source": "Demographic and Health Survey 2019-2020",
+     "year": 2020,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 139.47,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.464,
+     "source": "Liberia DHS 2019-20 (LB2019DHS), DHS Program Indicator Data API",
+     "year": 2020,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.006234,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2016, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.516,
+     "source": "Liberia DHS 2019-20 (LB2019DHS), DHS Program Indicator Data API",
+     "year": 2019,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.1676,
+     "source": "GiveWell SCI worm workbook (Jan 2022)",
+     "year": 2022,
+     "basis": "modelled",
+     "note": "GiveWell's worm burden adjustment, the mean of the country's programme areas on the Deworm the World, END Fund, SCI Foundation and Sightsavers tabs (data/raw/givewell/)."
+    }
+   }
   },
   "MDG": {
    "name": "Madagascar",
@@ -3234,7 +4458,58 @@
     "dw_cov": 0.488,
     "worm": 0.2052
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "ors": {
+     "value": 0.196,
+     "source": "Demographic and Health Survey 2021",
+     "year": 2021,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 131.66,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.378,
+     "source": "Madagascar DHS 2021 (MD2021DHS), DHS Program Indicator Data API",
+     "year": 2021,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.005116,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2014, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.488,
+     "source": "Madagascar DHS 2021 (MD2021DHS), DHS Program Indicator Data API",
+     "year": 2021,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.2052,
+     "source": "GiveWell SCI worm workbook (Jan 2022)",
+     "year": 2022,
+     "basis": "modelled",
+     "note": "GiveWell's worm burden adjustment, the mean of the country's programme areas on the Deworm the World, END Fund, SCI Foundation and Sightsavers tabs (data/raw/givewell/)."
+    }
+   }
   },
   "MWI": {
    "name": "Malawi",
@@ -3249,7 +4524,58 @@
    },
    "notes": [
     "Deworming coverage from a 2015-16 survey."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.534,
+     "source": "Demographic and Household Survey 2024 Key Indicators Report",
+     "year": 2024,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 70.17,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.617,
+     "source": "Malawi DHS 2024 (MW2024DHS), DHS Program Indicator Data API",
+     "year": 2024,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.002823,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2012, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.448,
+     "source": "Malawi DHS 2015-16 (MW2015DHS), DHS Program Indicator Data API",
+     "year": 2015,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.1046,
+     "source": "GiveWell SCI worm workbook (Jan 2022)",
+     "year": 2022,
+     "basis": "modelled",
+     "note": "GiveWell's worm burden adjustment, the mean of the country's programme areas on the Deworm the World, END Fund, SCI Foundation and Sightsavers tabs (data/raw/givewell/)."
+    }
+   }
   },
   "MLI": {
    "name": "Mali",
@@ -3265,7 +4591,58 @@
    "notes": [
     "Deworming coverage from a 2018 survey.",
     "No GiveWell worm burden figure, median used (9.3%)."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.099,
+     "source": "Demographic and Health Surveys (DHS) 2023-2024",
+     "year": 2024,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 168.89,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.611,
+     "source": "Mali DHS 2023-24 (ML2023DHS), DHS Program Indicator Data API",
+     "year": 2024,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.006751,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2014, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.411,
+     "source": "Mali DHS 2018 (ML2018DHS), DHS Program Indicator Data API",
+     "year": 2018,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.093,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No GiveWell worm burden figure."
+    }
+   }
   },
   "MRT": {
    "name": "Mauritania",
@@ -3278,7 +4655,58 @@
     "dw_cov": 0.473,
     "worm": 0.2052
    },
-   "notes": []
+   "notes": [],
+   "input_sources": {
+    "ors": {
+     "value": 0.195,
+     "source": "Demographic and Health Survey 2021",
+     "year": 2021,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 54.27,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.605,
+     "source": "Mauritania DHS 2019-21 (MR2020DHS), DHS Program Indicator Data API",
+     "year": 2021,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.00173,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2014, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.473,
+     "source": "Mauritania DHS 2019-21 (MR2020DHS), DHS Program Indicator Data API",
+     "year": 2020,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.2052,
+     "source": "GiveWell SCI worm workbook (Jan 2022)",
+     "year": 2022,
+     "basis": "modelled",
+     "note": "GiveWell's worm burden adjustment, the mean of the country's programme areas on the Deworm the World, END Fund, SCI Foundation and Sightsavers tabs (data/raw/givewell/)."
+    }
+   }
   },
   "MOZ": {
    "name": "Mozambique",
@@ -3294,7 +4722,58 @@
    "notes": [
     "Deworming coverage from a 2011 survey.",
     "No GiveWell worm burden figure, median used (9.3%)."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.5,
+     "source": "Inqurito demografico de sade 2022-2023",
+     "year": 2023,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 135.73,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.501,
+     "source": "Mozambique DHS 2022-23 (MZ2022DHS), DHS Program Indicator Data API",
+     "year": 2023,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.004129,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2015, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.463,
+     "source": "Mozambique DHS 2011 (MZ2011DHS), DHS Program Indicator Data API",
+     "year": 2011,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.093,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No GiveWell worm burden figure."
+    }
+   }
   },
   "NAM": {
    "name": "Namibia",
@@ -3313,7 +4792,58 @@
     "UN IGME infant and under-five death rates are close, so almost no deaths at ages 1 to 4 and vitamin A adds very little.",
     "Deworming coverage from a 2013 survey.",
     "No GiveWell worm burden figure, median used (9.3%)."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.716,
+     "source": "Demographic and Health Survey 2013",
+     "year": 2013,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 39.43,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.836,
+     "source": "Namibia DHS 2013 (NM2013DHS), DHS Program Indicator Data API",
+     "year": 2013,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.000793,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2015, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.43,
+     "source": "Namibia DHS 2013 (NM2013DHS), DHS Program Indicator Data API",
+     "year": 2013,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.093,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No GiveWell worm burden figure."
+    }
+   }
   },
   "NER": {
    "name": "Niger",
@@ -3329,7 +4859,58 @@
    "notes": [
     "Vitamin A coverage from a 2012 survey.",
     "Deworming coverage from a 2012 survey."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.412,
+     "source": "Rapport final Enqute sur la fcondit et la mortalit des enfants de moins de 5 ans (ENAFEME 2021)",
+     "year": 2021,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 226.33,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.596,
+     "source": "Niger DHS 2012 (NI2012DHS), DHS Program Indicator Data API",
+     "year": 2012,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.012291,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2014, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.265,
+     "source": "Niger DHS 2012 (NI2012DHS), DHS Program Indicator Data API",
+     "year": 2012,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.0437,
+     "source": "GiveWell SCI worm workbook (Jan 2022)",
+     "year": 2022,
+     "basis": "modelled",
+     "note": "GiveWell's worm burden adjustment, the mean of the country's programme areas on the Deworm the World, END Fund, SCI Foundation and Sightsavers tabs (data/raw/givewell/)."
+    }
+   }
   },
   "NGA": {
    "name": "Nigeria",
@@ -3344,7 +4925,58 @@
    },
    "notes": [
     "Deworming coverage from a 2018 survey."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.466,
+     "source": "Demographic and Health Survey 2023-2024",
+     "year": 2024,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 327.53,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.368,
+     "source": "Nigeria DHS 2024 (NG2024DHS), DHS Program Indicator Data API",
+     "year": 2024,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.012565,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2022, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.253,
+     "source": "Nigeria DHS 2018 (NG2018DHS), DHS Program Indicator Data API",
+     "year": 2018,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.1063,
+     "source": "GiveWell SCI worm workbook (Jan 2022)",
+     "year": 2022,
+     "basis": "modelled",
+     "note": "GiveWell's worm burden adjustment, the mean of the country's programme areas on the Deworm the World, END Fund, SCI Foundation and Sightsavers tabs (data/raw/givewell/)."
+    }
+   }
   },
   "RWA": {
    "name": "Rwanda",
@@ -3359,7 +4991,58 @@
    },
    "notes": [
     "Deworming coverage from a 2019-20 survey."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.359,
+     "source": "Rwanda DHS 2025 (RW2025DHS), DHS Program Indicator Data API; births in the five years preceding the survey",
+     "year": 2025,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 75.12,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.744,
+     "source": "Rwanda DHS 2025 (RW2025DHS), DHS Program Indicator Data API",
+     "year": 2025,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.002163,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2012, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.815,
+     "source": "Rwanda DHS 2019-20 (RW2019DHS), DHS Program Indicator Data API",
+     "year": 2019,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.0573,
+     "source": "GiveWell SCI worm workbook (Jan 2022)",
+     "year": 2022,
+     "basis": "modelled",
+     "note": "GiveWell's worm burden adjustment, the mean of the country's programme areas on the Deworm the World, END Fund, SCI Foundation and Sightsavers tabs (data/raw/givewell/)."
+    }
+   }
   },
   "STP": {
    "name": "Sao Tome and Principe",
@@ -3378,7 +5061,58 @@
     "UN IGME infant and under-five death rates are close, so almost no deaths at ages 1 to 4 and vitamin A adds very little.",
     "Deworming coverage from a 2008-09 survey.",
     "No GiveWell worm burden figure, median used (9.3%)."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.416,
+     "source": "Multiple Indicator Cluster Survey 2019",
+     "year": 2019,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 9.62,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.476,
+     "source": "Sao Tome and Principe DHS 2008-09 (ST2008DHS), DHS Program Indicator Data API",
+     "year": 2009,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.001109,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2016, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.544,
+     "source": "Sao Tome and Principe DHS 2008-09 (ST2008DHS), DHS Program Indicator Data API",
+     "year": 2008,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.093,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No GiveWell worm burden figure."
+    }
+   }
   },
   "SEN": {
    "name": "Senegal",
@@ -3393,7 +5127,58 @@
    },
    "notes": [
     "Deworming coverage from a 2019 survey."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.33,
+     "source": "Demographic and Health Survey 2023",
+     "year": 2023,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 49.96,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.218,
+     "source": "Senegal DHS 2023 (SN2023DHS), DHS Program Indicator Data API",
+     "year": 2023,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.001974,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2015, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.385,
+     "source": "Senegal DHS 2019 (SN2019DHS), DHS Program Indicator Data API",
+     "year": 2019,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.0502,
+     "source": "GiveWell SCI worm workbook (Jan 2022)",
+     "year": 2022,
+     "basis": "modelled",
+     "note": "GiveWell's worm burden adjustment, the mean of the country's programme areas on the Deworm the World, END Fund, SCI Foundation and Sightsavers tabs (data/raw/givewell/)."
+    }
+   }
   },
   "SLE": {
    "name": "Sierra Leone",
@@ -3411,7 +5196,58 @@
     "Vitamin A coverage from a 2019 survey.",
     "Deworming coverage from a 2019 survey.",
     "No GiveWell worm burden figure, median used (9.3%)."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.853,
+     "source": "Demographic and Health Survey 2019",
+     "year": 2019,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 109.73,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.694,
+     "source": "Sierra Leone DHS 2019 (SL2019DHS), DHS Program Indicator Data API",
+     "year": 2019,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.009633,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2014, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.644,
+     "source": "Sierra Leone DHS 2019 (SL2019DHS), DHS Program Indicator Data API",
+     "year": 2019,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.093,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No GiveWell worm burden figure."
+    }
+   }
   },
   "SOM": {
    "name": "Somalia",
@@ -3430,7 +5266,58 @@
     "Rotavirus vaccine introduced in 2025, after the 2024 death rate, so today's coverage (23%) is taken out.",
     "No DHS deworming figure, median used (46%).",
     "No GiveWell worm burden figure, median used (9.3%)."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.164,
+     "source": "Multiple Indicator Cluster Survey 2006",
+     "year": 2006,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 297.33,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.14,
+     "source": "UNICEF Global Database - Vitamin A Supplementation Two-Dose Coverage",
+     "year": 2023,
+     "basis": "admin",
+     "note": "No survey figure; admin data often reads higher than surveys."
+    },
+    "mort659": {
+     "value": 0.00968,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.23,
+     "source": "WHO/UNICEF estimates of national immunisation coverage (WUENIC), rotavirus",
+     "year": 2025,
+     "basis": "modelled",
+     "note": "Vaccine introduced in 2025, after the 2024 death rate, so today's coverage is taken out."
+    },
+    "dw_cov": {
+     "value": 0.46,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No DHS deworming figure."
+    },
+    "worm": {
+     "value": 0.093,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No GiveWell worm burden figure."
+    }
+   }
   },
   "ZAF": {
    "name": "South Africa",
@@ -3448,7 +5335,58 @@
     "Vitamin A coverage from a 2016 survey.",
     "Deworming coverage from a 2016 survey.",
     "No GiveWell worm burden figure, median used (9.3%)."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.514,
+     "source": "Demographic and Health Survey 2016",
+     "year": 2016,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 70.36,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.723,
+     "source": "South Africa DHS 2016 (ZA2016DHS), DHS Program Indicator Data API",
+     "year": 2016,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.002792,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2009, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.625,
+     "source": "South Africa DHS 2016 (ZA2016DHS), DHS Program Indicator Data API",
+     "year": 2016,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.093,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No GiveWell worm burden figure."
+    }
+   }
   },
   "SSD": {
    "name": "South Sudan",
@@ -3466,7 +5404,58 @@
     "Rotavirus vaccine introduced in 2025, after the 2024 death rate, so today's coverage (22%) is taken out.",
     "No DHS deworming figure, median used (46%).",
     "No GiveWell worm burden figure, median used (9.3%)."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.57,
+     "source": "The South Sudan LQAS 2020 Household Survey",
+     "year": 2020,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 126.26,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.79,
+     "source": "UNICEF Global Database - Vitamin A Supplementation Two-Dose Coverage",
+     "year": 2023,
+     "basis": "admin",
+     "note": "No survey figure; admin data often reads higher than surveys."
+    },
+    "mort659": {
+     "value": 0.00676,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.22,
+     "source": "WHO/UNICEF estimates of national immunisation coverage (WUENIC), rotavirus",
+     "year": 2025,
+     "basis": "modelled",
+     "note": "Vaccine introduced in 2025, after the 2024 death rate, so today's coverage is taken out."
+    },
+    "dw_cov": {
+     "value": 0.46,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No DHS deworming figure."
+    },
+    "worm": {
+     "value": 0.093,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No GiveWell worm burden figure."
+    }
+   }
   },
   "SDN": {
    "name": "Sudan",
@@ -3483,7 +5472,58 @@
     "ORS use from a 2014 survey.",
     "Vitamin A coverage from 2023 admin data (no survey figure), which often reads higher than surveys.",
     "No DHS deworming figure, median used (46%)."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.196,
+     "source": "Multiple Indicator Cluster Survey 2014",
+     "year": 2014,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 100.01,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.09,
+     "source": "UNICEF Global Database - Vitamin A Supplementation Two-Dose Coverage",
+     "year": 2023,
+     "basis": "admin",
+     "note": "No survey figure; admin data often reads higher than surveys."
+    },
+    "mort659": {
+     "value": 0.004918,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2011, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.46,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No DHS deworming figure."
+    },
+    "worm": {
+     "value": 0.0755,
+     "source": "GiveWell SCI worm workbook (Jan 2022)",
+     "year": 2022,
+     "basis": "modelled",
+     "note": "GiveWell's worm burden adjustment, the mean of the country's programme areas on the Deworm the World, END Fund, SCI Foundation and Sightsavers tabs (data/raw/givewell/)."
+    }
+   }
   },
   "TGO": {
    "name": "Togo",
@@ -3501,7 +5541,58 @@
     "Vitamin A coverage from a 2014 survey.",
     "Deworming coverage from a 2013-14 survey.",
     "No GiveWell worm burden figure, median used (9.3%)."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.136,
+     "source": "Multiple Indicator Cluster Survey 2017",
+     "year": 2017,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 97.29,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.817,
+     "source": "Togo DHS 2013-14 (TG2013DHS), DHS Program Indicator Data API",
+     "year": 2014,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.005564,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2014, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.479,
+     "source": "Togo DHS 2013-14 (TG2013DHS), DHS Program Indicator Data API",
+     "year": 2013,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.093,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No GiveWell worm burden figure."
+    }
+   }
   },
   "UGA": {
    "name": "Uganda",
@@ -3517,7 +5608,58 @@
    "notes": [
     "Vitamin A coverage from a 2016 survey.",
     "Deworming coverage from a 2016 survey."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.357,
+     "source": "Demographic and Health Survey 2022",
+     "year": 2022,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 52.67,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.616,
+     "source": "Uganda DHS 2016 (UG2016DHS), DHS Program Indicator Data API",
+     "year": 2016,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.003327,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2018, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.607,
+     "source": "Uganda DHS 2016 (UG2016DHS), DHS Program Indicator Data API",
+     "year": 2016,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.009,
+     "source": "GiveWell SCI worm workbook (Jan 2022)",
+     "year": 2022,
+     "basis": "modelled",
+     "note": "GiveWell's worm burden adjustment, the mean of the country's programme areas on the Deworm the World, END Fund, SCI Foundation and Sightsavers tabs (data/raw/givewell/)."
+    }
+   }
   },
   "TZA": {
    "name": "United Republic of Tanzania",
@@ -3532,7 +5674,58 @@
    },
    "notes": [
     "Deworming coverage from a 2015-16 survey."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.391,
+     "source": "Demographic and Health Survey 2022",
+     "year": 2022,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 40.44,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.533,
+     "source": "Tanzania DHS 2022 (TZ2022DHS), DHS Program Indicator Data API",
+     "year": 2022,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.00214,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2013, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.376,
+     "source": "Tanzania DHS 2015-16 (TZ2015DHS), DHS Program Indicator Data API",
+     "year": 2015,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.0694,
+     "source": "GiveWell SCI worm workbook (Jan 2022)",
+     "year": 2022,
+     "basis": "modelled",
+     "note": "GiveWell's worm burden adjustment, the mean of the country's programme areas on the Deworm the World, END Fund, SCI Foundation and Sightsavers tabs (data/raw/givewell/)."
+    }
+   }
   },
   "ZMB": {
    "name": "Zambia",
@@ -3548,7 +5741,58 @@
    "notes": [
     "Deworming coverage from a 2018 survey.",
     "No GiveWell worm burden figure, median used (9.3%)."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.611,
+     "source": "Demographic and Health Survey 2024",
+     "year": 2024,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 78.63,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.714,
+     "source": "Zambia DHS 2024 (ZM2024DHS), DHS Program Indicator Data API",
+     "year": 2024,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.003581,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2014, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.638,
+     "source": "Zambia DHS 2018 (ZM2018DHS), DHS Program Indicator Data API",
+     "year": 2018,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.093,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No GiveWell worm burden figure."
+    }
+   }
   },
   "ZWE": {
    "name": "Zimbabwe",
@@ -3565,7 +5809,58 @@
     "Vitamin A coverage from a 2015 survey.",
     "UN IGME infant and under-five death rates are close, so almost no deaths at ages 1 to 4 and vitamin A adds very little.",
     "Deworming coverage from a 2015 survey."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.343,
+     "source": "Demographic and Household Survey 2023-24 Key Indicators Report",
+     "year": 2024,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 102.57,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.674,
+     "source": "Zimbabwe DHS 2015 (ZW2015DHS), DHS Program Indicator Data API",
+     "year": 2015,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.000594,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2014, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.18,
+     "source": "Zimbabwe DHS 2015 (ZW2015DHS), DHS Program Indicator Data API",
+     "year": 2015,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.103,
+     "source": "GiveWell SCI worm workbook (Jan 2022)",
+     "year": 2022,
+     "basis": "modelled",
+     "note": "GiveWell's worm burden adjustment, the mean of the country's programme areas on the Deworm the World, END Fund, SCI Foundation and Sightsavers tabs (data/raw/givewell/)."
+    }
+   }
   },
   "IND": {
    "name": "India",
@@ -3583,7 +5878,58 @@
     "UN IGME infant and under-five death rates are close, so almost no deaths at ages 1 to 4 and vitamin A adds very little.",
     "Deworming coverage from a 2015-16 survey.",
     "No GiveWell worm burden figure, median used (9.3%)."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.606,
+     "source": "National Family Health Survey 2019-2021 (Final report)",
+     "year": 2021,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 18.32,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.591,
+     "source": "India DHS 2015-16 (IA2015DHS), DHS Program Indicator Data API",
+     "year": 2016,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.000828,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2016, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.314,
+     "source": "India DHS 2015-16 (IA2015DHS), DHS Program Indicator Data API",
+     "year": 2015,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.093,
+     "source": "CHC model base value (median)",
+     "year": null,
+     "basis": "median",
+     "note": "No GiveWell worm burden figure."
+    }
+   }
   },
   "PAK": {
    "name": "Pakistan",
@@ -3600,7 +5946,58 @@
     "ORS use from a 2018 survey.",
     "Vitamin A coverage from a 2018 survey.",
     "Deworming coverage from a 2017-18 survey."
-   ]
+   ],
+   "input_sources": {
+    "ors": {
+     "value": 0.374,
+     "source": "Demographic and Health Survey 2017-2018",
+     "year": 2018,
+     "basis": "survey",
+     "note": "Share of children with diarrhoea given ORS (UNICEF global database, latest DHS or MICS)."
+    },
+    "deaths": {
+     "value": 94.43,
+     "source": "UN IGME / CA CODE 2024 (deaths); UN WPP 2024 (population)",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Under-five diarrhoea deaths per 100,000 children under five."
+    },
+    "vas": {
+     "value": 0.752,
+     "source": "Pakistan DHS 2017-18 (PK2017DHS), DHS Program Indicator Data API",
+     "year": 2018,
+     "basis": "survey",
+     "note": null
+    },
+    "mort659": {
+     "value": 0.002041,
+     "source": "UN IGME 2024",
+     "year": 2024,
+     "basis": "modelled",
+     "note": "Worked out from UN IGME under-five and infant death rates: 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4)."
+    },
+    "rota_gain": {
+     "value": 0.0,
+     "source": "CHC model rule",
+     "year": null,
+     "basis": "default",
+     "note": "Rotavirus vaccine introduced in 2017, before the 2024 death rate, so no adjustment."
+    },
+    "dw_cov": {
+     "value": 0.208,
+     "source": "Pakistan DHS 2017-18 (PK2017DHS), DHS Program Indicator Data API",
+     "year": 2017,
+     "basis": "survey",
+     "note": "Children given deworming medication in the past 6 months (CN_MIAC_C_DWM)."
+    },
+    "worm": {
+     "value": 0.0291,
+     "source": "GiveWell SCI worm workbook (Jan 2022)",
+     "year": 2022,
+     "basis": "modelled",
+     "note": "GiveWell's worm burden adjustment, the mean of the country's programme areas on the Deworm the World, END Fund, SCI Foundation and Sightsavers tabs (data/raw/givewell/)."
+    }
+   }
   }
  }
 }

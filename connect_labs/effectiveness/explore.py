@@ -247,6 +247,14 @@ def places(model: str) -> list[dict]:
     for iso3, p in (engine.spec(model).get("places") or {}).items():
         r = result.model_country_result(model, iso3)
         if r:
-            out.append({"iso3": iso3, "name": p.get("name") or iso3, "inputs": p.get("inputs") or {}, **r})
+            out.append(
+                {
+                    "iso3": iso3,
+                    "name": p.get("name") or iso3,
+                    "inputs": p.get("inputs") or {},
+                    "input_sources": engine.place_input_sources(model, iso3),
+                    **r,
+                }
+            )
     out.sort(key=lambda r: -r["x"])
     return out

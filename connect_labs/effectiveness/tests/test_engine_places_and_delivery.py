@@ -68,6 +68,21 @@ class TestEngine:
         for m in ("chc", "mbw"):
             assert len(engine.spec(m)["places"]) == 47
 
+    def test_each_place_input_says_where_it_comes_from_and_matches_the_number_run(self):
+        # connect-cea-models' input_sources: per input its value, source, data year and basis (a closed set).
+        bases = {"survey", "admin", "modelled", "median", "default"}
+        for m in ("chc", "mbw"):
+            for iso3, place in engine.spec(m)["places"].items():
+                src = engine.place_input_sources(m, iso3)
+                assert set(src) == set(place["inputs"]), (m, iso3)
+                for k, s in src.items():
+                    assert s["value"] == place["inputs"][k], (m, iso3, k)
+                    assert s["basis"] in bases and s["source"], (m, iso3, k)
+        nga = engine.place_input_sources("chc", "NGA")
+        assert nga["ors"]["basis"] == "survey" and nga["deaths"]["source"].startswith("UN IGME / CA CODE 2024")
+        assert engine.place_input_sources("chc", "IND")["worm"]["basis"] == "median"
+        assert engine.place_input_sources("kc", "NGA") == {} and engine.place_input_sources("chc", "XXX") == {}
+
     def test_kc_risk_is_the_models_13_percent_everywhere(self):
         xs = {c["kc"]["x"] for c in SUMMARY["countries"].values()}
         assert len(xs) == 1

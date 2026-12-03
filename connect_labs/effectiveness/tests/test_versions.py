@@ -84,11 +84,11 @@ class TestEvidence:
         c = evidence.card("chc", "lv_p_gov")
         assert c and c["shared"]
 
-    def test_the_vendored_specs_are_connect_cea_models_3f012ac(self):
-        # Re-vendored at 3f012ac: the f121433 specs (byte-for-byte the 1557dc1 ones, which
-        # test_engine_places_and_delivery.TestEngine proves Labs reproduces) plus India and Pakistan places.
+    def test_the_vendored_specs_are_connect_cea_models_82fdea8(self):
+        # Re-vendored at 82fdea8: the 3f012ac specs (the f121433 ones, which test_engine_places_and_delivery.TestEngine
+        # proves Labs reproduces, plus India and Pakistan) with each place's input_sources added; no number changed.
         src = engine.source()
-        assert src["commit"].startswith("3f012ac") and src["model_version"] == engine.LIVE
+        assert src["commit"].startswith("82fdea8") and src["model_version"] == engine.LIVE
         assert {f"evidence/{n}.json" for n in evidence.FILES} <= set(src["files"])
 
     def test_the_tool_that_describes_inputs_hands_over_the_card(self):
@@ -258,7 +258,7 @@ class TestFrozen:
         record.refresh_from_db()
         view = saved.as_dict(record, ann)["frozen"]
         assert view["note"] == "GiveWell proposal, Dec 2026" and view["link"] == "https://example.org/proposal"
-        assert view["model_version"] == engine.LIVE and view["commit"].startswith("3f012ac")
+        assert view["model_version"] == engine.LIVE and view["commit"].startswith("82fdea8")
         assert view["headline"]["cost"] > 0 and view["models_moved"] == [] and view["now"] is None
 
     def test_a_frozen_link_cannot_be_replaced_but_its_note_can_change(self, ann, fake_people):  # noqa: F811
@@ -322,7 +322,7 @@ def test_the_drift_note_says_the_sheet_differs_from_what_labs_runs():
     from django.core.cache import cache
 
     cache.delete(sheet_drift.STATUS_KEY)
-    assert "differs from what Labs runs (connect-cea-models @ 3f012ac)" in note and "re-vendor" in note
+    assert "differs from what Labs runs (connect-cea-models @ 82fdea8)" in note and "re-vendor" in note
 
 
 def SavedScenario_get(pk):
