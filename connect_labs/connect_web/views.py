@@ -15,6 +15,7 @@ from django.http import Http404
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
+from django.utils import timezone
 from django.views import View
 from django.views.generic import TemplateView
 
@@ -371,4 +372,66 @@ class ChannelPageView(_InboxPage):
         ctx.update(self.shell_context())
         ctx["in_channel"] = True
         ctx["inbox_config"] = self.inbox_config(view="channel", channelId=kwargs["channel_id"])
+        return ctx
+
+
+# ---------------------------------------------------------------------------
+# Custom pages on Connect Web: Sprouts (static/connect_web/sprouts)
+# ---------------------------------------------------------------------------
+
+
+def _sprouts_first(item: dict) -> tuple:
+    name = str(item["opp"].get("name") or "")
+    return (0 if "sprouts" in name.lower() else 1, name.lower())
+
+
+class SproutsPageView(_SessionMixin, TemplateView):
+    """The Sprouts newborn-screening screens: a coordinator home and a hospital's monthly report.
+
+    A fully custom desktop UI on Connect Web that reads and writes CommCare through the headless
+    API (`headless.py`) as the checked-out worker. The page only decides which of the worker's
+    claimed opportunities to try -- ``?opportunity=<uuid>``, else every claimed one, a "Sprouts" one
+    first -- and the bundle uses the first whose deliver app has the "Babies" menu.
+    """
+
+    template_name = "connect_web/sprouts.html"
+    page = "home"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["worker_session"] = self.worker_session
+        if self.worker_session is None:
+            return ctx  # the template says to pick a worker first
+        explicit = (self.request.GET.get("opportunity") or "").strip()
+        try:
+            if explicit:
+                items = [{"opp": service.get_opportunity(self.worker_session, explicit)}]
+            else:
+                items = sorted(
+                    (i for i in service.list_opportunities(self.worker_session) if i["opp"].get("claim")),
+                    key=_sprouts_first,
+                )
+        except ConnectWebError as exc:
+            _log_failure("sprouts", exc)
+            ctx["error"] = user_message(exc)
+            return ctx
+        # Ids and names only: the bundle builds every URL from fixed routes
+        # (static/connect_web/sprouts/client.ts; test_sprouts.py pins them).
+        candidates = [
+            {"id": str(item["opp"]["opportunity_id"]), "name": item["opp"].get("name") or ""} for item in items
+        ]
+        if not candidates:
+            ctx["error"] = (
+                f"{self.worker_session.pool_worker.display_name} has no claimed opportunity yet. "
+                "Claim the Sprouts opportunity first."
+            )
+            return ctx
+        ctx["sprouts_config"] = {
+            "page": self.page,
+            "caseId": kwargs.get("case_id") or "",
+            "candidates": candidates,
+            "explicit": bool(explicit),
+            "csrfToken": get_token(self.request),
+            "today": timezone.localdate().isoformat(),
+        }
         return ctx

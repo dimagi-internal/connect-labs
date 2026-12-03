@@ -36,6 +36,13 @@ urlpatterns = [
         _page(views.FormEntryView),
         name="form_entry",
     ),
+    # Custom pages on Connect Web (headless.py underneath): Sprouts newborn screening.
+    path("x/sprouts/", _view(views.SproutsPageView), name="sprouts"),
+    path(
+        "x/sprouts/report/<str:case_id>/",
+        transaction.non_atomic_requests(views.SproutsPageView.as_view(page="report")),
+        name="sprouts_report",
+    ),
     # The Inbox: PersonalID messages and notifications (messaging.py, inbox.py).
     path("inbox/", _page(views.InboxPageView), name="inbox"),
     path("inbox/<str:channel_id>/", _page(views.ChannelPageView), name="inbox_channel"),
@@ -73,6 +80,9 @@ urlpatterns = [
             ("change-locale", api.ChangeLocaleView, "change_locale"),
             ("submit", api.SubmitView, "submit"),
             ("sync", api.SyncView, "sync"),
+            # The headless API (headless.py): a module's cases as data; a form filled by question id.
+            ("cases", api.CasesView, "cases"),
+            ("fill-form", api.FillFormView, "fill_form"),
         )
     ],
 ]

@@ -1,0 +1,42 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    {% include 'favicon.html' %}
+    <title>Sprouts · Connect Web</title>
+    {% comment %}
+      A fully custom page on Connect Web (connect_web/headless.py underneath): its own look, not the
+      Connect Web shell. Styles in static/connect_web/sprouts/sprouts.css; the app in the
+      connect-web-sprouts bundle.
+    {% endcomment %}
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700;800&family=Nunito+Sans:opsz,wght@6..12,400;6..12,600;6..12,700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{% static 'connect_web/sprouts/sprouts.css' %}">
+  </head>
+  <body class="sp-body">
+    {% if sprouts_config %}
+      {{ sprouts_config|json_script:"sp-config" }}
+      <div id="sp-root" data-testid="sp-root">
+        <header class="sp-topbar"><span class="sp-brand">SPROUTS</span></header>
+        <p class="sp-loading" aria-busy="true">Loading…</p>
+        <noscript><p class="sp-notice">This page needs JavaScript.</p></noscript>
+      </div>
+      <script src="{% static 'bundles/js/connect-web-sprouts-bundle.js' %}" defer></script>
+    {% else %}
+      <header class="sp-topbar"><span class="sp-brand">SPROUTS</span></header>
+      <main class="sp-notice" data-testid="sp-notice">
+        {% if not worker_session %}
+          <h1>Pick a worker first</h1>
+          <p>These screens act as a Connect worker checked out on Connect Web. No worker is checked out for you yet.</p>
+          <p><a href="{% url 'connect_web:workers' %}" data-testid="sp-pick-worker">Choose a worker to act as</a>, then come back to this page.</p>
+        {% else %}
+          <h1>Sprouts can't open yet</h1>
+          <p data-testid="sp-error">{{ error }}</p>
+          <p><a href="{% url 'connect_web:opportunities' %}">See {{ worker_session.pool_worker.display_name }}'s opportunities</a> · <a href="{% url 'connect_web:workers' %}">Switch worker</a></p>
+        {% endif %}
+      </main>
+    {% endif %}
+  </body>
+</html>
