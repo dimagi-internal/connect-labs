@@ -11,12 +11,12 @@ export function badgeText(count: number): string {
   return count > 99 ? '99+' : String(count);
 }
 
-/** "14:05" today, "Mon 14:05" this week, else "3 Nov". */
+/** "9:05" today, "Mon 9:05" this week, else "3 Nov" (the clock in the locale's own style). */
 export function shortTime(iso: string, now: Date = new Date()): string {
   const when = new Date(iso);
   if (Number.isNaN(when.getTime())) return '';
   const hm = when.toLocaleTimeString(undefined, {
-    hour: '2-digit',
+    hour: 'numeric',
     minute: '2-digit',
   });
   const sameDay = when.toDateString() === now.toDateString();

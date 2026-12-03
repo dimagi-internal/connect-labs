@@ -4,7 +4,8 @@ Every endpoint acts as the labs user's checked-out worker (`api._JSONView`: sign
 CSRF on POST, errors as ``{"error": {code, message, retryable}}``) and goes through `messaging`,
 which holds the tokens and channel keys server-side. The browser names a channel by its id only.
 
-    GET  api/messages/                                      poll: sync (throttled), channels, unread
+    GET  api/messages/                                      poll: sync (throttled), channels, unread;
+                                                            queues the card warm (`messaging.schedule_card_warm`)
     GET  api/messages/notifications/                        the activity list (marks it read)
     GET  api/messages/<channel>/                            a conversation (marks it read)
     POST api/messages/<channel>/send/      {text, message_id?}

@@ -570,6 +570,67 @@ function Bubble({
   );
 }
 
+/** The conversation's overflow menu: an icon button that reveals the channel's actions. */
+function ChannelMenu({
+  disabled,
+  onTurnOff,
+}: {
+  disabled: boolean;
+  onTurnOff: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onPointer = (e: PointerEvent) => {
+      if (root.current && !root.current.contains(e.target as Node))
+        setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+  return (
+    <div ref={root} className="relative shrink-0">
+      <button
+        type="button"
+        aria-label="Channel options"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        disabled={disabled}
+        onClick={() => setOpen((o) => !o)}
+        className="inline-flex h-11 w-11 items-center justify-center rounded-full text-slate-600 hover:bg-slate-200 disabled:opacity-40"
+      >
+        <i className="fa-solid fa-ellipsis-vertical" aria-hidden="true" />
+      </button>
+      {open && (
+        <div
+          role="menu"
+          className="absolute right-0 top-full z-10 mt-1 min-w-48 rounded-xl border border-slate-200 bg-white py-1 shadow"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              onTurnOff();
+            }}
+            className="flex min-h-11 w-full items-center px-3 text-left text-sm hover:bg-slate-50 focus:bg-slate-50 focus:outline-none"
+          >
+            Turn off messages
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Conversation({
   config,
   client,
@@ -689,10 +750,9 @@ export function Conversation({
           {channel ? channel.name : ' '}
         </h1>
         {channel && channel.consent && (
-          <button
-            type="button"
+          <ChannelMenu
             disabled={busyConsent}
-            onClick={() => {
+            onTurnOff={() => {
               if (
                 window.confirm(
                   `Turn off messages from ${channel.name}? They won't be able to message this worker until it's turned on again.`,
@@ -700,10 +760,7 @@ export function Conversation({
               )
                 void setConsent(false);
             }}
-            className="min-h-9 shrink-0 rounded-lg px-2 text-sm text-slate-600 underline"
-          >
-            Turn off
-          </button>
+          />
         )}
       </div>
       {error && <Banner text={error} onRetry={() => poller.now()} />}
@@ -785,7 +842,7 @@ export function Conversation({
           placeholder={
             canSend ? 'Write a message' : 'Messaging is off for this channel'
           }
-          className="max-h-40 min-h-11 flex-1 resize-y rounded-xl border border-slate-300 bg-white px-3 py-2 text-[15px] focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-slate-50"
+          className="max-h-40 min-h-11 flex-1 resize-none rounded-xl [field-sizing:content] border border-slate-300 bg-white px-3 py-2 text-[15px] focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-slate-50"
         />
         <button
           type="submit"

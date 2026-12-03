@@ -2,6 +2,9 @@
 
 `journey_check`: the journey check (`journey.py`), every six hours (CELERY_BEAT_SCHEDULE).
 
+`warm_cards_task`: queued by the Inbox's poll, fetches a worker's recent card pages into the cache
+(as ciphertext) so a conversation shows its cards at once.
+
 The rest keep Formplayer's shared build cache warm.
 
 Formplayer (patch 0010) installs each app build once into a shared template and copies it for
@@ -104,3 +107,19 @@ def journey_check() -> str:
     journey.record(result, trigger="schedule")
     journey.alert(result)
     return result.status
+
+
+@celery_app.task(name="connect_labs.connect_web.tasks.warm_cards_task", ignore_result=True, soft_time_limit=120)
+def warm_cards_task(session_id: int) -> int:
+    """Cache the ciphertext of a checked-out worker's recent card pages (`messaging.warm_cards`).
+
+    Queued by the Inbox's poll (`messaging.schedule_card_warm`). A session released or ended before
+    the task runs is skipped; one that ends mid-run stops it. Returns how many pages it fetched.
+    """
+    from . import messaging
+    from .models import WorkerSession
+
+    session = WorkerSession.objects.filter(pk=session_id, ended_at__isnull=True).select_related("pool_worker").first()
+    if session is None:
+        return 0
+    return messaging.warm_cards(session)
