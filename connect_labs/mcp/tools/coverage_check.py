@@ -87,6 +87,7 @@ def _commcare_check(user, settings, project_id, app_id, xmlns) -> dict:
         "`catchment_radius_m`), and 'reached' means a household's point lies within `max_dist_m` of a building's "
         "centre. Reads the opportunities (or space) as the caller. Returns counts per facility and cycle plus a "
         "data-quality account (no point, 0,0, off-area, poor accuracy, usable); never a household or a point. "
+        "Opportunities whose visits are not loaded are an error when nothing was read, else named in `not_loaded`. "
         "Settings default to the eCHIS Niger SMC form's paths; `facilities` is required."
     ),
     input_schema={
@@ -150,9 +151,19 @@ def microplans_coverage_check(
         return {"withheld": True, "reason": e.code, "message": e.message}
     except QueryError as e:
         raise _query_error(e) from e
+    missing = read.not_loaded(space)
+    unread = (
+        f"The visits of opportunities {missing} are not loaded in labs (the cache is empty or expired), so their "
+        "households were not read. Call data_describe with load_missing=true for them, then run this again; an "
+        "opportunity it loads 0 visits for has none."
+    )
+    if missing and not rows:
+        raise MCPToolError("FAILED_PRECONDITION", unread, {"reason": "not_loaded", "opportunity_ids": missing})
     try:
         result = check.run_check(rows, spec)
     except check.SpecError as e:
         raise MCPToolError("INVALID_SCHEMA", str(e), {"reason": "bad_settings"}) from e
     result["total"] = check.total_row(result)
+    if missing:
+        result["not_loaded"] = {"opportunity_ids": missing, "message": unread}
     return result
