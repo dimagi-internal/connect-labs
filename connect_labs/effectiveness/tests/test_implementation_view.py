@@ -299,7 +299,12 @@ class TestFootnotes:
         stance = [n["text"] for n in notes if n["key"] == "stances"]
         assert stance[0] == "CHC runs under the stances set on this page: Dimagi delivery confidence: 0.8."
         disagree = next(n for n in notes if n["key"] == "sources_disagree")
-        assert disagree["text"].startswith("CHC: published estimates of ") and "UN IGME 2024 100.0" in disagree["text"]
+        # many countries share one list under the table: a country's input notes name it
+        assert disagree["text"].startswith("Nigeria: CHC: published estimates of ")
+        assert "UN IGME 2024 100.0" in disagree["text"]
+        assert next(n for n in notes if n["key"] == "input_fallback")["text"].startswith(
+            "Nigeria: CHC input: Deworming"
+        )
 
     def test_the_models_as_published_carry_no_stance_note_and_a_country_links_with_the_settings(self, inputs):
         from urllib.parse import parse_qs, urlparse
