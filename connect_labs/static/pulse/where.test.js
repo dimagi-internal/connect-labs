@@ -45,7 +45,7 @@ const data = {
     },
   },
   orgs: { a: 'Partner A', b: 'Partner B' },
-  // [area, service, program, opp, n, n_recent, last]
+  // [area, service, program, opp, n, n_attributed, last]
   rows: [
     [0, 'chc', 7, null, 40, 0, '2026-10-01'],
     [0, 'chc', 7, 1, 2, 5, '2026-12-01'],
