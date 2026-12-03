@@ -68,6 +68,8 @@ T = TypeVar("T")
 PREFIX = "cw:v1"
 
 OPPS_TTL = 60
+#: How long a drop is remembered: longer than any fetch a stale write could come from.
+DROPPED_MARK_TTL = 120
 SYNC_FAILED_TTL = 120
 LEARN_TTL = 30
 DELIVERY_TTL = 30
@@ -193,11 +195,21 @@ def bump(worker) -> None:
     _clear_memo(worker)
 
 
+def _dropped_key(worker, name: str) -> str:
+    return f"{PREFIX}:w:{_worker_id(worker)}:dropped:{name}"
+
+
 def forget(worker, *names: str) -> None:
-    """Drop named entries for the worker (and from this request's memo)."""
+    """Drop named entries for the worker (and from this request's memo).
+
+    Each drop is also marked (`DROPPED_MARK_TTL`), so a fetch that started before it (a background
+    warm, another request) does not store what it read after the drop (`remember`)."""
     keys = [k for k in (key(worker, name) for name in names) if k]
     if keys:
         _delete(*keys)
+    now = time.time()
+    for name in names:
+        _set(_dropped_key(worker, name), now, DROPPED_MARK_TTL)
     memo = _memo(worker)
     for name in names:
         memo.pop(name, None)
@@ -247,11 +259,18 @@ def lookup(session, name: str, *, bypass: bool = False) -> Any:
     return value
 
 
-def remember(session, name: str, value: Any, ttl: int) -> None:
-    """Store a value just fetched from its source (memo and cache)."""
+def remember(session, name: str, value: Any, ttl: int, *, fetched_at: float | None = None) -> None:
+    """Store a value just fetched from its source (memo and cache).
+
+    `fetched_at` is when the fetch started: a value read before the entry was last dropped
+    (`forget`) is kept for this request only, never stored."""
     memo = _memo(session)
     memo[name] = value
     memo.setdefault("__fetched", set()).add(name)
+    if fetched_at is not None:
+        dropped = _get(_dropped_key(session, name))
+        if isinstance(dropped, int | float) and dropped >= fetched_at:
+            return
     k = key(session, name)
     if k:
         _set(k, value, ttl)
@@ -269,8 +288,9 @@ def cached(session, name: str, ttl: int, fetch: Callable[[], T], *, bypass: bool
         return memo[name]
     k = key(session, name)
     if k is None or bypass:
+        started = time.time()
         value = fetch()
-        remember(session, name, value, ttl)
+        remember(session, name, value, ttl, fetched_at=started)
         return value
     hit = _get(k)
     if hit is not _MISS:
@@ -283,12 +303,13 @@ def cached(session, name: str, ttl: int, fetch: Callable[[], T], *, bypass: bool
         if hit is not _MISS:
             memo[name] = hit
             return hit
+    started = time.time()
     try:
         value = fetch()
     finally:
         if got:
             _delete(lock_key)
-    remember(session, name, value, ttl)
+    remember(session, name, value, ttl, fetched_at=started)
     return value
 
 

@@ -651,3 +651,18 @@ def test_the_migration_moves_an_open_sessions_sign_in_to_its_worker(staff):
     assert (moved.personalid_password, moved.access_token) == ("pw", "tok")
     assert moved.get_hq_tokens()["h/d"]["token"] == "hq"
     assert PoolWorker.objects.get(pk=idle.pk).personalid_password == ""
+
+
+def test_a_fetch_overtaken_by_a_drop_is_not_stored(acting, staff):
+    """A background warm reading the list while the worker starts learning must not put the old
+    list back after the start dropped it."""
+    reader, actor = _session(staff), _session(staff)
+
+    def stale_fetch():
+        lcache.forget(actor, "opps")  # the worker's action lands while this read is in flight
+        return ["the list from before the action"]
+
+    assert lcache.cached(reader, "opps", lcache.OPPS_TTL, stale_fetch) == ["the list from before the action"]
+    assert lcache.lookup(_session(staff), "opps") is None
+    assert lcache.cached(_session(staff), "opps", lcache.OPPS_TTL, lambda: ["fresh"]) == ["fresh"]
+    assert lcache.lookup(_session(staff), "opps") == ["fresh"]
