@@ -211,6 +211,7 @@ def test_detail_merges_delivery_progress_after_claim(servers, session):
     servers.opportunities = [fakes.opportunity(claim={"max_payments": 20, "end_date": "2026-12-31"})]
     detail = service.opportunity_detail(session, fakes.OPP_UUID)
     assert len(detail["deliveries"]) == 2
+    assert [d["visit_date"] for d in detail["deliveries"]] == ["2026-11-11", "2026-11-10"]
     (payment,) = detail["payments"]
     assert payment["confirm_id"] == "9b0c-pay-uuid" and payment["state"] == "unconfirmed"
 
