@@ -27,22 +27,28 @@
     return out;
   }
 
-  // The footnote markers on a figure, as superscript numbers with the note's short label as a tooltip.
+  // The footnote markers on a figure: one superscript, the numbers comma-separated ("6,7,8"), each with its note as a
+  // tooltip.
   function marks(nums, notes) {
     var h = U.h;
     var by = {};
     (notes || []).forEach(function (n) {
       by[n.n] = n;
     });
-    return (nums || []).map(function (n) {
+    if (!nums || !nums.length) return [];
+    var kids = [];
+    nums.forEach(function (n, i) {
       var note = by[n] || {};
-      return h('sup', {
-        class: 'fn',
-        title: note.short ? note.short + ': ' + note.text : null,
-        text: String(n),
-        data: { note: String(n) },
-      });
+      if (i) kids.push(',');
+      kids.push(
+        h('span', {
+          title: note.text ? note.short + ': ' + note.text : null,
+          text: String(n),
+          data: { note: String(n) },
+        }),
+      );
     });
+    return [h('sup', { class: 'fn' }, kids)];
   }
 
   function cellsFor(cell, notes) {
@@ -235,8 +241,9 @@
             'ol',
             { class: 'fnotes', 'data-testid': 'by-country-notes' },
             notes.map(function (n) {
-              return h('li', { value: String(n.n) }, [
-                h('span', { class: 'muted', text: n.short + ': ' }),
+              return h('li', { value: String(n.n), title: n.short }, [
+                h('b', { class: 'fn-n', text: n.n + '.' }),
+                ' ',
                 n.text,
               ]);
             }),

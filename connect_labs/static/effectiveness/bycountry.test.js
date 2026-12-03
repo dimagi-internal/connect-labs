@@ -162,7 +162,7 @@ describe('the by-country table', () => {
     const m = niger.querySelector('td.mult');
     expect(m.className).toContain('lo');
     expect(m.textContent).toBe('5.0x2');
-    expect(m.querySelector('sup').title).toBe(
+    expect(m.querySelector('sup span').title).toBe(
       'below the bar: Below the bar: under 6x.',
     );
   });
@@ -200,9 +200,8 @@ describe('the by-country table', () => {
       ...el.querySelectorAll('[data-testid="by-country-notes"] li'),
     ];
     expect(items.map((li) => li.value)).toEqual([1, 2, 3, 4, 5]);
-    expect(items[1].textContent).toBe(
-      'below the bar: Below the bar: under 6x.',
-    );
+    expect(items[1].textContent).toBe('2. Below the bar: under 6x.');
+    expect(items[1].title).toBe('below the bar');
   });
 
   it('re-sorts by deaths averted when asked', () => {
@@ -213,6 +212,15 @@ describe('the by-country table', () => {
     expect(
       [...el.querySelectorAll('tbody tr')].map((r) => r.dataset.iso3),
     ).toEqual(['NER', 'NGA']);
+  });
+
+  it('separates several markers on one figure with commas', () => {
+    const t = table();
+    t.rows[0].cells['s22.chc'].notes = [1, 2, 4];
+    B.draw(el, t);
+    expect(
+      el.querySelector('tr[data-iso3="NGA"] td.mult sup').textContent,
+    ).toBe('1,2,4');
   });
 
   it('has no best column when there is one programme', () => {

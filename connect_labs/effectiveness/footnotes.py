@@ -20,6 +20,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 
 from connect_labs.effectiveness import market
+from connect_labs.effectiveness.judgement import DISAGREE_SENTENCE
 
 #: Every kind of note, with its short label: the vocabulary a reader learns once.
 KINDS: dict[str, str] = {
@@ -121,7 +122,14 @@ def for_row(model: str, row: dict, bar: float) -> list[Note]:
         )
     bracket = row.get("source_bracket") or {}
     if bracket.get("disagree"):
-        out.append(Note("sources_disagree", f"{code}: published sources disagree by more than 2x. {bracket['text']}"))
+        quoted = bracket["text"].replace(DISAGREE_SENTENCE, "").strip()
+        out.append(
+            Note(
+                "sources_disagree",
+                f"{code}: the published estimates behind this country's figure disagree by more than 2x, so check "
+                f"before quoting. {quoted}",
+            )
+        )
     for n in row.get("stance_notes") or []:
         if n.get("kind") == "source" and n.get("fallback") and not n.get("derived"):
             out.append(
