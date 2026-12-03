@@ -378,6 +378,7 @@ def country(scenario, iso3: str, *, label: str | None = None, sizing_of=None) ->
                 },
                 "fallbacks": fallbacks(m["model"], iso3),
                 "stances": col.get("stances") or [],
+                "column_notes": col.get("notes") or [],
             }
         )
     not_sized = next((e for e in payload["selection"].get("not_sized", []) if e["iso3"] == iso3), None)

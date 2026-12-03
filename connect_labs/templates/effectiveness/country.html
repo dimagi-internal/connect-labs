@@ -13,7 +13,8 @@
   .ctry tr.moved td { background: #fffbeb; }
   .ctry tr.weak td.src { color: var(--low); }
   .ctry sup { color: var(--acc); font-weight: 600; margin-left: 1px; }
-  .ctry ol.notes { font-size: 13px; margin: 6px 0 0; padding-left: 26px; }
+  .ctry ol.notes { font-size: 13px; margin: 6px 0 0; padding-left: 0; list-style: none; }
+  .ctry ol.notes .fn-n { color: var(--acc); display: inline-block; min-width: 2.2em; }
   .ctry ol.notes li { margin: 2px 0; }
   .ctry details > summary { cursor: pointer; font-weight: 600; font-size: 14px; margin: 10px 0 4px; }
 </style>
@@ -37,19 +38,19 @@
       <thead><tr><th>Programme</th><th class="n">Multiple</th><th class="n">People reached</th><th class="n">Cost a year</th><th class="n">Deaths averted a year</th><th>Notes</th></tr></thead>
       <tbody>
       {% for p in reg.programmes %}
-        <tr><td>{{ p.programme }}</td>
+        <tr><td>{{ p.programme }}{% if p.column_notes %}<sup>{{ p.column_notes|join:"," }}</sup>{% endif %}</td>
           {% if p.result and not p.result.missing %}
           <td class="n {% if p.result.clears %}ok{% else %}lo{% endif %}">{% if p.result.multiple is not None %}{{ p.result.multiple|floatformat:1 }}x{% else %}not valued{% endif %}</td>
           <td class="n">{{ p.result.people|floatformat:"0g" }}{% if p.result.floor %}+{% endif %}</td>
           <td class="n">${{ p.result.cost|floatformat:"0g" }}</td>
           <td class="n">{{ p.result.deaths|floatformat:"0g" }}</td>
-          <td>{% for n in p.result.notes %}<sup>{{ n }}</sup>{% endfor %}</td>
-          {% else %}<td class="n">–</td><td class="n">–</td><td class="n">–</td><td class="n">–</td><td>{% for n in p.result.notes %}<sup>{{ n }}</sup>{% endfor %}</td>{% endif %}
+          <td>{% if p.result.notes %}<sup>{{ p.result.notes|join:"," }}</sup>{% endif %}</td>
+          {% else %}<td class="n">–</td><td class="n">–</td><td class="n">–</td><td class="n">–</td><td>{% if p.result.notes %}<sup>{{ p.result.notes|join:"," }}</sup>{% endif %}</td>{% endif %}
         </tr>
       {% endfor %}
       </tbody>
     </table></div>
-    <p class="muted" style="font-size:12px;margin:4px 0 0">The bar is {{ reg.bar }}x GiveWell's benchmark.{% if reg.row_notes %} About the country:{% for n in reg.row_notes %}<sup>{{ n }}</sup>{% endfor %}{% endif %}</p>
+    <p class="muted" style="font-size:12px;margin:4px 0 0">The bar is {{ reg.bar }}x GiveWell's benchmark.{% if reg.row_notes %} About the country:<sup>{{ reg.row_notes|join:"," }}</sup>{% endif %}</p>
 
     {% for p in reg.programmes %}
     <h3 data-testid="country-programme">{{ p.programme }}: the inputs it ran at</h3>
@@ -87,7 +88,7 @@
 
     {% if reg.notes %}
     <h3>Notes</h3>
-    <ol class="notes" data-testid="country-notes">{% for n in reg.notes %}<li value="{{ n.n }}">{{ n.text }}</li>{% endfor %}</ol>
+    <ol class="notes" data-testid="country-notes">{% for n in reg.notes %}<li value="{{ n.n }}" title="{{ n.short }}"><b class="fn-n">{{ n.n }}.</b> {{ n.text }}</li>{% endfor %}</ol>
     {% endif %}
     {% endif %}
   </div>

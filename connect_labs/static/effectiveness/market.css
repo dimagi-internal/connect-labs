@@ -789,7 +789,13 @@
 .mk ol.fnotes {
   font-size: 12px;
   margin: 10px 0 0;
-  padding-left: 26px;
+  padding-left: 0;
+  list-style: none;
+}
+.mk ol.fnotes .fn-n {
+  color: var(--acc);
+  display: inline-block;
+  min-width: 2.2em;
 }
 .mk ol.fnotes li {
   margin: 2px 0;

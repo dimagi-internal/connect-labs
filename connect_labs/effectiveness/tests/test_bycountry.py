@@ -114,6 +114,14 @@ class TestFootnotes:
         assert {n.key: n.scope for n in got}["sized_nationally"] == "row"
         assert all(n.key in footnotes.KINDS for n in got)
 
+    def test_the_bracket_is_quoted_without_saying_the_warning_twice(self):
+        text = (
+            "9.8x using a blend. Other published estimates give 5.9x to 16.9x. Published estimates disagree by "
+            "more than 2x here. Check before quoting."
+        )
+        got = footnotes.for_row("chc", row(source_bracket={"disagree": True, "text": text}), 6.0)[0].text
+        assert got.endswith("Other published estimates give 5.9x to 16.9x.") and got.count("2x") == 1
+
     def test_a_country_with_no_model_inputs_is_not_valued_rather_than_below_the_bar(self):
         got = footnotes.for_row("chc", row(modelled=False, multiple=None, clears_bar=False), 6.0)
         assert [n.key for n in got] == ["not_valued"]

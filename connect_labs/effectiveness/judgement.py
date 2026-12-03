@@ -19,6 +19,9 @@ from connect_labs.effectiveness import engine, ranges, result, sources, stances
 #: Above this many places, a place's spread is worked out at its country's figures rather than its own (a territory
 #: grain can hold hundreds of places, and the spread is a reading aid, not a result).
 EXACT_SPREAD_PLACES = 400
+#: What a bracket says when the published figures behind it disagree by more than ``sources.DISAGREE`` (a footnote
+#: quoting the bracket drops it and says so in its own words: ``footnotes``).
+DISAGREE_SENTENCE = "Published estimates disagree by more than 2x here. Check before quoting."
 
 
 def _kc_hook(base: dict):
@@ -147,7 +150,7 @@ def _bracket(r: dict, spread: list[dict], base: dict, figs: list[dict]) -> dict:
     elif others:
         text += f" Other published estimates give {_mult(out['low'])} to {_mult(out['high'])}."
     if out["disagree"]:
-        text += " Published estimates disagree by more than 2x here. Check before quoting."
+        text += " " + DISAGREE_SENTENCE
     out["text"] = text
     return out
 
