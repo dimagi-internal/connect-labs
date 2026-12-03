@@ -87,3 +87,42 @@ def test_kangaroo_care_risk_uses_the_states_own_newborn_mortality():
     assert 40.0 * got["factor"] == pytest.approx(kano)
     national = sources.kc_risk(st, "NGA")
     assert got["country_factor"] == pytest.approx(national["factor"])
+
+
+class TestTheDefaultIsTheNewestEstimate:
+    """The default baseline method (``newest``, Jon 2026-12-03): per place the most recent estimate held for it."""
+
+    def test_an_empty_link_is_newest_and_a_sources_only_link_still_means_that_source(self):
+        assert sources.from_params({}) == {} and sources.method({}) == "newest"
+        assert sources.is_default({}) and not sources.moves_nothing({})
+        assert sources.method(sources.from_params({"sources": "gbd"})) == "latest"
+        assert sources.from_params({"sources": "gbd"}) == {"sources": "gbd"}
+        un = sources.from_params({"baseline_method": "latest"})
+        assert un == {"baseline_method": "latest"} and sources.moves_nothing(un)
+        assert sources.from_params({"baseline_method": "newest", "sources": "igme,gbd"}) == {}
+
+    def test_a_country_keeps_the_un_estimate_which_is_newer_than_gbd_2023(self):
+        assert sources.resolve({}, "chc", "NGA") is None
+        assert sources.apply({}, "chc", "NGA", {"deaths": 540.0}) == ({"deaths": 540.0}, [])
+        assert sources.kc_risk({}, "NGA") is None
+
+    def test_a_state_gbd_estimates_takes_gbd_2023_over_igmes_2021_small_area_figure(self):
+        kaduna = _gbd("chc/u5_diarrhea_death_rate_2023.csv", "deaths_per_100k", "Kaduna")
+        moved, notes = sources.apply({}, "chc", "NGA", {"deaths": 540.0}, place_name="Kaduna")
+        assert moved["deaths"] == pytest.approx(kaduna)
+        note = next(n for n in notes if n["input"] == "deaths")
+        assert note["area"] is True and note["source"] == "gbd" and "most recent" in note["how"]
+        assert "2021" in note["how"]  # it says what it was newer than
+
+    def test_a_state_gbd_does_not_split_keeps_the_un_estimate(self):
+        assert sources.apply({}, "chc", "UGA", {"deaths": 300.0}, place_name="Kampala") == ({"deaths": 300.0}, [])
+
+    def test_kangaroo_care_in_a_gbd_state_takes_gbds_newborn_mortality_and_reference(self):
+        k = sources.kc_risk({}, "NGA", place_name="Kaduna", local_nmr=40.0)
+        assert k["area"] is True and k["family"] == "gbd"
+        assert k["reference"] == pytest.approx(sources.kc_reference("gbd")[0])
+
+    def test_the_page_offers_the_un_estimate_by_name(self):
+        rows = {c["label"]: c["params"] for c in sources.choices()}
+        assert rows["UN estimate (IGME 2024)"] == {"baseline_method": "latest"}
+        assert next(c for c in sources.choices() if c["params"] == {})["label"].startswith("Most recent estimate")

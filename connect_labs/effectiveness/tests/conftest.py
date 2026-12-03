@@ -4,6 +4,16 @@ from connect_labs.effectiveness.tests.helpers import boundary, value
 
 
 @pytest.fixture
+def un_default(monkeypatch):
+    """The page's default baseline pinned to the models' own UN figures (``latest`` on ``igme``), for tests of
+    something else (place risk, territories) whose fixture states Kano and Lagos GBD also estimates: under the real
+    default (``newest``) those take GBD 2023's own figures in place of the fixture's."""
+    from connect_labs.effectiveness import sources
+
+    monkeypatch.setattr(sources, "DEFAULT_METHOD", "latest")
+
+
+@pytest.fixture
 def nigeria(db):
     """A country of two states side by side: Kano (high mortality, low ORS) and Lagos."""
     ng = boundary(0, "Nigeria", "NGA", 0, 0, size=2)

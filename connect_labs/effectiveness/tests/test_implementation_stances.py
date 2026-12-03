@@ -24,6 +24,7 @@ def _campaign(oid, service="chc"):
 
 
 @pytest.mark.django_db
+@pytest.mark.usefixtures("un_default")
 class TestStancesOnImplementations:
     def test_no_settings_is_the_models_as_published(self, nigeria):
         _campaign(1)

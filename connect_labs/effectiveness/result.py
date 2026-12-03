@@ -150,7 +150,7 @@ def evaluate(
         from connect_labs.effectiveness import place_risk, sources
 
         base, risk = stances.baseline(settings), place_risk.PLACE_RISK["kc"]
-        if not sources.is_default(base):
+        if not sources.moves_nothing(base):
             kc = True  # worked out per area below: a state GBD estimates takes its own newborn mortality
     per_area = []
     for a in areas:

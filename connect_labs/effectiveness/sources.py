@@ -5,13 +5,18 @@ call the team argues about: CHC's under-five diarrhoea deaths in DRC are 157.7 p
 and 44.9 from IHME GBD 2023, which takes CHC there from 9.9x to 4.8x GiveWell's benchmark. The methods review of
 2 Dec 2026 (``baseline-methods-review.md``, approved by Jon the same day) defines what a scenario may choose:
 
-* ``baseline_method`` (``METHODS``): ``latest`` (default), ``average`` (a blend), ``conservative`` or ``projected``;
+* ``baseline_method`` (``METHODS``): ``newest`` (default: per place, the most recent estimate), ``latest`` (the first
+  family asked for), ``average`` (a blend), ``conservative`` or ``projected``;
 * ``sources``: source FAMILIES, not releases (``FAMILIES``: ``igme``, ``gbd``, ``givewell``, ``survey``), each pinned
   to one release (``data/alt_sources.json`` ``families``), so a run never mixes GBD releases across countries;
 * ``baseline_year``: the year ``projected`` carries rates to, and the year counts are projected to under any method
   (it stands in for the place question's ``target_year`` when that is not set).
 
-The default, ``latest`` with ``sources=igme``, is the models' own figures, so nothing moves. Old links with
+The default, ``newest`` (Jon, 3 Dec 2026: "the default should switch to whatever is more recent"), takes for each
+place the most recent estimate held for it: the UN estimate (IGME 2024) for a country, where it is newer than GBD
+2023, and GBD 2023's own figure for a state or province GBD estimates, where IGME's figure is its 2021 small-area
+series (``IGME_AREA_YEAR``). So it moves only those states (``moves_nothing`` is the models' own figures, ``latest``
+with ``sources=igme``, which a link still asks for by name). Old links with
 ``source=`` keep working (``LEGACY``); ``source=average`` now means the geometric blend of IGME and GBD 2023, not the
 arithmetic mean of every figure held (which counted WHO GHE, CA CODE's older vintage, as a second vote and took
 Nigeria's GBD 2019 figure rather than GBD 2023's).
@@ -69,10 +74,14 @@ SOURCES_KEY = "sources"
 YEAR_KEY = "baseline_year"
 LEGACY_KEY = "source"
 
-METHODS = ("latest", "average", "conservative", "projected")
-DEFAULT_METHOD = "latest"
+METHODS = ("newest", "latest", "average", "conservative", "projected")
+DEFAULT_METHOD = "newest"
+#: The year of the UN estimate's figure for a state or province: IGME's small-area (subnational) series, levelled to
+#: the 2024 national figure but patterned on 2021. ``newest`` compares it with GBD 2023's own figure for the state.
+IGME_AREA_YEAR = 2021
 FAMILIES = ("igme", "gbd", "givewell", "survey")
 DEFAULT_SOURCES = {
+    "newest": ("igme", "gbd"),
     "latest": ("igme",),
     "average": ("igme", "gbd"),
     "conservative": ("igme", "gbd"),
@@ -395,6 +404,8 @@ def _area_figure(family: str, model: str, iso3: str, area: dict) -> dict | None:
             "release": f"{base['release']}, {area.get('name') or 'this area'}",
             "citation": f"{base['citation']}; the area's own figure as Labs resolves it (baseline.Baselines)",
             "area": True,
+            # how recent the estimate is (``newest``): IGME's small-area series, not the national release's year
+            "data_year": IGME_AREA_YEAR,
         }
     if family == "gbd" and area.get("unit"):
         lid, gname = area["unit"]
@@ -455,28 +466,34 @@ def parse_sources(raw) -> tuple[str, ...]:
 
 
 def from_params(params: Mapping[str, str]) -> dict[str, str]:
-    """The baseline settings a link sets, only where they differ from the default (``latest``, ``sources=igme``).
+    """The baseline settings a link sets, only where they differ from the default (``newest``, ``sources=igme,gbd``).
     A legacy ``source=`` is read through ``LEGACY`` when the new keys are not given."""
     given = {k: params.get(k) for k in (METHOD_KEY, SOURCES_KEY, YEAR_KEY)}
     legacy = str(params.get(LEGACY_KEY) or "").strip()
     if legacy in LEGACY and not given[METHOD_KEY] and not given[SOURCES_KEY]:
         given.update(LEGACY[legacy])
     method = str(given[METHOD_KEY] or "").strip()
-    method = method if method in METHODS else DEFAULT_METHOD
+    method = method if method in METHODS else _implied(bool(parse_sources(given[SOURCES_KEY])))
     fams = parse_sources(given[SOURCES_KEY]) or DEFAULT_SOURCES[method]
     year = _int(given[YEAR_KEY], *BASELINE_YEARS)
     out = {}
-    if method != DEFAULT_METHOD:
-        out[METHOD_KEY] = method
     if fams != DEFAULT_SOURCES[method]:
         out[SOURCES_KEY] = ",".join(fams)
+    if method != _implied(SOURCES_KEY in out):
+        out[METHOD_KEY] = method
     if year is not None:
         out[YEAR_KEY] = str(year)
     return out
 
 
+def _implied(has_sources: bool) -> str:
+    """The method a link means when it names none: ``latest`` when it names sources (``?sources=gbd`` has always meant
+    GBD's figure), else the default."""
+    return "latest" if has_sources else DEFAULT_METHOD
+
+
 def method(settings: Mapping[str, str]) -> str:
-    return settings.get(METHOD_KEY, DEFAULT_METHOD)
+    return settings.get(METHOD_KEY) or _implied(SOURCES_KEY in settings)
 
 
 def sources_of(settings: Mapping[str, str]) -> tuple[str, ...]:
@@ -488,15 +505,21 @@ def year_of(settings: Mapping[str, str]) -> int | None:
 
 
 def is_default(settings: Mapping[str, str]) -> bool:
-    """True when the baseline method moves nothing: the models' own UN estimates."""
-    m = method(settings)
-    return m == "latest" and sources_of(settings)[0] == "igme"
+    """True at the page's default baseline method (``newest`` on the UN and GBD estimates): nothing to label."""
+    return method(settings) == DEFAULT_METHOD and sources_of(settings) == DEFAULT_SOURCES[DEFAULT_METHOD]
+
+
+def moves_nothing(settings: Mapping[str, str]) -> bool:
+    """True when the baseline method moves nothing: the models' own UN estimates (``latest`` on ``igme`` first)."""
+    return method(settings) == "latest" and sources_of(settings)[0] == "igme"
 
 
 def label(settings: Mapping[str, str]) -> str:
     """The page's label for a baseline setting (review section 1 and 6.4)."""
     m, fams = method(settings), sources_of(settings)
     names = [families()[f]["label"] for f in fams]
+    if m == "newest":
+        return "Most recent estimate per place (" + ", ".join(families()[f]["short"] for f in fams) + ")"
     if m == "latest":
         out = names[0]
         if fams[0] == "givewell":
@@ -522,6 +545,8 @@ def phrase(settings: Mapping[str, str]) -> str:
         "givewell": "GiveWell's own figure",
         "survey": "a survey (DHS/MICS)",
     }[fams[0]]
+    if m == "newest":
+        return f"the most recent estimate for each place ({shorts})"
     if m == "average":
         return f"a blend of published estimates ({shorts})"
     if m == "conservative":
@@ -534,7 +559,8 @@ def phrase(settings: Mapping[str, str]) -> str:
 def choices() -> list[dict]:
     """The options a page's Baseline control offers, with their link settings (review section 1)."""
     rows = [
-        ({}, "UN estimate (IGME 2024)"),
+        ({}, "Most recent estimate (UN IGME 2024; GBD 2023 for the states it estimates)"),
+        ({METHOD_KEY: "latest", SOURCES_KEY: "igme"}, "UN estimate (IGME 2024)"),
         ({METHOD_KEY: "latest", SOURCES_KEY: "gbd"}, "IHME estimate (GBD 2023)"),
         ({METHOD_KEY: "average", SOURCES_KEY: "igme,gbd"}, "Blend of UN and IHME estimates"),
         ({METHOD_KEY: "conservative", SOURCES_KEY: "igme,gbd"}, "Lowest published estimate (conservative)"),
@@ -700,7 +726,7 @@ def resolve(
     (GBD's subnational estimates; the UN estimate's is the place's resolved value), the method runs on the area
     figures and the answer carries ``area: True``, its values the area's own. A family with only a country figure is
     left out of an area answer and named in ``dropped``; with no area figure at all, the country answer stands."""
-    if model not in SETS or is_default(settings):
+    if model not in SETS or moves_nothing(settings):
         return None
     m, fams = method(settings), sources_of(settings)
     if area is not None:
@@ -716,9 +742,10 @@ def resolve(
                         f"{families()[f]['short']} left out (a country figure only)" for f in left
                     )
                 return {**got, "area": True}
-    return _resolve_on(
-        settings, model, iso3, m, fams, held(model, iso3, fams), _figure("igme", model, iso3), result_of
-    )
+    got = _resolve_on(settings, model, iso3, m, fams, held(model, iso3, fams), _figure("igme", model, iso3), result_of)
+    if m == "newest" and got is not None and got["family"] == "igme":
+        return None  # the UN estimate is the most recent here: the models' own figures stand, nothing moves
+    return got
 
 
 def _area_result_of(model: str, iso3: str, area: dict, result_of):
@@ -747,6 +774,16 @@ def _resolve_on(settings, model, iso3, m, fams, figs, own, result_of):
             "dropped": [],
             "how": f"{missing}: no figure for this place, so the UN estimate stands",
         }
+    if m == "newest":
+        # the most recent estimate held here; on a tie, the family asked for first
+        fig = max(figs, key=lambda f: (f.get("data_year") or f["year"], -fams.index(f["family"])))
+        others = [f for f in figs if f is not fig]
+        how = f"{fig['release']} ({fig.get('data_year') or fig['year']}), the most recent estimate here: " + ", ".join(
+            f"{k} {_fmt(v)}" for k, v in fig["values"].items()
+        )
+        if others:
+            how += "; over " + ", ".join(f"{f['release']} ({f.get('data_year') or f['year']})" for f in others)
+        return {**fig, "fallback": False, "families": [fig["family"]], "dropped": [], "how": how}
     if m in ("latest", "projected"):
         fig = figs[0]
         out = {**fig, "fallback": fams[0] != fig["family"], "families": [fig["family"]], "dropped": []}

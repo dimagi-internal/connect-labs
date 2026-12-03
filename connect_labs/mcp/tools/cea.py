@@ -80,12 +80,14 @@ _JUDGEMENT_PROPERTIES = {
     },
     "baseline_method": {
         "type": "string",
-        "enum": ["latest", "average", "conservative", "projected"],
+        "enum": ["newest", "latest", "average", "conservative", "projected"],
         "description": (
             "With `model`: how a place's mortality inputs (CHC under-five diarrhoea deaths, MBW newborn and infant "
             "mortality as a pair, KC's risk by place with its reference re-derived on the same source) are taken "
-            "from the published `sources`: latest (default: the first source holding the place, one pinned release "
-            "everywhere), average (geometric mean, one vote per source family, latest release, matched sets kept), "
+            "from the published `sources`: newest (default: per place the most recent estimate, UN IGME 2024 for a "
+            "country and GBD 2023 for a state GBD estimates), latest (the first source holding the place, one pinned "
+            "release everywhere; `latest` with sources [igme] is the models' own figures), average (geometric mean, "
+            "one vote per source family, latest release, matched sets kept), "
             "conservative (per place the source giving the lowest result) or projected (the latest "
             "figure carried to `baseline_year` on the same source's own trend, capped at 5% a year and 5 years; "
             "coverage is never projected). Cause shares stay the models' own. Every row with other published "
@@ -371,7 +373,10 @@ ROW_FIELDS = (
             "modelled_only": {"type": "boolean", "default": True},
             "limit": {"type": "integer", "default": 25, "minimum": 1, "maximum": 300},
             "detail": {"type": "boolean", "default": False},
-            "baseline_method": {"type": "string", "enum": ["latest", "average", "conservative", "projected"]},
+            "baseline_method": {
+                "type": "string",
+                "enum": ["newest", "latest", "average", "conservative", "projected"],
+            },
             "sources": {"type": "array", "items": {"type": "string", "enum": ["igme", "gbd", "givewell", "survey"]}},
             "baseline_year": {"type": "integer", "minimum": 2000, "maximum": 2050},
             "stances": {
