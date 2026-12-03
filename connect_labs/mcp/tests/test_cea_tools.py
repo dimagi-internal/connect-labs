@@ -633,3 +633,44 @@ class TestByCountryTools:
         from connect_labs.labs import canopy
 
         assert "cea_country_inputs" in canopy.SCOPE_TOOLS["scenarios:read"]
+
+
+# ---- regions: a country narrowed to the regions named in it ---------------------------------------------------------
+
+
+@pytest.fixture
+def two_states(db):
+    from connect_labs.effectiveness.tests.helpers import boundary
+
+    boundary(0, "Nigeria", "NGA", 0, 0, size=2)
+    boundary(1, "Kano", "NGA-KN", 0, 0)
+    boundary(1, "Kaduna", "NGA-KD", 1, 0)
+
+
+def test_market_size_takes_regions_by_name_and_says_what_it_sized(fake_people, two_states):
+    got = cea.cea_market_size(
+        None, indicator="all", model="chc", iso_codes=["NER"], regions=["NGA:Kano", "NGA:kaduna"]
+    )
+    assert _params(got)["regions"] == "NGA:NGA-KN,NGA:NGA-KD" and _params(got)["iso"] == "NER"
+    assert got["places_asked"]["text"] == "Niger; Nigeria: Kano, Kaduna"
+
+
+def test_regions_that_are_not_regions_are_refused_with_the_choices(two_states):
+    with pytest.raises(MCPToolError, match="Its regions: Kaduna, Kano"):
+        cea.cea_market_size(None, indicator="all", model="chc", regions=["NGA:Atlantis"])
+    with pytest.raises(MCPToolError, match="give `model`"):
+        cea.cea_market_size(None, indicator="all", basis="per_capita", unit_cost=1, regions=["NGA:Kano"])
+
+
+def test_a_saved_scenario_keeps_the_regions_the_tool_was_given(two_states, django_user_model):
+    ann = django_user_model.objects.create_user(username="ann", password="x")
+    got = cea.cea_scenario_save(ann, name="Two states", models=["chc"], iso_codes=["NGA"], regions=["NGA:Kano"])
+    # a country with regions named is those regions: it is not also kept whole
+    assert got["params"] == {"models": "chc", "regions": "NGA:NGA-KN"}
+
+
+def test_the_tools_offer_regions():
+    from connect_labs.mcp.tool_registry import get_tool
+
+    for name in ("cea_market_size", "cea_scenario_save"):
+        assert get_tool(name).input_schema["properties"]["regions"]["items"] == {"type": "string"}

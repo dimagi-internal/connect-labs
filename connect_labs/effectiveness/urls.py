@@ -39,6 +39,7 @@ urlpatterns = [
     path("market/", views.MarketSizeView.as_view(), name="market"),
     path("market/api/", views.MarketSizeDataView.as_view(), name="market_data"),
     path("market/plan.csv", views.MarketPlanCsvView.as_view(), name="market_plan_csv"),
+    path("market/regions/", views.RegionsView.as_view(), name="regions"),
     path("market/by-country.csv", views.MarketByCountryCsvView.as_view(), name="market_by_country_csv"),
     path("countries/<str:iso3>/", views.CountryView.as_view(), name="country"),
     path("workspace/", views.WorkspaceView.as_view(), name="workspace"),

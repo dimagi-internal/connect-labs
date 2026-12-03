@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 
 from django.http import Http404, JsonResponse
@@ -15,7 +16,7 @@ from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.views import View
 
-from connect_labs.effectiveness import explore, groups, register, saved, scenario_groups
+from connect_labs.effectiveness import explore, groups, place_set, register, saved, scenario_groups
 from connect_labs.effectiveness.views.scenario_page import ScenarioPageGate, scenario_or_default
 from connect_labs.labs.chrome import NOT_USED, page_chrome
 
@@ -49,12 +50,18 @@ def registers_for(request, iso3: str) -> list[dict]:
         out = []
         for record in scenario_groups.members(request.user, group):
             try:
-                reg = register.country(saved.scenario_of(record), iso3, label=record.name)
+                member = saved.scenario_of(record)
+                reg = register.country(member, iso3, label=record.name)
             except explore.ExploreError as exc:
                 out.append({"iso3": iso3, "scenario": record.name, "error": exc.message})
                 continue
             out.append(
-                {**reg, "scenario_id": record.pk, "open_path": f"{reverse('cea:workspace')}?scenario={record.pk}"}
+                {
+                    **reg,
+                    "places": place_set.places_summary(member.narrowed_to(iso3)),
+                    "scenario_id": record.pk,
+                    "open_path": f"{reverse('cea:workspace')}?scenario={record.pk}",
+                }
             )
         return out
     scenario, loaded, error = scenario_or_default(request)
@@ -64,7 +71,15 @@ def registers_for(request, iso3: str) -> list[dict]:
     except explore.ExploreError as exc:
         return [{"iso3": iso3, "scenario": label, "error": exc.message}]
     query = "&".join(f"{k}={v}" for k, v in scenario.to_params().items())
-    return [{**reg, "error": error, "open_path": f"{reverse('cea:workspace')}?{query}"}]
+    return [
+        {
+            **reg,
+            # the places this country's figures are for: the country whole, or the regions chosen in it
+            "places": place_set.places_summary(scenario.narrowed_to(iso3)),
+            "error": error,
+            "open_path": f"{reverse('cea:workspace')}?{query}",
+        }
+    ]
 
 
 def _shown(reg: dict) -> dict:
@@ -103,6 +118,9 @@ class CountryView(ScenarioPageGate, View):
         if request.GET.get("format") == "json":
             return JsonResponse({"iso3": iso3, "registers": registers})
         name = next((r.get("country") for r in registers if r.get("country")), iso3)
+        for r in registers:
+            if r.get("places"):
+                r["places_json"] = json.dumps(r["places"])
         return render(
             request,
             "effectiveness/country.html",
@@ -111,5 +129,6 @@ class CountryView(ScenarioPageGate, View):
                 "country": name,
                 "registers": [_shown(r) for r in registers],
                 "group_id": request.GET.get("group"),
+                "area_picker": {"countries": place_set.scope_countries()},
             },
         )

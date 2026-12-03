@@ -3,7 +3,8 @@
  * The server reads the link, fills in everything the link leaves out, and embeds the whole thing in the page
  * (`data.state`). This module starts from that, changes it as the controls do, writes only what differs from the default
  * back to the address bar, and asks the API again. It owns the link's spelling (`<model>_<dial>`, `i.<model>.<input>`,
- * `target`, `budget`, `min_place`, `max_countries`, `trust`, `place_risk=0`, `grain=territory`), so a page never builds a query string of its own. A dial's default is the
+ * `target`, `budget`, `min_place`, `max_countries`, `trust`, `place_risk=0`, `grain=territory`, `iso` for whole countries and
+ * `regions` for regions chosen within a country, `ISO3:<boundary id>`), so a page never builds a query string of its own. A dial's default is the
  * model's own (`data.dial_defaults`): Kangaroo Care starts at reaching half of a place's cases, the others at all. */
 (function () {
   'use strict';
@@ -21,6 +22,27 @@
     return String(v);
   }
 
+  // Regions as the state keeps them, [{id: 'ISO3:<boundary id>', iso3, name}], from objects, ids or a comma list.
+  // A region's name is the server's to give (`data.state.regions`); one named only by id keeps an empty name.
+  function regionList(v) {
+    var out = [],
+      seen = {};
+    var items = Array.isArray(v) ? v : String(v == null ? '' : v).split(',');
+    items.forEach(function (r) {
+      if (r == null || r === '') return;
+      var o = typeof r === 'object' ? r : { id: String(r).trim() };
+      var id = String(o.id || '').trim();
+      if (id.indexOf(':') === 3)
+        id = id.slice(0, 3).toUpperCase() + id.slice(3);
+      else if (o.iso3 && id) id = String(o.iso3).toUpperCase() + ':' + id;
+      else return;
+      if (seen[id]) return;
+      seen[id] = true;
+      out.push({ id: id, iso3: id.slice(0, 3), name: o.name || '' });
+    });
+    return out;
+  }
+
   function create(data) {
     var start = clone(data.state);
     // The ceilings a plan can be held to (`data.caps`, from scenario.CAPS): one link key each, held on the state flat.
@@ -34,6 +56,7 @@
       indicator: start.indicator,
       threshold: start.threshold,
       iso: start.iso || '',
+      regions: regionList(start.regions || []),
       bar: start.bar,
       target: start.target == null ? null : start.target,
       budget: start.budget == null ? null : start.budget,
@@ -128,6 +151,15 @@
           p.set('threshold', str(s.threshold));
       }
       if (s.iso.trim()) p.set('iso', s.iso.replace(/\s+/g, ''));
+      if (s.regions && s.regions.length)
+        p.set(
+          'regions',
+          s.regions
+            .map(function (r) {
+              return r.id;
+            })
+            .join(','),
+        );
       if (s.bar !== data.bar) p.set('bar', str(s.bar));
       if (s.target != null && s.target > 0) p.set('target', str(s.target));
       if (s.budget != null && s.budget > 0) p.set('budget', str(s.budget));
@@ -224,6 +256,26 @@
         s.threshold = key === EVERYWHERE ? null : indicatorMeta(key).threshold;
         emit('places');
       },
+      // The places: whole countries and regions within countries, as the area picker gives them
+      // ({countries: [ISO3], regions: [{id, iso3, name}]}). One change, one redraw.
+      setPlaces: function (value) {
+        value = value || {};
+        s.iso = (value.countries || []).join(',');
+        s.regions = regionList(value.regions || []);
+        emit('places');
+      },
+      // The places as the area picker reads them.
+      places: function () {
+        return {
+          countries: s.iso
+            .split(/[\s,]+/)
+            .filter(Boolean)
+            .map(function (c) {
+              return c.toUpperCase();
+            }),
+          regions: s.regions.slice(),
+        };
+      },
       setGrain: function (grain) {
         s.grain = grain;
         emit('grain');
@@ -311,6 +363,7 @@
                 : indicatorMeta(s.indicator).threshold;
           } else if (k === 'threshold') s.threshold = blank(v) ? null : num(v);
           else if (k === 'iso') s.iso = blank(v) ? '' : [].concat(v).join(',');
+          else if (k === 'regions') s.regions = blank(v) ? [] : regionList(v);
           else if (k === 'bar') s.bar = blank(v) ? data.bar : num(v);
           else if (k === 'trust')
             s.trust = blank(v) ? 100 : Math.min(100, Math.max(0, num(v)));
@@ -446,5 +499,6 @@
     create: create,
     EVERYWHERE: EVERYWHERE,
     COUNTRY: COUNTRY,
+    regionList: regionList,
   };
 })();

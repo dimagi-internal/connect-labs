@@ -226,8 +226,43 @@
     return out;
   }
 
+  // "Places: <chips>" above the table: the one way a set of places is shown (window.AreaPicker.renderChips), or its
+  // text where the page has not loaded the picker.
+  function placesLine(places) {
+    if (!places) return null;
+    var h = U.h;
+    var chipsBox = h('span');
+    var value = {
+      countries: places.countries || [],
+      regions: places.regions || [],
+    };
+    var names = {};
+    (places.countries || []).forEach(function (c) {
+      names[c.iso3] = c.name;
+    });
+    value.countries = value.countries.map(function (c) {
+      return c.iso3;
+    });
+    if (window.AreaPicker)
+      window.AreaPicker.renderChips(chipsBox, value, {
+        names: Object.assign(names, places.names || {}),
+      });
+    else chipsBox.textContent = places.text || '';
+    return h(
+      'p',
+      {
+        class: 'muted bc-places',
+        'data-testid': 'by-country-places',
+        title: places.text || '',
+      },
+      ['Places: ', chipsBox],
+    );
+  }
+
   // Draw `table` into `el`. opts: `countryHref(row)`, `csvHref` (a link to the same table as a CSV), `sort`
-  // ('multiple' | 'deaths'), `compact` (true | false; else the address's choice, else compact when wide), `caption`.
+  // ('multiple' | 'deaths'), `compact` (true | false; else the address's choice, else compact when wide), `caption`,
+  // `places` (the places asked for, `place_set.summary`'s answer: drawn as chips by the shared area picker, else as its
+  // text).
   function draw(el, table, opts) {
     opts = opts || {};
     var h = U.h;
@@ -427,6 +462,7 @@
           : null,
         hint,
       ]),
+      placesLine(opts.places),
       table.caption
         ? h('p', {
             class: 'muted bc-cap',

@@ -73,6 +73,36 @@
       );
       var thr = field('Above', thrInput);
       thr.hidden = s.indicator === EVERYWHERE;
+      put(places, [field('Where', ind), thr, wherePicker()]);
+    }
+
+    // Which countries, and which regions within a country: the shared area picker (static/labs/area_picker.js) where
+    // the page loads it and says what it may offer (`data.area_picker`), else the ISO codes typed in.
+    function wherePicker() {
+      var cfg = data.area_picker;
+      if (cfg && window.AreaPicker) {
+        var box = h('div', { 'data-testid': 'scn-area-picker' });
+        window.AreaPicker.create({
+          mode: 'list',
+          el: box,
+          countries: cfg.countries,
+          regions: true,
+          urls: { regions: cfg.regions_url },
+          allText: cfg.all_text,
+          value: scn.places(),
+          onChange: function (value) {
+            scn.setPlaces(value);
+          },
+        });
+        return h('div', { class: 'f' }, [
+          h('span', { text: 'Countries and regions' }),
+          box,
+          h('small', {
+            class: 'hint',
+            text: 'None for all of Africa. Choose regions to size only those in a country.',
+          }),
+        ]);
+      }
       var iso = h('input', {
         type: 'text',
         value: s.iso,
@@ -81,11 +111,7 @@
       iso.addEventListener('input', function () {
         scn.set({ iso: iso.value });
       });
-      put(places, [
-        field('Where', ind),
-        thr,
-        field('Countries (ISO codes, blank for all Africa)', iso),
-      ]);
+      return field('Countries (ISO codes, blank for all Africa)', iso);
     }
 
     // Countries are what the models hold figures for; territories (states and provinces) are where the best places show.

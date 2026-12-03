@@ -6,6 +6,7 @@
     "indicator": "u5mr",
     "threshold": "80",
     "iso": "NGA,NER",
+    "regions": "KEN:ke-001,KEN:ke-002",
     "bar": "8",
     "chc_reach": "50",
     "kc_extra": "2.5",
@@ -27,6 +28,18 @@
     "indicator": "u5mr",
     "threshold": 80.0,
     "iso": "NGA,NER",
+    "regions": [
+      {
+        "id": "KEN:ke-001",
+        "iso3": "KEN",
+        "name": ""
+      },
+      {
+        "id": "KEN:ke-002",
+        "iso3": "KEN",
+        "name": ""
+      }
+    ],
     "bar": 8.0,
     "dials": {
       "chc": {

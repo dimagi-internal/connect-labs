@@ -47,6 +47,7 @@ READS_BASELINE = {
     "places.py",
     "interventions.py",
     "people.py",
+    "place_set.py",
     "shapes.py",
     "views/scenario_page.py",
 }
