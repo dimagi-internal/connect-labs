@@ -20,8 +20,6 @@
   .grp .summary-top .clamp.open::after { display: none; }
   .grp .summary-top h3 { font-size: 14px; margin: 8px 0 0; }
   .grp .why { font-size: 13px; color: var(--muted); margin: 0; }
-  .grp .chg { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
-  .grp .chg li { font-size: 11px; background: #eef2ff; color: #3730a3; border-radius: 999px; padding: 2px 8px; }
   /* The scenarios, one row each: tick to compare, the reference marked, and a menu of what can be done to a row. */
   .grp .howto { font-size: 13px; margin: 4px 0 0; max-width: 62em; }
   .grp .howto-more { font-size: 13px; margin: 4px 0 0; max-width: 62em; }
@@ -46,17 +44,36 @@
   .grp table.gtab .reftag { display: inline-block; font-size: 10px; font-weight: 700; color: #fff; background: var(--acc); border-radius: 4px; padding: 1px 5px; margin-left: 4px; vertical-align: 1px; text-transform: uppercase; letter-spacing: .04em; }
   .grp table.gtab .ctry { border-bottom: 1px dotted var(--muted); cursor: help; }
   .grp table.gtab td.nm { min-width: 13em; max-width: 22em; }
-  .grp table.gtab .chg { max-width: 14em; }
   .grp table.gtab td.act, .grp table.gtab th.act { position: sticky; right: 0; background: #fff; padding-left: 4px; padding-right: 4px; }
   .grp table.gtab thead th.act { background: #f9fafb; }
-  .grp table.gtab .chg li { white-space: normal; }
-  .grp table.gtab .more { font-size: 11px; color: var(--muted); cursor: help; border-bottom: 1px dotted var(--muted); }
   .grp table.gtab .rng { display: block; font-size: 11px; color: var(--muted); font-weight: 400; }
   .grp table.gtab .vs-other { color: var(--muted); font-style: italic; font-size: 12px; }
   .grp table.gtab .vs-ref { color: var(--acc); font-weight: 600; font-size: 12px; }
   .grp table.gtab .vs small { display: block; color: var(--muted); font-size: 11px; }
   .grp table.gtab .who { font-size: 12px; color: var(--muted); white-space: nowrap; cursor: help; }
   .grp table.gtab .who .moved { display: block; }
+  /* Columns: a person shows or hides them (``Columns ▾``); a hidden column stays hidden on a phone too. */
+  .grp table.gtab [hidden] { display: none !important; }
+  .grp .colpick { position: relative; }
+  .grp .colpick > summary { list-style: none; cursor: pointer; border: 1px solid var(--rule); border-radius: 6px; padding: 3px 10px; background: #fff; }
+  .grp .colpick > summary::-webkit-details-marker { display: none; }
+  .grp .colpick .menu { position: absolute; z-index: 40; top: 110%; left: 0; min-width: 15em; background: #fff; border: 1px solid var(--rule); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.12); padding: 6px 10px; display: flex; flex-direction: column; gap: 4px; }
+  .grp .colpick label { display: flex; gap: 6px; align-items: center; white-space: nowrap; cursor: pointer; }
+  .grp .colpick #g-cols-reset { margin-top: 4px; font-size: 12px; }
+  .grp table.gtab .prog { display: inline-block; font-size: 11px; background: #eef2ff; color: #3730a3; border-radius: 999px; padding: 0 7px; margin-right: 4px; }
+  .grp table.gtab .chgd > summary { list-style: none; cursor: pointer; display: flex; flex-wrap: wrap; gap: 4px; }
+  .grp table.gtab .chgd > summary::-webkit-details-marker { display: none; }
+  .grp table.gtab .ab { font-size: 11px; border-radius: 999px; padding: 1px 8px; white-space: nowrap; background: #f3f4f6; color: var(--ink); border: 1px solid var(--rule); }
+  .grp table.gtab .ab-baseline { background: #ecfeff; border-color: #a5f3fc; }
+  .grp table.gtab .ab-counterfactual { background: #fef9c3; border-color: #fde68a; }
+  .grp table.gtab .ab-effectiveness { background: #eef2ff; border-color: #c7d2fe; }
+  .grp table.gtab .ab-cost { background: #f0fdf4; border-color: #bbf7d0; }
+  .grp table.gtab .chl, .grp table.gtab .av { list-style: none; margin: 6px 0 0; padding: 0; font-size: 12px; max-width: 26em; }
+  .grp table.gtab .av { margin: 0; min-width: 14em; }
+  .grp table.gtab .chl li, .grp table.gtab .av li { margin: 2px 0; }
+  .grp table.gtab .chl .at { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .03em; }
+  .grp table.gtab .mv { color: var(--muted); font-size: 11px; }
+  .grp table.gtab .av li.chg-on { color: #3730a3; }
   .grp .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .grp .rowmenu { position: relative; }
   .grp .rowmenu > summary { list-style: none; cursor: pointer; border: 1px solid var(--rule); border-radius: 6px; padding: 2px 9px; font-size: 13px; color: var(--ink); background: #fff; white-space: nowrap; }
@@ -125,7 +142,6 @@
     .grp table.gtab td.lab::before { content: attr(data-label); flex: 0 0 7.5em; color: var(--muted); font-size: 12px; }
     .grp table.gtab td.lab > .v { min-width: 0; flex: 1 1 auto; }
     .grp table.gtab td.lab .rng { display: inline; margin-left: 4px; }
-    .grp table.gtab .chg { max-width: none; }
     .grp table.gtab .who { white-space: normal; }
     .grp .status > span { min-width: 0; }
     .grp .charts { grid-template-columns: minmax(0, 1fr); }
@@ -197,6 +213,10 @@
     <div class="cbar">
       <button type="button" class="btn primary" id="g-compare" data-testid="group-compare-selected"{% if rows|length < 2 %} disabled{% endif %}>Compare selected ({{ selected|length }})</button>
       {% if selected %}<a class="btn" id="g-compare-all" href="?{{ all_query }}" data-testid="group-compare-all">Show all {{ rows|length }}</a>{% endif %}
+      <details class="colpick" data-testid="group-columns"><summary>Columns ▾</summary>
+        <div class="menu" id="g-cols">{% for c in columns %}<label><input type="checkbox" class="g-col" value="{{ c.key }}"{% if c.shown %} checked{% endif %} data-default="{{ c.default|yesno:"1,0" }}"> {{ c.label }}</label>{% endfor %}
+          <a href="#" id="g-cols-reset" data-testid="group-columns-reset">Reset columns</a></div>
+      </details>
       <span class="now" data-testid="group-compare-now">{% if selected %}Comparing {{ selected|length }} of {{ rows|length }} scenarios below.{% else %}Nothing ticked, so all {{ rows|length }} scenarios are compared below.{% endif %}</span>
     </div>
 
@@ -206,13 +226,17 @@
         <th class="pick" title="Tick to compare">Compare</th>
         <th class="pick" title="The reference: the scenario the others are measured from">Ref.</th>
         <th>Scenario</th>
-        <th>Changes from the models as published</th>
-        <th class="n">Multiple</th>
-        <th class="n">Deaths averted a year</th>
-        <th class="n">Cost a year</th>
-        <th class="n">Cost per death</th>
-        <th>Change vs the reference</th>
-        <th>Made · figures from</th>
+        <th data-col="changes" title="What the scenario changes from the models as published, by area of the cost-effectiveness analysis"{% if not shown.changes %} hidden{% endif %}>Changes from the model</th>
+        <th class="n" data-col="multiple"{% if not shown.multiple %} hidden{% endif %}>Multiple</th>
+        <th class="n" data-col="deaths"{% if not shown.deaths %} hidden{% endif %}>Deaths averted a year</th>
+        <th class="n" data-col="per_death"{% if not shown.per_death %} hidden{% endif %}>Cost per death</th>
+        <th data-col="vs"{% if not shown.vs %} hidden{% endif %}>Change vs the reference</th>
+        <th class="n" data-col="cost"{% if not shown.cost %} hidden{% endif %}>Cost a year</th>
+        <th class="n" data-col="people"{% if not shown.people %} hidden{% endif %}>People reached</th>
+        <th data-col="places"{% if not shown.places %} hidden{% endif %}>Places</th>
+        {% for a in area_heads %}<th data-col="a_{{ a.key }}" title="{{ a.hint }}"{% if not a.shown %} hidden{% endif %}>{{ a.title }}</th>{% endfor %}
+        <th data-col="made"{% if not shown.made %} hidden{% endif %}>Made by / when</th>
+        <th data-col="figures"{% if not shown.figures %} hidden{% endif %}>Figures from</th>
         <th class="act"><span class="vh">Actions</span></th>
       </tr></thead>
       <tbody>
@@ -220,14 +244,18 @@
       <tr data-scenario="{{ r.id }}" class="{% if r.selected %}sel{% endif %}{% if r.reference %} is-ref{% endif %}">
         <td class="pick"><input type="checkbox" class="g-tick" value="{{ r.id }}" aria-label="Compare {{ r.name }}"{% if r.selected %} checked{% endif %} data-testid="row-tick"></td>
         <td class="pick"><input type="radio" name="g-ref" class="g-ref" value="{{ r.id }}" aria-label="Make {{ r.name }} the reference" data-href="?{{ r.ref_query }}"{% if r.reference %} checked{% endif %} data-testid="row-ref"></td>
-        <td class="nm"><a class="sname" href="{{ r.open_path }}" title="Open this scenario in the Workspace to see its map and change it">{{ r.name }}</a>{% if r.reference %}<span class="reftag">Reference</span>{% endif %}<span class="sub2">{{ r.programmes }} · {% if r.countries %}<span class="ctry" title="{{ r.country_names }}">{{ r.countries }} countr{{ r.countries|pluralize:"y,ies" }}</span>{% else %}<span class="ctry" title="{{ r.country_names }}">countries not yet known</span>{% endif %}, {% if r.grain == "territories" and r.places %}{{ r.places }} territories{% else %}{{ r.grain }}{% endif %}</span>{% if r.error %}<span class="sub2 lo">Cannot run: {{ r.error }}</span>{% endif %}</td>
-        <td class="lab" data-label="Changes"><div class="v">{% if r.changes %}<ul class="chg" title="{{ r.changes_all }}">{% for x in r.changes %}<li>{{ x }}</li>{% endfor %}</ul>{% if r.changes_more %}<span class="more" title="{{ r.changes_all }}">+{{ r.changes_more }} more</span>{% endif %}{% else %}<span class="muted">none: the models as published</span>{% endif %}</div></td>
-        <td class="n lab" data-label="Multiple"><div class="v">{{ r.multiple }}</div></td>
-        <td class="n lab" data-label="Deaths averted a year"><div class="v">{{ r.deaths }}{% if r.range %}<span class="rng" title="The 90% range as mortality varies within its published intervals">{{ r.range }}</span>{% endif %}</div></td>
-        <td class="n lab" data-label="Cost a year"><div class="v">{{ r.cost }}</div></td>
-        <td class="n lab" data-label="Cost per death"><div class="v">{{ r.per_death }}</div></td>
-        <td class="vs lab" data-label="vs the reference"><div class="v">{% if r.change.kind == "reference" %}<span class="vs-ref">Reference</span>{% elif r.change.kind == "other" %}<span class="vs-other" title="A different programme from the reference, so not compared">other programme</span>{% else %}{{ r.change.text }}{% for m in r.change.more %}<small>{{ m }}</small>{% endfor %}{% endif %}</div></td>
-        <td class="lab" data-label="Made · figures"><div class="v"><span class="who" data-testid="row-made" title="Made by {{ r.owner }}{% if r.created %} · created {{ r.created|date:"j M Y, H:i" }}{% endif %}{% if r.updated %} · changed {{ r.updated|date:"j M Y, H:i" }}{% endif %}&#10;{% if r.source == "today" %}Figures: worked out from today's models and data{% if r.baselined %} (saved figures from {{ r.baselined|date:"j M Y, H:i" }} kept){% endif %}{% elif r.baselined %}Figures: saved {{ r.baselined|date:"j M Y, H:i" }}, not worked out again since{% else %}Figures: none yet{% endif %}">{{ r.owner }} · {{ r.updated|date:"j M" }}<br>{% if r.source == "today" %}today's figures{% elif r.baselined %}saved {{ r.baselined|date:"j M" }}{% else %}no figures yet{% endif %}{% if r.moved %}<span class="moved">moved since saved</span>{% endif %}{% if r.models_changed %}<span class="moved" title="The models have changed since it was saved ({{ r.models_changed|join:", " }})">models changed</span>{% endif %}</span></div></td>
+        <td class="nm"><a class="sname" href="{{ r.open_path }}" title="Open this scenario in the Workspace to see its map and change it">{{ r.name }}</a>{% if r.reference %}<span class="reftag">Reference</span>{% endif %}<span class="sub2" data-testid="row-what"><span class="prog">{{ r.programmes }}</span> <span class="ctry" title="{{ r.country_names }}">{{ r.where }}</span></span>{% if r.error %}<span class="sub2 lo">Cannot run: {{ r.error }}</span>{% endif %}</td>
+        <td class="lab" data-col="changes" data-label="Changes"{% if not shown.changes %} hidden{% endif %}><div class="v">{% if r.change_items %}<details class="chgd" data-testid="row-changes"><summary title="{% for i in r.change_items %}{{ i.area_title }} · {{ i.label }}: {{ i.value }} (model: {{ i.model_value }}){% if not forloop.last %}&#10;{% endif %}{% endfor %}">{% for b in r.badges %}<span class="ab ab-{{ b.area }}" data-testid="row-badge">{{ b.title }}{% if b.count > 1 %} ×{{ b.count }}{% endif %}</span>{% endfor %}</summary><ul class="chl">{% for i in r.change_items %}<li><span class="at">{{ i.area_title }}</span> {{ i.label }}: <b>{{ i.value }}</b> <span class="mv">model: {{ i.model_value }}</span></li>{% endfor %}</ul></details>{% else %}<span class="muted">none: the models as published</span>{% endif %}</div></td>
+        <td class="n lab" data-col="multiple" data-label="Multiple"{% if not shown.multiple %} hidden{% endif %}><div class="v">{{ r.multiple }}</div></td>
+        <td class="n lab" data-col="deaths" data-label="Deaths averted a year"{% if not shown.deaths %} hidden{% endif %}><div class="v">{{ r.deaths }}{% if r.range %}<span class="rng" title="The 90% range as mortality varies within its published intervals">{{ r.range }}</span>{% endif %}</div></td>
+        <td class="n lab" data-col="per_death" data-label="Cost per death"{% if not shown.per_death %} hidden{% endif %}><div class="v">{{ r.per_death }}</div></td>
+        <td class="vs lab" data-col="vs" data-label="vs the reference"{% if not shown.vs %} hidden{% endif %}><div class="v">{% if r.change.kind == "reference" %}<span class="vs-ref">Reference</span>{% elif r.change.kind == "other" %}<span class="vs-other" title="A different programme from the reference, so not compared">other programme</span>{% else %}{{ r.change.text }}{% for m in r.change.more %}<small>{{ m }}</small>{% endfor %}{% endif %}</div></td>
+        <td class="n lab" data-col="cost" data-label="Cost a year"{% if not shown.cost %} hidden{% endif %}><div class="v">{{ r.cost }}</div></td>
+        <td class="n lab" data-col="people" data-label="People reached"{% if not shown.people %} hidden{% endif %}><div class="v">{{ r.people }}</div></td>
+        <td class="lab" data-col="places" data-label="Places"{% if not shown.places %} hidden{% endif %}><div class="v wide">{{ r.where }}, chosen {{ r.how }}{% if r.country_names %}: {{ r.country_names }}{% endif %}</div></td>
+        {% for a in r.area_list %}<td class="lab" data-col="a_{{ a.key }}" data-label="{{ a.title }}"{% if not a.shown %} hidden{% endif %}><div class="v wide"><ul class="av">{% for x in a.headline %}<li{% if x.changed %} class="chg-on"{% endif %}>{{ x.label }}: {{ x.value }}</li>{% endfor %}{% for x in a.changes %}<li class="chg-on">{{ x.label }}: {{ x.value }} <span class="mv">model: {{ x.model_value }}</span></li>{% endfor %}{% if not a.headline and not a.changes %}<li class="muted">as published</li>{% endif %}</ul></div></td>{% endfor %}
+        <td class="lab" data-col="made" data-label="Made by / when"{% if not shown.made %} hidden{% endif %}><div class="v"><span class="who" data-testid="row-made" title="Made by {{ r.owner }}{% if r.created %} · created {{ r.created|date:"j M Y, H:i" }}{% endif %}{% if r.updated %} · changed {{ r.updated|date:"j M Y, H:i" }}{% endif %}">{{ r.owner }} · {{ r.updated|date:"j M" }}</span></div></td>
+        <td class="lab" data-col="figures" data-label="Figures from"{% if not shown.figures %} hidden{% endif %}><div class="v"><span class="who" title="{% if r.source == "today" %}Figures: worked out from today's models and data{% if r.baselined %} (saved figures from {{ r.baselined|date:"j M Y, H:i" }} kept){% endif %}{% elif r.baselined %}Figures: saved {{ r.baselined|date:"j M Y, H:i" }}, not worked out again since{% else %}Figures: none yet{% endif %}">{% if r.source == "today" %}today's figures{% elif r.baselined %}saved {{ r.baselined|date:"j M" }}{% else %}no figures yet{% endif %}</span>{% if r.moved %}<span class="moved">moved since saved</span>{% endif %}{% if r.models_changed %}<span class="moved" title="The models have changed since it was saved ({{ r.models_changed|join:", " }})">models changed</span>{% endif %}</div></td>
         <td class="act">
           <details class="rowmenu" data-testid="row-actions"><summary aria-label="What you can do with {{ r.name }}" title="Open, make the reference, move, remove or delete">⋯</summary>
             <div class="menu" role="menu">
@@ -315,6 +343,7 @@
 <script src="{% static 'effectiveness/ui.js' %}"></script>
 <script src="{% static 'effectiveness/api.js' %}"></script>
 <script src="{% static 'effectiveness/bycountry.js' %}"></script>
+<script src="{% static 'effectiveness/columns.js' %}"></script>
 <script src="{% static 'effectiveness/group.js' %}"></script>
 <script src="{% static 'effectiveness/agent.js' %}"></script>
 {% endblock %}

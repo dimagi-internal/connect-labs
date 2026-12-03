@@ -1,7 +1,8 @@
 /* What a scenario is and where its numbers come from, for a person reading the Workspace.
  *
- * `facts` is the line under the title: the programme(s) by name, the countries, the grain, the mortality baseline in
- * words and the model version. `panel` is "Where these numbers come from": the programme's own assumptions (value and
+ * `facts` is the card under the title: the programme(s) by name, the countries, the grain, then each area of the
+ * cost-effectiveness analysis (Baseline, Counterfactual, Effectiveness, Cost, Other) as the server describes it
+ * (`r.description`, describe.py), and the model version. `panel` is "Where these numbers come from": the programme's own assumptions (value and
  * source, with what this scenario changes), every baseline input behind each place (value, source, release, method),
  * the bracket of other published estimates, and where the counts of people come from. Every figure is the API's
  * (`market_of`) or the page's (`scenario-data`); this only says them. */
@@ -67,15 +68,31 @@
     );
   }
 
-  // [label, value] pairs: what the scenario is.
+  // One CEA area's line: the values that matter there, then what this scenario changes from the model.
+  function areaLine(a) {
+    return (a.headline || [])
+      .map(function (x) {
+        return x.label + ': ' + x.value;
+      })
+      .concat(
+        (a.changes || []).map(function (x) {
+          return x.label + ': ' + x.value + ' (model: ' + x.model_value + ')';
+        }),
+      )
+      .join('; ');
+  }
+
+  // [label, value] pairs: what the scenario is, read from the server's one description of it (`r.description`,
+  // describe.py): the programme(s), the places, then each area of the cost-effectiveness analysis in order.
   function facts(r, D) {
-    var names = countryNames(r);
-    var sel = r.selection || {};
-    var n = sel.countries != null ? sel.countries : names.length;
+    var d = r.description || {};
+    var pl = d.places || {};
+    var names = (pl.countries || []).length ? pl.countries : countryNames(r);
+    var n = pl.count != null ? pl.count : names.length;
     var out = [
       [
-        programmes(r, D).length > 1 ? 'Programmes' : 'Programme',
-        programmes(r, D).join(' + '),
+        (d.programmes || []).length > 1 ? 'Programmes' : 'Programme',
+        d.programmes_text || programmes(r, D).join(' + '),
       ],
       [
         'Countries',
@@ -83,14 +100,24 @@
       ],
       [
         'Places',
-        r.grain === 'territory'
-          ? (sel.places != null ? sel.places + ' ' : '') +
-            'territories (states and provinces)'
-          : 'whole countries',
+        (pl.places != null ? pl.places + ' ' : '') +
+          (pl.grain_text || 'whole countries'),
       ],
     ];
-    var b = baseline(r);
-    if (b) out.push(['Mortality baseline', b]);
+    (d.areas || []).forEach(function (a) {
+      var line = areaLine(a);
+      if (line) out.push([a.title, line]);
+    });
+    var plan = (d.plan || {}).changes || [];
+    if (plan.length)
+      out.push([
+        'Plan',
+        plan
+          .map(function (x) {
+            return x.label + ': ' + x.value;
+          })
+          .join('; '),
+      ]);
     out.push(['Models', version(D)]);
     return out;
   }
@@ -371,6 +398,7 @@
 
   window.EffProvenance = {
     facts: facts,
+    areaLine: areaLine,
     summaryLine: summaryLine,
     assumptions: assumptions,
     placeInputs: placeInputs,

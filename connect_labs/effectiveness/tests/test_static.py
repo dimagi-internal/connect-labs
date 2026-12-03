@@ -42,7 +42,7 @@ PAGES = {
         "workspace.js",
         "agent.js",
     ],
-    "group.html": ["ui.js", "api.js", "bycountry.js", "group.js", "agent.js"],
+    "group.html": ["ui.js", "api.js", "bycountry.js", "columns.js", "group.js", "agent.js"],
     "implementation.html": ["ui.js", "stances.js", "bycountry.js", "implementation.js"],
 }
 

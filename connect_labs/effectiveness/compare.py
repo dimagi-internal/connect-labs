@@ -9,25 +9,17 @@ declared once (``RESULTS``), so the group page, the agent tool and the snapshot 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from functools import lru_cache
 
-from connect_labs.effectiveness import market
-from connect_labs.effectiveness.scenario import CAPS, COST_BASES, DEFAULT_GRAIN, Scenario
+from connect_labs.effectiveness import describe
+from connect_labs.effectiveness.scenario import Scenario
 
 #: A change in a headline smaller than this (relative) is not a change worth saying.
 DRIFT = 0.005
 
 
-@lru_cache(maxsize=None)
-def _labels() -> dict[str, str]:
-    from connect_labs.effectiveness import explore
-
-    return {k: v["label"].removeprefix("Connect ") for k, v in explore.models().items()}
-
-
 def programme(model: str) -> str:
     """A programme's name as a person says it ("Kangaroo Care", not "kc")."""
-    return _labels().get(model, model.upper())
+    return describe.programme(model)
 
 
 def programmes(models) -> str:
@@ -118,74 +110,28 @@ def shortened(names: list[str], ids: list[int]) -> dict[int, str]:
 
 
 # ----------------------------------------------------------------------------------------------------- settings
-
-
-def _num(v: float) -> str:
-    return f"{v:,.0f}" if float(v).is_integer() else f"{v:,.2f}".rstrip("0").rstrip(".")
+# What a scenario sets is said once, by ``describe`` (area by area, in the CEA's own terms); these read it.
 
 
 def settings(sc: Scenario) -> dict[str, str]:
-    """What a scenario chooses, as short phrases keyed by what is chosen (only keys that apply), in reading order."""
-    out: dict[str, str] = {}
-    out["Places"] = "territories" if sc.grain != DEFAULT_GRAIN else "countries"
-    out["Target"] = f"{_num(sc.target)} people" if sc.target else "everyone reachable"
-    if sc.budget:
-        out["Budget"] = f"${_num(sc.budget)} a year"
-    reach = [f"{programme(m)} {_num(sc.dials_for(m)['reach'])}%" for m in sc.models]
-    out["Reach cap"] = ", ".join(reach)
-    if any(m in market.PLACE_RISK for m in sc.models):
-        out["Risk"] = "scaled to each place's mortality" if sc.place_risk else "the model's one figure everywhere"
-    out["Price"] = (
-        "from delivered programmes where there are some" if sc.cost_basis != COST_BASES[0] else "the model's"
-    )
-    out["Trust in place figures"] = f"{_num(sc.trust)}%"
-    ceilings = [f"{c.column.lower()} at most {_num(sc.caps[c.key])}" for c in CAPS if c.key in sc.caps]
-    limits = (
-        ceilings
-        + ([f"places of at least {_num(sc.min_place)} people"] if sc.min_place else [])
-        + ([f"at most {sc.max_countries} countries"] if sc.max_countries else [])
-    )
-    out["Limits"] = "; ".join(limits) if limits else "none"
-    extras = [f"{programme(m)} {k} {_num(v)}" for m, ch in sc.dials.items() for k, v in ch.items() if k != "reach"]
-    extras += [f"{programme(m)} input {k} = {_num(v)}" for m, ch in sc.overrides.items() for k, v in ch.items()]
-    if extras:
-        out["Other changes"] = "; ".join(extras)
-    from connect_labs.effectiveness import stances  # the judgement calls a scenario takes, beside its settings
-
-    used = stances.phrases(sc.stances, True, sc.models)  # place_risk has its own line, "Risk"
-    if used:
-        out["Stances"] = "; ".join(used)
-    return out
+    """Every setting of a scenario with what it is set to, the unchanged ones included, keyed "<Area> · <label>" in
+    reading order (``describe.lines``): the rows of the side-by-side table."""
+    return describe.lines(describe.describe(sc))
 
 
 def sets(sc: Scenario) -> list[str]:
-    """Only what differs from the model as published, as a sentence each: what to read before the numbers."""
-    base = Scenario(models=sc.models)
-    mine, theirs = settings(sc), settings(base)
-    keep = [k for k, v in mine.items() if theirs.get(k) != v]
-    return [f"{k}: {mine[k]}" for k in keep]
-
-
-#: What a setting a scenario leaves out (``settings`` lists only those that apply) means, for a difference.
-UNSET = {"Budget": "no budget", "Other changes": "none", "Risk": "not used"}
-
-
-def _comparable_settings(sc: Scenario) -> dict[str, str]:
-    """``settings`` with its one "Stances" line opened into each stance, the defaults included, so that two
-    scenarios are compared stance by stance and a stance both share is never a difference."""
-    from connect_labs.effectiveness import stances
-
-    out = {k: v for k, v in settings(sc).items() if k != "Stances"}
-    return {**out, **stances.items(sc.stances, sc.models)}
+    """Only what differs from the models as published, area by area, as a phrase each: what to read before the
+    numbers."""
+    return [describe.change_text(i) for i in describe.changes(describe.describe(sc))]
 
 
 def differences(a: Scenario, b: Scenario, who: str = "the reference") -> list[str]:
-    """What ``b`` changes from ``a`` (``who``), in words: "Limits: remote at most 40 (the reference has none)".
-    Only what differs is said; a setting the two share never is."""
-    x, y = _comparable_settings(a), _comparable_settings(b)
+    """What ``b`` changes from ``a`` (``who``), in words: "Plan · Most people beyond two hours' walk of care: 40% of a
+    place's people (the reference has none)". Only what differs is said; a setting the two share never is."""
+    x, y = settings(a), settings(b)
     out = []
     for k in dict.fromkeys([*x, *y]):
-        was, now = x.get(k, UNSET.get(k, "–")), y.get(k, UNSET.get(k, "–"))
+        was, now = x.get(k, "–"), y.get(k, "–")
         if was != now:
             out.append(f"{k}: {now} ({who} has {was})")
     return out
@@ -233,6 +179,7 @@ def compare(items: list[dict], reference: int | None = None) -> dict:
             if sum(1 for v in vals if abs(v - top) < 1e-9 * max(abs(top), 1)) == 1:
                 best[r.key] = top
     by_id = {i["id"]: i for i in items}
+    desc = {i["id"]: describe.describe(i["scenario"]) for i in items}
     out = []
     for i in items:
         h = i.get("headline") or {}
@@ -255,8 +202,9 @@ def compare(items: list[dict], reference: int | None = None) -> dict:
                 "grain": i["scenario"].grain,
                 "iso": list(i["scenario"].iso),
                 "comparable": comparable,
-                "settings": settings(i["scenario"]),
-                "sets": sets(i["scenario"]),
+                "settings": describe.lines(desc[i["id"]]),
+                "sets": [describe.change_text(c) for c in describe.changes(desc[i["id"]])],
+                "description": desc[i["id"]],
                 "differs": differences(parent["scenario"], i["scenario"], who) if parent else [],
                 "differs_from": {"id": parent["id"], "name": parent["name"]} if parent else None,
                 "delta": delta,

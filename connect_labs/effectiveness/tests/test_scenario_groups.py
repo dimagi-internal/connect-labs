@@ -18,31 +18,40 @@ def sc(**params):
 
 
 class TestWhatAScenarioSets:
-    def test_the_model_as_published_sets_nothing_beyond_its_target_and_grain(self):
-        assert compare.sets(sc()) == ["Places: territories", "Target: 1,000,000 people"]
+    def test_the_model_as_published_sets_nothing_beyond_its_target(self):
+        # the grain is where it runs, not a change to the model; the target is the plan's
+        assert compare.sets(sc()) == ["Target: 1,000,000 people (model: everyone reachable)"]
 
     def test_only_what_differs_from_the_model_is_said(self):
         got = compare.sets(sc(place_risk="0", max_conflict="10", cost_basis="observed", trust="80"))
-        assert "Risk: the model's one figure everywhere" in got
-        assert "Limits: conflict at most 10" in got
-        assert "Price: from delivered programmes where there are some" in got
-        assert "Trust in place figures: 80%" in got
+        assert any(x.startswith("Kangaroo Care risk by place: The model's 13% everywhere") for x in got)
+        assert any(x.startswith("Most reported conflict deaths: 10 per 100,000 people a year") for x in got)
+        assert any(x.startswith("Price per person: from delivered programmes where there are some") for x in got)
+        assert "Trust in each place's own figures: 80% (model: 100%)" in got
 
     def test_the_difference_between_two_scenarios_is_in_words(self):
-        assert compare.differences(sc(), sc(max_remote="40")) == ["Limits: remote at most 40 (the reference has none)"]
+        assert compare.differences(sc(), sc(max_remote="40")) == [
+            "Plan · Most people beyond two hours' walk of care: 40% of a place's people (the reference has none)"
+        ]
         assert compare.differences(sc(), sc()) == []
 
     def test_a_stance_both_share_is_never_a_difference_and_a_default_is_named_not_a_dash(self):
         blend = {"baseline_method": "average"}
         assert compare.differences(sc(**blend), sc(**blend, max_remote="40")) == [
-            "Limits: remote at most 40 (the reference has none)"
+            "Plan · Most people beyond two hours' walk of care: 40% of a place's people (the reference has none)"
         ]
         got = compare.differences(sc(**blend), sc())
-        assert len(got) == 1 and got[0].startswith("Baseline: UN estimate") and "the reference has" in got[0]
+        assert (
+            len(got) == 1
+            and got[0].startswith("Baseline · Mortality estimates: UN estimate")
+            and "the reference has" in got[0]
+        )
         assert "–" not in got[0] and "→" not in got[0]
 
-    def test_settings_name_the_programme_not_its_code(self):
-        assert compare.settings(sc())["Reach cap"].startswith("Kangaroo Care ")
+    def test_settings_name_the_programme_not_its_code_and_say_the_area(self):
+        got = compare.settings(sc())
+        assert got["Programmes"] == "Kangaroo Care"
+        assert got["Cost · Most you can reach"] == "50% of a place's cases"
 
 
 class TestComparing:
@@ -62,7 +71,11 @@ class TestComparing:
             two["delta"]["deaths"] == pytest.approx(20.0) and "deaths" in two["best"] and "deaths" not in one["best"]
         )
         assert "cost_per_death" in one["best"]  # lower is better: 100/1000 beats 130/1200
-        assert two["differs"] == ["Limits: remote at most 40 (the reference has none)"] and one["differs"] == []
+        assert (
+            two["differs"]
+            == ["Plan · Most people beyond two hours' walk of care: 40% of a place's people (the reference has none)"]
+            and one["differs"] == []
+        )
         assert two["differs_from"] == {"id": 1, "name": "S1"} and one["differs_from"] is None
 
     def test_a_scenario_is_read_against_the_one_it_was_made_from_when_that_is_in_the_group(self):
@@ -71,7 +84,7 @@ class TestComparing:
         c["derived_from"] = 2
         got = compare.compare([a, b, c])["scenarios"][2]
         assert got["differs_from"]["id"] == 2 and got["differs"] == [
-            "Limits: conflict at most 10; remote at most 40 (“S2” has remote at most 40)"
+            "Plan · Most reported conflict deaths: 10 per 100,000 people a year (“S2” has none)"
         ]
 
     def test_a_scenario_of_another_programme_is_shown_but_not_compared(self):
@@ -236,7 +249,9 @@ class TestComparingAGroup:
         data = scenario_groups.compare_group(ann, self.group(ann))
         names = [s["name"] for s in data["scenarios"]]
         assert names == ["one", "two"] and data["group"]["summary"] == "What we know."
-        assert data["scenarios"][1]["differs"] == ["Limits: remote at most 40 (the reference has none)"]
+        assert data["scenarios"][1]["differs"] == [
+            "Plan · Most people beyond two hours' walk of care: 40% of a place's people (the reference has none)"
+        ]
 
     def test_rebaselining_stores_what_each_gives_and_later_drift_shows_against_it(
         self, ann, fake_headline, monkeypatch
@@ -281,11 +296,30 @@ class TestPages:
             "two",
             "Why two.",
             "Deaths averted a year",
-            "Limits",
-            "Limits: remote at most 40",  # what it changes from the models as published, in its row
+            'data-testid="row-badge">Plan</span>',  # what it changes, as a badge per area, in its row
+            "Most people beyond two hours&#x27; walk of care: <b>40% of a place&#x27;s people</b>",
             'data-testid="group-compare"',
         ):
             assert want in body
+
+    def test_the_table_shows_the_default_columns_and_the_rest_on_request(self, client, seen):
+        from connect_labs.effectiveness.views.groups import COLUMN_KEYS, DEFAULT_COLUMNS
+
+        def hidden(body):
+            return set(re.findall(r'<th[^>]*data-col="([a-z_]+)"[^>]*\bhidden\b', body))
+
+        path = reverse("cea:group", args=[seen.pk])
+        body = client.get(path).content.decode()
+        assert hidden(body) == set(COLUMN_KEYS) - set(DEFAULT_COLUMNS)
+        assert 'data-testid="group-columns"' in body and "Reset columns" in body
+        every = client.get(path, {"cols": ",".join(COLUMN_KEYS)}).content.decode()
+        assert hidden(every) == set()
+        # one column per CEA area, and an unknown key in the address is ignored
+        assert all(f'data-col="a_{k}"' in every for k in ("baseline", "counterfactual", "effectiveness", "cost"))
+        some = client.get(path, {"cols": "cost,nope"}).content.decode()
+        assert hidden(some) == set(COLUMN_KEYS) - {"cost"}
+        # the links the page draws keep the columns
+        assert re.search(r'data-href="\?[^"]*cols=cost', some)
 
     def test_a_reference_can_be_chosen_and_json_is_the_same_answer(self, client, seen):
         got = client.get(
@@ -361,7 +395,8 @@ class TestPages:
         body = client.get(reverse("cea:workspace"), {"scenario": second.pk}).content.decode()
         assert 'data-testid="scenario-header"' in body
         assert "A million" in body and "scenario 2 of 2" in body and "Why two." in body
-        assert "Limits: remote at most 40" in body and "&larr; Previous" in body and "Compare all 2" in body
+        assert "Most people beyond two hours&#x27; walk of care: 40% of a place&#x27;s people" in body
+        assert "&larr; Previous" in body and "Compare all 2" in body
         # who made it and when, and the panel that says where its numbers come from
         assert 'data-testid="scenario-made"' in body and "made by" in body and "last changed" in body
         assert 'data-testid="provenance"' in body and "Where these numbers come from" in body

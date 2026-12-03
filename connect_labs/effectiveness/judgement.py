@@ -368,6 +368,9 @@ def finish(scenario, payload: dict) -> dict:
             "range_shape": ranges.shape(m["model"]),
         }
     payload["stances"] = stances.describe(st, list(scenario.models), scenario.place_risk)
+    from connect_labs.effectiveness import describe  # the scenario in the CEA's own terms, with the places it found
+
+    payload["description"] = describe.describe(scenario, payload)
     return ranges.attach(payload, stances.range_pct(st))
 
 

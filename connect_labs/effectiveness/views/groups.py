@@ -17,7 +17,7 @@ from django.utils.dateparse import parse_datetime
 from django.utils.decorators import method_decorator
 from django.views import View
 
-from connect_labs.effectiveness import compare, saved, scenario_groups
+from connect_labs.effectiveness import compare, describe, groups, saved, scenario_groups
 from connect_labs.effectiveness.views import scenario_page
 from connect_labs.effectiveness.views.scenario_page import ScenarioPageGate
 from connect_labs.labs.chrome import NOT_USED, page_chrome
@@ -185,6 +185,16 @@ def charts(data: dict) -> list[dict]:
     return out
 
 
+def badge_text(desc: dict | None) -> str:
+    """What a scenario is and what it changes, in one line, by CEA area: "Mother Baby Wellness · 12 countries · whole
+    countries · changes: Baseline, Effectiveness ×3" (``describe``)."""
+    if not desc:
+        return ""
+    badges = desc["summary"]["badges"]
+    changed = ", ".join(b["title"] + (f" ×{b['count']}" if b["count"] > 1 else "") for b in badges)
+    return desc["summary"]["text"] + " · " + (f"changes: {changed}" if changed else "the models as published")
+
+
 def landing(group: dict) -> dict:
     """A group as its landing card: what it is, who made it and when, the programmes in it, and each scenario with
     what it gave (from what is stored)."""
@@ -201,6 +211,7 @@ def landing(group: dict) -> dict:
                 "deaths": show("count", h.get("deaths")) if h else None,
                 "multiple": show("multiple", h.get("multiple")) if h else None,
                 "programmes": " + ".join(compare.programme(m) for m in s.get("models") or []),
+                "what": badge_text(s.get("description")),
             }
         )
     best = max((s["headline"]["deaths"] for s in group["scenarios"] if s.get("headline")), default=None)
@@ -217,23 +228,41 @@ def landing(group: dict) -> dict:
 #: What a row says in place of a change when its programme is not the reference's.
 OTHER_PROGRAMME = "other programme"
 
-#: How many of a scenario's changes from the models as published a row shows before "+N more".
-CHANGES_SHOWN = 3
+#: The group table's columns a person can show or hide: (key, heading, shown by default). The tick, the reference and
+#: the scenario's name are always shown. ``?cols=`` (and the browser's memory, ``group.js``) says which are shown.
+COLUMNS: tuple[tuple[str, str, bool], ...] = (
+    ("changes", "Changes from the model", True),
+    ("multiple", "Multiple", True),
+    ("deaths", "Deaths averted a year", True),
+    ("per_death", "Cost per death", True),
+    ("vs", "Change vs the reference", True),
+    ("cost", "Cost a year", False),
+    ("people", "People reached", False),
+    ("places", "Places", False),
+    ("a_baseline", "Baseline", False),
+    ("a_counterfactual", "Counterfactual", False),
+    ("a_effectiveness", "Effectiveness", False),
+    ("a_cost", "Cost", False),
+    ("made", "Made by / when", False),
+    ("figures", "Figures from", False),
+)
+COLUMN_KEYS = tuple(k for k, _, _ in COLUMNS)
+DEFAULT_COLUMNS = tuple(k for k, _, on in COLUMNS if on)
 
 
-def _changes(s: dict) -> list[str]:
-    """What a scenario changes from the models as published (``compare.sets``), in the short words the side-by-side
-    table uses. Its grain has its own column, and "Stances: " is said once, not before every stance."""
-    out = []
-    for line in s.get("sets") or []:
-        key, _, value = line.partition(": ")
-        if key == "Places":
-            continue
-        if key == "Stances":
-            out.extend(v.strip() for v in value.split(";") if v.strip())
-        else:
-            out.append(line)
-    return out
+def columns(raw: str | None) -> list[dict]:
+    """The table's columns with whether each is shown: those named in ``?cols=`` (in any order; unknown keys are
+    ignored), else the defaults. ``cols=`` naming nothing known is the defaults too."""
+    asked = [w for w in (raw or "").split(",") if w in COLUMN_KEYS]
+    shown = set(asked) if asked else set(DEFAULT_COLUMNS)
+    return [{"key": k, "label": label, "default": on, "shown": k in shown} for k, label, on in COLUMNS]
+
+
+def _area_cells(desc: dict | None) -> dict[str, dict]:
+    """Each CEA area's values for a row: its headline and what this scenario changes there."""
+    if not desc:
+        return {}
+    return {a["key"]: {"headline": a["headline"], "changes": a["changes"]} for a in desc["areas"]}
 
 
 def _change_vs_reference(s: dict, reference: int | None) -> dict:
@@ -254,19 +283,24 @@ def _change_vs_reference(s: dict, reference: int | None) -> dict:
 
 def rows(data: dict) -> list[dict]:
     """One row a scenario for the page's table of all of them (``data["everyone"]``, every scenario measured from
-    the reference): what it is (programmes, countries, grain), what it changes from the models as published, its
-    headline with its range, its change from the reference (same programme only), who made it and where its
-    figures come from. ``selected`` marks the ones ticked for comparison."""
-    from connect_labs.effectiveness.people import name_for  # the curated common names the market tables use
-
+    the reference): what it is (programmes, places), what it changes from the models as published (``describe``, by
+    CEA area), its headline with its range, its change from the reference (same programme only), who made it and where
+    its figures come from. ``selected`` marks the ones ticked for comparison."""
     picked = set(data.get("selected") or [])
     everyone = data.get("everyone", data["scenarios"])
     out = []
     for n, s in enumerate(everyone):
         h = s.get("headline") or {}
-        changes = _changes(s)
+        desc = s.get("description")
+        pl = (desc or {}).get("places") or {}
+        countries = h.get("countries") or pl.get("count")
+        territories = h.get("places") if s.get("grain") == "territory" else None
+        where = (
+            (f"{countries} countr{'y' if countries == 1 else 'ies'}" if countries else "countries not yet known")
+            + ", "
+            + (f"{territories} territories" if territories else pl.get("grain_text") or "whole countries")
+        )
         created, updated, baselined = when(s.get("created_at")), when(s.get("updated_at")), when(s.get("baselined_at"))
-        countries = [name_for(c) for c in s.get("iso") or []]
         out.append(
             {
                 "id": s["id"],
@@ -275,13 +309,15 @@ def rows(data: dict) -> list[dict]:
                 "last": n == len(everyone) - 1,
                 "open_path": s["open_path"],
                 "programmes": s.get("programmes") or "Programme unknown",
-                "countries": h.get("countries") or (len(countries) or None),
-                "country_names": ", ".join(countries) if countries else "Every country with data",
-                "places": h.get("places"),
-                "grain": "territories" if s.get("grain") == "territory" else "whole countries",
-                "changes": changes[:CHANGES_SHOWN],
-                "changes_more": max(0, len(changes) - CHANGES_SHOWN),
-                "changes_all": "; ".join(changes),
+                "where": where,
+                "country_names": ", ".join(pl.get("countries") or []) or "Every country with data",
+                "how": pl.get("how") or "",
+                "badges": (desc or {}).get("summary", {}).get("badges", []),
+                "change_items": [
+                    {**i, "area_title": groups.TITLES.get(i["area"], "Plan")}
+                    for i in (describe.changes(desc) if desc else [])
+                ],
+                "areas": _area_cells(desc),
                 "reference": s["id"] == data["reference"],
                 "selected": s["id"] in picked,
                 "deaths": show("count", h.get("deaths")),
@@ -292,6 +328,7 @@ def rows(data: dict) -> list[dict]:
                 ),
                 "multiple": show("multiple", h.get("multiple")),
                 "cost": show("usd", h.get("cost")),
+                "people": show("people", h.get("people")),
                 "per_death": show("usd", h.get("cost_per_death")),
                 "change": _change_vs_reference(s, data["reference"]),
                 "owner": s.get("owner"),
@@ -352,6 +389,14 @@ class GroupView(ScenarioPageGate, View):
         sources = {s.get("source") for s in data["everyone"]}
         selected = data["selected"]
         table_rows = rows(data)
+        cols = columns(request.GET.get("cols"))
+        shown = {c["key"]: c["shown"] for c in cols}
+        area_heads = [
+            {"key": k, "title": groups.TITLES[k], "hint": groups.HINTS[k], "shown": shown[f"a_{k}"]}
+            for k in groups.KEY_GROUPS
+        ]
+        for r in table_rows:
+            r["area_list"] = [{**h, **r["areas"].get(h["key"], {"headline": [], "changes": []})} for h in area_heads]
         for r in table_rows:
             # "Make reference" keeps what is ticked, adding this one to it when something is ticked
             sel = selected and [i for i in data["order"] if i in selected or i == r["id"]]
@@ -365,6 +410,9 @@ class GroupView(ScenarioPageGate, View):
                 "table": table(data),
                 "scenarios": data["scenarios"],
                 "rows": table_rows,
+                "columns": cols,
+                "shown": shown,
+                "area_heads": area_heads,
                 "selected": selected,
                 "compared": len(selected) if selected else len(data["everyone"]),
                 "live_query": address(request, sel=selected, ref=data["reference"], live=1),
@@ -386,6 +434,7 @@ class GroupView(ScenarioPageGate, View):
                     "order": data["order"],
                     "selected": selected,
                     "reference": data["reference"],
+                    "columns": {"defaults": list(DEFAULT_COLUMNS), "all": list(COLUMN_KEYS)},
                 },
                 "baselined": "baseline" in sources or None in sources,
                 "canopy_panel": scenario_page.agent_panel(

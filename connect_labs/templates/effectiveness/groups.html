@@ -42,7 +42,7 @@
     <tr data-testid="group-row">
       <td class="nm"><a class="gname" href="{{ g.path }}">{{ g.name }}</a>{% if g.question %}<span class="gq">{{ g.question }}</span>{% endif %}</td>
       <td data-label="Programmes">{{ g.programmes|join:", "|default:"–" }}</td>
-      <td class="n" data-label="Scenarios"><span class="count" title="{% for r in g.rows %}{{ r.number }}. {{ r.name }}{% if r.deaths %} ({{ r.deaths }} deaths averted a year · {{ r.multiple }}){% endif %}{% if not forloop.last %}&#10;{% endif %}{% endfor %}">{{ g.rows|length }}</span></td>
+      <td class="n" data-label="Scenarios"><span class="count" title="{% for r in g.rows %}{{ r.number }}. {{ r.name }}{% if r.deaths %} ({{ r.deaths }} deaths averted a year · {{ r.multiple }}){% endif %}{% if r.what %}&#10;   {{ r.what }}{% endif %}{% if not forloop.last %}&#10;{% endif %}{% endfor %}">{{ g.rows|length }}</span></td>
       <td data-label="Range">{{ g.span|default:"–" }}</td>
       <td data-label="Made by"><span class="who">{{ g.owner }}{% if g.mine %} (you){% endif %}{% if g.shared %} · shared{% endif %}<span class="sub2">created {{ g.created|date:"j M Y" }} · last changed {{ g.updated|date:"j M Y, H:i" }}</span></span></td>
       <td><a class="btn small primary" style="white-space:nowrap" href="{{ g.path }}">Open &rarr;</a></td>
