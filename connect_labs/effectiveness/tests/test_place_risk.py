@@ -7,7 +7,7 @@ import pytest
 from connect_labs.effectiveness import baseline, people, sizing
 from connect_labs.effectiveness.scenario import Scenario
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("un_default")]
 
 
 class TestNewbornMortality:

@@ -68,7 +68,7 @@ opportunity's page take the same settings as Market size and the Workspace: `bas
 area of a delivery exactly as on a market's place (`result.evaluate`: `stances.place_adjuster` moves a place's mortality
 inputs to the chosen family keeping the area's pattern, `sources.kc_risk` puts Kangaroo Care's risk on that family's
 newborn mortality and reference, `stances.effect_factor` and `model_overrides` apply the judgement calls). No settings is
-the models as published. The page has the shared Stances panel; every answer carries `stances` (what was used), and an
+the default baseline method (below). The page has the shared Stances panel; every answer carries `stances` (what was used), and an
 opportunity's page lists its multiple on each published source Labs holds for its country (`by_source`).
 
 **GBD's own state figures** (2026-12-03). `data/sources/ihme_gbd2023/subnational/` holds GBD 2023's estimates for the
@@ -80,6 +80,13 @@ CHC, newborn and infant mortality as a pair for MBW, newborn mortality for Kanga
 reference). The UN estimate's figure for the same area is the place's resolved value, so a blend averages the two state
 figures. Every other place keeps the country rule (its pattern, levelled to the chosen national figure), and each note
 says which (`area`).
+
+**The default is the most recent estimate** (owner, 2026-12-03). With no baseline setting the method is `newest`
+(`sources.DEFAULT_METHOD`, on `igme,gbd`): for each place, the most recent estimate held for it. For a country that is
+the UN estimate (IGME 2024, newer than GBD 2023), so the models' own figures stand and nothing moves; for a state or
+province GBD estimates it is GBD 2023's own figure, where the UN estimate's is IGME's small-area series of 2021
+(`IGME_AREA_YEAR`). `?baseline_method=latest` (the "UN estimate (IGME 2024)" choice) is the models as published
+everywhere (`sources.moves_nothing`); a link naming only `sources` still means `latest` on those sources.
 
 **A delivery type set by hand.** Connect's programme delivery type picks the model. One recorded wrongly (a Child
 Health Campaign under a "non-managed" legacy programme) is never valued, so a person records the right type with

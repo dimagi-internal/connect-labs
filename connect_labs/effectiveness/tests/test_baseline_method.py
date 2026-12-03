@@ -114,12 +114,14 @@ class TestDefaultReproducesThePublishedResults:
 
     def test_the_default_moves_no_sizing(self, sized):
         plain = sized({})
-        named = sized({"baseline_method": "latest", "sources": "igme", "source": "default"})
+        # the models' own UN figures, named: a country is the same under the default (newest), which moves only states
+        named = sized({"baseline_method": "latest", "sources": "igme"})
         for m in ("chc", "mbw", "kc"):
             for iso, r in rows(plain, m).items():
                 assert rows(named, m)[iso]["multiple"] == pytest.approx(r["multiple"])
                 assert r["multiple"] == pytest.approx(x_at(m, iso)) if m != "kc" else True
-        assert not any(k in named["link"] for k in ("baseline_method", "sources", "source"))
+        assert named["link"].get("baseline_method") == "latest"
+        assert not any(k in named["link"] for k in ("sources", "source"))
 
 
 class TestLatest:

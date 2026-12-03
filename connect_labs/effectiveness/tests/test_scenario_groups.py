@@ -43,7 +43,7 @@ class TestWhatAScenarioSets:
         got = compare.differences(sc(**blend), sc())
         assert (
             len(got) == 1
-            and got[0].startswith("Baseline · Mortality estimates: UN estimate")
+            and got[0].startswith("Baseline · Mortality estimates: Most recent estimate")
             and "the reference has" in got[0]
         )
         assert "–" not in got[0] and "→" not in got[0]

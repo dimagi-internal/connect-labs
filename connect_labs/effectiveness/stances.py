@@ -296,7 +296,7 @@ def place_adjuster(
     method acts on its risk by place, not its inputs (``risk_source``). ``overrides`` (the person's own inputs) are
     what the conservative method's per-place lowest result is judged at."""
     later = model == "mbw" and choice(settings, "later") == "richmond"
-    by_source = model != "kc" and not sources.is_default(baseline(settings)) and bool(sources.inputs_for(model))
+    by_source = model != "kc" and not sources.moves_nothing(baseline(settings)) and bool(sources.inputs_for(model))
     if not (later or by_source):
         return None
     rep = repeat_enrol(settings)

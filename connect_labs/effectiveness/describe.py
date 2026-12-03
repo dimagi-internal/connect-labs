@@ -350,7 +350,7 @@ def _baseline(sc: Scenario) -> tuple[list[dict], list[dict]]:
         )
     )
     head.append(
-        {"label": "Mortality", "value": sources.label(b) + ("" if moved else " (the models' own)"), "changed": moved}
+        {"label": "Mortality", "value": sources.label(b) + ("" if moved else " (the default)"), "changed": moved}
     )
     year = sources.year_of(b)
     if year:

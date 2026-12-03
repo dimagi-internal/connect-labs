@@ -232,6 +232,7 @@ class TestPlaces:
 
 
 @pytest.mark.django_db
+@pytest.mark.usefixtures("un_default")
 class TestEndToEnd:
     def test_a_campaign_in_kano_is_valued_with_kanos_figures(self, nigeria):
         _opp(1)
