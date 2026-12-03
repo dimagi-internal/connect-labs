@@ -1306,15 +1306,16 @@ def cea_scenario_save(
     name="cea_scenario_groups",
     description=(
         "Scenario groups: scenarios that are all about one question, kept together. With no `id`, lists the "
-        "caller's own groups and the shared ones, each with its `question`, its `summary` (what the scenarios "
-        "showed, what was decided, what is open: read it before continuing the work) and its scenarios in order. "
+        "caller's own groups and the shared ones, each with its `question`, its `summary` (the page's Notes: what "
+        "the scenarios showed, what was decided, what is open: read it before continuing the work) and its scenarios "
+        "in order. "
         "With an `id`, returns that group and, with `compare` (default true), its scenarios side by side: what "
         "each sets, what each gave (deaths averted with its range, cost, cost per death, the multiple, people, "
         "places, countries, steadiness, the people resting on a regional rate), the change against the reference "
-        "scenario (`reference`, default the first), the best of each result, what differs in words, and what has "
-        "moved since each scenario was last baselined (`drift`). Much smaller than `cea_market_size` for the same "
-        "scenarios. `rebaseline: true` (the group's owner) makes what each gives now the figure later runs are "
-        "compared with. `model_version` compares the group under a draft instead of live (re-baselining is live "
+        "scenario (`reference`, default the first compared), the best of each result, what differs in words, and "
+        "what has moved since each scenario was last baselined (`drift`). Much smaller than `cea_market_size` for "
+        "the same scenarios. `rebaseline: true` (the group's owner) makes what each gives now the figure later runs "
+        "are compared with. `model_version` compares the group under a draft instead of live (re-baselining is live "
         "only); cea_model_versions says what a draft moves against live."
     ),
     input_schema={
@@ -1328,6 +1329,15 @@ def cea_scenario_save(
                 "description": "A scenario id in the group to compare the others against.",
             },
             "rebaseline": {"type": "boolean", "default": False},
+            "scenario_ids": {
+                "type": "array",
+                "items": {"type": "integer"},
+                "description": (
+                    "With an `id`: compare only these of the group's scenarios (the page's 'Compare selected', "
+                    "`?sel=`), for the side by side and for `by_country`. `reference` must be one of them, else the "
+                    "first is. Changes are only measured between scenarios of the same programme(s). Omit for all."
+                ),
+            },
             "by_country": {
                 "type": "boolean",
                 "default": False,
@@ -1346,13 +1356,21 @@ def cea_scenario_save(
     },
 )
 def cea_scenario_groups(
-    user, *, id=None, compare=True, reference=None, rebaseline=False, model_version=None, by_country=False
+    user,
+    *,
+    id=None,
+    compare=True,
+    reference=None,
+    rebaseline=False,
+    model_version=None,
+    by_country=False,
+    scenario_ids=None,
 ):
     with _at_version(model_version):
-        return _scenario_groups(user, id, compare, reference, rebaseline, by_country)
+        return _scenario_groups(user, id, compare, reference, rebaseline, by_country, scenario_ids)
 
 
-def _scenario_groups(user, id, compare, reference, rebaseline, by_country=False):
+def _scenario_groups(user, id, compare, reference, rebaseline, by_country=False, scenario_ids=None):
     from django.urls import reverse
 
     from connect_labs.effectiveness import saved, scenario_groups
@@ -1363,11 +1381,16 @@ def _scenario_groups(user, id, compare, reference, rebaseline, by_country=False)
             return _for_canopy({"groups": scenario_groups.listing(user)})
         group = scenario_groups.get(user, id)
         if by_country:
-            table = with_paths(scenario_groups.by_country(user, group), f"group={id}")
-            return _for_canopy({**table, "csv_path": reverse("cea:group_by_country_csv", args=[id])})
+            table = with_paths(scenario_groups.by_country(user, group, scenario_ids), f"group={id}")
+            csv = reverse("cea:group_by_country_csv", args=[id])
+            if table["selected"]:
+                csv += "?sel=" + ",".join(map(str, table["selected"]))
+            return _for_canopy({**table, "csv_path": csv})
         if not compare:
             return _for_canopy(scenario_groups.as_dict(group, user))
-        data = scenario_groups.compare_group(user, group, reference=reference, rebaseline=rebaseline)
+        data = scenario_groups.compare_group(
+            user, group, reference=reference, rebaseline=rebaseline, selected=scenario_ids
+        )
         return _for_canopy(_jsonable(data))
     except saved.SavedError as exc:
         raise _saved_error(exc) from None
@@ -1476,8 +1499,9 @@ def cea_scenario_delete(user, *, scenario_id=None, group_id=None):
     is_write=True,
     description=(
         "Make a scenario group, or change one of the caller's (`overwrite`). `name` is the group; `question` is what "
-        "we are trying to think about; `summary` is the living account of what the scenarios showed, what was decided "
-        "and what is still open, written to be read cold by whoever continues (replace it as the work moves). "
+        "we are trying to think about; `summary` (the page's Notes) is the living account of what the scenarios "
+        "showed, what was decided and what is still open, written to be read cold by whoever continues (replace it "
+        "as the work moves). "
         "`scenario_ids` puts the caller's own scenarios in the group in that order (any it already had and you do not "
         "list are taken out). Private unless `shared`. Returns the group with its scenarios."
     ),

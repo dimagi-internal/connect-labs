@@ -276,13 +276,13 @@ class TestPages:
         body = client.get(reverse("cea:group", args=[seen.pk]), {"live": "1"}).content.decode()
         for want in (
             "How do we reach a million?",
-            "What we know so far",
+            ">Notes</h2>",
             "one",
             "two",
             "Why two.",
             "Deaths averted a year",
             "Limits",
-            "Limits: remote at most 40 (the reference has none)",
+            "Limits: remote at most 40",  # what it changes from the models as published, in its row
             'data-testid="group-compare"',
         ):
             assert want in body
@@ -295,8 +295,10 @@ class TestPages:
 
     def test_the_list_page_names_each_group_and_its_scenarios(self, client, seen):
         body = client.get(reverse("cea:groups")).content.decode()
-        assert "A million" in body and 'data-testid="group-card"' in body
-        assert "Compare the 2 scenarios" in body and body.count("Open in Workspace") == 2
+        assert (
+            "A million" in body and 'data-testid="groups-table"' in body and body.count('data-testid="group-row"') == 1
+        )
+        assert "Open &rarr;" in body and "one" in body and "two" in body  # the scenarios are named on hover
         # who made it, when, and the programmes in it
         assert "Made by" in body and "created" in body and "last changed" in body and "Kangaroo Care" in body
 
@@ -340,10 +342,14 @@ class TestPages:
 
     def test_only_the_owner_sees_the_controls_to_reorder_and_delete(self, client, ann, bob, seen):
         mine = client.get(reverse("cea:group", args=[seen.pk])).content.decode()
-        assert mine.count('data-testid="card-manage"') == 2 and 'id="g-delete"' in mine
+        assert (
+            mine.count('data-act="delete"') == 2 and mine.count('data-act="earlier"') == 2 and 'id="g-delete"' in mine
+        )
         client.force_login(bob)
         theirs = client.get(reverse("cea:group", args=[seen.pk])).content.decode()
-        assert 'data-testid="card-manage"' not in theirs and 'id="g-delete"' not in theirs
+        assert 'data-act="delete"' not in theirs and 'id="g-delete"' not in theirs
+        # everyone has the row menu to open a scenario and make it the reference
+        assert theirs.count('data-testid="row-actions"') == 2 and "Make reference" in theirs
 
     def test_a_private_group_is_a_404_page_for_someone_else(self, client, ann, bob, seen):
         scenario_groups.update(ann, seen.pk, shared=False)
@@ -415,11 +421,11 @@ class TestTheGroupPageIsQuickAndReadable:
 
         monkeypatch.setattr(scenario_groups, "headline_for", boom)
         body = client.get(reverse("cea:group", args=[seen.pk])).content.decode()
-        assert 'data-testid="group-cards"' in body and "20,000" in body and "Work out today's figures" in body
-        assert 'data-testid="group-charts"' in body and "Figures: saved" in body
-        # each card says what it is, who made it and when, and the reorder buttons read as places, not time
+        assert 'data-testid="group-table"' in body and "20,000" in body and "Work out today's figures" in body
+        assert 'data-testid="group-charts"' in body and "Figures: saved" in body and "18,000 to 22,000" in body
+        # each row says what it is, who made it and when, and the reorder buttons read as places, not time
         assert "Kangaroo Care" in body and "Made by" in body and "created" in body and "last changed" in body
-        assert "Move left" in body and "Earlier" not in body and "Save today's figures" in body
+        assert "Move up" in body and "Earlier" not in body and "Save today's figures" in body
 
     def test_the_summary_is_sections_you_open_not_a_wall_of_text(self):
         from connect_labs.effectiveness.views.groups import first_sentence, sections
@@ -428,7 +434,7 @@ class TestTheGroupPageIsQuickAndReadable:
         assert [s["title"] for s in got] == ["What it shows", "Open"]
         assert got[0]["blocks"] == [{"kind": "p", "items": ["First para."]}, {"kind": "ul", "items": ["one", "two"]}]
         assert got[1]["blocks"] == [{"kind": "ol", "items": ["Is it so?", "Or not?"]}]
-        assert [s["title"] for s in sections("Just prose.")] == ["What we know"]
+        assert [s["title"] for s in sections("Just prose.")] == [""]
         assert first_sentence("Why one. And more detail.") == "Why one."
 
     def test_the_page_offers_the_agent_where_one_may_be_offered_and_the_scopes_are_registered(self):
@@ -443,6 +449,97 @@ class TestTheGroupPageIsQuickAndReadable:
             "cea_country_inputs",
         }
         assert "scenarios:read" in canopy.SCOPE_LABELS
+
+
+class TestChoosingWhatToCompare:
+    def test_the_ticked_ids_are_read_in_the_groups_order_and_strangers_are_ignored(self):
+        assert scenario_groups.selection("24, 22", [22, 23, 24]) == [22, 24]
+        assert scenario_groups.selection([23, 99], [22, 23, 24]) == [23]
+        assert scenario_groups.selection("", [22, 23]) == [] and scenario_groups.selection(None, [22]) == []
+        with pytest.raises(saved.SavedError):
+            scenario_groups.selection("22,x", [22])
+
+    def test_the_reference_is_among_those_compared_else_the_first_of_them(self):
+        ref = scenario_groups.reference_of
+        assert ref([23, 24], 24, [22, 23, 24]) == 24
+        assert ref([23, 24], 22, [22, 23, 24]) == 23  # the asked-for one is not ticked: the first ticked
+        assert ref([23, 24], None, [22, 23, 24]) == 23
+        assert ref([], 24, [22, 23, 24]) == 24 and ref([], None, [22, 23, 24]) == 22
+
+
+@pytest.mark.django_db
+class TestComparingSelected:
+    @pytest.fixture
+    def three(self, client, ann, fake_headline):
+        g, _ = scenario_groups.save(ann, "Three", summary="Notes.", shared=True)
+        one = make(ann, "one", g.pk, shared=True)
+        two = make(ann, "two", g.pk, shared=True, params={"max_remote": "40"})
+        three = make(ann, "three", g.pk, shared=True, params={"max_remote": "40", "max_conflict": "10"})
+        client.force_login(ann)
+        return g, one, two, three
+
+    def test_only_the_ticked_are_compared_measured_from_the_reference_among_them(self, ann, three):
+        g, one, two, three_ = three
+        data = scenario_groups.compare_group(ann, g, selected=f"{three_.pk},{two.pk}", everyone=True)
+        assert [s["id"] for s in data["scenarios"]] == [two.pk, three_.pk] and data["reference"] == two.pk
+        assert data["selected"] == [two.pk, three_.pk]
+        # the full list is measured from the same reference, so the numbers in a row never depend on what is ticked
+        assert [s["id"] for s in data["everyone"]] == [one.pk, two.pk, three_.pk]
+        assert data["everyone"][0]["delta"]["deaths"] == pytest.approx((20_000 - 19_800) / 19_800 * 100)
+        assert data["everyone"][2]["delta"] == data["scenarios"][1]["delta"]
+        asked = scenario_groups.compare_group(ann, g, selected=[two.pk, three_.pk], reference=three_.pk)
+        assert asked["reference"] == three_.pk and "everyone" not in asked
+
+    def test_nothing_ticked_is_all_of_them_as_before(self, ann, three):
+        g, one, *_ = three
+        data = scenario_groups.compare_group(ann, g, everyone=True)
+        assert len(data["scenarios"]) == 3 and data["reference"] == one.pk and data["selected"] == []
+
+    def test_by_country_keeps_to_the_ticked(self, ann, three, monkeypatch):
+        from connect_labs.effectiveness import bycountry
+
+        g, one, two, three_ = three
+        seen = []
+        monkeypatch.setattr(scenario_groups, "sized_for_table", lambda r: seen.append(r.pk) or {})
+        monkeypatch.setattr(bycountry, "of_group", lambda items: {"columns": [i["id"] for i in items], "rows": []})
+        got = scenario_groups.by_country(ann, g, f"{three_.pk},{one.pk}")
+        assert got["columns"] == [one.pk, three_.pk] and seen == [one.pk, three_.pk]
+        assert got["selected"] == [one.pk, three_.pk]
+        assert scenario_groups.by_country(ann, g)["columns"] == [one.pk, two.pk, three_.pk]
+
+    def test_the_page_shows_every_row_but_compares_the_ticked(self, client, three):
+        g, one, two, three_ = three
+        url = reverse("cea:group", args=[g.pk])
+        body = client.get(url, {"sel": f"{two.pk},{three_.pk}", "ref": three_.pk, "live": "1"}).content.decode()
+        assert body.count('data-testid="row-tick"') == 3 and body.count(' checked data-testid="row-tick"') == 2
+        assert "Comparing 2 of 3 scenarios below." in body and "Compare selected (2)" in body
+        table = body[body.index('data-testid="group-compare"') :]
+        assert ">one<" not in table.split("</thead>")[0]  # the side-by-side table has only the ticked
+        assert f'data-url="/labs/cea/groups/{g.pk}/by-country/?sel={two.pk},{three_.pk}"' in body
+        # "Make reference" on an unticked row keeps the ticked and adds it; live is kept
+        assert f"?sel={one.pk},{two.pk},{three_.pk}&amp;ref={one.pk}&amp;live=1" in body.replace("%2C", ",")
+        # how comparing works is said above the table
+        assert "tick the scenarios you want side by side and press <b>Compare selected</b>" in body
+        assert "alternatives, different assumptions about the same work, not additions" in body
+        # nothing ticked: all, and the page says so; ?ref= alone still works
+        plain = client.get(url, {"ref": two.pk}).content.decode()
+        assert "Nothing ticked, so all 3 scenarios are compared below." in plain
+        assert "Compare selected (0)" in plain and 'class="reftag">Reference' in plain
+        facts = json.loads(re.search(r'<script id="group-data"[^>]*>(.*?)</script>', plain, re.S).group(1))
+        assert facts["reference"] == two.pk and facts["selected"] == [] and len(facts["order"]) == 3
+
+    def test_json_and_the_by_country_csv_take_the_same_selection(self, client, three, monkeypatch):
+        from connect_labs.effectiveness import bycountry
+
+        g, one, two, three_ = three
+        got = client.get(reverse("cea:group", args=[g.pk]), {"format": "json", "sel": f"{one.pk},{three_.pk}"}).json()
+        assert [s["id"] for s in got["scenarios"]] == [one.pk, three_.pk] and "everyone" not in got
+        monkeypatch.setattr(scenario_groups, "sized_for_table", lambda r: {})
+        monkeypatch.setattr(bycountry, "of_group", lambda items: {"columns": [i["id"] for i in items], "rows": []})
+        js = client.get(reverse("cea:group_by_country", args=[g.pk]), {"sel": f"{two.pk},{three_.pk}"}).json()
+        assert js["columns"] == [two.pk, three_.pk]
+        both = client.get(f"{reverse('cea:group_by_country', args=[g.pk])}?sel={two.pk}&sel={one.pk}").json()
+        assert both["columns"] == [one.pk, two.pk]
 
 
 def test_a_charts_labels_drop_what_every_name_starts_with():

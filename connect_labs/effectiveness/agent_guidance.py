@@ -23,6 +23,9 @@ the map colouring, the selected place, the headline figures; on a group page, ea
 - On the owner's group page: page_moveScenarioInGroup {scenario_id, position | direction},
   page_removeScenarioFromGroup, page_editGroup {name, question, summary, shared}, page_rebaselineGroup,
   page_compareAgainst, page_checkAgainstToday, page_highlightScenario.
+- On any group page: page_compareScenarios {scenario_ids, reference} shows only those side by side (what ticking them
+  and pressing "Compare selected" does); the reference is one of them, and changes are measured only between
+  scenarios of the same programme(s).
 - page_deleteScenario {scenario_id} and page_deleteGroup: the person is asked to confirm in their tab; a "no" comes
   back as ok: false. Say what you are about to delete before you call it.
 - page_openScenario {scenario_id}, page_openGroup {group_id}: move the person to another page.

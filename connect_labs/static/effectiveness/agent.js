@@ -43,7 +43,7 @@
   // A name for a scenario id, from the person's saved list (what the delete question is put in).
   function nameOf(scenarioId) {
     var card = document.querySelector(
-      '[data-scenario="' + scenarioId + '"] h3',
+      '[data-scenario="' + scenarioId + '"] .sname',
     );
     if (card) return Promise.resolve(card.textContent.trim());
     return window.EffApi.list().then(function (l) {
@@ -74,17 +74,17 @@
         page: 'group',
         group_id: Number(m[1]),
         status: text('#status', 300),
+        how_comparing_works: text('[data-testid="group-compare-help"]', 600),
+        compared: text('[data-testid="group-compare-now"]', 200),
         scenarios: [].map.call(
-          document.querySelectorAll('[data-testid="group-cards"] .sc'),
-          function (c) {
+          document.querySelectorAll('[data-testid="group-table"] tbody tr'),
+          function (row) {
             return {
-              scenario_id: Number(c.dataset.scenario),
-              name: c.querySelector('h3').textContent.trim(),
-              result: text(
-                '[data-scenario="' + c.dataset.scenario + '"] .big',
-                200,
-              ),
-              reference: c.classList.contains('ref'),
+              scenario_id: Number(row.dataset.scenario),
+              name: row.querySelector('.sname').textContent.trim(),
+              result: row.innerText.replace(/\s+/g, ' ').trim().slice(0, 400),
+              reference: row.classList.contains('is-ref'),
+              ticked: row.classList.contains('sel'),
             };
           },
         ),
@@ -441,15 +441,44 @@
     ],
     compareAgainst: [
       function (a) {
-        onGroupPage();
+        var g = onGroupPage();
+        var sid = id(a.scenario_id, 'scenario_id');
         var u = here();
-        u.searchParams.set('ref', id(a.scenario_id, 'scenario_id'));
-        return go(u.toString());
+        var sel = (u.searchParams.get('sel') || '')
+          .split(',')
+          .filter(Boolean)
+          .map(Number);
+        if (sel.length && sel.indexOf(sid) < 0) sel.push(sid);
+        return go(g.compareUrl(u.toString(), sel, sid));
       },
       {
         description:
-          'On a group page, make this scenario the reference the others are compared against (the cards, bars and table all follow).',
+          'On a group page, make this scenario the reference the others are measured from (the table, bars and side-by-side table all follow). If only some scenarios are being compared, it joins them.',
         parameters: SCENARIO_ID,
+      },
+    ],
+    compareScenarios: [
+      function (a) {
+        var g = onGroupPage();
+        var ids = (a.scenario_ids || []).map(function (v) {
+          return id(v, 'each of scenario_ids');
+        });
+        if (ids.length === 1)
+          throw new Error('Give two or more scenario_ids, or none for all.');
+        var ref = a.reference == null ? null : id(a.reference, 'reference');
+        return go(g.compareUrl(here().toString(), ids, ref));
+      },
+      {
+        description:
+          'On a group page, compare only these scenarios side by side, as ticking them and pressing "Compare selected" does: the charts, the table of all the numbers and "By country across these scenarios" show only them. `reference` (one of them; default the first) is what the others are measured from. An empty list compares all of them again.',
+        parameters: {
+          type: 'object',
+          properties: {
+            scenario_ids: { type: 'array', items: { type: 'integer' } },
+            reference: { type: 'integer' },
+          },
+          required: ['scenario_ids'],
+        },
       },
     ],
     checkAgainstToday: [
@@ -479,7 +508,7 @@
       },
       {
         description:
-          'On a group page, scroll to a scenario’s card and outline it, to point at it while explaining.',
+          'On a group page, scroll to a scenario’s row and outline it, to point at it while explaining.',
         parameters: SCENARIO_ID,
       },
     ],

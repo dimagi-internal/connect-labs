@@ -253,6 +253,7 @@ def compare(items: list[dict], reference: int | None = None) -> dict:
                 "models": list(i["scenario"].models),
                 "programmes": programmes(i["scenario"].models),
                 "grain": i["scenario"].grain,
+                "iso": list(i["scenario"].iso),
                 "comparable": comparable,
                 "settings": settings(i["scenario"]),
                 "sets": sets(i["scenario"]),

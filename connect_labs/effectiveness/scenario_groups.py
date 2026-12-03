@@ -247,12 +247,41 @@ def sized_for_table(record: SavedScenario) -> dict:
     return got if got is not None else _size(record)[1]
 
 
-def by_country(user, group: ScenarioGroup) -> dict:
+def selection(raw, order: list[int]) -> list[int]:
+    """The scenarios a person ticked to compare (``?sel=22,23,24``, or a list of ids), as ids of this group in the
+    group's order. An id not in the group is ignored; nothing ticked (or nothing that is here) is ``[]``: compare all.
+    """
+    if raw is None or raw == "":
+        return []
+    words = raw.split(",") if isinstance(raw, str) else list(raw)
+    picked = set()
+    for w in words:
+        try:
+            picked.add(int(str(w).strip()))
+        except ValueError:
+            raise SavedError(f"{str(w).strip()!r} is not a scenario id.") from None
+    return [i for i in order if i in picked]
+
+
+def reference_of(selected: list[int], reference: int | None, order: list[int]) -> int | None:
+    """The scenario the others are measured from: the one asked for when it is among those compared, else the first
+    of them (the first ticked, or the group's first when nothing is ticked)."""
+    pool = selected or order
+    if reference in pool:
+        return reference
+    return pool[0] if pool else None
+
+
+def by_country(user, group: ScenarioGroup, selected=None) -> dict:
     """The group's visible scenarios one row per country, a column group per scenario and programme, with footnotes
-    (``bycountry.of_group``). A scenario that cannot be run keeps its column, empty, with a note saying why."""
+    (``bycountry.of_group``). A scenario that cannot be run keeps its column, empty, with a note saying why.
+    ``selected`` (ids, or ``"22,23"``) keeps to the scenarios ticked for comparison; none is all of them."""
     from connect_labs.effectiveness import bycountry
 
     records = members(user, group)
+    sel = selection(selected, [r.pk for r in records])
+    if sel:
+        records = [r for r in records if r.pk in sel]
     short = compare.shortened([r.name for r in records], [r.pk for r in records])
     items = []
     for record in records:
@@ -265,24 +294,43 @@ def by_country(user, group: ScenarioGroup) -> dict:
     return {
         "group": as_dict(group, user, with_scenarios=False),
         "model_version": engine.describe(),
+        "selected": sel,
         **table,
     }
 
 
 def compare_group(
-    user, group: ScenarioGroup, *, reference: int | None = None, rebaseline: bool = False, live: bool = True
+    user,
+    group: ScenarioGroup,
+    *,
+    reference: int | None = None,
+    rebaseline: bool = False,
+    live: bool = True,
+    selected=None,
+    everyone: bool = False,
 ) -> dict:
     """The group's visible scenarios side by side. With ``rebaseline`` (owner only) each scenario's snapshot becomes
     what it gives now. ``live=False`` computes nothing: each scenario shows today's headline if it is cached, else its
-    baseline (``source`` says which), so a page can open at once and offer to check against today."""
+    baseline (``source`` says which), so a page can open at once and offer to check against today.
+
+    ``selected`` (ids, or ``"22,23"``) is the scenarios ticked for comparison: ``scenarios`` is only those, measured
+    from the reference among them (``reference_of``); none ticked is all of them. ``everyone`` adds every scenario of
+    the group measured from that same reference (``everyone``), for the page's list of all of them. A re-baseline
+    stores every scenario's figures whatever is ticked."""
     if rebaseline and engine.version() != engine.LIVE:
         raise SavedError("Re-baseline against the live models only: a draft's numbers are not a baseline.", 400)
     # Under a draft, a cached or baselined headline is live's: compute rather than show it as the draft's.
     live = live or rebaseline or engine.version() != engine.LIVE
     if rebaseline and group.owner_id != getattr(user, "pk", None):
         raise SavedError("Only the person who made a group can re-baseline it.", 403)
+    records = members(user, group)
+    order = [r.pk for r in records]
+    sel = selection(selected, order)
+    ref = reference_of(sel, reference, order)
+    if sel and not (everyone or rebaseline):
+        records = [r for r in records if r.pk in sel]  # an agent asking for two scenarios sizes only those two
     items = []
-    for record in members(user, group):
+    for record in records:
         item = {
             "id": record.pk,
             "name": record.name,
@@ -315,8 +363,13 @@ def compare_group(
             item["snapshot"], item["baselined_at"] = item["headline"], record.snapshot["at"]
         items.append(item)
     baselines = [i["baselined_at"] for i in items if i.get("baselined_at")]
-    return {
+    shown = [i for i in items if not sel or i["id"] in sel]
+    out = {
         "group": {**as_dict(group, user, with_scenarios=False), "last_baselined": max(baselines, default=None)},
         "model_version": engine.describe(),
-        **compare.compare(items, reference),
+        **compare.compare(shown, ref),
+        "selected": sel,
     }
+    if everyone:
+        out["everyone"] = out["scenarios"] if not sel else compare.compare(items, ref)["scenarios"]
+    return out

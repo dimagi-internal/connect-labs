@@ -53,6 +53,7 @@ describe('what the agent is told', () => {
         'changeScenario',
         'checkAgainstToday',
         'compareAgainst',
+        'compareScenarios',
         'createGroup',
         'deleteGroup',
         'deleteScenario',

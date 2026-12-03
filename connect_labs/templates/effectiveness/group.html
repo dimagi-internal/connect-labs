@@ -9,17 +9,6 @@
   .grp .sc, .grp .card { font-size: 14px; }
   .grp .status { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 12px 0; font-size: 13px; color: var(--muted); }
   .grp .status .btn { font-size: 13px; }
-  .grp .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; margin: 0 0 16px; }
-  .grp .sc { background: #fff; border-radius: 10px; box-shadow: 0 1px 2px rgba(0,0,0,.06); padding: 14px; border-top: 3px solid var(--rule); display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-  .grp .sc.ref { border-top-color: var(--acc); }
-  .grp .sc h3 { font-size: 14px; font-weight: 600; margin: 0; line-height: 1.3; }
-  .grp .tag { font-size: 11px; color: var(--acc); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
-  .grp .acts { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin-top: auto; padding-top: 6px; }
-  .grp .btn.ghost { color: var(--muted); }
-  .grp details.arrange { margin-top: 2px; border-top: 1px dashed var(--line, #e5e7eb); padding-top: 4px; font-size: 12px; }
-  .grp details.arrange > summary { cursor: pointer; color: var(--muted); font-size: 12px; list-style: none; }
-  .grp details.arrange > summary::before { content: '⋯ '; }
-  .grp details.arrange .acts { margin-top: 4px; padding-top: 0; }
   .grp .prov { font-size: 12px; color: var(--muted); margin: 0; }
   .grp .what { font-size: 12px; color: var(--ink); margin: 0; }
   .grp .what b { color: var(--acc); }
@@ -30,11 +19,55 @@
   .grp .summary-top .clamp.open { max-height: none; }
   .grp .summary-top .clamp.open::after { display: none; }
   .grp .summary-top h3 { font-size: 14px; margin: 8px 0 0; }
-  .grp .refpick { display: inline-flex; align-items: center; gap: 6px; }
-  .grp .refpick select { width: auto; max-width: 28em; padding: 4px 8px; }
   .grp .why { font-size: 13px; color: var(--muted); margin: 0; }
   .grp .chg { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
   .grp .chg li { font-size: 11px; background: #eef2ff; color: #3730a3; border-radius: 999px; padding: 2px 8px; }
+  /* The scenarios, one row each: tick to compare, the reference marked, and a menu of what can be done to a row. */
+  .grp .howto { font-size: 13px; margin: 4px 0 0; max-width: 62em; }
+  .grp .howto-more { font-size: 13px; margin: 4px 0 0; max-width: 62em; }
+  .grp .howto-more > summary { cursor: pointer; color: var(--acc); font-size: 13px; }
+  .grp .howto-more ul { list-style: disc; padding-left: 20px; margin: 6px 0 0; }
+  .grp .howto-more li { margin: 3px 0; }
+  .grp .cbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 10px 0 8px; font-size: 13px; }
+  .grp .cbar .now { color: var(--muted); }
+  .grp .gt-wrap { overflow-x: auto; }
+  .grp table.gtab { border-collapse: collapse; width: 100%; font-size: 13px; }
+  .grp table.gtab th, .grp table.gtab td { padding: 8px 6px; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; }
+  .grp table.gtab thead th { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; white-space: normal; line-height: 1.3; vertical-align: bottom; background: #f9fafb; }
+  .grp table.gtab td.n, .grp table.gtab th.n { text-align: right; white-space: nowrap; }
+  .grp table.gtab td.pick, .grp table.gtab th.pick { width: 1%; text-align: center; padding-left: 4px; padding-right: 4px; }
+  .grp table.gtab td.pick input { width: 16px; height: 16px; margin: 2px 0 0; cursor: pointer; accent-color: var(--acc); }
+  .grp table.gtab tr.sel > td { background: #f5f7ff; }
+  .grp table.gtab tr.sel > td.act { background: #f5f7ff; }
+  .grp table.gtab tr.is-ref > td:first-child { box-shadow: inset 3px 0 0 var(--acc); }
+  .grp table.gtab .sname { font-weight: 600; color: var(--ink); }
+  .grp table.gtab .sname:hover { color: var(--acc); }
+  .grp table.gtab .sub2 { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .grp table.gtab .reftag { display: inline-block; font-size: 10px; font-weight: 700; color: #fff; background: var(--acc); border-radius: 4px; padding: 1px 5px; margin-left: 4px; vertical-align: 1px; text-transform: uppercase; letter-spacing: .04em; }
+  .grp table.gtab .ctry { border-bottom: 1px dotted var(--muted); cursor: help; }
+  .grp table.gtab td.nm { min-width: 13em; max-width: 22em; }
+  .grp table.gtab .chg { max-width: 14em; }
+  .grp table.gtab td.act, .grp table.gtab th.act { position: sticky; right: 0; background: #fff; padding-left: 4px; padding-right: 4px; }
+  .grp table.gtab thead th.act { background: #f9fafb; }
+  .grp table.gtab .chg li { white-space: normal; }
+  .grp table.gtab .more { font-size: 11px; color: var(--muted); cursor: help; border-bottom: 1px dotted var(--muted); }
+  .grp table.gtab .rng { display: block; font-size: 11px; color: var(--muted); font-weight: 400; }
+  .grp table.gtab .vs-other { color: var(--muted); font-style: italic; font-size: 12px; }
+  .grp table.gtab .vs-ref { color: var(--acc); font-weight: 600; font-size: 12px; }
+  .grp table.gtab .vs small { display: block; color: var(--muted); font-size: 11px; }
+  .grp table.gtab .who { font-size: 12px; color: var(--muted); white-space: nowrap; cursor: help; }
+  .grp table.gtab .who .moved { display: block; }
+  .grp .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .grp .rowmenu { position: relative; }
+  .grp .rowmenu > summary { list-style: none; cursor: pointer; border: 1px solid var(--rule); border-radius: 6px; padding: 2px 9px; font-size: 13px; color: var(--ink); background: #fff; white-space: nowrap; }
+  .grp .rowmenu > summary::-webkit-details-marker { display: none; }
+  .grp .rowmenu[open] > summary { border-color: var(--acc); }
+  .grp .rowmenu .menu { position: fixed; z-index: 50; min-width: 13em; background: #fff; border: 1px solid var(--rule); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.12); padding: 4px; display: flex; flex-direction: column; }
+  .grp .rowmenu .menu a, .grp .rowmenu .menu button { display: block; text-align: left; background: none; border: 0; padding: 7px 10px; font-size: 13px; color: var(--ink); border-radius: 5px; cursor: pointer; text-decoration: none; }
+  .grp .rowmenu .menu a:hover, .grp .rowmenu .menu button:hover:not(:disabled) { background: #eef2ff; }
+  .grp .rowmenu .menu button:disabled { color: var(--muted); cursor: default; }
+  .grp .rowmenu .menu .danger { color: var(--low); }
+  .grp .rowmenu .menu hr { border: 0; border-top: 1px solid var(--rule); margin: 4px 0; }
   .grp .big { font-size: 26px; font-weight: 700; line-height: 1.1; margin: 4px 0 0; }
   .grp .big small { font-size: 12px; font-weight: 400; color: var(--muted); display: block; }
   .grp .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; font-size: 12px; color: var(--muted); }
@@ -73,11 +106,27 @@
   .cmp .delta { display: block; color: var(--muted); font-size: 11px; font-weight: 400; }
   .cmp .was { display: block; color: var(--low); font-size: 11px; font-weight: 400; }
   .cmp tr.varies td { background: #fffbeb; }
-  /* Phones: the "Compare against" menu and the bar values stay on the screen; the comparison table wraps its headings
-     and keeps each row's label in view while it scrolls sideways (market.css). */
+  /* Phones: each scenario is a block of labelled lines (its name first, the tick box and reference beside it), the
+     bar values stay on the screen, and the side-by-side table wraps its headings and keeps each row's label in view
+     while it scrolls sideways (market.css). */
   @media (max-width: 700px) {
-    .grp .refpick { flex-wrap: wrap; max-width: 100%; min-width: 0; }
-    .grp .refpick select { max-width: 100%; min-width: 0; }
+    .grp table.gtab thead { display: none; }
+    .grp table.gtab, .grp table.gtab tbody { display: block; }
+    .grp table.gtab tr { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 2px 8px; padding: 10px 2px; border-bottom: 1px solid var(--rule); }
+    .grp table.gtab td { display: block; border: 0; padding: 2px 0; }
+    .grp table.gtab tr.sel > td { background: none; }
+    .grp table.gtab tr.sel { background: #f5f7ff; }
+    .grp table.gtab tr.is-ref { box-shadow: inset 3px 0 0 var(--acc); }
+    .grp table.gtab tr.is-ref > td:first-child { box-shadow: none; }
+    .grp table.gtab td.pick { grid-row: 1; padding-top: 2px; }
+    .grp table.gtab td.nm { grid-row: 1; grid-column: 3; }
+    .grp table.gtab td.act { grid-row: 1; grid-column: 4; position: static; background: none; }
+    .grp table.gtab td.lab { grid-column: 1 / -1; display: flex; gap: 8px; text-align: left; white-space: normal; padding-left: 2px; }
+    .grp table.gtab td.lab::before { content: attr(data-label); flex: 0 0 7.5em; color: var(--muted); font-size: 12px; }
+    .grp table.gtab td.lab > .v { min-width: 0; flex: 1 1 auto; }
+    .grp table.gtab td.lab .rng { display: inline; margin-left: 4px; }
+    .grp table.gtab .chg { max-width: none; }
+    .grp table.gtab .who { white-space: normal; }
     .grp .status > span { min-width: 0; }
     .grp .charts { grid-template-columns: minmax(0, 1fr); }
     .grp .bar { grid-template-columns: minmax(96px, 38%) minmax(0, 1fr); }
@@ -105,11 +154,11 @@
   {% if group.question %}<p class="q">{{ group.question }}</p>{% endif %}
 
   <div class="card acc summary-top" data-testid="group-summary">
-    <div class="shead"><h2 style="margin:0">What we know so far</h2>{% if group_dates.updated %}<span class="prov">updated {{ group_dates.updated|date:"j M Y, H:i" }}</span>{% endif %}</div>
+    <div class="shead"><h2 style="margin:0">Notes</h2>{% if group_dates.updated %}<span class="prov">updated {{ group_dates.updated|date:"j M Y, H:i" }}</span>{% endif %}</div>
     {% if sections %}
     <div class="clamp" id="g-summary-body">
       {% for sec in sections %}
-      <h3>{{ sec.title }}</h3>
+      {% if sec.title %}<h3>{{ sec.title }}</h3>{% endif %}
       {% for b in sec.blocks %}
         {% if b.kind == "ul" %}<ul>{% for i in b.items %}<li>{{ i }}</li>{% endfor %}</ul>
         {% elif b.kind == "ol" %}<ol>{% for i in b.items %}<li>{{ i }}</li>{% endfor %}</ol>
@@ -119,12 +168,12 @@
     </div>
     <p style="margin:4px 0 0"><button type="button" class="btn small ghost" id="g-summary-more" data-testid="group-summary-more">Show all</button></p>
     {% else %}
-    <p class="muted" style="margin:0">No summary yet. Write what the scenarios showed, what was decided and what is open, so whoever picks this up can start here.</p>
+    <p class="muted" style="margin:0">No notes yet. Write what the scenarios showed, what was decided and what is open, so whoever picks this up can start here.</p>
     {% endif %}
     {% if group.mine %}
-    <details style="margin-top:6px"><summary class="muted">Edit the question and summary</summary>
+    <details style="margin-top:6px"><summary class="muted">Edit the question and notes</summary>
       <p><label>Question<br><textarea id="g-question" rows="2" style="width:100%">{{ group.question }}</textarea></label></p>
-      <p><label>Summary (a line starting <code>## </code> opens a section; <code>- </code> makes a list)<br><textarea id="g-summary" rows="12" style="width:100%">{{ group.summary }}</textarea></label></p>
+      <p><label>Notes (a line starting <code>## </code> opens a section; <code>- </code> makes a list)<br><textarea id="g-summary" rows="12" style="width:100%">{{ group.summary }}</textarea></label></p>
       <p><button type="button" class="btn" id="g-save">Save</button>
         <button type="button" class="btn danger" id="g-delete" title="Delete the group; its scenarios are kept">Delete this group</button>
         <span class="muted" id="g-state"></span></p>
@@ -132,51 +181,84 @@
     {% endif %}
   </div>
 
-  <div class="status" id="status">
-    {% if live %}<span data-testid="group-figures-when">Figures are worked out now, from today's models ({{ model_version.label|lower }}{% if model_version.commit %}, connect-cea-models @ {{ model_version.commit|slice:":7" }}{% endif %}) and data. Each scenario's saved figures are kept, so its card can say what moved.</span>
-    {% else %}<span data-testid="group-figures-when">Each card says where its figures come from: worked out from today's models and data, or{% if baselined %} the figures saved on the date it gives{% else %} today's{% endif %}.</span>
-      <a class="btn" id="check-today" href="?{% if data.reference %}ref={{ data.reference }}&{% endif %}live=1" title="Work every scenario out again from today's models and data">Work out today's figures</a><span>(about 30 seconds)</span>{% endif %}
-    <label class="refpick">Compare against
-      <select id="ref-pick" data-live="{% if live %}1{% endif %}">{% for c in cards %}<option value="{{ c.id }}"{% if c.reference %} selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></label>
-    {% for d in request.cea_model_versions|slice:"1:" %}<a class="btn" data-testid="group-draft-compare" href="{% url 'cea:versions' %}?draft={{ d|urlencode }}&group={{ group.id }}">How draft {{ d }} moves these</a>{% endfor %}
-    {% if group.mine and request.cea_model_version.live %}<button type="button" class="btn" id="g-baseline" title="Replace each scenario's saved figures with today's: later changes are measured from these">Save today's figures</button><span id="b-state"></span>{% endif %}
-  </div>
+  <div class="card" data-testid="group-scenarios">
+    <h2 style="margin:0">Scenarios</h2>
+    <p class="howto" data-testid="group-compare-help">To compare, tick the scenarios you want side by side and press <b>Compare selected</b>. One of them is the reference (marked, and chosen in the Reference column): every other scenario's figures are shown as a change from it. Changes are only measured between scenarios that run the same programme(s).</p>
+    <details class="howto-more" data-testid="group-compare-more"><summary>More</summary>
+      <ul>
+        <li>With nothing ticked, every scenario in the group is compared, and the first one is the reference unless you choose another.</li>
+        <li>A Child Health Campaign child and a Mother Baby Wellness birth are not the same unit, so a scenario of another programme shows its own figures but no change from the reference, and is never anyone's best.</li>
+        <li>Scenarios of the same programme are alternatives, different assumptions about the same work, not additions: do not add their figures up.</li>
+        <li>The charts, the table of all the numbers and settings, and "By country across these scenarios" below show only the scenarios compared.</li>
+        <li><b>Work out today's figures</b> works every scenario out again from today's models and data. <b>Save today's figures</b> stores those as each scenario's saved figures, which later changes are measured from.</li>
+      </ul>
+    </details>
 
-  <div class="cards" data-testid="group-cards">
-    {% for c in cards %}
-    <div class="sc{% if c.reference %} ref{% endif %}" data-scenario="{{ c.id }}">
-      <p class="what" data-testid="card-what"><b>{{ c.programmes|default:"Programme unknown" }}</b>{% if c.countries %} · {{ c.countries }} countr{{ c.countries|pluralize:"y,ies" }}{% endif %}{% if c.grain == "territory" %}{% if c.places %}, {{ c.places }} territories{% else %} · by territory{% endif %}{% else %} · whole countries{% endif %}</p>
-      <h3>{{ c.name }}</h3>
-      <p class="prov" data-testid="card-made">Made by {{ c.owner }} · created {{ c.created|date:"j M Y, H:i" }} · changed {{ c.updated|date:"j M Y, H:i" }}</p>
-      <p class="prov" data-testid="card-figures">{% if c.source == "today" %}Figures: worked out from today's models and data{% if c.baselined %} (saved figures from {{ c.baselined|date:"j M Y, H:i" }} kept){% endif %}{% elif c.baselined %}Figures: saved {{ c.baselined|date:"j M Y, H:i" }}, not worked out again since{% else %}Figures: none yet{% endif %}</p>
-      {% if c.why %}<p class="why">{{ c.why }}</p>{% endif %}
-      {% if c.not_compared %}<p class="nc" data-testid="card-not-compared">{{ c.not_compared }}</p>
-      {% elif c.changes %}<ul class="chg" title="What it changes from {{ c.changes_from }}">{% for x in c.changes %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
-      {% if c.error %}<p class="lo" style="margin:0">Cannot run: {{ c.error }}</p>{% endif %}
-      <div class="big">{{ c.deaths }}<small>deaths averted a year{% if c.range %} · {{ c.range }}{% endif %}</small></div>
-      <div class="stats"><span><b>{{ c.multiple }}</b>benchmark</span><span><b>{{ c.cost }}</b>a year</span><span><b>{{ c.per_death }}</b>per death</span></div>
-      {% if c.delta is not None %}<span class="delta">{{ c.delta|floatformat:1 }}% deaths vs the reference</span>{% endif %}
-      {% if c.best %}<span class="badge">Best: {{ c.best|join:", " }}</span>{% endif %}
-      {% if c.moved %}<span class="moved">Moved since its saved figures{% if c.baselined %} of {{ c.baselined|date:"j M Y, H:i" }}{% endif %}</span>{% endif %}
-      {% if c.models_changed %}<span class="moved">The models have changed since it was saved ({{ c.models_changed|join:", " }})</span>{% endif %}
-      <div class="acts">
-        <a class="btn small" href="{{ c.open_path }}" title="Open this scenario in the Workspace to see its map and change it">Open in Workspace &rarr;</a>
-        {% if c.reference %}<span class="tag">The reference</span>{% else %}<a class="btn small ghost" href="?ref={{ c.id }}{% if live %}&live=1{% endif %}" title="Show every other scenario as a change from this one">Compare against this</a>{% endif %}
-      </div>
-      {% if group.mine %}
-      <details class="arrange"><summary>Arrange</summary>
-      <div class="acts" data-testid="card-manage">
-        <button type="button" class="btn small ghost" data-act="earlier" data-id="{{ c.id }}"{% if forloop.first %} disabled{% endif %} title="Move this card one place to the left (the order only; nothing about the scenario changes)">&larr; Move left</button>
-        <button type="button" class="btn small ghost" data-act="later" data-id="{{ c.id }}"{% if forloop.last %} disabled{% endif %} title="Move this card one place to the right (the order only; nothing about the scenario changes)">Move right &rarr;</button>
-        <button type="button" class="btn small ghost" data-act="out" data-id="{{ c.id }}" data-name="{{ c.name }}" title="Keep the scenario, but take it out of this group">Remove from group</button>
-        <button type="button" class="btn small danger" data-act="delete" data-id="{{ c.id }}" data-name="{{ c.name }}" title="Delete the scenario for good (you are asked to confirm)">Delete…</button>
-      </div>
-      </details>
-      {% endif %}
+    <div class="cbar">
+      <button type="button" class="btn primary" id="g-compare" data-testid="group-compare-selected"{% if rows|length < 2 %} disabled{% endif %}>Compare selected ({{ selected|length }})</button>
+      {% if selected %}<a class="btn" id="g-compare-all" href="?{{ all_query }}" data-testid="group-compare-all">Show all {{ rows|length }}</a>{% endif %}
+      <span class="now" data-testid="group-compare-now">{% if selected %}Comparing {{ selected|length }} of {{ rows|length }} scenarios below.{% else %}Nothing ticked, so all {{ rows|length }} scenarios are compared below.{% endif %}</span>
     </div>
-    {% endfor %}
+
+    <div class="gt-wrap">
+    <table class="gtab" data-testid="group-table">
+      <thead><tr>
+        <th class="pick" title="Tick to compare">Compare</th>
+        <th class="pick" title="The reference: the scenario the others are measured from">Ref.</th>
+        <th>Scenario</th>
+        <th>Changes from the models as published</th>
+        <th class="n">Multiple</th>
+        <th class="n">Deaths averted a year</th>
+        <th class="n">Cost a year</th>
+        <th class="n">Cost per death</th>
+        <th>Change vs the reference</th>
+        <th>Made · figures from</th>
+        <th class="act"><span class="vh">Actions</span></th>
+      </tr></thead>
+      <tbody>
+      {% for r in rows %}
+      <tr data-scenario="{{ r.id }}" class="{% if r.selected %}sel{% endif %}{% if r.reference %} is-ref{% endif %}">
+        <td class="pick"><input type="checkbox" class="g-tick" value="{{ r.id }}" aria-label="Compare {{ r.name }}"{% if r.selected %} checked{% endif %} data-testid="row-tick"></td>
+        <td class="pick"><input type="radio" name="g-ref" class="g-ref" value="{{ r.id }}" aria-label="Make {{ r.name }} the reference" data-href="?{{ r.ref_query }}"{% if r.reference %} checked{% endif %} data-testid="row-ref"></td>
+        <td class="nm"><a class="sname" href="{{ r.open_path }}" title="Open this scenario in the Workspace to see its map and change it">{{ r.name }}</a>{% if r.reference %}<span class="reftag">Reference</span>{% endif %}<span class="sub2">{{ r.programmes }} · {% if r.countries %}<span class="ctry" title="{{ r.country_names }}">{{ r.countries }} countr{{ r.countries|pluralize:"y,ies" }}</span>{% else %}<span class="ctry" title="{{ r.country_names }}">countries not yet known</span>{% endif %}, {% if r.grain == "territories" and r.places %}{{ r.places }} territories{% else %}{{ r.grain }}{% endif %}</span>{% if r.error %}<span class="sub2 lo">Cannot run: {{ r.error }}</span>{% endif %}</td>
+        <td class="lab" data-label="Changes"><div class="v">{% if r.changes %}<ul class="chg" title="{{ r.changes_all }}">{% for x in r.changes %}<li>{{ x }}</li>{% endfor %}</ul>{% if r.changes_more %}<span class="more" title="{{ r.changes_all }}">+{{ r.changes_more }} more</span>{% endif %}{% else %}<span class="muted">none: the models as published</span>{% endif %}</div></td>
+        <td class="n lab" data-label="Multiple"><div class="v">{{ r.multiple }}</div></td>
+        <td class="n lab" data-label="Deaths averted a year"><div class="v">{{ r.deaths }}{% if r.range %}<span class="rng" title="The 90% range as mortality varies within its published intervals">{{ r.range }}</span>{% endif %}</div></td>
+        <td class="n lab" data-label="Cost a year"><div class="v">{{ r.cost }}</div></td>
+        <td class="n lab" data-label="Cost per death"><div class="v">{{ r.per_death }}</div></td>
+        <td class="vs lab" data-label="vs the reference"><div class="v">{% if r.change.kind == "reference" %}<span class="vs-ref">Reference</span>{% elif r.change.kind == "other" %}<span class="vs-other" title="A different programme from the reference, so not compared">other programme</span>{% else %}{{ r.change.text }}{% for m in r.change.more %}<small>{{ m }}</small>{% endfor %}{% endif %}</div></td>
+        <td class="lab" data-label="Made · figures"><div class="v"><span class="who" data-testid="row-made" title="Made by {{ r.owner }}{% if r.created %} · created {{ r.created|date:"j M Y, H:i" }}{% endif %}{% if r.updated %} · changed {{ r.updated|date:"j M Y, H:i" }}{% endif %}&#10;{% if r.source == "today" %}Figures: worked out from today's models and data{% if r.baselined %} (saved figures from {{ r.baselined|date:"j M Y, H:i" }} kept){% endif %}{% elif r.baselined %}Figures: saved {{ r.baselined|date:"j M Y, H:i" }}, not worked out again since{% else %}Figures: none yet{% endif %}">{{ r.owner }} · {{ r.updated|date:"j M" }}<br>{% if r.source == "today" %}today's figures{% elif r.baselined %}saved {{ r.baselined|date:"j M" }}{% else %}no figures yet{% endif %}{% if r.moved %}<span class="moved">moved since saved</span>{% endif %}{% if r.models_changed %}<span class="moved" title="The models have changed since it was saved ({{ r.models_changed|join:", " }})">models changed</span>{% endif %}</span></div></td>
+        <td class="act">
+          <details class="rowmenu" data-testid="row-actions"><summary aria-label="What you can do with {{ r.name }}" title="Open, make the reference, move, remove or delete">⋯</summary>
+            <div class="menu" role="menu">
+              <a role="menuitem" href="{{ r.open_path }}">Open in Workspace</a>
+              {% if not r.reference %}<a role="menuitem" href="?{{ r.ref_query }}" data-act="ref">Make reference</a>{% endif %}
+              {% if group.mine %}
+              <hr>
+              <button type="button" role="menuitem" data-act="earlier" data-id="{{ r.id }}"{% if r.first %} disabled{% endif %} title="Move it one place up (the order only; nothing about the scenario changes)">Move up</button>
+              <button type="button" role="menuitem" data-act="later" data-id="{{ r.id }}"{% if r.last %} disabled{% endif %} title="Move it one place down (the order only; nothing about the scenario changes)">Move down</button>
+              <button type="button" role="menuitem" data-act="out" data-id="{{ r.id }}" data-name="{{ r.name }}" title="Keep the scenario, but take it out of this group">Remove from group</button>
+              <button type="button" role="menuitem" class="danger" data-act="delete" data-id="{{ r.id }}" data-name="{{ r.name }}" title="Delete the scenario for good (you are asked to confirm)">Delete…</button>
+              {% endif %}
+            </div>
+          </details>
+        </td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+
+    <div class="status" id="status">
+      {% if live %}<span data-testid="group-figures-when">Figures are worked out now, from today's models ({{ model_version.label|lower }}{% if model_version.commit %}, connect-cea-models @ {{ model_version.commit|slice:":7" }}{% endif %}) and data. Each scenario's saved figures are kept, so its row can say what moved.</span>
+      {% else %}<span data-testid="group-figures-when">Each row says where its figures come from: worked out from today's models and data, or{% if baselined %} the figures saved on the date it gives{% else %} today's{% endif %}.</span>
+        <a class="btn" id="check-today" href="?{{ live_query }}" title="Work every scenario out again from today's models and data">Work out today's figures</a><span>(about 30 seconds)</span>{% endif %}
+      {% for d in request.cea_model_versions|slice:"1:" %}<a class="btn" data-testid="group-draft-compare" href="{% url 'cea:versions' %}?draft={{ d|urlencode }}&group={{ group.id }}">How draft {{ d }} moves these</a>{% endfor %}
+      {% if group.mine and request.cea_model_version.live %}<button type="button" class="btn" id="g-baseline" title="Replace each scenario's saved figures with today's: later changes are measured from these">Save today's figures</button><span id="b-state"></span>{% endif %}
+    </div>
   </div>
 
+  <h2 style="margin:18px 0 6px" data-testid="group-compared-head">{% if selected %}Comparing {{ selected|length }} selected scenarios{% else %}Comparing all {{ compared }} scenarios{% endif %}, measured from “{% for r in rows %}{% if r.reference %}{{ r.name }}{% endif %}{% endfor %}”</h2>
   <div class="card">
     <div class="charts" data-testid="group-charts">
       {% for ch in charts %}
@@ -197,7 +279,7 @@
     </div>
   </div>
 
-  <div class="card" data-testid="group-by-country" id="g-by-country-card" data-url="{% url 'cea:group_by_country' group.id %}" data-csv="{% url 'cea:group_by_country_csv' group.id %}">
+  <div class="card" data-testid="group-by-country" id="g-by-country-card" data-url="{% url 'cea:group_by_country' group.id %}{% if by_country_query %}?{{ by_country_query }}{% endif %}" data-csv="{% url 'cea:group_by_country_csv' group.id %}{% if by_country_query %}?{{ by_country_query }}{% endif %}">
     <h2 style="margin:0">By country across these scenarios</h2>
     <p class="muted" style="margin:4px 0 8px">One row per country, a column group per scenario: its multiple (green when it clears the bar), the people it reaches, what it costs a year and the deaths it averts. A number beside a figure is a footnote, listed in full under the table. Each country opens every input behind its figures.</p>
     <div id="g-by-country"><p class="muted" data-testid="group-by-country-loading">Working out each scenario's countries (up to a minute the first time)…</p></div>
@@ -220,7 +302,7 @@
         <tr><th>{{ r.label }}</th>{% for c in r.cells %}<td class="n {% if c.best %}best{% endif %}">{{ c.text }}{% if c.delta %}<span class="delta">{{ c.delta }}</span>{% endif %}{% if c.was %}<span class="was">was {{ c.was }}</span>{% endif %}</td>{% endfor %}</tr>
         {% endfor %}
         <tr class="sec"><th colspan="{{ scenarios|length|add:1 }}">Why it is here</th></tr>
-        <tr><th></th>{% for c in cards %}<td style="white-space:pre-wrap; font-size:12px">{{ c.note }}</td>{% endfor %}</tr>
+        <tr><th></th>{% for s in scenarios %}<td style="white-space:pre-wrap; font-size:12px">{{ s.note }}</td>{% endfor %}</tr>
       </tbody>
     </table>
     </div>

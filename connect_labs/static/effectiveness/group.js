@@ -1,5 +1,6 @@
-/* The owner's controls on a scenario group's page: save the question and summary, re-baseline, reorder, remove or delete a
- * scenario, and delete the group. Every one is a call to `EffApi` (shared with the scenario panel), and every one is on
+/* A scenario group's page: tick scenarios and compare them (the address keeps `sel` and `ref`), choose the reference,
+ * and the owner's controls: save the question and notes, re-baseline, reorder, remove or delete a scenario (each row's
+ * menu), and delete the group. Every one is a call to `EffApi` (shared with the scenario panel), and every one is on
  * `window.EffGroup` so the canopy agent does exactly what the buttons do. The page's facts come in as typed JSON
  * (`#group-data`); nothing is built from model text as HTML. */
 (function () {
@@ -14,7 +15,45 @@
     });
   }
 
+  // The page's address for comparing `ids` (in the group's order) measured from `ref`: the reference must be one of
+  // those compared, else the first of them. Everything else in the address (`live`, the by-country `bc`) is kept.
+  function compareUrl(href, ids, ref) {
+    var order = data.order || [];
+    var picked = order.filter(function (i) {
+      return ids.indexOf(i) >= 0;
+    });
+    var u = new URL(href);
+    if (picked.length) {
+      u.searchParams.set('sel', picked.join(','));
+      u.searchParams.set('ref', picked.indexOf(ref) >= 0 ? ref : picked[0]);
+    } else {
+      u.searchParams.delete('sel');
+      if (ref) u.searchParams.set('ref', ref);
+    }
+    return u.toString().replace(/%2C/g, ',');
+  }
+
+  function ticked() {
+    return Array.prototype.map.call(
+      document.querySelectorAll('.g-tick:checked'),
+      function (b) {
+        return Number(b.value);
+      },
+    );
+  }
+
   var ops = {
+    compareUrl: compareUrl,
+    // The scenarios ticked now, and the reference the page is measured from.
+    selected: function () {
+      return { scenario_ids: ticked(), reference: data.reference };
+    },
+    // Show only `ids` side by side, measured from `ref` (default: the current reference if it is among them).
+    compare: function (ids, ref) {
+      window.location.assign(
+        compareUrl(window.location.href, ids, ref || data.reference),
+      );
+    },
     group: function () {
       return { id: data.group_id, name: data.group_name, order: data.order };
     },
@@ -83,10 +122,103 @@
       );
     });
 
+  // Ticking a scenario counts it on the button; the button needs two.
+  var cmp = document.getElementById('g-compare');
+  function count() {
+    var n = ticked().length;
+    if (cmp) {
+      cmp.textContent = 'Compare selected (' + n + ')';
+      cmp.disabled = n < 2;
+      cmp.title =
+        n < 2
+          ? 'Tick two or more scenarios to compare them'
+          : 'Show only these ' + n + ' side by side';
+    }
+    Array.prototype.forEach.call(
+      document.querySelectorAll('.g-tick'),
+      function (b) {
+        var row = b.closest('tr');
+        if (row) row.classList.toggle('sel', b.checked);
+      },
+    );
+    return n;
+  }
+  ops.count = count;
   Array.prototype.forEach.call(
-    document.querySelectorAll('[data-testid="card-manage"] button'),
+    document.querySelectorAll('.g-tick'),
+    function (b) {
+      b.addEventListener('change', count);
+    },
+  );
+  if (cmp) {
+    count();
+    cmp.addEventListener('click', function () {
+      if (ticked().length >= 2) ops.compare(ticked());
+    });
+  }
+
+  // The Reference column: choosing a row reloads the page measured from it (kept with what is ticked).
+  Array.prototype.forEach.call(
+    document.querySelectorAll('.g-ref'),
+    function (r) {
+      r.addEventListener('change', function () {
+        var id = Number(r.value);
+        var ids = ticked();
+        if (ids.length && ids.indexOf(id) < 0) ids.push(id);
+        window.location.assign(compareUrl(window.location.href, ids, id));
+      });
+    },
+  );
+
+  // A row's menu opens beside its button, over the table (which scrolls on its own), and one is open at a time.
+  var menus = document.querySelectorAll('details.rowmenu');
+  function place(d) {
+    var m = d.querySelector('.menu');
+    var b = d.querySelector('summary').getBoundingClientRect();
+    if (!m) return;
+    var w = m.offsetWidth || 200;
+    var h = m.offsetHeight || 200;
+    var left = Math.max(8, Math.min(b.right - w, window.innerWidth - w - 8));
+    var top = b.bottom + 4;
+    if (top + h > window.innerHeight - 8) top = Math.max(8, b.top - h - 4);
+    m.style.left = left + 'px';
+    m.style.top = top + 'px';
+  }
+  function closeAll(except) {
+    Array.prototype.forEach.call(menus, function (d) {
+      if (d !== except) d.open = false;
+    });
+  }
+  Array.prototype.forEach.call(menus, function (d) {
+    d.addEventListener('toggle', function () {
+      if (d.open) {
+        closeAll(d);
+        place(d);
+      }
+    });
+  });
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest || !e.target.closest('details.rowmenu')) closeAll();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeAll();
+  });
+  window.addEventListener(
+    'scroll',
+    function () {
+      closeAll();
+    },
+    true,
+  );
+  window.addEventListener('resize', function () {
+    closeAll();
+  });
+
+  Array.prototype.forEach.call(
+    document.querySelectorAll('details.rowmenu button[data-act]'),
     function (btn) {
       btn.addEventListener('click', function () {
+        closeAll();
         var id = Number(btn.dataset.id);
         var act = btn.dataset.act;
         var run =
@@ -110,7 +242,7 @@
       });
     });
 
-  // "What we know so far" shows its first lines; "Show all" opens the rest (and hides itself when nothing is cut).
+  // "Notes" shows its first lines; "Show all" opens the rest (and hides itself when nothing is cut).
   var body = document.getElementById('g-summary-body');
   var more = document.getElementById('g-summary-more');
   if (body && more) {
@@ -152,13 +284,4 @@
   }
   ops.loadByCountry = loadByCountry;
   loadByCountry();
-
-  // "Compare against": choosing a scenario reloads the page with it as the reference.
-  var pick = document.getElementById('ref-pick');
-  if (pick)
-    pick.addEventListener('change', function () {
-      var u = new URL(window.location.href);
-      u.searchParams.set('ref', pick.value);
-      window.location.assign(u.toString());
-    });
 })();
