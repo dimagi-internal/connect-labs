@@ -68,17 +68,17 @@
     );
   }
 
-  // One CEA area's line: the values that matter there, then what this scenario changes from the model.
+  // One CEA area's line: the values that matter there that this scenario leaves alone, then what it changes.
   function areaLine(a) {
-    return (a.headline || [])
+    return (a.reads || [])
       .map(function (x) {
-        return x.label + ': ' + x.value;
+        return (
+          x.label +
+          ': ' +
+          x.value +
+          (x.model_value ? ' (model: ' + x.model_value + ')' : '')
+        );
       })
-      .concat(
-        (a.changes || []).map(function (x) {
-          return x.label + ': ' + x.value + ' (model: ' + x.model_value + ')';
-        }),
-      )
       .join('; ');
   }
 

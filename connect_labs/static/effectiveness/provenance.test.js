@@ -133,14 +133,12 @@ describe('facts', () => {
         {
           key: 'baseline',
           title: 'Baseline',
-          headline: [
+          reads: [
             {
               label: 'Mortality',
               value: 'UN estimate (IGME 2024) (the models’ own)',
             },
             { label: 'Baseline risk', value: '13.0%, the same everywhere' },
-          ],
-          changes: [
             {
               label: 'Kangaroo Care risk by place',
               value: 'The model’s 13% everywhere',
@@ -148,7 +146,7 @@ describe('facts', () => {
             },
           ],
         },
-        { key: 'other', title: 'Other assumptions', headline: [], changes: [] },
+        { key: 'other', title: 'Other assumptions', reads: [] },
       ],
       plan: {
         changes: [{ label: 'Target', value: '1,000,000 people' }],
