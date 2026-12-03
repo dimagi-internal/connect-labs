@@ -40,6 +40,7 @@ import datetime as dt
 from typing import Any
 
 from connect_labs.semantic import cohorts, gates
+from connect_labs.semantic import targets as _targets
 
 # `grade`'s answer when a measure has no row at all.
 _NODATA = "nodata"
@@ -868,7 +869,7 @@ def build(
         for f in by_flw:
             f["rows"] = []
 
-    return {
+    payload = {
         # Activity by week per drill scope -- see above.
         "weekly": weekly,
         # Registrations by day, as-of month and the one before -- see daily_counts.
@@ -926,3 +927,19 @@ def build(
         # thresholds. Absent (not empty) when the caller resolved none.
         **({"display": display} if display else {}),
     }
+    # Indicators graded as a count over a plan (semantic/targets.py), e.g. "% enrollment
+    # on target". The plan rides on the run, like `cMeasures`, so a page reads the targets
+    # this run was graded against rather than keeping its own copy.
+    plans = deployment.get("targets") or {}
+    if plans:
+        payload["targets"] = plans
+        _targets.apply(
+            payload,
+            {None: measures, **{name: s["measures"] for name, s in series_out.items()}},
+            by_scope.get("llo") or [],
+            plans,
+            as_of,
+            band_of=band_of,
+            min_denominator_default=min_den_default,
+        )
+    return payload

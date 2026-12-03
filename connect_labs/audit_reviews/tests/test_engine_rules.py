@@ -27,6 +27,27 @@ def test_a_range_measure_is_graded_by_its_ranges():
     assert engine.grade(D, pf, "m", 0.08, 5) == "insufficient"
 
 
+ENROL = {"unit": "%", "direction": "mid2", "bands": [[100, 120], [80, 150]], "min_den": 10}
+
+
+def test_a_fraction_above_one_is_still_a_fraction_when_the_thresholds_pass_100():
+    # % enrollment on target: 115% arrives as 1.15, and its bands run to 150.
+    D = _data(ENROL, 1.15)
+    pf = engine.detect_scales(D)
+    assert pf == {"m": 100}
+    assert engine.grade(D, pf, "m", 1.15, 50) == "green"
+    assert engine.grade(D, pf, "m", 0.95, 50) == "yellow"
+    assert engine.grade(D, pf, "m", 1.30, 50) == "yellow"
+    assert engine.grade(D, pf, "m", 0.79, 50) == "red"
+    assert engine.grade(D, pf, "m", 1.51, 50) == "red"
+
+
+def test_low_thresholds_keep_the_old_rule():
+    # Thresholds up to 50 points: a value above 1 is read in points, as before.
+    D = _data({"unit": "%", "direction": "lower", "bands": [10, 20], "min_den": 10}, 15.0)
+    assert engine.detect_scales(D) == {"m": 1}
+
+
 def test_thresholds_it_cannot_read_give_no_colour_not_an_error():
     odd = {"unit": "%", "direction": "higher", "bands": [{"x": 1}, "y"], "min_den": 10}
     D = _data(odd, 0.5)
