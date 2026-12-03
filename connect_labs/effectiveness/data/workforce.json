@@ -2,7 +2,7 @@
  "_doc": "Written by effectiveness.workforce_vendor from connect-cea-models; do not edit by hand.",
  "source": {
   "repo": "dimagi-internal/connect-cea-models",
-  "commit": "82fdea858cbedb598836712a0810329e555810b1",
+  "commit": "76e28d60de76ec2feb451fb37f7c03f76d244603",
   "file": "app/engine/snapshots/workforce.json",
   "sheet_id": "1nmkkMkoWS_Tl0vHjHUDT6GObMMr8wCagnCUEgIcCnhc",
   "sheet_title": "Input sheet - workforce estimates and Country data ",
@@ -271,6 +271,10 @@
   "read": "2026-10-29",
   "file": "planning/llo_counts.json",
   "counts": {
+   "AFG": {
+    "listed": 1,
+    "used": 0
+   },
    "BDI": {
     "listed": 2,
     "used": 0
@@ -278,6 +282,10 @@
    "BEN": {
     "listed": 1,
     "used": 0
+   },
+   "BGD": {
+    "listed": 1,
+    "used": 1
    },
    "CAF": {
     "listed": 5,
@@ -291,6 +299,10 @@
     "listed": 13,
     "used": 6
    },
+   "EGY": {
+    "listed": 2,
+    "used": 1
+   },
    "ETH": {
     "listed": 7,
     "used": 2
@@ -298,6 +310,14 @@
    "GHA": {
     "listed": 15,
     "used": 0
+   },
+   "HTI": {
+    "listed": 2,
+    "used": 0
+   },
+   "IND": {
+    "listed": 12,
+    "used": 3
    },
    "KEN": {
     "listed": 24,
@@ -326,6 +346,14 @@
    "NGA": {
     "listed": 121,
     "used": 21
+   },
+   "NPL": {
+    "listed": 1,
+    "used": 0
+   },
+   "PAK": {
+    "listed": 1,
+    "used": 0
    },
    "SLE": {
     "listed": 8,
