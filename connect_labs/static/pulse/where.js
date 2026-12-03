@@ -265,7 +265,10 @@
         }
         render(root, data, geo, status);
       })
-      .catch(function () {
+      .catch(function (err) {
+        // Log the real error: this catch also wraps render(), and a bare
+        // message would make a drawing bug look like a data outage.
+        if (global.console) global.console.error('[where] ', err);
         status.textContent = 'Could not load the where-we-work data.';
       });
   }
@@ -417,6 +420,9 @@
     }
 
     var map = null;
+    // Set by the map's 'load' event. Not isStyleLoaded(): on Mapbox v3 it can
+    // still be false inside the load handler, which left the map empty.
+    var mapReady = false;
     var patterns = {};
     function patternFor(svcs) {
       var name = 'where-' + svcs.join('+');
@@ -435,7 +441,7 @@
     }
 
     function drawMap(rows) {
-      if (!map || !map.isStyleLoaded()) return;
+      if (!map || !mapReady) return;
       var svcByArea = areaServices(rows);
       var features = (geo.features || [])
         .map(function (f) {
@@ -642,15 +648,31 @@
       controls[k].addEventListener('change', update);
     });
 
-    var mapEl = doc.getElementById('where-map');
-    if (global.ConnectMap && global.mapboxgl) {
-      map = global.ConnectMap.createMap(mapEl, { center: [15, 5], zoom: 2.6 });
-      map.on('load', function () {
-        if (global.ConnectMap.calmBasemap) global.ConnectMap.calmBasemap(map);
-        update();
-      });
-    }
+    // The table first: the map is the part that can fail (no token, no WebGL),
+    // and it must never take the filters and the table down with it.
     update();
+    var mapEl = doc.getElementById('where-map');
+    if (global.ConnectMap && global.mapboxgl && global.MAPBOX_TOKEN) {
+      try {
+        map = global.ConnectMap.createMap(mapEl, {
+          center: [15, 5],
+          zoom: 2.6,
+        });
+        map.on('load', function () {
+          mapReady = true;
+          if (global.ConnectMap.calmBasemap) global.ConnectMap.calmBasemap(map);
+          update();
+        });
+      } catch (err) {
+        if (global.console) global.console.error('[where] map', err);
+        map = null;
+        mapEl.textContent =
+          'The map could not start in this browser; the table below is complete.';
+      }
+    } else {
+      mapEl.textContent =
+        'The map is unavailable here (no map token); the table below is complete.';
+    }
   }
 
   if (global.document) {
