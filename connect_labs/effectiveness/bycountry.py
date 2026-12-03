@@ -102,6 +102,20 @@ def _used(payload: dict, model: str) -> list[str]:
     return stances.phrases(sc.stances, sc.place_risk, [model])
 
 
+def _baseline_moot(payload: dict, model: str) -> bool:
+    """True where the baseline method moves nothing in this programme: KC with risk by place off (its risk is the
+    model's 13% everywhere, and the baseline method only moves the newborn mortality that scales it by place)."""
+    from connect_labs.effectiveness import explore
+    from connect_labs.effectiveness.scenario import Scenario
+
+    if model != "kc":
+        return False
+    try:
+        return not Scenario.from_params(payload["link"]).place_risk
+    except explore.ExploreError:
+        return False
+
+
 def _columns_of(payload: dict, *, key_prefix: str = "", label=None, scenario: dict | None = None) -> list[dict]:
     out = []
     for m in payload["models"]:
@@ -121,6 +135,7 @@ def _columns_of(payload: dict, *, key_prefix: str = "", label=None, scenario: di
                 # a country is a row only when someone asked for it by name, not when it is merely below the threshold
                 "not_sized": payload["selection"].get("not_sized", []) if payload["link"].get("iso") else [],
                 "stances": _used(payload, m["model"]),
+                "baseline_moot": _baseline_moot(payload, m["model"]),
                 **(scenario or {}),
             }
         )
@@ -237,23 +252,51 @@ def _totals(col: dict) -> dict | None:
     }
 
 
+def _baseline_phrase(p: str) -> bool:
+    # the baseline method's phrase ("Baseline: Blend of …"); a projection of counts moves every programme
+    return p.startswith("Baseline: ") and "project" not in p
+
+
 def shared_stances(cols: list[dict]) -> list[str]:
     """The stances every column runs under (the baseline method a whole group shares, say): said once in the table's
-    caption, not as a footnote on each column. A stance only some columns use stays a column note. Nothing is shared
-    by a single column (its notes already say it once)."""
+    caption, not as a footnote on each column. A stance only some columns use stays a column note. A column the
+    baseline method moves nothing in (``baseline_moot``: KC with its flat risk) does not stop the baseline being
+    shared. Nothing is shared by a single column (its notes already say it once)."""
     ran = [c for c in cols if not c.get("error")]
     if len(ran) < 2:
         return []
-    first = ran[0]["stances"]
-    return [p for p in first if all(p in c["stances"] for c in ran[1:])]
+    seen: list[str] = []
+    for c in ran:
+        seen.extend(p for p in c["stances"] if p not in seen)
+    out = []
+    for p in seen:
+        has = [c for c in ran if p in c["stances"]]
+        rest = [c for c in ran if p not in c["stances"]]
+        if len(has) >= 2 and all(_baseline_phrase(p) and c.get("baseline_moot") for c in rest):
+            out.append(p)
+    return out
 
 
-def caption(shared: list[str], n: int) -> str:
-    """The line under the table's heading naming what every column shares ("Every column runs under: Baseline: Blend
-    of published estimates (UN IGME, IHME GBD 2023)."). Blank when nothing is shared."""
+def caption(shared: list[str], cols: list[dict]) -> str:
+    """The line under the table's heading naming what the columns share ("Every column runs under: Baseline: Blend of
+    published estimates (UN IGME, IHME GBD 2023)."), naming any column the shared baseline moves nothing in. Blank when
+    nothing is shared."""
     if not shared:
         return ""
-    return f"{'Both columns run' if n == 2 else 'Every column runs'} under: {'; '.join(shared)}."
+    ran = [c for c in cols if not c.get("error")]
+    every = [p for p in shared if all(p in c["stances"] for c in ran)]
+    partial = [p for p in shared if p not in every]
+    out = []
+    if every:
+        out.append(f"{'Both columns run' if len(ran) == 2 else 'Every column runs'} under: {'; '.join(every)}.")
+    if partial:
+        moot = [c for c in ran if any(p not in c["stances"] for p in partial)]
+        names = ", ".join(c["label"] for c in moot)
+        out.append(
+            f"Every column except {names} runs under: {'; '.join(partial)}. {names} uses no baseline figure: "
+            f"{'its' if len(moot) == 1 else 'their'} risk is the model's 13% everywhere."
+        )
+    return " ".join(out)
 
 
 def build(cols: list[dict], *, additive: bool) -> dict:
@@ -387,7 +430,7 @@ def build(cols: list[dict], *, additive: bool) -> dict:
         "notes": book.entries(),
         "table_notes": table_marks,
         "shared_stances": shared,
-        "caption": caption(shared, len([c for c in cols if not c.get("error")])),
+        "caption": caption(shared, cols),
         "additive": additive,
         "bar": bars.pop() if len(bars) == 1 else None,
         "sorts": [{"key": k, "label": v} for k, v in SORTS],
