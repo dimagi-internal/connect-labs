@@ -93,3 +93,11 @@ def refresh_computed_sources() -> dict:
             logger.warning("hqdata: could not refresh computed sources of project %s", project.pk, exc_info=True)
             skipped += 1
     return {"started": started, "skipped": skipped}
+
+
+@celery_app.task(name="connect_labs.hqdata.tasks.drop_store_copies", ignore_result=True)
+def drop_store_copies() -> dict:
+    """Every 10 minutes until it has finished, then never: delete the old copies of form contents (``drop_copies``)."""
+    from connect_labs.hqdata import drop_copies
+
+    return drop_copies.step()

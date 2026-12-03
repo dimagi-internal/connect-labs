@@ -114,10 +114,14 @@ def _int31(text: str) -> int:
     return int(hashlib.sha1(text.encode()).hexdigest()[:7], 16)
 
 
+def slot_key(opportunity_id: int, slot_id: int) -> tuple[int, int]:
+    return (74_201, _int31(f"{opportunity_id}:{slot_id}"))
+
+
 @contextmanager
 def slot_lock(opportunity_id: int, slot_id: int):
     """One writer per slot at a time: the feed and every stage built on the slot run under it."""
-    key = (74_201, _int31(f"{opportunity_id}:{slot_id}"))
+    key = slot_key(opportunity_id, slot_id)
     with connection.cursor() as cursor:
         cursor.execute("SELECT pg_advisory_lock(%s, %s)", key)
     try:
