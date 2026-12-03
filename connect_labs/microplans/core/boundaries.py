@@ -255,7 +255,7 @@ def division_coverage(country_iso2: str) -> dict:
     0.0; KE locality 0.59; NG locality 0.42). Maritime outlines are left out, as in
     every listing. Cached like the listings.
     """
-    key = _key("coverage", country_iso2)
+    key = _key("coverage-finite", country_iso2)  # new key: earlier answers cached NaN
     cached = cache.get(key)
     if cached is not None:
         return cached
@@ -269,11 +269,17 @@ def division_coverage(country_iso2: str) -> dict:
         """,
         [country_iso2],
     ).fetchall()
+    # A non-finite area is unknown, not a size. India's country outline returned NaN on
+    # release 2026-10-21.0; NaN is truthy, so it divided every share into NaN and the
+    # >= 0.8 test hid all three of India's levels from the picker.
     km2 = {subtype: float(area or 0) for subtype, area in rows}
-    country = km2.pop("country", 0.0) or None
+    km2 = {subtype: (area if math.isfinite(area) else None) for subtype, area in km2.items()}
+    country = km2.pop("country", None) or None
     result = {
         "country_km2": country,
-        "share": {subtype: (area / country if country else None) for subtype, area in km2.items()},
+        "share": {
+            subtype: (area / country if country and area is not None else None) for subtype, area in km2.items()
+        },
     }
     cache.set(key, result, CACHE_TTL_SECONDS)
     return result
