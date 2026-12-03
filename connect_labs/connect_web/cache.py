@@ -33,6 +33,9 @@ key                         TTL      dropped by
 ``att-warm``                5 min    set when a poll queues the card warm
                                      (`messaging.schedule_card_warm`), so it runs at most once
                                      per window per worker
+``player-warm[:<opp>:<k>]`` 5 min    set when a checkout (bare) or an opportunity page (that
+                                     opportunity and app) queues the player warm
+                                     (`service.schedule_player_warm`): at most once per window
 =========================== ======== ===========================================================
 
 **Per request**, values are also memoised on the `WorkerSession` object a view loaded, so one
@@ -74,6 +77,7 @@ WARM_TTL = 24 * 3600
 APPS_TTL = 14 * 24 * 3600
 ATTACHMENT_TTL = 24 * 3600
 ATTACHMENT_WARM_TTL = 5 * 60
+PLAYER_WARM_TTL = 5 * 60
 #: The most apps `record_apps` keeps (the least recently seen go first).
 MAX_APPS = 200
 #: The generation counter lives a long time; if it is ever evicted it restarts at "now".
@@ -373,6 +377,13 @@ def claim_attachment_warm(worker) -> bool:
     A cache outage answers False: the warm only fills the cache, so without one there is nothing to do.
     """
     return add(f"{PREFIX}:w:{_worker_id(worker)}:att-warm", 1, ATTACHMENT_WARM_TTL) is True
+
+
+def claim_player_warm(worker, scope: str = "") -> bool:
+    """True if this caller should queue the worker's player warm for `scope` (nobody did within
+    `PLAYER_WARM_TTL`). A cache outage answers False, as for the card warm."""
+    name = f"player-warm:{scope}" if scope else "player-warm"
+    return add(f"{PREFIX}:w:{_worker_id(worker)}:{name}", 1, PLAYER_WARM_TTL) is True
 
 
 # -- the released build id: shared, not per worker ------------------------------------------------

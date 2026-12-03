@@ -57,11 +57,13 @@ from .errors import (
     ENGINE_ERROR,
     ENGINE_NOT_CONFIGURED,
     NO_RELEASED_BUILD,
+    ConnectWebError,
     FormplayerError,
     FormSessionExpired,
     HQError,
     InvalidInput,
     NotConfigured,
+    WorkerUnavailable,
 )
 
 logger = logging.getLogger(__name__)
@@ -748,3 +750,35 @@ def ensure_fresh(fp: Formplayer, worker) -> bool:
         logger.info("connect_web formplayer: sync before start failed (%s); continuing", exc.error_code or exc)
         return False
     return True
+
+
+#: The most opportunities one player warm prepares (each is a target and, at most, a restore).
+MAX_WARM_OPPORTUNITIES = 3
+
+
+def warm_player(session, opportunity_id: str | None = None) -> int:
+    """Do ahead what the player's first navigation needs, so the worker's first tap is warm.
+
+    For `opportunity_id`, or else the worker's first `MAX_WARM_OPPORTUNITIES` opportunities with an
+    app to open (`service.player_app_kind`): the opportunity list, the app target (`target_for`)
+    and the pre-start restore (`ensure_fresh`), all into the caches the player reads. An app that
+    fails is logged and skipped; the list's own failure propagates. Returns how many apps are ready.
+    """
+    if not is_configured():
+        return 0
+    opps = [item["opp"] for item in service.list_opportunities(session)]
+    if opportunity_id:
+        opps = [o for o in opps if opportunity_id in (str(o.get("opportunity_id")), str(o.get("id")))]
+    ready = 0
+    wanted = [(opp, kind) for opp in opps if (kind := service.player_app_kind(opp))]
+    for opp, kind in wanted[:MAX_WARM_OPPORTUNITIES]:
+        try:
+            target = target_for(session, str(opp["opportunity_id"]), kind)
+            ensure_fresh(client_for(session, target), session)
+        except WorkerUnavailable:
+            raise
+        except ConnectWebError as exc:
+            logger.info("connect_web warm_player: %s %s: %s", opp.get("opportunity_id"), kind, exc.error_code or exc)
+            continue
+        ready += 1
+    return ready
