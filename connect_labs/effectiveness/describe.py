@@ -364,6 +364,8 @@ def _dial_items(sc: Scenario, area: str) -> list[dict]:
                 )  # noqa: E731
             elif d["key"] == "effect":
                 show = lambda x: f"{_num(x)}% of the model's"  # noqa: E731
+            elif d["key"] == "counted":
+                show = lambda x: f"{_num(x)}% of the people a delivery counted"  # noqa: E731
             else:
                 show = lambda x: f"{_num(x)}% of a place's cases"  # noqa: E731
             out.append(

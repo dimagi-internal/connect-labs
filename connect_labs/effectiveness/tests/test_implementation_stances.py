@@ -182,3 +182,10 @@ class TestTheSameControlsAsTheScenarioPages:
         assert data["state"]["dials"]["kc"]["counted"] == 100.0
         assert [d["key"] for d in data["dials"]] == ["extra", "effect", "counted"]
         assert data["api_url"] == reverse("cea:implementation_view")
+
+    def test_the_counted_dial_is_described_in_its_own_words(self):
+        from connect_labs.effectiveness import describe
+
+        d = describe.describe(cea.scenario_of({"models": "mbw", "mbw_counted": "50"}), page=describe.IMPLEMENTATION)
+        (item,) = (i for a in d["areas"] for i in a["changes"])
+        assert item["value"] == "50% of the people a delivery counted" and "place" not in item["value"]
