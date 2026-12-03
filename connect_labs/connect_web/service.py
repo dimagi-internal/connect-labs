@@ -567,9 +567,18 @@ def opportunity_detail(session: WorkerSession, opportunity_id: str) -> dict:
         "learn": learn,
         "can_claim": learn["complete"] and not claimed,
         "delivery": delivery,
-        "deliveries": (delivery or {}).get("deliveries") or [],
+        "deliveries": _newest_first((delivery or {}).get("deliveries") or []),
         "payments": _payments(delivery or {}),
     }
+
+
+def _newest_first(deliveries: list) -> list:
+    """The worker's visits as she looks for them: the latest first."""
+    return sorted(
+        (d for d in deliveries if isinstance(d, dict)),
+        key=lambda d: (str(d.get("visit_date") or ""), str(d.get("id") or "")),
+        reverse=True,
+    )
 
 
 def progress(session: WorkerSession, opportunity_id: str, kind: str) -> dict:

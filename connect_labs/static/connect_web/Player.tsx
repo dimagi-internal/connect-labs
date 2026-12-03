@@ -551,14 +551,11 @@ function Submitted({
       </div>
       <p className="text-lg font-semibold">Form submitted</p>
       {message && <p className="mt-2 text-sm text-slate-600">{message}</p>}
-      <p className="mt-2 text-xs text-slate-500">
-        CommCare HQ has it. Connect will pick it up shortly.
-      </p>
       <a
         href={opportunityUrl(config, true)}
         className="mt-4 inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-indigo-700 px-4 font-semibold text-white"
       >
-        Back to the opportunity{seconds > 0 ? ` (${seconds})` : ''}
+        Back to the opportunity
       </a>
     </div>
   );

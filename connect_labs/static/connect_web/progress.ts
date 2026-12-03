@@ -129,7 +129,7 @@ export function mountProgress(banner: HTMLElement) {
   if (pageBaseline && progressed(before, pageBaseline, kind)) {
     if (title) title.textContent = 'Submitted — Connect has processed it';
     if (icon) icon.className = 'fa-solid fa-circle-check text-green-700';
-    if (text) text.textContent = 'The progress below includes this form.';
+    if (text) text.remove();
     window.history.replaceState(null, '', clean());
     return;
   }
@@ -138,8 +138,7 @@ export function mountProgress(banner: HTMLElement) {
     kind,
     before,
     onCheck: (n, total) => {
-      if (text)
-        text.textContent = `CommCare HQ has the form. Checking Connect for it (${n} of ${total})…`;
+      if (text) text.textContent = `Checking (${n} of ${total})…`;
     },
   }).then((result) => {
     if (result === 'processed') {
