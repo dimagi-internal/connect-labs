@@ -52,7 +52,9 @@ How to read and report the cost-effectiveness figures (every cea_* tool and ever
   projected). Cause shares stay the models' own. An old link's source= still works (ihme = gbd;
   average now means the geometric blend of IGME and GBD 2023). Say which baseline a number uses (its label), and
   quote the place's source_bracket line ("9.9x using the UN estimate (IGME 2024). Other published estimates give 4.8x
-  to 9.3x.") whenever the result depends on the source; flag "sources disagree by more than 2x" where it says so.
+  to 9.3x.") whenever the result depends on the source. Where it says the published estimates of an input differ
+  by more than 2x, say which input and quote them (source_bracket.disagreement: the input estimates, not the
+  results, are what is 2x apart; its result line gives the multiple across them).
 - range: every headline carries a stated low-high range: cost, baseline and effect each +/-X% at once (default 20,
   agreed 11 Nov 2026), low end all adverse, high end all favourable; MBW's is downside only. Quote it with every
   headline and never call it a confidence interval.

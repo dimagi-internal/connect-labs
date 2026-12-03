@@ -8,7 +8,7 @@ import io
 import pytest
 from django.urls import reverse
 
-from connect_labs.effectiveness import bycountry, footnotes, register, saved, scenario_groups
+from connect_labs.effectiveness import bycountry, footnotes, judgement, register, saved, scenario_groups
 from connect_labs.effectiveness.footnotes import Book, Note
 
 TODAY = datetime.date(2026, 12, 2)
@@ -92,6 +92,7 @@ class TestFootnotes:
                 risk=0.13,
                 risk_basis="model",
                 source_bracket={"disagree": True, "text": "4.0x using the UN estimate. Others give 1.5x to 9x."},
+                # an answer cached before the bracket said what disagrees: the note still says it is an input
             ),
             6.0,
         )
@@ -110,17 +111,40 @@ class TestFootnotes:
         assert "80% of the UN's" in text["births_off"]
         assert "low-birthweight" in text["regional_lbw"]
         assert "13%" in text["kc_flat"]
-        assert "Others give 1.5x to 9x" in text["sources_disagree"]
+        assert text["sources_disagree"] == (
+            "KC: published estimates of an input behind this country's figure differ by more than 2x."
+        )
         assert {n.key: n.scope for n in got}["sized_nationally"] == "row"
         assert all(n.key in footnotes.KINDS for n in got)
 
-    def test_the_bracket_is_quoted_without_saying_the_warning_twice(self):
-        text = (
-            "9.8x using a blend. Other published estimates give 5.9x to 16.9x. Published estimates disagree by "
-            "more than 2x here. Check before quoting."
+    def test_the_disagree_note_names_the_input_quotes_each_estimate_and_the_result_across_them(self):
+        # Benin, CHC on the blend: the published death rates are >2x apart (69.9 vs 142.5); the results are not
+        rows = judgement.country_rows("chc", {"baseline_method": "average"})
+        ben = next(r for r in rows if r["iso3"] == "BEN")
+        got = footnotes.for_row("chc", row(source_bracket=ben["source_bracket"]), 6.0)
+        note = next(n for n in got if n.key == "sources_disagree")
+        assert note.text == (
+            "CHC: published estimates of under-five diarrhoea deaths differ by more than 2x (IHME GBD 2023 69.9, "
+            "UN IGME / CA CODE 2024 134.2, WHO GHE 2021 142.5 per 100,000); the result moves from 6.4x to 10.1x "
+            "across them."
         )
-        got = footnotes.for_row("chc", row(source_bracket={"disagree": True, "text": text}), 6.0)[0].text
-        assert got.endswith("Other published estimates give 5.9x to 16.9x.") and got.count("2x") == 1
+        d = ben["source_bracket"]["disagreement"]
+        assert d["ratio"] > 2 and d["high"] / d["low"] < 2  # what the note says is 2x apart is the inputs, not results
+
+    def test_the_bracket_says_the_same_disagreement_in_the_same_words(self):
+        rows = judgement.country_rows("chc", {"baseline_method": "average"})
+        ssd = next(r for r in rows if r["iso3"] == "SSD")["source_bracket"]
+        assert ssd["text"] == (
+            "9.8x using a blend of published estimates (UN IGME, IHME GBD 2023). Other published estimates give 5.9x "
+            "to 16.9x. Published estimates of under-five diarrhoea deaths differ by more than 2x (UN IGME / CA CODE "
+            "2024 126.3, WHO GHE 2021 206.9, IHME GBD 2023 443.2 per 100,000). Check before quoting."
+        )
+        note = footnotes.for_row("chc", row(source_bracket=ssd), 6.0)[-1].text
+        assert ssd["disagreement"]["sentence"][1:].rstrip(".") in note
+
+    def test_a_bracket_that_agrees_carries_no_disagreement(self):
+        nga = next(r for r in judgement.country_rows("mbw", {"baseline_method": "average"}) if r["iso3"] == "NGA")
+        assert nga["source_bracket"]["disagreement"] is None and "differ by" not in nga["source_bracket"]["text"]
 
     def test_a_country_with_no_model_inputs_is_not_valued_rather_than_below_the_bar(self):
         got = footnotes.for_row("chc", row(modelled=False, multiple=None, clears_bar=False), 6.0)
@@ -257,6 +281,25 @@ class TestScenarioTable:
         assert cell["multiple"] == pytest.approx(10.0) and cell["clears"]
         assert cell["cost"] == 40_000 and cell["people"] == 2000
 
+    def test_territories_that_share_their_countrys_disagreeing_estimates_get_one_note(self):
+        sentence = (
+            "Published estimates of under-five diarrhoea deaths differ by more than 2x (A 50.0, B 150.0 per 100,000)."
+        )
+
+        def bracket(lo, hi):
+            d = {"sentence": sentence, "low": lo, "high": hi, "result": f"the result moves from {lo}x to {hi}x"}
+            return {"disagree": True, "text": "x", "disagreement": d}
+
+        kano = row(key="k", name="Kano", source_bracket=bracket(8.0, 15.0))
+        lagos = row(key="l", name="Lagos", source_bracket=bracket(3.0, 6.0))
+        t = bycountry.of_scenario(payload([model("chc", [kano, lagos])]))
+        said = [n for n in t["notes"] if n["key"] == "sources_disagree"]
+        assert [n["text"] for n in said] == [
+            "CHC: published estimates of under-five diarrhoea deaths differ by more than 2x (A 50.0, B 150.0 per "
+            "100,000); across them its 2 places' results run from 3.0x to 15.0x."
+        ]
+        assert t["rows"][0]["cells"]["chc"]["notes"] == [said[0]["n"]]
+
     def test_a_countrys_own_notes_go_on_the_row_and_input_fallbacks_on_the_programme(self, monkeypatch):
         monkeypatch.undo()
         t = bycountry.of_scenario(payload([model("chc", [row("SOM", "Somalia", sized_at="country")])]))
@@ -272,6 +315,26 @@ class TestScenarioTable:
         col = t["columns"][0]
         assert col["notes"] and t["notes"][col["notes"][0] - 1]["key"] == "stances"
         assert "1.5" in t["notes"][0]["text"]
+
+    def test_a_baseline_every_programme_shares_is_said_once_in_the_caption(self):
+        link = {"models": "chc,mbw", "baseline_method": "average"}
+        t = bycountry.of_scenario(payload([model("chc", [row()]), model("mbw", [row()])], link=link))
+        assert t["shared_stances"] == ["Baseline: Blend of published estimates (UN IGME, IHME GBD 2023)"]
+        assert (
+            t["caption"] == "Both columns run under: Baseline: Blend of published estimates (UN IGME, IHME GBD 2023)."
+        )
+        assert all(not c["notes"] for c in t["columns"]) and not any(n["key"] == "stances" for n in t["notes"])
+
+    def test_only_the_stances_that_differ_between_columns_stay_column_notes(self):
+        link = {"models": "chc,mbw", "baseline_method": "average", "st.later": "1.5"}
+        t = bycountry.of_scenario(payload([model("chc", [row()]), model("mbw", [row()])], link=link))
+        assert t["caption"].endswith("(UN IGME, IHME GBD 2023).")
+        chc, mbw = t["columns"]
+        assert not chc["notes"] and len(mbw["notes"]) == 1
+        text = t["notes"][mbw["notes"][0] - 1]["text"]
+        assert "1.5" in text and "Baseline" not in text
+        rows = bycountry.csv_rows(t, "By country")
+        assert ["every column", t["caption"]] in rows
 
     def test_a_plan_says_these_are_whole_markets(self):
         t = bycountry.of_scenario(payload([model("kc", [row()], plan=True)]))

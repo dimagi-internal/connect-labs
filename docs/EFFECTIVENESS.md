@@ -209,12 +209,17 @@ decided, what is open: written to be read cold by whoever continues) and its sce
   click away; CSV at `market/by-country.csv?<scenario>`) and `of_group` (above). A country sized as territories adds them
   up, its multiple blended by spend; no number is worked out anew.
 * **`footnotes.py`** is the one vocabulary (`KINDS`): below the bar, not valued (no model inputs), sized at country level,
-  regional low-birthweight rate, published sources disagree by more than 2x (quoting the bracket), births far from the UN's,
+  regional low-birthweight rate, published input estimates differ by more than 2x (naming the input and quoting each
+  estimate, then the result across them: `judgement.disagreement`), births far from the UN's,
   partial counts, KC's single risk figure, far from its country's figure, a model input that is a fallback (median, admin
   data, a survey ten or more years old, an older survey because the newer one is not published), the baseline source or
   fertility figure missing, stances applied, not in a scenario, a scenario that cannot run, whole market not the plan. Each
   distinct note is numbered once per table and listed in full under it; a figure carries only its markers. Usage terms are
-  not notes.
+  not notes. A stance every column group shares (a group's common baseline method) is said once in the table's
+  `caption` (`bycountry.shared_stances`), not as a note on each column. The page opens compact (per column group the
+  multiple and deaths averted; people and cost stay in the CSV) when there are more than three column groups, keeps
+  the reader's choice in the address (`?bc=compact|full`), and scrolls in its own box with the header row and the
+  country column pinned.
 * **`register.py`** is a country's input register: for each programme, every model input with the model's value, the value
   the scenario ran at, source, year, basis (`register.BASES`) and whether Labs changed it (and how), then the counts and where
   they come from. Where each place input came from is read from the specs' `input_sources` when they carry it, else from
