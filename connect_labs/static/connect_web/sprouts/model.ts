@@ -531,7 +531,11 @@ const facilityKey = (name: string) =>
 /** The babies born at the report's facility (matched on its first two words: "Parkview Regional"). */
 export function babiesAt(babies: Baby[], facility: string): Baby[] {
   const key = facilityKey(facility);
-  return babies.filter((b) => key && facilityKey(b.facility) === key);
+  const waiting = (b: Baby) => SCREENS.filter((s) => waitingOn(b, s)).length;
+  // The babies waiting on the most screens first, then by name.
+  return babies
+    .filter((b) => key && facilityKey(b.facility) === key)
+    .sort((a, b) => waiting(b) - waiting(a) || a.name.localeCompare(b.name));
 }
 
 /** The result a baby's screen has now: the unsaved choice, else the case's. */
@@ -662,7 +666,8 @@ export function planSave(
     for (const s of screens) {
       const result = edits[b.id][s] as string;
       answers[`${s}_result`] = result;
-      if (FINAL_RESULTS.has(result)) {
+      if (FINAL_RESULTS.has(result) && b.screens[s].status === 'open') {
+        // A final result closes an open screen; a screen with nothing open stays as it is.
         answers[`${s}_status`] = 'complete';
         if (s !== 'pulse') answers[`${s}_note`] = '';
         if (waitingOn(b, s) && SCREENED_RESULTS.has(result))
