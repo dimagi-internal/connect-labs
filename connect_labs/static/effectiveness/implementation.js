@@ -475,7 +475,10 @@
         g,
       );
       var label = r.rank + '. ' + r.name;
-      var maxc = narrow ? Math.max(12, Math.floor((W - 96) / 6.3)) : 46;
+      // as many characters as fit left of the axis (about 6.4px each at 12px), so a long name is cut, not clipped
+      var maxc = narrow
+        ? Math.max(12, Math.floor((W - 96) / 6.3))
+        : Math.max(12, Math.floor((L - 14) / 6.4));
       var t = el(
         'text',
         narrow
