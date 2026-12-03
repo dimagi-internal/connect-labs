@@ -400,7 +400,7 @@ def measure_catalog(registry: dict[str, Any]) -> list[dict[str, Any]]:
                 "flw_applicable": meta.get("flw_applicable", False),
                 # A count graded over a deployment target (semantic/targets.py), not a
                 # ratio of two counts: the snapshot builder fills these cells itself.
-                **({"target": meta["target"]} if meta.get("target") else {}),
+                **({"target_plan": meta["target_plan"]} if meta.get("target_plan") else {}),
                 **{
                     k: v
                     for k, v in (shown.get(meta.get("indicator")) or {}).items()

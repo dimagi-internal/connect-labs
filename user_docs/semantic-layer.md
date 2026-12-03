@@ -578,13 +578,13 @@ targets:
       PIPN: { monthly: { '2026-07': 1108, '2026-08': 1107 } }
 ```
 
-An indicator names the plan in `meta.target`. Its own `sql` is the count being compared:
+An indicator names the plan in `meta.target_plan` (not `meta.target`, which is the headline target a report draws). Its own `sql` is the count being compared:
 
 ```yaml
 - name: enrol_on_target_28d
   sql: '{registered_cases_28d_numerator}'
   meta: { indicator: enrol_on_target_28d, unit: '%', direction: mid2, bands: [[100, 120], [80, 150]],
-          min_denominator: 10, window: last_28_days, target: { table: enrollment, window_days: 28 } }
+          min_denominator: 10, window: last_28_days, target_plan: { table: enrollment, window_days: 28 } }
 ```
 
 When a run is saved, each organisation's figure is its count over its target for the window, which is the `window_days` days ending on the run's date. Each organisation's total is spread evenly over every day from its first to its last month with a target above 0. The programme figure adds up only the organisations that have a target. The % is rounded to a whole number before it is coloured. Below `min_denominator` (a target under 10) there's no figure. Opportunities and workers have no cells, because targets are set per organisation. The saved run also keeps the targets it was graded against (`targets` in the snapshot), so a report can show them.

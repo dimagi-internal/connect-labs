@@ -15,14 +15,14 @@ case property. The plan is deployment data, kept beside ``llo_map`` and ``settin
             EHA: {monthly: {'2026-07': 192, '2026-08': 192, ...}}
             PIPN: {monthly: {'2026-07': 1108, ...}}
 
-An indicator names the target it is graded against in ``meta.target``, and its own ``sql`` is
+An indicator names the target it is graded against in ``meta.target_plan``, and its own ``sql`` is
 the COUNT (so it compiles and evaluates like any other measure)::
 
     - name: enrol_on_target_28d
       sql: '{registered_cases_28d_numerator}'
       meta: {indicator: enrol_on_target_28d, unit: '%', direction: mid2,
              bands: [[100, 120], [80, 150]], min_denominator: 10,
-             window: last_28_days, target: {table: enrollment, window_days: 28}}
+             window: last_28_days, target_plan: {table: enrollment, window_days: 28}}
 
 The snapshot builder then replaces that measure's cells (``apply``):
 
@@ -94,10 +94,10 @@ def problems(doc: Any, measures: list[dict] | None = None) -> list[str]:
                     errors.append(f"{label}.llos.{llo}.monthly.{month}: must be a number, 0 or more")
     for m in measures or []:
         meta = m.get("meta") if isinstance(m, dict) else None
-        spec = (meta or {}).get("target")
+        spec = (meta or {}).get("target_plan")
         if spec is None:
             continue
-        label = f"{m.get('name')}: meta.target"
+        label = f"{m.get('name')}: meta.target_plan"
         if not isinstance(spec, dict) or not isinstance(spec.get("table"), str):
             errors.append(f"{label} must be {{table: <deployment.targets name>, window_days: <days>}}")
             continue
@@ -183,7 +183,7 @@ def apply(
         if not block:
             continue
         for m in measures:
-            spec = m.get("target")
+            spec = m.get("target_plan")
             if not isinstance(spec, dict) or not m.get("indicator"):
                 continue
             ind = m["indicator"]

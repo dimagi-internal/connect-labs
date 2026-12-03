@@ -37,7 +37,7 @@ MEASURE = {
     "direction": "mid2",
     "bands": [[100, 120], [80, 150]],
     "min_denominator": 10,
-    "target": {"table": "enrollment", "window_days": 28},
+    "target_plan": {"table": "enrollment", "window_days": 28},
 }
 DEPLOY = {"llo_map": {1: "EHA", 2: "SMALL", 3: "NOPLAN"}, "settings": {}, "app_asks": {}, "asks_as": {}}
 SPEC = {"builder": "semantic_snapshot", "scopes": ["programme", "llo", "opportunity", "flw"], "case_index": {}}
@@ -153,7 +153,7 @@ class TestBuild:
 
 class TestValidation:
     def test_good_targets_and_a_measure_that_names_them(self):
-        m = {"name": "x", "meta": {"target": {"table": "enrollment", "window_days": 28}}}
+        m = {"name": "x", "meta": {"target_plan": {"table": "enrollment", "window_days": 28}}}
         assert targets.problems(PLANS, [m]) == []
 
     def test_bad_shapes_are_refused(self):
@@ -165,9 +165,9 @@ class TestValidation:
         assert targets.problems({"enrollment": {}}) and targets.problems(["x"])
 
     def test_a_measure_naming_an_undeclared_target_is_refused(self):
-        m = {"name": "x", "meta": {"target": {"table": "visits", "window_days": 28}}}
+        m = {"name": "x", "meta": {"target_plan": {"table": "visits", "window_days": 28}}}
         assert any("'visits'" in e for e in targets.problems(PLANS, [m]))
-        m2 = {"name": "x", "meta": {"target": {"table": "enrollment", "window_days": 0}}}
+        m2 = {"name": "x", "meta": {"target_plan": {"table": "enrollment", "window_days": 0}}}
         assert any("window_days" in e for e in targets.problems(PLANS, [m2]))
 
     def test_deployment_facts_keep_the_targets(self):
