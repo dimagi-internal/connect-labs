@@ -1073,3 +1073,27 @@ class TestLevelCoverage:
         resolver = BoundaryResolver(sources=[OvertureBoundarySource()])
         assert resolver.levels_for("SOM") == [1, 2, 3]
         assert all(row["coverage"] is None for row in resolver.level_coverage("SOM").values())
+
+
+def test_a_non_finite_country_area_is_unknown_so_the_levels_stay_offered(monkeypatch):
+    # India's Overture outline returned NaN (release 2026-10-21.0); NaN is truthy, so every
+    # share became NaN and `NaN >= 0.8` hid all three levels. Unknown must keep them.
+    import math
+
+    from django.core.cache import cache
+
+    from connect_labs.microplans.core import boundaries as b
+
+    class _Con:
+        def execute(self, *_a, **_k):
+            return self
+
+        def fetchall(self):
+            return [("country", math.nan), ("region", 3.2e6), ("county", math.nan)]
+
+    cache.clear()
+    monkeypatch.setattr(b.overture, "connect", lambda: _Con())
+    monkeypatch.setattr(b, "_division_area", lambda: "s3://x/*.parquet")
+    result = b.division_coverage("IN")
+    assert result["country_km2"] is None
+    assert result["share"] == {"region": None, "county": None}

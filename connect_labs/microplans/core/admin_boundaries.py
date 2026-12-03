@@ -653,7 +653,7 @@ class LabsAdminBoundarySource(BoundarySource):
         a2 = iso.to_alpha2(a3)
         if not a2:
             return None
-        key = f"labs-boundaries:coverage:v1:{self.name}:{self.db_source or 'all'}:{a3}:{int(level)}"
+        key = f"labs-boundaries:coverage:v2:{self.name}:{self.db_source or 'all'}:{a3}:{int(level)}"
         cached = cache.get(key)
         if cached is not None:
             return cached
