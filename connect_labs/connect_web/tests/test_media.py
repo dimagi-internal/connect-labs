@@ -161,3 +161,19 @@ def test_parse_media_suite_keeps_only_this_hq_and_refuses_a_dtd():
 )
 def test_byte_range(header, size, expected):
     assert media.byte_range(header, size) == expected
+
+
+def test_a_small_file_is_kept_so_the_next_worker_waits_on_no_hq_call(acting, servers):
+    first = get(acting, NET)
+    served = servers.media_files_served
+    again = get(acting, NET)
+    assert again.status_code == 200 and again.content == first.content
+    assert servers.media_files_served == served
+
+
+def test_a_file_past_the_cache_limit_is_fetched_each_time(acting, servers, monkeypatch):
+    monkeypatch.setattr(media, "CACHE_MAX_BYTES", 1)
+    get(acting, NET)
+    served = servers.media_files_served
+    assert get(acting, NET).status_code == 200
+    assert servers.media_files_served == served + 1

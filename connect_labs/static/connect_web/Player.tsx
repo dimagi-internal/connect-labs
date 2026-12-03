@@ -773,16 +773,16 @@ function FormScreen({
     setSubmitError('');
     dispatch({ type: 'submitting', value: true });
     try {
-      try {
-        storeBaseline(config.opportunityId, await client.progress());
-      } catch {
-        /* the opportunity page falls back to its own numbers */
-      }
+      // Connect hears about a submitted form only after HQ has it, so the progress read started
+      // with the submit is still the "before" the opportunity page compares against.
+      const baseline = client.progress().catch(() => null);
       const resp = await client.submit(
         state.sessionId,
         collectAnswers(latest.current.tree),
         location || null,
       );
+      const before = await baseline;
+      if (before) storeBaseline(config.opportunityId, before);
       if (resp.status === 'success') {
         dirty.current = false;
         onSubmitted(resp.submitResponseMessage || '');

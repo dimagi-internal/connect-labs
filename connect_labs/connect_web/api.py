@@ -418,7 +418,7 @@ class MediaView(_JSONView):
                 response[name] = value
             return response
         try:
-            content = media.fetch(target.hq_base, found)
+            content = media.fetch_cached(target.hq_base, found)
         except media.MediaTooLarge:
             return error_response("TOO_LARGE", "This media file is too large to show here.", 413)
         status, body = 200, content
