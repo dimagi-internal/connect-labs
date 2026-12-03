@@ -49,6 +49,9 @@ ROW_FIELDS = (
     "risk_basis",
 )
 
+#: The shape ``compact`` caches; bump it when a field a footnote reads is added, so a cached copy is not read short.
+SHAPE = 2
+
 SORTS = (("multiple", "Best multiple"), ("deaths", "Most deaths averted"))
 
 
@@ -74,7 +77,7 @@ def compact(payload: dict) -> dict:
                             for n in r.get("stance_notes") or []
                         ],
                         "source_bracket": (
-                            {k: r["source_bracket"].get(k) for k in ("text", "disagree")}
+                            {k: r["source_bracket"].get(k) for k in ("text", "disagree", "disagreement")}
                             if r.get("source_bracket")
                             else None
                         ),
@@ -234,6 +237,25 @@ def _totals(col: dict) -> dict | None:
     }
 
 
+def shared_stances(cols: list[dict]) -> list[str]:
+    """The stances every column runs under (the baseline method a whole group shares, say): said once in the table's
+    caption, not as a footnote on each column. A stance only some columns use stays a column note. Nothing is shared
+    by a single column (its notes already say it once)."""
+    ran = [c for c in cols if not c.get("error")]
+    if len(ran) < 2:
+        return []
+    first = ran[0]["stances"]
+    return [p for p in first if all(p in c["stances"] for c in ran[1:])]
+
+
+def caption(shared: list[str], n: int) -> str:
+    """The line under the table's heading naming what every column shares ("Every column runs under: Baseline: Blend
+    of published estimates (UN IGME, IHME GBD 2023)."). Blank when nothing is shared."""
+    if not shared:
+        return ""
+    return f"{'Both columns run' if n == 2 else 'Every column runs'} under: {'; '.join(shared)}."
+
+
 def build(cols: list[dict], *, additive: bool) -> dict:
     """The table: ``cols`` (each with its sizing ``rows``, ``bar``, ``not_sized`` and ``stances``) laid out one row per
     country. See the module's docstring."""
@@ -271,6 +293,15 @@ def build(cols: list[dict], *, additive: bool) -> dict:
             got: list[Note] = []
             for r in mine:
                 got.extend(footnotes.for_row(c["model"], r, c["bar"]))
+            if len(mine) > 1 and any(n.key == "sources_disagree" for n in got):
+                # territories share their country's published estimates: one note for the country, not one each
+                over = [
+                    (r.get("source_bracket") or {}).get("disagreement")
+                    for r in mine
+                    if (r.get("source_bracket") or {}).get("disagree")
+                ]
+                got = [n for n in got if n.key != "sources_disagree"]
+                got.append(footnotes.disagree_over_places(c["code"], over))
             if cells[c["key"]]["modelled"]:
                 got.extend(weak(c["model"], iso3))
             notes[c["key"]] = [n for n in got if n.scope == "cell"]
@@ -311,9 +342,10 @@ def build(cols: list[dict], *, additive: bool) -> dict:
                 "table",
             )
         )
+    shared = shared_stances(cols)
     columns = []
     for c in cols:
-        own = footnotes.for_column(c["model"], c["stances"])
+        own = footnotes.for_column(c["model"], [p for p in c["stances"] if p not in shared])
         if c.get("error"):
             own.append(footnotes.not_run(c.get("scenario_name") or c["label"], c["error"]))
         columns.append(
@@ -354,6 +386,8 @@ def build(cols: list[dict], *, additive: bool) -> dict:
         "totals": totals,
         "notes": book.entries(),
         "table_notes": table_marks,
+        "shared_stances": shared,
+        "caption": caption(shared, len([c for c in cols if not c.get("error")])),
         "additive": additive,
         "bar": bars.pop() if len(bars) == 1 else None,
         "sorts": [{"key": k, "label": v} for k, v in SORTS],
@@ -429,6 +463,8 @@ def csv_rows(table: dict, title: str, link: str = "") -> list[list]:
             ]
         out.append(line + ["", ""])
     out.append([])
+    if table.get("caption"):
+        out.append(["every column", table["caption"]])
     out.append(["column notes"] + [f"{c['label']}: {_marks(c['notes'], notes)}" for c in cols if c["notes"]])
     out.append(["footnote", "kind", "note"])
     for n in notes:

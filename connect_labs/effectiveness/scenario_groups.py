@@ -234,14 +234,16 @@ def _size(record: SavedScenario) -> tuple[dict, dict]:
     payload = sizing.market_of(saved.scenario_of(record))
     head, small = compare.headline(payload), bycountry.compact(payload)
     cache.set(_headline_key(record), head, HEADLINE_TTL)
-    cache.set(_headline_key(record, "bycountry"), small, HEADLINE_TTL)
+    cache.set(_headline_key(record, f"bycountry{bycountry.SHAPE}"), small, HEADLINE_TTL)
     return head, small
 
 
 def sized_for_table(record: SavedScenario) -> dict:
     """A saved scenario's answer as the by-country table reads it (``bycountry.compact``), cached as the headline is.
     Raises ``explore.ExploreError`` for a scenario that can no longer be run."""
-    got = cache.get(_headline_key(record, "bycountry"))
+    from connect_labs.effectiveness import bycountry
+
+    got = cache.get(_headline_key(record, f"bycountry{bycountry.SHAPE}"))
     return got if got is not None else _size(record)[1]
 
 

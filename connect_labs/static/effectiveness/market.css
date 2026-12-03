@@ -696,7 +696,7 @@
     font-size: 26px;
   }
   /* The place (or row label) stays put while the numbers scroll past it. */
-  .mk .scroll > table:not(.prov-table) > * > tr > :first-child {
+  .mk .scroll > table:not(.prov-table):not(.bycountry) > * > tr > :first-child {
     position: sticky;
     left: 0;
     z-index: 1;
@@ -747,12 +747,104 @@
 }
 .mk table.bycountry {
   font-size: 13px;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+/* The table scrolls in its own box, never taller than the window below the site's fixed header (64px), so the header
+   row and the country column stay pinned and the site header never sits over a row. */
+.mk .bc-wrap {
+  position: relative;
+}
+.mk .bc-scroll {
+  overflow: auto;
+  max-height: calc(100vh - 120px);
+  overscroll-behavior-x: contain;
+}
+.mk .bc-scroll:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+}
+.mk table.bycountry thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #fff;
+}
+.mk table.bycountry thead tr + tr th {
+  top: var(--bc-head1, 30px);
+}
+.mk table.bycountry th.ctry,
+.mk table.bycountry td.ctry {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: #fff;
+  min-width: 8em;
+  max-width: 11em;
+  white-space: normal;
+  box-shadow: inset -1px 0 0 var(--rule);
+}
+.mk table.bycountry thead th.ctry {
+  z-index: 3;
+}
+/* the side with more columns beyond it: a soft shadow, and the hint in the bar above */
+.mk .bc-wrap::before,
+.mk .bc-wrap::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 18px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s;
+  z-index: 4;
+}
+.mk .bc-wrap::before {
+  left: 8em;
+  background: linear-gradient(
+    to right,
+    rgba(15, 23, 42, 0.14),
+    rgba(15, 23, 42, 0)
+  );
+}
+.mk .bc-wrap::after {
+  right: 0;
+  background: linear-gradient(
+    to left,
+    rgba(15, 23, 42, 0.14),
+    rgba(15, 23, 42, 0)
+  );
+}
+.mk .bc-wrap.more-left::before,
+.mk .bc-wrap.more-right::after {
+  opacity: 1;
+}
+.mk .bc-view {
+  display: inline-flex;
+  gap: 4px;
+}
+.mk .bc-view .btn.on {
+  background: #eef2ff;
+  border-color: #4338ca;
+  color: #3730a3;
+}
+.mk .bc-hint {
+  margin-left: auto;
+  font-size: 12px;
+}
+.mk .bc-cap {
+  font-size: 12px;
+  margin: 0 0 8px;
 }
 .mk table.bycountry th.grp {
   text-align: center;
   border-bottom: 2px solid var(--rule);
   white-space: normal;
   min-width: 12em;
+}
+.mk table.bycountry.compact th.grp {
+  min-width: 9em;
 }
 .mk table.bycountry td.ctry a {
   font-weight: 600;

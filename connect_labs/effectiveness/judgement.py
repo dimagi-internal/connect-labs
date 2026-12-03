@@ -19,9 +19,13 @@ from connect_labs.effectiveness import engine, ranges, result, sources, stances
 #: Above this many places, a place's spread is worked out at its country's figures rather than its own (a territory
 #: grain can hold hundreds of places, and the spread is a reading aid, not a result).
 EXACT_SPREAD_PLACES = 400
-#: What a bracket says when the published figures behind it disagree by more than ``sources.DISAGREE`` (a footnote
-#: quoting the bracket drops it and says so in its own words: ``footnotes``).
-DISAGREE_SENTENCE = "Published estimates disagree by more than 2x here. Check before quoting."
+#: What a bracket adds after saying which published INPUT figures disagree (``disagreement``).
+CHECK_SENTENCE = "Check before quoting."
+#: The input ``sources.disagree`` compares (a set's first), named as a reader says it, with its unit.
+DISAGREE_INPUTS = {
+    "deaths": ("under-five diarrhoea deaths", "per 100,000"),
+    "nmr": ("newborn deaths", "per 1,000 live births"),
+}
 
 
 def _kc_hook(base: dict):
@@ -127,6 +131,45 @@ def _mult(x: float) -> str:
     return f"{x:.1f}x"
 
 
+def disagreement(spread: list[dict], figs: list[dict]) -> dict | None:
+    """What ``sources.disagree`` found, in words: the published INPUT figures it compared (the latest of each family,
+    WHO GHE's shown-only one included), quoted lowest first, and the result under each of them. None where they agree.
+
+    ``sentence`` says what disagrees ("Published estimates of under-five diarrhoea deaths differ by more than 2x
+    (IHME GBD 2023 69.9, UN IGME / CA CODE 2024 134.2, WHO GHE 2021 142.5 per 100,000)."); ``result`` the multiple
+    across those same estimates ("the result moves from 6.4x to 10.1x across them"). The input estimates are what is
+    more than 2x apart, never the results, which the rest of the model damps."""
+    if not sources.disagree(figs):
+        return None
+    latest = [f for f in figs if not f.get("superseded")]
+    key = next(iter(latest[0]["values"]))
+    what, unit = DISAGREE_INPUTS.get(key, (key, ""))
+    quoted = sorted(
+        ({"source": f["source"], "release": f["release"], "value": next(iter(f["values"].values()))} for f in latest),
+        key=lambda q: q["value"],
+    )
+    listed = ", ".join(f"{q['release']} {q['value']:.1f}" for q in quoted)
+    out = {
+        "input": key,
+        "what": what,
+        "unit": unit,
+        "figures": quoted,
+        "ratio": quoted[-1]["value"] / quoted[0]["value"],
+        "sentence": f"Published estimates of {what} differ by more than {sources.DISAGREE:g}x ({listed}"
+        + (f" {unit}" if unit else "")
+        + ").",
+        "low": None,
+        "high": None,
+        "result": "",
+    }
+    used = {f["source"] for f in latest}
+    xs = [s["multiple"] for s in spread if s.get("multiple") is not None and s["source"] in used]
+    if xs:
+        out["low"], out["high"] = min(xs), max(xs)
+        out["result"] = f"the result moves from {_mult(out['low'])} to {_mult(out['high'])} across them"
+    return out
+
+
 def _bracket(r: dict, spread: list[dict], base: dict, figs: list[dict]) -> dict:
     used = set()
     note = next((n for n in r.get("stance_notes") or [] if n.get("kind") == "source"), None)
@@ -143,14 +186,15 @@ def _bracket(r: dict, spread: list[dict], base: dict, figs: list[dict]) -> dict:
         "low": min(others) if others else None,
         "high": max(others) if others else None,
         "disagree": sources.disagree(figs),
+        "disagreement": disagreement(spread, figs),
     }
     text = f"{_mult(r['multiple'])} using {out['using']}."
     if len(others) == 1:
         text += f" Another published estimate gives {_mult(others[0])}."
     elif others:
         text += f" Other published estimates give {_mult(out['low'])} to {_mult(out['high'])}."
-    if out["disagree"]:
-        text += " " + DISAGREE_SENTENCE
+    if out["disagreement"]:
+        text += f" {out['disagreement']['sentence']} {CHECK_SENTENCE}"
     out["text"] = text
     return out
 

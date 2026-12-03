@@ -295,7 +295,8 @@ class TestSpread:
         cod = rows(got, "chc")["COD"]
         assert cod["source_bracket"]["text"] == (
             "9.9x using the UN estimate (IGME 2024). Other published estimates give 4.8x to 9.3x. "
-            "Published estimates disagree by more than 2x here. Check before quoting."
+            "Published estimates of under-five diarrhoea deaths differ by more than 2x (IHME GBD 2023 44.9, "
+            "WHO GHE 2021 144.3, UN IGME / CA CODE 2024 157.7 per 100,000). Check before quoting."
         )
         gbd = {s["source"]: s for s in cod["source_spread"]}["gbd"]
         assert gbd["multiple_low"] == pytest.approx(3.7, abs=0.05) and gbd["multiple_high"] == pytest.approx(

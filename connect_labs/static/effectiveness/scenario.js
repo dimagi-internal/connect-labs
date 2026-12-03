@@ -375,10 +375,14 @@
           seq = 0;
         function writeLink() {
           try {
+            var l = link();
+            // a view choice the page keeps in the address (the by-country table's `bc`), not part of the scenario
+            var bc = new URLSearchParams(location.search).get('bc');
+            if (bc) l.set('bc', bc);
             history.replaceState(
               null,
               '',
-              location.pathname + '?' + link().toString(),
+              location.pathname + '?' + l.toString(),
             );
           } catch (e) {
             /* a sandboxed frame */

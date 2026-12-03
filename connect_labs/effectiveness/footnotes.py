@@ -20,7 +20,6 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 
 from connect_labs.effectiveness import market
-from connect_labs.effectiveness.judgement import DISAGREE_SENTENCE
 
 #: Every kind of note, with its short label: the vocabulary a reader learns once.
 KINDS: dict[str, str] = {
@@ -28,7 +27,7 @@ KINDS: dict[str, str] = {
     "not_valued": "no model inputs: not valued",
     "sized_nationally": "sized at country level",
     "regional_lbw": "regional low-birthweight rate",
-    "sources_disagree": "published sources disagree by more than 2x",
+    "sources_disagree": "published input estimates differ by more than 2x",
     "births_off": "births far from the UN's",
     "partial": "partial counts: a floor",
     "kc_flat": "the model's single risk figure",
@@ -122,14 +121,7 @@ def for_row(model: str, row: dict, bar: float) -> list[Note]:
         )
     bracket = row.get("source_bracket") or {}
     if bracket.get("disagree"):
-        quoted = bracket["text"].replace(DISAGREE_SENTENCE, "").strip()
-        out.append(
-            Note(
-                "sources_disagree",
-                f"{code}: the published estimates behind this country's figure disagree by more than 2x, so check "
-                f"before quoting. {quoted}",
-            )
-        )
+        out.append(Note("sources_disagree", disagree_text(code, bracket.get("disagreement"))))
     for n in row.get("stance_notes") or []:
         if n.get("kind") == "source" and n.get("fallback") and not n.get("derived"):
             out.append(
@@ -148,6 +140,33 @@ def for_row(model: str, row: dict, bar: float) -> list[Note]:
             )
         )
     return out
+
+
+def disagree_text(code: str, got: dict | None) -> str:
+    """The "sources disagree" note: which published input estimates are more than 2x apart, quoted, and how far the
+    result moves across them (``judgement.disagreement``). The results themselves are never what is 2x apart."""
+    if not got:
+        return f"{code}: published estimates of an input behind this country's figure differ by more than 2x."
+    s = got["sentence"].rstrip(".")
+    text = f"{code}: {s[0].lower()}{s[1:]}"
+    return text + (f"; {got['result']}." if got.get("result") else ".")
+
+
+def disagree_over_places(code: str, got: list[dict | None]) -> Note:
+    """One "sources disagree" note for a country sized as several territories: the published estimates are the
+    country's (the same for every territory), and the result's range runs over all its territories, so the note is
+    said once per country rather than once per territory."""
+    said = [g for g in got if g]
+    if not said:
+        return Note("sources_disagree", disagree_text(code, None))
+    lows = [g["low"] for g in said if g.get("low") is not None]
+    highs = [g["high"] for g in said if g.get("high") is not None]
+    merged = {"sentence": said[0]["sentence"], "result": ""}
+    if lows and highs:
+        merged["result"] = (
+            f"across them its {len(said)} places' results run from {min(lows):.1f}x to {max(highs):.1f}x"
+        )
+    return Note("sources_disagree", disagree_text(code, merged))
 
 
 def for_inputs(model: str, weak: list[dict]) -> list[Note]:
