@@ -239,10 +239,10 @@ COLUMNS: tuple[tuple[str, str, bool], ...] = (
     ("cost", "Cost a year", False),
     ("people", "People reached", False),
     ("places", "Places", False),
-    ("a_baseline", "Baseline", False),
-    ("a_counterfactual", "Counterfactual", False),
-    ("a_effectiveness", "Effectiveness", False),
-    ("a_cost", "Cost", False),
+    ("a_baseline", "Area: Baseline", False),
+    ("a_counterfactual", "Area: Counterfactual", False),
+    ("a_effectiveness", "Area: Effectiveness", False),
+    ("a_cost", "Area: Cost", False),
     ("made", "Made by / when", False),
     ("figures", "Figures from", False),
 )
@@ -258,11 +258,16 @@ def columns(raw: str | None) -> list[dict]:
     return [{"key": k, "label": label, "default": on, "shown": k in shown} for k, label, on in COLUMNS]
 
 
+def _first_few(names: list[str], n: int = 4) -> str:
+    """A few country names and how many more, for a cell (every name is on hover)."""
+    return ", ".join(names[:n]) + (f" and {len(names) - n} more" if len(names) > n else "")
+
+
 def _area_cells(desc: dict | None) -> dict[str, dict]:
     """Each CEA area's values for a row: its headline and what this scenario changes there."""
     if not desc:
         return {}
-    return {a["key"]: {"headline": a["headline"], "changes": a["changes"]} for a in desc["areas"]}
+    return {a["key"]: {"reads": a["reads"]} for a in desc["areas"]}
 
 
 def _change_vs_reference(s: dict, reference: int | None) -> dict:
@@ -297,7 +302,7 @@ def rows(data: dict) -> list[dict]:
         territories = h.get("places") if s.get("grain") == "territory" else None
         where = (
             (f"{countries} countr{'y' if countries == 1 else 'ies'}" if countries else "countries not yet known")
-            + ", "
+            + " · "
             + (f"{territories} territories" if territories else pl.get("grain_text") or "whole countries")
         )
         created, updated, baselined = when(s.get("created_at")), when(s.get("updated_at")), when(s.get("baselined_at"))
@@ -311,6 +316,7 @@ def rows(data: dict) -> list[dict]:
                 "programmes": s.get("programmes") or "Programme unknown",
                 "where": where,
                 "country_names": ", ".join(pl.get("countries") or []) or "Every country with data",
+                "country_short": _first_few(pl.get("countries") or []),
                 "how": pl.get("how") or "",
                 "badges": (desc or {}).get("summary", {}).get("badges", []),
                 "change_items": [
@@ -396,7 +402,7 @@ class GroupView(ScenarioPageGate, View):
             for k in groups.KEY_GROUPS
         ]
         for r in table_rows:
-            r["area_list"] = [{**h, **r["areas"].get(h["key"], {"headline": [], "changes": []})} for h in area_heads]
+            r["area_list"] = [{**h, **r["areas"].get(h["key"], {"reads": []})} for h in area_heads]
         for r in table_rows:
             # "Make reference" keeps what is ticked, adding this one to it when something is ticked
             sel = selected and [i for i in data["order"] if i in selected or i == r["id"]]

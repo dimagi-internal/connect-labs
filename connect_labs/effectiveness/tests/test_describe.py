@@ -58,6 +58,7 @@ class TestEachArea:
         assert heads["baseline"] == ["UN estimate (IGME 2024) (the models' own)"]
         assert heads["effectiveness"] == ["16.0% (model)"]
         assert heads["cost"][0] == "$10.00 per mother and baby pair, all visits (model)"
+        assert area(d, "cost")["reads"][0]["label"] == "Cost"
         assert heads["counterfactual"] == ["1.000 (model)"]
 
     def test_the_mbw_30_nov_stance_set_is_three_effectiveness_changes(self):
@@ -71,6 +72,9 @@ class TestEachArea:
         assert later["value"] == "Per country (Richmond's rule)" and later["model_value"] == "Model default (2.0)"
         # the effect the model now uses, said where effectiveness is read
         assert area(d, "effectiveness")["headline"][0]["value"] == "12.6% (stance)"
+        # read once: a changed headline value is said by its change, not twice
+        reads = [r["label"] for r in area(d, "effectiveness")["reads"]]
+        assert reads == ["Dimagi delivery confidence", "MBW effect size: which trials", "MBW later children"]
         # repeat enrolment rides with Richmond's rule, unchanged
         assert any(i["key"] == "st.repeat_enrol" and not i["changed"] for i in area(d, "effectiveness")["items"])
 

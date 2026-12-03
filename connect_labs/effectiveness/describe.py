@@ -388,7 +388,8 @@ def _input_headline(sc: Scenario, area: str) -> list[dict]:
         text = fmt(v, i.get("format"))
         if area == "cost":
             text += f" per {unit(m)}"
-        head.append({"label": _with(i["label"], m, sc.models), "value": f"{text} ({who})", "changed": who != "model"})
+        label = _with("Cost" if area == "cost" else i["label"], m, sc.models)
+        head.append({"label": label, "value": f"{text} ({who})", "changed": who != "model"})
     return head
 
 
@@ -524,6 +525,9 @@ def describe(sc: Scenario, payload: dict | None = None) -> dict:
                 "items": items,
                 "changes": changes,
                 "changed": len(changes),
+                # What to read for the area, once: its headline values that did not change, then each change (a
+                # changed headline value is said by the change itself).
+                "reads": [{**h, "model_value": None} for h in head if not h["changed"]] + changes,
             }
         )
     plan = _plan(sc)

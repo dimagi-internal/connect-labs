@@ -69,7 +69,9 @@
   .grp table.gtab .ab-effectiveness { background: #eef2ff; border-color: #c7d2fe; }
   .grp table.gtab .ab-cost { background: #f0fdf4; border-color: #bbf7d0; }
   .grp table.gtab .chl, .grp table.gtab .av { list-style: none; margin: 6px 0 0; padding: 0; font-size: 12px; max-width: 26em; }
-  .grp table.gtab .av { margin: 0; min-width: 14em; }
+  .grp table.gtab .av { margin: 0; min-width: 16em; }
+  .grp table.gtab .wide { min-width: 14em; max-width: 24em; }
+  .grp table.gtab .ctry { white-space: nowrap; }
   .grp table.gtab .chl li, .grp table.gtab .av li { margin: 2px 0; }
   .grp table.gtab .chl .at { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .03em; }
   .grp table.gtab .mv { color: var(--muted); font-size: 11px; }
@@ -252,8 +254,8 @@
         <td class="vs lab" data-col="vs" data-label="vs the reference"{% if not shown.vs %} hidden{% endif %}><div class="v">{% if r.change.kind == "reference" %}<span class="vs-ref">Reference</span>{% elif r.change.kind == "other" %}<span class="vs-other" title="A different programme from the reference, so not compared">other programme</span>{% else %}{{ r.change.text }}{% for m in r.change.more %}<small>{{ m }}</small>{% endfor %}{% endif %}</div></td>
         <td class="n lab" data-col="cost" data-label="Cost a year"{% if not shown.cost %} hidden{% endif %}><div class="v">{{ r.cost }}</div></td>
         <td class="n lab" data-col="people" data-label="People reached"{% if not shown.people %} hidden{% endif %}><div class="v">{{ r.people }}</div></td>
-        <td class="lab" data-col="places" data-label="Places"{% if not shown.places %} hidden{% endif %}><div class="v wide">{{ r.where }}, chosen {{ r.how }}{% if r.country_names %}: {{ r.country_names }}{% endif %}</div></td>
-        {% for a in r.area_list %}<td class="lab" data-col="a_{{ a.key }}" data-label="{{ a.title }}"{% if not a.shown %} hidden{% endif %}><div class="v wide"><ul class="av">{% for x in a.headline %}<li{% if x.changed %} class="chg-on"{% endif %}>{{ x.label }}: {{ x.value }}</li>{% endfor %}{% for x in a.changes %}<li class="chg-on">{{ x.label }}: {{ x.value }} <span class="mv">model: {{ x.model_value }}</span></li>{% endfor %}{% if not a.headline and not a.changes %}<li class="muted">as published</li>{% endif %}</ul></div></td>{% endfor %}
+        <td class="lab" data-col="places" data-label="Places"{% if not shown.places %} hidden{% endif %}><div class="v wide" title="{{ r.country_names }}">{{ r.where }}, chosen {{ r.how }}{% if r.country_short %}: {{ r.country_short }}{% endif %}</div></td>
+        {% for a in r.area_list %}<td class="lab" data-col="a_{{ a.key }}" data-label="{{ a.title }}"{% if not a.shown %} hidden{% endif %}><div class="v wide"><ul class="av">{% for x in a.reads %}<li{% if x.model_value %} class="chg-on"{% endif %}>{{ x.label }}: {{ x.value }}{% if x.model_value %} <span class="mv">model: {{ x.model_value }}</span>{% endif %}</li>{% empty %}<li class="muted">as published</li>{% endfor %}</ul></div></td>{% endfor %}
         <td class="lab" data-col="made" data-label="Made by / when"{% if not shown.made %} hidden{% endif %}><div class="v"><span class="who" data-testid="row-made" title="Made by {{ r.owner }}{% if r.created %} · created {{ r.created|date:"j M Y, H:i" }}{% endif %}{% if r.updated %} · changed {{ r.updated|date:"j M Y, H:i" }}{% endif %}">{{ r.owner }} · {{ r.updated|date:"j M" }}</span></div></td>
         <td class="lab" data-col="figures" data-label="Figures from"{% if not shown.figures %} hidden{% endif %}><div class="v"><span class="who" title="{% if r.source == "today" %}Figures: worked out from today's models and data{% if r.baselined %} (saved figures from {{ r.baselined|date:"j M Y, H:i" }} kept){% endif %}{% elif r.baselined %}Figures: saved {{ r.baselined|date:"j M Y, H:i" }}, not worked out again since{% else %}Figures: none yet{% endif %}">{% if r.source == "today" %}today's figures{% elif r.baselined %}saved {{ r.baselined|date:"j M" }}{% else %}no figures yet{% endif %}</span>{% if r.moved %}<span class="moved">moved since saved</span>{% endif %}{% if r.models_changed %}<span class="moved" title="The models have changed since it was saved ({{ r.models_changed|join:", " }})">models changed</span>{% endif %}</div></td>
         <td class="act">
