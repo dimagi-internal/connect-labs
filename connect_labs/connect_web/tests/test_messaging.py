@@ -765,3 +765,27 @@ def test_a_recovered_background_sync_clears_its_error(session, fake, servers):
     del servers.force_status["/messaging/retrieve_notifications/"]
     cache.delete(messaging._sync_key(session.pool_worker_id))
     assert "sync_error" not in messaging.poll(session)
+
+
+def test_a_reply_shows_on_the_next_poll_while_the_worker_waits_for_it(session, fake, monkeypatch):
+    from django.core.cache import cache
+
+    from connect_labs.connect_web import tasks
+
+    channel_id = fake.add_channel()
+    fake.add_message(channel_id, "Earlier")
+    messaging.poll(session)
+    monkeypatch.setattr(tasks.sync_messages_task, "delay", lambda *args: None)  # the queue is slow
+    messaging.poll(session)  # holds the usual throttle
+    fake.add_message(channel_id, "The reply")
+    messaging.refresh_for_reply(session)
+    texts = [m["text"] for m in messaging.conversation(session, channel_id)["messages"]]
+    assert texts[-1] == "The reply"
+    fake.add_message(channel_id, "Too soon")
+    messaging.refresh_for_reply(session)
+    texts = [m["text"] for m in messaging.conversation(session, channel_id)["messages"]]
+    assert texts[-1] == "The reply"
+    cache.delete(f"{messaging._sync_key(session.pool_worker_id)}:awaiting")
+    messaging.refresh_for_reply(session)
+    texts = [m["text"] for m in messaging.conversation(session, channel_id)["messages"]]
+    assert texts[-1] == "Too soon"

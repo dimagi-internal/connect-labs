@@ -668,7 +668,10 @@ export function Conversation({
   const followUp = useFollowUp();
   const poller = usePoller(async () => {
     try {
-      const result = await client.conversation(channelId);
+      const result = await client.conversation(
+        channelId,
+        sentAt.current !== null,
+      );
       setChannel(result.channel);
       setMessages(result.messages);
       setUnread(result.unread);
