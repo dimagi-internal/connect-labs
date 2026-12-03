@@ -3480,7 +3480,11 @@
   border-radius: 3px;
 }
 .where-table-wrap {
-  overflow-x: auto;
+  overflow: auto;
+  /* About 15 rows on screen; the rest scroll inside the box, under a frozen header. */
+  max-height: calc(16 * 31px);
+  border: 1px solid #1f2937;
+  border-radius: 6px;
 }
 .where-table {
   border-collapse: collapse;
@@ -3517,4 +3521,110 @@
 }
 .where-toggle {
   width: 16px;
+}
+
+.where-table thead th {
+  z-index: 2;
+}
+.where-table td,
+.where-table th {
+  height: 30px;
+}
+.where-table-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 8px 0;
+}
+.where-csv,
+.where-ms-clear {
+  background: #1f2937;
+  color: inherit;
+  border: 1px solid #374151;
+  border-radius: 4px;
+  padding: 4px 10px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.where-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.where-ms {
+  position: relative;
+  min-width: 180px;
+}
+.where-ms summary {
+  list-style: none;
+  cursor: pointer;
+  background: #111827;
+  border: 1px solid #374151;
+  border-radius: 4px;
+  padding: 4px 8px;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.where-ms-panel {
+  position: absolute;
+  z-index: 10;
+  top: 100%;
+  left: 0;
+  width: 300px;
+  background: #111827;
+  border: 1px solid #374151;
+  border-radius: 4px;
+  padding: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+.where-ms-search {
+  width: 70%;
+  background: #0b1220;
+  color: inherit;
+  border: 1px solid #374151;
+  border-radius: 4px;
+  padding: 3px 6px;
+  margin-bottom: 6px;
+}
+.where-ms-list {
+  max-height: 260px;
+  overflow-y: auto;
+}
+.where-ms-item {
+  display: block;
+  padding: 2px 0;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.where-connect {
+  color: #7dd3fc;
+  margin-left: 6px;
+  white-space: nowrap;
+}
+/* The map popup: dark text on a light card, readable on the dark basemap. */
+.where-popup .mapboxgl-popup-content {
+  background: #ffffff;
+  color: #111827;
+  font-size: 13px;
+  line-height: 1.4;
+  padding: 10px 12px;
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+.where-pop-place {
+  font-weight: 600;
+  font-size: 14px;
+}
+.where-pop-country {
+  color: #4b5563;
+  margin-bottom: 6px;
+}
+.where-pop-head {
+  font-weight: 600;
+  margin-top: 6px;
+  color: #374151;
 }

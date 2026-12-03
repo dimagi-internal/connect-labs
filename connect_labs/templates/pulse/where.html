@@ -33,17 +33,20 @@ from two login-only endpoints; the page filters it in the browser.
       <p class="where-note" id="where-status">Loading…</p>
       <div class="where-filters">
         <label>Status <select id="f-status"><option value="">Active and inactive</option><option value="active">Active</option><option value="inactive">Inactive</option></select></label>
-        <label>Service <select id="f-service"></select></label>
+        <div class="where-field"><span>Service</span><div id="f-service"></div></div>
         <label>Country <select id="f-country"></select></label>
         <label>Admin 1 <select id="f-l1"></select></label>
         <label>Admin 2 <select id="f-l2"></select></label>
         <label>Admin 3 <select id="f-l3"></select></label>
-        <label>LLO <select id="f-org"></select></label>
-        <label>Opportunity <select id="f-opp"></select></label>
+        <div class="where-field"><span>LLO</span><div id="f-org"></div></div>
+        <div class="where-field"><span>Opportunity</span><div id="f-opp"></div></div>
       </div>
       <div id="where-map" class="where-map"></div>
       <div id="where-legend" class="where-legend"></div>
-      <p class="where-note" id="where-count"></p>
+      <div class="where-table-bar">
+        <p class="where-note" id="where-count"></p>
+        <button type="button" id="where-csv" class="where-csv">Export CSV</button>
+      </div>
       <div id="where-table" class="where-table-wrap"></div>
     </main>
   </div>

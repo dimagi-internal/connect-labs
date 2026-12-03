@@ -88,14 +88,16 @@ class TestBuild:
         )
         return ward
 
-    def _event(self, vid, opp, folded, program=7, lat=10.2, lon=10.2):
+    def _event(self, vid, opp, folded, program=7, lat=10.2, lon=10.2, days_ago=None):
         now = timezone.now()
+        # A folded visit predates the night it was folded; a new one came after.
+        days_ago = days_ago if days_ago is not None else (5 if folded else 2)
         return PulseEvent.objects.create(
             connect_visit_id=vid,
             opportunity_id=opp,
             program_id=program,
             org_slug="partner-a",
-            field_ts=now - dt.timedelta(days=2),
+            field_ts=now - dt.timedelta(days=days_ago),
             sync_ts=now,
             lat=lat,
             lon=lon,
@@ -108,7 +110,14 @@ class TestBuild:
     def test_held_visits_are_attributed_and_cells_add_only_their_remainder(self, nigeria):
         # 40 services already folded into a cell, 3 of them still retained as events.
         PulseGridCell.objects.create(
-            lat_q=1020, lon_q=1020, country="NG", service_slug="chc", program_id=7, n=40, last_ts=timezone.now()
+            lat_q=1020,
+            lon_q=1020,
+            country="NG",
+            service_slug="chc",
+            program_id=7,
+            n=40,
+            first_ts=timezone.now() - dt.timedelta(days=400),
+            last_ts=timezone.now() - dt.timedelta(days=4),
         )
         for vid in (1, 2, 3):
             self._event(vid, 1, folded=True)
@@ -136,6 +145,8 @@ class TestBuild:
         assert payload["attributed_share"] == round(5 / 42, 3)
         assert set(payload["opps"]) == {"1"}
         assert payload["orgs"] == {"partner-a": "partner-a"}
+        # No managing org recorded for the program, so the link goes through the LLO's own.
+        assert payload["opps"]["1"]["connect_url"].endswith("/a/partner-a/opportunity/1/")
 
         geo = PulseScalar.objects.get(key=where.GEO_SCALAR_KEY).value
         assert [f["id"] for f in geo["features"]] == [area["id"]]
@@ -186,3 +197,37 @@ def test_reads_both_spines_in_one_snapshot_outside_any_transaction():
     history, recent = where.collect_rows()
     assert [h[5] for h in history] == [3]
     assert recent == []
+
+
+@pytest.mark.django_db
+def test_re_fetched_old_visits_are_not_counted_twice_before_the_rebuild():
+    # A full regrid re-fetches pruned visits as unfolded rows dated inside an existing
+    # cell's span; they must come out of the cell's remainder, not be added on top.
+    now = timezone.now()
+    PulseGridCell.objects.create(
+        lat_q=1020,
+        lon_q=1020,
+        country="NG",
+        service_slug="chc",
+        program_id=7,
+        n=10,
+        first_ts=now - dt.timedelta(days=300),
+        last_ts=now - dt.timedelta(days=200),
+    )
+    for vid in range(4):
+        PulseEvent.objects.create(
+            connect_visit_id=900 + vid,
+            opportunity_id=1,
+            program_id=7,
+            org_slug="a",
+            field_ts=now - dt.timedelta(days=250),
+            sync_ts=now,
+            lat=10.2,
+            lon=10.2,
+            country="NG",
+            service_slug="chc",
+            status="approved",
+        )
+    history, recent = where.collect_rows()
+    assert [h[5] for h in history] == [6]
+    assert sum(r[6] for r in recent) == 4
