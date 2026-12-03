@@ -21,6 +21,7 @@ import React, {
 import { ApiError, EngineClient, opportunityUrl, preparePhoto } from './api';
 import type { PlayerConfig } from './api';
 import { storeBaseline } from './progress';
+import { languageName } from './text';
 import { MAP_CASES, TilesContext, useTiles } from './maps';
 import { MediaContext, mediaResolver } from './media';
 import { BusyContext, Caption, NodeView, RepeatView } from './Questions';
@@ -919,7 +920,7 @@ function FormScreen({
               >
                 {state.langs.map((l) => (
                   <option key={l} value={l}>
-                    {l}
+                    {languageName(l)}
                   </option>
                 ))}
               </select>
