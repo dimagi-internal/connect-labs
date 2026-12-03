@@ -170,7 +170,23 @@ describe('the monthly report', () => {
   );
 
   it('holds the babies born at the facility, however its name is shortened', () => {
-    expect(babies.map((b) => b.id)).toEqual(['p1', 'p2', 'b8']);
+    expect(babies.map((b) => b.id)).toEqual(['p1', 'p2', 'b8']); // most waiting first, then by name
+  });
+
+  it('closes only a screen that was open', () => {
+    const plan = planSave(
+      report,
+      babies,
+      { p2: { heel: 'passed' } },
+      {},
+      today,
+    );
+    expect(plan.babies[0].answers).toEqual({
+      last_updated: '2026-12-03',
+      report_month: 'October 2026',
+      heel_result: 'passed',
+    });
+    expect(plan.report.heel_screened).toBeUndefined();
   });
 
   it('counts each filter from the saved cases and the unsaved choices', () => {
