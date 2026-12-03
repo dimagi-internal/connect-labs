@@ -118,13 +118,60 @@ const r = {
 };
 
 describe('facts', () => {
-  it('names the programme, the countries, the grain, the baseline and the models', () => {
-    const f = Object.fromEntries(P.facts(r, D));
+  const described = {
+    ...r,
+    description: {
+      programmes: [{ key: 'kc', name: 'Kangaroo Care' }],
+      programmes_text: 'Kangaroo Care',
+      places: {
+        countries: ['Benin', 'Somalia'],
+        count: 2,
+        places: null,
+        grain_text: 'whole countries',
+      },
+      areas: [
+        {
+          key: 'baseline',
+          title: 'Baseline',
+          headline: [
+            {
+              label: 'Mortality',
+              value: 'UN estimate (IGME 2024) (the models’ own)',
+            },
+            { label: 'Baseline risk', value: '13.0%, the same everywhere' },
+          ],
+          changes: [
+            {
+              label: 'Kangaroo Care risk by place',
+              value: 'The model’s 13% everywhere',
+              model_value: 'Scaled to the place (Labs)',
+            },
+          ],
+        },
+        { key: 'other', title: 'Other assumptions', headline: [], changes: [] },
+      ],
+      plan: {
+        changes: [{ label: 'Target', value: '1,000,000 people' }],
+      },
+    },
+  };
+  it('names the programme, the countries, the grain, each CEA area and the models', () => {
+    const f = Object.fromEntries(P.facts(described, D));
     expect(f.Programme).toBe('Kangaroo Care');
     expect(f.Countries).toBe('2: Benin, Somalia');
     expect(f.Places).toBe('whole countries');
-    expect(f['Mortality baseline']).toBe('UN estimate (IGME 2024)');
+    expect(f.Baseline).toBe(
+      'Mortality: UN estimate (IGME 2024) (the models’ own); Baseline risk: 13.0%, the same everywhere; ' +
+        'Kangaroo Care risk by place: The model’s 13% everywhere (model: Scaled to the place (Labs))',
+    );
+    expect('Other assumptions' in f).toBe(false); // nothing to say there
+    expect(f.Plan).toBe('Target: 1,000,000 people');
     expect(f.Models).toBe('Live models (connect-cea-models @ 3f012ac)');
+  });
+  it('falls back to the rows when an answer carries no description', () => {
+    const f = Object.fromEntries(P.facts(r, D));
+    expect(f.Programme).toBe('Kangaroo Care');
+    expect(f.Countries).toBe('2: Benin, Somalia');
   });
   it('says the full programme name, never its code or "Connect …"', () => {
     expect(
@@ -139,8 +186,8 @@ describe('the baseline in words', () => {
     off.models[0].rows[0].baseline_inputs[0].method = 'model';
     off.models[0].rows[0].baseline_inputs[0].how =
       "the model's 13% (risk by place off)";
-    expect(Object.fromEntries(P.facts(off, D))['Mortality baseline']).toBe(
-      "the model's 13% (risk by place off)",
+    expect(P.summaryLine(off, D)).toContain(
+      "Mortality: the model's 13% (risk by place off)",
     );
   });
 });

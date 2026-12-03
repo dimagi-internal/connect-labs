@@ -9,7 +9,7 @@ from __future__ import annotations
 from django.middleware.csrf import get_token
 from django.urls import reverse
 
-from connect_labs.effectiveness import engine, explore, groups, market, people, saved, valuation
+from connect_labs.effectiveness import describe, engine, explore, groups, market, people, saved, valuation
 from connect_labs.effectiveness.scenario import DIALS, GRAINS, Scenario, caps_for_page, dial_defaults
 from connect_labs.effectiveness.versions import ModelVersionMixin
 from connect_labs.labs.indicators.access import OpenLocallyMixin
@@ -93,6 +93,8 @@ def page_data(request, scenario: Scenario, loaded: dict | None = None, error: st
     bar = valuation.bar()
     return {
         "state": scenario.to_state(bar),
+        # The scenario as opened, in the CEA's own terms (``describe``); each answer from the API carries its own.
+        "description": describe.describe(scenario),
         "error": error,
         "models": {
             k: {

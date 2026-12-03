@@ -499,8 +499,17 @@ class TestScenarioGroupTools:
         assert listed[0]["summary"] == "So far." and len(listed[0]["scenarios"]) == 2
         got = cea.cea_scenario_groups(ann, id=g["id"], reference=a["id"])
         assert got["reference"] == a["id"] and "scenario" not in got["scenarios"][0]
-        assert got["scenarios"][0]["differs"] == ["Limits: remote at most 40 (the reference has none)"]
+        assert got["scenarios"][0]["differs"] == [
+            "Plan · Most people beyond two hours' walk of care: 40% of a place's people (the reference has none)"
+        ]
+        # each scenario described in the CEA's own terms, the same description everywhere
+        desc = got["scenarios"][0]["description"]
+        assert desc["programmes_text"] == "Kangaroo Care"
+        assert [a["title"] for a in desc["areas"]][:4] == ["Baseline", "Counterfactual", "Effectiveness", "Cost"]
+        assert [i["control"] for i in desc["plan"]["changes"]] == ["target", "max_remote"]
+        assert cea.cea_scenarios(ann, id=b["id"])["description"] == desc
         assert cea.cea_scenario_groups(ann, id=g["id"], compare=False)["summary"] == "So far."
+        assert cea.cea_scenario_groups(ann, id=g["id"], compare=False)["scenarios"][0]["description"] == desc
         # only the scenarios asked for, measured from the first of them when the reference is not among them
         c = cea.cea_scenario_save(ann, name="three", models=["kc"], target=1_000_000, max_conflict=10)
         cea.cea_scenario_group_save(ann, name="A million", overwrite=True, scenario_ids=[b["id"], a["id"], c["id"]])

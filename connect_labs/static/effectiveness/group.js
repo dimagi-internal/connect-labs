@@ -92,6 +92,25 @@
   };
   window.EffGroup = ops;
 
+  // Which columns the scenarios table shows (columns.js): the address and the browser remember the choice.
+  var table = document.querySelector('[data-testid="group-table"]');
+  var picker = document.getElementById('g-cols');
+  if (window.EffColumns && table && picker) {
+    var cols = window.EffColumns.mount({
+      table: table,
+      picker: picker,
+      reset: document.getElementById('g-cols-reset'),
+      storageKey: 'cea.group.cols',
+      defaults: (data.columns || {}).defaults || [],
+      all: (data.columns || {}).all,
+    });
+    // The columns shown now, or show these (keys from the column list).
+    ops.columns = function (keys) {
+      if (keys) cols.choose(keys);
+      return cols.shown();
+    };
+  }
+
   // A button says what it is doing in the line beside it, and the server's refusal there.
   function says(id, text, run) {
     var el = document.getElementById(id);

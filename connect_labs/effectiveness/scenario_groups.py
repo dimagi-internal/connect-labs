@@ -76,6 +76,7 @@ def as_dict(group: ScenarioGroup, viewer, *, with_scenarios: bool = True, headli
                 "derived_from": s.derived_from_id,
                 "open_path": f"{reverse('cea:workspace')}?scenario={s.pk}",
                 "models": _models_of(s),
+                "description": _description_of(s),
                 "created_at": s.created_at.isoformat(),
                 "updated_at": s.updated_at.isoformat(),
                 "baselined_at": (s.snapshot or {}).get("at"),
@@ -93,6 +94,16 @@ def _models_of(record: SavedScenario) -> list[str]:
         return list(saved.scenario_of(record).models)
     except explore.ExploreError:
         return []
+
+
+def _description_of(record: SavedScenario) -> dict | None:
+    """A saved scenario in the CEA's own terms (``describe``), read from its link without running it."""
+    from connect_labs.effectiveness import describe
+
+    try:
+        return describe.describe(saved.scenario_of(record))
+    except explore.ExploreError:
+        return None
 
 
 def listing(user, *, headlines: bool = False) -> list[dict]:
