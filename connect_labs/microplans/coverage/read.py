@@ -7,7 +7,7 @@ stay under the query row cap, so a large campaign is several reads, never a sile
 
 from __future__ import annotations
 
-from connect_labs.labsdata import service
+from connect_labs.labsdata import fields, service
 from connect_labs.microplans.coverage import check
 
 
@@ -20,6 +20,13 @@ def _rows(caller, space, sql, agent):
     if out.get("truncated"):
         raise RowCapExceeded("A read hit the row cap; narrow the opportunities and run again.")
     return out["rows"]
+
+
+def not_loaded(space) -> list[int]:
+    """The space's opportunities whose visits are not (fully) in the cache. A read leaves their households out, so
+    its counts are too low -- or 0 -- without saying so. An opportunity with no visits at all is listed too."""
+    status = fields.cache_status(space.selection.opportunities)
+    return [s["opportunity_id"] for s in status if not s["cached_visits"] or not s["complete"]]
 
 
 def read_households(caller, space, spec: check.CheckSpec, agent: bool = False) -> list:

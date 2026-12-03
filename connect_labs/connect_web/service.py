@@ -132,9 +132,11 @@ def check_out(user, pool_worker: PoolWorker, *, take_over: bool = False) -> Work
             _end(mine)
         try:
             with transaction.atomic():
-                return WorkerSession.objects.create(user=user, pool_worker=pool_worker)
+                session = WorkerSession.objects.create(user=user, pool_worker=pool_worker)
         except IntegrityError:
             raise WorkerUnavailable(f"{pool_worker.display_name} was just checked out by someone else.") from None
+        schedule_player_warm(session)
+        return session
 
 
 def release(session: WorkerSession) -> None:
@@ -146,6 +148,50 @@ def _end(session: WorkerSession) -> None:
     session.ended_at = timezone.now()
     session.save(update_fields=["ended_at"])
     FormSession.objects.filter(worker_session=session).delete()
+
+
+def schedule_player_warm(session: WorkerSession, opportunity: dict | None = None) -> bool:
+    """Queue `formplayer.warm_player` (Celery) once the request's transaction commits.
+
+    Without `opportunity`, for the worker's opportunities (a checkout); with a list item, for that
+    opportunity's app only (its page). At most once per `cache.PLAYER_WARM_TTL` per worker and scope;
+    a cache or broker outage only skips the warm. True when it was claimed (queued at commit).
+    """
+    from . import formplayer
+
+    opportunity_id = kind = None
+    if opportunity is not None:
+        kind = player_app_kind(opportunity)
+        opportunity_id = str(opportunity.get("opportunity_id") or "")
+        if not kind or not opportunity_id:
+            return False
+    if not formplayer.is_configured():
+        return False
+    if not lcache.claim_player_warm(session.pool_worker_id, f"{opportunity_id}:{kind}" if kind else ""):
+        return False
+    session_id = session.pk
+
+    def queue():
+        try:
+            from .tasks import warm_player_task
+
+            warm_player_task.delay(session_id, opportunity_id)
+        except Exception:  # noqa: BLE001 — a broker outage must never fail a checkout or a page
+            logger.warning("connect_web: could not queue warm_player", exc_info=True)
+
+    transaction.on_commit(queue)
+    return True
+
+
+def player_app_kind(opp: dict) -> str | None:
+    """The app the worker's next tap on `opp` opens: deliver once claimed, learn once learning has
+    started; None for an untouched invite (no HQ user yet), a finished or a suspended opportunity."""
+    summary = summary_of(opp)
+    if summary["finished"] or summary["suspended"]:
+        return None
+    if summary["stage"] != "learn":
+        return "deliver"
+    return None if summary["is_new"] else "learn"
 
 
 def display_user(user) -> str:
@@ -413,7 +459,8 @@ def list_opportunities(session: WorkerSession) -> list[dict]:
 
 
 def summary_of(opp: dict) -> dict:
-    """Card status and progress from a list item alone: Learn, Claimed (nothing delivered yet) or Deliver."""
+    """Card status and progress from a list item alone: Learn, Claimed (nothing delivered yet) or Deliver;
+    ``finished`` once Connect no longer runs the opportunity (``is_active: false``)."""
     claim = opp.get("claim")
     if claim:
         done = int(opp.get("deliver_progress") or 0)
@@ -426,15 +473,21 @@ def summary_of(opp: dict) -> dict:
         done = int(progress.get("completed_modules") or 0)
         total = int(progress.get("total_modules") or 0)
         stage, label, unit = "learn", "Learn", "modules"
+    # An invite with nothing learned yet is an offer, as the phone app shows it.
+    is_new = stage == "learn" and done == 0
+    if is_new:
+        label = "New"
     pct = min(100, round(100 * done / total)) if total > 0 else 0
     return {
         "stage": stage,
         "stage_label": label,
+        "is_new": is_new,
         "progress_done": done,
         "progress_total": total if total > 0 else None,
         "progress_pct": pct,
         "progress_unit": unit,
         "suspended": bool(opp.get("is_user_suspended")),
+        "finished": opp.get("is_active") is False,
     }
 
 
@@ -560,9 +613,18 @@ def opportunity_detail(session: WorkerSession, opportunity_id: str) -> dict:
         "learn": learn,
         "can_claim": learn["complete"] and not claimed,
         "delivery": delivery,
-        "deliveries": (delivery or {}).get("deliveries") or [],
+        "deliveries": _newest_first((delivery or {}).get("deliveries") or []),
         "payments": _payments(delivery or {}),
     }
+
+
+def _newest_first(deliveries: list) -> list:
+    """The worker's visits as she looks for them: the latest first."""
+    return sorted(
+        (d for d in deliveries if isinstance(d, dict)),
+        key=lambda d: (str(d.get("visit_date") or ""), str(d.get("id") or "")),
+        reverse=True,
+    )
 
 
 def progress(session: WorkerSession, opportunity_id: str, kind: str) -> dict:

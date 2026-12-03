@@ -198,7 +198,7 @@ describe('the by-country table', () => {
     expect(m.className).toContain('lo');
     expect(m.textContent).toBe('5.0x2');
     expect(m.querySelector('sup span').title).toBe(
-      'below the bar: Below the bar: under 6x.',
+      '2. below the bar: Below the bar: under 6x.',
     );
   });
 
@@ -209,14 +209,47 @@ describe('the by-country table', () => {
     expect(gap.textContent).toBe('—4');
   });
 
-  it('names the best column and lists the country’s own notes', () => {
+  it('names the best column, its full name on hover', () => {
     B.draw(el, table());
     const nga = el.querySelector('tr[data-iso3="NGA"]');
+    expect(el.querySelector('th.best').textContent).toBe('Best');
     expect(nga.querySelector('td.best').textContent).toBe(
-      'MBW — with 30 Nov changes (13.0x)',
+      'MBW — with 30 Nov changes 13.0x',
     );
-    expect(el.querySelector('tr[data-iso3="NER"] td.notes').textContent).toBe(
-      '5',
+    expect(nga.querySelector('td.best').title).toBe(
+      'MBW — with 30 Nov changes: 13.0x',
+    );
+  });
+
+  it('marks the country’s own notes on its name, with no notes column off to the side', () => {
+    B.draw(el, table());
+    const name = el.querySelector('tr[data-iso3="NER"] td.ctry');
+    expect(name.querySelector('a').textContent).toBe('Niger');
+    expect(name.querySelector('sup.fn').textContent).toBe('5');
+    expect(name.querySelector('sup span').title).toBe(
+      '5. sized at country level: Sized at country level.',
+    );
+    expect(el.querySelector('td.notes')).toBeNull();
+    expect(
+      [...el.querySelectorAll('thead th')].map((t) => t.textContent),
+    ).not.toContain('Notes');
+  });
+
+  it('with alternatives of a programme, reads the highest multiple and its programme, each programme’s on hover', () => {
+    const t = table();
+    t.alternatives = true;
+    t.best_heading = 'Highest multiple';
+    t.rows[0].best.short = 'MBW (30 Nov)';
+    t.rows[0].best_per_programme = [
+      { code: 'CHC', short: 'CHC', multiple: 9 },
+      { code: 'MBW', short: 'MBW (30 Nov)', multiple: 13 },
+    ];
+    B.draw(el, t);
+    expect(el.querySelector('th.best').textContent).toBe('Highest multiple');
+    const best = el.querySelector('tr[data-iso3="NGA"] td.best');
+    expect(best.textContent).toBe('MBW (30 Nov) 13.0x');
+    expect(best.title).toBe(
+      'MBW — with 30 Nov changes: 13.0x\nHighest per programme: CHC 9.0x; MBW (30 Nov) 13.0x',
     );
   });
 
@@ -256,6 +289,49 @@ describe('the by-country table', () => {
     expect(
       el.querySelector('tr[data-iso3="NGA"] td.mult sup').textContent,
     ).toBe('1,2,4');
+  });
+
+  it('shows each distinct note once and at most four, the rest as +N listing them all', () => {
+    const t = table();
+    t.notes = [1, 2, 3, 4, 5, 6, 7].map((n) => ({
+      n,
+      key: 'input_fallback',
+      short: 'a model input is a fallback',
+      text: 'Input ' + n + '.',
+    }));
+    t.rows[0].cells['s22.chc'].notes = [1, 2, 2, 3, 4, 5, 6, 7, 1];
+    B.draw(el, t);
+    const sup = el.querySelector('tr[data-iso3="NGA"] td.mult sup');
+    expect(sup.textContent).toBe('1,2,3,4,+3');
+    const more = sup.querySelector('.fn-more');
+    expect(more.dataset.notes).toBe('5,6,7');
+    expect(more.title.split('\n')).toHaveLength(7);
+    expect(more.title.split('\n')[6]).toBe(
+      '7. a model input is a fallback: Input 7.',
+    );
+  });
+
+  it('leaves no footnote unmarked: every note listed is pointed to from the table', () => {
+    const t = table();
+    B.draw(el, t);
+    const listed = [
+      ...el.querySelectorAll('[data-testid="by-country-notes"] li'),
+    ].map((li) => String(li.value));
+    const marked = new Set(
+      [...el.querySelectorAll('sup.fn [data-note]')].map((s) => s.dataset.note),
+    );
+    el.querySelectorAll('sup.fn [data-notes]').forEach((s) =>
+      s.dataset.notes.split(',').forEach((n) => marked.add(n)),
+    );
+    expect(listed.filter((n) => !marked.has(n))).toEqual([]);
+  });
+
+  it('lists notes in full for another table (Implementations) the same way', () => {
+    const ol = B.noteList(table().notes, 'impl-notes-list');
+    expect(ol.dataset.testid).toBe('impl-notes-list');
+    expect(ol.querySelectorAll('li')[4].textContent).toBe(
+      '5. Sized at country level.',
+    );
   });
 
   it('has no best column when there is one programme', () => {

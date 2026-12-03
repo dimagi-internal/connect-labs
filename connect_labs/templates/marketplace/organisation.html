@@ -133,7 +133,7 @@ refuses to open. <details> needs no JavaScript at all.
         <div class="px-4 sm:px-6 py-4">
           {% if service_area_picker %}
             <p class="text-sm text-gray-700 mb-3">{{ service_area_names|join:"; " }}</p>
-            {% include "solicitations/_service_area_picker.html" with picker=service_area_picker height="h-72" %}
+            {% include "labs/_area_picker.html" with picker=service_area_picker height="h-72" %}
           {% else %}
             <p class="text-sm text-gray-500">Not set yet.</p>
           {% endif %}
@@ -227,6 +227,6 @@ refuses to open. <details> needs no JavaScript at all.
   {{ block.super }}
   {% if service_area_picker %}
   <script src="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.js"></script>
-  {% include "solicitations/_service_area_scripts.html" %}
+  {% include "labs/_area_picker_scripts.html" %}
   {% endif %}
 {% endblock javascript %}

@@ -149,7 +149,7 @@ def size(
             if moved:
                 local, country, reference = (
                     local * moved["factor"],
-                    country and country * moved["factor"],
+                    country and country * moved.get("country_factor", moved["factor"]),
                     moved["reference"],
                 )
                 notes = [*notes, {**moved, "kind": "source", "input": risk.measure, "value": local}]

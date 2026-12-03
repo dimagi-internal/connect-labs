@@ -21,6 +21,7 @@ import React, {
 import { ApiError, EngineClient, opportunityUrl, preparePhoto } from './api';
 import type { PlayerConfig } from './api';
 import { storeBaseline } from './progress';
+import { languageName } from './text';
 import { MAP_CASES, TilesContext, useTiles } from './maps';
 import { MediaContext, mediaResolver } from './media';
 import { BusyContext, Caption, NodeView, RepeatView } from './Questions';
@@ -550,14 +551,11 @@ function Submitted({
       </div>
       <p className="text-lg font-semibold">Form submitted</p>
       {message && <p className="mt-2 text-sm text-slate-600">{message}</p>}
-      <p className="mt-2 text-xs text-slate-500">
-        CommCare HQ has it. Connect will pick it up shortly.
-      </p>
       <a
         href={opportunityUrl(config, true)}
         className="mt-4 inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-indigo-700 px-4 font-semibold text-white"
       >
-        Back to the opportunity{seconds > 0 ? ` (${seconds})` : ''}
+        Back to the opportunity
       </a>
     </div>
   );
@@ -775,16 +773,16 @@ function FormScreen({
     setSubmitError('');
     dispatch({ type: 'submitting', value: true });
     try {
-      try {
-        storeBaseline(config.opportunityId, await client.progress());
-      } catch {
-        /* the opportunity page falls back to its own numbers */
-      }
+      // Connect hears about a submitted form only after HQ has it, so the progress read started
+      // with the submit is still the "before" the opportunity page compares against.
+      const baseline = client.progress().catch(() => null);
       const resp = await client.submit(
         state.sessionId,
         collectAnswers(latest.current.tree),
         location || null,
       );
+      const before = await baseline;
+      if (before) storeBaseline(config.opportunityId, before);
       if (resp.status === 'success') {
         dirty.current = false;
         onSubmitted(resp.submitResponseMessage || '');
@@ -919,7 +917,7 @@ function FormScreen({
               >
                 {state.langs.map((l) => (
                   <option key={l} value={l}>
-                    {l}
+                    {languageName(l)}
                   </option>
                 ))}
               </select>

@@ -119,6 +119,15 @@ describe('coverageCaption', () => {
       'of the 3 countries asked for have data',
     );
   });
+  it('counts a country named by its regions as asked for, once', () => {
+    const r = {
+      link: { iso: 'KEN', regions: 'NGA:a,NGA:b' },
+      selection: { countries: 2, africa_total: 55 },
+    };
+    expect(MV.coverageCaption(r)).toBe(
+      'of the 2 countries asked for have data',
+    );
+  });
   it('speaks of Africa only when no country was named', () => {
     expect(
       MV.coverageCaption({

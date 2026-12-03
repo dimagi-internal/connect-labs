@@ -36,6 +36,8 @@ export interface ChannelSummary {
     preview: string;
     timestamp: string;
     direction: 'in' | 'out';
+    /** What the last message was: a card shows a card icon in the list. */
+    kind?: 'text' | 'attachment' | 'card';
   } | null;
 }
 
@@ -55,6 +57,10 @@ export interface Message {
   status: 'received' | 'sending' | 'sent' | 'failed';
   error: string;
   expired: boolean;
+  /** connect-id's message format ("card-html", "attachment", or "" for plain text). */
+  format?: string;
+  /** A card's page: its `index.html` attachment, shown inline in a sandboxed frame. */
+  card?: { attachment_id: string } | null;
   attachments: Attachment[];
 }
 
@@ -72,6 +78,7 @@ export interface PollResult {
   unread: Unread;
   channels: ChannelSummary[];
   sync_error?: string;
+  syncing?: boolean;
 }
 
 export interface ConversationResult {
@@ -79,6 +86,7 @@ export interface ConversationResult {
   messages: Message[];
   unread: Unread;
   sync_error?: string;
+  syncing?: boolean;
 }
 
 type Fetch = typeof fetch;
@@ -146,8 +154,13 @@ export class InboxClient {
     return this.call(NOTIFICATIONS_API);
   }
 
-  conversation(channelId: string): Promise<ConversationResult> {
-    return this.call(channelPath(channelId));
+  conversation(
+    channelId: string,
+    awaitingReply = false,
+  ): Promise<ConversationResult> {
+    return this.call(
+      channelPath(channelId) + (awaitingReply ? '?awaiting=1' : ''),
+    );
   }
 
   send(

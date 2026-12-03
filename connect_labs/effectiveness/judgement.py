@@ -30,13 +30,15 @@ DISAGREE_INPUTS = {
 
 def _kc_hook(base: dict):
     def risk_source(place):
-        got = sources.kc_risk(base, place["iso3"])
-        if got is None:
-            return None
         local = (place.get("measures") or {}).get("nmr")
         country = (place.get("measures") or {}).get("nmr_country")
+        got = sources.kc_risk(base, place["iso3"], place_name=place.get("name"), local_nmr=local)
+        if got is None:
+            return None
         return {
             "factor": got["factor"],
+            "country_factor": got["country_factor"],
+            "area": bool(got.get("area")),
             "reference": got["reference"],
             "reference_how": got["reference_how"],
             "source": got["family"],
@@ -73,7 +75,7 @@ def prepare(scenario, model: str, run: dict) -> dict:
         return got, notes
 
     out["adjust"] = adjust
-    if model == "kc" and not sources.is_default(base):
+    if model == "kc" and not sources.moves_nothing(base):
         out["risk_source"] = _kc_hook(base)
     out["_record"] = record
     out["_trust"] = scenario.trust / 100
@@ -115,8 +117,13 @@ def _kc_risk_at(r: dict, fig: dict, trust: float, post_ref: float) -> float:
 
 
 def _using(r: dict, base: dict) -> str:
-    if sources.is_default(base):
+    if sources.moves_nothing(base):
         return "the UN estimate (IGME 2024)"
+    if sources.method(base) == "newest":
+        used = next((n for n in r.get("stance_notes") or [] if n.get("kind") == "source"), None)
+        if used is None or used.get("source") == "igme":
+            return "the UN estimate (IGME 2024)"
+        return f"{used['release']}, the most recent estimate here"
     fell = [n for n in r.get("stance_notes") or [] if n.get("kind") == "source" and n.get("fallback")]
     if fell:
         return (
@@ -173,7 +180,7 @@ def disagreement(spread: list[dict], figs: list[dict]) -> dict | None:
 def _bracket(r: dict, spread: list[dict], base: dict, figs: list[dict]) -> dict:
     used = set()
     note = next((n for n in r.get("stance_notes") or [] if n.get("kind") == "source"), None)
-    if sources.method(base) in ("latest", "projected"):
+    if sources.method(base) in ("newest", "latest", "projected"):
         used = {note["source"]} if note else {"igme"}
         if sources.method(base) == "projected" and sources.year_of(base):
             used = set()  # a carried figure is no published one: every published one is "other"
@@ -366,6 +373,9 @@ def finish(scenario, payload: dict) -> dict:
             "range_shape": ranges.shape(m["model"]),
         }
     payload["stances"] = stances.describe(st, list(scenario.models), scenario.place_risk)
+    from connect_labs.effectiveness import describe  # the scenario in the CEA's own terms, with the places it found
+
+    payload["description"] = describe.describe(scenario, payload)
     return ranges.attach(payload, stances.range_pct(st))
 
 

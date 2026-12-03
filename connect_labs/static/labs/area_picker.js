@@ -1,9 +1,37 @@
 /*
- * The area picker for solicitations: name where work happens, as whole countries
- * or admin areas at any level beneath them, on one map. Used by
- *   - a call's owner, naming the areas the work must be inside,
- *   - a respondent, naming where they would do the work, and
- *   - read-only maps of either (no urls).
+ * Labs' area picker (window.AreaPicker): name places as whole countries or the
+ * regions within them, and show a set of places the same way everywhere.
+ *
+ * Two forms, one value and one way of naming it:
+ *
+ *   - The MAP (AreaPicker.create with mapEl): whole countries or admin areas at
+ *     any level beneath them, on one map. Used by solicitations and the
+ *     marketplace: a call's owner naming the areas the work must be inside, a
+ *     respondent naming where they would work, an organisation's areas, and
+ *     read-only maps of any of them (no urls). Described below.
+ *   - The LIST (AreaPicker.create with mode: 'list'): a country search and,
+ *     once a country is chosen, a checklist of its regions (urls.regions). Used
+ *     by the cost-effectiveness scenarios, whose regions are the boundary set
+ *     their figures are sized on (geoBoundaries ADM1), not the map's.
+ *
+ *   The value either one gives: { countries: [ISO3], regions: [{id, iso3, name}] }
+ *   (AreaPicker.normalise): a country with regions chosen is those regions, not
+ *   also the whole country. AreaPicker.chips(value, {names}) / chipsText /
+ *   renderChips(el, value, opts) DISPLAY a set read-only, in the words
+ *   effectiveness/place_set.py writes: "Kenya; Nigeria: Kano, Kaduna +2 more".
+ *
+ *   AreaPicker.create({
+ *     mode: 'list', el,             // the element it draws into
+ *     countries: [{alpha3, name}],  // the countries that may be chosen (the scope)
+ *     regions: true,                // whether regions may be chosen within a country
+ *     urls: { regions },            // GET ?iso=NGA -> {regions: [{id, iso3, name}]}
+ *     value: {countries, regions},  // where it starts
+ *     limit: 4, allText: 'All of Africa',
+ *     onChange: (value) => {},      // the normalised value
+ *   })  ->  { value(), set(value) }
+ *
+ * The MAP form, in full (window.SolServiceAreaPicker is the same object, kept
+ * for its first callers):
  *
  * The person chooses the LEVEL they pick at (Country, Level 1, Level 2...: the
  * same neutral words everywhere, since every country names its tiers its own
@@ -25,7 +53,7 @@
  * geometry and is the judge of "inside the limits" (solicitations/
  * service_areas.py); the check here is a courtesy.
  *
- *   SolServiceAreaPicker.create({
+ *   AreaPicker.create({
  *     wrap, mapEl, listEl, toolsEl, input,  // elements (wrap is position:relative)
  *     token, csrf,
  *     urls: { viewport, areas, geometry, levels },  // omit for a read-only map
@@ -36,10 +64,10 @@
  *     countries: [{alpha2, alpha3, name}],
  *     levelLabels: { default: {0: 'Country', 1: '...'}, NGA: {1: 'State', ...} },
  *     emptyText: 'No areas picked yet.',
- *     onChange: (count) => {},
+ *     onChange: (count, value) => {},  // value as AreaPicker.normalise gives it
  *   })
  *
- *   SolServiceAreaPicker.insideAny(geometry, limits)  // true | false | null (can't tell)
+ *   AreaPicker.insideAny(geometry, limits)  // true | false | null (can't tell)
  */
 (function (global) {
   'use strict';
@@ -184,8 +212,8 @@
   ];
   const ISO3 = ['get', 'iso_3166_1_alpha_3'];
 
-  // ---- the picker -----------------------------------------------------------
-  function create(opts) {
+  // ---- the map picker -------------------------------------------------------
+  function createMap(opts) {
     const urls = opts.urls || null;
     const readOnly = !urls;
     const limits = opts.limits || [];
@@ -397,7 +425,15 @@
       renderList(message);
       drawPicked();
       renderStatus();
-      onChange(selected.size);
+      onChange(selected.size, value());
+    }
+    function value() {
+      return fromAreas(
+        Array.from(selected.entries()).map(([id, v]) => ({
+          ...(v.desc || {}),
+          key: id,
+        })),
+      );
     }
 
     // ---- toolbar: the level switch and the search -------------------------
@@ -576,7 +612,7 @@
     if (!readOnly) refreshLevels(); // a call's limits name the country up front
 
     if (!opts.mapEl || !opts.token || !global.mapboxgl)
-      return { count: () => selected.size };
+      return { count: () => selected.size, value };
     mapboxgl.accessToken = opts.token;
     try {
       map = new mapboxgl.Map({
@@ -590,7 +626,7 @@
         zoom: 2,
       });
     } catch (e) {
-      return { count: () => selected.size }; // no WebGL: the list still works
+      return { count: () => selected.size, value }; // no WebGL: the list still works
     }
     map.addControl(
       new mapboxgl.NavigationControl({ showCompass: false }),
@@ -894,13 +930,532 @@
 
     return {
       count: () => selected.size,
+      value,
       map: () => map,
       level: () => level,
       setLevel,
     };
   }
 
-  // Start every map the page declares (_service_area_picker.html renders a
+  // ---- the value: whole countries and regions --------------------------------
+  const ISO3_RE = /^[A-Z]{3}$/;
+  //: The most names a place set is written out with before "+N more" (place_set.LIMIT).
+  const CHIPS_LIMIT = 4;
+  //: No countries and no regions (place_set.ALL_TEXT): the default scope.
+  const ALL_TEXT = 'All of Africa';
+
+  // A region's id as a link carries it: 'ISO3:<boundary id>', the country upper-cased.
+  function regionId(id, iso3) {
+    id = String(id == null ? '' : id).trim();
+    if (!id) return '';
+    const at = id.indexOf(':');
+    if (at === 3 && ISO3_RE.test(id.slice(0, 3).toUpperCase()))
+      return id.slice(0, 3).toUpperCase() + id.slice(3);
+    return iso3 ? String(iso3).toUpperCase() + ':' + id : '';
+  }
+
+  // { countries: [ISO3], regions: [{id, iso3, name}] } from what a caller has: that shape, a list or comma string
+  // of ISO3 codes, or nothing. Codes upper-cased and kept once, in the order given; a region needs a country; a
+  // country with regions chosen is those regions and not also the whole country.
+  function normalise(value) {
+    if (value == null) value = {};
+    if (typeof value === 'string' || Array.isArray(value))
+      value = { countries: value };
+    let cs = value.countries || [];
+    if (typeof cs === 'string') cs = cs.split(/[\s,]+/);
+    const regions = [];
+    const seen = {};
+    (value.regions || []).forEach((r) => {
+      if (typeof r === 'string') r = { id: r };
+      if (!r) return;
+      const id = regionId(r.id, r.iso3);
+      if (!id || seen[id]) return;
+      seen[id] = true;
+      regions.push({ id, iso3: id.slice(0, 3), name: r.name || '' });
+    });
+    const narrowed = regions.map((r) => r.iso3);
+    const countries = [];
+    cs.forEach((c) => {
+      c = String(c == null ? '' : c)
+        .trim()
+        .toUpperCase();
+      if (
+        ISO3_RE.test(c) &&
+        countries.indexOf(c) < 0 &&
+        narrowed.indexOf(c) < 0
+      )
+        countries.push(c);
+    });
+    return { countries, regions };
+  }
+
+  // The map's picked areas as a value: a level-0 area is a whole country, any other a region (the map's own id).
+  function fromAreas(areas) {
+    const countries = [],
+      regions = [];
+    (areas || []).forEach((a) => {
+      if (!a) return;
+      const iso3 = String(a.country || '').toUpperCase();
+      if (Number(a.level) === 0) countries.push(iso3);
+      else
+        regions.push({
+          id: regionId((a.ref && a.ref.boundary_id) || a.key, iso3),
+          iso3,
+          name: a.name || '',
+        });
+    });
+    return normalise({ countries, regions });
+  }
+
+  // A place set, read-only, as parts and one line (place_set.summary says the same):
+  // { countries: [{iso3, name}], groups: [{iso3, name, regions: [{id, name}]}], hidden, all, text }.
+  // opts: names ({ISO3: name}) or countries ([{alpha3, name}]), limit, allText.
+  function chips(value, opts) {
+    opts = opts || {};
+    const v = normalise(value);
+    const names = Object.assign({}, opts.names || {});
+    (opts.countries || []).forEach((c) => {
+      if (c && c.alpha3 && !names[c.alpha3]) names[c.alpha3] = c.name;
+    });
+    const nameOf = (iso) => names[iso] || iso;
+    const limit = opts.limit == null ? CHIPS_LIMIT : opts.limit;
+    const order = [];
+    const byIso = {};
+    v.regions.forEach((r) => {
+      if (!byIso[r.iso3]) {
+        byIso[r.iso3] = [];
+        order.push(r.iso3);
+      }
+      byIso[r.iso3].push(r);
+    });
+    let shown = 0,
+      hidden = 0;
+    const parts = [];
+    const countries = [];
+    v.countries.forEach((iso) => {
+      if (shown < limit) {
+        countries.push({ iso3: iso, name: nameOf(iso) });
+        parts.push(nameOf(iso));
+        shown++;
+      } else hidden++;
+    });
+    const groups = [];
+    order.forEach((iso) => {
+      const written = [];
+      byIso[iso].forEach((r) => {
+        if (shown < limit) {
+          written.push({ id: r.id, name: r.name || r.id.slice(4) });
+          shown++;
+        } else hidden++;
+      });
+      if (written.length) {
+        groups.push({ iso3: iso, name: nameOf(iso), regions: written });
+        parts.push(nameOf(iso) + ': ' + written.map((r) => r.name).join(', '));
+      }
+    });
+    const all = !v.countries.length && !v.regions.length;
+    let text = parts.length ? parts.join('; ') : opts.allText || ALL_TEXT;
+    if (hidden) text += ' +' + hidden + ' more';
+    return { countries, groups, hidden, all, text };
+  }
+  function chipsText(value, opts) {
+    return chips(value, opts).text;
+  }
+
+  const CHIP_CSS =
+    'display:inline-flex;align-items:center;gap:4px;border-radius:999px;border:1px solid #ddd6fe;' +
+    'background:#f5f3ff;padding:2px 10px;font-size:13px;line-height:1.5;color:#1f2937;';
+  const MUTED_CHIP_CSS =
+    'display:inline-flex;align-items:center;border-radius:999px;border:1px solid #e5e7eb;' +
+    'background:#f9fafb;padding:2px 10px;font-size:13px;line-height:1.5;color:#6b7280;';
+  function chipEl(css, kids, title) {
+    const el = document.createElement('span');
+    el.setAttribute('style', css);
+    if (title) el.title = title;
+    kids.forEach((k) =>
+      el.appendChild(typeof k === 'string' ? document.createTextNode(k) : k),
+    );
+    return el;
+  }
+  function strong(text) {
+    const b = document.createElement('b');
+    b.style.fontWeight = '600';
+    b.textContent = text;
+    return b;
+  }
+  // Draw a place set read-only into `el`, as chips: one per whole country, one per country with regions
+  // ("Nigeria: Kano, Kaduna"), then "+N more"; the whole line in the title. Same opts as `chips`.
+  function renderChips(el, value, opts) {
+    if (!el) return null;
+    const c = chips(value, opts);
+    el.innerHTML = '';
+    const row = document.createElement('span');
+    row.setAttribute('data-testid', 'area-chips');
+    row.setAttribute(
+      'style',
+      'display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center;',
+    );
+    row.title = c.text;
+    if (c.all) row.appendChild(chipEl(MUTED_CHIP_CSS, [c.text]));
+    c.countries.forEach((x) => row.appendChild(chipEl(CHIP_CSS, [x.name])));
+    c.groups.forEach((g) =>
+      row.appendChild(
+        chipEl(CHIP_CSS, [
+          strong(g.name + ':'),
+          ' ' + g.regions.map((r) => r.name).join(', '),
+        ]),
+      ),
+    );
+    if (c.hidden)
+      row.appendChild(chipEl(MUTED_CHIP_CSS, ['+' + c.hidden + ' more']));
+    el.appendChild(row);
+    return c;
+  }
+
+  // ---- the list picker ------------------------------------------------------
+  // A country search, and for a chosen country a checklist of its regions (urls.regions). No map: its regions are
+  // whatever boundary set the caller sizes on, which need not be the map's.
+  function createList(opts) {
+    const root = opts.el;
+    const countries = opts.countries || [];
+    const allowRegions =
+      opts.regions !== false && !!(opts.urls && opts.urls.regions);
+    const onChange = opts.onChange || function () {};
+    let value = normalise(opts.value);
+    const regionsByCountry = {};
+    let open = null; // the country whose regions are showing
+    const nameOf = (iso) => {
+      const c = countries.find((x) => x.alpha3 === iso);
+      return (c && c.name) || iso;
+    };
+    const esc = (s) =>
+      String(s == null ? '' : s).replace(
+        /[&<>"']/g,
+        (ch) => '&#' + ch.charCodeAt(0) + ';',
+      );
+    if (!root) return { value: () => value, set() {} };
+
+    root.innerHTML = '';
+    root.setAttribute('data-testid', 'area-picker');
+    const picked = document.createElement('div');
+    picked.setAttribute('data-testid', 'ap-picked');
+    picked.setAttribute(
+      'style',
+      'display:flex;flex-wrap:wrap;gap:6px;margin:0 0 6px;',
+    );
+    const search = document.createElement('input');
+    search.type = 'search';
+    search.placeholder = 'Add a country…';
+    search.setAttribute('aria-label', 'Search for a country');
+    search.setAttribute('data-testid', 'ap-country-search');
+    search.setAttribute('style', 'width:100%;');
+    const results = document.createElement('div');
+    results.setAttribute('data-testid', 'ap-country-results');
+    results.setAttribute(
+      'style',
+      'max-height:12rem;overflow-y:auto;border:1px solid #e5e7eb;border-radius:6px;margin-top:4px;background:#fff;',
+    );
+    results.hidden = true;
+    const panel = document.createElement('div');
+    panel.setAttribute('data-testid', 'ap-regions');
+    panel.setAttribute(
+      'style',
+      'border:1px solid #e5e7eb;border-radius:6px;margin-top:6px;padding:8px;background:#fff;',
+    );
+    panel.hidden = true;
+    root.appendChild(picked);
+    root.appendChild(search);
+    root.appendChild(results);
+    root.appendChild(panel);
+
+    function changed() {
+      value = normalise(value);
+      drawPicked();
+      if (open) drawPanel();
+      onChange(normalise(value));
+    }
+    function setWhole(iso) {
+      value.regions = value.regions.filter((r) => r.iso3 !== iso);
+      if (value.countries.indexOf(iso) < 0) value.countries.push(iso);
+      changed();
+    }
+    function dropCountry(iso) {
+      value.countries = value.countries.filter((c) => c !== iso);
+      value.regions = value.regions.filter((r) => r.iso3 !== iso);
+      if (open === iso) closePanel();
+      changed();
+    }
+    function toggleRegion(r, on) {
+      const has = value.regions.some((x) => x.id === r.id);
+      if (on && !has)
+        value.regions.push({ id: r.id, iso3: r.iso3, name: r.name });
+      if (!on && has)
+        value.regions = value.regions.filter((x) => x.id !== r.id);
+      changed();
+    }
+    function button(text, testid, on, css) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = text;
+      if (testid) b.setAttribute('data-testid', testid);
+      b.setAttribute(
+        'style',
+        css ||
+          'border:0;background:none;padding:0 2px;cursor:pointer;color:#6b7280;font-size:13px;',
+      );
+      b.addEventListener('click', on);
+      return b;
+    }
+
+    function drawPicked() {
+      picked.innerHTML = '';
+      const v = normalise(value);
+      if (!v.countries.length && !v.regions.length) {
+        const p = chipEl(MUTED_CHIP_CSS, [opts.allText || ALL_TEXT]);
+        p.setAttribute('data-testid', 'ap-empty');
+        picked.appendChild(p);
+        return;
+      }
+      v.countries.forEach((iso) => {
+        const kids = [nameOf(iso)];
+        if (allowRegions)
+          kids.push(
+            button('regions…', 'ap-open-regions', () => openPanel(iso), null),
+          );
+        kids.push(button('×', 'ap-remove', () => dropCountry(iso), null));
+        const chip = chipEl(
+          CHIP_CSS,
+          kids,
+          nameOf(iso) + ', the whole country',
+        );
+        chip.setAttribute('data-testid', 'ap-chip');
+        chip.lastChild.setAttribute('aria-label', 'Remove ' + nameOf(iso));
+        picked.appendChild(chip);
+      });
+      const order = [];
+      v.regions.forEach((r) => {
+        if (order.indexOf(r.iso3) < 0) order.push(r.iso3);
+      });
+      order.forEach((iso) => {
+        // the regions as inline text (no flex gap), so the commas sit where they belong: "Kano ×, Kaduna ×"
+        const names = document.createElement('span');
+        v.regions
+          .filter((r) => r.iso3 === iso)
+          .forEach((r, i) => {
+            if (i) names.appendChild(document.createTextNode(', '));
+            names.appendChild(document.createTextNode(r.name || r.id.slice(4)));
+            const x = button('×', 'ap-remove-region', () =>
+              toggleRegion(r, false),
+            );
+            x.setAttribute('aria-label', 'Remove ' + (r.name || r.id));
+            names.appendChild(x);
+          });
+        const kids = [strong(nameOf(iso) + ':'), names];
+        kids.push(button('edit', 'ap-open-regions', () => openPanel(iso)));
+        const chip = chipEl(CHIP_CSS, kids);
+        chip.setAttribute('data-testid', 'ap-chip');
+        picked.appendChild(chip);
+      });
+    }
+
+    function drawResults() {
+      const hits = matchCountries(countries, search.value, 8);
+      results.innerHTML = '';
+      results.hidden = !hits.length;
+      const v = normalise(value);
+      hits.forEach((c) => {
+        const row = document.createElement('div');
+        row.setAttribute('data-testid', 'ap-country-option');
+        row.setAttribute(
+          'style',
+          'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 8px;font-size:13px;',
+        );
+        const has =
+          v.countries.indexOf(c.alpha3) >= 0 ||
+          v.regions.some((r) => r.iso3 === c.alpha3);
+        row.innerHTML =
+          '<span>' +
+          esc(c.name) +
+          (has ? ' <small style="color:#6d28d9">(chosen)</small>' : '') +
+          '</span>';
+        const acts = document.createElement('span');
+        acts.appendChild(
+          button(
+            'Whole country',
+            'ap-pick-whole',
+            () => {
+              setWhole(c.alpha3);
+              search.value = '';
+              results.hidden = true;
+            },
+            'border:1px solid #d1d5db;border-radius:6px;background:#fff;padding:1px 8px;cursor:pointer;font-size:12px;',
+          ),
+        );
+        if (allowRegions)
+          acts.appendChild(
+            button(
+              'Choose regions',
+              'ap-pick-regions',
+              () => {
+                search.value = '';
+                results.hidden = true;
+                openPanel(c.alpha3);
+              },
+              'border:1px solid #d1d5db;border-radius:6px;background:#fff;padding:1px 8px;cursor:pointer;font-size:12px;margin-left:4px;',
+            ),
+          );
+        row.appendChild(acts);
+        results.appendChild(row);
+      });
+    }
+    search.addEventListener('input', drawResults);
+    search.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const first = matchCountries(countries, search.value, 1)[0];
+      if (first) {
+        setWhole(first.alpha3);
+        search.value = '';
+        results.hidden = true;
+      }
+    });
+
+    let filter = null;
+    function closePanel() {
+      open = null;
+      panel.hidden = true;
+      panel.innerHTML = '';
+      filter = null;
+    }
+    async function openPanel(iso) {
+      open = iso;
+      panel.hidden = false;
+      filter = null;
+      panel.innerHTML =
+        '<p style="margin:0;font-size:13px;color:#6b7280">Loading the regions of ' +
+        esc(nameOf(iso)) +
+        '…</p>';
+      if (!regionsByCountry[iso]) {
+        try {
+          const r = await fetch(
+            opts.urls.regions + '?iso=' + encodeURIComponent(iso),
+            { credentials: 'same-origin' },
+          );
+          const d = await r.json();
+          if (!r.ok) throw new Error(d.error || 'failed');
+          regionsByCountry[iso] = d.regions || [];
+        } catch (e) {
+          if (open === iso)
+            panel.innerHTML =
+              '<p style="margin:0;font-size:13px;color:#b91c1c">The regions of ' +
+              esc(nameOf(iso)) +
+              ' could not be loaded. Try again.</p>';
+          return;
+        }
+      }
+      if (open === iso) drawPanel();
+    }
+    function drawPanel() {
+      const iso = open;
+      const all = regionsByCountry[iso];
+      if (!all) return;
+      const q = filter ? filter.value : '';
+      const keepFocus = filter && document.activeElement === filter;
+      panel.innerHTML = '';
+      const head = document.createElement('div');
+      head.setAttribute(
+        'style',
+        'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;font-size:13px;',
+      );
+      const chosen = value.regions.filter((r) => r.iso3 === iso).length;
+      head.innerHTML =
+        '<b>' +
+        esc(nameOf(iso)) +
+        '</b><span style="color:#6b7280">' +
+        (chosen
+          ? chosen + ' of ' + all.length + ' regions'
+          : value.countries.indexOf(iso) >= 0
+            ? 'the whole country'
+            : 'none chosen') +
+        '</span>';
+      const acts = document.createElement('span');
+      acts.appendChild(
+        button(
+          'Whole country',
+          'ap-whole',
+          () => setWhole(iso),
+          'border:1px solid #d1d5db;border-radius:6px;background:#fff;padding:1px 8px;cursor:pointer;font-size:12px;',
+        ),
+      );
+      acts.appendChild(
+        button(
+          'Done',
+          'ap-done',
+          closePanel,
+          'border:1px solid #d1d5db;border-radius:6px;background:#fff;padding:1px 8px;cursor:pointer;font-size:12px;margin-left:4px;',
+        ),
+      );
+      head.appendChild(acts);
+      panel.appendChild(head);
+      filter = document.createElement('input');
+      filter.type = 'search';
+      filter.placeholder = 'Search the regions of ' + nameOf(iso) + '…';
+      filter.setAttribute('data-testid', 'ap-region-search');
+      filter.setAttribute('aria-label', 'Search the regions of ' + nameOf(iso));
+      filter.setAttribute('style', 'width:100%;margin-bottom:4px;');
+      filter.value = q;
+      filter.addEventListener('input', drawPanel);
+      filter.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') e.preventDefault();
+      });
+      panel.appendChild(filter);
+      const list = document.createElement('div');
+      list.setAttribute('style', 'max-height:14rem;overflow-y:auto;');
+      const needle = q.trim().toLowerCase();
+      all
+        .filter(
+          (r) => !needle || (r.name || '').toLowerCase().indexOf(needle) >= 0,
+        )
+        .forEach((r) => {
+          const lab = document.createElement('label');
+          lab.setAttribute('data-testid', 'ap-region-option');
+          lab.setAttribute(
+            'style',
+            'display:flex;align-items:center;gap:6px;font-size:13px;padding:1px 0;',
+          );
+          const box = document.createElement('input');
+          box.type = 'checkbox';
+          box.checked = value.regions.some((x) => x.id === r.id);
+          box.addEventListener('change', () => toggleRegion(r, box.checked));
+          lab.appendChild(box);
+          lab.appendChild(document.createTextNode(r.name));
+          list.appendChild(lab);
+        });
+      panel.appendChild(list);
+      if (keepFocus) {
+        filter.focus();
+        filter.setSelectionRange(q.length, q.length);
+      }
+    }
+
+    drawPicked();
+    return {
+      value: () => normalise(value),
+      set(v) {
+        value = normalise(v);
+        drawPicked();
+        if (open) drawPanel();
+      },
+      openRegions: openPanel,
+    };
+  }
+
+  // A picker: the list when asked for (mode: 'list'), else the map.
+  function create(opts) {
+    return opts && opts.mode === 'list' ? createList(opts) : createMap(opts);
+  }
+
+  // Start every map the page declares (_area_picker.html renders a
   // <script id="sap-config-<id>"> per map).
   function boot() {
     if (typeof document === 'undefined') return;
@@ -915,7 +1470,7 @@
       }
       const byId = (suffix) =>
         document.getElementById('sap-' + cfg.id + '-' + suffix);
-      create({
+      createMap({
         wrap: byId('wrap'),
         mapEl: byId('map'),
         listEl: byId('list'),
@@ -941,9 +1496,18 @@
     else boot();
   }
 
-  global.SolServiceAreaPicker = {
+  const AreaPicker = {
     create,
+    createMap,
+    createList,
     boot,
+    normalise,
+    fromAreas,
+    chips,
+    chipsText,
+    renderChips,
+    LIMIT: CHIPS_LIMIT,
+    ALL_TEXT,
     insideAny,
     centroid,
     inGeometry,
@@ -951,4 +1515,7 @@
     matchCountries,
     bounds,
   };
+  global.AreaPicker = AreaPicker;
+  // The name the solicitations pages first knew it by: the same object.
+  global.SolServiceAreaPicker = AreaPicker;
 })(typeof window !== 'undefined' ? window : globalThis);

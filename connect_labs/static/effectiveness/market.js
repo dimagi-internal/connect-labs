@@ -1,5 +1,5 @@
 /* Market size: the scenario's controls beside the market they give. The state, the controls and the figures are the
- * shared parts (`scenario.js`, `dials.js`, `marketview.js`); this only puts them on the page. */
+ * shared parts (`scenario.js`, the settings rail `rail.js`, `marketview.js`, the summary in `provenance.js`); this only puts them on the page. */
 (function () {
   'use strict';
   var D = JSON.parse(document.getElementById('scenario-data').textContent);
@@ -9,8 +9,7 @@
 
   var scn = window.EffScenario.create(D);
   window.EffScenarios.mount($('scenarios'), scn, D);
-  window.EffDials.mount($('controls'), scn, D);
-  var stances = window.EffStances.mount($('stances'), scn);
+  var rail = window.EffRail.mount($('controls'), scn, D);
   var view = window.EffMarketView.create(
     {
       tiles: $('tiles'),
@@ -50,17 +49,17 @@
     $('notice').hidden = false;
     $('notice').textContent = D.error + ' Showing the models as published.';
   }
-  window.EffPage = { scn: scn, data: D };
+  window.EffPage = { scn: scn, data: D, openSettings: rail.focus };
   scn.follow(
     D.api_url,
     function (r) {
       say('');
       view.draw(r);
-      if (window.EffProvenance) {
-        window.EffProvenance.drawFacts($('scn-facts'), r, D);
-        window.EffProvenance.drawPanel($('provenance'), r, D);
-      }
-      stances.draw(r.stances);
+      rail.draw(r);
+      window.EffProvenance.drawSummary($('scn-summary'), r, D, {
+        places: scn.places(),
+        onPick: rail.focus,
+      });
       window.EffStances.drawSpread($('spread'), r);
     },
     say,

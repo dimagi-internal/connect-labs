@@ -68,6 +68,11 @@ module.exports = {
       __dirname,
       '../connect_labs/static/js/connect-web-badge.ts',
     ),
+    // Sprouts: a fully custom UI on Connect Web over its headless API (connect_web/headless.py).
+    'connect-web-sprouts': path.resolve(
+      __dirname,
+      '../connect_labs/static/js/connect-web-sprouts.tsx',
+    ),
   },
   output: {
     path: path.resolve(__dirname, '../connect_labs/static/bundles/'),

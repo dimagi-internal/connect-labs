@@ -6,7 +6,9 @@ under different link keys. A ``Scenario`` is those choices in one place, read fr
 change made on one page is the same change on the next and any state is a link someone can send.
 
 * **Places**: an indicator over a threshold in some countries (``indicator=all`` means everywhere with data), at the
-  grain of a ``country`` or a ``territory`` (a state or province).
+  grain of a ``country`` or a ``territory`` (a state or province). Whole countries are ``iso``; ``regions`` narrows a
+  country to some of its regions (``ISO3:boundary_id``, geoBoundaries' own ``shapeID``, which survives a reload where a
+  database id would not): a country with regions chosen is sized from just those, a country in ``iso`` stays whole.
 * **Programmes**: one or more models.
 * **Target**: how many people to reach. With one, the best places are filled first (``market.plan``), within any
   **limits** (the smallest place worth working in, the most countries).
@@ -33,7 +35,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
 from connect_labs.effectiveness import engine, explore
@@ -44,8 +46,10 @@ GRAINS = ("country", "territory")
 COST_BASES = ("model", "observed")
 DEFAULT_GRAIN = "country"
 
-#: The three dials, in the order a page shows them. ``extra`` is dollars (and may be negative: delivery cheaper than
-#: the model); ``effect`` and ``reach`` are percent.
+#: The dials, in the order a page shows them. ``extra`` is dollars (and may be negative: delivery cheaper than
+#: the model); ``effect``, ``reach`` and ``counted`` are percent.
+#: ``reach`` (the most of a place's cases) is a market's, ``counted`` (the share of a delivery's people believed) a
+#: delivery's: each page shows the one it uses (``describe.LEAVES_OUT``).
 DIALS: tuple[dict, ...] = (
     {
         "key": "extra",
@@ -70,6 +74,14 @@ DIALS: tuple[dict, ...] = (
         "default": 100.0,
         "signed": False,
         "hint": "The most of a place's cases the programme can reach: nobody reaches all of them",
+    },
+    {
+        "key": "counted",
+        "label": "People counted",
+        "unit": "% of those reached",
+        "default": 100.0,
+        "signed": False,
+        "hint": "The share of the people a delivery counted you believe are distinct people reached",
     },
 )
 KNOBS = tuple(d["key"] for d in DIALS)
@@ -118,6 +130,20 @@ def _s(v: float) -> str:
 
 def _words(raw: str) -> list[str]:
     return [w for w in (raw or "").replace(" ", ",").split(",") if w]
+
+
+def region_ref(word: str) -> str | None:
+    """A region as a link names it, ``ISO3:boundary_id`` (the country upper-cased), or None if ``word`` is not one."""
+    iso, sep, bid = str(word or "").strip().partition(":")
+    iso, bid = iso.strip().upper(), bid.strip()
+    if not sep or not bid or len(iso) != 3 or not iso.isalpha() or "," in bid:
+        return None
+    return f"{iso}:{bid}"
+
+
+def region_country(ref: str) -> str:
+    """The country a region ref is in."""
+    return ref.partition(":")[0]
 
 
 @dataclass(frozen=True)
@@ -197,6 +223,8 @@ class Scenario:
     indicator: str = EVERYWHERE
     threshold: float | None = None
     iso: tuple[str, ...] = ()
+    #: Regions chosen within countries, ``ISO3:boundary_id``; a country with any is sized from just those.
+    regions: tuple[str, ...] = ()
     bar: float | None = None
     target: float | None = None
     #: Dollars a year to spend (``budget.plan``); alongside or instead of ``target``.
@@ -246,11 +274,15 @@ class Scenario:
         basis = (params.get("cost_basis") or "model").strip()
         most = number(params.get("max_countries"), positive=True)
         trust = number(params.get("trust"), 100.0)
+        regions = tuple(dict.fromkeys(r for w in str(params.get("regions") or "").split(",") if (r := region_ref(w))))
+        narrowed = {region_country(r) for r in regions}
         return cls(
             models=tuple(models) or (DEFAULT_MODEL,),
             indicator=(params.get("indicator") or EVERYWHERE).strip(),
             threshold=number(params.get("threshold")),
-            iso=tuple(w.upper() for w in _words(params.get("iso", ""))),
+            # a country with regions chosen is those regions, not the whole country as well
+            iso=tuple(c for c in (w.upper() for w in _words(params.get("iso", ""))) if c not in narrowed),
+            regions=regions,
             bar=number(params.get("bar"), positive=True),
             target=number(params.get("target"), positive=True),
             budget=number(params.get("budget"), positive=True),
@@ -272,6 +304,17 @@ class Scenario:
     @property
     def everywhere(self) -> bool:
         return self.indicator == EVERYWHERE
+
+    @property
+    def place_countries(self) -> tuple[str, ...]:
+        """Every country the scenario names: the whole ones, then those it has regions in."""
+        return tuple(dict.fromkeys([*self.iso, *(region_country(r) for r in self.regions)]))
+
+    def narrowed_to(self, iso3: str) -> Scenario:
+        """The same places in one country only: the country whole, or the regions chosen in it."""
+        iso3 = iso3.upper()
+        mine = tuple(r for r in self.regions if region_country(r) == iso3)
+        return replace(self, iso=() if mine else (iso3,), regions=mine)
 
     def dial(self, model: str, knob: str) -> float:
         return self.dials.get(model, {}).get(knob, default_dial(model, knob))
@@ -319,8 +362,11 @@ class Scenario:
         out["indicator"] = self.indicator
         if self.threshold is not None:
             out["threshold"] = _s(self.threshold)
-        if self.iso:
-            out["iso"] = ",".join(self.iso)
+        if self.iso or self.regions:
+            # the countries the regions are in are asked about too, narrowed to the regions (``regions``)
+            out["iso"] = ",".join(self.place_countries)
+        if self.regions:
+            out["regions"] = ",".join(self.regions)
         # the baseline method's year projects the counts too, unless the place question names its own target_year
         year = self.stances.get("baseline_year")
         if year and "target_year" not in out:
@@ -336,6 +382,8 @@ class Scenario:
                 out["threshold"] = _s(self.threshold)
         if self.iso:
             out["iso"] = ",".join(self.iso)
+        if self.regions:
+            out["regions"] = ",".join(self.regions)
         if self.bar is not None:
             out["bar"] = _s(self.bar)
         if self.target is not None:
@@ -370,6 +418,8 @@ class Scenario:
             "indicator": self.indicator,
             "threshold": self.threshold if self.threshold is not None else default_threshold,
             "iso": ",".join(self.iso),
+            # names are the baseline's to give (``place_set.region_items``); a page fills them in
+            "regions": [{"id": r, "iso3": region_country(r), "name": ""} for r in self.regions],
             "bar": self.resolved_bar(default_bar),
             "target": self.target,
             "budget": self.budget,

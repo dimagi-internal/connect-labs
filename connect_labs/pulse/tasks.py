@@ -227,6 +227,7 @@ def backfill_visits(
     page_pause: float | None = None,
     max_seconds: int | None = None,
     max_pages_per_opp: int | None = None,
+    respect_regrid: bool = True,
 ) -> dict:
     """Walk history backwards, one opportunity at a time, resumably.
 
@@ -251,6 +252,13 @@ def backfill_visits(
     """
     from django.conf import settings
     from django.utils import timezone
+
+    from connect_labs.pulse import regrid
+
+    # A full regrid (pulse/regrid.py) walks the same cursors itself; a second
+    # walker at the same time would only duplicate requests to Connect.
+    if respect_regrid and regrid.in_progress():
+        return {"skipped": "full regrid in progress"}
 
     if page_pause is None:
         page_pause = float(getattr(settings, "PULSE_BACKFILL_PAGE_PAUSE", 0.25))
@@ -475,6 +483,13 @@ def fold_events_to_grid() -> dict:
     visit rows as a local, re-derivable fact store -- the map is unaffected
     either way, because it reads the grid.
     """
+    from connect_labs.pulse import regrid
+
+    # While a full regrid re-fetches pruned history, folding would add those old
+    # visits a second time to cells that already count them; the regrid rebuilds
+    # the grid from every visit row when its walk finishes.
+    if regrid.in_progress():
+        return {"skipped": "full regrid in progress"}
     result = ingest.fold_events_to_grid()
     result["deleted"] = ingest.prune_folded_events()
     return result
@@ -565,3 +580,19 @@ def import_partner_directory():
     from django.core.management import call_command
 
     call_command("marketplace_import", eoi=True)
+
+
+@celery_app.task(name="connect_labs.pulse.tasks.build_where_we_work")
+def build_where_we_work() -> dict:
+    """Recompute the where-we-work payload (pulse/where.py) after the nightly fold."""
+    from connect_labs.pulse import where
+
+    return where.build()
+
+
+@celery_app.task(name="connect_labs.pulse.tasks.full_regrid")
+def full_regrid() -> dict:
+    """Nightly, 00:30 UTC: run a requested full regrid (pulse/regrid.py); otherwise nothing."""
+    from connect_labs.pulse import regrid
+
+    return regrid.run()

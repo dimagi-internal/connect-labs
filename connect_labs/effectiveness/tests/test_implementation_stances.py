@@ -11,8 +11,9 @@ from connect_labs.effectiveness import places, sources, stances
 from connect_labs.effectiveness.tests.test_engine_places_and_delivery import _opp, _visit, _work
 
 
-def _row(oid, settings=None):
-    return next(r for r in cea.ranking(settings=settings)["rows"] if r["id"] == oid)
+def _row(oid, link=None):
+    """One opportunity's row under the scenario a link describes, as the page reads it."""
+    return next(r for r in cea.ranking(scenario=cea.scenario_of(link or {}))["rows"] if r["id"] == oid)
 
 
 def _campaign(oid, service="chc"):
@@ -24,6 +25,7 @@ def _campaign(oid, service="chc"):
 
 
 @pytest.mark.django_db
+@pytest.mark.usefixtures("un_default")
 class TestStancesOnImplementations:
     def test_no_settings_is_the_models_as_published(self, nigeria):
         _campaign(1)
@@ -32,7 +34,7 @@ class TestStancesOnImplementations:
 
     def test_delivery_confidence_scales_the_multiple_and_the_deaths(self, nigeria):
         _campaign(1)
-        base, low = _row(1), _row(1, stances.from_params({"st.confidence": "0.8"}))
+        base, low = _row(1), _row(1, {"st.confidence": "0.8"})
         assert low["x"] == pytest.approx(base["x"] * 0.8)
         assert low["deaths_averted"] == pytest.approx(base["deaths_averted"] * 0.8)
 
@@ -40,11 +42,11 @@ class TestStancesOnImplementations:
         if len({f["family"] for f in sources.held("chc", "NGA")}) < 2:
             pytest.skip("the vendored sources hold one family for Nigeria")
         _campaign(1)
-        gbd = stances.from_params({"sources": "gbd"})
-        assert gbd  # not the default
+        gbd = {"sources": "gbd"}
+        assert cea.scenario_of(gbd).stances  # not the default
         moved = _row(1, gbd)
         assert moved["model_x"] != pytest.approx(_row(1)["model_x"])
-        assert cea.ranking(settings=gbd)["stances"]["used"]
+        assert cea.ranking(scenario=cea.scenario_of(gbd))["stances"]["used"]
 
     def test_the_detail_lists_the_multiple_on_each_source_and_follows_the_link(
         self, nigeria, client, django_user_model
@@ -66,7 +68,7 @@ class TestStancesOnImplementations:
         client.force_login(django_user_model.objects.create_user(username="p", email="p@x.org", password="x"))
         page = client.get(reverse("cea:implementation") + "?st.confidence=0.8")
         assert page.status_code == 200
-        assert b'id="stances"' in page.content
+        assert b'data-testid="settings-rail"' in page.content  # the shared rail holds the stances
         view = client.get(reverse("cea:implementation_view") + "?st.confidence=0.8").json()
         assert view["stances"]["used"]
         row = next(r for r in view["rows"] if r["id"] == 1)
@@ -85,8 +87,11 @@ class TestStancesOnImplementations:
         if "gbd" not in {f["family"] for f in sources.held("kc", "NGA")}:
             pytest.skip("no GBD newborn mortality vendored for Nigeria")
         _campaign(2, service="kmc")
-        gbd = stances.from_params({"sources": "gbd"})
-        k = sources.kc_risk(stances.baseline(gbd), "NGA")
+        gbd = {"sources": "gbd"}
+        # Kano is a state GBD estimates in its own right: its risk is GBD's own Kano newborn mortality over GBD's
+        # reference, in place of the fixture's 40 per 1,000 over 28.4 (sources.kc_risk with the area)
+        k = sources.kc_risk(stances.baseline(cea.scenario_of(gbd).stances), "NGA", place_name="Kano", local_nmr=40.0)
+        assert k["area"] is True
         expected = _row(2)["model_x"] * k["factor"] * 28.4 / k["reference"]
         assert _row(2, gbd)["model_x"] == pytest.approx(expected, rel=1e-6)
 
@@ -120,3 +125,60 @@ class TestServiceSetByHand:
         assert _row(9)["status"] == "modelled"
         call_command("pulse_set_service", "9", clear=True, stdout=StringIO())
         assert PulseOpportunity.objects.get(opportunity_id=9).service_slug == "non-managed-opportunity"
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("un_default")
+class TestTheSameControlsAsTheScenarioPages:
+    """Implementations takes every input a scenario link carries, through the same settings rail (2026-12-03)."""
+
+    def test_a_model_input_moves_the_ranking_as_it_moves_a_market(self, nigeria):
+        _campaign(1)
+        plain = next(r for r in cea.view(cea.scenario_of({}), {})["rows"] if r["id"] == 1)
+        link = {"i.chc.ors_red": "0.05"}
+        moved = next(r for r in cea.view(cea.scenario_of(link), link)["rows"] if r["id"] == 1)
+        assert moved["model_x"] < plain["model_x"]
+
+    def test_a_typed_input_wins_over_the_places_own_figure_as_on_a_market(self, nigeria):
+        """Market size puts the person's inputs over a place's figures (``market.size``); so does a delivery."""
+        _campaign(1)
+        low, high = _row(1, {"i.chc.deaths": "10"}), _row(1, {"i.chc.deaths": "1000"})
+        assert low["model_x"] < high["model_x"]
+
+    def test_the_counted_dial_is_a_deliverys_and_kangaroo_care_starts_at_everyone(self, nigeria):
+        _campaign(1)
+        sc = cea.scenario_of({})
+        assert sc.dials_for("kc")["counted"] == 100.0
+        half = cea.view(cea.scenario_of({"chc_counted": "50"}), {})
+        row = next(r for r in half["rows"] if r["id"] == 1)
+        assert row["reached"] == pytest.approx(_row(1)["reached"] * 0.5)
+
+    def test_an_input_that_is_not_the_models_is_refused_in_words(self, nigeria, client, django_user_model):
+        client.force_login(django_user_model.objects.create_user(username="e", email="e@x.org", password="x"))
+        got = client.get(reverse("cea:implementation_view") + "?i.chc.moon=1")
+        assert got.status_code == 400 and "moon" in got.json()["error"]
+
+    def test_the_rail_leaves_out_places_the_plan_and_what_a_delivery_does_not_use(self):
+        from connect_labs.effectiveness import describe
+
+        rail = describe.rail(describe.IMPLEMENTATION)
+        keys = {s["key"] for s in rail}
+        assert "places" not in keys and "plan" not in keys
+        assert {"programmes", "baseline", "effectiveness", "cost"} <= keys
+        held = {k for s in rail for k in s["settings"]}
+        assert not held & {"trust", "place_risk", "cost_basis", "st.kc_place_risk", "dial.reach"}
+        assert {"dial.effect", "dial.extra", "dial.counted", "bar", "baseline_method"} <= held
+
+    def test_the_page_starts_every_programme_and_every_dial_at_the_models_own(
+        self, nigeria, client, django_user_model
+    ):
+        _campaign(1)
+        client.force_login(django_user_model.objects.create_user(username="r", email="r@x.org", password="x"))
+        page = client.get(reverse("cea:implementation"))
+        assert b'data-testid="settings-rail"' in page.content
+        data = page.context["page"]
+        assert sorted(data["state"]["models"]) == ["chc", "kc", "mbw"]
+        # a delivery's people are counted: its dial is "people counted", every programme starting at everyone
+        assert data["state"]["dials"]["kc"]["counted"] == 100.0
+        assert [d["key"] for d in data["dials"]] == ["extra", "effect", "counted"]
+        assert data["api_url"] == reverse("cea:implementation_view")

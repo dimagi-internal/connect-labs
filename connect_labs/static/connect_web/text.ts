@@ -102,3 +102,21 @@ export function markdownToHtml(
   closeList();
   return out.join('').replace(/(<br>)+$/, '');
 }
+
+/**
+ * A form language as a person reads it: an app's language code ("en", "hau", "fra") by its name
+ * in the browser's language ("English", "Hausa", "French"). A code the browser cannot name is
+ * shown as it is.
+ */
+export function languageName(code: string, locale?: string): string {
+  if (!code) return code;
+  try {
+    const names = new Intl.DisplayNames(locale ? [locale] : undefined, {
+      type: 'language',
+      fallback: 'none',
+    });
+    return names.of(code) || code;
+  } catch {
+    return code;
+  }
+}

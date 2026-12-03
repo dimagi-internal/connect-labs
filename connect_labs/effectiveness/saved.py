@@ -14,7 +14,7 @@ from __future__ import annotations
 from django.db.models import Q
 from django.urls import reverse
 
-from connect_labs.effectiveness import compare, engine, explore
+from connect_labs.effectiveness import describe, engine, explore
 from connect_labs.effectiveness.models import SavedScenario, ScenarioGroup
 from connect_labs.effectiveness.scenario import Scenario
 
@@ -101,9 +101,10 @@ def as_dict(record: SavedScenario, viewer) -> dict:
     try:
         scenario = scenario_of(record)
         changed = models_changed(record.saved_against, scenario)
-        sets = compare.sets(scenario)
+        description = describe.describe(scenario)
+        sets = [describe.change_text(i) for i in describe.changes(description)]
     except explore.ExploreError:
-        changed, sets = list(engine.MODELS), []
+        changed, sets, description = list(engine.MODELS), [], None
     parent = (
         record.derived_from
         if record.derived_from_id and _visible(viewer).filter(pk=record.derived_from_id).exists()
@@ -113,6 +114,8 @@ def as_dict(record: SavedScenario, viewer) -> dict:
         "group": group_view(record, viewer),
         "derived_from": _brief(parent) if parent else None,
         "sets": sets,
+        # The scenario in the CEA's own terms, area by area (``describe``): what every page and tool says it is.
+        "description": description,
         "baselined_at": (record.snapshot or {}).get("at"),
         "id": record.pk,
         "name": record.name,

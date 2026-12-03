@@ -21,7 +21,8 @@ The code is split along its seams, each module one concern:
 * ``delivery``: valuing one delivery with the models' own formulas.
 * ``totals``: roll-ups (a portfolio, a programme, a partner, a country).
 * ``build``: the ranking, every opportunity valued, pooled, placed and ordered.
-* ``whatif``: the what-if, filters and ordering as pure functions; ``page``: the page's view of the ranking.
+* ``pageview``: the page's own view (price, rank, filters) and the scenario's dials on each row, as pure functions;
+  ``page``: the page's view of the ranking under a scenario.
 * ``detail``: one opportunity end to end.
 
 Three inputs come from Pulse, and each is stated where it is shown:
@@ -66,26 +67,23 @@ from connect_labs.effectiveness.implementation.catalog import (
 )
 from connect_labs.effectiveness.implementation.delivery import value
 from connect_labs.effectiveness.implementation.detail import opportunity_detail
-from connect_labs.effectiveness.implementation.page import view
-from connect_labs.effectiveness.implementation.reach import REACH_DISTINCT, REACH_PROXY
-from connect_labs.effectiveness.implementation.totals import programmes, rollup
-from connect_labs.effectiveness.implementation.whatif import (
-    BASES,
-    KNOB_DEFAULT,
-    KNOBS,
+from connect_labs.effectiveness.implementation.page import scenario_of, view
+from connect_labs.effectiveness.implementation.pageview import (
+    PRICES,
     RANK_KEYS,
-    apply_what_if,
-    filters_from,
+    VIEW_KEYS,
     passes,
     rank_rows,
-    what_if_from,
+    reprice_row,
+    reprice_rows,
+    view_from,
 )
+from connect_labs.effectiveness.implementation.reach import REACH_DISTINCT, REACH_PROXY
+from connect_labs.effectiveness.implementation.totals import programmes, rollup
 
 __all__ = [
-    "BASES",
     "DATA",
-    "KNOBS",
-    "KNOB_DEFAULT",
+    "PRICES",
     "RANKING_CACHE_KEY",
     "RANKING_CACHE_SECONDS",
     "RANK_KEYS",
@@ -98,9 +96,8 @@ __all__ = [
     "STATUS_NO_MODEL",
     "STATUS_NOTHING_DELIVERED",
     "STATUS_TEXT",
-    "apply_what_if",
+    "VIEW_KEYS",
     "cached_ranking",
-    "filters_from",
     "iso3_for",
     "models",
     "opportunity_detail",
@@ -108,8 +105,11 @@ __all__ = [
     "programmes",
     "rank_rows",
     "ranking",
+    "reprice_row",
+    "reprice_rows",
     "rollup",
+    "scenario_of",
     "value",
     "view",
-    "what_if_from",
+    "view_from",
 ]

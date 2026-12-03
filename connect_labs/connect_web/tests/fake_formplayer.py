@@ -163,8 +163,9 @@ class FakeFormplayer:
             return httpx.Response(200, json=fixture("menu_start"))
         if endpoint == "navigate_menu":
             name = self.navigation.get(tuple(body.get("selections") or []), "form")
-            screen = fixture(name)
-            if name == "form":
+            # A test may give a screen itself, or a function of the request (e.g. a page of a list).
+            screen = name(body) if callable(name) else copy.deepcopy(name) if isinstance(name, dict) else fixture(name)
+            if name == "form" or (not isinstance(name, str) and "tree" in screen):
                 self.trees[screen["session_id"]] = copy.deepcopy(screen["tree"])
                 self.open_sessions.add(screen["session_id"])
             return httpx.Response(200, json=screen)

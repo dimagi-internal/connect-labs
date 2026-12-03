@@ -29,11 +29,13 @@
   {% for reg in registers %}
   <div class="card" data-testid="country-register">
     <h2>{{ reg.scenario|default:"This scenario" }}</h2>
+    {% if reg.places %}<p class="facts" data-testid="country-places">Places: <span class="area-chips" data-places="{{ reg.places_json }}">{{ reg.places.text }}</span></p>{% endif %}
     {% if reg.error %}<p class="lo">{{ reg.error }}</p>{% endif %}
     {% if reg.programmes %}
     <p class="facts">Mortality baseline: {{ reg.baseline }}{% if reg.stances_used %} · Stances: {{ reg.stances_used|join:"; " }}{% endif %} · {{ reg.model_version.label }}{% if reg.model_version.commit %} (connect-cea-models @ {{ reg.model_version.commit|slice:":7" }}){% endif %}{% if reg.open_path %} · <a href="{{ reg.open_path }}">Open the scenario in the Workspace &rarr;</a>{% endif %}</p>
     {% if reg.not_sized %}<p class="lo" data-testid="country-not-sized">Not sized in this scenario: {{ reg.not_sized.reason }}.</p>{% endif %}
 
+    {% if reg.row_notes %}<p class="facts" data-testid="country-row-notes"><b>{{ reg.country }}</b><sup class="fn">{{ reg.row_notes|join:"," }}</sup>: {{ reg.row_note_shorts|join:"; " }}.</p>{% endif %}
     <div class="scroll"><table data-testid="country-results">
       <thead><tr><th>Programme</th><th class="n">Multiple</th><th class="n">People reached</th><th class="n">Cost a year</th><th class="n">Deaths averted a year</th><th>Notes</th></tr></thead>
       <tbody>
@@ -50,7 +52,7 @@
       {% endfor %}
       </tbody>
     </table></div>
-    <p class="muted" style="font-size:12px;margin:4px 0 0">The bar is {{ reg.bar }}x GiveWell's benchmark.{% if reg.row_notes %} About the country:<sup>{{ reg.row_notes|join:"," }}</sup>{% endif %}</p>
+    <p class="muted" style="font-size:12px;margin:4px 0 0" data-testid="country-about">The bar is {{ reg.bar }}x GiveWell's benchmark.{% if reg.table_notes %} About these figures:<sup class="fn">{{ reg.table_notes|join:"," }}</sup>{% endif %}</p>
 
     {% for p in reg.programmes %}
     <h3 data-testid="country-programme">{{ p.programme }}: the inputs it ran at</h3>
@@ -94,4 +96,17 @@
   </div>
   {% endfor %}
 </div>
+<script src="{% static 'labs/area_picker.js' %}"></script>
+<script>
+  // The places each register is for, drawn as the shared chips (the text stays where the script does not run).
+  document.querySelectorAll('.area-chips[data-places]').forEach(function (el) {
+    try {
+      var p = JSON.parse(el.dataset.places);
+      window.AreaPicker.renderChips(el, {
+        countries: (p.countries || []).map(function (c) { return c.iso3; }),
+        regions: p.regions || [],
+      }, { names: p.names || {} });
+    } catch (e) { /* the text is already there */ }
+  });
+</script>
 {% endblock %}

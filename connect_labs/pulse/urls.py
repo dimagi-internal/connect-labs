@@ -19,10 +19,14 @@ urlpatterns = [
     path("api/worker/", api.WorkerView.as_view(), name="api_worker"),
     path("api/opp/", api.OpportunityView.as_view(), name="api_opp"),
     path("api/connectivity/", api.ConnectivityView.as_view(), name="api_connectivity"),
+    # Where we work: login-only, it names partners per area (pulse/where.py).
+    path("api/where/", api.WhereView.as_view(), name="api_where"),
+    path("api/where/geo/", api.WhereGeoView.as_view(), name="api_where_geo"),
     # Authenticated views.
     path("", views.PulseIndexView.as_view(), name="index"),
     path("network/", views.PulseNetworkView.as_view(), name="network"),
     path("connectivity/", views.PulseConnectivityView.as_view(), name="connectivity"),
+    path("where/", views.PulseWhereView.as_view(), name="where"),
     path("costs/", views.PulseCostsView.as_view(), name="costs"),
     path("costs/reconstructed/", views.PulseReconstructedView.as_view(), name="costs_reconstructed"),
     # The cost-effectiveness explorer moved to /labs/cea/ (connect_labs/effectiveness/urls.py); keep the old addresses.

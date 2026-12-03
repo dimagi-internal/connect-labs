@@ -178,7 +178,7 @@
             <p class="text-sm text-gray-600 mb-4">
                 The work is inside {{ solicitation.area_limit_names|join:", " }}. When you respond, you pick the areas inside it where you would work.
             </p>
-            {% include "solicitations/_service_area_picker.html" with picker=limits_map height="h-80" %}
+            {% include "labs/_area_picker.html" with picker=limits_map height="h-80" %}
         </div>
         {% endif %}
 
@@ -327,7 +327,7 @@
   {{ block.super }}
   <script src="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.js"></script>
   <script src="{% static 'solicitations/coverage_map.js' %}"></script>
-  {% if limits_map %}{% include "solicitations/_service_area_scripts.html" %}{% endif %}
+  {% if limits_map %}{% include "labs/_area_picker_scripts.html" %}{% endif %}
 {% endblock javascript %}
 
 {% block inline_javascript %}

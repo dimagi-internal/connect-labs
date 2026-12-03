@@ -38,7 +38,7 @@ that can be reached; link key `<model>_<dial>`), any model **assumptions** (`i.<
 from a link and written back to one, and only what differs from the default is written, so the default scenario is the bare
 page. A dial starts at its model's own value (`scenario.DIAL_DEFAULTS`): Kangaroo Care enrols small babies at home through
 visits and starts at reaching half of a place's cases (owner, 17 Nov 2026); the others start at all of them. The dials are the
-Implementations what-if's (`whatif.py` imports them), and `result.scale_multiple` is the one statement of how cost and effect
+Implementations dials (`implementation/pageview.py` reads them from the scenario), and `result.scale_multiple` is the one statement of how cost and effect
 move a multiple, used by `result.reprice` (a delivery) and `market.size` (a market).
 
 `sizing.market_of(scenario)` is the answer Market size and the workspace both draw (`cea:market_data`); `people.question_for`
@@ -68,8 +68,43 @@ opportunity's page take the same settings as Market size and the Workspace: `bas
 area of a delivery exactly as on a market's place (`result.evaluate`: `stances.place_adjuster` moves a place's mortality
 inputs to the chosen family keeping the area's pattern, `sources.kc_risk` puts Kangaroo Care's risk on that family's
 newborn mortality and reference, `stances.effect_factor` and `model_overrides` apply the judgement calls). No settings is
-the models as published. The page has the shared Stances panel; every answer carries `stances` (what was used), and an
+the default baseline method (below). The page has the shared Stances panel; every answer carries `stances` (what was used), and an
 opportunity's page lists its multiple on each published source Labs holds for its country (`by_source`).
+
+**One scenario, every page** (owner, 2026-12-03). Implementations reads the same `Scenario` as Market size and the
+Workspace (`implementation.scenario_of`: `Scenario.from_params`, every programme unless the link names some; a saved
+one opens with `?scenario=<id>`), and mounts the same controls (`scenario.js`, the rail `rail.js` with `dials.js`
+and `stances.js`, `scenarios.js`). What each page shows is declared once, `describe.LEAVES_OUT`: the rail
+(`describe.rail(page)`), the description (`describe.describe(sc, page=...)`) and the dials a page sends
+(`scenario_page.page_data(..., page=...)`) all read it. A market sizes what COULD be reached (`dial.reach`, the most of
+a place's cases); a delivery counts what WAS (`dial.counted`, the share of its people believed), so each page has
+its own dial and neither shares a key with a different meaning. The ranking takes the scenario (`build.ranking`,
+`cached_ranking`, keyed by what changes a valuation: stances, baseline method, the person's inputs), and
+`result.evaluate` applies a delivery's inputs in Market size's order: the area's own figures, moved by the per-place
+stances, under the stances' model inputs and then the person's own. The dials and the page's own view (`price`,
+`rank` and the filters; `implementation/pageview.py`) re-price each row after; the opportunity page a row opens
+(`opportunity_detail(opp, scenario, params)`), the CSV and JSON, and `cea_opportunities` (which takes the same
+`dials`, `overrides`, `bar`, `range_pct` and judgement calls as the other tools, through `_per_model_params` and
+`_judgement_params`) all go through the same code, so a figure is the same wherever it is read. The page script is
+`implview.js` (draws the server's view) beside `implementation.js` (the wiring), as `marketview.js` beside `market.js`.
+Every chart row, scatter point, map point and table row opens its opportunity under the same link.
+
+**GBD's own state figures** (2026-12-03). `data/sources/ihme_gbd2023/subnational/` holds GBD 2023's estimates for the
+states and provinces it models in the CEA countries (Nigeria, Kenya, Ethiopia, South Africa, India, Pakistan; 144 units,
+every extract the country files have). When a scenario's baseline method takes GBD (`sources=gbd`, or a blend or the
+conservative method that includes it), a place that is one of those units, or a district inside one
+(`places.adm1_names`), is put on GBD's own figure for it (`sources.gbd_unit`, `resolve(area=...)`): diarrhoea deaths for
+CHC, newborn and infant mortality as a pair for MBW, newborn mortality for Kangaroo Care's risk (over GBD's own
+reference). The UN estimate's figure for the same area is the place's resolved value, so a blend averages the two state
+figures. Every other place keeps the country rule (its pattern, levelled to the chosen national figure), and each note
+says which (`area`).
+
+**The default is the most recent estimate** (owner, 2026-12-03). With no baseline setting the method is `newest`
+(`sources.DEFAULT_METHOD`, on `igme,gbd`): for each place, the most recent estimate held for it. For a country that is
+the UN estimate (IGME 2024, newer than GBD 2023), so the models' own figures stand and nothing moves; for a state or
+province GBD estimates it is GBD 2023's own figure, where the UN estimate's is IGME's small-area series of 2021
+(`IGME_AREA_YEAR`). `?baseline_method=latest` (the "UN estimate (IGME 2024)" choice) is the models as published
+everywhere (`sources.moves_nothing`); a link naming only `sources` still means `latest` on those sources.
 
 **A delivery type set by hand.** Connect's programme delivery type picks the model. One recorded wrongly (a Child
 Health Campaign under a "non-managed" legacy programme) is never valued, so a person records the right type with
@@ -285,7 +320,7 @@ turns a run into a multiple and holds the one re-pricing formula (`reprice`); `e
 
 `implementation/` is split along its seams, each module one concern: `catalog` (which model values which delivery),
 `reach` and `pooling` (what Pulse knows: people, places, where a cost-only opportunity's spend goes), `delivery`
-(valuing one delivery), `totals` (roll-ups), `build` (the ranking), `whatif` (the what-if, filters and ordering, pure),
+(valuing one delivery), `totals` (roll-ups), `build` (the ranking), `pageview` (the page's own view, price, ranking and filters, and the scenario's dials on each row, pure), `page` (the view under a scenario),
 `page` (the page's view of the ranking) and `detail` (one opportunity end to end).
 
 The baseline is read through its public modules: `labs/indicators/query.py` turns a query string into a `Question` that

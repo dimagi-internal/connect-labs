@@ -75,6 +75,7 @@ def opportunity_areas(opps, reach_of: dict) -> dict:
     placed = places.opportunity_places(wanted)
     boundaries = {a.boundary.pk: a.boundary for p in placed.values() for a in p.areas}
     resolver = baseline.Baselines(list(boundaries.values()))
+    adm1 = places.adm1_names(boundaries.values())
     out = {}
     for opp_id, (key, iso3) in wanted.items():
         p = placed.get(opp_id)
@@ -89,6 +90,9 @@ def opportunity_areas(opps, reach_of: dict) -> dict:
                 "name": a.boundary.name,
                 "level": baseline.LEVEL_NAMES.get(a.boundary.admin_level, ""),
                 "boundary_id": a.boundary.pk,
+                # the state or province it is in (itself, for one): where a source estimates states in their own
+                # right (GBD's subnational figures), a district takes its state's (``sources.gbd_unit``)
+                "adm1": adm1.get(a.boundary.pk),
                 "visits": a.visits,
                 "share": a.visits / total,
                 "inputs": resolver.for_area(key, iso3, a.boundary),

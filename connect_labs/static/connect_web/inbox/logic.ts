@@ -1,5 +1,5 @@
 /** The Inbox's pure logic: badge text, times, and merging what the worker is sending. */
-import type { Message, Unread } from './client';
+import type { Attachment, Message, Unread } from './client';
 
 export function totalUnread(unread: Unread | null | undefined): number {
   if (!unread) return 0;
@@ -11,12 +11,12 @@ export function badgeText(count: number): string {
   return count > 99 ? '99+' : String(count);
 }
 
-/** "14:05" today, "Mon 14:05" this week, else "3 Nov". */
+/** "9:05" today, "Mon 9:05" this week, else "3 Nov" (the clock in the locale's own style). */
 export function shortTime(iso: string, now: Date = new Date()): string {
   const when = new Date(iso);
   if (Number.isNaN(when.getTime())) return '';
   const hm = when.toLocaleTimeString(undefined, {
-    hour: '2-digit',
+    hour: 'numeric',
     minute: '2-digit',
   });
   const sameDay = when.toDateString() === now.toDateString();
@@ -78,6 +78,8 @@ export function optimistic(
     status: 'sending',
     error: '',
     expired: false,
+    format: '',
+    card: null,
     attachments: [],
   };
 }
@@ -97,4 +99,61 @@ export function sizeLabel(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1048576) return `${Math.round(bytes / 1024)} KB`;
   return `${(bytes / 1048576).toFixed(1)} MB`;
+}
+
+/** The attachments to list under a message: everything but a card's own page. */
+export function listedAttachments(msg: Message): Attachment[] {
+  const cardId = msg.card ? msg.card.attachment_id : '';
+  return (msg.attachments || []).filter((a) => a.id !== cardId);
+}
+
+/** The smallest and largest height a card frame takes, in CSS pixels. */
+export const CARD_MIN_HEIGHT = 48;
+export const CARD_MAX_HEIGHT = 1600;
+/** A card's height before it reports one. */
+export const CARD_INITIAL_HEIGHT = 180;
+
+/**
+ * The height a card frame reported (`inbox.py` CARD_HEIGHT_SCRIPT posts
+ * `{type: 'cw-card-height', height}`), clamped; null for any other message.
+ */
+export function cardHeight(data: unknown): number | null {
+  if (!data || typeof data !== 'object') return null;
+  const d = data as { type?: unknown; height?: unknown };
+  if (d.type !== 'cw-card-height') return null;
+  const h = Number(d.height);
+  if (!Number.isFinite(h) || h <= 0) return null;
+  return Math.min(CARD_MAX_HEIGHT, Math.max(CARD_MIN_HEIGHT, Math.ceil(h)));
+}
+
+/** Whether a page scrolled to `scrollY` shows its end, within `slack` pixels. */
+export function nearBottom(
+  scrollHeight: number,
+  scrollY: number,
+  viewportHeight: number,
+  slack = 120,
+): boolean {
+  return scrollHeight - (scrollY + viewportHeight) <= slack;
+}
+
+/** Scroll the page to its very end, below the sticky composer. */
+export function scrollToEnd(): void {
+  window.scrollTo({ top: document.documentElement.scrollHeight });
+}
+
+/** How soon to poll again after one answered, sooner than the usual pace: `null` to keep the pace. */
+export const FOLLOW_UP_MS = 1_500;
+export const AWAIT_REPLY_MS = 90_000;
+
+export function followUpMs(opts: {
+  syncing?: boolean;
+  sentAt?: number | null;
+  replied?: boolean;
+  now?: number;
+}): number | null {
+  if (opts.syncing) return FOLLOW_UP_MS;
+  const now = opts.now ?? Date.now();
+  if (opts.sentAt && !opts.replied && now - opts.sentAt < AWAIT_REPLY_MS)
+    return FOLLOW_UP_MS;
+  return null;
 }

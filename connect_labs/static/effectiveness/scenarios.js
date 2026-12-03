@@ -99,6 +99,22 @@
       }, fail);
     }
 
+    // What a saved scenario is and what it changes, by CEA area (the server's `description`, `describe.py`).
+    function what(s) {
+      var d = s.description;
+      if (!d) return '';
+      var changed = (d.summary.badges || [])
+        .map(function (b) {
+          return b.title + (b.count > 1 ? ' ×' + b.count : '');
+        })
+        .join(', ');
+      return (
+        d.summary.text +
+        ' · ' +
+        (changed ? 'changes: ' + changed : 'the models as published')
+      );
+    }
+
     function row(s) {
       var open = h('button', { type: 'button', class: 'btn', text: 'Open' });
       open.addEventListener('click', function () {
@@ -160,6 +176,7 @@
                 })
               : null,
             h('small', { text: meta }),
+            what(s) ? h('small', { class: 'what', text: what(s) }) : null,
             gist ? h('small', { text: gist }) : null,
           ]),
           h('div', { class: 'sb' }, kids),

@@ -1,4 +1,5 @@
 from datetime import timedelta
+from decimal import Decimal
 
 import pytest
 from django.core.cache import cache
@@ -185,9 +186,17 @@ def test_list_summaries(servers, session):
         fakes.opportunity(),
         fakes.opportunity(opportunity_id="u2", claim={"max_payments": 20}, deliver_progress=0),
         fakes.opportunity(opportunity_id="u3", claim={"max_payments": 20}, deliver_progress=5),
+        fakes.opportunity(opportunity_id="u4", learn_progress={"total_modules": 6, "completed_modules": 0}),
     ]
     items = service.list_opportunities(session)
-    assert [(i["stage_label"], i["progress_pct"]) for i in items] == [("Learn", 50), ("Claimed", 0), ("Deliver", 25)]
+    assert [(i["stage_label"], i["progress_pct"]) for i in items] == [
+        ("Learn", 50),
+        ("Claimed", 0),
+        ("Deliver", 25),
+        ("New", 0),
+    ]
+    assert [i["is_new"] for i in items] == [False, False, False, True]
+    assert {i["stage"] for i in items[:1] + items[3:]} == {"learn"}
 
 
 def test_detail_merges_learn_progress_before_claim(servers, session):
@@ -202,6 +211,7 @@ def test_detail_merges_delivery_progress_after_claim(servers, session):
     servers.opportunities = [fakes.opportunity(claim={"max_payments": 20, "end_date": "2026-12-31"})]
     detail = service.opportunity_detail(session, fakes.OPP_UUID)
     assert len(detail["deliveries"]) == 2
+    assert [d["visit_date"] for d in detail["deliveries"]] == ["2026-11-11", "2026-11-10"]
     (payment,) = detail["payments"]
     assert payment["confirm_id"] == "9b0c-pay-uuid" and payment["state"] == "unconfirmed"
 
@@ -397,7 +407,30 @@ def test_unnumbered_learn_modules_keep_connects_order():
 def test_connect_timestamps_read_as_dates():
     from connect_labs.connect_web.templatetags.connect_web_tags import when
 
-    assert when("2026-10-29T14:55:57.057000Z") == "29 Oct 2026, 14:55 UTC"
+    assert when("2026-10-29T14:55:57.057000Z") == (
+        '<time datetime="2026-10-29T14:55:57.057000+00:00" data-cw-local>29 Oct 2026, 14:55 UTC</time>'
+    )
+    assert when("2026-10-29T14:55:57") == "29 Oct 2026, 14:55"
     assert when("2026-11-01T00:00:00Z") == "1 Nov 2026"
     assert when("2026-11-15") == "15 Nov 2026"
     assert when("") == "" and when(None) == "" and when("soon") == "soon"
+
+
+@pytest.mark.parametrize(
+    "value, currency, expected",
+    [
+        (10500, "NGN", "NGN 10,500"),
+        ("10500", "NGN", "NGN 10,500"),
+        ("10500.00", "NGN", "NGN 10,500"),
+        (Decimal("1234.5"), "USD", "USD 1,234.50"),
+        (3, "", "3"),
+        (0, "NGN", "NGN 0"),
+        (None, "NGN", ""),
+        ("", "NGN", ""),
+        ("n/a", "NGN", "NGN n/a"),
+    ],
+)
+def test_money_reads_as_currency_then_grouped_digits(value, currency, expected):
+    from connect_labs.connect_web.templatetags.connect_web_tags import money
+
+    assert money(value, currency) == expected

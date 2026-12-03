@@ -54,6 +54,7 @@ def test_headings_are_the_agreed_ones():
         ("solicitations:public_list", "Calls for partners"),
         ("pulse:index", "Live delivery"),
         ("pulse:network", "Network growth"),
+        ("pulse:where", "Where we work"),
         ("cea:models", "CEA models"),
         ("cea:implementation", "Implementations"),
         ("pulse:costs", "Cost data"),

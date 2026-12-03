@@ -12,7 +12,9 @@
     if (cfg) return cfg;
     var node =
       document.getElementById('scenario-data') ||
-      document.getElementById('group-data');
+      document.getElementById('group-data') ||
+      // Implementations: its page data carries the same scenario fields (views/implementation.scenario_data)
+      document.getElementById('cea-data');
     var d = node ? JSON.parse(node.textContent) : {};
     cfg = {
       scenarios: d.scenarios_url,

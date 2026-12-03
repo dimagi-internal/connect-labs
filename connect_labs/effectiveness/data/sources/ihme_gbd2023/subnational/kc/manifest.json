@@ -1,0 +1,49 @@
+[
+ {
+  "file": "lbwsg_paf_neonatal_deaths_2023.csv",
+  "tool": "get_risk_attributable_burden",
+  "arguments": {
+   "risk_name": "Low birth weight and short gestation",
+   "cause_name": "All causes",
+   "age_group": "Neonatal",
+   "measure": "deaths",
+   "year": 2023,
+   "language": "en",
+   "fmt": "csv",
+   "locations": "<144 unit names from subnational/units.csv>"
+  },
+  "measure": "Share of all-cause neonatal deaths attributable to low birth weight and short gestation (PAF), with attributable death counts",
+  "year": 2023,
+  "units": "percent (0-100); deaths",
+  "informs": [
+   "kc.post_ref: GiveWell's Ansh method, risk for an LBW baby = NMR x PAF / LBW share"
+  ],
+  "pulled": "2026-12-03",
+  "rows": 144,
+  "missing_units": [],
+  "notes": "Same tool, arguments and column layout as the country file kc/lbwsg_paf_neonatal_deaths_2023.csv. Locations: 144 admin1 units from subnational/units.csv, passed by name in one call (Punjab disambiguated as 'Punjab, India' and 'Punjab, Pakistan'); every returned location_id checked against units.csv. paf_pct* = percent_combined/lower/upper, attrib_deaths* = count_combined/lower/upper. Mapping verified by re-pulling Nigeria (67.805, 164206.6), matching the country file."
+ },
+ {
+  "file": "neonatal_preterm_deaths_share_2023.csv",
+  "tool": "get_cause_burden",
+  "arguments": {
+   "cause_name": "Neonatal preterm birth",
+   "measure": "deaths",
+   "age_group": "neonatal",
+   "year": 2023,
+   "language": "en",
+   "fmt": "csv",
+   "locations": "<144 unit names from subnational/units.csv>"
+  },
+  "measure": "Share of all-cause neonatal (0-27 days) deaths whose underlying cause is 'Neonatal preterm birth', with the death count",
+  "year": 2023,
+  "units": "percent (0-100); deaths",
+  "informs": [
+   "kc.post_ref: alternative numerator for GiveWell's method (NMR x share of neonatal deaths from LBW/short gestation / LBW birth share)"
+  ],
+  "pulled": "2026-12-03",
+  "rows": 144,
+  "missing_units": [],
+  "notes": "Same tool, arguments and column layout as the country file kc/neonatal_preterm_deaths_share_2023.csv. Locations: 144 admin1 units from subnational/units.csv, passed by name in one call (Punjab disambiguated as 'Punjab, India' and 'Punjab, Pakistan'); every returned location_id checked against units.csv. preterm_pct* = percent_combined/lower/upper, preterm_deaths* = count_combined/lower/upper. Mapping verified by re-pulling Nigeria (21.510, 52073.2), matching the country file."
+ }
+]

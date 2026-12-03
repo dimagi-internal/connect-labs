@@ -191,7 +191,7 @@ class SolicitationForm(forms.Form):
         widget=forms.RadioSelect(),
     )
 
-    # Descriptors from the map (service_area_picker.js); data_access resolves them.
+    # Descriptors from the map (static/labs/area_picker.js); data_access resolves them.
     service_area_limits = forms.CharField(
         required=False,
         widget=forms.HiddenInput(),
@@ -325,7 +325,7 @@ class SolicitationResponseForm(forms.Form):
             )
         elif pick_areas:
             # Where they would work, as admin areas picked on the map
-            # (service_area_picker.js); data_access resolves and checks them.
+            # (static/labs/area_picker.js); data_access resolves and checks them.
             self.fields["service_areas"] = forms.CharField(required=False, widget=forms.HiddenInput())
 
         for question in self.questions:

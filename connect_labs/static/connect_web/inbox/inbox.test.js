@@ -7,9 +7,18 @@ import { attachmentUrl, InboxClient } from './client';
 import {
   attachmentKind,
   badgeText,
+  CARD_MAX_HEIGHT,
+  CARD_MIN_HEIGHT,
+  cardHeight,
+  listedAttachments,
   mergeOutbox,
+  nearBottom,
+  followUpMs,
+  FOLLOW_UP_MS,
+  AWAIT_REPLY_MS,
   newMessageId,
   optimistic,
+  shortTime,
   sizeLabel,
   totalUnread,
 } from './logic';
@@ -162,6 +171,24 @@ describe('logic', () => {
   });
 });
 
+describe('shortTime', () => {
+  const now = new Date(2026, 11, 3, 12, 0);
+
+  it('shows a morning time without a leading zero', () => {
+    const today = shortTime(new Date(2026, 11, 3, 9, 5).toISOString(), now);
+    expect(today).toMatch(/^9:05/);
+    const thisWeek = shortTime(new Date(2026, 11, 1, 7, 30).toISOString(), now);
+    expect(thisWeek).toMatch(/^\S+ 7:30/);
+  });
+
+  it('shows an older message by its date, and nothing for a bad time', () => {
+    expect(shortTime(new Date(2026, 10, 3, 9, 5).toISOString(), now)).toMatch(
+      /3/,
+    );
+    expect(shortTime('not a time', now)).toBe('');
+  });
+});
+
 describe('client', () => {
   const config = { csrfToken: 'csrf-1' };
 
@@ -230,5 +257,72 @@ describe('badge', () => {
     expect(el.closest('a').getAttribute('aria-label')).toBe('Inbox, 3 unread');
     setBadge(el, 0);
     expect(el.hidden).toBe(true);
+  });
+});
+
+describe('cards', () => {
+  it('reads only the card frame height message, clamped', () => {
+    expect(cardHeight({ type: 'cw-card-height', height: 312.4 })).toBe(313);
+    expect(cardHeight({ type: 'cw-card-height', height: 5 })).toBe(
+      CARD_MIN_HEIGHT,
+    );
+    expect(cardHeight({ type: 'cw-card-height', height: 1e9 })).toBe(
+      CARD_MAX_HEIGHT,
+    );
+    expect(cardHeight({ type: 'cw-card-height', height: 'x' })).toBeNull();
+    expect(cardHeight({ type: 'cw-card-height', height: -1 })).toBeNull();
+    expect(cardHeight({ type: 'other', height: 300 })).toBeNull();
+    expect(cardHeight('cw-card-height')).toBeNull();
+    expect(cardHeight(null)).toBeNull();
+  });
+
+  it("lists every attachment but the card's own page", () => {
+    const page = { id: 'p', name: 'index.html', type: 'text/html', size: 9 };
+    const photo = { id: 'q', name: 'a.png', type: 'image/png', size: 9 };
+    const card = { attachments: [page, photo], card: { attachment_id: 'p' } };
+    expect(listedAttachments(card)).toEqual([photo]);
+    expect(listedAttachments({ attachments: [page], card: null })).toEqual([
+      page,
+    ]);
+    expect(listedAttachments({ attachments: [page] })).toEqual([page]);
+  });
+
+  it('a message the worker is sending is never a card', () => {
+    const m = optimistic('id-1', 'hi');
+    expect(m.card).toBeNull();
+    expect(m.format).toBe('');
+  });
+});
+
+describe('nearBottom', () => {
+  it('is true at the end of the page and within the slack', () => {
+    expect(nearBottom(2000, 1200, 800)).toBe(true);
+    expect(nearBottom(2000, 1100, 800)).toBe(true);
+  });
+
+  it('is false when the reader has scrolled up', () => {
+    expect(nearBottom(2000, 600, 800)).toBe(false);
+  });
+});
+
+describe('followUpMs', () => {
+  it('polls again soon while labs is syncing', () => {
+    expect(followUpMs({ syncing: true })).toBe(FOLLOW_UP_MS);
+  });
+
+  it('polls soon after a send until a reply comes, for a while', () => {
+    const now = 1_000_000;
+    expect(followUpMs({ sentAt: now - 5_000, replied: false, now })).toBe(
+      FOLLOW_UP_MS,
+    );
+    expect(followUpMs({ sentAt: now - 5_000, replied: true, now })).toBeNull();
+    expect(
+      followUpMs({ sentAt: now - AWAIT_REPLY_MS - 1, replied: false, now }),
+    ).toBeNull();
+  });
+
+  it('keeps the usual pace otherwise', () => {
+    expect(followUpMs({})).toBeNull();
+    expect(followUpMs({ syncing: false, sentAt: null })).toBeNull();
   });
 });

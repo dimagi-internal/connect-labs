@@ -78,9 +78,16 @@ MAX_TEXT = 4000
 MAX_ATTACHMENT_BYTES = 2_621_440 + crypto.NONCE_BYTES + crypto.TAG_BYTES
 #: How many messages a conversation read returns (the newest).
 CONVERSATION_LIMIT = 200
+#: The most card pages one `warm_cards` run fetches, and how many recent messages it looks through.
+WARM_CARDS = 20
+WARM_SCAN = 200
 #: How much of the last message a channel row shows.
 PREVIEW_CHARS = 120
 MESSAGING = "MESSAGING"
+#: A card (connect-id ``format: card-html``): a small web page the app shows inline in the
+#: conversation. Its entry is the attachment named ``index.html``; the text is its caption.
+CARD_HTML = "card-html"
+CARD_ENTRY = "index.html"
 
 #: Connect's notification actions (Android ``ConnectConstants.CCC_DEST_*``) → the opportunity tab.
 ACTION_TABS = {
@@ -420,9 +427,22 @@ def _text_of(key: str | None, sealed: dict) -> str | None:
         return None
 
 
+def _card_entry(message: ChannelMessage, sealed: dict | None = None) -> dict | None:
+    """A card message's page (its ``index.html`` attachment), or None if the message isn't a card."""
+    sealed = message.get_sealed() if sealed is None else sealed
+    if sealed.get("format") != CARD_HTML:
+        return None
+    return next(
+        (a for a in message.attachments or [] if str(a.get("name") or "").lower() == CARD_ENTRY and a.get("id")),
+        None,
+    )
+
+
 def _message_out(channel: MessageChannel, message: ChannelMessage) -> dict[str, Any]:
-    text = _text_of(channel.key, message.get_sealed())
+    sealed = message.get_sealed()
+    text = _text_of(channel.key, sealed)
     expired = bool(message.expires_at and message.expires_at <= timezone.now())
+    entry = _card_entry(message, sealed)
     return {
         "message_id": message.message_id,
         "direction": message.direction,
@@ -432,6 +452,9 @@ def _message_out(channel: MessageChannel, message: ChannelMessage) -> dict[str, 
         "status": message.status,
         "error": message.error,
         "expired": expired,
+        "format": str(sealed.get("format") or ""),
+        # The card's page, shown inline by the Inbox from the attachment endpoint (sandboxed).
+        "card": {"attachment_id": entry["id"]} if entry else None,
         "attachments": [dict(a) for a in message.attachments or []],
     }
 
@@ -439,14 +462,23 @@ def _message_out(channel: MessageChannel, message: ChannelMessage) -> dict[str, 
 def _channel_out(channel: MessageChannel, unread: int, last: ChannelMessage | None) -> dict[str, Any]:
     last_out = None
     if last is not None:
-        text = _text_of(channel.key, last.get_sealed())
+        sealed = last.get_sealed()
+        text = _text_of(channel.key, sealed)
+        card = _card_entry(last, sealed) is not None
         if text is None:
             preview = "Encrypted message"
+        elif not text and card:
+            preview = "Card"
         elif not text and last.attachments:
             preview = "Attachment"
         else:
             preview = " ".join(text.split())[:PREVIEW_CHARS]
-        last_out = {"preview": preview, "timestamp": last.timestamp.isoformat(), "direction": last.direction}
+        last_out = {
+            "preview": preview,
+            "timestamp": last.timestamp.isoformat(),
+            "direction": last.direction,
+            "kind": "card" if card else "attachment" if last.attachments else "text",
+        }
     return {
         "channel_id": channel.channel_id,
         "name": channel.name or "Messages",
@@ -551,17 +583,63 @@ def list_notifications(session: WorkerSession, *, mark_read: bool = False, limit
     return out
 
 
-def poll(session: WorkerSession) -> dict[str, Any]:
-    """The Inbox's poll: sync (throttled), then the channels and unread counts from the database."""
-    sync_error = None
-    try:
+#: How often a conversation awaiting a reply may sync (in the request): a reply should show in seconds.
+AWAITING_SYNC_SECONDS = 2
+
+
+def refresh_for_reply(session: WorkerSession) -> None:
+    """While the worker waits for a reply, sync in the request at most every `AWAITING_SYNC_SECONDS`
+    (the usual throttle would hold a reply back up to `SYNC_MIN_SECONDS`, plus the background queue)."""
+    if lcache.add(f"{_sync_key(session.pool_worker_id)}:awaiting", 1, AWAITING_SYNC_SECONDS) is False:
+        return
+    sync(session, force=True)
+
+
+def refresh(session: WorkerSession) -> bool:
+    """Bring the worker's messages up to date for a page that is about to answer from the database.
+
+    While labs holds nothing for the worker yet, the sync runs here (there is nothing else to show).
+    After that it runs in the background (`schedule_sync`), so a slow connect-id never holds the
+    page: the page answers with what labs holds and polls again shortly. True when a background sync
+    was queued. Raises like `sync` only for the inline case.
+    """
+    if not MessageChannel.objects.filter(pool_worker=session.pool_worker).exists():
         sync(session)
+        return False
+    return schedule_sync(session)
+
+
+def schedule_sync(session: WorkerSession) -> bool:
+    """Queue `sync` for the session (Celery), under the same throttle as `sync` itself.
+
+    A throttled call, or a cache or broker outage, queues nothing. True when a task was queued.
+    """
+    if lcache.add(_sync_key(session.pool_worker_id), 1, SYNC_MIN_SECONDS) is False:
+        return False
+    try:
+        from .tasks import sync_messages_task
+
+        sync_messages_task.delay(session.pk)
+    except Exception:  # noqa: BLE001 — a broker outage must never fail a worker's poll
+        logger.warning("connect_web messaging: could not queue a sync", exc_info=True)
+        return False
+    return True
+
+
+def poll(session: WorkerSession) -> dict[str, Any]:
+    """The Inbox's poll: the channels and unread counts from the database, kept fresh by `refresh`."""
+    sync_error = None
+    syncing = False
+    try:
+        syncing = refresh(session)
     except ConnectWebError as exc:
         logger.info("connect_web messaging: sync failed: %s", exc)
         sync_error = exc
-    out: dict[str, Any] = {"unread": unread_counts(session), "channels": list_channels(session)}
-    if sync_error is not None:
-        out["sync_error"] = sync_error.user_message
+    out: dict[str, Any] = {"unread": unread_counts(session), "channels": list_channels(session), "syncing": syncing}
+    schedule_card_warm(session)
+    failed = sync_error.user_message if sync_error is not None else lcache.sync_failed(session.pool_worker)
+    if failed:
+        out["sync_error"] = failed
     return out
 
 
@@ -664,7 +742,10 @@ def send(session: WorkerSession, channel_id: str, text: str, *, message_id: str 
 
 
 def attachment(session: WorkerSession, channel_id: str, message_id: str, attachment_id: str) -> tuple[bytes, dict]:
-    """One attachment, decrypted: ``(bytes, {name, type})``. Size-capped; only the worker's own."""
+    """One attachment, decrypted: ``(bytes, {name, type, card})``. Size-capped; only the worker's own.
+
+    ``card`` is True for a card message's page (`_card_entry`), which the Inbox shows inline.
+    """
     channel = get_channel(session, channel_id)
     message = ChannelMessage.objects.filter(channel=channel, message_id=message_id).first()
     meta = next((a for a in (message.attachments if message else []) if a.get("id") == attachment_id), None)
@@ -679,13 +760,91 @@ def attachment(session: WorkerSession, channel_id: str, message_id: str, attachm
         message_uuid, attachment_uuid = uuid_lib.UUID(message_id), uuid_lib.UUID(attachment_id)
     except ValueError:
         raise ConnectWebError("No such attachment.", error_code=ATTACHMENT_GONE) from None
-    url = f"{_base()}/messaging/messages/{message_uuid}/attachments/{attachment_uuid}/"
-    blob = _as_worker(session, lambda token: _fetch_capped(url, token))
+    blob = _attachment_blob(session, message_uuid, attachment_uuid)
     try:
         content = crypto.decrypt_attachment(key, blob)
     except crypto.DecryptionError:
         raise ConnectWebError("This attachment couldn't be decrypted.", error_code="ATTACHMENT_UNREADABLE") from None
-    return content, {"name": meta.get("name") or "attachment", "type": meta.get("type") or ""}
+    entry = _card_entry(message)
+    return content, {
+        "name": meta.get("name") or "attachment",
+        "type": meta.get("type") or "",
+        "card": bool(entry and entry.get("id") == attachment_id),
+    }
+
+
+def _attachment_blob(session: WorkerSession, message_uuid: uuid_lib.UUID, attachment_uuid: uuid_lib.UUID) -> bytes:
+    """An attachment's ciphertext: from the cache, else from PersonalID (and then cached).
+
+    Only the ciphertext is cached, still sealed with the channel key. Attachments are immutable.
+    """
+    worker = session.pool_worker_id
+    message_id, attachment_id = str(message_uuid), str(attachment_uuid)
+    blob = lcache.get_attachment(worker, message_id, attachment_id)
+    if blob is None:
+        url = f"{_base()}/messaging/messages/{message_id}/attachments/{attachment_id}/"
+        blob = _as_worker(session, lambda token: _fetch_capped(url, token))
+        lcache.set_attachment(worker, message_id, attachment_id, blob)
+    return blob
+
+
+def _recent_cards(worker) -> list[tuple[str, str]]:
+    """``(message_id, attachment_id)`` of the worker's most recent card pages, newest first."""
+    out = []
+    recent = (
+        ChannelMessage.objects.filter(channel__pool_worker=worker, channel__consent=True, direction=ChannelMessage.IN)
+        .exclude(attachments=[])
+        .order_by("-timestamp", "-pk")[:WARM_SCAN]
+    )
+    for message in recent:
+        entry = _card_entry(message)
+        if entry and int(entry.get("size") or 0) <= MAX_ATTACHMENT_BYTES:
+            out.append((message.message_id, str(entry["id"])))
+            if len(out) == WARM_CARDS:
+                break
+    return out
+
+
+def warm_cards(session: WorkerSession) -> int:
+    """Fetch the ciphertext of the worker's recent card pages that aren't cached yet. Returns how many.
+
+    An optimisation: an attachment that is gone or too large is skipped; any other failure (an
+    ended session, a refused sign-in, PersonalID unreachable) stops the run. Nothing is decrypted.
+    """
+    warmed = 0
+    for message_id, attachment_id in _recent_cards(session.pool_worker_id):
+        try:
+            message_uuid, attachment_uuid = uuid_lib.UUID(message_id), uuid_lib.UUID(attachment_id)
+        except ValueError:
+            continue
+        if lcache.has_attachment(session.pool_worker_id, str(message_uuid), str(attachment_uuid)):
+            continue
+        try:
+            _attachment_blob(session, message_uuid, attachment_uuid)
+        except ConnectWebError as exc:
+            if exc.error_code in (ATTACHMENT_GONE, ATTACHMENT_TOO_LARGE) or getattr(exc, "status", None) == 404:
+                continue  # this one can't be fetched; the rest still can
+            logger.info("connect_web messaging: card warm stopped for worker %s: %s", session.pool_worker_id, exc)
+            break
+        warmed += 1
+    return warmed
+
+
+def schedule_card_warm(session: WorkerSession) -> bool:
+    """Queue `warm_cards` for the session (Celery), at most once per `cache.ATTACHMENT_WARM_TTL` per worker.
+
+    A cache or broker outage only skips the warm. True when a task was queued.
+    """
+    if not lcache.claim_attachment_warm(session.pool_worker_id):
+        return False
+    try:
+        from .tasks import warm_cards_task
+
+        warm_cards_task.delay(session.pk)
+    except Exception:  # noqa: BLE001 — a broker outage must never fail a worker's poll
+        logger.warning("connect_web messaging: could not queue warm_cards", exc_info=True)
+        return False
+    return True
 
 
 @sensitive_variables("token")

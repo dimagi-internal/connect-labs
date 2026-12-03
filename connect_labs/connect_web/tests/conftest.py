@@ -40,6 +40,42 @@ def servers(monkeypatch):
     return fake
 
 
+@pytest.fixture(autouse=True)
+def card_warms(monkeypatch):
+    """Card warms the Inbox's poll queues (`messaging.schedule_card_warm`), recorded instead of sent to a broker."""
+    from connect_labs.connect_web import tasks
+
+    calls = []
+    monkeypatch.setattr(tasks.warm_cards_task, "delay", lambda *args: calls.append(args))
+    return calls
+
+
+@pytest.fixture(autouse=True)
+def background_syncs(monkeypatch):
+    """Message syncs a poll queues (`messaging.schedule_sync`): recorded, and run at once as a worker would."""
+    from connect_labs.connect_web import tasks
+
+    calls = []
+
+    def run(*args):
+        calls.append(args)
+        tasks.sync_messages_task(*args)
+
+    monkeypatch.setattr(tasks.sync_messages_task, "delay", run)
+    return calls
+
+
+@pytest.fixture(autouse=True)
+def player_warms(monkeypatch):
+    """Player warms a checkout or an opportunity page queues (`service.schedule_player_warm`), recorded
+    instead of sent to a broker."""
+    from connect_labs.connect_web import tasks
+
+    calls = []
+    monkeypatch.setattr(tasks.warm_player_task, "delay", lambda *args: calls.append(args))
+    return calls
+
+
 @pytest.fixture
 def pool_worker(db):
     return PoolWorker.objects.create(phone_number="+74260000001", display_name="Test Worker 1", backup_code="123456")

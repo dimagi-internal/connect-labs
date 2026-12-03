@@ -454,10 +454,34 @@ is `messaging.py`'s docstring; in short:
   hidden: `poller.ts`); the top bar's badge is a small React-free bundle (`connect-web-badge`).
   Notifications deep-link by their `action` to the opportunity's tab (`messaging.ACTION_TABS`).
 - No push: the web has no FCM, so a message shows on the next poll.
+- **Cards** (connect-id `format: card-html`, what labs messaging sends for an agent's fenced
+  ` ```card-html ` block, `messaging/canopy_bridge/cards.py`): the message's attachment named
+  `index.html` is a small web page, and its text (`rich_text`) is the caption. `_message_out` gives
+  `format` and `card: {attachment_id}`; the Inbox shows the caption and frames the page inline from
+  the attachment endpoint, which serves a card's page (and only that) as HTML with an enforced
+  policy (`inbox.CARD_CSP`): `sandbox allow-scripts` with no `allow-same-origin` (an opaque
+  origin), no network, no forms, framable by labs only, and one script allowed by its hash — the
+  height reporter labs appends, which posts `{type: 'cw-card-height', height}` so the frame is as
+  tall as the card. The card's own scripts never run. A card that never reports its height (a
+  failed fetch, an expired attachment) is replaced by "This card couldn't be shown here" with a
+  link; the channel list previews it with a card icon (`last_message.kind: "card"`).
 
 MCP: `connect_web_messages_channels`, `connect_web_messages_read(channel)`,
 `connect_web_messages_send(channel, text)`, `connect_web_messages_consent(channel, consent)`
 (a channel by id or exact name; each syncs first).
+
+## Present mode (`present.py`)
+
+For showing Connect Web on a laptop or a projector: `?present=1` on any Connect Web page turns it on
+for the browser's labs session (`?present=0`, or the "Exit present mode" link, turns it off). A page
+opened in the window is then a shell (`templates/connect_web/present.html`): a phone (390 x 844
+CSS px) with a status bar (live time, signal, wifi, battery), centred on a soft branded background
+and scaled to fit a short screen, whose screen is an iframe of the page itself. Inside the frame
+every page is exactly the phone layout (media queries included); the shell keeps the address bar
+and title on the page the phone shows, so a reload stays put. Below 768 px wide the frame fills the
+window with no phone around it. A request is the frame's when the browser says so
+(`Sec-Fetch-Dest: iframe`) or carries `cw_frame=1`; only then, and only in present mode, is the page
+framable (`X-Frame-Options: SAMEORIGIN`). The JSON API is never wrapped.
 
 ## Driving Connect Web without a browser
 
@@ -533,6 +557,29 @@ connect_web_release()
 
 Submitting is real: the form reaches CommCare HQ and Connect as if from the phone. Use a test
 opportunity.
+
+## Custom pages: the headless API (`headless.py`) and Sprouts
+
+Connect Web can carry a fully custom UI that still reads and writes a Connect opportunity's
+CommCare app as the checked-out worker. Underneath is a headless JSON API over `engine.py` (the
+one server-side path to Formplayer), with the player API's scoping (the worker's own opportunity,
+a claim for deliver, server-chosen user / domain / build / token), CSRF, the 2 MB body limit and
+plain-language errors (404 for a menu, form or question the app doesn't have):
+
+| Route (`/connect-web/api/opportunities/<opp>/<kind>/…`)                                 | Does                                                                                                                                                                                                                                                                                                                                                                                     |
+| --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cases/` `{module, form?, fresh?}`                                                      | Walks the menus by label to the module's case list (through the follow-up `form` when the module shows forms first), reads every page (100 a page, at most 50) and returns `{title, columns, cases: [{case_id, <header>: value}]}`. `fresh` resyncs from HQ first.                                                                                                                       |
+| `fill-form/` `{module, form, case_id?, answers: {question id: answer}, meta_location?}` | Opens the form on the case (or a registration form, also as a case-list action), answers by question id (the last segment of the question's binding; a select by label or number), only what changes, one at a time so the form's logic runs, then submits with every answer the form holds. `{submitted, message, errors?}`; a submit drops what it changes (`service.form_submitted`). |
+
+**Sprouts** (`/connect-web/x/sprouts/`, `/connect-web/x/sprouts/report/<facility_month case id>/`;
+`views.SproutsPageView`, `templates/connect_web/sprouts.html`, `static/connect_web/sprouts/`, entry
+`static/js/connect-web-sprouts.tsx`) is the first such page: a newborn-screening coordinator's home
+and a hospital's monthly report, desktop-only, with its own look (`sprouts.css`, Nunito). It uses the
+worker's claimed opportunity whose deliver app has a "Babies" menu (a "Sprouts" one tried first), or
+`?opportunity=<uuid>`. Everything shown comes from `baby` and `facility_month` cases (`model.ts`,
+unit-tested in `model.test.js`); "Save report" submits one "Update screens" per changed baby and one
+"Update monthly report" (with a "Report updated" history entry), then reads both lists back. The
+coordinator's name in the home header and the rail's icons are fixed text.
 
 ## The journey check (`journey.py`)
 

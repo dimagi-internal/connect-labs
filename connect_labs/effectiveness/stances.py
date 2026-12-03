@@ -296,7 +296,7 @@ def place_adjuster(
     method acts on its risk by place, not its inputs (``risk_source``). ``overrides`` (the person's own inputs) are
     what the conservative method's per-place lowest result is judged at."""
     later = model == "mbw" and choice(settings, "later") == "richmond"
-    by_source = model != "kc" and not sources.is_default(baseline(settings)) and bool(sources.inputs_for(model))
+    by_source = model != "kc" and not sources.moves_nothing(baseline(settings)) and bool(sources.inputs_for(model))
     if not (later or by_source):
         return None
     rep = repeat_enrol(settings)
@@ -315,7 +315,9 @@ def place_adjuster(
                 moved = {k: _full[k] * v / own[k] if own.get(k) else v for k, v in values.items()}
                 return result.OUTPUTS[model](engine.run(model, {**_full, **moved, **(overrides or {})}))[0]
 
-            moved, used = sources.apply(base, model, place["iso3"], full, result_of)
+            moved, used = sources.apply(
+                base, model, place["iso3"], full, result_of, place_name=place.get("adm1") or place.get("name")
+            )
             for u in used:
                 out[u["input"]] = moved[u["input"]]
                 notes.append(u)
@@ -413,26 +415,6 @@ def describe(settings: Mapping[str, str], models=None, place_risk: bool = True) 
         "range": {"link_key": RANGE_KEY, "pct": range_pct(settings), "default": ranges.DEFAULT_PCT},
         "used": phrases(settings, place_risk, models),
     }
-
-
-def items(settings: Mapping[str, str], models=None) -> dict[str, str]:
-    """Every stance that applies to ``models`` with what it is set to, the defaults included, keyed by its label
-    (place_risk is the scenario's own "Risk" setting, so it is left out). Two scenarios are compared stance by stance
-    on this, so one that both share is never said to differ."""
-    out = {}
-    for s in STANCES:
-        if s.scenario_field or (models is not None and not any(m in models for m in s.models)):
-            continue
-        current = choice(settings, s.key)
-        label = s.option(current).label
-        if s.key == "later" and current == "richmond":
-            label += f", repeat enrolment {repeat_enrol(settings):.0%}"
-        out[s.label] = label
-    b = baseline(settings)
-    out["Baseline"] = sources.label(b)
-    out["Counts"] = f"projected to {sources.year_of(b)}" if sources.year_of(b) else "as published"
-    out["Stated range"] = f"±{range_pct(settings):g}%"
-    return out
 
 
 def phrases(settings: Mapping[str, str], place_risk: bool = True, models=None) -> list[str]:

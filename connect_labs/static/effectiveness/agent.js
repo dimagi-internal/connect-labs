@@ -43,7 +43,7 @@
   // A name for a scenario id, from the person's saved list (what the delete question is put in).
   function nameOf(scenarioId) {
     var card = document.querySelector(
-      '[data-scenario="' + scenarioId + '"] h3',
+      '[data-scenario="' + scenarioId + '"] .sname',
     );
     if (card) return Promise.resolve(card.textContent.trim());
     return window.EffApi.list().then(function (l) {
@@ -74,17 +74,17 @@
         page: 'group',
         group_id: Number(m[1]),
         status: text('#status', 300),
+        how_comparing_works: text('[data-testid="group-compare-help"]', 600),
+        compared: text('[data-testid="group-compare-now"]', 200),
         scenarios: [].map.call(
-          document.querySelectorAll('[data-testid="group-cards"] .sc'),
-          function (c) {
+          document.querySelectorAll('[data-testid="group-table"] tbody tr'),
+          function (row) {
             return {
-              scenario_id: Number(c.dataset.scenario),
-              name: c.querySelector('h3').textContent.trim(),
-              result: text(
-                '[data-scenario="' + c.dataset.scenario + '"] .big',
-                200,
-              ),
-              reference: c.classList.contains('ref'),
+              scenario_id: Number(row.dataset.scenario),
+              name: row.querySelector('.sname').textContent.trim(),
+              result: row.innerText.replace(/\s+/g, ' ').trim().slice(0, 400),
+              reference: row.classList.contains('is-ref'),
+              ticked: row.classList.contains('sel'),
             };
           },
         ),
@@ -114,6 +114,8 @@
       map_colouring: P.lens ? P.lens() : null,
       selected_place: P.selected ? P.selected() : null,
       figures: text('#tiles', 1800),
+      // the scenario's settings, area by area, as the summary above the map says them (the stances included)
+      scenario_summary: text('#scn-summary', 1800),
       problem: text('#error', 300) || text('#notice', 300),
     };
   }
@@ -132,6 +134,7 @@
             ok: r.ok,
             settings: Object.fromEntries(P.scn.params().entries()),
             figures: text('#tiles', 1800),
+            scenario_summary: text('#scn-summary', 1800),
             problem: r.ok
               ? ''
               : text('#error', 300) || text('#notice', 300) || r.error,
@@ -140,7 +143,7 @@
       },
       {
         description:
-          'Change the open scenario’s settings in the page, as the person would with the controls; the map and figures follow. `changes` uses the link’s own keys (the same ones cea_scenario_save takes, spelt as the scenario link spells them): models (comma list: chc, kc, mbw), indicator, threshold, iso (comma list of country codes), bar, target (people), min_place, max_countries, max_conflict, max_remote, trust, place_risk (0 turns it off), grain (country or territory), cost_basis (model or observed), <model>_<dial> such as kc_reach or chc_extra (a dial is extra, effect or reach), budget (dollars a year to spend, e.g. 100000000 for $100M: the best places are filled until the spend reaches it), i.<model>.<input> for a model assumption, st.<stance> for a judgement call across models (st.confidence off|0.8, st.mbw_effect all6|home, st.later model|1.5|1|richmond with st.repeat_enrol 0-1, st.gap off|on, st.funging as_model|all_1|all_093), baseline_method (latest|average|conservative|projected: how a place’s mortality inputs are taken from the published sources), sources (comma list of igme, gbd, givewell, survey; default igme, igme,gbd for average and conservative), baseline_year (the year projected carries rates to; it also projects the counts), source (old links only: default|ihme|givewell|average, read as the matching baseline_method and sources) and range (the ±X% of the stated range, default 20). A value of null puts that setting back at the model’s own. It waits for the new figures and returns them with the settings (the figures include each headline’s stated range and the stances they rest on), so you can report what the person now sees. This changes only what is on screen until saveScenario.',
+          'Change the open scenario’s settings in the page, as the person would with the controls; the map and figures follow. `changes` uses the link’s own keys (the same ones cea_scenario_save takes, spelt as the scenario link spells them): models (comma list: chc, kc, mbw), indicator, threshold, iso (comma list of country codes), regions (regions chosen within a country, comma list of ISO3:<boundary id>; what the Places area picker sets), bar, target (people), min_place, max_countries, max_conflict, max_remote, trust, place_risk (0 turns it off), grain (country or territory), cost_basis (model or observed), <model>_<dial> such as kc_reach or chc_extra (a dial is extra, effect or reach), budget (dollars a year to spend, e.g. 100000000 for $100M: the best places are filled until the spend reaches it), i.<model>.<input> for a model assumption, st.<stance> for a judgement call across models (st.confidence off|0.8, st.mbw_effect all6|home, st.later model|1.5|1|richmond with st.repeat_enrol 0-1, st.gap off|on, st.funging as_model|all_1|all_093), baseline_method (latest|average|conservative|projected: how a place’s mortality inputs are taken from the published sources), sources (comma list of igme, gbd, givewell, survey; default igme, igme,gbd for average and conservative), baseline_year (the year projected carries rates to; it also projects the counts), source (old links only: default|ihme|givewell|average, read as the matching baseline_method and sources) and range (the ±X% of the stated range, default 20). A value of null puts that setting back at the model’s own. It waits for the new figures and returns them with the settings (the figures include each headline’s stated range; scenario_summary gives every setting they rest on, area by area, the stances included), so you can report what the person now sees. This changes only what is on screen until saveScenario.',
         parameters: {
           type: 'object',
           properties: {
@@ -441,15 +444,44 @@
     ],
     compareAgainst: [
       function (a) {
-        onGroupPage();
+        var g = onGroupPage();
+        var sid = id(a.scenario_id, 'scenario_id');
         var u = here();
-        u.searchParams.set('ref', id(a.scenario_id, 'scenario_id'));
-        return go(u.toString());
+        var sel = (u.searchParams.get('sel') || '')
+          .split(',')
+          .filter(Boolean)
+          .map(Number);
+        if (sel.length && sel.indexOf(sid) < 0) sel.push(sid);
+        return go(g.compareUrl(u.toString(), sel, sid));
       },
       {
         description:
-          'On a group page, make this scenario the reference the others are compared against (the cards, bars and table all follow).',
+          'On a group page, make this scenario the reference the others are measured from (the table, bars and side-by-side table all follow). If only some scenarios are being compared, it joins them.',
         parameters: SCENARIO_ID,
+      },
+    ],
+    compareScenarios: [
+      function (a) {
+        var g = onGroupPage();
+        var ids = (a.scenario_ids || []).map(function (v) {
+          return id(v, 'each of scenario_ids');
+        });
+        if (ids.length === 1)
+          throw new Error('Give two or more scenario_ids, or none for all.');
+        var ref = a.reference == null ? null : id(a.reference, 'reference');
+        return go(g.compareUrl(here().toString(), ids, ref));
+      },
+      {
+        description:
+          'On a group page, compare only these scenarios side by side, as ticking them and pressing "Compare selected" does: the charts, the table of all the numbers and "By country across these scenarios" show only them. `reference` (one of them; default the first) is what the others are measured from. An empty list compares all of them again.',
+        parameters: {
+          type: 'object',
+          properties: {
+            scenario_ids: { type: 'array', items: { type: 'integer' } },
+            reference: { type: 'integer' },
+          },
+          required: ['scenario_ids'],
+        },
       },
     ],
     checkAgainstToday: [
@@ -479,7 +511,7 @@
       },
       {
         description:
-          'On a group page, scroll to a scenario’s card and outline it, to point at it while explaining.',
+          'On a group page, scroll to a scenario’s row and outline it, to point at it while explaining.',
         parameters: SCENARIO_ID,
       },
     ],

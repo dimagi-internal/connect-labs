@@ -44,9 +44,19 @@
   // How many of the countries asked for have data. Countries beyond Africa can be named, so "of 55 African
   // countries" is said only when no country was named and the scope is Africa's.
   function coverageCaption(r) {
+    // the countries named whole, and those named by their regions (`ISO3:<id>`)
     var asked = String((r.link || {}).iso || '')
       .split(',')
-      .filter(Boolean);
+      .concat(
+        String((r.link || {}).regions || '')
+          .split(',')
+          .map(function (id) {
+            return id.slice(0, 3);
+          }),
+      )
+      .filter(function (c, i, all) {
+        return c && all.indexOf(c) === i;
+      });
     if (asked.length)
       return (
         'of the ' +
@@ -97,6 +107,41 @@
     return out;
   }
 
+  // What each headline tile rests on, named by the areas the settings and the summary use (describe.py, rail.js).
+  var TILE_AREAS = {
+    cost: 'Rests on Places (who is counted) and Cost (the price per person and how much of each place is reached).',
+    deaths:
+      'Rests on Baseline (how big the problem is), Counterfactual (what happens without the programme) and Effectiveness (how much the programme changes it), over the people Places and Cost reach.',
+    multiple:
+      'Rests on all four areas: Baseline, Counterfactual, Effectiveness and Cost; the bar is under Other assumptions.',
+    places:
+      'The places the scenario sizes (Places), and how many clear the bar.',
+  };
+
+  // "4 settings differ from the model: see the summary above", which scrolls to the summary; nothing when none do.
+  function differsLink(r) {
+    var d = r.description || {};
+    var n =
+      ((d.summary || {}).changed || 0) + ((d.plan || {}).changes || []).length;
+    if (!n) return null;
+    var a = h('a', {
+      href: '#scn-summary',
+      class: 'cap differs',
+      'data-testid': 'settings-differ',
+      text:
+        n +
+        (n === 1 ? ' setting differs' : ' settings differ') +
+        ' from the model: see the summary above',
+    });
+    a.addEventListener('click', function (e) {
+      var to = document.getElementById('scn-summary');
+      if (!to) return;
+      e.preventDefault();
+      to.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    return a;
+  }
+
   function create(els, data, opts) {
     opts = opts || {};
     var showAll = false,
@@ -135,7 +180,7 @@
       put(
         els.tiles,
         [
-          h('div', { class: 'tile' }, [
+          h('div', { class: 'tile', title: TILE_AREAS.cost }, [
             h('div', {
               class: 'big',
               text: usd(o.cost) + (floor && !o.planned ? '+' : ''),
@@ -151,7 +196,7 @@
                   ')',
             }),
           ]),
-          h('div', { class: 'tile' }, [
+          h('div', { class: 'tile', title: TILE_AREAS.deaths }, [
             h('div', { class: 'big', text: num(o.deaths_averted) }),
             h('div', {
               class: 'cap',
@@ -166,7 +211,7 @@
               ['cost_per_death', usd, ' per death'],
             ]),
           ]),
-          h('div', { class: 'tile' }, [
+          h('div', { class: 'tile', title: TILE_AREAS.multiple }, [
             h('div', {
               class:
                 'big ' +
@@ -184,7 +229,7 @@
             }),
             bandLine(r, [['multiple', mult, '']]),
           ]),
-          h('div', { class: 'tile' }, [
+          h('div', { class: 'tile', title: TILE_AREAS.places }, [
             h('div', { class: 'big', text: String(r.selection.places) }),
             h('div', {
               class: 'cap',
@@ -204,13 +249,9 @@
                 (o.planned ? ', ' + o.clearing_places + ' clear the bar' : ''),
             }),
           ]),
-          // which judgement calls these figures rest on: read by a person and by the page agent (`figures`)
-          window.EffStances
-            ? h('div', {
-                class: 'cap stances-used',
-                text: window.EffStances.used(r),
-              })
-            : null,
+          // The settings these figures rest on are the summary's, above the map: here only how many differ, as a link
+          // to it (the page agent reads the summary itself, `scenario_summary`).
+          differsLink(r),
         ]
           .concat(window.EffDelivery ? window.EffDelivery.tiles(r) : [])
           .filter(Boolean),
@@ -839,6 +880,8 @@
       if (lay === 'country') {
         els.more.hidden = true;
         window.EffByCountry.draw(els.byCountry, r.by_country, {
+          // the places asked for, as chips (effectiveness/place_set.py names them)
+          places: (r.selection || {}).places_asked || null,
           csvHref: opts.byCountryCsvHref ? opts.byCountryCsvHref() : null,
           countryHref: opts.countryHref
             ? function (row) {
@@ -1069,6 +1112,7 @@
 
     return {
       draw: draw,
+      tiles: tiles,
       // The place a page is looking at: its table rows are marked.
       select: function (key) {
         selected = key;
@@ -1088,5 +1132,6 @@
     placeLabel: placeLabel,
     riskTitle: riskTitle,
     coverageCaption: coverageCaption,
+    differsLink: differsLink,
   };
 })();

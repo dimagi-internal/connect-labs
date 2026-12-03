@@ -207,8 +207,9 @@ def scenario_for_country(scenario, iso3: str):
     """The scenario narrowed to one country, with nothing that changes which inputs a place runs at taken away: the
     places, programmes, dials, assumptions, stances and baseline method stay; a target, budget and plan limits go
     (they choose places, never change one)."""
+    # the country whole, or the regions chosen in it (``Scenario.narrowed_to``)
     return dataclasses.replace(
-        scenario, iso=(iso3.upper(),), target=None, budget=None, min_place=None, max_countries=None, caps={}
+        scenario.narrowed_to(iso3), target=None, budget=None, min_place=None, max_countries=None, caps={}
     )
 
 
@@ -394,6 +395,9 @@ def country(scenario, iso3: str, *, label: str | None = None, sizing_of=None) ->
         "programmes": programmes,
         "notes": table["notes"],
         "row_notes": (row or {}).get("notes", []),
+        "table_notes": table.get("table_notes", []),
+        # what the country's own notes say, in a few words, beside its name
+        "row_note_shorts": [n["short"] for n in table["notes"] if n["n"] in (row or {}).get("notes", [])],
         "stances_used": payload["stances"]["used"],
         "baseline": payload["stances"]["baseline"]["label"],
         "counts_sources": words,

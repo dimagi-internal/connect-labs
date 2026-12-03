@@ -13,7 +13,8 @@
   <h1>Market size</h1>
   <p class="lede">The cost of reaching everyone in chosen places, and where it is worth it.</p>
   {% include "effectiveness/scenario_header.html" with loaded=data.loaded %}
-  <div class="card scn-facts" id="scn-facts" data-testid="scenario-facts-card"></div>
+  {# The scenario, read-only, in the CEA's areas; each line leads to its section of the settings (provenance.js). #}
+  <div class="card scn-facts" id="scn-summary" data-testid="scenario-summary"></div>
   <div id="notice" class="err" hidden></div>
   <div id="error" class="err" hidden></div>
 
@@ -32,13 +33,12 @@
         <div class="scroll"><table id="rows"></table></div>
         <p style="margin:8px 0 0"><button type="button" class="btn" id="more" hidden>Show all places</button></p>
       </div>
-      <details class="card prov" id="provenance" data-testid="provenance"><summary><b>Where these numbers come from</b></summary></details>
     </div>
 
     <div class="controls">
       <div class="card" id="scenarios"></div>
-      <div class="card" id="controls"></div>
-      <div class="card stances" id="stances"></div>
+      {# The settings rail: one section per area of the cost-effectiveness analysis (rail.js, describe.rail). #}
+      <div class="card" id="controls" data-testid="settings-rail"></div>
     </div>
   </div>
 </div>
@@ -46,6 +46,7 @@
 {{ data|json_script:"scenario-data" }}
 <script src="{% static 'effectiveness/ui.js' %}"></script>
 <script src="{% static 'effectiveness/scenario.js' %}"></script>
+<script src="{% static 'labs/area_picker.js' %}"></script>
 <script src="{% static 'effectiveness/dials.js' %}"></script>
 <script src="{% static 'effectiveness/api.js' %}"></script>
 <script src="{% static 'effectiveness/scenarios.js' %}"></script>
@@ -54,6 +55,7 @@
 <script src="{% static 'effectiveness/marketview.js' %}"></script>
 <script src="{% static 'effectiveness/stances.js' %}"></script>
 <script src="{% static 'effectiveness/provenance.js' %}"></script>
+<script src="{% static 'effectiveness/rail.js' %}"></script>
 <script src="{% static 'effectiveness/market.js' %}"></script>
 
 {% if canopy_panel %}{% include "canopy_host/panel.html" %}{% endif %}

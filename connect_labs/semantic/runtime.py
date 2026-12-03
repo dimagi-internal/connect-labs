@@ -40,6 +40,7 @@ from typing import Any
 
 import yaml
 
+from connect_labs.semantic import targets as _targets
 from connect_labs.semantic.compiler import (
     _check_scopes,
     _rollup_select,
@@ -162,6 +163,9 @@ def normalise_deployment_facts(doc: dict[str, Any] | None) -> dict[str, Any]:
         "opportunity_labels": {
             str(k): str(v) for k, v in (doc.get("opportunity_labels") or {}).items() if v not in (None, "")
         },
+        # Plans an indicator is graded against, per LLO (semantic/targets.py): e.g. the
+        # monthly enrollment targets behind "% enrollment on target". Optional.
+        "targets": _targets.normalise(doc.get("targets")),
     }
 
 
@@ -394,6 +398,9 @@ def measure_catalog(registry: dict[str, Any]) -> list[dict[str, Any]]:
                 # comment in the render put it best: an unlabelled pair reads as a bug.
                 "scope_note": meta.get("scope_note"),
                 "flw_applicable": meta.get("flw_applicable", False),
+                # A count graded over a deployment target (semantic/targets.py), not a
+                # ratio of two counts: the snapshot builder fills these cells itself.
+                **({"target_plan": meta["target_plan"]} if meta.get("target_plan") else {}),
                 **{
                     k: v
                     for k, v in (shown.get(meta.get("indicator")) or {}).items()

@@ -412,3 +412,49 @@ describe('settled: waiting for the figures after a change', () => {
     vi.useRealTimers();
   });
 });
+
+describe('places: whole countries and regions within a country', () => {
+  it('writes the regions the area picker chose, by id, and the whole countries as iso', () => {
+    const s = blank();
+    const kinds = [];
+    s.onChange((_, kind) => kinds.push(kind));
+    s.setPlaces({
+      countries: ['KEN'],
+      regions: [
+        { id: 'NGA:NGA-KN', iso3: 'NGA', name: 'Kano' },
+        { id: 'nga:NGA-KD', name: 'Kaduna' },
+      ],
+    });
+    expect(asObject(s.params())).toEqual({
+      models: 'chc',
+      iso: 'KEN',
+      regions: 'NGA:NGA-KN,NGA:NGA-KD',
+    });
+    expect(s.places()).toEqual({
+      countries: ['KEN'],
+      regions: [
+        { id: 'NGA:NGA-KN', iso3: 'NGA', name: 'Kano' },
+        { id: 'NGA:NGA-KD', iso3: 'NGA', name: 'Kaduna' },
+      ],
+    });
+    expect(kinds).toEqual(['places']);
+  });
+
+  it("reads regions in the link's own words, and drops them with a blank", () => {
+    const s = blank();
+    s.apply({ regions: 'NGA:NGA-KN,NGA:NGA-KN,bad' });
+    expect(s.state.regions).toEqual([
+      { id: 'NGA:NGA-KN', iso3: 'NGA', name: '' },
+    ]);
+    s.apply({ regions: '' });
+    expect(asObject(s.params())).toEqual({ models: 'chc' });
+  });
+
+  it('starts from the regions the page was sent, names and all', () => {
+    const s = fresh();
+    expect(s.state.regions.map((r) => r.id)).toEqual([
+      'KEN:ke-001',
+      'KEN:ke-002',
+    ]);
+  });
+});

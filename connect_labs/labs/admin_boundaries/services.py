@@ -29,6 +29,10 @@ from connect_labs.labs.admin_boundaries.models import (
 
 logger = logging.getLogger(__name__)
 
+#: Name stored for an area whose source publishes none (geoBoundaries ships a few null
+#: ``shapeName`` values). Kept rather than dropped: its land still belongs to the layer.
+UNNAMED_AREA = "(unnamed)"
+
 # Path to the fixtures directory
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
@@ -254,8 +258,11 @@ class GeoBoundariesLoader:
             raise ValueError(f"Unexpected geometry type: {geom.geom_type}")
 
         # Extract properties - geoBoundaries uses consistent field names
-        shape_id = properties.get("shapeID", "")
-        shape_name = properties.get("shapeName", "")
+        # A key present with a null value (DZA ADM3 has 31, BDI ADM3 one) must not reach the
+        # NOT NULL column: one such feature aborted the whole country's level. The area is
+        # kept, since its land still counts, under a label that is visibly not a place name.
+        shape_id = properties.get("shapeID") or ""
+        shape_name = properties.get("shapeName") or UNNAMED_AREA
 
         if not shape_id:
             # Generate an ID if not present
@@ -265,7 +272,7 @@ class GeoBoundariesLoader:
             iso_code=iso_code,
             admin_level=level,
             name=shape_name,
-            name_local=properties.get("shapeNameLocal", ""),
+            name_local=properties.get("shapeNameLocal") or "",
             boundary_id=shape_id,
             geometry=geom,
             source=self.SOURCE,

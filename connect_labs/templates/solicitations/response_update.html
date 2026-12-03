@@ -45,7 +45,7 @@
             {% else %}
             <p class="text-xs text-gray-500 mb-3">Pick where you would work, at whatever level fits: whole countries, or states, districts or wards within them. Choose the level under <strong>Pick by</strong>, then click areas on the map (click again to drop one) or search by name.</p>
             {% endif %}
-            {% include "solicitations/_service_area_picker.html" with picker=area_picker %}
+            {% include "labs/_area_picker.html" with picker=area_picker %}
             {{ form.service_areas }}
             {% for err in form.service_areas.errors %}<p class="mt-2 text-sm text-red-600">{{ err }}</p>{% endfor %}
         </div>
@@ -78,6 +78,6 @@
   {{ block.super }}
   {% if area_picker %}
   <script src="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.js"></script>
-  {% include "solicitations/_service_area_scripts.html" %}
+  {% include "labs/_area_picker_scripts.html" %}
   {% endif %}
 {% endblock javascript %}

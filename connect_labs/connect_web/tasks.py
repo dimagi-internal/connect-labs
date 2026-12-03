@@ -2,6 +2,13 @@
 
 `journey_check`: the journey check (`journey.py`), every six hours (CELERY_BEAT_SCHEDULE).
 
+`warm_cards_task`: queued by the Inbox's poll, fetches a worker's recent card pages into the cache
+(as ciphertext) so a conversation shows its cards at once.
+
+`warm_player_task`: queued by a checkout and by an opportunity page (`service.schedule_player_warm`),
+resolves what the player's first navigation needs (`formplayer.warm_player`) so the worker's first
+tap on an app does not wait on Connect, HQ and a restore.
+
 The rest keep Formplayer's shared build cache warm.
 
 Formplayer (patch 0010) installs each app build once into a shared template and copies it for
@@ -104,3 +111,68 @@ def journey_check() -> str:
     journey.record(result, trigger="schedule")
     journey.alert(result)
     return result.status
+
+
+@celery_app.task(name="connect_labs.connect_web.tasks.warm_cards_task", ignore_result=True, soft_time_limit=120)
+def warm_cards_task(session_id: int) -> int:
+    """Cache the ciphertext of a checked-out worker's recent card pages (`messaging.warm_cards`).
+
+    Queued by the Inbox's poll (`messaging.schedule_card_warm`). A session released or ended before
+    the task runs is skipped; one that ends mid-run stops it. Returns how many pages it fetched.
+    """
+    from . import messaging
+    from .models import WorkerSession
+
+    session = WorkerSession.objects.filter(pk=session_id, ended_at__isnull=True).select_related("pool_worker").first()
+    if session is None:
+        return 0
+    return messaging.warm_cards(session)
+
+
+@celery_app.task(name="connect_labs.connect_web.tasks.sync_messages_task", ignore_result=True, soft_time_limit=60)
+def sync_messages_task(session_id: int) -> bool:
+    """Fetch what connect-id has for a checked-out worker (`messaging.sync`), queued by `messaging.schedule_sync`.
+
+    The poll that queued it already holds the throttle, so this sync is forced. A session released
+    or ended before the task runs is skipped; a connect-id failure is logged (the next poll tries again).
+    """
+    from . import messaging
+    from .errors import ConnectWebError
+    from .models import WorkerSession
+
+    session = WorkerSession.objects.filter(pk=session_id, ended_at__isnull=True).select_related("pool_worker").first()
+    if session is None:
+        return False
+    from . import cache
+
+    try:
+        synced = messaging.sync(session, force=True)
+    except ConnectWebError as exc:
+        logger.info("connect_web sync_messages_task: %s", exc)
+        cache.set_sync_failed(session.pool_worker, exc.user_message)
+        return False
+    cache.clear_sync_failed(session.pool_worker)
+    return synced
+
+
+@celery_app.task(name="connect_labs.connect_web.tasks.warm_player_task", ignore_result=True, soft_time_limit=180)
+def warm_player_task(session_id: int, opportunity_id: str | None = None) -> int:
+    """Warm the player for a checked-out worker (`formplayer.warm_player`). Returns how many apps are ready.
+
+    A session released or ended before the task runs is skipped; a Connect, HQ or engine failure
+    is logged and ends the run (the worker's own tap does the work then).
+    """
+    from . import formplayer
+    from .errors import ConnectWebError
+    from .models import WorkerSession
+
+    session = WorkerSession.objects.filter(pk=session_id, ended_at__isnull=True).select_related("pool_worker").first()
+    if session is None:
+        return 0
+    try:
+        ready = formplayer.warm_player(session, opportunity_id)
+    except ConnectWebError as exc:
+        logger.info("connect_web warm_player_task: worker %s: %s", session.pool_worker_id, exc.error_code or exc)
+        return 0
+    logger.info("connect_web warm_player_task: worker %s, %d app(s) ready", session.pool_worker_id, ready)
+    return ready

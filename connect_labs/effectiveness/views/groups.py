@@ -17,7 +17,7 @@ from django.utils.dateparse import parse_datetime
 from django.utils.decorators import method_decorator
 from django.views import View
 
-from connect_labs.effectiveness import compare, saved, scenario_groups
+from connect_labs.effectiveness import compare, describe, groups, saved, scenario_groups
 from connect_labs.effectiveness.views import scenario_page
 from connect_labs.effectiveness.views.scenario_page import ScenarioPageGate
 from connect_labs.labs.chrome import NOT_USED, page_chrome
@@ -113,7 +113,7 @@ def sections(summary: str) -> list[dict]:
         if not line.strip():
             continue
         if not out:
-            out.append({"title": "What we know", "blocks": []})
+            out.append({"title": "", "blocks": []})  # the card is headed "Notes" already
         blocks = out[-1]["blocks"]
         stripped = line.strip()
         kind = (
@@ -185,6 +185,16 @@ def charts(data: dict) -> list[dict]:
     return out
 
 
+def badge_text(desc: dict | None) -> str:
+    """What a scenario is and what it changes, in one line, by CEA area: "Mother Baby Wellness · 12 countries · whole
+    countries · changes: Baseline, Effectiveness ×3" (``describe``)."""
+    if not desc:
+        return ""
+    badges = desc["summary"]["badges"]
+    changed = ", ".join(b["title"] + (f" ×{b['count']}" if b["count"] > 1 else "") for b in badges)
+    return desc["summary"]["text"] + " · " + (f"changes: {changed}" if changed else "the models as published")
+
+
 def landing(group: dict) -> dict:
     """A group as its landing card: what it is, who made it and when, the programmes in it, and each scenario with
     what it gave (from what is stored)."""
@@ -201,6 +211,7 @@ def landing(group: dict) -> dict:
                 "deaths": show("count", h.get("deaths")) if h else None,
                 "multiple": show("multiple", h.get("multiple")) if h else None,
                 "programmes": " + ".join(compare.programme(m) for m in s.get("models") or []),
+                "what": badge_text(s.get("description")),
             }
         )
     best = max((s["headline"]["deaths"] for s in group["scenarios"] if s.get("headline")), default=None)
@@ -214,33 +225,107 @@ def landing(group: dict) -> dict:
     }
 
 
-def cards(data: dict) -> list[dict]:
-    """One card a scenario: what it is (programme, countries, grain), who made it and when, what it changes, and
-    its headline. A scenario of another programme than the reference's is shown, but not compared with it."""
+#: What a row says in place of a change when its programme is not the reference's.
+OTHER_PROGRAMME = "other programme"
+
+#: The group table's columns a person can show or hide: (key, heading, shown by default). The tick, the reference and
+#: the scenario's name are always shown. ``?cols=`` (and the browser's memory, ``group.js``) says which are shown.
+COLUMNS: tuple[tuple[str, str, bool], ...] = (
+    ("changes", "Changes from the model", True),
+    ("multiple", "Multiple", True),
+    ("deaths", "Deaths averted a year", True),
+    ("per_death", "Cost per death", True),
+    ("vs", "Change vs the reference", True),
+    ("cost", "Cost a year", False),
+    ("people", "People reached", False),
+    ("places", "Places", False),
+    ("a_baseline", "Area: Baseline", False),
+    ("a_counterfactual", "Area: Counterfactual", False),
+    ("a_effectiveness", "Area: Effectiveness", False),
+    ("a_cost", "Area: Cost", False),
+    ("made", "Made by / when", False),
+    ("figures", "Figures from", False),
+)
+COLUMN_KEYS = tuple(k for k, _, _ in COLUMNS)
+DEFAULT_COLUMNS = tuple(k for k, _, on in COLUMNS if on)
+
+
+def columns(raw: str | None) -> list[dict]:
+    """The table's columns with whether each is shown: those named in ``?cols=`` (in any order; unknown keys are
+    ignored), else the defaults. ``cols=`` naming nothing known is the defaults too."""
+    asked = [w for w in (raw or "").split(",") if w in COLUMN_KEYS]
+    shown = set(asked) if asked else set(DEFAULT_COLUMNS)
+    return [{"key": k, "label": label, "default": on, "shown": k in shown} for k, label, on in COLUMNS]
+
+
+def _first_few(names: list[str], n: int = 4) -> str:
+    """A few country names and how many more, for a cell (every name is on hover)."""
+    return ", ".join(names[:n]) + (f" and {len(names) - n} more" if len(names) > n else "")
+
+
+def _area_cells(desc: dict | None) -> dict[str, dict]:
+    """Each CEA area's values for a row: its headline and what this scenario changes there."""
+    if not desc:
+        return {}
+    return {a["key"]: {"reads": a["reads"]} for a in desc["areas"]}
+
+
+def _change_vs_reference(s: dict, reference: int | None) -> dict:
+    """A row's change from the reference: its deaths and its cost per death, as a % change. Only between scenarios
+    of the same programme(s); the reference itself says so."""
+    if s["id"] == reference:
+        return {"kind": "reference", "text": "Reference"}
+    if not s.get("comparable", True):
+        return {"kind": "other", "text": OTHER_PROGRAMME}
+    d = s.get("delta") or {}
+    parts = []
+    if d.get("deaths") is not None:
+        parts.append(f"{d['deaths']:+.1f}% deaths")
+    if d.get("cost_per_death") is not None:
+        parts.append(f"{d['cost_per_death']:+.1f}% cost per death")
+    return {"kind": "delta", "text": parts[0] if parts else "–", "more": parts[1:]}
+
+
+def rows(data: dict) -> list[dict]:
+    """One row a scenario for the page's table of all of them (``data["everyone"]``, every scenario measured from
+    the reference): what it is (programmes, places), what it changes from the models as published (``describe``, by
+    CEA area), its headline with its range, its change from the reference (same programme only), who made it and where
+    its figures come from. ``selected`` marks the ones ticked for comparison."""
+    picked = set(data.get("selected") or [])
+    everyone = data.get("everyone", data["scenarios"])
     out = []
-    for s in data["scenarios"]:
+    for n, s in enumerate(everyone):
         h = s.get("headline") or {}
-        comparable = s.get("comparable", True)
+        desc = s.get("description")
+        pl = (desc or {}).get("places") or {}
+        countries = h.get("countries") or pl.get("count")
+        territories = h.get("places") if s.get("grain") == "territory" else None
+        where = (
+            (f"{countries} countr{'y' if countries == 1 else 'ies'}" if countries else "countries not yet known")
+            + " · "
+            + (f"{territories} territories" if territories else pl.get("grain_text") or "whole countries")
+        )
+        created, updated, baselined = when(s.get("created_at")), when(s.get("updated_at")), when(s.get("baselined_at"))
         out.append(
             {
                 "id": s["id"],
                 "name": s["name"],
-                "programmes": s.get("programmes"),
-                "countries": h.get("countries"),
-                "places": h.get("places"),
-                "grain": s.get("grain"),
-                "owner": s.get("owner"),
-                "created": when(s.get("created_at")),
-                "updated": when(s.get("updated_at")),
-                "baselined": when(s.get("baselined_at")),
-                "comparable": comparable,
-                "not_compared": None if comparable else NOT_COMPARED,
+                "first": n == 0,
+                "last": n == len(everyone) - 1,
                 "open_path": s["open_path"],
-                "why": first_sentence(s.get("note")),
-                "note": s.get("note", ""),
-                "changes": s["differs"],
-                "changes_from": (s.get("differs_from") or {}).get("name"),
+                "programmes": s.get("programmes") or "Programme unknown",
+                "where": where,
+                "country_names": ", ".join(pl.get("countries") or []) or "Every country with data",
+                "country_short": _first_few(pl.get("countries") or []),
+                "how": pl.get("how") or "",
+                "badges": (desc or {}).get("summary", {}).get("badges", []),
+                "change_items": [
+                    {**i, "area_title": groups.TITLES.get(i["area"], "Plan")}
+                    for i in (describe.changes(desc) if desc else [])
+                ],
+                "areas": _area_cells(desc),
                 "reference": s["id"] == data["reference"],
+                "selected": s["id"] in picked,
                 "deaths": show("count", h.get("deaths")),
                 "range": (
                     None
@@ -249,16 +334,34 @@ def cards(data: dict) -> list[dict]:
                 ),
                 "multiple": show("multiple", h.get("multiple")),
                 "cost": show("usd", h.get("cost")),
+                "people": show("people", h.get("people")),
                 "per_death": show("usd", h.get("cost_per_death")),
-                "best": [r["label"] for r in data["attributes"] if r["key"] in s["best"] and r.get("headline")],
-                "delta": s["delta"].get("deaths") if comparable else None,
+                "change": _change_vs_reference(s, data["reference"]),
+                "owner": s.get("owner"),
+                "created": created,
+                "updated": updated,
+                "source": s.get("source"),
+                "baselined": baselined,
                 "moved": bool(s.get("drift")),
                 "error": s.get("error"),
                 "models_changed": s.get("models_changed"),
-                "source": s.get("source"),
+                "why": first_sentence(s.get("note")),
             }
         )
     return out
+
+
+def address(request, **changes) -> str:
+    """The page's query string with ``changes`` made (a value of None drops the key), keeping the rest (``live``, the
+    by-country ``bc``): how the page's own links keep what is compared, its reference and its figures together."""
+    q = request.GET.copy()
+    q.pop("format", None)
+    for k, v in changes.items():
+        if v is None or v == "" or v == []:
+            q.pop(k, None)
+        else:
+            q[k] = ",".join(map(str, v)) if isinstance(v, (list, tuple)) else str(v)
+    return q.urlencode(safe=",")
 
 
 @CONTEXT_NOT_USED
@@ -267,8 +370,17 @@ class GroupView(ScenarioPageGate, View):
         try:
             group = scenario_groups.get(request.user, pk)
             ref = request.GET.get("ref")
-            live = request.GET.get("live") == "1" or request.GET.get("format") == "json"
-            data = scenario_groups.compare_group(request.user, group, reference=int(ref) if ref else None, live=live)
+            sel = ",".join(request.GET.getlist("sel"))  # ?sel=22,23 or ?sel=22&sel=23 (the form without script)
+            as_json = request.GET.get("format") == "json"
+            live = request.GET.get("live") == "1" or as_json
+            data = scenario_groups.compare_group(
+                request.user,
+                group,
+                reference=int(ref) if ref else None,
+                live=live,
+                selected=sel,
+                everyone=not as_json,
+            )
         except (saved.SavedError, ValueError) as exc:
             if request.GET.get("format") == "json":
                 return (
@@ -277,9 +389,24 @@ class GroupView(ScenarioPageGate, View):
             return render(
                 request, "effectiveness/group.html", {"error": getattr(exc, "message", str(exc))}, status=404
             )
-        if request.GET.get("format") == "json":
+        if as_json:
             return JsonResponse(_jsonable(data))
-        sources = {s.get("source") for s in data["scenarios"]}
+        data["order"] = [s["id"] for s in data["everyone"]]
+        sources = {s.get("source") for s in data["everyone"]}
+        selected = data["selected"]
+        table_rows = rows(data)
+        cols = columns(request.GET.get("cols"))
+        shown = {c["key"]: c["shown"] for c in cols}
+        area_heads = [
+            {"key": k, "title": groups.TITLES[k], "hint": groups.HINTS[k], "shown": shown[f"a_{k}"]}
+            for k in groups.KEY_GROUPS
+        ]
+        for r in table_rows:
+            r["area_list"] = [{**h, **r["areas"].get(h["key"], {"reads": []})} for h in area_heads]
+        for r in table_rows:
+            # "Make reference" keeps what is ticked, adding this one to it when something is ticked
+            sel = selected and [i for i in data["order"] if i in selected or i == r["id"]]
+            r["ref_query"] = address(request, sel=sel or None, ref=r["id"])
         return render(
             request,
             "effectiveness/group.html",
@@ -288,7 +415,15 @@ class GroupView(ScenarioPageGate, View):
                 "data": data,
                 "table": table(data),
                 "scenarios": data["scenarios"],
-                "cards": cards(data),
+                "rows": table_rows,
+                "columns": cols,
+                "shown": shown,
+                "area_heads": area_heads,
+                "selected": selected,
+                "compared": len(selected) if selected else len(data["everyone"]),
+                "live_query": address(request, sel=selected, ref=data["reference"], live=1),
+                "all_query": address(request, sel=None, ref=data["reference"]),
+                "by_country_query": "sel=" + ",".join(map(str, selected)) if selected else "",
                 "charts": charts(data),
                 "sections": sections(data["group"]["summary"]),
                 "group_dates": {
@@ -302,14 +437,21 @@ class GroupView(ScenarioPageGate, View):
                     **scenario_page.api_data(request),
                     "group_id": pk,
                     "group_name": data["group"]["name"],
-                    "order": [s["id"] for s in data["scenarios"]],
+                    "order": data["order"],
+                    "selected": selected,
+                    "reference": data["reference"],
+                    "columns": {"defaults": list(DEFAULT_COLUMNS), "all": list(COLUMN_KEYS)},
                 },
                 "baselined": "baseline" in sources or None in sources,
                 "canopy_panel": scenario_page.agent_panel(
                     request,
                     f"labs-cea://group/{pk}",
                     "cea_scenario_groups",
-                    {"id": str(pk), **({"ref": ref} if ref else {})},
+                    {
+                        "id": str(pk),
+                        **({"ref": ref} if ref else {}),
+                        **({"scenario_ids": ",".join(map(str, selected))} if selected else {}),
+                    },
                 ),
             },
         )
@@ -354,7 +496,8 @@ class GroupByCountryView(ScenarioPageGate, View):
     def get(self, request, pk):
         try:
             group = scenario_groups.get(request.user, pk)
-            return JsonResponse(with_paths(scenario_groups.by_country(request.user, group), f"group={pk}"))
+            table = scenario_groups.by_country(request.user, group, ",".join(request.GET.getlist("sel")))
+            return JsonResponse(with_paths(table, f"group={pk}"))
         except saved.SavedError as exc:
             return _fail(exc)
 
@@ -368,7 +511,7 @@ class GroupByCountryCsvView(ScenarioPageGate, View):
 
         try:
             group = scenario_groups.get(request.user, pk)
-            table = scenario_groups.by_country(request.user, group)
+            table = scenario_groups.by_country(request.user, group, ",".join(request.GET.getlist("sel")))
         except saved.SavedError as exc:
             return _fail(exc)
         title = f"{group.name}: by country across these scenarios"
@@ -421,6 +564,6 @@ class GroupListView(ScenarioPageGate, View):
 def _jsonable(data: dict) -> dict:
     """The comparison without the live ``Scenario`` objects (the table of settings stands for them)."""
     return {
-        **data,
+        **{k: v for k, v in data.items() if k != "everyone"},
         "scenarios": [{k: v for k, v in s.items() if k != "scenario"} for s in data["scenarios"]],
     }

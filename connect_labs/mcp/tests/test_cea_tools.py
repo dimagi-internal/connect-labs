@@ -104,7 +104,9 @@ def _row(i, **kw):
         "reach_basis": "distinct_people",
         "cost_per_person": 2.0,
         "model_cost_per_person": 1.84,
-        "model_x": 20.0,
+        # the model's figures re-pricing gives these rows' own multiple and deaths at their cost ($2 a person)
+        "model_x": 30.0 / i * 2.0 / 1.84,
+        "model_deaths_per_100k": 400.0,
         "x": 30.0 / i,
         "clears_bar": True,
         "deaths_averted": 2.0 * i,
@@ -129,8 +131,12 @@ class TestOpportunities:
             _row(4, status="no_model", status_text="No model", rank=None, model=None),
         ]
         data = {"rows": rows, "bar_x": 6, "generated": "2026-11-10", "source": "src", "totals": {}, "programmes": []}
-        monkeypatch.setattr(cea, "ranking", lambda *a, **k: data)
-        monkeypatch.setattr(cea, "programmes", lambda rs: [{"program_id": r["program_id"]} for r in rs])
+        from connect_labs.effectiveness.implementation import page
+
+        monkeypatch.setattr(cea, "cached_ranking", lambda *a, **k: data)
+        by_programme = lambda rs: [{"program_id": r["program_id"]} for r in rs]  # noqa: E731
+        monkeypatch.setattr(cea, "programmes", by_programme)
+        monkeypatch.setattr(page, "programmes", by_programme)
         return rows
 
     def test_it_ranks_filters_and_rolls_up_exactly_the_selection(self, ranking):
@@ -144,6 +150,17 @@ class TestOpportunities:
         assert [r["id"] for r in cea.cea_opportunities(None, country="uganda")["rows"]] == [3]
         assert [r["id"] for r in cea.cea_opportunities(None, country="NG")["rows"]] == [1, 2]
         assert [r["id"] for r in cea.cea_opportunities(None, model="mbw")["rows"]] == [3]
+
+    def test_each_row_carries_the_pages_footnote_markers_and_its_country_link(self, ranking, monkeypatch):
+        from connect_labs.effectiveness import register, sources
+
+        monkeypatch.setattr(register, "fallbacks", lambda model, iso3, today=None: [])
+        monkeypatch.setattr(sources, "spread", lambda model, iso3: [])
+        got = cea.cea_opportunities(None, program_id=7, stances={"confidence": "0.8"})
+        assert [n["key"] for n in got["notes"]] == ["stances"]
+        assert [r["notes"] for r in got["rows"]] == [[1], [1]]
+        assert got["rows"][0]["country_path"].startswith("/labs/cea/countries/NGA/?models=chc&iso=NGA")
+        assert "notes" not in ranking[0]  # the ranking's own rows are not touched
 
     def test_unmodelled_rows_are_left_out_unless_asked_for_by_id(self, ranking):
         assert 4 not in [r["id"] for r in cea.cea_opportunities(None)["rows"]]
@@ -159,7 +176,7 @@ class TestOpportunities:
         monkeypatch.setattr(
             pulse_cea,
             "opportunity_detail",
-            lambda i, settings=None: {
+            lambda i, scenario=None, params=None: {
                 "placement": {"areas": 1},
                 "result": {"areas": [{"name": "Kaduna"}], "other_inputs": []},
                 "explore": [{"path": "/labs/cea/models/?model=chc"}],
@@ -488,8 +505,23 @@ class TestScenarioGroupTools:
         assert listed[0]["summary"] == "So far." and len(listed[0]["scenarios"]) == 2
         got = cea.cea_scenario_groups(ann, id=g["id"], reference=a["id"])
         assert got["reference"] == a["id"] and "scenario" not in got["scenarios"][0]
-        assert got["scenarios"][0]["differs"] == ["Limits: remote at most 40 (the reference has none)"]
+        assert got["scenarios"][0]["differs"] == [
+            "Plan · Most people beyond two hours' walk of care: 40% of a place's people (the reference has none)"
+        ]
+        # each scenario described in the CEA's own terms, the same description everywhere
+        desc = got["scenarios"][0]["description"]
+        assert desc["programmes_text"] == "Kangaroo Care"
+        assert [a["title"] for a in desc["areas"]][:4] == ["Baseline", "Counterfactual", "Effectiveness", "Cost"]
+        assert [i["control"] for i in desc["plan"]["changes"]] == ["target", "max_remote"]
+        assert cea.cea_scenarios(ann, id=b["id"])["description"] == desc
         assert cea.cea_scenario_groups(ann, id=g["id"], compare=False)["summary"] == "So far."
+        assert cea.cea_scenario_groups(ann, id=g["id"], compare=False)["scenarios"][0]["description"] == desc
+        # only the scenarios asked for, measured from the first of them when the reference is not among them
+        c = cea.cea_scenario_save(ann, name="three", models=["kc"], target=1_000_000, max_conflict=10)
+        cea.cea_scenario_group_save(ann, name="A million", overwrite=True, scenario_ids=[b["id"], a["id"], c["id"]])
+        some = cea.cea_scenario_groups(ann, id=g["id"], scenario_ids=[c["id"], a["id"]], reference=b["id"])
+        assert [s["id"] for s in some["scenarios"]] == [a["id"], c["id"]] and some["reference"] == a["id"]
+        assert some["selected"] == [a["id"], c["id"]]
 
     def test_delete_a_scenario_or_a_group_and_only_your_own(self, ann, django_user_model):
         bob = django_user_model.objects.create_user(username="bob2", password="x")
@@ -578,6 +610,11 @@ class TestByCountryTools:
         assert niger["deaths"] == max(deaths) and not got["additive"]
         assert niger["path"].endswith(f"?group={g['id']}")
         assert got["csv_path"] == f"/labs/cea/groups/{g['id']}/by-country.csv"
+        one = cea.cea_scenario_groups(ann, id=g["id"], by_country=True, scenario_ids=[b["id"]])
+        assert (
+            len(one["columns"]) == 1 and one["columns"][0]["scenario_id"] == b["id"] and one["selected"] == [b["id"]]
+        )
+        assert one["csv_path"] == f"/labs/cea/groups/{g['id']}/by-country.csv?sel={b['id']}"
 
     def test_country_inputs_list_every_input_and_what_the_scenario_changed(self, ann, fake_people):
         s = cea.cea_scenario_save(
@@ -602,3 +639,44 @@ class TestByCountryTools:
         from connect_labs.labs import canopy
 
         assert "cea_country_inputs" in canopy.SCOPE_TOOLS["scenarios:read"]
+
+
+# ---- regions: a country narrowed to the regions named in it ---------------------------------------------------------
+
+
+@pytest.fixture
+def two_states(db):
+    from connect_labs.effectiveness.tests.helpers import boundary
+
+    boundary(0, "Nigeria", "NGA", 0, 0, size=2)
+    boundary(1, "Kano", "NGA-KN", 0, 0)
+    boundary(1, "Kaduna", "NGA-KD", 1, 0)
+
+
+def test_market_size_takes_regions_by_name_and_says_what_it_sized(fake_people, two_states):
+    got = cea.cea_market_size(
+        None, indicator="all", model="chc", iso_codes=["NER"], regions=["NGA:Kano", "NGA:kaduna"]
+    )
+    assert _params(got)["regions"] == "NGA:NGA-KN,NGA:NGA-KD" and _params(got)["iso"] == "NER"
+    assert got["places_asked"]["text"] == "Niger; Nigeria: Kano, Kaduna"
+
+
+def test_regions_that_are_not_regions_are_refused_with_the_choices(two_states):
+    with pytest.raises(MCPToolError, match="Its regions: Kaduna, Kano"):
+        cea.cea_market_size(None, indicator="all", model="chc", regions=["NGA:Atlantis"])
+    with pytest.raises(MCPToolError, match="give `model`"):
+        cea.cea_market_size(None, indicator="all", basis="per_capita", unit_cost=1, regions=["NGA:Kano"])
+
+
+def test_a_saved_scenario_keeps_the_regions_the_tool_was_given(two_states, django_user_model):
+    ann = django_user_model.objects.create_user(username="ann", password="x")
+    got = cea.cea_scenario_save(ann, name="Two states", models=["chc"], iso_codes=["NGA"], regions=["NGA:Kano"])
+    # a country with regions named is those regions: it is not also kept whole
+    assert got["params"] == {"models": "chc", "regions": "NGA:NGA-KN"}
+
+
+def test_the_tools_offer_regions():
+    from connect_labs.mcp.tool_registry import get_tool
+
+    for name in ("cea_market_size", "cea_scenario_save"):
+        assert get_tool(name).input_schema["properties"]["regions"]["items"] == {"type": "string"}

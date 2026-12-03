@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from urllib.parse import urlencode
 
-from connect_labs.effectiveness.scenario import CAP_KEYS, CAPS  # pure: the ceilings a plan can be held to
+from connect_labs.effectiveness.scenario import CAP_KEYS, CAPS, KNOBS  # pure: the plan's ceilings, the dials
 
 from ..tool_registry import MCPToolError, register
 from .indicators import _selection
@@ -80,12 +80,14 @@ _JUDGEMENT_PROPERTIES = {
     },
     "baseline_method": {
         "type": "string",
-        "enum": ["latest", "average", "conservative", "projected"],
+        "enum": ["newest", "latest", "average", "conservative", "projected"],
         "description": (
             "With `model`: how a place's mortality inputs (CHC under-five diarrhoea deaths, MBW newborn and infant "
             "mortality as a pair, KC's risk by place with its reference re-derived on the same source) are taken "
-            "from the published `sources`: latest (default: the first source holding the place, one pinned release "
-            "everywhere), average (geometric mean, one vote per source family, latest release, matched sets kept), "
+            "from the published `sources`: newest (default: per place the most recent estimate, UN IGME 2024 for a "
+            "country and GBD 2023 for a state GBD estimates), latest (the first source holding the place, one pinned "
+            "release everywhere; `latest` with sources [igme] is the models' own figures), average (geometric mean, "
+            "one vote per source family, latest release, matched sets kept), "
             "conservative (per place the source giving the lowest result) or projected (the latest "
             "figure carried to `baseline_year` on the same source's own trend, capped at 5% a year and 5 years; "
             "coverage is never projected). Cause shares stay the models' own. Every row with other published "
@@ -329,6 +331,9 @@ ROW_FIELDS = (
     "cost_per_death",
     "baseline_level",
     "areas_n",
+    "iso3",
+    "country_path",
+    "notes",
 )
 
 
@@ -347,11 +352,17 @@ ROW_FIELDS = (
         "level and source, the model's chain, and `explore` links to open it in the model explorer with its "
         "place and cost set. Rows are ranked by multiple; `limit` caps how many come back (the roll-up always "
         "covers the whole selection). Modelled, not measured; cost includes invoices paid through a "
-        "programme's cost-only opportunities. The same judgement calls as Market size and the Workspace apply: "
+        "programme's cost-only opportunities. It reads the same scenario as the Implementations page and "
+        "Market size, spelled the same way: per-model `dials` ({model: {extra, effect, counted}}), the person's own "
+        "model `overrides` ({model: {input: value}}), `bar`, `range_pct`, `price` (actual: what was paid plus "
+        "extra; model: the model's own price), and the judgement calls: "
         "`baseline_method` (latest, average, conservative, projected), `sources` (source families: igme, gbd, "
         'givewell, survey), `baseline_year` and `stances` ({key: option}, e.g. {"confidence": "0.8"}); '
         "omit them for the models as published. The answer's `stances` says what was used, and `detail` adds "
-        "`by_source`: the opportunity's multiple on each published source Labs holds for its country."
+        "`by_source`: the opportunity's multiple on each published source Labs holds for its country. Each row's "
+        "`notes` are footnote markers into the answer's `notes` (below the bar, a model input of its country that "
+        "is a fallback, published estimates that differ by more than 2x, the stances applied: quote a figure "
+        "with them), and `country_path` opens its country's inputs under the same settings."
     ),
     input_schema={
         "type": "object",
@@ -365,7 +376,10 @@ ROW_FIELDS = (
             "modelled_only": {"type": "boolean", "default": True},
             "limit": {"type": "integer", "default": 25, "minimum": 1, "maximum": 300},
             "detail": {"type": "boolean", "default": False},
-            "baseline_method": {"type": "string", "enum": ["latest", "average", "conservative", "projected"]},
+            "baseline_method": {
+                "type": "string",
+                "enum": ["newest", "latest", "average", "conservative", "projected"],
+            },
             "sources": {"type": "array", "items": {"type": "string", "enum": ["igme", "gbd", "givewell", "survey"]}},
             "baseline_year": {"type": "integer", "minimum": 2000, "maximum": 2050},
             "stances": {
@@ -374,6 +388,25 @@ ROW_FIELDS = (
                 "description": "Stance key to option, as cea_market_size takes them (confidence, mbw_effect, later, "
                 "repeat_enrol, gap, funging).",
             },
+            "range_pct": {"type": "number", "minimum": 0},
+            "dials": {
+                "type": "object",
+                "description": "Per model, as cea_scenario_save takes them: {model: {extra, effect, counted}}. "
+                "`counted` is the share of a delivery's people believed (100 = all); `reach` is a market's.",
+                "additionalProperties": {
+                    "type": "object",
+                    "properties": {k: {"type": "number"} for k in KNOBS},
+                    "additionalProperties": False,
+                },
+            },
+            "overrides": {
+                "type": "object",
+                "description": "The person's own model inputs, {model: {input: value}}, as cea_scenario_save takes "
+                "them (the Models page lists each model's inputs).",
+                "additionalProperties": {"type": "object", "additionalProperties": {"type": "number"}},
+            },
+            "bar": {"type": "number", "exclusiveMinimum": 0},
+            "price": {"type": "string", "enum": ["actual", "model"], "default": "actual"},
         },
         "additionalProperties": False,
     },
@@ -394,24 +427,42 @@ def cea_opportunities(
     sources=None,
     baseline_year=None,
     stances=None,
+    range_pct=None,
+    dials=None,
+    overrides=None,
+    bar=None,
+    price="actual",
 ):
+    from connect_labs.effectiveness import explore
     from connect_labs.effectiveness import implementation as cea
-    from connect_labs.effectiveness import stances as st
 
-    params = {f"{st.PREFIX}{k}": str(v) for k, v in (stances or {}).items()}
-    if baseline_method:
-        params["baseline_method"] = baseline_method
-    if sources:
-        params["sources"] = ",".join(sources)
-    if baseline_year:
-        params["baseline_year"] = str(baseline_year)
-    settings = st.from_params(params)
-    data = cea.ranking(settings=settings)
+    # the same link the Implementations page writes, read the same way (``implementation.scenario_of``, ``view``)
+    params = _judgement_params(
+        {
+            "stances": stances,
+            "baseline_method": baseline_method,
+            "sources": sources,
+            "baseline_year": baseline_year,
+            "range_pct": range_pct,
+        }
+    )
+    params.update(_per_model_params(dials, overrides))
+    if bar is not None:
+        params["bar"] = bar
+    params["price"] = price
+    try:
+        scenario = cea.scenario_of(params)
+    except explore.ExploreError as exc:
+        raise MCPToolError("BAD_REQUEST", exc.message) from None
+    data = cea.cached_ranking(scenario)
+    every = cea.view(scenario, params, data)["rows"]
+    from connect_labs.effectiveness.implementation.page import footnote as footnote_rows
+
     wanted = set(opportunity_ids or [])
     want_country = (country or "").strip().lower()
     rows = [
         r
-        for r in data["rows"]
+        for r in every
         if (not wanted or r["id"] in wanted)
         and (program_id is None or r["program_id"] == program_id)
         and (not org_slug or r["org_slug"] == org_slug)
@@ -423,14 +474,18 @@ def cea_opportunities(
         rows = [r for r in rows if r["status"] == cea.STATUS_MODELLED]
     if wanted and len(wanted - {r["id"] for r in data["rows"]}) == len(wanted):
         raise MCPToolError("NOT_FOUND", f"None of opportunities {sorted(wanted)} is a real (non-test) opportunity.")
-    shown = sorted(rows, key=lambda r: (r["rank"] is None, r["rank"] or 0, -r["total_usd"]))[:limit]
+    shown = [dict(r) for r in rows[:limit]]  # in the page's order (``pageview.rank_rows``)
+    # the Implementations page's footnotes for these rows: each row's `notes` are markers into `notes`
+    bar_x = scenario.resolved_bar(data["bar_x"])
+    notes = footnote_rows(shown, scenario.stances, bar_x)
     out = {
         "count": len(rows),
         "shown": len(shown),
-        "bar_x": data["bar_x"],
+        "bar_x": bar_x,
         "rollup": cea.rollup(rows),
         "programmes": cea.programmes(rows),
         "rows": [{k: r.get(k) for k in ROW_FIELDS} for r in shown],
+        "notes": notes,
         "spec": {"generated": data["generated"], "source": data["source"]},
         "stances": {k: (data.get("stances") or {}).get(k) for k in ("used", "baseline")},
     }
@@ -439,7 +494,7 @@ def cea_opportunities(
             raise MCPToolError(
                 "BAD_REQUEST", f"`detail` needs exactly one opportunity; this selection has {len(rows)}."
             )
-        d = cea.opportunity_detail(rows[0]["id"], settings)
+        d = cea.opportunity_detail(rows[0]["id"], scenario, params)
         r = (d or {}).get("result") or {}
         out["detail"] = {
             "placement": d.get("placement") if d else None,
@@ -454,6 +509,16 @@ def cea_opportunities(
 # The place-and-plan choices a scenario can carry (grain, target, limits, ceilings, price basis, trust, place-scaled
 # risk), shared by the sizing tool and the save tool so one scenario means the same thing to both.
 _PLAN_PROPERTIES = {
+    "regions": {
+        "type": "array",
+        "items": {"type": "string"},
+        "description": (
+            "Regions to narrow a country to, each `ISO3:<region>`: the region's name (`NGA:Kano`) or its "
+            "geoBoundaries id. A country with regions named is sized from just those regions (its other regions are "
+            "left out); a country in `iso_codes` stays whole. With only regions, only those regions are sized. The "
+            'answer\'s `places_asked` names what was asked for (`text`, e.g. "Nigeria: Kano, Kaduna").'
+        ),
+    },
     "grain": {
         "type": "string",
         "enum": ["country", "territory"],
@@ -562,6 +627,13 @@ def _plan_params(
     out = {}
     if grain and grain != "country":
         out["grain"] = grain
+    if (caps or {}).get("regions"):
+        from connect_labs.effectiveness import place_set
+
+        try:
+            out["regions"] = ",".join(place_set.resolve_refs(caps["regions"]))
+        except place_set.PlaceError as exc:
+            raise MCPToolError("BAD_REQUEST", exc.message) from None
     for key, value in (
         ("target", target),
         ("budget", (caps or {}).get("budget")),  # dollars a year; arrives with the ceilings as a keyword
@@ -575,6 +647,29 @@ def _plan_params(
         if value is not None:
             out[key] = value
     out.update(_judgement_params(caps or {}))
+    return out
+
+
+def _per_model_params(dials: dict | None, overrides: dict | None) -> dict:
+    """The link keys for per-model dials (``{model: {dial: value}}`` -> ``<model>_<dial>``) and the person's own model
+    inputs (``{model: {input: value}}`` -> ``i.<model>.<input>``), as every scenario page spells them; a model or dial
+    that does not exist is refused in words (an input is checked by ``Scenario.from_params``)."""
+    from connect_labs.effectiveness import engine
+
+    out = {}
+    for kind, per_model in (("dials", dials), ("overrides", overrides)):
+        for model, changes in (per_model or {}).items():
+            if model not in engine.MODELS:
+                raise MCPToolError(
+                    "BAD_REQUEST", f"`{kind}` names {model!r}, which is not a model: {', '.join(engine.MODELS)}."
+                )
+            for key, value in changes.items():
+                if kind == "dials":
+                    if key not in KNOBS:
+                        raise MCPToolError("BAD_REQUEST", f"{key!r} is not a dial: {', '.join(KNOBS)}.")
+                    out[f"{model}_{key}"] = value
+                else:
+                    out[f"i.{model}.{key}"] = value
     return out
 
 
@@ -708,7 +803,7 @@ def _is_off(switch) -> bool:
             **_MODEL_VERSION,
             "dials": {
                 "type": "object",
-                "properties": {k: {"type": "number"} for k in ("extra", "effect", "reach")},
+                "properties": {k: {"type": "number"} for k in KNOBS},
                 "additionalProperties": False,
                 "description": (
                     "With `model`: `extra` dollars a person a year the model does not count (below zero when delivery "
@@ -774,6 +869,8 @@ def cea_market_size(
 ):
     if models and not model:
         model = models[0]
+    if caps.get("regions") and not model:
+        raise MCPToolError("BAD_REQUEST", "`regions` size a model's market: give `model` (chc, mbw or kc) with them.")
     with _at_version(model_version):
         out = _market_size(
             indicator=indicator,
@@ -1042,6 +1139,8 @@ def _market_size_by_model(
         "grain": scenario.grain,
         "countries": sel["countries"],
         "places": sel["places"],
+        # the places asked for, as every page names them: whole countries and the regions chosen in a country
+        "places_asked": sel.get("places_asked"),
         # names, as ever; ``not_sized`` is every requested country left out, each with why (connect-labs#3371)
         "countries_with_no_data": sel["unsupported"],
         "not_sized": sel.get("not_sized", []),
@@ -1089,6 +1188,7 @@ def by_country_answer(payload: dict, page: str = "cea:market") -> dict:
         "baseline": payload["stances"]["baseline"]["label"],
         "not_sized": payload["selection"].get("not_sized", []),
         "sized_nationally": payload["selection"].get("sized_nationally", []),
+        "places_asked": payload["selection"].get("places_asked"),
         "explorer_path": f"{reverse(page)}?{query}",
         "csv_path": f"{reverse('cea:market_by_country_csv')}?{query}",
         "range": payload["range"],
@@ -1113,8 +1213,12 @@ def _saved_error(exc) -> MCPToolError:
         "Saved cost-effectiveness scenarios: the places, programmes, dials, assumptions and bar someone chose on "
         "Market size or the Workspace, kept under a name. With no `id`, lists the caller's own scenarios and the "
         "ones others have shared (`mine`, `shared`), each with its `params` (the page link as a dict), `note`, "
-        "`models_changed` (the programmes whose model has moved since it was saved, so its numbers may differ) and "
-        "`open_path`, where it opens on the workspace. With an `id`, returns that one; add `run: true` to size its "
+        "`models_changed` (the programmes whose model has moved since it was saved, so its numbers may differ), "
+        "`description` (the scenario in the CEA's own terms: its programmes and places, then for each area, Baseline, "
+        "Counterfactual, Effectiveness, Cost and Other, the values that matter there and every way it departs from "
+        "the models as published, each with its value, the model's value and the link key of its control; the plan's "
+        "limits apart) and `open_path`, where it opens on the workspace. With an `id`, returns that one; add "
+        "`run: true` to size its "
         "market now, with the models as they are today (the answer `cea_market_size` gives for the same scenario), "
         "or under a draft with `model_version`. `frozen` is set on a scenario submitted to a funder: when, `note`, "
         "`link`, the model version and commit, the `headline` it gave then, its `baseline` method and the `inputs` "
@@ -1208,7 +1312,7 @@ def _for_canopy(out: dict) -> dict:
                 "type": "object",
                 "additionalProperties": {
                     "type": "object",
-                    "properties": {k: {"type": "number"} for k in ("extra", "effect", "reach")},
+                    "properties": {k: {"type": "number"} for k in KNOBS},
                     "additionalProperties": False,
                 },
             },
@@ -1258,8 +1362,7 @@ def cea_scenario_save(
     derived_from=None,
     **caps,
 ):
-    from connect_labs.effectiveness import engine, saved
-    from connect_labs.effectiveness.scenario import KNOBS
+    from connect_labs.effectiveness import saved
 
     params = {"models": ",".join(models), "indicator": indicator}
     if threshold is not None:
@@ -1269,19 +1372,7 @@ def cea_scenario_save(
     if bar is not None:
         params["bar"] = bar
     params.update(_plan_params(grain, target, min_place, max_countries, cost_basis, trust, place_risk, caps))
-    for kind, per_model in (("dials", dials), ("overrides", overrides)):
-        for model, changes in (per_model or {}).items():
-            if model not in engine.MODELS:
-                raise MCPToolError(
-                    "BAD_REQUEST", f"`{kind}` names {model!r}, which is not a model: {', '.join(engine.MODELS)}."
-                )
-            for key, value in changes.items():
-                if kind == "dials":
-                    if key not in KNOBS:
-                        raise MCPToolError("BAD_REQUEST", f"{key!r} is not a dial: {', '.join(KNOBS)}.")
-                    params[f"{model}_{key}"] = value
-                else:
-                    params[f"i.{model}.{key}"] = value
+    params.update(_per_model_params(dials, overrides))
     try:
         record, created = saved.save(
             user, name, params, note=note, shared=shared, overwrite=overwrite, group=group, derived_from=derived_from
@@ -1295,15 +1386,18 @@ def cea_scenario_save(
     name="cea_scenario_groups",
     description=(
         "Scenario groups: scenarios that are all about one question, kept together. With no `id`, lists the "
-        "caller's own groups and the shared ones, each with its `question`, its `summary` (what the scenarios "
-        "showed, what was decided, what is open: read it before continuing the work) and its scenarios in order. "
+        "caller's own groups and the shared ones, each with its `question`, its `summary` (the page's Notes: what "
+        "the scenarios showed, what was decided, what is open: read it before continuing the work) and its scenarios "
+        "in order. "
         "With an `id`, returns that group and, with `compare` (default true), its scenarios side by side: what "
         "each sets, what each gave (deaths averted with its range, cost, cost per death, the multiple, people, "
         "places, countries, steadiness, the people resting on a regional rate), the change against the reference "
-        "scenario (`reference`, default the first), the best of each result, what differs in words, and what has "
-        "moved since each scenario was last baselined (`drift`). Much smaller than `cea_market_size` for the same "
-        "scenarios. `rebaseline: true` (the group's owner) makes what each gives now the figure later runs are "
-        "compared with. `model_version` compares the group under a draft instead of live (re-baselining is live "
+        "scenario (`reference`, default the first compared), the best of each result, what differs in words, each "
+        "scenario's `description` (its programmes, places and, area by area of the CEA, what it changes from the "
+        "models as published, as `cea_scenarios` gives it), and "
+        "what has moved since each scenario was last baselined (`drift`). Much smaller than `cea_market_size` for "
+        "the same scenarios. `rebaseline: true` (the group's owner) makes what each gives now the figure later runs "
+        "are compared with. `model_version` compares the group under a draft instead of live (re-baselining is live "
         "only); cea_model_versions says what a draft moves against live."
     ),
     input_schema={
@@ -1317,6 +1411,15 @@ def cea_scenario_save(
                 "description": "A scenario id in the group to compare the others against.",
             },
             "rebaseline": {"type": "boolean", "default": False},
+            "scenario_ids": {
+                "type": "array",
+                "items": {"type": "integer"},
+                "description": (
+                    "With an `id`: compare only these of the group's scenarios (the page's 'Compare selected', "
+                    "`?sel=`), for the side by side and for `by_country`. `reference` must be one of them, else the "
+                    "first is. Changes are only measured between scenarios of the same programme(s). Omit for all."
+                ),
+            },
             "by_country": {
                 "type": "boolean",
                 "default": False,
@@ -1335,13 +1438,21 @@ def cea_scenario_save(
     },
 )
 def cea_scenario_groups(
-    user, *, id=None, compare=True, reference=None, rebaseline=False, model_version=None, by_country=False
+    user,
+    *,
+    id=None,
+    compare=True,
+    reference=None,
+    rebaseline=False,
+    model_version=None,
+    by_country=False,
+    scenario_ids=None,
 ):
     with _at_version(model_version):
-        return _scenario_groups(user, id, compare, reference, rebaseline, by_country)
+        return _scenario_groups(user, id, compare, reference, rebaseline, by_country, scenario_ids)
 
 
-def _scenario_groups(user, id, compare, reference, rebaseline, by_country=False):
+def _scenario_groups(user, id, compare, reference, rebaseline, by_country=False, scenario_ids=None):
     from django.urls import reverse
 
     from connect_labs.effectiveness import saved, scenario_groups
@@ -1352,11 +1463,16 @@ def _scenario_groups(user, id, compare, reference, rebaseline, by_country=False)
             return _for_canopy({"groups": scenario_groups.listing(user)})
         group = scenario_groups.get(user, id)
         if by_country:
-            table = with_paths(scenario_groups.by_country(user, group), f"group={id}")
-            return _for_canopy({**table, "csv_path": reverse("cea:group_by_country_csv", args=[id])})
+            table = with_paths(scenario_groups.by_country(user, group, scenario_ids), f"group={id}")
+            csv = reverse("cea:group_by_country_csv", args=[id])
+            if table["selected"]:
+                csv += "?sel=" + ",".join(map(str, table["selected"]))
+            return _for_canopy({**table, "csv_path": csv})
         if not compare:
             return _for_canopy(scenario_groups.as_dict(group, user))
-        data = scenario_groups.compare_group(user, group, reference=reference, rebaseline=rebaseline)
+        data = scenario_groups.compare_group(
+            user, group, reference=reference, rebaseline=rebaseline, selected=scenario_ids
+        )
         return _for_canopy(_jsonable(data))
     except saved.SavedError as exc:
         raise _saved_error(exc) from None
@@ -1465,8 +1581,9 @@ def cea_scenario_delete(user, *, scenario_id=None, group_id=None):
     is_write=True,
     description=(
         "Make a scenario group, or change one of the caller's (`overwrite`). `name` is the group; `question` is what "
-        "we are trying to think about; `summary` is the living account of what the scenarios showed, what was decided "
-        "and what is still open, written to be read cold by whoever continues (replace it as the work moves). "
+        "we are trying to think about; `summary` (the page's Notes) is the living account of what the scenarios "
+        "showed, what was decided and what is still open, written to be read cold by whoever continues (replace it "
+        "as the work moves). "
         "`scenario_ids` puts the caller's own scenarios in the group in that order (any it already had and you do not "
         "list are taken out). Private unless `shared`. Returns the group with its scenarios."
     ),

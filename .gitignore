@@ -385,6 +385,8 @@ docs/.dry-run/
 scripts/*
 !scripts/walkthroughs/
 !scripts/walkthroughs/**
+# ACE's daily CEA models re-vendor (docs/EFFECTIVENESS.md § Automatic re-vendor) ships in-repo.
+!scripts/cea_models_sync.sh
 # Per-walkthrough run-id handoff files are local — regenerate.py emits
 # them, recorders consume them, both run in the same shell. They go stale
 # fast and aren't useful in PR diffs.

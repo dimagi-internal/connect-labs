@@ -24,7 +24,7 @@
       <p class="text-sm text-gray-600">This call offers its micro-plan's study areas, so it has no area limits to set and no links can be issued for it.</p>
     {% else %}
       <p class="text-sm text-gray-600 mb-4">{% if limit_names %}Now: {{ limit_names|join:"; " }}.{% else %}Now: anywhere (no limits set).{% endif %} Change them yourself on the <a class="text-brand-cornflower-blue hover:underline" href="{% url 'solicitations:edit' pk=solicitation.public_id %}#where-card">call's edit page</a>, or send a link below.</p>
-      {% include "solicitations/_service_area_picker.html" with picker=picker %}
+      {% include "labs/_area_picker.html" with picker=picker %}
     {% endif %}
   </div>
 
@@ -39,5 +39,5 @@
 {% block javascript %}
   {{ block.super }}
   <script src="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.js"></script>
-  {% include "solicitations/_service_area_scripts.html" %}
+  {% include "labs/_area_picker_scripts.html" %}
 {% endblock javascript %}

@@ -27,13 +27,19 @@ import {
 } from './client';
 import {
   attachmentKind,
+  CARD_INITIAL_HEIGHT,
+  cardHeight,
   dayLabel,
+  listedAttachments,
   mergeOutbox,
   newMessageId,
   optimistic,
   shortTime,
   sizeLabel,
   totalUnread,
+  nearBottom,
+  scrollToEnd,
+  followUpMs,
 } from './logic';
 import { CONVERSATION_INTERVAL_MS, POLL_INTERVAL_MS, Poller } from './poller';
 
@@ -49,6 +55,12 @@ function useBadge(unread: Unread | null) {
     const el = document.querySelector<HTMLElement>('[data-cw-inbox-badge]');
     if (el) setBadge(el, totalUnread(unread));
   }, [unread]);
+}
+
+function useFollowUp() {
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  return timer;
 }
 
 function usePoller(task: () => Promise<unknown>, intervalMs: number) {
@@ -140,6 +152,12 @@ function ChannelRow({
             <span
               className={`min-w-0 flex-1 truncate text-sm ${channel.unread ? 'text-slate-900' : 'text-slate-500'}`}
             >
+              {last && channel.consent && last.kind === 'card' && (
+                <i
+                  className="fa-regular fa-rectangle-list mr-1 text-indigo-700"
+                  aria-label="Card:"
+                />
+              )}
               {!channel.consent
                 ? 'Turned off. Open to turn on.'
                 : last
@@ -234,12 +252,17 @@ export function InboxList({
   const [loadingActivity, setLoadingActivity] = useState(false);
   useBadge(unread);
 
+  const followUp = useFollowUp();
   const poller = usePoller(async () => {
     try {
       const result = await client.poll();
       setChannels(result.channels);
       setUnread(result.unread);
       setError(result.sync_error || '');
+      const soon = followUpMs({ syncing: result.syncing });
+      window.clearTimeout(followUp.current);
+      if (soon !== null)
+        followUp.current = window.setTimeout(() => poller.now(), soon);
     } catch (e) {
       setError(message(e));
       throw e;
@@ -348,14 +371,15 @@ function Attachments({
   channelId: string;
   msg: Message;
 }) {
-  if (!msg.attachments.length) return null;
+  const listed = listedAttachments(msg);
+  if (!listed.length) return null;
   if (msg.expired)
     return (
       <p className="mt-1 text-xs italic opacity-80">Attachments expired</p>
     );
   return (
     <div className="mt-1 space-y-1">
-      {msg.attachments.map((a) => {
+      {listed.map((a) => {
         const url = attachmentUrl(channelId, msg.message_id, a.id);
         const kind = attachmentKind(a.type);
         if (kind === 'image')
@@ -408,6 +432,85 @@ function Attachments({
   );
 }
 
+/**
+ * A card (connect-id `format: card-html`): the message's `index.html`, framed from labs'
+ * attachment endpoint as the Connect app shows it — sandboxed with an opaque origin (no
+ * `allow-same-origin`), and served with a policy that blocks the network and the card's own
+ * scripts (`inbox.py` CARD_CSP). The page reports its height (the only script allowed) so the card
+ * is as tall as its content; a card that never reports is shown as a link instead.
+ */
+export function CardFrame({ url }: { url: string }) {
+  const frame = useRef<HTMLIFrameElement | null>(null);
+  const [height, setHeight] = useState<number | null>(null);
+  const [failed, setFailed] = useState(false);
+  const reported = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (!frame.current || e.source !== frame.current.contentWindow) return;
+      const h = cardHeight(e.data);
+      if (h === null) return;
+      reported.current = true;
+      setHeight(h);
+    };
+    window.addEventListener('message', onMessage);
+    return () => {
+      window.removeEventListener('message', onMessage);
+      if (timer.current) clearTimeout(timer.current);
+    };
+  }, []);
+
+  const onLoad = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      if (!reported.current) setFailed(true);
+    }, 2500);
+  };
+
+  if (failed)
+    return (
+      <p
+        className="mt-1 rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700"
+        data-testid="cw-card-fallback"
+      >
+        This card couldn&apos;t be shown here.{' '}
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-semibold underline"
+        >
+          Open the card
+        </a>
+      </p>
+    );
+  return (
+    <div className="relative mt-1" data-testid="cw-card">
+      {height === null && (
+        <div
+          className="absolute inset-0 animate-pulse rounded-xl bg-slate-100"
+          aria-hidden="true"
+        />
+      )}
+      <iframe
+        ref={frame}
+        src={url}
+        title="Card"
+        loading="lazy"
+        sandbox="allow-scripts"
+        referrerPolicy="no-referrer"
+        onLoad={onLoad}
+        className="block w-full rounded-xl border-0 bg-white"
+        style={{
+          height: `${height ?? CARD_INITIAL_HEIGHT}px`,
+          opacity: height === null ? 0 : 1,
+        }}
+      />
+    </div>
+  );
+}
+
 function Bubble({
   config,
   channelId,
@@ -420,13 +523,14 @@ function Bubble({
   onRetry: (m: Message) => void;
 }) {
   const mine = msg.direction === 'out';
+  const card = !msg.unreadable && msg.card ? msg.card : null;
   return (
     <li
       className={`flex ${mine ? 'justify-end' : 'justify-start'}`}
       data-testid={mine ? 'cw-msg-out' : 'cw-msg-in'}
     >
       <div
-        className={`max-w-[85%] rounded-2xl px-3 py-2 shadow-sm ${mine ? 'rounded-br-sm bg-indigo-700 text-white' : 'rounded-bl-sm bg-white text-slate-900 ring-1 ring-slate-200'}`}
+        className={`${card ? 'w-[85%] max-w-[480px] p-2' : 'max-w-[85%] px-3 py-2'} rounded-2xl shadow-sm ${mine ? 'rounded-br-sm bg-indigo-700 text-white' : 'rounded-bl-sm bg-white text-slate-900 ring-1 ring-slate-200'}`}
       >
         {msg.unreadable ? (
           <p className="text-sm italic opacity-80">
@@ -438,10 +542,20 @@ function Bubble({
           </p>
         ) : msg.text ? (
           <div
-            className="cw-md break-words text-[15px] [&_a]:underline [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5"
+            className={`cw-md break-words text-[15px] [&_a]:underline [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5 ${card ? 'px-1 pb-1' : ''}`}
             dangerouslySetInnerHTML={{ __html: markdownToHtml(msg.text) }}
           />
         ) : null}
+        {card &&
+          (msg.expired ? (
+            <p className="mt-1 text-xs italic opacity-80">
+              This card has expired.
+            </p>
+          ) : (
+            <CardFrame
+              url={attachmentUrl(channelId, msg.message_id, card.attachment_id)}
+            />
+          ))}
         <Attachments config={config} channelId={channelId} msg={msg} />
         <p
           className={`mt-1 flex items-center justify-end gap-1 text-[11px] ${mine ? 'text-indigo-200' : 'text-slate-400'}`}
@@ -471,6 +585,67 @@ function Bubble({
   );
 }
 
+/** The conversation's overflow menu: an icon button that reveals the channel's actions. */
+function ChannelMenu({
+  disabled,
+  onTurnOff,
+}: {
+  disabled: boolean;
+  onTurnOff: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onPointer = (e: PointerEvent) => {
+      if (root.current && !root.current.contains(e.target as Node))
+        setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+  return (
+    <div ref={root} className="relative shrink-0">
+      <button
+        type="button"
+        aria-label="Channel options"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        disabled={disabled}
+        onClick={() => setOpen((o) => !o)}
+        className="inline-flex h-11 w-11 items-center justify-center rounded-full text-slate-600 hover:bg-slate-200 disabled:opacity-40"
+      >
+        <i className="fa-solid fa-ellipsis-vertical" aria-hidden="true" />
+      </button>
+      {open && (
+        <div
+          role="menu"
+          className="absolute right-0 top-full z-10 mt-1 min-w-48 rounded-xl border border-slate-200 bg-white py-1 shadow"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              onTurnOff();
+            }}
+            className="flex min-h-11 w-full items-center px-3 text-left text-sm hover:bg-slate-50 focus:bg-slate-50 focus:outline-none"
+          >
+            Turn off messages
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Conversation({
   config,
   client,
@@ -487,17 +662,36 @@ export function Conversation({
   const [gone, setGone] = useState(false);
   const [text, setText] = useState('');
   const [busyConsent, setBusyConsent] = useState(false);
-  const listEnd = useRef<HTMLDivElement | null>(null);
   const lastCount = useRef(0);
+  const sentAt = useRef<number | null>(null);
   useBadge(unread);
 
+  const followUp = useFollowUp();
   const poller = usePoller(async () => {
     try {
-      const result = await client.conversation(channelId);
+      const result = await client.conversation(
+        channelId,
+        sentAt.current !== null,
+      );
       setChannel(result.channel);
       setMessages(result.messages);
       setUnread(result.unread);
       setError(result.sync_error || '');
+      const since = sentAt.current;
+      const replied =
+        since !== null &&
+        result.messages.some(
+          (m) => m.direction === 'in' && Date.parse(m.timestamp) > since,
+        );
+      if (replied) sentAt.current = null;
+      const soon = followUpMs({
+        syncing: result.syncing,
+        sentAt: sentAt.current,
+        replied,
+      });
+      window.clearTimeout(followUp.current);
+      if (soon !== null)
+        followUp.current = window.setTimeout(() => poller.now(), soon);
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) {
         setGone(true);
@@ -513,9 +707,35 @@ export function Conversation({
     [messages, outbox],
   );
 
+  // Follow the conversation's end while the reader is there: a new message, and a card that
+  // grows once it has loaded, keep the newest message above the composer.
+  const atEnd = useRef(true);
+  const list = useRef<HTMLOListElement | null>(null);
   useEffect(() => {
-    if (shown.length > lastCount.current && listEnd.current) {
-      listEnd.current.scrollIntoView({ block: 'end' });
+    const onScroll = () => {
+      const doc = document.documentElement;
+      atEnd.current = nearBottom(
+        doc.scrollHeight,
+        window.scrollY,
+        window.innerHeight,
+      );
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+  useEffect(() => {
+    if (!list.current || typeof ResizeObserver === 'undefined')
+      return undefined;
+    const observer = new ResizeObserver(() => {
+      if (atEnd.current) scrollToEnd();
+    });
+    observer.observe(list.current);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    if (shown.length > lastCount.current) {
+      atEnd.current = true;
+      scrollToEnd();
     }
     lastCount.current = shown.length;
   }, [shown.length]);
@@ -534,6 +754,7 @@ export function Conversation({
       setOutbox((box) =>
         box.map((m) => (m.message_id === sent.message_id ? sent : m)),
       );
+      sentAt.current = Date.parse(sent.timestamp) || Date.now();
       poller.now();
     } catch (e) {
       setOutbox((box) =>
@@ -590,21 +811,17 @@ export function Conversation({
           {channel ? channel.name : ' '}
         </h1>
         {channel && channel.consent && (
-          <button
-            type="button"
+          <ChannelMenu
             disabled={busyConsent}
-            onClick={() => {
+            onTurnOff={() => {
               if (
                 window.confirm(
-                  `Turn off messages from ${channel.name}? They won't be able to message this worker until it's turned on again.`,
+                  `Turn off messages from ${channel.name}? They won't be able to message you until you turn it on again.`,
                 )
               )
                 void setConsent(false);
             }}
-            className="min-h-9 shrink-0 rounded-lg px-2 text-sm text-slate-600 underline"
-          >
-            Turn off
-          </button>
+          />
         )}
       </div>
       {error && <Banner text={error} onRetry={() => poller.now()} />}
@@ -614,8 +831,8 @@ export function Conversation({
           data-testid="cw-consent-prompt"
         >
           <p className="mb-2">
-            <strong>{channel.name}</strong> would like to send this worker
-            messages. Turn the channel on to read and reply.
+            <strong>{channel.name}</strong> would like to send you messages.
+            Turn the channel on to read and reply.
           </p>
           <button
             type="button"
@@ -634,7 +851,7 @@ export function Conversation({
           onRetry={() => poller.now()}
         />
       )}
-      <ol className="flex-1 space-y-2 pb-3" aria-live="polite">
+      <ol ref={list} className="flex-1 space-y-2 pb-3" aria-live="polite">
         {messages === null && (
           <li className="h-12 w-2/3 animate-pulse rounded-2xl bg-white" />
         )}
@@ -664,7 +881,6 @@ export function Conversation({
           );
         })}
       </ol>
-      <div ref={listEnd} />
       <form
         onSubmit={onSend}
         className="sticky bottom-0 -mx-3 flex items-end gap-2 border-t border-slate-200 bg-slate-100 px-3 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] pt-2"
@@ -684,9 +900,11 @@ export function Conversation({
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) onSend();
           }}
           placeholder={
-            canSend ? 'Write a message' : 'Messaging is off for this channel'
+            canSend || !channel
+              ? 'Write a message'
+              : 'Messaging is off for this channel'
           }
-          className="max-h-40 min-h-11 flex-1 resize-y rounded-xl border border-slate-300 bg-white px-3 py-2 text-[15px] focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-slate-50"
+          className="max-h-40 min-h-11 flex-1 resize-none rounded-xl [field-sizing:content] border border-slate-300 bg-white px-3 py-2 text-[15px] focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-slate-50"
         />
         <button
           type="submit"

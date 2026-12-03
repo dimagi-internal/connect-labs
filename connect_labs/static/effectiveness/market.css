@@ -573,11 +573,17 @@
   margin-top: 4px;
   font-size: 12px;
 }
-.mk .tile.stances-used,
-.mk .cap.stances-used {
-  flex-basis: 100%;
+/* "4 settings differ from the model: see the summary above", across the tiles under the figures */
+.mk .tiles .differs {
+  grid-column: 1 / -1;
   font-size: 12px;
   color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.mk .tiles .differs:hover {
+  color: var(--acc);
 }
 .stances .stance {
   margin: 10px 0;
@@ -629,7 +635,167 @@
   margin: 0 0 4px;
 }
 
-/* Where these numbers come from (provenance.js). */
+/* The scenario, read-only, by CEA area (provenance.js drawSummary): each line leads to its settings. */
+.mk .areas-sum {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 14px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.mk .areas-sum dt {
+  margin: 0;
+}
+.mk .areas-sum dd {
+  margin: 0;
+  min-width: 0;
+}
+.mk .areas-sum .area-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+.mk .areas-sum .area-link:hover,
+.mk .areas-sum .area-link:focus-visible {
+  color: var(--acc);
+  text-decoration: underline;
+}
+.mk .areas-sum .line {
+  cursor: pointer;
+}
+.mk .areas-sum .line .chips {
+  margin-right: 4px;
+}
+.mk .areas-sum .read.chg {
+  background: #eef2ff;
+  border-radius: 4px;
+  padding: 0 4px;
+  cursor: pointer;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.mk .areas-sum .read.chg b {
+  color: #3730a3;
+}
+.mk .areas-sum .read.chg .was {
+  color: var(--muted);
+}
+.mk .areas-sum .read.chg:focus-visible,
+.mk .areas-sum .read.chg:hover {
+  outline: 1px solid var(--acc);
+}
+.mk .areas-sum details.src {
+  display: inline;
+  margin-left: 6px;
+}
+.mk .areas-sum details.src > summary {
+  display: inline;
+  cursor: pointer;
+  list-style: none;
+  color: var(--acc);
+  font-size: 12px;
+}
+.mk .areas-sum details.src > summary::-webkit-details-marker {
+  display: none;
+}
+.mk .areas-sum details.src > summary::after {
+  content: ' ▸';
+}
+.mk .areas-sum details.src[open] > summary::after {
+  content: ' ▾';
+}
+.mk .areas-sum details.src[open] {
+  display: block;
+  margin: 4px 0 8px;
+  padding: 4px 0 4px 10px;
+  border-left: 2px solid var(--rule);
+}
+.mk .areas-sum details.src h4 {
+  font-size: 12.5px;
+  margin: 8px 0 4px;
+}
+.mk .areas-sum details.src ul {
+  list-style: disc;
+  padding-left: 20px;
+  margin: 4px 0;
+}
+.mk .scn-facts .sum-foot {
+  margin: 8px 0 0;
+  font-size: 12px;
+}
+
+/* The settings rail (rail.js): one collapsible section per area, its title, a badge of what it changes, its hint. */
+.mk .rail > h2 {
+  margin-bottom: 2px;
+}
+.mk .rail .rail-status {
+  font-size: 13px;
+  margin: 6px 0 8px;
+}
+.mk .rail details.area {
+  border-top: 1px solid var(--rule);
+  padding: 8px 0;
+  scroll-margin-top: 6rem;
+}
+.mk .rail details.area > summary {
+  cursor: pointer;
+  list-style-position: outside;
+  font-size: 14px;
+}
+.mk .rail details.area > summary .area-title {
+  font-weight: 600;
+}
+.mk .rail details.area > summary .area-hint {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.mk .rail details.area .badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #3730a3;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.mk .rail details.area.flash {
+  animation: rail-flash 1.4s ease-out;
+}
+@keyframes rail-flash {
+  from {
+    background: #eef2ff;
+  }
+  to {
+    background: transparent;
+  }
+}
+.mk .rail .rail-body {
+  padding: 2px 0 4px;
+}
+.mk .rail .slot[hidden] {
+  display: none;
+}
+.mk .rail .stance {
+  margin: 10px 0;
+}
+.stances .stance details.why > summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted);
+}
+.mk .rail .rail-more {
+  margin: 8px 0 0;
+}
+/* Where these numbers come from (provenance.js), now under each line of the summary. */
 .mk details.prov > summary {
   cursor: pointer;
   font-size: 14px;
@@ -679,10 +845,12 @@
   .mk.scn-page > .layout > .results {
     display: contents;
   }
-  .mk.scn-page > .scn-facts,
-  .mk.scn-page > .layout > .results > :not(:first-child),
+  /* the title, the scenario and its summary, then the settings as a stacked accordion, then the numbers */
   .mk.scn-page > .layout > .controls {
     order: 1;
+  }
+  .mk.scn-page > .layout > .results > * {
+    order: 2;
   }
 }
 @media (max-width: 700px) {
@@ -711,7 +879,8 @@
   .mk tr.sel > td:first-child {
     background: #eef2ff;
   }
-  .mk .scn-facts dl.facts {
+  .mk .scn-facts dl.facts,
+  .mk .areas-sum {
     grid-template-columns: minmax(0, 7.5em) minmax(0, 1fr);
   }
   .mk .head .sortl {
@@ -870,6 +1039,13 @@
 .mk table.bycountry td.best {
   font-size: 12px;
   white-space: nowrap;
+  padding-right: 14px;
+}
+.mk table.bycountry th.best {
+  white-space: nowrap;
+}
+.mk sup.fn .fn-more {
+  border-bottom: 1px dotted currentColor;
 }
 .mk sup.fn {
   color: var(--acc);

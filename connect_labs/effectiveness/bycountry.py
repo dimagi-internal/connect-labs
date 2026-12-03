@@ -20,6 +20,8 @@ once (``footnotes``). ``csv_rows`` lays the same table out for a spreadsheet, fo
 
 from __future__ import annotations
 
+import re
+
 from connect_labs.effectiveness import compare, footnotes, market, register
 from connect_labs.effectiveness.footnotes import Book, Note
 
@@ -133,7 +135,11 @@ def _columns_of(payload: dict, *, key_prefix: str = "", label=None, scenario: di
                 "model_totals": m["totals"],
                 "planned": bool(m.get("plan")),
                 # a country is a row only when someone asked for it by name, not when it is merely below the threshold
-                "not_sized": payload["selection"].get("not_sized", []) if payload["link"].get("iso") else [],
+                "not_sized": (
+                    payload["selection"].get("not_sized", [])
+                    if payload["link"].get("iso") or payload["link"].get("regions")
+                    else []
+                ),
                 "stances": _used(payload, m["model"]),
                 "baseline_moot": _baseline_moot(payload, m["model"]),
                 **(scenario or {}),
@@ -299,6 +305,107 @@ def caption(shared: list[str], cols: list[dict]) -> str:
     return " ".join(out)
 
 
+def _over_places(col: dict, mine: list[dict], got: list[Note], cell: dict) -> list[Note]:
+    """The notes of a country sized as several territories, said once for the country rather than once per
+    territory: whether the country's blended figure clears the bar (not whether one territory does), one "sources
+    disagree" (the published estimates are the country's) and one "births far from the UN's"."""
+    out = [n for n in got if n.key not in ("below_bar", "sources_disagree", "births_off")]
+    lead = []
+    if cell["modelled"] and cell["multiple"] is not None and col["bar"] is not None:
+        if not cell["clears"]:
+            lead.append(footnotes.below_bar(col["bar"]))
+        elif any(r.get("multiple") is not None and not r.get("clears_bar") for r in mine):
+            lead.append(footnotes.some_below(col["bar"]))
+    if any(n.key == "sources_disagree" for n in got):
+        over = [
+            (r.get("source_bracket") or {}).get("disagreement")
+            for r in mine
+            if (r.get("source_bracket") or {}).get("disagree")
+        ]
+        out.append(footnotes.disagree_over_places(col["code"], over))
+    if any(n.key == "births_off" for n in got):
+        out.append(footnotes.births_off_over_places([r.get("births_vs_wpp") for r in mine if r.get("births_off")]))
+    return lead + out
+
+
+#: Words in a scenario's short name that name the baseline every column of a group shares (said once in the caption),
+#: or only pad a variant out: dropped from the short label.
+_PADDING = (
+    re.compile(r"\bblend(?:ed)?\b[^,;()]*", re.I),
+    re.compile(r"\b(?:UN\s+)?IGME\b[^,;()]*", re.I),
+    re.compile(r"\b(?:IHME\s+)?GBD\b[^,;()]*", re.I),
+    re.compile(r"^\s*with\s+", re.I),
+    re.compile(r"\s+changes?\s*$", re.I),
+    re.compile(r"\bthe\s+model's\s+|\bmodel's\s+", re.I),
+)
+_SHORTER = ((re.compile(r"\bscaled\s+by\s+place\b", re.I), "by place"), (re.compile(r"\s+risk\s*$", re.I), ""))
+#: The longest variant shown in full in a short label; a longer one is cut at a word, with the full name on hover.
+VARIANT_MAX = 22
+
+
+def variant(rest: str, own_stances: list[str]) -> str:
+    """The few words that tell one scenario of a programme from another, from its short name with the programme
+    already dropped: "with 30 Nov deep-dive changes" -> "30 Nov deep-dive", "model's flat 13% risk" -> "flat 13%",
+    "risk scaled by place, blend IGME + GBD" -> "risk by place". A name that says nothing but the shared baseline is
+    the programme as published (when it runs under no stance of its own)."""
+    v = rest
+    for pat in _PADDING:
+        v = pat.sub("", v)
+    for pat, to in _SHORTER:
+        v = pat.sub(to, v)
+    v = re.sub(r"\s+", " ", v).strip(" ,;:—–-·+")
+    if not v:
+        return "" if own_stances else "published"
+    if len(v) > VARIANT_MAX:
+        cut = v[:VARIANT_MAX].rsplit(" ", 1)[0].rstrip(" ,;:—–-·+")
+        v = (cut or v[:VARIANT_MAX]) + "…"
+    return v
+
+
+def short_labels(cols: list[dict], shared: list[str] = ()) -> dict[str, str]:
+    """Each column's short label, for the narrow places a full heading does not fit (the best column, a tooltip, a
+    CSV cell): the programme's code, and where a table has more than one column of a programme (a group's
+    alternatives), the variant that tells them apart ("MBW (published)", "KC (flat 13%)")."""
+    per: dict[str, int] = {}
+    for c in cols:
+        per[c["code"]] = per.get(c["code"], 0) + 1
+    out = {}
+    for c in cols:
+        if per[c["code"]] < 2 or not c.get("scenario_short"):
+            out[c["key"]] = c["code"] if per[c["code"]] < 2 and c.get("scenario_short") else c["label"]
+            continue
+        rest = c["label"][len(c["code"]) :].lstrip(" —") if c["label"].startswith(c["code"]) else c["label"]
+        v = variant(rest, [p for p in c.get("stances") or [] if p not in shared])
+        out[c["key"]] = f"{c['code']} ({v})" if v else c["code"]
+    if len(set(out.values())) < len(out):  # two variants read the same: fall back to the headings
+        for c in cols:
+            if list(out.values()).count(out[c["key"]]) > 1:
+                out[c["key"]] = c["label"]
+    return out
+
+
+def alternatives(cols: list[dict]) -> bool:
+    """True where the table holds more than one column of a programme: a group's alternative versions of it."""
+    codes = [c["code"] for c in cols if not c.get("error")]
+    return len(codes) != len(set(codes))
+
+
+def alternatives_caption(cols: list[dict]) -> str:
+    """What a group table with several columns of one programme should be read as: alternatives, so the highest
+    multiple picks among them and nothing adds across them."""
+    seen: dict[str, int] = {}
+    for c in cols:
+        if not c.get("error"):
+            seen[c["code"]] = seen.get(c["code"], 0) + 1
+    twice = [code for code, n in seen.items() if n > 1]
+    names = " and ".join(twice) if len(twice) < 3 else ", ".join(twice[:-1]) + " and " + twice[-1]
+    return (
+        f"Columns of the same programme ({names}) are alternative versions of it, not extra programmes: "
+        "“Highest multiple” picks the highest among the columns, it does not add them, and hovering it gives the "
+        "highest for each programme."
+    )
+
+
 def build(cols: list[dict], *, additive: bool) -> dict:
     """The table: ``cols`` (each with its sizing ``rows``, ``bar``, ``not_sized`` and ``stances``) laid out one row per
     country. See the module's docstring."""
@@ -318,6 +425,10 @@ def build(cols: list[dict], *, additive: bool) -> dict:
             weak_cache[(model, iso3)] = footnotes.for_inputs(model, register.fallbacks(model, iso3))
         return weak_cache[(model, iso3)]
 
+    shorts = short_labels(cols, shared_stances(cols))
+    code_of = {c["key"]: c["code"] for c in cols}
+    alt = not additive and alternatives(cols)
+
     # the cells and the notes behind each, before anything is numbered
     rows = []
     for iso3, name in names.items():
@@ -336,21 +447,29 @@ def build(cols: list[dict], *, additive: bool) -> dict:
             got: list[Note] = []
             for r in mine:
                 got.extend(footnotes.for_row(c["model"], r, c["bar"]))
-            if len(mine) > 1 and any(n.key == "sources_disagree" for n in got):
-                # territories share their country's published estimates: one note for the country, not one each
-                over = [
-                    (r.get("source_bracket") or {}).get("disagreement")
-                    for r in mine
-                    if (r.get("source_bracket") or {}).get("disagree")
-                ]
-                got = [n for n in got if n.key != "sources_disagree"]
-                got.append(footnotes.disagree_over_places(c["code"], over))
+            if len(mine) > 1:
+                got = _over_places(c, mine, got, cells[c["key"]])
             if cells[c["key"]]["modelled"]:
                 got.extend(weak(c["model"], iso3))
             notes[c["key"]] = [n for n in got if n.scope == "cell"]
             row_notes.extend(n for n in got if n.scope == "row")
         valued = [(k, v) for k, v in cells.items() if v and not v.get("missing") and v.get("multiple") is not None]
         best = max(valued, key=lambda kv: kv[1]["multiple"], default=None)
+        per_programme = []
+        if alt:
+            for code in dict.fromkeys(c["code"] for c in cols):
+                mine_v = [(k, v) for k, v in valued if code_of[k] == code]
+                if mine_v:
+                    k, v = max(mine_v, key=lambda kv: kv[1]["multiple"])
+                    per_programme.append(
+                        {
+                            "code": code,
+                            "column": k,
+                            "short": shorts[k],
+                            "multiple": v["multiple"],
+                            "clears": v["clears"],
+                        }
+                    )
         deaths = [v["deaths"] for v in cells.values() if v and v.get("deaths") is not None]
         rows.append(
             {
@@ -363,12 +482,14 @@ def build(cols: list[dict], *, additive: bool) -> dict:
                     {
                         "column": best[0],
                         "label": next(c["label"] for c in cols if c["key"] == best[0]),
+                        "short": shorts[best[0]],
                         "multiple": best[1]["multiple"],
                         "clears": best[1]["clears"],
                     }
                     if best
                     else None
                 ),
+                "best_per_programme": per_programme,
                 "deaths": (sum(deaths) if additive else max(deaths)) if deaths else None,
                 "missing": all(v is None or v.get("missing") for v in cells.values()),
             }
@@ -391,6 +512,7 @@ def build(cols: list[dict], *, additive: bool) -> dict:
         own = footnotes.for_column(c["model"], [p for p in c["stances"] if p not in shared])
         if c.get("error"):
             own.append(footnotes.not_run(c.get("scenario_name") or c["label"], c["error"]))
+        c["short"] = shorts[c["key"]]
         columns.append(
             {
                 k: c.get(k)
@@ -400,6 +522,7 @@ def build(cols: list[dict], *, additive: bool) -> dict:
                     "code",
                     "programme",
                     "label",
+                    "short",
                     "noun",
                     "bar",
                     "scenario_id",
@@ -430,8 +553,10 @@ def build(cols: list[dict], *, additive: bool) -> dict:
         "notes": book.entries(),
         "table_notes": table_marks,
         "shared_stances": shared,
-        "caption": caption(shared, cols),
+        "caption": " ".join(p for p in (caption(shared, cols), alternatives_caption(cols) if alt else "") if p),
         "additive": additive,
+        "alternatives": alt,
+        "best_heading": "Highest multiple" if alt else "Best",
         "bar": bars.pop() if len(bars) == 1 else None,
         "sorts": [{"key": k, "label": v} for k, v in SORTS],
     }
@@ -466,7 +591,9 @@ def csv_rows(table: dict, title: str, link: str = "") -> list[list]:
             f"{p}: deaths averted a year",
             f"{p}: notes",
         ]
-    head += ["best", "country notes"]
+    alt = table.get("alternatives")
+    head += ["highest multiple", "highest per programme"] if alt else ["best"]
+    head += ["country notes"]
     out = [[title], head]
     for r in table["rows"]:
         line = [r["country"], r["iso3"]]
@@ -484,9 +611,11 @@ def csv_rows(table: dict, title: str, link: str = "") -> list[list]:
                 _marks(cell.get("notes", []), notes),
             ]
         line += [
-            f"{r['best']['label']} ({r['best']['multiple']:.1f}x)" if r["best"] else "",
-            _marks(r["notes"], notes),
+            f"{r['best'].get('short') or r['best']['label']} ({r['best']['multiple']:.1f}x)" if r["best"] else "",
         ]
+        if alt:
+            line.append("; ".join(f"{b['short']} {b['multiple']:.1f}x" for b in r.get("best_per_programme") or []))
+        line += [_marks(r["notes"], notes)]
         out.append(line)
     for label, part in (("total", None), ("of which clears the bar", "clearing")):
         line = [label, ""]
@@ -504,7 +633,7 @@ def csv_rows(table: dict, title: str, link: str = "") -> list[list]:
                 _r(src["deaths"], 1),
                 "a floor" if (t["floor"] and not part) else "",
             ]
-        out.append(line + ["", ""])
+        out.append(line + ["", "", ""] if alt else line + ["", ""])
     out.append([])
     if table.get("caption"):
         out.append(["every column", table["caption"]])

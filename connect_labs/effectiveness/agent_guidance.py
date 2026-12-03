@@ -14,15 +14,20 @@ the map colouring, the selected place, the headline figures; on a group page, ea
 - Prefer an action to the cea_* tool when the person is on the page and the change is theirs to see: it changes
   what is on screen, which a saved row in the database does not. Use cea_scenario_save / cea_scenario_group_save when
   there is no page, or to build several scenarios in one go.
-- page_changeScenario {changes}: change settings the way the controls do, by link key (models, target, min_place,
-  max_countries, max_conflict, max_remote, trust, place_risk, grain, cost_basis, <model>_<dial>, i.<model>.<input>);
-  null puts a setting back at the model's own. It changes only what is on screen until page_saveScenario.
+- page_changeScenario {changes}: change settings the way the controls do, by link key (models, iso, regions, target,
+  min_place, max_countries, max_conflict, max_remote, trust, place_risk, grain, cost_basis, <model>_<dial>,
+  i.<model>.<input>, st.<stance>); null puts a setting back at the model's own. It changes only what is on screen
+  until page_saveScenario. The page's settings are grouped by the CEA's areas (Programmes, Places, Baseline,
+  Counterfactual, Effectiveness, Cost, Other, Plan), as describe.AREA_OF places each key.
 - page_resetScenario, page_setMapColouring {lens: market|worth|plan}, page_selectPlace {place}.
 - page_saveScenario {name, note, shared, group_id}, page_updateScenario {name, note, shared},
   page_moveScenarioToGroup {group_id | new_group_name}, page_createGroup {name, question, summary}.
 - On the owner's group page: page_moveScenarioInGroup {scenario_id, position | direction},
   page_removeScenarioFromGroup, page_editGroup {name, question, summary, shared}, page_rebaselineGroup,
   page_compareAgainst, page_checkAgainstToday, page_highlightScenario.
+- On any group page: page_compareScenarios {scenario_ids, reference} shows only those side by side (what ticking them
+  and pressing "Compare selected" does); the reference is one of them, and changes are measured only between
+  scenarios of the same programme(s).
 - page_deleteScenario {scenario_id} and page_deleteGroup: the person is asked to confirm in their tab; a "no" comes
   back as ok: false. Say what you are about to delete before you call it.
 - page_openScenario {scenario_id}, page_openGroup {group_id}: move the person to another page.

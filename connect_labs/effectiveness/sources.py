@@ -5,13 +5,18 @@ call the team argues about: CHC's under-five diarrhoea deaths in DRC are 157.7 p
 and 44.9 from IHME GBD 2023, which takes CHC there from 9.9x to 4.8x GiveWell's benchmark. The methods review of
 2 Dec 2026 (``baseline-methods-review.md``, approved by Jon the same day) defines what a scenario may choose:
 
-* ``baseline_method`` (``METHODS``): ``latest`` (default), ``average`` (a blend), ``conservative`` or ``projected``;
+* ``baseline_method`` (``METHODS``): ``newest`` (default: per place, the most recent estimate), ``latest`` (the first
+  family asked for), ``average`` (a blend), ``conservative`` or ``projected``;
 * ``sources``: source FAMILIES, not releases (``FAMILIES``: ``igme``, ``gbd``, ``givewell``, ``survey``), each pinned
   to one release (``data/alt_sources.json`` ``families``), so a run never mixes GBD releases across countries;
 * ``baseline_year``: the year ``projected`` carries rates to, and the year counts are projected to under any method
   (it stands in for the place question's ``target_year`` when that is not set).
 
-The default, ``latest`` with ``sources=igme``, is the models' own figures, so nothing moves. Old links with
+The default, ``newest`` (Jon, 3 Dec 2026: "the default should switch to whatever is more recent"), takes for each
+place the most recent estimate held for it: the UN estimate (IGME 2024) for a country, where it is newer than GBD
+2023, and GBD 2023's own figure for a state or province GBD estimates, where IGME's figure is its 2021 small-area
+series (``IGME_AREA_YEAR``). So it moves only those states (``moves_nothing`` is the models' own figures, ``latest``
+with ``sources=igme``, which a link still asks for by name). Old links with
 ``source=`` keep working (``LEGACY``); ``source=average`` now means the geometric blend of IGME and GBD 2023, not the
 arithmetic mean of every figure held (which counted WHO GHE, CA CODE's older vintage, as a second vote and took
 Nigeria's GBD 2019 figure rather than GBD 2023's).
@@ -69,10 +74,14 @@ SOURCES_KEY = "sources"
 YEAR_KEY = "baseline_year"
 LEGACY_KEY = "source"
 
-METHODS = ("latest", "average", "conservative", "projected")
-DEFAULT_METHOD = "latest"
+METHODS = ("newest", "latest", "average", "conservative", "projected")
+DEFAULT_METHOD = "newest"
+#: The year of the UN estimate's figure for a state or province: IGME's small-area (subnational) series, levelled to
+#: the 2024 national figure but patterned on 2021. ``newest`` compares it with GBD 2023's own figure for the state.
+IGME_AREA_YEAR = 2021
 FAMILIES = ("igme", "gbd", "givewell", "survey")
 DEFAULT_SOURCES = {
+    "newest": ("igme", "gbd"),
     "latest": ("igme",),
     "average": ("igme", "gbd"),
     "conservative": ("igme", "gbd"),
@@ -174,6 +183,113 @@ GBD_CITE = (
 )
 
 
+#: GBD's own figures for states and provinces (Nigeria, Kenya, Ethiopia, South Africa, India, Pakistan), the same files
+#: as the country extracts under ``subnational/``, one row per GBD unit (``subnational/units.csv``), pulled 2026-12-03.
+SUB_DIR = GBD_DIR / "subnational"
+
+#: Admin names that differ between geoBoundaries (Labs' places) and GBD, folded (``_fold``), per country.
+UNIT_ALIASES = {
+    "NGA": {"federalcapitalterritory": "fctabuja", "abujafederalcapitalterritory": "fctabuja", "fct": "fctabuja"},
+    "KEN": {"tharaka": "tharakanithi"},
+    "ETH": {
+        "snnp": "southernnationsnationalitiesandpeoples",
+        "snnpr": "southernnationsnationalitiesandpeoples",
+        "southernnationsnationalitiesandpeoplesregion": "southernnationsnationalitiesandpeoples",
+        "benshangulgumuz": "benishangulgumuz",
+        "beneshangulgumu": "benishangulgumuz",
+        "beneshangulgumuz": "benishangulgumuz",
+        "hareri": "harari",
+        "gambela": "gambella",
+        "harer": "harari",
+        "southwestethiopiapeoples": "southwest",
+    },
+    "ZAF": {"nothernCape".lower(): "northerncape", "natal": "kwazulunatal"},
+    "IND": {
+        "nctofdelhi": "delhi",
+        "jammuandkashmir": "jammuandkashmirandladakh",
+        "jammukashmir": "jammuandkashmirandladakh",
+        "ladakh": "jammuandkashmirandladakh",
+        "orissa": "odisha",
+        "uttaranchal": "uttarakhand",
+        "andamanandnicobar": "otherunionterritories",
+        "andamanandnicobarislands": "otherunionterritories",
+        "chandigarh": "otherunionterritories",
+        "dadraandnagarhaveli": "otherunionterritories",
+        "dadraandnagarhavelianddamananddiu": "otherunionterritories",
+        "damananddiu": "otherunionterritories",
+        "lakshadweep": "otherunionterritories",
+        "puducherry": "otherunionterritories",
+        "pondicherry": "otherunionterritories",
+    },
+    "PAK": {
+        "azadkashmir": "azadjammuandkashmir",
+        "islamabad": "islamabadcapitalterritory",
+        "federalcapitalterritory": "islamabadcapitalterritory",
+        "northernareas": "gilgitbaltistan",
+        "nwfp": "khyberpakhtunkhwa",
+        "northwestfrontier": "khyberpakhtunkhwa",
+        "federallyadministeredtribalareas": "khyberpakhtunkhwa",
+        "fata": "khyberpakhtunkhwa",
+    },
+}
+_UNIT_WORDS = ("state", "region", "province", "county", "regional", "national", "capital", "territory")
+
+
+def _fold(name: str) -> str:
+    import re
+    import unicodedata
+
+    n = unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode().lower()
+    n = n.replace("&", "and")
+    return re.sub(r"[^a-z]", "", n)
+
+
+@lru_cache(maxsize=1)
+def _units() -> dict:
+    """``{iso3: {folded name: (location_id, GBD name)}}`` from ``subnational/units.csv``."""
+    out: dict = {}
+    with (SUB_DIR / "units.csv").open(encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            out.setdefault(r["country_iso3"], {})[_fold(r["location_name"])] = (r["location_id"], r["location_name"])
+    return out
+
+
+def gbd_unit(iso3: str, name: str | None) -> tuple[str, str] | None:
+    """The GBD subnational unit a place's name is, ``(location_id, GBD name)``, or None (a country GBD does not split,
+    a name it does not know, or a country's own name). Matched on the folded name, then ``UNIT_ALIASES``, then with
+    a trailing "state"/"region"/... dropped."""
+    units = _units().get((iso3 or "").upper())
+    if not units or not name:
+        return None
+    key = _fold(name)
+    key = UNIT_ALIASES.get(iso3.upper(), {}).get(key, key)
+    if key in units:
+        return units[key]
+    for w in _UNIT_WORDS:
+        if key.endswith(w) and key[: -len(w)] in units:
+            return units[key[: -len(w)]]
+    return None
+
+
+@lru_cache(maxsize=None)
+def _gbd_sub_csv(rel: str, column: str) -> dict:
+    """``{location_id: {"value", "lower", "upper"}}`` from one subnational GBD 2023 extract (missing file: empty)."""
+    path = SUB_DIR / rel
+    if not path.exists():
+        return {}
+    out = {}
+    with path.open(encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            if not r.get(column):
+                continue
+            got = {"value": float(r[column])}
+            for side in ("lower", "upper"):
+                if r.get(f"{column}_{side}"):
+                    got[side] = float(r[f"{column}_{side}"])
+            out[r["location_id"]] = got
+    return out
+
+
 # ---------------------------------------------------------------------------------------------------- matched sets
 
 #: The inputs each model's baseline method moves, as one matched set per model; ``parts`` are what a blend averages.
@@ -270,6 +386,59 @@ def held(model: str, iso3: str, fams=FAMILIES) -> list[dict]:
     return [f for f in (_figure(fam, model, iso3) for fam in fams) if f is not None]
 
 
+def _area_figure(family: str, model: str, iso3: str, area: dict) -> dict | None:
+    """One family's figures for a model's set in ONE AREA (a state or province), or None where it holds none.
+
+    ``area``: ``{"unit": (location_id, GBD name) | None, "name": str, "local": {input: value}}``. The UN estimate's
+    area figure is the place's own value as Labs already resolved it (``local``: IGME's subnational pattern levelled
+    to the country); GBD's is GBD's own figure for the unit (``subnational/``). Other families hold countries only."""
+    keys = inputs_for(model)
+    if family == "igme":
+        local = area.get("local") or {}
+        base = _figure("igme", model, iso3)
+        if base is None or any(local.get(k) is None for k in keys):
+            return None
+        return {
+            **base,
+            "values": {k: local[k] for k in keys},
+            "release": f"{base['release']}, {area.get('name') or 'this area'}",
+            "citation": f"{base['citation']}; the area's own figure as Labs resolves it (baseline.Baselines)",
+            "area": True,
+            # how recent the estimate is (``newest``): IGME's small-area series, not the national release's year
+            "data_year": IGME_AREA_YEAR,
+        }
+    if family == "gbd" and area.get("unit"):
+        lid, gname = area["unit"]
+        files = {k: GBD_FILES.get((_spec_model(model), k)) for k in keys}
+        if any(f is None for f in files.values()):
+            return None
+        values, series, interval = {}, {}, {}
+        for k, by_year in files.items():
+            for year, (rel, col) in by_year.items():
+                got = _gbd_sub_csv(rel, col).get(lid)
+                if got is None:
+                    continue
+                series.setdefault(k, {})[year] = got["value"]
+                if year == GBD_YEAR:
+                    values[k] = got["value"]
+                    if "lower" in got:
+                        interval[k] = (got["lower"], got["upper"])
+        if set(values) != set(keys):
+            return None
+        rel = files[keys[0]][GBD_YEAR][0]
+        return {
+            "family": "gbd",
+            "values": values,
+            "year": GBD_YEAR,
+            "release": f"{families()['gbd']['release']}, {gname}",
+            "citation": GBD_CITE.format(file=f"subnational/{rel}"),
+            "series": series,
+            "interval": interval or None,
+            "area": True,
+        }
+    return None
+
+
 # ---------------------------------------------------------------------------------------------------- settings
 
 
@@ -297,28 +466,34 @@ def parse_sources(raw) -> tuple[str, ...]:
 
 
 def from_params(params: Mapping[str, str]) -> dict[str, str]:
-    """The baseline settings a link sets, only where they differ from the default (``latest``, ``sources=igme``).
+    """The baseline settings a link sets, only where they differ from the default (``newest``, ``sources=igme,gbd``).
     A legacy ``source=`` is read through ``LEGACY`` when the new keys are not given."""
     given = {k: params.get(k) for k in (METHOD_KEY, SOURCES_KEY, YEAR_KEY)}
     legacy = str(params.get(LEGACY_KEY) or "").strip()
     if legacy in LEGACY and not given[METHOD_KEY] and not given[SOURCES_KEY]:
         given.update(LEGACY[legacy])
     method = str(given[METHOD_KEY] or "").strip()
-    method = method if method in METHODS else DEFAULT_METHOD
+    method = method if method in METHODS else _implied(bool(parse_sources(given[SOURCES_KEY])))
     fams = parse_sources(given[SOURCES_KEY]) or DEFAULT_SOURCES[method]
     year = _int(given[YEAR_KEY], *BASELINE_YEARS)
     out = {}
-    if method != DEFAULT_METHOD:
-        out[METHOD_KEY] = method
     if fams != DEFAULT_SOURCES[method]:
         out[SOURCES_KEY] = ",".join(fams)
+    if method != _implied(SOURCES_KEY in out):
+        out[METHOD_KEY] = method
     if year is not None:
         out[YEAR_KEY] = str(year)
     return out
 
 
+def _implied(has_sources: bool) -> str:
+    """The method a link means when it names none: ``latest`` when it names sources (``?sources=gbd`` has always meant
+    GBD's figure), else the default."""
+    return "latest" if has_sources else DEFAULT_METHOD
+
+
 def method(settings: Mapping[str, str]) -> str:
-    return settings.get(METHOD_KEY, DEFAULT_METHOD)
+    return settings.get(METHOD_KEY) or _implied(SOURCES_KEY in settings)
 
 
 def sources_of(settings: Mapping[str, str]) -> tuple[str, ...]:
@@ -329,16 +504,31 @@ def year_of(settings: Mapping[str, str]) -> int | None:
     return _int(settings.get(YEAR_KEY), *BASELINE_YEARS)
 
 
+#: The models' own baseline: the UN estimate, as each model's spec has it (what ``moves_nothing`` recognises).
+MODEL_OWN = {METHOD_KEY: "latest", SOURCES_KEY: "igme"}
+
+
+def model_label() -> str:
+    """The models' own baseline in words, "UN estimate (IGME 2024)": what a changed baseline is shown beside."""
+    return label(MODEL_OWN)
+
+
 def is_default(settings: Mapping[str, str]) -> bool:
-    """True when the baseline method moves nothing: the models' own UN estimates."""
-    m = method(settings)
-    return m == "latest" and sources_of(settings)[0] == "igme"
+    """True at the page's default baseline method (``newest`` on the UN and GBD estimates): nothing to label."""
+    return method(settings) == DEFAULT_METHOD and sources_of(settings) == DEFAULT_SOURCES[DEFAULT_METHOD]
+
+
+def moves_nothing(settings: Mapping[str, str]) -> bool:
+    """True when the baseline method moves nothing: the models' own UN estimates (``latest`` on ``igme`` first)."""
+    return method(settings) == "latest" and sources_of(settings)[0] == "igme"
 
 
 def label(settings: Mapping[str, str]) -> str:
     """The page's label for a baseline setting (review section 1 and 6.4)."""
     m, fams = method(settings), sources_of(settings)
     names = [families()[f]["label"] for f in fams]
+    if m == "newest":
+        return "Most recent estimate per place (" + ", ".join(families()[f]["short"] for f in fams) + ")"
     if m == "latest":
         out = names[0]
         if fams[0] == "givewell":
@@ -364,6 +554,8 @@ def phrase(settings: Mapping[str, str]) -> str:
         "givewell": "GiveWell's own figure",
         "survey": "a survey (DHS/MICS)",
     }[fams[0]]
+    if m == "newest":
+        return f"the most recent estimate for each place ({shorts})"
     if m == "average":
         return f"a blend of published estimates ({shorts})"
     if m == "conservative":
@@ -376,7 +568,8 @@ def phrase(settings: Mapping[str, str]) -> str:
 def choices() -> list[dict]:
     """The options a page's Baseline control offers, with their link settings (review section 1)."""
     rows = [
-        ({}, "UN estimate (IGME 2024)"),
+        ({}, "Most recent estimate (UN IGME 2024; GBD 2023 for the states it estimates)"),
+        ({METHOD_KEY: "latest", SOURCES_KEY: "igme"}, "UN estimate (IGME 2024)"),
         ({METHOD_KEY: "latest", SOURCES_KEY: "gbd"}, "IHME estimate (GBD 2023)"),
         ({METHOD_KEY: "average", SOURCES_KEY: "igme,gbd"}, "Blend of UN and IHME estimates"),
         ({METHOD_KEY: "conservative", SOURCES_KEY: "igme,gbd"}, "Lowest published estimate (conservative)"),
@@ -528,18 +721,57 @@ def project(series: dict, year: int, at: int, value: float) -> tuple[float, str]
     return got, how
 
 
-def resolve(settings: Mapping[str, str], model: str, iso3: str, result_of=None) -> dict | None:
+def resolve(
+    settings: Mapping[str, str], model: str, iso3: str, result_of=None, area: dict | None = None
+) -> dict | None:
     """The figures a scenario's baseline method gives one model's set in one country.
 
     ``{"values", "family", "release", "year", "how", "fallback", "families", "dropped"}``, or None when the method is
     the default or the model has no set. ``result_of(values) -> multiple`` is needed for ``conservative`` on CHC and
     MBW (KC's lowest is its lowest risk, ``kc_risk``). ``fallback`` is True when no family asked for holds the place,
-    so the UN estimate (the model's own) stands."""
-    if model not in SETS or is_default(settings):
+    so the UN estimate (the model's own) stands.
+
+    ``area`` (``_area_figure``) asks for one state or province: where a family asked for holds that unit's OWN figure
+    (GBD's subnational estimates; the UN estimate's is the place's resolved value), the method runs on the area
+    figures and the answer carries ``area: True``, its values the area's own. A family with only a country figure is
+    left out of an area answer and named in ``dropped``; with no area figure at all, the country answer stands."""
+    if model not in SETS or moves_nothing(settings):
         return None
     m, fams = method(settings), sources_of(settings)
-    figs = held(model, iso3, fams)
-    own = _figure("igme", model, iso3)
+    if area is not None:
+        area_figs = [f for f in (_area_figure(fam, model, iso3, area) for fam in fams) if f is not None]
+        if any(f["family"] != "igme" for f in area_figs):
+            got = _resolve_on(settings, model, iso3, m, fams, area_figs, _area_figure("igme", model, iso3, area),
+                              _area_result_of(model, iso3, area, result_of))  # fmt: skip
+            if got is not None:
+                left = [f for f in fams if f not in {g["family"] for g in area_figs} and _figure(f, model, iso3)]
+                got["dropped"] = [*got.get("dropped", []), *left]
+                if left:
+                    got["how"] += "; " + ", ".join(
+                        f"{families()[f]['short']} left out (a country figure only)" for f in left
+                    )
+                return {**got, "area": True}
+    got = _resolve_on(settings, model, iso3, m, fams, held(model, iso3, fams), _figure("igme", model, iso3), result_of)
+    if m == "newest" and got is not None and got["family"] == "igme":
+        return None  # the UN estimate is the most recent here: the models' own figures stand, nothing moves
+    return got
+
+
+def _area_result_of(model: str, iso3: str, area: dict, result_of):
+    """``result_of`` takes a set's values at the COUNTRY's level (it moves a place by their ratio to the model's own);
+    an area figure is already the place's, so it is handed over as the ratio that gives it."""
+    if result_of is None:
+        return None
+    own, local = _own(model, iso3), area.get("local") or {}
+
+    def area_result_of(values):
+        return result_of({k: v * own[k] / local[k] if own.get(k) and local.get(k) else v for k, v in values.items()})
+
+    return area_result_of
+
+
+def _resolve_on(settings, model, iso3, m, fams, figs, own, result_of):
+    """The method over these figures (country or area ones): ``resolve``'s body."""
     if not figs:
         if own is None:
             return None
@@ -551,6 +783,16 @@ def resolve(settings: Mapping[str, str], model: str, iso3: str, result_of=None) 
             "dropped": [],
             "how": f"{missing}: no figure for this place, so the UN estimate stands",
         }
+    if m == "newest":
+        # the most recent estimate held here; on a tie, the family asked for first
+        fig = max(figs, key=lambda f: (f.get("data_year") or f["year"], -fams.index(f["family"])))
+        others = [f for f in figs if f is not fig]
+        how = f"{fig['release']} ({fig.get('data_year') or fig['year']}), the most recent estimate here: " + ", ".join(
+            f"{k} {_fmt(v)}" for k, v in fig["values"].items()
+        )
+        if others:
+            how += "; over " + ", ".join(f"{f['release']} ({f.get('data_year') or f['year']})" for f in others)
+        return {**fig, "fallback": False, "families": [fig["family"]], "dropped": [], "how": how}
     if m in ("latest", "projected"):
         fig = figs[0]
         out = {**fig, "fallback": fams[0] != fig["family"], "families": [fig["family"]], "dropped": []}
@@ -688,40 +930,62 @@ def _kc_score(fig: dict, iso3: str) -> float:
     return fig["values"]["nmr"] / kc_reference(fig["family"])[0]
 
 
-def kc_risk(settings: Mapping[str, str], iso3: str) -> dict | None:
-    """What the baseline method does to KC's risk by place in one country: ``{"factor", "reference", "how",
-    "family", ...}``. ``factor`` multiplies the place's NMR (and its country's), ``reference`` replaces 28.4."""
-    got = resolve(settings, "kc", iso3)
+def kc_risk(
+    settings: Mapping[str, str], iso3: str, place_name: str | None = None, local_nmr: float | None = None
+) -> dict | None:
+    """What the baseline method does to KC's risk by place: ``{"factor", "country_factor", "reference", "how",
+    "family", ...}``. ``factor`` multiplies the place's NMR, ``country_factor`` its country's, ``reference`` replaces
+    28.4. With ``place_name`` and the place's own NMR (``local_nmr``) a state GBD splits out is put on GBD's own
+    figure for it (``area``), not on its country's ratio."""
+    area = None
+    if place_name and local_nmr:
+        area = {"unit": gbd_unit(iso3, place_name), "name": place_name, "local": {"nmr": local_nmr}}
+    got = resolve(settings, "kc", iso3, area=area)
     if got is None:
         return None
     own = _figure("igme", "kc", iso3)
-    factor = got["values"]["nmr"] / own["values"]["nmr"] if own else 1.0
+    country = resolve(settings, "kc", iso3) if got.get("area") else got
+    country_factor = country["values"]["nmr"] / own["values"]["nmr"] if (own and country) else 1.0
+    factor = got["values"]["nmr"] / local_nmr if got.get("area") else country_factor
     if got["family"] == "average":
         refs = [kc_reference(f)[0] for f in got["families"]]
         ref, rhow = _gm(refs), "geometric mean of " + " and ".join(f"{r:.1f}" for r in refs)
     else:
         ref, rhow = kc_reference(got["family"])
-    return {**got, "factor": factor, "reference": ref, "reference_how": rhow}
+    return {**got, "factor": factor, "country_factor": country_factor, "reference": ref, "reference_how": rhow}
 
 
 # ---------------------------------------------------------------------------------------------------- applying
 
 
-def apply(settings, model: str, iso3: str, inputs: dict, result_of=None) -> tuple[dict, list[dict]]:
+def apply(
+    settings, model: str, iso3: str, inputs: dict, result_of=None, place_name: str | None = None
+) -> tuple[dict, list[dict]]:
     """``inputs`` (a place's, as the model will run them) with the baseline method's figures in place, and notes.
 
     The method's figures are national; a place's own figure is moved by its country's ratio (new over the model's
-    own), so a territory pattern is kept and levelled to the chosen national figure (rule 5)."""
+    own), so a territory pattern is kept and levelled to the chosen national figure (rule 5). Where the place is a
+    state or province GBD estimates in its own right (``place_name``, ``gbd_unit``), the area's own figures are used
+    instead (``resolve(area=...)``): GBD's for the unit, and the place's resolved value for the UN estimate."""
     if model == "kc":
         return inputs, []
-    got = resolve(settings, model, iso3, result_of)
+    area = None
+    if place_name and gbd_unit(iso3, place_name):
+        area = {
+            "unit": gbd_unit(iso3, place_name),
+            "name": place_name,
+            "local": {k: inputs.get(k) for k in inputs_for(model)},
+        }
+    got = resolve(settings, model, iso3, result_of, area=area)
     if got is None:
         return inputs, []
     own = _own(model, iso3)
     out = dict(inputs)
     notes = []
     for k, v in got["values"].items():
-        if k in out and own.get(k):
+        if got.get("area"):
+            out[k] = v
+        elif k in out and own.get(k):
             out[k] = out[k] * v / own[k]
         notes.append(_note(got, k, v, settings))
     if model == "chc" and not got["fallback"]:
@@ -745,6 +1009,8 @@ def _note(got: dict, key: str, value: float, settings) -> dict:
         "how": got["how"],
         "citation": got.get("citation"),
         "fallback": got["fallback"],
+        # the area's own figure (a state GBD estimates), not its country's ratio
+        "area": bool(got.get("area")),
     }
 
 

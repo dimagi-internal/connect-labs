@@ -71,7 +71,7 @@
                 {% if area_picker %}
                     <div class="bg-white rounded-xl shadow-sm p-5 sm:p-8" data-testid="round-area-picker">
                         <h2 class="text-xl font-semibold text-brand-deep-purple mb-3">Select Areas to Cover</h2>
-                        {% include "solicitations/_service_area_picker.html" with picker=area_picker %}
+                        {% include "labs/_area_picker.html" with picker=area_picker %}
                         {{ form.service_areas }}
                     </div>
                 {% endif %}
@@ -175,7 +175,7 @@
               {% else %}
               <p class="text-xs text-gray-500 mb-3">Pick where you would work, at whatever level fits: whole countries, or states, districts or wards within them. Choose the level under <strong>Pick by</strong>, then click areas on the map (click again to drop one) or search by name.</p>
               {% endif %}
-              {% include "solicitations/_service_area_picker.html" with picker=area_picker %}
+              {% include "labs/_area_picker.html" with picker=area_picker %}
               {{ form.service_areas }}
               {% for err in form.service_areas.errors %}<p class="mt-2 text-sm text-red-600">{{ err }}</p>{% endfor %}
             </fieldset>
@@ -381,7 +381,7 @@
   {{ block.super }}
   <script src="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.js"></script>
   <script src="{% static 'solicitations/coverage_map.js' %}"></script>
-  {% if area_picker %}{% include "solicitations/_service_area_scripts.html" %}{% endif %}
+  {% if area_picker %}{% include "labs/_area_picker_scripts.html" %}{% endif %}
 {% endblock javascript %}
 
 {% block inline_javascript %}
