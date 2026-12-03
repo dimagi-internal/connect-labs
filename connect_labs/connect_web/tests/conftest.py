@@ -50,6 +50,17 @@ def card_warms(monkeypatch):
     return calls
 
 
+@pytest.fixture(autouse=True)
+def player_warms(monkeypatch):
+    """Player warms a checkout or an opportunity page queues (`service.schedule_player_warm`), recorded
+    instead of sent to a broker."""
+    from connect_labs.connect_web import tasks
+
+    calls = []
+    monkeypatch.setattr(tasks.warm_player_task, "delay", lambda *args: calls.append(args))
+    return calls
+
+
 @pytest.fixture
 def pool_worker(db):
     return PoolWorker.objects.create(phone_number="+74260000001", display_name="Test Worker 1", backup_code="123456")

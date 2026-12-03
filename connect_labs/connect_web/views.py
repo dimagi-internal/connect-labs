@@ -171,6 +171,7 @@ class OpportunityDetailView(_SessionMixin, TemplateView):
             _log_failure("opportunity detail", exc)
             ctx.update({"error": user_message(exc), "detail": None, "opportunity_id": opportunity_id, "tabs": TABS})
             return ctx
+        service.schedule_player_warm(self.worker_session, detail["opp"])
         default_tab = "deliver" if detail["claimed"] else "learn"
         tab = self.request.GET.get("tab") or default_tab
         if tab not in dict(TABS):

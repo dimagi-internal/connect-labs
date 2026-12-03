@@ -5,6 +5,10 @@
 `warm_cards_task`: queued by the Inbox's poll, fetches a worker's recent card pages into the cache
 (as ciphertext) so a conversation shows its cards at once.
 
+`warm_player_task`: queued by a checkout and by an opportunity page (`service.schedule_player_warm`),
+resolves what the player's first navigation needs (`formplayer.warm_player`) so the worker's first
+tap on an app does not wait on Connect, HQ and a restore.
+
 The rest keep Formplayer's shared build cache warm.
 
 Formplayer (patch 0010) installs each app build once into a shared template and copies it for
@@ -123,3 +127,26 @@ def warm_cards_task(session_id: int) -> int:
     if session is None:
         return 0
     return messaging.warm_cards(session)
+
+
+@celery_app.task(name="connect_labs.connect_web.tasks.warm_player_task", ignore_result=True, soft_time_limit=180)
+def warm_player_task(session_id: int, opportunity_id: str | None = None) -> int:
+    """Warm the player for a checked-out worker (`formplayer.warm_player`). Returns how many apps are ready.
+
+    A session released or ended before the task runs is skipped; a Connect, HQ or engine failure
+    is logged and ends the run (the worker's own tap does the work then).
+    """
+    from . import formplayer
+    from .errors import ConnectWebError
+    from .models import WorkerSession
+
+    session = WorkerSession.objects.filter(pk=session_id, ended_at__isnull=True).select_related("pool_worker").first()
+    if session is None:
+        return 0
+    try:
+        ready = formplayer.warm_player(session, opportunity_id)
+    except ConnectWebError as exc:
+        logger.info("connect_web warm_player_task: worker %s: %s", session.pool_worker_id, exc.error_code or exc)
+        return 0
+    logger.info("connect_web warm_player_task: worker %s, %d app(s) ready", session.pool_worker_id, ready)
+    return ready
