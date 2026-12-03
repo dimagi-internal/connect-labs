@@ -41,7 +41,9 @@ def agent_panel(request, resource: str, backing_tool: str, filters: dict | None 
     )
 
 
-def scenario_or_default(request, default_grain: str | None = None) -> tuple[Scenario, dict | None, str | None]:
+def scenario_or_default(
+    request, default_grain: str | None = None, default_models: str | None = None
+) -> tuple[Scenario, dict | None, str | None]:
     """The scenario in the link, the saved scenario it opened (if any), and why it could not be run (if so).
 
     ``?scenario=<id>`` opens a saved scenario; any other key in the link changes it, so a saved scenario with one dial
@@ -51,6 +53,8 @@ def scenario_or_default(request, default_grain: str | None = None) -> tuple[Scen
     sid = params.pop("scenario", None)
     if default_grain and not sid and "grain" not in params:
         params["grain"] = default_grain
+    if default_models and not sid and "models" not in params:
+        params["models"] = default_models
     record, error = None, None
     if sid:
         try:

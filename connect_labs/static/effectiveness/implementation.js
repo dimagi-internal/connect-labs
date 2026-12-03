@@ -65,6 +65,18 @@
   document.addEventListener('click', function (e) {
     if (Date.now() - tipAt > 300 && !tip.contains(e.target)) hideTip();
   });
+  // A row that opens its opportunity: a click goes to its page; on a phone the first tap shows the tip, which links.
+  function bindOpen(node, r) {
+    if (TOUCH) return bindTip(node, r);
+    node.style.cursor = 'pointer';
+    node.addEventListener('mousemove', function (e) {
+      showTip(e, rowTip(r));
+    });
+    node.addEventListener('mouseleave', hideTip);
+    node.addEventListener('click', function () {
+      location.href = oppHref(r);
+    });
+  }
   function bindTip(node, r) {
     node.addEventListener('mousemove', function (e) {
       showTip(e, rowTip(r));
@@ -129,11 +141,11 @@
     } else {
       s += '<br><i>' + esc(r.status_text) + '</i>';
     }
-    if (TOUCH && r.model)
+    if (TOUCH)
+      s += '<br><a href="' + esc(oppHref(r)) + '">Open the opportunity →</a>';
+    else
       s +=
-        '<br><a href="/labs/cea/implementation/opp/' +
-        r.id +
-        '/">How this was worked out →</a>';
+        '<br><span style="color:#9ca3af">Click to open the opportunity</span>';
     return s;
   }
   function esc(s) {
@@ -154,121 +166,55 @@
     })
     .join('; ');
 
-  // ---------- what-if inputs ----------
-  var DEF = { basis: 'actual', rank: 'x', bar: D.bar_x, m: {} };
-  Object.keys(D.models).forEach(function (k) {
-    DEF.m[k] = { extra: 0, effect: 100, reach: 100 };
-  });
-  // The server read the URL (what_if_from) and sent what it understood; the page does not parse it again.
-  var W = JSON.parse(JSON.stringify(D.view.what_if));
+  // ---------- the scenario ----------
+  // The same scenario and controls as Market size and the Workspace (scenario.js, the settings rail rail.js with
+  // dials.js and stances.js): every dial, model input, stance, baseline method and the bar is set the same way and
+  // spelled the same way in the link. The server's rail leaves out what a delivery does not use (places, the plan;
+  // implementation.RAIL_LEAVES_OUT). Programmes chosen in the rail are the programmes shown.
+  function $(id) {
+    return document.getElementById(id);
+  }
   var V = D.view;
-  // The stances and baseline method (effectiveness/stances.py, sources.py): the link keys the server reads, kept as
-  // the URL gives them; the server says what it understood in V.stances.
-  var SETTINGS = {};
-  new URLSearchParams(location.search).forEach(function (v, k) {
-    if (
-      /^st\./.test(k) ||
-      ['baseline_method', 'sources', 'baseline_year', 'range'].indexOf(k) >= 0
-    )
-      SETTINGS[k] = v;
+  var scn = window.EffScenario.create(D);
+  if (window.EffScenarios && $('scenarios'))
+    window.EffScenarios.mount($('scenarios'), scn, D);
+  var rail = window.EffRail.mount($('settings'), scn, D);
+  window.EffPage = { scn: scn, data: D, openSettings: rail.focus };
+
+  // The page's own view keys, kept in the link beside the scenario: how a delivery is priced, what ranks it, and the
+  // filters. The server works them out too (implementation.view), so a change asks again.
+  var VIEW_KEYS = [
+    'basis',
+    'rank',
+    'country',
+    'active',
+    'modelled',
+    'min_spend',
+    'q',
+  ];
+  var here = new URLSearchParams(location.search);
+  VIEW_KEYS.forEach(function (k) {
+    var v = here.get(k);
+    if (v) scn.ui[k] = v;
   });
-  function addSettings(p) {
-    Object.keys(SETTINGS).forEach(function (k) {
-      p.set(k, SETTINGS[k]);
-    });
+  function view(k, d) {
+    return scn.ui[k] == null ? d : scn.ui[k];
   }
-  function writeUrl() {
-    var p = new URLSearchParams();
-    addSettings(p);
-    if (W.basis !== DEF.basis) p.set('basis', W.basis);
-    if (W.rank !== DEF.rank) p.set('rank', W.rank);
-    if (W.bar !== DEF.bar) p.set('bar', W.bar);
-    Object.keys(W.m).forEach(function (k) {
-      ['extra', 'effect', 'reach'].forEach(function (f) {
-        if (W.m[k][f] !== DEF.m[k][f]) p.set(k + '_' + f, W.m[k][f]);
-      });
-    });
-    var q = p.toString();
-    try {
-      history.replaceState(null, '', location.pathname + (q ? '?' + q : ''));
-    } catch (e) {
-      /* a sandboxed frame: the scenario still applies */
-    }
+  function setView(k, v) {
+    scn.setUi(
+      k,
+      v === '' || v === false || v == null || v === 0 ? null : String(v),
+    );
   }
-  var wiRows = document.getElementById('wi-rows');
-  wiRows.innerHTML = Object.keys(D.models)
-    .map(function (k) {
-      var m = D.models[k];
-      return (
-        '<tr><td><span class="sw" style="background:' +
-        COL[k] +
-        ';margin-right:6px"></span>' +
-        esc(m.label) +
-        '</td>' +
-        '<td data-l="Extra cost per person"><span class="wi-unit">$<input type="number" min="0" step="0.1" data-k="' +
-        k +
-        '" data-f="extra"></span></td>' +
-        '<td data-l="Effect, % of model"><span class="wi-unit"><input type="number" min="0" max="300" step="5" data-k="' +
-        k +
-        '" data-f="effect">%</span></td>' +
-        '<td data-l="People counted, %"><span class="wi-unit"><input type="number" min="1" max="100" step="5" data-k="' +
-        k +
-        '" data-f="reach">%</span></td>' +
-        '<td data-l="Model price" style="color:#6b7280">' +
-        usd(m.price) +
-        ' per ' +
-        esc(m.unit) +
-        '</td></tr>'
-      );
-    })
-    .join('');
-  function fillInputs() {
-    document.getElementById('wi-basis').value = W.basis;
-    document.getElementById('wi-rank').value = W.rank;
-    document.getElementById('wi-bar').value = W.bar;
-    wiRows.querySelectorAll('input').forEach(function (i) {
-      i.value = W.m[i.dataset.k][i.dataset.f];
-      i.disabled = W.basis === 'model' && i.dataset.f === 'extra';
-    });
+  // An opportunity's page, under this page's settings.
+  function oppHref(r) {
+    return (
+      '/labs/cea/implementation/opp/' +
+      encodeURIComponent(r.id) +
+      '/?' +
+      scn.link().toString()
+    );
   }
-  fillInputs();
-  document.getElementById('wi-basis').addEventListener('change', function (e) {
-    W.basis = e.target.value;
-    fillInputs();
-    writeUrl();
-    draw();
-  });
-  document.getElementById('wi-rank').addEventListener('change', function (e) {
-    W.rank = e.target.value;
-    writeUrl();
-    draw();
-  });
-  document.getElementById('wi-bar').addEventListener('input', function (e) {
-    var v = +e.target.value;
-    if (v > 0) {
-      W.bar = v;
-      BAR = v;
-      writeUrl();
-      draw();
-    }
-  });
-  wiRows.addEventListener('input', function (e) {
-    var i = e.target;
-    if (!i.dataset.k) return;
-    var v = +i.value;
-    if (i.value === '' || isNaN(v) || v < 0) return;
-    W.m[i.dataset.k][i.dataset.f] = v;
-    writeUrl();
-    draw();
-  });
-  document.getElementById('wi-reset').addEventListener('click', function () {
-    W = JSON.parse(JSON.stringify(DEF));
-    BAR = W.bar;
-    fillInputs();
-    writeUrl();
-    draw();
-  });
-  BAR = W.bar;
 
   var RANK_LABEL = {
     x: "multiple of GiveWell's benchmark",
@@ -277,53 +223,41 @@
     total_usd: 'total cost',
   };
 
-  // ---------- filters ----------
-  var state = {
-    models: { chc: true, mbw: true, kc: true },
-    active: false,
-    q: '',
-    modelled: false,
-    country: '',
-    minSpend: 0,
-  };
-  var csel = document.getElementById('country');
+  // ---------- view and filters ----------
+  $('basis').value = view('basis', 'actual');
+  $('basis').addEventListener('change', function (e) {
+    setView('basis', e.target.value === 'actual' ? null : e.target.value);
+  });
+  $('rank-by').value = view('rank', 'x');
+  $('rank-by').addEventListener('change', function (e) {
+    setView('rank', e.target.value === 'x' ? null : e.target.value);
+  });
+  var csel = $('country');
   D.countries.forEach(function (c) {
     var o = document.createElement('option');
     o.value = c;
     o.textContent = c;
     csel.appendChild(o);
   });
+  csel.value = view('country', '');
   csel.addEventListener('change', function (e) {
-    state.country = e.target.value;
-    draw();
+    setView('country', e.target.value);
   });
-  document
-    .getElementById('modelled-only')
-    .addEventListener('change', function (e) {
-      state.modelled = e.target.checked;
-      draw();
-    });
-  document.getElementById('min-spend').addEventListener('input', function (e) {
-    state.minSpend = +e.target.value || 0;
-    draw();
+  $('modelled-only').checked = view('modelled', '') === '1';
+  $('modelled-only').addEventListener('change', function (e) {
+    setView('modelled', e.target.checked ? '1' : null);
   });
-  document
-    .querySelectorAll('#controls input[data-model]')
-    .forEach(function (cb) {
-      cb.addEventListener('change', function () {
-        state.models[cb.dataset.model] = cb.checked;
-        draw();
-      });
-    });
-  document
-    .getElementById('active-only')
-    .addEventListener('change', function (e) {
-      state.active = e.target.checked;
-      draw();
-    });
-  document.getElementById('q').addEventListener('input', function (e) {
-    state.q = e.target.value.toLowerCase();
-    draw();
+  $('active-only').checked = view('active', '') === '1';
+  $('active-only').addEventListener('change', function (e) {
+    setView('active', e.target.checked ? '1' : null);
+  });
+  $('min-spend').value = view('min_spend', '');
+  $('min-spend').addEventListener('input', function (e) {
+    setView('min_spend', +e.target.value || null);
+  });
+  $('q').value = view('q', '');
+  $('q').addEventListener('input', function (e) {
+    setView('q', e.target.value.toLowerCase());
   });
 
   // ---------- tiles ----------
@@ -346,7 +280,7 @@
       [
         'Portfolio multiple',
         xfmt(t.portfolio_x),
-        W.basis === 'model'
+        view('basis', 'actual') === 'model'
           ? "at the models' prices"
           : 'cost-weighted, modelled only',
       ],
@@ -451,18 +385,17 @@
         })
         .concat([1]),
     );
+    // Every row the same height, so names and values line up; the bar's thickness within it is the spend (area
+    // grows with spend: thickness by its square root).
+    var ROW = 24,
+      BIG = 18;
     var hOf = function (r) {
-      return 6 + 14 * Math.sqrt(r.total_usd / maxSpend);
+      return 3 + (BIG - 3) * Math.sqrt(Math.max(r.total_usd, 0) / maxSpend);
     };
-    var gap = narrow ? 8 : 6,
-      y = T,
-      ys = m.map(function (r) {
-        var h = hOf(r),
-          yy = y;
-        y += LH + h + gap;
-        return [yy, h];
-      });
-    var H = Math.max(y + 10, 80);
+    var ys = m.map(function (r, i) {
+      return [T + i * (LH + ROW), hOf(r)];
+    });
+    var H = Math.max(T + m.length * (LH + ROW) + 18, 80);
     svg.setAttribute('width', W);
     svg.setAttribute('height', H);
     if (!m.length) {
@@ -486,7 +419,17 @@
       return L + ((W - L - R) * Math.min(v, xmax)) / xmax;
     };
     var ax = el('g', { class: 'axis' }, svg);
-    var step = xmax > 60 ? 20 : xmax > 30 ? 10 : 5;
+    // about six gridlines whatever the top multiple: 1, 2 or 5 times a power of ten apart
+    var raw = xmax / 6,
+      mag = Math.pow(10, Math.floor(Math.log10(raw))),
+      step =
+        [1, 2, 5, 10]
+          .map(function (k) {
+            return k * mag;
+          })
+          .filter(function (v) {
+            return v >= raw;
+          })[0] || 10 * mag;
     for (var v = 0; v <= xmax; v += step) {
       el('line', { x1: sx(v), x2: sx(v), y1: T - 6, y2: H - 4 }, ax);
       el(
@@ -516,9 +459,21 @@
     m.forEach(function (r, i) {
       var top = ys[i][0],
         h = ys[i][1],
-        yy = top + LH,
-        cy = yy + h / 2;
-      var g = el('g', { style: 'cursor:default' }, svg);
+        cy = top + LH + ROW / 2,
+        yy = cy - h / 2;
+      var g = el('g', { class: 'rk-row' }, svg);
+      // the row's band: every other one shaded, all of it the click target, highlighted on hover
+      el(
+        'rect',
+        {
+          x: 0,
+          y: top,
+          width: W,
+          height: LH + ROW,
+          class: 'rk-band' + (i % 2 ? ' odd' : ''),
+        },
+        g,
+      );
       var label = r.rank + '. ' + r.name;
       var maxc = narrow ? Math.max(12, Math.floor((W - 96) / 6.3)) : 46;
       var t = el(
@@ -582,18 +537,7 @@
       val.textContent = narrow
         ? xfmt(r.x) + ' · ' + usd(r.total_usd)
         : xfmt(r.x) + ' · ' + r.country + ' · ' + usd(r.total_usd);
-      el(
-        'rect',
-        {
-          x: 0,
-          y: top - gap / 2,
-          width: W,
-          height: LH + h + gap,
-          fill: 'transparent',
-        },
-        g,
-      );
-      bindTip(g, r);
+      bindOpen(g, r);
     });
   }
 
@@ -718,7 +662,7 @@
           },
           svg,
         );
-        bindTip(c, r);
+        bindOpen(c, r);
       });
   }
 
@@ -945,7 +889,14 @@
     thead.appendChild(hr);
     var tbody = node('tbody');
     list.forEach(function (r) {
-      var tr = node('tr');
+      var tr = node('tr', 'opp-row');
+      // the whole row opens the opportunity's page; a link inside it (Pulse, the country) still goes where it says
+      tr.title = 'Open ' + (r.name || 'the opportunity');
+      tr.addEventListener('click', function (e) {
+        if (e.target.closest && e.target.closest('a')) return;
+        if (window.getSelection && String(window.getSelection())) return; // selecting text, not opening
+        location.href = oppHref(r);
+      });
       COLS.forEach(function (c) {
         var v = r[c[0]],
           td = node('td', 'c-' + c[0] + ' ' + (c[2] || ''));
@@ -983,8 +934,7 @@
           td.appendChild(document.createTextNode(v == null ? '–' : v));
         } else if (c[0] === 'x' && r.model) {
           var xa = node('a', '', xfmt(v));
-          xa.href =
-            '/labs/cea/implementation/opp/' + encodeURIComponent(r.id) + '/';
+          xa.href = oppHref(r);
           xa.title = 'How this was worked out, end to end';
           td.appendChild(xa);
           // the footnotes that apply to this figure, listed once under the table (bycountry.js draws them)
@@ -1144,7 +1094,9 @@
           r = current.find(function (x) {
             return x.id === id;
           });
-        if (r) tapTip(e.originalEvent, rowTip(r));
+        if (!r) return;
+        if (TOUCH) tapTip(e.originalEvent, rowTip(r));
+        else location.href = oppHref(r);
       });
       mapReady = true;
       fit();
@@ -1164,37 +1116,19 @@
   }
 
   var current = [];
-  function params() {
-    // What the server needs to work the view out: the stances, the what-if (as the URL keeps it) and the filters.
-    var p = new URLSearchParams();
-    addSettings(p);
-    if (W.basis !== DEF.basis) p.set('basis', W.basis);
-    if (W.rank !== DEF.rank) p.set('rank', W.rank);
-    if (W.bar !== DEF.bar) p.set('bar', W.bar);
-    Object.keys(W.m).forEach(function (k) {
-      ['extra', 'effect', 'reach'].forEach(function (f) {
-        if (W.m[k][f] !== DEF.m[k][f]) p.set(k + '_' + f, W.m[k][f]);
-      });
-    });
-    var shown = Object.keys(state.models).filter(function (k) {
-      return state.models[k];
-    });
-    if (shown.length !== Object.keys(state.models).length)
-      p.set('models', shown.join(','));
-    if (state.country) p.set('country', state.country);
-    if (state.active) p.set('active', '1');
-    if (state.modelled) p.set('modelled', '1');
-    if (state.minSpend) p.set('min_spend', state.minSpend);
-    if (state.q) p.set('q', state.q);
-    return p.toString();
-  }
   function render() {
     current = V.rows;
+    // the downloads under the same settings
+    var q = scn.link();
+    q.set('format', 'csv');
+    $('csv-link').href = '?' + q.toString();
+    q.set('format', 'json');
+    $('json-link').href = '?' + q.toString();
     BAR = V.bar_x;
-    document.getElementById('rank-title').textContent =
+    $('rank-title').textContent =
       'Ranked by ' +
-      RANK_LABEL[W.rank] +
-      (W.basis === 'model'
+      RANK_LABEL[view('rank', 'x')] +
+      (view('basis', 'actual') === 'model'
         ? ", at the models' prices"
         : ', at what each opportunity cost');
     tiles(V.totals);
@@ -1208,41 +1142,22 @@
       fit();
     }
   }
-  var asking = null,
-    asked = 0;
-  function draw() {
-    clearTimeout(asking);
-    asking = setTimeout(function () {
-      var mine = ++asked;
-      fetch(D.view_url + '?' + params(), { credentials: 'same-origin' })
-        .then(function (r) {
-          return r.json();
-        })
-        .then(function (v) {
-          if (mine !== asked || !v.rows) return;
-          V = v;
-          render();
-          if (stancePanel) stancePanel.draw(V.stances);
-        });
-    }, 150);
-  }
-  // The Stances panel, shared with Market size and the Workspace: a change is a patch of link keys (null = default).
-  var stancePanel = null;
-  var stanceEl = document.getElementById('stances');
-  if (stanceEl && window.EffStances && V.stances) {
-    stancePanel = window.EffStances.mount(stanceEl, {
-      apply: function (patch) {
-        Object.keys(patch).forEach(function (k) {
-          if (patch[k] == null || patch[k] === '') delete SETTINGS[k];
-          else SETTINGS[k] = String(patch[k]);
-        });
-        writeUrl();
-        draw();
-      },
-    });
-    stancePanel.draw(V.stances);
+  function say(text) {
+    $('error').hidden = !text;
+    $('error').textContent = text || '';
   }
   render();
+  scn.follow(
+    D.view_url,
+    function (v) {
+      say('');
+      V = v;
+      render();
+      rail.draw(v);
+    },
+    say,
+    { sendUi: true },
+  );
   initMap();
   var rt;
   window.addEventListener('resize', function () {

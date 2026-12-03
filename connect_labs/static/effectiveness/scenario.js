@@ -422,8 +422,10 @@
         emit('reset');
       },
       // Keep the address bar and the answer in step with the scenario. `onData` gets each answer; a superseded
-      // request never paints over a newer one.
-      follow: function (apiUrl, onData, onError) {
+      // request never paints over a newer one. `opts.sendUi`: the page's own view keys (Implementations' ranking,
+      // price basis and filters) are worked out by the server too, so they are sent and a change to one asks again.
+      follow: function (apiUrl, onData, onError, opts) {
+        var sendUi = !!(opts && opts.sendUi);
         var timer = null,
           seq = 0;
         function writeLink() {
@@ -445,7 +447,7 @@
           clearTimeout(timer);
           timer = setTimeout(function () {
             var mine = ++seq;
-            fetch(apiUrl + '?' + params().toString(), {
+            fetch(apiUrl + '?' + (sendUi ? link() : params()).toString(), {
               credentials: 'same-origin',
             })
               .then(function (r) {
@@ -486,7 +488,7 @@
         listeners.push(function (_, kind) {
           writeLink();
           // A page's own view settings (the map lens) are in the link but change no number.
-          if (kind !== 'ui') ask();
+          if (kind !== 'ui' || sendUi) ask();
         });
         writeLink();
         ask();

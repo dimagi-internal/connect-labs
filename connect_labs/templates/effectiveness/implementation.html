@@ -6,6 +6,7 @@
 {% block css %}
 {{ block.super }}
 <link href="https://api.mapbox.com/mapbox-gl-js/v3.4.0/mapbox-gl.css" rel="stylesheet">
+<link rel="stylesheet" href="{% static 'effectiveness/market.css' %}">
 <style>
   .cea { --ink:#1f2433; --muted:#6b7280; --faint:#9ca3af; --rule:#e5e7eb; --card:#fff; --bg:#f5f5f4;
          --chc:#2563eb; --mbw:#c2410c; --kc:#0f766e; --none:#a8a29e; --bar:#7c3aed; --good:#15803d; --low:#b91c1c;
@@ -21,7 +22,7 @@
   .cea .card { background:var(--card); border-radius:10px; box-shadow:0 1px 2px rgba(0,0,0,.05); padding:18px; margin-bottom:18px; }
   .cea .card h2 { font-size:16px; font-weight:600; margin:0 0 2px; }
   .cea .card .sub { font-size:13px; color:var(--muted); margin:0 0 12px; }
-  .cea .controls { display:flex; flex-wrap:wrap; gap:8px 18px; align-items:center; margin:0 0 14px; font-size:13px; }
+  .cea .filters { display:flex; flex-wrap:wrap; gap:8px 18px; align-items:center; margin:0 0 14px; font-size:13px; }
   .cea .chip { display:inline-flex; align-items:center; gap:6px; cursor:pointer; user-select:none; }
   .cea .sw { width:11px; height:11px; border-radius:3px; display:inline-block; }
   .cea input[type=search] { border:1px solid var(--rule); border-radius:6px; padding:5px 9px; font-size:13px; min-width:220px; }
@@ -52,14 +53,6 @@
   .cea .notes { font-size:12.5px; color:var(--muted); line-height:1.55; }
   .cea .notes b { color:var(--ink); }
   .cea a { color:#4338ca; }
-  .cea .whatif .wi-top { display:flex; flex-wrap:wrap; gap:10px 22px; margin:6px 0 12px; font-size:13px; }
-  .cea .whatif label { display:flex; flex-direction:column; gap:4px; color:var(--muted); font-size:12px; }
-  .cea .whatif select, .cea .whatif input, .cea #controls select, .cea #controls input[type=number] { border:1px solid var(--rule); border-radius:6px; padding:5px 8px; font-size:13px; color:var(--ink); background:#fff; }
-  .cea .wi-unit { display:flex; align-items:center; gap:4px; color:var(--ink); }
-  .cea .wi-unit input { width:80px; }
-  .cea table.wi-models { width:auto; }
-  .cea table.wi-models th { position:static; cursor:default; }
-  .cea table.wi-models td input { width:90px; }
   .cea .btn { font-size:13px; padding:5px 11px; border:1px solid #d1d5db; border-radius:6px; background:#fff; text-decoration:none; color:var(--ink); }
   .cea .rk, .cea .sort-sm { display:none; }
   .cea .tip a { color:#c7d2fe; }
@@ -75,15 +68,6 @@
     .cea input[type=search], .cea #controls select { min-width:0; width:100%; }
     .cea #map { height:320px; }
     .cea #rank-wrap { max-height:70vh; }
-    .cea .whatif .wi-top label, .cea .whatif .wi-top select { width:100%; box-sizing:border-box; }
-    .cea .whatif .wi-top { gap:10px; }
-    .cea table.wi-models, .cea table.wi-models tbody, .cea table.wi-models tr, .cea table.wi-models td { display:block; width:100%; }
-    .cea table.wi-models thead { display:none; }
-    .cea table.wi-models tr { border-top:1px solid var(--rule); padding:8px 0; }
-    .cea table.wi-models td { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:3px 0; border:0; }
-    .cea table.wi-models td[data-l]::before { content:attr(data-l); color:var(--muted); font-size:12px; }
-    .cea table.wi-models td:first-child { font-weight:600; justify-content:flex-start; }
-    .cea .whatif select, .cea #controls select { padding-right:28px; text-overflow:ellipsis; }
     .cea .sort-sm { display:flex; gap:8px; align-items:center; margin:0 0 10px; font-size:13px; }
     .cea .sort-sm select { flex:1; min-width:0; border:1px solid var(--rule); border-radius:6px; padding:5px 8px; font-size:13px; background:#fff; }
     .cea .tbl-wrap { max-height:none; overflow:visible; }
@@ -101,6 +85,22 @@
     .cea #tbl .pill { white-space:normal; }
     .cea .rk { display:inline; color:var(--muted); font-weight:400; }
   }
+  /* the scenario's settings beside the results, as on Market size (market.css styles the rail inside .mk) */
+  .cea .impl-layout { display:grid; grid-template-columns:minmax(300px, 400px) minmax(0, 1fr); gap:16px; align-items:start; grid-template-areas:'side results'; }
+  .cea .impl-side { grid-area:side; min-width:0; }
+  .cea .impl-results { grid-area:results; min-width:0; }
+  @media (max-width: 900px) {
+    .cea .impl-layout { grid-template-columns:minmax(0, 1fr); grid-template-areas:'results' 'side'; }
+  }
+  .cea .view-pick { display:flex; flex-wrap:wrap; gap:10px 18px; margin:0 0 10px; font-size:13px; }
+  .cea .view-pick label { display:flex; flex-direction:column; gap:4px; color:var(--muted); font-size:12px; }
+  .cea .view-pick select { border:1px solid var(--rule); border-radius:6px; padding:5px 8px; font-size:13px; color:var(--ink); background:#fff; }
+  /* ranked chart: uniform rows, each one opens its opportunity */
+  .cea #rank .rk-band { fill:transparent; }
+  .cea #rank .rk-band.odd { fill:#f8fafc; }
+  .cea #rank .rk-row:hover .rk-band { fill:#eef2ff; }
+  .cea #tbl tr.opp-row { cursor:pointer; }
+  .cea #tbl tr.opp-row:hover td { background:#f5f7ff; }
 </style>
 {% endblock %}
 
@@ -110,59 +110,44 @@
   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap">
     <div>
       <h1>Implementations</h1>
-      <p class="lede">Delivered opportunities, valued at what they actually cost. Bar: {{ data.bar_x }}x.</p>
+      <p class="lede">Delivered opportunities, valued at what they actually cost. Click any one to see how it was worked out.</p>
     </div>
     <div style="display:flex;gap:8px">
-      <a class="btn" href="?format=csv">Download CSV</a>
-      <a class="btn" href="?format=json">JSON</a>
+      <a class="btn" id="csv-link" href="?format=csv">Download CSV</a>
+      <a class="btn" id="json-link" href="?format=json">JSON</a>
     </div>
   </div>
 
+  <div id="notice" class="err" hidden></div>
+  <div id="error" class="err" hidden></div>
+  <div class="impl-layout">
+  <div class="impl-results">
   <div class="tiles" id="tiles"></div>
 
-  <div class="card whatif" id="whatif">
-    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap">
-      <div><h2>What if</h2>
-        <p class="sub">Everything below recomputes.</p></div>
-      <button type="button" class="btn" id="wi-reset">Reset to the models</button>
-    </div>
-    <div class="wi-top">
-      <label>Cost basis
-        <select id="wi-basis">
-          <option value="actual">What Connect paid, plus any extra cost below</option>
-          <option value="model">The model's own price (location only)</option>
+  <div class="card">
+    <div class="view-pick">
+      <label>Price each delivery at
+        <select id="basis">
+          <option value="actual">What Connect paid, plus any extra cost set in Settings</option>
+          <option value="model">The model's own price (where it was delivered only)</option>
         </select></label>
       <label>Rank by
-        <select id="wi-rank">
+        <select id="rank-by">
           <option value="x">Multiple of GiveWell's benchmark</option>
           <option value="deaths_averted">Deaths averted</option>
           <option value="cost_per_death">Cost per death averted (lowest first)</option>
           <option value="total_usd">Total cost</option>
         </select></label>
-      <label>GiveWell bar <span class="wi-unit"><input type="number" id="wi-bar" min="1" step="0.5"> x</span></label>
     </div>
-    <table class="wi-models">
-      <thead><tr><th></th>
-        <th title="Added to what Connect paid, per person reached: commodities, supervision, running costs bought outside Connect">Extra cost per person</th>
-        <th title="The share of the model's effect on deaths you think this delivery achieves">Effect, % of model</th>
-        <th title="The share of the counted people you believe are distinct people reached">People counted, %</th>
-        <th>Model price</th></tr></thead>
-      <tbody id="wi-rows"></tbody>
-    </table>
-  </div>
-
-  <div class="card stances" id="stances"></div>
-
-  <div class="controls" id="controls">
-    <span style="color:var(--muted)">Show:</span>
-    <label class="chip"><input type="checkbox" data-model="chc" checked><span class="sw" style="background:var(--chc)"></span>Child Health Campaign</label>
-    <label class="chip"><input type="checkbox" data-model="mbw" checked><span class="sw" style="background:var(--mbw)"></span>Mother Baby Wellness</label>
-    <label class="chip"><input type="checkbox" data-model="kc" checked><span class="sw" style="background:var(--kc)"></span>Kangaroo Care</label>
-    <label class="chip"><input type="checkbox" id="active-only">Active only</label>
-    <label class="chip"><input type="checkbox" id="modelled-only">Modelled only</label>
-    <select id="country"><option value="">All countries</option></select>
-    <label class="chip">Min. spend $<input type="number" id="min-spend" min="0" step="1000" style="width:90px"></label>
-    <input type="search" id="q" placeholder="Filter by opportunity, partner or country">
+    <div class="filters" id="filters">
+      <span style="color:var(--muted)">Show:</span>
+      <label class="chip"><input type="checkbox" id="active-only">Active only</label>
+      <label class="chip"><input type="checkbox" id="modelled-only">Modelled only</label>
+      <select id="country"><option value="">All countries</option></select>
+      <label class="chip">Min. spend $<input type="number" id="min-spend" min="0" step="1000" style="width:90px"></label>
+      <input type="search" id="q" placeholder="Filter by opportunity, partner or country">
+    </div>
+    <p class="sub" style="margin:0">Programmes, dials, model inputs, judgement calls, the baseline and the bar are in Settings, the same controls as Market size and the Workspace.</p>
   </div>
 
   <div class="card">
@@ -222,7 +207,7 @@
       <b>Work / person</b> is approved work per person, a first look at how far people got through a longitudinal programme.
       An opportunity marked <i>estimate</i> has not been re-read since this count existed and uses its busiest payment unit instead.</p>
     <p><b>Re-pricing.</b> Each model's multiple is benefit per person over cost per person, with GiveWell's leveraging adjustment at 1,
-      so multiple at actual cost = model multiple &times; model price &divide; actual cost per person. The what-if, the ranking,
+      so multiple at actual cost = model multiple &times; model price &divide; actual cost per person. The settings, the ranking,
       the filters and every total are worked out by the server with that one formula, the same one the opportunity pages use; this
       page only draws them. Model prices:
       <span id="model-prices"></span>.</p>
@@ -233,6 +218,16 @@
       estimates, not measured impact.</p>
   </details>
 
+  </div>
+  <div class="impl-side mk">
+    <div class="controls">
+      <div class="card" id="scenarios"></div>
+      {# The settings rail, shared with Market size and the Workspace (rail.js; implementation.RAIL_LEAVES_OUT). #}
+      <div class="card" id="settings" data-testid="settings-rail"></div>
+    </div>
+  </div>
+  </div>
+
   <div class="tip" id="tip"></div>
 </div>
 
@@ -240,7 +235,13 @@
 <script>window.MAPBOX_TOKEN = "{{ mapbox_token|escapejs }}";</script>
 <script src="https://api.mapbox.com/mapbox-gl-js/v3.4.0/mapbox-gl.js"></script>
 <script src="{% static 'effectiveness/ui.js' %}"></script>
+<script src="{% static 'effectiveness/scenario.js' %}"></script>
+<script src="{% static 'labs/area_picker.js' %}"></script>
+<script src="{% static 'effectiveness/dials.js' %}"></script>
+<script src="{% static 'effectiveness/api.js' %}"></script>
+<script src="{% static 'effectiveness/scenarios.js' %}"></script>
 <script src="{% static 'effectiveness/stances.js' %}"></script>
+<script src="{% static 'effectiveness/rail.js' %}"></script>
 <script src="{% static 'effectiveness/bycountry.js' %}"></script>
 <script src="{% static 'effectiveness/implementation.js' %}"></script>
 

@@ -67,7 +67,7 @@ class TestStancesOnImplementations:
         client.force_login(django_user_model.objects.create_user(username="p", email="p@x.org", password="x"))
         page = client.get(reverse("cea:implementation") + "?st.confidence=0.8")
         assert page.status_code == 200
-        assert b'id="stances"' in page.content
+        assert b'data-testid="settings-rail"' in page.content  # the shared rail holds the stances
         view = client.get(reverse("cea:implementation_view") + "?st.confidence=0.8").json()
         assert view["stances"]["used"]
         row = next(r for r in view["rows"] if r["id"] == 1)
@@ -124,3 +124,48 @@ class TestServiceSetByHand:
         assert _row(9)["status"] == "modelled"
         call_command("pulse_set_service", "9", clear=True, stdout=StringIO())
         assert PulseOpportunity.objects.get(opportunity_id=9).service_slug == "non-managed-opportunity"
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("un_default")
+class TestTheSameControlsAsTheScenarioPages:
+    """Implementations takes every input a scenario link carries, through the same settings rail (2026-12-03)."""
+
+    def test_a_model_input_moves_the_ranking_as_it_moves_a_market(self, nigeria):
+        _campaign(1)
+        plain = next(r for r in cea.view({})["rows"] if r["id"] == 1)
+        moved = next(r for r in cea.view({"i.chc.ors_red": "0.05"})["rows"] if r["id"] == 1)
+        assert moved["model_x"] < plain["model_x"]
+        assert cea.settings_from({"i.chc.ors_red": "0.05", "st.confidence": "0.8"}) == {
+            "confidence": "0.8",
+            "i.chc.ors_red": 0.05,
+        }
+
+    def test_an_input_that_is_not_the_models_is_refused_in_words(self, nigeria, client, django_user_model):
+        client.force_login(django_user_model.objects.create_user(username="e", email="e@x.org", password="x"))
+        got = client.get(reverse("cea:implementation_view") + "?i.chc.moon=1")
+        assert got.status_code == 400 and "moon" in got.json()["error"]
+
+    def test_the_rail_leaves_out_places_the_plan_and_what_a_delivery_does_not_use(self):
+        from connect_labs.effectiveness import describe
+
+        rail = describe.rail(leave_out=cea.RAIL_LEAVES_OUT)
+        keys = {s["key"] for s in rail}
+        assert "places" not in keys and "plan" not in keys
+        assert {"programmes", "baseline", "effectiveness", "cost"} <= keys
+        held = {k for s in rail for k in s["settings"]}
+        assert not held & {"trust", "place_risk", "cost_basis", "st.kc_place_risk"}
+        assert {"dial.effect", "dial.extra", "dial.reach", "bar", "baseline_method"} <= held
+
+    def test_the_page_starts_every_programme_and_every_dial_at_the_models_own(
+        self, nigeria, client, django_user_model
+    ):
+        _campaign(1)
+        client.force_login(django_user_model.objects.create_user(username="r", email="r@x.org", password="x"))
+        page = client.get(reverse("cea:implementation"))
+        assert b'data-testid="settings-rail"' in page.content
+        data = page.context["page"]
+        assert sorted(data["state"]["models"]) == ["chc", "kc", "mbw"]
+        # a delivery's people are counted: Kangaroo Care's 50% "most you can reach" start does not apply here
+        assert data["state"]["dials"]["kc"]["reach"] == 100.0 and data["dial_defaults"]["kc"]["reach"] == 100.0
+        assert data["api_url"] == reverse("cea:implementation_view")
