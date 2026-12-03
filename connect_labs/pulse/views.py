@@ -545,6 +545,24 @@ class PulseNetworkView(LoginRequiredMixin, View):
         )
 
 
+class PulseWhereView(LoginRequiredMixin, View):
+    """Where we work: proven delivery by admin area (pulse/where.py).
+
+    Login only, because the table names delivery partners and their volumes per
+    area; the read endpoints behind it refuse an anonymous caller for the same
+    reason.
+    """
+
+    def get(self, request):
+        from django.conf import settings
+
+        return render(
+            request,
+            "pulse/where.html",
+            {"mapbox_token": getattr(settings, "MAPBOX_TOKEN", "") or ""},
+        )
+
+
 class PulseConnectivityView(LoginRequiredMixin, View):
     """Which workers have signal while they work, where, and at what hour."""
 

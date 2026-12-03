@@ -3420,3 +3420,101 @@
   font-size: 11px;
   color: var(--ink-3);
 }
+
+/* ---- Where we work (templates/pulse/where.html) ---- */
+.where-body {
+  overflow-y: auto;
+}
+.where-shell {
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 0 16px 48px;
+}
+.where-note {
+  opacity: 0.8;
+  font-size: 13px;
+  margin: 6px 0;
+}
+.where-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 12px 0;
+  font-size: 13px;
+}
+.where-filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.where-filters select {
+  min-width: 150px;
+  max-width: 240px;
+  background: #111827;
+  color: inherit;
+  border: 1px solid #374151;
+  border-radius: 4px;
+  padding: 4px;
+}
+.where-map {
+  height: 560px;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.where-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 10px 0;
+  font-size: 13px;
+}
+.where-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.where-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+}
+.where-table-wrap {
+  overflow-x: auto;
+}
+.where-table {
+  border-collapse: collapse;
+  font-size: 13px;
+  width: 100%;
+}
+.where-table th,
+.where-table td {
+  padding: 5px 8px;
+  border-bottom: 1px solid #1f2937;
+  text-align: left;
+  white-space: nowrap;
+}
+.where-table th.num,
+.where-table td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.where-table thead th {
+  position: sticky;
+  top: 0;
+  background: #0b1220;
+}
+.where-expand {
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 4px;
+}
+.where-child td {
+  opacity: 0.8;
+  font-size: 12px;
+}
+.where-toggle {
+  width: 16px;
+}
