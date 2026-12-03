@@ -1145,9 +1145,7 @@
     );
     const search = document.createElement('input');
     search.type = 'search';
-    search.placeholder = allowRegions
-      ? 'Add a country, then choose regions if you want only some…'
-      : 'Add a country…';
+    search.placeholder = 'Add a country…';
     search.setAttribute('aria-label', 'Search for a country');
     search.setAttribute('data-testid', 'ap-country-search');
     search.setAttribute('style', 'width:100%;');
@@ -1239,17 +1237,20 @@
         if (order.indexOf(r.iso3) < 0) order.push(r.iso3);
       });
       order.forEach((iso) => {
-        const kids = [strong(nameOf(iso) + ':')];
+        // the regions as inline text (no flex gap), so the commas sit where they belong: "Kano ×, Kaduna ×"
+        const names = document.createElement('span');
         v.regions
           .filter((r) => r.iso3 === iso)
           .forEach((r, i) => {
-            kids.push((i ? ', ' : ' ') + (r.name || r.id.slice(4)));
+            if (i) names.appendChild(document.createTextNode(', '));
+            names.appendChild(document.createTextNode(r.name || r.id.slice(4)));
             const x = button('×', 'ap-remove-region', () =>
               toggleRegion(r, false),
             );
             x.setAttribute('aria-label', 'Remove ' + (r.name || r.id));
-            kids.push(x);
+            names.appendChild(x);
           });
+        const kids = [strong(nameOf(iso) + ':'), names];
         kids.push(button('edit', 'ap-open-regions', () => openPanel(iso)));
         const chip = chipEl(CHIP_CSS, kids);
         chip.setAttribute('data-testid', 'ap-chip');

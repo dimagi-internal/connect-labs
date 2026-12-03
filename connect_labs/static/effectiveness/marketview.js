@@ -44,9 +44,19 @@
   // How many of the countries asked for have data. Countries beyond Africa can be named, so "of 55 African
   // countries" is said only when no country was named and the scope is Africa's.
   function coverageCaption(r) {
+    // the countries named whole, and those named by their regions (`ISO3:<id>`)
     var asked = String((r.link || {}).iso || '')
       .split(',')
-      .filter(Boolean);
+      .concat(
+        String((r.link || {}).regions || '')
+          .split(',')
+          .map(function (id) {
+            return id.slice(0, 3);
+          }),
+      )
+      .filter(function (c, i, all) {
+        return c && all.indexOf(c) === i;
+      });
     if (asked.length)
       return (
         'of the ' +

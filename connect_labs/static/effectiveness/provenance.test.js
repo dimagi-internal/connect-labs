@@ -166,6 +166,32 @@ describe('facts', () => {
     expect(f.Plan).toBe('Target: 1,000,000 people');
     expect(f.Models).toBe('Live models (connect-cea-models @ 3f012ac)');
   });
+  it('names the regions a country was narrowed to, as every page names a place set', () => {
+    const f = Object.fromEntries(
+      P.facts(
+        {
+          ...described,
+          selection: {
+            ...(described.selection || {}),
+            places_asked: {
+              text: 'Nigeria: Kano, Kaduna',
+              regions: [{ id: 'NGA:a' }, { id: 'NGA:b' }],
+            },
+          },
+          description: {
+            ...described.description,
+            places: {
+              ...described.description.places,
+              countries: [],
+              count: 1,
+            },
+          },
+        },
+        D,
+      ),
+    );
+    expect(f.Countries).toBe('1: Nigeria: Kano, Kaduna');
+  });
   it('falls back to the rows when an answer carries no description', () => {
     const f = Object.fromEntries(P.facts(r, D));
     expect(f.Programme).toBe('Kangaroo Care');
