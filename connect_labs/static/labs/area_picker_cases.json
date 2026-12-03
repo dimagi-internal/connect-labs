@@ -1,0 +1,85 @@
+{
+  "about": "How a place set is named, shared by AreaPicker.chips (area_picker.test.mjs) and effectiveness/place_set.summary (test_place_set.py), so the two cannot drift.",
+  "names": {
+    "NGA": "Nigeria",
+    "KEN": "Kenya",
+    "NER": "Niger",
+    "TCD": "Chad",
+    "IND": "India"
+  },
+  "cases": [
+    { "value": { "countries": [], "regions": [] }, "text": "All of Africa" },
+    { "value": { "countries": ["NGA"], "regions": [] }, "text": "Nigeria" },
+    {
+      "value": { "countries": ["KEN", "NGA"], "regions": [] },
+      "text": "Kenya; Nigeria"
+    },
+    {
+      "value": {
+        "countries": [],
+        "regions": [
+          { "id": "NGA:k1", "iso3": "NGA", "name": "Kano" },
+          { "id": "NGA:k2", "iso3": "NGA", "name": "Kaduna" }
+        ]
+      },
+      "text": "Nigeria: Kano, Kaduna"
+    },
+    {
+      "value": {
+        "countries": ["KEN"],
+        "regions": [
+          { "id": "NGA:k1", "iso3": "NGA", "name": "Kano" },
+          { "id": "NGA:k2", "iso3": "NGA", "name": "Kaduna" }
+        ]
+      },
+      "text": "Kenya; Nigeria: Kano, Kaduna"
+    },
+    {
+      "value": {
+        "countries": ["NGA", "KEN"],
+        "regions": [{ "id": "NGA:k1", "iso3": "NGA", "name": "Kano" }]
+      },
+      "text": "Kenya; Nigeria: Kano",
+      "why": "a country with regions chosen is those regions, not also the whole country"
+    },
+    {
+      "value": {
+        "countries": ["KEN", "NER", "TCD", "IND", "NGA"],
+        "regions": []
+      },
+      "text": "Kenya; Niger; Chad; India +1 more"
+    },
+    {
+      "value": {
+        "countries": ["KEN"],
+        "regions": [
+          { "id": "NGA:a", "iso3": "NGA", "name": "Kano" },
+          { "id": "NGA:b", "iso3": "NGA", "name": "Kaduna" },
+          { "id": "NGA:c", "iso3": "NGA", "name": "Katsina" },
+          { "id": "NGA:d", "iso3": "NGA", "name": "Kebbi" },
+          { "id": "NGA:e", "iso3": "NGA", "name": "Lagos" }
+        ]
+      },
+      "text": "Kenya; Nigeria: Kano, Kaduna, Katsina +2 more"
+    },
+    {
+      "value": { "countries": ["XYZ"], "regions": [] },
+      "text": "XYZ",
+      "why": "a code with no name is written as itself"
+    },
+    {
+      "value": {
+        "countries": [],
+        "regions": [{ "id": "NGA:shape-77", "iso3": "NGA", "name": "" }]
+      },
+      "text": "Nigeria: shape-77",
+      "why": "a region with no name yet is written by its id"
+    },
+    {
+      "value": { "countries": ["KEN"], "regions": [] },
+      "limit": 0,
+      "text": "All of Africa +1 more",
+      "why": "nothing written: the default words, and how many more"
+    }
+  ]
+}

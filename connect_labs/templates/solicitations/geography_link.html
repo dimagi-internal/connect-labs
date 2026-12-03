@@ -31,7 +31,7 @@
     {% endif %}
 
     <form method="post">{% csrf_token %}
-      {% include "solicitations/_service_area_picker.html" with picker=picker %}
+      {% include "labs/_area_picker.html" with picker=picker %}
       <input type="hidden" name="areas" id="geo-areas-input" value="">
       <button type="submit" class="mt-4 inline-flex items-center px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700">
         <i class="fa-solid fa-floppy-disk mr-2"></i>Save
@@ -44,5 +44,5 @@
 {% block javascript %}
   {{ block.super }}
   <script src="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.js"></script>
-  {% include "solicitations/_service_area_scripts.html" %}
+  {% include "labs/_area_picker_scripts.html" %}
 {% endblock javascript %}

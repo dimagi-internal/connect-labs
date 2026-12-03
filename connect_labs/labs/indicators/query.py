@@ -81,6 +81,33 @@ def iso_codes_param(request) -> list[str]:
     return kept or list(ISO_CODES)
 
 
+def regions_param(request) -> list[str]:
+    """Chosen regions (``ISO3:boundary_id``, comma-separated): a country with some is answered from just those.
+
+    The id is the boundary's own code from its source (geoBoundaries' ``shapeID``), the natural key a snapshot
+    imports by, so a link keeps naming the same region across a reload where a primary key would not. A malformed
+    entry, or one in a country Labs does not answer for, is dropped, as an unknown ISO is.
+    """
+    out = []
+    for word in (request.GET.get("regions") or "").split(","):
+        ref = parse_region(word)
+        if ref and ref[0] in SCOPE:
+            joined = f"{ref[0]}:{ref[1]}"
+            if joined not in out:
+                out.append(joined)
+    return out
+
+
+def parse_region(word: str) -> tuple[str, str] | None:
+    """``("NGA", "<boundary_id>")`` from ``"NGA:<boundary_id>"``, or None when it is not one."""
+    iso, sep, bid = (word or "").strip().partition(":")
+    iso = iso.strip().upper()
+    bid = bid.strip()
+    if not sep or not bid or len(iso) != 3 or not iso.isalpha():
+        return None
+    return iso, bid
+
+
 def admin_level_param(request) -> int | None:
     """The level to evaluate at, or None to take the deepest carrying values.
 
@@ -131,6 +158,8 @@ class Question:
     target_year: int | None
     rollup: bool
     admin_level: int | None
+    #: Regions chosen within countries (``ISO3:boundary_id``): a country with any is answered from just those.
+    regions: tuple[str, ...] = ()
 
     @classmethod
     def from_request(cls, request, *, indicator: str | None = None, threshold: float | None = None) -> Question:
@@ -149,6 +178,7 @@ class Question:
             target_year=target_year_param(request),
             rollup=rollup_param(request),
             admin_level=admin_level_param(request),
+            regions=tuple(regions_param(request)),
         )
 
     def select(self, extra_counts: tuple[str, ...] = ()) -> Selection:
@@ -163,6 +193,7 @@ class Question:
             target_year=self.target_year,
             rollup=self.rollup,
             admin_level=self.admin_level,
+            regions=list(self.regions),
         )
 
     def cache_key(self, *extra) -> tuple:
@@ -176,5 +207,7 @@ class Question:
             self.target_year,
             self.rollup,
             self.admin_level,
+            # only when there are some, so a question without regions keeps the key it always had
+            *((("regions", tuple(sorted(self.regions))),) if self.regions else ()),
             *extra,
         )

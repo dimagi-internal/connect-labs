@@ -1,6 +1,6 @@
 /*
- * Tests for the geometry helpers in window.SolServiceAreaPicker (service_area_picker.js).
- * Run: node --test connect_labs/static/solicitations/service_area_picker.test.mjs
+ * Tests for window.AreaPicker (area_picker.js): the map's geometry helpers, the value and its chips.
+ * Run: node --test connect_labs/static/labs/area_picker.test.mjs
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,8 +9,8 @@ import { dirname, join } from 'node:path';
 
 global.window = {};
 const here = dirname(fileURLToPath(import.meta.url));
-await import('file://' + join(here, 'service_area_picker.js'));
-const P = window.SolServiceAreaPicker;
+await import('file://' + join(here, 'area_picker.js'));
+const P = window.AreaPicker;
 
 function square([x0, y0, x1, y1]) {
   return {
@@ -136,4 +136,76 @@ test('bounds covers every ring of a multipolygon', () => {
     ],
   ]);
   assert.deepEqual(b, [-3, -4, 2, 5]);
+});
+
+// ---- the value and its chips (AreaPicker.normalise / chips) ----------------
+import { readFileSync } from 'node:fs';
+const CASES = JSON.parse(
+  readFileSync(join(here, 'area_picker_cases.json'), 'utf8'),
+);
+
+test('normalise takes a comma list of codes, upper-cased and kept once', () => {
+  assert.deepEqual(P.normalise('nga, ken,NGA'), {
+    countries: ['NGA', 'KEN'],
+    regions: [],
+  });
+  assert.deepEqual(P.normalise(null), { countries: [], regions: [] });
+  assert.deepEqual(P.normalise(['ner', 'x1', '']), {
+    countries: ['NER'],
+    regions: [],
+  });
+});
+
+test('normalise keeps a region by its country-prefixed id, once, and drops the country it narrows', () => {
+  const v = P.normalise({
+    countries: ['NGA', 'KEN'],
+    regions: [
+      { id: 'nga:abc', name: 'Kano' },
+      'NGA:abc',
+      { id: 'def', iso3: 'nga', name: 'Kaduna' },
+      { id: 'nope' },
+    ],
+  });
+  assert.deepEqual(v, {
+    countries: ['KEN'],
+    regions: [
+      { id: 'NGA:abc', iso3: 'NGA', name: 'Kano' },
+      { id: 'NGA:def', iso3: 'NGA', name: 'Kaduna' },
+    ],
+  });
+});
+
+test("fromAreas reads the map's picks: level 0 a country, deeper a region", () => {
+  const v = P.fromAreas([
+    P.countryDesc('KEN', 'KE', 'Kenya'),
+    {
+      key: '123',
+      level: 1,
+      country: 'NGA',
+      name: 'Kano',
+      ref: { boundary_id: 'gb-1' },
+    },
+  ]);
+  assert.deepEqual(v, {
+    countries: ['KEN'],
+    regions: [{ id: 'NGA:gb-1', iso3: 'NGA', name: 'Kano' }],
+  });
+});
+
+for (const c of CASES.cases) {
+  test('chips text: ' + c.text, () => {
+    const opts = { names: CASES.names };
+    if (c.limit != null) opts.limit = c.limit;
+    assert.equal(P.chipsText(c.value, opts), c.text);
+  });
+}
+
+test('chips names a country from the picker countries list too', () => {
+  const c = P.chips(
+    { countries: ['NGA'] },
+    { countries: [{ alpha3: 'NGA', name: 'Nigeria' }] },
+  );
+  assert.deepEqual(c.countries, [{ iso3: 'NGA', name: 'Nigeria' }]);
+  assert.equal(c.all, false);
+  assert.equal(c.hidden, 0);
 });

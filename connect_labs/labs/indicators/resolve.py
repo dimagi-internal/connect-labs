@@ -728,6 +728,7 @@ def select_above(
     target_year: int | None = None,
     rollup: bool = True,
     admin_level: int | None = None,
+    regions: list[str] | None = None,
 ) -> Selection:
     """Places where ``indicator`` exceeds ``threshold``, at the coarsest honest unit.
 
@@ -739,6 +740,12 @@ def select_above(
 
     Counts on a rolled-up country row are summed from its qualifying regions, so
     a country total can never disagree with the regions beneath it.
+
+    ``regions`` (``ISO3:boundary_id``, the source's own id) narrows a country to
+    the regions named in it: only those regions (and the districts beneath them)
+    are evaluated and counted, the country is never rolled up or answered as a
+    whole, and a national method's counts come from those regions alone. A
+    country with no region named is answered whole, as before.
     """
     measure = measures.get(indicator)
     # A caller may need a count the indicator would not normally carry — a
@@ -778,6 +785,9 @@ def select_above(
         if iso_codes:
             qs = qs.filter(iso_code__in=[c.upper() for c in iso_codes])
     boundaries = list(qs)
+    chosen_regions = _regions_by_country(regions)
+    if chosen_regions:
+        boundaries = [b for b in boundaries if _in_chosen(b, chosen_regions)]
 
     # Counts (population, births) are stored on regions, never on the country
     # outline — a country's population is the sum of its regions, and measuring
@@ -786,7 +796,7 @@ def select_above(
     count_units: list[AdminBoundary] = []
     if national_only:
         count_qs = boundary_set.owned().filter(admin_level=1, iso_code__in={b.iso_code for b in boundaries})
-        count_units = list(count_qs)
+        count_units = [b for b in count_qs if _in_chosen(b, chosen_regions)]
 
     bulk = BulkResolver(boundaries + count_units, year=year, source_order=None)
     rate_bulk = BulkResolver(boundaries, year=year, source_order=source_order, lens_on=indicator)
@@ -858,7 +868,10 @@ def select_above(
                         inherited.append(candidates)
                 subs = (measured or inherited or [[]])[0]
 
-        units = subs or ([adm0] if adm0 is not None else [])
+        narrowed = iso in chosen_regions
+        # A country narrowed to some regions is those regions, never the country outline standing in for them; a
+        # national method still reads the country's own figure, and counts only the chosen regions (``count_units``).
+        units = subs or ([adm0] if adm0 is not None and (national_only or not narrowed) else [])
         if not units:
             # Nothing to evaluate. When the caller PINNED a level, that is a
             # fact about our boundary coverage rather than about the country,
@@ -897,7 +910,13 @@ def select_above(
         # nearly every region resolved something, so the two counts agreed by
         # accident. A country that cannot be evaluated whole is emitted as the
         # regions that were.
-        rolled_up = rollup and bool(subs) and len(above) == len(evaluated) == len(units) and len(evaluated) > 1
+        rolled_up = (
+            rollup
+            and not narrowed
+            and bool(subs)
+            and len(above) == len(evaluated) == len(units)
+            and len(evaluated) > 1
+        )
 
         # A national-resolution row is one country; its counts come from its
         # regions, the same way a rolled-up country row's do.
@@ -911,7 +930,7 @@ def select_above(
                     country_name=cname,
                     name=cname,
                     admin_level=0,
-                    is_whole_country=True,
+                    is_whole_country=not narrowed,
                     units_covered=max(len(children), 1),
                     values={indicator: r},
                     inherited_units=max(len(children), 1) if r is not None and r.inherited else 0,
@@ -1021,6 +1040,30 @@ def select_above(
         # at ADM1" for an answer that was neither zero nor at ADM1.
         pinned_level=0 if national_only else admin_level,
     )
+
+
+def _regions_by_country(regions) -> dict[str, set[str]]:
+    """``{"NGA": {boundary_id, ...}}`` from ``["NGA:<boundary_id>", ...]``; malformed entries are dropped."""
+    out: dict[str, set[str]] = defaultdict(set)
+    for ref in regions or ():
+        iso, sep, bid = str(ref).partition(":")
+        if sep and bid and len(iso) == 3:
+            out[iso.upper()].add(bid)
+    return dict(out)
+
+
+def _in_chosen(boundary: AdminBoundary, chosen: dict[str, set[str]]) -> bool:
+    """Whether a boundary is kept when some countries are narrowed to chosen regions: anything in a country that is
+    not narrowed; in one that is, a chosen region itself, or a district whose parent is one. The country outline of a
+    narrowed country is kept only to name it (it is never a unit: ``select_above``)."""
+    picked = chosen.get(boundary.iso_code)
+    if picked is None:
+        return True
+    if boundary.admin_level == 0:
+        return True
+    if boundary.admin_level == 1:
+        return boundary.boundary_id in picked
+    return bool(boundary.parent_boundary_id) and boundary.parent_boundary_id in picked
 
 
 def _rollup_rate(

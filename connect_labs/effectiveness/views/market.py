@@ -13,7 +13,7 @@ from django.shortcuts import render
 from django.utils.decorators import method_decorator
 from django.views import View
 
-from connect_labs.effectiveness import bycountry, delivery, explore, sizing
+from connect_labs.effectiveness import bycountry, delivery, explore, place_set, sizing
 from connect_labs.effectiveness.scenario import Scenario
 from connect_labs.effectiveness.views.scenario_page import (
     ScenarioPageGate,
@@ -56,6 +56,17 @@ class MarketSizeDataView(ScenarioPageGate, View):
         except explore.ExploreError as exc:
             return JsonResponse({"error": exc.message}, status=400)
         return JsonResponse({**payload, "by_country": bycountry.of_scenario(payload)})
+
+
+class RegionsView(ScenarioPageGate, View):
+    """``?iso=NGA`` -> the regions of a country a scenario may be narrowed to (``place_set.country_regions``): what the
+    area picker offers once a country is chosen."""
+
+    def get(self, request):
+        iso = (request.GET.get("iso") or "").strip().upper()
+        if len(iso) != 3 or not place_set.in_scope(iso):
+            return JsonResponse({"error": "Name a country Labs covers by its ISO3 code, such as NGA."}, status=400)
+        return JsonResponse({"iso3": iso, "regions": place_set.country_regions(iso)})
 
 
 def write_csv(rows: list[list], filename: str) -> HttpResponse:

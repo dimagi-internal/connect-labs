@@ -207,8 +207,9 @@ def scenario_for_country(scenario, iso3: str):
     """The scenario narrowed to one country, with nothing that changes which inputs a place runs at taken away: the
     places, programmes, dials, assumptions, stances and baseline method stay; a target, budget and plan limits go
     (they choose places, never change one)."""
+    # the country whole, or the regions chosen in it (``Scenario.narrowed_to``)
     return dataclasses.replace(
-        scenario, iso=(iso3.upper(),), target=None, budget=None, min_place=None, max_countries=None, caps={}
+        scenario.narrowed_to(iso3), target=None, budget=None, min_place=None, max_countries=None, caps={}
     )
 
 

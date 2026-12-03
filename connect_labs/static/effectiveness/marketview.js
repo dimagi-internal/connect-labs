@@ -839,6 +839,8 @@
       if (lay === 'country') {
         els.more.hidden = true;
         window.EffByCountry.draw(els.byCountry, r.by_country, {
+          // the places asked for, as chips (effectiveness/place_set.py names them)
+          places: (r.selection || {}).places_asked || null,
           csvHref: opts.byCountryCsvHref ? opts.byCountryCsvHref() : null,
           countryHref: opts.countryHref
             ? function (row) {

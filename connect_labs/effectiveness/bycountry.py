@@ -135,7 +135,11 @@ def _columns_of(payload: dict, *, key_prefix: str = "", label=None, scenario: di
                 "model_totals": m["totals"],
                 "planned": bool(m.get("plan")),
                 # a country is a row only when someone asked for it by name, not when it is merely below the threshold
-                "not_sized": payload["selection"].get("not_sized", []) if payload["link"].get("iso") else [],
+                "not_sized": (
+                    payload["selection"].get("not_sized", [])
+                    if payload["link"].get("iso") or payload["link"].get("regions")
+                    else []
+                ),
                 "stances": _used(payload, m["model"]),
                 "baseline_moot": _baseline_moot(payload, m["model"]),
                 **(scenario or {}),

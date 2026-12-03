@@ -24,7 +24,7 @@
     {% if record %}<p class="text-xs text-gray-500 mb-4">Last saved {{ record.updated_at|date:"j M Y H:i" }}{% if record.updated_via %} through the link &ldquo;{{ record.updated_via.label|default:record.updated_via.token_hint }}&rdquo;{% elif record.updated_by %} by {{ record.updated_by.email|default:record.updated_by.username }}{% endif %}.</p>{% endif %}
     <form method="post">{% csrf_token %}
       <input type="hidden" name="action" value="save">
-      {% include "solicitations/_service_area_picker.html" with picker=picker %}
+      {% include "labs/_area_picker.html" with picker=picker %}
       <input type="hidden" name="areas" id="org-areas-input" value="">
       <button type="submit" class="mt-4 button button-sm primary-dark"><i class="fa-solid fa-floppy-disk mr-1"></i>Save</button>
     </form>
@@ -39,5 +39,5 @@
 {% block javascript %}
   {{ block.super }}
   <script src="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.js"></script>
-  {% include "solicitations/_service_area_scripts.html" %}
+  {% include "labs/_area_picker_scripts.html" %}
 {% endblock javascript %}

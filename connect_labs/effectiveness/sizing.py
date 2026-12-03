@@ -8,7 +8,17 @@ same payload, and no page owns arithmetic.
 
 from __future__ import annotations
 
-from connect_labs.effectiveness import budget, delivery, explore, judgement, market, observed, people, valuation
+from connect_labs.effectiveness import (
+    budget,
+    delivery,
+    explore,
+    judgement,
+    market,
+    observed,
+    people,
+    place_set,
+    valuation,
+)
 from connect_labs.effectiveness.scenario import Scenario
 
 
@@ -126,9 +136,14 @@ def market_of(scenario: Scenario) -> dict:
             "target": scenario.target,
             "trust": scenario.trust,
             "grain": scenario.grain,
-            "selection": people.with_requested(
-                people.describe(question, found, everywhere), scenario.iso, question.iso_codes
-            ),
+            "selection": {
+                **people.with_requested(
+                    people.describe(question, found, everywhere), scenario.place_countries, question.iso_codes
+                ),
+                # the places asked for (``places`` is how many were sized), named the one way every page and the agent
+                # say them (``place_set``)
+                "places_asked": place_set.places_summary(scenario),
+            },
             "changes": scenario.changes(),
             "link": scenario.to_params(),
         },

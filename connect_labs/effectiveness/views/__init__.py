@@ -19,6 +19,7 @@ from connect_labs.effectiveness.views.market import (
     MarketPlanCsvView,
     MarketSizeDataView,
     MarketSizeView,
+    RegionsView,
 )
 from connect_labs.effectiveness.views.models import ModelExplorerView, ModelRunView
 from connect_labs.effectiveness.views.scenarios import ScenarioDetailView, ScenarioListView
@@ -42,6 +43,7 @@ __all__ = [
     "MarketSizeView",
     "ModelExplorerView",
     "ModelRunView",
+    "RegionsView",
     "ScenarioDetailView",
     "ScenarioFreezeView",
     "ScenarioListView",

@@ -465,6 +465,16 @@ def cea_opportunities(
 # The place-and-plan choices a scenario can carry (grain, target, limits, ceilings, price basis, trust, place-scaled
 # risk), shared by the sizing tool and the save tool so one scenario means the same thing to both.
 _PLAN_PROPERTIES = {
+    "regions": {
+        "type": "array",
+        "items": {"type": "string"},
+        "description": (
+            "Regions to narrow a country to, each `ISO3:<region>`: the region's name (`NGA:Kano`) or its "
+            "geoBoundaries id. A country with regions named is sized from just those regions (its other regions are "
+            "left out); a country in `iso_codes` stays whole. With only regions, only those regions are sized. The "
+            'answer\'s `places_asked` names what was asked for (`text`, e.g. "Nigeria: Kano, Kaduna").'
+        ),
+    },
     "grain": {
         "type": "string",
         "enum": ["country", "territory"],
@@ -573,6 +583,13 @@ def _plan_params(
     out = {}
     if grain and grain != "country":
         out["grain"] = grain
+    if (caps or {}).get("regions"):
+        from connect_labs.effectiveness import place_set
+
+        try:
+            out["regions"] = ",".join(place_set.resolve_refs(caps["regions"]))
+        except place_set.PlaceError as exc:
+            raise MCPToolError("BAD_REQUEST", exc.message) from None
     for key, value in (
         ("target", target),
         ("budget", (caps or {}).get("budget")),  # dollars a year; arrives with the ceilings as a keyword
@@ -785,6 +802,8 @@ def cea_market_size(
 ):
     if models and not model:
         model = models[0]
+    if caps.get("regions") and not model:
+        raise MCPToolError("BAD_REQUEST", "`regions` size a model's market: give `model` (chc, mbw or kc) with them.")
     with _at_version(model_version):
         out = _market_size(
             indicator=indicator,
@@ -1053,6 +1072,8 @@ def _market_size_by_model(
         "grain": scenario.grain,
         "countries": sel["countries"],
         "places": sel["places"],
+        # the places asked for, as every page names them: whole countries and the regions chosen in a country
+        "places_asked": sel.get("places_asked"),
         # names, as ever; ``not_sized`` is every requested country left out, each with why (connect-labs#3371)
         "countries_with_no_data": sel["unsupported"],
         "not_sized": sel.get("not_sized", []),
@@ -1100,6 +1121,7 @@ def by_country_answer(payload: dict, page: str = "cea:market") -> dict:
         "baseline": payload["stances"]["baseline"]["label"],
         "not_sized": payload["selection"].get("not_sized", []),
         "sized_nationally": payload["selection"].get("sized_nationally", []),
+        "places_asked": payload["selection"].get("places_asked"),
         "explorer_path": f"{reverse(page)}?{query}",
         "csv_path": f"{reverse('cea:market_by_country_csv')}?{query}",
         "range": payload["range"],

@@ -9,7 +9,7 @@ from __future__ import annotations
 from django.middleware.csrf import get_token
 from django.urls import reverse
 
-from connect_labs.effectiveness import describe, engine, explore, groups, market, people, saved, valuation
+from connect_labs.effectiveness import describe, engine, explore, groups, market, people, place_set, saved, valuation
 from connect_labs.effectiveness.scenario import DIALS, GRAINS, Scenario, caps_for_page, dial_defaults
 from connect_labs.effectiveness.versions import ModelVersionMixin
 from connect_labs.labs.indicators.access import OpenLocallyMixin
@@ -91,10 +91,18 @@ def page_data(request, scenario: Scenario, loaded: dict | None = None, error: st
     """The JSON a scenario page embeds: the starting state and everything its controls need to draw themselves."""
     meta = explore.models()
     bar = valuation.bar()
+    state = scenario.to_state(bar)
+    state["regions"] = place_set.region_items(scenario.regions)  # with their names, for the picker and its chips
     return {
-        "state": scenario.to_state(bar),
+        "state": state,
         # The scenario as opened, in the CEA's own terms (``describe``); each answer from the API carries its own.
         "description": describe.describe(scenario),
+        # the shared area picker (static/labs/area_picker.js): Labs' countries, and where a country's regions are
+        "area_picker": {
+            "countries": place_set.scope_countries(),
+            "regions_url": reverse("cea:regions"),
+            "all_text": place_set.ALL_TEXT,
+        },
         "error": error,
         "models": {
             k: {

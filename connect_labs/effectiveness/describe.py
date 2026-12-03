@@ -61,6 +61,7 @@ AREA_OF: dict[str, str] = {
     "indicator": PLACES,
     "threshold": PLACES,
     "iso": PLACES,
+    "regions": PLACES,
     "grain": PLACES,
     "place_extras": PLACES,
     "target": PLAN,
@@ -185,8 +186,14 @@ def _indicator_label(key: str) -> str:
 
 def places(sc: Scenario, payload: dict | None = None) -> dict:
     names = [_country_name(c) for c in sc.iso]
+    # regions chosen within a country are named as every page names a place set (``place_set``)
+    named = ", ".join(names)
+    if sc.regions:
+        from connect_labs.effectiveness import place_set
+
+        named = place_set.places_summary(sc)["text"]
     sel = (payload or {}).get("selection") or {}
-    count = sel.get("countries") if sel else (len(names) or None)
+    count = sel.get("countries") if sel else (len(sc.place_countries) or None)
     grain = "territories (states and provinces)" if sc.grain != DEFAULT_GRAIN else "whole countries"
     if not sc.everywhere:
         how = (
@@ -194,8 +201,8 @@ def places(sc: Scenario, payload: dict | None = None) -> dict:
             if sc.threshold is not None
             else (f"by {_indicator_label(sc.indicator)}")
         )
-        how = ("in the countries named, " if names else "") + how
-    elif names:
+        how = ("in the countries named, " if named else "") + how
+    elif named:
         how = "the countries named"
     else:
         how = "every country with data"
@@ -213,7 +220,7 @@ def places(sc: Scenario, payload: dict | None = None) -> dict:
         "grain_text": grain,
         "how": how,
         "text": text,
-        "full": text + " · chosen " + how + (": " + ", ".join(names) if names else ""),
+        "full": text + " · chosen " + how + (": " + named if named else ""),
     }
 
 
