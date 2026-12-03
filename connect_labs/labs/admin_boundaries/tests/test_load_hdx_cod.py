@@ -160,3 +160,21 @@ def test_niger_prefers_the_cod_ab_set_and_other_countries_keep_the_default_order
 
 def test_somalia_prefers_the_cod_ab_set():
     assert BoundaryResolver(sources=[])._order_for("SOM")[0] == "hdx"
+
+
+def test_only_level_reads_one_level_unlinked_for_link_level3_parents():
+    rows = cmd.build_rows(FULL, "NER", "https://data.humdata.org/x.zip", "cod-ab-ner", only_level=3)
+    assert [(r.admin_level, r.boundary_id, r.parent_boundary_id) for r in rows] == [(3, "hdx-NE0050101", "")]
+    assert rows[0].extra["parent_names"] == {"state": "Maradi", "lga": "Aguie"}
+
+
+def test_only_level_falls_back_to_the_edge_matched_file():
+    # Mauritania's COD-AB has only mrt_admin3_em.geojson at level 3.
+    em = _zip(
+        admin1=[_feature(adm1_pcode="NE005", adm1_name="Maradi")],
+        admin3_em=[_feature(adm3_pcode="NE0050101", adm3_name="Aguie", adm2_pcode="NE00501")],
+    )
+    rows = cmd.build_rows(em, "NER", "https://data.humdata.org/x.zip", "cod-ab-ner", only_level=3)
+    assert [r.boundary_id for r in rows] == ["hdx-NE0050101"]
+    with pytest.raises(CommandError):
+        cmd.build_rows(em, "NER", "https://data.humdata.org/x.zip", "cod-ab-ner", only_level=2)
