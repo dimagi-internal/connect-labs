@@ -9,20 +9,20 @@ The work is precomputed (``build``) and stored as one ``PulseScalar`` row,
 because the point-in-polygon pass over the whole spine is far too slow for a
 page request. The page filters the stored payload in the browser.
 
-**Two spines, and what each can say.** ``PulseGridCell`` holds all history, but
-it is keyed on (cell, service, program). It has no opportunity and no partner,
-so older work can be placed and counted by service but not attributed to an
-LLO. ``PulseEvent`` carries the opportunity and partner, but only for the
-retention window (~30 days). So:
+**Two spines, and what each can say.** ``PulseEvent`` is one row per visit
+with its opportunity and partner. Labs has kept those rows since retention was
+set to "indefinitely" (``PULSE_EVENT_RETENTION_DAYS=0``, 2026-08-14), so they
+cover nearly all history: 2.12M rows against 2.23M services in the grid on
+2026-12-03. ``PulseGridCell`` is keyed on (cell, service, program), with no
+opportunity; a cell's ``n`` includes every event folded into it. So:
 
-* service counts = grid cells + events not yet folded into a cell (folded
-  events are already in a cell, and counting them twice would inflate the map);
-* opportunity / LLO attribution = every retained event, folded or not, and is
-  labelled as covering the retention window only.
+* every held event is an attributed row (opportunity, partner, service);
+* a cell contributes only its **remainder**, ``n`` minus the events still held
+  that were folded into it: visits whose rows were pruned before retention
+  went to indefinite. That remainder is counted by service and program only,
+  and the page says what share of services is attributed.
 
-Adding the opportunity to the grid key (and re-deriving history) would remove
-that limit; until then the payload says which rows are which, and the page
-says so in words.
+Counting a cell's full ``n`` as well as its held events would double them.
 
 **One source per level per country.** ``AdminBoundary`` holds alternative
 tessellations of the same land from several providers. Mixing two inside one
@@ -36,11 +36,9 @@ from __future__ import annotations
 
 import logging
 from collections import Counter, defaultdict
-from datetime import timedelta
 
-from django.conf import settings
 from django.db import connection, transaction
-from django.db.models import Count, Max, Q, Sum
+from django.db.models import Count, Q
 from django.utils import timezone
 
 from connect_labs.microplans.core import iso as iso_codes
@@ -194,8 +192,10 @@ def _collect_rows():
     """Read the two spines into flat rows keyed by 1/100-degree cell.
 
     Returns (history, recent):
-    history: [(lat_q, lon_q, iso2, service, program_id, n, last_ts)]
-    recent:  [(lat_q, lon_q, iso2, service, program_id, opp_id, n_unfolded, n_all, last_ts)]
+    history: [(lat_q, lon_q, iso2, service, program_id, remainder, last_ts)], a cell's
+             services not covered by a held event (``n`` minus its folded events, >= 0)
+    recent:  [(lat_q, lon_q, iso2, service, program_id, opp_id, n, n, last_ts)], every
+             held event, attributed (the count is repeated: counted and attributed)
     Test opportunities are left out of both.
     """
     from connect_labs.pulse.models import PulseEvent, PulseGridCell, PulseOpportunity
@@ -213,15 +213,8 @@ def _collect_rows():
         .distinct()
     )
 
-    history = [
-        (r["lat_q"], r["lon_q"], r["country"] or "", r["service_slug"] or "", r["program_id"], r["n"], r["last"])
-        for r in PulseGridCell.objects.values("lat_q", "lon_q", "country", "service_slug", "program_id").annotate(
-            n=Sum("n"), last=Max("last_ts")
-        )
-        if r["program_id"] not in test_programs
-    ]
-
     grouped: dict[tuple, list] = {}
+    folded: Counter = Counter()  # (lat_q, lon_q, service, program) -> held events already in that cell
     events = (
         PulseEvent.objects.exclude(lat=None)
         .exclude(lon=None)
@@ -240,12 +233,23 @@ def _collect_rows():
             e["opportunity_id"],
         )
         slot = grouped.setdefault(key, [0, 0, None])
-        if e["folded_at"] is None:
-            slot[0] += 1
+        if e["folded_at"] is not None:
+            # The fold keys a cell on (lat_q, lon_q, service, program), not country.
+            folded[(key[0], key[1], key[3], key[4])] += 1
+        slot[0] += 1
         slot[1] += 1
         if e["field_ts"] and (slot[2] is None or e["field_ts"] > slot[2]):
             slot[2] = e["field_ts"]
     recent = [(*k, v[0], v[1], v[2]) for k, v in grouped.items()]
+
+    history = []
+    for r in PulseGridCell.objects.values("lat_q", "lon_q", "country", "service_slug", "program_id", "n", "last_ts"):
+        if r["program_id"] in test_programs:
+            continue
+        svc = r["service_slug"] or ""
+        remainder = r["n"] - folded.pop((r["lat_q"], r["lon_q"], svc, r["program_id"]), 0)
+        if remainder > 0:
+            history.append((r["lat_q"], r["lon_q"], r["country"] or "", svc, r["program_id"], remainder, r["last_ts"]))
     return history, recent
 
 
@@ -320,7 +324,7 @@ def build() -> dict:
     area_ids = sorted(area_meta)
     index = {a: i for i, a in enumerate(area_ids)}
 
-    # rows: [area, service, program, opp|None, n_counted, n_recent, last_date]
+    # rows: [area, service, program, opp|None, n_counted, n_attributed, last_date]
     agg: dict[tuple, list] = {}
     for lat_q, lon_q, c2, svc, pid, n, last in history:
         a = cell_area.get((lat_q, lon_q, c2))
@@ -330,12 +334,12 @@ def build() -> dict:
         slot[0] += n
         d = _date(last)
         slot[2] = max(filter(None, [slot[2], d]), default=None)
-    for lat_q, lon_q, c2, svc, pid, opp, n_unfolded, n_all, last in recent:
+    for lat_q, lon_q, c2, svc, pid, opp, n_counted, n_all, last in recent:
         a = cell_area.get((lat_q, lon_q, c2))
         if a is None:
             continue
         slot = agg.setdefault((index[a], svc, pid, opp), [0, 0, None])
-        slot[0] += n_unfolded
+        slot[0] += n_counted
         slot[1] += n_all
         d = _date(last)
         slot[2] = max(filter(None, [slot[2], d]), default=None)
@@ -364,18 +368,19 @@ def build() -> dict:
     }
     services = sorted({r[1] for r in rows})
 
-    retention = getattr(settings, "PULSE_EVENT_RETENTION_DAYS", 30)
+    counted = sum(r[4] for r in rows)
+    attributed = sum(r[5] for r in rows)
     payload = {
         "generated_at": started.isoformat(),
-        "retention_days": retention,
-        "recent_since": (started - timedelta(days=retention)).date().isoformat() if retention else None,
+        # Share of the services on the map that are tied to an opportunity and LLO.
+        "attributed_share": round(attributed / counted, 3) if counted else None,
         "countries": countries,
         "areas": [{"id": a, **area_meta[a]} for a in area_ids],
         "services": {s: service_label(s) if s else "Unspecified" for s in services},
         "programs": programs,
         "opps": opps,
         "orgs": {s: named.get(s, s) for s in sorted(org_slugs)},
-        "fields": ["area", "service", "program", "opp", "n", "n_recent", "last"],
+        "fields": ["area", "service", "program", "opp", "n", "n_attributed", "last"],
         "rows": rows,
         "unplaced_services": unplaced,
     }

@@ -105,7 +105,7 @@ class TestBuild:
             folded_at=now if folded else None,
         )
 
-    def test_counts_cells_plus_unfolded_events_and_attributes_all_retained(self, nigeria):
+    def test_held_visits_are_attributed_and_cells_add_only_their_remainder(self, nigeria):
         # 40 services already folded into a cell, 3 of them still retained as events.
         PulseGridCell.objects.create(
             lat_q=1020, lon_q=1020, country="NG", service_slug="chc", program_id=7, n=40, last_ts=timezone.now()
@@ -130,7 +130,10 @@ class TestBuild:
         rows = payload["rows"]
         assert sum(r[4] for r in rows) == 42  # 40 in the cell + 2 unfolded, never 45
         attributed = [r for r in rows if r[3] is not None]
-        assert [(r[3], r[5]) for r in attributed] == [(1, 5)]  # all 5 retained visits name the opp
+        assert [(r[3], r[4], r[5]) for r in attributed] == [(1, 5, 5)]  # every held visit names the opp
+        history = [r for r in rows if r[3] is None]
+        assert [r[4] for r in history] == [37]  # the cell's 40, less the 3 held visits folded into it
+        assert payload["attributed_share"] == round(5 / 42, 3)
         assert set(payload["opps"]) == {"1"}
         assert payload["orgs"] == {"partner-a": "partner-a"}
 

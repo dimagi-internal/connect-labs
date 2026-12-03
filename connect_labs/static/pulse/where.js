@@ -2,9 +2,9 @@
  * Where we work — proven delivery by admin area (server side: pulse/where.py).
  *
  * The server stores one payload: areas, and rows of
- *   [area, service, program, opp|null, n, n_recent, last]
- * where a row with an opp came from the retained visit window (attributable to
- * an opportunity and its LLO) and a row without one came from the all-time grid
+ *   [area, service, program, opp|null, n, n_attributed, last]
+ * where a row with an opp is a held visit (attributable to an opportunity and its
+ * LLO) and a row without one is the part of the grid no held visit covers
  * (service and program only). Everything below is a filter over those rows, so
  * every number on screen is recomputed for the current selection.
  *
@@ -285,12 +285,12 @@
       'Built ' +
       String(data.generated_at).slice(0, 16).replace('T', ' ') +
       ' UTC. ' +
-      'LLO and opportunity detail covers visits since ' +
-      data.recent_since +
-      ' (the last ' +
-      data.retention_days +
-      ' days); older delivery is placed and counted by ' +
-      'service, but is not yet attributed to an opportunity or LLO.';
+      (data.attributed_share == null
+        ? ''
+        : Math.round(data.attributed_share * 1000) / 10 +
+          '% of services are tied to an opportunity and LLO; the rest, ' +
+          'folded into the map before Labs kept every visit, is counted ' +
+          'by service only and drops out when you filter by LLO or opportunity.');
 
     var controls = {
       status: doc.getElementById('f-status'),
@@ -556,7 +556,7 @@
             'th',
             {
               class: 'num',
-              title: 'Services in the last ' + data.retention_days + ' days',
+              title: 'Services delivered by this LLO in the area',
             },
             data.orgs[o],
           ),
@@ -603,7 +603,7 @@
           var label =
             c.kind === 'opp'
               ? c.name + (c.org ? ' — ' + data.orgs[c.org] : '')
-              : c.name + ' (all-time, not attributed to an opportunity)';
+              : c.name + ' (not attributed to an opportunity)';
           var td = el('td', { colspan: '4' }, label);
           k.appendChild(td);
           k.appendChild(el('td', {}, c.end || ''));
