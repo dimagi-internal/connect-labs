@@ -193,7 +193,10 @@ def _collect_rows():
 
     Returns (history, recent):
     history: [(lat_q, lon_q, iso2, service, program_id, remainder, last_ts)], a cell's
-             services not covered by a held event (``n`` minus its folded events, >= 0)
+             services not covered by a held event: ``n`` minus the held events in its key
+             dated within its span (first_ts..last_ts), >= 0. Counting by span rather
+             than by ``folded_at`` keeps it right while a full regrid has re-fetched old
+             visits that are not folded yet (pulse/regrid.py).
     recent:  [(lat_q, lon_q, iso2, service, program_id, opp_id, n, n, last_ts)], every
              held event, attributed (the count is repeated: counted and attributed)
     Test opportunities are left out of both.
@@ -213,8 +216,16 @@ def _collect_rows():
         .distinct()
     )
 
+    # The fold keys a cell on (lat_q, lon_q, service, program), not country.
+    cells = {
+        (r["lat_q"], r["lon_q"], r["service_slug"] or "", r["program_id"]): r
+        for r in PulseGridCell.objects.values(
+            "lat_q", "lon_q", "country", "service_slug", "program_id", "n", "first_ts", "last_ts"
+        )
+    }
+    covered: Counter = Counter()  # cell key -> held events dated within that cell's span
+
     grouped: dict[tuple, list] = {}
-    folded: Counter = Counter()  # (lat_q, lon_q, service, program) -> held events already in that cell
     events = (
         PulseEvent.objects.exclude(lat=None)
         .exclude(lon=None)
@@ -233,9 +244,15 @@ def _collect_rows():
             e["opportunity_id"],
         )
         slot = grouped.setdefault(key, [0, 0, None])
-        if e["folded_at"] is not None:
-            # The fold keys a cell on (lat_q, lon_q, service, program), not country.
-            folded[(key[0], key[1], key[3], key[4])] += 1
+        cell = cells.get((key[0], key[1], key[3], key[4]))
+        ts = e["field_ts"]
+        if (
+            cell is not None
+            and ts is not None
+            and (cell["first_ts"] is None or ts >= cell["first_ts"])
+            and (cell["last_ts"] is None or ts <= cell["last_ts"])
+        ):
+            covered[(key[0], key[1], key[3], key[4])] += 1
         slot[0] += 1
         slot[1] += 1
         if e["field_ts"] and (slot[2] is None or e["field_ts"] > slot[2]):
@@ -243,13 +260,12 @@ def _collect_rows():
     recent = [(*k, v[0], v[1], v[2]) for k, v in grouped.items()]
 
     history = []
-    for r in PulseGridCell.objects.values("lat_q", "lon_q", "country", "service_slug", "program_id", "n", "last_ts"):
+    for key, r in cells.items():
         if r["program_id"] in test_programs:
             continue
-        svc = r["service_slug"] or ""
-        remainder = r["n"] - folded.pop((r["lat_q"], r["lon_q"], svc, r["program_id"]), 0)
+        remainder = r["n"] - covered.get(key, 0)
         if remainder > 0:
-            history.append((r["lat_q"], r["lon_q"], r["country"] or "", svc, r["program_id"], remainder, r["last_ts"]))
+            history.append((key[0], key[1], r["country"] or "", key[2], key[3], remainder, r["last_ts"]))
     return history, recent
 
 
@@ -361,6 +377,20 @@ def build() -> dict:
             "program": o.program_id,
             "service": o.service_slug,
         }
+    # A link to the opportunity in Connect, through the program's managing organisation
+    # (the org a program manager reaches it from; connect_links.viewer_org_slug), else
+    # the delivering organisation's own.
+    from django.conf import settings as dj_settings
+
+    connect = (getattr(dj_settings, "CONNECT_PRODUCTION_URL", "") or "https://connect.dimagi.com").rstrip("/")
+    managing = dict(
+        PulseProgram.objects.filter(program_id__in={o["program"] for o in opps.values() if o["program"]})
+        .exclude(org_slug="")
+        .values_list("program_id", "org_slug")
+    )
+    for oid, o in opps.items():
+        org = managing.get(o["program"]) or o["org"]
+        o["connect_url"] = f"{connect}/a/{org}/opportunity/{int(oid)}/" if org else None
     org_slugs = {o["org"] for o in opps.values() if o["org"]}
     named = {o.slug: o.display_name for o in PulseOrganization.objects.filter(slug__in=org_slugs)}
     programs = {

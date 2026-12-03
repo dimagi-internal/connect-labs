@@ -43,6 +43,7 @@ MARKETPLACE_MENU = Menu(
                 # The menu opens the night map, not the picker and link manager at the section's
                 # root (Jonathan, 2026-11-09); the item still lights on that root page.
                 Item("Live delivery", "pulse:index", owns=("/labs/pulse/opp/",), link=("pulse:display", "nightmap")),
+                Item("Where we work", "pulse:where"),
                 Item("Network growth", "pulse:network"),
                 Item("Connectivity", "pulse:connectivity"),
                 Item("Cost data", "pulse:costs"),

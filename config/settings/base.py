@@ -1131,6 +1131,12 @@ CELERY_BEAT_SCHEDULE = {
     },
     # Fold expiring visit rows into ~1km cells overnight. The map keeps getting
     # denser; labs stops holding the beneficiary-level rows that made it dense.
+    # A requested full regrid (pulse_full_regrid --request) runs here, ahead of
+    # the fold and catch-up, both of which stand aside until it has finished.
+    "pulse-full-regrid": {
+        "task": "connect_labs.pulse.tasks.full_regrid",
+        "schedule": crontab(hour=0, minute=30),
+    },
     "pulse-fold-grid": {
         "task": "connect_labs.pulse.tasks.fold_events_to_grid",
         "schedule": crontab(hour=3, minute=20),

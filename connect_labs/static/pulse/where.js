@@ -40,49 +40,39 @@
     return out;
   }
 
-  /* Which programs have at least one active opportunity. A history row has no
-   * opportunity, only a program, so "active" for it means "its program is
-   * still running something". */
-  function programActivity(opps) {
-    var out = {};
-    Object.keys(opps).forEach(function (id) {
-      var o = opps[id];
-      if (o.program == null) return;
-      out[o.program] = out[o.program] || o.active;
-    });
-    return out;
+  function asList(v) {
+    if (v == null || v === '') return [];
+    return Array.isArray(v) ? v.map(String) : [String(v)];
   }
 
-  /* f: {status: ''|'active'|'inactive', service, country, l1, l2, l3, org, opp}
-   * Returns the rows that survive. LLO and opportunity filters can only match
-   * rows that carry an opportunity, i.e. the recent window; that is stated on
-   * the page, not hidden. */
+  /* f: {status: ''|'active'|'inactive', country, l1, l2, l3,
+   *     services: [], orgs: [], opps: []}   (an empty list means all)
+   * The single-value keys service / org / opp are still accepted.
+   *
+   * LLO, opportunity and status filters can only match rows that carry an
+   * opportunity: a row without one is history no held visit covers, so its
+   * opportunity -- and whether that opportunity is active -- is unknown. Such
+   * rows drop out rather than being shown under a status they may not have. */
   function filterRows(data, f) {
     var areas = data.areas;
     var opps = data.opps;
-    var progActive = programActivity(opps);
+    var services = asList(f.services || f.service);
+    var orgs = asList(f.orgs || f.org);
+    var oppIds = asList(f.opps || f.opp);
     return data.rows.filter(function (r) {
       var a = areas[r[0]];
       if (f.country && a.c !== f.country) return false;
       if (f.l1 && a.n[0] !== f.l1) return false;
       if (f.l2 && a.n[1] !== f.l2) return false;
       if (f.l3 && a.n[2] !== f.l3) return false;
-      if (f.service && r[1] !== f.service) return false;
+      if (services.length && services.indexOf(String(r[1])) < 0) return false;
       var opp = r[3] != null ? opps[String(r[3])] : null;
-      if (f.org || f.opp) {
+      if (orgs.length || oppIds.length || f.status) {
         if (!opp) return false;
-        if (f.org && opp.org !== f.org) return false;
-        if (f.opp && String(r[3]) !== String(f.opp)) return false;
-      }
-      if (f.status) {
-        var active = opp
-          ? opp.active
-          : r[2] != null
-            ? progActive[r[2]]
-            : undefined;
-        if (active === undefined) return false;
-        if (f.status === 'active' && !active) return false;
-        if (f.status === 'inactive' && active) return false;
+        if (orgs.length && orgs.indexOf(String(opp.org)) < 0) return false;
+        if (oppIds.length && oppIds.indexOf(String(r[3])) < 0) return false;
+        if (f.status === 'active' && !opp.active) return false;
+        if (f.status === 'inactive' && opp.active) return false;
       }
       return true;
     });
@@ -102,42 +92,41 @@
     return out;
   }
 
-  /* One table row per area, with children per opportunity (recent window)
-   * and one per program for the unattributed history. */
+  /* One table row per area: its total services, latest opp end date, and one
+   * child per (service, opportunity) -- or per (service, program) for history
+   * no held visit covers -- ordered by service, then LLO, then opportunity. */
   function buildTable(data, rows) {
     var byArea = {};
     rows.forEach(function (r) {
       var t = (byArea[r[0]] = byArea[r[0]] || {
         area: data.areas[r[0]],
-        services: {},
-        orgs: {},
+        total: 0,
         end: null,
         children: {},
       });
-      t.services[r[1]] = (t.services[r[1]] || 0) + r[4];
+      t.total += r[4];
       var opp = r[3] != null ? data.opps[String(r[3])] : null;
-      var key = opp
-        ? 'o' + r[3]
-        : 'p' + (r[2] == null ? '-' : r[2]) + ':' + r[1];
-      var child = (t.children[key] = t.children[key] || {
+      var key =
+        r[1] + '|' + (opp ? 'o' + r[3] : 'p' + (r[2] == null ? '-' : r[2]));
+      var c = (t.children[key] = t.children[key] || {
+        service: r[1],
+        serviceName: data.services[r[1]] || r[1],
         kind: opp ? 'opp' : 'history',
         opp: opp ? String(r[3]) : null,
-        name: opp
-          ? opp.name
-          : (r[2] != null && data.programs[String(r[2])]) ||
-            'Program not recorded',
+        oppName: opp ? opp.name : null,
         org: opp ? opp.org : null,
+        orgName: opp && opp.org ? data.orgs[opp.org] || opp.org : null,
+        program: r[2] != null ? data.programs[String(r[2])] || null : null,
         end: opp ? opp.end : null,
-        services: {},
-        recent: 0,
+        connectUrl: opp ? opp.connect_url || null : null,
+        n: 0,
       });
-      child.services[r[1]] = (child.services[r[1]] || 0) + r[4];
-      child.recent += r[5];
-      if (opp) {
-        if (opp.org) t.orgs[opp.org] = (t.orgs[opp.org] || 0) + r[5];
-        if (opp.end && (!t.end || opp.end > t.end)) t.end = opp.end;
-      }
+      c.n += r[4];
+      if (opp && opp.end && (!t.end || opp.end > t.end)) t.end = opp.end;
     });
+    function txt(v) {
+      return String(v == null ? '' : v);
+    }
     return Object.keys(byArea)
       .map(function (k) {
         var t = byArea[k];
@@ -147,20 +136,97 @@
           })
           .sort(function (a, b) {
             return (
+              txt(a.serviceName).localeCompare(txt(b.serviceName)) ||
               (a.kind === b.kind ? 0 : a.kind === 'opp' ? -1 : 1) ||
-              String(a.name).localeCompare(String(b.name))
+              txt(a.orgName).localeCompare(txt(b.orgName)) ||
+              txt(a.oppName).localeCompare(txt(b.oppName))
             );
           });
         return t;
       })
       .sort(function (a, b) {
         return (
-          String(a.area.c).localeCompare(String(b.area.c)) ||
-          String(a.area.n[0] || '').localeCompare(String(b.area.n[0] || '')) ||
-          String(a.area.n[1] || '').localeCompare(String(b.area.n[1] || '')) ||
-          String(a.area.n[2] || '').localeCompare(String(b.area.n[2] || ''))
+          txt(a.area.c).localeCompare(txt(b.area.c)) ||
+          txt(a.area.n[0]).localeCompare(txt(b.area.n[0])) ||
+          txt(a.area.n[1]).localeCompare(txt(b.area.n[1])) ||
+          txt(a.area.n[2]).localeCompare(txt(b.area.n[2]))
         );
       });
+  }
+
+  /* What a click on an area says: where it is, what was delivered, by whom. */
+  function areaSummary(data, rows, idx) {
+    var services = {};
+    var llos = {};
+    var total = 0;
+    rows.forEach(function (r) {
+      if (r[0] !== idx) return;
+      total += r[4];
+      services[r[1]] = (services[r[1]] || 0) + r[4];
+      var opp = r[3] != null ? data.opps[String(r[3])] : null;
+      if (opp && opp.org) llos[data.orgs[opp.org] || opp.org] = true;
+    });
+    var a = data.areas[idx];
+    return {
+      place: a.n.filter(Boolean).join(' › '),
+      country: (data.countries[a.c] || {}).name || a.c,
+      total: total,
+      services: Object.keys(services)
+        .sort(function (x, y) {
+          return services[y] - services[x];
+        })
+        .map(function (s) {
+          return [data.services[s] || s, services[s]];
+        }),
+      llos: Object.keys(llos).sort(),
+    };
+  }
+
+  function csvCell(v) {
+    var s = v == null ? '' : String(v);
+    return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+
+  /* The table as CSV: one line per service × LLO × opportunity in each area. */
+  function tableCsv(data, table) {
+    var lines = [
+      [
+        'Country',
+        'Level 1',
+        'Level 2',
+        'Level 3',
+        'Service',
+        'LLO',
+        'Opportunity',
+        'Program',
+        'Opp end date',
+        'Services delivered',
+        'Connect link',
+      ],
+    ];
+    table.forEach(function (t) {
+      var country = (data.countries[t.area.c] || {}).name || t.area.c;
+      t.children.forEach(function (c) {
+        lines.push([
+          country,
+          t.area.n[0],
+          t.area.n[1],
+          t.area.n[2],
+          c.serviceName,
+          c.kind === 'opp' ? c.orgName : '(not attributed)',
+          c.kind === 'opp' ? c.oppName : '',
+          c.program,
+          c.end,
+          c.n,
+          c.connectUrl,
+        ]);
+      });
+    });
+    return lines
+      .map(function (l) {
+        return l.map(csvCell).join(',');
+      })
+      .join('\n');
   }
 
   /* Diagonal stripes, one band per colour; a single colour is a solid fill.
@@ -188,10 +254,11 @@
 
   var PulseWhere = {
     serviceColours: serviceColours,
-    programActivity: programActivity,
     filterRows: filterRows,
     areaServices: areaServices,
     buildTable: buildTable,
+    areaSummary: areaSummary,
+    tableCsv: tableCsv,
     stripePixels: stripePixels,
   };
   global.PulseWhere = PulseWhere;
@@ -212,27 +279,6 @@
     return n ? Number(n).toLocaleString() : '';
   }
 
-  function option(select, value, label) {
-    select.appendChild(el('option', { value: value }, label));
-  }
-
-  function fillSelect(select, entries, allLabel, keep) {
-    var current = keep ? select.value : '';
-    select.innerHTML = '';
-    option(select, '', allLabel);
-    entries.forEach(function (e) {
-      option(select, e[0], e[1]);
-    });
-    if (
-      current &&
-      entries.some(function (e) {
-        return String(e[0]) === current;
-      })
-    ) {
-      select.value = current;
-    }
-  }
-
   function uniq(list) {
     var seen = {};
     return list.filter(function (x) {
@@ -242,28 +288,126 @@
     });
   }
 
+  function fillSelect(select, entries, allLabel) {
+    var current = select.value;
+    select.innerHTML = '';
+    select.appendChild(el('option', { value: '' }, allLabel));
+    entries.forEach(function (e) {
+      select.appendChild(el('option', { value: e[0] }, e[1]));
+    });
+    if (
+      current &&
+      entries.some(function (e) {
+        return String(e[0]) === current;
+      })
+    )
+      select.value = current;
+  }
+
+  /* A multi-select: a dropdown of checkboxes with a search box. Nothing ticked
+   * means "all". Options can be replaced; ticks that remain on offer are kept. */
+  function multiSelect(host, allLabel, onChange) {
+    var details = el('details', { class: 'where-ms' });
+    var summary = el('summary', {}, allLabel);
+    var panel = el('div', { class: 'where-ms-panel' });
+    var search = el('input', {
+      type: 'search',
+      placeholder: 'Search…',
+      class: 'where-ms-search',
+    });
+    var clear = el(
+      'button',
+      { type: 'button', class: 'where-ms-clear' },
+      'Clear',
+    );
+    var list = el('div', { class: 'where-ms-list' });
+    panel.appendChild(search);
+    panel.appendChild(clear);
+    panel.appendChild(list);
+    details.appendChild(summary);
+    details.appendChild(panel);
+    host.appendChild(details);
+    var chosen = {};
+    var options = [];
+
+    function label() {
+      var n = Object.keys(chosen).length;
+      if (!n) summary.textContent = allLabel;
+      else if (n === 1) {
+        var only = Object.keys(chosen)[0];
+        var hit = options.filter(function (o) {
+          return String(o[0]) === only;
+        })[0];
+        summary.textContent = hit ? hit[1] : '1 selected';
+      } else summary.textContent = n + ' selected';
+    }
+    function draw() {
+      var q = search.value.toLowerCase();
+      list.innerHTML = '';
+      options.forEach(function (o) {
+        if (q && String(o[1]).toLowerCase().indexOf(q) < 0) return;
+        var row = el('label', { class: 'where-ms-item' });
+        var box = el('input', { type: 'checkbox', value: String(o[0]) });
+        box.checked = !!chosen[String(o[0])];
+        box.addEventListener('change', function () {
+          if (box.checked) chosen[box.value] = true;
+          else delete chosen[box.value];
+          label();
+          onChange();
+        });
+        row.appendChild(box);
+        row.appendChild(global.document.createTextNode(' ' + o[1]));
+        list.appendChild(row);
+      });
+    }
+    search.addEventListener('input', draw);
+    clear.addEventListener('click', function () {
+      chosen = {};
+      label();
+      draw();
+      onChange();
+    });
+    return {
+      values: function () {
+        return Object.keys(chosen);
+      },
+      setOptions: function (opts) {
+        options = opts;
+        var offered = {};
+        opts.forEach(function (o) {
+          offered[String(o[0])] = true;
+        });
+        Object.keys(chosen).forEach(function (k) {
+          if (!offered[k]) delete chosen[k];
+        });
+        label();
+        draw();
+      },
+    };
+  }
+
   function init(root) {
-    var endpoint = root.getAttribute('data-endpoint');
-    var geoEndpoint = root.getAttribute('data-geo-endpoint');
     var status = global.document.getElementById('where-status');
     Promise.all([
-      fetch(endpoint, { credentials: 'same-origin' }).then(function (r) {
+      fetch(root.getAttribute('data-endpoint'), {
+        credentials: 'same-origin',
+      }).then(function (r) {
         return r.json();
       }),
-      fetch(geoEndpoint, { credentials: 'same-origin' }).then(function (r) {
+      fetch(root.getAttribute('data-geo-endpoint'), {
+        credentials: 'same-origin',
+      }).then(function (r) {
         return r.json();
       }),
     ])
       .then(function (res) {
-        var data = res[0];
-        var geo = res[1];
-        if (!data || !data.rows) {
+        if (!res[0] || !res[0].rows) {
           status.textContent =
-            (data && data.error) ||
+            (res[0] && res[0].error) ||
             'The where-we-work data has not been built yet.';
           return;
         }
-        render(root, data, geo, status);
+        render(root, res[0], res[1], status);
       })
       .catch(function (err) {
         // Log the real error: this catch also wraps render(), and a bare
@@ -288,23 +432,38 @@
       (data.attributed_share == null
         ? ''
         : Math.round(data.attributed_share * 1000) / 10 +
-          '% of services are tied to an opportunity and LLO; the rest, ' +
-          'folded into the map before Labs kept every visit, is counted ' +
-          'by service only and drops out when you filter by LLO or opportunity.');
+          '% of services are tied to an opportunity and LLO. The rest, folded into ' +
+          'the map before Labs kept every visit, is counted by service only and ' +
+          'drops out when you filter by status, LLO or opportunity.');
 
     var controls = {
       status: doc.getElementById('f-status'),
-      service: doc.getElementById('f-service'),
       country: doc.getElementById('f-country'),
       l1: doc.getElementById('f-l1'),
       l2: doc.getElementById('f-l2'),
       l3: doc.getElementById('f-l3'),
-      org: doc.getElementById('f-org'),
-      opp: doc.getElementById('f-opp'),
+    };
+    var multi = {
+      services: multiSelect(
+        doc.getElementById('f-service'),
+        'All services',
+        function () {
+          update();
+        },
+      ),
+      orgs: multiSelect(doc.getElementById('f-org'), 'All LLOs', function () {
+        update();
+      }),
+      opps: multiSelect(
+        doc.getElementById('f-opp'),
+        'All opportunities',
+        function () {
+          update();
+        },
+      ),
     };
 
-    fillSelect(
-      controls.service,
+    multi.services.setOptions(
       Object.keys(data.services)
         .sort(function (a, b) {
           return data.services[a].localeCompare(data.services[b]);
@@ -312,7 +471,15 @@
         .map(function (s) {
           return [s, data.services[s]];
         }),
-      'All services',
+    );
+    multi.orgs.setOptions(
+      Object.keys(data.orgs)
+        .sort(function (a, b) {
+          return data.orgs[a].localeCompare(data.orgs[b]);
+        })
+        .map(function (s) {
+          return [s, data.orgs[s]];
+        }),
     );
     fillSelect(
       controls.country,
@@ -323,22 +490,14 @@
         }),
       'All countries',
     );
-    fillSelect(
-      controls.org,
-      Object.keys(data.orgs)
-        .sort(function (a, b) {
-          return data.orgs[a].localeCompare(data.orgs[b]);
-        })
-        .map(function (s) {
-          return [s, data.orgs[s]];
-        }),
-      'All LLOs',
-    );
 
     function current() {
       var f = {};
       Object.keys(controls).forEach(function (k) {
         f[k] = controls[k].value;
+      });
+      Object.keys(multi).forEach(function (k) {
+        f[k] = multi[k].values();
       });
       return f;
     }
@@ -347,8 +506,9 @@
     function refreshMenus(f) {
       var scoped = filterRows(data, {
         country: f.country,
-        service: f.service,
+        services: f.services,
         status: f.status,
+        orgs: f.orgs,
       });
       var areasIn = uniq(
         scoped.map(function (r) {
@@ -357,9 +517,12 @@
       ).map(function (i) {
         return data.areas[i];
       });
-      var names = function (lvl, parentOk) {
+      var labels = f.country
+        ? data.countries[f.country].level_names
+        : ['Level 1', 'Level 2', 'Level 3'];
+      function names(lvl, ok) {
         return uniq(
-          areasIn.filter(parentOk).map(function (a) {
+          areasIn.filter(ok).map(function (a) {
             return a.n[lvl];
           }),
         )
@@ -367,17 +530,13 @@
           .map(function (n) {
             return [n, n];
           });
-      };
-      var labels = f.country
-        ? data.countries[f.country].level_names
-        : ['Level 1', 'Level 2', 'Level 3'];
+      }
       fillSelect(
         controls.l1,
         names(0, function () {
           return true;
         }),
         'All ' + labels[0],
-        true,
       );
       fillSelect(
         controls.l2,
@@ -385,7 +544,6 @@
           return !controls.l1.value || a.n[0] === controls.l1.value;
         }),
         'All ' + labels[1],
-        true,
       );
       fillSelect(
         controls.l3,
@@ -396,26 +554,23 @@
           );
         }),
         'All ' + labels[2],
-        true,
       );
-      var oppIds = uniq(
-        scoped.map(function (r) {
-          return r[3] == null ? null : String(r[3]);
-        }),
-      ).filter(function (id) {
-        return !controls.org.value || data.opps[id].org === controls.org.value;
-      });
-      fillSelect(
-        controls.opp,
-        oppIds
+      multi.opps.setOptions(
+        uniq(
+          scoped.map(function (r) {
+            return r[3] == null ? null : String(r[3]);
+          }),
+        )
           .map(function (id) {
-            return [id, data.opps[id].name];
+            var o = data.opps[id];
+            return [
+              id,
+              o.name + (o.org ? ' — ' + (data.orgs[o.org] || o.org) : ''),
+            ];
           })
           .sort(function (a, b) {
             return a[1].localeCompare(b[1]);
           }),
-        'All opportunities',
-        true,
       );
     }
 
@@ -424,6 +579,7 @@
     // still be false inside the load handler, which left the map empty.
     var mapReady = false;
     var patterns = {};
+    var lastRows = [];
     function patternFor(svcs) {
       var name = 'where-' + svcs.join('+');
       if (!patterns[name] && map) {
@@ -440,6 +596,40 @@
       return name;
     }
 
+    function popupContent(idx) {
+      var s = areaSummary(data, lastRows, idx);
+      var box = el('div', { class: 'where-pop' });
+      box.appendChild(el('div', { class: 'where-pop-place' }, s.place));
+      box.appendChild(
+        el(
+          'div',
+          { class: 'where-pop-country' },
+          s.country + ' · ' + fmt(s.total) + ' services',
+        ),
+      );
+      box.appendChild(el('div', { class: 'where-pop-head' }, 'Services'));
+      s.services.forEach(function (x) {
+        box.appendChild(
+          el('div', { class: 'where-pop-line' }, x[0] + ': ' + fmt(x[1])),
+        );
+      });
+      box.appendChild(el('div', { class: 'where-pop-head' }, 'LLOs'));
+      if (s.llos.length) {
+        s.llos.forEach(function (n) {
+          box.appendChild(el('div', { class: 'where-pop-line' }, n));
+        });
+      } else {
+        box.appendChild(
+          el(
+            'div',
+            { class: 'where-pop-line' },
+            'Not attributed (older delivery)',
+          ),
+        );
+      }
+      return box;
+    }
+
     function drawMap(rows) {
       if (!map || !mapReady) return;
       var svcByArea = areaServices(rows);
@@ -447,11 +637,14 @@
         .map(function (f) {
           var idx = areaIndex[f.id];
           var svcs = svcByArea[idx];
-          var props = { id: f.id, idx: idx, pat: svcs ? patternFor(svcs) : '' };
           return {
             type: 'Feature',
             id: idx,
-            properties: props,
+            properties: {
+              id: f.id,
+              idx: idx,
+              pat: svcs ? patternFor(svcs) : '',
+            },
             geometry: f.geometry,
           };
         })
@@ -480,15 +673,19 @@
           },
         });
         map.on('click', 'where-fill', function (e) {
-          var a = data.areas[e.features[0].properties.idx];
-          new global.mapboxgl.Popup()
+          new global.mapboxgl.Popup({
+            className: 'where-popup',
+            maxWidth: '320px',
+          })
             .setLngLat(e.lngLat)
-            .setText(
-              a.n.filter(Boolean).join(' › ') +
-                ' — ' +
-                data.countries[a.c].name,
-            )
+            .setDOMContent(popupContent(e.features[0].properties.idx))
             .addTo(map);
+        });
+        map.on('mouseenter', 'where-fill', function () {
+          map.getCanvas().style.cursor = 'pointer';
+        });
+        map.on('mouseleave', 'where-fill', function () {
+          map.getCanvas().style.cursor = '';
         });
       }
       if (features.length && global.ConnectMap)
@@ -512,29 +709,19 @@
           item.appendChild(doc.createTextNode(data.services[s]));
           legend.appendChild(item);
         });
-      var multi = el(
-        'span',
-        { class: 'where-key' },
-        'Striped: more than one service in the area',
+      legend.appendChild(
+        el(
+          'span',
+          { class: 'where-key' },
+          'Striped: more than one service in the area',
+        ),
       );
-      legend.appendChild(multi);
     }
 
+    var lastTable = [];
     function drawTable(rows, f) {
       var table = buildTable(data, rows);
-      var svcs = uniq(
-        rows.map(function (r) {
-          return r[1];
-        }),
-      ).sort();
-      var orgs = uniq(
-        rows.map(function (r) {
-          var o = r[3] != null ? data.opps[String(r[3])] : null;
-          return o ? o.org : null;
-        }),
-      ).sort(function (a, b) {
-        return data.orgs[a].localeCompare(data.orgs[b]);
-      });
+      lastTable = table;
       var labels = f.country
         ? data.countries[f.country].level_names
         : ['Level 1', 'Level 2', 'Level 3'];
@@ -542,25 +729,16 @@
       wrap.innerHTML = '';
       var t = el('table', { class: 'where-table' });
       var head = el('tr');
-      ['', 'Country', labels[0], labels[1], labels[2], 'Opp end date'].forEach(
-        function (h) {
-          head.appendChild(el('th', {}, h));
-        },
-      );
-      svcs.forEach(function (s) {
-        head.appendChild(el('th', { class: 'num' }, data.services[s]));
-      });
-      orgs.forEach(function (o) {
-        head.appendChild(
-          el(
-            'th',
-            {
-              class: 'num',
-              title: 'Services delivered by this LLO in the area',
-            },
-            data.orgs[o],
-          ),
-        );
+      [
+        '',
+        'Country',
+        labels[0],
+        labels[1],
+        labels[2],
+        'Opp end date',
+        'Services delivered',
+      ].forEach(function (h, i) {
+        head.appendChild(el('th', i === 6 ? { class: 'num' } : {}, h));
       });
       var thead = el('thead');
       thead.appendChild(head);
@@ -576,7 +754,7 @@
             type: 'button',
             class: 'where-expand',
             'aria-expanded': 'false',
-            'aria-label': 'Show opportunities in this area',
+            'aria-label': 'Show services, LLOs and opportunities in this area',
           },
           '▸',
         );
@@ -584,37 +762,48 @@
         tr.appendChild(cell);
         tr.appendChild(el('td', {}, data.countries[row.area.c].name));
         [0, 1, 2].forEach(function (i) {
-          var name = row.area.n[i];
           tr.appendChild(
-            el('td', {}, name || (i + 1 > row.area.lv ? 'not loaded' : '')),
+            el(
+              'td',
+              {},
+              row.area.n[i] || (i + 1 > row.area.lv ? 'not loaded' : ''),
+            ),
           );
         });
         tr.appendChild(el('td', {}, row.end || ''));
-        svcs.forEach(function (s) {
-          tr.appendChild(el('td', { class: 'num' }, fmt(row.services[s])));
-        });
-        orgs.forEach(function (o) {
-          tr.appendChild(el('td', { class: 'num' }, fmt(row.orgs[o])));
-        });
+        tr.appendChild(el('td', { class: 'num' }, fmt(row.total)));
         body.appendChild(tr);
         var kids = row.children.map(function (c) {
           var k = el('tr', { class: 'where-child', hidden: 'hidden' });
           k.appendChild(el('td'));
-          var label =
+          var td = el('td', { colspan: '4' });
+          var who =
             c.kind === 'opp'
-              ? c.name + (c.org ? ' — ' + data.orgs[c.org] : '')
-              : c.name + ' (not attributed to an opportunity)';
-          var td = el('td', { colspan: '4' }, label);
+              ? [c.serviceName, c.orgName, c.oppName]
+              : [
+                  c.serviceName,
+                  'not attributed',
+                  c.program || 'program not recorded',
+                ];
+          td.appendChild(doc.createTextNode(who.filter(Boolean).join(' — ')));
+          if (c.connectUrl) {
+            td.appendChild(doc.createTextNode(' '));
+            td.appendChild(
+              el(
+                'a',
+                {
+                  href: c.connectUrl,
+                  target: '_blank',
+                  rel: 'noopener',
+                  class: 'where-connect',
+                },
+                'Open in Connect ↗',
+              ),
+            );
+          }
           k.appendChild(td);
           k.appendChild(el('td', {}, c.end || ''));
-          svcs.forEach(function (s) {
-            k.appendChild(el('td', { class: 'num' }, fmt(c.services[s])));
-          });
-          orgs.forEach(function (o) {
-            k.appendChild(
-              el('td', { class: 'num' }, c.org === o ? fmt(c.recent) : ''),
-            );
-          });
+          k.appendChild(el('td', { class: 'num' }, fmt(c.n)));
           body.appendChild(k);
           return k;
         });
@@ -634,11 +823,25 @@
         table.length.toLocaleString() + ' areas with proven delivery';
     }
 
+    doc.getElementById('where-csv').addEventListener('click', function () {
+      var blob = new global.Blob([tableCsv(data, lastTable)], {
+        type: 'text/csv;charset=utf-8',
+      });
+      var a = el('a', {
+        href: global.URL.createObjectURL(blob),
+        download:
+          'where-we-work-' + new Date().toISOString().slice(0, 10) + '.csv',
+      });
+      doc.body.appendChild(a);
+      a.click();
+      a.remove();
+    });
+
     function update() {
+      refreshMenus(current());
       var f = current();
-      refreshMenus(f);
-      f = current();
       var rows = filterRows(data, f);
+      lastRows = rows;
       drawLegend(rows);
       drawTable(rows, f);
       drawMap(rows);

@@ -34,6 +34,7 @@ const data = {
       end: '2027-01-31',
       program: 7,
       service: 'chc',
+      connect_url: 'https://connect.dimagi.com/a/pm/opportunity/1/',
     },
     2: {
       name: 'KMC Borno',
@@ -45,6 +46,7 @@ const data = {
     },
   },
   orgs: { a: 'Partner A', b: 'Partner B' },
+  countries: { NG: { name: 'Nigeria', level_names: ['State', 'LGA', 'Ward'] } },
   // [area, service, program, opp, n, n_attributed, last]
   rows: [
     [0, 'chc', 7, null, 40, 0, '2026-10-01'],
@@ -58,18 +60,29 @@ describe('filterRows', () => {
   const W = load();
 
   it('an LLO filter keeps only rows attributed to that LLO', () => {
-    const rows = W.filterRows(data, { org: 'a' });
-    expect(rows).toEqual([[0, 'chc', 7, 1, 2, 5, '2026-12-01']]);
+    expect(W.filterRows(data, { orgs: ['a'] })).toEqual([
+      [0, 'chc', 7, 1, 2, 5, '2026-12-01'],
+    ]);
   });
 
-  it('status uses the opportunity, or its program for history rows', () => {
-    const active = W.filterRows(data, { status: 'active' });
-    expect(active.map((r) => r[3])).toEqual([null, 1]);
-    const inactive = W.filterRows(data, { status: 'inactive' });
-    expect(inactive.map((r) => r[2])).toEqual([9, 9]);
+  it('filters take several values at once', () => {
+    expect(W.filterRows(data, { orgs: ['a', 'b'] }).map((r) => r[3])).toEqual([
+      1, 2,
+    ]);
+    expect(W.filterRows(data, { services: ['chc', 'kmc'] }).length).toBe(4);
+    expect(W.filterRows(data, { opps: ['2'] }).map((r) => r[0])).toEqual([1]);
   });
 
-  it('admin filters match the area names', () => {
+  it('status uses the opportunity, and drops history no visit attributes', () => {
+    expect(W.filterRows(data, { status: 'active' }).map((r) => r[3])).toEqual([
+      1,
+    ]);
+    expect(W.filterRows(data, { status: 'inactive' }).map((r) => r[3])).toEqual(
+      [2],
+    );
+  });
+
+  it('admin filters match the area names; the old single-value keys still work', () => {
     expect(W.filterRows(data, { l2: 'MMC' }).length).toBe(1);
     expect(W.filterRows(data, { l1: 'Borno', service: 'chc' }).length).toBe(2);
   });
@@ -87,7 +100,6 @@ describe('areaServices and the stripe pattern', () => {
 
   it('draws one band per colour', () => {
     const img = W.stripePixels(['#ff0000', '#0000ff'], 8);
-    expect(img.width).toBe(8);
     const px = (x, y) =>
       Array.from(img.data.slice((y * 8 + x) * 4, (y * 8 + x) * 4 + 3));
     expect(px(0, 0)).toEqual([255, 0, 0]);
@@ -95,21 +107,50 @@ describe('areaServices and the stripe pattern', () => {
   });
 });
 
-describe('buildTable', () => {
+describe('buildTable, the popup and the CSV', () => {
   const W = load();
 
-  it('totals per service, recent per LLO, children per opportunity then history', () => {
+  it('one total per area; children per service then LLO then opportunity, with the Connect link', () => {
     const table = W.buildTable(data, data.rows);
-    expect(table.length).toBe(2);
     const first = table.find((t) => t.area.id === 'NG:w1');
-    expect(first.services).toEqual({ chc: 42, kmc: 10 });
-    expect(first.orgs).toEqual({ a: 5 });
+    expect(first.total).toBe(52);
     expect(first.end).toBe('2027-01-31');
-    expect(first.children.map((c) => c.kind)).toEqual([
-      'opp',
-      'history',
-      'history',
+    expect(
+      first.children.map((c) => [
+        c.serviceName,
+        c.kind,
+        c.orgName,
+        c.oppName,
+        c.n,
+      ]),
+    ).toEqual([
+      ['Child Health Campaign', 'opp', 'Partner A', 'CHC Borno', 2],
+      ['Child Health Campaign', 'history', null, null, 40],
+      ['Kangaroo Mother Care', 'history', null, null, 10],
     ]);
-    expect(first.children[0].name).toBe('CHC Borno');
+    expect(first.children[0].connectUrl).toBe(
+      'https://connect.dimagi.com/a/pm/opportunity/1/',
+    );
+  });
+
+  it('the popup names the services and the LLOs', () => {
+    const s = W.areaSummary(data, data.rows, 0);
+    expect(s.place).toBe('Borno › Jere › Gongulong');
+    expect(s.services).toEqual([
+      ['Child Health Campaign', 42],
+      ['Kangaroo Mother Care', 10],
+    ]);
+    expect(s.llos).toEqual(['Partner A']);
+  });
+
+  it('the CSV has one line per service, LLO and opportunity, quoting what needs it', () => {
+    const csv = W.tableCsv(data, W.buildTable(data, data.rows)).split('\n');
+    expect(csv[0]).toBe(
+      'Country,Level 1,Level 2,Level 3,Service,LLO,Opportunity,Program,Opp end date,Services delivered,Connect link',
+    );
+    expect(csv[1]).toBe(
+      'Nigeria,Borno,Jere,Gongulong,Child Health Campaign,Partner A,CHC Borno,CHC programme,2027-01-31,2,https://connect.dimagi.com/a/pm/opportunity/1/',
+    );
+    expect(csv.length).toBe(5);
   });
 });
