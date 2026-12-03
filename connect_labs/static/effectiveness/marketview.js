@@ -118,6 +118,30 @@
       'The places the scenario sizes (Places), and how many clear the bar.',
   };
 
+  // "4 settings differ from the model: see the summary above", which scrolls to the summary; nothing when none do.
+  function differsLink(r) {
+    var d = r.description || {};
+    var n =
+      ((d.summary || {}).changed || 0) + ((d.plan || {}).changes || []).length;
+    if (!n) return null;
+    var a = h('a', {
+      href: '#scn-summary',
+      class: 'cap differs',
+      'data-testid': 'settings-differ',
+      text:
+        n +
+        (n === 1 ? ' setting differs' : ' settings differ') +
+        ' from the model: see the summary above',
+    });
+    a.addEventListener('click', function (e) {
+      var to = document.getElementById('scn-summary');
+      if (!to) return;
+      e.preventDefault();
+      to.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    return a;
+  }
+
   function create(els, data, opts) {
     opts = opts || {};
     var showAll = false,
@@ -225,13 +249,9 @@
                 (o.planned ? ', ' + o.clearing_places + ' clear the bar' : ''),
             }),
           ]),
-          // which judgement calls these figures rest on: read by a person and by the page agent (`figures`)
-          window.EffStances
-            ? h('div', {
-                class: 'cap stances-used',
-                text: window.EffStances.used(r),
-              })
-            : null,
+          // The settings these figures rest on are the summary's, above the map: here only how many differ, as a link
+          // to it (the page agent reads the summary itself, `scenario_summary`).
+          differsLink(r),
         ]
           .concat(window.EffDelivery ? window.EffDelivery.tiles(r) : [])
           .filter(Boolean),
@@ -1092,6 +1112,7 @@
 
     return {
       draw: draw,
+      tiles: tiles,
       // The place a page is looking at: its table rows are marked.
       select: function (key) {
         selected = key;
@@ -1111,5 +1132,6 @@
     placeLabel: placeLabel,
     riskTitle: riskTitle,
     coverageCaption: coverageCaption,
+    differsLink: differsLink,
   };
 })();

@@ -367,7 +367,10 @@
         x.label + ': ',
         h('b', { text: x.value }),
         x.model_value
-          ? h('span', { class: 'was', text: ' (model ' + x.model_value + ')' })
+          ? h('span', {
+              class: 'was',
+              text: ' (model: ' + x.model_value + ')',
+            })
           : null,
       ],
     );

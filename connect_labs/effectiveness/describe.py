@@ -13,7 +13,7 @@ scenarios list and the agent tools all say the same thing in the same words.
 * ``places``: the countries (or "everywhere with data", or an indicator over a threshold), the grain, and how they were
   chosen (with a sized ``payload``, how many places and countries came back);
 * ``areas``: for each area in order, its ``headline`` (the values that matter in that area even when unchanged, e.g.
-  Cost "$10.00 per mother and baby pair, all visits (model)") and its ``items``: every setting of the scenario that
+  Cost "$10.00 per mother and baby pair, all visits") and its ``items``: every setting of the scenario that
   belongs there, each with a plain ``label``, this scenario's ``value``, the ``model_value`` (what an unchanged
   scenario has: the model's own figure, or Labs' default where Labs adds the setting), whether it is ``changed``, its
   ``kind`` and the ``control``: the link key of the control that sets it, so a page can jump to it;
@@ -184,6 +184,22 @@ def _with(label: str, model: str, models) -> str:
     return f"{label} ({programme(model)})" if len(models) > 1 else label
 
 
+#: What a value says when it names the model, which "(model: …)" already says: "Model default (2.0)" is "2.0",
+#: "100% of the model's" is "100%", "As each model has it (CHC 0.93, …)" is "CHC 0.93, …".
+_MODEL_WORDS = re.compile(r"^(?:the model's|model default|model|as each model has it)\b\s*", re.IGNORECASE)
+_OF_THE_MODEL = re.compile(r"\s+of the model's$", re.IGNORECASE)
+
+
+def model_text(value):
+    """A model value as it reads after "model: ", without saying "model" twice ("Model default (2.0)" → "2.0")."""
+    if not isinstance(value, str):
+        return value
+    out = _OF_THE_MODEL.sub("", _MODEL_WORDS.sub("", value.strip())).strip()
+    if out.startswith("(") and out.endswith(")") and out.count("(") == 1:
+        out = out[1:-1].strip()
+    return out or "its own"
+
+
 def _item(area, kind, key, label, value, model_value, control, changed=None, model=None) -> dict:
     return {
         "key": key,
@@ -191,7 +207,7 @@ def _item(area, kind, key, label, value, model_value, control, changed=None, mod
         "kind": kind,
         "label": label,
         "value": value,
-        "model_value": model_value,
+        "model_value": model_text(model_value),
         "changed": (value != model_value) if changed is None else bool(changed),
         "control": control,
         **({"model": model} if model else {}),
@@ -364,8 +380,10 @@ def _override_items(sc: Scenario, area: str) -> list[dict]:
 def _baseline(sc: Scenario) -> tuple[list[dict], list[dict]]:
     b = stances.baseline(sc.stances)
     items, head = [], []
-    own = sources.label({})
-    moved = not sources.is_default(b)
+    # Shown beside a changed baseline: the models' own (the UN estimate), not the page's default method. The page's
+    # default (per place, the most recent) and the models' own are both unchanged.
+    own = sources.model_label()
+    moved = not (sources.is_default(b) or sources.moves_nothing(b))
     items.append(
         _item(
             "baseline",
@@ -378,9 +396,7 @@ def _baseline(sc: Scenario) -> tuple[list[dict], list[dict]]:
             changed=moved,
         )
     )
-    head.append(
-        {"label": "Mortality", "value": sources.label(b) + ("" if moved else " (the default)"), "changed": moved}
-    )
+    head.append({"label": "Mortality", "value": sources.label(b), "changed": moved})
     year = sources.year_of(b)
     if year:
         items.append(
@@ -425,7 +441,10 @@ def _input_headline(sc: Scenario, area: str) -> list[dict]:
         if area == "cost":
             text += f" per {unit(m)}"
         label = _with("Cost" if area == "cost" else i["label"], m, sc.models)
-        head.append({"label": label, "value": f"{text} ({who})", "changed": who != "model"})
+        # an unchanged value is plain; a changed one says who changed it
+        head.append(
+            {"label": label, "value": text if who == "model" else f"{text} ({who})", "changed": who != "model"}
+        )
     return head
 
 
@@ -598,7 +617,7 @@ def changes(desc: dict) -> list[dict]:
 
 
 def change_text(i: dict, with_model: bool = True) -> str:
-    """One change in words: "Effect: 80% of the model's (model: 100% of the model's)"."""
+    """One change in words: "Effect: 80% of the model's (model: 100%)"."""
     return f"{i['label']}: {i['value']}" + (f" (model: {i['model_value']})" if with_model and i["model_value"] else "")
 
 

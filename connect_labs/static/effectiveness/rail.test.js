@@ -169,13 +169,25 @@ const DESCRIPTION = {
         {
           label: 'Effect',
           value: '80% of the model’s',
-          model_value: '100% of the model’s',
+          model_value: '100%',
           changed: true,
           control: 'mbw_effect',
         },
       ],
     },
-    { key: 'cost', title: 'Cost', changed: 0, reads: [] },
+    {
+      key: 'cost',
+      title: 'Cost',
+      changed: 0,
+      reads: [
+        {
+          label: 'Cost',
+          value: '$10.00 per mother and baby pair, all visits',
+          model_value: null,
+          changed: false,
+        },
+      ],
+    },
     { key: 'other', title: 'Other assumptions', changed: 0, reads: [] },
   ],
   plan: { title: 'Plan', changes: [] },
@@ -296,9 +308,7 @@ describe('the summary leads to the controls', () => {
     const read = [...sum.querySelectorAll('.read.chg')].find((b) =>
       b.textContent.startsWith('Effect:'),
     );
-    expect(read.textContent).toBe(
-      'Effect: 80% of the model’s (model 100% of the model’s)',
-    );
+    expect(read.textContent).toBe('Effect: 80% of the model’s (model: 100%)');
     read.click();
     expect(eff.open).toBe(true);
     expect(document.activeElement.getAttribute('data-control')).toBe(
@@ -312,6 +322,25 @@ describe('the summary leads to the controls', () => {
     expect(document.activeElement.getAttribute('data-control')).toBe(
       'mbw_extra',
     );
+  });
+
+  it('says an unchanged value plainly and a change beside the model’s, highlighted', () => {
+    const { D, scn } = setup();
+    const sum = document.getElementById('sum');
+    window.EffProvenance.drawSummary(sum, answer(), D, {
+      places: scn.places(),
+    });
+    const cost = sum.querySelector('.line[data-area="cost"]');
+    expect(cost.textContent).toBe(
+      'Cost: $10.00 per mother and baby pair, all visits',
+    );
+    expect(cost.querySelector('.chg')).toBeNull();
+    const eff = sum.querySelector('.line[data-area="effectiveness"]');
+    expect(eff.querySelectorAll('.read.chg b').length).toBe(2);
+    expect(eff.textContent).toContain(
+      'MBW effect size: which trials: Home-based trials, 12.6% (model: All 6 trials, 16%)',
+    );
+    expect(sum.textContent).not.toMatch(/\(model\)|\(model [^:]/);
   });
 
   it('names the places with the area picker’s chips', () => {
