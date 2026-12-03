@@ -73,3 +73,18 @@ def test_dry_run_writes_nothing_and_existing_links_are_kept():
     fresh.refresh_from_db()
     assert ward.parent_boundary_id == "kept"
     assert fresh.parent_boundary_id != ""
+
+
+def test_a_null_geoboundaries_name_is_stored_as_unnamed_not_null():
+    # DZA ADM3 (31) and BDI ADM3 (1) publish shapeName: null; one used to abort the whole level.
+    from connect_labs.labs.admin_boundaries.services import UNNAMED_AREA, GeoBoundariesLoader
+
+    feature = {
+        "type": "Feature",
+        "properties": {"shapeName": None, "shapeNameLocal": None, "shapeID": "DZA-x1"},
+        "geometry": {"type": "Polygon", "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]]},
+    }
+    row = GeoBoundariesLoader()._feature_to_boundary(feature, "DZA", 3, "https://example.test/dza.geojson")
+    assert row.name == UNNAMED_AREA
+    assert row.name_local == ""
+    assert row.boundary_id == "DZA-x1"
