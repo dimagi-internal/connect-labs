@@ -59,7 +59,15 @@ class FakeMessaging:
         self.keys[channel_id] = crypto.new_key()
         return channel_id
 
-    def add_message(self, channel_id: str, text: str, *, attachments: list[tuple[str, str, bytes]] = (), notify=True):
+    def add_message(
+        self,
+        channel_id: str,
+        text: str,
+        *,
+        attachments: list[tuple[str, str, bytes]] = (),
+        notify=True,
+        message_format: str = "attachment",
+    ):
         """A message from the server to the worker, encrypted with the channel's key."""
         key = self.keys[channel_id]
         message_id = str(uuid.uuid4())
@@ -84,7 +92,7 @@ class FakeMessaging:
                 {
                     "version": 2,
                     "rich_text": crypto.encrypt_text(key, text) if text else "",
-                    "format": "attachment",
+                    "format": message_format,
                     "attachments": listed,
                 }
             )

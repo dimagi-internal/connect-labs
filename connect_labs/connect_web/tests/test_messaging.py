@@ -321,6 +321,78 @@ def test_an_attachment_is_fetched_decrypted_and_capped(session, fake, monkeypatc
         messaging.attachment(session, channel_id, message_id, msg["attachments"][0]["id"])
 
 
+# -- cards (connect-id format: card-html) --------------------------------------------------------
+
+CARD = b"<!doctype html><html><body style='margin:0'><h1>Paid: 6 USD</h1><script>alert(1)</script></body></html>"
+
+
+def _card_message(fake, caption="Here is where your payments stand."):
+    channel_id = fake.add_channel()
+    message_id = fake.add_message(
+        channel_id, caption, attachments=[("index.html", "text/html", CARD)], message_format="card-html"
+    )
+    return channel_id, message_id
+
+
+def test_a_card_message_names_its_page_and_its_caption_is_the_text(session, fake):
+    channel_id, _ = _card_message(fake)
+    messaging.sync(session)
+    msg = messaging.conversation(session, channel_id)["messages"][0]
+    assert msg["format"] == "card-html" and msg["text"] == "Here is where your payments stand."
+    assert msg["card"] == {"attachment_id": msg["attachments"][0]["id"]}
+    last = messaging.list_channels(session)[0]["last_message"]
+    assert last["kind"] == "card" and last["preview"] == "Here is where your payments stand."
+
+
+def test_a_card_without_a_caption_previews_as_a_card(session, fake):
+    channel_id, _ = _card_message(fake, caption="")
+    messaging.sync(session)
+    assert messaging.conversation(session, channel_id)["messages"][0]["text"] == ""
+    assert messaging.list_channels(session)[0]["last_message"]["preview"] == "Card"
+
+
+def test_only_a_card_messages_index_html_is_its_page(session, fake):
+    channel_id = fake.add_channel()
+    fake.add_message(channel_id, "A file", attachments=[("index.html", "text/html", CARD)])  # format: attachment
+    fake.add_message(
+        channel_id, "No page", attachments=[("other.html", "text/html", CARD)], message_format="card-html"
+    )
+    fake.add_message(channel_id, "Plain")
+    messaging.sync(session)
+    messages = messaging.conversation(session, channel_id)["messages"]
+    assert [m["card"] for m in messages] == [None, None, None]
+    assert messages[-1]["format"] == "" and messaging.list_channels(session)[0]["last_message"]["kind"] == "text"
+
+
+def test_a_cards_page_is_served_sandboxed_with_only_the_height_script(browser, session, fake):
+    from connect_labs.connect_web import inbox
+
+    channel_id, message_id = _card_message(fake)
+    messaging.sync(session)
+    card_id = messaging.conversation(session, channel_id)["messages"][0]["card"]["attachment_id"]
+    response = browser.get(reverse("connect_web:api_attachment", args=[channel_id, message_id, card_id]))
+    assert response.status_code == 200 and response["Content-Type"] == "text/html; charset=utf-8"
+    assert response.content.startswith(CARD) and inbox.CARD_HEIGHT_SCRIPT.encode() in response.content
+    policy = response["Content-Security-Policy"]
+    assert policy.startswith("sandbox allow-scripts;") and "allow-same-origin" not in policy
+    assert "default-src 'none'" in policy and "frame-ancestors 'self'" in policy
+    # The card's own <script> never runs: only the height script, by its hash.
+    digest = base64.b64encode(__import__("hashlib").sha256(inbox.CARD_HEIGHT_SCRIPT.encode()).digest()).decode()
+    assert f"script-src 'sha256-{digest}';" in policy and "unsafe-inline' " not in policy.split("style-src")[0]
+    assert response["X-Frame-Options"] == "SAMEORIGIN" and response["X-Content-Type-Options"] == "nosniff"
+    assert "Content-Security-Policy-Report-Only" not in response
+
+
+def test_an_html_file_that_is_not_a_card_still_downloads(browser, session, fake):
+    channel_id = fake.add_channel()
+    message_id = fake.add_message(channel_id, "A file", attachments=[("index.html", "text/html", CARD)])
+    messaging.sync(session)
+    att = messaging.conversation(session, channel_id)["messages"][0]["attachments"][0]
+    response = browser.get(reverse("connect_web:api_attachment", args=[channel_id, message_id, att["id"]]))
+    assert response["Content-Type"] == "application/octet-stream"
+    assert response["Content-Disposition"].startswith("attachment")
+
+
 # -- labs' own key endpoint, as a message server Connect Web is a client of --------------------
 
 

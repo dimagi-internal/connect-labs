@@ -81,6 +81,10 @@ CONVERSATION_LIMIT = 200
 #: How much of the last message a channel row shows.
 PREVIEW_CHARS = 120
 MESSAGING = "MESSAGING"
+#: A card (connect-id ``format: card-html``): a small web page the app shows inline in the
+#: conversation. Its entry is the attachment named ``index.html``; the text is its caption.
+CARD_HTML = "card-html"
+CARD_ENTRY = "index.html"
 
 #: Connect's notification actions (Android ``ConnectConstants.CCC_DEST_*``) → the opportunity tab.
 ACTION_TABS = {
@@ -420,9 +424,22 @@ def _text_of(key: str | None, sealed: dict) -> str | None:
         return None
 
 
+def _card_entry(message: ChannelMessage, sealed: dict | None = None) -> dict | None:
+    """A card message's page (its ``index.html`` attachment), or None if the message isn't a card."""
+    sealed = message.get_sealed() if sealed is None else sealed
+    if sealed.get("format") != CARD_HTML:
+        return None
+    return next(
+        (a for a in message.attachments or [] if str(a.get("name") or "").lower() == CARD_ENTRY and a.get("id")),
+        None,
+    )
+
+
 def _message_out(channel: MessageChannel, message: ChannelMessage) -> dict[str, Any]:
-    text = _text_of(channel.key, message.get_sealed())
+    sealed = message.get_sealed()
+    text = _text_of(channel.key, sealed)
     expired = bool(message.expires_at and message.expires_at <= timezone.now())
+    entry = _card_entry(message, sealed)
     return {
         "message_id": message.message_id,
         "direction": message.direction,
@@ -432,6 +449,9 @@ def _message_out(channel: MessageChannel, message: ChannelMessage) -> dict[str, 
         "status": message.status,
         "error": message.error,
         "expired": expired,
+        "format": str(sealed.get("format") or ""),
+        # The card's page, shown inline by the Inbox from the attachment endpoint (sandboxed).
+        "card": {"attachment_id": entry["id"]} if entry else None,
         "attachments": [dict(a) for a in message.attachments or []],
     }
 
@@ -439,14 +459,23 @@ def _message_out(channel: MessageChannel, message: ChannelMessage) -> dict[str, 
 def _channel_out(channel: MessageChannel, unread: int, last: ChannelMessage | None) -> dict[str, Any]:
     last_out = None
     if last is not None:
-        text = _text_of(channel.key, last.get_sealed())
+        sealed = last.get_sealed()
+        text = _text_of(channel.key, sealed)
+        card = _card_entry(last, sealed) is not None
         if text is None:
             preview = "Encrypted message"
+        elif not text and card:
+            preview = "Card"
         elif not text and last.attachments:
             preview = "Attachment"
         else:
             preview = " ".join(text.split())[:PREVIEW_CHARS]
-        last_out = {"preview": preview, "timestamp": last.timestamp.isoformat(), "direction": last.direction}
+        last_out = {
+            "preview": preview,
+            "timestamp": last.timestamp.isoformat(),
+            "direction": last.direction,
+            "kind": "card" if card else "attachment" if last.attachments else "text",
+        }
     return {
         "channel_id": channel.channel_id,
         "name": channel.name or "Messages",
@@ -664,7 +693,10 @@ def send(session: WorkerSession, channel_id: str, text: str, *, message_id: str 
 
 
 def attachment(session: WorkerSession, channel_id: str, message_id: str, attachment_id: str) -> tuple[bytes, dict]:
-    """One attachment, decrypted: ``(bytes, {name, type})``. Size-capped; only the worker's own."""
+    """One attachment, decrypted: ``(bytes, {name, type, card})``. Size-capped; only the worker's own.
+
+    ``card`` is True for a card message's page (`_card_entry`), which the Inbox shows inline.
+    """
     channel = get_channel(session, channel_id)
     message = ChannelMessage.objects.filter(channel=channel, message_id=message_id).first()
     meta = next((a for a in (message.attachments if message else []) if a.get("id") == attachment_id), None)
@@ -685,7 +717,12 @@ def attachment(session: WorkerSession, channel_id: str, message_id: str, attachm
         content = crypto.decrypt_attachment(key, blob)
     except crypto.DecryptionError:
         raise ConnectWebError("This attachment couldn't be decrypted.", error_code="ATTACHMENT_UNREADABLE") from None
-    return content, {"name": meta.get("name") or "attachment", "type": meta.get("type") or ""}
+    entry = _card_entry(message)
+    return content, {
+        "name": meta.get("name") or "attachment",
+        "type": meta.get("type") or "",
+        "card": bool(entry and entry.get("id") == attachment_id),
+    }
 
 
 @sensitive_variables("token")

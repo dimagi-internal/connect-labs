@@ -1,7 +1,7 @@
 from django.db import transaction
 from django.urls import path
 
-from . import api, inbox, views
+from . import api, inbox, present, views
 
 app_name = "connect_web"
 
@@ -13,27 +13,32 @@ def _view(view_class):
     return transaction.non_atomic_requests(view_class.as_view())
 
 
+def _page(view_class):
+    # A page a person opens (not the JSON API): present mode can show it inside a phone (present.py).
+    return present.presentable(_view(view_class))
+
+
 urlpatterns = [
-    path("", _view(views.HomeView), name="home"),
-    path("workers/", _view(views.WorkerPickerView), name="workers"),
-    path("workers/release/", _view(views.ReleaseView), name="release"),
-    path("opportunities/", _view(views.OpportunityListView), name="opportunities"),
-    path("opportunities/<str:opportunity_id>/", _view(views.OpportunityDetailView), name="opportunity"),
+    path("", _page(views.HomeView), name="home"),
+    path("workers/", _page(views.WorkerPickerView), name="workers"),
+    path("workers/release/", _page(views.ReleaseView), name="release"),
+    path("opportunities/", _page(views.OpportunityListView), name="opportunities"),
+    path("opportunities/<str:opportunity_id>/", _page(views.OpportunityDetailView), name="opportunity"),
     path(
         "opportunities/<str:opportunity_id>/start-learning/",
-        _view(views.StartLearningView),
+        _page(views.StartLearningView),
         name="start_learning",
     ),
-    path("opportunities/<str:opportunity_id>/claim/", _view(views.ClaimView), name="claim"),
-    path("opportunities/<str:opportunity_id>/payments/", _view(views.ConfirmPaymentView), name="confirm_payment"),
+    path("opportunities/<str:opportunity_id>/claim/", _page(views.ClaimView), name="claim"),
+    path("opportunities/<str:opportunity_id>/payments/", _page(views.ConfirmPaymentView), name="confirm_payment"),
     path(
         "opportunities/<str:opportunity_id>/form/<str:app_kind>/",
-        _view(views.FormEntryView),
+        _page(views.FormEntryView),
         name="form_entry",
     ),
     # The Inbox: PersonalID messages and notifications (messaging.py, inbox.py).
-    path("inbox/", _view(views.InboxPageView), name="inbox"),
-    path("inbox/<str:channel_id>/", _view(views.ChannelPageView), name="inbox_channel"),
+    path("inbox/", _page(views.InboxPageView), name="inbox"),
+    path("inbox/<str:channel_id>/", _page(views.ChannelPageView), name="inbox_channel"),
     path("api/messages/", _view(inbox.PollView), name="api_messages"),
     path("api/messages/notifications/", _view(inbox.NotificationsView), name="api_notifications"),
     path("api/messages/<str:channel_id>/", _view(inbox.ConversationView), name="api_conversation"),
