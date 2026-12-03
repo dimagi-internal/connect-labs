@@ -49,6 +49,16 @@ def test_the_phones_screen_is_the_ordinary_page_framable_by_labs_only(browser, f
     )
 
 
+def test_present_mode_moves_the_worker_switch_off_the_phone(browser):
+    inbox = reverse("connect_web:inbox")
+    assert 'data-testid="cw-switch-worker"' in browser.get(inbox).content.decode()
+    shell = browser.get(inbox + "?present=1").content.decode()
+    assert 'data-testid="cw-present-switch-worker"' in shell and reverse("connect_web:workers") in shell
+    framed = browser.get(inbox, HTTP_SEC_FETCH_DEST="iframe").content.decode()
+    assert 'data-testid="cw-switch-worker"' not in framed
+    assert 'data-testid="cw-inbox-link"' in framed
+
+
 def test_a_framed_page_is_not_framable_when_present_mode_is_off(browser):
     response = browser.get(reverse("connect_web:inbox"), HTTP_SEC_FETCH_DEST="iframe")
     assert response["X-Frame-Options"] == "DENY"

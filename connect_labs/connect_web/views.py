@@ -143,11 +143,13 @@ class OpportunityListView(_SessionMixin, TemplateView):
         ctx = super().get_context_data(**kwargs)
         ctx.update(self.shell_context())
         try:
-            ctx["opportunities"] = service.list_opportunities(self.worker_session)
+            items = service.list_opportunities(self.worker_session)
         except ConnectWebError as exc:
             _log_failure("opportunity list", exc)
-            ctx["opportunities"] = []
+            items = []
             ctx["error"] = user_message(exc)
+        ctx["opportunities"] = [item for item in items if not item["finished"]]
+        ctx["finished"] = [item for item in items if item["finished"]]
         return ctx
 
 

@@ -9,6 +9,8 @@
     <title>{% block title %}Connect Web{% endblock %} · Connect Labs</title>
     <link rel="stylesheet" href="{% static 'bundles/css/tailwind.css' %}">
     {# The labs theme's font-sans is Work Sans, loaded the way base.html loads it #}
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Work+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
       .cw-safe-top { padding-top: env(safe-area-inset-top); }
@@ -34,16 +36,19 @@
         </div>
         {% if worker_session %}
           {# The Inbox, with the unread badge the inbox bundle keeps current (static/connect_web/inbox/badge.ts) #}
-          <a href="{% url 'connect_web:inbox' %}" data-testid="cw-inbox-link" aria-label="Inbox"
-             class="relative inline-flex h-11 min-w-11 items-center justify-center gap-2 rounded-lg bg-white/10 px-3 text-sm font-medium hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white">
-            <i class="fa-solid fa-inbox" aria-hidden="true"></i><span class="hidden sm:inline">Inbox</span>
+          <a href="{% url 'connect_web:inbox' %}" data-testid="cw-inbox-link"
+             class="relative inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-white/10 px-3 text-sm font-medium hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white">
+            <i class="fa-solid fa-inbox" aria-hidden="true"></i><span>Inbox</span>
             <span data-cw-inbox-badge hidden
                   class="absolute -right-1 -top-1 min-w-5 rounded-full bg-red-600 px-1.5 text-center text-[11px] font-bold leading-5 text-white"></span>
           </a>
-          <a href="{% url 'connect_web:workers' %}"
-             class="inline-flex min-h-11 items-center gap-2 rounded-lg bg-white/10 px-3 text-sm font-medium hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white">
-            <i class="fa-solid fa-user-group" aria-hidden="true"></i><span>Switch</span>
-          </a>
+          {% if not request.connect_web_present %}
+            {# In present mode the shell offers the switch outside the phone (present.html) #}
+            <a href="{% url 'connect_web:workers' %}" data-testid="cw-switch-worker"
+               class="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg bg-white/10 px-3 text-sm font-medium hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white">
+              <i class="fa-solid fa-user-group" aria-hidden="true"></i><span>Switch</span>
+            </a>
+          {% endif %}
         {% endif %}
       </div>
     </header>
@@ -62,6 +67,19 @@
       {% endif %}
       {% block content %}{% endblock %}
     </main>
+    <script>
+      // Visit and payment times (connect_web_tags.when) in the reader's own time zone and locale.
+      (function () {
+        var thisYear = new Date().getFullYear();
+        document.querySelectorAll('time[datetime][data-cw-local]').forEach(function (el) {
+          var d = new Date(el.getAttribute('datetime'));
+          if (isNaN(d.getTime())) return;
+          var opts = { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' };
+          if (d.getFullYear() !== thisYear) opts.year = 'numeric';
+          el.textContent = d.toLocaleString(undefined, opts);
+        });
+      })();
+    </script>
     {% block shell_script %}
       {% if worker_session %}<script src="{% static 'bundles/js/connect-web-badge-bundle.js' %}" defer></script>{% endif %}
     {% endblock %}

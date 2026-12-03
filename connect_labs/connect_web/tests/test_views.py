@@ -152,6 +152,42 @@ def test_opportunity_list_renders(acting, mocked):
     assert 'name="viewport"' in body
 
 
+def test_finished_opportunities_sit_in_a_collapsed_section_below_the_live_ones(acting, monkeypatch):
+    live = fakes.opportunity(name="Live one")
+    done = [fakes.opportunity(opportunity_id=f"done-{i}", name=f"Done {i}", is_active=False) for i in range(2)]
+    monkeypatch.setattr(
+        service, "list_opportunities", lambda s: [{"opp": o, **service.summary_of(o)} for o in [*done, live]]
+    )
+    body = acting.get(reverse("connect_web:opportunities")).content.decode()
+    section = body.index('data-testid="cw-finished-opportunities"')
+    assert body.index("Live one") < section < body.index("Done 0") < body.index("Done 1")
+    assert "Finished (2)" in body and "<details" in body and "<details open" not in body
+    assert reverse("connect_web:opportunity", args=["done-0"]) in body
+
+
+def test_only_finished_opportunities_still_list_them(acting, monkeypatch):
+    done = fakes.opportunity(is_active=False)
+    monkeypatch.setattr(service, "list_opportunities", lambda s: [{"opp": done, **service.summary_of(done)}])
+    body = acting.get(reverse("connect_web:opportunities")).content.decode()
+    assert "Finished (1)" in body and "has no opportunities yet" not in body
+
+
+def test_amounts_read_with_the_currency_first_and_grouped_digits(acting, mocked, monkeypatch):
+    detail = _detail(claimed=True)
+    detail["opp"]["payment_units"] = [{"name": "Household visit", "amount": 10500}]
+    detail["delivery"] = {**detail["delivery"], "payment_accrued": 10500}
+    monkeypatch.setattr(service, "opportunity_detail", lambda s, oid: detail)
+    about = acting.get(reverse("connect_web:opportunity", args=[OPP]) + "?tab=about").content.decode()
+    assert "USD 10,500" in about and "USD 3<" in about
+    deliver = acting.get(reverse("connect_web:opportunity", args=[OPP]) + "?tab=deliver").content.decode()
+    assert "USD 10,500" in deliver
+
+
+def test_the_inbox_is_labelled_at_every_width(acting, mocked):
+    body = acting.get(reverse("connect_web:opportunities")).content.decode()
+    assert "<span>Inbox</span>" in body and "hidden sm:inline" not in body
+
+
 def test_opportunity_list_shows_a_plain_error(acting, monkeypatch):
     def fail(session):
         raise ConnectAPIError(status=502)

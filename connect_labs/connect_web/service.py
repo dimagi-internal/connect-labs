@@ -413,7 +413,8 @@ def list_opportunities(session: WorkerSession) -> list[dict]:
 
 
 def summary_of(opp: dict) -> dict:
-    """Card status and progress from a list item alone: Learn, Claimed (nothing delivered yet) or Deliver."""
+    """Card status and progress from a list item alone: Learn, Claimed (nothing delivered yet) or Deliver;
+    ``finished`` once Connect no longer runs the opportunity (``is_active: false``)."""
     claim = opp.get("claim")
     if claim:
         done = int(opp.get("deliver_progress") or 0)
@@ -435,6 +436,7 @@ def summary_of(opp: dict) -> dict:
         "progress_pct": pct,
         "progress_unit": unit,
         "suspended": bool(opp.get("is_user_suspended")),
+        "finished": opp.get("is_active") is False,
     }
 
 

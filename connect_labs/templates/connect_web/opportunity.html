@@ -52,7 +52,7 @@
         <dl class="grid grid-cols-2 gap-2 text-sm">
           <div class="rounded-xl bg-white p-3 shadow-sm"><dt class="text-xs text-slate-500">Starts</dt><dd class="font-medium">{{ opp.start_date|default:"—" }}</dd></div>
           <div class="rounded-xl bg-white p-3 shadow-sm"><dt class="text-xs text-slate-500">Ends</dt><dd class="font-medium">{{ opp.end_date|default:"—" }}</dd></div>
-          <div class="rounded-xl bg-white p-3 shadow-sm"><dt class="text-xs text-slate-500">Per visit</dt><dd class="font-medium">{{ opp.budget_per_visit|default:"—" }} {{ opp.currency|default:"" }}</dd></div>
+          <div class="rounded-xl bg-white p-3 shadow-sm"><dt class="text-xs text-slate-500">Per visit</dt><dd class="font-medium">{{ opp.budget_per_visit|default:""|money:opp.currency|default:"—" }}</dd></div>
           <div class="rounded-xl bg-white p-3 shadow-sm"><dt class="text-xs text-slate-500">Max visits</dt><dd class="font-medium">{{ opp.max_visits_per_user|default:"—" }}{% if opp.daily_max_visits_per_user and opp.daily_max_visits_per_user > 0 %} ({{ opp.daily_max_visits_per_user }}/day){% endif %}</dd></div>
         </dl>
         {% if opp.payment_units %}
@@ -60,7 +60,7 @@
             <h2 class="mb-2 text-sm font-semibold">Payment units</h2>
             <ul class="divide-y divide-slate-100 text-sm">
               {% for unit in opp.payment_units %}
-                <li class="flex justify-between gap-2 py-2"><span class="min-w-0">{{ unit.name|default:"Unit" }}</span><span class="shrink-0 font-medium">{{ unit.amount|default:"" }} {{ opp.currency|default:"" }}</span></li>
+                <li class="flex justify-between gap-2 py-2"><span class="min-w-0">{{ unit.name|default:"Unit" }}</span><span class="shrink-0 font-medium">{{ unit.amount|money:opp.currency }}</span></li>
               {% endfor %}
             </ul>
           </div>
@@ -157,7 +157,7 @@
         {% else %}
           <dl class="grid grid-cols-3 gap-2 text-sm">
             <div class="rounded-xl bg-white p-3 shadow-sm"><dt class="text-xs text-slate-500">Visits</dt><dd class="font-semibold">{{ detail.deliveries|length }}{% if detail.delivery.max_payments and detail.delivery.max_payments > 0 %} / {{ detail.delivery.max_payments }}{% endif %}</dd></div>
-            <div class="rounded-xl bg-white p-3 shadow-sm"><dt class="text-xs text-slate-500">Earned</dt><dd class="font-semibold">{{ detail.delivery.payment_accrued|default:0 }} {{ opp.currency|default:"" }}</dd></div>
+            <div class="rounded-xl bg-white p-3 shadow-sm"><dt class="text-xs text-slate-500">Earned</dt><dd class="font-semibold">{{ detail.delivery.payment_accrued|default:0|money:opp.currency }}</dd></div>
             <div class="rounded-xl bg-white p-3 shadow-sm"><dt class="text-xs text-slate-500">Ends</dt><dd class="font-semibold">{{ detail.delivery.end_date|default:"—" }}</dd></div>
           </dl>
           <a href="{% url 'connect_web:form_entry' opp.opportunity_id 'deliver' %}" class="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-indigo-700 px-4 font-semibold text-white">
@@ -202,7 +202,7 @@
             <div class="rounded-xl bg-white p-3 text-sm shadow-sm">
               <div class="flex items-center justify-between gap-2">
                 <div>
-                  <p class="font-semibold">{{ p.amount }} {{ opp.currency|default:"" }}</p>
+                  <p class="font-semibold">{{ p.amount|money:opp.currency }}</p>
                   <p class="text-xs text-slate-500">Paid {{ p.date_paid|when|default:"—" }}</p>
                 </div>
                 <span class="rounded-full px-2 py-0.5 text-xs font-semibold
