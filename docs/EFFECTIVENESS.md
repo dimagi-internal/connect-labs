@@ -71,6 +71,18 @@ newborn mortality and reference, `stances.effect_factor` and `model_overrides` a
 the default baseline method (below). The page has the shared Stances panel; every answer carries `stances` (what was used), and an
 opportunity's page lists its multiple on each published source Labs holds for its country (`by_source`).
 
+**The same controls as the scenario pages** (owner, 2026-12-03). Implementations mounts the scenario pages' own
+controls: `scenario.js` holds the state and the link, the settings rail (`rail.js`, with `dials.js` and `stances.js`)
+draws every control, and saved scenarios open here as there (`?scenario=<id>`). The server's rail leaves out what a
+delivery does not use (`implementation.RAIL_LEAVES_OUT`: places, the plan, `trust`, `place_risk`, `cost_basis`, KC's
+risk switch), so programmes, the dials, every model input (`i.<model>.<input>`, applied to the ranking through
+`stances.model_overrides`), the stances, the baseline method, the bar and the range are set and spelled exactly as on
+Market size. Here the dials start at the models' own (a delivery's people are counted, so Kangaroo Care's 50% reach
+start does not apply) and "reach" reads "people counted". The page's own view keys (`basis`, `rank` and the filters)
+ride in the link beside the scenario (`scn.ui`, sent with `follow(..., {sendUi: true})`). Every row of the ranked chart,
+the scatter, the map and the table opens its opportunity's page under the same link; the ranked chart's rows are one
+height, the bar's thickness the spend.
+
 **GBD's own state figures** (2026-12-03). `data/sources/ihme_gbd2023/subnational/` holds GBD 2023's estimates for the
 states and provinces it models in the CEA countries (Nigeria, Kenya, Ethiopia, South Africa, India, Pakistan; 144 units,
 every extract the country files have). When a scenario's baseline method takes GBD (`sources=gbd`, or a blend or the

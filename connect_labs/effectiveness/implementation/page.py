@@ -5,6 +5,7 @@ from __future__ import annotations
 from urllib.parse import urlencode
 
 from connect_labs.effectiveness.implementation.build import cached_ranking
+from connect_labs.effectiveness.implementation.catalog import models
 from connect_labs.effectiveness.implementation.totals import programmes, rollup
 from connect_labs.effectiveness.implementation.whatif import (
     apply_what_if,
@@ -14,17 +15,48 @@ from connect_labs.effectiveness.implementation.whatif import (
     what_if_from,
 )
 
+#: What the Implementations page's settings rail leaves out (``describe.rail``): deliveries happened where they
+#: happened, so there are no places to choose and no plan; a delivery's people are counted, so how far to trust a
+#: place's estimate (``trust``) and the model-or-observed price for people not yet reached (``cost_basis``) do not
+#: apply; Kangaroo Care's risk is always scaled to the place a delivery reached (``build._stances``).
+RAIL_LEAVES_OUT = ("places", "plan", "trust", "place_risk", "cost_basis", "st.kc_place_risk")
 
-def view(params, data: dict | None = None) -> dict:
-    """The page's view under ``params``: what-if applied, filtered, ranked, with its roll-up and programme split."""
+
+def scenario_of(params):
+    """The scenario a link describes, as Implementations reads it: every programme unless the link names some.
+    Raises ``explore.ExploreError`` for an input that is not one of its model's."""
+    from connect_labs.effectiveness.scenario import Scenario
+
+    params = dict(params.items())
+    params.setdefault("models", ",".join(models()["models"]))
+    return Scenario.from_params(params)
+
+
+def settings_from(params) -> dict:
+    """What the ranking is worked out under: the stances and baseline method (``stances.from_params``) and the
+    person's own model inputs (``i.<model>.<input>``, as a scenario link carries them; ``stances.model_overrides``
+    applies them). The dials (``<model>_<dial>``) re-price rows after (``apply_what_if``), so they are not here."""
     from connect_labs.effectiveness import stances
 
-    data = data if data is not None else cached_ranking(stances.from_params(params))
+    sc = scenario_of(params)
+    out = dict(stances.from_params(params))
+    for m, inputs in sorted(sc.overrides.items()):
+        for k, v in sorted(inputs.items()):
+            out[f"i.{m}.{k}"] = v
+    return out
+
+
+def view(params, data: dict | None = None) -> dict:
+    """The page's view under ``params``: what-if applied, filtered, ranked, with its roll-up and programme split,
+    and the scenario described in the CEA's areas (``describe``) for the settings rail's badges."""
+    from connect_labs.effectiveness import describe
+
+    settings = settings_from(params)
+    data = data if data is not None else cached_ranking(settings)
     what_if = what_if_from(params, data["bar_x"])
     flt = filters_from(params)
     rows = [r for r in apply_what_if(data["rows"], what_if) if passes(r, flt)]
     rows = rank_rows(rows, what_if["rank"])
-    settings = stances.from_params(params)
     notes = footnote(rows, settings, what_if["bar"])
     return {
         "rows": rows,
@@ -36,6 +68,7 @@ def view(params, data: dict | None = None) -> dict:
         "bar_x": what_if["bar"],
         # the stances and baseline method the figures rest on, for the page's Stances panel
         "stances": data.get("stances"),
+        "description": describe.describe(scenario_of(params)),
     }
 
 

@@ -45,7 +45,17 @@ PAGES = {
         "agent.js",
     ],
     "group.html": ["ui.js", "api.js", "bycountry.js", "columns.js", "group.js", "agent.js"],
-    "implementation.html": ["ui.js", "stances.js", "bycountry.js", "implementation.js"],
+    "implementation.html": [
+        "ui.js",
+        "scenario.js",
+        "dials.js",
+        "api.js",
+        "scenarios.js",
+        "stances.js",
+        "rail.js",
+        "bycountry.js",
+        "implementation.js",
+    ],
 }
 
 

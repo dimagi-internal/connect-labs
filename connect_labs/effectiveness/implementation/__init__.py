@@ -66,7 +66,7 @@ from connect_labs.effectiveness.implementation.catalog import (
 )
 from connect_labs.effectiveness.implementation.delivery import value
 from connect_labs.effectiveness.implementation.detail import opportunity_detail
-from connect_labs.effectiveness.implementation.page import view
+from connect_labs.effectiveness.implementation.page import RAIL_LEAVES_OUT, scenario_of, settings_from, view
 from connect_labs.effectiveness.implementation.reach import REACH_DISTINCT, REACH_PROXY
 from connect_labs.effectiveness.implementation.totals import programmes, rollup
 from connect_labs.effectiveness.implementation.whatif import (
@@ -111,5 +111,8 @@ __all__ = [
     "rollup",
     "value",
     "view",
+    "RAIL_LEAVES_OUT",
+    "scenario_of",
+    "settings_from",
     "what_if_from",
 ]

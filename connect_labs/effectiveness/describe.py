@@ -114,21 +114,28 @@ RAIL_HINTS = {
 }
 
 
-def rail() -> list[dict]:
+def rail(leave_out: tuple[str, ...] = ()) -> list[dict]:
     """The settings rail (static/effectiveness/rail.js), generated from ``AREA_OF`` so a control cannot sit in one area
     on the page and be described in another: one section per area in ``RAIL_ORDER``, each with its title, hint and the
     settings ``AREA_OF`` places there (in ``AREA_OF``'s order); ``inputs`` where the section also lists each model's
-    own assumptions of that area (``groups.GROUPS``, the Models page's lists)."""
-    return [
-        {
+    own assumptions of that area (``groups.GROUPS``, the Models page's lists).
+
+    ``leave_out``: sections and settings a page does not honour (Implementations values deliveries that happened, so
+    it has no places to choose and no plan); a section left with nothing to set is dropped."""
+    out = []
+    for key in RAIL_ORDER:
+        if key in leave_out:
+            continue
+        sec = {
             "key": key,
             "title": RAIL_TITLES[key],
             "hint": RAIL_HINTS[key],
-            "settings": [k for k, area in AREA_OF.items() if area == key],
+            "settings": [k for k, area in AREA_OF.items() if area == key and k not in leave_out],
             "inputs": key in groups.KEY_GROUPS,
         }
-        for key in RAIL_ORDER
-    ]
+        if sec["settings"] or sec["inputs"]:
+            out.append(sec)
+    return out
 
 
 def area_of_override(model: str, key: str) -> str:
