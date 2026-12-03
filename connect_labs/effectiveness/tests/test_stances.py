@@ -152,7 +152,7 @@ class TestStances:
         sc = Scenario.from_params({"models": "mbw", "st.later": "1.5", "range": "10"})
         assert compare.settings(sc)["Effectiveness · MBW later children"] == "1.5 everywhere"
         assert compare.settings(sc)["Other assumptions · Stated range"] == "±10%"
-        assert "MBW later children: 1.5 everywhere (model: Model default (2.0))" in compare.sets(sc)
+        assert "MBW later children: 1.5 everywhere (model: 2.0)" in compare.sets(sc)
         assert sc.changes()["assumptions"] == 2
 
     def test_stances_ride_in_the_pages_extras_so_the_page_link_keeps_them(self):

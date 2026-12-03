@@ -55,11 +55,15 @@ class TestEachArea:
         d = describe.describe(sc(models="mbw"))
         assert d["summary"]["changed"] == 0 and d["summary"]["badges"] == []
         heads = {a["key"]: [h["value"] for h in a["headline"]] for a in d["areas"]}
-        assert heads["baseline"] == ["Most recent estimate per place (UN IGME, IHME GBD 2023) (the default)"]
-        assert heads["effectiveness"] == ["16.0% (model)"]
-        assert heads["cost"][0] == "$10.00 per mother and baby pair, all visits (model)"
+        assert heads["baseline"] == ["Most recent estimate per place (UN IGME, IHME GBD 2023)"]
+        assert heads["effectiveness"] == ["16.0%"]
+        assert heads["cost"][0] == "$10.00 per mother and baby pair, all visits"
         assert area(d, "cost")["reads"][0]["label"] == "Cost"
-        assert heads["counterfactual"] == ["1.000 (model)"]
+        assert heads["counterfactual"] == ["1.000"]
+        # an unchanged value is plain: nothing in the summary ends "(model)"
+        assert not [
+            r for a in d["areas"] for r in a["reads"] if "(model" in r["value"] or "(the default)" in r["value"]
+        ]
 
     def test_the_mbw_30_nov_stance_set_is_three_effectiveness_changes(self):
         d = describe.describe(
@@ -69,7 +73,7 @@ class TestEachArea:
         assert d["summary"]["badges"] == [{"area": "effectiveness", "title": "Effectiveness", "count": 3}]
         later = next(i for i in area(d, "effectiveness")["items"] if i["key"] == "st.later")
         assert later["kind"] == "stance" and later["control"] == "st.later"
-        assert later["value"] == "Per country (Richmond's rule)" and later["model_value"] == "Model default (2.0)"
+        assert later["value"] == "Per country (Richmond's rule)" and later["model_value"] == "2.0"
         # the effect the model now uses, said where effectiveness is read
         assert area(d, "effectiveness")["headline"][0]["value"] == "12.6% (stance)"
         # read once: a changed headline value is said by its change, not twice
@@ -89,7 +93,10 @@ class TestEachArea:
         d = describe.describe(sc(models="chc", baseline_method="average"))
         item = area(d, "baseline")["changes"][0]
         assert item["kind"] == "source" and item["control"] == sources.METHOD_KEY
-        assert item["value"].startswith("Blend of published estimates") and item["model_value"] == sources.label({})
+        assert (
+            item["value"].startswith("Blend of published estimates")
+            and item["model_value"] == "UN estimate (IGME 2024)"
+        )
 
     def test_funging_is_counterfactual_and_the_dials_are_cost_and_effectiveness(self):
         d = describe.describe(sc(models="kc", **{"st.funging": "all_093", "kc_effect": "80", "kc_extra": "5"}))
@@ -98,7 +105,7 @@ class TestEachArea:
         assert changed(d, "cost") == ["dial.kc.extra"]
         effect = area(d, "effectiveness")["changes"][0]
         assert effect["kind"] == "dial" and effect["control"] == "kc_effect"
-        assert effect["value"] == "80% of the model's" and effect["model_value"] == "100% of the model's"
+        assert effect["value"] == "80% of the model's" and effect["model_value"] == "100%"
 
     def test_kangaroo_cares_lower_starting_reach_is_not_a_change(self):
         d = describe.describe(sc(models="kc"))
@@ -117,6 +124,66 @@ class TestEachArea:
         d = describe.describe(sc(models="chc,kc", chc_effect="90"))
         assert area(d, "effectiveness")["changes"][0]["label"] == "Effect (Child Health Campaign)"
         assert d["programmes_text"] == "Child Health Campaign + Kangaroo Care"
+
+
+class TestTheModelsValue:
+    """Beside a change the summary says "(model: X)": X is the models' own value, and never says "model" again."""
+
+    @pytest.mark.parametrize(
+        "params",
+        [
+            {"baseline_method": "average"},
+            {"baseline_method": "average", "sources": "igme,gbd,givewell"},
+            {"baseline_method": "conservative"},
+            {"baseline_method": "projected", "baseline_year": "2026"},
+            {"baseline_method": "latest", "sources": "gbd"},
+            {"baseline_method": "latest", "sources": "givewell"},
+        ],
+    )
+    def test_a_changed_baseline_is_shown_beside_the_models_own_un_estimate(self, params):
+        d = describe.describe(sc(models="mbw", **params))
+        item = next(i for i in area(d, "baseline")["changes"] if i["key"] == sources.METHOD_KEY)
+        assert item["model_value"] == "UN estimate (IGME 2024)" == sources.label(sources.MODEL_OWN)
+
+    @pytest.mark.parametrize("params", [{}, {"baseline_method": "latest", "sources": "igme"}])
+    def test_the_pages_default_and_the_models_own_baseline_are_not_changes(self, params):
+        d = describe.describe(sc(models="mbw", **params))
+        assert changed(d, "baseline") == []
+
+    def test_no_model_value_says_model(self):
+        params = {
+            "models": "chc,kc,mbw",
+            "baseline_method": "average",
+            "place_risk": "0",
+            "cost_basis": "observed",
+            "trust": "50",
+            "bar": "8",
+            "range": "10",
+            **{"st." + s.key: next(o.key for o in s.options if o.key != s.default) for s in stances.STANCES},
+            **{f"{m}_{k}": "70" for m in ("chc", "kc", "mbw") for k in ("effect", "reach")},
+            **{f"{m}_extra": "3" for m in ("chc", "kc", "mbw")},
+        }
+        params.pop("st.kc_place_risk")
+        d = describe.describe(sc(**params))
+        said = [i["model_value"] for i in describe.changes(d)]
+        assert len(said) > 12
+        assert not [v for v in said if "model" in str(v).lower()], said
+
+    @pytest.mark.parametrize(
+        "raw,want",
+        [
+            ("Model default (2.0)", "2.0"),
+            ("100% of the model's", "100%"),
+            ("As each model has it (CHC 0.93, MBW and KC 1.0)", "CHC 0.93, MBW and KC 1.0"),
+            ("The model's 13% everywhere", "13% everywhere"),
+            ("the model's", "its own"),
+            ("Off (1.0)", "Off (1.0)"),
+            ("UN estimate (IGME 2024)", "UN estimate (IGME 2024)"),
+            ("$1.80", "$1.80"),
+        ],
+    )
+    def test_model_text(self, raw, want):
+        assert describe.model_text(raw) == want
 
 
 class TestPlaces:

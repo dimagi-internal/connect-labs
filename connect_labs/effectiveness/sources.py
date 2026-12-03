@@ -504,6 +504,15 @@ def year_of(settings: Mapping[str, str]) -> int | None:
     return _int(settings.get(YEAR_KEY), *BASELINE_YEARS)
 
 
+#: The models' own baseline: the UN estimate, as each model's spec has it (what ``moves_nothing`` recognises).
+MODEL_OWN = {METHOD_KEY: "latest", SOURCES_KEY: "igme"}
+
+
+def model_label() -> str:
+    """The models' own baseline in words, "UN estimate (IGME 2024)": what a changed baseline is shown beside."""
+    return label(MODEL_OWN)
+
+
 def is_default(settings: Mapping[str, str]) -> bool:
     """True at the page's default baseline method (``newest`` on the UN and GBD estimates): nothing to label."""
     return method(settings) == DEFAULT_METHOD and sources_of(settings) == DEFAULT_SOURCES[DEFAULT_METHOD]

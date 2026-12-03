@@ -573,9 +573,9 @@
   margin-top: 4px;
   font-size: 12px;
 }
-.mk .tile.stances-used,
-.mk .cap.stances-used {
-  flex-basis: 100%;
+/* "4 settings differ from the model: see the summary above", across the tiles under the figures */
+.mk .tiles .differs {
+  grid-column: 1 / -1;
   font-size: 12px;
   color: var(--muted);
 }
