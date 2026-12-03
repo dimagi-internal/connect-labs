@@ -64,7 +64,8 @@ def footnote(rows: list[dict], settings: dict, bar: float) -> list[dict]:
     used = {m: stance_mod.phrases(settings, True, [m]) for m in ("chc", "mbw", "kc")}
     of_country: dict[tuple[str, str], list[Note]] = {}
 
-    def country_notes(model: str, iso3: str) -> list[Note]:
+    def country_notes(model: str, iso3: str, name: str) -> list[Note]:
+        """A country's input notes, named with the country: one list under a table of many countries."""
         if (model, iso3) not in of_country:
             got = footnotes.for_inputs(model, register.fallbacks(model, iso3))
             figs = sources.spread(model, iso3)
@@ -75,7 +76,7 @@ def footnote(rows: list[dict], settings: dict, bar: float) -> list[dict]:
                         footnotes.disagree_text(footnotes.programme_code(model), judgement.disagreement([], figs)),
                     )
                 )
-            of_country[(model, iso3)] = got
+            of_country[(model, iso3)] = [Note(n.key, f"{name}: {n.text}", n.scope) for n in got]
         return of_country[(model, iso3)]
 
     for r in rows:
@@ -90,7 +91,7 @@ def footnote(rows: list[dict], settings: dict, bar: float) -> list[dict]:
         if r.get("status") == STATUS_MODELLED and r.get("model") and iso3:
             if r.get("x") is not None and not r.get("clears_bar"):
                 got.append(footnotes.below_bar(bar))
-            got.extend(country_notes(r["model"], iso3))
+            got.extend(country_notes(r["model"], iso3, r.get("country_name") or iso3))
             got.extend(footnotes.for_column(r["model"], used.get(r["model"]) or [], "the stances set on this page"))
         r["notes"] = book.add(got)
     return book.entries()
