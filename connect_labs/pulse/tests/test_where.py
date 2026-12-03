@@ -137,6 +137,16 @@ class TestBuild:
         geo = PulseScalar.objects.get(key=where.GEO_SCALAR_KEY).value
         assert [f["id"] for f in geo["features"]] == [area["id"]]
 
+    def test_a_cell_with_no_country_is_not_placed_through_a_neighbour_with_one(self, nigeria):
+        # Same coordinates, one row with a country and one without: only the
+        # first can be placed; the other is reported, not borrowed.
+        PulseGridCell.objects.create(lat_q=1020, lon_q=1020, country="NG", service_slug="chc", program_id=7, n=4)
+        PulseGridCell.objects.create(lat_q=1020, lon_q=1020, country="", service_slug="kmc", program_id=7, n=6)
+        summary = where.build()
+        payload = PulseScalar.objects.get(key=where.SCALAR_KEY).value
+        assert sum(r[4] for r in payload["rows"]) == 4
+        assert summary["unplaced_services"] == 6
+
     def test_points_outside_every_boundary_are_reported_not_dropped_silently(self, nigeria):
         PulseGridCell.objects.create(lat_q=3000, lon_q=3000, country="NG", service_slug="chc", program_id=7, n=9)
         summary = where.build()
@@ -163,3 +173,13 @@ class TestEndpoints:
         assert client.get(reverse("pulse:where")).status_code == 302
         client.force_login(django_user_model.objects.create(username="v", email="v@dimagi.com"))
         assert client.get(reverse("pulse:where")).status_code == 200
+
+
+@pytest.mark.django_db(transaction=True)
+def test_reads_both_spines_in_one_snapshot_outside_any_transaction():
+    # The beat task runs with no outer transaction, so this is the path that
+    # sets REPEATABLE READ; inside a test transaction it is skipped.
+    PulseGridCell.objects.create(lat_q=1, lon_q=1, country="NG", service_slug="chc", program_id=7, n=3)
+    history, recent = where.collect_rows()
+    assert [h[5] for h in history] == [3]
+    assert recent == []

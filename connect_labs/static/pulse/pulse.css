@@ -3504,8 +3504,12 @@
   top: 0;
   background: #0b1220;
 }
-.where-area {
+.where-expand {
+  background: none;
+  border: 0;
+  color: inherit;
   cursor: pointer;
+  padding: 0 4px;
 }
 .where-child td {
   opacity: 0.8;

@@ -562,12 +562,20 @@
       var body = el('tbody');
       table.forEach(function (row) {
         var tr = el('tr', { class: 'where-area' });
+        // A real button, so the expansion works from the keyboard too.
+        var cell = el('td', { class: 'where-toggle' });
         var toggle = el(
-          'td',
-          { class: 'where-toggle' },
-          row.children.length > 1 ? '▸' : '',
+          'button',
+          {
+            type: 'button',
+            class: 'where-expand',
+            'aria-expanded': 'false',
+            'aria-label': 'Show opportunities in this area',
+          },
+          '▸',
         );
-        tr.appendChild(toggle);
+        cell.appendChild(toggle);
+        tr.appendChild(cell);
         tr.appendChild(el('td', {}, data.countries[row.area.c].name));
         [0, 1, 2].forEach(function (i) {
           var name = row.area.n[i];
@@ -589,10 +597,7 @@
           var label =
             c.kind === 'opp'
               ? c.name + (c.org ? ' — ' + data.orgs[c.org] : '')
-              : c.name +
-                ' (before ' +
-                data.recent_since +
-                ', not attributed to an opportunity)';
+              : c.name + ' (all-time, not attributed to an opportunity)';
           var td = el('td', { colspan: '4' }, label);
           k.appendChild(td);
           k.appendChild(el('td', {}, c.end || ''));
@@ -607,16 +612,15 @@
           body.appendChild(k);
           return k;
         });
-        if (kids.length > 1) {
-          tr.addEventListener('click', function () {
-            var open = toggle.textContent === '▾';
-            toggle.textContent = open ? '▸' : '▾';
-            kids.forEach(function (k) {
-              if (open) k.setAttribute('hidden', 'hidden');
-              else k.removeAttribute('hidden');
-            });
+        toggle.addEventListener('click', function () {
+          var open = toggle.getAttribute('aria-expanded') === 'true';
+          toggle.setAttribute('aria-expanded', open ? 'false' : 'true');
+          toggle.textContent = open ? '▸' : '▾';
+          kids.forEach(function (k) {
+            if (open) k.setAttribute('hidden', 'hidden');
+            else k.removeAttribute('hidden');
           });
-        }
+        });
       });
       t.appendChild(body);
       wrap.appendChild(t);

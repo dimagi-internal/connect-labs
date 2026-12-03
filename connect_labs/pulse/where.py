@@ -39,7 +39,7 @@ from collections import Counter, defaultdict
 from datetime import timedelta
 
 from django.conf import settings
-from django.db import connection
+from django.db import connection, transaction
 from django.db.models import Count, Max, Q, Sum
 from django.utils import timezone
 
@@ -176,6 +176,21 @@ def _q(x: float) -> int:
 
 
 def collect_rows():
+    """See ``_collect_rows``; read under one snapshot."""
+    # The nightly fold moves rows from events into cells. Reading the two in
+    # separate snapshots could catch a visit in neither (or both), so read
+    # them in one REPEATABLE READ transaction.
+    # Inside a caller's transaction (a test, a shell) the isolation level is
+    # already fixed by its first query, so only set it on a fresh one.
+    fresh = not connection.in_atomic_block
+    with transaction.atomic():
+        if fresh:
+            with connection.cursor() as cur:
+                cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        return _collect_rows()
+
+
+def _collect_rows():
     """Read the two spines into flat rows keyed by 1/100-degree cell.
 
     Returns (history, recent):
@@ -251,10 +266,10 @@ def build() -> dict:
     weight: Counter = Counter()
     for r in history:
         cells_by_country[r[2]].add((r[0], r[1]))
-        weight[(r[0], r[1])] += r[5]
+        weight[(r[0], r[1], r[2])] += r[5]
     for r in recent:
         cells_by_country[r[2]].add((r[0], r[1]))
-        weight[(r[0], r[1])] += r[6]
+        weight[(r[0], r[1], r[2])] += r[6]
 
     countries: dict[str, dict] = {}
     cell_area: dict[tuple[int, int], str] = {}
@@ -265,12 +280,12 @@ def build() -> dict:
         iso3 = iso_codes.to_alpha3(iso2) if iso2 else None
         cells = sorted(cells)
         if not iso3:
-            unplaced += sum(weight[c] for c in cells)
+            unplaced += sum(weight[(*c, iso2)] for c in cells)
             continue
         target = target_level(iso2)
         sources = choose_sources(counts, iso3, target)
         if not sources:
-            unplaced += sum(weight[c] for c in cells)
+            unplaced += sum(weight[(*c, iso2)] for c in cells)
             continue
         deepest = max(sources)
         placed = {level: _place(iso3, level, src, cells) for level, src in sources.items()}
@@ -279,10 +294,10 @@ def build() -> dict:
             p = {level: placed[level][c] for level in placed if c in placed[level]}
             key = area_key(p, deepest)
             if key is None:
-                unplaced += weight[c]
+                unplaced += weight[(*c, iso2)]
                 continue
-            cell_area[c] = f"{iso2}:{key}"
-            placements.append((p, weight[c]))
+            cell_area[(*c, iso2)] = f"{iso2}:{key}"
+            placements.append((p, weight[(*c, iso2)]))
         parents = parents_by_area(placements, deepest)
         names = {p[deepest][0]: p[deepest][1] for p, _ in placements}
         for bid, name in names.items():
@@ -307,16 +322,16 @@ def build() -> dict:
 
     # rows: [area, service, program, opp|None, n_counted, n_recent, last_date]
     agg: dict[tuple, list] = {}
-    for lat_q, lon_q, _c, svc, pid, n, last in history:
-        a = cell_area.get((lat_q, lon_q))
+    for lat_q, lon_q, c2, svc, pid, n, last in history:
+        a = cell_area.get((lat_q, lon_q, c2))
         if a is None:
             continue
         slot = agg.setdefault((index[a], svc, pid, None), [0, 0, None])
         slot[0] += n
         d = _date(last)
         slot[2] = max(filter(None, [slot[2], d]), default=None)
-    for lat_q, lon_q, _c, svc, pid, opp, n_unfolded, n_all, last in recent:
-        a = cell_area.get((lat_q, lon_q))
+    for lat_q, lon_q, c2, svc, pid, opp, n_unfolded, n_all, last in recent:
+        a = cell_area.get((lat_q, lon_q, c2))
         if a is None:
             continue
         slot = agg.setdefault((index[a], svc, pid, opp), [0, 0, None])
@@ -364,10 +379,12 @@ def build() -> dict:
         "rows": rows,
         "unplaced_services": unplaced,
     }
-    PulseScalar.objects.update_or_create(key=SCALAR_KEY, defaults={"value": payload})
-    PulseScalar.objects.update_or_create(
-        key=GEO_SCALAR_KEY, defaults={"value": {"type": "FeatureCollection", "features": features}}
-    )
+    # Both or neither: the page draws rows against these polygons by area id.
+    with transaction.atomic():
+        PulseScalar.objects.update_or_create(key=SCALAR_KEY, defaults={"value": payload})
+        PulseScalar.objects.update_or_create(
+            key=GEO_SCALAR_KEY, defaults={"value": {"type": "FeatureCollection", "features": features}}
+        )
     summary = {
         "areas": len(area_ids),
         "rows": len(rows),
