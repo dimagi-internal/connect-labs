@@ -111,7 +111,8 @@ SCOPE_TOOLS: dict[str, frozenset[str]] = {
     # their private scenarios stay theirs and a shared one is read-only. Nothing is saved through this scope: the agent
     # proposes in chat and the person saves on the page.
     # cea_model_versions re-runs the same visible scenarios under a draft of the models: a read.
-    "scenarios:read": frozenset({"cea_scenarios", "cea_scenario_groups", "cea_model_versions"}),
+    # cea_country_inputs reads one country's inputs under a visible scenario or group: a read.
+    "scenarios:read": frozenset({"cea_scenarios", "cea_scenario_groups", "cea_model_versions", "cea_country_inputs"}),
     # A tender and its quotes, read as the visitor through the supply operations, which
     # check program membership on every call. Reads only: the panel analyses what the
     # tables show (ruling 2026-10-07: the product shows the data, the AI judges it on

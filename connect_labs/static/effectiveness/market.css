@@ -725,3 +725,72 @@
     min-width: 16em;
   }
 }
+
+/* One row per country (bycountry.js): a column group per programme or scenario, footnote markers, notes under it. */
+.mk .layout-pick {
+  display: inline-flex;
+  gap: 6px;
+  margin-left: auto;
+}
+.mk .layout-pick .btn.on {
+  background: #eef2ff;
+  border-color: #4338ca;
+  color: #3730a3;
+}
+.mk .bc-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+.mk table.bycountry {
+  font-size: 13px;
+}
+.mk table.bycountry th.grp {
+  text-align: center;
+  border-bottom: 2px solid var(--rule);
+  white-space: normal;
+  min-width: 12em;
+}
+.mk table.bycountry td.ctry a {
+  font-weight: 600;
+}
+.mk table.bycountry td.gap {
+  color: var(--muted);
+  text-align: center;
+}
+.mk table.bycountry tr.missing td.ctry {
+  color: var(--muted);
+}
+.mk table.bycountry tfoot th,
+.mk table.bycountry tfoot td {
+  font-weight: 700;
+  border-top: 2px solid var(--rule);
+}
+.mk table.bycountry tfoot tr.clearing th,
+.mk table.bycountry tfoot tr.clearing td {
+  font-weight: 400;
+  border-top: 0;
+  color: var(--good);
+}
+.mk table.bycountry td.best {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.mk sup.fn {
+  color: var(--acc);
+  font-weight: 600;
+  font-size: 10px;
+  margin-left: 2px;
+  cursor: help;
+}
+.mk ol.fnotes {
+  font-size: 12px;
+  margin: 10px 0 0;
+  padding-left: 26px;
+}
+.mk ol.fnotes li {
+  margin: 2px 0;
+}

@@ -383,12 +383,25 @@
       rows: $('rows'),
       more: $('more'),
       sort: $('sort'),
+      layout: $('layout'),
+      byCountry: $('by-country'),
+      title: $('rows-title'),
     },
     D,
     {
       onSelect: choose,
       csvHref: function () {
         return D.plan_csv_url + '?' + scn.params().toString();
+      },
+      byCountryCsvHref: function () {
+        return D.by_country_csv_url + '?' + scn.params().toString();
+      },
+      countryHref: function (iso3) {
+        return (
+          D.country_url.replace('ISO3', encodeURIComponent(iso3)) +
+          '?' +
+          scn.params().toString()
+        );
       },
     },
   );

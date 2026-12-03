@@ -82,33 +82,9 @@ def api_data(request) -> dict:
 
 
 def counts_sources() -> dict:
-    """Where the counts of people a scenario sizes come from, in words, for the "Where these numbers come from" panel.
-    The years are the source modules' own, so the words follow a re-load."""
-    from connect_labs.labs.indicators import measures
-    from connect_labs.labs.indicators.sources import worldpop_agesex, worldpop_raster
-
-    years = sorted({worldpop_raster.YEAR, worldpop_agesex.YEAR})
-    span = f"{years[0]}–{str(years[-1])[2:]}" if len(years) > 1 else str(years[0])
-    return {
-        "short": f"WorldPop {span}",
-        "people": (
-            f"People: WorldPop's {worldpop_raster.YEAR} total population and its {worldpop_agesex.YEAR} age bands "
-            "(1 km grids, adjusted to the UN's national totals), added up inside each place's boundaries."
-        ),
-        "births": (
-            "Births: worked out from WorldPop's under-1 population and the infant mortality rate "
-            "(births = under-1 ÷ (1 − IMR/1,000)), and checked against the UN World Population Prospects' births for "
-            "the country."
-        ),
-        "lbw": (
-            "Low-birthweight births: births × the country's UNICEF-WHO low-birthweight rate. Where a country "
-            "publishes none, its UN subregion's rate stands in, and the place is marked as using a regional rate."
-        ),
-        "by_model": {
-            k: {"measure": u.measure, "label": measures.get(u.measure).label, "noun": u.noun}
-            for k, u in market.UNITS.items()
-        },
-    }
+    """Where the counts of people a scenario sizes come from, in words (``people.counts_sources``: the country page
+    says the same)."""
+    return people.counts_sources()
 
 
 def page_data(request, scenario: Scenario, loaded: dict | None = None, error: str | None = None) -> dict:
@@ -150,6 +126,9 @@ def page_data(request, scenario: Scenario, loaded: dict | None = None, error: st
         "my_groups": saved.my_groups(request.user),
         "api_url": reverse("cea:market_data"),
         "plan_csv_url": reverse("cea:market_plan_csv"),
+        "by_country_csv_url": reverse("cea:market_by_country_csv"),
+        # the country page, with ISO3 standing in for the country's code
+        "country_url": reverse("cea:country", args=["ISO3"]),
         "models_url": reverse("cea:models"),
         # Which model version the numbers are read at; scenario.js sends it with every call (blank: live).
         "model_version": engine.describe(),

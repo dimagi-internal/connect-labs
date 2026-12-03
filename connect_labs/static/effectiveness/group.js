@@ -124,6 +124,35 @@
     });
   }
 
+  // "By country across these scenarios": the server's table (`scenario_groups.by_country`), drawn as Market size draws
+  // a scenario's. Fetched after the page opens, since it sizes any scenario not worked out lately.
+  var bcCard = document.getElementById('g-by-country-card');
+  var bcEl = document.getElementById('g-by-country');
+  function loadByCountry() {
+    if (!bcCard || !bcEl || !window.EffByCountry) return null;
+    return fetch(bcCard.dataset.url, {
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' },
+    })
+      .then(function (r) {
+        return r.json().then(function (body) {
+          if (!r.ok)
+            throw new Error(body.error || 'The server said ' + r.status);
+          return body;
+        });
+      })
+      .then(function (table) {
+        ops.byCountry = table;
+        window.EffByCountry.draw(bcEl, table, { csvHref: bcCard.dataset.csv });
+        return table;
+      })
+      .then(null, function (err) {
+        bcEl.textContent = 'Could not work out the table: ' + err.message;
+      });
+  }
+  ops.loadByCountry = loadByCountry;
+  loadByCountry();
+
   // "Compare against": choosing a scenario reloads the page with it as the reference.
   var pick = document.getElementById('ref-pick');
   if (pick)

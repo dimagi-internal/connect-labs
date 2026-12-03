@@ -86,13 +86,12 @@ _JUDGEMENT_PROPERTIES = {
             "mortality as a pair, KC's risk by place with its reference re-derived on the same source) are taken "
             "from the published `sources`: latest (default: the first source holding the place, one pinned release "
             "everywhere), average (geometric mean, one vote per source family, latest release, matched sets kept), "
-            "conservative (per place the source giving the lowest result: not for ranking) or projected (the latest "
+            "conservative (per place the source giving the lowest result) or projected (the latest "
             "figure carried to `baseline_year` on the same source's own trend, capped at 5% a year and 5 years; "
             "coverage is never projected). Cause shares stay the models' own. Every row with other published "
             "figures carries `source_spread` and `source_bracket` (its result under each source, and the line "
             "'9.9x using the UN estimate; other published estimates give 4.8x to 9.3x'); `baseline_inputs` lists "
-            "every location input a place ran at, with source, release and method. GBD figures are inside-Dimagi "
-            "only (IHME licence): never quote one outside Dimagi."
+            "every location input a place ran at, with source, release and method."
         ),
     },
     "sources": {
@@ -717,6 +716,29 @@ def _is_off(switch) -> bool:
                     "reached (kc starts at 50, the others at 100)."
                 ),
             },
+            "models": {
+                "type": "array",
+                "items": {"type": "string", "enum": ["chc", "mbw", "kc"]},
+                "minItems": 1,
+                "description": (
+                    "Several programmes at once (instead of `model`), for `by_country`. `dials` then apply to each; "
+                    "`overrides` need a single model."
+                ),
+            },
+            "by_country": {
+                "type": "boolean",
+                "default": False,
+                "description": (
+                    "With `model` or `models`: the answer one row per country, a column group per programme "
+                    "(multiple and whether it clears the bar, people, cost a year, deaths averted), the best "
+                    "programme per country, totals with the part that clears the bar, and every footnote numbered "
+                    "once (`notes`: below the bar, sized at country level, regional low-birthweight rate, sources "
+                    "disagree, births far from the UN's, not valued, partial counts, KC's single risk figure, a model "
+                    "input that is a fallback, stances applied). The table the Market size page and the Workspace "
+                    "show under 'By country', with `csv_path` for the same as a spreadsheet; each row's `path` opens "
+                    "the country's inputs (`cea_country_inputs`)."
+                ),
+            },
         },
         "required": ["indicator"],
         "additionalProperties": False,
@@ -746,8 +768,12 @@ def cea_market_size(
     cost_basis=None,
     trust=100,
     model_version=None,
+    models=None,
+    by_country=False,
     **caps,
 ):
+    if models and not model:
+        model = models[0]
     with _at_version(model_version):
         out = _market_size(
             indicator=indicator,
@@ -770,6 +796,8 @@ def cea_market_size(
             max_countries=max_countries,
             cost_basis=cost_basis,
             trust=trust,
+            models=models,
+            by_country=by_country,
             **caps,
         )
         if model and isinstance(out, dict):
@@ -801,10 +829,14 @@ def _market_size(
     max_countries,
     cost_basis,
     trust,
+    models=None,
+    by_country=False,
     **caps,
 ):
     if model:
         return _market_size_by_model(
+            models=models,
+            by_country=by_country,
             model=model,
             overrides=overrides,
             bar=bar,
@@ -945,6 +977,8 @@ def _market_size_by_model(
     cost_basis=None,
     trust=100,
     caps=None,
+    models=None,
+    by_country=False,
 ):
     """``cea_market_size`` with a model: the same ``effectiveness.sizing`` the Market size and Workspace pages call,
     so an agent's answer is the page's for the same scenario. The tool only turns its arguments into a scenario."""
@@ -957,10 +991,18 @@ def _market_size_by_model(
 
     from .indicators import _imports, _resolve_method
 
-    if model not in engine.MODELS:
-        raise MCPToolError("BAD_REQUEST", f"Unknown model {model!r}. Choose one of: {', '.join(engine.MODELS)}.")
+    chosen_models = list(dict.fromkeys(models or [model]))
+    for m in chosen_models:
+        if m not in engine.MODELS:
+            raise MCPToolError("BAD_REQUEST", f"Unknown model {m!r}. Choose one of: {', '.join(engine.MODELS)}.")
+    if len(chosen_models) > 1 and not by_country:
+        raise MCPToolError(
+            "BAD_REQUEST", "Several `models` are answered one row per country: add `by_country: true`, or give one."
+        )
+    if len(chosen_models) > 1 and overrides:
+        raise MCPToolError("BAD_REQUEST", "`overrides` are one model's inputs: give a single model with them.")
     availability_mod, _, _, measures_mod, methods_mod, _, _ = _imports()
-    params = {"models": model, "indicator": indicator}
+    params = {"models": ",".join(chosen_models), "indicator": indicator}
     if indicator != EVERYWHERE:
         if indicator not in measures_mod.MEASURES:
             raise MCPToolError("BAD_REQUEST", f"Unknown indicator {indicator!r}. Call indicators_list to list them.")
@@ -977,7 +1019,8 @@ def _market_size_by_model(
     for key, value in (dials or {}).items():
         if key not in KNOBS:
             raise MCPToolError("BAD_REQUEST", f"{key!r} is not a dial: {', '.join(KNOBS)}.")
-        params[f"{model}_{key}"] = value
+        for m in chosen_models:
+            params[f"{m}_{key}"] = value
     params.update({f"i.{model}.{k}": v for k, v in (overrides or {}).items()})
     try:
         scenario = Scenario.from_params({k: str(v) for k, v in params.items()})
@@ -987,6 +1030,8 @@ def _market_size_by_model(
     sel, sized = payload["selection"], payload["models"][0]
     # The page's own link: the map and the plan are on the workspace, a country table is on Market size.
     page = "cea:workspace" if (scenario.grain == "territory" or scenario.target or scenario.budget) else "cea:market"
+    if by_country:
+        return by_country_answer(payload, page)
     out = {
         "indicator": indicator,
         "threshold": sel["threshold"],
@@ -1026,6 +1071,35 @@ def _market_size_by_model(
     return out
 
 
+def by_country_answer(payload: dict, page: str = "cea:market") -> dict:
+    """A sized scenario one row per country with its footnotes (``bycountry.of_scenario``): what Market size and the
+    Workspace show under "By country", with each country's page and the CSV."""
+    from django.urls import reverse
+
+    from connect_labs.effectiveness import bycountry
+
+    query = urlencode(_with_version(payload["link"]))
+    table = bycountry.of_scenario(payload)
+    for r in table["rows"]:
+        r["path"] = f"{reverse('cea:country', args=[r['iso3']])}?{query}"
+    return {
+        "by_country": table,
+        "bar": payload["bar"],
+        "stances": payload["stances"]["used"],
+        "baseline": payload["stances"]["baseline"]["label"],
+        "not_sized": payload["selection"].get("not_sized", []),
+        "sized_nationally": payload["selection"].get("sized_nationally", []),
+        "explorer_path": f"{reverse(page)}?{query}",
+        "csv_path": f"{reverse('cea:market_by_country_csv')}?{query}",
+        "range": payload["range"],
+        "caveat": (
+            "Every figure is the sizing's: a row adds up a country's territories (its multiple blended by spend). "
+            "Quote a figure with the notes its markers point to (`notes`, numbered once per table); "
+            "`cea_country_inputs` gives every input behind a country."
+        ),
+    }
+
+
 _SAVED_STATUS = {403: "PERMISSION_DENIED", 404: "NOT_FOUND", 409: "CONFLICT"}
 
 
@@ -1052,12 +1126,20 @@ def _saved_error(exc) -> MCPToolError:
         "properties": {
             "id": {"type": "integer"},
             "run": {"type": "boolean", "default": False},
+            "by_country": {
+                "type": "boolean",
+                "default": False,
+                "description": (
+                    "With `id` and `run`: return its market one row per country with footnotes (as "
+                    "`cea_market_size` `by_country`) instead of the full answer."
+                ),
+            },
             **_MODEL_VERSION,
         },
         "additionalProperties": False,
     },
 )
-def cea_scenarios(user, *, id=None, run=False, model_version=None):
+def cea_scenarios(user, *, id=None, run=False, model_version=None, by_country=False):
     from connect_labs.effectiveness import engine, explore, frozen, saved, sizing
 
     try:
@@ -1068,7 +1150,11 @@ def cea_scenarios(user, *, id=None, run=False, model_version=None):
         if run:
             with _at_version(model_version):
                 try:
-                    out["market"] = sizing.market_of(saved.scenario_of(record))
+                    market = sizing.market_of(saved.scenario_of(record))
+                    if by_country:
+                        out.update(by_country_answer(market, "cea:workspace"))
+                    else:
+                        out["market"] = market
                 except explore.ExploreError as exc:
                     raise MCPToolError("BAD_REQUEST", f"That scenario can no longer be run: {exc.message}") from None
                 out["model_version"] = engine.describe()
@@ -1231,29 +1317,119 @@ def cea_scenario_save(
                 "description": "A scenario id in the group to compare the others against.",
             },
             "rebaseline": {"type": "boolean", "default": False},
+            "by_country": {
+                "type": "boolean",
+                "default": False,
+                "description": (
+                    "With an `id`: the group's scenarios one row per country instead of side by side: a column group "
+                    "per scenario and programme (headed e.g. 'MBW — with 30 Nov deep-dive changes'), each with the "
+                    "multiple and whether it clears the bar, people, cost a year and deaths averted; the best column "
+                    "per country; totals per scenario with the part that clears the bar; and every footnote numbered "
+                    "once (`notes`; a country a scenario does not size shows no figures there, with a note saying "
+                    "why). The group page's 'By country across these scenarios', with `csv_path`; each row's `path` "
+                    "opens the country's inputs under every scenario (`cea_country_inputs` with `group_id`)."
+                ),
+            },
         },
         "additionalProperties": False,
     },
 )
-def cea_scenario_groups(user, *, id=None, compare=True, reference=None, rebaseline=False, model_version=None):
+def cea_scenario_groups(
+    user, *, id=None, compare=True, reference=None, rebaseline=False, model_version=None, by_country=False
+):
     with _at_version(model_version):
-        return _scenario_groups(user, id, compare, reference, rebaseline)
+        return _scenario_groups(user, id, compare, reference, rebaseline, by_country)
 
 
-def _scenario_groups(user, id, compare, reference, rebaseline):
+def _scenario_groups(user, id, compare, reference, rebaseline, by_country=False):
+    from django.urls import reverse
+
     from connect_labs.effectiveness import saved, scenario_groups
-    from connect_labs.effectiveness.views.groups import _jsonable
+    from connect_labs.effectiveness.views.groups import _jsonable, with_paths
 
     try:
         if id is None:
             return _for_canopy({"groups": scenario_groups.listing(user)})
         group = scenario_groups.get(user, id)
+        if by_country:
+            table = with_paths(scenario_groups.by_country(user, group), f"group={id}")
+            return _for_canopy({**table, "csv_path": reverse("cea:group_by_country_csv", args=[id])})
         if not compare:
             return _for_canopy(scenario_groups.as_dict(group, user))
         data = scenario_groups.compare_group(user, group, reference=reference, rebaseline=rebaseline)
         return _for_canopy(_jsonable(data))
     except saved.SavedError as exc:
         raise _saved_error(exc) from None
+
+
+@register(
+    name="cea_country_inputs",
+    description=(
+        "One country's input register: for each programme of a scenario, every model input with the model's own "
+        "value for the country, the value the scenario ran at (after Labs' baseline method, the stances and the "
+        "scenario's own changes), its source, year and basis (survey, admin, modelled, median, default, regional), "
+        "whether Labs changed it and how, and which inputs rest on a fallback (a median, admin data, a survey ten or "
+        "more years old, an older survey because the newer one is not published); then the counts of people and "
+        "where they come from, the country's results and their footnotes. The country page's answer. Give the "
+        "scenario as `scenario_id` (a saved one), `group_id` (every scenario of a group, one register each), or "
+        '`params` (a page link\'s keys, e.g. {"models": "chc,mbw", "st.later": "1.5"}); none is the '
+        "models as published, everywhere."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "iso3": {"type": "string", "pattern": "^[A-Za-z]{3}$"},
+            "scenario_id": {"type": "integer"},
+            "group_id": {"type": "integer"},
+            "params": {"type": "object", "additionalProperties": {"type": ["string", "number"]}},
+            **_MODEL_VERSION,
+        },
+        "required": ["iso3"],
+        "additionalProperties": False,
+    },
+)
+def cea_country_inputs(user, *, iso3, scenario_id=None, group_id=None, params=None, model_version=None):
+    from django.urls import reverse
+
+    from connect_labs.effectiveness import explore, register, saved, scenario_groups
+    from connect_labs.effectiveness.scenario import Scenario
+
+    iso3 = iso3.upper()
+    with _at_version(model_version):
+        try:
+            if group_id is not None:
+                group = scenario_groups.get(user, group_id)
+                targets = [(r.name, r) for r in scenario_groups.members(user, group)]
+            elif scenario_id is not None:
+                record = saved.get(user, scenario_id)
+                targets = [(record.name, record)]
+            else:
+                targets = [(None, None)]
+            out = []
+            for name, record in targets:
+                try:
+                    given = {k: str(v) for k, v in (params or {}).items()}
+                    scenario = Scenario.from_params({**(record.params if record is not None else {}), **given})
+                    reg = register.country(scenario, iso3, label=name)
+                    if record is not None:
+                        reg["scenario_id"] = record.pk
+                    out.append(reg)
+                except explore.ExploreError as exc:
+                    out.append({"iso3": iso3, "scenario": name, "error": exc.message})
+        except saved.SavedError as exc:
+            raise _saved_error(exc) from None
+    query = urlencode(
+        {
+            **({"group": group_id} if group_id is not None else {}),
+            **({"scenario": scenario_id} if scenario_id is not None else {}),
+            **(params or {}),
+        }
+    )
+    return {
+        "iso3": iso3,
+        "registers": out,
+        "page_path": f"{reverse('cea:country', args=[iso3])}" + (f"?{query}" if query else ""),
+    }
 
 
 @register(

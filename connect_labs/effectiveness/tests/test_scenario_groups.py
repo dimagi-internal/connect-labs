@@ -436,12 +436,17 @@ class TestTheGroupPageIsQuickAndReadable:
 
         for page in ("cea:group", "cea:workspace", "cea:market"):
             assert canopy.PAGE_SCOPES[page] == ("targeting:read", "scenarios:read") and page in canopy.PAGE_TITLES
-        assert canopy.SCOPE_TOOLS["scenarios:read"] == {"cea_scenarios", "cea_scenario_groups", "cea_model_versions"}
+        assert canopy.SCOPE_TOOLS["scenarios:read"] == {
+            "cea_scenarios",
+            "cea_scenario_groups",
+            "cea_model_versions",
+            "cea_country_inputs",
+        }
         assert "scenarios:read" in canopy.SCOPE_LABELS
 
 
 def test_a_charts_labels_drop_what_every_name_starts_with():
-    from connect_labs.effectiveness.views.groups import shortened
+    from connect_labs.effectiveness.compare import shortened
 
     got = shortened(["KC 1M · 1 · flat", "KC 1M · 2 · scaled", "KC 1M · 3 · ceilings"], [1, 2, 3])
     assert got == {1: "1 · flat", 2: "2 · scaled", 3: "3 · ceilings"}

@@ -195,11 +195,11 @@ def _release() -> str:
     return getattr(settings, "APP_RELEASE", None) or ""
 
 
-def _headline_key(record: SavedScenario) -> str:
+def _headline_key(record: SavedScenario, kind: str = "headline") -> str:
     # The model version and its commit are part of the key: a draft's headline is never served as live's.
     models_at = f"{engine.version()}@{engine.source().get('commit')}"
     return (
-        "cea:headline:"
+        f"cea:{kind}:"
         + hashlib.sha1(
             f"{people.data_version()}|{models_at}|{json.dumps(record.params, sort_keys=True)}".encode()
         ).hexdigest()
@@ -219,13 +219,52 @@ def peek(record: SavedScenario) -> tuple[dict | None, str | None]:
 def headline_for(record: SavedScenario) -> dict:
     """The scenario's headline now, from the sizing the pages use; cached under the data version and release.
     Raises ``explore.ExploreError`` for a scenario that can no longer be run."""
-    scenario = saved.scenario_of(record)
     key = _headline_key(record)
     got = cache.get(key)
     if got is None:
-        got = compare.headline(sizing.market_of(scenario))
-        cache.set(key, got, HEADLINE_TTL)
+        got = _size(record)[0]
     return got
+
+
+def _size(record: SavedScenario) -> tuple[dict, dict]:
+    """Size a saved scenario once and cache both what the comparison reads (its headline) and what the by-country
+    table reads (``bycountry.compact``), so a group's two views never size a scenario twice."""
+    from connect_labs.effectiveness import bycountry
+
+    payload = sizing.market_of(saved.scenario_of(record))
+    head, small = compare.headline(payload), bycountry.compact(payload)
+    cache.set(_headline_key(record), head, HEADLINE_TTL)
+    cache.set(_headline_key(record, "bycountry"), small, HEADLINE_TTL)
+    return head, small
+
+
+def sized_for_table(record: SavedScenario) -> dict:
+    """A saved scenario's answer as the by-country table reads it (``bycountry.compact``), cached as the headline is.
+    Raises ``explore.ExploreError`` for a scenario that can no longer be run."""
+    got = cache.get(_headline_key(record, "bycountry"))
+    return got if got is not None else _size(record)[1]
+
+
+def by_country(user, group: ScenarioGroup) -> dict:
+    """The group's visible scenarios one row per country, a column group per scenario and programme, with footnotes
+    (``bycountry.of_group``). A scenario that cannot be run keeps its column, empty, with a note saying why."""
+    from connect_labs.effectiveness import bycountry
+
+    records = members(user, group)
+    short = compare.shortened([r.name for r in records], [r.pk for r in records])
+    items = []
+    for record in records:
+        base = {"id": record.pk, "name": record.name, "short": short[record.pk]}
+        try:
+            items.append({**base, "payload": sized_for_table(record)})
+        except explore.ExploreError as exc:
+            items.append({**base, "models": _models_of(record), "error": exc.message})
+    table = bycountry.of_group(items)
+    return {
+        "group": as_dict(group, user, with_scenarios=False),
+        "model_version": engine.describe(),
+        **table,
+    }
 
 
 def compare_group(

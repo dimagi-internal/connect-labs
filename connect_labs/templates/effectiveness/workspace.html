@@ -34,7 +34,8 @@
         <div id="by-model"></div>
       </div>
       <div class="card">
-        <div class="head"><h2>By place</h2><label class="sortl">Sort by <select id="sort"></select></label></div>
+        <div class="head"><h2 id="rows-title">By place</h2><div class="layout-pick" id="layout" data-testid="layout-pick"></div><label class="sortl">Sort by <select id="sort"></select></label></div>
+        <div id="by-country" class="by-country" data-testid="by-country" hidden></div>
         <div class="scroll"><table id="rows"></table></div>
         <p style="margin:8px 0 0"><button type="button" class="btn" id="more" hidden>Show all places</button></p>
       </div>
@@ -58,6 +59,7 @@
 <script src="{% static 'effectiveness/api.js' %}"></script>
 <script src="{% static 'effectiveness/scenarios.js' %}"></script>
 <script src="{% static 'effectiveness/delivery.js' %}"></script>
+<script src="{% static 'effectiveness/bycountry.js' %}"></script>
 <script src="{% static 'effectiveness/marketview.js' %}"></script>
 <script src="{% static 'effectiveness/stances.js' %}"></script>
 <script src="{% static 'effectiveness/provenance.js' %}"></script>

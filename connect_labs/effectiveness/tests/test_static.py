@@ -20,6 +20,7 @@ PAGES = {
         "api.js",
         "scenarios.js",
         "delivery.js",
+        "bycountry.js",
         "marketview.js",
         "stances.js",
         "provenance.js",
@@ -33,6 +34,7 @@ PAGES = {
         "api.js",
         "scenarios.js",
         "delivery.js",
+        "bycountry.js",
         "marketview.js",
         "stances.js",
         "provenance.js",
@@ -40,7 +42,7 @@ PAGES = {
         "workspace.js",
         "agent.js",
     ],
-    "group.html": ["api.js", "group.js", "agent.js"],
+    "group.html": ["ui.js", "api.js", "bycountry.js", "group.js", "agent.js"],
     "implementation.html": ["ui.js", "stances.js", "implementation.js"],
 }
 
@@ -93,6 +95,7 @@ def test_no_page_carries_inline_code(page):
         "dials.js",
         "scenarios.js",
         "delivery.js",
+        "bycountry.js",
         "marketview.js",
         "stances.js",
         "provenance.js",

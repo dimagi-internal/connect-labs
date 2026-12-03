@@ -197,6 +197,12 @@
     </div>
   </div>
 
+  <div class="card" data-testid="group-by-country" id="g-by-country-card" data-url="{% url 'cea:group_by_country' group.id %}" data-csv="{% url 'cea:group_by_country_csv' group.id %}">
+    <h2 style="margin:0">By country across these scenarios</h2>
+    <p class="muted" style="margin:4px 0 8px">One row per country, a column group per scenario: its multiple (green when it clears the bar), the people it reaches, what it costs a year and the deaths it averts. A number beside a figure is a footnote, listed in full under the table. Each country opens every input behind its figures.</p>
+    <div id="g-by-country"><p class="muted" data-testid="group-by-country-loading">Working out each scenario's countries (up to a minute the first time)…</p></div>
+  </div>
+
   <details class="card">
     <summary>All the numbers and settings</summary>
     <div class="scroll">
@@ -224,7 +230,9 @@
 </div>
 {{ page_facts|json_script:"group-data" }}
 {% if canopy_panel %}{% include "canopy_host/panel.html" %}{% endif %}
+<script src="{% static 'effectiveness/ui.js' %}"></script>
 <script src="{% static 'effectiveness/api.js' %}"></script>
+<script src="{% static 'effectiveness/bycountry.js' %}"></script>
 <script src="{% static 'effectiveness/group.js' %}"></script>
 <script src="{% static 'effectiveness/agent.js' %}"></script>
 {% endblock %}
