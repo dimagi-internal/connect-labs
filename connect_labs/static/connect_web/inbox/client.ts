@@ -154,8 +154,13 @@ export class InboxClient {
     return this.call(NOTIFICATIONS_API);
   }
 
-  conversation(channelId: string): Promise<ConversationResult> {
-    return this.call(channelPath(channelId));
+  conversation(
+    channelId: string,
+    awaitingReply = false,
+  ): Promise<ConversationResult> {
+    return this.call(
+      channelPath(channelId) + (awaitingReply ? '?awaiting=1' : ''),
+    );
   }
 
   send(

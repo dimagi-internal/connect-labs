@@ -7,7 +7,8 @@ which holds the tokens and channel keys server-side. The browser names a channel
     GET  api/messages/                                      poll: sync (throttled), channels, unread;
                                                             queues the card warm (`messaging.schedule_card_warm`)
     GET  api/messages/notifications/                        the activity list (marks it read)
-    GET  api/messages/<channel>/                            a conversation (marks it read)
+    GET  api/messages/<channel>/                            a conversation (marks it read); ?awaiting=1 while the
+                                                            worker waits for a reply: syncs in the request (2 s)
     POST api/messages/<channel>/send/      {text, message_id?}
     POST api/messages/<channel>/consent/   {consent}
     GET  api/messages/<channel>/<message>/attachments/<id>/ one attachment, decrypted
@@ -121,7 +122,10 @@ class ConversationView(_InboxView):
         sync_error = None
         syncing = False
         try:
-            syncing = messaging.refresh(self.worker_session)
+            if request.GET.get("awaiting") == "1":
+                messaging.refresh_for_reply(self.worker_session)
+            else:
+                syncing = messaging.refresh(self.worker_session)
         except ConnectWebError as exc:
             sync_error = exc.user_message
         try:

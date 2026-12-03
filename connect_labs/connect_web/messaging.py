@@ -583,6 +583,18 @@ def list_notifications(session: WorkerSession, *, mark_read: bool = False, limit
     return out
 
 
+#: How often a conversation awaiting a reply may sync (in the request): a reply should show in seconds.
+AWAITING_SYNC_SECONDS = 2
+
+
+def refresh_for_reply(session: WorkerSession) -> None:
+    """While the worker waits for a reply, sync in the request at most every `AWAITING_SYNC_SECONDS`
+    (the usual throttle would hold a reply back up to `SYNC_MIN_SECONDS`, plus the background queue)."""
+    if lcache.add(f"{_sync_key(session.pool_worker_id)}:awaiting", 1, AWAITING_SYNC_SECONDS) is False:
+        return
+    sync(session, force=True)
+
+
 def refresh(session: WorkerSession) -> bool:
     """Bring the worker's messages up to date for a page that is about to answer from the database.
 
