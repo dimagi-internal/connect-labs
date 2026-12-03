@@ -89,6 +89,7 @@
     var pl = d.places || {};
     var names = (pl.countries || []).length ? pl.countries : countryNames(r);
     var n = pl.count != null ? pl.count : names.length;
+    var asked = (r.selection || {}).places_asked;
     var out = [
       [
         (d.programmes || []).length > 1 ? 'Programmes' : 'Programme',
@@ -96,7 +97,13 @@
       ],
       [
         'Countries',
-        n + (names.length && names.length <= 15 ? ': ' + names.join(', ') : ''),
+        n +
+          // regions chosen within a country are named as every page names a place set (place_set / AreaPicker)
+          (asked && asked.regions && asked.regions.length
+            ? ': ' + asked.text
+            : names.length && names.length <= 15
+              ? ': ' + names.join(', ')
+              : ''),
       ],
       [
         'Places',
