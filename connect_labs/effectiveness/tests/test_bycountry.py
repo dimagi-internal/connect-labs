@@ -336,6 +336,60 @@ class TestScenarioTable:
         rows = bycountry.csv_rows(t, "By country")
         assert ["every column", t["caption"]] in rows
 
+    def test_a_flat_risk_kc_column_does_not_stop_the_baseline_being_shared(self):
+        # group 4: four columns on the blend, and KC with its flat 13% risk on the default (the baseline moves nothing)
+        blend = {"baseline_method": "average"}
+        items = [
+            {
+                "id": 22,
+                "name": "CHC blend",
+                "short": "CHC blend",
+                "payload": payload([model("chc", [row()])], link={"models": "chc", **blend}),
+            },
+            {
+                "id": 25,
+                "name": "KC scaled",
+                "short": "KC scaled",
+                "payload": payload([model("kc", [row()])], link={"models": "kc", **blend}),
+            },
+            {
+                "id": 26,
+                "name": "KC flat",
+                "short": "KC flat",
+                "payload": payload([model("kc", [row()])], link={"models": "kc", "place_risk": "0"}),
+            },
+        ]
+        t = bycountry.of_group(items)
+        assert [c["label"] for c in t["columns"]] == ["CHC — blend", "KC — scaled", "KC — flat"]
+        assert t["shared_stances"] == ["Baseline: Blend of published estimates (UN IGME, IHME GBD 2023)"]
+        assert t["caption"] == (
+            "Every column except KC — flat runs under: Baseline: Blend of published estimates (UN IGME, IHME GBD "
+            "2023). KC — flat uses no baseline figure: its risk is the model's 13% everywhere."
+        )
+        kinds = [t["notes"][n - 1]["text"] for c in t["columns"] for n in c["notes"]]
+        assert kinds == [
+            "KC runs under this scenario's stances: Kangaroo Care risk by place: The model's 13% everywhere."
+        ]
+
+    def test_a_baseline_only_some_columns_use_stays_a_column_note(self):
+        items = [
+            {
+                "id": 1,
+                "name": "CHC blend",
+                "short": "CHC blend",
+                "payload": payload([model("chc", [row()])], link={"models": "chc", "baseline_method": "average"}),
+            },
+            {
+                "id": 2,
+                "name": "MBW",
+                "short": "MBW",
+                "payload": payload([model("mbw", [row()])], link={"models": "mbw"}),
+            },
+        ]
+        t = bycountry.of_group(items)
+        assert t["shared_stances"] == [] and t["caption"] == ""
+        assert t["columns"][0]["notes"] and not t["columns"][1]["notes"]
+
     def test_a_plan_says_these_are_whole_markets(self):
         t = bycountry.of_scenario(payload([model("kc", [row()], plan=True)]))
         assert [t["notes"][n - 1]["key"] for n in t["table_notes"]] == ["whole_market"]
