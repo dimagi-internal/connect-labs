@@ -59,6 +59,16 @@ def test_present_mode_moves_the_worker_switch_off_the_phone(browser):
     assert 'data-testid="cw-inbox-link"' in framed
 
 
+def test_present_mode_shows_the_app_name_instead_of_the_pool_worker(browser):
+    inbox = reverse("connect_web:inbox")
+    plain = browser.get(inbox).content.decode()
+    assert 'data-testid="cw-worker-name"' in plain and 'data-testid="cw-app-name"' not in plain
+    browser.get(inbox + "?present=1")
+    framed = browser.get(inbox, HTTP_SEC_FETCH_DEST="iframe").content.decode()
+    assert 'data-testid="cw-app-name"' in framed
+    assert 'data-testid="cw-worker-name"' not in framed
+
+
 def test_a_framed_page_is_not_framable_when_present_mode_is_off(browser):
     response = browser.get(reverse("connect_web:inbox"), HTTP_SEC_FETCH_DEST="iframe")
     assert response["X-Frame-Options"] == "DENY"

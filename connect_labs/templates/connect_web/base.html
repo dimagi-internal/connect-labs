@@ -27,11 +27,16 @@
       <div class="mx-auto flex max-w-md items-center gap-2 px-3 py-2 sm:max-w-2xl">
         {% block back %}{% endblock %}
         <div class="min-w-0 flex-1">
+          {% if request.connect_web_present %}
+            {# Present mode shows the worker's phone, so the bar carries the app's name, not the pool worker being acted as #}
+            <p class="truncate text-lg font-semibold tracking-tight" data-testid="cw-app-name">Connect</p>
+          {% else %}
           <p class="text-[11px] uppercase tracking-wide text-indigo-200">Connect Web</p>
           {% if worker_session %}
             <p class="truncate text-base font-semibold" data-testid="cw-worker-name">{{ worker_session.pool_worker.display_name }}</p>
           {% else %}
             <p class="truncate text-base font-semibold">No worker selected</p>
+          {% endif %}
           {% endif %}
         </div>
         {% if worker_session %}

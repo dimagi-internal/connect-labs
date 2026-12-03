@@ -427,10 +427,15 @@ def summary_of(opp: dict) -> dict:
         done = int(progress.get("completed_modules") or 0)
         total = int(progress.get("total_modules") or 0)
         stage, label, unit = "learn", "Learn", "modules"
+    # An invite with nothing learned yet is an offer, as the phone app shows it.
+    is_new = stage == "learn" and done == 0
+    if is_new:
+        label = "New"
     pct = min(100, round(100 * done / total)) if total > 0 else 0
     return {
         "stage": stage,
         "stage_label": label,
+        "is_new": is_new,
         "progress_done": done,
         "progress_total": total if total > 0 else None,
         "progress_pct": pct,
