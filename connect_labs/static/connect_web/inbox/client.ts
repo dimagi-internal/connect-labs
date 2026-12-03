@@ -36,6 +36,8 @@ export interface ChannelSummary {
     preview: string;
     timestamp: string;
     direction: 'in' | 'out';
+    /** What the last message was: a card shows a card icon in the list. */
+    kind?: 'text' | 'attachment' | 'card';
   } | null;
 }
 
@@ -55,6 +57,10 @@ export interface Message {
   status: 'received' | 'sending' | 'sent' | 'failed';
   error: string;
   expired: boolean;
+  /** connect-id's message format ("card-html", "attachment", or "" for plain text). */
+  format?: string;
+  /** A card's page: its `index.html` attachment, shown inline in a sandboxed frame. */
+  card?: { attachment_id: string } | null;
   attachments: Attachment[];
 }
 

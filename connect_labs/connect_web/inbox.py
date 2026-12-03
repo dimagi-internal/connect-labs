@@ -10,10 +10,16 @@ which holds the tokens and channel keys server-side. The browser names a channel
     POST api/messages/<channel>/send/      {text, message_id?}
     POST api/messages/<channel>/consent/   {consent}
     GET  api/messages/<channel>/<message>/attachments/<id>/ one attachment, decrypted
+
+A card message's page (``format: card-html``, its ``index.html``) is served as a sandboxed page the
+Inbox frames inline (`card_response`); every other attachment that isn't a picture, audio or video
+downloads, never rendered on labs' origin.
 """
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import logging
 
@@ -29,6 +35,40 @@ logger = logging.getLogger(__name__)
 MAX_BODY = 32 * 1024
 #: Attachment types a browser may show inline; anything else downloads (never rendered on labs' origin).
 INLINE_TYPES = ("image/png", "image/jpeg", "image/gif", "image/webp", "audio/", "video/")
+
+#: The one script a card page may run: it tells the Inbox how tall the card is (the frame has an
+#: opaque origin, so the Inbox can't measure it). It reads no data and posts only a number. The
+#: card's own scripts never run: the policy allows this script by its hash and nothing else.
+CARD_HEIGHT_SCRIPT = (
+    "(function(){var last=-1;function send(){var d=document.documentElement;"
+    "var h=Math.ceil(Math.max(d.getBoundingClientRect().height,document.body?document.body.scrollHeight:0));"
+    "if(h!==last){last=h;parent.postMessage({type:'cw-card-height',height:h},'*');}}"
+    "send();addEventListener('load',send);"
+    "if(window.ResizeObserver){new ResizeObserver(send).observe(document.documentElement);}})();"
+)
+CARD_HEIGHT_SCRIPT_HASH = base64.b64encode(hashlib.sha256(CARD_HEIGHT_SCRIPT.encode()).digest()).decode()
+#: A card is shown as the Connect app shows it: a sandboxed page with no network, no navigation, no
+#: forms, no same-origin access. Only labs' own pages may frame it.
+CARD_CSP = (
+    "sandbox allow-scripts; default-src 'none'; "
+    f"script-src 'sha256-{CARD_HEIGHT_SCRIPT_HASH}'; "
+    "style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; "
+    "base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+)
+
+
+def card_response(content: bytes) -> HttpResponse:
+    """A card's page, as the Inbox frames it (see `CARD_CSP`)."""
+    body = content + f"\n<script>{CARD_HEIGHT_SCRIPT}</script>\n".encode()
+    response = HttpResponse(body, content_type="text/html; charset=utf-8")
+    response["Content-Disposition"] = 'inline; filename="index.html"'
+    response["Content-Security-Policy"] = CARD_CSP
+    response["X-Content-Type-Options"] = "nosniff"
+    response["X-Frame-Options"] = "SAMEORIGIN"
+    response["Referrer-Policy"] = "no-referrer"
+    response["Cache-Control"] = "private, max-age=3600"
+    response.csp_exempt = True  # carries its own, stricter, enforced policy
+    return response
 
 
 class _InboxView(_JSONView):
@@ -136,6 +176,8 @@ class AttachmentView(_InboxView):
             if exc.error_code in (messaging.NO_CHANNEL, messaging.ATTACHMENT_GONE):
                 return self.not_found(exc)
             raise
+        if meta.get("card"):
+            return card_response(content)
         kind = (meta["type"] or "").lower()
         inline = kind.startswith(INLINE_TYPES)
         response = HttpResponse(content, content_type=kind if inline else "application/octet-stream")

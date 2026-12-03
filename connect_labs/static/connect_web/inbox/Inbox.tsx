@@ -27,7 +27,10 @@ import {
 } from './client';
 import {
   attachmentKind,
+  CARD_INITIAL_HEIGHT,
+  cardHeight,
   dayLabel,
+  listedAttachments,
   mergeOutbox,
   newMessageId,
   optimistic,
@@ -140,6 +143,12 @@ function ChannelRow({
             <span
               className={`min-w-0 flex-1 truncate text-sm ${channel.unread ? 'text-slate-900' : 'text-slate-500'}`}
             >
+              {last && channel.consent && last.kind === 'card' && (
+                <i
+                  className="fa-regular fa-rectangle-list mr-1 text-indigo-700"
+                  aria-label="Card:"
+                />
+              )}
               {!channel.consent
                 ? 'Turned off. Open to turn on.'
                 : last
@@ -348,14 +357,15 @@ function Attachments({
   channelId: string;
   msg: Message;
 }) {
-  if (!msg.attachments.length) return null;
+  const listed = listedAttachments(msg);
+  if (!listed.length) return null;
   if (msg.expired)
     return (
       <p className="mt-1 text-xs italic opacity-80">Attachments expired</p>
     );
   return (
     <div className="mt-1 space-y-1">
-      {msg.attachments.map((a) => {
+      {listed.map((a) => {
         const url = attachmentUrl(channelId, msg.message_id, a.id);
         const kind = attachmentKind(a.type);
         if (kind === 'image')
@@ -408,6 +418,84 @@ function Attachments({
   );
 }
 
+/**
+ * A card (connect-id `format: card-html`): the message's `index.html`, framed from labs'
+ * attachment endpoint as the Connect app shows it — sandboxed with an opaque origin (no
+ * `allow-same-origin`), and served with a policy that blocks the network and the card's own
+ * scripts (`inbox.py` CARD_CSP). The page reports its height (the only script allowed) so the card
+ * is as tall as its content; a card that never reports is shown as a link instead.
+ */
+export function CardFrame({ url }: { url: string }) {
+  const frame = useRef<HTMLIFrameElement | null>(null);
+  const [height, setHeight] = useState<number | null>(null);
+  const [failed, setFailed] = useState(false);
+  const reported = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (!frame.current || e.source !== frame.current.contentWindow) return;
+      const h = cardHeight(e.data);
+      if (h === null) return;
+      reported.current = true;
+      setHeight(h);
+    };
+    window.addEventListener('message', onMessage);
+    return () => {
+      window.removeEventListener('message', onMessage);
+      if (timer.current) clearTimeout(timer.current);
+    };
+  }, []);
+
+  const onLoad = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      if (!reported.current) setFailed(true);
+    }, 2500);
+  };
+
+  if (failed)
+    return (
+      <p
+        className="mt-1 rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700"
+        data-testid="cw-card-fallback"
+      >
+        This card couldn&apos;t be shown here.{' '}
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-semibold underline"
+        >
+          Open the card
+        </a>
+      </p>
+    );
+  return (
+    <div className="relative mt-1" data-testid="cw-card">
+      {height === null && (
+        <div
+          className="absolute inset-0 animate-pulse rounded-xl bg-slate-100"
+          aria-hidden="true"
+        />
+      )}
+      <iframe
+        ref={frame}
+        src={url}
+        title="Card"
+        sandbox="allow-scripts"
+        referrerPolicy="no-referrer"
+        onLoad={onLoad}
+        className="block w-full rounded-xl border-0 bg-white"
+        style={{
+          height: `${height ?? CARD_INITIAL_HEIGHT}px`,
+          opacity: height === null ? 0 : 1,
+        }}
+      />
+    </div>
+  );
+}
+
 function Bubble({
   config,
   channelId,
@@ -420,13 +508,14 @@ function Bubble({
   onRetry: (m: Message) => void;
 }) {
   const mine = msg.direction === 'out';
+  const card = !msg.unreadable && msg.card ? msg.card : null;
   return (
     <li
       className={`flex ${mine ? 'justify-end' : 'justify-start'}`}
       data-testid={mine ? 'cw-msg-out' : 'cw-msg-in'}
     >
       <div
-        className={`max-w-[85%] rounded-2xl px-3 py-2 shadow-sm ${mine ? 'rounded-br-sm bg-indigo-700 text-white' : 'rounded-bl-sm bg-white text-slate-900 ring-1 ring-slate-200'}`}
+        className={`${card ? 'w-[85%] max-w-[480px] p-2' : 'max-w-[85%] px-3 py-2'} rounded-2xl shadow-sm ${mine ? 'rounded-br-sm bg-indigo-700 text-white' : 'rounded-bl-sm bg-white text-slate-900 ring-1 ring-slate-200'}`}
       >
         {msg.unreadable ? (
           <p className="text-sm italic opacity-80">
@@ -438,10 +527,20 @@ function Bubble({
           </p>
         ) : msg.text ? (
           <div
-            className="cw-md break-words text-[15px] [&_a]:underline [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5"
+            className={`cw-md break-words text-[15px] [&_a]:underline [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5 ${card ? 'px-1 pb-1' : ''}`}
             dangerouslySetInnerHTML={{ __html: markdownToHtml(msg.text) }}
           />
         ) : null}
+        {card &&
+          (msg.expired ? (
+            <p className="mt-1 text-xs italic opacity-80">
+              This card has expired.
+            </p>
+          ) : (
+            <CardFrame
+              url={attachmentUrl(channelId, msg.message_id, card.attachment_id)}
+            />
+          ))}
         <Attachments config={config} channelId={channelId} msg={msg} />
         <p
           className={`mt-1 flex items-center justify-end gap-1 text-[11px] ${mine ? 'text-indigo-200' : 'text-slate-400'}`}

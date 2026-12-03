@@ -7,6 +7,10 @@ import { attachmentUrl, InboxClient } from './client';
 import {
   attachmentKind,
   badgeText,
+  CARD_MAX_HEIGHT,
+  CARD_MIN_HEIGHT,
+  cardHeight,
+  listedAttachments,
   mergeOutbox,
   newMessageId,
   optimistic,
@@ -230,5 +234,39 @@ describe('badge', () => {
     expect(el.closest('a').getAttribute('aria-label')).toBe('Inbox, 3 unread');
     setBadge(el, 0);
     expect(el.hidden).toBe(true);
+  });
+});
+
+describe('cards', () => {
+  it('reads only the card frame height message, clamped', () => {
+    expect(cardHeight({ type: 'cw-card-height', height: 312.4 })).toBe(313);
+    expect(cardHeight({ type: 'cw-card-height', height: 5 })).toBe(
+      CARD_MIN_HEIGHT,
+    );
+    expect(cardHeight({ type: 'cw-card-height', height: 1e9 })).toBe(
+      CARD_MAX_HEIGHT,
+    );
+    expect(cardHeight({ type: 'cw-card-height', height: 'x' })).toBeNull();
+    expect(cardHeight({ type: 'cw-card-height', height: -1 })).toBeNull();
+    expect(cardHeight({ type: 'other', height: 300 })).toBeNull();
+    expect(cardHeight('cw-card-height')).toBeNull();
+    expect(cardHeight(null)).toBeNull();
+  });
+
+  it("lists every attachment but the card's own page", () => {
+    const page = { id: 'p', name: 'index.html', type: 'text/html', size: 9 };
+    const photo = { id: 'q', name: 'a.png', type: 'image/png', size: 9 };
+    const card = { attachments: [page, photo], card: { attachment_id: 'p' } };
+    expect(listedAttachments(card)).toEqual([photo]);
+    expect(listedAttachments({ attachments: [page], card: null })).toEqual([
+      page,
+    ]);
+    expect(listedAttachments({ attachments: [page] })).toEqual([page]);
+  });
+
+  it('a message the worker is sending is never a card', () => {
+    const m = optimistic('id-1', 'hi');
+    expect(m.card).toBeNull();
+    expect(m.format).toBe('');
   });
 });

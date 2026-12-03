@@ -454,10 +454,34 @@ is `messaging.py`'s docstring; in short:
   hidden: `poller.ts`); the top bar's badge is a small React-free bundle (`connect-web-badge`).
   Notifications deep-link by their `action` to the opportunity's tab (`messaging.ACTION_TABS`).
 - No push: the web has no FCM, so a message shows on the next poll.
+- **Cards** (connect-id `format: card-html`, what labs messaging sends for an agent's fenced
+  ` ```card-html ` block, `messaging/canopy_bridge/cards.py`): the message's attachment named
+  `index.html` is a small web page, and its text (`rich_text`) is the caption. `_message_out` gives
+  `format` and `card: {attachment_id}`; the Inbox shows the caption and frames the page inline from
+  the attachment endpoint, which serves a card's page (and only that) as HTML with an enforced
+  policy (`inbox.CARD_CSP`): `sandbox allow-scripts` with no `allow-same-origin` (an opaque
+  origin), no network, no forms, framable by labs only, and one script allowed by its hash — the
+  height reporter labs appends, which posts `{type: 'cw-card-height', height}` so the frame is as
+  tall as the card. The card's own scripts never run. A card that never reports its height (a
+  failed fetch, an expired attachment) is replaced by "This card couldn't be shown here" with a
+  link; the channel list previews it with a card icon (`last_message.kind: "card"`).
 
 MCP: `connect_web_messages_channels`, `connect_web_messages_read(channel)`,
 `connect_web_messages_send(channel, text)`, `connect_web_messages_consent(channel, consent)`
 (a channel by id or exact name; each syncs first).
+
+## Present mode (`present.py`)
+
+For showing Connect Web on a laptop or a projector: `?present=1` on any Connect Web page turns it on
+for the browser's labs session (`?present=0`, or the "Exit present mode" link, turns it off). A page
+opened in the window is then a shell (`templates/connect_web/present.html`): a phone (390 x 844
+CSS px) with a status bar (live time, signal, wifi, battery), centred on a soft branded background
+and scaled to fit a short screen, whose screen is an iframe of the page itself. Inside the frame
+every page is exactly the phone layout (media queries included); the shell keeps the address bar
+and title on the page the phone shows, so a reload stays put. Below 768 px wide the frame fills the
+window with no phone around it. A request is the frame's when the browser says so
+(`Sec-Fetch-Dest: iframe`) or carries `cw_frame=1`; only then, and only in present mode, is the page
+framable (`X-Frame-Options: SAMEORIGIN`). The JSON API is never wrapped.
 
 ## Driving Connect Web without a browser
 
