@@ -81,6 +81,8 @@ class Harness:
         monkeypatch.setattr(views, "_warm_cache_on_read", lambda d: True)
         monkeypatch.setattr(preview_build, "data_fingerprint", lambda ids: self.fingerprint)
         monkeypatch.setattr(preview_build, "_fresh_token", lambda uid: None)
+        self.feed_stale = False
+        monkeypatch.setattr(preview_build, "feed_needs_refresh", lambda ids: self.feed_stale)
 
     def _build(self, *a, **k):
         self.builds += 1
@@ -165,10 +167,12 @@ def test_new_data_is_a_new_build_and_the_old_answer_is_dropped(monkeypatch):
     h.get()
     h.run_worker()
     h.fingerprint = "f2"
-    assert h.get().status_code == 202
+    stale = h.get()
+    assert stale.status_code == 200 and json.loads(stale.content)["stale"] is True
     assert len(h.queued) == 2
     h.run_worker()
-    assert h.get().status_code == 200
+    fresh = h.get()
+    assert fresh.status_code == 200 and "stale" not in json.loads(fresh.content)
     assert PreviewResult.objects.count() == 1, "this viewer's answer for the old data is removed"
 
 
@@ -296,3 +300,85 @@ def test_the_fingerprint_follows_writes_and_expiry():
     RawVisitCache.objects.update(expires_at=now - timedelta(seconds=1))
     preview_build.forget_fingerprint([765])
     assert real([765]) not in (first, changed), "expired data is not the data a kept answer was built from"
+
+
+@pytest.mark.django_db
+def test_new_data_shows_the_older_answer_at_once_while_the_new_one_builds(monkeypatch):
+    h = Harness(monkeypatch)
+    h.get()
+    h.run_worker()
+    h.fingerprint = "f2"
+    for _ in range(2):
+        answer = json.loads(h.get().content)
+        assert answer["stale"] is True and answer["refreshing"] is True
+        assert answer["snapshot"]["state"]["snapshot"]["meta"]["cases"] == 3
+    assert len(h.queued) == 2, "one rebuild, however many opens"
+    assert h.builds == 1
+
+
+@pytest.mark.django_db
+def test_a_failed_refresh_keeps_showing_the_older_answer_and_says_so(monkeypatch):
+    h = Harness(monkeypatch)
+    h.get()
+    h.run_worker()
+    h.fingerprint = "f2"
+    h.get()
+    h.build_error = RuntimeError("db went away")
+    with pytest.raises(RuntimeError):
+        h.run_worker()
+    answer = h.get()
+    assert answer.status_code == 200
+    body = json.loads(answer.content)
+    assert body["stale"] is True and "db went away" in body["refresh_error"]
+
+
+@pytest.mark.django_db
+def test_an_old_feed_is_refreshed_behind_the_kept_answer(monkeypatch):
+    h = Harness(monkeypatch)
+    h.get()
+    h.run_worker()
+    h.feed_stale = True
+    answer = h.get()
+    assert answer.status_code == 200
+    assert json.loads(answer.content)["refreshing"] is True
+    assert h.warm.delay.called, "the fill (which catches the feed up) is queued in the background"
+
+
+@pytest.mark.django_db
+def test_a_fresh_feed_is_not_refreshed(monkeypatch):
+    h = Harness(monkeypatch)
+    h.get()
+    h.run_worker()
+    answer = h.get()
+    assert "refreshing" not in json.loads(answer.content)
+    assert not h.warm.delay.called
+
+
+@pytest.mark.django_db
+def test_feed_needs_refresh_reads_when_the_feed_was_last_caught_up():
+    from datetime import timedelta
+
+    from connect_labs.labs.analysis.backends.sql.models import RawSlotState
+    from connect_labs.labs.analysis.config import CONNECT_FEED_RAW_SLOT
+
+    real = preview_build.feed_needs_refresh
+    assert real([765]) is False, "no feed slot: the shared slot refreshes by its expiry"
+    state = RawSlotState.objects.create(opportunity_id=765, slot_id=CONNECT_FEED_RAW_SLOT)
+    assert real([765]) is False
+    RawSlotState.objects.filter(pk=state.pk).update(
+        updated_at=timezone.now() - timedelta(minutes=preview_build.FRESH_MINUTES + 1)
+    )
+    assert real([765]) is True
+
+
+@pytest.mark.django_db
+def test_the_answer_is_kept_under_the_data_the_build_read_not_the_data_when_asked(monkeypatch):
+    """Live, 4 Dec: a fill finished between the reader's ask and the build, the reader's remembered
+    fingerprint was the pre-fill one, and the kept answer was never found: a second build ran."""
+    h = Harness(monkeypatch)
+    h.get()  # asked while the data was f1
+    h.fingerprint = "f2"  # the fill finished before the worker started
+    h.run_worker()
+    answer = h.get()
+    assert answer.status_code == 200 and "stale" not in json.loads(answer.content)
+    assert len(h.queued) == 1, "no second build"

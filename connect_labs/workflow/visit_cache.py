@@ -225,6 +225,30 @@ def _default_slot(
     return manager, fetch_raw, run_pipeline
 
 
+def _is_feed(mgr) -> bool:
+    from connect_labs.labs.analysis.config import CONNECT_FEED_SOURCE
+
+    config = getattr(mgr, "config", None)
+    return getattr(getattr(config, "data_source", None), "type", None) == CONNECT_FEED_SOURCE
+
+
+def _feed_only(managers) -> bool:
+    """True when some pipeline reads Connect visits through the feed and none reads the shared slot: a
+    pipeline whose config could not be resolved counts as reading it (that is the slot it falls back to)."""
+    from connect_labs.labs.analysis.config import USER_VISITS_SOURCE
+
+    managers = list(managers)
+    if not any(_is_feed(m) for m in managers):
+        return False
+    for m in managers:
+        config = getattr(m, "config", None)
+        if config is None or getattr(m, "slot_resolved", True) is False:
+            return False
+        if config.data_source.type == USER_VISITS_SOURCE:
+            return False
+    return True
+
+
 def ensure_visit_cache(
     data_access,
     definition_id: int,
@@ -321,10 +345,37 @@ def ensure_visit_cache(
                 entry["ok"] = False
                 entry["error"] = entry["error"] or f"images: {e}"
         where = f"opportunity {index} of {len(batch)}, " if len(batch) > 1 else ""
+        # A workflow whose Connect visits come only through a change feed (`connect_visits_feed`) reads
+        # nothing from the shared visits slot, so the whole download into it is skipped. Its feed pipeline
+        # catches its own slot up when it runs below. Any other workflow fetches exactly as before.
+        managers: dict = {}
+        for pid in pipeline_ids:
+            try:
+                managers[pid] = manager(opp, pid)
+            except Exception:  # noqa: BLE001 -- the loop below builds it again and reports the failure
+                managers[pid] = None
+        feed_only = None not in managers.values() and _feed_only(managers.values())
         for pipeline_index, pid in enumerate(pipeline_ids, start=1):
             slot: dict = {"pipeline_id": pid}
             try:
-                mgr = manager(opp, pid)
+                mgr = managers[pid] if managers[pid] is not None else manager(opp, pid)
+                if feed_only:
+                    stage(
+                        f"Loading visit data: {where}bringing data set {pipeline_index} of "
+                        f"{len(pipeline_ids)} up to date."
+                    )
+                    result = run_pipeline(opp, pid) or {}
+                    error = (result.get("metadata") or {}).get("error")
+                    if error:
+                        raise RuntimeError(f"pipeline {pid} failed: {error}")
+                    slot["raw"] = "maintained" if _is_feed(mgr) else "filled by run"
+                    slot["computed"] = "held" if (result.get("metadata") or {}).get("from_cache") else "recomputed"
+                    slot["rows"] = len(result.get("rows") or [])
+                    if not _is_feed(mgr):
+                        mgr.extend_raw_cache_ttl(int(hold_minutes))
+                    mgr.hold_computed_caches(int(hold_minutes))
+                    entry["slots"].append(slot)
+                    continue
                 # Whole copies only (rows == label, cache.py whole_raw_visit_count): a
                 # slot short of its label is neither "held" nor worth holding. The fetch
                 # below rebuilds one, because has_valid_raw_cache refuses it.

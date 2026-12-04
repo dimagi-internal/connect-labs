@@ -53,6 +53,44 @@ def filter_computed_visits(queryset, filters: dict | None):
     return queryset
 
 
+def raw_row(
+    opportunity_id: int, slot_id: int, v: dict, visit_count: int, expires_at, images_fetched: bool, changed_at
+) -> RawVisitCache:
+    """One visit dict (``visit_record.record_to_visit_dict``) as an unsaved raw-cache row: the one mapping
+    every writer of Connect visits uses, so a whole fetch and the change feed store identical rows."""
+    return RawVisitCache(
+        opportunity_id=opportunity_id,
+        pipeline_id=slot_id,
+        visit_count=visit_count,
+        expires_at=expires_at,
+        images_fetched=images_fetched,
+        changed_at=changed_at,
+        visit_id=v.get("id", 0),
+        username=v.get("username") or "",
+        deliver_unit=v.get("deliver_unit") or "",
+        deliver_unit_id=v.get("deliver_unit_id"),
+        entity_id=v.get("entity_id") or "",
+        entity_name=v.get("entity_name") or "",
+        visit_date=_parse_date(v.get("visit_date")),
+        status=v.get("status") or "",
+        reason=v.get("reason") or "",
+        location=v.get("location") or "",
+        flagged=v.get("flagged") or False,
+        flag_reason=v.get("flag_reason") or {},
+        form_json=v.get("form_json") or {},
+        completed_work=v.get("completed_work") or {},
+        status_modified_date=_parse_datetime(v.get("status_modified_date")),
+        review_status=v.get("review_status") or "",
+        review_created_on=_parse_datetime(v.get("review_created_on")),
+        justification=v.get("justification") or "",
+        date_created=_parse_datetime(v.get("date_created")),
+        completed_work_id=v.get("completed_work_id"),
+        images=v.get("images") or [],
+        user_id=v.get("user_id") or "",
+        user_visit_id=v.get("user_visit_id") or "",
+    )
+
+
 class CacheConcurrencyError(Exception):
     """
     Raised when a cache write conflicts with another writer mid-flight.
@@ -527,37 +565,7 @@ class SQLCacheManager:
 
     def _raw_row(self, v: dict, visit_count: int, expires_at, images_fetched: bool, changed_at) -> RawVisitCache:
         """One visit dict as an unsaved row of this manager's slot."""
-        return RawVisitCache(
-            opportunity_id=self.opportunity_id,
-            pipeline_id=self.raw_slot_id,
-            visit_count=visit_count,
-            expires_at=expires_at,
-            images_fetched=images_fetched,
-            changed_at=changed_at,
-            visit_id=v.get("id", 0),
-            username=v.get("username") or "",
-            deliver_unit=v.get("deliver_unit") or "",
-            deliver_unit_id=v.get("deliver_unit_id"),
-            entity_id=v.get("entity_id") or "",
-            entity_name=v.get("entity_name") or "",
-            visit_date=_parse_date(v.get("visit_date")),
-            status=v.get("status") or "",
-            reason=v.get("reason") or "",
-            location=v.get("location") or "",
-            flagged=v.get("flagged") or False,
-            flag_reason=v.get("flag_reason") or {},
-            form_json=v.get("form_json") or {},
-            completed_work=v.get("completed_work") or {},
-            status_modified_date=_parse_datetime(v.get("status_modified_date")),
-            review_status=v.get("review_status") or "",
-            review_created_on=_parse_datetime(v.get("review_created_on")),
-            justification=v.get("justification") or "",
-            date_created=_parse_datetime(v.get("date_created")),
-            completed_work_id=v.get("completed_work_id"),
-            images=v.get("images") or [],
-            user_id=v.get("user_id") or "",
-            user_visit_id=v.get("user_visit_id") or "",
-        )
+        return raw_row(self.opportunity_id, self.raw_slot_id, v, visit_count, expires_at, images_fetched, changed_at)
 
     def store_raw_visits(self, visit_dicts: list[dict], visit_count: int, images_fetched: bool = False):
         """

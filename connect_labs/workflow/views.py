@@ -2776,6 +2776,13 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
     while the cache fills or the build runs; the build's failure, once; else queue the
     build and answer 202. A build that finds the cache missing makes this fill it, the
     same fill a request-side build would have asked for.
+
+    Stale while revalidating: when this viewer already has an answer for the run built
+    from older data, every one of those 202s is that answer instead, marked `stale`, so
+    nobody waits on a refresh. And a report whose visits come through the change feed
+    (`connect_visits_feed`) is refreshed in the background once the feed was last brought
+    up to date more than `preview_build.FRESH_MINUTES` ago: the reader gets the kept
+    answer at once, marked `refreshing`.
     """
     from connect_labs.workflow import preview_build
     from connect_labs.workflow.tasks import build_preview_snapshot
@@ -2790,41 +2797,68 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
     fingerprint = preview_build.data_fingerprint(opportunity_ids)
     build_key, result_key = _preview_keys(request, run)
     build_key += ":worker"
-    result_key += ":" + fingerprint
+    answer_prefix = result_key + ":"
+    result_key = answer_prefix + fingerprint
+    fill = visit_warm_slot(run.definition_id)
+    owner = _warm_owner(definition, opportunity_ids)
+    can_fill = _warm_cache_on_read(definition) and owner is not None
+
     if not refresh:
         kept = preview_build.load(result_key)
         if kept is not None:
+            if can_fill and not fill.state() and preview_build.feed_needs_refresh(opportunity_ids):
+                try:
+                    preview_build.forget_fingerprint(opportunity_ids)
+                    _warm_in_background(request, data_access, definition, opportunity_ids)
+                    kept = {**kept, "refreshing": True}
+                except Exception:  # noqa: BLE001 -- the kept figures are still the answer
+                    logger.warning("could not queue the feed refresh for run %s", run.id, exc_info=True)
             return JsonResponse(kept)
+    older = (
+        None
+        if refresh
+        else preview_build.load_latest(run_id=run.id, user_id=_viewer_pk(request), prefix=answer_prefix)
+    )
 
-    fill = visit_warm_slot(run.definition_id)
+    def waiting(state, message):
+        if older is not None:
+            return JsonResponse({**older, "stale": True, "refreshing": True})
+        return warming_response(request, state, message)
+
     filling = fill.state()
     if filling:
-        return warming_response(request, filling, COLD_CACHE_MESSAGE)
+        return waiting(filling, COLD_CACHE_MESSAGE)
 
     building = WarmSlot(build_key)
     in_flight = building.state()
     if in_flight is not None:
-        return warming_response(request, in_flight, PREVIEW_BUILDING_MESSAGE)
+        return waiting(in_flight, PREVIEW_BUILDING_MESSAGE)
     finished = building.take_outcome()
     if finished is not None and finished.get("error"):
         if finished.get("code") in ("cache_miss", "cold_cache", "partial_cache"):
-            owner = _warm_owner(definition, opportunity_ids)
-            if _warm_cache_on_read(definition) and owner is not None:
+            if can_fill:
                 done = fill.take_outcome()
                 if done is not None and done.get("code") == "cchq_reconnect":
                     return _cchq_reconnect_response()
                 if done is not None and done.get("error"):
+                    if older is not None:
+                        return JsonResponse({**older, "stale": True, "refresh_error": done["error"]})
                     return JsonResponse(
                         {"error": f"The report's data could not be loaded: {done['error']}", "code": "warm_failed"},
                         status=502,
                     )
                 if done is None:
                     preview_build.forget_fingerprint(opportunity_ids)
-                    return _warm_in_background(request, data_access, definition, opportunity_ids)
+                    answer = _warm_in_background(request, data_access, definition, opportunity_ids)
+                    if older is not None and answer.status_code == 202:
+                        return JsonResponse({**older, "stale": True, "refreshing": True})
+                    return answer
                 # The fill finished cleanly since: build again below.
             else:
                 return JsonResponse({"error": finished["error"], "code": finished.get("code")}, status=409)
         else:
+            if older is not None:
+                return JsonResponse({**older, "stale": True, "refresh_error": finished["error"]})
             return JsonResponse(
                 {"error": f"The report could not be built: {finished['error']}", "code": "build_failed"}, status=502
             )
@@ -2844,7 +2878,6 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
         labels = opportunity_labels(opportunity_ids, request=request)
     except Exception:  # noqa: BLE001 -- a name is a label, never a reason to fail
         logger.warning("could not read opportunity names for run %s", run.id, exc_info=True)
-    user_id = getattr(getattr(request, "user", None), "pk", None)
     building.queue_once(
         lambda claim: build_preview_snapshot.delay(
             connect_token,
@@ -2852,13 +2885,19 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
             scope=scope,
             build_key=build_key,
             result_key=result_key,
-            user_id=user_id,
+            user_id=_viewer_pk(request),
             claim=claim,
             labels=labels,
+            answer_prefix=answer_prefix,
+            opportunity_ids=[int(o) for o in opportunity_ids],
         ),
         run_id=run.id,
     )
-    return warming_response(request, building.state(), PREVIEW_BUILDING_MESSAGE)
+    return waiting(building.state(), PREVIEW_BUILDING_MESSAGE)
+
+
+def _viewer_pk(request):
+    return getattr(getattr(request, "user", None), "pk", None)
 
 
 @login_required

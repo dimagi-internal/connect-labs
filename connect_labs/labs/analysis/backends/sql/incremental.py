@@ -29,10 +29,11 @@ CommCare project kept in a customer's database is that database (``hqdata.redire
 
 Adding a source: a feed has ``catch_up(opportunity_id, slot_id, state, report=None) -> int`` and
 ``rows_sql(slot_id) -> str`` (the slot's rows with their contents, see ``source_rows_cte``), and
-registers in ``FEEDS``. The stages need nothing more: they read ``changed_at`` and the
-slot's state, whoever wrote them. Connect's visits export has no feed yet; its writers stamp
-``changed_at`` and mark a whole replacement (``cache.note_replaced``) so that adding one there is the
-feed alone.
+registers in ``FEEDS``. A feed that reads from outside labs sets ``needs_token`` and is
+constructed with the reader's ``access_token``. The stages need nothing more: they read ``changed_at`` and the
+slot's state, whoever wrote them. Connect's visits export has one (``connect_visits_feed``,
+``connect_feed.ConnectVisitsFeed``), opted into per pipeline by its source type; the plain
+``connect_csv`` type keeps the shared, hourly whole-fetch slot.
 """
 
 from __future__ import annotations
@@ -72,7 +73,10 @@ VISIT_CHUNK = 20_000
 DIRTY_KEY_LIMIT = 5_000
 
 #: Source type -> its change feed's class, as ``module.Class`` (imported on use).
-FEEDS = {"hq_store": "connect_labs.hqdata.pipeline_feed.StoreFeed"}
+FEEDS = {
+    "hq_store": "connect_labs.hqdata.pipeline_feed.StoreFeed",
+    "connect_visits_feed": "connect_labs.labs.analysis.backends.sql.connect_feed.ConnectVisitsFeed",
+}
 
 VISITS, FLW, ENTITY = "visits", "flw", "entity"
 
@@ -92,9 +96,26 @@ def maintains_in_place(config) -> bool:
     return config.data_source.type in FEEDS
 
 
-def feed_for(config):
+def _feed_class(config):
     module, _, name = FEEDS[config.data_source.type].rpartition(".")
-    return getattr(importlib.import_module(module), name)(config.data_source)
+    return getattr(importlib.import_module(module), name)
+
+
+def _feed(config, access_token: str | None):
+    """``feed_for``, handing the token only to a feed that reads from outside labs; every other feed is
+    built exactly as before (``feed_for(config)``)."""
+    if getattr(_feed_class(config), "needs_token", False):
+        return feed_for(config, access_token)
+    return feed_for(config)
+
+
+def feed_for(config, access_token: str | None = None):
+    """The config's feed. A feed that reads from outside labs (Connect's export) declares
+    ``needs_token`` and is handed the reader's token; one over rows labs keeps takes none."""
+    cls = _feed_class(config)
+    if getattr(cls, "needs_token", False):
+        return cls(config.data_source, access_token=access_token)
+    return cls(config.data_source)
 
 
 def source_rows_cte(config) -> str:
@@ -107,7 +128,11 @@ def source_rows_cte(config) -> str:
     """
     if not maintains_in_place(config):
         return ""
-    return f"labs_raw_visit_cache AS NOT MATERIALIZED (\n{feed_for(config).rows_sql(config.raw_slot_id)}\n)"
+    rows = feed_for(config).rows_sql(config.raw_slot_id)
+    if not rows:
+        # The feed keeps its rows' contents in the slot itself: the table is the source.
+        return ""
+    return f"labs_raw_visit_cache AS NOT MATERIALIZED (\n{rows}\n)"
 
 
 def _int31(text: str) -> int:
@@ -162,7 +187,9 @@ def _drop_slot(opportunity_id: int, slot_id: int) -> None:
     stages.delete()
 
 
-def maintain(config, opportunity_id: int, *, reset: bool = False, report=None, deadline=None) -> dict:
+def maintain(
+    config, opportunity_id: int, *, reset: bool = False, report=None, deadline=None, access_token: str | None = None
+) -> dict:
     """Bring ``config``'s slot up to date with its source, then carry that through its stages.
 
     ``reset`` starts the slot and its stages over (what ``?refresh=1`` asks for). With a ``deadline``
@@ -175,19 +202,19 @@ def maintain(config, opportunity_id: int, *, reset: bool = False, report=None, d
             with transaction.atomic():
                 _drop_slot(opportunity_id, slot_id)
         state = slot_state(opportunity_id, slot_id)
-        read = feed_for(config).catch_up(opportunity_id, slot_id, state, report=report, deadline=deadline)
+        read = _feed(config, access_token).catch_up(opportunity_id, slot_id, state, report=report, deadline=deadline)
         state.refresh_from_db()
         done = maintain_stages(config, opportunity_id, state, report=report, deadline=deadline)
     return {"read": read, **done}
 
 
-def maintain_raw(config, opportunity_id: int, *, report=None, deadline=None) -> int:
+def maintain_raw(config, opportunity_id: int, *, report=None, deadline=None, access_token: str | None = None) -> int:
     """Bring just ``config``'s raw slot up to date (what the semantic layer reads: it computes from the slot
     itself, not from a stage). Returns the source rows read."""
     slot_id = config.raw_slot_id
     with slot_lock(opportunity_id, slot_id):
         state = slot_state(opportunity_id, slot_id)
-        return feed_for(config).catch_up(opportunity_id, slot_id, state, report=report, deadline=deadline)
+        return _feed(config, access_token).catch_up(opportunity_id, slot_id, state, report=report, deadline=deadline)
 
 
 # -----------------------------------------------------------------------------

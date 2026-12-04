@@ -1707,12 +1707,19 @@ class SQLBackend:
             metadata={"total_visits": visit_count, "from_sql_cache": True},
         )
 
-    def maintain_in_place(self, config: AnalysisPipelineConfig, opportunity_id: int, reset: bool = False, report=None):
+    def maintain_in_place(
+        self,
+        config: AnalysisPipelineConfig,
+        opportunity_id: int,
+        reset: bool = False,
+        report=None,
+        access_token: str | None = None,
+    ):
         """Bring a config whose source has a change feed up to date in place, stage by stage
         (``incremental.maintain``); afterwards its cached result is current and the cache reads serve it."""
         from connect_labs.labs.analysis.backends.sql.incremental import maintain
 
-        return maintain(config, opportunity_id, reset=reset, report=report)
+        return maintain(config, opportunity_id, reset=reset, report=report, access_token=access_token)
 
     def process_and_cache(
         self,
