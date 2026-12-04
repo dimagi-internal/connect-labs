@@ -276,9 +276,9 @@ class TestProgrammesAndTheExplorer:
             _work(60, 2, who=f"c-{m}")
         d = cea.opportunity_detail(60)
         assert d["explore"], "a valued opportunity can be opened in the explorer"
-        query = dict(parse_qsl(urlparse(d["explore"][0]["path"]).query))
-        model = query.pop("model")
-        run = explore.run(model, {k[2:]: float(v) for k, v in query.items()})
+        # the link a scenario page writes, read back the way the Models page reads it
+        model, own, settings = explore.link_state(dict(parse_qsl(urlparse(d["explore"][0]["path"]).query)))
+        run = explore.run(model, {k: float(v) for k, v in own.items()}, settings)
         assert model == "chc"
         assert run["headline"]["multiple"] == pytest.approx(d["result"]["x"], rel=1e-6)
         assert run["headline"]["price_per_person"] == pytest.approx(d["result"]["cost_per_person"])
@@ -293,4 +293,24 @@ class TestProgrammesAndTheExplorer:
             _work(62, 1, who=f"d-{m}")
         client.force_login(django_user_model.objects.create_user(username="impl", password="x"))
         page = client.get(reverse("cea:implementation_opp", args=[62])).content.decode()
-        assert 'data-testid="explore-links"' in page and "/labs/cea/models/?model=chc" in page
+        assert 'data-testid="explore-links"' in page and "/labs/cea/models/?models=chc" in page
+
+
+class TestTheModelsPageReadsAScenarioLink:
+    """The Models page reads the scenario pages' link (2026-12-04): a scenario opens there under its own judgement
+    calls, and its own old links still open."""
+
+    def test_the_scenario_spelling_and_the_old_one_read_the_same(self):
+        new = explore.link_state({"models": "mbw,chc", "i.mbw.cost": "12", "st.confidence": "0.8"})
+        old = explore.link_state({"model": "mbw", "i_cost": "12"})
+        assert new[0] == old[0] == "mbw" and new[1] == old[1] == {"cost": "12"}
+        assert new[2] == {"confidence": "0.8"} and old[2] == {}
+
+    def test_the_run_is_under_the_links_judgement_calls(self):
+        plain = explore.run("mbw")["headline"]["multiple"]
+        judged = explore.run("mbw", None, {"confidence": "0.8"})["headline"]["multiple"]
+        assert judged == pytest.approx(plain * 0.8)
+
+    def test_a_link_written_is_read_back_as_it_was(self):
+        q = explore.link_query("kc", {"cost": 9.0}, {"funging": "all_1"})
+        assert explore.link_state(q)[:2] == ("kc", {"cost": 9.0}) and explore.link_state(q)[2] == {"funging": "all_1"}

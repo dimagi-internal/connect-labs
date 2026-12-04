@@ -75,7 +75,10 @@ def test_an_unknown_stance_or_option_is_refused_with_the_choices(fake_people, st
 def test_model_run_takes_stances_beneath_its_overrides_and_states_its_range():
     got = cea.cea_model_run(None, model="mbw", stances={"mbw_effect": "home", "confidence": "0.8"}, include=[])
     assert got["stances"]["inputs_set"] == {"diarr_red": 0.126}
-    assert got["stances"]["multiple_after_factor"] == pytest.approx(got["run"]["headline"]["multiple"] * 0.8)
+    # the run is under the judgement calls, as the Models page shows it: confidence is on its headline
+    unfactored = cea.cea_model_run(None, model="mbw", stances={"mbw_effect": "home"}, include=[])
+    assert got["run"]["headline"]["multiple"] == pytest.approx(unfactored["run"]["headline"]["multiple"] * 0.8)
+    assert got["stances"]["multiple_after_factor"] == pytest.approx(got["run"]["headline"]["multiple"])
     assert got["range"]["multiple"]["high"] == pytest.approx(got["stances"]["multiple_after_factor"])
     mine = cea.cea_model_run(
         None, model="mbw", stances={"mbw_effect": "home"}, overrides={"diarr_red": 0.2}, include=[]

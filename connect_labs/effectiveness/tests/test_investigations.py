@@ -110,7 +110,7 @@ def test_a_signed_in_person_sees_owners_tabs_and_links_into_the_models(signed_in
     assert "Matt Lee" in html
     assert "Internal: Needed for the Prysm family planning opportunities." in html
     assert 'data-testid="cea-tabs"' in html and "Investigation tracker" in html
-    assert reverse("cea:models") + "?model=mbw" in html
+    assert reverse("cea:models") + "?models=mbw" in html
 
 
 @pytest.mark.django_db

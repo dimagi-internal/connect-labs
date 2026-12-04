@@ -96,7 +96,7 @@ def opportunity_detail(opp_id: int, scenario: Scenario | None = None, params=Non
             out["result"][k] = row[k]
     out["by_source"] = by_source(key, iso3, areas, reached, total, bar, scenario, shown["price"])
     out["model_meta"] = models()["models"][key]
-    out["explore"] = explore_links(key, row, out["result"])
+    out["explore"] = explore_links(key, row, out["result"], scenario)
     return out
 
 
@@ -133,18 +133,19 @@ def by_source(
     return out
 
 
-def explore_links(key: str, row: dict, result: dict) -> list[dict]:
-    """Links into the Models explorer with this opportunity's place and its actual cost already set.
+def explore_links(key: str, row: dict, result: dict, scenario: Scenario | None = None) -> list[dict]:
+    """Links into the Models explorer with this opportunity's place and its actual cost already set, under the
+    scenario it was valued under (its judgement calls, and the person's own inputs beneath the delivery's place
+    and cost; ``explore.link``).
 
     One per area its visits fell in (a delivery across several states is valued state by state), so a
     reader can test how sensitive the answer is for a real opportunity, on the same evaluator. Pooled and
     unvalued rows have no cost of their own to carry, so they get none.
     """
-    from urllib.parse import urlencode
-
-    from django.urls import reverse
-
     from connect_labs.effectiveness import explore
+    from connect_labs.effectiveness.views.models import link
+
+    scenario = scenario or Scenario()
 
     if row["status"] != STATUS_MODELLED or not result.get("cost_per_person"):
         return []
@@ -153,13 +154,12 @@ def explore_links(key: str, row: dict, result: dict) -> list[dict]:
         overrides = explore.delivery_overrides(
             key, {k: v["value"] for k, v in a["inputs"].items()}, result["cost_per_person"]
         )
-        query = {"model": key, **{f"i_{k}": v for k, v in overrides.items()}}
         links.append(
             {
                 "area": a["name"],
                 "level": a["level"],
                 "share": a["share"],
-                "path": f"{reverse('cea:models')}?{urlencode(query)}",
+                "path": link(key, {**scenario.overrides_for(key), **overrides}, scenario.stances),
             }
         )
     return links

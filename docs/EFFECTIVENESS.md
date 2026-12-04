@@ -467,12 +467,20 @@ commit a deploy rolled out), so neither a reload nor a deploy can leave an answe
 people cache key (`market:people:vN`) also carries a version, kept only as a manual lever for a shape change that must not
 wait for a deploy.
 
+**The Models page reads a scenario link** (owner, 2026-12-04). `explore.link_state` reads the scenario pages' spelling
+(`models=<model>`, the first one named; `i.<model>.<input>`; the stances, baseline method and range keys) and still
+opens the old `model=`/`i_<input>`; `explore.link_query` writes it, the one place a link to the page is built
+(`views.models.link` makes it a URL for the opportunity page and `cea_model_run`; `models.js` and the Workspace's place
+detail write the same keys, the latter carrying the scenario's `judgement_keys`). The explorer runs under the link's
+judgement calls (`explore.judged`: the stances' model inputs beneath the person's own, and delivery confidence on the
+headline, its sensitivity and its grid), so a scenario, an opportunity or an agent's answer opens there as it is.
+
 ## Left to do
 
 - Saved scenarios: rename and share/unshare without re-saving, versions, and a way to attach one to a proposal.
 - Reachability as more than a ceiling (a travel time to the nearest facility by territory, road access); today the places differ by their own mortality and coverage
   figures (and optionally observed delivery cost), not by how hard they are to reach (conflict is a ceiling a plan can be held to, not yet a travel time).
-- Put CEA models and Implementations on the scenario too (their own link keys differ: `i_<input>`, `m`), and give the
+- Give the
   workspace a Need lens, a Delivered layer, and region-level shapes (the models hold country figures, so a region's number
   would be an allocation of its country's).
 - Price measles, vitamin A, nets and water from a model if the team builds one.

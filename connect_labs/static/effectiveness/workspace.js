@@ -203,10 +203,15 @@
   }
 
   // ---- the place being looked at
+  // The Models page at a place's inputs, under this scenario's judgement calls (its link's stance, baseline and
+  // range keys), in the scenario pages' spelling (explore.link reads it).
   function modelLink(model, overrides) {
-    var q = new URLSearchParams({ model: model });
+    var q = new URLSearchParams({ models: model });
     Object.keys(overrides || {}).forEach(function (k) {
-      q.set('i_' + k, overrides[k]);
+      q.set('i.' + model + '.' + k, overrides[k]);
+    });
+    scn.params().forEach(function (v, k) {
+      if ((D.judgement_keys || []).indexOf(k) >= 0) q.set(k, v);
     });
     return D.models_url + '?' + q.toString();
   }

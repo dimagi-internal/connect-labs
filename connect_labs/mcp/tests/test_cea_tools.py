@@ -32,7 +32,7 @@ def test_which_components_count_is_an_input():
 def test_it_returns_a_link_to_the_page_with_the_inputs_set():
     got = cea.cea_model_run(None, model="mbw", overrides={"cost": 12})
     assert got["explorer_path"].startswith("/labs/cea/models/?")
-    assert "model=mbw" in got["explorer_path"] and "i_cost=12.0" in got["explorer_path"]
+    assert "models=mbw" in got["explorer_path"] and "i.mbw.cost=12.0" in got["explorer_path"]
 
 
 def test_include_adds_what_is_asked_for_and_nothing_else():
