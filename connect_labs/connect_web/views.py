@@ -8,6 +8,7 @@ a stack trace, a response body or a token.
 from __future__ import annotations
 
 import logging
+import re
 
 from django.conf import settings
 from django.contrib import messages
@@ -408,7 +409,9 @@ def _sprouts_first(item: dict) -> tuple:
 
 
 class SproutsPageView(_SessionMixin, TemplateView):
-    """The Sprouts newborn-screening screens: a coordinator home and a hospital's monthly report.
+    """The Sprouts newborn-screening screens: a coordinator home, a hospital's monthly report, and the
+    pages they link to (a child, worklists, Child Records, facility reporting, partners, data
+    sources, help). Every route renders this view with a ``page`` name; the bundle draws the page.
 
     A fully custom desktop UI on Connect Web that reads and writes CommCare through the headless
     API (`headless.py`) as the checked-out worker. The page only decides which of the worker's
@@ -418,8 +421,17 @@ class SproutsPageView(_SessionMixin, TemplateView):
 
     template_name = "connect_web/sprouts.html"
     page = "home"
+    #: The worklists behind the home's glance rows (static/connect_web/sprouts/model.ts WORKLIST_KEYS).
+    WORKLISTS = ("hearing", "assignments", "early", "guides", "transfers")
+    #: A partner facility's slug (model.ts facilitySlug).
+    SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,199}$")
 
     def get_context_data(self, **kwargs):
+        key = kwargs.get("key") or ""
+        if self.page == "list" and key not in self.WORKLISTS:
+            raise Http404("No such worklist.")
+        if self.page == "partner" and not self.SLUG_RE.match(key):
+            raise Http404("No such facility.")
         ctx = super().get_context_data(**kwargs)
         ctx["worker_session"] = self.worker_session
         if self.worker_session is None:
@@ -451,6 +463,8 @@ class SproutsPageView(_SessionMixin, TemplateView):
         ctx["sprouts_config"] = {
             "page": self.page,
             "caseId": kwargs.get("case_id") or "",
+            "key": key,
+            "worker": {"name": self.worker_session.pool_worker.display_name},
             "candidates": candidates,
             "explicit": bool(explicit),
             "csrfToken": get_token(self.request),
