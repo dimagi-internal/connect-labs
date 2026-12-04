@@ -13,7 +13,7 @@ Two readings live here, once:
   published, the model's default, a regional figure), each named in words. Footnotes (``footnotes``) read this.
 
 ``country(scenario, iso3)`` is the register itself: for one country and each programme in a scenario, every model
-input with the model's value, the value this scenario ran at (after Labs' baseline method, the stances and the
+input with the model's value, the value this scenario ran at (after Labs' baseline method, the chosen inputs and the
 person's own changes), its source, year and basis, and whether Labs changed it; then the counts of people and where
 they come from, and the country's results and footnotes. The country page, its JSON and the ``cea_country_inputs``
 tool all return this. Numbers are the sizing's (``sizing.market_of``): nothing here works one out.
@@ -205,12 +205,11 @@ def _count_words(model: str, words: dict) -> list[str]:
 
 def scenario_for_country(scenario, iso3: str):
     """The scenario narrowed to one country, with nothing that changes which inputs a place runs at taken away: the
-    places, programmes, dials, assumptions, stances and baseline method stay; a target, budget and plan limits go
-    (they choose places, never change one)."""
+    places, programmes and every input stay; the Plan section goes (it chooses places, never changes one)."""
     # the country whole, or the regions chosen in it (``Scenario.narrowed_to``)
-    return dataclasses.replace(
-        scenario.narrowed_to(iso3), target=None, budget=None, min_place=None, max_countries=None, caps={}
-    )
+    from connect_labs.effectiveness.scenario import Plan
+
+    return dataclasses.replace(scenario.narrowed_to(iso3), plan=Plan())
 
 
 def _same(a, b) -> bool:
@@ -227,35 +226,35 @@ def _span(values: list) -> tuple:
     return (lo if _same(lo, hi) else None), lo, hi
 
 
-def _stance_label(model: str, key: str, settings) -> str | None:
-    from connect_labs.effectiveness import stances
+def _choice_label(model: str, key: str, settings) -> str | None:
+    from connect_labs.effectiveness import choices
 
-    for s in stances.STANCES:
+    for s in choices.CHOICES:
         if model not in s.models or s.key not in settings:
             continue
         if key in s.option(settings[s.key]).sets.get(model, {}):
-            return f"stance: {s.label} ({s.option(settings[s.key]).label})"
+            return f"chosen: {s.label} ({s.option(settings[s.key]).label})"
     return None
 
 
-def _inputs(model: str, scenario, rows: list[dict], judgement: dict) -> list[dict]:
+def _inputs(model: str, scenario, rows: list[dict], applied: dict) -> list[dict]:
     """Every model input for the programme: the model's value for the country, the value(s) the scenario ran at,
     the source and what changed it."""
     sources_by_key = place_input_sources(model, rows[0]["iso3"]) if rows else {}
     country_inputs = (engine.country(model, rows[0]["iso3"]) or {}).get("inputs") or {} if rows else {}
-    stance_sets = judgement.get("stance_inputs") or {}
-    user = scenario.overrides_for(model)
+    chosen_sets = applied.get("chosen_inputs") or {}
+    user = scenario.inputs_for(model)
     ran_by_key: dict[str, list] = {}
     how_by_key: dict[str, list] = {}
     for r in rows:
         for b in r.get("baseline_inputs") or []:
             ran_by_key.setdefault(b["key"], []).append(b["value"])
             how_by_key.setdefault(b["key"], []).append(b)
-        for n in r.get("stance_notes") or []:
+        for n in r.get("input_notes") or []:
             if n.get("kind") == "later":
                 ran_by_key.setdefault("later", []).append(n["value"])
                 how_by_key.setdefault("later", []).append(
-                    {"source": "stance", "method": "richmond", "how": n.get("how") or "", "fallback": n["fallback"]}
+                    {"source": "chosen", "method": "richmond", "how": n.get("how") or "", "fallback": n["fallback"]}
                 )
     out = []
     for i in explore.inputs(model):
@@ -264,18 +263,16 @@ def _inputs(model: str, scenario, rows: list[dict], judgement: dict) -> list[dic
         if k in ran_by_key:
             ran = ran_by_key[k]
         else:
-            ran = [user.get(k, stance_sets.get(k, model_value))]
+            ran = [user.get(k, chosen_sets.get(k, model_value))]
         one, lo, hi = _span(ran)
         how = how_by_key.get(k, [])
         changed_by = None
         if k in user:
             changed_by = "this scenario"
         elif k == "later" and how:
-            changed_by = (
-                _stance_label(model, "later", scenario.judgement) or "stance: MBW later children (per country)"
-            )
-        elif k in stance_sets:
-            changed_by = _stance_label(model, k, scenario.judgement) or "stance"
+            changed_by = _choice_label(model, "later", scenario.values()) or "chosen: MBW later children (per country)"
+        elif k in chosen_sets:
+            changed_by = _choice_label(model, k, scenario.values()) or "chosen"
         elif how:
             kinds = {b.get("source") for b in how}
             if kinds & {"scenario"}:
@@ -357,7 +354,7 @@ def country(scenario, iso3: str, *, label: str | None = None, sizing_of=None) ->
                 "programme": compare.programme(m["model"]),
                 "noun": m["noun"],
                 "dials": m.get("dials") or {},
-                "effect_factor": (m.get("judgement") or {}).get("effect_factor"),
+                "effect_factor": (m.get("applied") or {}).get("effect_factor"),
                 "places": [
                     {
                         "name": r["name"],
@@ -374,13 +371,13 @@ def country(scenario, iso3: str, *, label: str | None = None, sizing_of=None) ->
                     for r in rows
                 ],
                 "result": (row or {}).get("cells", {}).get(col["key"]),
-                "inputs": _inputs(m["model"], scenario, rows, m.get("judgement") or {}) if rows else [],
+                "inputs": _inputs(m["model"], scenario, rows, m.get("applied") or {}) if rows else [],
                 "counts": {
                     **_counts(m["model"], rows, m.get("dials") or {}),
                     "words": _count_words(m["model"], words),
                 },
                 "fallbacks": fallbacks(m["model"], iso3),
-                "stances": col.get("stances") or [],
+                "choices": col.get("choices") or [],
                 "column_notes": col.get("notes") or [],
             }
         )
@@ -400,8 +397,8 @@ def country(scenario, iso3: str, *, label: str | None = None, sizing_of=None) ->
         "table_notes": table.get("table_notes", []),
         # what the country's own notes say, in a few words, beside its name
         "row_note_shorts": [n["short"] for n in table["notes"] if n["n"] in (row or {}).get("notes", [])],
-        "stances_used": payload["stances"]["used"],
-        "baseline": payload["stances"]["baseline"]["label"],
+        "choices_used": payload["choices"]["used"],
+        "baseline": payload["choices"]["baseline"]["label"],
         "counts_sources": words,
         "model_version": engine.describe(),
     }

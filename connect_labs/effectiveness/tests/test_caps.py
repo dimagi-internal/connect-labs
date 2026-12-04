@@ -64,10 +64,10 @@ def test_a_place_both_too_small_and_too_unsafe_is_counted_in_each_but_left_out_o
 
 def test_a_link_carries_the_ceiling_both_ways():
     sc = Scenario.from_params({"max_conflict": "12.5", "min_place": "1000"})
-    assert sc.limits() == PlanLimits(min_place=1000.0, max_countries=None, caps={"max_conflict": 12.5})
+    assert sc.plan.limits() == PlanLimits(min_place=1000.0, max_countries=None, caps={"max_conflict": 12.5})
     assert sc.to_params()["max_conflict"] == "12.5"
     assert "max_conflict" not in Scenario.from_params({}).to_params()
-    assert Scenario.from_params({"max_conflict": "0"}).caps == {}  # zero is not a ceiling, it is blank
+    assert Scenario.from_params({"max_conflict": "0"}).plan.caps == {}  # zero is not a ceiling, it is blank
 
 
 @pytest.mark.django_db

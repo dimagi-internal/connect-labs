@@ -1,8 +1,8 @@
 """Implementations' own view of the ranking, beside the scenario: how each delivery is priced, what ranks it, which
 are shown, and the scenario's dials on each row.
 
-The scenario (programmes, dials, model inputs, stances, baseline method, bar) is ``effectiveness.scenario.Scenario``,
-read from the link exactly as Market size reads it. What this module reads from the link is the page's own view:
+The scenario (every input, section by section) is ``effectiveness.scenario.Scenario``, read from the link exactly as
+Market size reads it. What this module reads from the link is the page's own view:
 ``price`` (``actual`` | ``model``), ``rank`` and the filters (``country``, ``active``, ``modelled``, ``min_spend``,
 ``q``). Pure functions over ranking rows: the page draws what they return and does no arithmetic of its own, so a
 figure on the page is the figure in the JSON, the CSV and the agent tool. ``result.reprice`` is the formula.

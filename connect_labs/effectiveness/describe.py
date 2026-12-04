@@ -1,11 +1,13 @@
 """One description of a scenario, in the CEA's own terms: what it runs, where, and then, area by area, how it departs
 from the models as published.
 
-Every cost-effectiveness answer rests on four questions (``groups``): Baseline (how big the problem is),
-Counterfactual (what happens without the programme), Effectiveness (how much the programme changes it) and Cost (what
-it costs, and what is delivered), plus Other (published and fixed values, and judgement calls). The Models page lays a
-model's inputs out by them; a scenario is described by them too, here, once, so the group page, the Workspace, the
-scenarios list and the agent tools all say the same thing in the same words.
+A scenario is organised by the CEA's sections (``SECTION_ORDER``): Programmes, Places, then the four questions every
+cost-effectiveness answer rests on (``groups``): Baseline (how big the problem is), Counterfactual (what happens
+without the programme), Effectiveness (how much the programme changes it) and Cost (what it costs, and what is
+delivered), then Other (published and fixed values, and how a figure is read) and the Plan. The Models page lays a
+model's inputs out by them, ``Scenario`` holds its inputs by them, and a scenario is described by them here, once, so
+the group page, the Workspace, Implementations, the scenarios list and the agent tools all say the same thing in the
+same words.
 
 ``describe(scenario, payload=None)`` gives:
 
@@ -20,8 +22,9 @@ scenarios list and the agent tools all say the same thing in the same words.
 * ``plan``: the plan's limits (target, budget, smallest place, most countries, ceilings): not a CEA area, kept apart;
 * ``summary``: one line, and the badge per area that has changes ("Effectiveness ×3").
 
-``AREA_OF`` is the single table that places every setting a scenario can carry. ``test_describe`` fails when a
-setting is added to ``Scenario``, the dials or the stances without a place here.
+``SECTION_OF`` places every setting a scenario can carry; most of it is read from where the setting is declared (each
+dial's and each listed input's own ``section``), so a new one cannot be left without one. ``test_describe`` fails
+when a setting has no section.
 
 Pure: no database.
 """
@@ -32,31 +35,28 @@ import dataclasses
 import re
 from functools import lru_cache
 
-from connect_labs.effectiveness import engine, explore, groups, ranges, sources, stances, valuation
+from connect_labs.effectiveness import choices, engine, explore, groups, ranges, sources, valuation
 from connect_labs.effectiveness.place_risk import PLACE_RISK
 from connect_labs.effectiveness.scenario import CAPS, DEFAULT_GRAIN, DIALS, KNOBS, Scenario, default_dial
 
 PROGRAMMES = "programmes"
 PLACES = "places"
 PLAN = "plan"
-#: A field whose parts are placed one by one (each dial, each assumption, each stance), not as a whole.
-BY_PART = "by part"
-
-#: Where every setting a scenario can carry is described. Keys: a ``Scenario`` field, ``dial.<knob>``, or a stance's
-#: link key (``st.<key>``, the baseline method's own keys, ``range``). A model assumption (``i.<model>.<input>``) is
-#: placed by ``groups.GROUPS``, the same lists the Models page uses.
+#: The section of every setting a scenario can carry, by the key a link sets it with (a dial as ``dial.<knob>``). A
+#: model's own input (``i.<model>.<input>``) sits in the section the Models page lists it under (``groups.group_of``).
+#: The dials and the listed inputs say their own section where they are declared (``scenario.DIALS``,
+#: ``choices.CHOICES``); the rest is here.
 #:
 #: Judged placements:
 #: * ``trust`` (how far to believe a place's own figures) is Baseline: the figures it pulls toward the country's or the
 #:   model's are the place's burden and risk.
 #: * MBW's later children and the breastfeeding gap are Effectiveness: both are inputs the model lists with its effect
-#:   (``groups.GROUPS["mbw"]["effectiveness"]``: ``later``, ``gap_on``); later children is how many children one
-#:   enrolment benefits, the gap how much of the effect is left where babies are already breastfed. Repeat enrolment
-#:   only feeds Richmond's rule for later children, so it sits beside it.
-#: * The reach dial is Cost ("what it costs, and what is delivered"): it caps what is delivered in a place.
+#:   (``groups.GROUPS["mbw"]["effectiveness"]``: ``later``, ``gap_on``). Repeat enrolment only feeds Richmond's rule
+#: for   later children, so it sits beside it.
+#: * The reach and people-counted dials are Cost ("what it costs, and what is delivered"): they bound what is
+#:   delivered.
 #: * The bar and the stated range are Other: neither changes a figure, they say how a figure is read.
-AREA_OF: dict[str, str] = {
-    # Scenario fields
+SECTION_OF: dict[str, str] = {
     "models": PROGRAMMES,
     "indicator": PLACES,
     "threshold": PLACES,
@@ -64,34 +64,17 @@ AREA_OF: dict[str, str] = {
     "regions": PLACES,
     "grain": PLACES,
     "place_extras": PLACES,
+    "trust": "baseline",
+    "place_risk": "baseline",
+    "cost_basis": "cost",
+    "bar": groups.OTHER,
     "target": PLAN,
     "budget": PLAN,
     "min_place": PLAN,
     "max_countries": PLAN,
     "caps": PLAN,
-    "trust": "baseline",
-    "place_risk": "baseline",
-    "cost_basis": "cost",
-    "bar": groups.OTHER,
-    "dials": BY_PART,
-    "overrides": BY_PART,
-    "judgement": BY_PART,
-    # the three dials
-    "dial.extra": "cost",
-    "dial.effect": "effectiveness",
-    "dial.reach": "cost",
-    "dial.counted": "cost",
-    # the stances, the baseline method and the range
-    "st.confidence": "effectiveness",
-    "st.mbw_effect": "effectiveness",
-    "st.later": "effectiveness",
-    "st.repeat_enrol": "effectiveness",
-    "st.gap": "effectiveness",
-    "st.funging": "counterfactual",
-    sources.METHOD_KEY: "baseline",
-    sources.SOURCES_KEY: "baseline",
-    sources.YEAR_KEY: "baseline",
-    stances.RANGE_KEY: groups.OTHER,
+    **{f"dial.{d['key']}": d["section"] for d in DIALS},
+    **{k: choices.section_of(k) for k in choices.link_keys()},
 }
 
 #: The one input per model that stands for an area in its headline (shown even when unchanged).
@@ -102,11 +85,12 @@ HEADLINE_INPUT = {
 }
 
 
-#: The scenario pages' settings rail, top to bottom: what runs, where, the CEA's areas in their order, then the plan.
-RAIL_ORDER = (PROGRAMMES, PLACES, *groups.ORDER, PLAN)
+#: The sections of a scenario, in order: what runs, where, the CEA's four questions and Other, then the plan. Every
+#: page's settings, every description and every tool use them (owner, 2026-12-03 and 04).
+SECTION_ORDER = (PROGRAMMES, PLACES, *groups.ORDER, PLAN)
 PLAN_HINT = "The limits that make a plan something a team can run"
-RAIL_TITLES = {PROGRAMMES: "Programmes", PLACES: "Places", **groups.TITLES, PLAN: "Plan"}
-RAIL_HINTS = {
+SECTION_TITLES = {PROGRAMMES: "Programmes", PLACES: "Places", **groups.TITLES, PLAN: "Plan"}
+SECTION_HINTS = {
     PROGRAMMES: "Which programmes the scenario runs",
     PLACES: "Where they run, and at what grain",
     **groups.HINTS,
@@ -128,30 +112,30 @@ LEAVES_OUT: dict[str, tuple[str, ...]] = {
 
 
 def _setting(item: dict) -> str:
-    """The setting a described line is about, as ``AREA_OF`` names it."""
+    """The setting a described line is about, as ``SECTION_OF`` names it."""
     if item.get("kind") == "dial":
         return "dial." + item["key"].rsplit(".", 1)[-1]
     return item.get("setting") or item.get("control") or ""
 
 
 def rail(page: str = MARKET) -> list[dict]:
-    """The settings rail (static/effectiveness/rail.js), generated from ``AREA_OF`` so a control cannot sit in one area
-    on the page and be described in another: one section per area in ``RAIL_ORDER``, each with its title, hint and the
-    settings ``AREA_OF`` places there (in ``AREA_OF``'s order); ``inputs`` where the section also lists each model's
-    own assumptions of that area (``groups.GROUPS``, the Models page's lists).
+    """The settings rail (static/effectiveness/rail.js), generated from ``SECTION_OF`` so a control cannot sit in one
+    section on the page and be described in another: one per section in ``SECTION_ORDER``, each with its title, hint
+    and the settings ``SECTION_OF`` places there (in ``SECTION_OF``'s order); ``inputs`` where the section also lists
+    each model's own inputs of that section (``groups.GROUPS``, the Models page's lists).
 
     ``page`` (``LEAVES_OUT``): the sections and settings that page has no control for are left out; a section left
     with nothing to set is dropped."""
     leave_out = LEAVES_OUT[page]
     out = []
-    for key in RAIL_ORDER:
+    for key in SECTION_ORDER:
         if key in leave_out:
             continue
         sec = {
             "key": key,
-            "title": RAIL_TITLES[key],
-            "hint": RAIL_HINTS[key],
-            "settings": [k for k, area in AREA_OF.items() if area == key and k not in leave_out],
+            "title": SECTION_TITLES[key],
+            "hint": SECTION_HINTS[key],
+            "settings": [k for k, area in SECTION_OF.items() if area == key and k not in leave_out],
             "inputs": key in groups.KEY_GROUPS,
         }
         if sec["settings"] or sec["inputs"]:
@@ -260,21 +244,21 @@ def _indicator_label(key: str) -> str:
 
 
 def places(sc: Scenario, payload: dict | None = None) -> dict:
-    names = [_country_name(c) for c in sc.iso]
+    names = [_country_name(c) for c in sc.places.iso]
     # regions chosen within a country are named as every page names a place set (``place_set``)
     named = ", ".join(names)
-    if sc.regions:
+    if sc.places.regions:
         from connect_labs.effectiveness import place_set
 
         named = place_set.places_summary(sc)["text"]
     sel = (payload or {}).get("selection") or {}
-    count = sel.get("countries") if sel else (len(sc.place_countries) or None)
-    grain = "territories (states and provinces)" if sc.grain != DEFAULT_GRAIN else "whole countries"
-    if not sc.everywhere:
+    count = sel.get("countries") if sel else (len(sc.places.countries) or None)
+    grain = "territories (states and provinces)" if sc.places.grain != DEFAULT_GRAIN else "whole countries"
+    if not sc.places.everywhere:
         how = (
-            f"where {_indicator_label(sc.indicator)} is at least {_num(sc.threshold)}"
-            if sc.threshold is not None
-            else (f"by {_indicator_label(sc.indicator)}")
+            f"where {_indicator_label(sc.places.indicator)} is at least {_num(sc.places.threshold)}"
+            if sc.places.threshold is not None
+            else (f"by {_indicator_label(sc.places.indicator)}")
         )
         how = ("in the countries named, " if named else "") + how
     elif named:
@@ -284,14 +268,14 @@ def places(sc: Scenario, payload: dict | None = None) -> dict:
     if count:
         where = f"{count} countr{'y' if count == 1 else 'ies'}"
     else:
-        where = "Every country with data" if sc.everywhere else "Places by indicator"
-    n_places = sel.get("places") if sc.grain != DEFAULT_GRAIN else None
+        where = "Every country with data" if sc.places.everywhere else "Places by indicator"
+    n_places = sel.get("places") if sc.places.grain != DEFAULT_GRAIN else None
     text = where + " · " + (f"{n_places} territories" if n_places else grain)
     return {
         "countries": names,
         "count": count,
         "places": n_places,
-        "grain": sc.grain,
+        "grain": sc.places.grain,
         "grain_text": grain,
         "how": how,
         "text": text,
@@ -303,61 +287,61 @@ def places(sc: Scenario, payload: dict | None = None) -> dict:
 
 
 def _effective(sc: Scenario, model: str, key: str) -> tuple[float | None, str]:
-    """An input's value in this scenario and who set it: "this scenario" (an assumption changed by hand), a stance's
-    option, or "model"."""
-    own = sc.overrides.get(model, {})
+    """An input's value in this scenario and who set it: "this scenario" (typed in), "chosen" (a listed input's value
+    set it, ``choices``), or "model"."""
+    own = sc.inputs.get(model, {})
     if key in own:
         return own[key], "this scenario"
-    by_stance = stances.model_overrides(sc.judgement, model)
-    if key in by_stance and by_stance[key] != _input(model, key)["value"]:
-        return by_stance[key], "stance"
+    by_choice = choices.model_overrides(sc.values(), model)
+    if key in by_choice and by_choice[key] != _input(model, key)["value"]:
+        return by_choice[key], "chosen"
     return _input(model, key)["value"], "model"
 
 
-def _stance_items(sc: Scenario, area: str) -> list[dict]:
+def _choice_items(sc: Scenario, area: str) -> list[dict]:
     out = []
-    if area == AREA_OF[stances.PLACE_RISK_KEY] and any(m in sc.models for m in stances.PLACE_RISK.models):
-        # Kangaroo Care's risk by place: the scenario's own switch, said in the words the Stances panel uses
-        risk, current = stances.PLACE_RISK, "on" if sc.place_risk else "off"
+    if area == SECTION_OF[choices.PLACE_RISK_KEY] and any(m in sc.models for m in choices.PLACE_RISK.models):
+        # Kangaroo Care's risk by place: the Baseline section's switch, said in the words its listed values use
+        risk, current = choices.PLACE_RISK, "on" if sc.baseline.place_risk else "off"
         out.append(
             _item(
                 area,
                 "setting",
-                stances.PLACE_RISK_KEY,
+                choices.PLACE_RISK_KEY,
                 risk.label,
                 risk.option(current).label,
                 risk.default_option.label,
-                stances.PLACE_RISK_KEY,
+                choices.PLACE_RISK_KEY,
                 changed=current != risk.default,
             )
         )
-    for s in stances.STANCES:
-        if AREA_OF["st." + s.key] != area or not any(m in sc.models for m in s.models):
+    for s in choices.CHOICES:
+        if s.section != area or not any(m in sc.models for m in s.models):
             continue
-        current = stances.choice(sc.judgement, s.key)
+        current = choices.choice(sc.values(), s.key)
         out.append(
             _item(
                 area,
-                "stance",
-                "st." + s.key,
+                "choice",
+                s.key,
                 s.label,
                 s.option(current).label,
                 s.default_option.label,
-                stances.PREFIX + s.key,
+                s.key,
                 changed=current != s.default,
             )
         )
-        if s.key == "later" and (current == "richmond" or stances.REPEAT_KEY in sc.judgement):
-            rep = stances.repeat_enrol(sc.judgement)
+        if s.key == "later" and (current == "richmond" or choices.REPEAT_KEY in sc.values()):
+            rep = choices.repeat_enrol(sc.values())
             out.append(
                 _item(
                     area,
-                    "stance",
-                    "st." + stances.REPEAT_KEY,
+                    "choice",
+                    choices.REPEAT_KEY,
                     "Mothers enrolled again for a later baby",
                     f"{rep:.0%}",
-                    f"{stances.DEFAULT_REPEAT:.0%}",
-                    stances.PREFIX + stances.REPEAT_KEY,
+                    f"{choices.DEFAULT_REPEAT:.0%}",
+                    choices.REPEAT_KEY,
                 )
             )
     return out
@@ -366,7 +350,7 @@ def _stance_items(sc: Scenario, area: str) -> list[dict]:
 def _dial_items(sc: Scenario, area: str) -> list[dict]:
     out = []
     for d in DIALS:
-        if AREA_OF["dial." + d["key"]] != area:
+        if SECTION_OF["dial." + d["key"]] != area:
             continue
         for m in sc.models:
             v, start = sc.dial(m, d["key"]), default_dial(m, d["key"])
@@ -399,11 +383,11 @@ def _dial_items(sc: Scenario, area: str) -> list[dict]:
 def _override_items(sc: Scenario, area: str) -> list[dict]:
     out = []
     for m in sc.models:
-        for k, v in sc.overrides.get(m, {}).items():
+        for k, v in sc.inputs.get(m, {}).items():
             if area_of_override(m, k) != area:
                 continue
             i = _input(m, k)
-            stance_v = stances.model_overrides(sc.judgement, m).get(k, i["value"])
+            chosen_v = choices.model_overrides(sc.values(), m).get(k, i["value"])
             out.append(
                 _item(
                     area,
@@ -411,7 +395,7 @@ def _override_items(sc: Scenario, area: str) -> list[dict]:
                     f"i.{m}.{k}",
                     _with(i["label"], m, sc.models),
                     fmt(v, i.get("format")),
-                    fmt(stance_v, i.get("format")),
+                    fmt(chosen_v, i.get("format")),
                     f"i.{m}.{k}",
                     changed=True,
                     model=m,
@@ -421,7 +405,7 @@ def _override_items(sc: Scenario, area: str) -> list[dict]:
 
 
 def _baseline(sc: Scenario) -> tuple[list[dict], list[dict]]:
-    b = stances.baseline(sc.judgement)
+    b = choices.baseline(sc.values())
     items, head = [], []
     # Shown beside a changed baseline: the models' own (the UN estimate), not the page's default method. The page's
     # default (per place, the most recent) and the models' own are both unchanged.
@@ -453,19 +437,25 @@ def _baseline(sc: Scenario) -> tuple[list[dict], list[dict]]:
                 sources.YEAR_KEY,
             )
         )
-    items += _stance_items(sc, "baseline")
+    items += _choice_items(sc, "baseline")
     for m in sc.models:
         r = PLACE_RISK.get(m)
         if r:
             risk, _ = _effective(sc, m, r.input)
             i = _input(m, r.input)
-            how = f"scaled to each place's {r.label}" if sc.place_risk else "the same everywhere"
+            how = f"scaled to each place's {r.label}" if sc.baseline.place_risk else "the same everywhere"
             head.append(
                 {"label": _with("Baseline risk", m, sc.models), "value": f"{fmt(risk, i.get('format'))}, {how}"}
             )
     items.append(
         _item(
-            "baseline", "setting", "trust", "Trust in each place's own figures", f"{_num(sc.trust)}%", "100%", "trust"
+            "baseline",
+            "setting",
+            "trust",
+            "Trust in each place's own figures",
+            f"{_num(sc.baseline.trust)}%",
+            "100%",
+            "trust",
         )
     )
     items += _override_items(sc, "baseline")
@@ -499,9 +489,9 @@ def _area(sc: Scenario, area: str) -> tuple[list[dict], list[dict]]:
     if area in HEADLINE_INPUT:
         head = _input_headline(sc, area)
     items += _dial_items(sc, area)
-    items += _stance_items(sc, area)
+    items += _choice_items(sc, area)
     if area == "effectiveness":
-        f = stances.effect_factor(sc.judgement)
+        f = choices.effect_factor(sc.values())
         if f != 1.0:
             head.append({"label": "Delivery confidence", "value": f"× {f:g} on every effect", "changed": True})
         for m in sc.models:
@@ -520,7 +510,7 @@ def _area(sc: Scenario, area: str) -> tuple[list[dict], list[dict]]:
                 "setting",
                 "cost_basis",
                 "Price per person",
-                "from delivered programmes where there are some" if sc.cost_basis != "model" else "the model's",
+                "from delivered programmes where there are some" if sc.cost.basis != "model" else "the model's",
                 "the model's",
                 "cost_basis",
             )
@@ -547,16 +537,16 @@ def _area(sc: Scenario, area: str) -> tuple[list[dict], list[dict]]:
                 "bar",
             )
         )
-        pct = stances.range_pct(sc.judgement)
+        pct = choices.range_pct(sc.values())
         items.append(
             _item(
                 groups.OTHER,
                 "setting",
-                stances.RANGE_KEY,
+                choices.RANGE_KEY,
                 "Stated range",
                 f"±{pct:g}%",
                 f"±{ranges.DEFAULT_PCT:g}%",
-                stances.RANGE_KEY,
+                choices.RANGE_KEY,
             )
         )
     items += _override_items(sc, area)
@@ -570,19 +560,25 @@ def _plan(sc: Scenario) -> list[dict]:
             "limit",
             "target",
             "Target",
-            f"{_num(sc.target)} people" if sc.target else "everyone reachable",
+            f"{_num(sc.plan.target)} people" if sc.plan.target else "everyone reachable",
             "everyone reachable",
             "target",
         ),
         _item(
-            PLAN, "limit", "budget", "Budget", f"${_num(sc.budget)} a year" if sc.budget else "none", "none", "budget"
+            PLAN,
+            "limit",
+            "budget",
+            "Budget",
+            f"${_num(sc.plan.budget)} a year" if sc.plan.budget else "none",
+            "none",
+            "budget",
         ),
         _item(
             PLAN,
             "limit",
             "min_place",
             "Smallest place worth working in",
-            f"{_num(sc.min_place)} people" if sc.min_place else "none",
+            f"{_num(sc.plan.min_place)} people" if sc.plan.min_place else "none",
             "none",
             "min_place",
         ),
@@ -591,13 +587,13 @@ def _plan(sc: Scenario) -> list[dict]:
             "limit",
             "max_countries",
             "Most countries",
-            str(sc.max_countries) if sc.max_countries else "none",
+            str(sc.plan.max_countries) if sc.plan.max_countries else "none",
             "none",
             "max_countries",
         ),
     ]
     for c in CAPS:
-        v = sc.caps.get(c.key)
+        v = sc.plan.caps.get(c.key)
         u = c.unit if c.unit.startswith("%") else " " + c.unit
         items.append(_item(PLAN, "limit", c.key, c.label, f"{_num(v)}{u}" if v is not None else "none", "none", c.key))
     return items
@@ -692,10 +688,12 @@ def lines(desc: dict) -> dict[str, str]:
 
 
 def placed_fields() -> set[str]:
-    """Every ``Scenario`` field (for the test that every one has a place)."""
+    """Every ``Scenario`` field: the programmes, a section each, and the per-programme dials and inputs (for the test
+    that the scenario is organised by the sections)."""
     return {f.name for f in dataclasses.fields(Scenario)}
 
 
 def placed_settings() -> set[str]:
-    """Every key a scenario can be set by besides its fields: the dials and every stance link key."""
-    return {f"dial.{k}" for k in KNOBS} | {"st." + s.key for s in stances.STANCES} | set(stances.link_keys())
+    """Every key a scenario can be set by besides the per-programme model inputs: the dials and every listed input,
+    baseline method and range key."""
+    return {f"dial.{k}" for k in KNOBS} | set(choices.link_keys())

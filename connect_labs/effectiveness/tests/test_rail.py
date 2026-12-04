@@ -1,6 +1,7 @@
-"""The scenario pages' settings rail: one section per CEA area, generated from ``describe.AREA_OF``, so a control and
-the line that describes it can never sit in different areas. ``rail_contract.json`` is the rail as the page receives
-it; ``static/effectiveness/rail.test.js`` reads the same file, so the script that draws the rail is held to it too."""
+"""The scenario pages' settings rail: one section per CEA section, generated from ``describe.SECTION_OF``, so a control
+and the line that describes it can never sit in different sections. ``rail_contract.json`` is the rail as the page
+receives it; ``static/effectiveness/rail.test.js`` reads the same file, so the script that draws the rail is held to it
+too."""
 
 import json
 import re
@@ -29,18 +30,14 @@ def test_every_setting_sits_in_the_section_of_the_area_describe_gives_it_and_onl
         for key in section["settings"]:
             assert key not in placed, f"{key} is in two sections"
             placed[key] = section["key"]
-    expected = {
-        k: a
-        for k, a in describe.AREA_OF.items()
-        if a != describe.BY_PART and k not in describe.LEAVES_OUT[describe.MARKET]
-    }
+    expected = {k: a for k, a in describe.SECTION_OF.items() if k not in describe.LEAVES_OUT[describe.MARKET]}
     assert placed == expected
 
 
 def test_every_setting_has_a_control_on_some_page():
     """Each page leaves out what it does not use (``describe.LEAVES_OUT``); nothing is left out of every page."""
     drawn = {k for page in describe.LEAVES_OUT for s in describe.rail(page) for k in s["settings"]}
-    assert drawn == {k for k, a in describe.AREA_OF.items() if a != describe.BY_PART}
+    assert drawn == set(describe.SECTION_OF)
 
 
 def test_each_key_area_lists_the_models_own_assumptions_and_nothing_else_does():
@@ -68,12 +65,12 @@ class TestThePagesCarryIt:
 
     def test_both_scenario_pages_embed_the_description_and_the_rail(self, client_in):
         for name in ("cea:workspace", "cea:market"):
-            body, data = self._data(client_in, name, models="mbw", **{"st.mbw_effect": "home"})
+            body, data = self._data(client_in, name, models="mbw", **{"mbw_trials": "home"})
             assert data["rail"] == describe.rail()
             eff = next(a for a in data["description"]["areas"] if a["key"] == "effectiveness")
-            assert [i["key"] for i in eff["changes"]] == ["st.mbw_effect"]
+            assert [i["key"] for i in eff["changes"]] == ["mbw_trials"]
             # one rail, one summary: no separate stances card and no second "where these numbers come from" panel
-            assert 'id="controls"' in body and 'id="stances"' not in body and 'id="provenance"' not in body
+            assert 'id="controls"' in body and 'id="choices"' not in body and 'id="provenance"' not in body
             assert 'data-testid="scenario-summary"' in body
             # the places are chosen with Labs' shared area picker
             assert "labs/area_picker.js" in body

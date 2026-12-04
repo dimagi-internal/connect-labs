@@ -106,8 +106,8 @@ const table = () => ({
     },
     {
       n: 3,
-      key: 'stances',
-      short: 'scenario stances applied',
+      key: 'choices',
+      short: 'scenario inputs applied',
       text: 'MBW runs under …',
     },
     {
@@ -173,7 +173,7 @@ const laidOut = (box, inner, outer, left) => {
 };
 
 describe('the by-country table', () => {
-  it('heads a column group per scenario and marks the stances on its heading', () => {
+  it('heads a column group per scenario and marks the chosen inputs on its heading', () => {
     B.draw(el, table(), { csvHref: '/x.csv' });
     const groups = [...el.querySelectorAll('th.grp')].map((t) => t.textContent);
     expect(groups).toEqual(['CHC — blend', 'MBW — with 30 Nov changes3']);

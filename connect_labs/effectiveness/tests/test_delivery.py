@@ -187,9 +187,9 @@ def test_a_budget_keeps_the_plan_limits():
 
 def test_budget_is_part_of_the_scenario_link():
     s = Scenario.from_params({"models": "chc", "budget": "100000000"})
-    assert s.budget == 100_000_000.0 and s.to_params()["budget"] == "100000000"
+    assert s.plan.budget == 100_000_000.0 and s.to_params()["budget"] == "100000000"
     assert Scenario.from_params(s.to_params()) == s
-    assert Scenario.from_params({"budget": "-5"}).budget is None
+    assert Scenario.from_params({"budget": "-5"}).plan.budget is None
 
 
 def test_sizing_answers_a_budget_with_its_delivery_in_one_call(db, monkeypatch):

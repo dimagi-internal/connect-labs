@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 import math
 
-from connect_labs.effectiveness import engine, evidence, groups, result, stances, valuation
+from connect_labs.effectiveness import choices, engine, evidence, groups, result, valuation
 
 #: Blocks a person sets for a place and a programme; the rest are the model's published and fixed values.
 EDITABLE_BLOCKS = ("location", "program", "judgement call")
@@ -98,38 +98,38 @@ def clean_overrides(model: str, raw: dict | None) -> dict[str, float]:
     return out
 
 
-def judged(model: str, overrides: dict, judgement: dict | None) -> dict:
-    """The inputs a model runs at under a scenario's judgement calls: the stances' model inputs
-    (``stances.model_overrides``) beneath the person's own (``overrides``), as Market size and Implementations
-    apply them."""
-    return {**stances.model_overrides(judgement or {}, model), **overrides}
+def inputs_under(model: str, overrides: dict, values: dict | None) -> dict:
+    """The inputs a model runs at under a scenario's ``values`` (``Scenario.values()``): the listed inputs' model
+    values (``choices.model_overrides``) beneath the ones typed in (``overrides``), as Market size and
+    Implementations apply them."""
+    return {**choices.model_overrides(values or {}, model), **overrides}
 
 
-def _headline(model: str, overrides: dict, judgement: dict | None = None) -> tuple[float, float, float]:
-    """(multiple of the benchmark, price per person, deaths per 100,000) at these inputs, under ``judgement`` (a
-    scenario's stances, ``stances.from_params``): their model inputs beneath ``overrides`` and the delivery
-    confidence on the effect (``stances.effect_factor``)."""
+def _headline(model: str, overrides: dict, values: dict | None = None) -> tuple[float, float, float]:
+    """(multiple of the benchmark, price per person, deaths per 100,000) at these inputs, under ``values`` (a
+    scenario's chosen inputs, ``choices.from_params``): their model inputs beneath ``overrides`` and the delivery
+    confidence on the effect (``choices.effect_factor``)."""
     try:
-        x, price, deaths = result.OUTPUTS[model](engine.run(model, judged(model, overrides, judgement)))
+        x, price, deaths = result.OUTPUTS[model](engine.run(model, inputs_under(model, overrides, values)))
     except ZeroDivisionError:
         raise ExploreError(
             "Those inputs divide by zero somewhere in the model: check for a zero or a blank."
         ) from None
-    f = stances.effect_factor(judgement or {})
+    f = choices.effect_factor(values or {})
     return x * f, price, deaths * f
 
 
-def run(model: str, overrides: dict | None = None, judgement: dict | None = None) -> dict:
-    """The model at its own inputs with ``overrides`` applied, under ``judgement`` (a scenario's stances; none is the
-    models as published): the headline and every row of the chain."""
+def run(model: str, overrides: dict | None = None, values: dict | None = None) -> dict:
+    """The model at its own inputs with ``overrides`` applied, under ``values`` (``Scenario.values()``: the listed
+    inputs, baseline method and range; none is the models as published): the headline and every row of the chain."""
     overrides = clean_overrides(model, overrides)
     try:
-        rows = engine.run(model, judged(model, overrides, judgement))
+        rows = engine.run(model, inputs_under(model, overrides, values))
     except ZeroDivisionError:
         raise ExploreError(
             "Those inputs divide by zero somewhere in the model: check for a zero or a blank."
         ) from None
-    x, price, deaths = _headline(model, overrides, judgement)
+    x, price, deaths = _headline(model, overrides, values)
     chain = [
         {"key": r["key"], "label": r["label"], "step": r["step"], "value": rows[r["key"]], "format": r.get("format")}
         for r in engine.spec(model)["rows"]
@@ -156,7 +156,7 @@ def default_included(model: str) -> list[str]:
 
 
 def sensitivity(
-    model: str, overrides: dict | None = None, include: list[str] | None = None, judgement: dict | None = None
+    model: str, overrides: dict | None = None, include: list[str] | None = None, values: dict | None = None
 ) -> dict:
     """What moves the multiple, for the inputs the caller has switched on.
 
@@ -170,7 +170,7 @@ def sensitivity(
     overrides = clean_overrides(model, overrides)
     ranged = {i["key"]: i for i in inputs(model) if i["low"] is not None and i["high"] is not None}
     chosen = default_included(model) if include is None else [k for k in include if k in ranged]
-    base = _headline(model, overrides, judgement)[0]
+    base = _headline(model, overrides, values)[0]
     rows, worst, best = [], {}, {}
     for key, i in ranged.items():
         row = {
@@ -187,8 +187,8 @@ def sensitivity(
             "swing": None,
         }
         if key in chosen:
-            x_low = _headline(model, {**overrides, key: i["low"]}, judgement)[0]
-            x_high = _headline(model, {**overrides, key: i["high"]}, judgement)[0]
+            x_low = _headline(model, {**overrides, key: i["low"]}, values)[0]
+            x_high = _headline(model, {**overrides, key: i["high"]}, values)[0]
             row.update(multiple_at_low=x_low, multiple_at_high=x_high, swing=abs(x_high - x_low))
             worst[key], best[key] = (i["low"], i["high"]) if x_low <= x_high else (i["high"], i["low"])
         rows.append(row)
@@ -197,8 +197,8 @@ def sensitivity(
         if not keys:
             return None
         return {
-            "worst": _headline(model, {**overrides, **{k: worst[k] for k in keys}}, judgement)[0],
-            "best": _headline(model, {**overrides, **{k: best[k] for k in keys}}, judgement)[0],
+            "worst": _headline(model, {**overrides, **{k: worst[k] for k in keys}}, values)[0],
+            "best": _headline(model, {**overrides, **{k: best[k] for k in keys}}, values)[0],
             "n": len(keys),
         }
 
@@ -217,7 +217,7 @@ def grid(
     y_key: str,
     ys: list[float],
     overrides: dict | None = None,
-    judgement: dict | None = None,
+    values: dict | None = None,
 ) -> dict:
     """The multiple across two inputs: rows are ``y_key`` values, columns are ``x_key`` values."""
     overrides = clean_overrides(model, overrides)
@@ -228,7 +228,7 @@ def grid(
     ys = [clean_overrides(model, {y_key: v})[y_key] for v in ys]
     if len(xs) * len(ys) > 400:
         raise ExploreError("A grid is at most 400 cells.")
-    cells = [[_headline(model, {**overrides, x_key: x, y_key: y}, judgement)[0] for x in xs] for y in ys]
+    cells = [[_headline(model, {**overrides, x_key: x, y_key: y}, values)[0] for x in xs] for y in ys]
     return {"x_key": x_key, "xs": xs, "y_key": y_key, "ys": ys, "multiples": cells}
 
 
@@ -286,9 +286,9 @@ def places(model: str) -> list[dict]:
 
 
 def link_state(params) -> tuple[str, dict, dict]:
-    """What a Models link asks for: ``(model, the person's own inputs as given, judgement)``, read in the scenario
-    pages' spelling (``models=<model>``, ``i.<model>.<input>``, the stances, baseline method and range keys;
-    ``stances.from_params``) so a scenario's link opens here as it is. The explorer runs one model: the first one
+    """What a Models link asks for: ``(model, the person's own inputs as given, values)``, read in the scenario
+    pages' spelling (``models=<model>``, ``i.<model>.<input>``, the chosen inputs, baseline method and range keys;
+    ``choices.from_params``) so a scenario's link opens here as it is. The explorer runs one model: the first one
     named. The old spelling (``model=<model>``, ``i_<input>``) still opens. The model is not checked here (the page
     says what it does with an unknown one)."""
     named = [m for m in str(params.get("models") or "").split(",") if m.strip()]
@@ -296,17 +296,17 @@ def link_state(params) -> tuple[str, dict, dict]:
     raw = {k[2:]: v for k, v in params.items() if k.startswith("i_")}
     prefix = f"i.{model}."
     raw.update({k[len(prefix) :]: v for k, v in params.items() if k.startswith(prefix)})
-    return model, raw, stances.from_params(params)
+    return model, raw, choices.from_params(params)
 
 
-def link_query(model: str, overrides: dict | None = None, judgement: dict | None = None) -> dict:
-    """The Models page's link keys for ``model`` at ``overrides`` under ``judgement``, in the scenario pages'
+def link_query(model: str, overrides: dict | None = None, values: dict | None = None) -> dict:
+    """The Models page's link keys for ``model`` at ``overrides`` under ``values``, in the scenario pages'
     spelling (``link_state`` reads them back): the one place they are written. ``views.models.link`` makes it a
     URL; the page writes its own address the same way (static/effectiveness/models.js)."""
     query = {
         "models": model,
         **{f"i.{model}.{k}": v for k, v in (overrides or {}).items()},
-        **stances.to_params(judgement or {}),
+        **choices.to_params(values or {}),
     }
     if engine.version() != engine.LIVE:
         query["model_version"] = engine.version()

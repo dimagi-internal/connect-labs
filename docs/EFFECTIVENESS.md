@@ -62,30 +62,31 @@ KC the same way** (owner decision, 2026-12-02): `Baselines.for_area` returns the
 is valued at the newborn mortality of the places its visits fell in, or of its country when it has no placed visits, and the
 model's flat 13% only where Labs holds no newborn mortality at all.
 
-**Implementations under a scenario's stances** (owner, 2026-12-02). The ranking, its page, `cea_opportunities` and each
-opportunity's page take the same settings as Market size and the Workspace: `baseline_method`, `sources`,
-`baseline_year` and every `st.<key>` stance (`stances.from_params`), in the link or the tool's arguments. They act per
-area of a delivery exactly as on a market's place (`result.evaluate`: `stances.place_adjuster` moves a place's mortality
-inputs to the chosen family keeping the area's pattern, `sources.kc_risk` puts Kangaroo Care's risk on that family's
-newborn mortality and reference, `stances.effect_factor` and `model_overrides` apply the judgement calls). No settings is
-the default baseline method (below). The page has the shared Stances panel; every answer carries `stances` (what was used), and an
-opportunity's page lists its multiple on each published source Labs holds for its country (`by_source`).
+**Implementations under the scenario's inputs** (owner, 2026-12-02). The ranking, its page, `cea_opportunities` and each
+opportunity's page take every input Market size and the Workspace take, section by section, in the link or the tool's
+arguments. They act per area of a delivery exactly as on a market's place (`result.evaluate`: `choices.place_adjuster`
+moves a place's mortality inputs to the chosen baseline method keeping the area's pattern, `sources.kc_risk` puts
+Kangaroo Care's risk on that method's newborn mortality and reference, `choices.effect_factor` and `model_overrides`
+apply the listed inputs). No settings is the default baseline method (below). Every answer carries `choices` (what
+was used), and an opportunity's page lists its multiple on each published source Labs holds for its country
+(`by_source`).
 
 **One scenario, every page** (owner, 2026-12-03). Implementations reads the same `Scenario` as Market size and the
 Workspace (`implementation.scenario_of`: `Scenario.from_params`, every programme unless the link names some; a saved
 one opens with `?scenario=<id>`), and mounts the same controls (`scenario.js`, the rail `rail.js` with `dials.js`
-and `stances.js`, `scenarios.js`). What each page shows is declared once, `describe.LEAVES_OUT`: the rail
+and `choices.js`, `scenarios.js`). What each page shows is declared once, `describe.LEAVES_OUT`: the rail
 (`describe.rail(page)`), the description (`describe.describe(sc, page=...)`) and the dials a page sends
 (`scenario_page.page_data(..., page=...)`) all read it. A market sizes what COULD be reached (`dial.reach`, the most of
 a place's cases); a delivery counts what WAS (`dial.counted`, the share of its people believed), so each page has
 its own dial and neither shares a key with a different meaning. The ranking takes the scenario (`build.ranking`,
-`cached_ranking`, keyed by what changes a valuation: stances, baseline method, the person's inputs), and
-`result.evaluate` applies a delivery's inputs in Market size's order: the area's own figures, moved by the per-place
-stances, under the stances' model inputs and then the person's own. The dials and the page's own view (`price`,
+`cached_ranking`, keyed by what changes a valuation: the listed inputs, the baseline method, the inputs typed in), and
+`result.evaluate` applies a delivery's inputs in Market size's order: the area's own figures, moved per place by the
+baseline method and later children by Richmond's rule, under the listed inputs' model values and then the ones typed
+in. The dials and the page's own view (`price`,
 `rank` and the filters; `implementation/pageview.py`) re-price each row after; the opportunity page a row opens
 (`opportunity_detail(opp, scenario, params)`), the CSV and JSON, and `cea_opportunities` (which takes the same
-`dials`, `overrides`, `bar`, `range_pct` and judgement calls as the other tools, through `_per_model_params` and
-`_judgement_params`) all go through the same code, so a figure is the same wherever it is read. The page script is
+`dials`, `overrides`, `bar`, `range_pct`, `effectiveness`, `counterfactual` and baseline method as the other tools,
+through `_per_model_params` and `_input_params`) all go through the same code, so a figure is the same wherever it is read. The page script is
 `implview.js` (draws the server's view) beside `implementation.js` (the wiring), as `marketview.js` beside `market.js`.
 Every chart row, scatter point, map point and table row opens its opportunity under the same link.
 
@@ -245,13 +246,13 @@ decided, what is open: written to be read cold by whoever continues) and its sce
   up, its multiple blended by spend; no number is worked out anew.
 * **`footnotes.py`** is the one vocabulary (`KINDS`): below the bar, not valued (no model inputs), sized at country level,
   regional low-birthweight rate, published input estimates differ by more than 2x (naming the input and quoting each
-  estimate, then the result across them: `judgement.disagreement`), births far from the UN's,
+  estimate, then the result across them: `sizing_hooks.disagreement`), births far from the UN's,
   partial counts, KC's single risk figure, far from its country's figure, a model input that is a fallback (median, admin
   data, a survey ten or more years old, an older survey because the newer one is not published), the baseline source or
-  fertility figure missing, stances applied, not in a scenario, a scenario that cannot run, whole market not the plan. Each
+  fertility figure missing, the scenario's inputs applied, not in a scenario, a scenario that cannot run, whole market not the plan. Each
   distinct note is numbered once per table and listed in full under it; a figure carries only its markers. Usage terms are
-  not notes. A stance every column group shares (a group's common baseline method) is said once in the table's
-  `caption` (`bycountry.shared_stances`), not as a note on each column. The page opens compact (per column group the
+  not notes. A chosen input every column group shares (a group's common baseline method) is said once in the table's
+  `caption` (`bycountry.shared_choices`), not as a note on each column. The page opens compact (per column group the
   multiple and deaths averted; people and cost stay in the CSV) when there are more than three column groups, keeps
   the reader's choice in the address (`?bc=compact|full`), and scrolls in its own box with the header row and the
   country column pinned.
@@ -491,34 +492,44 @@ people cache key (`market:people:vN`) also carries a version, kept only as a man
 wait for a deploy.
 
 **The Models page reads a scenario link** (owner, 2026-12-04). `explore.link_state` reads the scenario pages' spelling
-(`models=<model>`, the first one named; `i.<model>.<input>`; the stances, baseline method and range keys) and still
-opens the old `model=`/`i_<input>`; `explore.link_query` writes it, the one place a link to the page is built
+(`models=<model>`, the first one named; `i.<model>.<input>`; the listed inputs', baseline method's and range's keys)
+and still opens the old `model=`/`i_<input>`; `explore.link_query` writes it, the one place a link to the page is built
 (`views.models.link` makes it a URL for the opportunity page and `cea_model_run`; `models.js` and the Workspace's place
-detail write the same keys, the latter carrying the scenario's `judgement_keys`). The explorer runs under the link's
-judgement calls (`explore.judged`: the stances' model inputs beneath the person's own, and delivery confidence on the
+detail write the same keys, the latter carrying the scenario's `value_keys`). The explorer runs under the link's
+values (`explore.inputs_under`: the listed inputs' model values beneath the ones typed in, and delivery confidence on the
 headline, its sensitivity and its grid), so a scenario, an opportunity or an agent's answer opens there as it is.
 
-**Kangaroo Care's risk by place is one setting** (owner, 2026-12-04): the scenario's `place_risk` switch, link key
-`place_risk`. It is no longer also a stance (`st.kc_place_risk` and the `scenario_field` branches it needed in every
-stance function are gone); `stances.PLACE_RISK` only says it in the Stances panel's words, so the panel and a
-scenario's summary list it beside the stances, and the description names it `place_risk` in the Baseline area.
+**The scenario, by section** (owner, 2026-12-04). A scenario's inputs are organised by the CEA's sections, everywhere:
+the model (`Scenario`), every page's settings, every description, the agent tools and this glossary. The sections,
+in order (`describe.SECTION_ORDER`), and what each holds:
 
-**Words, one meaning each** (owner, 2026-12-04). A scenario (`Scenario`) holds:
+- **Programmes** (`Scenario.models`).
+- **Places** (`Scenario.places`, `Places`): `indicator`, `threshold`, `iso`, `regions`, `grain`; `extras` are the
+  baseline's own place keys a link carries.
+- **Baseline** (`Scenario.baseline`, `Baseline`): the baseline method (`baseline_method`, `sources`, `baseline_year`:
+  which published figures a place's mortality inputs rest on), Kangaroo Care's risk by place (`place_risk`) and how
+  far to believe a place's own figures (`trust`).
+- **Counterfactual** (`Scenario.counterfactual`): funging.
+- **Effectiveness** (`Scenario.effectiveness`): delivery confidence, MBW effect size, later children with its
+  repeat-enrolment share, the breastfeeding gap; and each programme's effect dial.
+- **Cost** (`Scenario.cost`): how a person is priced (`cost_basis`); each programme's extra-cost dial and a market's
+  `reach` or a delivery's `counted` dial.
+- **Other** (`Scenario.other`): the bar and the ±% of the stated range (neither changes a figure).
+- **Plan** (`Scenario.plan`): `target`, `budget`, `min_place`, `max_countries`, the ceilings.
 
-- **programmes** (`models`), **places** (`iso`, `regions`, `indicator`, `threshold`, `grain`; `place_extras` are the
-  baseline's own place keys, `extras` in a page's state), and the **plan** (`target`, `budget`, `min_place`,
-  `max_countries`, the ceilings);
-- **dials** per programme (`<model>_<dial>`: `extra`, `effect`, a market's `reach`, a delivery's `counted`);
-- **inputs**, the person's own values for a model's inputs (`Scenario.overrides`, `i.<model>.<input>`);
-- **judgement calls** (`Scenario.judgement`; `state.judgement` in a page, apart from `extras`; `judgement=` in
-  `result.evaluate` and the explorer): the **stances** (`st.<key>`, `stances.STANCES`), the repeat-enrolment share,
-  the **baseline method** (`baseline_method`, `sources`, `baseline_year`; `stances.baseline`) and the **stated range**
-  (`range`); `stances.link_keys()` lists their keys (`judgement_keys` in page data);
-- the **switches** `place_risk` (Kangaroo Care's risk by place), `trust` and `cost_basis`, and the **bar**.
+Per programme, two kinds of input sit in a section each: the **dials** (`Scenario.dials`, `<model>_<dial>`; each
+names its section in `scenario.DIALS`) and the model's own **inputs** typed in (`Scenario.inputs`, `i.<model>.<input>`;
+each in the section the Models page lists it under, `groups.group_of`). Some inputs are set by choosing one of a
+listed set of values instead of typing a number (`choices.CHOICES`: each names its section, its values, who raised
+and who decided it); "home-based trials, 12.6%" is a value of an Effectiveness input, no different in kind from
+typing 12.6%. Each has its own link key (`confidence=0.8`; an older link's `st.confidence` is still read).
+`Scenario.values()` gathers the listed inputs, the baseline method and the range from their sections for the
+functions in `choices` and `sources`; a page's state carries them as `values` (`value_keys` in its data), apart from
+`extras`. `describe.SECTION_OF` gives every setting's section, most of it read from where the setting is declared.
 
 Implementations adds the page's own **view** (`price`: actual or the model's; `rank`; the filters), never part of the
-scenario. "Baseline" alone means the place figures (`baseline.py`); the method choosing among published sources is
-always "baseline method".
+scenario. "Baseline" alone is the section; the place figures are `baseline.py`'s; the choice among published sources
+is always "baseline method".
 
 ## Left to do
 

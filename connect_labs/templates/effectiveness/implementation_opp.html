@@ -160,9 +160,9 @@
     <p class="muted">{{ row.status_text }}: no multiple at actual cost.</p>
     {% endif %}
     {% if d.valued_under %}
-    <p class="meta" data-testid="stances-used">Valued under the settings it was opened with: {{ d.valued_under|join:"; " }}.</p>
+    <p class="meta" data-testid="valued-under">Valued under the settings it was opened with: {{ d.valued_under|join:"; " }}.</p>
     {% else %}
-    <p class="meta" data-testid="stances-used">Valued with the models as published (every setting at the model's own).</p>
+    <p class="meta" data-testid="valued-under">Valued with the models as published (every setting at the model's own).</p>
     {% endif %}
     {% if d.by_source %}
     <p class="meta" data-testid="by-source">On each published source Labs holds for this country:

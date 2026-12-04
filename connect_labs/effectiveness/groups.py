@@ -7,7 +7,7 @@ Every model is built on the same four questions, so the explorer groups each mod
 * **Effectiveness**: how much the programme changes the outcome (effect sizes and the trial adjustments).
 * **Cost**: what it costs, and what is delivered for it.
 
-Anything not listed is "other assumptions": values published or fixed by GiveWell, and the model's judgement calls.
+Anything not listed is "other assumptions": values published or fixed by GiveWell, and the model's own judgement calls.
 The lists are Labs' reading of each model, kept apart from the vendored specs so a refresh of the specs cannot lose
 them; a key a refresh adds lands in "other assumptions" until someone places it. ``test_groups`` fails on a key the
 spec no longer has.
@@ -33,7 +33,7 @@ HINTS = {
     "counterfactual": "What happens without the programme",
     "effectiveness": "How much the programme changes it",
     "cost": "What it costs, and what is delivered",
-    OTHER: "Published and fixed values, and judgement calls",
+    OTHER: "Published and fixed values, and how a figure is read",
 }
 
 GROUPS: dict[str, dict[str, tuple[str, ...]]] = {

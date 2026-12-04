@@ -301,7 +301,7 @@ class TestTheModelsPageReadsAScenarioLink:
     calls, and its own old links still open."""
 
     def test_the_scenario_spelling_and_the_old_one_read_the_same(self):
-        new = explore.link_state({"models": "mbw,chc", "i.mbw.cost": "12", "st.confidence": "0.8"})
+        new = explore.link_state({"models": "mbw,chc", "i.mbw.cost": "12", "confidence": "0.8"})
         old = explore.link_state({"model": "mbw", "i_cost": "12"})
         assert new[0] == old[0] == "mbw" and new[1] == old[1] == {"cost": "12"}
         assert new[2] == {"confidence": "0.8"} and old[2] == {}

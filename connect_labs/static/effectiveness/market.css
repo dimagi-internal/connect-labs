@@ -568,7 +568,7 @@
   margin: 10px 0 2px;
 }
 
-/* Stances, the data-source policy and the stated range (stances.js). */
+/* Inputs chosen from listed values, the baseline method and the stated range (choices.js). */
 .mk .tile .cap.range {
   margin-top: 4px;
   font-size: 12px;
@@ -585,24 +585,24 @@
 .mk .tiles .differs:hover {
   color: var(--acc);
 }
-.stances .stance {
+.choices .choice {
   margin: 10px 0;
   padding-left: 8px;
   border-left: 3px solid var(--rule);
 }
-.stances .stance.changed {
+.choices .choice.changed {
   border-left-color: var(--acc);
 }
-.stances .stance select,
-.stances .stance input {
+.choices .choice select,
+.choices .choice input {
   margin-left: 4px;
   max-width: 100%;
 }
-.stances .stance.sub {
+.choices .choice.sub {
   display: block;
   font-size: 13px;
 }
-.stances .small {
+.choices .small {
   font-size: 12px;
 }
 
@@ -784,10 +784,10 @@
 .mk .rail .slot[hidden] {
   display: none;
 }
-.mk .rail .stance {
+.mk .rail .choice {
   margin: 10px 0;
 }
-.stances .stance details.why > summary {
+.choices .choice details.why > summary {
   cursor: pointer;
   font-size: 12px;
   color: var(--muted);

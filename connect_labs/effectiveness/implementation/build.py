@@ -29,9 +29,9 @@ RANKING_CACHE_SECONDS = 60
 def ranking(opps_qs=None, scenario: Scenario | None = None) -> dict:
     """Every real opportunity, modelled ones ranked by multiple at their actual cost.
 
-    ``scenario``: what each delivery is valued under, as Market size and the Workspace read a link: its stances,
-    baseline method and the person's own model inputs (its dials re-price the rows after, ``pageview``); none is the
-    models as published. The answer says which stances were used (``stances``)."""
+    ``scenario``: what each delivery is valued under, as Market size and the Workspace read a link: every input,
+    section by section (its dials re-price the rows after, ``pageview``); none is the models as published. The answer
+    says which listed inputs were used (``choices``)."""
     scenario = scenario or Scenario()
     from connect_labs.pulse.models import PulseOpportunity
 
@@ -133,7 +133,7 @@ def ranking(opps_qs=None, scenario: Scenario | None = None) -> dict:
         },
         "source": m["source"],
         "generated": m["generated"],
-        "stances": _stances(scenario.judgement),
+        "choices": _choices(scenario.values()),
     }
 
 
@@ -155,27 +155,29 @@ def placed_at():
     return places.placed_at()
 
 
-def _stances(settings) -> dict:
-    """What the answer rests on: every stance and the baseline method, as the Stances panel draws them."""
-    from connect_labs.effectiveness import stances
+def _choices(settings) -> dict:
+    """What the answer rests on: every chosen input and the baseline method, as the Chosen inputs panel draws them."""
+    from connect_labs.effectiveness import choices
 
-    out = stances.describe(settings or {}, list(engine.MODELS))
+    out = choices.describe(settings or {}, list(engine.MODELS))
     # Kangaroo Care's risk by place is always on here: a delivery is valued where it happened (owner, 2026-12-02)
-    out["stances"] = [s for s in out["stances"] if s["link_key"] != "place_risk"]
+    out["choices"] = [s for s in out["choices"] if s["link_key"] != "place_risk"]
     return out
 
 
 def cached_ranking(scenario: Scenario | None = None) -> dict:
-    """The ranking, kept for a minute per valuation (stances, baseline method and the person's own inputs; the dials
-    and the page's view do not change it): a slider moved ten times a second must not read the database ten times."""
+    """The ranking, kept for a minute per valuation (the listed inputs, the baseline method and the inputs typed in;
+    the dials and the page's view do not change it): a slider moved ten times a second must not read the database ten
+    times.
+    """
     import hashlib
     import json
 
     from django.core.cache import cache
 
     scenario = scenario or Scenario()
-    valued_under = {"stances": dict(scenario.judgement), "inputs": {m: dict(v) for m, v in scenario.overrides.items()}}
+    valued_under = {"choices": dict(scenario.values()), "inputs": {m: dict(v) for m, v in scenario.inputs.items()}}
     key = RANKING_CACHE_KEY
-    if scenario.judgement or scenario.overrides:
+    if scenario.values() or scenario.inputs:
         key += ":" + hashlib.sha1(json.dumps(valued_under, sort_keys=True).encode()).hexdigest()[:12]
     return cache.get_or_set(key, lambda: ranking(scenario=scenario), RANKING_CACHE_SECONDS)

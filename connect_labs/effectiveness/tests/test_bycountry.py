@@ -8,7 +8,7 @@ import io
 import pytest
 from django.urls import reverse
 
-from connect_labs.effectiveness import bycountry, footnotes, judgement, register, saved, scenario_groups
+from connect_labs.effectiveness import bycountry, footnotes, register, saved, scenario_groups, sizing_hooks
 from connect_labs.effectiveness.footnotes import Book, Note
 
 TODAY = datetime.date(2026, 12, 2)
@@ -35,7 +35,7 @@ def row(iso3="NGA", country="Nigeria", **o):
         "far_from_country": False,
         "risk": None,
         "risk_basis": "model",
-        "stance_notes": [],
+        "input_notes": [],
         "source_bracket": None,
     }
     return {**out, **o}
@@ -68,7 +68,7 @@ def payload(models, not_sized=(), link=None, bar=6.0):
     return {
         "bar": bar,
         "link": link or {"models": ",".join(m["model"] for m in models)},
-        "stances": {"used": []},
+        "choices": {"used": []},
         "selection": {"not_sized": list(not_sized)},
         "models": models,
     }
@@ -119,7 +119,7 @@ class TestFootnotes:
 
     def test_the_disagree_note_names_the_input_quotes_each_estimate_and_the_result_across_them(self):
         # Benin, CHC on the blend: the published death rates are >2x apart (69.9 vs 142.5); the results are not
-        rows = judgement.country_rows("chc", {"baseline_method": "average"})
+        rows = sizing_hooks.country_rows("chc", {"baseline_method": "average"})
         ben = next(r for r in rows if r["iso3"] == "BEN")
         got = footnotes.for_row("chc", row(source_bracket=ben["source_bracket"]), 6.0)
         note = next(n for n in got if n.key == "sources_disagree")
@@ -132,7 +132,7 @@ class TestFootnotes:
         assert d["ratio"] > 2 and d["high"] / d["low"] < 2  # what the note says is 2x apart is the inputs, not results
 
     def test_the_bracket_says_the_same_disagreement_in_the_same_words(self):
-        rows = judgement.country_rows("chc", {"baseline_method": "average"})
+        rows = sizing_hooks.country_rows("chc", {"baseline_method": "average"})
         ssd = next(r for r in rows if r["iso3"] == "SSD")["source_bracket"]
         assert ssd["text"] == (
             "9.8x using a blend of published estimates (UN IGME, IHME GBD 2023). Other published estimates give 5.9x "
@@ -143,7 +143,7 @@ class TestFootnotes:
         assert ssd["disagreement"]["sentence"][1:].rstrip(".") in note
 
     def test_a_bracket_that_agrees_carries_no_disagreement(self):
-        nga = next(r for r in judgement.country_rows("mbw", {"baseline_method": "average"}) if r["iso3"] == "NGA")
+        nga = next(r for r in sizing_hooks.country_rows("mbw", {"baseline_method": "average"}) if r["iso3"] == "NGA")
         assert nga["source_bracket"]["disagreement"] is None and "differ by" not in nga["source_bracket"]["text"]
 
     def test_a_country_with_no_model_inputs_is_not_valued_rather_than_below_the_bar(self):
@@ -155,7 +155,7 @@ class TestFootnotes:
             {"kind": "source", "fallback": True, "input": "nmr"},
             {"kind": "later", "fallback": True},
         ]
-        got = [n.key for n in footnotes.for_row("mbw", row(stance_notes=notes), 6.0)]
+        got = [n.key for n in footnotes.for_row("mbw", row(input_notes=notes), 6.0)]
         assert got == ["baseline_fallback", "later_fallback"]
 
     def test_nothing_says_who_may_use_a_figure(self):
@@ -222,10 +222,10 @@ class TestInputSources:
     def test_a_scenario_narrowed_to_a_country_keeps_what_moves_inputs_and_drops_what_chooses_places(self):
         from connect_labs.effectiveness.scenario import Scenario
 
-        sc = Scenario.from_params({"models": "chc,mbw", "target": "1000", "i.chc.cost": "2", "st.later": "1.5"})
+        sc = Scenario.from_params({"models": "chc,mbw", "target": "1000", "i.chc.cost": "2", "later": "1.5"})
         got = register.scenario_for_country(sc, "pak")
-        assert got.iso == ("PAK",) and got.target is None
-        assert got.overrides == sc.overrides and got.judgement == sc.judgement
+        assert got.places.iso == ("PAK",) and got.plan.target is None
+        assert got.inputs == sc.inputs and got.values() == sc.values()
 
 
 # ----------------------------------------------------------------------------------------------- the tables
@@ -348,7 +348,7 @@ class TestScenarioTable:
                     [row("SSD", "South Sudan", sized_at="country", births_off=True, births_vs_wpp=0.6, risk=0.13)],
                 ),
             ],
-            link={"models": "chc,kc", "st.confidence": "0.8"},
+            link={"models": "chc,kc", "confidence": "0.8"},
         )
         t = bycountry.of_scenario(p)
         marked = set(t["table_notes"])
@@ -375,23 +375,23 @@ class TestScenarioTable:
         assert any("median" in n["text"] for n in t["notes"] if n["key"] == "input_fallback")
 
     def test_the_stances_a_programme_ran_under_mark_its_column(self):
-        p = payload([model("mbw", [row()])], link={"models": "mbw", "st.later": "1.5"})
+        p = payload([model("mbw", [row()])], link={"models": "mbw", "later": "1.5"})
         t = bycountry.of_scenario(p)
         col = t["columns"][0]
-        assert col["notes"] and t["notes"][col["notes"][0] - 1]["key"] == "stances"
+        assert col["notes"] and t["notes"][col["notes"][0] - 1]["key"] == "choices"
         assert "1.5" in t["notes"][0]["text"]
 
     def test_a_baseline_every_programme_shares_is_said_once_in_the_caption(self):
         link = {"models": "chc,mbw", "baseline_method": "average"}
         t = bycountry.of_scenario(payload([model("chc", [row()]), model("mbw", [row()])], link=link))
-        assert t["shared_stances"] == ["Baseline: Blend of published estimates (UN IGME, IHME GBD 2023)"]
+        assert t["shared_choices"] == ["Baseline: Blend of published estimates (UN IGME, IHME GBD 2023)"]
         assert (
             t["caption"] == "Both columns run under: Baseline: Blend of published estimates (UN IGME, IHME GBD 2023)."
         )
-        assert all(not c["notes"] for c in t["columns"]) and not any(n["key"] == "stances" for n in t["notes"])
+        assert all(not c["notes"] for c in t["columns"]) and not any(n["key"] == "choices" for n in t["notes"])
 
     def test_only_the_stances_that_differ_between_columns_stay_column_notes(self):
-        link = {"models": "chc,mbw", "baseline_method": "average", "st.later": "1.5"}
+        link = {"models": "chc,mbw", "baseline_method": "average", "later": "1.5"}
         t = bycountry.of_scenario(payload([model("chc", [row()]), model("mbw", [row()])], link=link))
         assert t["caption"].endswith("(UN IGME, IHME GBD 2023).")
         chc, mbw = t["columns"]
@@ -426,7 +426,7 @@ class TestScenarioTable:
         ]
         t = bycountry.of_group(items)
         assert [c["label"] for c in t["columns"]] == ["CHC — blend", "KC — scaled", "KC — flat"]
-        assert t["shared_stances"] == ["Baseline: Blend of published estimates (UN IGME, IHME GBD 2023)"]
+        assert t["shared_choices"] == ["Baseline: Blend of published estimates (UN IGME, IHME GBD 2023)"]
         assert t["caption"].startswith(
             "Every column except KC — flat runs under: Baseline: Blend of published estimates (UN IGME, IHME GBD "
             "2023). KC — flat uses no baseline figure: its risk is the model's 13% everywhere. "
@@ -435,7 +435,7 @@ class TestScenarioTable:
         assert "Columns of the same programme (KC) are alternative versions of it" in t["caption"]
         kinds = [t["notes"][n - 1]["text"] for c in t["columns"] for n in c["notes"]]
         assert kinds == [
-            "KC runs under this scenario's stances: Kangaroo Care risk by place: The model's 13% everywhere."
+            "KC runs under this scenario's inputs: Kangaroo Care risk by place: The model's 13% everywhere."
         ]
 
     def test_a_baseline_only_some_columns_use_stays_a_column_note(self):
@@ -454,7 +454,7 @@ class TestScenarioTable:
             },
         ]
         t = bycountry.of_group(items)
-        assert t["shared_stances"] == [] and t["caption"] == ""
+        assert t["shared_choices"] == [] and t["caption"] == ""
         assert t["columns"][0]["notes"] and not t["columns"][1]["notes"]
 
     def test_a_plan_says_these_are_whole_markets(self):
@@ -514,9 +514,9 @@ class TestCountryRegister:
                     "mbw", [row("SSD", "South Sudan", sized_at="country", multiple=3.0, clears_bar=False)], plan=True
                 ),
             ],
-            link={"models": "chc,mbw", "st.confidence": "0.8"},
+            link={"models": "chc,mbw", "confidence": "0.8"},
         )
-        p["stances"] = {"used": [], "baseline": {"label": "UN estimate (IGME 2024)"}}
+        p["choices"] = {"used": [], "baseline": {"label": "UN estimate (IGME 2024)"}}
         reg = register.country(Scenario.from_params(p["link"]), "SSD", sizing_of=lambda sc: p)
         kinds = {n["n"]: n["key"] for n in reg["notes"]}
         assert sorted(kinds[n] for n in reg["row_notes"]) == ["births_off", "sized_nationally"]
@@ -596,7 +596,7 @@ class TestGroupTable:
                 24,
                 "MBW with 30 Nov deep-dive changes",
                 ["mbw"],
-                {"models": "mbw", "st.confidence": "0.8", **blend},
+                {"models": "mbw", "confidence": "0.8", **blend},
                 13.9,
             ),
             it(25, "KC, risk scaled by place, blend IGME + GBD", ["kc"], mult=12.4),

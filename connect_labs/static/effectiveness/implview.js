@@ -876,9 +876,7 @@
             var ca = node('a', '', v == null ? '–' : v);
             ca.href = r.country_path;
             ca.title =
-              'Every input behind ' +
-              v +
-              ', under the stances set on this page';
+              'Every input behind ' + v + ', under the inputs set on this page';
             td.appendChild(ca);
           } else {
             td.appendChild(

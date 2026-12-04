@@ -302,7 +302,7 @@ class TestPageAndApi:
 
         body = client_in.get(reverse("cea:market"), {"i.chc.nonsense": "1"}).content.decode()
         data = json.loads(re.search(r'id="scenario-data"[^>]*>(.*?)</script>', body, re.S).group(1))
-        assert "nonsense" in data["error"] and data["state"]["overrides"] == {}
+        assert "nonsense" in data["error"] and data["state"]["inputs"] == {}
 
 
 def test_a_target_that_is_met_is_met_exactly():

@@ -12,11 +12,11 @@ from connect_labs.effectiveness import (
     budget,
     delivery,
     explore,
-    judgement,
     market,
     observed,
     people,
     place_set,
+    sizing_hooks,
     valuation,
 )
 from connect_labs.effectiveness.scenario import Scenario
@@ -96,49 +96,51 @@ def market_of(scenario: Scenario) -> dict:
     """
     question, everywhere = people.question_for(scenario)
     bar = scenario.resolved_bar(valuation.bar())
-    found = people.people_by_place(question, scenario.grain, everywhere=everywhere)
-    observed_prices = observed_costs() if scenario.cost_basis == "observed" else {}
+    found = people.people_by_place(question, scenario.places.grain, everywhere=everywhere)
+    observed_prices = observed_costs() if scenario.cost.basis == "observed" else {}
     sized = []
     for k in scenario.models:
         try:
             run = dict(
                 places=people.for_model(found, k),
-                overrides=scenario.overrides_for(k),
+                overrides=scenario.inputs_for(k),
                 bar=bar,
                 dials=scenario.dials_for(k),
-                place_risk=scenario.place_risk,
-                target=scenario.target,
-                limits=scenario.limits(),
+                place_risk=scenario.baseline.place_risk,
+                target=scenario.plan.target,
+                limits=scenario.plan.limits(),
                 observed=observed_prices.get(k),
             )
-            run = judgement.prepare(scenario, k, run)  # the scenario's stances, source policy and confidence
-            out = budget.apply(_size(k, scenario.trust / 100, run), scenario.budget, scenario.target, run["limits"])
-            judgement.spread_rows(k, out, run)
+            run = sizing_hooks.prepare(scenario, k, run)  # the scenario's chosen inputs, source policy and confidence
+            out = budget.apply(
+                _size(k, scenario.baseline.trust / 100, run), scenario.plan.budget, scenario.plan.target, run["limits"]
+            )
+            sizing_hooks.spread_rows(k, out, run)
             # A plan made at the figures as they are, and how it holds up if they are only half to be believed.
             if (
                 out.get("plan")
-                and scenario.trust >= 100
+                and scenario.baseline.trust >= 100
                 and (out["place_risk"]["scaled"] or out["place_risk"]["local_inputs"])
             ):
                 less = _size(k, market.CHECK_TRUST, {**run, "target": out["plan"]["target"]})  # a budget's people
                 out["plan"]["check"] = market.plan_check(out["plan"], less["rows"], less.get("plan"))
         except ZeroDivisionError:
             raise explore.ExploreError(f"Those inputs divide by zero in the {k} model.") from None
-        out = delivery.attach(out, k, scenario.overrides_for(k))  # FLWs, LLOs, people and dollars over years
-        sized.append({**out, "overrides": scenario.overrides_for(k), "dials": scenario.dials_for(k)})
-    return judgement.finish(
+        out = delivery.attach(out, k, scenario.inputs_for(k))  # FLWs, LLOs, people and dollars over years
+        sized.append({**out, "overrides": scenario.inputs_for(k), "dials": scenario.dials_for(k)})
+    return sizing_hooks.finish(
         scenario,
         {
             "models": sized,
             "overall": {**overall(sized), "delivery": delivery.overall(sized)},
-            "budget": scenario.budget,
+            "budget": scenario.plan.budget,
             "bar": bar,
-            "target": scenario.target,
-            "trust": scenario.trust,
-            "grain": scenario.grain,
+            "target": scenario.plan.target,
+            "trust": scenario.baseline.trust,
+            "grain": scenario.places.grain,
             "selection": {
                 **people.with_requested(
-                    people.describe(question, found, everywhere), scenario.place_countries, question.iso_codes
+                    people.describe(question, found, everywhere), scenario.places.countries, question.iso_codes
                 ),
                 # the places asked for (``places`` is how many were sized), named the one way every page and the agent
                 # say them (``place_set``)

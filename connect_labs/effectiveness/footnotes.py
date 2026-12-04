@@ -9,7 +9,7 @@ A ``Note`` has a stable ``key`` (what kind of note: ``KINDS``), a ``short`` labe
 CSV cell) and its ``text`` in full. Two notes with the same text are the same note: a table numbers each distinct text
 once (``Book``), so "Below the bar" is one footnote however many cells it marks, and "sources disagree" quoting a
 country's own bracket is one per country. ``scope`` says where a marker goes: on a programme's figure (``cell``), on
-the country (``row``, true of every programme there), or on a programme's column (``column``: the stances it runs
+the country (``row``, true of every programme there), or on a programme's column (``column``: the chosen inputs it runs
 under).
 
 Usage terms are not notes: a figure says its source and method plainly, and the people using it decide how to share it.
@@ -36,7 +36,7 @@ KINDS: dict[str, str] = {
     "input_fallback": "a model input is a fallback",
     "baseline_fallback": "baseline source holds no figure: UN used",
     "later_fallback": "no fertility figure: model's 2.0 used",
-    "stances": "scenario stances applied",
+    "choices": "scenario inputs applied",
     "not_in_scenario": "not in this scenario",
     "not_run": "scenario cannot be run",
     "whole_market": "whole market, not the plan",
@@ -123,7 +123,7 @@ def for_row(model: str, row: dict, bar: float) -> list[Note]:
     bracket = row.get("source_bracket") or {}
     if bracket.get("disagree"):
         out.append(Note("sources_disagree", disagree_text(code, bracket.get("disagreement"))))
-    for n in row.get("stance_notes") or []:
+    for n in row.get("input_notes") or []:
         if n.get("kind") == "source" and n.get("fallback") and not n.get("derived"):
             out.append(
                 Note(
@@ -133,7 +133,7 @@ def for_row(model: str, row: dict, bar: float) -> list[Note]:
                 )
             )
             break
-    if any(n.get("kind") == "later" and n.get("fallback") for n in row.get("stance_notes") or []):
+    if any(n.get("kind") == "later" and n.get("fallback") for n in row.get("input_notes") or []):
         out.append(
             Note(
                 "later_fallback",
@@ -145,7 +145,7 @@ def for_row(model: str, row: dict, bar: float) -> list[Note]:
 
 def disagree_text(code: str, got: dict | None) -> str:
     """The "sources disagree" note: which published input estimates are more than 2x apart, quoted, and how far the
-    result moves across them (``judgement.disagreement``). The results themselves are never what is 2x apart."""
+    result moves across them (``sizing_hooks.disagreement``). The results themselves are never what is 2x apart."""
     if not got:
         return f"{code}: published estimates of an input behind this country's figure differ by more than 2x."
     s = got["sentence"].rstrip(".")
@@ -216,12 +216,12 @@ def for_inputs(model: str, weak: list[dict]) -> list[Note]:
     return out
 
 
-def for_column(model: str, used: list[str], whose: str = "this scenario's stances") -> list[Note]:
-    """The stances a programme ran under, named, where any differ from the models as published. ``whose`` names
-    them ("this scenario's stances"; on Implementations, "the stances set on this page")."""
+def for_column(model: str, used: list[str], whose: str = "this scenario's inputs") -> list[Note]:
+    """The chosen inputs a programme ran under, named, where any differ from the models as published. ``whose`` names
+    them ("this scenario's inputs"; on Implementations, "the inputs set on this page")."""
     if not used:
         return []
-    return [Note("stances", f"{programme_code(model)} runs under {whose}: {'; '.join(used)}.", "column")]
+    return [Note("choices", f"{programme_code(model)} runs under {whose}: {'; '.join(used)}.", "column")]
 
 
 def not_in(label: str, entry: dict | None) -> Note:

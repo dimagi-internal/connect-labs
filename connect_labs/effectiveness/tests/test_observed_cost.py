@@ -73,7 +73,7 @@ class TestSizing:
 def test_a_link_carries_the_basis_and_ignores_one_it_does_not_know():
     sc = Scenario.from_params({"cost_basis": "observed"})
     assert (
-        sc.cost_basis == "observed" and sc.to_params()["cost_basis"] == "observed" and sc.changes()["assumptions"] == 1
+        sc.cost.basis == "observed" and sc.to_params()["cost_basis"] == "observed" and sc.changes()["assumptions"] == 1
     )
-    assert Scenario.from_params({"cost_basis": "bogus"}).cost_basis == "model"
+    assert Scenario.from_params({"cost_basis": "bogus"}).cost.basis == "model"
     assert "cost_basis" not in Scenario.from_params({}).to_params()

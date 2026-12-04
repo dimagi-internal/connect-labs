@@ -6,8 +6,9 @@ from __future__ import annotations
 import pytest
 from django.urls import reverse
 
+from connect_labs.effectiveness import choices
 from connect_labs.effectiveness import implementation as cea
-from connect_labs.effectiveness import places, sources, stances
+from connect_labs.effectiveness import places, sources
 from connect_labs.effectiveness.tests.test_engine_places_and_delivery import _opp, _visit, _work
 
 
@@ -30,11 +31,11 @@ class TestStancesOnImplementations:
     def test_no_settings_is_the_models_as_published(self, nigeria):
         _campaign(1)
         assert _row(1) == _row(1, {})
-        assert cea.ranking()["stances"]["used"] == []
+        assert cea.ranking()["choices"]["used"] == []
 
     def test_delivery_confidence_scales_the_multiple_and_the_deaths(self, nigeria):
         _campaign(1)
-        base, low = _row(1), _row(1, {"st.confidence": "0.8"})
+        base, low = _row(1), _row(1, {"confidence": "0.8"})
         assert low["x"] == pytest.approx(base["x"] * 0.8)
         assert low["deaths_averted"] == pytest.approx(base["deaths_averted"] * 0.8)
 
@@ -43,10 +44,10 @@ class TestStancesOnImplementations:
             pytest.skip("the vendored sources hold one family for Nigeria")
         _campaign(1)
         gbd = {"sources": "gbd"}
-        assert cea.scenario_of(gbd).judgement  # not the default
+        assert cea.scenario_of(gbd).values()  # not the default
         moved = _row(1, gbd)
         assert moved["model_x"] != pytest.approx(_row(1)["model_x"])
-        assert cea.ranking(scenario=cea.scenario_of(gbd))["stances"]["used"]
+        assert cea.ranking(scenario=cea.scenario_of(gbd))["choices"]["used"]
 
     def test_the_detail_lists_the_multiple_on_each_source_and_follows_the_link(
         self, nigeria, client, django_user_model
@@ -60,17 +61,17 @@ class TestStancesOnImplementations:
             assert {s["source"] for s in data["by_source"]} == fams
             igme = next(s for s in data["by_source"] if s["source"] == "igme")
             assert igme["x"] == pytest.approx(data["row"]["x"])  # the UN estimate is the default
-        conf = client.get(url + "?format=json&st.confidence=0.8").json()
+        conf = client.get(url + "?format=json&confidence=0.8").json()
         assert conf["row"]["x"] == pytest.approx(data["row"]["x"] * 0.8)
 
     def test_the_page_and_its_view_carry_the_settings(self, nigeria, client, django_user_model):
         _campaign(1)
         client.force_login(django_user_model.objects.create_user(username="p", email="p@x.org", password="x"))
-        page = client.get(reverse("cea:implementation") + "?st.confidence=0.8")
+        page = client.get(reverse("cea:implementation") + "?confidence=0.8")
         assert page.status_code == 200
         assert b'data-testid="settings-rail"' in page.content  # the shared rail holds the stances
-        view = client.get(reverse("cea:implementation_view") + "?st.confidence=0.8").json()
-        assert view["stances"]["used"]
+        view = client.get(reverse("cea:implementation_view") + "?confidence=0.8").json()
+        assert view["choices"]["used"]
         row = next(r for r in view["rows"] if r["id"] == 1)
         assert row["x"] == pytest.approx(_row(1)["x"] * 0.8)
 
@@ -79,9 +80,9 @@ class TestStancesOnImplementations:
 
         _campaign(1)
         plain = tool.cea_opportunities(None, opportunity_ids=[1])
-        low = tool.cea_opportunities(None, opportunity_ids=[1], stances={"confidence": "0.8"})
+        low = tool.cea_opportunities(None, opportunity_ids=[1], effectiveness={"confidence": "0.8"})
         assert low["rows"][0]["x"] == pytest.approx(plain["rows"][0]["x"] * 0.8)
-        assert low["stances"]["used"] and not plain["stances"]["used"]
+        assert low["choices"]["used"] and not plain["choices"]["used"]
 
     def test_kangaroo_care_takes_the_chosen_familys_newborn_mortality(self, nigeria):
         if "gbd" not in {f["family"] for f in sources.held("kc", "NGA")}:
@@ -90,7 +91,7 @@ class TestStancesOnImplementations:
         gbd = {"sources": "gbd"}
         # Kano is a state GBD estimates in its own right: its risk is GBD's own Kano newborn mortality over GBD's
         # reference, in place of the fixture's 40 per 1,000 over 28.4 (sources.kc_risk with the area)
-        k = sources.kc_risk(stances.baseline(cea.scenario_of(gbd).judgement), "NGA", place_name="Kano", local_nmr=40.0)
+        k = sources.kc_risk(choices.baseline(cea.scenario_of(gbd).values()), "NGA", place_name="Kano", local_nmr=40.0)
         assert k["area"] is True
         expected = _row(2)["model_x"] * k["factor"] * 28.4 / k["reference"]
         assert _row(2, gbd)["model_x"] == pytest.approx(expected, rel=1e-6)

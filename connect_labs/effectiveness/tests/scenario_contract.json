@@ -22,9 +22,9 @@
     "max_remote": "25",
     "trust": "60",
     "budget": "100000000",
-    "st.confidence": "0.8",
     "baseline_method": "average",
-    "range": "10"
+    "range": "10",
+    "confidence": "0.8"
   },
   "state": {
     "models": ["chc", "kc"],
@@ -74,27 +74,27 @@
         "counted": 100.0
       }
     },
-    "overrides": {
+    "inputs": {
       "chc": {
         "cost": 3.0
       }
     },
-    "judgement": {
-      "st.confidence": "0.8",
+    "values": {
       "baseline_method": "average",
+      "confidence": "0.8",
       "range": "10"
     },
     "extras": {
       "method": "dhs"
     }
   },
-  "judgement_keys": [
-    "st.confidence",
-    "st.mbw_effect",
-    "st.later",
-    "st.gap",
-    "st.funging",
-    "st.repeat_enrol",
+  "value_keys": [
+    "confidence",
+    "mbw_trials",
+    "later",
+    "repeat_enrol",
+    "gap",
+    "funging",
     "baseline_method",
     "sources",
     "baseline_year",

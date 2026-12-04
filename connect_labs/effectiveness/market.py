@@ -118,9 +118,9 @@ def size(
     nothing says it does. With a ``target`` the best places are filled first (``plan``), within ``limits``. With
     ``observed`` (``{iso3: observed.Observed}`` for this model) a country with delivery behind it is priced at
     ``observed.blend`` instead of the model's figure, and every row says what the model and the observed price were;
-    without it the model's figure is used everywhere. ``adjust(place, inputs) -> (inputs, notes)`` (``stances.
-    place_adjuster``) puts the scenario's per-place stances and source policy on a place's inputs, beneath
-    ``overrides``; its notes go on the row as ``stance_notes``. ``risk_source(place) -> {"factor", "reference", ...}
+    without it the model's figure is used everywhere. ``adjust(place, inputs) -> (inputs, notes)`` (``choices.
+    place_adjuster``) puts the scenario's per-place chosen inputs and source policy on a place's inputs, beneath
+    ``overrides``; its notes go on the row as ``input_notes``. ``risk_source(place) -> {"factor", "reference", ...}
     | None`` (``sources.kc_risk``, the scenario's baseline method) puts the place's risk measure on another source's
     level, with the reference re-derived on that source so the pair stays matched; its note goes on the row too.
     """
@@ -216,7 +216,7 @@ def size(
                 "risk_se": se,
                 "risk_shared_se": shared,
                 "risk_raw": (p.get("measures_raw") or {}).get(risk.measure) if risk is not None else None,
-                "stance_notes": notes,
+                "input_notes": notes,
                 # a country the baseline could not place, sized whole from its counts (``people.size_nationally``)
                 **({"sized_at": p["sized_at"], "sized_by": p.get("sized_by")} if p.get("sized_at") else {}),
                 **(spread or {}),

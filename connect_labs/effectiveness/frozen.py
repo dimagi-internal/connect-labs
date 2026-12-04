@@ -11,7 +11,7 @@ to a funder, the figures it gave then are a record. Freezing keeps that record o
   people, places, countries) and the link it gave it for;
 * the baseline method it ran under (``baseline``: method, sources, year and label) and every location input each place
   ran at (``inputs``: per model, per place, each input's value, source, release, method and how, from
-  ``judgement.baseline_inputs``), so the numbers can be shown and reproduced even after the indicator database or a
+  ``sizing_hooks.baseline_inputs``), so the numbers can be shown and reproduced even after the indicator database or a
   source file is reloaded (the methods review, section 4.8).
 
 A frozen scenario's link cannot be replaced (``saved.save`` refuses it until it is unfrozen); its name, note, sharing
@@ -80,9 +80,9 @@ def freeze(user, pk: int, *, note: str = "", link: str = "") -> SavedScenario:
 
 
 def frozen_baseline(scenario) -> dict:
-    from connect_labs.effectiveness import sources, stances
+    from connect_labs.effectiveness import choices, sources
 
-    b = stances.baseline(scenario.judgement)
+    b = choices.baseline(scenario.values())
     return {
         "method": sources.method(b),
         "sources": list(sources.sources_of(b)),

@@ -83,8 +83,8 @@ const r = {
       model: 'kc',
       overrides: { cost: 45 },
       dials: { reach: 50, effect: 100 },
-      judgement: { baseline: 'UN estimate (IGME 2024)' },
-      // Benin's input is a published figure, so the judgement names the baseline
+      applied: { baseline: 'UN estimate (IGME 2024)' },
+      // Benin's input is a published figure, so the note names the baseline
       rows: [
         {
           name: 'Benin',

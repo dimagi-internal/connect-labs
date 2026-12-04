@@ -16,9 +16,10 @@ the map colouring, the selected place, the headline figures; on a group page, ea
   there is no page, or to build several scenarios in one go.
 - page_changeScenario {changes}: change settings the way the controls do, by link key (models, iso, regions, target,
   min_place, max_countries, max_conflict, max_remote, trust, place_risk, grain, cost_basis, <model>_<dial>,
-  i.<model>.<input>, st.<stance>); null puts a setting back at the model's own. It changes only what is on screen
-  until page_saveScenario. The page's settings are grouped by the CEA's areas (Programmes, Places, Baseline,
-  Counterfactual, Effectiveness, Cost, Other, Plan), as describe.AREA_OF places each key.
+  i.<model>.<input>, and the inputs chosen from a list by their own key, e.g. confidence); null puts a setting back at
+  the model's own. It changes only what is on screen until page_saveScenario. The page's settings are grouped by the
+  CEA's areas (Programmes, Places, Baseline, Counterfactual, Effectiveness, Cost, Other, Plan), as describe.SECTION_OF
+  places each key.
 - page_resetScenario, page_setMapColouring {lens: market|worth|plan}, page_selectPlace {place}.
 - page_saveScenario {name, note, shared, group_id}, page_updateScenario {name, note, shared},
   page_moveScenarioToGroup {group_id | new_group_name}, page_createGroup {name, question, summary}.
@@ -43,12 +44,14 @@ How to read and report the cost-effectiveness figures (every cea_* tool and ever
   and put today's numbers beside it when the models have moved; never replace the submitted numbers.
 - Evidence. Each model input has an evidence card (cea_model_run include ["inputs"], field evidence). Explain an
   input's value from the card; if checked is false, say its to_confirm claims are not yet checked.
-- Stances are named judgement calls across models, set by link key st.<key>: st.confidence (off|0.8: Dimagi delivery
-  confidence on every model's effect, separate from GiveWell's external validity), st.mbw_effect (model|all6|home),
-  st.later (model|2|1.5|1|richmond, with st.repeat_enrol 0-1), st.gap (model|off|on), st.funging
-  (as_model|all_1|all_093); Kangaroo Care's risk by place is place_risk. Every default is the model's own value at the
-  vendored version (the models change over time; read the value from the stance's label, never from memory); a
-  non-default stance is a choice to name. Say which stances a result rests on (stances.used).
+- Some inputs are chosen from a list of values rather than typed; each sits in its section and is set by its own link
+  key. Effectiveness: confidence (off|0.8: Dimagi delivery confidence on every model's effect, separate from
+  GiveWell's external validity), mbw_trials (model|all6|home: MBW effect size, not the mbw_effect dial), later
+  (model|2|1.5|1|richmond, with repeat_enrol 0-1), gap (model|off|on). Counterfactual: funging
+  (as_model|all_1|all_093). Baseline: Kangaroo Care's risk by place is place_risk. (An older link's st.<key> is still
+  read.) Every default is the model's own value at the vendored version (the models change over time; read the value
+  from the input's label, never from memory); a value that is not the default is a choice to name. Say which inputs a
+  result rests on (choices.used), by section.
 - Baseline method (link keys baseline_method, sources, baseline_year; the page's "Baseline" control): which published
   figures a place's mortality inputs rest on (CHC under-five diarrhoea deaths, MBW newborn and infant mortality as a
   pair, KC's risk by place with its reference re-derived on the same source). latest (default) with sources=igme is

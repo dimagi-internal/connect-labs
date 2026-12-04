@@ -179,7 +179,7 @@ class TestOpeningOne:
         record, _ = saved.save(ann, "Sahel", LINK)
         data = embedded(signed_in.get(reverse(page), {"scenario": record.pk}).content.decode())
         assert data["state"]["models"] == ["chc", "kc"] and data["state"]["dials"]["chc"]["reach"] == 50.0
-        assert data["state"]["overrides"] == {"chc": {"cost": 3.0}}
+        assert data["state"]["inputs"] == {"chc": {"cost": 3.0}}
         assert data["loaded"]["name"] == "Sahel" and data["error"] is None
 
     def test_anything_else_in_the_link_changes_it(self, signed_in, ann, page):

@@ -235,15 +235,15 @@
     });
   }
   // The page's link in the scenario pages' spelling (explore.link): the model, the person's own inputs as
-  // `i.<model>.<input>`, and the judgement calls the page was opened under (D.judgement_params), so the link opens
+  // `i.<model>.<input>`, and the chosen inputs the page was opened under (D.chosen_params), so the link opens
   // on Market size and the Workspace as it is, and a scenario's link opens here.
   function link(model, own) {
     var p = new URLSearchParams({ models: model });
     Object.keys(own).forEach(function (k) {
       p.set('i.' + model + '.' + k, own[k]);
     });
-    Object.keys(D.judgement_params || {}).forEach(function (k) {
-      p.set(k, D.judgement_params[k]);
+    Object.keys(D.chosen_params || {}).forEach(function (k) {
+      p.set(k, D.chosen_params[k]);
     });
     if (D.model_version && !D.model_version.live)
       p.set('model_version', D.model_version.name);
@@ -646,11 +646,11 @@
     }
   });
 
-  // The stances that apply across models, read-only here: a scenario sets them on Market size and the workspace.
-  if (window.EffStances && D.stances)
-    window.EffStances.mount($('stances'), null).draw(D.stances);
-  if (window.EffStances && D.baseline_spread)
-    window.EffStances.drawCountries(
+  // The inputs chosen from a list, by section, read-only here: a scenario sets them on its own pages.
+  if (window.EffChoices && D.choices)
+    window.EffChoices.mount($('choices'), null).draw(D.choices);
+  if (window.EffChoices && D.baseline_spread)
+    window.EffChoices.drawCountries(
       $('baseline-spread'),
       D.baseline_spread,
       D.model,

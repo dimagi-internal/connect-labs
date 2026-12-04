@@ -30,7 +30,9 @@ def questions() -> list[tuple]:
 
     def add(scenario: Scenario) -> None:
         question, everywhere = people.question_for(scenario)
-        found.setdefault((question.cache_key(), scenario.grain, everywhere), (question, scenario.grain, everywhere))
+        found.setdefault(
+            (question.cache_key(), scenario.places.grain, everywhere), (question, scenario.places.grain, everywhere)
+        )
 
     for grain in GRAINS:
         add(Scenario.from_params({"grain": grain}))

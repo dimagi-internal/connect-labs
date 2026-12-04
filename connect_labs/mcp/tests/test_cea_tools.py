@@ -156,8 +156,8 @@ class TestOpportunities:
 
         monkeypatch.setattr(register, "fallbacks", lambda model, iso3, today=None: [])
         monkeypatch.setattr(sources, "spread", lambda model, iso3: [])
-        got = cea.cea_opportunities(None, program_id=7, stances={"confidence": "0.8"})
-        assert [n["key"] for n in got["notes"]] == ["stances"]
+        got = cea.cea_opportunities(None, program_id=7, effectiveness={"confidence": "0.8"})
+        assert [n["key"] for n in got["notes"]] == ["choices"]
         assert [r["notes"] for r in got["rows"]] == [[1], [1]]
         assert got["rows"][0]["country_path"].startswith("/labs/cea/countries/NGA/?models=chc&iso=NGA")
         assert "notes" not in ranking[0]  # the ranking's own rows are not touched
@@ -247,7 +247,7 @@ def test_market_size_with_a_model_is_the_market_pages_answer(fake_people):
     from connect_labs.effectiveness.scenario import Scenario
 
     back = Scenario.from_params(dict(parse_qsl(urlsplit(got["explorer_path"]).query)))
-    assert back.models == ("chc",) and back.overrides == {"chc": {"cost": 3.0}} and back.indicator == "u5mr"
+    assert back.models == ("chc",) and back.inputs == {"chc": {"cost": 3.0}} and back.places.indicator == "u5mr"
     assert got["countries_with_no_data"] == ["TUN"] and got["overrides"] == {"cost": 3.0}
 
 

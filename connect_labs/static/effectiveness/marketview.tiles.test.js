@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 // The results tiles (./marketview.js tiles): the figures, and under them only how many settings differ, as a link to
-// the summary above the map. The settings themselves (the stances paragraph) are the summary's, never repeated here.
+// the summary above the map. The settings themselves (the inputs-changed paragraph) are the summary's, never repeated here.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 
-for (const f of ['./ui.js', './stances.js', './marketview.js'])
+for (const f of ['./ui.js', './choices.js', './marketview.js'])
   // eslint-disable-next-line no-eval
   window.eval(readFileSync(new URL(f, import.meta.url), 'utf8'));
 const MV = window.EffMarketView;
@@ -20,7 +20,7 @@ const answer = (changed, planChanges = []) => ({
     cost_per_death: 6000,
     multiple: 6.5,
   },
-  stances: {
+  choices: {
     used: [
       'Dimagi delivery confidence: 0.8',
       'MBW effect size: which trials: Home-based trials, 12.6%',
@@ -39,12 +39,12 @@ function drawTiles(r) {
 }
 
 describe('the results tiles', () => {
-  it('no longer repeat the stances paragraph under the figures', () => {
+  it('no longer repeat the inputs-changed paragraph under the figures', () => {
     const el = drawTiles(answer(4));
     expect(el.textContent).toContain('75K');
-    expect(el.textContent).not.toContain('Stances:');
+    expect(el.textContent).not.toContain('Inputs changed:');
     expect(el.textContent).not.toContain('Dimagi delivery confidence');
-    expect(el.querySelector('.stances-used')).toBeNull();
+    expect(el.querySelector('.choices-used')).toBeNull();
   });
 
   it('say how many settings differ, as a link to the summary above', () => {

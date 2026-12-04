@@ -3,8 +3,8 @@
 ``ModelExplorerView`` draws the page; ``ModelRunView`` is the JSON the page calls on every change. Both are
 thin: the arithmetic is ``engine`` and ``explore``, the same code the delivered ranking uses, so a number
 here is a number there. The link is a scenario link (``explore.link_state`` / ``explore.link``: ``models``,
-``i.<model>.<input>`` and the stances, baseline method and range keys), so a scenario opens here under its own
-judgement calls and any state of the explorer is a link someone can send.
+``i.<model>.<input>`` and the chosen inputs, baseline method and range keys), so a scenario opens here under its own
+chosen inputs and any state of the explorer is a link someone can send.
 """
 
 from __future__ import annotations
@@ -16,15 +16,15 @@ from django.utils.decorators import method_decorator
 from django.views import View
 
 from connect_labs.effectiveness import (
+    choices,
     engine,
     evidence,
     explore,
     groups,
     investigations,
-    judgement,
     ranges,
     sheet_drift,
-    stances,
+    sizing_hooks,
     valuation,
 )
 from connect_labs.effectiveness.versions import ModelVersionMixin
@@ -102,15 +102,15 @@ class ModelExplorerView(LoginRequiredMixin, ModelVersionMixin, View):
             "model_version": engine.describe(),
             "model_versions": engine.versions(),
             "run_url": request.path + "api/run/",
-            # the judgement calls the link sets (the run is under them), and the stated range rule at that range
-            "stances": stances.describe(calls, [model]),
+            # the chosen inputs the link sets (the run is under them), and the stated range rule at that range
+            "choices": choices.describe(calls, [model]),
             # the link keys of those calls, which the page carries into every link it writes
-            "judgement_params": stances.to_params(calls),
+            "chosen_params": choices.to_params(calls),
             # each country under the link's baseline method, and its result under every published source
-            "baseline_spread": judgement.country_rows(model, stances.baseline(calls)),
+            "baseline_spread": sizing_hooks.country_rows(model, choices.baseline(calls)),
             "range": {
-                **ranges.describe(stances.range_pct(calls), [model]),
-                "factors": ranges.factors(stances.range_pct(calls), ranges.shape(model)),
+                **ranges.describe(choices.range_pct(calls), [model]),
+                "factors": ranges.factors(choices.range_pct(calls), ranges.shape(model)),
             },
         }
         # Other organisations' published figures, listed beside Labs' models and never run (investigations.py).

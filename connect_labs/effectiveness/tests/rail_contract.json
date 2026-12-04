@@ -38,7 +38,7 @@
       "key": "counterfactual",
       "title": "Counterfactual",
       "hint": "What happens without the programme",
-      "settings": ["st.funging"],
+      "settings": ["funging"],
       "inputs": true
     },
     {
@@ -47,11 +47,11 @@
       "hint": "How much the programme changes it",
       "settings": [
         "dial.effect",
-        "st.confidence",
-        "st.mbw_effect",
-        "st.later",
-        "st.repeat_enrol",
-        "st.gap"
+        "confidence",
+        "mbw_trials",
+        "later",
+        "repeat_enrol",
+        "gap"
       ],
       "inputs": true
     },
@@ -65,7 +65,7 @@
     {
       "key": "other",
       "title": "Other assumptions",
-      "hint": "Published and fixed values, and judgement calls",
+      "hint": "Published and fixed values, and how a figure is read",
       "settings": ["bar", "range"],
       "inputs": false
     },
@@ -96,7 +96,7 @@
       "key": "counterfactual",
       "title": "Counterfactual",
       "hint": "What happens without the programme",
-      "settings": ["st.funging"],
+      "settings": ["funging"],
       "inputs": true
     },
     {
@@ -105,11 +105,11 @@
       "hint": "How much the programme changes it",
       "settings": [
         "dial.effect",
-        "st.confidence",
-        "st.mbw_effect",
-        "st.later",
-        "st.repeat_enrol",
-        "st.gap"
+        "confidence",
+        "mbw_trials",
+        "later",
+        "repeat_enrol",
+        "gap"
       ],
       "inputs": true
     },
@@ -123,7 +123,7 @@
     {
       "key": "other",
       "title": "Other assumptions",
-      "hint": "Published and fixed values, and judgement calls",
+      "hint": "Published and fixed values, and how a figure is read",
       "settings": ["bar", "range"],
       "inputs": false
     }

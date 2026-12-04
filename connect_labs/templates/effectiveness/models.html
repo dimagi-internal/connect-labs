@@ -5,8 +5,8 @@
 {% block css %}
 {{ block.super }}
 <style>
-  .cem .stance { margin:10px 0; padding-left:8px; border-left:3px solid var(--rule); font-size:13px; }
-  .cem .stance .muted { color:var(--muted); }
+  .cem .choice { margin:10px 0; padding-left:8px; border-left:3px solid var(--rule); font-size:13px; }
+  .cem .choice .muted { color:var(--muted); }
   .cem { --ink:#1f2433; --muted:#6b7280; --rule:#e5e7eb; --card:#fff; --good:#15803d; --low:#b91c1c; --acc:#4338ca;
          color:var(--ink); max-width:1280px; margin:0 auto; padding:18px 16px 64px; }
   .cem h1 { font-size:24px; font-weight:600; margin:0; }
@@ -139,7 +139,7 @@
         <div class="tools"><span>In sensitivity:</span><button type="button" id="sens-all">all on</button><button type="button" id="sens-none">all off</button></div>
         <div id="inputs"></div>
       </div>
-      <div class="card stances" id="stances"></div>
+      <div class="card choices" id="choices"></div>
       <div class="card" id="baseline-spread" hidden></div>
     </div>
   </div>
@@ -168,7 +168,7 @@
 
 {{ data|json_script:"explore-data" }}
 <script src="{% static 'effectiveness/ui.js' %}"></script>
-<script src="{% static 'effectiveness/stances.js' %}"></script>
+<script src="{% static 'effectiveness/choices.js' %}"></script>
 <script src="{% static 'effectiveness/models.js' %}"></script>
 
 {% endblock %}

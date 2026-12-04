@@ -203,7 +203,7 @@
   }
 
   // ---- the place being looked at
-  // The Models page at a place's inputs, under this scenario's judgement calls (its link's stance, baseline and
+  // The Models page at a place's inputs, under this scenario's chosen inputs (its link's listed-input, baseline and
   // range keys), in the scenario pages' spelling (explore.link reads it).
   function modelLink(model, overrides) {
     var q = new URLSearchParams({ models: model });
@@ -211,7 +211,7 @@
       q.set('i.' + model + '.' + k, overrides[k]);
     });
     scn.params().forEach(function (v, k) {
-      if ((D.judgement_keys || []).indexOf(k) >= 0) q.set(k, v);
+      if ((D.value_keys || []).indexOf(k) >= 0) q.set(k, v);
     });
     return D.models_url + '?' + q.toString();
   }
@@ -311,18 +311,18 @@
                     title: last.range ? last.range.rule : null,
                     text:
                       'stated ' +
-                      window.EffStances.rangeText(x.range.multiple) +
+                      window.EffChoices.rangeText(x.range.multiple) +
                       ', ' +
-                      window.EffStances.rangeText(x.range.deaths_averted, num) +
+                      window.EffChoices.rangeText(x.range.deaths_averted, num) +
                       ' deaths averted',
                   })
                 : null,
-              window.EffStances.bracketText(x)
-                ? h('span', { text: window.EffStances.bracketText(x) })
+              window.EffChoices.bracketText(x)
+                ? h('span', { text: window.EffChoices.bracketText(x) })
                 : null,
             ]
               .concat(
-                window.EffStances.spreadLines(x).map(function (t, i) {
+                window.EffChoices.spreadLines(x).map(function (t, i) {
                   return h('span', {
                     class: 'muted',
                     text: (i === 0 ? 'by source: ' : '') + t,
@@ -330,7 +330,7 @@
                 }),
               )
               .concat([
-                (x.stance_notes || [])
+                (x.input_notes || [])
                   .filter(function (n) {
                     return n.kind === 'later' || n.fallback;
                   })

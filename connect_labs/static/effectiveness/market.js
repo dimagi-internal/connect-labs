@@ -60,7 +60,7 @@
         places: scn.places(),
         onPick: rail.focus,
       });
-      window.EffStances.drawSpread($('spread'), r);
+      window.EffChoices.drawSpread($('spread'), r);
     },
     say,
   );

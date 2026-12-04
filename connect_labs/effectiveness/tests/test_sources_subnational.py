@@ -7,7 +7,7 @@ import csv
 
 import pytest
 
-from connect_labs.effectiveness import sources, stances
+from connect_labs.effectiveness import choices, sources
 
 SUB = sources.SUB_DIR
 
@@ -52,7 +52,7 @@ def test_the_same_name_in_two_countries_is_two_units_and_a_country_is_none():
 
 
 def test_choosing_gbd_puts_a_state_on_gbds_own_figure():
-    st = stances.baseline(stances.from_params({"sources": "gbd"}))
+    st = choices.baseline(choices.from_params({"sources": "gbd"}))
     kaduna = _gbd("chc/u5_diarrhea_death_rate_2023.csv", "deaths_per_100k", "Kaduna")
     moved, notes = sources.apply(st, "chc", "NGA", {"deaths": 540.0}, place_name="Kaduna")
     assert moved["deaths"] == pytest.approx(kaduna)
@@ -66,21 +66,21 @@ def test_choosing_gbd_puts_a_state_on_gbds_own_figure():
 
 
 def test_a_blend_averages_the_states_own_figures():
-    st = stances.baseline(stances.from_params({"baseline_method": "average"}))
+    st = choices.baseline(choices.from_params({"baseline_method": "average"}))
     kaduna = _gbd("chc/u5_diarrhea_death_rate_2023.csv", "deaths_per_100k", "Kaduna")
     moved, _ = sources.apply(st, "chc", "NGA", {"deaths": 540.0}, place_name="Kaduna")
     assert moved["deaths"] == pytest.approx((540.0 * kaduna) ** 0.5)
 
 
 def test_mbw_takes_the_states_newborn_and_infant_mortality_as_a_pair():
-    st = stances.baseline(stances.from_params({"sources": "gbd"}))
+    st = choices.baseline(choices.from_params({"sources": "gbd"}))
     moved, _ = sources.apply(st, "mbw", "NGA", {"nmr": 40.0, "imr": 70.0}, place_name="Kano")
     assert moved["nmr"] == pytest.approx(_gbd("shared/nmr_2023.csv", "nmr_per_1000_both", "Kano"))
     assert moved["imr"] == pytest.approx(_gbd("shared/imr_2023.csv", "imr_per_1000_both", "Kano"))
 
 
 def test_kangaroo_care_risk_uses_the_states_own_newborn_mortality():
-    st = stances.baseline(stances.from_params({"sources": "gbd"}))
+    st = choices.baseline(choices.from_params({"sources": "gbd"}))
     kano = _gbd("shared/nmr_2023.csv", "nmr_per_1000_both", "Kano")
     got = sources.kc_risk(st, "NGA", place_name="Kano", local_nmr=40.0)
     assert got["area"] is True
