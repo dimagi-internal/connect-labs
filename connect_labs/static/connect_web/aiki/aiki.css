@@ -1530,6 +1530,13 @@
 .ak-cta form {
   margin: 0;
 }
+/* With the bottom navigation showing (a claimed job), the action sits just above it */
+.ak-app:not(.ak-app--no-nav) .ak-cta {
+  bottom: calc(69px + env(safe-area-inset-bottom));
+}
+.ak-app.ak-app--cta:not(.ak-app--no-nav) .ak-main {
+  padding-bottom: calc(176px + env(safe-area-inset-bottom));
+}
 
 /* ---- Job offer ---- */
 .ak-kicker {
