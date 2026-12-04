@@ -72,9 +72,11 @@ _JUDGEMENT_PROPERTIES = {
         "description": (
             "With `model` (and when saving): judgement calls that apply across models, by key, each set to one of its "
             "options; leave one out for the models' own. confidence (off | 0.8: Dimagi delivery confidence, a factor "
-            "on every model's effect, separate from GiveWell's ev), mbw_effect (all6 = 16% | home = 12.6%), later "
-            "(model = 2.0 | 1.5 | 1 | richmond = per country from births per woman), repeat_enrol (0-1, default 0.5, "
-            "for richmond), gap (off | on: MBW's breastfeeding gap), funging (as_model | all_1 | all_093). Kangaroo "
+            "on every model's effect, separate from GiveWell's ev), mbw_effect (model = the vendored model's own | "
+            "all6 = 16% | home = 12.6%), later (model = the model's own | 2 | 1.5 | 1 | richmond = per country from "
+            "births per woman), repeat_enrol (0-1, default 0.5, for richmond), gap (model | off | on: MBW's "
+            "breastfeeding gap), funging (as_model | all_1 | all_093). Each `model` default is whatever the vendored "
+            "model version uses; the answer says the value. Kangaroo "
             "Care's risk by place is `place_risk`. The answer's `stances` lists each with what it does and its effect."
         ),
     },

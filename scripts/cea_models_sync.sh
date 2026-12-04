@@ -82,9 +82,17 @@ main() {
   {
     echo "Labs' copy of the CEA models, refreshed from [dimagi-internal/connect-cea-models@${short}](https://github.com/dimagi-internal/connect-cea-models/commit/${sha}) by ACE's daily re-vendor (\`scripts/cea_models_sync.sh\`)."
     echo
-    echo "CI runs the effectiveness tests, including the one that proves Labs reproduces every spec's own results; auto-merge is armed, so it merges only when they pass."
+    echo "The models change over time on purpose, so moved figures are expected. Check the changes below against connect-cea-models' release notes."
     echo
-    echo "Merging this makes it the **live** model version: every Labs page and cea_ tool reads it. To see what it moves first, vendor the same ref as a draft (\`manage.py effectiveness_vendor --draft <name> --from <checkout> --ref ${short}\`) and open \`/labs/cea/versions/?draft=<name>\`."
+    echo "## What this version changes"
+    echo
+    python3 "$repo/connect_labs/effectiveness/model_changes.py" --base HEAD~1 || echo "(the change summary could not be worked out; see the files below)"
+    echo
+    echo "## Checks"
+    echo
+    echo "CI runs the effectiveness tests. They compare Labs with the vendored model, whatever its version, so they fail only when Labs does not reproduce the new model, never because a figure moved. Auto-merge is armed: it merges when they pass. If they fail, the failing test names what Labs gets wrong (docs/EFFECTIVENESS.md § When a new model version arrives)."
+    echo
+    echo "Merging this makes it the **live** model version: every Labs page and cea_ tool reads it. To see it in Labs first, vendor the same ref as a draft (\`manage.py effectiveness_vendor --draft <name> --from <checkout> --ref ${short}\`) and open \`/labs/cea/versions/?draft=<name>\`."
     echo
     echo "Files changed:"
     echo

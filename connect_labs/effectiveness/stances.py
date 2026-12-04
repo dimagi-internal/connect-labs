@@ -5,7 +5,11 @@ Jon/Beth/Neal tab), and the 30 Nov 2026 notes add more of the same kind. Each wa
 each is a ``Stance``: a key, a plain label, its options (each option sets some of the models' own inputs, or is a
 factor applied after the model), its default, who raised and who decided it, and when.
 
-**Every default is the models' current behaviour**, so a scenario that names no stance gives the published result.
+**Every default is the model's own value, at whichever version is vendored**, so a scenario that names no stance
+gives the published result. A default option sets nothing; where its label shows a value (``own``), the value is read
+from the spec being shown, never typed, because connect-cea-models changes the models over time (MBW 1.1 took 12.6%
+and 1.5 as its own, where 1.0 had 16% and 2.0). The other options are fixed alternatives, each with its value in its
+label; an option whose value the model has since adopted changes nothing, and ``describe`` says so (``same_as_model``).
 
 A scenario carries its stances in the link (``st.<key>=<option>``), so a saved scenario keeps them, along with two
 settings of the same kind that are not about one model's inputs: the baseline method (``baseline_method=``,
@@ -44,14 +48,14 @@ DEFAULT_REPEAT = 0.5
 
 #: Richmond's rule for later children (30 Nov 2026), as implemented (see ``later_richmond``).
 LATER_WEIGHT = 0.75  # a later baby counts at 75%
-AFTER_SHARE = 0.5  # of a mother's other births, the share that come after the one she is enrolled for
 LATER_CAP = 2.0
 
 
 @dataclass(frozen=True)
 class Option:
     key: str
-    label: str
+    #: The label, with ``{own}`` where the model's own value goes (``own``).
+    text: str
     #: The models' own inputs this option sets: ``{model: {input: value}}``.
     sets: Mapping[str, Mapping[str, float]] = field(default_factory=dict)
     #: A factor on every model's effect, applied after the model.
@@ -59,6 +63,29 @@ class Option:
     #: A rule worked out per place (``PER_PLACE``), instead of one value everywhere.
     per_place: str | None = None
     note: str = ""
+    #: The model's own value, as the label says it, read from the spec at the version being shown. Set on the default
+    #: option of a stance about a model's inputs: that option sets nothing, so it is whatever the vendored model uses.
+    own: Callable[[], str] | None = None
+
+    @property
+    def label(self) -> str:
+        return self.text.format(own=self.own()) if self.own else self.text
+
+    def same_as_model(self) -> bool:
+        """Whether this option sets only values the vendored model already uses (so choosing it changes nothing)."""
+        return bool(self.sets) and all(
+            engine.defaults(m).get(k) == v for m, values in self.sets.items() for k, v in values.items()
+        )
+
+
+def _own(model: str, key: str, fmt: Callable[[float], str]) -> Callable[[], str]:
+    """The model's own value of one input, formatted for a label, at the version being read."""
+    return lambda: fmt(engine.defaults(model)[key])
+
+
+def _funging_as_models() -> str:
+    by = {m: engine.defaults(m).get("funging") for m in ("chc", "mbw", "kc")}
+    return ", ".join(f"{m.upper()} {v:g}" for m, v in by.items() if v is not None)
 
 
 @dataclass(frozen=True)
@@ -101,6 +128,12 @@ STANCES: tuple[Stance, ...] = (
         "MBW effect size: which trials",
         "How much less diarrhoea babies get when their mothers receive breastfeeding support (MBW's diarr_red).",
         (
+            Option(
+                "model",
+                "The model's own ({own})",
+                note="Whatever the vendored MBW model uses (MBW 1.0: 16%, all 6 trials; MBW 1.1: 12.6%, home-based).",
+                own=_own("mbw", "diarr_red", lambda v: f"{v:.1%}"),
+            ),
             Option("all6", "All 6 trials, 16%", {"mbw": {"diarr_red": 0.16}}, note="GiveWell's MBW model (Nov 2024)."),
             Option(
                 "home",
@@ -109,7 +142,7 @@ STANCES: tuple[Stance, ...] = (
                 note="The home-based trials in GiveWell's pooled set (Richmond).",
             ),
         ),
-        "all6",
+        "model",
         ("mbw",),
         "Richmond, 30 Nov 2026: use 12.6% from the home-based trials directly",
         "Neal, 30 Nov 2026: switch to 12.6% if we think it is more accurate, not to meet the confidence need. Open.",
@@ -119,14 +152,21 @@ STANCES: tuple[Stance, ...] = (
         "MBW later children",
         "Children who benefit per mother and baby pair, counting her later children (MBW's later).",
         (
-            Option("model", "Model default (2.0)", {"mbw": {"later": 2.0}}, note="GiveWell's guess (Nov 2024)."),
+            Option(
+                "model",
+                "The model's own ({own})",
+                note="Whatever the vendored MBW model uses (MBW 1.0: 2.0, GiveWell's guess; MBW 1.1: 1.5).",
+                own=_own("mbw", "later", lambda v: f"{v:.1f}"),
+            ),
+            Option("2", "2 (GiveWell's guess)", {"mbw": {"later": 2.0}}, note="GiveWell's MBW model (Nov 2024)."),
             Option("1.5", "1.5 everywhere", {"mbw": {"later": 1.5}}, note="Neal leans to 1.5 for all scenarios."),
             Option("1", "1 (this baby only)", {"mbw": {"later": 1.0}}, note="Neal's scenario 2 for Nigeria."),
             Option(
                 "richmond",
                 "Per country (Richmond's rule)",
                 per_place="later_richmond",
-                note="1 + 0.75 x (births per woman - 1) x 0.5 x (1 - repeat enrolment), at most 2.",
+                note="1 + (births per woman / 2 - 1) x 0.75 x (1 - repeat enrolment), at most 2: the MBW model's own "
+                "formula, worked out with each place's fertility.",
             ),
         ),
         "model",
@@ -139,10 +179,15 @@ STANCES: tuple[Stance, ...] = (
         "MBW breastfeeding gap",
         "Whether MBW's benefit shrinks where most babies are already exclusively breastfed (MBW's gap_on).",
         (
+            Option(
+                "model",
+                "The model's own ({own})",
+                own=_own("mbw", "gap_on", lambda v: "scaled by the gap" if v else "full benefit everywhere"),
+            ),
             Option("off", "Full benefit everywhere (0)", {"mbw": {"gap_on": 0}}, note="As GiveWell."),
             Option("on", "Scale by the gap (1)", {"mbw": {"gap_on": 1}}),
         ),
-        "off",
+        "model",
         ("mbw",),
         "Jon/Beth/Neal tab (Nov 2026): MBW gives full benefit even where most babies are already breastfed",
         "Not decided.",
@@ -152,7 +197,7 @@ STANCES: tuple[Stance, ...] = (
         "Funging",
         "GiveWell's adjustment for money that would have come from elsewhere (each model's funging).",
         (
-            Option("as_model", "As each model has it (CHC 0.93, MBW and KC 1.0)"),
+            Option("as_model", "As each model has it ({own})", own=_funging_as_models),
             Option("all_1", "Harmonised at 1.0", {m: {"funging": 1.0} for m in ("chc", "kc", "mbw")}),
             Option("all_093", "Harmonised at 0.93", {m: {"funging": 0.93} for m in ("chc", "kc", "mbw")}),
         ),
@@ -253,18 +298,18 @@ def range_pct(settings: Mapping[str, str]) -> float:
 
 
 def later_richmond(births_per_woman: float, repeat: float = DEFAULT_REPEAT) -> float:
-    """Children who benefit per pair by Richmond's rule (30 Nov 2026), as implemented:
+    """Children who benefit per pair by Richmond's rule, worked out per place with the MBW model's own formula
+    (MBW 1.1, the "later" input's own note):
 
-        later = 1 + 0.75 x (births per woman - 1) x 0.5 x (1 - repeat enrolment), at most 2
+        later = 1 + (births per woman / 2 - 1) x 0.75 x (1 - repeat enrolment), at least 1, at most 2
 
-    The enrolled baby counts in full (the 1). A mother's other births are births per woman less this one; on average
-    half of them come after the one she is enrolled for (the 0.5; the same halving as Shayoni's "births per woman / 2"
-    reading of the Pakistan study). Each later baby counts at 75%, and the share of mothers Connect would enrol again
-    for a later pregnancy is taken out (those babies are counted at their own enrolment), 50% until there is data.
-
-    With the literal reading that counts every other birth as a later one (no 0.5), Nigeria (4.6 births per woman,
-    DHS 2024 in Labs) comes to 2.35, capped at 2; this reading gives 1.68, the nearer to the notes' "about 1.5"."""
-    raw = 1 + LATER_WEIGHT * max(0.0, births_per_woman - 1) * AFTER_SHARE * (1 - repeat)
+    The enrolled baby counts in full (the 1); the births after her are births per woman / 2 less the enrolled one;
+    each counts at 75%, and the share of mothers Connect would enrol again for a later pregnancy is taken out (those
+    babies count at their own enrolment), 50% until there is data. MBW 1.1 works this out once, with Nigeria's UN WPP
+    fertility, and uses the result (1.5) everywhere; this stance works it out with each place's own fertility. (Until
+    Dec 2026 Labs used 1 + 0.75 x (births per woman - 1) x 0.5 x (1 - repeat), which gave Nigeria 1.68, above the
+    model's own; the model's formula is the one that counts.)"""
+    raw = 1 + max(0.0, births_per_woman / 2 - 1) * LATER_WEIGHT * (1 - repeat)
     return min(LATER_CAP, raw)
 
 
@@ -396,6 +441,8 @@ def describe(settings: Mapping[str, str], models=None, place_risk: bool = True) 
                         "note": o.note,
                         "factor": o.factor,
                         "per_place": bool(o.per_place),
+                        # a fixed alternative the vendored model has since adopted: choosing it changes nothing
+                        "same_as_model": o.same_as_model(),
                     }
                     for o in s.options
                 ],

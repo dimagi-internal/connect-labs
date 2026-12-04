@@ -77,6 +77,15 @@
       : 'Stances: the models as published';
   }
 
+  // One option as the menu says it: its label, "(default)" on the model's own, and otherwise its effect, or, for a
+  // fixed alternative the vendored model has since adopted (same_as_model), that choosing it changes nothing.
+  function optionText(stance, o) {
+    if (o.key === stance.default) return o.label + ' (default)';
+    if (o.same_as_model) return o.label + ' · the model now uses this';
+    var eff = effectText(stance, o.key);
+    return o.label + (eff ? ' · ' + eff : '');
+  }
+
   function effectText(stance, optionKey) {
     var parts = [];
     Object.keys(stance.effects || {}).forEach(function (m) {
@@ -116,14 +125,10 @@
           'data-control': stance.link_key,
         },
         stance.options.map(function (o) {
-          var eff = effectText(stance, o.key);
           return h('option', {
             value: o.key,
             selected: o.key === stance.current,
-            text:
-              o.label +
-              (o.key === stance.default ? ' (default)' : '') +
-              (eff && o.key !== stance.default ? ' · ' + eff : ''),
+            text: optionText(stance, o),
           });
         }),
       );
@@ -440,5 +445,6 @@
     spreadLines: spreadLines,
     used: used,
     effectText: effectText,
+    optionText: optionText,
   };
 })();

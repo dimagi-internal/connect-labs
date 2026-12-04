@@ -44,10 +44,11 @@ How to read and report the cost-effectiveness figures (every cea_* tool and ever
 - Evidence. Each model input has an evidence card (cea_model_run include ["inputs"], field evidence). Explain an
   input's value from the card; if checked is false, say its to_confirm claims are not yet checked.
 - Stances are named judgement calls across models, set by link key st.<key>: st.confidence (off|0.8: Dimagi delivery
-  confidence on every model's effect, separate from GiveWell's external validity), st.mbw_effect (all6|home),
-  st.later (model|1.5|1|richmond, with st.repeat_enrol 0-1), st.gap (off|on), st.funging (as_model|all_1|all_093);
-  Kangaroo Care's risk by place is place_risk. Every default is the models as published; a non-default stance is a
-  choice to name. Say which stances a result rests on (stances.used).
+  confidence on every model's effect, separate from GiveWell's external validity), st.mbw_effect (model|all6|home),
+  st.later (model|2|1.5|1|richmond, with st.repeat_enrol 0-1), st.gap (model|off|on), st.funging
+  (as_model|all_1|all_093); Kangaroo Care's risk by place is place_risk. Every default is the model's own value at the
+  vendored version (the models change over time; read the value from the stance's label, never from memory); a
+  non-default stance is a choice to name. Say which stances a result rests on (stances.used).
 - Baseline method (link keys baseline_method, sources, baseline_year; the page's "Baseline" control): which published
   figures a place's mortality inputs rest on (CHC under-five diarrhoea deaths, MBW newborn and infant mortality as a
   pair, KC's risk by place with its reference re-derived on the same source). latest (default) with sources=igme is

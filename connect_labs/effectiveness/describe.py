@@ -212,9 +212,11 @@ def _with(label: str, model: str, models) -> str:
     return f"{label} ({programme(model)})" if len(models) > 1 else label
 
 
-#: What a value says when it names the model, which "(model: …)" already says: "Model default (2.0)" is "2.0",
+#: What a value says when it names the model, which "(model: …)" already says: "The model's own (1.5)" is "1.5",
 #: "100% of the model's" is "100%", "As each model has it (CHC 0.93, …)" is "CHC 0.93, …".
-_MODEL_WORDS = re.compile(r"^(?:the model's|model default|model|as each model has it)\b\s*", re.IGNORECASE)
+_MODEL_WORDS = re.compile(
+    r"^(?:the model's own|the model's|model default|model|as each model has it)\b\s*", re.IGNORECASE
+)
 _OF_THE_MODEL = re.compile(r"\s+of the model's$", re.IGNORECASE)
 
 
