@@ -32,13 +32,24 @@
     </div>
   {% else %}
     {{ player_config|json_script:"cw-player-config" }}
-    <div id="cw-form-player-root" data-testid="cw-form-player">
+    {% comment %}
+      CommCare's home screen job card (view_progress_job_card.xml; StandardHomeActivityUIController
+      .setupConnectJobTile): the title, the short description, the project's end date and who is
+      logged in. Today's visits aren't in Connect's opportunity list item, so "Daily Visits" shows
+      only when a visits_today count is given. Read by Player.tsx (readHomeInfo).
+    {% endcomment %}
+    <div id="cw-cc-home" hidden
+         data-name="{{ opp.name|default:'' }}"
+         data-description="{{ opp.short_description|default:'' }}"
+         data-end-date="{{ opp.end_date|default:'' }}"
+         data-daily-max="{% if app_kind == 'deliver' %}{{ opp.daily_max_visits_per_user|default:'' }}{% endif %}"
+         data-visits-today="{% if app_kind == 'deliver' %}{{ opp.visits_today|default_if_none:'' }}{% endif %}"
+         data-user="{{ worker_session.pool_worker.display_name|default:'' }}"></div>
+    <div id="cw-form-player-root" class="cc-player" data-testid="cw-form-player">
       {# What a visitor sees until the bundle runs (and if JavaScript is off) #}
-      <div class="space-y-3" aria-busy="true">
-        <div class="h-6 w-2/3 animate-pulse rounded bg-slate-200"></div>
-        <div class="h-16 animate-pulse rounded-xl bg-white"></div>
-        <div class="h-16 animate-pulse rounded-xl bg-white"></div>
-        <noscript><p class="text-sm text-red-800">The form player needs JavaScript.</p></noscript>
+      <div class="cc-loading" aria-busy="true">
+        <span class="cc-spinner" aria-hidden="true"></span>
+        <noscript><p>The form player needs JavaScript.</p></noscript>
       </div>
     </div>
     <script src="{% static 'bundles/js/connect-web-bundle.js' %}" defer></script>

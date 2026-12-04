@@ -20,8 +20,10 @@ import React, {
 } from 'react';
 
 import { answerAltitude } from './geo';
+import { Icon } from './android/Icon';
 import { GeoMapPicker } from './maps';
 import { CaptionMedia, useMedia } from './media';
+import { CcDialog } from './Screens';
 import { markdownToHtml } from './text';
 import type { Answer, FormNode } from './tree';
 import {
@@ -66,14 +68,11 @@ export const BusyContext = createContext(false);
 
 const DEBOUNCE_MS = 700;
 
-const inputClass =
-  'block w-full min-h-12 rounded-xl border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 shadow-sm ' +
-  'focus:border-indigo-600 focus:outline-none focus:ring-2 focus:ring-indigo-600/30 aria-[invalid=true]:border-red-500 ' +
-  'disabled:bg-slate-100';
+// Styles: static/connect_web/android/commcare.css (CommCare Android's QuestionWidget and widgets).
+const inputClass = 'cc-input';
 
-const choiceRow =
-  'flex min-h-12 w-full cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 text-left text-base ' +
-  'focus-within:ring-2 focus-within:ring-indigo-600/40';
+/** Android's words for a required question left empty (strings.xml required_answer_error). */
+export const REQUIRED_TEXT = 'Sorry, this response is required!';
 
 export function Caption({
   node,
@@ -111,7 +110,7 @@ export function Caption({
   }
   return (
     <>
-      <Tag className={`${className} whitespace-pre-line`}>
+      <Tag className={className} style={{ whiteSpace: 'pre-line' }}>
         {node.caption || ''}
       </Tag>
       {attached}
@@ -119,25 +118,51 @@ export function Caption({
   );
 }
 
+/**
+ * A question's help: QuestionWidget.addHelpPlaceholder's (i) button (icon_info_outline_lightcool,
+ * right-aligned under the question) opening the help in a dialog with OK (fireHelpText).
+ */
 function Help({ q }: { q: FormNode }) {
   const resolve = useMedia();
+  const [open, setOpen] = useState(false);
   const hasMedia = [q.help_image, q.help_audio, q.help_video].some((p) =>
     resolve(p),
   );
   if (!q.help && !hasMedia) return null;
   return (
-    <details className="mt-1 text-sm text-slate-600">
-      <summary className="inline-flex min-h-11 cursor-pointer items-center gap-1 font-medium text-indigo-800">
-        <i className="fa-solid fa-circle-question" aria-hidden="true" /> Help
-      </summary>
-      {q.help && <p className="whitespace-pre-line pb-1">{q.help}</p>}
-      <CaptionMedia
-        image={q.help_image}
-        audio={q.help_audio}
-        video={q.help_video}
-        alt={q.help || ''}
-      />
-    </details>
+    <>
+      <div className="cc-q__helpbtn">
+        <button
+          type="button"
+          aria-label="Help"
+          aria-expanded={open}
+          onClick={() => setOpen(true)}
+          data-testid="cw-help"
+        >
+          <Icon name="md_info_outline" size={24} />
+        </button>
+      </div>
+      {open && (
+        <CcDialog title="Help" onCancel={() => setOpen(false)}>
+          {q.help && (
+            <p className="cc-dialog__body" style={{ whiteSpace: 'pre-line' }}>
+              {q.help}
+            </p>
+          )}
+          <CaptionMedia
+            image={q.help_image}
+            audio={q.help_audio}
+            video={q.help_video}
+            alt={q.help || ''}
+          />
+          <div className="cc-dialog__buttons">
+            <button type="button" onClick={() => setOpen(false)}>
+              OK
+            </button>
+          </div>
+        </CcDialog>
+      )}
+    </>
   );
 }
 
@@ -308,7 +333,7 @@ function DateLike({
     void handlers.answer(q.ix, answer);
   };
   return (
-    <div className="flex gap-2">
+    <div className="cc-row">
       <input
         id={id}
         type={kind === 'datetime' ? 'datetime-local' : kind}
@@ -322,7 +347,7 @@ function DateLike({
       {kind === 'date' && !value && (
         <button
           type="button"
-          className="min-h-12 shrink-0 rounded-xl border border-indigo-300 bg-white px-3 text-sm font-semibold text-indigo-800"
+          className="cc-outlined"
           onClick={() =>
             save(
               new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
@@ -351,34 +376,32 @@ function SelectOne({ q, id, describedBy, handlers }: InputProps) {
       role="radiogroup"
       aria-labelledby={`${id}-label`}
       aria-describedby={describedBy}
-      className="space-y-2"
+      className="cc-choices"
     >
       {(q.choices || []).map((label, i) => {
         const n = i + 1;
         const on = optimistic === n;
         return (
-          <label
-            key={n}
-            className={`${choiceRow} ${on ? 'border-indigo-600 bg-indigo-50 font-medium text-indigo-950' : 'border-slate-300 bg-white'}`}
-          >
+          <label key={n} className="cc-choice">
             <input
               type="radio"
               name={id}
-              className="h-5 w-5 shrink-0 accent-indigo-700"
               checked={on}
               onChange={() => choose(n)}
             />
-            <span className="min-w-0 break-words">{label}</span>
+            <span>{label}</span>
           </label>
         );
       })}
       {optimistic !== null && !isRequired(q) && (
+        // SelectOneWidget's clear button (button.clear.title, blue_outlined_button)
         <button
           type="button"
-          className="min-h-11 text-sm font-medium text-slate-600 underline"
+          className="cc-outlined"
           onClick={() => choose(null)}
+          aria-label="Clear the answer"
         >
-          Clear the answer
+          Clear
         </button>
       )}
     </div>
@@ -401,23 +424,15 @@ function SelectMany({ q, id, describedBy, handlers }: InputProps) {
       role="group"
       aria-labelledby={`${id}-label`}
       aria-describedby={describedBy}
-      className="space-y-2"
+      className="cc-choices"
     >
       {(q.choices || []).map((label, i) => {
         const n = i + 1;
         const on = chosen.includes(n);
         return (
-          <label
-            key={n}
-            className={`${choiceRow} ${on ? 'border-indigo-600 bg-indigo-50 font-medium text-indigo-950' : 'border-slate-300 bg-white'}`}
-          >
-            <input
-              type="checkbox"
-              className="h-5 w-5 shrink-0 accent-indigo-700"
-              checked={on}
-              onChange={() => toggle(n)}
-            />
-            <span className="min-w-0 break-words">{label}</span>
+          <label key={n} className="cc-choice">
+            <input type="checkbox" checked={on} onChange={() => toggle(n)} />
+            <span>{label}</span>
           </label>
         );
       })}
@@ -467,13 +482,14 @@ function Combobox({ q, id, describedBy, handlers }: InputProps) {
   return (
     <div>
       {selected !== null && (
-        <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-indigo-600 bg-indigo-50 px-3 py-2">
-          <span className="min-w-0 break-words font-medium text-indigo-950">
+        <div className="cc-chosen">
+          <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
             {choices[selected - 1]}
           </span>
           <button
             type="button"
-            className="min-h-11 shrink-0 px-2 text-sm font-medium text-indigo-800 underline"
+            className="cc-outlined"
+            style={{ marginTop: 0 }}
             onClick={() => pick(null)}
           >
             Change
@@ -502,33 +518,21 @@ function Combobox({ q, id, describedBy, handlers }: InputProps) {
         autoComplete="off"
       />
       {open && (
-        <ul
-          id={listId}
-          role="listbox"
-          className="mt-1 max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow"
-        >
-          {matches.length === 0 && (
-            <li className="px-3 py-3 text-sm text-slate-500">No match</li>
-          )}
+        <ul id={listId} role="listbox" className="cc-listbox">
+          {matches.length === 0 && <li className="cc-muted">No match</li>}
           {matches.map(({ label, ordinal }) => (
             <li
               key={ordinal}
               role="option"
               aria-selected={ordinal === selected}
             >
-              <button
-                type="button"
-                className="flex min-h-12 w-full items-center px-3 text-left hover:bg-indigo-50 focus:bg-indigo-50 focus:outline-none"
-                onClick={() => pick(ordinal)}
-              >
+              <button type="button" onClick={() => pick(ordinal)}>
                 {label}
               </button>
             </li>
           ))}
           {choices.length > 50 && matches.length === 50 && (
-            <li className="px-3 py-2 text-xs text-slate-500">
-              Keep typing to narrow the list.
-            </li>
+            <li className="cc-muted">Keep typing to narrow the list.</li>
           )}
         </ul>
       )}
@@ -578,7 +582,7 @@ function GeoQuestion({ q, describedBy, handlers }: InputProps) {
     );
   };
   return (
-    <div className="space-y-2" aria-describedby={describedBy}>
+    <div aria-describedby={describedBy}>
       {picking && (
         <GeoMapPicker
           initial={value}
@@ -593,26 +597,22 @@ function GeoQuestion({ q, describedBy, handlers }: InputProps) {
         />
       )}
       {value && !picking && (
-        <p className="rounded-xl bg-slate-50 px-3 py-2 font-mono text-sm text-slate-800">
+        <p className="cc-geo">
           {value[0].toFixed(6)}, {value[1].toFixed(6)}
           {state.accuracy !== null && (
-            <span className="ml-2 text-slate-500">
+            <span style={{ marginLeft: 8 }}>
               ±{Math.round(state.accuracy)} m
             </span>
           )}
         </p>
       )}
-      <div className={`flex flex-wrap gap-2 ${picking ? 'hidden' : ''}`}>
+      <div className="cc-actions" hidden={picking}>
         <button
           type="button"
           onClick={capture}
           disabled={state.busy}
-          className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl border border-indigo-300 bg-white px-4 font-semibold text-indigo-800 disabled:opacity-60"
+          className="cc-outlined"
         >
-          <i
-            className={`fa-solid ${state.busy ? 'fa-circle-notch fa-spin' : 'fa-location-crosshairs'}`}
-            aria-hidden="true"
-          />
           {state.busy
             ? 'Finding you…'
             : value
@@ -623,17 +623,16 @@ function GeoQuestion({ q, describedBy, handlers }: InputProps) {
           <button
             type="button"
             onClick={() => setPicking(true)}
-            className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 font-semibold text-slate-700"
+            className="cc-outlined"
             data-testid="cw-geo-pick-map"
           >
-            <i className="fa-solid fa-map-pin" aria-hidden="true" />
             {value ? 'Adjust on map' : 'Pick on map'}
           </button>
         )}
         {value && !isRequired(q) && (
           <button
             type="button"
-            className="min-h-12 px-3 text-sm font-medium text-slate-600 underline"
+            className="cc-outlined"
             onClick={() => void handlers.answer(q.ix, null)}
           >
             Clear
@@ -641,7 +640,7 @@ function GeoQuestion({ q, describedBy, handlers }: InputProps) {
         )}
       </div>
       {state.error && (
-        <p className="text-sm text-amber-800" role="status">
+        <p className="cc-note" role="status">
           {state.error}
         </p>
       )}
@@ -665,31 +664,22 @@ function PhotoQuestion({ q, id, describedBy, handlers }: InputProps) {
   };
   const hasAnswer = !!q.answer;
   return (
-    <div className="space-y-2">
-      {(preview || hasAnswer) && (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
-          {preview ? (
-            <img
-              src={preview}
-              alt="The photo attached to this question"
-              className="max-h-72 w-full object-contain"
-            />
-          ) : (
-            <p className="px-3 py-3 text-sm text-slate-700">
-              <i className="fa-solid fa-image mr-2" aria-hidden="true" />A photo
-              is attached.
-            </p>
-          )}
-        </div>
-      )}
+    <div>
+      {(preview || hasAnswer) &&
+        (preview ? (
+          <img
+            src={preview}
+            alt="The photo attached to this question"
+            className="cc-photo"
+          />
+        ) : (
+          <p className="cc-note">A photo is attached.</p>
+        ))}
       <label
         htmlFor={id}
-        className={`inline-flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-indigo-300 bg-white px-4 font-semibold text-indigo-800 focus-within:ring-2 focus-within:ring-indigo-600/40 ${busy ? 'opacity-60' : ''}`}
+        className="cc-outlined cc-outlined--wide"
+        style={{ cursor: 'pointer', opacity: busy ? 0.6 : 1 }}
       >
-        <i
-          className={`fa-solid ${busy ? 'fa-circle-notch fa-spin' : 'fa-camera'}`}
-          aria-hidden="true"
-        />
         {busy
           ? 'Attaching…'
           : hasAnswer || preview
@@ -701,7 +691,7 @@ function PhotoQuestion({ q, id, describedBy, handlers }: InputProps) {
           type="file"
           accept="image/*"
           capture="environment"
-          className="sr-only"
+          className="cc-sr"
           disabled={busy}
           aria-describedby={describedBy}
           onChange={(e) => void onFile(e.target.files?.[0])}
@@ -721,19 +711,12 @@ const UNSUPPORTED_TEXT: Record<string, string> = {
 
 function Unsupported({ q, widget }: { q: FormNode; widget: string }) {
   return (
-    <div
-      className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-3 text-sm text-amber-900"
-      data-testid="cw-unsupported"
-    >
-      <p className="font-semibold">
-        <i
-          className="fa-solid fa-mobile-screen-button mr-2"
-          aria-hidden="true"
-        />
+    <div className="cc-unsupported" data-testid="cw-unsupported">
+      <p style={{ margin: 0, fontWeight: 500 }}>
         {UNSUPPORTED_TEXT[widget] || UNSUPPORTED_TEXT.unsupported} can't be
         captured on the web yet.
       </p>
-      <p className="mt-1">
+      <p style={{ margin: '4px 0 0' }}>
         {isRequired(q)
           ? "This one is required, so this form can't be finished here. Use the CommCare app on a phone for it."
           : 'You can skip it here.'}
@@ -789,12 +772,10 @@ export const QuestionView = memo(function QuestionView({
   const LabelTag: any = labelFor ? 'label' : 'p';
 
   if (widget === 'label') {
+    // A label (trigger) question: the question text alone (QuestionWidget's mQuestionText).
     return (
-      <div
-        className="rounded-xl bg-white p-4 text-base leading-relaxed shadow-sm"
-        data-ix={q.ix}
-      >
-        <Caption node={q} as="div" />
+      <div className="cc-q" data-ix={q.ix} data-widget={widget}>
+        <Caption node={q} as="div" className="cc-q__label" />
         <Help q={q} />
       </div>
     );
@@ -839,24 +820,18 @@ export const QuestionView = memo(function QuestionView({
       input = <Unsupported q={q} widget={widget} />;
   }
 
+  // QuestionWidget.java: the question text, its media, the help (i), the hint, the widget; an
+  // invalid answer turns the whole widget into strong_warning_backdrop with the message in a
+  // question_warning_text_view band under it.
   return (
     <div
-      className="rounded-xl bg-white p-4 shadow-sm"
+      className={`cc-q${error ? ' cc-q--invalid' : ''}`}
       data-ix={q.ix}
       data-widget={widget}
     >
-      <LabelTag
-        id={`${id}-label`}
-        htmlFor={labelFor}
-        className="mb-2 block text-base font-semibold leading-snug text-slate-900"
-      >
+      <LabelTag id={`${id}-label`} htmlFor={labelFor} className="cc-q__label">
         <Caption node={q} media={false} />
-        {isRequired(q) && (
-          <span className="ml-1 text-red-700" aria-hidden="true">
-            *
-          </span>
-        )}
-        {isRequired(q) && <span className="sr-only"> (required)</span>}
+        {isRequired(q) && <span className="cc-sr"> (required)</span>}
       </LabelTag>
       {/* Outside the label, so tapping a picture or the audio controls doesn't focus the input. */}
       <CaptionMedia
@@ -865,26 +840,18 @@ export const QuestionView = memo(function QuestionView({
         video={q.caption_video}
         alt={q.caption || ''}
       />
+      <Help q={q} />
       {q.hint && (
-        <p id={hintId} className="-mt-1 mb-2 text-sm text-slate-600">
+        <p id={hintId} className="cc-q__hint">
           {q.hint}
         </p>
       )}
       {input}
       {error && (
-        <p
-          id={errorId}
-          role="alert"
-          className="mt-2 flex items-start gap-1 text-sm font-medium text-red-700"
-        >
-          <i
-            className="fa-solid fa-circle-exclamation mt-0.5"
-            aria-hidden="true"
-          />
-          {error}
+        <p id={errorId} role="alert" className="cc-q__warning">
+          {error === 'An answer is required.' ? REQUIRED_TEXT : error}
         </p>
       )}
-      <Help q={q} />
     </div>
   );
 }, sameQuestion);
@@ -904,14 +871,8 @@ export function NodeView({
     );
   if (isGroup(node)) {
     return (
-      <section className="space-y-3" aria-label={node.caption || undefined}>
-        {node.caption && (
-          <Caption
-            node={node}
-            as="h3"
-            className="px-1 pt-1 text-sm font-semibold uppercase tracking-wide text-slate-500"
-          />
-        )}
+      <section className="cc-subgroup" aria-label={node.caption || undefined}>
+        {node.caption && <Caption node={node} as="h3" />}
         {(node.children || []).map((child) => (
           <NodeView
             key={child.ix}
@@ -982,7 +943,7 @@ export function RepeatView({
       );
     }
   }
-  return <div className="space-y-3">{items}</div>;
+  return <div>{items}</div>;
 }
 
 function RepeatInstance({
@@ -999,12 +960,12 @@ function RepeatInstance({
   const busy = useContext(BusyContext);
   return (
     <section
-      className="rounded-2xl border border-slate-200 bg-slate-50 p-3"
+      className="cc-repeat"
       aria-label={node.caption || 'Repeat'}
       data-ix={node.ix}
     >
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <Caption node={node} as="h3" className="font-semibold text-slate-800" />
+      <div className="cc-repeat__head">
+        <Caption node={node} as="h3" />
         {canDelete && (
           <button
             type="button"
@@ -1013,13 +974,14 @@ function RepeatInstance({
               if (window.confirm(`Remove “${node.caption || 'this entry'}”?`))
                 handlers.deleteRepeat(node.ix);
             }}
-            className="inline-flex min-h-11 items-center gap-1 rounded-lg px-3 text-sm font-medium text-red-700 hover:bg-red-50"
+            className="cc-outlined"
+            style={{ marginTop: 0 }}
           >
-            <i className="fa-solid fa-trash-can" aria-hidden="true" /> Remove
+            Remove
           </button>
         )}
       </div>
-      <div className="space-y-3">
+      <div>
         {(node.children || []).map((child) => (
           <NodeView
             key={child.ix}
@@ -1048,9 +1010,9 @@ function AddRepeat({
       type="button"
       disabled={busy}
       onClick={() => handlers.newRepeat(ix)}
-      className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-indigo-300 bg-white px-4 font-semibold text-indigo-800 disabled:opacity-60"
+      className="cc-outlined cc-repeat__add"
     >
-      <i className="fa-solid fa-plus" aria-hidden="true" /> {text}
+      {text}
     </button>
   );
 }

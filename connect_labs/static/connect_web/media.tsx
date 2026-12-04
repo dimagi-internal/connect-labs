@@ -35,7 +35,7 @@ export function useMedia(): MediaResolver {
 export function MediaImage({
   path,
   alt = '',
-  className = 'mt-2 block h-auto max-h-96 w-auto max-w-full rounded-lg',
+  className = 'cc-media-img',
 }: {
   path?: string | null;
   alt?: string;
@@ -48,10 +48,7 @@ export function MediaImage({
   if (!src) return null;
   if (failedSrc === src)
     return (
-      <span className="mt-2 block text-xs text-slate-500">
-        <i className="fa-solid fa-image mr-1" aria-hidden="true" />
-        The picture couldn't be loaded.
-      </span>
+      <span className="cc-media-note">The picture couldn't be loaded.</span>
     );
   return (
     <img
@@ -83,14 +80,14 @@ export function CaptionMedia({
   const videoSrc = resolve(video);
   if (!resolve(image) && !audioSrc && !videoSrc) return null;
   return (
-    <span className="block">
+    <span style={{ display: 'block' }}>
       <MediaImage path={image} alt={alt} />
       {audioSrc && (
         <audio
           controls
           preload="none"
           src={audioSrc}
-          className="mt-2 block w-full"
+          className="cc-media-audio"
           data-media="audio"
         >
           <a href={audioSrc}>Play the audio</a>
@@ -102,7 +99,7 @@ export function CaptionMedia({
           playsInline
           preload="metadata"
           src={videoSrc}
-          className="mt-2 block max-h-96 w-full rounded-lg bg-black"
+          className="cc-media-video"
           data-media="video"
         >
           <a href={videoSrc}>Play the video</a>

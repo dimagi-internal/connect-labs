@@ -11,6 +11,8 @@
   Wording is commcare-android's strings.xml; each block names the layout it copies.
 {% endcomment %}
 {% block title %}{% if opp %}{{ opp.name }}{% else %}Opportunity{% endif %}{% endblock %}
+{# The work-areas map (maps.tsx) lays out with the player's scoped map styles #}
+{% block surface_css %}{% if work_areas_config %}<link rel="stylesheet" href="{% static 'connect_web/android/commcare.css' %}">{% endif %}{% endblock %}
 {% block app_class %}{% if not error and screen != "visit_list" %}cwa-app--has-cta{% endif %}{% endblock %}
 
 {% block toolbar_nav %}

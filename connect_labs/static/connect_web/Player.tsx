@@ -1,12 +1,16 @@
 /**
  * Connect Web's form player: a CommCare app (the opportunity's learn or deliver app) run in the
- * browser on Formplayer, through labs (api.ts). Menus → case list → case details → form →
- * submit, like the phone.
+ * browser on Formplayer, through labs (api.ts). It draws CommCare Android 2.65's own screens, as a
+ * worker sees them after opening the app from Connect: the CommCare home screen (Start, View Job
+ * Status, Sync with Server, Log out of CommCare) → menus → case list → case details → form →
+ * submit. Styles: static/connect_web/android/commcare.css; screens: Screens.tsx; questions:
+ * Questions.tsx.
  *
- * Layout choice: **one screen per question, as on the phone**, with a field-list group as one
- * screen (that is how an app author asks for "these together"), a sticky Back / Next bar, and a
- * final "ready to submit" screen. "Show all questions" switches to one scrolling page for anyone
- * who prefers it (remembered on this device). See connect_web/README.md.
+ * Layout choice: **one screen per question, as on the phone** (FormEntryActivity), with a
+ * field-list group as one screen, CommCare's navigation band (✕ / ‹, the progress bar, › and
+ * FINISH) and a final "end of the form" screen. "Show all questions" (in the ⋮ menu) switches to
+ * one scrolling page for anyone who prefers it (remembered on this device). See
+ * connect_web/README.md.
  */
 
 import React, {
@@ -20,27 +24,32 @@ import React, {
 
 import { ApiError, EngineClient, opportunityUrl, preparePhoto } from './api';
 import type { PlayerConfig } from './api';
+import { Icon } from './android/Icon';
 import { storeBaseline } from './progress';
 import { languageName } from './text';
 import { MAP_CASES, TilesContext, useTiles } from './maps';
 import { MediaContext, mediaResolver } from './media';
-import { BusyContext, Caption, NodeView, RepeatView } from './Questions';
+import { BusyContext, NodeView, RepeatView } from './Questions';
 import type { QuestionHandlers } from './Questions';
 import {
   CaseDetailScreen,
   CaseListScreen,
+  CcDialog,
+  CcToolbar,
+  Drawable,
+  HomeScreen,
   MenuScreen,
   Notification,
   Skeleton,
-  StickyBar,
+  Toast,
 } from './Screens';
+import type { HomeInfo, OverflowItem } from './Screens';
 import type { FormAction, FormState, Screen } from './state';
 import {
   CASES_PER_PAGE,
   caseParam,
   currentIndex,
   locateCase,
-  formProgress,
   formReducer,
   pagesOf,
   screenFromNavigation,
@@ -57,6 +66,12 @@ import {
 import type { Answer, Page } from './tree';
 
 const MODE_KEY = 'cw-player-mode';
+
+/** CommCare's home screen is the player's first screen; the rest are Formplayer's. */
+type PlayerScreen = Screen | { kind: 'home' };
+
+/** android_translatable_strings.txt sync.success.synced */
+const SYNC_OK = 'Sync Successful! Your information is up to date.';
 
 function useOnline() {
   const [online, setOnline] = useState(
@@ -105,6 +120,48 @@ function errorScreen(e: unknown): Screen {
   };
 }
 
+/** A whole number from a data attribute, or null. */
+function count(v: string | undefined): number | null {
+  if (!v || !/^\d+$/.test(v.trim())) return null;
+  return Number(v.trim());
+}
+
+/** The home screen's job card (form_entry.html's `#cw-cc-home` data attributes), if the page has it. */
+export function readHomeInfo(): HomeInfo {
+  if (typeof document === 'undefined') return {};
+  const el = document.getElementById('cw-cc-home');
+  if (!el) return {};
+  const d = el.dataset;
+  const info: HomeInfo = {};
+  if (d.name) info.name = d.name;
+  if (d.description) info.description = d.description;
+  if (d.endDate) info.endDate = d.endDate;
+  if (d.user) info.user = d.user;
+  info.dailyMax = count(d.dailyMax);
+  info.visitsToday = count(d.visitsToday);
+  return info;
+}
+
+const syncKey = (config: PlayerConfig) =>
+  `cw-cc-synced:${config.opportunityId}:${config.appKind}`;
+
+function readSynced(config: PlayerConfig): number | null {
+  try {
+    const v = Number(localStorage.getItem(syncKey(config)));
+    return Number.isFinite(v) && v > 0 ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function storeSynced(config: PlayerConfig, when: number) {
+  try {
+    localStorage.setItem(syncKey(config), String(when));
+  } catch {
+    /* private mode */
+  }
+}
+
 /** The player, with the app's media (images, audio, video) resolved through labs (`media.tsx`). */
 export function Player(props: { config: PlayerConfig; client?: EngineClient }) {
   const media = useMemo(
@@ -132,30 +189,52 @@ function PlayerScreens({
     () => injected || new EngineClient(config),
     [injected, config],
   );
-  const [screen, setScreen] = useState<Screen>({
-    kind: 'loading',
-    label: 'Opening the app…',
-  });
+  // A link to one case (`?case=`) goes straight to it; otherwise the app opens on its home screen.
+  const [screen, setScreen] = useState<PlayerScreen>(() =>
+    typeof window !== 'undefined' && caseParam(window.location.search)
+      ? { kind: 'loading', label: 'Opening the app…' }
+      : { kind: 'home' },
+  );
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string>('');
+  const [lastSync, setLastSync] = useState<number | null>(() =>
+    readSynced(config),
+  );
+  const homeInfo = useMemo(readHomeInfo, []);
   const history = useRef<
     Array<{ selections: string[]; extra?: Record<string, unknown> }>
   >([]);
   const lastRequest = useRef<() => Promise<void>>(async () => undefined);
+  // The root menu, asked for while the home screen shows, so Start opens it at once.
+  const rootFetch = useRef<Promise<any> | null>(null);
   const online = useOnline();
   const headingRef = useFocusOnChange<HTMLHeadingElement>(screen);
+
+  const markSynced = useCallback(() => {
+    const now = Date.now();
+    storeSynced(config, now);
+    setLastSync(now);
+  }, [config]);
 
   const go = useCallback(
     async (
       selections: string[],
       extra: Record<string, unknown> = {},
-      { push = true, search = '' } = {},
+      {
+        push = true,
+        search = '',
+        fetched,
+      }: { push?: boolean; search?: string; fetched?: Promise<any> } = {},
     ): Promise<Screen | null> => {
       const shown: { screen: Screen | null } = { screen: null };
+      let pending = fetched;
       const run = async () => {
         setBusy(true);
         try {
-          const resp = await client.navigate(selections, extra);
+          // A prefetched answer is used once; a retry asks again.
+          const ask = pending;
+          pending = undefined;
+          const resp = await (ask || client.navigate(selections, extra));
           const next = screenFromNavigation(resp, selections, search);
           shown.screen = next;
           if (push && next.kind !== 'error') {
@@ -188,7 +267,7 @@ function PlayerScreens({
     [client],
   );
 
-  /** A case's details (or, for a list without details, straight on), as tapping its card does. */
+  /** A case's details (or, for a list without details, straight on), as tapping its row does. */
   const openCase = useCallback(
     async (
       selections: string[],
@@ -225,11 +304,19 @@ function PlayerScreens({
     const wanted =
       typeof window === 'undefined' ? null : caseParam(window.location.search);
     if (!wanted) {
-      void go([], { start: true });
+      // CommCare's home screen shows first; the root menu is asked for behind it.
+      const ask = client.navigate([], { start: true });
+      ask.then(
+        () => {
+          if (!readSynced(config)) markSynced();
+        },
+        () => undefined,
+      );
+      rootFetch.current = ask;
       return;
     }
     // `?case=<id>` (a work area tapped on the Deliver tab's map): find the case list that holds
-    // it, then show that case as if its card had been tapped.
+    // it, then show that case as if its row had been tapped.
     void (async () => {
       setBusy(true);
       let root: any;
@@ -262,25 +349,46 @@ function PlayerScreens({
           list.list.hasDetails !== false,
         );
     })();
-  }, [go, client, openCase]);
+  }, [go, client, openCase, config, markSynced]);
+
+  /** Start: the root menu (StandardHomeActivity.enterRootModule). */
+  const startApp = useCallback(() => {
+    const fetched = rootFetch.current || undefined;
+    rootFetch.current = null;
+    history.current = [];
+    setScreen({ kind: 'loading', label: 'Opening the app…' });
+    void go([], { start: true }, { fetched });
+  }, [go]);
+
+  const leave = useCallback(() => {
+    window.location.href = opportunityUrl(config);
+  }, [config]);
 
   const back = useCallback(() => {
     history.current.pop();
     const prev = history.current[history.current.length - 1];
     if (!prev) {
-      window.location.href = opportunityUrl(config);
+      // Up from the app's root menu is CommCare's home screen, as on the phone.
+      history.current = [];
+      setScreen({ kind: 'home' });
       return;
     }
     void go(prev.selections, {}, { push: false });
-  }, [go, config]);
+  }, [go]);
 
   const sync = async () => {
     setBusy(true);
     try {
       await client.sync();
-      setToast('Synced with CommCare HQ.');
-      const top = history.current[history.current.length - 1];
-      await go(top ? top.selections : [], {}, { push: false });
+      markSynced();
+      setToast(SYNC_OK);
+      if (screen.kind !== 'home') {
+        const top = history.current[history.current.length - 1];
+        await go(top ? top.selections : [], {}, { push: false });
+      } else {
+        // The root menu asked for before the sync is stale now.
+        rootFetch.current = null;
+      }
     } catch (e) {
       setToast(e instanceof ApiError ? e.message : 'Sync failed.');
     } finally {
@@ -299,124 +407,90 @@ function PlayerScreens({
       ? screen.form.title
       : 'title' in screen && screen.title
         ? screen.title
-        : screen.kind === 'submitted'
-          ? 'Submitted'
-          : config.appName;
-  const crumbs = 'breadcrumbs' in screen ? screen.breadcrumbs.slice(0, -1) : [];
+        : config.appName;
+
+  const offline = !online && (
+    <div
+      role="status"
+      className="cc-banner-msg cc-banner-msg--warn"
+      data-testid="cw-offline"
+    >
+      You're offline. Answers can't be saved until the connection is back.
+    </div>
+  );
+
+  // The action bar for the screens that don't draw their own (the case list and the form do).
+  const toolbar =
+    screen.kind === 'home' ? (
+      <CcToolbar
+        title={config.appName}
+        nav="drawer"
+        busy={busy}
+        overflow={[{ label: 'Sync with Server', onSelect: () => void sync() }]}
+      />
+    ) : screen.kind === 'cases' || screen.kind === 'form' ? null : (
+      <CcToolbar
+        title={screen.kind === 'submitted' ? config.appName : title}
+        nav={
+          screen.kind === 'loading' || screen.kind === 'submitted'
+            ? 'none'
+            : 'back'
+        }
+        onNav={back}
+        busy={busy && screen.kind !== 'loading'}
+      />
+    );
 
   return (
-    <div className="pb-4" data-testid="cw-player" data-screen={screen.kind}>
-      {!online && (
-        <div
-          role="status"
-          className="mb-3 flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
-          data-testid="cw-offline"
-        >
-          <i className="fa-solid fa-wifi" aria-hidden="true" /> You're offline.
-          Answers can't be saved until the connection is back.
-        </div>
-      )}
-      {screen.kind !== 'form' && (
-        <header className="mb-3 flex items-start gap-2">
-          {screen.kind !== 'loading' &&
-            screen.kind !== 'submitted' &&
-            history.current.length > 1 && (
-              <button
-                type="button"
-                onClick={back}
-                disabled={busy}
-                aria-label="Back"
-                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-700 hover:bg-slate-200"
-              >
-                <i className="fa-solid fa-arrow-left" aria-hidden="true" />
-              </button>
-            )}
-          <div className="min-w-0 flex-1">
-            {crumbs.length > 0 && (
-              <nav
-                aria-label="Where you are"
-                className="truncate text-xs text-slate-500"
-              >
-                {crumbs.join(' › ')}
-              </nav>
-            )}
-            <h1
-              ref={headingRef}
-              tabIndex={-1}
-              className="text-xl font-bold leading-snug focus:outline-none"
-            >
-              {title}
-            </h1>
-            <p className="text-sm text-slate-500">{config.opportunityName}</p>
-          </div>
-          {(screen.kind === 'menu' || screen.kind === 'cases') && (
-            <button
-              type="button"
-              onClick={() => void sync()}
-              disabled={busy}
-              className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-lg px-3 text-sm font-medium text-indigo-800 hover:bg-indigo-50"
-              aria-label="Sync with CommCare HQ"
-            >
-              <i
-                className={`fa-solid fa-rotate ${busy ? 'fa-spin' : ''}`}
-                aria-hidden="true"
-              />{' '}
-              <span className="hidden sm:inline">Sync</span>
-            </button>
-          )}
-        </header>
-      )}
+    <div
+      className={`cc-player${screen.kind === 'form' ? ' cc-player--white' : ''}`}
+      data-testid="cw-player"
+      data-screen={screen.kind}
+    >
+      {toolbar}
+      <h2 ref={headingRef} tabIndex={-1} className="cc-sr">
+        {title}
+      </h2>
+      {offline}
 
-      {toast && (
-        <div
-          role="status"
-          className="mb-3 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900"
-        >
-          {toast}
-        </div>
+      {screen.kind === 'home' && (
+        <HomeScreen
+          info={{ name: config.opportunityName, ...homeInfo }}
+          lastSync={lastSync}
+          busy={busy}
+          onStart={startApp}
+          onJobStatus={leave}
+          onSync={() => void sync()}
+          onLogout={leave}
+        />
       )}
 
       {screen.kind === 'loading' && <Skeleton label={screen.label} />}
 
       {screen.kind === 'error' && (
-        <div
-          className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900"
-          role="alert"
-          data-testid="cw-player-error"
-        >
-          <p className="font-semibold">
-            <i
-              className="fa-solid fa-triangle-exclamation mr-1"
-              aria-hidden="true"
-            />
+        <div className="cc-error" role="alert" data-testid="cw-player-error">
+          <h2>
             {screen.code === 'ENGINE_NOT_CONFIGURED'
               ? "The form engine isn't configured"
               : "That didn't work"}
-          </p>
-          <p className="mt-1">{screen.message}</p>
-          <div className="mt-3 flex flex-wrap gap-2">
+          </h2>
+          <p>{screen.message}</p>
+          <div className="cc-actions">
             {screen.retryable && (
               <button
                 type="button"
                 onClick={() => void lastRequest.current()}
-                className="min-h-11 rounded-xl bg-red-700 px-4 font-semibold text-white"
+                className="cc-outlined"
               >
                 Try again
               </button>
             )}
             {history.current.length > 1 && (
-              <button
-                type="button"
-                onClick={back}
-                className="min-h-11 rounded-xl border border-red-300 bg-white px-4 font-semibold text-red-800"
-              >
+              <button type="button" onClick={back} className="cc-outlined">
                 Go back
               </button>
             )}
-            <a
-              href={opportunityUrl(config)}
-              className="inline-flex min-h-11 items-center rounded-xl border border-red-300 bg-white px-4 font-semibold text-red-800"
-            >
+            <a href={opportunityUrl(config)} className="cc-outlined">
               Back to the opportunity
             </a>
           </div>
@@ -429,58 +503,61 @@ function PlayerScreens({
           <MenuScreen
             commands={screen.commands}
             busy={busy}
+            grid={screen.layoutStyle === 'grid'}
             onSelect={(i) => void go([...screen.selections, String(i)])}
           />
         </>
       )}
 
       {screen.kind === 'cases' && (
-        <>
-          <Notification notice={screen.notice} />
-          <CaseListScreen
-            list={screen.list}
-            search={screen.search}
-            busy={busy}
-            onSearch={(text) =>
-              void go(
-                screen.selections,
-                {
-                  search_text: text || undefined,
-                  offset: 0,
-                  cases_per_page: CASES_PER_PAGE,
-                },
-                { push: false, search: text },
-              )
-            }
-            onPage={(page) =>
-              void go(
-                screen.selections,
-                {
-                  search_text: screen.search || undefined,
-                  offset: page * CASES_PER_PAGE,
-                  cases_per_page: CASES_PER_PAGE,
-                },
-                { push: false, search: screen.search },
-              )
-            }
-            onAction={(i) => void go([...screen.selections, `action ${i}`])}
-            onOpen={(caseId) =>
-              void openCase(
-                screen.selections,
-                caseId,
-                screen.title,
-                screen.list.hasDetails !== false,
-              )
-            }
-            loadAll={() =>
-              client.navigate(screen.selections, {
-                search_text: screen.search || undefined,
+        <CaseListScreen
+          title={screen.title || config.appName}
+          list={screen.list}
+          search={screen.search}
+          busy={busy}
+          notice={screen.notice}
+          onBack={back}
+          onSync={() => void sync()}
+          onToast={setToast}
+          onSearch={(text) =>
+            void go(
+              screen.selections,
+              {
+                search_text: text || undefined,
                 offset: 0,
-                cases_per_page: MAP_CASES,
-              })
-            }
-          />
-        </>
+                cases_per_page: CASES_PER_PAGE,
+              },
+              { push: false, search: text },
+            )
+          }
+          onPage={(page) =>
+            void go(
+              screen.selections,
+              {
+                search_text: screen.search || undefined,
+                offset: page * CASES_PER_PAGE,
+                cases_per_page: CASES_PER_PAGE,
+              },
+              { push: false, search: screen.search },
+            )
+          }
+          onAction={(i) => void go([...screen.selections, `action ${i}`])}
+          onOpen={(caseId) =>
+            void openCase(
+              screen.selections,
+              caseId,
+              screen.title,
+              screen.list.hasDetails !== false,
+            )
+          }
+          loadAll={() =>
+            client.navigate(screen.selections, {
+              search_text: screen.search || undefined,
+              offset: 0,
+              cases_per_page: MAP_CASES,
+            })
+          }
+        />
       )}
 
       {screen.kind === 'detail' && (
@@ -496,7 +573,7 @@ function PlayerScreens({
 
       {screen.kind === 'unsupported' && (
         <div
-          className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"
+          className="cc-banner-msg cc-banner-msg--warn"
           data-testid="cw-unsupported-screen"
         >
           {screen.message}
@@ -509,6 +586,7 @@ function PlayerScreens({
           initial={screen.form}
           client={client}
           config={config}
+          busy={busy}
           onExit={back}
           onRestart={() => void go(screen.form.selections, {}, { push: false })}
           onSubmitted={(message) => {
@@ -520,6 +598,8 @@ function PlayerScreens({
       {screen.kind === 'submitted' && (
         <Submitted message={screen.message} config={config} />
       )}
+
+      <Toast message={toast} />
     </div>
   );
 }
@@ -541,20 +621,18 @@ function Submitted({
     return () => clearTimeout(t);
   }, [seconds, config]);
   return (
-    <div
-      className="rounded-2xl bg-white p-6 text-center shadow-sm"
-      role="status"
-      data-testid="cw-submitted-screen"
-    >
-      <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-green-100 text-green-700">
-        <i className="fa-solid fa-check text-2xl" aria-hidden="true" />
-      </div>
-      <p className="text-lg font-semibold">Form submitted</p>
-      {message && <p className="mt-2 text-sm text-slate-600">{message}</p>}
-      <a
-        href={opportunityUrl(config, true)}
-        className="mt-4 inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-indigo-700 px-4 font-semibold text-white"
-      >
+    <div className="cc-done" role="status" data-testid="cw-submitted-screen">
+      <span className="cc-done__tick" aria-hidden="true">
+        <Icon name="md_check" size={44} />
+      </span>
+      {/* android_translatable_strings.txt form.entry.complete.save.success */}
+      <p>Form successfully completed</p>
+      {message && (
+        <p style={{ color: 'var(--cwa-cc-neutral)', fontSize: 16 }}>
+          {message}
+        </p>
+      )}
+      <a href={opportunityUrl(config, true)} className="cc-outlined">
         Back to the opportunity
       </a>
     </div>
@@ -581,10 +659,22 @@ function locate(): Promise<GeolocationPosition> {
   });
 }
 
+/** The group label over a screen (form_entry_group_label): its enclosing groups, then its own. */
+function groupLabel(page: Page | undefined): string {
+  if (!page) return '';
+  const parts = [...page.context];
+  if (page.kind === 'group') {
+    const own = (page.nodes[0]?.caption || '').trim();
+    if (own) parts.push(own);
+  }
+  return parts.join(' > ');
+}
+
 function FormScreen({
   initial,
   client,
   config,
+  busy,
   onExit,
   onRestart,
   onSubmitted,
@@ -592,6 +682,7 @@ function FormScreen({
   initial: FormState;
   client: EngineClient;
   config: PlayerConfig;
+  busy: boolean;
   onExit: () => void;
   onRestart: () => void;
   onSubmitted: (message: string) => void;
@@ -618,6 +709,8 @@ function FormScreen({
     sessionGone?: boolean;
   }>(null);
   const [gps, setGps] = useState<GpsPrompt>(null);
+  const [quitting, setQuitting] = useState(false);
+  const [choosingLang, setChoosingLang] = useState(false);
   const [submitError, setSubmitError] = useState<string>('');
   const flushers = useRef(new Map<string, () => Promise<void>>());
   const previews = useRef(new Map<string, string>());
@@ -847,150 +940,138 @@ function FormScreen({
     }
   };
 
-  const nodes: React.ReactNode =
-    state.mode === 'all' ? (
-      <div className="space-y-6">
-        {pages.map((p) => (
-          <PageBody
-            key={p.key}
-            page={p}
-            state={state}
-            handlers={handlers}
-            showContext
-          />
-        ))}
-      </div>
-    ) : page && !state.review ? (
-      <PageBody page={page} state={state} handlers={handlers} />
-    ) : null;
-
-  const progress = Math.round(formProgress(state) * 100);
+  const paged = state.mode === 'paged';
+  const atStart = paged && index === 0 && !state.review;
+  const lastPage = paged && !state.review && index + 1 >= pages.length;
+  // FormNavigationUI: completed / total questions (0 on the first), full at the end.
+  const progress =
+    !paged || state.review || !pages.length
+      ? 100
+      : Math.round((index / pages.length) * 100);
   const errorCount = Object.keys(state.errors).length;
 
-  return (
-    <div data-testid="cw-form" data-mode={state.mode}>
-      <header className="mb-3">
-        <div className="flex items-start gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              if (
-                !dirty.current ||
-                window.confirm(
-                  'Leave this form? Your answers so far will not be submitted.',
-                )
-              )
-                onExit();
-            }}
-            aria-label="Leave the form"
-            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-700 hover:bg-slate-200"
-          >
-            <i className="fa-solid fa-xmark" aria-hidden="true" />
-          </button>
-          <div className="min-w-0 flex-1">
-            <h1 className="truncate text-lg font-bold leading-snug">
-              {state.title || config.appName}
-            </h1>
-            <p className="text-xs text-slate-500" aria-live="polite">
-              {saving > 0 ? (
-                <>
-                  <i
-                    className="fa-solid fa-circle-notch fa-spin mr-1"
-                    aria-hidden="true"
-                  />
-                  Saving…
-                </>
-              ) : state.mode === 'paged' && !state.review && pages.length ? (
-                `Question ${index + 1} of ${pages.length}`
-              ) : (
-                config.opportunityName
-              )}
-            </p>
-          </div>
-          {state.langs.length > 1 && (
-            <label className="shrink-0">
-              <span className="sr-only">Language</span>
-              <select
-                value={state.lang || ''}
-                onChange={(e) => changeLang(e.target.value)}
-                className="min-h-11 rounded-lg border border-slate-300 bg-white px-2 text-sm"
-              >
-                {state.langs.map((l) => (
-                  <option key={l} value={l}>
-                    {languageName(l)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-        </div>
-        {state.mode === 'paged' && (
-          <div
-            className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-200"
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={progress}
-            aria-label="Progress through the form"
-          >
-            <div
-              className="h-full rounded-full bg-indigo-600 transition-all"
-              style={{ width: `${progress}%` }}
-            />
-          </div>
-        )}
-        <div className="mt-1 flex justify-end">
-          <button
-            type="button"
-            onClick={() => setMode(state.mode === 'all' ? 'paged' : 'all')}
-            className="min-h-11 px-2 text-sm font-medium text-indigo-800 underline"
-          >
-            {state.mode === 'all'
-              ? 'One question at a time'
-              : 'Show all questions'}
-          </button>
-        </div>
-      </header>
+  const quit = () => setQuitting(true);
 
-      {banner && (
-        <div
-          role="alert"
-          className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3 py-3 text-sm text-red-900"
-          data-testid="cw-form-banner"
+  const overflow: OverflowItem[] = [];
+  if (state.langs.length > 1)
+    overflow.push({
+      label: 'Change Language', // home.menu.locale.change
+      onSelect: () => setChoosingLang(true),
+    });
+  overflow.push({
+    label: paged ? 'Show all questions' : 'One question at a time',
+    onSelect: () => setMode(paged ? 'all' : 'paged'),
+    testId: 'cw-mode-toggle',
+  });
+
+  const finishing = state.review || !paged;
+  const finishButton = finishing ? (
+    <button
+      type="button"
+      className="cc-nav__finish"
+      onClick={() => void startSubmit()}
+      disabled={state.submitting || blocking.length > 0 || saving > 0}
+      data-testid="cw-submit"
+    >
+      {/* form.entry.finish.button */}
+      {state.submitting
+        ? 'SUBMITTING…'
+        : `FINISH${errorCount ? ` (${errorCount} to fix)` : ''}`}
+      <Drawable name="ic_chevron_right" style={{ width: 8, height: 12 }} />
+    </button>
+  ) : lastPage ? (
+    <button
+      type="button"
+      className="cc-nav__finish"
+      onClick={() => void next()}
+      disabled={state.submitting}
+      data-testid="cw-next"
+    >
+      FINISH
+      <Drawable name="ic_chevron_right" style={{ width: 8, height: 12 }} />
+    </button>
+  ) : null;
+
+  // screen_form_entry.xml: nav_pane (✕ or ‹, nav_prog_bar, ›), then form_entry_group_label.
+  const navBand = (
+    <div className="cc-nav">
+      {paged ? (
+        <button
+          type="button"
+          className="cc-nav__btn cc-nav__btn--prev"
+          onClick={() => (atStart ? quit() : dispatch({ type: 'back' }))}
+          disabled={state.submitting}
+          aria-label={atStart ? 'Leave the form' : 'Back'}
+          data-testid="cw-prev"
         >
-          <p>{banner.message}</p>
-          <div className="mt-2 flex gap-2">
-            {banner.retry && (
-              <button
-                type="button"
-                onClick={banner.retry}
-                className="min-h-11 rounded-lg bg-red-700 px-3 font-semibold text-white"
-              >
-                Try again
-              </button>
-            )}
-            {banner.sessionGone && (
-              <button
-                type="button"
-                onClick={onRestart}
-                className="min-h-11 rounded-lg bg-red-700 px-3 font-semibold text-white"
-              >
-                Start the form again
-              </button>
-            )}
-          </div>
-        </div>
+          {atStart ? (
+            <Drawable
+              name="icon_close_white"
+              style={{ width: 14, height: 14 }}
+            />
+          ) : (
+            <Drawable
+              name="icon_chevron_left_white"
+              style={{ width: 8, height: 12 }}
+            />
+          )}
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="cc-nav__btn cc-nav__btn--prev"
+          onClick={quit}
+          aria-label="Leave the form"
+        >
+          <Drawable name="icon_close_white" style={{ width: 14, height: 14 }} />
+        </button>
       )}
+      <div
+        className="cc-nav__bar"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={progress}
+        aria-label="Progress through the form"
+      >
+        <span style={{ width: `${progress}%` }} />
+      </div>
+      <button
+        type="button"
+        className="cc-nav__btn cc-nav__btn--next"
+        onClick={() => void next()}
+        disabled={state.submitting || !paged || state.review || lastPage}
+        aria-label="Next"
+        data-testid={finishButton ? undefined : 'cw-next'}
+      >
+        <Drawable name="ic_chevron_right" style={{ width: 8, height: 12 }} />
+      </button>
+      {finishButton}
+      <span className="cc-sr" aria-live="polite">
+        {saving > 0 ? 'Saving…' : ''}
+      </span>
+    </div>
+  );
 
-      {blocking.length > 0 && (
-        <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-          This form has a required question the web can't capture yet (
-          {blocking.map((q) => q.caption).join(', ')}), so it can't be submitted
-          here.
-        </div>
-      )}
+  const label = paged && !state.review ? groupLabel(page) : '';
 
-      <h2 ref={headingRef} tabIndex={-1} className="sr-only">
+  return (
+    <div className="cc-body" data-testid="cw-form" data-mode={state.mode}>
+      <CcToolbar
+        title={state.title || config.appName}
+        nav="back"
+        onNav={quit}
+        busy={busy || saving > 0}
+        overflow={overflow}
+        below={
+          <>
+            {navBand}
+            {label && <div className="cc-group">{label}</div>}
+          </>
+        }
+      />
+
+      <h2 ref={headingRef} tabIndex={-1} className="cc-sr">
         {state.review
           ? 'Ready to submit'
           : page
@@ -998,59 +1079,171 @@ function FormScreen({
             : 'Form'}
       </h2>
 
-      {state.mode === 'paged' && state.review ? (
-        <Review
-          state={state}
-          pages={pages}
-          onGoto={(i) => dispatch({ type: 'goto', index: i })}
-        />
-      ) : (
-        <BusyContext.Provider value={saving > 0}>{nodes}</BusyContext.Provider>
+      {banner && (
+        <div
+          role="alert"
+          className="cc-banner-msg"
+          data-testid="cw-form-banner"
+        >
+          <p style={{ margin: '0 0 8px' }}>{banner.message}</p>
+          {banner.retry && (
+            <button
+              type="button"
+              onClick={banner.retry}
+              className="cc-outlined"
+            >
+              Try again
+            </button>
+          )}
+          {banner.sessionGone && (
+            <button type="button" onClick={onRestart} className="cc-outlined">
+              Start the form again
+            </button>
+          )}
+        </div>
       )}
-      {state.mode === 'all' && (
-        <Review state={state} pages={pages} onGoto={() => undefined} compact />
+
+      {blocking.length > 0 && (
+        <div className="cc-banner-msg cc-banner-msg--warn">
+          This form has a required question the web can't capture yet (
+          {blocking.map((q) => q.caption).join(', ')}), so it can't be submitted
+          here.
+        </div>
       )}
 
       {submitError && (
         <div
           role="alert"
-          className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-3 text-sm text-red-900"
+          className="cc-banner-msg"
           data-testid="cw-submit-error"
         >
           {submitError}
         </div>
       )}
 
-      {gps && (
-        <div
-          role="alertdialog"
-          aria-labelledby="cw-gps-title"
-          className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
-          data-testid="cw-gps-prompt"
+      <div className={`cc-pane${paged ? '' : ' cc-pane--all'}`}>
+        {paged && state.review ? (
+          <Review
+            state={state}
+            pages={pages}
+            onGoto={(i) => dispatch({ type: 'goto', index: i })}
+          />
+        ) : (
+          <BusyContext.Provider value={saving > 0}>
+            {paged ? (
+              page ? (
+                <PageBody page={page} state={state} handlers={handlers} />
+              ) : null
+            ) : (
+              pages.map((p) => (
+                <PageBody
+                  key={p.key}
+                  page={p}
+                  state={state}
+                  handlers={handlers}
+                  showLabel
+                />
+              ))
+            )}
+          </BusyContext.Provider>
+        )}
+        {!paged && (
+          <Review
+            state={state}
+            pages={pages}
+            onGoto={() => undefined}
+            compact
+          />
+        )}
+      </div>
+
+      {quitting && (
+        // choice_dialog_view.xml: quit_form_title, do_not_exit, do_not_save (strings.xml)
+        <CcDialog
+          title="Exit Form?"
+          onCancel={() => setQuitting(false)}
+          testId="cw-exit-dialog"
         >
-          <p id="cw-gps-title" className="font-semibold">
-            <i className="fa-solid fa-location-dot mr-1" aria-hidden="true" />{' '}
-            No location for this visit
-          </p>
-          <p className="mt-1">
-            {gps.reason} Without it, the opportunity may flag this visit as{' '}
-            <strong>“GPS missing”</strong>. Allow location for this site and try
-            again, or submit without it.
-          </p>
-          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          <button
+            type="button"
+            className="cc-dialog__choice"
+            onClick={() => setQuitting(false)}
+          >
+            <span className="cc-dialog__choice-icon" aria-hidden="true">
+              <svg width="14" height="24" viewBox="0 0 14 24">
+                <path
+                  d="M2 2l10 10-10 10"
+                  fill="none"
+                  stroke="#3843d0"
+                  strokeWidth="2.2"
+                />
+              </svg>
+            </span>
+            <span className="cc-dialog__choice-text">STAY IN FORM</span>
+          </button>
+          <button
+            type="button"
+            className="cc-dialog__choice"
+            onClick={() => {
+              dirty.current = false;
+              setQuitting(false);
+              onExit();
+            }}
+            data-testid="cw-exit-without-saving"
+          >
+            <span className="cc-dialog__choice-icon" aria-hidden="true">
+              <Drawable
+                name="icon_exit_form"
+                style={{ width: 26, height: 26 }}
+              />
+            </span>
+            <span className="cc-dialog__choice-text">EXIT WITHOUT SAVING</span>
+          </button>
+        </CcDialog>
+      )}
+
+      {choosingLang && (
+        <CcDialog
+          title="Choose your Language" // home.menu.locale.select
+          onCancel={() => setChoosingLang(false)}
+        >
+          {state.langs.map((l) => (
             <button
+              key={l}
               type="button"
-              className="min-h-12 rounded-xl bg-indigo-700 px-4 font-semibold text-white"
+              className="cc-dialog__choice"
+              aria-pressed={l === state.lang}
               onClick={() => {
-                setGps(null);
-                void startSubmit();
+                setChoosingLang(false);
+                changeLang(l);
               }}
             >
-              Try again
+              <span
+                className="cc-dialog__choice-text"
+                style={{ textTransform: 'none', textAlign: 'left', padding: 0 }}
+              >
+                {languageName(l)}
+                {l === state.lang ? ' ✓' : ''}
+              </span>
             </button>
+          ))}
+        </CcDialog>
+      )}
+
+      {gps && (
+        <CcDialog
+          title="No location for this visit"
+          onCancel={() => setGps(null)}
+          testId="cw-gps-prompt"
+        >
+          <p className="cc-dialog__body">
+            {gps.reason} Without it, the opportunity may flag this visit as “GPS
+            missing”. Allow location for this site and try again, or submit
+            without it.
+          </p>
+          <div className="cc-dialog__buttons">
             <button
               type="button"
-              className="min-h-12 rounded-xl border border-amber-400 bg-white px-4 font-semibold text-amber-900"
               onClick={() => {
                 setGps(null);
                 void submit(null);
@@ -1058,61 +1251,18 @@ function FormScreen({
             >
               Submit without location
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setGps(null);
+                void startSubmit();
+              }}
+            >
+              Try again
+            </button>
           </div>
-        </div>
+        </CcDialog>
       )}
-
-      <StickyBar>
-        {state.mode === 'paged' && (
-          <button
-            type="button"
-            onClick={() => dispatch({ type: 'back' })}
-            disabled={(index === 0 && !state.review) || state.submitting}
-            className="min-h-12 flex-1 rounded-xl border border-slate-300 bg-white px-4 font-semibold text-slate-800 disabled:opacity-40"
-          >
-            <i className="fa-solid fa-arrow-left mr-1" aria-hidden="true" />{' '}
-            Back
-          </button>
-        )}
-        {state.mode === 'paged' && !state.review ? (
-          <button
-            type="button"
-            onClick={() => void next()}
-            disabled={state.submitting}
-            className="min-h-12 flex-[2] rounded-xl bg-indigo-700 px-4 font-semibold text-white disabled:opacity-60"
-            data-testid="cw-next"
-          >
-            {index + 1 >= pages.length ? 'Finish' : 'Next'}{' '}
-            <i className="fa-solid fa-arrow-right ml-1" aria-hidden="true" />
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => void startSubmit()}
-            disabled={state.submitting || blocking.length > 0 || saving > 0}
-            className="min-h-12 flex-[2] rounded-xl bg-green-700 px-4 font-semibold text-white disabled:opacity-60"
-            data-testid="cw-submit"
-          >
-            {state.submitting ? (
-              <>
-                <i
-                  className="fa-solid fa-circle-notch fa-spin mr-1"
-                  aria-hidden="true"
-                />{' '}
-                Submitting…
-              </>
-            ) : (
-              <>
-                <i
-                  className="fa-solid fa-paper-plane mr-1"
-                  aria-hidden="true"
-                />{' '}
-                Submit{errorCount ? ` (${errorCount} to fix)` : ''}
-              </>
-            )}
-          </button>
-        )}
-      </StickyBar>
     </div>
   );
 }
@@ -1121,20 +1271,18 @@ function PageBody({
   page,
   state,
   handlers,
-  showContext = false,
+  showLabel = false,
 }: {
   page: Page;
   state: FormState;
   handlers: QuestionHandlers;
-  showContext?: boolean;
+  /** On the all-questions page each screen carries its own group label. */
+  showLabel?: boolean;
 }) {
+  const label = showLabel ? groupLabel(page) : '';
   return (
-    <div className="space-y-3" data-page={page.key}>
-      {page.context.length > 0 && (showContext || state.mode === 'paged') && (
-        <p className="px-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
-          {page.context.join(' › ')}
-        </p>
-      )}
+    <div data-page={page.key}>
+      {label && <div className="cc-group">{label}</div>}
       {page.kind === 'repeat' ? (
         <RepeatView
           nodes={page.nodes}
@@ -1143,14 +1291,8 @@ function PageBody({
         />
       ) : page.kind === 'group' ? (
         page.nodes.map((g) => (
-          <section key={g.ix} className="space-y-3">
-            {g.caption && (
-              <Caption
-                node={g}
-                as="h3"
-                className="px-1 text-base font-semibold text-slate-800"
-              />
-            )}
+          <section key={g.ix} aria-label={g.caption || undefined}>
+            {/* The group's caption is the screen's group label (form_entry_group_label). */}
             {(g.children || []).map((child) => (
               <NodeView
                 key={child.ix}
@@ -1192,44 +1334,39 @@ function Review({
     .filter(({ p }) => questions(p.nodes).some((q) => errorIx.includes(q.ix)));
   if (compact) {
     return errorIx.length ? (
-      <p className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
+      <p className="cc-banner-msg">
         {errorIx.length} answer{errorIx.length > 1 ? 's need' : ' needs'}{' '}
         attention above.
       </p>
     ) : null;
   }
   return (
-    <div className="rounded-2xl bg-white p-5 shadow-sm" data-testid="cw-review">
-      <p className="text-lg font-semibold">
-        You've reached the end of the form
+    <div className="cc-end" data-testid="cw-review">
+      <p>You've reached the end of the form.</p>
+      <p
+        style={{
+          color: 'var(--cwa-cc-neutral)',
+          fontSize: 16,
+          lineHeight: '22px',
+        }}
+      >
+        FINISH sends it to CommCare HQ with this device's location, as the phone
+        app does. Go back (‹) to check your answers first.
       </p>
-      <p className="mt-1 text-sm text-slate-600">
-        Submitting sends it to CommCare HQ with this device's location, as the
-        phone app does. You can go back to check your answers first.
-      </p>
-      {withErrors.length > 0 && (
-        <ul className="mt-3 space-y-2">
-          {withErrors.map(({ p, i }) => (
-            <li key={p.key}>
-              <button
-                type="button"
-                onClick={() => onGoto(i)}
-                className="flex min-h-11 w-full items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 text-left text-sm text-red-900"
-              >
-                <i
-                  className="fa-solid fa-circle-exclamation"
-                  aria-hidden="true"
-                />
-                <span className="min-w-0 flex-1 truncate">
-                  {questions(p.nodes).find((q) => errorIx.includes(q.ix))
-                    ?.caption || `Question ${i + 1}`}
-                </span>
-                <span className="font-semibold underline">Fix</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      {withErrors.map(({ p, i }) => (
+        <button
+          key={p.key}
+          type="button"
+          onClick={() => onGoto(i)}
+          className="cc-end__fix"
+        >
+          <span style={{ flex: 1, minWidth: 0 }}>
+            {questions(p.nodes).find((q) => errorIx.includes(q.ix))?.caption ||
+              `Question ${i + 1}`}
+          </span>
+          <span>FIX</span>
+        </button>
+      ))}
     </div>
   );
 }
