@@ -43,11 +43,12 @@
       "to_confirm": []
     },
     "later": {
-      "research": "No study. A mother who learns to breastfeed is likely to breastfeed her next children too.",
-      "why": "GiveWell counts each pair as two children and labels this its guess.",
-      "holds": "Yes",
-      "holds_why": "The same reasoning applies to Connect mothers. It is GiveWell's guess, so the low case counts one child.",
+      "research": "No study. A mother who learns to breastfeed is likely to breastfeed her next children too. The enrolled baby counts in full; later babies count at 75% (GiveWell's carry-over guess), less the half of mothers assumed to enrol again for a later pregnancy.",
+      "why": "Our judgement call: 1.5 children per pair (version 1.1). GiveWell counts each pair as two children and labels this its guess.",
+      "holds": "Our assumption",
+      "holds_why": "Our calculation: 1 + (births per woman / 2 minus 1) x 75% x (1 minus 50% enrolling again), with births per woman from UN WPP 2024. The low case counts one child (this baby only), the high case GiveWell's 2.",
       "sources": [
+        "UN World Population Prospects 2024, births per woman",
         "GiveWell, MBW cost-effectiveness analysis, November 2024, row 12"
       ],
       "to_confirm": []
@@ -93,12 +94,12 @@
       "to_confirm": []
     },
     "diarr_red": {
-      "research": "GiveWell's combined analysis of 6 studies of breastfeeding support that measured diarrhoea, run in Burkina Faso, Uganda, South Africa, Belarus, DR Congo, India, Syria and Mexico (Tylleskär 2011, Kramer 2001, Yotebieng 2015, Bhandari 2003, Bashour 2008, Morrow 1999): 16% less diarrhoea.",
-      "why": "The starting effect of GiveWell's MBW chain. It does not use trials of deaths directly.",
+      "research": "GiveWell's combined analysis of 6 studies of breastfeeding support that measured diarrhoea, run in Burkina Faso, Uganda, South Africa, Belarus, DR Congo, India, Syria and Mexico (Tylleskär 2011, Kramer 2001, Yotebieng 2015, Bhandari 2003, Bashour 2008, Morrow 1999): 16% less diarrhoea across all trials. In the trials that delivered support through home or community visits, diarrhoea fell by 12.6%.",
+      "why": "The starting effect of the MBW chain. Version 1.1 uses 12.6%, from the home and community visit trials, the closest to how Connect delivers support. It does not use trials of deaths directly.",
       "holds": "Yes, with a caveat",
-      "holds_why": "GiveWell built this model for Dimagi's MBW program design grant (November 2024), so it is meant for this program. Whether Connect's visits match the support in the trials is what the validity adjustments cover.",
+      "holds_why": "Our choice: GiveWell's pooling method applied to the home and community visit trials only (GiveWell's own model uses all trials, 16%). Whether Connect's visits match the support in the trials is what the validity adjustments cover.",
       "sources": [
-        "GiveWell, MBW cost-effectiveness analysis, November 2024, Evidence from meta-analysis and Meta-analysis tabs"
+        "GiveWell, MBW cost-effectiveness analysis, November 2024, Evidence from meta-analysis and Meta-analysis tabs (home and community visit trials re-pooled by Dimagi)"
       ],
       "to_confirm": []
     },
