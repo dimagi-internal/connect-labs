@@ -29,7 +29,7 @@
     <div class="mb-4 flex items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50 p-3">
       <p class="min-w-0 text-sm">You're acting as <strong class="font-semibold">{{ worker_session.pool_worker.display_name }}</strong>.</p>
       <div class="flex shrink-0 gap-2">
-        <a href="{% url 'connect_web:opportunities' %}" class="inline-flex min-h-11 items-center rounded-lg bg-indigo-700 px-3 text-sm font-semibold text-white">Continue</a>
+        <a href="{% if next %}{{ next }}{% else %}{% url 'connect_web:opportunities' %}{% endif %}"{% if next %} target="_top"{% endif %} class="inline-flex min-h-11 items-center rounded-lg bg-indigo-700 px-3 text-sm font-semibold text-white">Continue</a>
         <form method="post" action="{% url 'connect_web:release' %}">
           {% csrf_token %}
           <button type="submit" class="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium">Release</button>
@@ -56,11 +56,12 @@
               </p>
             </div>
             {% if row.held_by_me %}
-              <a href="{% url 'connect_web:opportunities' %}" class="inline-flex min-h-11 items-center rounded-lg bg-indigo-700 px-4 text-sm font-semibold text-white">Open</a>
+              <a href="{% if next %}{{ next }}{% else %}{% url 'connect_web:opportunities' %}{% endif %}"{% if next %} target="_top"{% endif %} class="inline-flex min-h-11 items-center rounded-lg bg-indigo-700 px-4 text-sm font-semibold text-white">Open</a>
             {% elif not row.held or row.can_take_over %}
-              <form method="post">
+              <form method="post"{% if next %} target="_top"{% endif %}>
                 {% csrf_token %}
                 <input type="hidden" name="pool_worker" value="{{ row.worker.pk }}">
+                {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
                 {% if row.held %}<input type="hidden" name="take_over" value="1">{% endif %}
                 <button type="submit" class="min-h-11 rounded-lg {% if row.held %}border border-amber-400 bg-amber-50 text-amber-900{% else %}bg-indigo-700 text-white{% endif %} px-4 text-sm font-semibold">
                   {% if row.held %}Take over{% else %}Use{% endif %}

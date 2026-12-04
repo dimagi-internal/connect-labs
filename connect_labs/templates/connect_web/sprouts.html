@@ -30,11 +30,11 @@
         {% if not worker_session %}
           <h1>Pick a worker first</h1>
           <p>These screens act as a Connect worker checked out on Connect Web. No worker is checked out for you yet.</p>
-          <p><a href="{% url 'connect_web:workers' %}" data-testid="sp-pick-worker">Choose a worker to act as</a>, then come back to this page.</p>
+          <p><a href="{% url 'connect_web:workers' %}?next={{ request.get_full_path|urlencode }}" data-testid="sp-pick-worker">Choose a worker to act as</a>, then come back to this page.</p>
         {% else %}
           <h1>Sprouts can't open yet</h1>
           <p data-testid="sp-error">{{ error }}</p>
-          <p><a href="{% url 'connect_web:opportunities' %}">See {{ worker_session.pool_worker.display_name }}'s opportunities</a> · <a href="{% url 'connect_web:workers' %}">Switch worker</a></p>
+          <p><a href="{% url 'connect_web:opportunities' %}">See {{ worker_session.pool_worker.display_name }}'s opportunities</a> · <a href="{% url 'connect_web:workers' %}?next={{ request.get_full_path|urlencode }}">Switch worker</a></p>
         {% endif %}
       </main>
     {% endif %}

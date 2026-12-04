@@ -329,3 +329,44 @@ def test_the_routes_the_sprouts_bundle_builds_match_the_urls():
     assert reverse("connect_web:sprouts") == "/connect-web/x/sprouts/"
     assert reverse("connect_web:sprouts_report", args=["C"]) == "/connect-web/x/sprouts/report/C/"
     assert reverse("connect_web:workers") == "/connect-web/workers/"
+
+
+# -- getting to the pages -----------------------------------------------------------------------
+
+
+def test_picking_a_worker_from_the_sprouts_notice_comes_back_to_sprouts(client, staff, pool_worker):
+    client.force_login(staff)
+    notice = client.get(reverse("connect_web:sprouts"))
+    assert b"/connect-web/workers/?next=/connect-web/x/sprouts/" in notice.content
+    picker = client.get(reverse("connect_web:workers"), {"next": reverse("connect_web:sprouts")})
+    assert b'name="next" value="/connect-web/x/sprouts/"' in picker.content
+    assert b'target="_top"' in picker.content  # out of present mode's phone frame
+    response = client.post(
+        reverse("connect_web:workers"), {"pool_worker": pool_worker.pk, "next": reverse("connect_web:sprouts")}
+    )
+    assert response.status_code == 302 and response["Location"] == reverse("connect_web:sprouts")
+
+
+@pytest.mark.parametrize(
+    "target", ["https://evil.example/", "//evil.example/connect-web/", "/labs/other/", "/connect-web/workers/"]
+)
+def test_the_picker_only_returns_to_connect_web_pages(client, staff, pool_worker, target):
+    client.force_login(staff)
+    response = client.post(reverse("connect_web:workers"), {"pool_worker": pool_worker.pk, "next": target})
+    assert response["Location"] == reverse("connect_web:opportunities")
+
+
+def test_my_opportunities_links_to_sprouts_for_a_claimed_sprouts_opportunity(client, staff, pool_worker, servers):
+    servers.opportunities = [fakes.opportunity(name="Sprouts Newborn Screening", claim={"max_payments": 20})]
+    client.force_login(staff)
+    service.check_out(staff, pool_worker)
+    response = client.get(reverse("connect_web:opportunities"))
+    assert b'data-testid="cw-custom-page"' in response.content
+    assert b'href="/connect-web/x/sprouts/" target="_top"' in response.content
+
+
+def test_my_opportunities_has_no_sprouts_link_otherwise(client, staff, pool_worker, servers):
+    servers.opportunities = [fakes.opportunity(name="Malaria nets", claim={"max_payments": 20})]
+    client.force_login(staff)
+    service.check_out(staff, pool_worker)
+    assert b"cw-custom-page" not in client.get(reverse("connect_web:opportunities")).content

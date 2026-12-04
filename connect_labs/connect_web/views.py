@@ -16,6 +16,7 @@ from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
 from django.views.generic import TemplateView
 
@@ -102,7 +103,7 @@ class WorkerPickerView(ConnectWebAccessMixin, TemplateView):
                     ),
                 }
             )
-        ctx.update({"rows": rows, "worker_session": mine})
+        ctx.update({"rows": rows, "worker_session": mine, "next": _safe_next(self.request)})
         if is_dimagi_staff(self.request.user):
             # The scheduled journey check (journey.py): the last run, for staff.
             ctx["journey_check"] = journey.latest()
@@ -120,7 +121,21 @@ class WorkerPickerView(ConnectWebAccessMixin, TemplateView):
             messages.error(request, user_message(exc))
             return redirect("connect_web:workers")
         messages.success(request, f"You're now acting as {worker.display_name}.")
-        return redirect("connect_web:opportunities")
+        return redirect(_safe_next(request) or "connect_web:opportunities")
+
+
+def _safe_next(request) -> str:
+    """Where the picker sends the person once a worker is checked out: a Connect Web page they came
+    from (``next``), never another site or another part of labs."""
+    target = (request.POST.get("next") or request.GET.get("next") or "").strip()
+    home = reverse("connect_web:home")
+    if (
+        target.startswith(home)
+        and url_has_allowed_host_and_scheme(target, allowed_hosts={request.get_host()}, require_https=False)
+        and not target.startswith(reverse("connect_web:workers"))
+    ):
+        return target
+    return ""
 
 
 class ReleaseView(ConnectWebAccessMixin, View):
@@ -151,6 +166,12 @@ class OpportunityListView(_SessionMixin, TemplateView):
             ctx["error"] = user_message(exc)
         ctx["opportunities"] = [item for item in items if not item["finished"]]
         ctx["finished"] = [item for item in items if item["finished"]]
+        # Custom pages built on Connect Web (headless.py) for one of this worker's opportunities.
+        ctx["custom_pages"] = (
+            [{"label": "Open Sprouts screens", "url": reverse("connect_web:sprouts")}]
+            if any(_sprouts_first(item)[0] == 0 and item["opp"].get("claim") for item in ctx["opportunities"])
+            else []
+        )
         return ctx
 
 
