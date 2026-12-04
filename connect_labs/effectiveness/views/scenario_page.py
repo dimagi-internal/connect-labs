@@ -10,6 +10,7 @@ from django.middleware.csrf import get_token
 from django.urls import reverse
 
 from connect_labs.effectiveness import (
+    choices,
     describe,
     engine,
     explore,
@@ -18,7 +19,6 @@ from connect_labs.effectiveness import (
     people,
     place_set,
     saved,
-    stances,
     valuation,
 )
 from connect_labs.effectiveness.scenario import DIALS, GRAINS, Scenario, caps_for_page, dial_defaults
@@ -111,12 +111,14 @@ def page_data(
     meta = explore.models()
     bar = valuation.bar()
     state = scenario.to_state(bar)
-    state["regions"] = place_set.region_items(scenario.regions)  # with their names, for the picker and its chips
+    state["regions"] = place_set.region_items(
+        scenario.places.regions
+    )  # with their names, for the picker and its chips
     return {
         "state": state,
         # The scenario as opened, in the CEA's own terms (``describe``); each answer from the API carries its own.
         "description": describe.describe(scenario, page=page),
-        # The settings rail: one section per area, the settings each holds (``describe.rail``, from ``AREA_OF``).
+        # The settings rail: one section per area, the settings each holds (``describe.rail``, from ``SECTION_OF``).
         "rail": describe.rail(page),
         # the shared area picker (static/labs/area_picker.js): Labs' countries, and where a country's regions are
         "area_picker": {
@@ -162,9 +164,9 @@ def page_data(
         # the country page, with ISO3 standing in for the country's code
         "country_url": reverse("cea:country", args=["ISO3"]),
         "models_url": reverse("cea:models"),
-        # the link keys of the judgement calls (stances, baseline method, range: ``stances.link_keys``), which a link
-        # to the Models page carries
-        "judgement_keys": stances.link_keys(),
+        # the link keys of the listed inputs, the baseline method and the range (``choices.link_keys``): a page's
+        # ``values``, which a link to the Models page carries
+        "value_keys": choices.link_keys(),
         # Which model version the numbers are read at; scenario.js sends it with every call (blank: live).
         "model_version": engine.describe(),
         "model_versions": engine.versions(),

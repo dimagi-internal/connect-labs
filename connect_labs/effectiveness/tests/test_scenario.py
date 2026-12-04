@@ -16,7 +16,7 @@ from connect_labs.effectiveness.scenario import (
 
 def test_the_default_scenario_is_the_bare_page():
     sc = Scenario.from_params({})
-    assert sc.models == ("chc",) and sc.everywhere and sc.indicator == EVERYWHERE
+    assert sc.models == ("chc",) and sc.places.everywhere and sc.places.indicator == EVERYWHERE
     assert sc.to_params() == {"models": "chc"}
     assert sc.changes() == {"dials": 0, "assumptions": 0}
 
@@ -59,10 +59,15 @@ def test_the_extra_cost_dial_may_go_below_zero_and_the_others_may_not():
 
 def test_a_target_the_risk_switch_and_the_grain_are_in_the_link_only_when_not_the_default():
     sc = Scenario.from_params({"models": "kc", "target": "1000000", "place_risk": "0", "grain": "territory"})
-    assert sc.target == 1_000_000 and sc.place_risk is False and sc.grain == "territory"
+    assert sc.plan.target == 1_000_000 and sc.baseline.place_risk is False and sc.places.grain == "territory"
     assert sc.to_params() == {"models": "kc", "target": "1000000", "place_risk": "0", "grain": "territory"}
     d = Scenario.from_params({"models": "kc", "target": "-4", "place_risk": "1", "grain": "galaxy"})
-    assert d.target is None and d.place_risk is True and d.grain == "country" and d.to_params() == {"models": "kc"}
+    assert (
+        d.plan.target is None
+        and d.baseline.place_risk is True
+        and d.places.grain == "country"
+        and d.to_params() == {"models": "kc"}
+    )
 
 
 def test_switching_off_place_risk_counts_as_a_change_only_for_a_model_that_has_it():
@@ -87,7 +92,7 @@ def test_implementations_reads_its_dials_as_every_scenario_page_does():
 
 def test_a_link_that_names_nothing_real_degrades_instead_of_failing():
     sc = Scenario.from_params({"models": "nope,kc,kc", "bar": "-3", "chc_reach": "lots", "threshold": "x"})
-    assert sc.models == ("kc",) and sc.bar is None and sc.threshold is None and sc.dials == {}
+    assert sc.models == ("kc",) and sc.other.bar is None and sc.places.threshold is None and sc.dials == {}
 
 
 def test_an_assumption_that_is_not_an_input_says_so_in_words():
@@ -102,7 +107,7 @@ def test_only_the_programmes_in_play_count_as_changes():
 
 
 def test_iso_codes_are_upper_cased_and_split_on_commas_or_spaces():
-    assert Scenario.from_params({"iso": "nga, ner tcd"}).iso == ("NGA", "NER", "TCD")
+    assert Scenario.from_params({"iso": "nga, ner tcd"}).places.iso == ("NGA", "NER", "TCD")
 
 
 def test_the_places_are_handed_to_the_baseline_in_its_own_keys():
@@ -132,24 +137,26 @@ def test_the_server_and_the_browser_agree_on_the_link():
     assert sc.to_state(contract["default_bar"]) == contract["state"]
     assert sc.to_params() == contract["link"]
     # the browser files a judgement call's key under `judgement` by this list (scenario.js `apply`)
-    from connect_labs.effectiveness import stances
+    from connect_labs.effectiveness import choices
 
-    assert contract["judgement_keys"] == stances.link_keys()
+    assert contract["value_keys"] == choices.link_keys()
 
 
 def test_trust_and_the_plans_limits_are_in_the_link_only_when_set():
     sc = Scenario.from_params({"models": "kc", "trust": "60", "min_place": "20000", "max_countries": "5"})
-    assert (sc.trust, sc.min_place, sc.max_countries) == (60.0, 20_000.0, 5)
+    assert (sc.baseline.trust, sc.plan.min_place, sc.plan.max_countries) == (60.0, 20_000.0, 5)
     assert sc.to_params() == {"models": "kc", "trust": "60", "min_place": "20000", "max_countries": "5"}
     d = Scenario.from_params({"models": "kc", "trust": "100", "min_place": "-5", "max_countries": "0"})
-    assert (d.trust, d.min_place, d.max_countries) == (100.0, None, None) and d.to_params() == {"models": "kc"}
+    assert (d.baseline.trust, d.plan.min_place, d.plan.max_countries) == (100.0, None, None) and d.to_params() == {
+        "models": "kc"
+    }
 
 
 def test_trust_cannot_go_past_everything_and_a_fractional_country_count_is_one():
-    assert Scenario.from_params({"trust": "250"}).trust == 100.0
-    assert Scenario.from_params({"trust": "-5"}).trust == 100.0
-    assert Scenario.from_params({"max_countries": "0.4"}).max_countries == 1
-    assert Scenario.from_params({"max_countries": "2.9"}).max_countries == 2
+    assert Scenario.from_params({"trust": "250"}).baseline.trust == 100.0
+    assert Scenario.from_params({"trust": "-5"}).baseline.trust == 100.0
+    assert Scenario.from_params({"max_countries": "0.4"}).plan.max_countries == 1
+    assert Scenario.from_params({"max_countries": "2.9"}).plan.max_countries == 2
 
 
 def test_believing_the_places_less_counts_as_a_change_and_a_limit_does_not():

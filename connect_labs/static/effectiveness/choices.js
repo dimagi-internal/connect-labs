@@ -1,8 +1,9 @@
-/* Stances, the baseline method and the stated range, on a page (effectiveness/stances.py, sources.py, ranges.py).
+/* Inputs chosen from listed values, the baseline method and the stated range, on a page (effectiveness/choices.py,
+ * sources.py, ranges.py), each in its CEA section.
  *
- * The panel lists each judgement call that applies across models: what it does, the choice now, the alternatives with
+ * The panel lists each listed input, by section: what it does, the value now, the alternatives with
  * their effect on each model's own headline, and who raised and decided it. A change is written to the scenario by
- * its link key (`st.<key>`, `baseline_method` / `sources` / `baseline_year`, `range`, `place_risk`) through
+ * its link key (`<key>`, `baseline_method` / `sources` / `baseline_year`, `range`, `place_risk`) through
  * `scn.apply`, as the agent and a pasted link do, so the page's link and a saved scenario keep it. The pure helpers
  * (`rangeText`, `spreadLines`, `bracketText`, `used`, `baselinePatch`) are what the results view and the workspace's
  * place detail call. */
@@ -53,7 +54,7 @@
     });
   }
 
-  // "9.9x using the UN estimate (IGME 2024). Other published estimates give 4.8x to 9.3x." (judgement._bracket)
+  // "9.9x using the UN estimate (IGME 2024). Other published estimates give 4.8x to 9.3x." (sizing_hooks._bracket)
   function bracketText(row) {
     return (row && row.source_bracket && row.source_bracket.text) || '';
   }
@@ -69,27 +70,27 @@
     };
   }
 
-  // The stances a payload's scenario uses, as one line, or the models as published.
+  // The listed inputs a payload's scenario changes, as one line, or the models as published.
   function used(payload) {
-    var u = ((payload || {}).stances || {}).used || [];
+    var u = ((payload || {}).choices || {}).used || [];
     return u.length
-      ? 'Stances: ' + u.join('; ')
-      : 'Stances: the models as published';
+      ? 'Inputs changed: ' + u.join('; ')
+      : 'Inputs: the models as published';
   }
 
   // One option as the menu says it: its label, "(default)" on the model's own, and otherwise its effect, or, for a
   // fixed alternative the vendored model has since adopted (same_as_model), that choosing it changes nothing.
-  function optionText(stance, o) {
-    if (o.key === stance.default) return o.label + ' (default)';
+  function optionText(choice, o) {
+    if (o.key === choice.default) return o.label + ' (default)';
     if (o.same_as_model) return o.label + ' · the model now uses this';
-    var eff = effectText(stance, o.key);
+    var eff = effectText(choice, o.key);
     return o.label + (eff ? ' · ' + eff : '');
   }
 
-  function effectText(stance, optionKey) {
+  function effectText(choice, optionKey) {
     var parts = [];
-    Object.keys(stance.effects || {}).forEach(function (m) {
-      var e = stance.effects[m].filter(function (r) {
+    Object.keys(choice.effects || {}).forEach(function (m) {
+      var e = choice.effects[m].filter(function (r) {
         return r.option === optionKey;
       })[0];
       if (!e) return;
@@ -106,7 +107,7 @@
     return parts.join(', ');
   }
 
-  // One control per judgement call, for the Stances panel and for the settings rail (rail.js), which puts each in its
+  // One control per listed input, for the read-only panel and for the settings rail (rail.js), which puts each in its
   // CEA area. `scn` is the page's scenario, or null for read-only controls (the Models page). Each control carries
   // `data-control` set to its link key, so a line that describes it can find it.
   function controls(scn) {
@@ -116,37 +117,37 @@
       scn.apply(patch);
     }
 
-    function select(stance) {
+    function select(choice) {
       var s = h(
         'select',
         {
           disabled: !scn,
-          'aria-label': stance.label,
-          'data-control': stance.link_key,
+          'aria-label': choice.label,
+          'data-control': choice.link_key,
         },
-        stance.options.map(function (o) {
+        choice.options.map(function (o) {
           return h('option', {
             value: o.key,
-            selected: o.key === stance.current,
-            text: optionText(stance, o),
+            selected: o.key === choice.current,
+            text: optionText(choice, o),
           });
         }),
       );
       s.addEventListener('change', function () {
         var v = s.value;
-        if (stance.link_key === 'place_risk')
-          set('place_risk', '0', v === stance.default);
-        else set(stance.link_key, v, v === stance.default);
+        if (choice.link_key === 'place_risk')
+          set('place_risk', '0', v === choice.default);
+        else set(choice.link_key, v, v === choice.default);
       });
       return s;
     }
 
-    // One stance: its choice, what it does, the chosen option's note, and who raised and decided it.
-    function stance(st) {
+    // One listed input: its value, what it does, the chosen value's note, and who raised and decided it.
+    function choice(st) {
       var opt = st.options.filter(function (o) {
         return o.key === st.current;
       })[0];
-      return h('div', { class: 'stance' + (st.changed ? ' changed' : '') }, [
+      return h('div', { class: 'choice' + (st.changed ? ' changed' : '') }, [
         h('label', {}, [h('b', { text: st.label }), ' ', select(st)]),
         h('div', { class: 'muted', text: st.what }),
         // the chosen option's note, and who raised and decided it: there for whoever asks, not in the way
@@ -163,7 +164,7 @@
 
     // MBW's later children by Richmond's rule: how many mothers Connect would enrol again (only while that rule is on).
     function repeat(info) {
-      var later = (info.stances || []).filter(function (st) {
+      var later = (info.choices || []).filter(function (st) {
         return st.key === 'later';
       })[0];
       if (!scn || !later || later.current !== 'richmond') return null;
@@ -182,7 +183,7 @@
           Number(rep.value) === info.repeat_enrol.default,
         );
       });
-      return h('label', { class: 'stance sub' }, [
+      return h('label', { class: 'choice sub' }, [
         'Share of mothers Connect would enrol again ',
         rep,
       ]);
@@ -238,10 +239,10 @@
           scn.apply({ baseline_year: year.value || null });
         });
       }
-      return h('div', { class: 'stance' + (b.default ? '' : ' changed') }, [
+      return h('div', { class: 'choice' + (b.default ? '' : ' changed') }, [
         h('label', {}, [h('b', { text: 'Mortality estimates' }), ' ', sel]),
         year
-          ? h('label', { class: 'stance sub' }, ['Carry to year ', year])
+          ? h('label', { class: 'choice sub' }, ['Carry to year ', year])
           : null,
         h('div', {
           class: 'muted',
@@ -279,7 +280,7 @@
         'div',
         {
           class:
-            'stance' +
+            'choice' +
             (Number(info.range.pct) !== Number(info.range.default)
               ? ' changed'
               : ''),
@@ -294,10 +295,10 @@
       );
     }
 
-    // Every stance, the baseline method and the range back at the models' own (a link patch).
+    // Every choice, the baseline method and the range back at the models' own (a link patch).
     function resetPatch(info) {
       var patch = {};
-      (info.stances || []).forEach(function (st) {
+      (info.choices || []).forEach(function (st) {
         patch[st.link_key] = null;
       });
       patch[info.repeat_enrol.link_key] = null;
@@ -310,7 +311,7 @@
     }
 
     return {
-      stance: stance,
+      choice: choice,
       repeat: repeat,
       baseline: baseline,
       range: range,
@@ -324,30 +325,37 @@
     function draw(info) {
       if (!info) return;
       var kids = [
-        h('h2', { text: 'Stances' }),
+        h('h2', { text: 'Inputs chosen from a list' }),
         h('p', {
           class: 'muted',
-          text: 'Judgement calls that apply across models. Every default is the models as published.',
+          text: 'By section. Every default is the models as published.',
         }),
         scn
           ? null
           : h('p', {
               class: 'muted',
-              text: 'Shown here at each model’s own inputs, read-only: a scenario sets them on Market size and the Workspace.',
+              text: 'Shown here at each model’s own inputs, read-only: a scenario sets them on Market size, the Workspace and Implementations.',
             }),
       ];
-      info.stances.forEach(function (st) {
-        if (!st.in_play) return;
-        kids.push(C.stance(st));
-        if (st.key === 'later') kids.push(C.repeat(info));
+      // each CEA section in order, with its listed inputs (the baseline method under Baseline, the range under Other)
+      (info.sections || []).forEach(function (sec) {
+        var items = [];
+        if (sec.key === 'baseline') items.push(C.baseline(info.baseline));
+        info.choices.forEach(function (c) {
+          if (!c.in_play || c.section !== sec.key) return;
+          items.push(C.choice(c));
+          if (c.key === 'later') items.push(C.repeat(info));
+        });
+        if (sec.key === 'other') items.push(C.range(info));
+        if (items.length)
+          (kids.push(h('h3', { text: sec.title })),
+            (kids = kids.concat(items)));
       });
-      kids.push(C.baseline(info.baseline));
-      kids.push(C.range(info));
       if (scn && info.used && info.used.length) {
         var reset = h('button', {
           type: 'button',
           class: 'btn',
-          text: 'Back to the models’ own stances',
+          text: 'Back to the models’ own values',
         });
         reset.addEventListener('click', function () {
           scn.apply(C.resetPatch(info));
@@ -397,7 +405,7 @@
     );
   }
 
-  // The Models page: each country at its own figures, its result under each published source (judgement.country_rows).
+  // The Models page: each country at its own figures, its result under each published source (sizing_hooks.country_rows).
   function drawCountries(el, rows, model) {
     if (!el) return;
     var shown = (rows || []).filter(function (r) {
@@ -434,7 +442,7 @@
     );
   }
 
-  window.EffStances = {
+  window.EffChoices = {
     mount: mount,
     controls: controls,
     drawSpread: drawSpread,

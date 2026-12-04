@@ -16,7 +16,7 @@ import math
 
 import pytest
 
-from connect_labs.effectiveness import engine, judgement, people, result, sizing, sources
+from connect_labs.effectiveness import engine, people, result, sizing, sizing_hooks, sources
 from connect_labs.effectiveness.scenario import Scenario
 
 pytestmark = pytest.mark.django_db  # the bar is read from Labs' config
@@ -117,7 +117,7 @@ class TestSettingsAndOldLinks:
 class TestDefaultReproducesThePublishedResults:
     @pytest.mark.parametrize("model", ["chc", "mbw"])
     def test_every_country_at_the_default_is_the_models_own(self, model):
-        for r in judgement.country_rows(model, {}):
+        for r in sizing_hooks.country_rows(model, {}):
             assert r["multiple"] == pytest.approx(result.model_country_result(model, r["iso3"])["x"])
 
     def test_the_default_moves_no_sizing(self, sized):
@@ -146,9 +146,9 @@ class TestLatest:
         # defect (b): the old ihme policy took GBD 2019 for Nigeria and GBD 2023 for DRC in one run
         got = rows(sized({"sources": "gbd"}), "chc")
         for iso in ("NGA", "COD", "TCD"):
-            note = next(n for n in got[iso]["stance_notes"] if n["input"] == "deaths")
+            note = next(n for n in got[iso]["input_notes"] if n["input"] == "deaths")
             assert note["release"] == "IHME GBD 2023" and note["year"] == 2023
-        assert next(n for n in got["NGA"]["stance_notes"] if n["input"] == "deaths")["value"] == pytest.approx(157.241)
+        assert next(n for n in got["NGA"]["input_notes"] if n["input"] == "deaths")["value"] == pytest.approx(157.241)
 
     def test_givewells_395_is_only_ever_the_givewell_source(self):
         assert sources.resolve({"sources": "gbd"}, "chc", "NGA")["values"]["deaths"] == pytest.approx(157.241)
@@ -158,7 +158,7 @@ class TestLatest:
     def test_mbw_takes_newborn_and_infant_mortality_as_one_pair(self, sized):
         # defect (d): MBW was not covered by the source setting
         got = rows(sized({"sources": "gbd"}), "mbw")["NGA"]
-        notes = {n["input"]: n for n in got["stance_notes"]}
+        notes = {n["input"]: n for n in got["input_notes"]}
         assert notes["nmr"]["value"] == pytest.approx(28.47) and notes["imr"]["value"] == pytest.approx(50.392)
         assert notes["nmr"]["release"] == notes["imr"]["release"] == "IHME GBD 2023"
         assert got["multiple"] == pytest.approx(x_at("mbw", "NGA", **GBD_PAIR))  # review (MBW 1.0): 26.2x -> 18.8x
@@ -179,7 +179,7 @@ class TestLatest:
         got = sized({"sources": "givewell"})
         assert rows(got, "chc")["COD"]["multiple"] == pytest.approx(9.93, abs=0.01)
         chc = next(m for m in got["models"] if m["model"] == "chc")
-        assert "Democratic Republic of the Congo" in chc["judgement"]["baseline_fallback_countries"]
+        assert "Democratic Republic of the Congo" in chc["applied"]["baseline_fallback_countries"]
         assert rows(sized({"sources": "survey"}), "mbw")["NGA"]["multiple"] == pytest.approx(x_at("mbw", "NGA"))
 
 
@@ -187,15 +187,15 @@ class TestAverage:
     def test_it_is_the_geometric_mean_one_vote_per_family(self, sized):
         # defect (a): average was arithmetic and used GBD 2019 for Nigeria
         got = rows(sized({"baseline_method": "average"}), "chc")
-        cod = next(n for n in got["COD"]["stance_notes"] if n["input"] == "deaths")
+        cod = next(n for n in got["COD"]["input_notes"] if n["input"] == "deaths")
         assert cod["value"] == pytest.approx(gm(157.7, 44.859)) and round(cod["value"], 1) == 84.1
         assert got["COD"]["multiple"] == pytest.approx(6.61, abs=0.01)  # review: 6.6x
-        nga = next(n for n in got["NGA"]["stance_notes"] if n["input"] == "deaths")
+        nga = next(n for n in got["NGA"]["input_notes"] if n["input"] == "deaths")
         assert round(nga["value"], 1) == 226.9 and got["NGA"]["multiple"] == pytest.approx(14.62, abs=0.01)
 
     def test_mbw_blends_the_parts_and_adds_them_back(self, sized):
         got = rows(sized({"baseline_method": "average"}), "mbw")["NGA"]
-        notes = {n["input"]: n for n in got["stance_notes"]}
+        notes = {n["input"]: n for n in got["input_notes"]}
         nmr, imr = gm(39.0, 28.47), gm(39.0, 28.47) + gm(30.8, 50.392 - 28.47)
         assert notes["nmr"]["value"] == pytest.approx(nmr)  # 33.3
         assert notes["imr"]["value"] == pytest.approx(imr)  # 59.3
@@ -238,7 +238,7 @@ class TestProjected:
 
     def test_gbd_carries_mortality_and_never_coverage(self, sized):
         got = rows(sized({"baseline_method": "projected", "sources": "gbd", "baseline_year": "2026"}), "chc")["NGA"]
-        deaths = next(n for n in got["stance_notes"] if n["input"] == "deaths")
+        deaths = next(n for n in got["input_notes"] if n["input"] == "deaths")
         r = max(-0.05, math.log(157.241 / 227.585) / 4)
         assert deaths["value"] == pytest.approx(157.241 * math.exp(r * 3)) and deaths["year"] == 2026
         ins = {i["key"]: i for i in got["baseline_inputs"]}
@@ -257,7 +257,7 @@ class TestProjected:
     def test_the_un_diarrhoea_rate_has_no_series_so_it_stays_and_says_so(self, sized):
         got = rows(sized({"baseline_method": "projected", "baseline_year": "2026"}), "chc")["COD"]
         assert got["multiple"] == pytest.approx(9.93, abs=0.01)
-        assert "no trend" in next(n for n in got["stance_notes"] if n["input"] == "deaths")["how"]
+        assert "no trend" in next(n for n in got["input_notes"] if n["input"] == "deaths")["how"]
 
 
 class TestProjectedOnTheUnSeries:
@@ -294,7 +294,7 @@ class TestRotavirusGain:
 
     def test_givewells_2019_nigeria_figure_carries_its_gain(self, sized):
         got = rows(sized({"sources": "givewell"}), "chc")["NGA"]
-        gain = next(n for n in got["stance_notes"] if n["input"] == "rota_gain")
+        gain = next(n for n in got["input_notes"] if n["input"] == "rota_gain")
         assert gain["value"] == 0.47
         assert got["multiple"] == pytest.approx(x_at("chc", "NGA", deaths=395.5, rota_gain=0.47))
         # deaths alone gave the review's 21.4x; with the gain it is 20.5x
@@ -374,9 +374,9 @@ class TestPages:
         from django.urls import reverse
 
         got = signed_in.get(reverse("cea:market_data"), {"models": "chc", "baseline_method": "average"}).json()
-        b = got["stances"]["baseline"]
+        b = got["choices"]["baseline"]
         assert b["method"] == "average" and b["sources"] == ["igme", "gbd"] and not b["default"]
-        assert "Baseline: Blend of published estimates (UN IGME, IHME GBD 2023)" in got["stances"]["used"]
+        assert "Baseline: Blend of published estimates (UN IGME, IHME GBD 2023)" in got["choices"]["used"]
         assert got["link"]["baseline_method"] == "average"
 
     def test_the_models_page_lists_each_country_under_every_source(self, signed_in):

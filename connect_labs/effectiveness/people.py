@@ -41,7 +41,7 @@ def question_for(scenario: Scenario) -> tuple[Question, bool]:
 
     The baseline reads a question from ``request.GET``; a scenario hands it the same keys, so there is one reader."""
     ask = SimpleNamespace(GET=scenario.place_params())
-    if scenario.everywhere:
+    if scenario.places.everywhere:
         return Question.from_request(ask, indicator=EVERYWHERE_INDICATOR, threshold=0.0), True
     indicator = indicator_param(ask)
     threshold = float_param(ask, "threshold", measures.get(indicator).threshold_default)
@@ -220,7 +220,7 @@ def attach_risk(found: dict) -> dict:
             got_figure = baselines.place_figure(cap.indicator, p["iso3"], boundary)
             if got_figure:
                 p["measures"][cap.field], p["measures_how"][cap.field] = got_figure
-        # births per woman, for MBW's later children by Richmond's rule (``stances.later_richmond``)
+        # births per woman, for MBW's later children by Richmond's rule (``choices.later_richmond``)
         # (a territory with none of its own takes its country's: fertility varies less within a country than mortality)
         tfr = baselines.place_figure("tfr", p["iso3"], boundary) or (
             baselines.place_figure("tfr", p["iso3"], None) if boundary is not None else None

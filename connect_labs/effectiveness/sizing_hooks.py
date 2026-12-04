@@ -1,20 +1,21 @@
-"""Where a scenario's stances, baseline method and stated range meet a sizing: the hooks ``sizing.market_of`` calls.
+"""Where a scenario's listed inputs, baseline method and stated range meet a sizing: the hooks ``sizing.market_of``
+calls.
 
-``prepare`` turns one model's run into the run the stances ask for: their input settings beneath the person's own
+``prepare`` turns one model's run into the run those inputs ask for: their model values beneath the ones typed in
 (``i.<model>.<input>`` still wins), the delivery-confidence factor on the effect dial (the one place it is applied, for
 every model), the per-place adjuster (later children by Richmond's rule, the baseline method's CHC and MBW figures) and
 KC's risk by place on the method's source (``risk_source``). ``spread_rows`` puts on each place its result under every
 published source Labs holds (``source_spread``), the one-line bracket a page shows beside the headline
 (``source_bracket``: "9.9x using the UN estimate (IGME 2024). Other published estimates give 4.8x to 9.3x.") and the
 location inputs the place ran at, each with its source, release and method (``baseline_inputs``: what a frozen
-scenario keeps). ``finish`` adds the stances used and the ±X% band on every result (``ranges``).
+scenario keeps). ``finish`` adds the inputs used and the ±X% band on every result (``ranges``).
 
-The stances themselves are ``stances``; the figures behind a baseline method are ``sources``.
+The listed inputs themselves are ``choices``; the figures behind a baseline method are ``sources``.
 """
 
 from __future__ import annotations
 
-from connect_labs.effectiveness import engine, ranges, result, sources, stances
+from connect_labs.effectiveness import choices, engine, ranges, result, sources
 
 #: Above this many places, a place's spread is worked out at its country's figures rather than its own (a territory
 #: grain can hold hundreds of places, and the spread is a reading aid, not a result).
@@ -57,16 +58,16 @@ def _kc_hook(base: dict):
 
 
 def prepare(scenario, model: str, run: dict) -> dict:
-    """``run`` (``sizing``'s keyword set for ``market.size``) with the scenario's stances on it."""
-    st = scenario.judgement
-    base = stances.baseline(st)
+    """``run`` (``sizing``'s keyword set for ``market.size``) with the scenario's chosen inputs on it."""
+    chosen = scenario.values()
+    base = choices.baseline(chosen)
     out = dict(run)
-    out["overrides"] = {**stances.model_overrides(st, model), **(run.get("overrides") or {})}
-    factor = stances.effect_factor(st)
+    out["overrides"] = {**choices.model_overrides(chosen, model), **(run.get("overrides") or {})}
+    factor = choices.effect_factor(chosen)
     if factor != 1.0:
         out["dials"] = {**run["dials"], "effect": run["dials"]["effect"] * factor}
     record: dict = {}
-    inner = stances.place_adjuster(st, model, out["overrides"])
+    inner = choices.place_adjuster(chosen, model, out["overrides"])
 
     def adjust(place, inputs, _inner=inner):
         # record each place's inputs before and after, for the spread and the inputs a freeze keeps
@@ -78,7 +79,7 @@ def prepare(scenario, model: str, run: dict) -> dict:
     if model == "kc" and not sources.moves_nothing(base):
         out["risk_source"] = _kc_hook(base)
     out["_record"] = record
-    out["_trust"] = scenario.trust / 100
+    out["_trust"] = scenario.baseline.trust / 100
     out["_baseline"] = base
     return out
 
@@ -106,7 +107,7 @@ def _kc_risk_at(r: dict, fig: dict, trust: float, post_ref: float) -> float:
     """KC's risk at a place on one family's newborn mortality, with that family's own reference."""
     from connect_labs.effectiveness import market
 
-    note = next((n for n in r.get("stance_notes") or [] if n.get("kind") == "source"), None)
+    note = next((n for n in r.get("input_notes") or [] if n.get("kind") == "source"), None)
     local = note["raw_measure"] if note else r["measure"]
     country = note["raw_country"] if note else r["measure_country"]
     own = sources._figure("igme", "kc", r["iso3"])
@@ -120,11 +121,11 @@ def _using(r: dict, base: dict) -> str:
     if sources.moves_nothing(base):
         return "the UN estimate (IGME 2024)"
     if sources.method(base) == "newest":
-        used = next((n for n in r.get("stance_notes") or [] if n.get("kind") == "source"), None)
+        used = next((n for n in r.get("input_notes") or [] if n.get("kind") == "source"), None)
         if used is None or used.get("source") == "igme":
             return "the UN estimate (IGME 2024)"
         return f"{used['release']}, the most recent estimate here"
-    fell = [n for n in r.get("stance_notes") or [] if n.get("kind") == "source" and n.get("fallback")]
+    fell = [n for n in r.get("input_notes") or [] if n.get("kind") == "source" and n.get("fallback")]
     if fell:
         return (
             "the UN estimate (IGME 2024), as "
@@ -179,7 +180,7 @@ def disagreement(spread: list[dict], figs: list[dict]) -> dict | None:
 
 def _bracket(r: dict, spread: list[dict], base: dict, figs: list[dict]) -> dict:
     used = set()
-    note = next((n for n in r.get("stance_notes") or [] if n.get("kind") == "source"), None)
+    note = next((n for n in r.get("input_notes") or [] if n.get("kind") == "source"), None)
     if sources.method(base) in ("newest", "latest", "projected"):
         used = {note["source"]} if note else {"igme"}
         if sources.method(base) == "projected" and sources.year_of(base):
@@ -284,7 +285,7 @@ def spread_rows(model: str, sized: dict, run: dict) -> None:
 def baseline_inputs(model: str, r: dict, after: dict, user: dict, base: dict) -> list[dict]:
     """Every location input a place ran at: ``{"key", "value", "source", "release", "method", "how"}`` (the review's
     section 4.8 shape, ``baseline.Value.as_dict`` in spirit), so a frozen scenario can show and reproduce them."""
-    notes = {n["input"]: n for n in r.get("stance_notes") or [] if n.get("kind") == "source"}
+    notes = {n["input"]: n for n in r.get("input_notes") or [] if n.get("kind") == "source"}
     meth = sources.method(base)
     spec = engine.spec(model)
     version = spec.get("version")
@@ -347,36 +348,36 @@ def baseline_inputs(model: str, r: dict, after: dict, user: dict, base: dict) ->
 
 
 def finish(scenario, payload: dict) -> dict:
-    """The answer with the stances used, the baseline method's fallbacks and the stated range on every result."""
-    st = scenario.judgement
-    base = stances.baseline(st)
+    """The answer with the chosen inputs used, the baseline method's fallbacks and the stated range on every result."""
+    chosen = scenario.values()
+    base = choices.baseline(chosen)
     for m in payload["models"]:
         fell_back = sorted(
             {
                 r["country"]
                 for r in m["rows"]
-                for n in r.get("stance_notes") or []
+                for n in r.get("input_notes") or []
                 if n.get("fallback") and n["kind"] == "source"
             }
         )
         no_tfr = sum(
-            1 for r in m["rows"] for n in r.get("stance_notes") or [] if n["kind"] == "later" and n["fallback"]
+            1 for r in m["rows"] for n in r.get("input_notes") or [] if n["kind"] == "later" and n["fallback"]
         )
-        m["judgement"] = {
+        m["applied"] = {
             "baseline": sources.label(base),
             "baseline_method": sources.method(base),
             "baseline_sources": list(sources.sources_of(base)),
             "baseline_fallback_countries": fell_back,
             "later_fallback_places": no_tfr,
-            "effect_factor": stances.effect_factor(st),
-            "stance_inputs": stances.model_overrides(st, m["model"]),
+            "effect_factor": choices.effect_factor(chosen),
+            "chosen_inputs": choices.model_overrides(chosen, m["model"]),
             "range_shape": ranges.shape(m["model"]),
         }
-    payload["stances"] = stances.describe(st, list(scenario.models), scenario.place_risk)
+    payload["choices"] = choices.describe(chosen, list(scenario.models), scenario.baseline.place_risk)
     from connect_labs.effectiveness import describe  # the scenario in the CEA's own terms, with the places it found
 
     payload["description"] = describe.describe(scenario, payload)
-    return ranges.attach(payload, stances.range_pct(st))
+    return ranges.attach(payload, choices.range_pct(chosen))
 
 
 def country_rows(model: str, base: dict, overrides: dict | None = None) -> list[dict]:
@@ -398,7 +399,7 @@ def country_rows(model: str, base: dict, overrides: dict | None = None) -> list[
             risk = own["post_ref"] * nmr["values"]["nmr"] * factor / ref
             inputs = {**own, **overrides, "post_ref": overrides.get("post_ref", risk)}
             notes = [{"kind": "source", "input": "nmr", **_brief(got)}] if got else []
-            row = {"iso3": iso3, "name": p.get("name") or iso3, "risk": inputs["post_ref"], "stance_notes": notes}
+            row = {"iso3": iso3, "name": p.get("name") or iso3, "risk": inputs["post_ref"], "input_notes": notes}
             row["multiple"], row["deaths_averted"] = _x_and_d(model, inputs)
             figs = sources.spread(model, iso3)
             spread = []
@@ -409,9 +410,9 @@ def country_rows(model: str, base: dict, overrides: dict | None = None) -> list[
         else:
             if not (p.get("inputs") or {}):
                 continue
-            adjust = stances.place_adjuster(base, model, overrides)
+            adjust = choices.place_adjuster(base, model, overrides)
             inputs, notes = adjust({"iso3": iso3, "name": p.get("name")}, dict(own)) if adjust else (own, [])
-            row = {"iso3": iso3, "name": p.get("name") or iso3, "stance_notes": notes}
+            row = {"iso3": iso3, "name": p.get("name") or iso3, "input_notes": notes}
             row["multiple"], row["deaths_averted"] = _x_and_d(model, {**inputs, **overrides})
             figs = sources.spread(model, iso3)
             spread = []

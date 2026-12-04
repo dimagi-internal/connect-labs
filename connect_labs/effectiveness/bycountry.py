@@ -63,7 +63,7 @@ def compact(payload: dict) -> dict:
     return {
         "bar": payload["bar"],
         "link": payload["link"],
-        "stances": {"used": payload["stances"]["used"]},
+        "choices": {"used": payload["choices"]["used"]},
         "selection": {"not_sized": payload["selection"].get("not_sized", [])},
         "models": [
             {
@@ -74,9 +74,9 @@ def compact(payload: dict) -> dict:
                 "rows": [
                     {
                         **{k: r.get(k) for k in ROW_FIELDS},
-                        "stance_notes": [
+                        "input_notes": [
                             {k: n.get(k) for k in ("kind", "fallback", "derived", "input")}
-                            for n in r.get("stance_notes") or []
+                            for n in r.get("input_notes") or []
                         ],
                         "source_bracket": (
                             {k: r["source_bracket"].get(k) for k in ("text", "disagree", "disagreement")}
@@ -93,15 +93,15 @@ def compact(payload: dict) -> dict:
 
 
 def _used(payload: dict, model: str) -> list[str]:
-    """The stances a programme of this answer ran under, where they differ from the models as published."""
-    from connect_labs.effectiveness import explore, stances
+    """The chosen inputs a programme of this answer ran under, where they differ from the models as published."""
+    from connect_labs.effectiveness import choices, explore
     from connect_labs.effectiveness.scenario import Scenario
 
     try:
         sc = Scenario.from_params(payload["link"])
     except explore.ExploreError:
-        return list(payload["stances"]["used"])
-    return stances.phrases(sc.judgement, sc.place_risk, [model])
+        return list(payload["choices"]["used"])
+    return choices.phrases(sc.values(), sc.baseline.place_risk, [model])
 
 
 def _baseline_moot(payload: dict, model: str) -> bool:
@@ -113,7 +113,7 @@ def _baseline_moot(payload: dict, model: str) -> bool:
     if model != "kc":
         return False
     try:
-        return not Scenario.from_params(payload["link"]).place_risk
+        return not Scenario.from_params(payload["link"]).baseline.place_risk
     except explore.ExploreError:
         return False
 
@@ -140,7 +140,7 @@ def _columns_of(payload: dict, *, key_prefix: str = "", label=None, scenario: di
                     if payload["link"].get("iso") or payload["link"].get("regions")
                     else []
                 ),
-                "stances": _used(payload, m["model"]),
+                "choices": _used(payload, m["model"]),
                 "baseline_moot": _baseline_moot(payload, m["model"]),
                 **(scenario or {}),
             }
@@ -185,7 +185,7 @@ def of_group(items: list[dict]) -> dict:
                         "model_totals": None,
                         "planned": False,
                         "not_sized": [],
-                        "stances": [],
+                        "choices": [],
                         "error": it["error"],
                         **scenario,
                     }
@@ -263,21 +263,21 @@ def _baseline_phrase(p: str) -> bool:
     return p.startswith("Baseline: ") and "project" not in p
 
 
-def shared_stances(cols: list[dict]) -> list[str]:
-    """The stances every column runs under (the baseline method a whole group shares, say): said once in the table's
-    caption, not as a footnote on each column. A stance only some columns use stays a column note. A column the
-    baseline method moves nothing in (``baseline_moot``: KC with its flat risk) does not stop the baseline being
-    shared. Nothing is shared by a single column (its notes already say it once)."""
+def shared_choices(cols: list[dict]) -> list[str]:
+    """The chosen inputs every column runs under (the baseline method a whole group shares, say): said once in the
+    table's caption, not as a footnote on each column. A chosen input only some columns use stays a column note. A
+    column the baseline method moves nothing in (``baseline_moot``: KC with its flat risk) does not stop the baseline
+    being shared. Nothing is shared by a single column (its notes already say it once)."""
     ran = [c for c in cols if not c.get("error")]
     if len(ran) < 2:
         return []
     seen: list[str] = []
     for c in ran:
-        seen.extend(p for p in c["stances"] if p not in seen)
+        seen.extend(p for p in c["choices"] if p not in seen)
     out = []
     for p in seen:
-        has = [c for c in ran if p in c["stances"]]
-        rest = [c for c in ran if p not in c["stances"]]
+        has = [c for c in ran if p in c["choices"]]
+        rest = [c for c in ran if p not in c["choices"]]
         if len(has) >= 2 and all(_baseline_phrase(p) and c.get("baseline_moot") for c in rest):
             out.append(p)
     return out
@@ -290,13 +290,13 @@ def caption(shared: list[str], cols: list[dict]) -> str:
     if not shared:
         return ""
     ran = [c for c in cols if not c.get("error")]
-    every = [p for p in shared if all(p in c["stances"] for c in ran)]
+    every = [p for p in shared if all(p in c["choices"] for c in ran)]
     partial = [p for p in shared if p not in every]
     out = []
     if every:
         out.append(f"{'Both columns run' if len(ran) == 2 else 'Every column runs'} under: {'; '.join(every)}.")
     if partial:
-        moot = [c for c in ran if any(p not in c["stances"] for p in partial)]
+        moot = [c for c in ran if any(p not in c["choices"] for p in partial)]
         names = ", ".join(c["label"] for c in moot)
         out.append(
             f"Every column except {names} runs under: {'; '.join(partial)}. {names} uses no baseline figure: "
@@ -343,11 +343,11 @@ _SHORTER = ((re.compile(r"\bscaled\s+by\s+place\b", re.I), "by place"), (re.comp
 VARIANT_MAX = 22
 
 
-def variant(rest: str, own_stances: list[str]) -> str:
+def variant(rest: str, own_choices: list[str]) -> str:
     """The few words that tell one scenario of a programme from another, from its short name with the programme
     already dropped: "with 30 Nov deep-dive changes" -> "30 Nov deep-dive", "model's flat 13% risk" -> "flat 13%",
     "risk scaled by place, blend IGME + GBD" -> "risk by place". A name that says nothing but the shared baseline is
-    the programme as published (when it runs under no stance of its own)."""
+    the programme as published (when it runs under no chosen input of its own)."""
     v = rest
     for pat in _PADDING:
         v = pat.sub("", v)
@@ -355,7 +355,7 @@ def variant(rest: str, own_stances: list[str]) -> str:
         v = pat.sub(to, v)
     v = re.sub(r"\s+", " ", v).strip(" ,;:—–-·+")
     if not v:
-        return "" if own_stances else "published"
+        return "" if own_choices else "published"
     if len(v) > VARIANT_MAX:
         cut = v[:VARIANT_MAX].rsplit(" ", 1)[0].rstrip(" ,;:—–-·+")
         v = (cut or v[:VARIANT_MAX]) + "…"
@@ -375,7 +375,7 @@ def short_labels(cols: list[dict], shared: list[str] = ()) -> dict[str, str]:
             out[c["key"]] = c["code"] if per[c["code"]] < 2 and c.get("scenario_short") else c["label"]
             continue
         rest = c["label"][len(c["code"]) :].lstrip(" —") if c["label"].startswith(c["code"]) else c["label"]
-        v = variant(rest, [p for p in c.get("stances") or [] if p not in shared])
+        v = variant(rest, [p for p in c.get("choices") or [] if p not in shared])
         out[c["key"]] = f"{c['code']} ({v})" if v else c["code"]
     if len(set(out.values())) < len(out):  # two variants read the same: fall back to the headings
         for c in cols:
@@ -407,8 +407,8 @@ def alternatives_caption(cols: list[dict]) -> str:
 
 
 def build(cols: list[dict], *, additive: bool) -> dict:
-    """The table: ``cols`` (each with its sizing ``rows``, ``bar``, ``not_sized`` and ``stances``) laid out one row per
-    country. See the module's docstring."""
+    """The table: ``cols`` (each with its sizing ``rows``, ``bar``, ``not_sized`` and ``chosen inputs``) laid out one
+    row per country. See the module's docstring."""
     book = Book()
     names: dict[str, str] = {}
     for c in cols:
@@ -425,7 +425,7 @@ def build(cols: list[dict], *, additive: bool) -> dict:
             weak_cache[(model, iso3)] = footnotes.for_inputs(model, register.fallbacks(model, iso3))
         return weak_cache[(model, iso3)]
 
-    shorts = short_labels(cols, shared_stances(cols))
+    shorts = short_labels(cols, shared_choices(cols))
     code_of = {c["key"]: c["code"] for c in cols}
     alt = not additive and alternatives(cols)
 
@@ -506,10 +506,10 @@ def build(cols: list[dict], *, additive: bool) -> dict:
                 "table",
             )
         )
-    shared = shared_stances(cols)
+    shared = shared_choices(cols)
     columns = []
     for c in cols:
-        own = footnotes.for_column(c["model"], [p for p in c["stances"] if p not in shared])
+        own = footnotes.for_column(c["model"], [p for p in c["choices"] if p not in shared])
         if c.get("error"):
             own.append(footnotes.not_run(c.get("scenario_name") or c["label"], c["error"]))
         c["short"] = shorts[c["key"]]
@@ -528,7 +528,7 @@ def build(cols: list[dict], *, additive: bool) -> dict:
                     "scenario_id",
                     "scenario_name",
                     "scenario_short",
-                    "stances",
+                    "choices",
                     "error",
                 )
                 if k in c
@@ -552,7 +552,7 @@ def build(cols: list[dict], *, additive: bool) -> dict:
         "totals": totals,
         "notes": book.entries(),
         "table_notes": table_marks,
-        "shared_stances": shared,
+        "shared_choices": shared,
         "caption": " ".join(p for p in (caption(shared, cols), alternatives_caption(cols) if alt else "") if p),
         "additive": additive,
         "alternatives": alt,

@@ -30,7 +30,7 @@ def view(scenario: Scenario, params, data: dict | None = None) -> dict:
     bar = scenario.resolved_bar(data["bar_x"])
     rows = [r for r in reprice_rows(data["rows"], scenario, shown["price"], bar) if passes(r, shown, scenario.models)]
     rows = rank_rows(rows, shown["rank"])
-    notes = footnote(rows, scenario.judgement, bar)
+    notes = footnote(rows, scenario.values(), bar)
     return {
         "rows": rows,
         "notes": notes,
@@ -38,8 +38,8 @@ def view(scenario: Scenario, params, data: dict | None = None) -> dict:
         "programmes": programmes(rows),
         "view": shown,
         "bar_x": bar,
-        # the stances and baseline method the figures rest on, for the rail's judgement calls
-        "stances": data.get("stances"),
+        # the chosen inputs and baseline method the figures rest on, for the rail's chosen inputs
+        "choices": data.get("choices"),
         "description": describe.describe(scenario, page=describe.IMPLEMENTATION),
     }
 
@@ -47,26 +47,26 @@ def view(scenario: Scenario, params, data: dict | None = None) -> dict:
 def footnote(rows: list[dict], settings: dict, bar: float) -> list[dict]:
     """Mark each row's multiple with the notes that apply to a delivered opportunity, numbered once under the table
     (``footnotes.Book``, the vocabulary Market size, the Workspace, a group and the country page use), and link its
-    country to the country page under the same stances and baseline method (``country_path``). Rows are copies'
+    country to the country page under the same chosen inputs and baseline method (``country_path``). Rows are copies'
     fields set in place: ``iso3``, ``country_path`` and ``notes`` (the markers). Returns the numbered notes.
 
     What applies to a delivery: below the bar (at the page's bar), a model input of its country that rests on a
     fallback (``register.fallbacks``), published estimates of its country's input that differ by more than 2x, and
-    the stances its programme runs under. What does not: the counts' notes (sized at country level, regional
+    the chosen inputs its programme runs under. What does not: the counts' notes (sized at country level, regional
     low-birthweight rate, births far from the UN's, partial counts), since a delivery's people are counted, not
     estimated from a population; and KC's single risk figure, since a delivery's KC risk is always scaled to its
     place."""
     from django.urls import reverse
 
-    from connect_labs.effectiveness import footnotes, judgement, register, sources
-    from connect_labs.effectiveness import stances as stance_mod
+    from connect_labs.effectiveness import choices as choice_mod
+    from connect_labs.effectiveness import footnotes, register, sizing_hooks, sources
     from connect_labs.effectiveness.footnotes import Book, Note
     from connect_labs.effectiveness.implementation.catalog import STATUS_MODELLED, iso3_for
 
     book = Book()
-    link = stance_mod.to_params(settings)
-    # the stances a programme runs under: KC's risk by place is always on here (``build._stances``)
-    used = {m: stance_mod.phrases(settings, True, [m]) for m in ("chc", "mbw", "kc")}
+    link = choice_mod.to_params(settings)
+    # the chosen inputs a programme runs under: KC's risk by place is always on here (``build._choices``)
+    used = {m: choice_mod.phrases(settings, True, [m]) for m in ("chc", "mbw", "kc")}
     of_country: dict[tuple[str, str], list[Note]] = {}
 
     def country_notes(model: str, iso3: str, name: str) -> list[Note]:
@@ -78,7 +78,7 @@ def footnote(rows: list[dict], settings: dict, bar: float) -> list[dict]:
                 got.append(
                     Note(
                         "sources_disagree",
-                        footnotes.disagree_text(footnotes.programme_code(model), judgement.disagreement([], figs)),
+                        footnotes.disagree_text(footnotes.programme_code(model), sizing_hooks.disagreement([], figs)),
                     )
                 )
             of_country[(model, iso3)] = [Note(n.key, f"{name}: {n.text}", n.scope) for n in got]
@@ -97,6 +97,6 @@ def footnote(rows: list[dict], settings: dict, bar: float) -> list[dict]:
             if r.get("x") is not None and not r.get("clears_bar"):
                 got.append(footnotes.below_bar(bar))
             got.extend(country_notes(r["model"], iso3, r.get("country_name") or iso3))
-            got.extend(footnotes.for_column(r["model"], used.get(r["model"]) or [], "the stances set on this page"))
+            got.extend(footnotes.for_column(r["model"], used.get(r["model"]) or [], "the inputs set on this page"))
         r["notes"] = book.add(got)
     return book.entries()

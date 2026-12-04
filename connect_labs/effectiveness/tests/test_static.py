@@ -12,7 +12,7 @@ TEMPLATES = ROOT / "templates" / "effectiveness"
 
 #: Template -> the scripts it loads, in order. ``ui.js`` (the DOM builder and number formats) comes first where used.
 PAGES = {
-    "models.html": ["ui.js", "stances.js", "models.js"],
+    "models.html": ["ui.js", "choices.js", "models.js"],
     "market.html": [
         "ui.js",
         "scenario.js",
@@ -22,7 +22,7 @@ PAGES = {
         "delivery.js",
         "bycountry.js",
         "marketview.js",
-        "stances.js",
+        "choices.js",
         "provenance.js",
         "rail.js",
         "market.js",
@@ -37,7 +37,7 @@ PAGES = {
         "delivery.js",
         "bycountry.js",
         "marketview.js",
-        "stances.js",
+        "choices.js",
         "provenance.js",
         "rail.js",
         "areamap.js",
@@ -51,7 +51,7 @@ PAGES = {
         "dials.js",
         "api.js",
         "scenarios.js",
-        "stances.js",
+        "choices.js",
         "rail.js",
         "bycountry.js",
         "implview.js",
@@ -110,7 +110,7 @@ def test_no_page_carries_inline_code(page):
         "delivery.js",
         "bycountry.js",
         "marketview.js",
-        "stances.js",
+        "choices.js",
         "provenance.js",
         "rail.js",
         "areamap.js",

@@ -300,7 +300,7 @@
       var input = data.models[scaled[0]].inputs.filter(function (i) {
         return i.key === r.input;
       })[0];
-      return h('div', { class: 'stance' + (s.place_risk ? '' : ' changed') }, [
+      return h('div', { class: 'choice' + (s.place_risk ? '' : ' changed') }, [
         h('label', { class: 'f chk' }, [
           box,
           ' Scale ' +
@@ -414,7 +414,7 @@
 
     // ---- every assumption of one area, per programme: the model's value, and this scenario's
     function inputRow(model, i) {
-      var over = s.overrides[model] || {};
+      var over = s.inputs[model] || {};
       var row = h('div', {
         class: 'ir' + (over.hasOwnProperty(i.key) ? ' changed' : ''),
       });
@@ -427,7 +427,7 @@
             scn.setInput(model, i.key, v, i.value);
             row.classList.toggle(
               'changed',
-              (s.overrides[model] || {}).hasOwnProperty(i.key),
+              (s.inputs[model] || {}).hasOwnProperty(i.key),
             );
           },
           { 'data-control': 'i.' + model + '.' + i.key, 'aria-label': i.label },
@@ -448,7 +448,7 @@
         if (s.models.length > 1)
           kids.push(h('div', { class: 'gt', text: m.label }));
         rows.forEach(function (i) {
-          if ((s.overrides[k] || {}).hasOwnProperty(i.key)) changed++;
+          if ((s.inputs[k] || {}).hasOwnProperty(i.key)) changed++;
           kids.push(inputRow(k, i));
         });
       });

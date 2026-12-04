@@ -126,7 +126,7 @@ def evaluate(
     bar_x: float,
     *,
     detail: bool = False,
-    judgement: dict | None = None,
+    values: dict | None = None,
     own_inputs: dict | None = None,
 ) -> dict:
     """Value one delivery.
@@ -134,25 +134,26 @@ def evaluate(
     ``areas``: ``[{"name", "level", "share", "inputs": {key: baseline.Value}, "tfr"?}]``;
     an empty list values it at the country's figures. Shares must sum to 1.
 
-    ``judgement`` are a scenario's stances and baseline method (``Scenario.judgement``) and ``own_inputs`` the person's
-    own values for this model's inputs (``Scenario.overrides_for``), as Market size and the Workspace take them;
+    ``values`` are a scenario's listed inputs, baseline method and range (``Scenario.values()``) and ``own_inputs`` the
+    model's inputs typed in for this programme (``Scenario.inputs_for``), as Market size and the Workspace take them;
     none is the models as published. They act per area exactly as on a market's place (``market.size``): the area's
-    own figures, moved by the per-place stances and baseline method (``stances.place_adjuster``), beneath the
-    stances' model inputs and then the person's own (``stances.model_overrides``, ``own_inputs``); Kangaroo Care's
-    risk then scaled to the place (``sources.kc_risk``); the effect by delivery confidence (``stances.effect_factor``).
+    own figures, moved per place by the baseline method and later children by Richmond's rule
+    (``choices.place_adjuster``), beneath the listed inputs' model values and then the ones typed in
+    (``choices.model_overrides``, ``own_inputs``); Kangaroo Care's risk then scaled to the place (``sources.kc_risk``);
+    the effect by delivery confidence (``choices.effect_factor``).
     So a delivered opportunity and a planned one are valued the same way. Each area's ``notes`` say what moved.
     """
-    from connect_labs.effectiveness import stances
+    from connect_labs.effectiveness import choices
 
-    judgement = judgement or {}
-    on_top = {**stances.model_overrides(judgement, model), **(own_inputs or {})}
-    adjust = stances.place_adjuster(judgement, model, on_top)
-    factor = stances.effect_factor(judgement)
+    values = values or {}
+    on_top = {**choices.model_overrides(values, model), **(own_inputs or {})}
+    adjust = choices.place_adjuster(values, model, on_top)
+    factor = choices.effect_factor(values)
     kc = risk = None
     if model == "kc":
         from connect_labs.effectiveness import place_risk, sources
 
-        base, risk = stances.baseline(judgement), place_risk.PLACE_RISK["kc"]
+        base, risk = choices.baseline(values), place_risk.PLACE_RISK["kc"]
         if not sources.moves_nothing(base):
             kc = True  # worked out per area below: a state GBD estimates takes its own newborn mortality
     per_area = []

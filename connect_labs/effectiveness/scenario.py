@@ -1,30 +1,29 @@
-"""The scenario: the properties of what someone is working on, as one object.
+"""The scenario: what someone is working on, as one object, organised by the CEA's sections.
 
-Every page of the cost-effectiveness explorer is a view of the same few choices: which places, which programmes
-(models), what the models are assumed to say, and the bar they are held to. They were kept apart, once per page and
-under different link keys. A ``Scenario`` is those choices in one place, read from a link and written back to one, so a
-change made on one page is the same change on the next and any state is a link someone can send.
+Every page of the cost-effectiveness explorer is a view of the same choices, read from a link and written back to one,
+so a change made on one page is the same change on the next and any state is a link someone can send. A ``Scenario``
+holds them by section, the sections every page, description and tool uses (``describe.SECTIONS``):
 
-* **Places**: an indicator over a threshold in some countries (``indicator=all`` means everywhere with data), at the
-  grain of a ``country`` or a ``territory`` (a state or province). Whole countries are ``iso``; ``regions`` narrows a
-  country to some of its regions (``ISO3:boundary_id``, geoBoundaries' own ``shapeID``, which survives a reload where a
-  database id would not): a country with regions chosen is sized from just those, a country in ``iso`` stays whole.
-* **Programmes**: one or more models.
-* **Target**: how many people to reach. With one, the best places are filled first (``market.plan``), within any
-  **limits** (the smallest place worth working in, the most countries).
-* **Budget**: dollars a year to spend, the same plan asked in dollars (``budget.plan``): the best places first until
-  the spend reaches it. With a target as well, whichever comes first.
-* **Trust**: how far to believe a place's own figures, from 100% (all of it) down to 0% (a territory takes its
-  country's, a country takes the model's): the way to see whether a plan survives noisy data.
-* **Dials**: three plain changes to a model, the same on every page: ``extra`` (dollars a person a year the model does
-  not count; below zero when delivery is cheaper), ``effect`` (% of the model's effect on deaths) and ``reach`` (the
-  most of a place's cases the programme can reach, in %). Link key ``<model>_<dial>``. A model whose practical reach is
-  below everyone starts lower (``DIAL_DEFAULTS``).
-* **Assumptions**: any of a model's own inputs, changed. Link key ``i.<model>.<input>``. ``place_risk=0`` switches off
-  scaling a model's baseline risk to the place (``market.PLACE_RISK``).
-* **Bar**: the multiple of GiveWell's benchmark a programme must clear.
-* **Stances**: named judgement calls that apply across models (``st.<key>``), the data-source policy (``source``) and
-  the ±X% of the stated range (``range``): ``stances`` reads and writes them, ``judgement`` applies them.
+* **Programmes** (``models``): one or more models.
+* **Places** (``Places``): an indicator over a threshold in some countries (``indicator=all`` means everywhere with
+  data), at the grain of a ``country`` or a ``territory`` (a state or province). Whole countries are ``iso``;
+  ``regions`` narrows a country to some of its regions (``ISO3:boundary_id``, geoBoundaries' own ``shapeID``): a
+  country with regions chosen is sized from just those. ``extras`` keeps the baseline's own place keys a link carries.
+* **Baseline** (``Baseline``): the baseline method (which published figures a place's mortality inputs rest on,
+  ``sources``), Kangaroo Care's risk by place (``place_risk``) and how far to believe a place's own figures
+  (``trust``).
+* **Counterfactual** and **Effectiveness** (``Counterfactual``, ``Effectiveness``): the inputs chosen from listed
+  values that sit there (``choices``: funging; delivery confidence, MBW effect size, later children with its
+  repeat-enrolment share, the breastfeeding gap).
+* **Cost** (``Cost``): how a person is priced (``basis``: the model's figure or what delivery has cost).
+* **Other** (``Other``): the bar a programme must clear and the ±% of the stated range (which changes no figure).
+* **Plan** (``Plan``): how many people to reach (``target``) or dollars a year to spend (``budget``), the best places
+  first (``market.plan``, ``budget.plan``), within its limits (the smallest place worth working in, the most
+  countries, the ceilings ``CAPS``).
+
+Two kinds of input are per programme and sit in a section each: the **dials** (``DIALS``, link key
+``<model>_<dial>``; each names its section) and the model's own **inputs** typed in (link key ``i.<model>.<input>``;
+each in the section the Models page lists it under, ``groups.group_of``).
 
 Only what differs from the default is written to a link, so a default scenario is the bare page. Pure: no Django, no
 database. Whether an indicator or a country exists is the baseline's to say (``people``); this module keeps what it
@@ -38,7 +37,7 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
-from connect_labs.effectiveness import engine, explore
+from connect_labs.effectiveness import choices, engine, explore
 
 EVERYWHERE = "all"
 DEFAULT_MODEL = "chc"
@@ -46,13 +45,14 @@ GRAINS = ("country", "territory")
 COST_BASES = ("model", "observed")
 DEFAULT_GRAIN = "country"
 
-#: The dials, in the order a page shows them. ``extra`` is dollars (and may be negative: delivery cheaper than
-#: the model); ``effect``, ``reach`` and ``counted`` are percent.
+#: The dials, in the order a page shows them, each in its CEA section. ``extra`` is dollars (and may be negative:
+#: delivery cheaper than the model); ``effect``, ``reach`` and ``counted`` are percent.
 #: ``reach`` (the most of a place's cases) is a market's, ``counted`` (the share of a delivery's people believed) a
 #: delivery's: each page shows the one it uses (``describe.LEAVES_OUT``).
 DIALS: tuple[dict, ...] = (
     {
         "key": "extra",
+        "section": "cost",
         "label": "Extra cost per person",
         "unit": "$ a year, below zero if cheaper",
         "default": 0.0,
@@ -61,6 +61,7 @@ DIALS: tuple[dict, ...] = (
     },
     {
         "key": "effect",
+        "section": "effectiveness",
         "label": "Effect",
         "unit": "% of the model's",
         "default": 100.0,
@@ -69,6 +70,7 @@ DIALS: tuple[dict, ...] = (
     },
     {
         "key": "reach",
+        "section": "cost",
         "label": "Most you can reach",
         "unit": "% of the cases in a place",
         "default": 100.0,
@@ -77,6 +79,7 @@ DIALS: tuple[dict, ...] = (
     },
     {
         "key": "counted",
+        "section": "cost",
         "label": "People counted",
         "unit": "% of those reached",
         "default": 100.0,
@@ -94,12 +97,6 @@ DIAL_DEFAULTS: dict[str, dict[str, float]] = {"kc": {"reach": 50.0}}
 
 #: Place choices a link may carry besides the ones above: the baseline reads them, a scenario only keeps them.
 PLACE_EXTRAS = ("method", "resolution", "year", "target_year", "admin_level", "rollup")
-
-
-def _stances():
-    from connect_labs.effectiveness import stances  # imports engine and sources only; kept lazy as market is
-
-    return stances
 
 
 def default_dial(model: str, knob: str) -> float:
@@ -216,16 +213,79 @@ class PlanLimits:
 
 
 @dataclass(frozen=True)
-class Scenario:
-    """What someone is working on. Dials and assumptions hold only what differs from the default."""
+class Places:
+    """Where the programmes run (the Places section)."""
 
-    models: tuple[str, ...] = (DEFAULT_MODEL,)
     indicator: str = EVERYWHERE
     threshold: float | None = None
     iso: tuple[str, ...] = ()
     #: Regions chosen within countries, ``ISO3:boundary_id``; a country with any is sized from just those.
     regions: tuple[str, ...] = ()
+    grain: str = DEFAULT_GRAIN
+    #: The baseline's own place keys a link may carry (``PLACE_EXTRAS``): kept and handed on, never set on a page.
+    extras: Mapping[str, str] = field(default_factory=dict)
+
+    @property
+    def everywhere(self) -> bool:
+        return self.indicator == EVERYWHERE
+
+    @property
+    def countries(self) -> tuple[str, ...]:
+        """Every country named: the whole ones, then those it has regions in."""
+        return tuple(dict.fromkeys([*self.iso, *(region_country(r) for r in self.regions)]))
+
+
+@dataclass(frozen=True)
+class Baseline:
+    """How big the problem is in each place (the Baseline section)."""
+
+    #: The baseline method where it differs from the default (``sources.from_params``: ``baseline_method``,
+    #: ``sources``, ``baseline_year``).
+    method: Mapping[str, str] = field(default_factory=dict)
+    #: Kangaroo Care's risk scaled to each place (``market.PLACE_RISK``); off is the model's one figure everywhere.
+    place_risk: bool = True
+    #: How far to believe a place's own figures, 100 (all of it) down to 0 (a territory takes its country's).
+    trust: float = 100.0
+
+
+@dataclass(frozen=True)
+class Counterfactual:
+    """What happens without the programme (the Counterfactual section): its listed inputs that differ from the
+    default (``choices``, keyed as the link spells them)."""
+
+    values: Mapping[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Effectiveness:
+    """How much the programme changes it (the Effectiveness section): its listed inputs that differ from the default
+    (``choices``, keyed as the link spells them). The effect dial is per programme (``Scenario.dials``)."""
+
+    values: Mapping[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Cost:
+    """What it costs (the Cost section). The extra-cost, reach and people-counted dials are per programme."""
+
+    #: "model" prices a person at the model's own figure; "observed" moves it toward what delivered opportunities
+    #: cost where there are some (``observed.blend``).
+    basis: str = "model"
+
+
+@dataclass(frozen=True)
+class Other:
+    """How a figure is read (the Other section): neither changes a figure."""
+
     bar: float | None = None
+    #: The ±% of the stated range, where it differs from the default (``ranges``), as the link writes it.
+    range: str | None = None
+
+
+@dataclass(frozen=True)
+class Plan:
+    """The limits that make a plan something a team can run (the Plan section)."""
+
     target: float | None = None
     #: Dollars a year to spend (``budget.plan``); alongside or instead of ``target``.
     budget: float | None = None
@@ -233,32 +293,42 @@ class Scenario:
     max_countries: int | None = None
     #: The ceilings that are set, ``{Cap.key: value}``.
     caps: Mapping[str, float] = field(default_factory=dict)
-    trust: float = 100.0
-    place_risk: bool = True
-    grain: str = DEFAULT_GRAIN
-    #: "model" prices a person at the model's own figure; "observed" moves it toward what delivered opportunities cost
-    #: where there are some (``observed.blend``).
-    cost_basis: str = "model"
+
+    def limits(self) -> PlanLimits:
+        """The plan's limits, as ``market.size`` takes them."""
+        return PlanLimits(self.min_place, self.max_countries, dict(self.caps))
+
+
+@dataclass(frozen=True)
+class Scenario:
+    """What someone is working on, by the CEA's sections (see the module's docstring). Each holds only what differs
+    from the default."""
+
+    models: tuple[str, ...] = (DEFAULT_MODEL,)
+    places: Places = field(default_factory=Places)
+    baseline: Baseline = field(default_factory=Baseline)
+    counterfactual: Counterfactual = field(default_factory=Counterfactual)
+    effectiveness: Effectiveness = field(default_factory=Effectiveness)
+    cost: Cost = field(default_factory=Cost)
+    other: Other = field(default_factory=Other)
+    plan: Plan = field(default_factory=Plan)
+    #: Per programme, the dials that differ from the model's start (``DIALS``; each names its section).
     dials: Mapping[str, Mapping[str, float]] = field(default_factory=dict)
-    overrides: Mapping[str, Mapping[str, float]] = field(default_factory=dict)
-    place_extras: Mapping[str, str] = field(default_factory=dict)
-    #: The judgement calls, where they differ from the default (``stances.from_params``): the stances (``<key>``), the
-    #: repeat-enrolment share, the baseline method (``baseline_method``, ``sources``, ``baseline_year``) and the
-    #: stated range (``range``). ``stances.baseline``, ``range_pct``, ``repeat_enrol`` and ``choice`` read it.
-    judgement: Mapping[str, str] = field(default_factory=dict)
+    #: Per programme, the model's own inputs typed in (``i.<model>.<input>``; each in its ``groups`` section).
+    inputs: Mapping[str, Mapping[str, float]] = field(default_factory=dict)
 
     # ---- reading
 
     @classmethod
     def from_params(cls, params: Mapping[str, str]) -> Scenario:
-        """The scenario a link describes. Anything unrecognised degrades to the default; an assumption that is not an
-        input of its model raises ``explore.ExploreError`` with words, as the model explorer does."""
+        """The scenario a link describes. Anything unrecognised degrades to the default; an input that is not one of
+        its model's raises ``explore.ExploreError`` with words, as the model explorer does."""
         models: list[str] = []
         for m in _words(params.get("models", "")):
             if m in engine.MODELS and m not in models:
                 models.append(m)
         dials: dict[str, dict[str, float]] = {}
-        overrides: dict[str, dict[str, float]] = {}
+        inputs: dict[str, dict[str, float]] = {}
         for m in engine.MODELS:
             changed = {}
             for knob in KNOBS:
@@ -271,170 +341,185 @@ class Scenario:
             prefix = f"i.{m}."
             raw = {k[len(prefix) :]: v for k, v in params.items() if k.startswith(prefix)}
             if raw:
-                overrides[m] = explore.clean_overrides(m, raw)
+                inputs[m] = explore.clean_overrides(m, raw)
         grain = (params.get("grain") or DEFAULT_GRAIN).strip()
         basis = (params.get("cost_basis") or "model").strip()
         most = number(params.get("max_countries"), positive=True)
         trust = number(params.get("trust"), 100.0)
         regions = tuple(dict.fromkeys(r for w in str(params.get("regions") or "").split(",") if (r := region_ref(w))))
         narrowed = {region_country(r) for r in regions}
+        # the listed inputs, the baseline method and the range, each to its section
+        by_section: dict[str, dict[str, str]] = {}
+        for k, v in choices.from_params(params).items():
+            by_section.setdefault(choices.section_of(k), {})[k] = v
         return cls(
             models=tuple(models) or (DEFAULT_MODEL,),
-            indicator=(params.get("indicator") or EVERYWHERE).strip(),
-            threshold=number(params.get("threshold")),
-            # a country with regions chosen is those regions, not the whole country as well
-            iso=tuple(c for c in (w.upper() for w in _words(params.get("iso", ""))) if c not in narrowed),
-            regions=regions,
-            bar=number(params.get("bar"), positive=True),
-            target=number(params.get("target"), positive=True),
-            budget=number(params.get("budget"), positive=True),
-            min_place=number(params.get("min_place"), positive=True),
-            max_countries=max(1, int(most)) if most else None,
-            caps={c.key: v for c in CAPS if (v := number(params.get(c.key), positive=True)) is not None},
-            trust=min(trust, 100.0),
-            place_risk=str(params.get("place_risk", "1")).strip().lower() not in ("0", "false", "off", "no"),
-            grain=grain if grain in GRAINS else DEFAULT_GRAIN,
-            cost_basis=basis if basis in COST_BASES else "model",
+            places=Places(
+                indicator=(params.get("indicator") or EVERYWHERE).strip(),
+                threshold=number(params.get("threshold")),
+                # a country with regions chosen is those regions, not the whole country as well
+                iso=tuple(c for c in (w.upper() for w in _words(params.get("iso", ""))) if c not in narrowed),
+                regions=regions,
+                grain=grain if grain in GRAINS else DEFAULT_GRAIN,
+                extras={k: str(params[k]) for k in PLACE_EXTRAS if params.get(k)},
+            ),
+            baseline=Baseline(
+                method=by_section.get("baseline", {}),
+                place_risk=str(params.get("place_risk", "1")).strip().lower() not in ("0", "false", "off", "no"),
+                trust=min(trust, 100.0),
+            ),
+            counterfactual=Counterfactual(by_section.get("counterfactual", {})),
+            effectiveness=Effectiveness(by_section.get("effectiveness", {})),
+            cost=Cost(basis=basis if basis in COST_BASES else "model"),
+            other=Other(
+                bar=number(params.get("bar"), positive=True),
+                range=by_section.get("other", {}).get(choices.RANGE_KEY),
+            ),
+            plan=Plan(
+                target=number(params.get("target"), positive=True),
+                budget=number(params.get("budget"), positive=True),
+                min_place=number(params.get("min_place"), positive=True),
+                max_countries=max(1, int(most)) if most else None,
+                caps={c.key: v for c in CAPS if (v := number(params.get(c.key), positive=True)) is not None},
+            ),
             dials=dials,
-            overrides=overrides,
-            place_extras={k: str(params[k]) for k in PLACE_EXTRAS if params.get(k)},
-            judgement=_stances().from_params(params),
+            inputs=inputs,
         )
 
     # ---- what it says
 
-    @property
-    def everywhere(self) -> bool:
-        return self.indicator == EVERYWHERE
-
-    @property
-    def place_countries(self) -> tuple[str, ...]:
-        """Every country the scenario names: the whole ones, then those it has regions in."""
-        return tuple(dict.fromkeys([*self.iso, *(region_country(r) for r in self.regions)]))
+    def values(self) -> dict[str, str]:
+        """The listed inputs, the baseline method and the range the scenario changes, from their sections and keyed
+        as the link spells them: what ``choices``, ``sources`` and ``ranges`` read."""
+        out = {**self.baseline.method, **self.counterfactual.values, **self.effectiveness.values}
+        if self.other.range is not None:
+            out[choices.RANGE_KEY] = self.other.range
+        return out
 
     def narrowed_to(self, iso3: str) -> Scenario:
         """The same places in one country only: the country whole, or the regions chosen in it."""
         iso3 = iso3.upper()
-        mine = tuple(r for r in self.regions if region_country(r) == iso3)
-        return replace(self, iso=() if mine else (iso3,), regions=mine)
+        mine = tuple(r for r in self.places.regions if region_country(r) == iso3)
+        return replace(self, places=replace(self.places, iso=() if mine else (iso3,), regions=mine))
 
     def dial(self, model: str, knob: str) -> float:
         return self.dials.get(model, {}).get(knob, default_dial(model, knob))
 
     def dials_for(self, model: str) -> dict[str, float]:
-        """All three dials for a model, the unchanged ones at the model's starting values."""
+        """Every dial for a model, the unchanged ones at the model's starting values."""
         return {k: self.dial(model, k) for k in KNOBS}
 
-    def overrides_for(self, model: str) -> dict[str, float]:
-        return dict(self.overrides.get(model, {}))
-
-    def limits(self) -> PlanLimits:
-        """The plan's limits, as ``market.size`` takes them."""
-        return PlanLimits(self.min_place, self.max_countries, dict(self.caps))
+    def inputs_for(self, model: str) -> dict[str, float]:
+        """The model's own inputs typed in for this programme."""
+        return dict(self.inputs.get(model, {}))
 
     def resolved_bar(self, default: float) -> float:
-        return self.bar if self.bar is not None else default
+        return self.other.bar if self.other.bar is not None else default
 
     def changes(self) -> dict[str, int]:
         """How far the scenario is from the models as published, for the panel's "N changed" line.
 
         Only the programmes in play count: a dial left on a model that is switched off does not change what is shown.
-        Switching off place-scaled risk counts as an assumption, when a programme in play has it."""
-        from connect_labs.effectiveness import market  # the one place that says which models scale to the place
+        Switching off place-scaled risk counts as an input, when a programme in play has it."""
+        from connect_labs.effectiveness.place_risk import PLACE_RISK
 
-        scaled_off = int(not self.place_risk and any(m in market.PLACE_RISK for m in self.models))
+        scaled_off = int(not self.baseline.place_risk and any(m in PLACE_RISK for m in self.models))
         return {
             "dials": sum(len(self.dials.get(m, {})) for m in self.models),
-            "assumptions": sum(len(self.overrides.get(m, {})) for m in self.models)
+            "assumptions": sum(len(self.inputs.get(m, {})) for m in self.models)
             + scaled_off
-            + int(self.trust != 100.0)
-            + int(self.cost_basis != "model")
-            + len(_stances().phrases(self.judgement, True, self.models)),
+            + int(self.baseline.trust != 100.0)
+            + int(self.cost.basis != "model")
+            + len(choices.phrases(self.values(), True, self.models)),
         }
 
     # ---- writing
 
     def place_params(self) -> dict[str, str]:
         """The place choices as the baseline reads them (``people.question_for``)."""
-        out = dict(self.place_extras)
-        if self.grain == "territory":
+        pl = self.places
+        out = dict(pl.extras)
+        if pl.grain == "territory":
             # a state or province each, never a country folded into one row
             out["rollup"] = "0"
             out.setdefault("admin_level", "1")
-        out["indicator"] = self.indicator
-        if self.threshold is not None:
-            out["threshold"] = _s(self.threshold)
-        if self.iso or self.regions:
+        out["indicator"] = pl.indicator
+        if pl.threshold is not None:
+            out["threshold"] = _s(pl.threshold)
+        if pl.iso or pl.regions:
             # the countries the regions are in are asked about too, narrowed to the regions (``regions``)
-            out["iso"] = ",".join(self.place_countries)
-        if self.regions:
-            out["regions"] = ",".join(self.regions)
+            out["iso"] = ",".join(pl.countries)
+        if pl.regions:
+            out["regions"] = ",".join(pl.regions)
         # the baseline method's year projects the counts too, unless the place question names its own target_year
-        year = self.judgement.get("baseline_year")
+        year = self.baseline.method.get("baseline_year")
         if year and "target_year" not in out:
             out["target_year"] = year
         return out
 
     def to_params(self) -> dict[str, str]:
         """The link: only what differs from the default, so ``from_params(to_params())`` is this scenario."""
+        pl, plan = self.places, self.plan
         out = {"models": ",".join(self.models)}
-        if not self.everywhere:
-            out["indicator"] = self.indicator
-            if self.threshold is not None:
-                out["threshold"] = _s(self.threshold)
-        if self.iso:
-            out["iso"] = ",".join(self.iso)
-        if self.regions:
-            out["regions"] = ",".join(self.regions)
-        if self.bar is not None:
-            out["bar"] = _s(self.bar)
-        if self.target is not None:
-            out["target"] = _s(self.target)
-        if self.budget is not None:
-            out["budget"] = _s(self.budget)
-        if self.min_place is not None:
-            out["min_place"] = _s(self.min_place)
-        if self.max_countries is not None:
-            out["max_countries"] = str(self.max_countries)
-        out.update({k: _s(v) for k, v in self.caps.items() if k in CAP_KEYS})
-        if self.trust != 100.0:
-            out["trust"] = _s(self.trust)
-        if not self.place_risk:
+        if not pl.everywhere:
+            out["indicator"] = pl.indicator
+            if pl.threshold is not None:
+                out["threshold"] = _s(pl.threshold)
+        if pl.iso:
+            out["iso"] = ",".join(pl.iso)
+        if pl.regions:
+            out["regions"] = ",".join(pl.regions)
+        if self.other.bar is not None:
+            out["bar"] = _s(self.other.bar)
+        if plan.target is not None:
+            out["target"] = _s(plan.target)
+        if plan.budget is not None:
+            out["budget"] = _s(plan.budget)
+        if plan.min_place is not None:
+            out["min_place"] = _s(plan.min_place)
+        if plan.max_countries is not None:
+            out["max_countries"] = str(plan.max_countries)
+        out.update({k: _s(v) for k, v in plan.caps.items() if k in CAP_KEYS})
+        if self.baseline.trust != 100.0:
+            out["trust"] = _s(self.baseline.trust)
+        if not self.baseline.place_risk:
             out["place_risk"] = "0"
-        if self.grain != DEFAULT_GRAIN:
-            out["grain"] = self.grain
-        if self.cost_basis != "model":
-            out["cost_basis"] = self.cost_basis
-        out.update(self.place_extras)
-        out.update(_stances().to_params(self.judgement))
+        if pl.grain != DEFAULT_GRAIN:
+            out["grain"] = pl.grain
+        if self.cost.basis != "model":
+            out["cost_basis"] = self.cost.basis
+        out.update(pl.extras)
+        out.update(choices.to_params(self.values()))
         for m, changed in self.dials.items():
             out.update({f"{m}_{k}": _s(v) for k, v in changed.items()})
-        for m, changed in self.overrides.items():
+        for m, changed in self.inputs.items():
             out.update({f"i.{m}.{k}": _s(v) for k, v in changed.items()})
         return out
 
     def to_state(self, default_bar: float, default_threshold: float | None = None) -> dict:
         """Every choice written out, for a page to start from: the page changes it and writes the link back."""
+        pl, plan = self.places, self.plan
         return {
             "models": list(self.models),
-            "indicator": self.indicator,
-            "threshold": self.threshold if self.threshold is not None else default_threshold,
-            "iso": ",".join(self.iso),
+            "indicator": pl.indicator,
+            "threshold": pl.threshold if pl.threshold is not None else default_threshold,
+            "iso": ",".join(pl.iso),
             # names are the baseline's to give (``place_set.region_items``); a page fills them in
-            "regions": [{"id": r, "iso3": region_country(r), "name": ""} for r in self.regions],
+            "regions": [{"id": r, "iso3": region_country(r), "name": ""} for r in pl.regions],
             "bar": self.resolved_bar(default_bar),
-            "target": self.target,
-            "budget": self.budget,
-            "min_place": self.min_place,
-            "max_countries": self.max_countries,
-            **{c.key: self.caps.get(c.key) for c in CAPS},
-            "trust": self.trust,
-            "place_risk": self.place_risk,
-            "grain": self.grain,
-            "cost_basis": self.cost_basis,
+            "target": plan.target,
+            "budget": plan.budget,
+            "min_place": plan.min_place,
+            "max_countries": plan.max_countries,
+            **{c.key: plan.caps.get(c.key) for c in CAPS},
+            "trust": self.baseline.trust,
+            "place_risk": self.baseline.place_risk,
+            "grain": pl.grain,
+            "cost_basis": self.cost.basis,
             "dials": {m: self.dials_for(m) for m in engine.MODELS},
-            "overrides": {m: dict(v) for m, v in self.overrides.items()},
-            # the judgement calls' link keys (``stances.link_keys``), apart from the place choices the baseline reads
-            "judgement": _stances().to_params(self.judgement),
-            "extras": dict(self.place_extras),
+            "inputs": {m: dict(v) for m, v in self.inputs.items()},
+            # the listed inputs, the baseline method and the range, keyed as the link spells them
+            # (``choices.link_keys``), apart from the place keys the baseline reads
+            "values": choices.to_params(self.values()),
+            "extras": dict(pl.extras),
         }

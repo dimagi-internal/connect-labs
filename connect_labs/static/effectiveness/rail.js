@@ -1,10 +1,10 @@
 /* The settings rail: every control of a scenario page, one collapsible section per CEA area.
  *
  * The sections, their order and which settings each holds are the server's (`data.rail`, effectiveness/describe.py's
- * `rail()`, generated from `AREA_OF`, the same table the page's summary and every description of a scenario use), so a
+ * `rail()`, generated from `SECTION_OF`, the same table the page's summary and every description of a scenario use), so a
  * control cannot sit in one area here and be described in another. This only knows which control draws each setting
  * (`CONTROL_OF`) and the order controls take inside a section. The controls themselves are dials.js's (drawn from the
- * scenario's state) and stances.js's (drawn from each answer's `stances`). Each section's badge counts what the
+ * scenario's state) and choices.js's (drawn from each answer's `choices`). Each section's badge counts what the
  * scenario changes there, from the answer's own description. */
 (function () {
   'use strict';
@@ -31,12 +31,12 @@
     'dial.effect': 'dial',
     'dial.reach': 'dial',
     'dial.counted': 'dial',
-    'st.confidence': 'stance',
-    'st.mbw_effect': 'stance',
-    'st.later': 'stance',
-    'st.repeat_enrol': 'repeat',
-    'st.gap': 'stance',
-    'st.funging': 'stance',
+    confidence: 'choice',
+    mbw_trials: 'choice',
+    later: 'choice',
+    repeat_enrol: 'repeat',
+    gap: 'choice',
+    funging: 'choice',
     cost_basis: 'cost_basis',
     bar: 'bar',
     range: 'range',
@@ -47,7 +47,7 @@
     caps: 'caps',
   };
 
-  // The order controls take inside a section (a section's settings keep the server's order within one rank). A stance
+  // The order controls take inside a section (a section's settings keep the server's order within one rank). A listed input
   // and the repeat-enrolment share a rank, so the share sits under the later-children rule it belongs to.
   var RANK = [
     'models',
@@ -58,7 +58,7 @@
     'risk',
     'trust',
     'dial',
-    'stance',
+    'choice',
     'cost_basis',
     'bar',
     'range',
@@ -70,11 +70,11 @@
     'inputs',
   ];
   function rank(control) {
-    return RANK.indexOf(control === 'repeat' ? 'stance' : control);
+    return RANK.indexOf(control === 'repeat' ? 'choice' : control);
   }
 
-  // Drawn from the answer's `stances` (stances.js), not from the scenario's state.
-  var FROM_ANSWER = { stance: true, repeat: true, baseline: true, range: true };
+  // Drawn from the answer's `choices` (choices.js), not from the scenario's state.
+  var FROM_ANSWER = { choice: true, repeat: true, baseline: true, range: true };
 
   // A section's controls in order: [{control, arg}], one per control (a control that sets several keys appears once).
   function slots(section) {
@@ -87,7 +87,7 @@
       if (!control) return;
       var arg = null;
       if (control === 'dial') arg = key.slice('dial.'.length);
-      if (control === 'stance') arg = key.slice('st.'.length);
+      if (control === 'choice') arg = key;
       var id = control + ':' + (arg || '');
       if (seen[id]) return;
       seen[id] = true;
@@ -122,7 +122,7 @@
 
   function mount(root, scn, data) {
     var C = window.EffDials.controls(scn, data);
-    var S = window.EffStances.controls(scn);
+    var S = window.EffChoices.controls(scn);
     var phone =
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(max-width: 900px)').matches;
@@ -177,11 +177,11 @@
         node = null;
       if (FROM_ANSWER[c]) {
         if (!info) return;
-        if (c === 'stance') {
-          var st = (info.stances || []).filter(function (y) {
+        if (c === 'choice') {
+          var st = (info.choices || []).filter(function (y) {
             return y.key === x.slot.arg;
           })[0];
-          node = st && st.in_play ? S.stance(st) : null;
+          node = st && st.in_play ? S.choice(st) : null;
         } else if (c === 'repeat') node = S.repeat(info);
         else if (c === 'baseline') node = S.baseline(info.baseline);
         else if (c === 'range') node = S.range(info);
@@ -221,7 +221,7 @@
           class: 'btn small',
           text: 'Reset',
           title:
-            'Every dial, assumption and judgement call back at the models as published (the places and the plan stay).',
+            'Every input back at the models as published (the places and the plan stay).',
         });
         undo.addEventListener('click', function () {
           if (info) scn.apply(S.resetPatch(info));
@@ -297,7 +297,7 @@
         status,
       ].concat(all),
     );
-    root.classList.add('rail', 'stances');
+    root.classList.add('rail', 'choices');
     drawState();
     drawBadges(data.description);
     scn.onChange(function (_, kind) {
@@ -305,9 +305,9 @@
     });
 
     return {
-      // Each answer: the judgement calls' controls (from its `stances`) and every badge (from its `description`).
+      // Each answer: the listed inputs' controls (from its `choices`) and every badge (from its `description`).
       draw: function (r) {
-        info = r.stances || info;
+        info = r.choices || info;
         each(function (x) {
           if (FROM_ANSWER[x.slot.control]) drawSlot(x);
         });

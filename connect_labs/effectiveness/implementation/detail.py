@@ -12,7 +12,7 @@ from connect_labs.effectiveness.scenario import Scenario
 def opportunity_detail(opp_id: int, scenario: Scenario | None = None, params=None) -> dict | None:
     """One opportunity end to end: where, baseline, model, cost and result, every step shown.
 
-    Valued under ``scenario`` exactly as the Implementations page values it (its stances, baseline method and the
+    Valued under ``scenario`` exactly as the Implementations page values it (its chosen inputs, baseline method and the
     person's own inputs in ``result.evaluate``, its dials and the page's ``price`` from ``params`` in
     ``pageview.reprice_row``), so the page a row opens shows that row's figures. Ranked among the opportunities it
     shares a programme and partner with, so invoice pooling is the same as on the ranking page. ``None`` if it is not
@@ -43,7 +43,7 @@ def opportunity_detail(opp_id: int, scenario: Scenario | None = None, params=Non
         "placed_at": data["placed_at"],
         "result": None,
         "placement": None,
-        "stances": data.get("stances"),
+        "choices": data.get("choices"),
         # every setting that differs from the models as published, for this opportunity's programme, in the words the
         # settings rail and every scenario description use
         "valued_under": (
@@ -88,7 +88,7 @@ def opportunity_detail(opp_id: int, scenario: Scenario | None = None, params=Non
     reached = next(r for r in data["rows"] if r["id"] == opp_id)["reached"]  # every person, before the counted dial
     out["result"] = result.evaluate(
         key, iso3, areas, reached, total, bar, detail=True,
-        judgement=scenario.judgement, own_inputs=scenario.overrides_for(key),
+        values=scenario.values(), own_inputs=scenario.inputs_for(key),
     )  # fmt: skip
     # the dials and the price act after the model, as on the ranking: the headline is the row's
     for k in ("x", "deaths_averted", "cost_per_death", "clears_bar", "cost_per_person"):
@@ -105,21 +105,19 @@ def by_source(
 ) -> list[dict]:
     """The opportunity's multiple on each published source Labs holds for its country ("9.9x on the UN estimate, 4.8x
     on GBD 2023"), each run as the ``latest`` method on that one source family with everything else as chosen (the
-    other stances, the person's own inputs, the dials and the price), so a reader sees how much the answer rests on
-    which source. Empty when Labs holds only one."""
+    other inputs, listed or typed in, the dials and the price), so a reader sees how much the answer rests on which
+    source. Empty when Labs holds only one."""
     from connect_labs.effectiveness import result, sources
 
     held = [f for f in sources.held(key, iso3) if not sources.families().get(f["family"], {}).get("shown_only")]
     if len({f["family"] for f in held}) < 2:
         return []
-    keep = {k: v for k, v in scenario.judgement.items() if k not in (sources.METHOD_KEY, sources.SOURCES_KEY)}
+    keep = {k: v for k, v in scenario.values().items() if k not in (sources.METHOD_KEY, sources.SOURCES_KEY)}
     dials = scenario.dials_for(key)
     out = []
     for fam in dict.fromkeys(f["family"] for f in held):
         st = {**keep, sources.METHOD_KEY: "latest", sources.SOURCES_KEY: fam}
-        r = result.evaluate(
-            key, iso3, areas, reached, total, bar_x, judgement=st, own_inputs=scenario.overrides_for(key)
-        )
+        r = result.evaluate(key, iso3, areas, reached, total, bar_x, values=st, own_inputs=scenario.inputs_for(key))
         r = reprice_row({**r, "status": STATUS_MODELLED, "reached": reached, "total_usd": total}, dials, price, bar_x)
         out.append(
             {
@@ -135,8 +133,8 @@ def by_source(
 
 def explore_links(key: str, row: dict, result: dict, scenario: Scenario | None = None) -> list[dict]:
     """Links into the Models explorer with this opportunity's place and its actual cost already set, under the
-    scenario it was valued under (its judgement calls, and the person's own inputs beneath the delivery's place
-    and cost; ``explore.link``).
+    scenario it was valued under (its listed inputs, and the inputs typed in beneath the delivery's place and cost;
+    ``views.models.link``).
 
     One per area its visits fell in (a delivery across several states is valued state by state), so a
     reader can test how sensitive the answer is for a real opportunity, on the same evaluator. Pooled and
@@ -159,7 +157,7 @@ def explore_links(key: str, row: dict, result: dict, scenario: Scenario | None =
                 "area": a["name"],
                 "level": a["level"],
                 "share": a["share"],
-                "path": link(key, {**scenario.overrides_for(key), **overrides}, scenario.judgement),
+                "path": link(key, {**scenario.inputs_for(key), **overrides}, scenario.values()),
             }
         )
     return links

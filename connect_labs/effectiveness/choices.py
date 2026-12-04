@@ -1,32 +1,35 @@
-"""Stances: the judgement calls that apply across models, named, with their options, who raised them and their effect.
+"""Inputs a scenario sets by choosing one of a listed set of values, each in its CEA section.
 
-"The MBW vs. KC result rests on two GiveWell judgment calls. Decide one stance and apply it to both models" (the
-Jon/Beth/Neal tab), and the 30 Nov 2026 notes add more of the same kind. Each was a fixed number inside one model; here
-each is a ``Stance``: a key, a plain label, its options (each option sets some of the models' own inputs, or is a
-factor applied after the model), its default, who raised and who decided it, and when.
+A scenario's inputs are organised by the CEA's sections (``describe.SECTIONS``: Programmes, Places, Baseline,
+Counterfactual, Effectiveness, Cost, Other, Plan). Most are numbers (a dial, a model input typed in). The ones here
+are chosen from a list instead, because each value stands for a position someone took in the CEA notes: a ``Choice``
+is a key, its section, a plain label, its listed values (each sets some of the models' own inputs, or is a factor on
+the effect), its default, who raised it and who decided it. "Home-based trials, 12.6%" is one value of the
+Effectiveness input "MBW effect size", no different in kind from typing 12.6% into the model's ``diarr_red``.
 
-**Every default is the model's own value, at whichever version is vendored**, so a scenario that names no stance
-gives the published result. A default option sets nothing; where its label shows a value (``own``), the value is read
-from the spec being shown, never typed, because connect-cea-models changes the models over time (MBW 1.1 took 12.6%
-and 1.5 as its own, where 1.0 had 16% and 2.0). The other options are fixed alternatives, each with its value in its
-label; an option whose value the model has since adopted changes nothing, and ``describe`` says so (``same_as_model``).
+**Every default is the model's own value, at whichever version is vendored**, so a scenario that changes none gives
+the published result. A default value sets nothing; where its label shows a value (``own``), the value is read from the
+spec being shown, never typed, because connect-cea-models changes the models over time (MBW 1.1 took 12.6% and 1.5 as
+its own, where 1.0 had 16% and 2.0). The other values are fixed alternatives, each with its value in its label; one the
+model has since adopted changes nothing, and ``describe`` says so (``same_as_model``).
 
-A scenario carries its stances in the link (``st.<key>=<option>``), so a saved scenario keeps them, along with two
-settings of the same kind that are not about one model's inputs: the baseline method (``baseline_method=``,
-``sources=``, ``baseline_year=``: which published figures a place's mortality inputs rest on and how several are
-combined, ``sources``; an old link's ``source=`` is read as one of them) and ``range=`` (the ±X% of the stated range,
-``ranges``). ``Scenario.judgement`` holds them all, only where they differ from the default.
+In the link each is its own key (``confidence=0.8``, ``mbw_trials=home``; an older link's ``st.<key>`` is still read),
+beside the Baseline section's baseline method (``baseline_method=``, ``sources=``, ``baseline_year=``: which published
+figures a place's mortality inputs rest on, ``sources``; an old link's ``source=`` is read as one) and the Other
+section's stated range (``range=``, the ±X% shown around a result; it changes no figure, ``ranges``).
+``Scenario.values()`` gathers them from the scenario's sections, only where they differ from the default, and every
+function here reads that mapping.
 
-Where a stance acts:
+How a value acts:
 
-* an input stance (MBW's evidence set, later children, the breastfeeding gap, funging) sets the model's own inputs,
-  beneath anything the person sets by hand (``i.<model>.<input>`` still wins);
+* one that sets model inputs (MBW's evidence set, later children, the breastfeeding gap, funging) sets them beneath
+  anything the person types in (``i.<model>.<input>`` still wins);
 * later children by Richmond's rule is per place: it needs the place's fertility (``tfr``, Labs' indicator) and falls
   back to the model's own value, saying so, where Labs holds none;
-* Dimagi delivery confidence is a factor on every model's effect, applied in one place (``sizing``, through the effect
-  dial's arithmetic, ``result.scale_multiple``), separate from GiveWell's external validity ``ev`` in each model;
-* Kangaroo Care's risk by place is the scenario's existing ``place_risk`` switch, registered here so it is listed with
-  the rest; its link key and default are unchanged.
+* Dimagi delivery confidence is a factor on every model's effect (``effect_factor``), separate from GiveWell's
+  external validity ``ev`` in each model;
+* Kangaroo Care's risk by place is the Baseline section's ``place_risk`` switch; ``PLACE_RISK`` only words it as a
+  listed input so the pages show it the same way.
 
 Pure: no Django.
 """
@@ -36,9 +39,10 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
-from connect_labs.effectiveness import engine, ranges, sources
+from connect_labs.effectiveness import engine, groups, ranges, sources
 
-PREFIX = "st."
+#: An older link spelled each input here ``st.<key>``; it is read, never written.
+LEGACY_PREFIX = "st."
 #: An old link's data-source key, read as a baseline method (``sources.LEGACY``); never written.
 SOURCE_KEY = sources.LEGACY_KEY
 BASELINE_KEYS = (sources.METHOD_KEY, sources.SOURCES_KEY, sources.YEAR_KEY)
@@ -64,7 +68,8 @@ class Option:
     per_place: str | None = None
     note: str = ""
     #: The model's own value, as the label says it, read from the spec at the version being shown. Set on the default
-    #: option of a stance about a model's inputs: that option sets nothing, so it is whatever the vendored model uses.
+    #: value of a listed input about a model's inputs: that value sets nothing, so it is whatever the vendored model
+    #: uses.
     own: Callable[[], str] | None = None
 
     @property
@@ -89,7 +94,9 @@ def _funging_as_models() -> str:
 
 
 @dataclass(frozen=True)
-class Stance:
+class Choice:
+    """An input chosen from listed values (see the module's docstring)."""
+
     key: str
     label: str
     what: str
@@ -98,6 +105,8 @@ class Stance:
     models: tuple[str, ...]
     raised: str
     decided: str
+    #: The CEA section it belongs to (``describe.SECTIONS``).
+    section: str = "effectiveness"
 
     def option(self, key: str | None) -> Option:
         return next((o for o in self.options if o.key == key), self.default_option)
@@ -107,8 +116,8 @@ class Stance:
         return next(o for o in self.options if o.key == self.default)
 
 
-STANCES: tuple[Stance, ...] = (
-    Stance(
+CHOICES: tuple[Choice, ...] = (
+    Choice(
         "confidence",
         "Dimagi delivery confidence",
         "A factor on every model's effect for how sure we are of our own programme quality. Separate from GiveWell's "
@@ -123,8 +132,9 @@ STANCES: tuple[Stance, ...] = (
         'Neal, 30 Nov 2026: "might need both. The Dimagi validity is temporary". Not yet the default: off until '
         "Jon decides (review decision 3).",
     ),
-    Stance(
-        "mbw_effect",
+    Choice(
+        # not "mbw_effect": that is MBW's effect dial (``<model>_<dial>``); an older link's st.mbw_effect is this
+        "mbw_trials",
         "MBW effect size: which trials",
         "How much less diarrhoea babies get when their mothers receive breastfeeding support (MBW's diarr_red).",
         (
@@ -147,7 +157,7 @@ STANCES: tuple[Stance, ...] = (
         "Richmond, 30 Nov 2026: use 12.6% from the home-based trials directly",
         "Neal, 30 Nov 2026: switch to 12.6% if we think it is more accurate, not to meet the confidence need. Open.",
     ),
-    Stance(
+    Choice(
         "later",
         "MBW later children",
         "Children who benefit per mother and baby pair, counting her later children (MBW's later).",
@@ -174,7 +184,7 @@ STANCES: tuple[Stance, ...] = (
         "Shayoni (1.5 or 1, from the Pakistan study) and Richmond (per country), 30 Nov 2026",
         "Shayoni and Neal, 30 Nov 2026: use Richmond's rule. Whether non-base scenarios use 1.5: open.",
     ),
-    Stance(
+    Choice(
         "gap",
         "MBW breastfeeding gap",
         "Whether MBW's benefit shrinks where most babies are already exclusively breastfed (MBW's gap_on).",
@@ -192,7 +202,7 @@ STANCES: tuple[Stance, ...] = (
         "Jon/Beth/Neal tab (Nov 2026): MBW gives full benefit even where most babies are already breastfed",
         "Not decided.",
     ),
-    Stance(
+    Choice(
         "funging",
         "Funging",
         "GiveWell's adjustment for money that would have come from elsewhere (each model's funging).",
@@ -205,15 +215,16 @@ STANCES: tuple[Stance, ...] = (
         ("chc", "kc", "mbw"),
         "Jon/Beth/Neal tab (Nov 2026): CHC uses 0.93, MBW and KC 1.00",
         "Not decided.",
+        section="counterfactual",
     ),
 )
-BY_KEY = {s.key: s for s in STANCES}
+BY_KEY = {s.key: s for s in CHOICES}
 
-#: Kangaroo Care's risk by place is the scenario's own ``place_risk`` switch (``Scenario.place_risk``), one setting
-#: with one link key, not a stance. The Stances panel and a scenario's summary list it beside the stances, as this
-#: says it (``place_risk_entry``, ``phrases``).
+#: Kangaroo Care's risk by place is the Baseline section's ``place_risk`` switch (``Scenario.baseline.place_risk``),
+#: one input with one link key. This only words it as a listed input, so a page and a scenario's summary show it the
+#: same way as the others (``describe``, ``phrases``).
 PLACE_RISK_KEY = "place_risk"
-PLACE_RISK = Stance(
+PLACE_RISK = Choice(
     "kc_place_risk",
     "Kangaroo Care risk by place",
     "Scale KC's 13% baseline risk by each place's newborn mortality (a Labs reading) or use the model's one "
@@ -226,6 +237,7 @@ PLACE_RISK = Stance(
     ("kc",),
     "Labs (calibrated on the model's own Nigeria, Liberia and Uganda scenarios)",
     "Shayoni, 30 Oct 2026: KC is not scaled by place in the model. Labs' default stays on until the spec settles.",
+    section="baseline",
 )
 
 
@@ -240,15 +252,27 @@ def _number(v, lo: float, hi: float) -> float | None:
     return x if lo <= x <= hi else None
 
 
+#: Keys an older link spelled differently behind ``st.``: MBW's effect size was ``st.mbw_effect``, which without the
+#: prefix would be MBW's effect dial (``<model>_<dial>``), so it is ``mbw_trials`` now.
+LEGACY_KEYS = {"mbw_trials": "mbw_effect"}
+
+
+def _given(params: Mapping[str, str], key: str):
+    """A key's value in a link, in today's spelling or an older link's ``st.<key>``."""
+    v = params.get(key)
+    return params.get(LEGACY_PREFIX + LEGACY_KEYS.get(key, key)) if v in (None, "") else v
+
+
 def from_params(params: Mapping[str, str]) -> dict[str, str]:
-    """The stances, source policy and range a link sets, only where they differ from the default. Anything
-    unrecognised is dropped, as the rest of a scenario's link degrades to the default."""
+    """The listed inputs, the baseline method and the range a link sets, keyed as the link spells them, only where
+    they differ from the default. Anything unrecognised is dropped, as the rest of a scenario's link degrades to the
+    default."""
     out: dict[str, str] = {}
-    for s in STANCES:
-        v = str(params.get(PREFIX + s.key, "")).strip()
+    for s in CHOICES:
+        v = str(_given(params, s.key) or "").strip()
         if v and v != s.default and any(o.key == v for o in s.options):
             out[s.key] = v
-    rep = _number(params.get(PREFIX + REPEAT_KEY), 0.0, 1.0)
+    rep = _number(_given(params, REPEAT_KEY), 0.0, 1.0)
     if rep is not None and rep != DEFAULT_REPEAT:
         out[REPEAT_KEY] = _fmt(rep)
     out.update(sources.from_params(params))
@@ -258,40 +282,54 @@ def from_params(params: Mapping[str, str]) -> dict[str, str]:
     return out
 
 
-def to_params(settings: Mapping[str, str]) -> dict[str, str]:
-    out = {}
-    for k, v in settings.items():
-        if k in (*BASELINE_KEYS, RANGE_KEY):
-            out[k] = v
-        else:
-            out[PREFIX + k] = v
-    return out
+def to_params(values: Mapping[str, str]) -> dict[str, str]:
+    """The link keys for these values (``from_params``' output): each is its own key."""
+    keys = set(link_keys())
+    return {k: v for k, v in values.items() if k in keys}
 
 
 def link_keys() -> list[str]:
-    """Every link key this module reads, for a tool or an agent to name."""
-    return [PREFIX + s.key for s in STANCES] + [PREFIX + REPEAT_KEY, *BASELINE_KEYS, RANGE_KEY]
+    """Every link key this module reads, for a page, a tool or an agent to name."""
+    keys = []
+    for s in CHOICES:
+        keys.append(s.key)
+        if s.key == "later":
+            keys.append(REPEAT_KEY)  # Richmond's rule's repeat-enrolment share, beside later children
+    return [*keys, *BASELINE_KEYS, RANGE_KEY]
+
+
+def section_of(key: str) -> str:
+    """The CEA section a link key here belongs to."""
+    if key in BY_KEY:
+        return BY_KEY[key].section
+    if key == REPEAT_KEY:
+        return BY_KEY["later"].section  # Richmond's rule's repeat-enrolment share, beside later children
+    if key in BASELINE_KEYS:
+        return "baseline"
+    if key == RANGE_KEY:
+        return "other"
+    raise KeyError(key)
 
 
 def _fmt(v: float) -> str:
     return str(int(v)) if float(v).is_integer() else repr(float(v))
 
 
-def choice(settings: Mapping[str, str], key: str) -> str:
-    return settings.get(key, BY_KEY[key].default)
+def choice(values: Mapping[str, str], key: str) -> str:
+    return values.get(key, BY_KEY[key].default)
 
 
-def repeat_enrol(settings: Mapping[str, str]) -> float:
-    return float(settings.get(REPEAT_KEY, DEFAULT_REPEAT))
+def repeat_enrol(values: Mapping[str, str]) -> float:
+    return float(values.get(REPEAT_KEY, DEFAULT_REPEAT))
 
 
-def baseline(settings: Mapping[str, str]) -> dict[str, str]:
-    """The baseline-method settings in a scenario's stances (none at the default)."""
-    return {k: settings[k] for k in BASELINE_KEYS if k in settings}
+def baseline(values: Mapping[str, str]) -> dict[str, str]:
+    """The Baseline section's baseline method in a scenario's values (none at the default)."""
+    return {k: values[k] for k in BASELINE_KEYS if k in values}
 
 
-def range_pct(settings: Mapping[str, str]) -> float:
-    return float(settings.get(RANGE_KEY, ranges.DEFAULT_PCT))
+def range_pct(values: Mapping[str, str]) -> float:
+    return float(values.get(RANGE_KEY, ranges.DEFAULT_PCT))
 
 
 # ---------------------------------------------------------------------------------------------------- applying
@@ -306,45 +344,45 @@ def later_richmond(births_per_woman: float, repeat: float = DEFAULT_REPEAT) -> f
     The enrolled baby counts in full (the 1); the births after her are births per woman / 2 less the enrolled one;
     each counts at 75%, and the share of mothers Connect would enrol again for a later pregnancy is taken out (those
     babies count at their own enrolment), 50% until there is data. MBW 1.1 works this out once, with Nigeria's UN WPP
-    fertility, and uses the result (1.5) everywhere; this stance works it out with each place's own fertility. (Until
-    Dec 2026 Labs used 1 + 0.75 x (births per woman - 1) x 0.5 x (1 - repeat), which gave Nigeria 1.68, above the
-    model's own; the model's formula is the one that counts.)"""
+    fertility, and uses the result (1.5) everywhere; this listed value works it out with each place's own fertility.
+    (Until Dec 2026 Labs used 1 + 0.75 x (births per woman - 1) x 0.5 x (1 - repeat), which gave Nigeria 1.68, above
+    the model's own; the model's formula is the one that counts.)"""
     raw = 1 + max(0.0, births_per_woman / 2 - 1) * LATER_WEIGHT * (1 - repeat)
     return min(LATER_CAP, raw)
 
 
-def effect_factor(settings: Mapping[str, str]) -> float:
+def effect_factor(values: Mapping[str, str]) -> float:
     """The factor applied after every model (Dimagi delivery confidence)."""
     f = 1.0
-    for s in STANCES:
-        f *= s.option(choice(settings, s.key)).factor
+    for s in CHOICES:
+        f *= s.option(choice(values, s.key)).factor
     return f
 
 
-def model_overrides(settings: Mapping[str, str], model: str) -> dict[str, float]:
-    """The model's own inputs the stances set everywhere (not per place). Defaults set the models' own values, so
+def model_overrides(values: Mapping[str, str], model: str) -> dict[str, float]:
+    """The model's own inputs the listed values set everywhere (not per place). Defaults set the models' own values, so
     nothing moves."""
     out: dict[str, float] = {}
-    for s in STANCES:
-        if model not in s.models or s.key not in settings:
+    for s in CHOICES:
+        if model not in s.models or s.key not in values:
             continue
-        out.update(s.option(settings[s.key]).sets.get(model, {}))
+        out.update(s.option(values[s.key]).sets.get(model, {}))
     return out
 
 
 def place_adjuster(
-    settings: Mapping[str, str], model: str, overrides: Mapping[str, float] | None = None
+    values: Mapping[str, str], model: str, overrides: Mapping[str, float] | None = None
 ) -> Callable[[dict, dict], tuple[dict, list]] | None:
-    """What ``market.size`` calls for each place to put the per-place stances and the baseline method on its inputs:
-    ``adjust(place, inputs) -> (inputs, notes)``. None when nothing here is per place for this model. KC's baseline
-    method acts on its risk by place, not its inputs (``risk_source``). ``overrides`` (the person's own inputs) are
-    what the conservative method's per-place lowest result is judged at."""
-    later = model == "mbw" and choice(settings, "later") == "richmond"
-    by_source = model != "kc" and not sources.moves_nothing(baseline(settings)) and bool(sources.inputs_for(model))
+    """What ``market.size`` calls for each place to put the per-place listed values and the baseline method on its
+    inputs: ``adjust(place, inputs) -> (inputs, notes)``. None when nothing here is per place for this model. KC's
+    baseline method acts on its risk by place, not its inputs (``risk_source``). ``overrides`` (the person's own
+    inputs) are what the conservative method's per-place lowest result is judged at."""
+    later = model == "mbw" and choice(values, "later") == "richmond"
+    by_source = model != "kc" and not sources.moves_nothing(baseline(values)) and bool(sources.inputs_for(model))
     if not (later or by_source):
         return None
-    rep = repeat_enrol(settings)
-    base = baseline(settings)
+    rep = repeat_enrol(values)
+    base = baseline(values)
 
     def adjust(place: dict, inputs: dict) -> tuple[dict, list]:
         notes = []
@@ -403,15 +441,15 @@ def _headline(model: str, overrides: dict, factor: float = 1.0) -> float:
     return result.OUTPUTS[model](engine.run(model, overrides))[0] * factor
 
 
-def effects(stance: Stance) -> dict[str, list[dict]]:
+def effects(choice: Choice) -> dict[str, list[dict]]:
     """Each option's effect on each model it touches: the model's own headline multiple (its own inputs, before any
     place) under that option, against the default."""
     out = {}
-    for m in stance.models:
-        base = _headline(m, stance.default_option.sets.get(m, {}), stance.default_option.factor)
+    for m in choice.models:
+        base = _headline(m, choice.default_option.sets.get(m, {}), choice.default_option.factor)
         rows = []
-        for o in stance.options:
-            if o.per_place or stance is PLACE_RISK:
+        for o in choice.options:
+            if o.per_place or choice is PLACE_RISK:
                 rows.append({"option": o.key, "multiple": None, "per_place": True})
                 continue
             x = _headline(m, o.sets.get(m, {}), o.factor)
@@ -420,16 +458,18 @@ def effects(stance: Stance) -> dict[str, list[dict]]:
     return out
 
 
-def describe(settings: Mapping[str, str], models=None, place_risk: bool = True) -> dict:
-    """Everything a Stances panel, an MCP answer or an agent needs: each stance with its options, the current and
-    default choices, who raised and decided it, and its effect on each model; then the source policy and the range."""
+def describe(values: Mapping[str, str], models=None, place_risk: bool = True) -> dict:
+    """Everything a page, an MCP answer or an agent needs: each listed input, in its section, with its values, the
+    current and default choices, who raised and decided it, and its effect on each model; then the source policy and
+    the range."""
     shown = []
-    for s in (*STANCES, PLACE_RISK):
-        current = ("on" if place_risk else "off") if s is PLACE_RISK else choice(settings, s.key)
+    for s in (*CHOICES, PLACE_RISK):
+        current = ("on" if place_risk else "off") if s is PLACE_RISK else choice(values, s.key)
         shown.append(
             {
                 "key": s.key,
-                "link_key": PLACE_RISK_KEY if s is PLACE_RISK else PREFIX + s.key,
+                "link_key": PLACE_RISK_KEY if s is PLACE_RISK else s.key,
+                "section": s.section,
                 "label": s.label,
                 "what": s.what,
                 "models": list(s.models),
@@ -456,32 +496,34 @@ def describe(settings: Mapping[str, str], models=None, place_risk: bool = True) 
             }
         )
     return {
-        "stances": shown,
-        "repeat_enrol": {"link_key": PREFIX + REPEAT_KEY, "value": repeat_enrol(settings), "default": DEFAULT_REPEAT},
-        "baseline": sources.describe(baseline(settings)),
-        "range": {"link_key": RANGE_KEY, "pct": range_pct(settings), "default": ranges.DEFAULT_PCT},
-        "used": phrases(settings, place_risk, models),
+        "choices": shown,
+        # the CEA sections in order, for a page that lists the inputs by section
+        "sections": [{"key": k, "title": groups.TITLES[k]} for k in groups.ORDER],
+        "repeat_enrol": {"link_key": REPEAT_KEY, "value": repeat_enrol(values), "default": DEFAULT_REPEAT},
+        "baseline": sources.describe(baseline(values)),
+        "range": {"link_key": RANGE_KEY, "pct": range_pct(values), "default": ranges.DEFAULT_PCT},
+        "used": phrases(values, place_risk, models),
     }
 
 
-def phrases(settings: Mapping[str, str], place_risk: bool = True, models=None) -> list[str]:
-    """The stances a scenario uses, where they differ from the default, as short phrases ("MBW later children: 1.5
-    everywhere"): what a scenario's summary says it used."""
+def phrases(values: Mapping[str, str], place_risk: bool = True, models=None) -> list[str]:
+    """The listed inputs a scenario changes, where they differ from the default, as short phrases ("MBW later children:
+    1.5 everywhere"): what a scenario's summary says it used."""
     out = []
-    for s in (*STANCES, PLACE_RISK):
+    for s in (*CHOICES, PLACE_RISK):
         if models is not None and not any(m in models for m in s.models):
             continue
-        current = ("on" if place_risk else "off") if s is PLACE_RISK else choice(settings, s.key)
+        current = ("on" if place_risk else "off") if s is PLACE_RISK else choice(values, s.key)
         if current != s.default:
             label = s.option(current).label
             if s.key == "later" and current == "richmond":
-                label += f", repeat enrolment {repeat_enrol(settings):.0%}"
+                label += f", repeat enrolment {repeat_enrol(values):.0%}"
             out.append(f"{s.label}: {label}")
-    b = baseline(settings)
+    b = baseline(values)
     if not sources.is_default(b):
         out.append(f"Baseline: {sources.label(b)}")
     elif sources.year_of(b):
         out.append(f"Baseline: counts projected to {sources.year_of(b)}")
-    if range_pct(settings) != ranges.DEFAULT_PCT:
-        out.append(f"Stated range: ±{range_pct(settings):g}%")
+    if range_pct(values) != ranges.DEFAULT_PCT:
+        out.append(f"Stated range: ±{range_pct(values):g}%")
     return out

@@ -63,23 +63,33 @@ def _at_version(name):
         raise MCPToolError("BAD_REQUEST", exc.message) from None
 
 
-# Stances (named judgement calls across models), the data-source policy and the stated range: the same link keys the
-# pages write (``effectiveness.stances``), so a saved scenario keeps them and a sizing reports them.
-_JUDGEMENT_PROPERTIES = {
-    "stances": {
+def _section_schema(section: str, what: str) -> dict:
+    """A tool argument for one CEA section's inputs chosen from listed values (``choices.CHOICES``): each key with its
+    values, from the one declaration the pages use."""
+    from connect_labs.effectiveness import choices
+
+    keys = [c for c in choices.CHOICES if c.section == section]
+    listed = "; ".join(f"{c.key} ({' | '.join(o.key for o in c.options)}: {c.label})" for c in keys)
+    extra = (
+        f"; {choices.REPEAT_KEY} (0-1, default {choices.DEFAULT_REPEAT:g}: mothers enrolled again, for later=richmond)"
+        if section == choices.BY_KEY["later"].section
+        else ""
+    )
+    return {
         "type": "object",
         "additionalProperties": {"type": ["string", "number"]},
-        "description": (
-            "With `model` (and when saving): judgement calls that apply across models, by key, each set to one of its "
-            "options; leave one out for the models' own. confidence (off | 0.8: Dimagi delivery confidence, a factor "
-            "on every model's effect, separate from GiveWell's ev), mbw_effect (model = the vendored model's own | "
-            "all6 = 16% | home = 12.6%), later (model = the model's own | 2 | 1.5 | 1 | richmond = per country from "
-            "births per woman), repeat_enrol (0-1, default 0.5, for richmond), gap (model | off | on: MBW's "
-            "breastfeeding gap), funging (as_model | all_1 | all_093). Each `model` default is whatever the vendored "
-            "model version uses; the answer says the value. Kangaroo "
-            "Care's risk by place is `place_risk`. The answer's `stances` lists each with what it does and its effect."
-        ),
-    },
+        "description": f"{what}: inputs chosen from a list, by key, each set to one of its values; leave one out for "
+        f"the models' own. {listed}{extra}. Each `model` default is whatever the vendored model version uses; the "
+        "answer says the value. The answer's `choices` lists each with what it does and its effect.",
+    }
+
+
+# The scenario's inputs a tool may set beside the dials and typed model inputs, by CEA section: the Effectiveness and
+# Counterfactual sections' listed inputs, the Baseline section's baseline method, and the Other section's stated
+# range. The same link keys the pages write (``effectiveness.choices``), so a saved scenario keeps them.
+_INPUT_PROPERTIES = {
+    "effectiveness": _section_schema("effectiveness", "With `model` (and when saving): the Effectiveness section"),
+    "counterfactual": _section_schema("counterfactual", "With `model` (and when saving): the Counterfactual section"),
     "baseline_method": {
         "type": "string",
         "enum": ["newest", "latest", "average", "conservative", "projected"],
@@ -193,19 +203,18 @@ _JUDGEMENT_PROPERTIES = {
                 "required": ["x", "xs", "y", "ys"],
                 "additionalProperties": False,
             },
-            "stances": {
-                **_JUDGEMENT_PROPERTIES["stances"],
-                "description": (
-                    "Judgement calls to run the model under (as for cea_market_size): their inputs go beneath "
-                    "`overrides`, and delivery confidence scales the headline. later=richmond needs a place, so it "
-                    "is refused here: use cea_market_size."
-                ),
+            "effectiveness": {
+                **_INPUT_PROPERTIES["effectiveness"],
+                "description": _INPUT_PROPERTIES["effectiveness"]["description"]
+                + " Their model inputs go beneath `overrides`, and delivery confidence scales the headline. "
+                "later=richmond needs a place, so it is refused here: use cea_market_size.",
             },
-            "range_pct": _JUDGEMENT_PROPERTIES["range_pct"],
+            "counterfactual": _INPUT_PROPERTIES["counterfactual"],
+            "range_pct": _INPUT_PROPERTIES["range_pct"],
             **{
                 k: {
-                    **_JUDGEMENT_PROPERTIES[k],
-                    "description": _JUDGEMENT_PROPERTIES[k]["description"]
+                    **_INPUT_PROPERTIES[k],
+                    "description": _INPUT_PROPERTIES[k]["description"]
                     + " Here it acts on `places` (include it): each country carries `baseline`, its result under the "
                     "method, every source's result and the bracket line.",
                 }
@@ -223,7 +232,8 @@ def cea_model_run(
     include=None,
     grid=None,
     sensitivity_inputs=None,
-    stances=None,
+    effectiveness=None,
+    counterfactual=None,
     range_pct=None,
     model_version=None,
     baseline_method=None,
@@ -238,36 +248,37 @@ def cea_model_run(
         "source": source,
     }
     with _at_version(model_version):
-        return _model_run(model, overrides, include, grid, sensitivity_inputs, stances, range_pct, baseline)
+        sections = {"effectiveness": effectiveness, "counterfactual": counterfactual}
+        return _model_run(model, overrides, include, grid, sensitivity_inputs, sections, range_pct, baseline)
 
 
-def _model_run(model, overrides, include, grid, sensitivity_inputs, stances=None, range_pct=None, baseline=None):
+def _model_run(model, overrides, include, grid, sensitivity_inputs, sections=None, range_pct=None, baseline=None):
     from connect_labs.effectiveness import engine, explore
 
     include = ["sensitivity"] if include is None else list(include)
     unknown = [i for i in include if i not in INCLUDE]
     if unknown:
         raise MCPToolError("BAD_REQUEST", f"Unknown include {unknown}. Choose from {', '.join(INCLUDE)}.")
+    from connect_labs.effectiveness import choices as choices_mod
     from connect_labs.effectiveness import ranges
     from connect_labs.effectiveness import sources as sources_mod
-    from connect_labs.effectiveness import stances as stances_mod
 
-    link = _judgement_params({"stances": stances, "range_pct": range_pct, **(baseline or {})})
-    chosen = stances_mod.from_params(link)
-    if stances_mod.choice(chosen, "later") == "richmond":
+    link = _input_params({**(sections or {}), "range_pct": range_pct, **(baseline or {})})
+    chosen = choices_mod.from_params(link)
+    if choices_mod.choice(chosen, "later") == "richmond":
         raise MCPToolError("BAD_REQUEST", "later=richmond is worked out per place: use cea_market_size.")
     try:
         clean = explore.clean_overrides(model, overrides)
-        # the explorer applies the judgement calls (``explore.judged``, ``effect_factor``), as the Models page does
+        # the explorer applies the chosen inputs (``explore.inputs_under``, ``effect_factor``), as the Models page does
         out = {"model": model, "run": explore.run(model, clean, chosen)}
-        stance_inputs = {k: v for k, v in stances_mod.model_overrides(chosen, model).items() if k not in clean}
-        factor = stances_mod.effect_factor(chosen)
+        chosen_inputs = {k: v for k, v in choices_mod.model_overrides(chosen, model).items() if k not in clean}
+        factor = choices_mod.effect_factor(chosen)
         head = out["run"]["headline"]
         multiple = head["multiple"]
-        pct = stances_mod.range_pct(chosen)
-        out["stances"] = {
-            "used": stances_mod.phrases(chosen, True, [model]),
-            "inputs_set": stance_inputs,
+        pct = choices_mod.range_pct(chosen)
+        out["choices"] = {
+            "used": choices_mod.phrases(chosen, True, [model]),
+            "inputs_set": chosen_inputs,
             "effect_factor": factor,
             "multiple_after_factor": multiple,
             "deaths_per_100k_after_factor": head["deaths_per_100k"],
@@ -282,14 +293,14 @@ def _model_run(model, overrides, include, grid, sensitivity_inputs, stances=None
         if "scenarios" in include:
             out["scenarios"] = explore.scenarios(model)
         if "places" in include:
-            from connect_labs.effectiveness import judgement
+            from connect_labs.effectiveness import sizing_hooks
 
-            by_place = {r["iso3"]: r for r in judgement.country_rows(model, stances_mod.baseline(chosen), clean)}
+            by_place = {r["iso3"]: r for r in sizing_hooks.country_rows(model, choices_mod.baseline(chosen), clean)}
             out["places"] = [
                 {**{k: v for k, v in p.items() if k != "inputs"}, "baseline": by_place.get(p.get("iso3"))}
                 for p in explore.places(model)
             ]
-            out["baseline"] = sources_mod.describe(stances_mod.baseline(chosen))
+            out["baseline"] = sources_mod.describe(choices_mod.baseline(chosen))
         if "inputs" in include:
             out["inputs"] = explore.inputs(model)
         if grid:
@@ -352,13 +363,14 @@ ROW_FIELDS = (
         "programme's cost-only opportunities. It reads the same scenario as the Implementations page and "
         "Market size, spelled the same way: per-model `dials` ({model: {extra, effect, counted}}), the person's own "
         "model `overrides` ({model: {input: value}}), `bar`, `range_pct`, `price` (actual: what was paid plus "
-        "extra; model: the model's own price), and the judgement calls: "
+        "extra; model: the model's own price), and the inputs chosen from a list, by section: "
         "`baseline_method` (latest, average, conservative, projected), `sources` (source families: igme, gbd, "
-        'givewell, survey), `baseline_year` and `stances` ({key: option}, e.g. {"confidence": "0.8"}); '
-        "omit them for the models as published. The answer's `stances` says what was used, and `detail` adds "
+        "givewell, survey), `baseline_year`, `effectiveness` and `counterfactual` ({key: value}, e.g. "
+        '{"confidence": "0.8"}); omit them for the models as published. The answer\'s `choices` says what was used, '
+        "and `detail` adds "
         "`by_source`: the opportunity's multiple on each published source Labs holds for its country. Each row's "
         "`notes` are footnote markers into the answer's `notes` (below the bar, a model input of its country that "
-        "is a fallback, published estimates that differ by more than 2x, the stances applied: quote a figure "
+        "is a fallback, published estimates that differ by more than 2x, the chosen inputs applied: quote a figure "
         "with them), and `country_path` opens its country's inputs under the same settings."
     ),
     input_schema={
@@ -379,12 +391,8 @@ ROW_FIELDS = (
             },
             "sources": {"type": "array", "items": {"type": "string", "enum": ["igme", "gbd", "givewell", "survey"]}},
             "baseline_year": {"type": "integer", "minimum": 2000, "maximum": 2050},
-            "stances": {
-                "type": "object",
-                "additionalProperties": {"type": ["string", "number"]},
-                "description": "Stance key to option, as cea_market_size takes them (confidence, mbw_effect, later, "
-                "repeat_enrol, gap, funging).",
-            },
+            "effectiveness": _INPUT_PROPERTIES["effectiveness"],
+            "counterfactual": _INPUT_PROPERTIES["counterfactual"],
             "range_pct": {"type": "number", "minimum": 0},
             "dials": {
                 "type": "object",
@@ -423,7 +431,8 @@ def cea_opportunities(
     baseline_method=None,
     sources=None,
     baseline_year=None,
-    stances=None,
+    effectiveness=None,
+    counterfactual=None,
     range_pct=None,
     dials=None,
     overrides=None,
@@ -434,9 +443,10 @@ def cea_opportunities(
     from connect_labs.effectiveness import implementation as cea
 
     # the same link the Implementations page writes, read the same way (``implementation.scenario_of``, ``view``)
-    params = _judgement_params(
+    params = _input_params(
         {
-            "stances": stances,
+            "effectiveness": effectiveness,
+            "counterfactual": counterfactual,
             "baseline_method": baseline_method,
             "sources": sources,
             "baseline_year": baseline_year,
@@ -474,7 +484,7 @@ def cea_opportunities(
     shown = [dict(r) for r in rows[:limit]]  # in the page's order (``pageview.rank_rows``)
     # the Implementations page's footnotes for these rows: each row's `notes` are markers into `notes`
     bar_x = scenario.resolved_bar(data["bar_x"])
-    notes = footnote_rows(shown, scenario.judgement, bar_x)
+    notes = footnote_rows(shown, scenario.values(), bar_x)
     out = {
         "count": len(rows),
         "shown": len(shown),
@@ -484,7 +494,7 @@ def cea_opportunities(
         "rows": [{k: r.get(k) for k in ROW_FIELDS} for r in shown],
         "notes": notes,
         "spec": {"generated": data["generated"], "source": data["source"]},
-        "stances": {k: (data.get("stances") or {}).get(k) for k in ("used", "baseline")},
+        "choices": {k: (data.get("choices") or {}).get(k) for k in ("used", "baseline")},
     }
     if detail:
         if len(rows) != 1:
@@ -607,7 +617,7 @@ _PLAN_PROPERTIES = {
     },
 }
 
-_PLAN_PROPERTIES.update(_JUDGEMENT_PROPERTIES)
+_PLAN_PROPERTIES.update(_INPUT_PROPERTIES)
 
 
 def _plan_params(
@@ -643,7 +653,7 @@ def _plan_params(
     ):
         if value is not None:
             out[key] = value
-    out.update(_judgement_params(caps or {}))
+    out.update(_input_params(caps or {}))
     return out
 
 
@@ -670,30 +680,38 @@ def _per_model_params(dials: dict | None, overrides: dict | None) -> dict:
     return out
 
 
-def _judgement_params(given: dict) -> dict:
-    """The link keys for the stances, source policy and range a tool was given; anything unknown is refused with the
-    choices, so an agent never believes a stance was applied when it was not."""
-    from connect_labs.effectiveness import ranges, sources, stances
+def _input_params(given: dict) -> dict:
+    """The link keys for the inputs a tool was given by section (``effectiveness``, ``counterfactual``: listed inputs;
+    the Baseline section's baseline method; the Other section's ``range_pct``); anything unknown, or given in the
+    wrong section, is refused with what it could be, so an agent never believes an input was applied when it was not.
+    """
+    from connect_labs.effectiveness import choices, ranges, sources
 
     out = {}
-    for key, value in (given.get("stances") or {}).items():
-        if key == stances.REPEAT_KEY:
-            if not 0 <= float(value) <= 1:
-                raise MCPToolError("BAD_REQUEST", "repeat_enrol is a share, 0 to 1.")
-            out[stances.PREFIX + key] = value
-            continue
-        s = stances.BY_KEY.get(key)
-        if s is None:
-            known = [*stances.BY_KEY, stances.REPEAT_KEY]
-            raise MCPToolError("BAD_REQUEST", f"{key!r} is not a stance: {', '.join(known)} (place_risk is its own).")
-        options = [o.key for o in s.options]
-        if str(value) not in options:
-            raise MCPToolError("BAD_REQUEST", f"{key} is one of {', '.join(options)}, not {value!r}.")
-        out[stances.PREFIX + key] = str(value)
+    for section in ("effectiveness", "counterfactual"):
+        for key, value in (given.get(section) or {}).items():
+            known = [c.key for c in choices.CHOICES if c.section == section]
+            if section == choices.BY_KEY["later"].section:
+                known.append(choices.REPEAT_KEY)
+            if key not in known:
+                raise MCPToolError(
+                    "BAD_REQUEST",
+                    f"{key!r} is not one of the {section} section's inputs chosen from a list: {', '.join(known)}"
+                    " (place_risk is its own argument; Baseline's are baseline_method, sources and baseline_year).",
+                )
+            if key == choices.REPEAT_KEY:
+                if not 0 <= float(value) <= 1:
+                    raise MCPToolError("BAD_REQUEST", "repeat_enrol is a share, 0 to 1.")
+                out[key] = value
+                continue
+            options = [o.key for o in choices.BY_KEY[key].options]
+            if str(value) not in options:
+                raise MCPToolError("BAD_REQUEST", f"{key} is one of {', '.join(options)}, not {value!r}.")
+            out[key] = str(value)
     legacy = given.get("source")
     if legacy is not None and legacy not in sources.LEGACY:
         raise MCPToolError("BAD_REQUEST", f"source is one of {', '.join(sources.LEGACY)}, not {legacy!r}.")
-    asked = {k: given.get(k) for k in stances.BASELINE_KEYS if given.get(k) not in (None, "")}
+    asked = {k: given.get(k) for k in choices.BASELINE_KEYS if given.get(k) not in (None, "")}
     if legacy and not asked.get(sources.METHOD_KEY) and not asked.get(sources.SOURCES_KEY):
         asked = {**sources.LEGACY[legacy], **asked}
     if asked.get(sources.METHOD_KEY) and asked[sources.METHOD_KEY] not in sources.METHODS:
@@ -708,11 +726,11 @@ def _judgement_params(given: dict) -> dict:
         if bad:
             raise MCPToolError("BAD_REQUEST", f"sources are {', '.join(sources.FAMILIES)}; not {bad}.")
         asked[sources.SOURCES_KEY] = ",".join(str(x).strip() for x in items)
-    out.update(stances.to_params(sources.from_params(asked)))
+    out.update(choices.to_params(sources.from_params(asked)))
     if given.get("range_pct") is not None:
         if not 0 <= float(given["range_pct"]) <= ranges.MAX_PCT:
             raise MCPToolError("BAD_REQUEST", f"range_pct is 0 to {ranges.MAX_PCT:g}.")
-        out[stances.RANGE_KEY] = given["range_pct"]
+        out[choices.RANGE_KEY] = given["range_pct"]
     return out
 
 
@@ -826,7 +844,7 @@ def _is_off(switch) -> bool:
                     "programme per country, totals with the part that clears the bar, and every footnote numbered "
                     "once (`notes`: below the bar, sized at country level, regional low-birthweight rate, sources "
                     "disagree, births far from the UN's, not valued, partial counts, KC's single risk figure, a model "
-                    "input that is a fallback, stances applied). The table the Market size page and the Workspace "
+                    "input that is a fallback, inputs applied). The table the Market size page and the Workspace "
                     "show under 'By country', with `csv_path` for the same as a spreadsheet; each row's `path` opens "
                     "the country's inputs (`cea_country_inputs`)."
                 ),
@@ -1123,7 +1141,11 @@ def _market_size_by_model(
         raise MCPToolError("BAD_REQUEST", exc.message) from None
     sel, sized = payload["selection"], payload["models"][0]
     # The page's own link: the map and the plan are on the workspace, a country table is on Market size.
-    page = "cea:workspace" if (scenario.grain == "territory" or scenario.target or scenario.budget) else "cea:market"
+    page = (
+        "cea:workspace"
+        if (scenario.places.grain == "territory" or scenario.plan.target or scenario.plan.budget)
+        else "cea:market"
+    )
     if by_country:
         return by_country_answer(payload, page)
     out = {
@@ -1131,9 +1153,9 @@ def _market_size_by_model(
         "threshold": sel["threshold"],
         "method": sel["method"],
         "bar": payload["bar"],
-        "overrides": scenario.overrides_for(model),
+        "overrides": scenario.inputs_for(model),
         "dials": scenario.dials_for(model),
-        "grain": scenario.grain,
+        "grain": scenario.places.grain,
         "countries": sel["countries"],
         "places": sel["places"],
         # the places asked for, as every page names them: whole countries and the regions chosen in a country
@@ -1143,8 +1165,8 @@ def _market_size_by_model(
         "not_sized": sel.get("not_sized", []),
         "sized_nationally": sel.get("sized_nationally", []),
         "market": sized,
-        # the judgement calls this answer took, what each does, and the stated range rule behind every `range`
-        "stances": payload["stances"],
+        # the chosen inputs this answer took, what each does, and the stated range rule behind every `range`
+        "choices": payload["choices"],
         "range": {**payload["range"], "overall": payload["overall"]["range"]},
         "explorer_path": f"{reverse(page)}?{urlencode(_with_version(payload['link']))}",
         "caveat": (
@@ -1158,7 +1180,7 @@ def _market_size_by_model(
             "`place_risk: false` gives the model's flat figures. Cost per place is the model's, not measured. "
             "`delivery` (on the market, its rows and the plan): FLWs, LLOs and people over years by the Workforce "
             "estimates tab of Shayoni's Input sheet, at this scenario's reach; FLWs and LLOs rounded up per place. "
-            "Quote a result with its `range` (the crude ±X% rule in `range.rule`) and say which `stances.used` it "
+            "Quote a result with its `range` (the crude ±X% rule in `range.rule`) and say which `choices.used` it "
             "rests on."
         ),
     }
@@ -1181,8 +1203,8 @@ def by_country_answer(payload: dict, page: str = "cea:market") -> dict:
     return {
         "by_country": table,
         "bar": payload["bar"],
-        "stances": payload["stances"]["used"],
-        "baseline": payload["stances"]["baseline"]["label"],
+        "choices": payload["choices"]["used"],
+        "baseline": payload["choices"]["baseline"]["label"],
         "not_sized": payload["selection"].get("not_sized", []),
         "sized_nationally": payload["selection"].get("sized_nationally", []),
         "places_asked": payload["selection"].get("places_asked"),
@@ -1479,13 +1501,13 @@ def _scenario_groups(user, id, compare, reference, rebaseline, by_country=False,
     name="cea_country_inputs",
     description=(
         "One country's input register: for each programme of a scenario, every model input with the model's own "
-        "value for the country, the value the scenario ran at (after Labs' baseline method, the stances and the "
+        "value for the country, the value the scenario ran at (after Labs' baseline method, the chosen inputs and the "
         "scenario's own changes), its source, year and basis (survey, admin, modelled, median, default, regional), "
         "whether Labs changed it and how, and which inputs rest on a fallback (a median, admin data, a survey ten or "
         "more years old, an older survey because the newer one is not published); then the counts of people and "
         "where they come from, the country's results and their footnotes. The country page's answer. Give the "
         "scenario as `scenario_id` (a saved one), `group_id` (every scenario of a group, one register each), or "
-        '`params` (a page link\'s keys, e.g. {"models": "chc,mbw", "st.later": "1.5"}); none is the '
+        '`params` (a page link\'s keys, e.g. {"models": "chc,mbw", "later": "1.5"}); none is the '
         "models as published, everywhere."
     ),
     input_schema={

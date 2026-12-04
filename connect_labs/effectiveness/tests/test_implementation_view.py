@@ -255,7 +255,7 @@ class TestPageAndApi:
         from django.urls import reverse
 
         got = client_in.get(reverse("cea:implementation_view"), {"price": "model", "rank": "total_usd"}).json()
-        assert set(got) >= {"rows", "totals", "programmes", "view", "bar_x", "description", "stances"}
+        assert set(got) >= {"rows", "totals", "programmes", "view", "bar_x", "description", "choices"}
         assert got["view"]["price"] == "model" and got["view"]["rank"] == "total_usd"
 
     def test_the_page_embeds_the_view_the_url_asks_for(self, client_in):
@@ -299,17 +299,17 @@ class TestFootnotes:
         ]
         notes = page.footnote(rows, {"confidence": "0.8"}, BAR)
         kind = {n["n"]: n["key"] for n in notes}
-        assert [kind[n] for n in rows[0]["notes"]] == ["input_fallback", "sources_disagree", "stances"]
-        assert [kind[n] for n in rows[1]["notes"]] == ["below_bar", "input_fallback", "sources_disagree", "stances"]
-        assert [kind[n] for n in rows[2]["notes"]] == ["stances"]
+        assert [kind[n] for n in rows[0]["notes"]] == ["input_fallback", "sources_disagree", "choices"]
+        assert [kind[n] for n in rows[1]["notes"]] == ["below_bar", "input_fallback", "sources_disagree", "choices"]
+        assert [kind[n] for n in rows[2]["notes"]] == ["choices"]
         assert rows[3]["notes"] == []
         # one number per note, however many rows it marks; each note marked at least once (no orphans)
         assert len({n["text"] for n in notes}) == len(notes)
         assert {n["n"] for n in notes} == {m for r in rows for m in r["notes"]}
         below = next(n for n in notes if n["key"] == "below_bar")
         assert below["text"] == "Below the bar: under 6x GiveWell's benchmark."
-        stance = [n["text"] for n in notes if n["key"] == "stances"]
-        assert stance[0] == "CHC runs under the stances set on this page: Dimagi delivery confidence: 0.8."
+        chosen = [n["text"] for n in notes if n["key"] == "choices"]
+        assert chosen[0] == "CHC runs under the inputs set on this page: Dimagi delivery confidence: 0.8."
         disagree = next(n for n in notes if n["key"] == "sources_disagree")
         # many countries share one list under the table: a country's input notes name it
         assert disagree["text"].startswith("Nigeria: CHC: published estimates of ")
@@ -323,7 +323,7 @@ class TestFootnotes:
 
         rows = [_row(1), _unmodelled(2)]
         notes = page.footnote(rows, {}, BAR)
-        assert "stances" not in {n["key"] for n in notes}
+        assert "choices" not in {n["key"] for n in notes}
         rows = [_row(1)]
         page.footnote(rows, {"confidence": "0.8", "baseline_method": "average"}, BAR)
         url = urlparse(rows[0]["country_path"])
@@ -331,7 +331,7 @@ class TestFootnotes:
         assert parse_qs(url.query) == {
             "models": ["chc"],
             "iso": ["NGA"],
-            "st.confidence": ["0.8"],
+            "confidence": ["0.8"],
             "baseline_method": ["average"],
         }
 

@@ -3,10 +3,10 @@ what the scenario changes there and the values that matter even when nothing cha
 
 import pytest
 
-from connect_labs.effectiveness import describe, engine, groups, sources, stances
+from connect_labs.effectiveness import choices, describe, engine, groups, sources
 from connect_labs.effectiveness.scenario import CAPS, Scenario
 
-AREAS = set(groups.ORDER) | {describe.PROGRAMMES, describe.PLACES, describe.PLAN, describe.BY_PART}
+AREAS = set(describe.SECTION_ORDER)
 
 
 def sc(**params):
@@ -22,23 +22,48 @@ def changed(desc, key):
 
 
 class TestEverySettingHasAPlace:
-    def test_every_scenario_field_dial_and_stance_is_placed_in_exactly_one_area(self):
-        """Fails when someone adds a setting to ``Scenario``, a dial or a stance without saying which area it is in
-        (``describe.AREA_OF``)."""
-        missing = (describe.placed_fields() | describe.placed_settings()) - set(describe.AREA_OF)
-        assert not missing, f"Place these in describe.AREA_OF: {sorted(missing)}"
-        assert set(describe.AREA_OF.values()) <= AREAS
+    def test_the_scenario_is_organised_by_the_sections(self):
+        """``Scenario`` holds the programmes, one part per section, and the per-programme dials and inputs: nothing
+        else (owner, 2026-12-04)."""
+        sections = set(describe.SECTION_ORDER) - {describe.PROGRAMMES}
+        assert describe.placed_fields() == sections | {"models", "dials", "inputs"}
 
-    def test_the_table_names_nothing_that_no_longer_exists(self):
-        stale = set(describe.AREA_OF) - describe.placed_fields() - describe.placed_settings()
-        assert not stale, f"No longer a setting: {sorted(stale)}"
+    def test_every_setting_a_link_can_carry_has_a_section(self):
+        missing = describe.placed_settings() - set(describe.SECTION_OF)
+        assert not missing, f"Give these a section: {sorted(missing)}"
+        assert set(describe.SECTION_OF.values()) <= AREAS
 
-    def test_a_stance_sits_in_the_area_the_models_own_lists_put_the_inputs_it_sets(self):
-        for s in stances.STANCES:
+    def test_a_listed_input_is_held_in_its_own_section(self):
+        for c in choices.CHOICES:
+            v = next(o.key for o in c.options if o.key != c.default)
+            got = getattr(Scenario.from_params({c.key: v}), c.section).values
+            assert got == {c.key: v}, c.key
+        assert Scenario.from_params({"baseline_method": "average"}).baseline.method == {"baseline_method": "average"}
+        assert Scenario.from_params({"range": "10"}).other.range == "10"
+
+    def test_no_two_settings_share_a_link_key(self):
+        """A listed input's key is the link key itself, so it must not be a dial's ``<model>_<dial>`` (MBW's effect
+        size is ``mbw_trials``, not ``mbw_effect``, the effect dial) or any other setting's key."""
+        from connect_labs.effectiveness.scenario import KNOBS
+
+        dials = [f"{m}_{k}" for m in engine.MODELS for k in KNOBS]
+        others = [k for k in describe.SECTION_OF if not k.startswith("dial.")]
+        keys = dials + others
+        assert len(keys) == len(set(keys)), sorted(k for k in set(keys) if keys.count(k) > 1)
+
+    def test_an_older_links_st_spelling_is_still_read(self):
+        assert Scenario.from_params({"st.mbw_effect": "home"}).effectiveness.values == {"mbw_trials": "home"}
+        # without the prefix, mbw_effect is the effect dial
+        assert Scenario.from_params({"mbw_effect": "80"}).dials == {"mbw": {"effect": 80.0}}
+        assert Scenario.from_params({"st.confidence": "0.8"}).effectiveness.values == {"confidence": "0.8"}
+        assert "st.confidence" not in Scenario.from_params({"st.confidence": "0.8"}).to_params()
+
+    def test_a_listed_input_sits_in_the_section_the_models_own_lists_put_the_inputs_it_sets(self):
+        for s in choices.CHOICES:
             for opt in s.options:
                 for model, inputs in opt.sets.items():
                     for key in inputs:
-                        assert groups.group_of(model, key) == describe.AREA_OF["st." + s.key], (s.key, model, key)
+                        assert groups.group_of(model, key) == describe.SECTION_OF[s.key], (s.key, model, key)
 
     def test_a_changed_assumption_is_placed_by_the_models_own_lists(self):
         d = describe.describe(sc(models="chc", **{"i.chc.cost": "2", "i.chc.ors": "0.5", "i.chc.benchmark": "0.004"}))
@@ -65,27 +90,25 @@ class TestEachArea:
             r for a in d["areas"] for r in a["reads"] if "(model" in r["value"] or "(the default)" in r["value"]
         ]
 
-    def test_the_mbw_30_nov_stance_set_is_three_effectiveness_changes(self):
-        # the effect-size stance the model does NOT use, at whichever version is vendored (MBW 1.0 used all 6 trials'
-        # 16%, MBW 1.1 the home-based trials' 12.6%), so the set always changes three things
+    def test_the_mbw_30_nov_set_is_three_effectiveness_changes(self):
+        # the effect size the model does NOT use, at whichever version is vendored (MBW 1.0 used all 6 trials' 16%,
+        # MBW 1.1 the home-based trials' 12.6%), so the set always changes three things
         own = engine.defaults("mbw")["diarr_red"]
         effect, value = ("all6", "16.0%") if own == pytest.approx(0.126) else ("home", "12.6%")
-        d = describe.describe(
-            sc(models="mbw", **{"st.later": "richmond", "st.confidence": "0.8", "st.mbw_effect": effect})
-        )
-        assert changed(d, "effectiveness") == ["st.confidence", "st.mbw_effect", "st.later"]
+        d = describe.describe(sc(models="mbw", **{"later": "richmond", "confidence": "0.8", "mbw_trials": effect}))
+        assert changed(d, "effectiveness") == ["confidence", "mbw_trials", "later"]
         assert d["summary"]["badges"] == [{"area": "effectiveness", "title": "Effectiveness", "count": 3}]
-        later = next(i for i in area(d, "effectiveness")["items"] if i["key"] == "st.later")
-        assert later["kind"] == "stance" and later["control"] == "st.later"
+        later = next(i for i in area(d, "effectiveness")["items"] if i["key"] == "later")
+        assert later["kind"] == "choice" and later["control"] == "later"
         assert later["value"] == "Per country (Richmond's rule)"
         assert later["model_value"] == f"{engine.defaults('mbw')['later']:.1f}"  # MBW 1.0: 2.0
         # the effect the model now uses, said where effectiveness is read
-        assert area(d, "effectiveness")["headline"][0]["value"] == f"{value} (stance)"
+        assert area(d, "effectiveness")["headline"][0]["value"] == f"{value} (chosen)"
         # read once: a changed headline value is said by its change, not twice
         reads = [r["label"] for r in area(d, "effectiveness")["reads"]]
         assert reads == ["Dimagi delivery confidence", "MBW effect size: which trials", "MBW later children"]
         # repeat enrolment rides with Richmond's rule, unchanged
-        assert any(i["key"] == "st.repeat_enrol" and not i["changed"] for i in area(d, "effectiveness")["items"])
+        assert any(i["key"] == "repeat_enrol" and not i["changed"] for i in area(d, "effectiveness")["items"])
 
     def test_kangaroo_care_flat_risk_is_a_baseline_change(self):
         d = describe.describe(sc(models="kc", place_risk="0"))
@@ -104,8 +127,8 @@ class TestEachArea:
         )
 
     def test_funging_is_counterfactual_and_the_dials_are_cost_and_effectiveness(self):
-        d = describe.describe(sc(models="kc", **{"st.funging": "all_093", "kc_effect": "80", "kc_extra": "5"}))
-        assert changed(d, "counterfactual") == ["st.funging"]
+        d = describe.describe(sc(models="kc", **{"funging": "all_093", "kc_effect": "80", "kc_extra": "5"}))
+        assert changed(d, "counterfactual") == ["funging"]
         assert changed(d, "effectiveness") == ["dial.kc.effect"]
         assert changed(d, "cost") == ["dial.kc.extra"]
         effect = area(d, "effectiveness")["changes"][0]
@@ -164,7 +187,7 @@ class TestTheModelsValue:
             "trust": "50",
             "bar": "8",
             "range": "10",
-            **{"st." + s.key: next(o.key for o in s.options if o.key != s.default) for s in stances.STANCES},
+            **{s.key: next(o.key for o in s.options if o.key != s.default) for s in choices.CHOICES},
             **{f"{m}_{k}": "70" for m in ("chc", "kc", "mbw") for k in ("effect", "reach")},
             **{f"{m}_extra": "3" for m in ("chc", "kc", "mbw")},
         }

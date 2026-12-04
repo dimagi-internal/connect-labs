@@ -67,10 +67,10 @@
       grain: start.grain || COUNTRY,
       cost_basis: start.cost_basis || 'model',
       dials: start.dials,
-      overrides: start.overrides || {},
-      // the judgement calls' link keys (stances, baseline method, range: data.judgement_keys), apart from the place
-      // choices the baseline reads (`extras`)
-      judgement: start.judgement || {},
+      inputs: start.inputs || {},
+      // the listed inputs, the baseline method and the range, keyed as the link spells them (data.value_keys),
+      // apart from the place keys the baseline reads (`extras`)
+      values: start.values || {},
       extras: start.extras || {},
     };
     capKeys().forEach(function (k) {
@@ -114,7 +114,7 @@
         dials: dialKeys().filter(function (k) {
           return s.dials[model][k] !== dialDefault(model, k);
         }),
-        assumptions: Object.keys(s.overrides[model] || {}),
+        assumptions: Object.keys(s.inputs[model] || {}),
       };
     }
     // Whether a programme in play has a baseline risk that scales to the place, and the switch is off.
@@ -177,8 +177,8 @@
       if (!s.place_risk) p.set('place_risk', '0');
       if (s.grain !== COUNTRY) p.set('grain', s.grain);
       if (s.cost_basis !== 'model') p.set('cost_basis', s.cost_basis);
-      Object.keys(s.judgement).forEach(function (k) {
-        p.set(k, s.judgement[k]);
+      Object.keys(s.values).forEach(function (k) {
+        p.set(k, s.values[k]);
       });
       Object.keys(s.extras).forEach(function (k) {
         p.set(k, s.extras[k]);
@@ -189,9 +189,9 @@
             p.set(m + '_' + k, str(s.dials[m][k]));
         });
       });
-      Object.keys(s.overrides).forEach(function (m) {
-        Object.keys(s.overrides[m]).forEach(function (k) {
-          p.set('i.' + m + '.' + k, str(s.overrides[m][k]));
+      Object.keys(s.inputs).forEach(function (m) {
+        Object.keys(s.inputs[m]).forEach(function (k) {
+          p.set('i.' + m + '.' + k, str(s.inputs[m][k]));
         });
       });
       // A draft model version is part of what the page is showing, so every call and link carries it (live: absent).
@@ -322,7 +322,7 @@
       },
       // An input back at the model's own value is no change, so it leaves the link.
       setInput: function (model, key, value, modelValue) {
-        var o = (s.overrides[model] = s.overrides[model] || {});
+        var o = (s.inputs[model] = s.inputs[model] || {});
         if (value === modelValue) delete o[key];
         else o[key] = value;
         emit('input');
@@ -395,7 +395,7 @@
               ? dialDefault(model, k.slice(at + 1))
               : num(v);
           else if (input) {
-            var o = (s.overrides[input[1]] = s.overrides[input[1]] || {});
+            var o = (s.inputs[input[1]] = s.inputs[input[1]] || {});
             var meta = (
               ((data.models || {})[input[1]] || {}).inputs || []
             ).filter(function (i) {
@@ -404,11 +404,9 @@
             if (blank(v) || (meta && num(v) === meta.value)) delete o[input[2]];
             else o[input[2]] = num(v);
           } else {
-            // a judgement call's key, or any other key the page does not spell (kept in the link as it is)
+            // a listed input's, the baseline method's or the range's key, or any other key the page does not spell (kept in the link as it is)
             var bag =
-              (data.judgement_keys || []).indexOf(k) >= 0
-                ? s.judgement
-                : s.extras;
+              (data.value_keys || []).indexOf(k) >= 0 ? s.values : s.extras;
             if (blank(v)) delete bag[k];
             else bag[k] = String(v);
           }
@@ -427,7 +425,7 @@
             s.dials[m][k] = dialDefault(m, k);
           });
         });
-        s.overrides = {};
+        s.inputs = {};
         s.place_risk = true;
         s.trust = 100;
         s.cost_basis = 'model';

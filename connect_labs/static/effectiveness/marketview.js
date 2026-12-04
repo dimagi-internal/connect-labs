@@ -158,7 +158,7 @@
     // The stated range under a headline (ranges.py), labelled with its rule; nothing when the answer has none.
     function bandLine(r, what) {
       var o = r.overall,
-        S = window.EffStances;
+        S = window.EffChoices;
       if (!o.range || !S) return null;
       var parts = what
         .map(function (w) {
@@ -507,11 +507,11 @@
                 text: mult(t.multiple),
               }),
               " of GiveWell's benchmark.",
-              t.range && window.EffStances
+              t.range && window.EffChoices
                 ? ' (' +
-                  window.EffStances.rangeText(t.range.multiple) +
+                  window.EffChoices.rangeText(t.range.multiple) +
                   '; ' +
-                  window.EffStances.rangeText(t.range.deaths_averted, num) +
+                  window.EffChoices.rangeText(t.range.deaths_averted, num) +
                   ' deaths averted)'
                 : '',
             ]),
@@ -1039,14 +1039,14 @@
               h('td', {
                 class: 'n ' + (x.clears_bar ? 'ok' : 'lo'),
                 title:
-                  (x.range && x.range.multiple && window.EffStances
+                  (x.range && x.range.multiple && window.EffChoices
                     ? 'Stated ' +
-                      window.EffStances.rangeText(x.range.multiple) +
+                      window.EffChoices.rangeText(x.range.multiple) +
                       (x.source_spread
                         ? '. ' +
-                          window.EffStances.bracketText(x) +
+                          window.EffChoices.bracketText(x) +
                           ' By source: ' +
-                          window.EffStances.spreadLines(x).join('; ')
+                          window.EffChoices.spreadLines(x).join('; ')
                         : '') +
                       '. '
                     : '') +

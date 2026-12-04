@@ -23,21 +23,21 @@ KANO, KADUNA, LAGOS = "NGA:NGA-KN", "NGA:NGA-KD", "NGA:NGA-LA"
 
 def test_regions_round_trip_through_the_link():
     sc = Scenario.from_params({"models": "chc", "iso": "KEN", "regions": f"{KANO},nga:NGA-KD"})
-    assert sc.iso == ("KEN",) and sc.regions == (KANO, KADUNA)
+    assert sc.places.iso == ("KEN",) and sc.places.regions == (KANO, KADUNA)
     assert sc.to_params() == {"models": "chc", "iso": "KEN", "regions": f"{KANO},{KADUNA}"}
     assert Scenario.from_params(sc.to_params()) == sc
 
 
 def test_a_country_with_regions_chosen_is_those_regions_not_the_whole_country_as_well():
     sc = Scenario.from_params({"iso": "NGA,KEN", "regions": KANO})
-    assert sc.iso == ("KEN",) and sc.regions == (KANO,) and sc.place_countries == ("KEN", "NGA")
+    assert sc.places.iso == ("KEN",) and sc.places.regions == (KANO,) and sc.places.countries == ("KEN", "NGA")
 
 
 def test_malformed_regions_are_dropped_and_none_leaves_the_link_as_it_was():
     sc = Scenario.from_params({"iso": "NGA", "regions": "Kano,NG:x,NGA:,:y,NGA:NGA-KN,NGA:NGA-KN"})
-    assert sc.regions == (KANO,)
+    assert sc.places.regions == (KANO,)
     plain = Scenario.from_params({"iso": "NGA,NER"})
-    assert plain.regions == () and "regions" not in plain.to_params()
+    assert plain.places.regions == () and "regions" not in plain.to_params()
     assert plain.place_params()["iso"] == "NGA,NER" and "regions" not in plain.place_params()
 
 
@@ -50,8 +50,8 @@ def test_the_baseline_is_asked_about_the_regions_countries_too():
 
 def test_narrowing_to_one_country_keeps_its_regions_or_the_country_whole():
     sc = Scenario.from_params({"iso": "KEN", "regions": f"{KANO},{KADUNA},ETH:ET-1"})
-    assert sc.narrowed_to("nga").iso == () and sc.narrowed_to("nga").regions == (KANO, KADUNA)
-    assert sc.narrowed_to("KEN").iso == ("KEN",) and sc.narrowed_to("KEN").regions == ()
+    assert sc.narrowed_to("nga").places.iso == () and sc.narrowed_to("nga").places.regions == (KANO, KADUNA)
+    assert sc.narrowed_to("KEN").places.iso == ("KEN",) and sc.narrowed_to("KEN").places.regions == ()
 
 
 def test_the_page_state_carries_the_regions():
@@ -198,7 +198,7 @@ def test_a_saved_scenario_keeps_its_regions(nigeria, django_user_model):
     record, _ = saved.save(ann, "Two states", {"models": "chc", "iso": "KEN", "regions": f"{KANO},{KADUNA}"})
     record.refresh_from_db()
     assert record.params["regions"] == f"{KANO},{KADUNA}"
-    assert saved.scenario_of(record).regions == (KANO, KADUNA)
+    assert saved.scenario_of(record).places.regions == (KANO, KADUNA)
 
 
 @pytest.fixture

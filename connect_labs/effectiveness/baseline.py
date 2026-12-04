@@ -198,7 +198,7 @@ MEASURES_READ = (
     "vitamin_a_coverage",
     "deworming_coverage",
     "exclusive_breastfeeding",
-    "tfr",  # births per woman, for MBW's later children by Richmond's rule (stances.later_richmond)
+    "tfr",  # births per woman, for MBW's later children by Richmond's rule (choices.later_richmond)
 )
 
 #: The country-level series ``Baselines`` prefetches for a whole country in one query.

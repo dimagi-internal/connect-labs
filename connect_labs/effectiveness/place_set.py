@@ -170,4 +170,4 @@ class _NamesFromScope(dict):
 def places_summary(scenario) -> dict:
     """``summary`` of a scenario's places: ``{countries: [{iso3, name}], regions: [{id, iso3, name}], text, all,
     names}``."""
-    return summary(scenario.iso, region_items(scenario.regions))
+    return summary(scenario.places.iso, region_items(scenario.places.regions))

@@ -1,11 +1,11 @@
-"""Stances, the source policy and the stated range: defaults move nothing, each option does what it says, and every
-result carries its range."""
+"""Inputs chosen from a list, the baseline method and the stated range: defaults move nothing, each option does what it
+says, and every result carries its range."""
 
 from __future__ import annotations
 
 import pytest
 
-from connect_labs.effectiveness import compare, engine, people, ranges, result, sizing, sources, stances
+from connect_labs.effectiveness import choices, compare, engine, people, ranges, result, sizing, sources
 from connect_labs.effectiveness.scenario import Scenario
 
 #: Births per woman Labs holds for Nigeria (DHS 2024, read from labs.connect.dimagi.com on 1 Dec 2026). The DRC place
@@ -64,32 +64,32 @@ def x_at(model, iso3, **inputs):
 class TestDefaultsMoveNothing:
     def test_naming_every_default_gives_the_published_result_and_an_empty_link(self, sized):
         plain = sized({})
-        named = sized({**{f"st.{s.key}": s.default for s in stances.STANCES}, "source": "default"})
+        named = sized({**{f"{s.key}": s.default for s in choices.CHOICES}, "source": "default"})
         for m in ("chc", "mbw", "kc"):
             for iso, r in rows(plain, m).items():
                 assert rows(named, m)[iso]["multiple"] == pytest.approx(r["multiple"])
         assert not any(k.startswith("st.") or k == "source" for k in named["link"])
-        # only the fixture's own place_risk=0 (KC's existing switch, listed as a stance) is reported
-        assert named["stances"]["used"] == ["Kangaroo Care risk by place: The model's 13% everywhere"]
+        # only the fixture's own place_risk=0 (the Baseline section's switch) is reported
+        assert named["choices"]["used"] == ["Kangaroo Care risk by place: The model's 13% everywhere"]
 
     def test_every_default_is_the_vendored_models_own_and_says_its_value(self):
         # connect-cea-models changes the models over time (MBW 1.1: diarr_red 16% -> 12.6%, later 2.0 -> 1.5). A
         # default option sets nothing, so it is whatever the vendored version uses, and its label reads that value from
-        # the spec, so no stance can go stale when a new version is vendored.
-        for s in stances.STANCES:
+        # the spec, so no listed input can go stale when a new version is vendored.
+        for s in choices.CHOICES:
             d = s.default_option
             assert not d.sets and d.factor == 1.0 and not d.per_place, s.key
         assert (
-            stances.BY_KEY["mbw_effect"].default_option.label
+            choices.BY_KEY["mbw_trials"].default_option.label
             == f"The model's own ({engine.defaults('mbw')['diarr_red']:.1%})"
         )
         assert (
-            stances.BY_KEY["later"].default_option.label == f"The model's own ({engine.defaults('mbw')['later']:.1f})"
+            choices.BY_KEY["later"].default_option.label == f"The model's own ({engine.defaults('mbw')['later']:.1f})"
         )
 
     def test_an_alternative_the_model_has_adopted_says_it_changes_nothing(self, monkeypatch):
-        effect = stances.BY_KEY["mbw_effect"]
-        shown = next(x for x in stances.describe({})["stances"] if x["key"] == "mbw_effect")["options"]
+        effect = choices.BY_KEY["mbw_trials"]
+        shown = next(x for x in choices.describe({})["choices"] if x["key"] == "mbw_trials")["options"]
         assert all("same_as_model" in o for o in shown)
         own = engine.defaults("mbw")
         for value, adopted in ((0.16, "all6"), (0.126, "home")):
@@ -102,80 +102,78 @@ class TestDefaultsMoveNothing:
         assert got == pytest.approx(x_at("mbw", "NGA"))
 
 
-class TestStances:
+class TestChoices:
     def test_delivery_confidence_scales_every_models_multiple_and_deaths_in_one_place(self, sized):
-        plain, sure = sized({}), sized({"st.confidence": "0.8"})
+        plain, sure = sized({}), sized({"confidence": "0.8"})
         for m in ("chc", "mbw", "kc"):
             for iso, r in rows(plain, m).items():
                 assert rows(sure, m)[iso]["multiple"] == pytest.approx(r["multiple"] * 0.8)
                 assert rows(sure, m)[iso]["deaths_averted"] == pytest.approx(r["deaths_averted"] * 0.8)
         # the person's own effect dial is still theirs: the factor is not written into it
         assert all(m["dials"]["effect"] == 100.0 for m in sure["models"])
-        assert "Dimagi delivery confidence: 0.8" in sure["stances"]["used"]
+        assert "Dimagi delivery confidence: 0.8" in sure["choices"]["used"]
 
     def test_the_home_based_trials_set_mbws_effect_size(self, sized):
-        got = rows(sized({"st.mbw_effect": "home"}), "mbw")["NGA"]["multiple"]
+        got = rows(sized({"mbw_trials": "home"}), "mbw")["NGA"]["multiple"]
         assert got == pytest.approx(x_at("mbw", "NGA", diarr_red=0.126))
 
     def test_later_children_flat(self, sized):
-        assert rows(sized({"st.later": "1.5"}), "mbw")["NGA"]["multiple"] == pytest.approx(
-            x_at("mbw", "NGA", later=1.5)
-        )
-        assert rows(sized({"st.later": "1"}), "mbw")["NGA"]["multiple"] == pytest.approx(x_at("mbw", "NGA", later=1))
+        assert rows(sized({"later": "1.5"}), "mbw")["NGA"]["multiple"] == pytest.approx(x_at("mbw", "NGA", later=1.5))
+        assert rows(sized({"later": "1"}), "mbw")["NGA"]["multiple"] == pytest.approx(x_at("mbw", "NGA", later=1))
 
     def test_later_children_by_richmonds_rule_per_country_and_a_visible_fall_back(self, sized):
-        got = rows(sized({"st.later": "richmond"}), "mbw")
+        got = rows(sized({"later": "richmond"}), "mbw")
         # the MBW model's own formula (MBW 1.1): 1 + (births per woman / 2 - 1) x 0.75 x (1 - 0.5)
-        assert stances.later_richmond(NGA_TFR) == pytest.approx(1 + (NGA_TFR / 2 - 1) * 0.75 * 0.5)  # 1.49
-        assert got["NGA"]["multiple"] == pytest.approx(x_at("mbw", "NGA", later=stances.later_richmond(NGA_TFR)))
-        note = got["NGA"]["stance_notes"][0]
+        assert choices.later_richmond(NGA_TFR) == pytest.approx(1 + (NGA_TFR / 2 - 1) * 0.75 * 0.5)  # 1.49
+        assert got["NGA"]["multiple"] == pytest.approx(x_at("mbw", "NGA", later=choices.later_richmond(NGA_TFR)))
+        note = got["NGA"]["input_notes"][0]
         assert note["kind"] == "later" and note["births_per_woman"] == NGA_TFR and not note["fallback"]
         # DRC has no fertility figure here: the model's own value (MBW 1.0: 2.0), and the row says why
-        cod, own = got["COD"]["stance_notes"][0], engine.defaults("mbw")["later"]
+        cod, own = got["COD"]["input_notes"][0], engine.defaults("mbw")["later"]
         assert cod["fallback"] and cod["value"] == own and "no fertility figure" in cod["how"]
         assert f"the model's own {own:.1f} is used" in cod["how"]
         assert got["COD"]["multiple"] == pytest.approx(x_at("mbw", "COD"))
 
     def test_richmonds_rule_takes_the_repeat_enrolment_share_and_is_capped_at_two(self):
-        assert stances.later_richmond(3.0, 0.0) == pytest.approx(1 + (3.0 / 2 - 1) * 0.75)
-        assert stances.later_richmond(12, 0.0) == 2.0
-        assert stances.later_richmond(1.0) == 1.0
+        assert choices.later_richmond(3.0, 0.0) == pytest.approx(1 + (3.0 / 2 - 1) * 0.75)
+        assert choices.later_richmond(12, 0.0) == 2.0
+        assert choices.later_richmond(1.0) == 1.0
 
     def test_repeat_enrolment_travels_in_the_link(self, sized):
-        got = sized({"st.later": "richmond", "st.repeat_enrol": "0.2"})
-        assert got["link"]["st.repeat_enrol"] == "0.2"
-        assert rows(got, "mbw")["NGA"]["stance_notes"][0]["value"] == pytest.approx(stances.later_richmond(4.6, 0.2))
+        got = sized({"later": "richmond", "repeat_enrol": "0.2"})
+        assert got["link"]["repeat_enrol"] == "0.2"
+        assert rows(got, "mbw")["NGA"]["input_notes"][0]["value"] == pytest.approx(choices.later_richmond(4.6, 0.2))
 
-    def test_an_input_the_person_sets_wins_over_a_stance(self, sized):
-        got = rows(sized({"st.later": "1", "i.mbw.later": "1.8"}), "mbw")["NGA"]["multiple"]
+    def test_an_input_typed_in_wins_over_a_listed_value(self, sized):
+        got = rows(sized({"later": "1", "i.mbw.later": "1.8"}), "mbw")["NGA"]["multiple"]
         assert got == pytest.approx(x_at("mbw", "NGA", later=1.8))
 
     def test_the_breastfeeding_gap(self, sized):
-        assert rows(sized({"st.gap": "on"}), "mbw")["NGA"]["multiple"] == pytest.approx(x_at("mbw", "NGA", gap_on=1))
+        assert rows(sized({"gap": "on"}), "mbw")["NGA"]["multiple"] == pytest.approx(x_at("mbw", "NGA", gap_on=1))
 
     def test_funging_harmonised(self, sized):
-        plain, same = sized({}), sized({"st.funging": "all_093"})
+        plain, same = sized({}), sized({"funging": "all_093"})
         assert rows(same, "chc")["NGA"]["multiple"] == pytest.approx(rows(plain, "chc")["NGA"]["multiple"])
         assert rows(same, "mbw")["NGA"]["multiple"] == pytest.approx(x_at("mbw", "NGA", funging=0.93))
-        one = sized({"st.funging": "all_1"})
+        one = sized({"funging": "all_1"})
         assert rows(one, "chc")["NGA"]["multiple"] == pytest.approx(x_at("chc", "NGA", funging=1.0))
 
-    def test_kc_risk_by_place_is_the_existing_switch_listed_as_a_stance(self, sized):
-        st = {s["key"]: s for s in sized({})["stances"]["stances"]}["kc_place_risk"]
+    def test_kc_risk_by_place_is_the_baseline_switch_listed_beside_the_others(self, sized):
+        st = {s["key"]: s for s in sized({})["choices"]["choices"]}["kc_place_risk"]
         assert st["link_key"] == "place_risk" and st["default"] == "on" and st["current"] == "off"
 
     def test_an_unknown_option_degrades_to_the_default(self):
-        assert Scenario.from_params({"st.later": "7", "st.nope": "x", "source": "moon", "range": "-3"}).judgement == {}
+        assert Scenario.from_params({"later": "7", "st.nope": "x", "source": "moon", "range": "-3"}).values() == {}
 
-    def test_every_stance_names_who_raised_and_decided_it_and_its_effect(self):
-        for s in stances.describe({})["stances"]:
+    def test_every_listed_input_names_who_raised_and_decided_it_and_its_effect(self):
+        for s in choices.describe({})["choices"]:
             assert s["raised"] and s["decided"] and s["effects"]
-        mbw = stances.effects(stances.BY_KEY["later"])["mbw"]
+        mbw = choices.effects(choices.BY_KEY["later"])["mbw"]
         own = engine.defaults("mbw")["later"]  # MBW 1.0: 2.0, so "1" was -50%
         assert {r["option"]: r.get("change_pct") for r in mbw}["1"] == pytest.approx((1 / own - 1) * 100)
 
     def test_a_scenarios_summary_says_which_stances_it_used(self):
-        sc = Scenario.from_params({"models": "mbw", "st.later": "1.5", "range": "10"})
+        sc = Scenario.from_params({"models": "mbw", "later": "1.5", "range": "10"})
         assert compare.settings(sc)["Effectiveness · MBW later children"] == "1.5 everywhere"
         assert compare.settings(sc)["Other assumptions · Stated range"] == "±10%"
         own = engine.defaults("mbw")["later"]
@@ -183,9 +181,9 @@ class TestStances:
         assert sc.changes()["assumptions"] == 2
 
     def test_the_judgement_calls_ride_in_the_pages_state_apart_from_the_place_extras(self):
-        sc = Scenario.from_params({"models": "mbw", "st.gap": "on", "source": "ihme", "method": "dhs"})
+        sc = Scenario.from_params({"models": "mbw", "gap": "on", "source": "ihme", "method": "dhs"})
         state = sc.to_state(6.0)
-        assert state["judgement"] == {"st.gap": "on", "sources": "gbd"} and state["extras"] == {"method": "dhs"}
+        assert state["values"] == {"gap": "on", "sources": "gbd"} and state["extras"] == {"method": "dhs"}
         assert Scenario.from_params(sc.to_params()) == sc
 
 
@@ -203,7 +201,7 @@ class TestSourcePolicy:
         got = sized({"source": "givewell"})
         chc = next(m for m in got["models"] if m["model"] == "chc")
         assert rows(got, "chc")["COD"]["multiple"] == pytest.approx(9.93, abs=0.01)
-        assert chc["judgement"]["baseline_fallback_countries"] == ["Democratic Republic of the Congo"]
+        assert chc["applied"]["baseline_fallback_countries"] == ["Democratic Republic of the Congo"]
 
     def test_average_is_now_the_geometric_blend_of_igme_and_gbd_2023(self):
         got = sources.resolve(sources.from_params({"source": "average"}), "chc", "NGA")
@@ -294,17 +292,17 @@ class TestPages:
     def test_the_plan_spreadsheet_carries_the_range_and_the_stances(self, signed_in):
         from django.urls import reverse
 
-        r = signed_in.get(reverse("cea:market_plan_csv"), {"models": "mbw", "target": "100000", "st.gap": "on"})
+        r = signed_in.get(reverse("cea:market_plan_csv"), {"models": "mbw", "target": "100000", "gap": "on"})
         lines = r.content.decode().splitlines()
         assert "multiple range low,multiple range high,deaths averted range low,deaths averted range high" in lines[0]
         assert any(line.startswith("range rule,") and "11 Nov" in line for line in lines)
-        assert any(line.startswith("stances,MBW breastfeeding gap: Scale by the gap") for line in lines)
+        assert any(line.startswith("inputs chosen,MBW breastfeeding gap: Scale by the gap") for line in lines)
 
     def test_the_api_answer_carries_the_stances_panel_and_the_range(self, signed_in):
         from django.urls import reverse
 
         got = signed_in.get(reverse("cea:market_data"), {"models": "chc", "source": "ihme"}).json()
-        assert got["stances"]["baseline"]["sources"] == ["gbd"] and got["overall"]["range"]["multiple"]
+        assert got["choices"]["baseline"]["sources"] == ["gbd"] and got["overall"]["range"]["multiple"]
         assert got["link"]["sources"] == "gbd" and "source" not in got["link"]
 
     def test_the_models_page_shows_the_stances_and_the_range_rule(self, signed_in):
@@ -313,4 +311,4 @@ class TestPages:
         r = signed_in.get(reverse("cea:models"), {"model": "mbw"})
         assert r.status_code == 200
         body = r.content.decode()
-        assert "Dimagi delivery confidence" in body and "effectiveness/stances.js" in body and "downside" in body
+        assert "Dimagi delivery confidence" in body and "effectiveness/choices.js" in body and "downside" in body

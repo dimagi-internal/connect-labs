@@ -1,13 +1,13 @@
-// The pure parts of the stances panel: the stated range, a place's source spread and the stances line.
+// The pure parts of the chosen-inputs panel: the stated range, a place's source spread and the inputs-changed line.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 
 globalThis.window = globalThis.window || globalThis;
-for (const f of ['./ui.js', './stances.js']) {
+for (const f of ['./ui.js', './choices.js']) {
   // eslint-disable-next-line no-eval
   eval(readFileSync(new URL(f, import.meta.url), 'utf8'));
 }
-const S = window.EffStances;
+const S = window.EffChoices;
 
 describe('rangeText', () => {
   it('writes the two ends in the format of the point', () => {
@@ -112,12 +112,12 @@ describe('bracketText and baselinePatch', () => {
 });
 
 describe('used', () => {
-  it('lists the stances a scenario takes, or says it takes the models as published', () => {
-    expect(S.used({ stances: { used: ['Funging: Harmonised at 1.0'] } })).toBe(
-      'Stances: Funging: Harmonised at 1.0',
+  it('lists the chosen inputs a scenario changes, or says it takes the models as published', () => {
+    expect(S.used({ choices: { used: ['Funging: Harmonised at 1.0'] } })).toBe(
+      'Inputs changed: Funging: Harmonised at 1.0',
     );
-    expect(S.used({ stances: { used: [] } })).toBe(
-      'Stances: the models as published',
+    expect(S.used({ choices: { used: [] } })).toBe(
+      'Inputs: the models as published',
     );
   });
 });

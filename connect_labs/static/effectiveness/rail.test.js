@@ -15,7 +15,7 @@ function load(path) {
 for (const f of [
   './ui.js',
   './scenario.js',
-  './stances.js',
+  './choices.js',
   './dials.js',
   './provenance.js',
   './rail.js',
@@ -57,7 +57,7 @@ function data() {
         mbw: { extra: 0, effect: 100, reach: 100 },
         kc: { extra: 0, effect: 100, reach: 50 },
       },
-      overrides: {},
+      inputs: {},
     },
     bar: 1,
     models: {
@@ -106,18 +106,18 @@ function data() {
   };
 }
 
-// What an answer carries for the rail: its judgement calls and its description.
-const STANCES = {
-  stances: [
+// What an answer carries for the rail: its listed inputs and its description.
+const CHOICES = {
+  choices: [
     'confidence',
-    'mbw_effect',
+    'mbw_trials',
     'later',
     'gap',
     'funging',
     'kc_place_risk',
   ].map((key) => ({
     key,
-    link_key: key === 'kc_place_risk' ? 'place_risk' : 'st.' + key,
+    link_key: key === 'kc_place_risk' ? 'place_risk' : key,
     label: key,
     what: '',
     in_play: key !== 'kc_place_risk',
@@ -126,13 +126,13 @@ const STANCES = {
       { key: 'b', label: 'B' },
     ],
     default: 'a',
-    current: key === 'mbw_effect' ? 'b' : 'a',
-    changed: key === 'mbw_effect',
+    current: key === 'mbw_trials' ? 'b' : 'a',
+    changed: key === 'mbw_trials',
     raised: '',
     decided: '',
     effects: {},
   })),
-  repeat_enrol: { link_key: 'st.repeat_enrol', value: 0.5, default: 0.5 },
+  repeat_enrol: { link_key: 'repeat_enrol', value: 0.5, default: 0.5 },
   baseline: {
     choices: [{ key: 'latest', label: 'Most recent', params: {} }],
     current: 'latest',
@@ -167,7 +167,7 @@ const DESCRIPTION = {
           value: 'Home-based trials, 12.6%',
           model_value: 'All 6 trials, 16%',
           changed: true,
-          control: 'st.mbw_effect',
+          control: 'mbw_trials',
         },
         {
           label: 'Effect',
@@ -197,7 +197,7 @@ const DESCRIPTION = {
 };
 const answer = () => ({
   models: [{ model: 'mbw', overrides: {}, rows: [] }],
-  stances: STANCES,
+  choices: CHOICES,
   description: DESCRIPTION,
 });
 
@@ -262,11 +262,11 @@ describe('the rail is the server’s areas', () => {
     expect(where('[data-control="grain"]')).toEqual(['places']);
     expect(where('[data-control="baseline_method"]')).toEqual(['baseline']);
     expect(where('[data-control="trust"]')).toEqual(['baseline']);
-    expect(where('[data-control="st.funging"]')).toEqual(['counterfactual']);
+    expect(where('[data-control="funging"]')).toEqual(['counterfactual']);
     expect(where('[data-control="i.mbw.ebf"]')).toEqual(['counterfactual']);
     expect(where('[data-control="mbw_effect"]')).toEqual(['effectiveness']);
-    expect(where('[data-control="st.mbw_effect"]')).toEqual(['effectiveness']);
-    expect(where('[data-control="st.confidence"]')).toEqual(['effectiveness']);
+    expect(where('[data-control="mbw_trials"]')).toEqual(['effectiveness']);
+    expect(where('[data-control="confidence"]')).toEqual(['effectiveness']);
     expect(where('[data-control="mbw_extra"]')).toEqual(['cost']);
     expect(where('[data-control="mbw_reach"]')).toEqual(['cost']);
     expect(where('[data-control="cost_basis"]')).toEqual(['cost']);
@@ -274,7 +274,7 @@ describe('the rail is the server’s areas', () => {
     expect(where('[data-control="range"]')).toEqual(['other']);
     expect(where('[data-control="target"]')).toEqual(['plan']);
     expect(where('[data-control="max_conflict"]')).toEqual(['plan']);
-    // the effect dial comes before the judgement calls of its area
+    // the effect dial comes before the listed inputs of its area
     const eff = document.querySelector(
       '[data-area="effectiveness"] .rail-body',
     );
@@ -411,13 +411,13 @@ describe('what the agent changes shows in the rail', () => {
     expect(ebf.closest('details.mi').open).toBe(true);
   });
 
-  it('switches a judgement call through scn.apply by its link key', () => {
+  it('switches a listed input through scn.apply by its link key', () => {
     const { scn, rail } = setup();
     rail.draw(answer());
     const spy = vi.spyOn(scn, 'apply');
-    const sel = document.querySelector('[data-control="st.gap"]');
+    const sel = document.querySelector('[data-control="gap"]');
     sel.value = 'b';
     sel.dispatchEvent(new Event('change'));
-    expect(spy).toHaveBeenCalledWith({ 'st.gap': 'b' });
+    expect(spy).toHaveBeenCalledWith({ gap: 'b' });
   });
 });
