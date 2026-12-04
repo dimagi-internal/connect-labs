@@ -105,6 +105,13 @@ class TestNormalise:
             {"focus": ["z"]},
             {"area_choice_questions": ["not_asked"]},
             {"open_questions": [{"inputs": ["x"]}]},
+            # Not lists: a number would crash, a string would be read letter by letter.
+            {"programs": 5},
+            {"focus": "a"},
+            {"area_choice_questions": "areas"},
+            {"programs": [{"key": "a", "questions": "rank_a"}]},
+            {"open_questions": [{"question": "Why?", "inputs": "Interviews"}]},
+            {"starts": 2027},
         ],
     )
     def test_refuses_what_could_only_mislead(self, change):
@@ -157,6 +164,27 @@ class TestProgress:
         counts = {p["key"]: p["counts"] for p in row["programs"]}
         assert counts == {"a": [3, 0, 0], "b": [2, 1, 0], "c": [1, 0, 0]}
         assert row["no_preference"] == 1  # Cedar ranked all three first
+
+    def test_the_cap_reads_an_unprofiled_applicants_country_in_iso_words(self, call):
+        # Two submissions no directory org claims, naming one country two ways: one cap.
+        for row, written in ((6, "DRC"), (7, "DR Congo")):
+            response = SolicitationResponse.objects.create(
+                solicitation=call,
+                org_name=f"Unclaimed {row}",
+                source_row=row,
+                match_state=SolicitationResponse.MATCH_UNMATCHED,
+                country_as_submitted=written,
+                responses={"rank_a": "1st choice"},
+            )
+            SolicitationReview.objects.create(response=response, kind=REVIEW_AI, score=70)
+        a = _progress(call)["per_program"]["programs"][0]
+        assert (a["credible"], a["counted"]) == (5, 3)
+        assert len(a["capped"]) == 2 and ("Niger", 2) in a["capped"]
+
+    def test_the_start_period_is_the_rounds_own(self, call):
+        assert _progress(call)["where"]["question"] == "Where could LLOs start each program?"
+        call.goals = goals.normalise({**GOALS, "starts": "Q3 2028"}, QUESTIONS)
+        assert _progress(call)["where"]["question"] == "Where could LLOs start each program in Q3 2028?"
 
     def test_where_lists_priority_countries_first_even_at_zero(self, call):
         countries = {c["country"]: c["counts"] for c in _progress(call)["where"]["countries"]}
