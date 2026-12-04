@@ -7,8 +7,8 @@
  * values/{colors,dimens,styles}.xml. 1px = 1dp = 1sp.
  */
 
-/* The page fills the phone: no UA body margin (android.css leaves it at 8px). */
-body.cwa {
+/* The page fills the phone: no UA body margin (connect-default.css leaves it at 8px). */
+body.cw-connect-default {
   margin: 0;
 }
 
@@ -71,7 +71,7 @@ body.cwa {
   min-width: 0;
   text-align: center;
 }
-.cwa .cwm-banner__retry {
+.cw-connect-default .cwm-banner__retry {
   flex: none;
   border: 0;
   background: none;
@@ -360,7 +360,7 @@ body.cwa {
   color: #b3261e;
   text-align: right;
 }
-.cwa .cwm-msg__failed button {
+.cw-connect-default .cwm-msg__failed button {
   border: 0;
   background: none;
   padding: 0;
@@ -460,7 +460,7 @@ body.cwa {
   background: #fff;
 }
 
-/* (Button rules carry `.cwa` to outrank android.css `.cwa button { font: inherit }`.) */
+/* (Button rules carry `.cw-connect-default` to outrank connect-default.css `.cw-connect-default button { font: inherit }`.) */
 
 /* The composer: a 50dp pill (ic_connect_message_edittext_bg_24_border), margins 10dp, 15dp below;
    the 50dp send button appears beside it once there is text. */
@@ -505,7 +505,7 @@ body.cwa {
   color: #000;
   opacity: 1;
 }
-.cwa .cwm-compose--off {
+.cw-connect-default .cwm-compose--off {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -548,7 +548,7 @@ body.cwa {
     0 2px 4px rgba(0, 0, 0, 0.2),
     0 8px 16px rgba(0, 0, 0, 0.14);
 }
-.cwa .cwm-menu__item {
+.cw-connect-default .cwm-menu__item {
   display: flex;
   align-items: center;
   width: 100%;
@@ -616,7 +616,7 @@ body.cwa {
   gap: 12px;
   margin-top: 30px;
 }
-.cwa .cwm-dialog__btn {
+.cw-connect-default .cwm-dialog__btn {
   min-height: 36px;
   padding: 0 25px;
   border-radius: 5px;

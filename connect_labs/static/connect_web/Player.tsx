@@ -3,7 +3,7 @@
  * browser on Formplayer, through labs (api.ts). It draws CommCare Android 2.65's own screens, as a
  * worker sees them after opening the app from Connect: the CommCare home screen (Start, View Job
  * Status, Sync with Server, Log out of CommCare) → menus → case list → case details → form →
- * submit. Styles: static/connect_web/android/commcare.css; screens: Screens.tsx; questions:
+ * submit. Styles: static/connect_web/connect-default/commcare.css; screens: Screens.tsx; questions:
  * Questions.tsx.
  *
  * Layout choice: **one screen per question, as on the phone** (FormEntryActivity), with a
@@ -24,7 +24,7 @@ import React, {
 
 import { ApiError, EngineClient, opportunityUrl, preparePhoto } from './api';
 import type { PlayerConfig } from './api';
-import { Icon } from './android/Icon';
+import { Icon } from './connect-default/Icon';
 import { storeBaseline } from './progress';
 import { languageName } from './text';
 import { MAP_CASES, TilesContext, useTiles } from './maps';

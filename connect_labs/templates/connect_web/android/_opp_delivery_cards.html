@@ -1,5 +1,0 @@
-{% load connect_web_tags %}
-{# The Delivery section's three cards (fragment_connect_job_intro / view_connect_learn_complete: populateDeliveryCards) #}
-{% include "connect_web/android/_opp_info_card.html" with value=facts.max_visits label="Total Visits" sub=facts.per_day %}
-{% include "connect_web/android/_opp_info_card.html" with value=facts.days_remaining label="Days to complete" sub="" %}
-{% include "connect_web/android/_opp_info_card.html" with value=facts.max_earnings|app_money:opp.currency label="Maximum earnings" sub=facts.units_label %}

@@ -1,6 +1,6 @@
 {% load connect_web_tags %}
 {# fragment_connect_delivery_dashboard.xml (ConnectDeliveryDashboardFragment) #}
-{% include "connect_web/android/_opp_head.html" with kind="delivery" %}
+{% include "connect_web/connect-default/_opp_head.html" with kind="delivery" %}
 {# view_connect_progress_card.xml: title, SemiCircleProgressBar, the daily bar #}
 <div class="cwa-pcard cwa-pcard--delivery">
   <div class="cwa-card cwa-card--progress">
@@ -34,7 +34,7 @@
 {% if detail.suspended %}
   <p class="cwa-pcard__info cwa-pcard__info--alone cwa-title-s" data-testid="cw-suspended">{% cwa_icon "ic_connect_warning" 20 %} You are suspended in this opportunity.</p>
 {% endif %}
-{% include "connect_web/android/_opp_sync_card.html" %}
+{% include "connect_web/connect-default/_opp_sync_card.html" %}
 <h2 class="cwa-section-title cwa-section-title--delivery cwa-title-m">Your Progress</h2>
 {# delivery_progress_grid: one ConnectInfoHalfCard per payment unit, then Total earnings #}
 <div class="cwa-grid">

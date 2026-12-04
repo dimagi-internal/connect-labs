@@ -20,7 +20,7 @@ import React, {
 } from 'react';
 
 import { ApiError } from '../api';
-import { Icon } from '../android/Icon';
+import { Icon } from '../connect-default/Icon';
 import { markdownToHtml } from '../text';
 import { setBadge } from './badge';
 import {

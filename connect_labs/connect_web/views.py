@@ -59,6 +59,8 @@ class _SessionMixin(ConnectWebAccessMixin):
 
     def dispatch(self, request, *args, **kwargs):
         self.worker_session = None
+        # ``?surface=<id>`` picks the look for this browser's session (surfaces.py).
+        surfaces.remember(request)
         if request.user.is_authenticated:
             self.worker_session = service.current_session(request.user)
             if self.worker_session is not None:
@@ -73,14 +75,14 @@ class _SessionMixin(ConnectWebAccessMixin):
         return None
 
     def shell_context(self) -> dict:
-        return {"worker_session": self.worker_session}
+        return {"worker_session": self.worker_session, "surface": surfaces.surface_for(self.request)}
 
     #: The page's template within the surface (``connect_web/<surface>/<surface_template>``).
     surface_template = ""
 
     def get_template_names(self):
         if self.surface_template:
-            return [surfaces.template(self.request, self.surface_template)]
+            return surfaces.templates(self.request, self.surface_template)
         return super().get_template_names()
 
 
@@ -177,6 +179,9 @@ class OpportunityListView(_SessionMixin, TemplateView):
     def get(self, request, *args, **kwargs):
         if response := self._require_session():
             return response
+        # A surface with routes of its own (Sprouts) starts the worker's home at its entry page.
+        if entry := surfaces.entry_url_name(request):
+            return redirect(entry)
         return super().get(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
@@ -288,7 +293,7 @@ class OpportunityDetailView(_SessionMixin, TemplateView):
 
 
 # ---------------------------------------------------------------------------
-# The opportunity page as the Android app draws it (templates/connect_web/android/opportunity.html)
+# The opportunity page as the Android app draws it (templates/connect_web/connect-default/opportunity.html)
 # ---------------------------------------------------------------------------
 
 
@@ -717,6 +722,8 @@ class FormEntryView(_SessionMixin, TemplateView):
             # (static/connect_web/api.ts opportunityUrl), so no page text becomes a navigation target.
             "mediaMaxBytes": formplayer.media_max_bytes(),
             "mapboxToken": mapbox_token(),
+            # Which surface draws the player (surfaces.py): connect-default or aiki.
+            "surface": surfaces.surface_for(self.request),
         }
         return ctx
 
@@ -733,7 +740,7 @@ class _InboxPage(_SessionMixin, TemplateView):
 
     def inbox_config(self, **extra) -> dict:
         # The routes are fixed in static/connect_web/inbox/client.ts (test_messaging pins them).
-        return {"csrfToken": get_token(self.request), **extra}
+        return {"csrfToken": get_token(self.request), "surface": surfaces.surface_for(self.request), **extra}
 
 
 class InboxPageView(_InboxPage):

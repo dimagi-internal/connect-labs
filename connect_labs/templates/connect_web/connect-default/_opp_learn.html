@@ -1,6 +1,6 @@
 {% load connect_web_tags %}
 {# view_connect_learn_progress.xml (ConnectLearnProgressView) #}
-{% include "connect_web/android/_opp_head.html" with kind="learn" %}
+{% include "connect_web/connect-default/_opp_head.html" with kind="learn" %}
 {# view_connect_progress_card.xml with its linear bar (view_connect_progress_card_bar.xml) #}
 <div class="cwa-pcard">
   <div class="cwa-card cwa-card--progress">
@@ -13,7 +13,7 @@
   </div>
   {% if assessment_failed %}<p class="cwa-pcard__info cwa-title-s">You didn't pass the assessment. You can try again.</p>{% endif %}
 </div>
-{% include "connect_web/android/_opp_sync_card.html" %}
+{% include "connect_web/connect-default/_opp_sync_card.html" %}
 <h2 class="cwa-section-title cwa-title-m">Continue Learning</h2>
 <div class="cwa-card cwa-card--outline cwa-continue" data-testid="cw-up-next">
   <p class="cwa-title-s">{{ continue_card.label }}</p>

@@ -65,14 +65,14 @@ def when(value) -> str:
     )
 
 
-# -- The Android surface (templates/connect_web/android/) -------------------------------------
+# -- The Android surface (templates/connect_web/connect-default/) -------------------------------------
 
-_ICONS_PATH = Path(__file__).resolve().parents[2] / "static" / "connect_web" / "android" / "icons.json"
+_ICONS_PATH = Path(__file__).resolve().parents[2] / "static" / "connect_web" / "connect-default" / "icons.json"
 
 
 @lru_cache(maxsize=1)
 def _android_icons() -> dict:
-    """commcare-android's vector drawables as SVG (static/connect_web/android/icons.json)."""
+    """commcare-android's vector drawables as SVG (static/connect_web/connect-default/icons.json)."""
     return json.loads(_ICONS_PATH.read_text())
 
 

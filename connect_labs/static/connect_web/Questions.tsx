@@ -20,7 +20,7 @@ import React, {
 } from 'react';
 
 import { answerAltitude } from './geo';
-import { Icon } from './android/Icon';
+import { Icon } from './connect-default/Icon';
 import { GeoMapPicker } from './maps';
 import { CaptionMedia, useMedia } from './media';
 import { CcDialog } from './Screens';
@@ -68,7 +68,7 @@ export const BusyContext = createContext(false);
 
 const DEBOUNCE_MS = 700;
 
-// Styles: static/connect_web/android/commcare.css (CommCare Android's QuestionWidget and widgets).
+// Styles: static/connect_web/connect-default/commcare.css (CommCare Android's QuestionWidget and widgets).
 const inputClass = 'cc-input';
 
 /** Android's words for a required question left empty (strings.xml required_answer_error). */

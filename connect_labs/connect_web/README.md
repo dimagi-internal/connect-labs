@@ -471,12 +471,26 @@ MCP: `connect_web_messages_channels`, `connect_web_messages_read(channel)`,
 `connect_web_messages_send(channel, text)`, `connect_web_messages_consent(channel, consent)`
 (a channel by id or exact name; each syncs first).
 
-## Surfaces: the Android replica (`surfaces.py`, `templates/connect_web/android/`)
+## Surfaces (`surfaces.py`)
 
-The worker pages render through a _surface_: `surfaces.template(request, "<page>.html")` returns
-`connect_web/<surface>/<page>.html`. The default surface, `android`, is a replica of CommCare
+The worker pages render through a _surface_, a whole look over the same backend (views, service,
+api.py, inbox.py). `surfaces.templates(request, "<page>.html")` returns
+`connect_web/<surface>/<page>.html`, then the default surface's template as a fallback. Choosing one:
+`?surface=<id>` on any page (remembered for the browser's session; `?surface=default` forgets it),
+then the session, then `surfaces.configured_surface` (the seam for a per-opportunity or per-user
+choice; none yet), then the default. The player and Inbox configs carry `surface`.
+
+| Surface           | What it is                                                                                                                                                                                   |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `connect-default` | The default: a replica of CommCare Android's Connect and CommCare screens (`templates/connect_web/connect-default/`, `static/connect_web/connect-default/`, CSS scope `.cw-connect-default`) |
+| `aiki`            | A worker app designed from the worker's day (`templates/connect_web/aiki/`, `static/connect_web/aiki/`)                                                                                      |
+| `sprouts`         | A custom app with routes of its own (`x/sprouts/`); choosing it sends the worker's home to its entry page                                                                                    |
+
+### connect-default: the Android replica
+
+`connect-default` is a replica of CommCare
 Android 2.65's Connect (PersonalID) screens: layout, spacing, colours, Roboto type, the app's own
-icons (`static/connect_web/android/icons.json`, converted from its vector drawables) and its
+icons (`static/connect_web/connect-default/icons.json`, converted from its vector drawables) and its
 wording (quoted from commcare-android `res/values/strings.xml`). Each template names the layout it
 copies. Web tooling (who is being acted as, "Switch worker", custom-page links such as Sprouts)
 sits outside the app column and is not part of the replica.

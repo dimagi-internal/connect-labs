@@ -1,7 +1,7 @@
-{% extends "connect_web/android/base.html" %}
+{% extends "connect_web/connect-default/base.html" %}
 {% load static %}
 {% block title %}{% if in_channel %}Conversation{% elif request.GET.tab == "activity" %}Notifications{% else %}Messaging{% endif %}{% endblock %}
-{% block surface_css %}<link rel="stylesheet" href="{% static 'connect_web/android/messaging.css' %}">{% endblock %}
+{% block surface_css %}<link rel="stylesheet" href="{% static 'connect_web/connect-default/messaging.css' %}">{% endblock %}
 {% comment %}
   The inbox bundle (static/connect_web/inbox/Inbox.tsx) draws each screen's own Connect toolbar, as
   the Android app does: Channels and a channel's conversation (activity_connect_messaging.xml) and
