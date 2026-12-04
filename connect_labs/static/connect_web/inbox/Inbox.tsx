@@ -1,7 +1,15 @@
 /**
- * Connect Web's Inbox: the worker's PersonalID messaging channels and Connect notifications, as
- * the Android app shows them. Labs decrypts and encrypts server-side (connect_web/messaging.py);
- * this only shows text and sends what the person typed.
+ * Connect Web's Inbox, drawn as CommCare Android 2.65's Connect messaging and notification screens
+ * (commcare-android app/res/layout, cited per component; styles in android/messaging.css):
+ *
+ * - the inbox: the channel list (fragment_channel_list.xml + item_channel.xml), titled "Channels";
+ * - a channel: the conversation (fragment_connect_message.xml, item_chat_left_view.xml,
+ *   item_chat_left_rich_view.xml, item_chat_right_view.xml), with the channel's overflow menu and
+ *   its Unsubscribe / Resubscribe dialog (custom_three_button_alert_dialog.xml);
+ * - `?tab=activity`: Notifications (activity_push_notification.xml + item_push_notification.xml).
+ *
+ * Labs decrypts and encrypts server-side (connect_web/messaging.py); this only shows text and sends
+ * what the person typed. The page has no server toolbar: each screen draws its own.
  */
 import React, {
   useCallback,
@@ -12,6 +20,7 @@ import React, {
 } from 'react';
 
 import { ApiError } from '../api';
+import { Icon } from '../android/Icon';
 import { markdownToHtml } from '../text';
 import { setBadge } from './badge';
 import {
@@ -29,12 +38,15 @@ import {
   attachmentKind,
   CARD_INITIAL_HEIGHT,
   cardHeight,
-  dayLabel,
+  channelPreview,
+  channelTime,
   listedAttachments,
   mergeOutbox,
+  messageTime,
   newMessageId,
+  notificationIcon,
+  notificationTime,
   optimistic,
-  shortTime,
   sizeLabel,
   totalUnread,
   nearBottom,
@@ -42,6 +54,9 @@ import {
   followUpMs,
 } from './logic';
 import { CONVERSATION_INTERVAL_MS, POLL_INTERVAL_MS, Poller } from './poller';
+
+/** Where the toolbar's back arrow goes from the channel list and Notifications. */
+const OPPORTUNITIES_ROUTE = '/connect-web/opportunities/';
 
 function message(e: unknown): string {
   return e instanceof ApiError
@@ -77,32 +92,54 @@ function usePoller(task: () => Promise<unknown>, intervalMs: number) {
   return poller;
 }
 
-function Banner({
-  text,
-  onRetry,
-  tone = 'error',
+/** The screen's window background, on the app column (`.cwa-app`). */
+function useScreenClass(name: string) {
+  useEffect(() => {
+    const app = document.querySelector('.cwa-app');
+    if (!app) return undefined;
+    app.classList.add(name);
+    return () => app.classList.remove(name);
+  }, [name]);
+}
+
+/** The Connect toolbar (appbar_layout.xml): back arrow, title, actions. */
+function Toolbar({
+  title,
+  backHref,
+  backLabel = 'Navigate up',
+  titleTestId,
+  children,
 }: {
-  text: string;
-  onRetry?: () => void;
-  tone?: 'error' | 'warn';
+  title: string;
+  backHref: string;
+  backLabel?: string;
+  titleTestId?: string;
+  children?: React.ReactNode;
 }) {
-  const cls =
-    tone === 'error'
-      ? 'border-red-200 bg-red-50 text-red-900'
-      : 'border-amber-200 bg-amber-50 text-amber-900';
   return (
-    <div
-      className={`mb-3 flex items-start gap-2 rounded-xl border p-3 text-sm ${cls}`}
-      role="status"
-      data-testid="cw-inbox-error"
-    >
-      <p className="min-w-0 flex-1">{text}</p>
+    <header className="cwa-toolbar">
+      <div className="cwa-toolbar__row">
+        <a className="cwa-toolbar__nav" href={backHref} aria-label={backLabel}>
+          <Icon name="md_arrow_back" />
+        </a>
+        <div className="cwa-toolbar__titles">
+          <h1 className="cwa-toolbar__title" data-testid={titleTestId}>
+            {title}
+          </h1>
+        </div>
+        {children}
+      </div>
+    </header>
+  );
+}
+
+/** An error line (fragment_connect_message.xml tvUpdateBanner: error_banner_bg, dark red). */
+function Banner({ text, onRetry }: { text: string; onRetry?: () => void }) {
+  return (
+    <div className="cwm-banner" role="status" data-testid="cw-inbox-error">
+      <p>{text}</p>
       {onRetry && (
-        <button
-          type="button"
-          onClick={onRetry}
-          className="min-h-9 shrink-0 rounded-lg px-2 font-semibold underline"
-        >
+        <button type="button" onClick={onRetry} className="cwm-banner__retry">
           Retry
         </button>
       )}
@@ -111,7 +148,7 @@ function Banner({
 }
 
 // ---------------------------------------------------------------------------
-// The list: channels and activity
+// The channel list (fragment_channel_list.xml, item_channel.xml, ChannelAdapter)
 // ---------------------------------------------------------------------------
 
 function ChannelRow({
@@ -122,51 +159,43 @@ function ChannelRow({
   href: string;
 }) {
   const last = channel.last_message;
+  const consented = channel.consent;
   return (
     <li>
-      <a
-        href={href}
-        data-testid="cw-channel"
-        className="flex items-center gap-3 rounded-xl bg-white p-3 shadow-sm ring-1 ring-slate-200 hover:ring-indigo-300 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-      >
-        <span
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-lg font-bold text-indigo-800"
-          aria-hidden="true"
-        >
-          {(channel.name || '?').trim().charAt(0).toUpperCase()}
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="flex items-baseline justify-between gap-2">
+      <a href={href} data-testid="cw-channel" className="cwm-channel">
+        <span className="cwm-channel__row">
+          <span className="cwm-channel__img" aria-hidden="true">
+            <Icon name="ic_contact_support_30" size={40} />
+          </span>
+          <span className="cwm-channel__text">
             <span
-              className={`truncate ${channel.unread ? 'font-bold' : 'font-semibold'}`}
+              className={`cwm-channel__name${consented ? '' : ' cwm-channel__name--off'}`}
             >
               {channel.name}
             </span>
-            {last && (
-              <span className="shrink-0 text-xs text-slate-500">
-                {shortTime(last.timestamp)}
-              </span>
+            {consented ? (
+              last && (
+                <span className="cwm-channel__desc">
+                  {last.direction === 'out' && (
+                    <Icon name="ic_connect_message_read" size={14} />
+                  )}
+                  {last.direction === 'out' ? ' ' : ''}
+                  {channelPreview(last.preview)}
+                </span>
+              )
+            ) : (
+              <span className="cwm-channel__pill">unsubscribed</span>
             )}
           </span>
-          <span className="mt-0.5 flex items-center gap-2">
-            <span
-              className={`min-w-0 flex-1 truncate text-sm ${channel.unread ? 'text-slate-900' : 'text-slate-500'}`}
-            >
-              {last && channel.consent && last.kind === 'card' && (
-                <i
-                  className="fa-regular fa-rectangle-list mr-1 text-indigo-700"
-                  aria-label="Card:"
-                />
-              )}
-              {!channel.consent
-                ? 'Turned off. Open to turn on.'
-                : last
-                  ? `${last.direction === 'out' ? 'You: ' : ''}${last.preview}`
-                  : 'No messages yet'}
-            </span>
-            {channel.unread > 0 && (
+          <span className="cwm-channel__end">
+            {consented && last && (
+              <span className="cwm-channel__time">
+                {channelTime(last.timestamp)}
+              </span>
+            )}
+            {consented && channel.unread > 0 && (
               <span
-                className="shrink-0 rounded-full bg-indigo-600 px-2 text-xs font-bold leading-5 text-white"
+                className="cwm-channel__unread"
                 aria-label={`${channel.unread} unread`}
               >
                 {channel.unread}
@@ -174,83 +203,18 @@ function ChannelRow({
             )}
           </span>
         </span>
+        <span className="cwm-channel__divider" aria-hidden="true" />
       </a>
     </li>
   );
 }
 
-function ActivityList({
-  items,
-  loading,
-}: {
-  items: Notification[] | null;
-  loading: boolean;
-}) {
-  if (!items)
-    return loading ? (
-      <div className="h-16 animate-pulse rounded-xl bg-white" />
-    ) : null;
-  if (!items.length)
-    return (
-      <div className="rounded-xl bg-white p-4 text-sm text-slate-600 shadow-sm">
-        No activity yet. Payments, learning and delivery updates from Connect
-        appear here.
-      </div>
-    );
-  return (
-    <ul className="space-y-2" data-testid="cw-activity">
-      {items.map((n) => {
-        const body = (
-          <>
-            <span className="flex items-baseline justify-between gap-2">
-              <span className="font-semibold">{n.title}</span>
-              <span className="shrink-0 text-xs text-slate-500">
-                {shortTime(n.timestamp)}
-              </span>
-            </span>
-            {n.body && (
-              <span className="mt-0.5 block text-sm text-slate-600">
-                {n.body}
-              </span>
-            )}
-          </>
-        );
-        const cls = `block rounded-xl bg-white p-3 shadow-sm ring-1 ${n.unread ? 'ring-indigo-300' : 'ring-slate-200'}`;
-        return (
-          <li key={n.notification_id}>
-            {n.link ? (
-              <a
-                href={n.link}
-                className={`${cls} hover:ring-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-500`}
-              >
-                {body}
-              </a>
-            ) : (
-              <div className={cls}>{body}</div>
-            )}
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-export function InboxList({
-  config,
-  client,
-}: {
-  config: InboxConfig;
-  client: InboxClient;
-}) {
-  const [tab, setTab] = useState<'messages' | 'activity'>(
-    config.tab === 'activity' ? 'activity' : 'messages',
-  );
+function ChannelList({ config, client }: Props) {
   const [channels, setChannels] = useState<ChannelSummary[] | null>(null);
   const [unread, setUnread] = useState<Unread | null>(null);
   const [error, setError] = useState<string>('');
-  const [activity, setActivity] = useState<Notification[] | null>(null);
-  const [loadingActivity, setLoadingActivity] = useState(false);
   useBadge(unread);
+  useScreenClass('cwm-screen--white');
 
   const followUp = useFollowUp();
   const poller = usePoller(async () => {
@@ -269,92 +233,149 @@ export function InboxList({
     }
   }, POLL_INTERVAL_MS);
 
-  const loadActivity = useCallback(async () => {
-    setLoadingActivity(true);
+  // ChannelAdapter.setChannels: subscribed channels first, then the unsubscribed ones.
+  const ordered = useMemo(
+    () =>
+      channels
+        ? [
+            ...channels.filter((c) => c.consent),
+            ...channels.filter((c) => !c.consent),
+          ]
+        : null,
+    [channels],
+  );
+
+  return (
+    <div className="cwm-screen" data-config-view={config.view}>
+      <Toolbar title="Channels" backHref={OPPORTUNITIES_ROUTE} />
+      {error && <Banner text={error} onRetry={() => poller.now()} />}
+      {ordered === null ? (
+        <div className="cwm-loading" aria-busy="true" />
+      ) : ordered.length ? (
+        <ul className="cwm-channels">
+          {ordered.map((c) => (
+            <ChannelRow
+              key={c.channel_id}
+              channel={c}
+              href={inboxChannelUrl(c.channel_id)}
+            />
+          ))}
+        </ul>
+      ) : (
+        <p className="cwm-empty cwm-empty--channels">
+          You&apos;re not subscribed to any messaging channels. Once you have
+          been added to a channel, it will appear in this list
+        </p>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Notifications (activity_push_notification.xml, item_push_notification.xml)
+// ---------------------------------------------------------------------------
+
+function NotificationRow({ n }: { n: Notification }) {
+  const icon = notificationIcon(n.action);
+  // A message notification opens Messaging, as the app's does.
+  const href = n.link || (n.action === 'ccc_message' ? INBOX_ROUTE : null);
+  const body = (
+    <>
+      <span className="cwm-notif__main">
+        <span className="cwm-notif__icon" aria-hidden="true">
+          {icon && (
+            <Icon
+              name={icon}
+              size={30}
+              color={n.action === 'ccc_message' ? '#000' : undefined}
+            />
+          )}
+        </span>
+        <span className="cwm-notif__text">{n.body || n.title}</span>
+        <Icon name="ic_connect_arrow_forward" size={16} />
+      </span>
+      <span className="cwm-notif__time">{notificationTime(n.timestamp)}</span>
+    </>
+  );
+  const cls = `cwm-notif${n.unread ? ' cwm-notif--unread' : ''}`;
+  return (
+    <li>
+      {href ? (
+        <a href={href} className={cls}>
+          {body}
+        </a>
+      ) : (
+        <div className={cls}>{body}</div>
+      )}
+    </li>
+  );
+}
+
+function Notifications({ client }: Props) {
+  const [items, setItems] = useState<Notification[] | null>(null);
+  const [unread, setUnread] = useState<Unread | null>(null);
+  const [error, setError] = useState<string>('');
+  const [loading, setLoading] = useState(false);
+  useBadge(unread);
+  useScreenClass('cwm-screen--notifications');
+
+  const load = useCallback(async () => {
+    setLoading(true);
     try {
       const result = await client.notifications();
-      setActivity(result.notifications);
+      setItems(result.notifications);
       setUnread(result.unread);
+      setError('');
     } catch (e) {
       setError(message(e));
     } finally {
-      setLoadingActivity(false);
+      setLoading(false);
     }
   }, [client]);
 
   useEffect(() => {
-    if (tab === 'activity') void loadActivity();
-  }, [tab, loadActivity]);
-
-  const tabButton = (
-    key: 'messages' | 'activity',
-    label: string,
-    n: number,
-  ) => (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={tab === key}
-      onClick={() => {
-        setTab(key);
-        try {
-          history.replaceState(
-            null,
-            '',
-            key === 'activity' ? '?tab=activity' : location.pathname,
-          );
-        } catch {
-          /* ignore */
-        }
-      }}
-      className={`flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg text-sm font-semibold ${tab === key ? 'bg-white text-indigo-900 shadow-sm' : 'text-slate-600'}`}
-    >
-      {label}
-      {n > 0 && (
-        <span className="rounded-full bg-indigo-600 px-1.5 text-[11px] leading-5 text-white">
-          {n}
-        </span>
-      )}
-    </button>
-  );
+    void load();
+  }, [load]);
 
   return (
-    <div>
-      <h1 className="mb-3 text-xl font-bold">Inbox</h1>
-      <div
-        className="mb-3 flex gap-1 rounded-xl bg-slate-200 p-1"
-        role="tablist"
-      >
-        {tabButton('messages', 'Messages', unread?.messages || 0)}
-        {tabButton('activity', 'Activity', unread?.notifications || 0)}
-      </div>
-      {error && <Banner text={error} onRetry={() => poller.now()} />}
-      {tab === 'messages' ? (
-        channels === null ? (
-          <div className="space-y-2" aria-busy="true">
-            <div className="h-16 animate-pulse rounded-xl bg-white" />
-            <div className="h-16 animate-pulse rounded-xl bg-white" />
-          </div>
-        ) : channels.length ? (
-          <ul className="space-y-2">
-            {channels.map((c) => (
-              <ChannelRow
-                key={c.channel_id}
-                channel={c}
-                href={inboxChannelUrl(c.channel_id)}
-              />
-            ))}
-          </ul>
-        ) : (
-          <div className="rounded-xl bg-white p-4 text-sm text-slate-600 shadow-sm">
-            No messages yet. When a program, a coach or a helper messages this
-            worker through PersonalID, the conversation appears here.
-          </div>
-        )
+    <div className="cwm-screen">
+      <Toolbar title="Notifications" backHref={OPPORTUNITIES_ROUTE}>
+        <button
+          type="button"
+          className="cwa-toolbar__action"
+          aria-label="Sync"
+          disabled={loading}
+          onClick={() => void load()}
+        >
+          <Icon name="ic_sync" />
+        </button>
+      </Toolbar>
+      {error && <Banner text={error} onRetry={() => void load()} />}
+      {items === null ? (
+        <div className="cwm-loading" aria-busy="true" />
+      ) : items.length ? (
+        <ul className="cwm-notifs" data-testid="cw-activity">
+          {items.map((n) => (
+            <NotificationRow key={n.notification_id} n={n} />
+          ))}
+        </ul>
       ) : (
-        <ActivityList items={activity} loading={loadingActivity} />
+        <p className="cwm-empty cwm-empty--notifications">
+          No notifications available
+        </p>
       )}
     </div>
+  );
+}
+
+type Props = { config: InboxConfig; client: InboxClient };
+
+/** The inbox page: the channel list, or Notifications for `?tab=activity`. */
+export function InboxList({ config, client }: Props) {
+  return config.tab === 'activity' ? (
+    <Notifications config={config} client={client} />
+  ) : (
+    <ChannelList config={config} client={client} />
   );
 }
 
@@ -362,34 +383,30 @@ export function InboxList({
 // A conversation
 // ---------------------------------------------------------------------------
 
-function Attachments({
-  config,
-  channelId,
-  msg,
-}: {
-  config: InboxConfig;
-  channelId: string;
-  msg: Message;
-}) {
+/** A message's attachments (ConnectMessageAttachmentsBinder: image, audio, file). */
+function Attachments({ channelId, msg }: { channelId: string; msg: Message }) {
   const listed = listedAttachments(msg);
   if (!listed.length) return null;
-  if (msg.expired)
-    return (
-      <p className="mt-1 text-xs italic opacity-80">Attachments expired</p>
-    );
+  if (msg.expired) return <p className="cwm-att__label">No longer available</p>;
   return (
-    <div className="mt-1 space-y-1">
+    <>
       {listed.map((a) => {
         const url = attachmentUrl(channelId, msg.message_id, a.id);
         const kind = attachmentKind(a.type);
         if (kind === 'image')
           return (
-            <a key={a.id} href={url} target="_blank" rel="noopener noreferrer">
+            <a
+              key={a.id}
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="cwm-att"
+            >
               <img
                 src={url}
                 alt={a.name}
                 loading="lazy"
-                className="max-h-64 w-full rounded-lg bg-slate-100 object-contain"
+                className="cwm-att__img"
               />
             </a>
           );
@@ -400,7 +417,7 @@ function Attachments({
               controls
               preload="none"
               src={url}
-              className="w-full"
+              className="cwm-att cwm-att__media"
             />
           );
         if (kind === 'video')
@@ -410,34 +427,38 @@ function Attachments({
               controls
               preload="none"
               src={url}
-              className="max-h-64 w-full rounded-lg"
+              className="cwm-att cwm-att__media"
             />
           );
+        // view_connect_message_attachment_file.xml
         return (
           <a
             key={a.id}
             href={url}
             download={a.name}
-            className="flex items-center gap-2 rounded-lg bg-black/5 px-2 py-1.5 text-sm underline"
+            className="cwm-att cwm-att__file"
           >
-            <i className="fa-solid fa-paperclip" aria-hidden="true" />
-            <span className="min-w-0 flex-1 truncate">{a.name}</span>
-            <span className="shrink-0 text-xs opacity-70">
-              {sizeLabel(a.size)}
+            <span className="cwm-att__circle" aria-hidden="true">
+              <Icon name="ic_connect_message_file" size={24} />
+            </span>
+            <span className="cwm-att__meta">
+              <span className="cwm-att__name">{a.name}</span>
+              <span className="cwm-att__size">{sizeLabel(a.size)}</span>
             </span>
           </a>
         );
       })}
-    </div>
+    </>
   );
 }
 
 /**
  * A card (connect-id `format: card-html`): the message's `index.html`, framed from labs'
- * attachment endpoint as the Connect app shows it — sandboxed with an opaque origin (no
- * `allow-same-origin`), and served with a policy that blocks the network and the card's own
- * scripts (`inbox.py` CARD_CSP). The page reports its height (the only script allowed) so the card
- * is as tall as its content; a card that never reports is shown as a link instead.
+ * attachment endpoint, shown as the bubble's attachment (item_chat_left_rich_view.xml
+ * llAttachments, media corners connect_message_media_corner_radius 6dp) — sandboxed with an
+ * opaque origin (no `allow-same-origin`), and served with a policy that blocks the network and the
+ * card's own scripts (`inbox.py` CARD_CSP). The page reports its height (the only script allowed)
+ * so the card is as tall as its content; a card that never reports is shown as a link instead.
  */
 export function CardFrame({ url }: { url: string }) {
   const frame = useRef<HTMLIFrameElement | null>(null);
@@ -470,29 +491,15 @@ export function CardFrame({ url }: { url: string }) {
 
   if (failed)
     return (
-      <p
-        className="mt-1 rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700"
-        data-testid="cw-card-fallback"
-      >
+      <p className="cwm-att__label" data-testid="cw-card-fallback">
         This card couldn&apos;t be shown here.{' '}
-        <a
-          href={url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="font-semibold underline"
-        >
+        <a href={url} target="_blank" rel="noopener noreferrer">
           Open the card
         </a>
       </p>
     );
   return (
-    <div className="relative mt-1" data-testid="cw-card">
-      {height === null && (
-        <div
-          className="absolute inset-0 animate-pulse rounded-xl bg-slate-100"
-          aria-hidden="true"
-        />
-      )}
+    <div className="cwm-card" data-testid="cw-card">
       <iframe
         ref={frame}
         src={url}
@@ -501,7 +508,7 @@ export function CardFrame({ url }: { url: string }) {
         sandbox="allow-scripts"
         referrerPolicy="no-referrer"
         onLoad={onLoad}
-        className="block w-full rounded-xl border-0 bg-white"
+        className="cwm-card__frame"
         style={{
           height: `${height ?? CARD_INITIAL_HEIGHT}px`,
           opacity: height === null ? 0 : 1,
@@ -512,86 +519,107 @@ export function CardFrame({ url }: { url: string }) {
 }
 
 function Bubble({
-  config,
   channelId,
   msg,
   onRetry,
 }: {
-  config: InboxConfig;
   channelId: string;
   msg: Message;
   onRetry: (m: Message) => void;
 }) {
   const mine = msg.direction === 'out';
   const card = !msg.unreadable && msg.card ? msg.card : null;
+  const listed = msg.unreadable ? [] : listedAttachments(msg);
+  // item_chat_left_rich_view.xml: with attachments the bubble may take the whole row
+  // (MEDIA_BUBBLE_WIDTH_FRACTION 1, against 0.7 for text).
+  const rich = !mine && (!!card || listed.length > 0);
+  const text = msg.unreadable ? null : msg.text;
   return (
     <li
-      className={`flex ${mine ? 'justify-end' : 'justify-start'}`}
+      className={`cwm-msg ${mine ? 'cwm-msg--out' : 'cwm-msg--in'}${rich ? ' cwm-msg--rich' : ''}`}
       data-testid={mine ? 'cw-msg-out' : 'cw-msg-in'}
     >
-      <div
-        className={`${card ? 'w-[85%] max-w-[480px] p-2' : 'max-w-[85%] px-3 py-2'} rounded-2xl shadow-sm ${mine ? 'rounded-br-sm bg-indigo-700 text-white' : 'rounded-bl-sm bg-white text-slate-900 ring-1 ring-slate-200'}`}
-      >
-        {msg.unreadable ? (
-          <p className="text-sm italic opacity-80">
-            This message couldn't be decrypted.
-          </p>
-        ) : mine ? (
-          <p className="whitespace-pre-wrap break-words text-[15px]">
-            {msg.text}
-          </p>
-        ) : msg.text ? (
-          <div
-            className={`cw-md break-words text-[15px] [&_a]:underline [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5 ${card ? 'px-1 pb-1' : ''}`}
-            dangerouslySetInnerHTML={{ __html: markdownToHtml(msg.text) }}
-          />
-        ) : null}
-        {card &&
-          (msg.expired ? (
-            <p className="mt-1 text-xs italic opacity-80">
-              This card has expired.
-            </p>
-          ) : (
-            <CardFrame
-              url={attachmentUrl(channelId, msg.message_id, card.attachment_id)}
-            />
-          ))}
-        <Attachments config={config} channelId={channelId} msg={msg} />
-        <p
-          className={`mt-1 flex items-center justify-end gap-1 text-[11px] ${mine ? 'text-indigo-200' : 'text-slate-400'}`}
-        >
-          <span>{shortTime(msg.timestamp)}</span>
-          {mine && msg.status === 'sending' && <span>· Sending…</span>}
-          {mine && msg.status === 'sent' && (
-            <span aria-label="Sent">
-              · <i className="fa-solid fa-check" aria-hidden="true" />
-            </span>
+      <div className="cwm-msg__wrap">
+        <Icon
+          name={
+            mine
+              ? 'ic_connect_message_sender_edge'
+              : 'ic_connect_message_receiver_edge'
+          }
+          size={8}
+          className="cwm-msg__edge"
+        />
+        <div className="cwm-msg__bubble">
+          {rich && (
+            <div className="cwm-msg__atts">
+              {card &&
+                (msg.expired ? (
+                  <p className="cwm-att__label">No longer available</p>
+                ) : (
+                  <CardFrame
+                    url={attachmentUrl(
+                      channelId,
+                      msg.message_id,
+                      card.attachment_id,
+                    )}
+                  />
+                ))}
+              <Attachments channelId={channelId} msg={msg} />
+            </div>
           )}
-        </p>
-        {mine && msg.status === 'failed' && (
-          <p className="mt-1 text-xs text-red-100">
-            Not sent{msg.error ? `: ${msg.error}` : ''}.{' '}
-            <button
-              type="button"
-              className="font-semibold underline"
-              onClick={() => onRetry(msg)}
-            >
-              Retry
-            </button>
+          {msg.unreadable ? (
+            <p className="cwm-msg__text cwm-msg__text--note">
+              This message couldn&apos;t be decrypted.
+            </p>
+          ) : mine ? (
+            <p className="cwm-msg__text">{text}</p>
+          ) : text ? (
+            <div
+              className="cwm-msg__text cw-md"
+              dangerouslySetInnerHTML={{ __html: markdownToHtml(text) }}
+            />
+          ) : null}
+          {mine && listed.length > 0 && (
+            <Attachments channelId={channelId} msg={msg} />
+          )}
+          <p className="cwm-msg__meta">
+            <span>{messageTime(msg.timestamp)}</span>
+            {mine && msg.status !== 'failed' && (
+              <Icon
+                name={
+                  msg.status === 'sent'
+                    ? 'ic_connect_message_read'
+                    : 'ic_connect_message_unread'
+                }
+                size={16}
+                className="cwm-msg__tick"
+                label={msg.status === 'sent' ? 'Sent' : 'Sending'}
+              />
+            )}
           </p>
-        )}
+        </div>
       </div>
+      {mine && msg.status === 'failed' && (
+        <p className="cwm-msg__failed">
+          Fail to send message{msg.error ? `: ${msg.error}` : ''}{' '}
+          <button type="button" onClick={() => onRetry(msg)}>
+            Retry
+          </button>
+        </p>
+      )}
     </li>
   );
 }
 
-/** The conversation's overflow menu: an icon button that reveals the channel's actions. */
+/** The toolbar's overflow menu (ConnectMessageFragment.setupMenuItems): Unsubscribe / Resubscribe. */
 function ChannelMenu({
+  consented,
   disabled,
-  onTurnOff,
+  onPick,
 }: {
+  consented: boolean;
   disabled: boolean;
-  onTurnOff: () => void;
+  onPick: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement | null>(null);
@@ -612,33 +640,30 @@ function ChannelMenu({
     };
   }, [open]);
   return (
-    <div ref={root} className="relative shrink-0">
+    <div ref={root} className="cwm-menu">
       <button
         type="button"
-        aria-label="Channel options"
+        className="cwa-toolbar__action"
+        aria-label="More options"
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={disabled}
         onClick={() => setOpen((o) => !o)}
-        className="inline-flex h-11 w-11 items-center justify-center rounded-full text-slate-600 hover:bg-slate-200 disabled:opacity-40"
       >
-        <i className="fa-solid fa-ellipsis-vertical" aria-hidden="true" />
+        <Icon name="md_more_vert" />
       </button>
       {open && (
-        <div
-          role="menu"
-          className="absolute right-0 top-full z-10 mt-1 min-w-48 rounded-xl border border-slate-200 bg-white py-1 shadow"
-        >
+        <div role="menu" className="cwm-menu__popup">
           <button
             type="button"
             role="menuitem"
+            className="cwm-menu__item"
             onClick={() => {
               setOpen(false);
-              onTurnOff();
+              onPick();
             }}
-            className="flex min-h-11 w-full items-center px-3 text-left text-sm hover:bg-slate-50 focus:bg-slate-50 focus:outline-none"
           >
-            Turn off messages
+            {consented ? 'Unsubscribe' : 'Resubscribe'}
           </button>
         </div>
       )}
@@ -646,13 +671,80 @@ function ChannelMenu({
   );
 }
 
-export function Conversation({
-  config,
-  client,
+/**
+ * The Unsubscribe / Resubscribe dialog (CustomThreeButtonAlertDialog,
+ * custom_three_button_alert_dialog.xml; strings connect_messaging_(un|re)subscribe_dialog_*).
+ */
+function ConsentDialog({
+  name,
+  turnOn,
+  busy,
+  onCancel,
+  onConfirm,
 }: {
-  config: InboxConfig;
-  client: InboxClient;
+  name: string;
+  turnOn: boolean;
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
 }) {
+  const ref = useRef<HTMLDialogElement | null>(null);
+  useEffect(() => {
+    const d = ref.current;
+    if (d && !d.open && typeof d.showModal === 'function') d.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="cwm-dialog"
+      aria-labelledby="cwm-dialog-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        onCancel();
+      }}
+      data-testid="cw-consent-dialog"
+    >
+      <div className="cwm-dialog__head">
+        <h2 id="cwm-dialog-title" className="cwm-dialog__title">
+          {turnOn ? `Resubscribe to ${name}` : `Unsubscribe from ${name}`}
+        </h2>
+        <button
+          type="button"
+          className="cwm-dialog__close"
+          aria-label="Close"
+          onClick={onCancel}
+        >
+          <Icon name="ic_connect_close" size={25} color="#AFAFAF" />
+        </button>
+      </div>
+      <p className="cwm-dialog__body">
+        {turnOn
+          ? `Are you sure you want to resubscribe to the ${name} messaging channel?`
+          : 'Are you sure you want to unsubscribe from this channel? You will no longer receive messages from this opportunity.'}
+      </p>
+      <div className="cwm-dialog__buttons">
+        <button
+          type="button"
+          className="cwm-dialog__btn cwm-dialog__btn--cancel"
+          onClick={onCancel}
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          className={`cwm-dialog__btn ${turnOn ? 'cwm-dialog__btn--on' : 'cwm-dialog__btn--off'}`}
+          disabled={busy}
+          onClick={onConfirm}
+          data-testid="cw-consent-confirm"
+        >
+          {turnOn ? 'Resubscribe' : 'Unsubscribe'}
+        </button>
+      </div>
+    </dialog>
+  );
+}
+
+export function Conversation({ config, client }: Props) {
   const channelId = config.channelId || '';
   const [channel, setChannel] = useState<ChannelSummary | null>(null);
   const [messages, setMessages] = useState<Message[] | null>(null);
@@ -662,9 +754,11 @@ export function Conversation({
   const [gone, setGone] = useState(false);
   const [text, setText] = useState('');
   const [busyConsent, setBusyConsent] = useState(false);
+  const [dialog, setDialog] = useState(false);
   const lastCount = useRef(0);
   const sentAt = useRef<number | null>(null);
   useBadge(unread);
+  useScreenClass('cwm-screen--white');
 
   const followUp = useFollowUp();
   const poller = usePoller(async () => {
@@ -791,131 +885,109 @@ export function Conversation({
 
   if (gone)
     return (
-      <div className="rounded-xl bg-white p-4 text-sm shadow-sm">
-        This worker has no such conversation.{' '}
-        <a className="font-semibold underline" href={INBOX_ROUTE}>
-          Back to the inbox
-        </a>
+      <div className="cwm-screen">
+        <Toolbar title="Channels" backHref={INBOX_ROUTE} />
+        <p className="cwm-empty cwm-empty--channels">
+          Sorry, something went wrong, showing all available messaging channels{' '}
+          <a href={INBOX_ROUTE}>Channels</a>
+        </p>
       </div>
     );
 
-  const canSend = !!channel && channel.consent && channel.readable;
-  let day = '';
+  const consented = !!channel && channel.consent;
+  const canSend = consented && !!channel && channel.readable;
+  // A channel without consent has no key: the app shows none of its messages.
+  const visible = channel && !channel.consent ? [] : shown;
   return (
-    <div className="flex min-h-[calc(100vh-7rem)] flex-col">
-      <div className="mb-2 flex items-center gap-2">
-        <h1
-          className="min-w-0 flex-1 truncate text-xl font-bold"
-          data-testid="cw-channel-name"
-        >
-          {channel ? channel.name : ' '}
-        </h1>
-        {channel && channel.consent && (
+    <div className="cwm-screen cwm-chat">
+      <Toolbar
+        title={channel ? channel.name : ''}
+        backHref={INBOX_ROUTE}
+        titleTestId="cw-channel-name"
+      >
+        {channel && (
           <ChannelMenu
+            consented={channel.consent}
             disabled={busyConsent}
-            onTurnOff={() => {
-              if (
-                window.confirm(
-                  `Turn off messages from ${channel.name}? They won't be able to message you until you turn it on again.`,
-                )
-              )
-                void setConsent(false);
-            }}
+            onPick={() => setDialog(true)}
           />
         )}
-      </div>
-      {error && <Banner text={error} onRetry={() => poller.now()} />}
-      {channel && !channel.consent && (
-        <div
-          className="mb-3 rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-950"
-          data-testid="cw-consent-prompt"
-        >
-          <p className="mb-2">
-            <strong>{channel.name}</strong> would like to send you messages.
-            Turn the channel on to read and reply.
-          </p>
+      </Toolbar>
+      <ol ref={list} className="cwm-chat__list" aria-live="polite">
+        {visible.map((m) => (
+          <Bubble
+            key={m.message_id}
+            channelId={channel ? channel.channel_id : channelId}
+            msg={m}
+            onRetry={(msg) => void deliver(msg)}
+          />
+        ))}
+      </ol>
+      <div className="cwm-chat__bottom">
+        {error && <Banner text={error} onRetry={() => poller.now()} />}
+        {consented && channel && !channel.readable && (
+          <Banner
+            text={`Labs couldn't get this channel's key from its message server yet, so messages can't be read or sent.${channel.key_problem ? ` (${channel.key_problem})` : ''}`}
+            onRetry={() => poller.now()}
+          />
+        )}
+        {channel && !channel.consent ? (
+          // setChannelUnsubscribedState: the input, disabled, says so (tap: Resubscribe).
           <button
             type="button"
+            className="cwm-compose cwm-compose--off"
+            data-testid="cw-consent-prompt"
             disabled={busyConsent}
-            onClick={() => void setConsent(true)}
-            className="inline-flex min-h-11 items-center rounded-xl bg-indigo-700 px-4 font-semibold text-white disabled:opacity-60"
+            onClick={() => setDialog(true)}
           >
-            {busyConsent ? 'Turning on…' : 'Turn on messages'}
+            You are not subscribed to this messaging channel.
           </button>
-        </div>
-      )}
-      {channel && channel.consent && !channel.readable && (
-        <Banner
-          tone="warn"
-          text={`Labs couldn't get this channel's key from its message server yet, so messages can't be read or sent.${channel.key_problem ? ` (${channel.key_problem})` : ''}`}
-          onRetry={() => poller.now()}
-        />
-      )}
-      <ol ref={list} className="flex-1 space-y-2 pb-3" aria-live="polite">
-        {messages === null && (
-          <li className="h-12 w-2/3 animate-pulse rounded-2xl bg-white" />
-        )}
-        {messages !== null && !shown.length && (
-          <li className="py-6 text-center text-sm text-slate-500">
-            No messages yet.
-          </li>
-        )}
-        {shown.map((m) => {
-          const label = dayLabel(m.timestamp);
-          const heading = label !== day;
-          day = label;
-          return (
-            <React.Fragment key={m.message_id}>
-              {heading && (
-                <li className="py-1 text-center text-xs font-semibold text-slate-500">
-                  {label}
-                </li>
-              )}
-              <Bubble
-                config={config}
-                channelId={channel ? channel.channel_id : channelId}
-                msg={m}
-                onRetry={(msg) => void deliver(msg)}
+        ) : (
+          <form onSubmit={onSend} className="cwm-compose-row">
+            <label htmlFor="cw-compose" className="cwm-sr">
+              Message
+            </label>
+            <div className="cwm-compose">
+              <textarea
+                id="cw-compose"
+                data-testid="cw-compose"
+                rows={1}
+                maxLength={4000}
+                disabled={!canSend}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) onSend();
+                }}
+                placeholder="Type message"
+                className="cwm-compose__input"
               />
-            </React.Fragment>
-          );
-        })}
-      </ol>
-      <form
-        onSubmit={onSend}
-        className="sticky bottom-0 -mx-3 flex items-end gap-2 border-t border-slate-200 bg-slate-100 px-3 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] pt-2"
-      >
-        <label htmlFor="cw-compose" className="sr-only">
-          Message
-        </label>
-        <textarea
-          id="cw-compose"
-          data-testid="cw-compose"
-          rows={1}
-          maxLength={4000}
-          disabled={!canSend}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) onSend();
+            </div>
+            {canSend && text.trim() && (
+              <button
+                type="submit"
+                data-testid="cw-send"
+                aria-label="Press here to send message"
+                className="cwm-send"
+              >
+                <Icon name="ic_connect_message_send" size={50} />
+              </button>
+            )}
+          </form>
+        )}
+      </div>
+      {dialog && channel && (
+        <ConsentDialog
+          name={channel.name}
+          turnOn={!channel.consent}
+          busy={busyConsent}
+          onCancel={() => setDialog(false)}
+          onConfirm={() => {
+            setDialog(false);
+            void setConsent(!channel.consent);
           }}
-          placeholder={
-            canSend || !channel
-              ? 'Write a message'
-              : 'Messaging is off for this channel'
-          }
-          className="max-h-40 min-h-11 flex-1 resize-none rounded-xl [field-sizing:content] border border-slate-300 bg-white px-3 py-2 text-[15px] focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-slate-50"
         />
-        <button
-          type="submit"
-          data-testid="cw-send"
-          disabled={!canSend || !text.trim()}
-          aria-label="Send"
-          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-indigo-700 text-white disabled:opacity-40"
-        >
-          <i className="fa-solid fa-paper-plane" aria-hidden="true" />
-        </button>
-      </form>
+      )}
     </div>
   );
 }

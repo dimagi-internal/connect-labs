@@ -1,0 +1,32 @@
+{% load connect_web_tags %}
+{# fragment_connect_delivery_visits.xml: one connect_delivery_progress_item.xml per payment unit (ConnectDeliveryPaymentUnitAdapter) #}
+<div class="cwa-units">
+  {% for unit in visits_units %}
+    <a class="cwa-unit" href="?tab=visits&amp;unit={{ unit.key|urlencode }}" data-testid="cw-visit-unit">
+      <p class="cwa-title-m cwa-c-emphasis">{{ unit.name }}</p>
+      <div class="cwa-unit__stats">
+        <div>
+          {% cwa_icon "ic_connect_thumb_up" 13 %}
+          <span>
+            <span class="cwa-label-m cwa-c-muted">Approved</span>
+            <span class="cwa-unit__num cwa-label-m cwa-c-positive">{{ unit.approved }}</span>
+            <span class="cwa-unit__num cwa-label-m cwa-c-positive">{{ unit.approved_amount|app_money:opp.currency }}</span>
+          </span>
+        </div>
+        <div>
+          {% cwa_icon "ic_connect_delivery_check_circle" 13 %}
+          <span>
+            <span class="cwa-label-m cwa-c-muted">Remaining</span>
+            <span class="cwa-unit__num cwa-label-m cwa-c-primary">{{ unit.remaining }}</span>
+          </span>
+        </div>
+      </div>
+      <div class="cwa-unit__foot">
+        <div class="cwa-bar cwa-bar--positive"><span style="width: {{ unit.pct }}%"></span></div>
+        {% cwa_icon "ic_connect_arrow_forward" 15 %}
+      </div>
+    </a>
+  {% empty %}
+    <p class="cwa-empty cwa-body-s">No visits yet. Your completed visits will appear here.</p>
+  {% endfor %}
+</div>

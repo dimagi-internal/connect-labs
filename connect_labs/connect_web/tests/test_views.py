@@ -152,16 +152,23 @@ def test_opportunity_list_renders(acting, mocked):
     assert 'name="viewport"' in body
 
 
-def test_finished_opportunities_sit_in_a_collapsed_section_below_the_live_ones(acting, monkeypatch):
-    live = fakes.opportunity(name="Live one")
+def test_the_list_has_the_android_sections_with_finished_ones_last(acting, monkeypatch):
+    # ConnectOpportunityListAdapter: In Progress, New Opportunities, Completed / Expired Opportunities
+    started = fakes.opportunity(name="Live one")
+    new = fakes.opportunity(
+        opportunity_id="new-1", name="New one", learn_progress={"total_modules": 2, "completed_modules": 0}
+    )
     done = [fakes.opportunity(opportunity_id=f"done-{i}", name=f"Done {i}", is_active=False) for i in range(2)]
     monkeypatch.setattr(
-        service, "list_opportunities", lambda s: [{"opp": o, **service.summary_of(o)} for o in [*done, live]]
+        service, "list_opportunities", lambda s: [{"opp": o, **service.summary_of(o)} for o in [*done, new, started]]
     )
     body = acting.get(reverse("connect_web:opportunities")).content.decode()
     section = body.index('data-testid="cw-finished-opportunities"')
-    assert body.index("Live one") < section < body.index("Done 0") < body.index("Done 1")
-    assert "Finished (2)" in body and "<details" in body and "<details open" not in body
+    assert body.index("In Progress") < body.index("Live one") < body.index("New Opportunities") < body.index("New one")
+    assert body.index("New one") < section < body.index("Completed / Expired Opportunities") < body.index("Done 0")
+    assert body.index("Done 0") < body.index("Done 1")
+    assert "<details" not in body and "Finished (" not in body
+    assert "Expired on" in body and "Expires on" in body
     assert reverse("connect_web:opportunity", args=["done-0"]) in body
 
 
@@ -169,23 +176,34 @@ def test_only_finished_opportunities_still_list_them(acting, monkeypatch):
     done = fakes.opportunity(is_active=False)
     monkeypatch.setattr(service, "list_opportunities", lambda s: [{"opp": done, **service.summary_of(done)}])
     body = acting.get(reverse("connect_web:opportunities")).content.decode()
-    assert "Finished (1)" in body and "has no opportunities yet" not in body
+    assert "Completed / Expired Opportunities" in body and "invited to any opportunities yet" not in body
 
 
-def test_amounts_read_with_the_currency_first_and_grouped_digits(acting, mocked, monkeypatch):
+def test_an_empty_list_says_so_in_the_apps_words(acting, monkeypatch):
+    monkeypatch.setattr(service, "list_opportunities", lambda s: [])
+    body = acting.get(reverse("connect_web:opportunities")).content.decode()
+    assert "You haven’t been invited to any opportunities yet." in body
+
+
+def test_amounts_read_as_the_app_shows_them(acting, mocked, monkeypatch):
+    # ConnectJobRecord.getMoneyString: "10500 USD"
     detail = _detail(claimed=True)
     detail["opp"]["payment_units"] = [{"name": "Household visit", "amount": 10500}]
     detail["delivery"] = {**detail["delivery"], "payment_accrued": 10500}
     monkeypatch.setattr(service, "opportunity_detail", lambda s, oid: detail)
     about = acting.get(reverse("connect_web:opportunity", args=[OPP]) + "?tab=about").content.decode()
-    assert "USD 10,500" in about and "USD 3<" in about
+    assert "60 USD" in about and "Maximum Earnings" in about
     deliver = acting.get(reverse("connect_web:opportunity", args=[OPP]) + "?tab=deliver").content.decode()
-    assert "USD 10,500" in deliver
+    assert "10500 USD each" in deliver and "Total earnings" in deliver and "USD 10,500" not in deliver
 
 
-def test_the_inbox_is_labelled_at_every_width(acting, mocked):
+def test_the_drawer_links_only_what_works_on_the_web(acting, mocked):
     body = acting.get(reverse("connect_web:opportunities")).content.decode()
-    assert "<span>Inbox</span>" in body and "hidden sm:inline" not in body
+    drawer = body[body.index('data-testid="cw-drawer"') :]
+    assert "Opportunities" in drawer and "Messaging" in drawer and "Notifications" in drawer
+    assert f'href="{reverse("connect_web:inbox")}"' in drawer
+    assert f'href="{reverse("connect_web:inbox")}?tab=activity"' in drawer
+    assert "Work History" not in drawer and "CommCare Apps" not in drawer
 
 
 def test_opportunity_list_shows_a_plain_error(acting, monkeypatch):
@@ -209,9 +227,48 @@ def test_opportunity_detail_tabs_render(acting, mocked, monkeypatch, tab):
 def test_learn_tab_continues_in_the_player_once_started(acting, mocked):
     response = acting.get(reverse("connect_web:opportunity", args=[OPP]) + "?tab=learn")
     body = response.content.decode()
-    assert 'data-testid="cw-continue-learning"' in body and "Continue learning" in body
+    assert 'data-testid="cw-continue-learning"' in body and "Continue Learning" in body
     assert reverse("connect_web:form_entry", args=[OPP, "learn"]) in body
-    assert "Intro" in body and "Using nets" in body
+    # view_connect_learn_progress: modules completed, then the next module up
+    assert "Modules Completed" in body and "1 of 2" in body
+    assert "Up Next" in body and "2. Using nets" in body
+    # The job intro lists every module in its bottom sheet
+    about = acting.get(reverse("connect_web:opportunity", args=[OPP]) + "?tab=about").content.decode()
+    assert "1. Intro" in about and "2. Using nets" in about
+
+
+def test_each_stage_opens_on_its_own_screen(acting, mocked, monkeypatch):
+    url = reverse("connect_web:opportunity", args=[OPP])
+    untouched = _detail()
+    untouched["learn"] = service.learn_status(untouched["opp"], {"completed_modules": [], "assessments": []})
+    monkeypatch.setattr(service, "opportunity_detail", lambda s, oid: untouched)
+    assert 'data-cwa-screen="intro"' in acting.get(url).content.decode()
+    assert "New Opportunity" in acting.get(url).content.decode()
+    monkeypatch.setattr(service, "opportunity_detail", lambda s, oid: _detail())
+    assert 'data-cwa-screen="learn"' in acting.get(url).content.decode()
+    # A delivery tab before a claim falls back to the stage's own screen
+    assert 'data-cwa-screen="learn"' in acting.get(url + "?tab=payments").content.decode()
+    monkeypatch.setattr(service, "opportunity_detail", lambda s, oid: _detail(claimed=True))
+    body = acting.get(url).content.decode()
+    assert 'data-cwa-screen="dashboard"' in body and "Visit Progress" in body
+    for label in ("Dashboard", "Payment", "Visits", "More"):
+        assert f">{label}</a>" in body
+
+
+def test_learning_complete_shows_the_claim_screen(acting, mocked, monkeypatch):
+    detail = _detail(can_claim=True)
+    detail["learn"] = service.learn_status(
+        detail["opp"],
+        {
+            "completed_modules": [{"module": 1}, {"module": 2}],
+            "assessments": [{"date": "2026-11-20", "score": 90, "passing_score": 70, "passed": True}],
+        },
+    )
+    monkeypatch.setattr(service, "opportunity_detail", lambda s, oid: detail)
+    body = acting.get(reverse("connect_web:opportunity", args=[OPP]) + "?tab=learn").content.decode()
+    assert 'data-cwa-screen="learn_complete"' in body and "Start Visits" in body
+    assert "Completed on 11/20/26" in body and "Score: <b>90</b>" in body
+    assert reverse("connect_web:claim", args=[OPP]) in body and 'aria-disabled="true"' not in body
 
 
 def test_learn_tab_starts_learning_then_opens_the_player(acting, mocked, monkeypatch):
@@ -246,11 +303,35 @@ def test_claim_button_is_disabled_until_learning_complete(acting, mocked, monkey
 
 def test_deliver_and_payments_tabs_show_progress_and_buttons(acting, mocked, monkeypatch):
     monkeypatch.setattr(service, "opportunity_detail", lambda s, oid: _detail(claimed=True))
-    body = acting.get(reverse("connect_web:opportunity", args=[OPP]) + "?tab=deliver").content.decode()
-    assert "House 2" in body and "Too far from the last visit" in body
-    assert reverse("connect_web:form_entry", args=[OPP, "deliver"]) in body
-    body = acting.get(reverse("connect_web:opportunity", args=[OPP]) + "?tab=payments").content.decode()
-    assert 'value="9b0c-pay-uuid"' in body and 'value="confirm"' in body and 'value="dispute"' in body
+    url = reverse("connect_web:opportunity", args=[OPP])
+    body = acting.get(url + "?tab=deliver").content.decode()
+    assert reverse("connect_web:form_entry", args=[OPP, "deliver"]) in body and "Continue your visits" in body
+    assert "2 of 20" in body and "total visits completed" in body
+    # Visits: one card per payment unit, each opening its visit list
+    visits = acting.get(url + "?tab=visits").content.decode()
+    assert "Household visit" in visits and "Approved" in visits and "Remaining" in visits
+    assert "?tab=visits&amp;unit=Household%20visit" in visits
+    listed = acting.get(url + "?tab=visits&unit=Household%20visit").content.decode()
+    assert 'data-cwa-screen="visit_list"' in listed and "Household visit Visits" in listed
+    assert "House 1" in listed and "House 2" in listed and "Too far from the last visit" in listed
+    pending = acting.get(url + "?tab=visits&unit=Household%20visit&status=pending").content.decode()
+    assert "House 2" in pending and "House 1" not in pending
+    # Payment: the "Received" dialog confirms; a confirmed payment's "Revert" disputes
+    body = acting.get(url + "?tab=payments").content.decode()
+    assert 'name="payment_id" value="9b0c-pay-uuid"' in body and 'value="confirm"' in body
+    assert "Confirm Transferred Payment" in body and "6 USD" in body
+    confirmed = _detail(claimed=True)
+    confirmed["payments"] = [{**confirmed["payments"][0], "confirmed": True, "state": "confirmed"}]
+    monkeypatch.setattr(service, "opportunity_detail", lambda s, oid: confirmed)
+    body = acting.get(url + "?tab=payments").content.decode()
+    assert 'value="dispute"' in body and "Revert" in body and "Revoke Payment Confirmation" in body
+
+
+def test_more_tab_revisits_learning(acting, mocked, monkeypatch):
+    monkeypatch.setattr(service, "opportunity_detail", lambda s, oid: _detail(claimed=True))
+    body = acting.get(reverse("connect_web:opportunity", args=[OPP]) + "?tab=more").content.decode()
+    assert "Tasks" in body and "Revisit Learning" in body
+    assert reverse("connect_web:form_entry", args=[OPP, "learn"]) in body
 
 
 def test_form_entry_mounts_the_player_with_labs_urls_only(acting, mocked):

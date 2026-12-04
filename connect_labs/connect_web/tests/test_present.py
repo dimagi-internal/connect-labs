@@ -56,16 +56,16 @@ def test_present_mode_moves_the_worker_switch_off_the_phone(browser):
     assert 'data-testid="cw-present-switch-worker"' in shell and reverse("connect_web:workers") in shell
     framed = browser.get(inbox, HTTP_SEC_FETCH_DEST="iframe").content.decode()
     assert 'data-testid="cw-switch-worker"' not in framed
-    assert 'data-testid="cw-inbox-link"' in framed
+    assert 'data-testid="cw-webtools"' not in framed
 
 
 def test_present_mode_shows_the_app_name_instead_of_the_pool_worker(browser):
     inbox = reverse("connect_web:inbox")
     plain = browser.get(inbox).content.decode()
-    assert 'data-testid="cw-worker-name"' in plain and 'data-testid="cw-app-name"' not in plain
+    assert 'data-testid="cw-worker-name"' in plain
     browser.get(inbox + "?present=1")
     framed = browser.get(inbox, HTTP_SEC_FETCH_DEST="iframe").content.decode()
-    assert 'data-testid="cw-app-name"' in framed
+    # The phone shows only the app (the Inbox draws its own toolbar), never the pool worker.
     assert 'data-testid="cw-worker-name"' not in framed
 
 

@@ -1,0 +1,8 @@
+{# view_connect_info_card.xml: value (TitleXl), title (BodyM), subtitle (LabelS) #}
+<div class="cwa-info-card">
+  <span class="cwa-info-card__num">{{ value }}</span>
+  <span class="cwa-grow">
+    <span class="cwa-info-card__label cwa-body-m">{{ label }}</span>
+    {% if sub %}<span class="cwa-info-card__sub cwa-label-s">{{ sub }}</span>{% endif %}
+  </span>
+</div>

@@ -1,0 +1,13 @@
+{% load connect_web_tags %}
+{# The chip, title and "Expires on" heading of view_connect_learn_progress / fragment_connect_delivery_dashboard #}
+<div class="cwa-head{% if kind == "learn" %} cwa-head--learn{% endif %}">
+  {% if kind == "learn" %}
+    <span class="cwa-chip cwa-chip--learn">{% cwa_icon "ic_connect_learn_app" 20 "#3a42c7" %} Learn</span>
+  {% else %}
+    <span class="cwa-chip cwa-chip--delivery">{% cwa_icon "ic_connect_assignment_turned_in" 20 %} Delivery</span>
+  {% endif %}
+  <h1 class="cwa-head__title cwa-title-xl">{{ opp.name }}</h1>
+  <p class="cwa-head__label cwa-label-s">Expires on</p>
+  <p class="cwa-head__value cwa-body-lg">{{ end_date|default:opp.end_date|short_date }}</p>
+  {% if detail.suspended %}<p class="cwa-head__warn cwa-body-s">You are suspended in this opportunity.</p>{% endif %}
+</div>

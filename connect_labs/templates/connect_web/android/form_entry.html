@@ -1,12 +1,17 @@
-{% extends "connect_web/base.html" %}
-{% load static %}
+{% extends "connect_web/android/base.html" %}
+{% load static connect_web_tags %}
 {% block title %}{% if app_kind == "learn" %}Learn{% else %}New visit{% endif %}{% endblock %}
-{% block back %}
-  <a href="{% url 'connect_web:opportunity' opportunity_id %}?tab={{ back_tab }}" aria-label="Back to the opportunity"
-     class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-white">
-    <i class="fa-solid fa-arrow-left" aria-hidden="true"></i>
-  </a>
-{% endblock %}
+{% block app_class %}cwa-app--cc{% endblock %}
+{% block surface_css %}<link rel="stylesheet" href="{% static 'connect_web/android/commcare.css' %}">{% endblock %}
+{# CommCare's own screens: the player draws CommCare's action bar itself (it changes per screen) #}
+{% block app_bar %}{% if error or not engine_configured %}
+  <header class="cwa-toolbar cwa-toolbar--cc">
+    <div class="cwa-toolbar__row">
+      <a href="{% url 'connect_web:opportunity' opportunity_id %}?tab={{ back_tab }}" class="cwa-toolbar__nav" aria-label="Back to the opportunity">{% cwa_icon "md_arrow_back" %}</a>
+      <div class="cwa-toolbar__titles"><span class="cwa-toolbar__title">{% if opp %}{{ opp.name }}{% else %}CommCare{% endif %}</span></div>
+    </div>
+  </header>
+{% endif %}{% endblock %}
 {% block content %}
   {% if error %}
     <h1 class="mb-1 text-xl font-bold">{% if app_kind == "learn" %}Learn{% else %}New visit{% endif %}</h1>

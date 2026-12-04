@@ -1,0 +1,21 @@
+{% extends "connect_web/android/base.html" %}
+{% load static %}
+{% block title %}{% if in_channel %}Conversation{% elif request.GET.tab == "activity" %}Notifications{% else %}Messaging{% endif %}{% endblock %}
+{% block surface_css %}<link rel="stylesheet" href="{% static 'connect_web/android/messaging.css' %}">{% endblock %}
+{% comment %}
+  The inbox bundle (static/connect_web/inbox/Inbox.tsx) draws each screen's own Connect toolbar, as
+  the Android app does: Channels and a channel's conversation (activity_connect_messaging.xml) and
+  Notifications (activity_push_notification.xml). None has the bell, so this page has no badge.
+{% endcomment %}
+{% block app_bar %}{% endblock %}
+{% block content %}
+  {{ inbox_config|json_script:"cw-inbox-config" }}
+  <div id="cw-inbox-root" data-testid="cw-inbox">
+    {# What a visitor sees until the bundle runs (and if JavaScript is off): an empty toolbar #}
+    <header class="cwa-toolbar" aria-busy="true"><div class="cwa-toolbar__row"></div></header>
+    <noscript><p style="padding:16px">The inbox needs JavaScript.</p></noscript>
+  </div>
+{% endblock %}
+{% block shell_script %}
+  <script src="{% static 'bundles/js/connect-web-inbox-bundle.js' %}" defer></script>
+{% endblock %}

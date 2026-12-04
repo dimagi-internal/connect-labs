@@ -1,0 +1,133 @@
+{% extends "connect_web/android/base.html" %}
+{% load static connect_web_tags %}
+{% comment %}
+  One opportunity, as the Android app shows it at each stage (views.android_screen picks `screen`):
+    intro           fragment_connect_job_intro.xml        (?tab=about; an untouched invite)
+    learn           view_connect_learn_progress.xml       (?tab=learn)
+    learn_complete  view_connect_learn_complete.xml       (?tab=claim, or ?tab=learn once learning is complete)
+    dashboard / payment / visits / more                   fragment_connect_delivery_home.xml's tabs
+                                                          (?tab=deliver / payments / visits / more)
+    visit_list      fragment_connect_delivery_visits_detail.xml (?tab=visits&unit=<key>[&status=])
+  Wording is commcare-android's strings.xml; each block names the layout it copies.
+{% endcomment %}
+{% block title %}{% if opp %}{{ opp.name }}{% else %}Opportunity{% endif %}{% endblock %}
+{% block app_class %}{% if not error and screen != "visit_list" %}cwa-app--has-cta{% endif %}{% endblock %}
+
+{% block toolbar_nav %}
+  {% if screen == "intro" %}
+    {# ConnectJobIntroFragment: setUpIndicator(ic_connect_close) #}
+    <a href="{% url 'connect_web:opportunities' %}" class="cwa-toolbar__nav" aria-label="Close">{% cwa_icon "md_close" %}</a>
+  {% elif screen == "visit_list" %}
+    <a href="?tab=visits" class="cwa-toolbar__nav" aria-label="Back to visits">{% cwa_icon "md_arrow_back" %}</a>
+  {% else %}
+    <a href="{% url 'connect_web:opportunities' %}" class="cwa-toolbar__nav" aria-label="Back to opportunities">{% cwa_icon "md_arrow_back" %}</a>
+  {% endif %}
+{% endblock %}
+{% block toolbar_title %}{% if screen == "visit_list" %}{{ visit_unit.name }} Visits{% elif opp %}{{ opp.name }}{% else %}Connect{% endif %}{% endblock %}
+{% block toolbar_subtitle %}
+  {% if detail.claimed and screen in "dashboard payment visits more" %}<span class="cwa-toolbar__subtitle">Delivery</span>{% endif %}
+{% endblock %}
+{% block toolbar_actions %}
+  {% if screen != "intro" %}
+    <a href="{{ request.get_full_path }}" class="cwa-toolbar__action" aria-label="Sync">{% cwa_icon "ic_sync" %}</a>
+  {% endif %}
+  <a href="{% url 'connect_web:inbox' %}?tab=activity" class="cwa-toolbar__action" aria-label="Notifications" data-testid="cw-inbox-link">
+    {% cwa_icon "ic_bell" %}
+    <span data-cw-inbox-badge hidden class="cwa-badge-dot"></span>
+  </a>
+{% endblock %}
+{% block toolbar_extra %}
+  {% if detail.claimed and screen in "dashboard payment visits more" %}
+    {# TabLayout (fragment_connect_delivery_home.xml) #}
+    <nav class="cwa-tabs cwa-tabs--delivery" aria-label="Opportunity sections">
+      {% for key, label in delivery_tabs %}
+        <a class="cwa-tab" href="?tab={{ key }}" {% if key == tab %}aria-current="page"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+  {% if error %}
+    <div class="cwa-error-card" data-testid="cw-error" role="alert">
+      <p>{{ error }}</p>
+      <a href="{% url 'connect_web:opportunity' opportunity_id %}">Try again</a>
+    </div>
+  {% else %}
+    {% if submitted %}
+      {# Connect hears about the form from HQ asynchronously: static/connect_web/progress.ts polls and reloads #}
+      <div class="cwa-banner" role="status" aria-live="polite"
+           data-testid="cw-submitted" data-cw-progress data-url="{{ progress_url }}" data-kind="{{ submitted }}" data-opportunity="{{ opp.opportunity_id }}">
+        <span class="cwa-banner__spinner" aria-hidden="true" data-cw-progress-icon></span>
+        <div class="cwa-grow">
+          <p class="cwa-title-s" data-cw-progress-title><span data-cw-progress-label>Submitted — waiting for Connect to process</span></p>
+          <p class="cwa-banner__text cwa-body-s" data-cw-progress-text>Checking…</p>
+        </div>
+      </div>
+      {{ progress_baseline|json_script:"cw-progress-baseline" }}
+    {% endif %}
+    {% if submitted or work_areas_config %}
+      <script src="{% static 'bundles/js/connect-web-bundle.js' %}" defer></script>
+    {% endif %}
+
+    <div class="cwa-screen" data-testid="cw-tab-{{ tab }}" data-cwa-screen="{{ screen }}">
+      {% if screen == "intro" %}
+        {% include "connect_web/android/_opp_intro.html" %}
+      {% elif screen == "learn" %}
+        {% include "connect_web/android/_opp_learn.html" %}
+      {% elif screen == "learn_complete" %}
+        {% include "connect_web/android/_opp_learn_complete.html" %}
+      {% elif screen == "dashboard" %}
+        {% include "connect_web/android/_opp_dashboard.html" %}
+      {% elif screen == "payment" %}
+        {% include "connect_web/android/_opp_payment.html" %}
+      {% elif screen == "visits" %}
+        {% include "connect_web/android/_opp_visits.html" %}
+      {% elif screen == "visit_list" %}
+        {% include "connect_web/android/_opp_visit_list.html" %}
+      {% elif screen == "more" %}
+        {% include "connect_web/android/_opp_more.html" %}
+      {% endif %}
+    </div>
+  {% endif %}
+{% endblock %}
+
+{% block cta %}
+  {# The visit list (ConnectDeliveryVisitsDetailFragment) is its own page, outside the delivery home's CTA bar #}
+  {% if not error and screen != "visit_list" %}
+    {# view_connect_cta_bar.xml #}
+    <div class="cwa-cta" data-testid="cw-cta">
+      {% if screen == "intro" %}
+        {% include "connect_web/android/_opp_cta_learn.html" with cta_title="Start Learning" %}
+      {% elif screen == "learn" %}
+        {% if detail.opp.is_active is False %}<p class="cwa-cta__info">The job has ended. You will not earn any progress for additional work.</p>{% endif %}
+        {% include "connect_web/android/_opp_cta_learn.html" with cta_title="Continue Learning" %}
+      {% elif screen == "learn_complete" %}
+        {% if detail.opp.is_active is False %}<p class="cwa-cta__info">The job has ended. You will not earn any progress for additional work.</p>{% endif %}
+        <div class="cwa-cta__row">
+          <div class="cwa-grow">
+            <p class="cwa-cta__title cwa-title-s{% if not detail.claimed and not detail.can_claim %} cwa-cta__title--off{% endif %}">Start Visits</p>
+          </div>
+          {% if detail.claimed %}
+            <a class="cwa-btn" href="?tab=deliver">Go To App {% cwa_icon "ic_connect_arrow_forward" 18 %}</a>
+          {% else %}
+            {# ConnectLearningProgressFragment: the footer claims the job, then opens the delivery app #}
+            <form method="post" action="{% url 'connect_web:claim' opp.opportunity_id %}">
+              {% csrf_token %}
+              <button type="submit" class="cwa-btn" data-testid="cw-claim" {% if not detail.can_claim %}disabled aria-disabled="true"{% endif %}>Go To App {% cwa_icon "ic_connect_arrow_forward" 18 %}</button>
+            </form>
+          {% endif %}
+        </div>
+      {% else %}
+        {# fragment_connect_delivery_home.xml: connect_delivery_continue_visits / _subtitle / connect_delivery_start #}
+        <div class="cwa-cta__row">
+          <div class="cwa-grow">
+            <p class="cwa-cta__title cwa-title-s">Continue your visits</p>
+            <p class="cwa-cta__sub cwa-body-s">Submit delivery forms</p>
+          </div>
+          <a class="cwa-btn" href="{% url 'connect_web:form_entry' opp.opportunity_id 'deliver' %}" data-testid="cw-new-visit">Start {% cwa_icon "ic_connect_arrow_forward" 18 %}</a>
+        </div>
+      {% endif %}
+    </div>
+  {% endif %}
+{% endblock %}

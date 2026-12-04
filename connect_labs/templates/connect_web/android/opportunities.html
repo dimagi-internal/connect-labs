@@ -1,0 +1,71 @@
+{% extends "connect_web/android/base.html" %}
+{% load connect_web_tags %}
+{% comment %}
+  Connect home: the worker's opportunity list (ConnectOpportunityListFragment +
+  adapters/ConnectOpportunityListAdapter.kt; layouts connect_job_list_item.xml and
+  connect_job_list_item_section_header.xml). Sections In Progress / New Opportunities /
+  Completed / Expired Opportunities (strings connect_in_progress, connect_new_opportunities,
+  connect_completed_expired_label).
+{% endcomment %}
+{% block title %}Opportunities{% endblock %}
+{% block content %}<div class="cwa-screen">
+  {% if custom_pages %}
+    {# Custom surfaces built on Connect Web (Sprouts): web tooling, not part of the Android replica. #}
+    <div class="cw-webtools cw-webtools--pages">
+      {% for page in custom_pages %}
+        {# A custom page opens full-window, out of present mode's phone frame. #}
+        <a href="{{ page.url }}" target="_top" data-testid="cw-custom-page">{{ page.label }} &rarr;</a>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  {% if error %}
+    <div class="cwa-error-card" data-testid="cw-error" role="alert">
+      <p>{{ error }}</p>
+      <a href="{% url 'connect_web:opportunities' %}">Try again</a>
+    </div>
+  {% endif %}
+
+  {% if sections %}
+    {% for title, rows in sections %}
+      <section{% if rows == finished %} data-testid="cw-finished-opportunities"{% endif %}>
+        <h2 class="cwa-section-header">{{ title }}</h2>
+        <ul class="cwa-list">
+          {% for item in rows %}
+            <li>
+              <a class="cwa-job" href="{% url 'connect_web:opportunity' item.opp.opportunity_id %}" data-testid="cw-opportunity">
+                <span class="cwa-job__text">
+                  <span class="cwa-job__title cwa-body-lg">{{ item.opp.name }}</span>
+                  <span class="cwa-job__date cwa-body-s">
+                    <span class="cwa-job__date-label">{{ item.date_label }}</span>
+                    <span class="cwa-job__date-value{% if item.expiring_soon and not item.finished %} cwa-job__date-value--soon{% endif %}">{{ item.date|short_date }}</span>
+                    {% if item.expiring_soon and not item.finished %}{% cwa_icon "ic_error_white" 16 "" "Expires soon" %}{% endif %}
+                  </span>
+                  {% if item.suspended %}<span class="cwa-job__suspended cwa-body-s">Suspended</span>{% endif %}
+                  {# What the ring says, for a screen reader and for a quick read of the page #}
+                  <span class="cwa-sr">{% if item.is_new %}New{% elif item.finished %}{% if item.completed_delivery %}Completed{% else %}Expired{% endif %}{% else %}{{ item.stage_label }}: {{ item.progress_done }}{% if item.progress_total %} of {{ item.progress_total }}{% endif %} {{ item.progress_unit }}{% endif %}</span>
+                </span>
+                {% if item.is_new %}
+                  <span class="cwa-ring">{% cwa_icon "ic_connect_new_opportunity" 32 %}</span>
+                {% elif item.finished %}
+                  <span class="cwa-ring">{% if item.completed_delivery %}{% cwa_icon "ic_connect_completed_badge" 32 %}{% else %}{% cwa_icon "ic_connect_expired_badge" 32 %}{% endif %}</span>
+                {% else %}
+                  <span class="cwa-ring" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ item.progress_pct }}">
+                    <svg class="cwa-ring__track" viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">
+                      <circle cx="24" cy="24" r="20" fill="none" stroke="#cccccc" stroke-width="4"></circle>
+                      {% if item.progress_pct %}<circle cx="24" cy="24" r="20" fill="none" stroke="{% if item.stage == 'learn' %}#3a42c7{% else %}#16a085{% endif %}" stroke-width="4" stroke-linecap="round" stroke-dasharray="{{ item.ring_dash }} 200"></circle>{% endif %}
+                    </svg>
+                    {% if item.stage == 'learn' %}{% cwa_icon "ic_connect_learning" 28 %}{% else %}{% cwa_icon "ic_connect_delivery" 28 %}{% endif %}
+                  </span>
+                {% endif %}
+              </a>
+            </li>
+          {% endfor %}
+        </ul>
+      </section>
+    {% endfor %}
+  {% elif not error %}
+    {# strings.xml connect_no_jobs #}
+    <p class="cwa-empty cwa-body-m" data-testid="cw-no-opportunities">You haven’t been invited to any opportunities yet. Once you’ve been invited to an opportunity, it will appear in this list.</p>
+  {% endif %}
+</div>{% endblock %}

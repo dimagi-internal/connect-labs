@@ -1,0 +1,53 @@
+{% load connect_web_tags %}
+{# fragment_connect_job_intro.xml (ConnectJobIntroFragment.bindJob) #}
+<div class="cwa-intro-top">
+  <span class="cwa-chip cwa-chip--new">{% cwa_icon "ic_connect_opportunity_badge" 16 %} New Opportunity</span>
+  <h1 class="cwa-intro-top__title cwa-title-xl">{{ opp.name }}</h1>
+  {% if opp.short_description %}<p class="cwa-intro-top__desc cwa-body-m">{{ opp.short_description }}</p>{% endif %}
+  <dl class="cwa-intro-facts">
+    <div><dt class="cwa-label-s">Expires on</dt><dd class="cwa-body-lg">{{ opp.end_date|short_date }}</dd></div>
+    <div><dt class="cwa-label-s">Maximum Earnings</dt><dd class="cwa-body-lg">{{ facts.max_earnings|app_money:opp.currency }}</dd></div>
+  </dl>
+</div>
+<div class="cwa-intro-body">
+  <div class="cwa-intro-section">
+    {% cwa_icon "ic_connect_learn_app" 24 "#3a42c7" %}
+    <div class="cwa-grow">
+      <h2 class="cwa-intro-section__title cwa-title-m">Learn</h2>
+      <p class="cwa-intro-section__sub cwa-body-s">Complete training to begin visits</p>
+    </div>
+  </div>
+  {# The modules card opens ConnectLearnModulesBottomSheet (fragment_connect_learn_modules_sheet.xml) #}
+  <button type="button" class="cwa-info-card cwa-info-card--button" data-cwa-dialog-open="cwa-modules-sheet">
+    <span class="cwa-info-card__num">{{ detail.learn.modules_total }}</span>
+    <span class="cwa-grow">
+      <span class="cwa-info-card__label cwa-body-m">{{ learn_modules_label }}</span>
+      <span class="cwa-info-card__sub cwa-label-s">{{ learn_hours_text }}</span>
+    </span>
+    {% cwa_icon "md_chevron_right" 24 "#4b5563" %}
+  </button>
+  <div class="cwa-intro-section">
+    {% cwa_icon "ic_connect_delivery_app" 24 "#3a42c7" %}
+    <div class="cwa-grow">
+      <h2 class="cwa-intro-section__title cwa-title-m">Delivery</h2>
+      <p class="cwa-intro-section__sub cwa-body-s">Complete visits and submit forms to receive payment</p>
+    </div>
+  </div>
+  {% include "connect_web/android/_opp_delivery_cards.html" %}
+</div>
+<dialog class="cwa-sheet" id="cwa-modules-sheet" aria-labelledby="cwa-modules-title" data-testid="cw-learn-modules">
+  <span class="cwa-sheet__handle" aria-hidden="true"></span>
+  <h2 class="cwa-title-m" id="cwa-modules-title">{{ detail.learn.modules_total }} {{ learn_modules_label }}</h2>
+  <ol class="cwa-sheet__list">
+    {% for module in detail.learn.modules %}
+      <li class="cwa-card cwa-card--outline">
+        <p class="cwa-body-lg">{{ forloop.counter }}. {{ module.name }}</p>
+        {% if module.time_estimate %}<p class="cwa-sheet__est cwa-body-s">Estimated time: {{ module.time_estimate }} hour{{ module.time_estimate|pluralize }}</p>{% endif %}
+      </li>
+    {% empty %}
+      <li class="cwa-body-s">This learn app lists no modules.</li>
+    {% endfor %}
+  </ol>
+  <p class="cwa-body-xs">Complete the modules, pass the assessment, and earn your certificate</p>
+  <button type="button" class="cwa-btn cwa-btn--text" data-cwa-dialog-close>Close</button>
+</dialog>

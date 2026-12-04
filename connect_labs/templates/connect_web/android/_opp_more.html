@@ -1,0 +1,18 @@
+{% load connect_web_tags %}
+{# fragment_connect_delivery_more.xml (ConnectDeliveryMoreFragment) #}
+<div class="cwa-more">
+  <h2 class="cwa-title-m">Tasks</h2>
+  <p class="cwa-more__text cwa-body-s">No pending tasks available at the moment. We'll notify you when a new task is available.</p>
+  <h2 class="cwa-more__heading cwa-title-m">Revisit Learning</h2>
+  <div class="cwa-card cwa-card--low cwa-revisit">
+    <div class="cwa-revisit__row">
+      <span class="cwa-revisit__icon">{% cwa_icon "ic_connect_learn_app" 20 "#3a42c7" %}</span>
+      <p class="cwa-title-s cwa-c-strong">{{ opp.name }}</p>
+    </div>
+    {% if learn_completed_on %}<p class="cwa-revisit__on cwa-body-s">Completed {{ learn_completed_on|long_date }}</p>{% endif %}
+    <div class="cwa-revisit__actions">
+      <a class="cwa-label-m cwa-c-primary" href="?tab=claim">Certificate</a>
+      <a class="cwa-label-m cwa-c-primary" href="{% url 'connect_web:form_entry' opp.opportunity_id 'learn' %}">View</a>
+    </div>
+  </div>
+</div>
