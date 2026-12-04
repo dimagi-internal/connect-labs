@@ -1,0 +1,153 @@
+{% comment %}
+What the round set out to achieve, graded (marketplace/goals.py). One row per
+goal: a status pill, the question, a bar or a short answer, and the figure; the
+row opens (a plain <details>) onto the applicants and answers behind it.
+Widths and bar colours are inline: an arbitrary Tailwind value is not in the
+compiled stylesheet unless some template already used it.
+{% endcomment %}
+<div class="bg-white border border-brand-border-light rounded-lg px-4 sm:px-6 py-4 mb-4.5" data-testid="round-goals">
+  <div class="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+    <span class="text-sm font-semibold text-brand-deep-purple">Progress towards the goals</span>
+    <span class="text-[11.5px] text-gray-400">Credible = latest review score {{ goals.credible_score }}+ · green met · amber {{ goals.amber_from }}–99% · red below</span>
+  </div>
+
+  {% if goals.tiles %}
+  <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mb-3" data-testid="goal-tiles">
+    {% for t in goals.tiles %}
+      <div class="rounded-lg px-3.5 py-2.5 {% if t.status == 'green' %}bg-green-50 text-green-800{% elif t.status == 'amber' %}bg-amber-50 text-amber-800{% else %}bg-red-50 text-red-800{% endif %}" data-testid="goal-tile" data-status="{{ t.status }}">
+        <div class="text-[11.5px]">{{ t.label }}</div>
+        <div class="text-[22px] font-semibold tabular-nums leading-tight">{{ t.value }} <span class="text-[13px] font-normal">/ {{ t.of }}</span></div>
+      </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% for row in goals.rows %}
+  <details class="group border-t border-brand-border-light" data-testid="goal-row" data-goal="{{ row.key }}" data-status="{{ row.status }}">
+    <summary class="list-none cursor-pointer hover:bg-gray-50 grid grid-cols-[88px_1fr_auto_16px] items-center gap-3 py-2.5 px-1">
+      <span class="inline-flex justify-center px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap
+        {% if row.status == 'green' %}bg-green-100 text-green-800{% elif row.status == 'amber' %}bg-amber-100 text-amber-800{% elif row.status == 'red' %}bg-red-100 text-red-800{% else %}bg-gray-100 text-gray-600{% endif %}">
+        {% if row.status == 'green' %}Met{% elif row.status == 'amber' %}Close{% elif row.status == 'red' %}Behind{% elif row.status == 'pending' %}Not sorted{% elif row.status == 'input' %}Needs input{% else %}Answered{% endif %}
+      </span>
+      <div class="min-w-0">
+        <div class="text-[13.5px] text-gray-900">{{ row.question }}</div>
+        {% if row.key == 'submissions' %}
+          <div class="h-1.5 rounded bg-gray-100 overflow-hidden mt-1.5"><div class="h-full" style="width: {{ row.pct }}%; background: {% if row.status == 'green' %}#16a34a{% elif row.status == 'amber' %}#d97706{% else %}#dc2626{% endif %}"></div></div>
+        {% elif row.key == 'credible' %}
+          <div class="h-1.5 rounded bg-gray-100 overflow-hidden mt-1.5 flex" title="Solid: checked by a person. Faded: scored by the AI only.">
+            <div class="h-full" style="width: {{ row.checked_pct }}%; background: {% if row.status == 'green' %}#16a34a{% elif row.status == 'amber' %}#d97706{% else %}#dc2626{% endif %}"></div>
+            <div class="h-full" style="width: {{ row.ai_pct }}%; opacity: .35; background: {% if row.status == 'green' %}#16a34a{% elif row.status == 'amber' %}#d97706{% else %}#dc2626{% endif %}"></div>
+          </div>
+        {% elif row.key == 'per_program' %}
+          <div class="flex flex-wrap gap-1.5 mt-1">
+            {% for p in row.programs %}
+              <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums {% if p.status == 'green' %}bg-green-100 text-green-800{% elif p.status == 'amber' %}bg-amber-100 text-amber-800{% else %}bg-red-100 text-red-800{% endif %}">{{ p.label }} {{ p.counted }}</span>
+            {% endfor %}
+          </div>
+        {% else %}
+          <div class="text-[11.5px] text-gray-400 mt-0.5">{{ row.summary }}</div>
+        {% endif %}
+      </div>
+      <span class="text-[12px] text-gray-500 tabular-nums text-right whitespace-nowrap">
+        {% if row.key == 'submissions' %}{{ row.value }} of {{ row.target }}
+        {% elif row.key == 'credible' %}{{ row.value }} of {{ row.target }} · {{ row.checked }} checked
+        {% elif row.key == 'per_program' %}{{ row.counted }} of {{ row.of }} counted
+        {% endif %}
+      </span>
+      <i class="fa-solid fa-chevron-down text-[10px] text-gray-400 group-open:rotate-180 transition"></i>
+    </summary>
+
+    <div class="pl-1 sm:pl-[100px] pr-1 pb-3.5 text-[12.5px] text-gray-600">
+      {% if row.key == 'submissions' %}
+        <p>{{ row.value }} submission{{ row.value|pluralize }} from {{ row.organisations }} organization{{ row.organisations|pluralize }}{% if row.from_priority is not None %}, {{ row.from_priority }} of them working in a priority country{% endif %}.{% if row.deadline %} The deadline is {{ row.deadline|date:"j M Y" }}.{% endif %} The chart above shows when they arrived.</p>
+
+      {% elif row.key == 'credible' %}
+        <p class="mb-2">{{ row.reviewed }} applicant{{ row.reviewed|pluralize }} have a review score. {{ row.value }} scored {{ goals.credible_score }} or more: {{ row.checked }} checked by a person, {{ row.ai_only }} scored by the AI only{% if row.ai_only %} and not yet checked{% endif %}.</p>
+        {% if row.applicants %}
+        <div class="max-h-80 overflow-y-auto">
+        <table class="min-w-full text-[12.5px]">
+          <thead><tr class="text-left text-[11px] text-gray-400 uppercase tracking-wider"><th class="py-1 pr-3 font-semibold">Organization</th><th class="py-1 pr-3 font-semibold">Country</th><th class="py-1 pr-3 font-semibold text-right">Score</th><th class="py-1 font-semibold">Scored by</th></tr></thead>
+          <tbody class="divide-y divide-gray-100">
+          {% for a in row.applicants %}
+            <tr>
+              <td class="py-1 pr-3"><a href="{% url 'solicitations:response_detail' a.response.pk %}" class="text-brand-deep-purple hover:text-brand-indigo">{{ a.name }}</a></td>
+              <td class="py-1 pr-3">{{ a.country|default:"—"|truncatechars:30 }}</td>
+              <td class="py-1 pr-3 text-right tabular-nums">{{ a.review.score }}</td>
+              <td class="py-1">{% if a.review.by_person %}A person{% else %}<span class="text-indigo-600">AI only</span>{% endif %}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        </div>
+        {% endif %}
+
+      {% elif row.key == 'per_program' %}
+        <p class="mb-2">Credible applicants (score {{ goals.credible_score }}+) whose first choice is the program{% if row.cap %}, counting at most {{ row.cap }} from any one country{% endif %}. Country is the first one listed for the organization.</p>
+        {% for p in row.programs %}
+          <details class="mb-1.5">
+            <summary class="cursor-pointer text-gray-800"><span class="font-medium">{{ p.label }}</span>: {{ p.counted }} of {{ row.target }} counted · {{ p.credible }} credible{% if p.capped %} · capped: {% for c, n in p.capped %}{{ c }} {{ n }} → {{ row.cap }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}</summary>
+            <div class="pl-4 pt-1">
+              {% for country, people in p.countries %}
+                <div class="mb-1"><span class="font-medium text-gray-700">{{ country }}</span> <span class="text-gray-400">({{ people|length }})</span>:
+                  {% for a in people %}<a href="{% url 'solicitations:response_detail' a.response.pk %}" class="text-brand-indigo hover:text-brand-deep-purple">{{ a.name }}</a> <span class="text-gray-400 tabular-nums">{{ a.review.score }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}
+                </div>
+              {% empty %}
+                <div class="text-gray-400">No credible applicant has ranked it first yet.</div>
+              {% endfor %}
+            </div>
+          </details>
+        {% endfor %}
+
+      {% elif row.key == 'wanted' %}
+        <p class="mb-2">How the {{ row.ranked }} organization{{ row.ranked|pluralize }} that ranked programs placed each one. {{ row.no_preference }} ranked {{ row.majority }} or more of the {{ row.of_programs }} programs as their 1st choice, which says little about what they prefer.</p>
+        <table class="min-w-full text-[12.5px]">
+          <thead><tr class="text-left text-[11px] text-gray-400 uppercase tracking-wider"><th class="py-1 pr-3 font-semibold">Program</th><th class="py-1 pr-3 font-semibold text-right">1st choice</th><th class="py-1 pr-3 font-semibold text-right">2nd</th><th class="py-1 pr-3 font-semibold text-right">3rd</th><th class="py-1 font-semibold w-1/3"></th></tr></thead>
+          <tbody class="divide-y divide-gray-100">
+          {% for p in row.programs %}
+            <tr>
+              <td class="py-1 pr-3 {% if p.focus %}font-medium text-gray-900{% endif %}">{{ p.label }}{% if p.focus %} <span class="text-[10.5px] text-brand-indigo">funded</span>{% endif %}</td>
+              <td class="py-1 pr-3 text-right tabular-nums">{{ p.counts.0 }}</td>
+              <td class="py-1 pr-3 text-right tabular-nums">{{ p.counts.1 }}</td>
+              <td class="py-1 pr-3 text-right tabular-nums">{{ p.counts.2 }}</td>
+              <td class="py-1"><div class="h-1.5 rounded bg-gray-100 overflow-hidden"><div class="h-full bg-brand-indigo" style="width: {{ p.share }}%"></div></div></td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+
+      {% elif row.key == 'area_choice' %}
+        <p class="mb-2">Each applicant's answer to "how did you choose the areas you work in", in their own words. Sorting these into data-driven, assessed need and other is not built yet.</p>
+        <div class="max-h-80 overflow-y-auto divide-y divide-gray-100">
+          {% for item in row.answers %}
+            <div class="py-1.5"><a href="{% url 'solicitations:response_detail' item.applicant.response.pk %}" class="text-brand-deep-purple hover:text-brand-indigo font-medium">{{ item.applicant.name }}</a>: {{ item.text|truncatechars:300 }}</div>
+          {% endfor %}
+        </div>
+
+      {% elif row.key == 'where' %}
+        <p class="mb-2">Organizations that ranked each program as their 1st choice, by the countries they work in. One working in two countries counts in each. Priority countries first, shown even at zero.</p>
+        <div class="max-h-80 overflow-y-auto">
+        <table class="min-w-full text-[12.5px]">
+          <thead><tr class="text-left text-[11px] text-gray-400 uppercase tracking-wider"><th class="py-1 pr-3 font-semibold">Country</th>{% for label in row.labels %}<th class="py-1 pr-3 font-semibold text-right">{{ label }}</th>{% endfor %}</tr></thead>
+          <tbody class="divide-y divide-gray-100">
+          {% for c in row.countries %}
+            <tr>
+              <td class="py-1 pr-3 {% if c.priority %}font-medium text-gray-900{% elif c.country == 'Not stated' %}italic text-gray-400{% endif %}">{{ c.country }}{% if c.priority %} <span class="text-[10.5px] text-brand-indigo">priority</span>{% endif %}</td>
+              {% for n in c.counts %}<td class="py-1 pr-3 text-right tabular-nums {% if not n %}text-gray-300{% endif %}">{{ n }}</td>{% endfor %}
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        </div>
+
+      {% elif row.key == 'open' %}
+        <p class="mb-1">The submissions alone can't answer this. What it needs:</p>
+        {% if row.inputs %}
+          <ul class="list-disc pl-5">{% for i in row.inputs %}<li>{{ i }}</li>{% endfor %}</ul>
+        {% else %}
+          <p class="text-gray-400">No inputs listed yet.</p>
+        {% endif %}
+      {% endif %}
+    </div>
+  </details>
+  {% endfor %}
+</div>

@@ -1,0 +1,204 @@
+"""A round's goals: set on the round, graded red/amber/green on its page. All data invented."""
+
+import pytest
+from django.core.exceptions import ValidationError
+from django.urls import reverse
+
+from connect_labs.labs.models import LabsOrg
+from connect_labs.marketplace import goals, queries
+from connect_labs.marketplace.models import OrgProfile
+from connect_labs.mcp.tool_registry import MCPToolError
+from connect_labs.mcp.tools import marketplace as tools
+from connect_labs.solicitations.local_models import (
+    REVIEW_AI,
+    REVIEW_HUMAN,
+    Solicitation,
+    SolicitationResponse,
+    SolicitationReview,
+)
+from connect_labs.supply_chain.runner import dimagi_org
+
+pytestmark = pytest.mark.django_db
+
+QUESTIONS = [
+    {"id": "rank_a", "text": "Which programs? [Program A]"},
+    {"id": "rank_b", "text": "Which programs? [Program B]"},
+    {"id": "rank_c", "text": "Which programs? [Program C]"},
+    {"id": "rang_a", "text": "Quels programmes ? [Programme A]"},
+    {"id": "areas", "text": "How did you choose the areas you work in?"},
+]
+
+GOALS = {
+    "submissions": 4,
+    "credible": 4,
+    "credible_score": 50,
+    "programs": [
+        {"key": "a", "label": "A", "questions": ["rank_a", "rang_a"]},
+        {"key": "b", "label": "B", "questions": ["rank_b"]},
+        {"key": "c", "label": "C", "questions": ["rank_c"]},
+    ],
+    "focus": ["a", "b"],
+    "per_program": 2,
+    "country_cap": 1,
+    "area_choice_questions": ["areas"],
+    "open_questions": [{"question": "Is it a real problem for them?", "inputs": ["Interviews"]}],
+}
+
+
+def _applicant(call, slug, country, row, answers, score=None, kind=REVIEW_AI):
+    org = LabsOrg.objects.create(slug=slug, name=slug.title())
+    OrgProfile.objects.create(org=org, countries=[country])
+    response = SolicitationResponse.objects.create(
+        solicitation=call,
+        llo_entity=org,
+        org_name=org.name,
+        source_row=row,
+        match_state=SolicitationResponse.MATCH_EMAIL,
+        responses=answers,
+    )
+    if score is not None:
+        SolicitationReview.objects.create(response=response, kind=kind, score=score)
+    return response
+
+
+@pytest.fixture
+def call():
+    call = Solicitation.objects.create(
+        owner_org=dimagi_org(),
+        slug="goals-2026",
+        title="Goals round",
+        solicitation_type="eoi",
+        status="active",
+        questions=QUESTIONS,
+        priority_countries=["Niger", "Benin"],
+    )
+    # Two credible Niger applicants choosing A first (the cap counts one), one by a person.
+    _applicant(call, "alder", "Niger", 2, {"rank_a": "1st choice", "areas": "Health survey data"}, 80, REVIEW_HUMAN)
+    _applicant(call, "birch", "Niger", 3, {"rank_a": "1st choice", "rank_b": "2nd choice"}, 60)
+    # French form, A first, credible, from Ghana; ranks everything first.
+    _applicant(call, "cedar", "Ghana", 4, {"rang_a": "1er choix", "rank_b": "1er choix", "rank_c": "1er choix"}, 55)
+    # Below the cut-off: never credible, still counted in what applicants want.
+    _applicant(call, "damson", "Benin", 5, {"rank_b": "1st choice"}, 30)
+    call.goals = goals.normalise(GOALS, QUESTIONS)
+    call.save()
+    return call
+
+
+def _progress(call):
+    applicants = queries.round_applicants(call, {})
+    queries.review_status(call, applicants)
+    return {row["key"]: row for row in goals.progress(call, applicants)["rows"]}
+
+
+class TestNormalise:
+    def test_keeps_a_valid_set(self):
+        assert goals.normalise(GOALS, QUESTIONS)["focus"] == ["a", "b"]
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            {"submisions": 250},
+            {"submissions": 0},
+            {"submissions": 2.5},
+            {"credible_score": 101},
+            {"programs": [{"key": "a", "questions": ["not_asked"]}]},
+            {"focus": ["z"]},
+            {"area_choice_questions": ["not_asked"]},
+            {"open_questions": [{"inputs": ["x"]}]},
+        ],
+    )
+    def test_refuses_what_could_only_mislead(self, change):
+        with pytest.raises(ValidationError):
+            goals.normalise({**GOALS, **change}, QUESTIONS)
+
+    def test_rank_reads_english_and_french(self):
+        assert goals.rank("1st choice") == 1
+        assert goals.rank("2e choix") == 2
+        assert goals.rank("") is None
+
+
+class TestGrade:
+    @pytest.mark.parametrize(
+        "value,expected",
+        [(50, "green"), (60, "green"), (30, "amber"), (29, "red"), (0, "red")],
+    )
+    def test_green_amber_red(self, value, expected):
+        assert goals.grade(value, 50, amber_from=60) == expected
+
+    def test_no_target_is_no_verdict(self):
+        assert goals.grade(10, None) == "none"
+
+
+class TestProgress:
+    def test_a_round_without_goals_has_none(self, call):
+        call.goals = {}
+        assert goals.progress(call, []) is None
+
+    def test_submissions_count_every_submission(self, call):
+        row = _progress(call)["submissions"]
+        assert (row["value"], row["status"], row["from_priority"]) == (4, "green", 3)
+
+    def test_credible_splits_checked_from_ai_only(self, call):
+        row = _progress(call)["credible"]
+        assert (row["value"], row["checked"], row["ai_only"], row["status"]) == (3, 1, 2, "amber")
+        assert [a["name"] for a in row["applicants"]] == ["Alder", "Birch", "Cedar"]
+
+    def test_per_program_counts_credible_first_choices_capped_per_country(self, call):
+        row = _progress(call)["per_program"]
+        a, b = row["programs"]
+        # Alder and Birch are both Niger: the cap of one counts one of them, plus Cedar.
+        assert (a["credible"], a["counted"], a["status"], a["capped"]) == (3, 2, "green", [("Niger", 2)])
+        # Cedar ranked B first too; Damson did but is not credible.
+        assert (b["credible"], b["counted"], b["status"]) == (1, 1, "red")
+        assert row["status"] == "red"
+
+    def test_wanted_counts_every_rank_and_flags_no_preference(self, call):
+        row = _progress(call)["wanted"]
+        counts = {p["key"]: p["counts"] for p in row["programs"]}
+        assert counts == {"a": [3, 0, 0], "b": [2, 1, 0], "c": [1, 0, 0]}
+        assert row["no_preference"] == 1  # Cedar ranked all three first
+
+    def test_where_lists_priority_countries_first_even_at_zero(self, call):
+        countries = {c["country"]: c["counts"] for c in _progress(call)["where"]["countries"]}
+        assert list(countries)[:2] == ["Niger", "Benin"]
+        assert countries == {"Niger": [2, 0], "Benin": [0, 1], "Ghana": [1, 1]}
+
+    def test_area_choice_lists_answers_and_open_questions_need_input(self, call):
+        rows = _progress(call)
+        assert [a["text"] for a in rows["area_choice"]["answers"]] == ["Health survey data"]
+        assert rows["area_choice"]["status"] == "pending"
+        assert rows["open"]["status"] == "input" and rows["open"]["inputs"] == ["Interviews"]
+
+
+class TestThePage:
+    def test_the_owner_sees_the_goals(self, client, call, member):
+        client.force_login(member)
+        html = client.get(reverse("marketplace:round", args=["goals-2026"])).content.decode()
+        assert 'data-testid="round-goals"' in html
+        assert 'data-goal="per_program" data-status="red"' in html
+
+    def test_nobody_else_does(self, client, call, outsider):
+        client.force_login(outsider)
+        html = client.get(reverse("marketplace:round", args=["goals-2026"])).content.decode()
+        assert 'data-testid="round-goals"' not in html
+
+    def test_a_round_without_goals_draws_no_section(self, client, call, member):
+        call.goals = {}
+        call.save()
+        client.force_login(member)
+        html = client.get(reverse("marketplace:round", args=["goals-2026"])).content.decode()
+        assert 'data-testid="round-goals"' not in html
+
+
+class TestTheTool:
+    def test_the_owner_sets_and_clears_them(self, call, ace):
+        assert tools.marketplace_round_goals_set(ace, "goals-2026", {"submissions": 9})["goals"] == {"submissions": 9}
+        assert tools.marketplace_round_goals_set(ace, "goals-2026", {})["goals"] == {}
+
+    def test_a_bad_goal_is_refused(self, call, ace):
+        with pytest.raises(MCPToolError):
+            tools.marketplace_round_goals_set(ace, "goals-2026", {"programs": [{"key": "a", "questions": ["nope"]}]})
+
+    def test_nobody_else_sets_them(self, call, outsider):
+        with pytest.raises(MCPToolError):
+            tools.marketplace_round_goals_set(outsider, "goals-2026", {"submissions": 9})
