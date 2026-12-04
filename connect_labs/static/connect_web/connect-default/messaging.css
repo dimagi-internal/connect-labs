@@ -7,8 +7,8 @@
  * values/{colors,dimens,styles}.xml. 1px = 1dp = 1sp.
  */
 
-/* The page fills the phone: no UA body margin (android.css leaves it at 8px). */
-body.cwa {
+/* The page fills the phone: no UA body margin (connect-default.css leaves it at 8px). */
+body.cw-connect-default {
   margin: 0;
 }
 
@@ -31,6 +31,27 @@ body.cwa {
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+}
+/* The messaging screens' action bar (ConnectMessagingActivity: the CommCare theme's colorPrimary
+   #5D70D2 measured on the device, AppCompat Toolbar title 20sp medium, 4dp elevation shadow; the
+   overflow button is 40dp wide at the end, as the device's ui-dump bounds show). */
+.cwa-toolbar.cwm-toolbar {
+  background: #5d70d2;
+  box-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.14),
+    0 1px 2px rgba(0, 0, 0, 0.1);
+}
+.cwm-toolbar .cwa-toolbar__row {
+  padding-right: 0;
+}
+.cwm-toolbar .cwa-toolbar__title {
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 500;
+  letter-spacing: 0.0075em;
+}
+.cwm-toolbar .cwm-menu .cwa-toolbar__action {
+  width: 40px;
 }
 .cwm-screen .cwa-toolbar__action:disabled {
   opacity: 0.5;
@@ -71,7 +92,7 @@ body.cwa {
   min-width: 0;
   text-align: center;
 }
-.cwa .cwm-banner__retry {
+.cw-connect-default .cwm-banner__retry {
   flex: none;
   border: 0;
   background: none;
@@ -118,9 +139,12 @@ body.cwa {
   display: block;
   background: #fff;
 }
+/* Bounds from the device's ui-dump: the row's content box sits 13.3dp below the row's top
+   (constraint 121.1 in a row from 107.8), padding 8dp; the divider is 12dp below and ends the row. */
 .cwm-channel__row {
   display: flex;
   align-items: stretch;
+  margin-top: 13.3px;
   padding: 8px;
 }
 .cwm-channel__img {
@@ -146,7 +170,7 @@ body.cwa {
   margin-top: 2px;
   max-width: 100%;
   font-size: 19px;
-  line-height: normal;
+  line-height: 25.6px; /* the TextView's height with font padding */
   font-weight: 700;
   color: #000;
   overflow-wrap: anywhere;
@@ -158,7 +182,7 @@ body.cwa {
   margin-top: 2px;
   max-width: 100%;
   font-size: 14px;
-  line-height: normal;
+  line-height: 19.4px;
   color: #9a9a9a; /* connect_grey */
   overflow-wrap: anywhere;
 }
@@ -184,7 +208,7 @@ body.cwa {
 }
 .cwm-channel__time {
   font-size: 13px;
-  line-height: normal;
+  line-height: 17.6px;
   color: #9a9a9a;
 }
 .cwm-channel__unread {
@@ -199,7 +223,7 @@ body.cwa {
 .cwm-channel__divider {
   display: block;
   height: 1px;
-  margin: 12px 10px 2px;
+  margin: 12px 10px 0;
   background: #e5e7eb; /* connect_divider_color */
 }
 
@@ -360,7 +384,7 @@ body.cwa {
   color: #b3261e;
   text-align: right;
 }
-.cwa .cwm-msg__failed button {
+.cw-connect-default .cwm-msg__failed button {
   border: 0;
   background: none;
   padding: 0;
@@ -453,14 +477,83 @@ body.cwa {
   border-radius: 6px;
   background: #fff;
 }
+.cwm-card {
+  max-width: 480px; /* ConnectMessageCardSizer MAX_WIDTH_DP */
+}
 .cwm-card__frame {
   display: block;
   width: 100%;
   border: 0;
   background: #fff;
 }
+/* Cut off at the inline cap: a 40dp fade into the bubble (connect_message_card_fade.xml,
+   cornflower_blue_0 to cornflower_blue) and the "Open" chip (view_connect_message_card.xml tvOpen:
+   ConnectMessageAttachmentText.Label = LabelM white, connect_message_pending_tile_bg =
+   connect_blue_color with 6dp corners, 48dp min, 12dp across, 8dp margin, bottom|end). */
+.cwm-card__fade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 40px;
+  background: linear-gradient(rgba(92, 111, 208, 0), #5c6fd0);
+  pointer-events: none;
+}
+.cw-connect-default .cwm-card__open {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: #3a42c7;
+  color: #fff;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: 0.0417em;
+  cursor: pointer;
+}
+.cwm-card__open:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -4px;
+}
 
-/* (Button rules carry `.cwa` to outrank android.css `.cwa button { font: inherit }`.) */
+/* The full-screen card viewer (fragment_connect_message_card_viewer.xml: white, the card at the
+   screen's size). */
+.cwm-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  max-width: 480px;
+  margin: 0 auto;
+  background: #fff;
+}
+.cwm-viewer__body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.cwm-viewer__frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+}
+.cwm-viewer .cwm-att__label {
+  padding: 16px;
+  color: #111827;
+}
+
+/* (Button rules carry `.cw-connect-default` to outrank connect-default.css `.cw-connect-default button { font: inherit }`.) */
 
 /* The composer: a 50dp pill (ic_connect_message_edittext_bg_24_border), margins 10dp, 15dp below;
    the 50dp send button appears beside it once there is text. */
@@ -480,6 +573,7 @@ body.cwa {
   flex: 1;
   min-width: 0;
   display: flex;
+  align-items: center; /* etMessage gravity center_vertical: one line or two, centred */
   height: 50px;
   border: 0.5px solid #e5e7eb;
   border-radius: 50px;
@@ -488,10 +582,11 @@ body.cwa {
 .cwm-compose__input {
   flex: 1;
   min-width: 0;
-  height: 100%;
+  height: 16px; /* grown to its lines by Inbox.tsx, up to the pill */
+  max-height: 48px;
   border: 0;
   background: transparent;
-  padding: 16px 15px;
+  padding: 0 15px;
   resize: none;
   outline: none;
   font:
@@ -505,7 +600,7 @@ body.cwa {
   color: #000;
   opacity: 1;
 }
-.cwa .cwm-compose--off {
+.cw-connect-default .cwm-compose--off {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -531,7 +626,10 @@ body.cwa {
   display: block;
 }
 
-/* The overflow menu (a Material popup: 112dp min, 48dp items, 16sp) */
+/* The overflow menu: the dark action bar's popup (ToolbarThemeOverlay =
+   ThemeOverlay.MaterialComponents.Dark.ActionBar), measured on the device: #303030, 4dp corners,
+   anchored 4dp inside the toolbar's top-right corner, 196dp wide, 48dp items, 18sp white text
+   inset 16dp. */
 .cwm-menu {
   position: relative;
 }
@@ -540,15 +638,15 @@ body.cwa {
   top: 4px;
   right: 4px;
   z-index: 40;
-  min-width: 160px;
-  padding: 8px 0;
+  width: 196px;
   border-radius: 4px;
-  background: #fff;
+  background: #303030;
   box-shadow:
-    0 2px 4px rgba(0, 0, 0, 0.2),
-    0 8px 16px rgba(0, 0, 0, 0.14);
+    0 3px 5px rgba(0, 0, 0, 0.2),
+    0 8px 10px rgba(0, 0, 0, 0.14);
+  overflow: hidden;
 }
-.cwa .cwm-menu__item {
+.cw-connect-default .cwm-menu__item {
   display: flex;
   align-items: center;
   width: 100%;
@@ -556,22 +654,24 @@ body.cwa {
   padding: 0 16px;
   border: 0;
   background: none;
-  color: rgba(0, 0, 0, 0.87);
-  font-size: 16px;
+  color: #fff;
+  font-size: 18px;
+  line-height: 24px;
   text-align: left;
   cursor: pointer;
 }
 .cwm-menu__item:hover,
 .cwm-menu__item:focus-visible {
-  background: rgba(0, 0, 0, 0.06);
+  background: rgba(255, 255, 255, 0.08);
   outline: none;
 }
 
 /* The Unsubscribe / Resubscribe dialog (custom_three_button_alert_dialog.xml) */
+/* 390dp wide on the 412dp device (10.7dp either side), centred in the window. */
 .cwm-dialog {
-  width: calc(100% - 48px);
-  max-width: 400px;
-  padding: 24px;
+  width: calc(100% - 21.4px);
+  max-width: 480px;
+  padding: 23px; /* 24dp inside the card, whose 1dp stroke is drawn within it */
   border: 1px solid #afafaf; /* dark_silver */
   border-radius: 10px;
   background: #fff;
@@ -589,7 +689,7 @@ body.cwa {
   min-width: 0;
   margin-right: 16px !important;
   font-size: 18px;
-  line-height: normal;
+  line-height: 22.5px;
   font-weight: 700;
   color: #353ba8; /* connect_darker_blue_color */
 }
@@ -607,22 +707,26 @@ body.cwa {
 }
 .cwm-dialog__body {
   margin-top: 15px !important;
+  color: #757575; /* the device's dialog message (text_small, the dialog theme's secondary text) */
   font-size: 14px;
-  line-height: calc(1.172em + 5px); /* lineSpacingExtra 5dp */
+  line-height: 20.7px; /* lineSpacingExtra 5dp, as measured on the device */
+  text-wrap: pretty; /* Android's high-quality line breaking avoids a short last line */
 }
 .cwm-dialog__buttons {
   display: flex;
   justify-content: flex-end;
   gap: 12px;
-  margin-top: 30px;
+  margin: 36px 0 6px; /* 30dp to the buttons' 48dp touch box, whose drawn part is inset 6dp */
 }
-.cwa .cwm-dialog__btn {
-  min-height: 36px;
-  padding: 0 25px;
+/* MaterialButton: 43.5dp drawn (48dp touch, insets), measured on the device. */
+.cw-connect-default .cwm-dialog__btn {
+  min-height: 43.5px;
+  padding: 0 24px;
   border-radius: 5px;
   font-size: 14px;
   font-weight: 500;
-  letter-spacing: 0.0892em;
+  letter-spacing: 0;
+  text-transform: none;
   cursor: pointer;
 }
 .cwm-dialog__btn--cancel {
@@ -642,4 +746,39 @@ body.cwa {
 } /* connect_blue_color */
 .cwm-dialog__btn:disabled {
   opacity: 0.6;
+}
+
+/* A Toast (Toast.makeText), as the device draws one: a #F8F9FC pill with a shadow, 43dp tall,
+   centred 49dp above the window's bottom, the launcher icon (mipmap commcare_launcher) on a white
+   circle, then the text (14sp, #191C1E). */
+.cwm-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(49px + env(safe-area-inset-bottom));
+  z-index: 70;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  max-width: calc(100% - 48px);
+  height: 43px;
+  padding: 0 13px;
+  border-radius: 22px;
+  background: #f8f9fc;
+  color: #191c1e;
+  font-size: 14px;
+  line-height: 20px;
+  letter-spacing: 0.0179em;
+  white-space: nowrap;
+  box-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.16),
+    0 1px 2px rgba(0, 0, 0, 0.1);
+  pointer-events: none;
+}
+.cwm-toast__icon {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #fff url('commcare_launcher.png') center / 22px no-repeat;
 }

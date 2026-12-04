@@ -1,0 +1,17 @@
+{% comment %}
+  Back from the player (?submitted=learn|deliver): Connect hears about the form from HQ later, so
+  static/connect_web/progress.ts polls labs' progress API and reloads when it moves. Keep the
+  data-cw-progress element and its data-* / [data-cw-progress-*] children exactly.
+{% endcomment %}
+{% load static %}
+{% if submitted %}
+  <div class="ak-sent" role="status" aria-live="polite"
+       data-testid="cw-submitted" data-cw-progress data-url="{{ progress_url }}" data-kind="{{ submitted }}" data-opportunity="{{ opp.opportunity_id }}">
+    <span class="ak-sent__icon" aria-hidden="true"><span data-cw-progress-icon class="ak-spinner"></span></span>
+    <div class="ak-grow">
+      <p class="ak-sent__title" data-cw-progress-title><span data-cw-progress-label>Sent — waiting for review</span></p>
+      <p class="ak-sent__text" data-cw-progress-text>{% if submitted == "deliver" %}Your visit is saved. Checking for it…{% else %}Your lesson is saved. Checking for it…{% endif %}</p>
+    </div>
+  </div>
+  {{ progress_baseline|json_script:"cw-progress-baseline" }}
+{% endif %}

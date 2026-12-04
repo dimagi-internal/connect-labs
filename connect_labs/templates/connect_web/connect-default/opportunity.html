@@ -1,4 +1,4 @@
-{% extends "connect_web/android/base.html" %}
+{% extends "connect_web/connect-default/base.html" %}
 {% load static connect_web_tags %}
 {% comment %}
   One opportunity, as the Android app shows it at each stage (views.android_screen picks `screen`):
@@ -12,7 +12,7 @@
 {% endcomment %}
 {% block title %}{% if opp %}{{ opp.name }}{% else %}Opportunity{% endif %}{% endblock %}
 {# The work-areas map (maps.tsx) lays out with the player's scoped map styles #}
-{% block surface_css %}{% if work_areas_config %}<link rel="stylesheet" href="{% static 'connect_web/android/commcare.css' %}">{% endif %}{% endblock %}
+{% block surface_css %}{% if work_areas_config %}<link rel="stylesheet" href="{% static 'connect_web/connect-default/commcare.css' %}">{% endif %}{% endblock %}
 {% block app_class %}{% if not error and screen != "visit_list" %}cwa-app--has-cta{% endif %}{% endblock %}
 
 {% block toolbar_nav %}
@@ -74,21 +74,21 @@
 
     <div class="cwa-screen" data-testid="cw-tab-{{ tab }}" data-cwa-screen="{{ screen }}">
       {% if screen == "intro" %}
-        {% include "connect_web/android/_opp_intro.html" %}
+        {% include "connect_web/connect-default/_opp_intro.html" %}
       {% elif screen == "learn" %}
-        {% include "connect_web/android/_opp_learn.html" %}
+        {% include "connect_web/connect-default/_opp_learn.html" %}
       {% elif screen == "learn_complete" %}
-        {% include "connect_web/android/_opp_learn_complete.html" %}
+        {% include "connect_web/connect-default/_opp_learn_complete.html" %}
       {% elif screen == "dashboard" %}
-        {% include "connect_web/android/_opp_dashboard.html" %}
+        {% include "connect_web/connect-default/_opp_dashboard.html" %}
       {% elif screen == "payment" %}
-        {% include "connect_web/android/_opp_payment.html" %}
+        {% include "connect_web/connect-default/_opp_payment.html" %}
       {% elif screen == "visits" %}
-        {% include "connect_web/android/_opp_visits.html" %}
+        {% include "connect_web/connect-default/_opp_visits.html" %}
       {% elif screen == "visit_list" %}
-        {% include "connect_web/android/_opp_visit_list.html" %}
+        {% include "connect_web/connect-default/_opp_visit_list.html" %}
       {% elif screen == "more" %}
-        {% include "connect_web/android/_opp_more.html" %}
+        {% include "connect_web/connect-default/_opp_more.html" %}
       {% endif %}
     </div>
   {% endif %}
@@ -100,10 +100,10 @@
     {# view_connect_cta_bar.xml #}
     <div class="cwa-cta" data-testid="cw-cta">
       {% if screen == "intro" %}
-        {% include "connect_web/android/_opp_cta_learn.html" with cta_title="Start Learning" %}
+        {% include "connect_web/connect-default/_opp_cta_learn.html" with cta_title="Start Learning" %}
       {% elif screen == "learn" %}
         {% if detail.opp.is_active is False %}<p class="cwa-cta__info">The job has ended. You will not earn any progress for additional work.</p>{% endif %}
-        {% include "connect_web/android/_opp_cta_learn.html" with cta_title="Continue Learning" %}
+        {% include "connect_web/connect-default/_opp_cta_learn.html" with cta_title="Continue Learning" %}
       {% elif screen == "learn_complete" %}
         {% if detail.opp.is_active is False %}<p class="cwa-cta__info">The job has ended. You will not earn any progress for additional work.</p>{% endif %}
         <div class="cwa-cta__row">

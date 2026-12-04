@@ -1,4 +1,4 @@
-"""The form page's CommCare screens (templates/connect_web/android/form_entry.html): what the page
+"""The form page's CommCare screens (templates/connect_web/connect-default/form_entry.html): what the page
 hands the player for CommCare's home screen, and nothing it shouldn't."""
 
 import re

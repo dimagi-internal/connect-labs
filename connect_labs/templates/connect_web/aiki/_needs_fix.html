@@ -1,0 +1,15 @@
+{# Visits Connect turned down (rejected, over the limit, duplicate), with the reason in the worker's view #}
+{% if needs_fix %}
+  <section class="ak-alert" aria-labelledby="ak-fix-title" data-testid="ak-needs-fix">
+    <div class="ak-row">
+      <span class="ak-alert__icon">{% include "connect_web/aiki/_i.html" with i="error" s=28 %}</span>
+      <h2 class="ak-alert__title ak-grow" id="ak-fix-title">{{ needs_fix|length }} visit{{ needs_fix|length|pluralize:" needs,s need" }} fixing</h2>
+    </div>
+    <ul class="ak-alert__list">
+      {% for v in needs_fix|slice:":3" %}
+        <li><b>{{ v.name }}</b> · {{ v.when }}{% if v.reason %}<span class="ak-alert__reason">{{ v.reason }}</span>{% else %}<span class="ak-alert__reason">{{ v.state_label }}</span>{% endif %}</li>
+      {% endfor %}
+    </ul>
+    {% if show_link %}<a class="ak-alert__link" href="{% url 'connect_web:opportunities' %}?view=visits">See all visits {% include "connect_web/aiki/_i.html" with i="chevron" s=22 %}</a>{% endif %}
+  </section>
+{% endif %}

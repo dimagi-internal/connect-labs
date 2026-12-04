@@ -1,8 +1,8 @@
-{% extends "connect_web/android/base.html" %}
+{% extends "connect_web/connect-default/base.html" %}
 {% load static connect_web_tags %}
 {% block title %}{% if app_kind == "learn" %}Learn{% else %}New visit{% endif %}{% endblock %}
 {% block app_class %}cwa-app--cc{% endblock %}
-{% block surface_css %}<link rel="stylesheet" href="{% static 'connect_web/android/commcare.css' %}">{% endblock %}
+{% block surface_css %}<link rel="stylesheet" href="{% static 'connect_web/connect-default/commcare.css' %}">{% endblock %}
 {# CommCare's own screens: the player draws CommCare's action bar itself (it changes per screen) #}
 {% block app_bar %}{% if error or not engine_configured %}
   <header class="cwa-toolbar cwa-toolbar--cc">

@@ -7,6 +7,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { Player } from '../connect_web/Player';
+import { AIKI_PLAYER } from '../connect_web/aiki/AikiPlayerShell';
 import { TilesContext, WorkAreasHome } from '../connect_web/maps';
 import { tileLayers } from '../connect_web/geo';
 import { mountProgress } from '../connect_web/progress';
@@ -16,8 +17,17 @@ function start() {
   const root = document.getElementById('cw-form-player-root');
   const configEl = document.getElementById('cw-player-config');
   if (root && configEl) {
-    const config = JSON.parse(configEl.textContent || '{}') as PlayerConfig;
-    createRoot(root).render(<Player config={config} />);
+    const config = JSON.parse(configEl.textContent || '{}') as PlayerConfig & {
+      surface?: string;
+    };
+    // The surface draws the player (surfaces.py): Aiki's screens, else CommCare Android's.
+    createRoot(root).render(
+      config.surface === 'aiki' ? (
+        <Player config={config} skin={AIKI_PLAYER} />
+      ) : (
+        <Player config={config} />
+      ),
+    );
   }
   const areas = document.getElementById('cw-work-areas-root');
   const areasConfig = document.getElementById('cw-work-areas-config');

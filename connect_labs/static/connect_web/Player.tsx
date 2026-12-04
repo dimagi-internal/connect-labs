@@ -3,7 +3,7 @@
  * browser on Formplayer, through labs (api.ts). It draws CommCare Android 2.65's own screens, as a
  * worker sees them after opening the app from Connect: the CommCare home screen (Start, View Job
  * Status, Sync with Server, Log out of CommCare) → menus → case list → case details → form →
- * submit. Styles: static/connect_web/android/commcare.css; screens: Screens.tsx; questions:
+ * submit. Styles: static/connect_web/connect-default/commcare.css; screens: Screens.tsx; questions:
  * Questions.tsx.
  *
  * Layout choice: **one screen per question, as on the phone** (FormEntryActivity), with a
@@ -24,7 +24,7 @@ import React, {
 
 import { ApiError, EngineClient, opportunityUrl, preparePhoto } from './api';
 import type { PlayerConfig } from './api';
-import { Icon } from './android/Icon';
+import { Icon } from './connect-default/Icon';
 import { storeBaseline } from './progress';
 import { languageName } from './text';
 import { MAP_CASES, TilesContext, useTiles } from './maps';
@@ -63,12 +63,97 @@ import {
   questions,
   widgetFor,
 } from './tree';
-import type { Answer, Page } from './tree';
+import type { Answer, FormNode, Page } from './tree';
 
 const MODE_KEY = 'cw-player-mode';
 
 /** CommCare's home screen is the player's first screen; the rest are Formplayer's. */
-type PlayerScreen = Screen | { kind: 'home' };
+export type PlayerScreen = Screen | { kind: 'home' };
+
+// ---------------------------------------------------------------------------
+// Surfaces: another look over the same player
+// ---------------------------------------------------------------------------
+
+/**
+ * What a surface's shell gets from the player (`PlayerSkin.Shell`): the screen Formplayer's last
+ * answer puts us on, and the player's own navigation. The shell only draws; every request, the
+ * history and the form's state machine stay here, shared with the default surface.
+ */
+export interface PlayerShellProps {
+  config: PlayerConfig;
+  screen: PlayerScreen;
+  busy: boolean;
+  online: boolean;
+  toast: string;
+  setToast: (message: string) => void;
+  /** Whether Back has a screen of the app's to go to (else it leaves the app). */
+  canGoBack: boolean;
+  go: (
+    selections: string[],
+    extra?: Record<string, unknown>,
+    options?: { push?: boolean; search?: string },
+  ) => Promise<Screen | null>;
+  back: () => void;
+  openCase: (
+    selections: string[],
+    caseId: string,
+    title: string,
+    hasDetails: boolean,
+  ) => Promise<void>;
+  /** Ask again for what failed (an error screen's "Try again"). */
+  retry: () => void;
+  sync: () => void;
+  /** The app's root menu, from the start. */
+  restart: () => void;
+  /** The form on the form screen, drawn by the surface's `Form` (`context` reaches it as is). */
+  renderForm: (context?: Record<string, unknown>) => React.ReactNode;
+  headingRef: React.RefObject<HTMLHeadingElement>;
+}
+
+/** What a surface's form view gets: the form's state and the player's handlers for it. */
+export interface FormViewProps {
+  config: PlayerConfig;
+  context: Record<string, unknown>;
+  state: FormState;
+  pages: Page[];
+  index: number;
+  page: Page | undefined;
+  /** The group label over the current screen (form_entry_group_label). */
+  label: string;
+  atStart: boolean;
+  lastPage: boolean;
+  /** 0..100, as the default surface's progress bar. */
+  progress: number;
+  errorCount: number;
+  saving: number;
+  busy: boolean;
+  banner: null | { message: string; retry?: () => void; sessionGone?: boolean };
+  blocking: FormNode[];
+  submitError: string;
+  handlers: QuestionHandlers;
+  dispatch: (action: FormAction) => void;
+  /** Save what is being typed, then the next screen (or the end). */
+  next: () => Promise<void>;
+  /** Check, find the location and submit (as FINISH does). */
+  startSubmit: () => Promise<void>;
+  /** The location couldn't be found: why, and the two ways on. */
+  gps: GpsPrompt;
+  clearGps: () => void;
+  submitWithoutLocation: () => void;
+  changeLang: (lang: string) => void;
+  /** Leave the form without saving (after the surface has asked). */
+  exit: () => void;
+  restart: () => void;
+  headingRef: React.RefObject<HTMLHeadingElement>;
+}
+
+/** A surface's look for the player (connect-web.tsx picks it by `config.surface`). */
+export interface PlayerSkin {
+  /** Open on the app's root menu rather than CommCare's home screen. */
+  startAtMenu?: boolean;
+  Shell: React.ComponentType<PlayerShellProps>;
+  Form: React.ComponentType<FormViewProps>;
+}
 
 /** android_translatable_strings.txt sync.success.synced */
 const SYNC_OK = 'Sync Successful! Your information is up to date.';
@@ -163,7 +248,12 @@ function storeSynced(config: PlayerConfig, when: number) {
 }
 
 /** The player, with the app's media (images, audio, video) resolved through labs (`media.tsx`). */
-export function Player(props: { config: PlayerConfig; client?: EngineClient }) {
+export function Player(props: {
+  config: PlayerConfig;
+  client?: EngineClient;
+  /** Another surface's look (connect-web.tsx); without it, CommCare Android's screens. */
+  skin?: PlayerSkin;
+}) {
   const media = useMemo(
     () => mediaResolver(props.config.api?.media),
     [props.config],
@@ -181,9 +271,11 @@ export function Player(props: { config: PlayerConfig; client?: EngineClient }) {
 function PlayerScreens({
   config,
   client: injected,
+  skin,
 }: {
   config: PlayerConfig;
   client?: EngineClient;
+  skin?: PlayerSkin;
 }) {
   const client = useMemo(
     () => injected || new EngineClient(config),
@@ -191,7 +283,8 @@ function PlayerScreens({
   );
   // A link to one case (`?case=`) goes straight to it; otherwise the app opens on its home screen.
   const [screen, setScreen] = useState<PlayerScreen>(() =>
-    typeof window !== 'undefined' && caseParam(window.location.search)
+    (typeof window !== 'undefined' && caseParam(window.location.search)) ||
+    skin?.startAtMenu
       ? { kind: 'loading', label: 'Opening the app…' }
       : { kind: 'home' },
   );
@@ -303,6 +396,15 @@ function PlayerScreens({
     // lately (connect_web README, "Restore freshness").
     const wanted =
       typeof window === 'undefined' ? null : caseParam(window.location.search);
+    if (!wanted && skin?.startAtMenu) {
+      // A surface without CommCare's home screen opens on the root menu.
+      history.current = [];
+      void go([], { start: true }).then((shown) => {
+        if (shown && shown.kind !== 'error' && !readSynced(config))
+          markSynced();
+      });
+      return;
+    }
     if (!wanted) {
       // CommCare's home screen shows first; the root menu is asked for behind it.
       const ask = client.navigate([], { start: true });
@@ -349,7 +451,7 @@ function PlayerScreens({
           list.list.hasDetails !== false,
         );
     })();
-  }, [go, client, openCase, config, markSynced]);
+  }, [go, client, openCase, config, markSynced, skin]);
 
   /** Start: the root menu (StandardHomeActivity.enterRootModule). */
   const startApp = useCallback(() => {
@@ -408,6 +510,48 @@ function PlayerScreens({
       : 'title' in screen && screen.title
         ? screen.title
         : config.appName;
+
+  if (skin) {
+    const Shell = skin.Shell;
+    return (
+      <Shell
+        config={config}
+        screen={screen}
+        busy={busy}
+        online={online}
+        toast={toast}
+        setToast={setToast}
+        canGoBack={history.current.length > 1}
+        go={go}
+        back={back}
+        openCase={openCase}
+        retry={() => void lastRequest.current()}
+        sync={() => void sync()}
+        restart={startApp}
+        headingRef={headingRef}
+        renderForm={(context = {}) =>
+          screen.kind === 'form' ? (
+            <FormScreen
+              key={screen.form.sessionId}
+              initial={screen.form}
+              client={client}
+              config={config}
+              busy={busy}
+              onExit={back}
+              onRestart={() =>
+                void go(screen.form.selections, {}, { push: false })
+              }
+              onSubmitted={(message) =>
+                setScreen({ kind: 'submitted', message })
+              }
+              skin={skin}
+              context={context}
+            />
+          ) : null
+        }
+      />
+    );
+  }
 
   const offline = !online && (
     <div
@@ -643,7 +787,7 @@ function Submitted({
 // The form
 // ---------------------------------------------------------------------------
 
-type GpsPrompt = null | { reason: string };
+export type GpsPrompt = null | { reason: string };
 
 function locate(): Promise<GeolocationPosition> {
   return new Promise((resolve, reject) => {
@@ -660,7 +804,7 @@ function locate(): Promise<GeolocationPosition> {
 }
 
 /** The group label over a screen (form_entry_group_label): its enclosing groups, then its own. */
-function groupLabel(page: Page | undefined): string {
+export function groupLabel(page: Page | undefined): string {
   if (!page) return '';
   const parts = [...page.context];
   if (page.kind === 'group') {
@@ -678,6 +822,8 @@ function FormScreen({
   onExit,
   onRestart,
   onSubmitted,
+  skin,
+  context = {},
 }: {
   initial: FormState;
   client: EngineClient;
@@ -686,6 +832,8 @@ function FormScreen({
   onExit: () => void;
   onRestart: () => void;
   onSubmitted: (message: string) => void;
+  skin?: PlayerSkin;
+  context?: Record<string, unknown>;
 }) {
   const [state, rawDispatch] = useReducer(formReducer, initial, (s) => ({
     ...s,
@@ -1055,6 +1203,47 @@ function FormScreen({
 
   const label = paged && !state.review ? groupLabel(page) : '';
 
+  if (skin) {
+    const Form = skin.Form;
+    return (
+      <Form
+        config={config}
+        context={context}
+        state={state}
+        pages={pages}
+        index={index}
+        page={page}
+        label={groupLabel(page)}
+        atStart={atStart}
+        lastPage={lastPage}
+        progress={progress}
+        errorCount={errorCount}
+        saving={saving}
+        busy={busy}
+        banner={banner}
+        blocking={blocking}
+        submitError={submitError}
+        handlers={handlers}
+        dispatch={dispatch}
+        next={next}
+        startSubmit={startSubmit}
+        gps={gps}
+        clearGps={() => setGps(null)}
+        submitWithoutLocation={() => {
+          setGps(null);
+          void submit(null);
+        }}
+        changeLang={changeLang}
+        exit={() => {
+          dirty.current = false;
+          onExit();
+        }}
+        restart={onRestart}
+        headingRef={headingRef}
+      />
+    );
+  }
+
   return (
     <div className="cc-body" data-testid="cw-form" data-mode={state.mode}>
       <CcToolbar
@@ -1267,7 +1456,7 @@ function FormScreen({
   );
 }
 
-function PageBody({
+export function PageBody({
   page,
   state,
   handlers,

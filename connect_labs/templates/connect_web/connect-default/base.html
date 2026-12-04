@@ -12,15 +12,15 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{% static 'connect_web/android/android.css' %}">
+    <link rel="stylesheet" href="{% static 'connect_web/connect-default/connect-default.css' %}">
     {% block surface_css %}{% endblock %}
   </head>
   {% comment %}
-    Connect Web's DEFAULT surface: the Android app (static/connect_web/android/android.css says
+    Connect Web's DEFAULT surface: the Android app (static/connect_web/connect-default/connect-default.css says
     where every value comes from). Only the strip above the app — who is being acted as, and the
     switch — is web tooling; present mode (present.py) shows that outside the phone instead.
   {% endcomment %}
-  <body class="cwa" data-cw-surface="android">
+  <body class="cw-connect-default" data-cw-surface="connect-default">
     {% if worker_session and not request.connect_web_present %}
       <div class="cw-webtools" data-testid="cw-webtools">
         <span class="cw-webtools__who">Connect Web · acting as <b data-testid="cw-worker-name">{{ worker_session.pool_worker.display_name }}</b></span>

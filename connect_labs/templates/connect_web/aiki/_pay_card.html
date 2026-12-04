@@ -1,0 +1,17 @@
+{# Progress toward pay on Today: earned vs paid, and the payment waiting for the worker's word #}
+<section class="ak-card ak-pay" aria-labelledby="ak-pay-title" data-testid="ak-pay">
+  <div class="ak-sechead ak-sechead--card">
+    <h2 class="ak-h2" id="ak-pay-title">Your pay</h2>
+    <a class="ak-sechead__link" href="{% url 'connect_web:opportunities' %}?view=earnings">Statement</a>
+  </div>
+  <p class="ak-pay__label">Earned so far</p>
+  <p class="ak-pay__earned">{{ earnings.earned_text }}</p>
+  <div class="ak-split" role="img" aria-label="{{ earnings.paid_text }} paid of {{ earnings.earned_text }} earned">
+    <span class="ak-split__paid" style="width: {{ earnings.paid_pct }}%"></span>
+  </div>
+  <dl class="ak-legend">
+    <div><dt><span class="ak-dot ak-dot--ok"></span>Paid to you</dt><dd>{{ earnings.paid_text }}</dd></div>
+    <div><dt><span class="ak-dot ak-dot--sun"></span>Not paid yet</dt><dd>{{ earnings.owed_text }}</dd></div>
+  </dl>
+  {% include "connect_web/aiki/_confirm_cards.html" %}
+</section>

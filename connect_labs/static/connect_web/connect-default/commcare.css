@@ -2,13 +2,13 @@
  * CommCare's own app screens (CommCare Android 2.65), drawn by the form player (Player.tsx,
  * Screens.tsx, Questions.tsx). Loaded only by android/form_entry.html. Every value comes from
  * commcare-android's app/res (cited per block) or, where the source computes it, from a ui-dump of
- * a 2.65.0 device (1px here = 1dp there). CSS variables come from android.css (.cwa).
+ * a 2.65.0 device (1px here = 1dp there). CSS variables come from connect-default.css (.cw-connect-default).
  */
 
 /* ---- The page: CommCare's screens fill the column (no padding round the player) ---- */
-body.cwa {
+body.cw-connect-default {
   margin: 0;
-} /* android.css leaves the UA body margin; the phone has none */
+} /* connect-default.css leaves the UA body margin; the phone has none */
 .cwa-app--cc .cwa-scroll {
   display: flex;
   flex-direction: column;

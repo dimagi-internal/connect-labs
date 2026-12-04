@@ -9,10 +9,10 @@
  * device captures of the same screens (ACE/_common/connect-screenshots/2.65.0). 1 CSS px = 1 dp.
  *
  * Another surface (e.g. Sprouts, sprouts/sprouts.css) replaces this file and the
- * templates/connect_web/android/ templates; nothing outside them depends on these classes.
+ * templates/connect_web/connect-default/ templates; nothing outside them depends on these classes.
  */
 
-.cwa {
+.cw-connect-default {
   /* ConnectTheme (themes.xml) */
   --cwa-primary: #3a42c7; /* colorPrimary = neon_blue */
   --cwa-primary-dark: #353ba8; /* connect_darker_blue_color */
@@ -60,20 +60,20 @@
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
 }
-.cwa *,
-.cwa *::before,
-.cwa *::after {
+.cw-connect-default *,
+.cw-connect-default *::before,
+.cw-connect-default *::after {
   box-sizing: border-box;
 }
-.cwa :where(button) {
+.cw-connect-default :where(button) {
   font: inherit;
 }
-.cwa :where(a) {
+.cw-connect-default :where(a) {
   color: inherit;
   text-decoration: none;
 }
 /* Android text views have no outer margins: the Connect screens' own spacing is all explicit. */
-:where(body.cwa) {
+:where(body.cw-connect-default) {
   margin: 0;
 }
 :where(.cwa-screen, .cwa-cta, .cwa-sheet, .cwa-dialog)
@@ -1190,7 +1190,7 @@
   cursor: pointer;
   white-space: nowrap;
 }
-.cwa a.cwa-btn {
+.cw-connect-default a.cwa-btn {
   color: #fff;
 }
 .cwa-btn:active {

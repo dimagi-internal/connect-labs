@@ -1,13 +1,13 @@
 /**
  * CommCare's own screens before a form, as CommCare Android 2.65 draws them (styles:
- * static/connect_web/android/commcare.css, which cites commcare-android's app/res for each value):
+ * static/connect_web/connect-default/commcare.css, which cites commcare-android's app/res for each value):
  * the action bar, the CommCare home screen, menus (list or grid), the case list, a case's details.
  */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 
-import { Icon } from './android/Icon';
-import icons from './android/icons.json';
+import { Icon } from './connect-default/Icon';
+import icons from './connect-default/icons.json';
 import { hasMap, initialView, mapFields, storeView, storedView } from './geo';
 import type { CaseView } from './geo';
 import { CaseMapPanel } from './maps';

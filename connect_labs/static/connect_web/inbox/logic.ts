@@ -107,9 +107,17 @@ export function listedAttachments(msg: Message): Attachment[] {
   return (msg.attachments || []).filter((a) => a.id !== cardId);
 }
 
-/** The smallest and largest height a card frame takes, in CSS pixels. */
+/**
+ * The smallest and largest height a card's page may report, in CSS pixels (= dp):
+ * ConnectMessageCardSizer.kt MIN_HEIGHT_DP / MAX_REPORTED_HEIGHT_DP (commcare-android master,
+ * dimagi/commcare-android#4045).
+ */
 export const CARD_MIN_HEIGHT = 48;
-export const CARD_MAX_HEIGHT = 1600;
+export const CARD_MAX_HEIGHT = 4000;
+/** A card in the chat is at most this share of the window tall (MAX_HEIGHT_FRACTION_OF_WINDOW). */
+export const CARD_MAX_HEIGHT_FRACTION = 0.6;
+/** ...and at most this wide (MAX_WIDTH_DP, for tablets). */
+export const CARD_MAX_WIDTH = 480;
 /** A card's height before it reports one. */
 export const CARD_INITIAL_HEIGHT = 180;
 
@@ -124,6 +132,51 @@ export function cardHeight(data: unknown): number | null {
   const h = Number(d.height);
   if (!Number.isFinite(h) || h <= 0) return null;
   return Math.min(CARD_MAX_HEIGHT, Math.max(CARD_MIN_HEIGHT, Math.ceil(h)));
+}
+
+/**
+ * A card's height in the chat (ConnectMessageCardSizer.inlineHeightPx): its page's height, cut off
+ * at 60% of the window. A card cut off gets the fade and the "Open" chip (view_connect_message_card.xml).
+ */
+export function cardInline(
+  contentHeight: number,
+  windowHeight: number,
+): { height: number; cutOff: boolean } {
+  const cap = Math.max(1, Math.floor(windowHeight * CARD_MAX_HEIGHT_FRACTION));
+  return {
+    height: Math.min(contentHeight, cap),
+    cutOff: contentHeight > cap,
+  };
+}
+
+const MONTHS_SHORT = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+/**
+ * The full-screen card viewer's title (ConnectMessageCardViewerFragment: DateUtils.formatDateTime
+ * with FORMAT_SHOW_DATE | FORMAT_SHOW_TIME | FORMAT_ABBREV_MONTH, en-US): "Nov 28, 10:01 AM", with
+ * the year when it isn't this year ("Nov 28, 2025, 10:01 AM").
+ */
+export function cardViewerTitle(iso: string, now: Date = new Date()): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const h = d.getHours() % 12 || 12;
+  const time = `${h}:${pad2(d.getMinutes())} ${d.getHours() < 12 ? 'AM' : 'PM'}`;
+  const year =
+    d.getFullYear() === now.getFullYear() ? '' : `, ${d.getFullYear()}`;
+  return `${MONTHS_SHORT[d.getMonth()]} ${d.getDate()}${year}, ${time}`;
 }
 
 /** Whether a page scrolled to `scrollY` shows its end, within `slack` pixels. */

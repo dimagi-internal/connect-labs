@@ -1,0 +1,7 @@
+{# Visits / Earnings before the worker has taken a job #}
+<div class="ak-empty ak-empty--big">
+  <span class="ak-empty__icon">{% if what == "earnings" %}{% include "connect_web/aiki/_i.html" with i="wallet" s=40 %}{% else %}{% include "connect_web/aiki/_i.html" with i="walk" s=40 %}{% endif %}</span>
+  <p class="ak-empty__title">{% if what == "earnings" %}No earnings yet{% else %}No visits yet{% endif %}</p>
+  <p class="ak-muted">Finish learning for a job and take it. Your {{ what }} will show here.</p>
+  <a class="ak-btn" href="{% url 'connect_web:opportunities' %}">{% include "connect_web/aiki/_i.html" with i="home" s=24 %} Go to Today</a>
+</div>

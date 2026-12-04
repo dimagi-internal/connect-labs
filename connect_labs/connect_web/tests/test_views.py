@@ -444,3 +444,62 @@ def test_opportunity_route_matches_the_players_hardcoded_prefix():
     # static/connect_web/api.ts OPPORTUNITY_ROUTE builds the player's back/done links from this
     # route without asking the server; if the URL moves, move that constant too.
     assert reverse("connect_web:opportunity", args=["X"]) == "/connect-web/opportunities/X/"
+
+
+# -- surfaces -------------------------------------------------------------------------------
+
+
+def test_the_default_surface_is_connect_default(acting, mocked):
+    body = acting.get(reverse("connect_web:opportunities")).content.decode()
+    assert 'data-cw-surface="connect-default"' in body
+
+
+def test_surface_param_is_remembered_for_the_session_and_forgotten_with_default(acting, mocked):
+    from connect_labs.connect_web import surfaces
+
+    acting.get(reverse("connect_web:opportunities") + "?surface=aiki")
+    assert acting.session[surfaces.SESSION_KEY] == "aiki"
+    response = acting.get(reverse("connect_web:opportunity", args=[OPP]))
+    assert response.context["surface"] == "aiki"
+    assert response.templates[0].name.startswith("connect_web/aiki/") or response.templates[0].name.startswith(
+        "connect_web/connect-default/"
+    )
+    acting.get(reverse("connect_web:opportunities") + "?surface=default")
+    assert surfaces.SESSION_KEY not in acting.session
+    acting.get(reverse("connect_web:opportunities") + "?surface=nonsense")
+    assert surfaces.SESSION_KEY not in acting.session
+
+
+def test_a_surface_without_a_page_falls_back_to_the_default_template(rf):
+    from connect_labs.connect_web import surfaces
+
+    request = rf.get("/connect-web/opportunities/?surface=aiki")
+    request.session = {}
+    assert surfaces.templates(request, "opportunity.html") == [
+        "connect_web/aiki/opportunity.html",
+        "connect_web/connect-default/opportunity.html",
+    ]
+
+
+def test_choosing_sprouts_sends_home_to_its_entry_page(acting, mocked):
+    response = acting.get(reverse("connect_web:opportunities") + "?surface=sprouts")
+    assert response.status_code == 302 and response["Location"] == reverse("connect_web:sprouts")
+
+
+def test_the_aiki_surface_draws_the_same_player_and_inbox_bundles(acting, mocked):
+    # templates/connect_web/aiki/form_entry.html + inbox.html: the same bundles and labs-only config,
+    # with the surface in the config so the bundle draws Aiki's screens (static/connect_web/aiki).
+    response = acting.get(reverse("connect_web:form_entry", args=[OPP, "learn"]) + "?surface=aiki")
+    body = response.content.decode()
+    assert response.templates[0].name == "connect_web/aiki/form_entry.html"
+    assert response.context["player_config"]["surface"] == "aiki"
+    assert 'id="cw-form-player-root"' in body and "connect-web-bundle.js" in body
+    assert "connect_web/aiki/player.css" in body and 'id="akp-info"' in body
+    for secret in ("nets-learn", "learnapp123", "commcarehq.org", "PoolUserOne"):
+        assert secret not in body
+    inbox = acting.get(reverse("connect_web:inbox"))
+    page = inbox.content.decode()
+    assert inbox.templates[0].name == "connect_web/aiki/inbox.html"
+    assert inbox.context["inbox_config"]["surface"] == "aiki"
+    assert "connect-web-inbox-bundle.js" in page and "connect_web/aiki/messages.css" in page
+    assert 'aria-label="Aiki"' in page  # the bottom navigation, with Messages current

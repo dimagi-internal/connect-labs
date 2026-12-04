@@ -24,7 +24,7 @@ from django.views.generic import TemplateView
 
 from connect_labs.utils.dimagi_user import is_dimagi_staff
 
-from . import api, formplayer, journey, pool, service, surfaces
+from . import api, formplayer, journey, pool, service, surfaces, worker_day
 from .access import ConnectWebAccessMixin
 from .errors import ConnectWebError, user_message
 from .models import PoolWorker, WorkerSession
@@ -59,6 +59,8 @@ class _SessionMixin(ConnectWebAccessMixin):
 
     def dispatch(self, request, *args, **kwargs):
         self.worker_session = None
+        # ``?surface=<id>`` picks the look for this browser's session (surfaces.py).
+        surfaces.remember(request)
         if request.user.is_authenticated:
             self.worker_session = service.current_session(request.user)
             if self.worker_session is not None:
@@ -73,14 +75,14 @@ class _SessionMixin(ConnectWebAccessMixin):
         return None
 
     def shell_context(self) -> dict:
-        return {"worker_session": self.worker_session}
+        return {"worker_session": self.worker_session, "surface": surfaces.surface_for(self.request)}
 
     #: The page's template within the surface (``connect_web/<surface>/<surface_template>``).
     surface_template = ""
 
     def get_template_names(self):
         if self.surface_template:
-            return [surfaces.template(self.request, self.surface_template)]
+            return surfaces.templates(self.request, self.surface_template)
         return super().get_template_names()
 
 
@@ -177,6 +179,9 @@ class OpportunityListView(_SessionMixin, TemplateView):
     def get(self, request, *args, **kwargs):
         if response := self._require_session():
             return response
+        # A surface with routes of its own (Sprouts) starts the worker's home at its entry page.
+        if entry := surfaces.entry_url_name(request):
+            return redirect(entry)
         return super().get(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
@@ -208,6 +213,8 @@ class OpportunityListView(_SessionMixin, TemplateView):
             if any(_sprouts_first(item)[0] == 0 and item["opp"].get("claim") for item in ctx["opportunities"])
             else []
         )
+        if ctx["surface"] == "aiki":
+            ctx.update(_aiki_home(self.request, self.worker_session, ctx["opportunities"]))
         return ctx
 
 
@@ -284,11 +291,107 @@ class OpportunityDetailView(_SessionMixin, TemplateView):
             # No URLs: the bundle builds them from the opportunity id and fixed routes
             # (static/connect_web/api.ts workAreasApiUrl / openCaseUrl; test_maps.py pins them).
             ctx["work_areas_config"] = {"opportunityId": str(uuid), "mapboxToken": mapbox_token()}
+        if ctx["surface"] == "aiki":
+            ctx.update(_aiki_opportunity_page(self.request, detail, ctx["screen"]))
         return ctx
 
 
 # ---------------------------------------------------------------------------
-# The opportunity page as the Android app draws it (templates/connect_web/android/opportunity.html)
+# The Aiki surface's extra read-only context (worker_day.py; templates/connect_web/aiki/)
+# ---------------------------------------------------------------------------
+
+#: The Aiki Today screen's views (``?view=``) and the session key of the opportunity it is about.
+AIKI_VIEWS = ("today", "visits", "earnings")
+AIKI_FOCUS_KEY = "connect_web_aiki_focus"
+#: At most this many claimed opportunities are read in full for the Today screen's chooser.
+AIKI_MAX_CLAIMED = 4
+#: Which bottom-nav place an opportunity screen belongs to.
+AIKI_NAV = {"dashboard": "today", "visits": "visits", "visit_list": "visits", "payment": "earnings"}
+
+
+def _aiki_offer(item: dict) -> dict:
+    """A job offer or learning card: the list item plus its pay and visit numbers."""
+    opp = item["opp"]
+    facts = _job_facts({"opp": opp})
+    return {**item, "facts": facts, "max_earnings_text": worker_day.money(facts["max_earnings"], opp.get("currency"))}
+
+
+def _aiki_claimed(detail: dict) -> dict:
+    """Everything the Aiki screens show for one claimed opportunity."""
+    opp = detail["opp"]
+    day = _delivery_screen(detail, "deliver", {})
+    units = opp.get("payment_units") or []
+    families = worker_day.families(detail["deliveries"], units, opp.get("currency") or "")
+    return {
+        "focus": detail,
+        "day": day,
+        # The Today ring: today's visits against the daily limit (or, without one, the total).
+        "today_ring": worker_day.ring_dash(day["done_today"], day["daily_limit"] or day["visits_total"], 52),
+        "total_ring_pct": day["visits_pct"],
+        "families": families,
+        "next_families": [f for f in families if not f["visited_today"]][:3] or families[:3],
+        "needs_fix": [v for f in families for v in f["visits"] if v["tone"] == "bad"],
+        "visit_counts": worker_day.visit_counts(detail["deliveries"]),
+        "earnings": worker_day.earnings(detail),
+        "pay_rules": worker_day.pay_rules(opp),
+        "max_earnings_text": worker_day.money(_job_facts(detail)["max_earnings"], opp.get("currency")),
+        "work_areas_config": {"opportunityId": str(opp["opportunity_id"]), "mapboxToken": mapbox_token()},
+    }
+
+
+def _aiki_home(request, session, opportunities: list[dict]) -> dict:
+    """Today / Visits / Earnings (``?view=``): the claimed opportunity in focus, read in full, and
+    the worker's job offers and learning as their own cards."""
+    view = request.GET.get("view")
+    view = view if view in AIKI_VIEWS else "today"
+    details = []
+    for item in [i for i in opportunities if i["opp"].get("claim")][:AIKI_MAX_CLAIMED]:
+        try:
+            details.append(service.opportunity_detail(session, item["opp"]["opportunity_id"]))
+        except ConnectWebError as exc:
+            _log_failure("aiki opportunity", exc)
+    asked = request.GET.get("opp")
+    focus = worker_day.pick_focus(details, asked or request.session.get(AIKI_FOCUS_KEY))
+    if asked and focus is not None:
+        request.session[AIKI_FOCUS_KEY] = str(focus["opp"]["opportunity_id"])
+    ctx = {
+        "view": view,
+        "nav_current": view,
+        "today": timezone.localdate(),
+        "claimed": [{"detail": d, "last_when": worker_day.relative_day(worker_day.last_active(d))} for d in details],
+        "offers": [_aiki_offer(i) for i in opportunities if i["is_new"]],
+        "learning": [_aiki_offer(i) for i in opportunities if not i["is_new"] and not i["opp"].get("claim")],
+    }
+    if focus is not None:
+        ctx.update(_aiki_claimed(focus))
+    elif ctx["learning"] or ctx["offers"]:
+        # No job yet: the day's work is the learning under way, else the newest offer, in focus.
+        first = ctx["learning"] or ctx["offers"]
+        ctx["next_step"] = first.pop(0)
+    return ctx
+
+
+def _aiki_opportunity_page(request, detail: dict, screen: str) -> dict:
+    """The opportunity page under Aiki: a claimed one reads like Today for that opportunity (and
+    becomes the one Today shows); before a claim, the offer's pay in the worker's words."""
+    modules = detail["learn"]["modules"]
+    ctx = {
+        "nav_current": AIKI_NAV.get(screen, ""),
+        "max_earnings_text": "",
+        # The learning journey's "up next": the first lesson not done (1-based; 0 once all are done).
+        "learn_next_index": next((i + 1 for i, m in enumerate(modules) if not m["done"]), 0),
+    }
+    if detail["claimed"]:
+        request.session[AIKI_FOCUS_KEY] = str(detail["opp"]["opportunity_id"])
+        ctx.update(_aiki_claimed(detail))
+    else:
+        ctx["max_earnings_text"] = worker_day.money(_job_facts(detail)["max_earnings"], detail["opp"].get("currency"))
+        ctx["pay_rules"] = worker_day.pay_rules(detail["opp"])
+    return ctx
+
+
+# ---------------------------------------------------------------------------
+# The opportunity page as the Android app draws it (templates/connect_web/connect-default/opportunity.html)
 # ---------------------------------------------------------------------------
 
 
@@ -717,6 +820,8 @@ class FormEntryView(_SessionMixin, TemplateView):
             # (static/connect_web/api.ts opportunityUrl), so no page text becomes a navigation target.
             "mediaMaxBytes": formplayer.media_max_bytes(),
             "mapboxToken": mapbox_token(),
+            # Which surface draws the player (surfaces.py): connect-default or aiki.
+            "surface": surfaces.surface_for(self.request),
         }
         return ctx
 
@@ -733,7 +838,7 @@ class _InboxPage(_SessionMixin, TemplateView):
 
     def inbox_config(self, **extra) -> dict:
         # The routes are fixed in static/connect_web/inbox/client.ts (test_messaging pins them).
-        return {"csrfToken": get_token(self.request), **extra}
+        return {"csrfToken": get_token(self.request), "surface": surfaces.surface_for(self.request), **extra}
 
 
 class InboxPageView(_InboxPage):
