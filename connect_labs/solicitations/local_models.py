@@ -209,6 +209,10 @@ class Solicitation(models.Model):
     # page lists these ahead of the rest and splits its arrivals chart by them,
     # and the AI review weighs geography against them.
     priority_countries = models.JSONField(default=list, blank=True)
+    # What the round set out to achieve, and how the round page grades it
+    # (`marketplace/goals.py` says what each key means and checks it). Empty
+    # means no goals: the page draws no goals section.
+    goals = models.JSONField(default=dict, blank=True)
 
     # Connect's own `delivery_type` — the same vocabulary the pulse spine tags
     # every opportunity with, so "applied to a malaria round" and "delivered
