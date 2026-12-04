@@ -5,6 +5,7 @@ Provides access to CommCare Case API v2 for fetching case data.
 """
 
 import logging
+import time
 from collections.abc import Iterator
 from urllib.parse import urlparse
 
@@ -24,6 +25,41 @@ logger = logging.getLogger(__name__)
 # the param into meta.next, and `order_by` replaces the default sort; it does not
 # add to it.
 FORM_LIST_ORDER_BY = "received_on"
+
+
+#: Extra tries of one page of a case download after an HQ server error or a network error, and the
+#: pause before each. One HQ 500 on any of ~200 pages used to fail a whole download (MBW, 4 Dec 2026).
+CASE_PAGE_RETRY_SECONDS = (2, 10)
+
+
+def _pause(seconds: float) -> None:
+    time.sleep(seconds)
+
+
+def _latest_sighting(cases: list[dict]) -> list[dict]:
+    """One case per id: the LAST copy seen (the newer version), at the place it was first seen.
+
+    HQ's case cursor pages by ``indexed_on``. A case updated during the walk is re-indexed and comes
+    round again on a later page, and one repeated id made the raw cache refuse the whole set
+    (DuplicateSourceVisitsError: MBW pipeline 26666, 1 repeat in 197,816 cases, 4 Dec 2026).
+    """
+    latest: dict = {}
+    order: list = []
+    unkeyed = []
+    for case in cases:
+        key = case.get("case_id")
+        if key is None:
+            unkeyed.append(case)
+            continue
+        if key not in latest:
+            order.append(key)
+        latest[key] = case
+    if len(order) + len(unkeyed) < len(cases):
+        logger.warning(
+            f"[cases] {len(cases) - len(order) - len(unkeyed)} case(s) returned again on a later page "
+            "(updated during the download); kept the newer copy"
+        )
+    return [latest[k] for k in order] + unkeyed
 
 
 def _first_sighting(forms: list[dict], seen: set) -> list[dict]:
@@ -588,12 +624,7 @@ class CommCareDataAccess:
                 page += 1
                 logger.info(f"Fetching page {page} from {next_url}")
 
-                response = httpx.get(
-                    next_url,
-                    params=params if next_url == endpoint else None,
-                    headers=headers,
-                    timeout=60.0,
-                )
+                response = self._get_case_page(next_url, params if next_url == endpoint else None, headers, page)
 
                 # Auth-error retry-once-after-refresh path — mirrors fetch_forms.
                 # Some CCHQ tokens come back from refresh with reduced scope or
@@ -647,15 +678,33 @@ class CommCareDataAccess:
             )
             if raise_on_http_error:
                 raise
-            return all_cases
+            return _latest_sighting(all_cases)
         except httpx.RequestError as e:
             logger.error(f"Request error fetching {case_type} cases from CommCare (page {page}): {e}")
             if raise_on_http_error:
                 raise
-            return all_cases
+            return _latest_sighting(all_cases)
 
         logger.info(f"Fetched total of {len(all_cases)} {case_type} cases from CommCare")
-        return all_cases
+        return _latest_sighting(all_cases)
+
+    def _get_case_page(self, url: str, params: dict | None, headers: dict, page: int) -> httpx.Response:
+        """GET one page of a case download, trying again after an HQ server error (5xx) or a network
+        error (CASE_PAGE_RETRY_SECONDS). The last failure is returned or raised as it came."""
+        for pause in (*CASE_PAGE_RETRY_SECONDS, None):
+            try:
+                response = httpx.get(url, params=params, headers=headers, timeout=60.0)
+            except httpx.RequestError as exc:
+                if pause is None:
+                    raise
+                logger.warning(f"CCHQ case fetch page {page}: {exc!r}; trying again in {pause}s")
+                _pause(pause)
+                continue
+            if response.status_code < 500 or pause is None:
+                return response
+            logger.warning(f"CCHQ case fetch page {page}: HTTP {response.status_code}; trying again in {pause}s")
+            _pause(pause)
+        raise AssertionError("unreachable")  # pragma: no cover
 
     def fetch_cases_by_ids(self, case_ids: list[str], batch_size: int = 100) -> list[dict]:
         """
