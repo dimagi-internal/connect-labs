@@ -243,6 +243,11 @@ def marketplace_rounds_list(
             "priority_countries": round_.priority_countries or [],
             # What the round set out to achieve (`marketplace_round_goals_set`); {} when none.
             "goals": round_.goals or {},
+            # Where follow-ups come from (`marketplace_round_followups_set`), without the
+            # sheet's address; each form's question ids once it has been read.
+            "followup_forms": [
+                {k: v for k, v in f.items() if k not in ("spreadsheet_id", "tab")} for f in round_.followup_forms or []
+            ],
             # `applications` counts submissions; `organisations` counts
             # applicants, counting each unattributed submission separately
             # because assuming two of them are the same org is the judgement
@@ -762,6 +767,55 @@ def marketplace_round_goals_set(user, slug: str, goals: dict) -> dict[str, Any]:
     except ValidationError as e:
         raise MCPToolError("BAD_REQUEST", "; ".join(e.messages)) from e
     return {"slug": round_.slug, "goals": round_.goals}
+
+
+@register(
+    name="marketplace_round_followups_set",
+    description=(
+        "Name where one marketplace round's follow-up forms are: forms sent only to those who "
+        "already applied. Their answers are shown on each applicant's submission page and in the "
+        "round table, and never count as submissions, organisations or countries. Each is linked "
+        "to an applicant by email, then by organisation; one that matches nobody is listed on the "
+        "round page as not linked. Replaces the round's list whole; [] clears it. Each form: "
+        "{key, label, spreadsheet_id, tab, program (the program it is about) or program_question "
+        "(the header of the column saying which program a row is about), area_questions (ids of "
+        "its questions about where they would work and what need or data guided that; read with "
+        "the round's 'how did you choose your areas' answers by the area-choice goal)}. Read at the "
+        "next import (`marketplace_import` with `rounds`), after which `marketplace_rounds_list` "
+        "with `slug` shows each form's question ids. The directory's service account needs read "
+        "access to the sheet. Only members of the organisation that ran the round may set them. "
+        "Get the requester's approval first."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "slug": {"type": "string", "description": "The round's slug."},
+            "forms": {
+                "type": "array",
+                "items": {"type": "object"},
+                "description": "The follow-up forms; [] to clear.",
+            },
+        },
+        "required": ["slug", "forms"],
+        "additionalProperties": False,
+    },
+    is_write=True,
+)
+def marketplace_round_followups_set(user, slug: str, forms: list) -> dict[str, Any]:
+    from django.core.exceptions import PermissionDenied, ValidationError
+
+    from connect_labs.solicitations.data_access import SolicitationsDataAccess
+    from connect_labs.solicitations.local_models import Solicitation
+
+    try:
+        round_ = SolicitationsDataAccess(user=user).set_round_followup_forms(slug, forms)
+    except Solicitation.DoesNotExist as e:
+        raise MCPToolError("NOT_FOUND", str(e)) from e
+    except PermissionDenied as e:
+        raise MCPToolError("PERMISSION_DENIED", str(e)) from e
+    except ValidationError as e:
+        raise MCPToolError("BAD_REQUEST", "; ".join(e.messages)) from e
+    return {"slug": round_.slug, "followup_forms": round_.followup_forms}
 
 
 @register(

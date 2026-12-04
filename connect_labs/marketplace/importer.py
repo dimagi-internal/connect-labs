@@ -31,7 +31,7 @@ from django.db.models import ProtectedError
 from django.utils import timezone
 
 from connect_labs.labs.models import LabsOrg
-from connect_labs.marketplace import area_choice, directory, eoi
+from connect_labs.marketplace import area_choice, directory, eoi, followup_responses
 from connect_labs.marketplace.identity import ensure_org
 from connect_labs.marketplace.models import OrgConnectSlug, OrgContact, OrgProfile
 from connect_labs.marketplace.quality import _fold as fold_name
@@ -474,8 +474,11 @@ def _import_rounds(sid, *, eoi_rounds: bool, emit: Emit, rounds=None, open_only=
         }
         got = eoi.ingest_round(round_, rows, human_verdicts=verdicts)
         # New or edited answers to "how did you choose your areas" are labelled in the
-        # background; a round whose goals do not name that question queues nothing.
-        transaction.on_commit(partial(area_choice.queue, round_))
+        # background; a round whose goals do not name that question queues nothing. A
+        # round with follow-up forms is queued once they are read (`_import_followups`),
+        # so the labelling reads their answers too.
+        if not round_.followup_forms:
+            transaction.on_commit(partial(area_choice.queue, round_))
         for key in totals:
             totals[key] += got[key]
         per_round.append(
@@ -498,6 +501,42 @@ def _import_rounds(sid, *, eoi_rounds: bool, emit: Emit, rounds=None, open_only=
     )
     out["per_round"] = per_round
     out["totals"] = totals
+    out["followups"] = _import_followups(only, emit, out["access_problems"])
+    return out
+
+
+def _import_followups(only, emit: Emit, access_problems: list) -> list[dict]:
+    """Read each round's follow-up forms, after its submissions so they can be linked.
+
+    A follow-up adds to an applicant and is never a submission (`followup_responses`).
+    One form that cannot be read leaves that form's follow-ups as they were.
+    """
+    out = []
+    rounds_ = eoi.Solicitation.objects.directory_rounds().exclude(followup_forms=[])
+    if only is not None:
+        rounds_ = rounds_.filter(slug__in=only)
+    for round_ in rounds_:
+        rows = {}
+        for form in round_.followup_forms or []:
+            try:
+                rows[form["key"]] = directory.read_tab(form["spreadsheet_id"], form["tab"])
+            except Exception as e:  # noqa: BLE001 — one unreadable form must not hold back the rest
+                emit("warning", f"  {round_.slug}: follow-up form {form['key']} unreadable — {e}")
+                access_problems.append({"slug": round_.slug, "form": f"followup:{form['key']}", "state": "unreadable"})
+        # Answers to "how did you choose your areas" are labelled with the follow-ups'
+        # answers about where and why, so after them; queued even when no form was read.
+        got = followup_responses.ingest(round_, rows) if rows else None
+        transaction.on_commit(partial(area_choice.queue, round_))
+        if got is None:
+            continue
+        for line in got["problems"]:
+            emit("warning", f"  {round_.slug}: {line}")
+        emit(
+            "info",
+            f"  {round_.slug}: {got['followups']} follow-ups, {got['linked']} linked to an applicant, "
+            f"{got['not_linked']} not linked",
+        )
+        out.append({"slug": round_.slug, **got})
     return out
 
 

@@ -34,7 +34,7 @@ from django.views.decorators.http import require_POST
 from connect_labs.labs import canopy_panel
 from connect_labs.labs.chrome import page_chrome
 from connect_labs.labs.models import LabsOrg
-from connect_labs.marketplace import followup, goals, programs, queries
+from connect_labs.marketplace import followup, followup_responses, goals, programs, queries
 from connect_labs.solicitations import access, past_calls, vocabulary
 from connect_labs.solicitations.answers import answer_blocks
 from connect_labs.solicitations.local_models import Solicitation, SolicitationResponse
@@ -437,6 +437,10 @@ def round_detail(request, slug):
     french_filter = request.GET.get("french", "") if followup_on else ""
     if followup_on:
         followup.attach(applicants)
+    # Answers to the round's follow-up forms: added to the applicants they link to, never counted.
+    received_on = can_read and bool(round_.followup_forms)
+    if received_on:
+        followup_responses.attach(round_, applicants)
     # After review_status: a goal reads each applicant's latest review score.
     round_goals = goals.progress(round_, applicants) if can_read else None
     return render(
@@ -449,6 +453,9 @@ def round_detail(request, slug):
             "applicants": applicants,
             "table_rows": followup.filter_rows(applicants, form_filter, french_filter) if followup_on else applicants,
             "followup_on": followup_on,
+            "received_on": received_on,
+            "followups_not_linked": followup_responses.not_linked(round_) if received_on else [],
+            "table_cols": 4 + (4 if followup_on else 0) + (1 if received_on else 0),
             "followup_forms": followup.form_counts(applicants) if followup_on else [],
             "form_filter": form_filter,
             "french_filter": french_filter,

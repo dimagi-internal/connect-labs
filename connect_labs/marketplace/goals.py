@@ -349,7 +349,7 @@ def progress(round_, applicants: list[dict]) -> dict | None:
 
     # Can they guide where: the share whose answer cites data, as the AI labelled it.
     if goals.get("area_choice_questions"):
-        out["rows"].append(_area_choice_row(goals, applicants, amber_from))
+        out["rows"].append(_area_choice_row(round_, goals, applicants, amber_from))
 
     # Where each focus program could start: countries of the applicants ranking it first.
     if focus:
@@ -418,18 +418,23 @@ def _home_country(applicant: dict) -> str:
 AREA_KINDS = (("data", "Cites data"), ("need", "Names a need"), ("other", "Other"))
 
 
-def _area_choice_row(goals: dict, applicants: list[dict], amber_from: int) -> dict:
+def _area_choice_row(round_, goals: dict, applicants: list[dict], amber_from: int) -> dict:
     """Each answer with its label; graded on the share labelled `data`.
+
+    An answer is the applicant's own with its follow-ups' about where and why
+    (`area_choice.compose`), the same text the AI labelled.
 
     A label counts only while the answer is the text it read: one whose answer
     has changed since is waiting, like one never labelled.
     """
-    from connect_labs.marketplace.area_choice import answer_hash
+    from connect_labs.marketplace import followup_responses
+    from connect_labs.marketplace.area_choice import answer_hash, compose
     from connect_labs.solicitations.local_models import AreaChoiceLabel
 
+    extras = followup_responses.area_extras(round_)
     answered = []
     for a in applicants:
-        text = _first_answer(a["response"], goals["area_choice_questions"])
+        text = compose(_first_answer(a["response"], goals["area_choice_questions"]), extras.get(a["response"].pk, []))
         if text:
             answered.append({"applicant": a, "text": text, "label": "", "reason": ""})
     labels = {

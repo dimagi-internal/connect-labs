@@ -213,6 +213,10 @@ class Solicitation(models.Model):
     # (`marketplace/goals.py` says what each key means and checks it). Empty
     # means no goals: the page draws no goals section.
     goals = models.JSONField(default=dict, blank=True)
+    # The follow-up forms sent to the round's applicants after they applied
+    # (`marketplace/followup_responses.py` says what each entry holds). Their
+    # answers add to what an applicant told us; they are never submissions.
+    followup_forms = models.JSONField(default=list, blank=True)
 
     # Connect's own `delivery_type` — the same vocabulary the pulse spine tags
     # every opportunity with, so "applied to a malaria round" and "delivered
@@ -874,3 +878,53 @@ class AreaChoiceLabel(models.Model):
     answer_hash = models.CharField(max_length=64)
     model = models.CharField(max_length=100, blank=True, default="")
     labelled_at = models.DateTimeField(default=timezone.now)
+
+
+class SolicitationFollowup(models.Model):
+    """One answer to a round's follow-up form, sent only to those who applied.
+
+    It adds to what an applicant told us and is never a submission: no total,
+    country count or goal counts it as an applicant. `response` is the
+    applicant's submission it belongs to (their latest, when they applied more
+    than once), found by email, then by organisation; null when nothing
+    matched, and then listed on the round page as not linked rather than
+    dropped. `answers` keeps the row verbatim, keyed to the form's question ids
+    (kept on the round's `followup_forms`).
+    """
+
+    MATCH_UNMATCHED = "unmatched"
+    MATCH_EMAIL = "email"
+    MATCH_ORG = "organisation"
+    MATCH_STATES = [
+        (MATCH_UNMATCHED, "not linked to an applicant"),
+        (MATCH_EMAIL, "linked by email"),
+        (MATCH_ORG, "linked by organisation"),
+    ]
+
+    solicitation = models.ForeignKey(Solicitation, on_delete=models.CASCADE, related_name="followups")
+    response = models.ForeignKey(
+        SolicitationResponse, null=True, blank=True, on_delete=models.SET_NULL, related_name="followups"
+    )
+    form_key = models.CharField(max_length=60)
+    # The program the follow-up was about: the form's own, or the row's answer
+    # when one form serves every program.
+    program = models.CharField(max_length=200, blank=True, default="")
+    source_row = models.IntegerField()
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    org_name = models.CharField(max_length=300, blank=True, default="")
+    email = models.CharField(max_length=500, blank=True, default="")
+    answers = models.JSONField(default=dict, blank=True)
+    match_state = models.CharField(max_length=12, choices=MATCH_STATES, default=MATCH_UNMATCHED)
+    match_basis = models.CharField(max_length=300, blank=True, default="")
+    imported_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["submitted_at", "form_key", "source_row"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["solicitation", "form_key", "source_row"], name="uniq_followup_per_form_row"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.org_name or 'a follow-up'} ({self.form_key}) → {self.solicitation.slug}"

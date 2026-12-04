@@ -365,6 +365,16 @@ Marketplace (`connect_labs/mcp/tools/marketplace.py`):
   score, the programs it asked applicants to rank and which it funds, per-program and
   per-country targets, open questions), which the round page grades red/amber/green
   (`marketplace/goals.py` defines every key). `marketplace_rounds_list` returns them.
+- `marketplace_round_followups_set`: name where the round's follow-up forms are (forms
+  sent only to those who already applied: sheet, tab, the program each is about or the
+  column that says so, and the questions about where and why). The daily import reads
+  them after the round's submissions and links each response to an applicant by email,
+  then directory contact, then organisation name (`SolicitationFollowup`,
+  `marketplace/followup_responses.py`). They show on the applicant's submission page and
+  in the round table's "Follow-up received" column, and are never counted as
+  submissions, organisations or countries; one that links to nobody is listed on the
+  round page as not linked. Their answers about where and why are read with the
+  round's own by the area-choice labelling below.
 - `marketplace_round_area_choice_classify`: queue the AI labelling of the answers to
   "how did you choose the areas you work in" (`goals.area_choice_questions`) as
   `data` / `need` / `other`, each with a one-line reason, kept per submission
