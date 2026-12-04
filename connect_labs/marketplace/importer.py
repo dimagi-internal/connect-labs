@@ -27,7 +27,7 @@ from functools import partial
 
 from django.core.cache import cache
 from django.db import transaction
-from django.db.models import ProtectedError
+from django.db.models import ProtectedError, Q
 from django.utils import timezone
 
 from connect_labs.labs.models import LabsOrg
@@ -509,10 +509,16 @@ def _import_followups(only, emit: Emit, access_problems: list) -> list[dict]:
     """Read each round's follow-up forms, after its submissions so they can be linked.
 
     A follow-up adds to an applicant and is never a submission (`followup_responses`).
-    One form that cannot be read leaves that form's follow-ups as they were.
+    One form that cannot be read leaves that form's follow-ups as they were. A
+    round whose forms were all taken away still has its stored follow-ups
+    cleared, so it is read while any remain.
     """
     out = []
-    rounds_ = eoi.Solicitation.objects.directory_rounds().exclude(followup_forms=[])
+    rounds_ = (
+        eoi.Solicitation.objects.directory_rounds()
+        .filter(~Q(followup_forms=[]) | Q(followups__isnull=False))
+        .distinct()
+    )
     if only is not None:
         rounds_ = rounds_.filter(slug__in=only)
     for round_ in rounds_:
@@ -525,7 +531,8 @@ def _import_followups(only, emit: Emit, access_problems: list) -> list[dict]:
                 access_problems.append({"slug": round_.slug, "form": f"followup:{form['key']}", "state": "unreadable"})
         # Answers to "how did you choose your areas" are labelled with the follow-ups'
         # answers about where and why, so after them; queued even when no form was read.
-        got = followup_responses.ingest(round_, rows) if rows else None
+        cleared = not round_.followup_forms
+        got = followup_responses.ingest(round_, rows) if rows or cleared else None
         transaction.on_commit(partial(area_choice.queue, round_))
         if got is None:
             continue

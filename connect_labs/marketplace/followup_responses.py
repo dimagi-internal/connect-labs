@@ -167,16 +167,26 @@ def ingest(round_, rows_by_key: dict[str, list[list[str]]]) -> dict:
 
     Rows gone from a form that was read are removed, and so is every follow-up
     of a form the round no longer names.
+
+    The sheets were read from `round_` as it was loaded, which may be minutes
+    old: the round's forms are read again under a lock, and only those still
+    named, at the same sheet and tab, are applied. An owner's change made while
+    the sheets were read is kept, and a form it changed is read at the next import.
     """
     from connect_labs.solicitations.local_models import SolicitationFollowup
 
-    forms = {f["key"]: f for f in round_.followup_forms or []}
+    read_from = {f["key"]: _source(f) for f in round_.followup_forms or []}
     applicants = _Applicants(round_)
     stats = {"followups": 0, "linked": 0, "not_linked": 0, "problems": []}
     with transaction.atomic():
+        current = type(round_).objects.select_for_update().only("pk", "followup_forms").get(pk=round_.pk)
+        forms = {f["key"]: f for f in current.followup_forms or []}
         for key, rows in rows_by_key.items():
             form = forms.get(key)
             if form is None:
+                continue
+            if _source(form) != read_from.get(key):
+                stats["problems"].append(f"{key}: changed during the import; it is read at the next one")
                 continue
             questions, submissions = sheet_responses.parse_submissions(rows)
             form["questions"] = [{"id": q.id, "text": q.text} for q in questions]
@@ -214,9 +224,14 @@ def ingest(round_, rows_by_key: dict[str, list[list[str]]]) -> dict:
                 source_row__in=kept
             ).delete()
         SolicitationFollowup.objects.filter(solicitation=round_).exclude(form_key__in=list(forms)).delete()
-        round_.followup_forms = list(forms.values())
-        round_.save(update_fields=["followup_forms"])
+        current.followup_forms = list(forms.values())
+        current.save(update_fields=["followup_forms"])
+        round_.followup_forms = current.followup_forms
     return stats
+
+
+def _source(form: dict) -> tuple:
+    return (form.get("spreadsheet_id"), form.get("tab"))
 
 
 # --- reading ---------------------------------------------------------------

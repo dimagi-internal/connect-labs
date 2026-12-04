@@ -174,6 +174,17 @@ class TestIngest:
         followup_responses.ingest(imported, {})
         assert not SolicitationFollowup.objects.filter(form_key="prog-a").exists()
 
+    def test_a_form_changed_while_it_was_read_keeps_the_owners_change(self, imported):
+        stale = Solicitation.objects.get(pk=imported.pk)
+        # The owner moves "where" to another tab and drops "prog-a" while the sheets are read.
+        imported.followup_forms = [{**f, "tab": "Moved"} for f in imported.followup_forms if f["key"] == "where"]
+        imported.save()
+        got = followup_responses.ingest(stale, _rows())
+        assert any("changed during the import" in p for p in got["problems"])
+        imported.refresh_from_db()
+        assert [(f["key"], f["tab"]) for f in imported.followup_forms] == [("where", "Moved")]
+        assert not SolicitationFollowup.objects.filter(form_key="prog-a").exists()
+
     def test_records_the_questions_it_read(self, imported):
         where = next(f for f in imported.followup_forms if f["key"] == "where")
         assert "where_would_you_start" in [q["id"] for q in where["questions"]]
@@ -272,3 +283,14 @@ class TestTheImport:
         assert out[0]["followups"] == 3 and out[0]["linked"] == 2
         assert problems == [{"slug": "followups-2026", "form": "followup:where", "state": "unreadable"}]
         assert queued == ["followups-2026"]
+
+    def test_a_round_with_its_forms_taken_away_is_cleared(self, imported, monkeypatch):
+        from connect_labs.marketplace import directory, importer
+
+        imported.followup_forms = []
+        imported.save()
+        monkeypatch.setattr(directory, "read_tab", lambda *a: pytest.fail("no form to read"))
+        monkeypatch.setattr(area_choice, "queue", lambda round_: None)
+        out = importer._import_followups(None, lambda level, text: None, [])
+        assert out[0]["followups"] == 0
+        assert not SolicitationFollowup.objects.filter(solicitation=imported).exists()
