@@ -88,7 +88,6 @@ AREA_OF: dict[str, str] = {
     "st.repeat_enrol": "effectiveness",
     "st.gap": "effectiveness",
     "st.funging": "counterfactual",
-    "st.kc_place_risk": "baseline",
     sources.METHOD_KEY: "baseline",
     sources.SOURCES_KEY: "baseline",
     sources.YEAR_KEY: "baseline",
@@ -124,7 +123,7 @@ MARKET = "market"
 IMPLEMENTATION = "implementation"
 LEAVES_OUT: dict[str, tuple[str, ...]] = {
     MARKET: ("dial.counted",),
-    IMPLEMENTATION: (PLACES, PLAN, "trust", "place_risk", "cost_basis", "st.kc_place_risk", "dial.reach"),
+    IMPLEMENTATION: (PLACES, PLAN, "trust", "place_risk", "cost_basis", "dial.reach"),
 }
 
 
@@ -315,14 +314,25 @@ def _effective(sc: Scenario, model: str, key: str) -> tuple[float | None, str]:
 
 def _stance_items(sc: Scenario, area: str) -> list[dict]:
     out = []
+    if area == AREA_OF[stances.PLACE_RISK_KEY] and any(m in sc.models for m in stances.PLACE_RISK.models):
+        # Kangaroo Care's risk by place: the scenario's own switch, said in the words the Stances panel uses
+        risk, current = stances.PLACE_RISK, "on" if sc.place_risk else "off"
+        out.append(
+            _item(
+                area,
+                "setting",
+                stances.PLACE_RISK_KEY,
+                risk.label,
+                risk.option(current).label,
+                risk.default_option.label,
+                stances.PLACE_RISK_KEY,
+                changed=current != risk.default,
+            )
+        )
     for s in stances.STANCES:
-        link = s.scenario_field or stances.PREFIX + s.key
         if AREA_OF["st." + s.key] != area or not any(m in sc.models for m in s.models):
             continue
-        if s.scenario_field:  # KC's risk by place is the scenario's own place_risk switch
-            current = "on" if sc.place_risk else "off"
-        else:
-            current = stances.choice(sc.stances, s.key)
+        current = stances.choice(sc.stances, s.key)
         out.append(
             _item(
                 area,
@@ -331,7 +341,7 @@ def _stance_items(sc: Scenario, area: str) -> list[dict]:
                 s.label,
                 s.option(current).label,
                 s.default_option.label,
-                link,
+                stances.PREFIX + s.key,
                 changed=current != s.default,
             )
         )

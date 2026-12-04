@@ -475,6 +475,11 @@ detail write the same keys, the latter carrying the scenario's `judgement_keys`)
 judgement calls (`explore.judged`: the stances' model inputs beneath the person's own, and delivery confidence on the
 headline, its sensitivity and its grid), so a scenario, an opportunity or an agent's answer opens there as it is.
 
+**Kangaroo Care's risk by place is one setting** (owner, 2026-12-04): the scenario's `place_risk` switch, link key
+`place_risk`. It is no longer also a stance (`st.kc_place_risk` and the `scenario_field` branches it needed in every
+stance function are gone); `stances.PLACE_RISK` only says it in the Stances panel's words, so the panel and a
+scenario's summary list it beside the stances, and the description names it `place_risk` in the Baseline area.
+
 ## Left to do
 
 - Saved scenarios: rename and share/unshare without re-saving, versions, and a way to attach one to a proposal.

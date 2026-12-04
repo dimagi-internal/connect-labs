@@ -231,7 +231,7 @@ def _stance_label(model: str, key: str, settings) -> str | None:
     from connect_labs.effectiveness import stances
 
     for s in stances.STANCES:
-        if s.scenario_field or model not in s.models or s.key not in settings:
+        if model not in s.models or s.key not in settings:
             continue
         if key in s.option(settings[s.key]).sets.get(model, {}):
             return f"stance: {s.label} ({s.option(settings[s.key]).label})"

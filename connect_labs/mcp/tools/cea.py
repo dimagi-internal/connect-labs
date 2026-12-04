@@ -681,8 +681,8 @@ def _judgement_params(given: dict) -> dict:
             out[stances.PREFIX + key] = value
             continue
         s = stances.BY_KEY.get(key)
-        if s is None or s.scenario_field:
-            known = [k for k, v in stances.BY_KEY.items() if not v.scenario_field] + [stances.REPEAT_KEY]
+        if s is None:
+            known = [*stances.BY_KEY, stances.REPEAT_KEY]
             raise MCPToolError("BAD_REQUEST", f"{key!r} is not a stance: {', '.join(known)} (place_risk is its own).")
         options = [o.key for o in s.options]
         if str(value) not in options:

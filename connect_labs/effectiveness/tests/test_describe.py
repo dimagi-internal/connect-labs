@@ -84,7 +84,7 @@ class TestEachArea:
 
     def test_kangaroo_care_flat_risk_is_a_baseline_change(self):
         d = describe.describe(sc(models="kc", place_risk="0"))
-        assert changed(d, "baseline") == ["st.kc_place_risk"]
+        assert changed(d, "baseline") == ["place_risk"]
         item = area(d, "baseline")["changes"][0]
         assert item["control"] == "place_risk" and item["value"] == "The model's 13% everywhere"
         assert "13.0%, the same everywhere" in [h["value"] for h in area(d, "baseline")["headline"]]
@@ -163,7 +163,6 @@ class TestTheModelsValue:
             **{f"{m}_{k}": "70" for m in ("chc", "kc", "mbw") for k in ("effect", "reach")},
             **{f"{m}_extra": "3" for m in ("chc", "kc", "mbw")},
         }
-        params.pop("st.kc_place_risk")
         d = describe.describe(sc(**params))
         said = [i["model_value"] for i in describe.changes(d)]
         assert len(said) > 12

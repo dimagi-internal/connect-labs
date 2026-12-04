@@ -64,9 +64,7 @@ def x_at(model, iso3, **inputs):
 class TestDefaultsMoveNothing:
     def test_naming_every_default_gives_the_published_result_and_an_empty_link(self, sized):
         plain = sized({})
-        named = sized(
-            {**{f"st.{s.key}": s.default for s in stances.STANCES if not s.scenario_field}, "source": "default"}
-        )
+        named = sized({**{f"st.{s.key}": s.default for s in stances.STANCES}, "source": "default"})
         for m in ("chc", "mbw", "kc"):
             for iso, r in rows(plain, m).items():
                 assert rows(named, m)[iso]["multiple"] == pytest.approx(r["multiple"])

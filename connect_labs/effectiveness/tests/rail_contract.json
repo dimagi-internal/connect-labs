@@ -28,7 +28,6 @@
       "settings": [
         "trust",
         "place_risk",
-        "st.kc_place_risk",
         "baseline_method",
         "sources",
         "baseline_year"
