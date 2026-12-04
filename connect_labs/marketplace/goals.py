@@ -8,10 +8,22 @@ no goals section.
 
 The keys, all optional:
 
+    country_submissions
+                     submissions wanted from each country by a date:
+                     {target, by ("2026-12-22"), targets ({"India": 30}: a
+                     country's own target), countries (the round's priority
+                     countries if not given)}. A submission counts for every
+                     country it works in. Met when every country is at its
+                     target; amber once `amber_from`% of the countries are
     submissions      how many submissions the round wants
     credible         how many applicants it wants Dimagi to rate credible
     credible_score   the review score (1-100) at or above which an applicant is
                      credible; 50 if not set
+    credible_outcomes
+                     instead of a score: the review outcomes that count as
+                     credible (["pick", "backup"]: Recommended and Recommended
+                     backup), read from the applicant's latest review, a
+                     person's ahead of the AI's
     amber_from       the share of a target (percent) from which a goal is amber
                      rather than red; 60 if not set
     programs         the programs the form asked applicants to rank, each
@@ -51,9 +63,11 @@ DEFAULT_AMBER_FROM = 60
 
 KEYS = frozenset(
     {
+        "country_submissions",
         "submissions",
         "credible",
         "credible_score",
+        "credible_outcomes",
         "amber_from",
         "programs",
         "focus",
@@ -72,7 +86,7 @@ NOT_STATED = "Not stated"
 _RANK = re.compile(r"\s*(\d)")
 
 
-def normalise(raw: dict, questions: list[dict]) -> dict:
+def normalise(raw: dict, questions: list[dict], priority_countries: list[str] | None = None) -> dict:
     """A round's goals as stored, checked against the round's own questions.
 
     Refuses what could only ever mislead: an unknown key (a misspelt one would
@@ -96,6 +110,22 @@ def normalise(raw: dict, questions: list[dict]) -> dict:
             if not low <= value <= high:
                 raise ValidationError(f"{key} must be between {low} and {high}.")
             out[key] = value
+
+    outcomes = [str(o).strip() for o in _list(raw, "credible_outcomes")]
+    if outcomes:
+        from connect_labs.solicitations import vocabulary
+
+        bad = sorted(set(outcomes) - set(vocabulary.OUTCOMES))
+        if bad:
+            raise ValidationError(
+                f"credible_outcomes: unknown outcomes {', '.join(bad)}; use {', '.join(vocabulary.OUTCOMES)}."
+            )
+        if "credible_score" in out:
+            raise ValidationError("Give credible_score or credible_outcomes, not both.")
+        out["credible_outcomes"] = list(dict.fromkeys(outcomes))
+
+    if raw.get("country_submissions") is not None:
+        out["country_submissions"] = _country_submissions(raw["country_submissions"], priority_countries or [])
 
     if raw.get("starts") is not None:
         if not isinstance(raw["starts"], str):
@@ -175,6 +205,83 @@ def _positive_int(value, key: str) -> int:
     return number
 
 
+def _country_submissions(raw, priority: list[str]) -> dict:
+    import datetime
+
+    if not isinstance(raw, dict):
+        raise ValidationError("country_submissions must be an object.")
+    unknown = sorted(set(raw) - {"target", "by", "targets", "countries"})
+    if unknown:
+        raise ValidationError(f"Unknown country_submissions keys: {', '.join(unknown)}")
+    out = {"target": _positive_int(raw.get("target"), "country_submissions target")}
+    countries = [str(c).strip() for c in _list(raw, "countries", "country_submissions countries") if str(c).strip()]
+    if countries:
+        out["countries"] = list(dict.fromkeys(countries))
+    elif not priority:
+        raise ValidationError("country_submissions needs countries: this round has no priority countries.")
+    named = countries or priority
+    targets = raw.get("targets") or {}
+    if not isinstance(targets, dict):
+        raise ValidationError("country_submissions targets must be an object of country: number.")
+    stray = sorted(set(targets) - set(named))
+    if stray:
+        raise ValidationError(f"country_submissions targets for countries not counted: {', '.join(stray)}")
+    if targets:
+        out["targets"] = {c: _positive_int(v, f"target for {c}") for c, v in targets.items()}
+    if raw.get("by") not in (None, ""):
+        try:
+            out["by"] = datetime.date.fromisoformat(str(raw["by"])).isoformat()
+        except ValueError as e:
+            raise ValidationError("country_submissions by must be a date, YYYY-MM-DD.") from e
+    return out
+
+
+def _country_row(round_, goal: dict, amber_from: int) -> dict:
+    """Submissions per country against each country's target, and the days left."""
+    import datetime
+
+    from django.utils import timezone
+
+    from connect_labs.marketplace.queries import _countries_named
+
+    countries = goal.get("countries") or list(round_.priority_countries or [])
+    counts = dict.fromkeys(countries, 0)
+    for response in round_.responses.select_related("llo_entity__marketplace_profile"):
+        profile = getattr(response.llo_entity, "marketplace_profile", None) if response.llo_entity_id else None
+        for country in set(_countries_named(profile, response)):
+            if country in counts:
+                counts[country] += 1
+    targets = goal.get("targets", {})
+    rows = []
+    for country in countries:
+        target = targets.get(country, goal["target"])
+        rows.append(
+            {
+                "country": country,
+                "value": counts[country],
+                "target": target,
+                "status": grade(counts[country], target, amber_from),
+                "pct": _pct(counts[country], target),
+            }
+        )
+    met = sum(1 for r in rows if r["status"] == "green")
+    by = datetime.date.fromisoformat(goal["by"]) if goal.get("by") else None
+    days_left = (by - timezone.localdate()).days if by else None
+    question = f"Can we get {goal['target']} submissions from each of the {len(rows)} countries"
+    question += f" by {by.day} {by:%b}?" if by else "?"
+    return {
+        "key": "country_submissions",
+        "question": question,
+        "status": grade(met, len(rows), amber_from),
+        "value": met,
+        "target": len(rows),
+        "by": by,
+        "days_left": days_left,
+        "countries": sorted(rows, key=lambda r: (r["status"] == "green", r["value"] / r["target"])),
+        "own_targets": sorted(targets.items()),
+    }
+
+
 def grade(value: int, target: int | None, amber_from: int = DEFAULT_AMBER_FROM) -> str:
     """green, amber or red for a count against its target; none without one."""
     if not target:
@@ -221,6 +328,7 @@ def progress(round_, applicants: list[dict]) -> dict | None:
         return None
     amber_from = goals.get("amber_from", DEFAULT_AMBER_FROM)
     cutoff = goals.get("credible_score", DEFAULT_CREDIBLE_SCORE)
+    by_outcome = goals.get("credible_outcomes") or []
     programs = goals.get("programs", [])
     labels = {p["key"]: p["label"] for p in programs}
     focus = goals.get("focus", [])
@@ -228,10 +336,27 @@ def progress(round_, applicants: list[dict]) -> dict | None:
 
     for a in applicants:
         a["goal_ranks"] = ranks(a["response"], programs) if programs else {}
-        score = (a.get("review") or {}).get("score")
-        a["credible"] = score is not None and score >= cutoff
+        review = a.get("review") or {}
+        if by_outcome:
+            a["credible"] = review.get("outcome", "") in by_outcome
+        else:
+            a["credible"] = review.get("score") is not None and review["score"] >= cutoff
 
-    out: dict = {"credible_score": cutoff, "amber_from": amber_from, "tiles": [], "rows": []}
+    out: dict = {
+        "credible_score": cutoff,
+        "credible_rule": _credible_rule(by_outcome, cutoff),
+        "amber_from": amber_from,
+        "tiles": [],
+        "rows": [],
+    }
+
+    # Submissions from each country by a date: the round's first goal.
+    if goals.get("country_submissions"):
+        row = _country_row(round_, goals["country_submissions"], amber_from)
+        out["rows"].append(row)
+        out["tiles"].append(
+            {"label": "Countries at target", "value": row["value"], "of": row["target"], "status": row["status"]}
+        )
 
     # Submissions: every one, not organisations, because that is what the target counts.
     if goals.get("submissions"):
@@ -501,6 +626,18 @@ def _first_answer(response, question_ids: list[str]) -> str:
         if text:
             return text
     return ""
+
+
+def _credible_rule(outcomes: list[str], cutoff: int) -> str:
+    """What "credible" means on this round, in the words the page shows."""
+    if not outcomes:
+        return f"latest review score {cutoff}+"
+    from connect_labs.solicitations import vocabulary
+
+    labels = [vocabulary.OUTCOMES[o]["label"] for o in outcomes]
+    return "review outcome " + (
+        " or ".join(labels) if len(labels) < 3 else ", ".join(labels[:-1]) + " or " + labels[-1]
+    )
 
 
 def _pct(value: int, target: int) -> int:

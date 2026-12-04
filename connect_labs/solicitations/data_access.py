@@ -395,7 +395,7 @@ class SolicitationsDataAccess:
             access.can_set_round_criteria(self.caller, round_),
             "Only members of the organisation that ran this round may set its goals.",
         )
-        round_.goals = round_goals.normalise(goals or {}, round_.questions)
+        round_.goals = round_goals.normalise(goals or {}, round_.questions, round_.priority_countries)
         round_.save(update_fields=["goals"])
         return round_
 

@@ -116,6 +116,15 @@ class TestNormalise:
             {"area_choice_target": 0},
             {"area_choice_target": 101},
             {"area_choice_questions": [], "area_choice_target": 40},
+            {"credible_outcomes": ["shortlisted"]},
+            {"credible_outcomes": "pick"},
+            {"credible_score": 60, "credible_outcomes": ["pick"]},
+            # No priority countries passed here, and none named.
+            {"country_submissions": {"target": 10}},
+            {"country_submissions": {"target": 10, "countries": ["Niger"], "targets": {"India": 30}}},
+            {"country_submissions": {"target": 10, "countries": ["Niger"], "by": "22 Dec"}},
+            {"country_submissions": {"target": 0, "countries": ["Niger"]}},
+            {"country_submissions": {"target": 10, "countries": "Niger"}},
         ],
     )
     def test_refuses_what_could_only_mislead(self, change):
@@ -153,6 +162,53 @@ class TestProgress:
         row = _progress(call)["credible"]
         assert (row["value"], row["checked"], row["ai_only"], row["status"]) == (3, 1, 2, "amber")
         assert [a["name"] for a in row["applicants"]] == ["Alder", "Birch", "Cedar"]
+
+    def test_country_submissions_per_country_with_own_targets_and_days_left(self, call):
+        import datetime
+
+        from django.utils import timezone
+
+        by = (timezone.localdate() + datetime.timedelta(days=5)).isoformat()
+        raw = {**GOALS, "country_submissions": {"target": 2, "targets": {"Benin": 2}, "by": by}}
+        # The round's priority countries are counted when none are named.
+        call.goals = goals.normalise(raw, QUESTIONS, call.priority_countries)
+        call.save()
+        applicants = queries.round_applicants(call, {})
+        queries.review_status(call, applicants)
+        out = goals.progress(call, applicants)
+        row = out["rows"][0]
+        assert row["key"] == "country_submissions" and out["tiles"][0]["label"] == "Countries at target"
+        # Niger has Alder and Birch; Benin has Damson only; Ghana is not a priority country.
+        assert [(c["country"], c["value"], c["target"], c["status"]) for c in row["countries"]] == [
+            ("Benin", 1, 2, "red"),
+            ("Niger", 2, 2, "green"),
+        ]
+        assert (row["value"], row["target"], row["status"], row["days_left"]) == (1, 2, "red", 5)
+
+    def test_country_submissions_refuses_a_target_for_a_country_not_counted(self):
+        with pytest.raises(ValidationError):
+            goals.normalise({"country_submissions": {"target": 10, "targets": {"India": 30}}}, QUESTIONS, ["Niger"])
+
+    def test_credible_can_be_the_review_outcome_instead_of_a_score(self, call):
+        from connect_labs.solicitations import vocabulary
+
+        outcomes = {"alder": "pick", "birch": "waitlist", "cedar": "pass", "damson": "backup"}
+        for review in SolicitationReview.objects.filter(response__solicitation=call).select_related("response"):
+            review.outcome = outcomes[review.response.llo_entity.slug]
+            review.save()
+        call.goals = goals.normalise(
+            {**{k: v for k, v in GOALS.items() if k != "credible_score"}, "credible_outcomes": ["pick", "backup"]},
+            QUESTIONS,
+        )
+        call.save()
+        applicants = queries.round_applicants(call, {})
+        queries.review_status(call, applicants)
+        out = goals.progress(call, applicants)
+        row = next(r for r in out["rows"] if r["key"] == "credible")
+        # Damson scored 30 but was made a backup; Birch scored 60 but was waitlisted.
+        assert sorted(a["name"] for a in row["applicants"]) == ["Alder", "Damson"]
+        labels = [vocabulary.OUTCOMES[k]["label"] for k in ("pick", "backup")]
+        assert out["credible_rule"] == f"review outcome {labels[0]} or {labels[1]}"
 
     def test_per_program_counts_credible_first_choices_capped_per_country(self, call):
         row = _progress(call)["per_program"]
@@ -209,6 +265,15 @@ class TestThePage:
         html = client.get(reverse("marketplace:round", args=["goals-2026"])).content.decode()
         assert 'data-testid="round-goals"' in html
         assert 'data-goal="per_program" data-status="red"' in html
+
+    def test_the_country_goal_comes_first(self, client, call, member):
+        raw = {**GOALS, "country_submissions": {"target": 2, "by": "2026-12-22"}}
+        call.goals = goals.normalise(raw, QUESTIONS, call.priority_countries)
+        call.save()
+        client.force_login(member)
+        html = client.get(reverse("marketplace:round", args=["goals-2026"])).content.decode()
+        assert html.index('data-goal="country_submissions"') < html.index('data-goal="submissions"')
+        assert 'data-testid="country-chips"' in html and "Countries at target" in html
 
     def test_nobody_else_does(self, client, call, outsider):
         client.force_login(outsider)
