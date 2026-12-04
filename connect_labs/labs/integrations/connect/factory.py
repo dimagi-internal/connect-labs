@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from django.conf import settings
 
-from connect_labs.labs.integrations.connect.export_client import ExportAPIClient
+from connect_labs.labs.integrations.connect.export_client import ExportAPIClient, OpportunityNotServedError
 
 # Module-level cache for the DriveClient + FixtureStore singletons.
 _drive_client = None
@@ -50,6 +50,24 @@ def reset_fixture_store_singleton() -> None:
     _fixture_store = None
 
 
+def not_served_reason(opportunity_id: int) -> str | None:
+    """Why this opportunity's export cannot be read anywhere, or None if it can be.
+
+    Ids from LABS_ONLY_OPP_ID_FLOOR up exist only in labs. One whose row is disabled or gone
+    has no fixtures here and never had an opportunity on production Connect, so asking
+    production sends it the viewer's token for an id that can only answer 404 or 401.
+    """
+    from connect_labs.labs.synthetic.models import LABS_ONLY_OPP_ID_FLOOR
+    from connect_labs.labs.synthetic.registry import get_synthetic_opp
+
+    if int(opportunity_id) < LABS_ONLY_OPP_ID_FLOOR or get_synthetic_opp(int(opportunity_id)):
+        return None
+    return (
+        f"Opportunity {opportunity_id} is a synthetic (labs-only) opportunity that is turned off "
+        "or no longer registered in labs, so it has no data to read."
+    )
+
+
 def get_export_client(
     opportunity_id: int,
     access_token: str,
@@ -59,7 +77,9 @@ def get_export_client(
 
     Priority:
     1. Global GDrive-backed synthetic opportunity (admin-configured)
-    2. Real Connect export client
+    2. Real Connect export client, for an id production could hold
+
+    Raises OpportunityNotServedError for a labs-only id labs is not serving.
     """
     from connect_labs.labs.synthetic.client import SyntheticExportClient
     from connect_labs.labs.synthetic.registry import get_synthetic_opp
@@ -67,6 +87,10 @@ def get_export_client(
     synthetic = get_synthetic_opp(opportunity_id)
     if synthetic:
         return SyntheticExportClient(opp_id=opportunity_id, fixture_store=_get_fixture_store())
+
+    refused = not_served_reason(opportunity_id)
+    if refused:
+        raise OpportunityNotServedError(refused)
 
     return ExportAPIClient(
         base_url=settings.CONNECT_PRODUCTION_URL,

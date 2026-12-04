@@ -148,6 +148,13 @@ class ExportAPIError(Exception):
     """Raised when the export API returns an error or pagination fails."""
 
 
+class OpportunityNotServedError(ExportAPIError):
+    """A labs-only (synthetic) opportunity labs is not serving, so there is nowhere to read it.
+
+    An `ExportAPIError` so every caller that already handles a failed export handles this.
+    """
+
+
 class ExportAPIClient:
     """Client for the v2 paginated JSON `/export/...` endpoints."""
 
