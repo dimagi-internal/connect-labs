@@ -166,7 +166,7 @@ class TestTheSameControlsAsTheScenarioPages:
         assert "places" not in keys and "plan" not in keys
         assert {"programmes", "baseline", "effectiveness", "cost"} <= keys
         held = {k for s in rail for k in s["settings"]}
-        assert not held & {"trust", "place_risk", "cost_basis", "st.kc_place_risk", "dial.reach"}
+        assert not held & {"trust", "place_risk", "cost_basis", "dial.reach"}
         assert {"dial.effect", "dial.extra", "dial.counted", "bar", "baseline_method"} <= held
 
     def test_the_page_starts_every_programme_and_every_dial_at_the_models_own(

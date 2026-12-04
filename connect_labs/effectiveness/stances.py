@@ -71,8 +71,6 @@ class Stance:
     models: tuple[str, ...]
     raised: str
     decided: str
-    #: A stance that is an existing scenario setting (its own link key), not ``st.<key>``.
-    scenario_field: str | None = None
 
     def option(self, key: str | None) -> Option:
         return next((o for o in self.options if o.key == key), self.default_option)
@@ -163,23 +161,27 @@ STANCES: tuple[Stance, ...] = (
         "Jon/Beth/Neal tab (Nov 2026): CHC uses 0.93, MBW and KC 1.00",
         "Not decided.",
     ),
-    Stance(
-        "kc_place_risk",
-        "Kangaroo Care risk by place",
-        "Scale KC's 13% baseline risk by each place's newborn mortality (a Labs reading) or use the model's one "
-        "figure everywhere. The scenario's place_risk switch.",
-        (
-            Option("on", "Scaled to the place (Labs)"),
-            Option("off", "The model's 13% everywhere"),
-        ),
-        "on",
-        ("kc",),
-        "Labs (calibrated on the model's own Nigeria, Liberia and Uganda scenarios)",
-        "Shayoni, 30 Oct 2026: KC is not scaled by place in the model. Labs' default stays on until the spec settles.",
-        scenario_field="place_risk",
-    ),
 )
 BY_KEY = {s.key: s for s in STANCES}
+
+#: Kangaroo Care's risk by place is the scenario's own ``place_risk`` switch (``Scenario.place_risk``), one setting
+#: with one link key, not a stance. The Stances panel and a scenario's summary list it beside the stances, as this
+#: says it (``place_risk_entry``, ``phrases``).
+PLACE_RISK_KEY = "place_risk"
+PLACE_RISK = Stance(
+    "kc_place_risk",
+    "Kangaroo Care risk by place",
+    "Scale KC's 13% baseline risk by each place's newborn mortality (a Labs reading) or use the model's one "
+    "figure everywhere. The scenario's place_risk switch.",
+    (
+        Option("on", "Scaled to the place (Labs)"),
+        Option("off", "The model's 13% everywhere"),
+    ),
+    "on",
+    ("kc",),
+    "Labs (calibrated on the model's own Nigeria, Liberia and Uganda scenarios)",
+    "Shayoni, 30 Oct 2026: KC is not scaled by place in the model. Labs' default stays on until the spec settles.",
+)
 
 
 # ---------------------------------------------------------------------------------------------------- the link
@@ -198,8 +200,6 @@ def from_params(params: Mapping[str, str]) -> dict[str, str]:
     unrecognised is dropped, as the rest of a scenario's link degrades to the default."""
     out: dict[str, str] = {}
     for s in STANCES:
-        if s.scenario_field:
-            continue
         v = str(params.get(PREFIX + s.key, "")).strip()
         if v and v != s.default and any(o.key == v for o in s.options):
             out[s.key] = v
@@ -225,7 +225,7 @@ def to_params(settings: Mapping[str, str]) -> dict[str, str]:
 
 def link_keys() -> list[str]:
     """Every link key this module reads, for a tool or an agent to name."""
-    return [PREFIX + s.key for s in STANCES if not s.scenario_field] + [PREFIX + REPEAT_KEY, *BASELINE_KEYS, RANGE_KEY]
+    return [PREFIX + s.key for s in STANCES] + [PREFIX + REPEAT_KEY, *BASELINE_KEYS, RANGE_KEY]
 
 
 def _fmt(v: float) -> str:
@@ -272,8 +272,7 @@ def effect_factor(settings: Mapping[str, str]) -> float:
     """The factor applied after every model (Dimagi delivery confidence)."""
     f = 1.0
     for s in STANCES:
-        if not s.scenario_field:
-            f *= s.option(choice(settings, s.key)).factor
+        f *= s.option(choice(settings, s.key)).factor
     return f
 
 
@@ -282,7 +281,7 @@ def model_overrides(settings: Mapping[str, str], model: str) -> dict[str, float]
     nothing moves."""
     out: dict[str, float] = {}
     for s in STANCES:
-        if s.scenario_field or model not in s.models or s.key not in settings:
+        if model not in s.models or s.key not in settings:
             continue
         out.update(s.option(settings[s.key]).sets.get(model, {}))
     return out
@@ -366,7 +365,7 @@ def effects(stance: Stance) -> dict[str, list[dict]]:
         base = _headline(m, stance.default_option.sets.get(m, {}), stance.default_option.factor)
         rows = []
         for o in stance.options:
-            if o.per_place or stance.scenario_field:
+            if o.per_place or stance is PLACE_RISK:
                 rows.append({"option": o.key, "multiple": None, "per_place": True})
                 continue
             x = _headline(m, o.sets.get(m, {}), o.factor)
@@ -379,12 +378,12 @@ def describe(settings: Mapping[str, str], models=None, place_risk: bool = True) 
     """Everything a Stances panel, an MCP answer or an agent needs: each stance with its options, the current and
     default choices, who raised and decided it, and its effect on each model; then the source policy and the range."""
     shown = []
-    for s in STANCES:
-        current = ("on" if place_risk else "off") if s.scenario_field else choice(settings, s.key)
+    for s in (*STANCES, PLACE_RISK):
+        current = ("on" if place_risk else "off") if s is PLACE_RISK else choice(settings, s.key)
         shown.append(
             {
                 "key": s.key,
-                "link_key": s.scenario_field or PREFIX + s.key,
+                "link_key": PLACE_RISK_KEY if s is PLACE_RISK else PREFIX + s.key,
                 "label": s.label,
                 "what": s.what,
                 "models": list(s.models),
@@ -421,10 +420,10 @@ def phrases(settings: Mapping[str, str], place_risk: bool = True, models=None) -
     """The stances a scenario uses, where they differ from the default, as short phrases ("MBW later children: 1.5
     everywhere"): what a scenario's summary says it used."""
     out = []
-    for s in STANCES:
+    for s in (*STANCES, PLACE_RISK):
         if models is not None and not any(m in models for m in s.models):
             continue
-        current = ("on" if place_risk else "off") if s.scenario_field else choice(settings, s.key)
+        current = ("on" if place_risk else "off") if s is PLACE_RISK else choice(settings, s.key)
         if current != s.default:
             label = s.option(current).label
             if s.key == "later" and current == "richmond":

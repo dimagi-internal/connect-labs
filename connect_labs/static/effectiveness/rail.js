@@ -13,7 +13,7 @@
     put = U.put;
 
   // Which control draws each setting the rail can hold. null: carried in the link but never set on the page (the
-  // place extras), or drawn by the control of another key (a stance's own scenario field).
+  // place extras).
   var CONTROL_OF = {
     models: 'models',
     iso: 'where',
@@ -26,7 +26,6 @@
     sources: 'baseline',
     baseline_year: 'baseline',
     place_risk: 'risk',
-    'st.kc_place_risk': 'risk',
     trust: 'trust',
     'dial.extra': 'dial',
     'dial.effect': 'dial',
