@@ -2798,7 +2798,11 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
     fingerprint = preview_build.data_fingerprint(opportunity_ids)
     build_key, result_key = _preview_keys(request, run)
     build_key += ":worker"
-    answer_prefix = result_key + ":"
+    # The definition the figures are computed from is part of the key, beside the data. An answer
+    # for this run under any definition or data (`run_prefix`) is what is shown, marked stale,
+    # while the current one builds.
+    run_prefix = result_key + ":"
+    answer_prefix = f"{run_prefix}{preview_build.definition_stamp(request, definition)}:"
     result_key = answer_prefix + fingerprint
     fill = visit_warm_slot(run.definition_id)
     owner = _warm_owner(definition, opportunity_ids)
@@ -2816,9 +2820,7 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
                     logger.warning("could not queue the feed refresh for run %s", run.id, exc_info=True)
             return JsonResponse(kept)
     older = (
-        None
-        if refresh
-        else preview_build.load_latest(run_id=run.id, user_id=_viewer_pk(request), prefix=answer_prefix)
+        None if refresh else preview_build.load_latest(run_id=run.id, user_id=_viewer_pk(request), prefix=run_prefix)
     )
 
     def waiting(state, message):
