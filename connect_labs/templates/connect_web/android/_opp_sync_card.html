@@ -1,0 +1,9 @@
+{% load connect_web_tags %}
+{# view_connect_sync_status_card.xml: a press reloads the page, which reads Connect again #}
+<a class="cwa-card cwa-sync-card" href="{{ request.get_full_path }}" data-testid="cw-sync-card">
+  <span class="cwa-grow">
+    <span class="cwa-sync-card__text cwa-label-m">Press here to sync</span>
+    <span class="cwa-sync-card__sub cwa-label-s">Last synced: Just Now</span>
+  </span>
+  <span class="cwa-sync-card__badge">{% cwa_icon "md_check" 22 %}</span>
+</a>

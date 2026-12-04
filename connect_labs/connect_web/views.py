@@ -8,6 +8,8 @@ a stack trace, a response body or a token.
 from __future__ import annotations
 
 import logging
+import re
+from datetime import date, datetime
 
 from django.conf import settings
 from django.contrib import messages
@@ -29,13 +31,27 @@ from .models import PoolWorker, WorkerSession
 
 logger = logging.getLogger(__name__)
 
+#: The delivery home's tab row (fragment_connect_delivery_home.xml; strings connect_dashboard,
+#: connect_payment, connect_visits, connect_more). ``deliver`` and ``payments`` keep the keys the
+#: player's back link and the action redirects use.
+DELIVERY_TABS = (
+    ("deliver", "Dashboard"),
+    ("payments", "Payment"),
+    ("visits", "Visits"),
+    ("more", "More"),
+)
+#: Every ``?tab=`` the opportunity page answers. Before a claim the page is one Android screen at a
+#: time: ``about`` the job intro (fragment_connect_job_intro), ``learn`` learning progress
+#: (view_connect_learn_progress, or view_connect_learn_complete once learning is complete) and
+#: ``claim`` the learn-complete view with its "Start Visits" claim.
 TABS = (
     ("about", "About"),
     ("learn", "Learn"),
     ("claim", "Claim"),
-    ("deliver", "Deliver"),
-    ("payments", "Payments"),
+    *DELIVERY_TABS,
 )
+#: The visit list's filters (fragment_connect_delivery_visits_detail; connect_results_summary_*).
+VISIT_FILTERS = (("all", "All"), ("approved", "Approved"), ("rejected", "Rejected"), ("pending", "Pending"))
 
 
 class _SessionMixin(ConnectWebAccessMixin):
@@ -172,8 +188,20 @@ class OpportunityListView(_SessionMixin, TemplateView):
             _log_failure("opportunity list", exc)
             items = []
             ctx["error"] = user_message(exc)
+        items = [_list_card(item) for item in items]
         ctx["opportunities"] = [item for item in items if not item["finished"]]
         ctx["finished"] = [item for item in items if item["finished"]]
+        # The Android home's sections (ConnectOpportunityListAdapter.buildDisplayList): In Progress
+        # (learning or claimed), New Opportunities (nothing learned yet), Completed / Expired.
+        ctx["sections"] = [
+            (title, rows)
+            for title, rows in (
+                ("In Progress", [i for i in ctx["opportunities"] if not i["is_new"]]),
+                ("New Opportunities", [i for i in ctx["opportunities"] if i["is_new"]]),
+                ("Completed / Expired Opportunities", ctx["finished"]),
+            )
+            if rows
+        ]
         # Custom pages built on Connect Web (headless.py) for one of this worker's opportunities.
         ctx["custom_pages"] = (
             [{"label": "Open Sprouts screens", "url": reverse("connect_web:sprouts")}]
@@ -181,6 +209,32 @@ class OpportunityListView(_SessionMixin, TemplateView):
             else []
         )
         return ctx
+
+
+def _list_card(item: dict) -> dict:
+    """One row of the Android home list (ConnectOpportunityListAdapter.NonCorruptJobViewHolder):
+    the date label, whether the date is within five days (ConnectJobUtils.isExpiryDateUnderFiveDays)
+    and, for a finished one, whether its deliveries were all done (Completed) or not (Expired)."""
+    opp = item["opp"]
+    end = (opp.get("claim") or {}).get("end_date") or opp.get("end_date")
+    try:
+        days = (date.fromisoformat(str(end or "")[:10]) - timezone.localdate()).days
+    except ValueError:
+        days = None
+    completed = bool(item["finished"] and opp.get("claim") and item["progress_total"] and item["progress_pct"] >= 100)
+    if not item["finished"]:
+        label = "Expires on"
+    else:
+        label = "Completed on" if completed else "Expired on"
+    return {
+        **item,
+        "date": end,
+        "date_label": label,
+        "expiring_soon": days is not None and 0 <= days <= 5,
+        "completed_delivery": completed,
+        # CircleProgressBar: a 48dp ring, radius 24 - 4 (stroke) = 20.
+        "ring_dash": round(2 * 3.14159265 * 20 * item["progress_pct"] / 100, 2),
+    }
 
 
 class OpportunityDetailView(_SessionMixin, TemplateView):
@@ -202,13 +256,18 @@ class OpportunityDetailView(_SessionMixin, TemplateView):
             ctx.update({"error": user_message(exc), "detail": None, "opportunity_id": opportunity_id, "tabs": TABS})
             return ctx
         service.schedule_player_warm(self.worker_session, detail["opp"])
-        default_tab = "deliver" if detail["claimed"] else "learn"
-        tab = self.request.GET.get("tab") or default_tab
-        if tab not in dict(TABS):
-            tab = default_tab
+        tab = _resolve_tab(detail, self.request.GET.get("tab"))
         ctx.update(
-            {"detail": detail, "opp": detail["opp"], "tab": tab, "tabs": TABS, "opportunity_id": opportunity_id}
+            {
+                "detail": detail,
+                "opp": detail["opp"],
+                "tab": tab,
+                "tabs": TABS,
+                "delivery_tabs": DELIVERY_TABS,
+                "opportunity_id": opportunity_id,
+            }
         )
+        ctx.update(android_screen(detail, tab, self.request.GET))
         # Back from the form player: Connect hears about the form from HQ asynchronously, so the
         # page says so and polls progress (static/connect_web/progress.ts) until it moves.
         submitted = self.request.GET.get("submitted")
@@ -226,6 +285,294 @@ class OpportunityDetailView(_SessionMixin, TemplateView):
             # (static/connect_web/api.ts workAreasApiUrl / openCaseUrl; test_maps.py pins them).
             ctx["work_areas_config"] = {"opportunityId": str(uuid), "mapboxToken": mapbox_token()}
         return ctx
+
+
+# ---------------------------------------------------------------------------
+# The opportunity page as the Android app draws it (templates/connect_web/android/opportunity.html)
+# ---------------------------------------------------------------------------
+
+
+def _learning_started(detail: dict) -> bool:
+    learn = detail["learn"]
+    return bool(learn["modules_done"] or learn["assessments"])
+
+
+def _resolve_tab(detail: dict, requested: str | None) -> str:
+    """The ``?tab=`` to show: the requested one when this stage has it, else the stage's own screen
+    (claimed: the delivery Dashboard; learning: Learn; untouched invite: the job intro)."""
+    if detail["claimed"]:
+        default = "deliver"
+    elif _learning_started(detail):
+        default = "learn"
+    else:
+        default = "about"
+    tab = requested or default
+    if tab not in dict(TABS) or (tab in dict(DELIVERY_TABS) and not detail["claimed"]):
+        tab = default
+    return tab
+
+
+def _int(value, default: int = 0) -> int:
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return default
+
+
+def _days_remaining(end_date) -> int:
+    """ConnectJobRecord.getDaysRemaining: whole days to the end date, counting the last day; 0 once over."""
+    text = str(end_date or "")[:10]
+    try:
+        end = date.fromisoformat(text)
+    except ValueError:
+        return 0
+    days = (end - timezone.localdate()).days
+    return days + 1 if days >= 0 else 0
+
+
+def _unit_key(unit: dict, index: int) -> str:
+    return str(unit.get("payment_unit_id") or unit.get("id") or unit.get("name") or index)
+
+
+def _delivery_unit_key(delivery: dict, units: list[dict]) -> str | None:
+    """Which payment unit a visit counts towards (Android matches ``deliver_unit_slug_id`` to the
+    unit's ``payment_unit_id``); the fakes and older payloads carry ``deliver_unit_slug`` / a name."""
+    for index, unit in enumerate(units):
+        if delivery.get("deliver_unit_slug_id") and str(delivery["deliver_unit_slug_id"]) == str(
+            unit.get("payment_unit_id")
+        ):
+            return _unit_key(unit, index)
+        if delivery.get("deliver_unit_slug") is not None and str(delivery["deliver_unit_slug"]) == str(unit.get("id")):
+            return _unit_key(unit, index)
+        if delivery.get("deliver_unit_name") and delivery.get("deliver_unit_name") == unit.get("name"):
+            return _unit_key(unit, index)
+    return None
+
+
+def _visit_reason(delivery: dict) -> str:
+    """ConnectDeliveryVisitsDetailFragment.getDisplayReason: the reason, else the flags' descriptions."""
+    if delivery.get("reason"):
+        return str(delivery["reason"])
+    flags = delivery.get("flags") or {}
+    if isinstance(flags, dict):
+        return ", ".join(str(reason or slug) for slug, reason in flags.items())
+    return ", ".join(str(f) for f in flags)
+
+
+def _is_today(value) -> bool:
+    text = str(value or "")
+    try:
+        moment = datetime.fromisoformat(text.replace("Z", "+00:00")) if "T" in text else None
+    except ValueError:
+        return False
+    if moment is None:
+        return text[:10] == timezone.localdate().isoformat()
+    if timezone.is_aware(moment):
+        moment = timezone.localtime(moment)
+    return moment.date() == timezone.localdate()
+
+
+def _remaining_text(pending: int, days: int) -> str:
+    """ConnectDeliveryPaymentUnitAdapter.remainingText (connect_results_summary_*)."""
+    if pending <= 0:
+        return "All Visits Done"
+    if days == 0:
+        return "Days Over"
+    if days == 1:
+        return f"{pending} by today"
+    if days == 2:
+        return f"{pending} by tomorrow"
+    return f"{pending} in {days} days"
+
+
+def _plural(count: int, one: str, other: str) -> str:
+    return (one if count == 1 else other).replace("%d", str(count))
+
+
+def _learn_screen(detail: dict) -> dict:
+    """view_connect_learn_progress: the "Continue Learning" card (ConnectLearnProgressView.bindContinueCard)."""
+    learn = detail["learn"]
+    modules = learn["modules"]
+    remaining = not learn["modules_complete"]
+    attempted = bool(learn["assessments"])
+    hours = sum(_int(m.get("time_estimate")) for m in modules)
+    nxt = None
+    if remaining:
+        nxt = next((m for m in modules if not m["done"]), None)
+        label = "Up Next"
+    elif attempted and not learn["passed"]:
+        done = [m for m in modules if m["done"]]
+        nxt = done[-1] if done else None
+        label = "Completed Module"
+    if nxt is not None:
+        estimate = _int(nxt.get("time_estimate"))
+        card = {
+            "label": label,
+            "title": f"{modules.index(nxt) + 1}. {nxt['name']}",
+            "subtitle": _plural(estimate, "Estimated time: %d hour", "Estimated time: %d hours"),
+        }
+    else:
+        card = {"label": "Up Next", "title": "Assessment", "subtitle": "Pass the assessment to earn your certificate."}
+    if remaining:
+        cta_sub = _plural(learn["modules_total"], "Learn Module", "Learn Modules")
+    elif attempted:
+        cta_sub = "Take assessment"
+    else:
+        cta_sub = "Complete assessment"
+    return {
+        "continue_card": card,
+        "assessment_failed": not remaining and attempted and not learn["passed"],
+        "learn_cta_subtitle": cta_sub,
+        "learn_pct": round(100 * learn["modules_done"] / learn["modules_total"]) if learn["modules_total"] else 0,
+        "learn_hours": hours,
+        "learn_hours_text": _plural(hours, "Estimated time: %d hour", "Estimated time: %d hours"),
+        "learn_modules_label": _plural(len(modules), "Learn Module", "Learn Modules"),
+        "learn_completed_on": max((str(a.get("date") or "") for a in learn["assessments"] if a.get("passed")), default=""),
+        "learn_score": next((a.get("score") for a in learn["assessments"] if a.get("passed")), None),
+        "learning_started": _learning_started(detail),
+    }
+
+
+def _job_facts(detail: dict) -> dict:
+    """The delivery cards on the job intro and learn-complete views (populateDeliveryCards)."""
+    opp = detail["opp"]
+    claim = opp.get("claim") or {}
+    units = opp.get("payment_units") or []
+    max_visits = _int(opp.get("max_visits_per_user")) or _int(claim.get("max_payments"))
+    daily = _int(opp.get("daily_max_visits_per_user"))
+    budget = opp.get("budget_per_user")
+    if budget in (None, ""):
+        budget = _int(opp.get("budget_per_visit")) * max_visits
+    return {
+        "max_visits": max_visits,
+        "per_day": f"Up to {daily} per day" if daily > 0 else "",
+        "days_remaining": _days_remaining(claim.get("end_date") or opp.get("end_date")),
+        "max_earnings": budget,
+        "units_label": _plural(len(units), "%d payment unit", "%d payment units"),
+    }
+
+
+def _delivery_screen(detail: dict, tab: str, query) -> dict:
+    """The delivery home's tabs: Dashboard, Payment, Visits (and a unit's visit list) and More."""
+    opp = detail["opp"]
+    claim = opp.get("claim") or {}
+    delivery = detail["delivery"] or {}
+    deliveries = detail["deliveries"]
+    units = opp.get("payment_units") or []
+    end_date = delivery.get("end_date") or claim.get("end_date") or opp.get("end_date")
+    days = _days_remaining(end_date)
+    approved_by_unit: dict[str, int] = {}
+    latest_by_unit: dict[str, int] = {}
+    for position, d in enumerate(deliveries):
+        key = _delivery_unit_key(d, units)
+        if key is None:
+            continue
+        latest_by_unit.setdefault(key, position)
+        if str(d.get("status") or "").lower() == "approved":
+            approved_by_unit[key] = approved_by_unit.get(key, 0) + 1
+    unit_rows = []
+    for index, unit in enumerate(units):
+        key = _unit_key(unit, index)
+        approved = approved_by_unit.get(key, 0)
+        max_total = _int(unit.get("max_total"))
+        amount = _int(unit.get("amount"))
+        unit_rows.append(
+            {
+                "key": key,
+                "name": unit.get("name") or "Visit",
+                "amount": unit.get("amount"),
+                "approved": approved,
+                "approved_amount": approved * amount,
+                "remaining": _remaining_text(max_total - approved, days),
+                "pct": min(100, round(100 * approved / max_total)) if max_total > 0 else 0,
+                "order": latest_by_unit.get(key, len(deliveries) + index),
+            }
+        )
+    # paymentUnitsByMostRecentVisit: the unit visited last comes first.
+    visits_units = sorted(unit_rows, key=lambda row: row["order"])
+
+    # Visit Progress (ConnectDeliveryDashboardFragment.bindVisitProgress / getJobDailyProgress)
+    total = _int(delivery.get("max_payments")) or _int(claim.get("max_payments"))
+    completed = _int(opp.get("deliver_progress")) or len(deliveries)
+    done_today = sum(1 for d in deliveries if _is_today(d.get("visit_date")))
+    daily_limit = _int(opp.get("daily_max_visits_per_user"))
+    daily = None
+    if daily_limit > 0:
+        before_today = len(deliveries) - done_today
+        daily = min(daily_limit, max(0, total - before_today)) if total else daily_limit
+    remaining_today = max(0, (daily or 0) - done_today)
+
+    ctx = {
+        "days_remaining": days,
+        "units": unit_rows,
+        "visits_units": visits_units,
+        "visits_total": total,
+        "visits_completed": completed,
+        "visits_pct": min(100, round(100 * completed / total)) if total else 0,
+        "daily_limit": daily,
+        "done_today": done_today,
+        "daily_pct": min(100, round(100 * done_today / daily)) if daily else 0,
+        "remaining_today_text": (
+            _plural(remaining_today, "%d visit remaining today", "%d visits remaining today")
+            if daily is not None
+            else None
+        ),
+        "transferred": sum(_int(p.get("amount")) for p in detail["payments"]),
+        "end_date": end_date,
+        "ended": opp.get("is_active") is False or (bool(end_date) and days == 0),
+        "max_reached": bool(total) and completed >= total,
+        "daily_max_reached": daily is not None and done_today >= daily,
+    }
+    if tab == "visits":
+        wanted = query.get("unit")
+        unit = next((row for row in unit_rows if row["key"] == wanted), None)
+        if unit is not None:
+            status = query.get("status") if query.get("status") in dict(VISIT_FILTERS) else "all"
+            rows = [d for d in deliveries if _delivery_unit_key(d, units) == unit["key"]]
+            has_pending = any(str(d.get("status") or "pending").lower() == "pending" for d in rows)
+            if status == "pending" and not has_pending:
+                status = "all"
+            visible = [
+                {**d, "display_reason": _visit_reason(d), "state": str(d.get("status") or "pending").lower()}
+                for d in rows
+                if status == "all" or str(d.get("status") or "pending").lower() == status
+            ]
+            ctx.update(
+                {
+                    "visit_unit": unit,
+                    "visit_status": status,
+                    "visit_filters": [f for f in VISIT_FILTERS if f[0] != "pending" or has_pending],
+                    "visit_rows": visible,
+                    "visit_has_any": bool(rows),
+                }
+            )
+    return ctx
+
+
+def android_screen(detail: dict, tab: str, query) -> dict:
+    """What the Android app shows for this opportunity and tab: ``screen`` names the view
+    (intro, learn, learn_complete, dashboard, payment, visits, visit_list, more), with its numbers."""
+    claimed = detail["claimed"]
+    if tab == "about":
+        screen = "intro"
+    elif tab == "learn":
+        screen = "learn_complete" if detail["learn"]["complete"] and not claimed else "learn"
+    elif tab == "claim":
+        screen = "learn_complete"
+    elif tab == "deliver":
+        screen = "dashboard"
+    elif tab == "payments":
+        screen = "payment"
+    elif tab == "more":
+        screen = "more"
+    else:
+        screen = "visits"
+    ctx = {"screen": screen, **_learn_screen(detail), "facts": _job_facts(detail)}
+    if claimed:
+        ctx.update(_delivery_screen(detail, tab, query))
+        if screen == "visits" and "visit_unit" in ctx:
+            ctx["screen"] = "visit_list"
+    return ctx
 
 
 class _ActionView(_SessionMixin, View):
@@ -416,7 +763,9 @@ def _sprouts_first(item: dict) -> tuple:
 
 
 class SproutsPageView(_SessionMixin, TemplateView):
-    """The Sprouts newborn-screening screens: a coordinator home and a hospital's monthly report.
+    """The Sprouts newborn-screening screens: a coordinator home, a hospital's monthly report, and the
+    pages they link to (a child, worklists, Child Records, facility reporting, partners, data
+    sources, help). Every route renders this view with a ``page`` name; the bundle draws the page.
 
     A fully custom desktop UI on Connect Web that reads and writes CommCare through the headless
     API (`headless.py`) as the checked-out worker. The page only decides which of the worker's
@@ -426,8 +775,17 @@ class SproutsPageView(_SessionMixin, TemplateView):
 
     template_name = "connect_web/sprouts.html"
     page = "home"
+    #: The worklists behind the home's glance rows (static/connect_web/sprouts/model.ts WORKLIST_KEYS).
+    WORKLISTS = ("hearing", "assignments", "early", "guides", "transfers")
+    #: A partner facility's slug (model.ts facilitySlug).
+    SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,199}$")
 
     def get_context_data(self, **kwargs):
+        key = kwargs.get("key") or ""
+        if self.page == "list" and key not in self.WORKLISTS:
+            raise Http404("No such worklist.")
+        if self.page == "partner" and not self.SLUG_RE.match(key):
+            raise Http404("No such facility.")
         ctx = super().get_context_data(**kwargs)
         ctx["worker_session"] = self.worker_session
         if self.worker_session is None:
@@ -459,6 +817,8 @@ class SproutsPageView(_SessionMixin, TemplateView):
         ctx["sprouts_config"] = {
             "page": self.page,
             "caseId": kwargs.get("case_id") or "",
+            "key": key,
+            "worker": {"name": self.worker_session.pool_worker.display_name},
             "candidates": candidates,
             "explicit": bool(explicit),
             "csrfToken": get_token(self.request),

@@ -1,0 +1,25 @@
+{% load connect_web_tags %}
+{# fragment_connect_delivery_visits_detail.xml: filter pills, then connect_delivery_item.xml rows #}
+<nav class="cwa-filters" aria-label="Filter visits">
+  {% for key, label in visit_filters %}
+    <a href="?tab=visits&amp;unit={{ visit_unit.key|urlencode }}{% if key != 'all' %}&amp;status={{ key }}{% endif %}" {% if key == visit_status %}aria-current="true"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+{% if visit_rows %}
+  <ul class="cwa-visits">
+    {% for d in visit_rows %}
+      <li class="cwa-visit" data-testid="cw-visit">
+        <span class="cwa-visit__status cwa-visit__status--{{ d.state }}">
+          {% if d.state == 'approved' %}{% cwa_icon "ic_connect_delivery_approved" 20 "" "Approved" %}{% elif d.state == 'rejected' %}{% cwa_icon "ic_connect_delivery_rejected" 20 "" "Rejected" %}{% else %}{% cwa_icon "ic_connect_delivery_pending" 20 "" "Pending" %}{% endif %}
+        </span>
+        <span class="cwa-grow">
+          <span class="cwa-visit__name cwa-title-s">{{ d.entity_name|default:d.deliver_unit_name }}</span>
+          {% if d.display_reason %}<span class="cwa-visit__reason cwa-label-m">{{ d.display_reason }}</span>{% endif %}
+        </span>
+        <span class="cwa-visit__date cwa-label-m">{{ d.visit_date|long_date }}</span>
+      </li>
+    {% endfor %}
+  </ul>
+{% else %}
+  <p class="cwa-empty cwa-body-s">{% if visit_has_any %}No visits match this filter.{% else %}No visits yet. Your completed visits will appear here.{% endif %}</p>
+{% endif %}

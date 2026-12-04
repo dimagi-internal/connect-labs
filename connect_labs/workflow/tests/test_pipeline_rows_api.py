@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 from unittest.mock import MagicMock, patch
 
+import pytest
 from django.test import RequestFactory
 
 from connect_labs.labs.analysis.config import AnalysisPipelineConfig
@@ -125,6 +126,33 @@ class TestItAnswersOnlyWhatWasAsked:
         kwargs = pda.queued.call_args.kwargs
         assert kwargs["definition_scope"] == {"program_id": 217}
         assert kwargs["opportunity_ids"] == [524]
+
+
+class TestASyntheticOpportunityLabsIsNotServing:
+    """It has no fixtures here and never existed on production, so a fill can only fail."""
+
+    @pytest.fixture(autouse=True)
+    def _unserved(self, monkeypatch):
+        monkeypatch.setattr("connect_labs.labs.synthetic.registry.get_synthetic_opp", lambda opp: None)
+        # Access is not the question here: this viewer may open the opportunity's records.
+        monkeypatch.setattr("connect_labs.workflow.views._validated_opportunity_id", lambda request, opp: opp)
+
+    def test_it_is_a_404_that_says_why_and_queues_no_fill(self):
+        body, status, pda = _call(
+            cached=None, definition=_definition(opps=(10019,)), alias="children", opportunity_id=10019
+        )
+        assert status == 404
+        assert "10019 is a synthetic" in body["error"]
+        assert pda.queued.call_count == 0
+
+    def test_rows_already_cached_are_still_served(self):
+        _body, status, _pda = _call(
+            cached={"rows": ROWS, "metadata": {}},
+            definition=_definition(opps=(10019,)),
+            alias="children",
+            opportunity_id=10019,
+        )
+        assert status == 200
 
 
 class TestTheStreamRelaysTheSameRead:

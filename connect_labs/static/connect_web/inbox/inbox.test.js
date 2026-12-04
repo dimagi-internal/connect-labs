@@ -10,7 +10,12 @@ import {
   CARD_MAX_HEIGHT,
   CARD_MIN_HEIGHT,
   cardHeight,
+  channelPreview,
+  channelTime,
   listedAttachments,
+  messageTime,
+  notificationIcon,
+  notificationTime,
   mergeOutbox,
   nearBottom,
   followUpMs,
@@ -324,5 +329,48 @@ describe('followUpMs', () => {
   it('keeps the usual pace otherwise', () => {
     expect(followUpMs({})).toBeNull();
     expect(followUpMs({ syncing: false, sentAt: null })).toBeNull();
+  });
+});
+
+describe('the Android app formats', () => {
+  it('times a message dd/MM/yy HH:mm (FORMAT_HUMAN_READABLE_SHORT)', () => {
+    expect(messageTime(new Date(2026, 10, 28, 9, 5).toISOString())).toBe(
+      '28/11/26 09:05',
+    );
+    expect(messageTime('nope')).toBe('');
+  });
+
+  it('times a channel HH:mm today, else "dd MMM, yyyy"', () => {
+    const now = new Date(2026, 11, 4, 15, 0);
+    expect(channelTime(new Date(2026, 11, 4, 8, 7).toISOString(), now)).toBe(
+      '08:07',
+    );
+    expect(channelTime(new Date(2026, 10, 28, 8, 7).toISOString(), now)).toBe(
+      '28 Nov, 2026',
+    );
+  });
+
+  it('previews the first line, cut at 25 characters', () => {
+    expect(channelPreview('Short one\nsecond line')).toBe('Short one');
+    expect(channelPreview('Please confirm the payment in the app')).toBe(
+      'Please confirm the pay...',
+    );
+    expect(channelPreview('x'.repeat(25))).toBe('x'.repeat(25));
+  });
+
+  it('times a notification as the app does', () => {
+    const now = new Date(2026, 11, 4, 15, 0);
+    const ago = (ms) => new Date(now.getTime() - ms).toISOString();
+    expect(notificationTime(ago(20_000), now)).toBe('Just now');
+    expect(notificationTime(ago(5 * 60_000), now)).toBe('5 minutes ago');
+    expect(notificationTime(ago(3 * 3_600_000), now)).toBe('3 hours ago');
+    expect(notificationTime(ago(30 * 3_600_000), now)).toMatch(/^Yesterday /);
+  });
+
+  it("picks a notification's icon by its action", () => {
+    expect(notificationIcon('ccc_payment')).toBe('ic_dollar_payment_pn');
+    expect(notificationIcon('ccc_message')).toBe('ic_chat_bubble_outline');
+    expect(notificationIcon('ccc_learn_progress')).toBe('ic_connect_learning');
+    expect(notificationIcon('other')).toBeNull();
   });
 });

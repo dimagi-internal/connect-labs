@@ -241,6 +241,8 @@ def marketplace_rounds_list(
             "contact_email": round_.contact_email or "",
             "target_countries": round_.target_countries or "",
             "priority_countries": round_.priority_countries or [],
+            # What the round set out to achieve (`marketplace_round_goals_set`); {} when none.
+            "goals": round_.goals or {},
             # `applications` counts submissions; `organisations` counts
             # applicants, counting each unattributed submission separately
             # because assuming two of them are the same org is the judgement
@@ -714,6 +716,50 @@ def marketplace_round_priorities_set(user, slug: str, countries: list) -> dict[s
     except ValidationError as e:
         raise MCPToolError("BAD_REQUEST", "; ".join(e.messages)) from e
     return {"slug": round_.slug, "priority_countries": round_.priority_countries}
+
+
+@register(
+    name="marketplace_round_goals_set",
+    description=(
+        "Set the goals of one marketplace EOI/RFP round: what it set out to achieve, which the round "
+        "page grades red/amber/green. Replaces the round's goals whole; an empty object clears them. "
+        "Keys (all optional): submissions, credible (applicants rated credible), credible_score (the "
+        "review score 1-100 that counts as credible, default 50), amber_from (percent of a target "
+        "that turns red to amber, default 60), programs ([{key, label, questions}] -- the ids of the "
+        "'which programs would you deliver' ranking question, one per form), focus (program keys the "
+        "round funds), per_program (credible first choices wanted per focus program), country_cap "
+        "(at most this many from one country), starts (when the funded programs would start, e.g. "
+        "'Q1 2027'), area_choice_questions (ids of 'how did you choose your "
+        "areas', one per form), open_questions ([{question, inputs}] -- what the form cannot answer). "
+        "Question ids come from `marketplace_rounds_list` with `slug`. Only members of the "
+        "organisation that ran the round may set them. Get the requester's approval first."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "slug": {"type": "string", "description": "The round's slug."},
+            "goals": {"type": "object", "description": "The round's goals; {} to clear them."},
+        },
+        "required": ["slug", "goals"],
+        "additionalProperties": False,
+    },
+    is_write=True,
+)
+def marketplace_round_goals_set(user, slug: str, goals: dict) -> dict[str, Any]:
+    from django.core.exceptions import PermissionDenied, ValidationError
+
+    from connect_labs.solicitations.data_access import SolicitationsDataAccess
+    from connect_labs.solicitations.local_models import Solicitation
+
+    try:
+        round_ = SolicitationsDataAccess(user=user).set_round_goals(slug, goals)
+    except Solicitation.DoesNotExist as e:
+        raise MCPToolError("NOT_FOUND", str(e)) from e
+    except PermissionDenied as e:
+        raise MCPToolError("PERMISSION_DENIED", str(e)) from e
+    except ValidationError as e:
+        raise MCPToolError("BAD_REQUEST", "; ".join(e.messages)) from e
+    return {"slug": round_.slug, "goals": round_.goals}
 
 
 @register(

@@ -281,4 +281,5 @@ export const GLANCE_ICONS: Record<string, (p: P) => React.ReactElement> = {
   chart: Chart,
   link: Chain,
   family: Family,
+  transfer: Transfer,
 };

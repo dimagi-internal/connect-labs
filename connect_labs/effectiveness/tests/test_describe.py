@@ -3,7 +3,7 @@ what the scenario changes there and the values that matter even when nothing cha
 
 import pytest
 
-from connect_labs.effectiveness import describe, groups, sources, stances
+from connect_labs.effectiveness import describe, engine, groups, sources, stances
 from connect_labs.effectiveness.scenario import CAPS, Scenario
 
 AREAS = set(groups.ORDER) | {describe.PROGRAMMES, describe.PLACES, describe.PLAN, describe.BY_PART}
@@ -56,7 +56,7 @@ class TestEachArea:
         assert d["summary"]["changed"] == 0 and d["summary"]["badges"] == []
         heads = {a["key"]: [h["value"] for h in a["headline"]] for a in d["areas"]}
         assert heads["baseline"] == ["Most recent estimate per place (UN IGME, IHME GBD 2023)"]
-        assert heads["effectiveness"] == ["16.0%"]
+        assert heads["effectiveness"] == [f"{engine.defaults('mbw')['diarr_red']:.1%}"]  # MBW 1.0: 16.0%
         assert heads["cost"][0] == "$10.00 per mother and baby pair, all visits"
         assert area(d, "cost")["reads"][0]["label"] == "Cost"
         assert heads["counterfactual"] == ["1.000"]

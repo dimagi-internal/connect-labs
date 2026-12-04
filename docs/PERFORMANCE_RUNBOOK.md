@@ -657,6 +657,20 @@ use the same `labs-jj-postgres`. So answer "which service?" from metrics before 
   for a failing route means that route's 500 is not a handled one, so the traceback is in
   `/ecs/labs-jj-web` and needs the `labs` SSO session.
 
+  **A 502 from `pipeline-rows` or `pipeline-query` is labs' own answer, not a gateway error**: the
+  background fill failed, and this is the reader hearing why. It is not a `HandledException`. The
+  reason, the opportunity and the workflow are in the worker log, readable on `labs-observe`
+  (Logs Insights on `/ecs/labs-jj-worker`):
+
+  ```
+  filter @message like /pipeline fill of/ and @message like /failed/
+  | parse @message /pipeline fill of (?<alias>\S+) for (?<opp>\S+) \(workflow (?<wf>\d+)/
+  | stats count(*) as fills by alias, opp, wf | sort fills desc
+  ```
+
+  Many fills for one opportunity is one open page asking again, not many people. An id of 10,000
+  or more is synthetic: one labs is not serving answers 404 without a fill (since 2026-12-04).
+
   **canopy-web and ace-web have no `Labs/Requests` rows** (that metric is labs web's own). Their
   routes are in the ALB projection, which the observe role can read. One query, no SSO:
 

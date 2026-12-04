@@ -1,6 +1,6 @@
 import pytest
 
-from connect_labs.labs.integrations.connect.export_client import ExportAPIClient
+from connect_labs.labs.integrations.connect.export_client import ExportAPIClient, ExportAPIError
 from connect_labs.labs.integrations.connect.factory import get_export_client
 from connect_labs.labs.synthetic import registry
 from connect_labs.labs.synthetic.client import SyntheticExportClient
@@ -52,3 +52,15 @@ def test_disabled_opp_returns_real_client(monkeypatch):
     client = get_export_client(opportunity_id=99, access_token="tok")
     assert isinstance(client, ExportAPIClient)
     client.close()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("registered", [True, False])
+def test_a_labs_only_opp_that_is_not_served_never_reaches_production(registered):
+    if registered:
+        SyntheticOpportunity.objects.create(
+            opportunity_id=10019, gdrive_folder_id="folder-a", enabled=False, labs_only=True
+        )
+
+    with pytest.raises(ExportAPIError, match="10019 is a synthetic"):
+        get_export_client(opportunity_id=10019, access_token="tok")

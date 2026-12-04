@@ -634,7 +634,8 @@ def test_the_inbox_pages_render_with_their_config(browser, session):
     html = page.content.decode()
     assert 'id="cw-inbox-config"' in html and "connect-web-inbox-bundle.js" in html
     assert "connect-web-badge-bundle.js" not in html  # the Inbox drives the badge itself
-    assert "data-cw-inbox-badge" in html
+    # The Inbox draws the Android screens' own toolbars (Channels, Notifications): no bell there.
+    assert 'data-testid="cw-inbox-link"' not in html
     channel = browser.get(reverse("connect_web:inbox_channel", args=["abc"]))
     assert '"channelId": "abc"' in channel.content.decode()
 

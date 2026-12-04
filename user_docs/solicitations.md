@@ -160,4 +160,4 @@ The **Pick by** buttons let you select all areas at a given administrative level
 
 The call's page shows these areas on a map, as a dashed outline, so applicants know where the work is before they start.
 
-A call started from a micro-plan offers its plans instead, as described above. A call offers one or the other,
+A call started from a micro-plan offers its plans instead, as described above. A call offers one or the other.

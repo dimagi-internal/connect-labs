@@ -126,6 +126,8 @@ def failure_entry(exc: Exception) -> dict:
 # The data sources a fill reads from CommCare HQ itself, with the viewer's HQ login.
 # (`hq_store` reads what labs already holds for a CommCare project, so needs no login.)
 CCHQ_SOURCE_TYPES = frozenset({"cchq_forms", "cchq_cases"})
+# The data sources a fill reads from the opportunity's Connect export.
+CONNECT_SOURCE_TYPES = frozenset({"connect_csv", "connect_export"})
 CCHQ_AUTHORIZE_URL = "/labs/commcare/initiate/?next=/labs/overview/"
 
 
@@ -437,6 +439,20 @@ def read_pipeline_data(request, definition_id: int, *, on_read: Callable | None 
         pipeline_access.close()
 
 
+def unfillable_reason(config, opportunity_id: int) -> str | None:
+    """Why no fill of this pipeline for this opportunity could succeed, or None.
+
+    Asked before queueing one. On 2026-12-04 one open page on a synthetic opportunity labs
+    was not serving queued 94 fills in 7 minutes, and each ended in a 502, which a render
+    retries as a gateway blip. A 404 is an answer: the render stops and shows it.
+    """
+    from connect_labs.labs.integrations.connect.factory import not_served_reason
+
+    if config.data_source.type not in CONNECT_SOURCE_TYPES:
+        return None
+    return not_served_reason(opportunity_id)
+
+
 def pipeline_rows_slot(config, cache_scope: int, token: str | None = None) -> WarmSlot:
     """The one fill of one pipeline for one opportunity. A drill and a query share it."""
     from connect_labs.workflow.pipeline_query import warm_cache_key
@@ -460,6 +476,9 @@ def read_pipeline_rows(request, definition_id: int, params: dict, pipeline_acces
     cached = pipeline_access.get_cached_pipeline_result(pipeline_id, opportunity_id, config=config)
     if cached is not None:
         return PipelineAnswer(data={"cached": cached, "from_cache": True})
+    refused = unfillable_reason(config, opportunity_id)
+    if refused:
+        return PipelineAnswer(error=refused, status=404)
     finished = slot.take_outcome()
     if finished is not None:
         if finished.get("error"):

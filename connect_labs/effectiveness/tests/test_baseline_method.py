@@ -4,6 +4,10 @@
 The worked numbers are the review's (``baseline-methods-review.md``, sections 2.1, 4.3, 4.6 and 5), each produced
 there by running the models' own formulas with one input changed. Where this implementation gives another number on
 purpose, the test says why (KC's matched reference; CHC's rotavirus gain for a pre-2022 Nigerian death rate).
+
+A multiple is checked against the vendored model run with the inputs the method chose (``x_at``), never typed: the
+models change with each connect-cea-models version, and a version that moves a figure is not a defect here. The
+review's numbers are kept in comments as the version they were worked on (MBW 1.0).
 """
 
 from __future__ import annotations
@@ -59,6 +63,10 @@ def rows(payload, model):
 def x_at(model, iso3, **inputs):
     own = (engine.country(model, iso3) or {}).get("inputs") or {}
     return result.OUTPUTS[model](engine.run(model, {**own, **inputs}))[0]
+
+
+#: Nigeria's newborn and infant mortality as IHME GBD 2023 gives them, the pair MBW takes from one source.
+GBD_PAIR = {"nmr": 28.47, "imr": 50.392}
 
 
 def gm(*xs):
@@ -153,7 +161,7 @@ class TestLatest:
         notes = {n["input"]: n for n in got["stance_notes"]}
         assert notes["nmr"]["value"] == pytest.approx(28.47) and notes["imr"]["value"] == pytest.approx(50.392)
         assert notes["nmr"]["release"] == notes["imr"]["release"] == "IHME GBD 2023"
-        assert got["multiple"] == pytest.approx(18.79, abs=0.01)  # review: 26.2x -> 18.8x
+        assert got["multiple"] == pytest.approx(x_at("mbw", "NGA", **GBD_PAIR))  # review (MBW 1.0): 26.2x -> 18.8x
 
     def test_kc_risk_follows_the_source_with_its_reference_rederived(self, sized):
         # defect (d) for KC, and rule 3: GBD's NMR is never divided by IGME's 28.4
@@ -188,9 +196,10 @@ class TestAverage:
     def test_mbw_blends_the_parts_and_adds_them_back(self, sized):
         got = rows(sized({"baseline_method": "average"}), "mbw")["NGA"]
         notes = {n["input"]: n for n in got["stance_notes"]}
-        assert notes["nmr"]["value"] == pytest.approx(gm(39.0, 28.47))  # 33.3
-        assert notes["imr"]["value"] == pytest.approx(gm(39.0, 28.47) + gm(30.8, 50.392 - 28.47))  # 59.3
-        assert got["multiple"] == pytest.approx(22.19, abs=0.01)  # review: 22.2x
+        nmr, imr = gm(39.0, 28.47), gm(39.0, 28.47) + gm(30.8, 50.392 - 28.47)
+        assert notes["nmr"]["value"] == pytest.approx(nmr)  # 33.3
+        assert notes["imr"]["value"] == pytest.approx(imr)  # 59.3
+        assert got["multiple"] == pytest.approx(x_at("mbw", "NGA", nmr=nmr, imr=imr))  # review (MBW 1.0): 22.2x
 
     def test_a_superseded_release_in_the_same_lineage_has_no_vote(self):
         got = sources.resolve({"baseline_method": "average", "sources": "igme,gbd,givewell"}, "chc", "NGA")
@@ -206,7 +215,9 @@ class TestConservative:
         assert got["TCD"]["multiple"] == pytest.approx(15.07, abs=0.01)  # IGME: GBD gives 41.1x
         assert "not for ranking" not in got["COD"]["source_bracket"]["text"]
         mbw = rows(sized({"baseline_method": "conservative"}), "mbw")["NGA"]
-        assert mbw["multiple"] == pytest.approx(18.79, abs=0.01)  # the GBD pair, never mixed (14.5x / 30.5x)
+        # the GBD pair, never mixed (MBW 1.0: 18.8x, where mixing gave 14.5x / 30.5x)
+        assert mbw["multiple"] == pytest.approx(x_at("mbw", "NGA", **GBD_PAIR))
+        assert mbw["multiple"] == pytest.approx(min(x_at("mbw", "NGA"), x_at("mbw", "NGA", **GBD_PAIR)))
 
     def test_kc_takes_the_lower_risk(self, sized):
         got = rows(sized({"baseline_method": "conservative"}), "kc")["NGA"]
@@ -306,8 +317,9 @@ class TestSpread:
         )  # review: 4.8x (3.7x to 6.9x)
         for m in ("mbw", "kc"):
             assert {s["source"] for s in rows(got, m)["NGA"]["source_spread"]} == {"igme", "gbd"}
+        un, gbd = x_at("mbw", "NGA"), x_at("mbw", "NGA", **GBD_PAIR)  # MBW 1.0: 26.2x and 18.8x
         assert rows(got, "mbw")["NGA"]["source_bracket"]["text"].startswith(
-            "26.2x using the UN estimate (IGME 2024). Another published estimate gives 18.8x."
+            f"{un:.1f}x using the UN estimate (IGME 2024). Another published estimate gives {gbd:.1f}x."
         )
 
     def test_a_superseded_release_is_shown_but_kept_out_of_the_bracket(self, sized):

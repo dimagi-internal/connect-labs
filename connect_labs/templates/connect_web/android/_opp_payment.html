@@ -1,0 +1,51 @@
+{% load connect_web_tags %}
+{# fragment_connect_delivery_payment.xml + connect_payment_item.xml + dialog_payment_confirmation.xml #}
+<dl class="cwa-pay-summary">
+  <div class="cwa-pay-summary__earned">
+    {% cwa_icon "ic_connect_payment_earned" 30 %}
+    <span><dt class="cwa-label-s">Earned</dt><dd class="cwa-body-lg">{{ detail.delivery.payment_accrued|default:0|app_money:opp.currency }}</dd></span>
+  </div>
+  <div class="cwa-pay-summary__transferred">
+    {% cwa_icon "ic_connect_payment_transferred" 30 %}
+    <span><dt class="cwa-label-s">Transferred</dt><dd class="cwa-body-lg">{{ transferred|app_money:opp.currency }}</dd></span>
+  </div>
+</dl>
+{% if detail.payments %}
+  <ul class="cwa-pay-list">
+    {% for p in detail.payments %}
+      <li class="cwa-pay-item" data-testid="cw-payment">
+        <div class="cwa-grow">
+          <p class="cwa-pay-item__amount cwa-title-xl">{{ p.amount|app_money:opp.currency }}</p>
+          <p class="cwa-pay-item__status cwa-body-s">
+            {% if p.state == 'confirmed' %}{% cwa_icon "ic_connect_payment_received_check" 15 %} Received{% else %}Transferred{% endif %}
+            <span class="cwa-pay-item__dot" aria-hidden="true"></span>
+            {{ p.date_paid|long_date }}
+          </p>
+        </div>
+        <div class="cwa-pay-item__right">
+          {% if p.state == 'confirmed' %}{% cwa_icon "ic_connect_payment_status_transferred" 25 %}{% else %}{% cwa_icon "ic_connect_payment_status_not_transferred" 25 %}{% endif %}
+          {% if p.state == 'confirmed' %}
+            <button type="button" class="cwa-link-btn" data-cwa-dialog-open="cwa-pay-{{ forloop.counter }}">{% cwa_icon "ic_connect_payment_revert" 20 %} Revert</button>
+          {% else %}
+            <button type="button" class="cwa-pill-btn" data-cwa-dialog-open="cwa-pay-{{ forloop.counter }}" data-testid="cw-payment-received">Received</button>
+          {% endif %}
+        </div>
+        {# dialog_payment_confirmation.xml: Yes confirms (connect_payment_confirm_transferred) or revokes (connect_payment_revoke_transferred) #}
+        <dialog class="cwa-dialog" id="cwa-pay-{{ forloop.counter }}" aria-labelledby="cwa-pay-{{ forloop.counter }}-title">
+          <form method="post" action="{% url 'connect_web:confirm_payment' opp.opportunity_id %}" class="cwa-dialog__body">
+            {% csrf_token %}
+            <input type="hidden" name="payment_id" value="{{ p.confirm_id }}">
+            {% if p.state == 'confirmed' %}{% cwa_icon "ic_connect_payment_status_transferred" 33 %}{% else %}{% cwa_icon "ic_connect_payment_status_not_transferred" 33 %}{% endif %}
+            <p class="cwa-dialog__title" id="cwa-pay-{{ forloop.counter }}-title">{% if p.state == 'confirmed' %}Revoke Payment Confirmation{% else %}Confirm Transferred Payment{% endif %}</p>
+            <p class="cwa-dialog__amount">{{ p.amount|app_money:opp.currency }}</p>
+            <p class="cwa-dialog__date">{{ p.date_paid|long_date }}</p>
+            <div class="cwa-dialog__actions">
+              <button type="button" class="cwa-btn cwa-btn--negative" data-cwa-dialog-close>No</button>
+              <button type="submit" class="cwa-btn cwa-btn--dialog" name="decision" value="{% if p.state == 'confirmed' %}dispute{% else %}confirm{% endif %}">Yes</button>
+            </div>
+          </form>
+        </dialog>
+      </li>
+    {% endfor %}
+  </ul>
+{% endif %}

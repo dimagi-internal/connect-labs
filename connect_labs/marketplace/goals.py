@@ -1,0 +1,445 @@
+"""What a marketplace round set out to achieve, and how far it has got.
+
+A round's goals are data on the round (`Solicitation.goals`), set by the
+organisation that ran it (`marketplace_round_goals_set`), never written into a
+template: the Community Health RFI 2026 wanted 250 submissions and 50 credible
+ones, and the next round will want something else. A round with no goals draws
+no goals section.
+
+The keys, all optional:
+
+    submissions      how many submissions the round wants
+    credible         how many applicants it wants Dimagi to rate credible
+    credible_score   the review score (1-100) at or above which an applicant is
+                     credible; 50 if not set
+    amber_from       the share of a target (percent) from which a goal is amber
+                     rather than red; 60 if not set
+    programs         the programs the form asked applicants to rank, each
+                     {key, label, questions}: `questions` are the ranking
+                     question's ids, one per form (English, French...), whose
+                     answers read "1st choice", "1er choix" and so on
+    focus            the program keys the round is funding, in the order shown
+    starts           when the funded programs would start, as the form asked it
+                     ("Q1 2027"); shown in the "where could they start" question
+    per_program      credible applicants wanted per focus program, counting
+                     their FIRST choice only
+    country_cap      at most this many of those counted from one country
+    area_choice_questions
+                     the ids of "how did you choose the areas you work in", one
+                     per form: answers are listed for now; sorting them by kind
+                     is a follow-up
+    open_questions   questions the round must answer that its form cannot,
+                     each {question, inputs}: what is needed from outside it
+
+Grading: a goal with a target is green once met, amber from `amber_from`% of
+it, red below. A goal with no target (which programs applicants want, where
+they could start) is grey: the page shows what they said, not a verdict.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+
+from django.core.exceptions import ValidationError
+
+DEFAULT_CREDIBLE_SCORE = 50
+DEFAULT_AMBER_FROM = 60
+
+KEYS = frozenset(
+    {
+        "submissions",
+        "credible",
+        "credible_score",
+        "amber_from",
+        "programs",
+        "focus",
+        "per_program",
+        "country_cap",
+        "starts",
+        "area_choice_questions",
+        "open_questions",
+    }
+)
+
+NOT_STATED = "Not stated"
+
+# "1st choice", "2nd choice", "1er choix", "2e choix": the rank is the leading digit.
+_RANK = re.compile(r"\s*(\d)")
+
+
+def normalise(raw: dict, questions: list[dict]) -> dict:
+    """A round's goals as stored, checked against the round's own questions.
+
+    Refuses what could only ever mislead: an unknown key (a misspelt one would
+    be silently ignored), a target that is not a positive whole number, a
+    question id the round never asked (it would count nobody), a focus program
+    that is not one of `programs`.
+    """
+    if not isinstance(raw, dict):
+        raise ValidationError("Goals must be an object.")
+    unknown = sorted(set(raw) - KEYS)
+    if unknown:
+        raise ValidationError(f"Unknown goal keys: {', '.join(unknown)}")
+    asked = {q.get("id") for q in questions or [] if q.get("id")}
+    out: dict = {}
+    for key in ("submissions", "credible", "per_program", "country_cap"):
+        if raw.get(key) is not None:
+            out[key] = _positive_int(raw[key], key)
+    for key, low, high in (("credible_score", 1, 100), ("amber_from", 1, 99)):
+        if raw.get(key) is not None:
+            value = _positive_int(raw[key], key)
+            if not low <= value <= high:
+                raise ValidationError(f"{key} must be between {low} and {high}.")
+            out[key] = value
+
+    if raw.get("starts") is not None:
+        if not isinstance(raw["starts"], str):
+            raise ValidationError("starts must be text.")
+        if raw["starts"].strip():
+            out["starts"] = raw["starts"].strip()
+
+    programs = []
+    for p in _list(raw, "programs"):
+        if not isinstance(p, dict) or not str(p.get("key") or "").strip():
+            raise ValidationError("Each program needs a key.")
+        ids = [str(q) for q in _list(p, "questions", f"Program {p['key']!r} questions")]
+        missing = [q for q in ids if q not in asked]
+        if not ids or missing:
+            raise ValidationError(
+                f"Program {p['key']!r}: "
+                + (f"questions not on this round: {', '.join(missing)}" if missing else "needs its questions")
+            )
+        key = str(p["key"]).strip().lower()
+        programs.append({"key": key, "label": str(p.get("label") or key.upper()).strip(), "questions": ids})
+    if len({p["key"] for p in programs}) != len(programs):
+        raise ValidationError("Program keys must be different.")
+    if programs:
+        out["programs"] = programs
+
+    known = {p["key"] for p in programs}
+    focus = [str(k).strip().lower() for k in _list(raw, "focus")]
+    stray = [k for k in focus if k not in known]
+    if stray:
+        raise ValidationError(f"Focus programs not in programs: {', '.join(stray)}")
+    if focus:
+        out["focus"] = list(dict.fromkeys(focus))
+
+    area = [str(q) for q in _list(raw, "area_choice_questions")]
+    missing = [q for q in area if q not in asked]
+    if missing:
+        raise ValidationError(f"area_choice_questions not on this round: {', '.join(missing)}")
+    if area:
+        out["area_choice_questions"] = area
+
+    open_questions = []
+    for item in _list(raw, "open_questions"):
+        if not isinstance(item, dict) or not str(item.get("question") or "").strip():
+            raise ValidationError("Each open question needs its question.")
+        inputs = [str(i).strip() for i in _list(item, "inputs", "An open question's inputs") if str(i).strip()]
+        open_questions.append({"question": str(item["question"]).strip(), "inputs": inputs})
+    if open_questions:
+        out["open_questions"] = open_questions
+    return out
+
+
+def _list(container: dict, key: str, name: str = "") -> list:
+    """A list-valued goal key: absent or null is empty, anything else but a list is refused.
+
+    Iterating a string would read "Interviews" as ten one-letter inputs, and a
+    number would raise TypeError (a server error, not a refusal).
+    """
+    value = container.get(key)
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise ValidationError(f"{name or key} must be a list.")
+    return value
+
+
+def _positive_int(value, key: str) -> int:
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        raise ValidationError(f"{key} must be a whole number.") from None
+    if number != value and str(number) != str(value).strip():
+        raise ValidationError(f"{key} must be a whole number.")
+    if number < 1:
+        raise ValidationError(f"{key} must be at least 1.")
+    return number
+
+
+def grade(value: int, target: int | None, amber_from: int = DEFAULT_AMBER_FROM) -> str:
+    """green, amber or red for a count against its target; none without one."""
+    if not target:
+        return "none"
+    if value >= target:
+        return "green"
+    if value * 100 >= target * amber_from:
+        return "amber"
+    return "red"
+
+
+def rank(answer) -> int | None:
+    """1 for "1st choice" / "1er choix", 2 for the second... None when not ranked."""
+    if isinstance(answer, (list, tuple)):
+        answer = answer[0] if answer else ""
+    match = _RANK.match(str(answer or ""))
+    return int(match.group(1)) if match else None
+
+
+def ranks(response, programs: list[dict]) -> dict[str, int]:
+    """This submission's rank for each program it ranked, by program key."""
+    answers = response.responses or {}
+    out = {}
+    for p in programs:
+        for qid in p["questions"]:
+            r = rank(answers.get(qid))
+            if r is not None:
+                out[p["key"]] = r
+                break
+    return out
+
+
+def progress(round_, applicants: list[dict]) -> dict | None:
+    """Every goal the round set, graded, with the rows behind each figure.
+
+    `applicants` are the round page's rows (`queries.round_applicants`), one per
+    organisation, with `review` already set by `queries.review_status`. None
+    when the round set no goals.
+    """
+    from connect_labs.marketplace.queries import _countries_named
+
+    goals = round_.goals or {}
+    if not goals:
+        return None
+    amber_from = goals.get("amber_from", DEFAULT_AMBER_FROM)
+    cutoff = goals.get("credible_score", DEFAULT_CREDIBLE_SCORE)
+    programs = goals.get("programs", [])
+    labels = {p["key"]: p["label"] for p in programs}
+    focus = goals.get("focus", [])
+    priority = list(round_.priority_countries or [])
+
+    for a in applicants:
+        a["goal_ranks"] = ranks(a["response"], programs) if programs else {}
+        score = (a.get("review") or {}).get("score")
+        a["credible"] = score is not None and score >= cutoff
+
+    out: dict = {"credible_score": cutoff, "amber_from": amber_from, "tiles": [], "rows": []}
+
+    # Submissions: every one, not organisations, because that is what the target counts.
+    if goals.get("submissions"):
+        submitted = round_.responses.count()
+        target = goals["submissions"]
+        from_priority = sum(
+            1 for a in applicants if any(c in priority for c in _countries_named(_profile(a), a["response"]))
+        )
+        row = {
+            "key": "submissions",
+            "question": f"Can we get {target} submissions?",
+            "status": grade(submitted, target, amber_from),
+            "value": submitted,
+            "target": target,
+            "pct": _pct(submitted, target),
+            "organisations": len(applicants),
+            "from_priority": from_priority if priority else None,
+            "deadline": round_.application_deadline,
+        }
+        out["rows"].append(row)
+        out["tiles"].append({"label": "Submissions", "value": submitted, "of": target, "status": row["status"]})
+
+    # Credible: the latest review's score, a person's ahead of the AI's.
+    if goals.get("credible"):
+        credible = sorted(
+            (a for a in applicants if a["credible"]), key=lambda a: -((a.get("review") or {}).get("score") or 0)
+        )
+        checked = sum(1 for a in credible if a["review"].get("by_person"))
+        target = goals["credible"]
+        row = {
+            "key": "credible",
+            "question": f"Does Dimagi rate at least {target} submissions credible?",
+            "status": grade(len(credible), target, amber_from),
+            "value": len(credible),
+            "target": target,
+            "checked": checked,
+            "ai_only": len(credible) - checked,
+            "checked_pct": _pct(checked, target),
+            "ai_pct": _pct(len(credible), target) - _pct(checked, target),
+            "reviewed": sum(1 for a in applicants if (a.get("review") or {}).get("score") is not None),
+            "applicants": credible,
+        }
+        out["rows"].append(row)
+        out["tiles"].append({"label": "Rated credible", "value": len(credible), "of": target, "status": row["status"]})
+
+    # Per focus program: credible applicants whose FIRST choice it is, capped per country.
+    if focus and goals.get("per_program"):
+        target = goals["per_program"]
+        cap = goals.get("country_cap")
+        per = []
+        for key in focus:
+            chosen = [a for a in applicants if a["credible"] and a["goal_ranks"].get(key) == 1]
+            by_country: dict[str, list] = {}
+            for a in chosen:
+                by_country.setdefault(_home_country(a), []).append(a)
+            counted = sum(min(len(v), cap) if cap else len(v) for v in by_country.values())
+            per.append(
+                {
+                    "key": key,
+                    "label": labels[key],
+                    "credible": len(chosen),
+                    "counted": counted,
+                    "status": grade(counted, target, amber_from),
+                    "capped": sorted(
+                        ((c, len(v)) for c, v in by_country.items() if cap and len(v) > cap), key=lambda kv: -kv[1]
+                    ),
+                    "countries": sorted(by_country.items(), key=lambda kv: (-len(kv[1]), kv[0])),
+                }
+            )
+        met = sum(1 for p in per if p["status"] == "green")
+        worst = min((p["status"] for p in per), key=["red", "amber", "green"].index)
+        out["rows"].append(
+            {
+                "key": "per_program",
+                "question": f"{target} credible per program"
+                + (f", at most {cap} from one country" if cap else "")
+                + f": {', '.join(labels[k] for k in focus)}",
+                "status": worst,
+                "target": target,
+                "cap": cap,
+                "programs": per,
+                "counted": sum(p["counted"] for p in per),
+                "of": target * len(per),
+            }
+        )
+        out["tiles"].append({"label": "Programs at target", "value": met, "of": len(per), "status": worst})
+
+    # Which programs applicants want: every ranked program, no verdict.
+    if programs:
+        majority = len(programs) // 2 + 1
+        table = []
+        for p in programs:
+            counts = [sum(1 for a in applicants if a["goal_ranks"].get(p["key"]) == r) for r in (1, 2, 3)]
+            table.append({"key": p["key"], "label": p["label"], "counts": counts, "focus": p["key"] in focus})
+        table.sort(key=lambda r: (-r["counts"][0], -r["counts"][1]))
+        firsts = sum(r["counts"][0] for r in table) or 1
+        for r in table:
+            r["share"] = round(100 * r["counts"][0] / firsts)
+        top = table[0] if table and table[0]["counts"][0] else None
+        out["rows"].append(
+            {
+                "key": "wanted",
+                "question": "Which programs do LLOs want to deliver?",
+                "status": "none",
+                "summary": f"{top['label']} leads first choices" if top else "No rankings yet",
+                "programs": table,
+                "ranked": sum(1 for a in applicants if a["goal_ranks"]),
+                "no_preference": sum(
+                    1 for a in applicants if sum(1 for r in a["goal_ranks"].values() if r == 1) >= majority
+                ),
+                "majority": majority,
+                "of_programs": len(programs),
+            }
+        )
+
+    # Can they guide where: their own words for now, sorted by kind in a follow-up.
+    if goals.get("area_choice_questions"):
+        answered = []
+        for a in applicants:
+            text = _first_answer(a["response"], goals["area_choice_questions"])
+            if text:
+                answered.append({"applicant": a, "text": text})
+        out["rows"].append(
+            {
+                "key": "area_choice",
+                "question": "Can LLOs credibly guide where to implement?",
+                "status": "pending",
+                "summary": f"{len(answered)} answers, not yet sorted",
+                "answers": answered,
+            }
+        )
+
+    # Where each focus program could start: countries of the applicants ranking it first.
+    if focus:
+        grid: dict[str, dict[str, int]] = {}
+        for a in applicants:
+            firsts_ = [k for k in focus if a["goal_ranks"].get(k) == 1]
+            if not firsts_:
+                continue
+            for country in _countries_named(_profile(a), a["response"]) or [NOT_STATED]:
+                cell = grid.setdefault(country, {})
+                for k in firsts_:
+                    cell[k] = cell.get(k, 0) + 1
+        rank_of = {name: i for i, name in enumerate(priority)}
+        rows = [
+            {
+                "country": c,
+                "priority": c in rank_of,
+                "counts": [grid.get(c, {}).get(k, 0) for k in focus],
+                "total": sum(grid.get(c, {}).values()),
+            }
+            for c in set(grid) | set(priority)
+        ]
+        rows.sort(key=lambda r: (not r["priority"], r["country"] == NOT_STATED, -r["total"], r["country"]))
+        covered = [c for c in priority if grid.get(c)]
+        leaders = [r["country"] for r in sorted(rows, key=lambda r: -r["total"]) if r["total"]][:3]
+        out["rows"].append(
+            {
+                "key": "where",
+                "question": "Where could LLOs start each program"
+                + (f" in {goals['starts']}" if goals.get("starts") else "")
+                + "?",
+                "status": "none",
+                "summary": (", ".join(leaders) + " lead" if leaders else "No first choices yet")
+                + (f" · {len(covered)} of {len(priority)} priority countries covered" if priority else ""),
+                "labels": [labels[k] for k in focus],
+                "countries": rows,
+            }
+        )
+
+    for item in goals.get("open_questions", []):
+        out["rows"].append(
+            {
+                "key": "open",
+                "question": item["question"],
+                "status": "input",
+                "summary": "Can't be answered from the submissions alone",
+                "inputs": item["inputs"],
+            }
+        )
+    return out
+
+
+def _home_country(applicant: dict) -> str:
+    """The one country an applicant counts under for a per-country cap.
+
+    The directory's first country, else the first one its form answer resolves
+    to, in ISO 3166's words, so "DRC" and "Congo, Democratic Republic of the"
+    share one cap and "Nigeria, Ghana" is not a country of its own.
+    """
+    from connect_labs.marketplace.queries import _countries_named
+
+    named = _countries_named(_profile(applicant), applicant["response"])
+    return named[0] if named else NOT_STATED
+
+
+def _profile(applicant: dict):
+    org = applicant.get("org")
+    return getattr(org, "marketplace_profile", None) if org else None
+
+
+def _first_answer(response, question_ids: list[str]) -> str:
+    from connect_labs.solicitations.answers import answer_text
+
+    answers = response.responses or {}
+    for qid in question_ids:
+        text = answer_text(answers.get(qid)).strip()
+        if text:
+            return text
+    return ""
+
+
+def _pct(value: int, target: int) -> int:
+    """Width of a progress bar: the share of the target, never past the whole bar."""
+    if not target:
+        return 0
+    return min(100, math.floor(100 * value / target))

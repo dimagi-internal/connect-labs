@@ -86,6 +86,8 @@
     {% endif %}
   </div>
 
+  {% if goals %}{% include "marketplace/_round_goals.html" %}{% endif %}
+
   <div class="grid grid-cols-1 xl:grid-cols-[1fr_296px] gap-4.5 items-start">
 
     {% if not can_read %}
