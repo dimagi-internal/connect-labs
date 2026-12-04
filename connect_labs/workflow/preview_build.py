@@ -238,6 +238,8 @@ def build_and_keep(
     user_id: int | None,
     claim: str | None,
     labels: dict[str, str] | None = None,
+    answer_prefix: str | None = None,
+    opportunity_ids: list[int] | None = None,
 ) -> dict:
     """The task's body: build the run's preview with no request, and keep it.
 
@@ -259,6 +261,12 @@ def build_and_keep(
     try:
         with slot.running() as outcome:
             slot.report(BUILD_MESSAGE)
+            if answer_prefix is not None:
+                # The data this build reads is the data in the cache NOW, not when the reader asked:
+                # a fill that finished moments ago left the reader's remembered fingerprint behind,
+                # and an answer kept under it would never be found (live test, copy 31107, 4 Dec 2026).
+                forget_fingerprint(opportunity_ids or [])
+                result_key = answer_prefix + data_fingerprint(opportunity_ids or [])
             run = data_access.get_run(run_id)
             if run is None:
                 outcome["error"] = f"run {run_id} not found"

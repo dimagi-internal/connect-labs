@@ -2888,6 +2888,8 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
             user_id=_viewer_pk(request),
             claim=claim,
             labels=labels,
+            answer_prefix=answer_prefix,
+            opportunity_ids=[int(o) for o in opportunity_ids],
         ),
         run_id=run.id,
     )

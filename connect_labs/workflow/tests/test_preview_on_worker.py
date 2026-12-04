@@ -369,3 +369,16 @@ def test_feed_needs_refresh_reads_when_the_feed_was_last_caught_up():
         updated_at=timezone.now() - timedelta(minutes=preview_build.FRESH_MINUTES + 1)
     )
     assert real([765]) is True
+
+
+@pytest.mark.django_db
+def test_the_answer_is_kept_under_the_data_the_build_read_not_the_data_when_asked(monkeypatch):
+    """Live, 4 Dec: a fill finished between the reader's ask and the build, the reader's remembered
+    fingerprint was the pre-fill one, and the kept answer was never found: a second build ran."""
+    h = Harness(monkeypatch)
+    h.get()  # asked while the data was f1
+    h.fingerprint = "f2"  # the fill finished before the worker started
+    h.run_worker()
+    answer = h.get()
+    assert answer.status_code == 200 and "stale" not in json.loads(answer.content)
+    assert len(h.queued) == 1, "no second build"
