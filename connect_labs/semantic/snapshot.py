@@ -41,6 +41,7 @@ from typing import Any
 
 from connect_labs.semantic import cohorts, gates
 from connect_labs.semantic import targets as _targets
+from connect_labs.semantic.compiler import anchor_month_column
 
 # `grade`'s answer when a measure has no row at all.
 _NODATA = "nodata"
@@ -417,6 +418,34 @@ def resolve_credibility(spec: dict, settings: dict) -> dict[str, dict]:
     keys were baked into the template's hook.
     """
     return {ind: (settings or {}).get(key) or {} for ind, key in (spec.get("credibility") or {}).items()}
+
+
+def outcome_months_spec(spec: dict) -> dict[str, list[str]]:
+    """The spec's `outcome_months` ({anchor: [indicator ids]}), checked; {} when absent.
+
+    A malformed value is refused rather than skipped: a key the author set that
+    silently does nothing is the failure BUILDER_SPEC_KEYS exists to prevent.
+    """
+    raw = spec.get("outcome_months")
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict) or not all(
+        isinstance(k, str) and isinstance(v, list) and v and all(isinstance(i, str) for i in v) for k, v in raw.items()
+    ):
+        raise ValueError("outcome_months must be {<month anchor>: [indicator id, ...]} with a non-empty list each")
+    return {k: list(dict.fromkeys(v)) for k, v in raw.items()}
+
+
+def outcome_month_scopes(spec: dict, llo_map: dict | None) -> list[str]:
+    """The extra scopes `outcome_months` needs: programme and, with an llo_map, llo,
+    per anchor. Opportunity and worker are left out on purpose: the stored run has a
+    5 MB cap and the outcome trend is read at programme and LLO level."""
+    out: list[str] = []
+    for anchor in outcome_months_spec(spec):
+        out.append(f"anchor_month:{anchor}")
+        if llo_map:
+            out.append(f"llo_anchor_month:{anchor}")
+    return out
 
 
 def build(
@@ -807,6 +836,48 @@ def build(
     for name, entry in series_out.items():
         entry["monthly"], entry["monthlyByScope"] = _monthly_by_scope(catalog=entry["measures"])
 
+    # Outcome-month trends (spec `outcome_months`): each month holds the entities
+    # whose OUTCOME closed that month (the registry's `entity.month_anchors`), not
+    # the month they registered. Only the listed indicators, only programme and LLO,
+    # and only months up to the as-of month: the run is stored under a size cap.
+    outcome_spec = outcome_months_spec(spec)
+    outcome_monthly: dict[str, dict[str, list[dict]]] = {}
+    if outcome_spec:
+        by_indicator: dict[str, dict] = {}
+        for m in measures + [m for entry in series_out.values() for m in entry["measures"]]:
+            by_indicator.setdefault(m["indicator"], m)
+        unknown = sorted({i for ids in outcome_spec.values() for i in ids} - set(by_indicator))
+        if unknown:
+            raise ValueError(f"outcome_months names indicators this registry does not grade: {unknown}")
+        last_month = str(as_of)[:7] if as_of else None
+
+        def _outcome_series(scope_rows, column, ms):
+            by_month: dict[str, dict] = {}
+            for r in scope_rows:
+                k = str(r.get(column) or "")[:7]
+                if k and (last_month is None or k <= last_month):
+                    by_month.setdefault(k, r)
+            return [
+                {
+                    "month": k,
+                    "n": int(float(by_month[k].get("n_cases") or 0)),
+                    "ind": grade_all(by_month[k], ms, **grade_kw),
+                }
+                for k in sorted(by_month)
+            ]
+
+        for anchor, ids in outcome_spec.items():
+            ms = [by_indicator[i] for i in ids]
+            column = anchor_month_column(anchor)
+            block = {"all": _outcome_series(by_scope.get(f"anchor_month:{anchor}") or [], column, ms)}
+            grouped: dict = {}
+            for r in by_scope.get(f"llo_anchor_month:{anchor}") or []:
+                if r.get("llo") is not None:
+                    grouped.setdefault(r.get("llo"), []).append(r)
+            for llo in sorted(grouped, key=str):
+                block[f"llo:{llo}"] = _outcome_series(grouped[llo], column, ms)
+            outcome_monthly[anchor] = block
+
     # Activity by ISO week (Monday-start), per drill scope: visits that happened
     # and entities registered in the week, cut at `as_of` so a run for a past week
     # shows nothing after its own date. This is the ACTIVITY half of the trend tab;
@@ -927,6 +998,10 @@ def build(
         # thresholds. Absent (not empty) when the caller resolved none.
         **({"display": display} if display else {}),
     }
+    if outcome_spec:
+        # {anchor: {"all" | "llo:<name>": [{month, n, ind: {<id>: cell}}]}} -- see above.
+        # Absent (not empty) when the spec names no outcome months.
+        payload["outcomeMonthly"] = outcome_monthly
     # Indicators graded as a count over a plan (semantic/targets.py), e.g. "% enrollment
     # on target". The plan rides on the run, like `cMeasures`, so a page reads the targets
     # this run was graded against rather than keeping its own copy.

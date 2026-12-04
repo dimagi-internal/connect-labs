@@ -647,7 +647,7 @@ def evaluate_with_cases(
         visit_filter=visit_filter,
     )
     try:
-        _check_scopes(scopes, llo_map)
+        _check_scopes(scopes, llo_map, props_doc=props_doc)
         props_sql, compiled = compile_props_sql(
             props_doc, registry, visit_sql, as_of=as_of, llo_map=llo_map, visit_filter=visit_filter
         )

@@ -603,6 +603,13 @@ def _validate_snapshot_inputs(value) -> None:
     state_keys = value.get("state_keys")
     if state_keys is not None and not (isinstance(state_keys, list) and all(isinstance(k, str) for k in state_keys)):
         raise MCPToolError("INVALID_SCHEMA", "snapshot_inputs.state_keys must be a list of strings (or null)")
+    if value.get("outcome_months") is not None:
+        from connect_labs.semantic.snapshot import outcome_months_spec
+
+        try:
+            outcome_months_spec(value)
+        except ValueError as exc:
+            raise MCPToolError("INVALID_SCHEMA", f"snapshot_inputs.{exc}") from exc
 
 
 @register(
