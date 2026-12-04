@@ -845,3 +845,32 @@ def weighted_score(criteria_scores: dict, evaluation_criteria: list) -> int | No
     if not weight_sum:
         return None
     return max(1, min(100, round(total / weight_sum * 10)))
+
+
+AREA_CHOICE_DATA = "data"
+AREA_CHOICE_NEED = "need"
+AREA_CHOICE_OTHER = "other"
+AREA_CHOICE_LABELS = [
+    (AREA_CHOICE_DATA, "Cites data or evidence"),
+    (AREA_CHOICE_NEED, "Names a need, no evidence"),
+    (AREA_CHOICE_OTHER, "Other reasons"),
+]
+
+
+class AreaChoiceLabel(models.Model):
+    """How one submission says it chose the areas it works in, as an AI read it.
+
+    A round's goals name the question ("how did you choose the areas you work
+    in", `goals.area_choice_questions`); `marketplace.area_choice` reads each
+    answer and files it as `data` (surveys, health or population data,
+    assessments), `need` (a need named without evidence) or `other` (where they
+    already are, access, a donor's choice, not said). `answer_hash` is the text
+    it read: when the answer changes, the label is stale and is read again.
+    """
+
+    response = models.OneToOneField(SolicitationResponse, on_delete=models.CASCADE, related_name="area_choice_label")
+    label = models.CharField(max_length=8, choices=AREA_CHOICE_LABELS)
+    reason = models.CharField(max_length=500, blank=True, default="")
+    answer_hash = models.CharField(max_length=64)
+    model = models.CharField(max_length=100, blank=True, default="")
+    labelled_at = models.DateTimeField(default=timezone.now)

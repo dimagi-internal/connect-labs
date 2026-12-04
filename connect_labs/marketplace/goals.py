@@ -26,8 +26,11 @@ The keys, all optional:
     country_cap      at most this many of those counted from one country
     area_choice_questions
                      the ids of "how did you choose the areas you work in", one
-                     per form: answers are listed for now; sorting them by kind
-                     is a follow-up
+                     per form; an AI files each answer as data, need or other
+                     (`marketplace.area_choice`)
+    area_choice_target
+                     the share (percent) of applicants answering it whose answer
+                     cites data; without it the split is shown with no verdict
     open_questions   questions the round must answer that its form cannot,
                      each {question, inputs}: what is needed from outside it
 
@@ -58,6 +61,7 @@ KEYS = frozenset(
         "country_cap",
         "starts",
         "area_choice_questions",
+        "area_choice_target",
         "open_questions",
     }
 )
@@ -86,7 +90,7 @@ def normalise(raw: dict, questions: list[dict]) -> dict:
     for key in ("submissions", "credible", "per_program", "country_cap"):
         if raw.get(key) is not None:
             out[key] = _positive_int(raw[key], key)
-    for key, low, high in (("credible_score", 1, 100), ("amber_from", 1, 99)):
+    for key, low, high in (("credible_score", 1, 100), ("amber_from", 1, 99), ("area_choice_target", 1, 100)):
         if raw.get(key) is not None:
             value = _positive_int(raw[key], key)
             if not low <= value <= high:
@@ -131,6 +135,8 @@ def normalise(raw: dict, questions: list[dict]) -> dict:
         raise ValidationError(f"area_choice_questions not on this round: {', '.join(missing)}")
     if area:
         out["area_choice_questions"] = area
+    if "area_choice_target" in out and not area:
+        raise ValidationError("area_choice_target needs area_choice_questions.")
 
     open_questions = []
     for item in _list(raw, "open_questions"):
@@ -341,22 +347,9 @@ def progress(round_, applicants: list[dict]) -> dict | None:
             }
         )
 
-    # Can they guide where: their own words for now, sorted by kind in a follow-up.
+    # Can they guide where: the share whose answer cites data, as the AI labelled it.
     if goals.get("area_choice_questions"):
-        answered = []
-        for a in applicants:
-            text = _first_answer(a["response"], goals["area_choice_questions"])
-            if text:
-                answered.append({"applicant": a, "text": text})
-        out["rows"].append(
-            {
-                "key": "area_choice",
-                "question": "Can LLOs credibly guide where to implement?",
-                "status": "pending",
-                "summary": f"{len(answered)} answers, not yet sorted",
-                "answers": answered,
-            }
-        )
+        out["rows"].append(_area_choice_row(goals, applicants, amber_from))
 
     # Where each focus program could start: countries of the applicants ranking it first.
     if focus:
@@ -420,6 +413,73 @@ def _home_country(applicant: dict) -> str:
 
     named = _countries_named(_profile(applicant), applicant["response"])
     return named[0] if named else NOT_STATED
+
+
+AREA_KINDS = (("data", "Cites data"), ("need", "Names a need"), ("other", "Other"))
+
+
+def _area_choice_row(goals: dict, applicants: list[dict], amber_from: int) -> dict:
+    """Each answer with its label; graded on the share labelled `data`.
+
+    A label counts only while the answer is the text it read: one whose answer
+    has changed since is waiting, like one never labelled.
+    """
+    from connect_labs.marketplace.area_choice import answer_hash
+    from connect_labs.solicitations.local_models import AreaChoiceLabel
+
+    answered = []
+    for a in applicants:
+        text = _first_answer(a["response"], goals["area_choice_questions"])
+        if text:
+            answered.append({"applicant": a, "text": text, "label": "", "reason": ""})
+    labels = {
+        lab.response_id: lab
+        for lab in AreaChoiceLabel.objects.filter(response_id__in=[i["applicant"]["response"].pk for i in answered])
+    }
+    for item in answered:
+        label = labels.get(item["applicant"]["response"].pk)
+        if label and label.answer_hash == answer_hash(item["text"]):
+            item["label"], item["reason"] = label.label, label.reason
+    order = {key: i for i, (key, _) in enumerate(AREA_KINDS)}
+    answered.sort(key=lambda i: (order.get(i["label"], len(order)), (i["applicant"]["name"] or "").lower()))
+
+    total = len(answered)
+    counts = {key: sum(1 for i in answered if i["label"] == key) for key, _ in AREA_KINDS}
+    waiting = total - sum(counts.values())
+    target = goals.get("area_choice_target")
+    if not total or waiting == total:
+        status = "pending"
+    elif target:
+        status = grade(counts["data"] * 100, total * target, amber_from)
+    else:
+        status = "none"
+    data_pct = round(100 * counts["data"] / total) if total else 0
+    answers_ = f"{total} answer{'' if total == 1 else 's'}"
+    summary = f"{data_pct}% of {answers_} cite data" if total and waiting < total else answers_
+    if waiting:
+        summary += f" · {waiting} not yet labelled"
+    return {
+        "key": "area_choice",
+        "question": "Can LLOs credibly guide where to implement?",
+        "status": status,
+        "summary": summary,
+        "target": target,
+        "value": counts["data"],
+        "of": total,
+        "data_pct": data_pct,
+        "waiting": waiting,
+        "kinds": [
+            {"key": key, "label": label, "count": counts[key], "pct": _share(counts[key], total)}
+            for key, label in AREA_KINDS
+        ],
+        "waiting_pct": _share(waiting, total),
+        "answers": answered,
+    }
+
+
+def _share(value: int, total: int) -> float:
+    """A segment's width in a stacked bar: one decimal, so the segments add up to the bar."""
+    return round(100 * value / total, 1) if total else 0
 
 
 def _profile(applicant: dict):

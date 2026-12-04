@@ -5,6 +5,7 @@ row opens (a plain <details>) onto the applicants and answers behind it.
 Widths and bar colours are inline: an arbitrary Tailwind value is not in the
 compiled stylesheet unless some template already used it.
 {% endcomment %}
+{% load l10n %}
 <div class="bg-white border border-brand-border-light rounded-lg px-4 sm:px-6 py-4 mb-4.5" data-testid="round-goals">
   <div class="flex flex-wrap items-baseline justify-between gap-2 mb-3">
     <span class="text-sm font-semibold text-brand-deep-purple">Progress towards the goals</span>
@@ -27,7 +28,7 @@ compiled stylesheet unless some template already used it.
     <summary class="list-none cursor-pointer hover:bg-gray-50 grid grid-cols-[88px_1fr_auto_16px] items-center gap-3 py-2.5 px-1">
       <span class="inline-flex justify-center px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap
         {% if row.status == 'green' %}bg-green-100 text-green-800{% elif row.status == 'amber' %}bg-amber-100 text-amber-800{% elif row.status == 'red' %}bg-red-100 text-red-800{% else %}bg-gray-100 text-gray-600{% endif %}">
-        {% if row.status == 'green' %}Met{% elif row.status == 'amber' %}Close{% elif row.status == 'red' %}Behind{% elif row.status == 'pending' %}Not sorted{% elif row.status == 'input' %}Needs input{% else %}Answered{% endif %}
+        {% if row.status == 'green' %}Met{% elif row.status == 'amber' %}Close{% elif row.status == 'red' %}Behind{% elif row.status == 'pending' %}Not labelled{% elif row.status == 'input' %}Needs input{% else %}Answered{% endif %}
       </span>
       <div class="min-w-0">
         <div class="text-[13.5px] text-gray-900">{{ row.question }}</div>
@@ -44,6 +45,14 @@ compiled stylesheet unless some template already used it.
               <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums {% if p.status == 'green' %}bg-green-100 text-green-800{% elif p.status == 'amber' %}bg-amber-100 text-amber-800{% else %}bg-red-100 text-red-800{% endif %}">{{ p.label }} {{ p.counted }}</span>
             {% endfor %}
           </div>
+        {% elif row.key == 'area_choice' and row.waiting < row.of %}
+          <div class="h-1.5 rounded bg-gray-100 overflow-hidden mt-1.5 flex" data-testid="area-choice-bar" title="{% for k in row.kinds %}{{ k.label }} {{ k.count }}{% if not forloop.last %} · {% endif %}{% endfor %}{% if row.waiting %} · not yet labelled {{ row.waiting }}{% endif %}">
+            {% for k in row.kinds %}<div class="h-full" style="width: {{ k.pct|unlocalize }}%; background: {% if k.key == 'data' %}#16a34a{% elif k.key == 'need' %}#d97706{% else %}#9ca3af{% endif %}"></div>{% endfor %}
+          </div>
+          <div class="flex flex-wrap gap-x-3 text-[11px] text-gray-500 mt-1">
+            {% for k in row.kinds %}<span><span class="inline-block w-2 h-2 rounded-sm align-middle mr-1" style="background: {% if k.key == 'data' %}#16a34a{% elif k.key == 'need' %}#d97706{% else %}#9ca3af{% endif %}"></span>{{ k.label }} {{ k.count }}</span>{% endfor %}
+            {% if row.waiting %}<span class="text-gray-400">Not yet labelled {{ row.waiting }}</span>{% endif %}
+          </div>
         {% else %}
           <div class="text-[11.5px] text-gray-400 mt-0.5">{{ row.summary }}</div>
         {% endif %}
@@ -52,6 +61,7 @@ compiled stylesheet unless some template already used it.
         {% if row.key == 'submissions' %}{{ row.value }} of {{ row.target }}
         {% elif row.key == 'credible' %}{{ row.value }} of {{ row.target }} · {{ row.checked }} checked
         {% elif row.key == 'per_program' %}{{ row.counted }} of {{ row.of }} counted
+        {% elif row.key == 'area_choice' and row.waiting < row.of %}{{ row.data_pct }}% cite data{% if row.target %} · target {{ row.target }}%{% endif %}
         {% endif %}
       </span>
       <i class="fa-solid fa-chevron-down text-[10px] text-gray-400 group-open:rotate-180 transition"></i>
@@ -116,10 +126,14 @@ compiled stylesheet unless some template already used it.
         </table>
 
       {% elif row.key == 'area_choice' %}
-        <p class="mb-2">Each applicant's answer to "how did you choose the areas you work in", in their own words. Sorting these into data-driven, assessed need and other is not built yet.</p>
+        <p class="mb-2">Each applicant's answer to "how did you choose the areas you work in", read by an AI and filed as <span class="font-medium text-green-800">cites data</span> (surveys, health or population data, assessments), <span class="font-medium text-amber-800">names a need</span> without evidence, or <span class="font-medium text-gray-700">other</span> (where they already are, access, a donor's choice, not said). {{ row.value }} of {{ row.of }} answer{{ row.of|pluralize }} cite data{% if row.target %}; the goal is {{ row.target }}%{% endif %}.{% if row.waiting %} {{ row.waiting }} {{ row.waiting|pluralize:"is,are" }} not labelled yet: new or changed since the last run.{% endif %} The labels are the AI's reading; open a submission to check it.</p>
         <div class="max-h-80 overflow-y-auto divide-y divide-gray-100">
           {% for item in row.answers %}
-            <div class="py-1.5"><a href="{% url 'solicitations:response_detail' item.applicant.response.pk %}" class="text-brand-deep-purple hover:text-brand-indigo font-medium">{{ item.applicant.name }}</a>: {{ item.text|truncatechars:300 }}</div>
+            <div class="py-1.5" data-testid="area-choice-answer" data-label="{{ item.label|default:'waiting' }}">
+              <span class="inline-block px-1.5 py-px rounded text-[10.5px] font-semibold mr-1 {% if item.label == 'data' %}bg-green-100 text-green-800{% elif item.label == 'need' %}bg-amber-100 text-amber-800{% elif item.label == 'other' %}bg-gray-100 text-gray-700{% else %}bg-white border border-gray-200 text-gray-400{% endif %}">{% if item.label == 'data' %}Cites data{% elif item.label == 'need' %}Names a need{% elif item.label == 'other' %}Other{% else %}Not labelled{% endif %}</span>
+              <a href="{% url 'solicitations:response_detail' item.applicant.response.pk %}" class="text-brand-deep-purple hover:text-brand-indigo font-medium">{{ item.applicant.name }}</a>{% if item.reason %} <span class="text-gray-500">— {{ item.reason }}</span>{% endif %}
+              <div class="text-gray-500 mt-0.5">{{ item.text|truncatechars:300 }}</div>
+            </div>
           {% endfor %}
         </div>
 

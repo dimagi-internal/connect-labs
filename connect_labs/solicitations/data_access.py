@@ -399,6 +399,31 @@ class SolicitationsDataAccess:
         round_.save(update_fields=["goals"])
         return round_
 
+    def classify_round_area_choices(self, slug: str) -> dict:
+        """Queue the AI labelling of a round's "how did you choose your areas" answers.
+
+        Only those who may set the round's goals may start it. Returns how many
+        answers are waiting for a label (new, or changed since they were labelled).
+        """
+        from connect_labs.marketplace import area_choice
+
+        round_ = Solicitation.objects.directory_rounds().select_related("owner_org").filter(slug=slug).first()
+        if round_ is None:
+            raise Solicitation.DoesNotExist(f"No marketplace round with slug {slug!r}")
+        access.require(
+            access.can_set_round_criteria(self.caller, round_),
+            "Only members of the organisation that ran this round may classify its answers.",
+        )
+        if not (round_.goals or {}).get("area_choice_questions"):
+            raise ValidationError("This round's goals name no area_choice_questions.")
+        waiting = len(area_choice.stale(round_))
+        return {
+            "slug": round_.slug,
+            "answered": len(area_choice.answers(round_)),
+            "waiting": waiting,
+            "queued": bool(waiting) and area_choice.queue(round_),
+        }
+
     def set_round_criteria(self, slug: str, criteria: list, basis: str = "", outcome_rules: str = "") -> Solicitation:
         """Replace a directory round's evaluation criteria, and bump its rubric version.
 
