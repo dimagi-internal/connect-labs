@@ -1,19 +1,19 @@
 {% extends "connect_web/android/base.html" %}
 {% load static %}
-{% block title %}{% if in_channel %}Conversation{% else %}Inbox{% endif %}{% endblock %}
+{% block title %}{% if in_channel %}Conversation{% elif request.GET.tab == "activity" %}Notifications{% else %}Messaging{% endif %}{% endblock %}
 {% block surface_css %}<link rel="stylesheet" href="{% static 'connect_web/android/messaging.css' %}">{% endblock %}
-{# The inbox bundle draws the toolbar itself (its title changes with the conversation) #}
+{% comment %}
+  The inbox bundle (static/connect_web/inbox/Inbox.tsx) draws each screen's own Connect toolbar, as
+  the Android app does: Channels and a channel's conversation (activity_connect_messaging.xml) and
+  Notifications (activity_push_notification.xml). None has the bell, so this page has no badge.
+{% endcomment %}
 {% block app_bar %}{% endblock %}
 {% block content %}
   {{ inbox_config|json_script:"cw-inbox-config" }}
   <div id="cw-inbox-root" data-testid="cw-inbox">
-    {# What a visitor sees until the bundle runs (and if JavaScript is off) #}
-    <div class="space-y-3" aria-busy="true">
-      <div class="h-6 w-1/3 animate-pulse rounded bg-slate-200"></div>
-      <div class="h-16 animate-pulse rounded-xl bg-white"></div>
-      <div class="h-16 animate-pulse rounded-xl bg-white"></div>
-      <noscript><p class="text-sm text-red-800">The inbox needs JavaScript.</p></noscript>
-    </div>
+    {# What a visitor sees until the bundle runs (and if JavaScript is off): an empty toolbar #}
+    <header class="cwa-toolbar" aria-busy="true"><div class="cwa-toolbar__row"></div></header>
+    <noscript><p style="padding:16px">The inbox needs JavaScript.</p></noscript>
   </div>
 {% endblock %}
 {% block shell_script %}
