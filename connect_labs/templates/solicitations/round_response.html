@@ -79,6 +79,22 @@ Below lg the two are tabs.
           </div>
         {% endif %}
         {% include "solicitations/_answer_blocks.html" with blocks=answer_blocks %}
+        {% comment %}Follow-up forms the applicant answered after applying (marketplace/followup_responses.py).
+        Outside review_evidence.js's hooks: a review cites the application, not these.{% endcomment %}
+        {% for f in followups %}
+          <div class="mt-6 pt-4 border-t border-gray-200" data-testid="round-response-followup">
+            <h3 class="text-sm font-semibold text-brand-deep-purple">Follow-up form: {{ f.label }}</h3>
+            <p class="text-xs text-gray-500 mb-3">{% if f.date %}Answered {{ f.date|date:"j M Y" }}. {% endif %}Linked by {{ f.basis|default:"a person" }}. Added to this application; not counted as a submission.</p>
+            <div class="space-y-4">
+              {% for block in f.blocks %}{% if block.question %}
+                <div class="pl-3">
+                  <p class="text-[13px] font-semibold text-gray-700 mb-1">{{ block.question.text }}</p>
+                  {% include "solicitations/_answer_body.html" with a=block.answer %}
+                </div>
+              {% endif %}{% endfor %}
+            </div>
+          </div>
+        {% endfor %}
       </div>
     </section>
     </div>

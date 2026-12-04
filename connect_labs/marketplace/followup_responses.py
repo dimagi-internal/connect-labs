@@ -1,0 +1,328 @@
+"""Answers to a round's follow-up forms, sent only to those who already applied.
+
+A follow-up adds to what an applicant told us. It is never a submission: no
+total, organisation count, country count or goal counts it as an applicant, and
+a follow-up that matches nobody is listed as not linked rather than dropped.
+
+Where the forms are is the round's `followup_forms`, a list of:
+
+    key               a short name of the form's own ("chc", "locations")
+    label             what the page calls it ("CHC"); the key if not given
+    spreadsheet_id    the Google Sheet its responses land in
+    tab               the tab of that sheet
+    program           the program the form is about ("CHC"), shown beside it
+    program_question  instead of `program`: the header of the column that says
+                      which program a row is about, when one form serves them all
+    area_questions    the ids of its questions that say where they would work and
+                      what need or data guided that; their answers are read with
+                      the applicant's own answer to "how did you choose your areas"
+                      (`area_choice`, `goals`)
+    questions         [{id, text}] as last read, written by the import
+
+The daily directory import (`importer._import_rounds`) reads every round's forms
+after the round's own submissions, so a follow-up links to the submission it
+belongs to: by an email on the applicant's own submission, then by a directory
+contact of the applicant's organisation, then by organisation name. It links to
+the applicant's LATEST submission, the one the round page shows, so the page and
+the goals read the same follow-ups.
+"""
+
+from __future__ import annotations
+
+import re
+
+from django.core.exceptions import ValidationError
+from django.db import transaction
+
+from connect_labs.marketplace import responses as sheet_responses
+from connect_labs.marketplace.matching import normalise
+
+FORM_KEYS = {"key", "label", "spreadsheet_id", "tab", "program", "program_question", "area_questions", "questions"}
+_KEY = re.compile(r"^[a-z0-9][a-z0-9_-]{0,59}$")
+# Any column that asks for an email: the column detector wants a header that
+# starts with it, and these forms ask for a "Primary contact email".
+_EMAIL_HEADER = re.compile(r"e-?mail|courriel", re.I)
+
+
+def normalise_forms(raw, previous: list[dict] | None = None) -> list[dict]:
+    """The round's follow-up forms as stored. Refuses what could never be read.
+
+    A form keeps the questions an earlier import read for it, so changing a
+    label does not blank the page until the next import.
+    """
+    if raw in (None, ""):
+        return []
+    if not isinstance(raw, list):
+        raise ValidationError("followup_forms must be a list of forms.")
+    read_before = {f.get("key"): f.get("questions") or [] for f in previous or []}
+    out, seen = [], set()
+    for item in raw:
+        if not isinstance(item, dict):
+            raise ValidationError("Each follow-up form must be an object.")
+        unknown = sorted(set(item) - FORM_KEYS)
+        if unknown:
+            raise ValidationError(f"Unknown follow-up form keys: {', '.join(unknown)}")
+        key = str(item.get("key") or "").strip().lower()
+        if not _KEY.match(key):
+            raise ValidationError(f"Follow-up form key {key!r}: use lower-case letters, digits, - and _.")
+        if key in seen:
+            raise ValidationError(f"Follow-up form key {key!r} is given twice.")
+        seen.add(key)
+        sid, tab = str(item.get("spreadsheet_id") or "").strip(), str(item.get("tab") or "").strip()
+        if not sid or not tab:
+            raise ValidationError(f"Follow-up form {key!r} needs a spreadsheet_id and a tab.")
+        area = item.get("area_questions") or []
+        if not isinstance(area, list):
+            raise ValidationError(f"Follow-up form {key!r}: area_questions must be a list of question ids.")
+        form = {
+            "key": key,
+            "label": str(item.get("label") or key.upper()).strip(),
+            "spreadsheet_id": sid,
+            "tab": tab,
+            "questions": read_before.get(key, []),
+        }
+        for name in ("program", "program_question"):
+            value = str(item.get(name) or "").strip()
+            if value:
+                form[name] = value
+        if area:
+            form["area_questions"] = [str(q).strip() for q in area if str(q).strip()]
+        out.append(form)
+    return out
+
+
+def _emails(text: str) -> list[str]:
+    return [m.group(0).lower() for m in sheet_responses._EMAIL.finditer(text or "")]
+
+
+class _Applicants:
+    """The round's submissions, indexed the ways a follow-up can name them."""
+
+    def __init__(self, round_):
+        from connect_labs.marketplace.models import OrgContact
+
+        rows = list(round_.responses.select_related("llo_entity").order_by("-submission_date", "source_row"))
+        # The round page's ordering: an organisation's first row here is the one it shows.
+        self.lead: dict = {}
+        for r in rows:
+            if r.llo_entity_id and r.llo_entity_id not in self.lead:
+                self.lead[r.llo_entity_id] = r
+        self.by_email: dict = {}
+        self.by_name: dict = {}
+        for r in rows:
+            rep = self.representative(r)
+            for email in _emails(r.submitted_by_email):
+                self._put(self.by_email, email, rep)
+            for name in (r.org_name, r.llo_entity.name if r.llo_entity_id else ""):
+                key = normalise(name or "")
+                if key:
+                    self._put(self.by_name, key, rep)
+        self.contacts = {
+            c.email.lower(): c.org_id
+            for c in OrgContact.objects.filter(org_id__in=list(self.lead)).only("email", "org_id")
+            if c.email
+        }
+
+    @staticmethod
+    def _put(index: dict, key: str, response) -> None:
+        # A key that names two different applicants names neither.
+        if key in index and index[key] is not response:
+            index[key] = None
+        else:
+            index[key] = response
+
+    def representative(self, response):
+        return self.lead.get(response.llo_entity_id, response) if response.llo_entity_id else response
+
+    def match(self, org_name: str, emails: list[str]):
+        """(response, state, basis); response is None when nothing matched."""
+        from connect_labs.solicitations.local_models import SolicitationFollowup as F
+
+        for email in emails:
+            if self.by_email.get(email):
+                return self.by_email[email], F.MATCH_EMAIL, "the same email as their application"
+        for email in emails:
+            org_id = self.contacts.get(email)
+            if org_id in self.lead:
+                return self.lead[org_id], F.MATCH_EMAIL, "a directory contact of their organisation"
+        key = normalise(org_name or "")
+        if key and self.by_name.get(key):
+            return self.by_name[key], F.MATCH_ORG, "the same organisation name as their application"
+        return None, F.MATCH_UNMATCHED, ""
+
+
+def _question_id(questions, header: str) -> str:
+    wanted = header.strip().lower()
+    for q in questions:
+        if q.text.strip().lower() == wanted:
+            return q.id
+    for q in questions:
+        if q.text.strip().lower().startswith(wanted):
+            return q.id
+    return ""
+
+
+def ingest(round_, rows_by_key: dict[str, list[list[str]]]) -> dict:
+    """Upsert the follow-ups of the forms that were read; a form not read is left alone.
+
+    Rows gone from a form that was read are removed, and so is every follow-up
+    of a form the round no longer names.
+
+    The sheets were read from `round_` as it was loaded, which may be minutes
+    old: the round's forms are read again under a lock, and only those still
+    named, at the same sheet and tab, are applied. An owner's change made while
+    the sheets were read is kept, and a form it changed is read at the next import.
+    """
+    from connect_labs.solicitations.local_models import SolicitationFollowup
+
+    read_from = {f["key"]: _source(f) for f in round_.followup_forms or []}
+    applicants = _Applicants(round_)
+    stats = {"followups": 0, "linked": 0, "not_linked": 0, "problems": []}
+    with transaction.atomic():
+        current = type(round_).objects.select_for_update().only("pk", "followup_forms").get(pk=round_.pk)
+        forms = {f["key"]: f for f in current.followup_forms or []}
+        for key, rows in rows_by_key.items():
+            form = forms.get(key)
+            if form is None:
+                continue
+            if _source(form) != read_from.get(key):
+                stats["problems"].append(f"{key}: changed during the import; it is read at the next one")
+                continue
+            questions, submissions = sheet_responses.parse_submissions(rows)
+            form["questions"] = [{"id": q.id, "text": q.text} for q in questions]
+            program_qid = _question_id(questions, form["program_question"]) if form.get("program_question") else ""
+            if form.get("program_question") and not program_qid:
+                stats["problems"].append(f"{key}: no column {form['program_question']!r}")
+            missing = sorted(set(form.get("area_questions", [])) - {q.id for q in questions})
+            if missing:
+                stats["problems"].append(f"{key}: area_questions not on the form: {', '.join(missing)}")
+            email_qids = [q.id for q in questions if _EMAIL_HEADER.search(q.text)]
+            kept = []
+            for sub in submissions:
+                emails = list(dict.fromkeys(sub.emails + [e for q in email_qids for e in _emails(sub.answers.get(q))]))
+                response, state, basis = applicants.match(sub.org_name, emails)
+                program = sub.answers.get(program_qid, "") if program_qid else form.get("program", "")
+                SolicitationFollowup.objects.update_or_create(
+                    solicitation=round_,
+                    form_key=key,
+                    source_row=sub.source_row,
+                    defaults={
+                        "response": response,
+                        "program": (program or "")[:200],
+                        "submitted_at": sub.submitted_at,
+                        "org_name": (sub.org_name or "")[:300],
+                        "email": ", ".join(emails)[:500],
+                        "answers": sub.answers,
+                        "match_state": state,
+                        "match_basis": basis,
+                    },
+                )
+                kept.append(sub.source_row)
+                stats["followups"] += 1
+                stats["linked" if response else "not_linked"] += 1
+            SolicitationFollowup.objects.filter(solicitation=round_, form_key=key).exclude(
+                source_row__in=kept
+            ).delete()
+        SolicitationFollowup.objects.filter(solicitation=round_).exclude(form_key__in=list(forms)).delete()
+        current.followup_forms = list(forms.values())
+        current.save(update_fields=["followup_forms"])
+        round_.followup_forms = current.followup_forms
+    return stats
+
+
+def _source(form: dict) -> tuple:
+    return (form.get("spreadsheet_id"), form.get("tab"))
+
+
+# --- reading ---------------------------------------------------------------
+
+
+def _forms(round_) -> dict:
+    return {f["key"]: f for f in round_.followup_forms or []}
+
+
+def _label(followup, forms: dict) -> str:
+    form = forms.get(followup.form_key, {})
+    return followup.program or form.get("label") or followup.form_key
+
+
+def attach(round_, applicants: list[dict]) -> None:
+    """Give each applicant `followups`: [{label, date}], from any of its organisation's submissions."""
+    forms = _forms(round_)
+    by_response: dict = {}
+    by_org: dict = {}
+    for f in round_.followups.exclude(response=None).select_related("response"):
+        item = {"label": _label(f, forms), "date": f.submitted_at}
+        by_response.setdefault(f.response_id, []).append(item)
+        if f.response.llo_entity_id:
+            by_org.setdefault(f.response.llo_entity_id, []).append(item)
+    for a in applicants:
+        org = a.get("org")
+        a["followups"] = by_org.get(org.pk, []) if org else by_response.get(a["response"].pk, [])
+
+
+def not_linked(round_) -> list[dict]:
+    """The follow-ups that matched no applicant, for a person to look at."""
+    forms = _forms(round_)
+    return [
+        {"org_name": f.org_name or "(organization name not given)", "label": _label(f, forms), "date": f.submitted_at}
+        for f in round_.followups.filter(response=None)
+    ]
+
+
+def blocks_for(response) -> list[dict]:
+    """The follow-ups of the response's applicant, as answer blocks for its page.
+
+    An applicant's follow-ups may hang off another of its submissions to the
+    round, so this reads the organisation's, not only this row's. Contact
+    details and the timestamp column are left out: the date is shown instead.
+    """
+    from connect_labs.solicitations.answers import answer_blocks
+    from connect_labs.solicitations.local_models import SolicitationFollowup
+
+    round_ = response.solicitation
+    if not round_.followup_forms:
+        return []
+    if response.llo_entity_id:
+        rows = SolicitationFollowup.objects.filter(solicitation=round_, response__llo_entity_id=response.llo_entity_id)
+    else:
+        rows = SolicitationFollowup.objects.filter(response=response)
+    forms = _forms(round_)
+    out = []
+    for f in rows:
+        questions = forms.get(f.form_key, {}).get("questions") or []
+        personal = sheet_responses.personal_question_ids(questions)
+        shown = [q for q in questions[1:] if q["id"] not in personal]
+        out.append(
+            {
+                "label": _label(f, forms),
+                "date": f.submitted_at,
+                "basis": f.match_basis,
+                "blocks": answer_blocks(shown, f.answers, answered_only=True),
+            }
+        )
+    return out
+
+
+def area_extras(round_) -> dict:
+    """{response pk: [(label, text)]}: follow-up answers about where and why, per applicant.
+
+    Keyed to the applicant's latest submission (the one the round page and the
+    goals read), whichever of its submissions a follow-up was linked to.
+    """
+    from connect_labs.solicitations.answers import answer_text
+
+    forms = _forms(round_)
+    asking = {k: f["area_questions"] for k, f in forms.items() if f.get("area_questions")}
+    if not asking:
+        return {}
+    applicants = _Applicants(round_)
+    out: dict = {}
+    rows = round_.followups.exclude(response=None).filter(form_key__in=list(asking)).select_related("response")
+    for f in rows.order_by("submitted_at", "form_key", "source_row"):
+        texts = [answer_text(f.answers.get(q)).strip() for q in asking[f.form_key]]
+        text = "\n".join(t for t in texts if t)
+        if text:
+            rep = applicants.representative(f.response)
+            out.setdefault(rep.pk, []).append((f"Follow-up, {_label(f, forms)}", text))
+    return out

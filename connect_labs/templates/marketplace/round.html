@@ -160,6 +160,9 @@
             <th data-sort="text" class="px-4 sm:px-5 py-2.5 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider" title="The form actually sent. Not recorded here yet.">Follow-up form sent</th>
             <th data-sort="text" class="px-4 sm:px-5 py-2.5 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider" title="The date it was sent. Not recorded here yet.">Date sent</th>
             {% endif %}
+            {% if received_on %}
+            <th data-sort="text" class="px-4 sm:px-5 py-2.5 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider" title="Follow-up forms this applicant has answered, and when. They add to the application and are never counted as submissions.">Follow-up received</th>
+            {% endif %}
             <th data-sort="text" class="px-4 sm:px-5 py-2.5 text-right text-[11px] font-semibold text-gray-500 uppercase tracking-wider" title="Whether the organization first delivered on Connect before or after this round closed{% if since %} ({{ since|date:'j M Y' }}){% endif %}. It says which came first, not that one caused the other.">Delivery on Connect</th>
           </tr>
         </thead>
@@ -212,6 +215,13 @@
               <td class="px-4 sm:px-5 py-3 text-[12.5px] text-gray-300" data-sort-value="">—</td>
               <td class="px-4 sm:px-5 py-3 text-[12.5px] text-gray-300" data-sort-value="">—</td>
               {% endif %}
+              {% if received_on %}
+              <td class="px-4 sm:px-5 py-3 text-[12.5px]" data-sort-value="{% if a.followups %}{{ a.followups.0.date|date:'Y-m-d' }}{% else %}~{% endif %}" data-testid="followup-received">
+                {% for f in a.followups %}
+                  <div class="whitespace-nowrap"><span class="font-medium text-gray-800">{{ f.label }}</span>{% if f.date %} <span class="text-gray-500">{{ f.date|date:"j M" }}</span>{% endif %}</div>
+                {% empty %}<span class="text-gray-300">—</span>{% endfor %}
+              </td>
+              {% endif %}
               <td class="px-4 sm:px-5 py-3 text-right">
                 {% if a.outcome == 'after' %}
                   <span title="First verified service on Connect came after this round{% if since %}, which closed {{ since|date:'j M Y' }}{% endif %}"
@@ -229,13 +239,25 @@
               </td>
             </tr>
           {% empty %}
-            <tr><td colspan="{% if followup_on %}8{% else %}4{% endif %}" class="px-4 sm:px-5 py-12 text-center text-sm text-gray-500">
+            <tr><td colspan="{{ table_cols }}" class="px-4 sm:px-5 py-12 text-center text-sm text-gray-500">
               {% if applicants %}No applicants match this filter.{% elif round.was_ingested %}No applications recorded for this round.{% else %}This round has never been read.{% endif %}
             </td></tr>
           {% endfor %}
         </tbody>
       </table>
       </div>
+      {% if followups_not_linked %}
+      {# Follow-ups that matched no applicant: kept and shown, never dropped (marketplace/followup_responses.py). #}
+      <details class="px-4 sm:px-5 py-3 border-t border-brand-border-light text-[12.5px]" data-testid="followups-not-linked">
+        <summary class="cursor-pointer select-none text-amber-800">{{ followups_not_linked|length }} follow-up response{{ followups_not_linked|length|pluralize }} not linked to an applicant</summary>
+        <p class="text-gray-500 mt-2">No email or organization name on these matched an application to this round. Correct the email or organization name on the follow-up sheet and the next import links them.</p>
+        <ul class="mt-2 space-y-1">
+          {% for f in followups_not_linked %}
+            <li><span class="font-medium text-gray-800">{{ f.org_name }}</span> <span class="text-gray-500">· {{ f.label }}{% if f.date %} · {{ f.date|date:"j M Y" }}{% endif %}</span></li>
+          {% endfor %}
+        </ul>
+      </details>
+      {% endif %}
     </div>
     {% endif %}
 

@@ -9,6 +9,10 @@ each answer and files it as one of three kinds, with a one-line reason:
     need   names a need (poverty, distance, disease) but shows no evidence
     other  where they already are, access, a donor's choice, or not stated
 
+Answers the applicant gave on a follow-up form about where they would work and
+what guided that (`followup_responses`, a form's `area_questions`) are read with
+it, as one answer: a follow-up arriving changes the text, so it is read again.
+
 The label is kept on the submission (`AreaChoiceLabel`) with a hash of the text
 it read, so a run reads only answers that are new or have changed: re-running
 after an import picks up new submissions and leaves the rest alone. The round
@@ -36,7 +40,9 @@ DEFAULT_MODEL = "anthropic:claude-sonnet-4-6"
 
 INSTRUCTIONS = """You read one answer from a community health organisation applying to a funding round.
 The question was: "How did you choose the areas (districts, regions) you work in?"
-The answer may be in English or French.
+The answer may be in English or French. It may go on with the organisation's answers to a later
+follow-up form, each starting with a line like "[Follow-up, CHC]", about where they would work and
+what need or data guided that: read them all together as one answer.
 
 Classify the answer as exactly one of:
 - "data": it says the areas were chosen using evidence: a survey (DHS, MICS, SMART, a baseline),
@@ -85,16 +91,25 @@ def answer_hash(text: str) -> str:
     return hashlib.sha256(text.strip().encode("utf-8")).hexdigest()
 
 
+def compose(own: str, extras: list[tuple[str, str]]) -> str:
+    """The text an answer is labelled on: the applicant's own answer, then each follow-up's."""
+    parts = [own] if own else []
+    parts += [f"[{label}]\n{text}" for label, text in extras]
+    return "\n\n".join(parts)
+
+
 def answers(round_) -> list[tuple]:
-    """(response, answer text) for every submission that answered the question."""
+    """(response, answer text) for every submission that answered the question, or a follow-up's."""
+    from connect_labs.marketplace import followup_responses
     from connect_labs.marketplace.goals import _first_answer
 
     questions = (round_.goals or {}).get("area_choice_questions") or []
     if not questions:
         return []
+    extras = followup_responses.area_extras(round_)
     out = []
     for response in round_.responses.select_related("area_choice_label").order_by("pk"):
-        text = _first_answer(response, questions)
+        text = compose(_first_answer(response, questions), extras.get(response.pk, []))
         if text:
             out.append((response, text))
     return out

@@ -28,6 +28,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 from django.views.generic import TemplateView
 
+from connect_labs.marketplace import followup_responses
 from connect_labs.microplans.core.solicitation_snapshot import build_plan_snapshot
 from connect_labs.solicitations import access, demo, evidence, geography, past_calls, service_areas, vocabulary
 from connect_labs.solicitations.answers import answer_blocks, answer_rows, answer_text, question_blocks
@@ -1363,6 +1364,7 @@ class ResponseDetailView(SignedInPage):
         my_review = next((r for r in reviews if r.kind != REVIEW_AI and r.reviewer_id == da.caller.user_pk), None)
         if is_round:
             ctx.update(_round_reading_context(solicitation, response))
+            ctx["followups"] = followup_responses.blocks_for(response)
             ctx["evidence"] = {
                 "legend": evidence.legend(solicitation.evaluation_criteria),
                 "reviews": [

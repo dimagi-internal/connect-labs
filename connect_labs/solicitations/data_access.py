@@ -399,6 +399,26 @@ class SolicitationsDataAccess:
         round_.save(update_fields=["goals"])
         return round_
 
+    def set_round_followup_forms(self, slug: str, forms: list) -> Solicitation:
+        """Name where a directory round's follow-up forms are, or clear them with an empty list.
+
+        Their answers add to the applicants they link to and are read at the
+        next import (`marketplace.followup_responses`); removing a form removes
+        its follow-ups then.
+        """
+        from connect_labs.marketplace import followup_responses
+
+        round_ = Solicitation.objects.directory_rounds().select_related("owner_org").filter(slug=slug).first()
+        if round_ is None:
+            raise Solicitation.DoesNotExist(f"No marketplace round with slug {slug!r}")
+        access.require(
+            access.can_set_round_criteria(self.caller, round_),
+            "Only members of the organisation that ran this round may set its follow-up forms.",
+        )
+        round_.followup_forms = followup_responses.normalise_forms(forms, round_.followup_forms)
+        round_.save(update_fields=["followup_forms"])
+        return round_
+
     def classify_round_area_choices(self, slug: str) -> dict:
         """Queue the AI labelling of a round's "how did you choose your areas" answers.
 
