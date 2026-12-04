@@ -51,8 +51,8 @@
               <span class="num"><b>{{ e.range.base|floatformat:1 }}x</b> base, {{ e.range.low|floatformat:1 }}x to {{ e.range.high|floatformat:1 }}x</span>
               <br><span class="pill ok">Computed live by Labs</span>
               <br><span class="foot">Range across the model's current inputs and its {{ e.range.scenarios }} own scenarios (connect-cea-models {{ e.range.source_commit }}).</span>
-              {% if signed_in %}<br><a href="{% url 'cea:models' %}?model={{ e.labs_model }}">Open in CEA models</a> · <a href="{% url 'cea:market' %}">Market size</a>
-              {% else %}<br><span class="foot"><a href="{% url 'cea:models' %}?model={{ e.labs_model }}">Open the model in Labs</a> (sign-in needed)</span>{% endif %}
+              {% if signed_in %}<br><a href="{% url 'cea:models' %}?models={{ e.labs_model }}">Open in CEA models</a> · <a href="{% url 'cea:market' %}">Market size</a>
+              {% else %}<br><span class="foot"><a href="{% url 'cea:models' %}?models={{ e.labs_model }}">Open the model in Labs</a> (sign-in needed)</span>{% endif %}
             {% elif e.published %}
               {{ e.published.text }}<br><span class="foot">Units: {{ e.published.units }}. {{ e.published.citation }}.</span>
             {% elif e.published_note %}

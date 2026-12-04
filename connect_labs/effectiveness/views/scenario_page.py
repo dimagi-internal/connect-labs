@@ -9,7 +9,18 @@ from __future__ import annotations
 from django.middleware.csrf import get_token
 from django.urls import reverse
 
-from connect_labs.effectiveness import describe, engine, explore, groups, market, people, place_set, saved, valuation
+from connect_labs.effectiveness import (
+    describe,
+    engine,
+    explore,
+    groups,
+    market,
+    people,
+    place_set,
+    saved,
+    stances,
+    valuation,
+)
 from connect_labs.effectiveness.scenario import DIALS, GRAINS, Scenario, caps_for_page, dial_defaults
 from connect_labs.effectiveness.versions import ModelVersionMixin
 from connect_labs.labs.indicators.access import OpenLocallyMixin
@@ -151,6 +162,9 @@ def page_data(
         # the country page, with ISO3 standing in for the country's code
         "country_url": reverse("cea:country", args=["ISO3"]),
         "models_url": reverse("cea:models"),
+        # the link keys of the judgement calls (stances, baseline method, range: ``stances.link_keys``), which a link
+        # to the Models page carries
+        "judgement_keys": stances.link_keys(),
         # Which model version the numbers are read at; scenario.js sends it with every call (blank: live).
         "model_version": engine.describe(),
         "model_versions": engine.versions(),

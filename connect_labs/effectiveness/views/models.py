@@ -2,8 +2,9 @@
 
 ``ModelExplorerView`` draws the page; ``ModelRunView`` is the JSON the page calls on every change. Both are
 thin: the arithmetic is ``engine`` and ``explore``, the same code the delivered ranking uses, so a number
-here is a number there. Inputs travel as ``i_<key>`` query parameters, so any state of the explorer is a
-link someone can send.
+here is a number there. The link is a scenario link (``explore.link_state`` / ``explore.link``: ``models``,
+``i.<model>.<input>`` and the stances, baseline method and range keys), so a scenario opens here under its own
+judgement calls and any state of the explorer is a link someone can send.
 """
 
 from __future__ import annotations
@@ -23,7 +24,6 @@ from connect_labs.effectiveness import (
     judgement,
     ranges,
     sheet_drift,
-    sources,
     stances,
     valuation,
 )
@@ -34,10 +34,18 @@ CONTEXT_NOT_USED = method_decorator(page_chrome(labs_context=NOT_USED), name="di
 DEFAULT_MODEL = "chc"
 
 
-def _request_state(request) -> tuple[str, dict]:
-    model = request.GET.get("model", DEFAULT_MODEL)
-    raw = {k[2:]: v for k, v in request.GET.items() if k.startswith("i_")}
-    return model, raw
+def link(model: str, overrides: dict | None = None, settings: dict | None = None) -> str:
+    """The Models page for ``model`` at ``overrides`` under ``settings`` (``explore.link_query``): every link to it
+    (the opportunity page, the agent tool) is written here."""
+    from urllib.parse import urlencode
+
+    from django.urls import reverse
+
+    return f"{reverse('cea:models')}?{urlencode(explore.link_query(model, overrides, settings))}"
+
+
+def _request_state(request) -> tuple[str, dict, dict]:
+    return explore.link_state(request.GET)
 
 
 def _included(request) -> list[str] | None:
@@ -57,7 +65,7 @@ def _floats(raw: str) -> list[float]:
 @CONTEXT_NOT_USED
 class ModelExplorerView(LoginRequiredMixin, ModelVersionMixin, View):
     def get(self, request):
-        model, raw = _request_state(request)
+        model, raw, settings = _request_state(request)
         error = None
         if model not in engine.MODELS:
             try:
@@ -68,10 +76,10 @@ class ModelExplorerView(LoginRequiredMixin, ModelVersionMixin, View):
             model = DEFAULT_MODEL
         try:
             overrides = explore.clean_overrides(model, raw)
-            run = explore.run(model, overrides)
+            run = explore.run(model, overrides, settings)
         except explore.ExploreError as exc:
             overrides, error = {}, exc.message
-            run = explore.run(model)
+            run = explore.run(model, None, settings)
         meta = explore.models()
         data = {
             "model": model,
@@ -81,7 +89,7 @@ class ModelExplorerView(LoginRequiredMixin, ModelVersionMixin, View):
             "blocks": groups.blocks(),
             "overrides": overrides,
             "run": run,
-            "sensitivity": explore.sensitivity(model, overrides, _included(request)),
+            "sensitivity": explore.sensitivity(model, overrides, _included(request), settings),
             "scenarios": explore.scenarios(model),
             "places": explore.places(model),
             "bar": valuation.bar(),
@@ -94,13 +102,15 @@ class ModelExplorerView(LoginRequiredMixin, ModelVersionMixin, View):
             "model_version": engine.describe(),
             "model_versions": engine.versions(),
             "run_url": request.path + "api/run/",
-            # the judgement calls that apply across models, and the stated range rule, at the model's own inputs
-            "stances": stances.describe(sources.from_params(request.GET), [model]),
+            # the judgement calls the link sets (the run is under them), and the stated range rule at that range
+            "stances": stances.describe(settings, [model]),
+            # the link keys of those settings, which the page carries into every link it writes
+            "settings_params": stances.to_params(settings),
             # each country under the link's baseline method, and its result under every published source
-            "baseline_spread": judgement.country_rows(model, sources.from_params(request.GET)),
+            "baseline_spread": judgement.country_rows(model, stances.baseline(settings)),
             "range": {
-                **ranges.describe(ranges.DEFAULT_PCT, [model]),
-                "factors": ranges.factors(ranges.DEFAULT_PCT, ranges.shape(model)),
+                **ranges.describe(stances.range_pct(settings), [model]),
+                "factors": ranges.factors(stances.range_pct(settings), ranges.shape(model)),
             },
         }
         # Other organisations' published figures, listed beside Labs' models and never run (investigations.py).
@@ -116,7 +126,7 @@ class ModelRunView(LoginRequiredMixin, ModelVersionMixin, View):
     """
 
     def get(self, request):
-        model, raw = _request_state(request)
+        model, raw, settings = _request_state(request)
         try:
             investigations.refuse_run(model)
         except investigations.LinkedModelError as exc:
@@ -124,8 +134,8 @@ class ModelRunView(LoginRequiredMixin, ModelVersionMixin, View):
         try:
             overrides = explore.clean_overrides(model, raw)
             out = {
-                "run": explore.run(model, overrides),
-                "sensitivity": explore.sensitivity(model, overrides, _included(request)),
+                "run": explore.run(model, overrides, settings),
+                "sensitivity": explore.sensitivity(model, overrides, _included(request), settings),
             }
             if request.GET.get("grid_x"):
                 out["grid"] = explore.grid(
@@ -135,6 +145,7 @@ class ModelRunView(LoginRequiredMixin, ModelVersionMixin, View):
                     request.GET.get("grid_y", ""),
                     _floats(request.GET.get("grid_ys", "")),
                     overrides,
+                    settings,
                 )
         except explore.ExploreError as exc:
             return JsonResponse({"error": exc.message}, status=400)

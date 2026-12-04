@@ -308,7 +308,7 @@
           ),
           h('p', { class: 'muted' }, [
             h('a', {
-              href: D.models_url + '?model=' + encodeURIComponent(m.model),
+              href: D.models_url + '?models=' + encodeURIComponent(m.model),
               text:
                 'Every input of ' +
                 programmeName(D, m.model) +

@@ -240,8 +240,6 @@ def cea_model_run(
 
 
 def _model_run(model, overrides, include, grid, sensitivity_inputs, stances=None, range_pct=None, baseline=None):
-    from django.urls import reverse
-
     from connect_labs.effectiveness import engine, explore
 
     include = ["sensitivity"] if include is None else list(include)
@@ -258,29 +256,27 @@ def _model_run(model, overrides, include, grid, sensitivity_inputs, stances=None
         raise MCPToolError("BAD_REQUEST", "later=richmond is worked out per place: use cea_market_size.")
     try:
         clean = explore.clean_overrides(model, overrides)
+        # the explorer applies the judgement calls (``explore.judged``, ``effect_factor``), as the Models page does
+        out = {"model": model, "run": explore.run(model, clean, chosen)}
         stance_inputs = {k: v for k, v in stances_mod.model_overrides(chosen, model).items() if k not in clean}
-        clean = {**stance_inputs, **clean}
-        out = {"model": model, "run": explore.run(model, clean)}
         factor = stances_mod.effect_factor(chosen)
         head = out["run"]["headline"]
-        multiple = head["multiple"] * factor
+        multiple = head["multiple"]
         pct = stances_mod.range_pct(chosen)
         out["stances"] = {
             "used": stances_mod.phrases(chosen, True, [model]),
             "inputs_set": stance_inputs,
             "effect_factor": factor,
             "multiple_after_factor": multiple,
-            "deaths_per_100k_after_factor": head["deaths_per_100k"] * factor,
+            "deaths_per_100k_after_factor": head["deaths_per_100k"],
         }
         out["range"] = {
             **ranges.describe(pct, [model]),
             "multiple": ranges.band(multiple, "multiple", pct, ranges.shape(model)),
-            "deaths_per_100k": ranges.band(
-                head["deaths_per_100k"] * factor, "deaths_averted", pct, ranges.shape(model)
-            ),
+            "deaths_per_100k": ranges.band(head["deaths_per_100k"], "deaths_averted", pct, ranges.shape(model)),
         }
         if "sensitivity" in include:
-            out["sensitivity"] = explore.sensitivity(model, clean, sensitivity_inputs)
+            out["sensitivity"] = explore.sensitivity(model, clean, sensitivity_inputs, chosen)
         if "scenarios" in include:
             out["scenarios"] = explore.scenarios(model)
         if "places" in include:
@@ -295,13 +291,12 @@ def _model_run(model, overrides, include, grid, sensitivity_inputs, stances=None
         if "inputs" in include:
             out["inputs"] = explore.inputs(model)
         if grid:
-            out["grid"] = explore.grid(model, grid["x"], grid["xs"], grid["y"], grid["ys"], clean)
+            out["grid"] = explore.grid(model, grid["x"], grid["xs"], grid["y"], grid["ys"], clean, chosen)
     except explore.ExploreError as exc:
         raise MCPToolError("BAD_REQUEST", exc.message) from None
-    query = {"model": model, **{f"i_{k}": v for k, v in clean.items()}}
-    if engine.version() != engine.LIVE:
-        query["model_version"] = engine.version()
-    out["explorer_path"] = f"{reverse('cea:models')}?{urlencode(query)}"
+    from connect_labs.effectiveness.views.models import link
+
+    out["explorer_path"] = link(model, clean, chosen)
     out["spec"] = {"version": engine.spec(model).get("version"), **engine.source()}
     out["model_version"] = engine.describe()
     return out
