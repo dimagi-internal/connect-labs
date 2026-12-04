@@ -8,11 +8,14 @@ as themselves, and the token comes back sealed to a key only this script holds.
 
     request_agent_token.py ask <labs_base_url> --reason "what you will read, and why" [--level full]
         Prints the approval link for the person (stdout: one JSON line with `ref` and `approve_url`).
-        Keeps the private half of a fresh key in a 0600 state file.
+        Keeps the private half of a fresh key in a 0600 state file. The reason is one plain
+        sentence of at most 200 characters. Asking again in the same session replaces your last
+        unanswered request, and the old link leads to the new one. Asking a different person?
+        Pass `--replaces none`, or their link would open the other person's request.
 
     request_agent_token.py collect <ref> [--output PATH] [--wait SECONDS]
         Waits for the answer. On approval writes the token to PATH (0600) and prints only the path.
-        Exit 0 approved, 4 still pending, 3 declined or expired, 1 other failure.
+        Exit 0 approved, 4 still pending, 3 declined, expired or replaced, 1 other failure.
 
 With `--prove-runner`, on a runner with an approved canopy device key, the request is signed
 with it (`canopy vault runner-proof`) and the person's page says which runner asked; otherwise it
@@ -49,6 +52,7 @@ VERSION = 1
 INFO = b"connect-labs sealed-output v1"
 STATE_DIR = Path(os.environ.get("LABS_AGENT_REQUEST_DIR", Path.home() / ".labs-agent-request"))
 POLL_SECONDS = 3
+REASON_MAX = 200  # connect_labs/mcp/agent_requests.py refuses a longer one
 LEVELS = {"no-user-visit": "no-uservisit-data", "full": "full"}
 
 
@@ -121,16 +125,38 @@ def _unseal(blob: bytes, private: X25519PrivateKey) -> bytes:
     return zlib.decompress(ChaCha20Poly1305(key).decrypt(nonce, ct, bytes([VERSION])))
 
 
+def _last_ref(base: str) -> str:
+    """The request this same session made last on this labs and has not seen answered, or ""."""
+    session = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    if not session or not STATE_DIR.is_dir():
+        return ""
+    for path in sorted(STATE_DIR.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+        try:
+            state = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if state.get("session") == session and state.get("base") == base:
+            return path.stem
+    return ""
+
+
 def ask(args) -> int:
+    reason = " ".join(args.reason.split())
+    if not 0 < len(reason) <= REASON_MAX:
+        sys.exit(f"The reason is {len(reason)} characters; write 1 to {REASON_MAX}. Nothing was sent.")
     private = X25519PrivateKey.generate()
     public = base64.b64encode(
         private.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
     ).decode()
     base = args.labs_base_url.rstrip("/")
+    asked = {"reason": reason, "recipient_key": public, "scope": LEVELS[args.level]}
+    replaces = _last_ref(base) if args.replaces is None else args.replaces
+    if replaces and replaces != "none":
+        asked["replaces"] = replaces
     status, body = _post(
         f"{base}/mcp/admin/agent-requests/",
         _own_token(args.token_file),
-        {"reason": args.reason, "recipient_key": public, "scope": LEVELS[args.level]},
+        asked,
         prove_runner=args.prove_runner,
     )
     if status != 201:
@@ -141,7 +167,13 @@ def ask(args) -> int:
     )
     _write_private(
         STATE_DIR / f"{body['ref']}.json",
-        json.dumps({"base": base, "private_key": base64.b64encode(private_bytes).decode()}),
+        json.dumps(
+            {
+                "base": base,
+                "private_key": base64.b64encode(private_bytes).decode(),
+                "session": os.environ.get("CLAUDE_CODE_SESSION_ID", ""),
+            }
+        ),
     )
     print(json.dumps({"ref": body["ref"], "approve_url": body["approve_url"], "expires_at": body["expires_at"]}))
     return 0
@@ -169,7 +201,7 @@ def collect(args) -> int:
             state_path.unlink(missing_ok=True)
             print(str(out))
             return 0
-        if answer in ("declined", "expired", "claimed"):
+        if answer in ("declined", "expired", "replaced", "claimed"):
             state_path.unlink(missing_ok=True)
             print(f"Request {answer}.", file=sys.stderr)
             return 3
@@ -184,8 +216,16 @@ def main() -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
     p_ask = sub.add_parser("ask", help="create the request and print the approval link")
     p_ask.add_argument("labs_base_url")
-    p_ask.add_argument("--reason", required=True, help="what you will read and why (shown to the person)")
+    p_ask.add_argument(
+        "--reason", required=True, help="what you will read and why, at most 200 characters (shown to the person)"
+    )
     p_ask.add_argument("--level", choices=sorted(LEVELS), default="no-user-visit", help="default: no-user-visit")
+    p_ask.add_argument(
+        "--replaces",
+        metavar="REF",
+        help="your earlier request to the SAME person, whose link then opens this one (default: the last "
+        "unanswered one from this session; `none` when asking someone else)",
+    )
     p_ask.add_argument("--token-file", help="a file holding the agent's own labs token (default: $LABS_MCP_TOKEN)")
     p_ask.add_argument(
         "--prove-runner",

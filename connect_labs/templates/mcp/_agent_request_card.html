@@ -48,6 +48,8 @@
     <p class="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2" data-testid="agent-request-outcome">This request expired before it was answered. Ask the agent to ask again.</p>
   {% elif ar.outcome == "already_answered" %}
     <p class="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2" data-testid="agent-request-outcome">This request has already been answered.</p>
+  {% elif ar.outcome == "replaced" %}
+    <p class="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2" data-testid="agent-request-outcome">The agent asked again while you were approving, so nothing was created. <a class="underline" href="{% url 'labs:mcp_agent_request' ar.req.ref %}">Open the newer request</a>.</p>
   {% elif ar.outcome == "self_approval" %}
     <p class="text-sm text-red-900 bg-red-50 border border-red-200 rounded-lg px-3 py-2" data-testid="agent-request-outcome">This account asked for the token, so it can't be the one to approve it. Open the link signed in as the person it is for.</p>
   {% elif ar.open and ar.is_requester %}

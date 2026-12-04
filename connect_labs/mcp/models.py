@@ -482,8 +482,10 @@ class AgentTokenRequest(models.Model):
     """
 
     PENDING, APPROVED, DECLINED, CLAIMED = "pending", "approved", "declined", "claimed"
+    REPLACED = "replaced"
     STATUS_CHOICES = [
         (PENDING, "Waiting for the person"),
+        (REPLACED, "Replaced by a newer request"),
         (APPROVED, "Approved, not yet collected"),
         (DECLINED, "Declined"),
         (CLAIMED, "Collected by the agent"),
@@ -511,6 +513,8 @@ class AgentTokenRequest(models.Model):
     approved_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
+    #: The newer request the agent made instead of this one; this one's link leads there.
+    replaced_by = models.ForeignKey("self", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     #: Base64 sealed blob of the raw token; empty until approved and again once collected.
     sealed_token = models.TextField(blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)

@@ -11,6 +11,7 @@ import json
 
 from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
+from django.shortcuts import redirect
 from django.urls import reverse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
@@ -59,13 +60,15 @@ def endpoint_url(request) -> str:
 @csrf_exempt
 @require_http_methods(["POST"])
 def agent_request_create(request):
-    """``POST {reason, recipient_key, scope?, agent?}`` -> ``201 {ref, approve_url, expires_at, access, runner}``.
+    """``POST {reason, recipient_key, scope?, agent?, replaces?}``
+    -> ``201 {ref, approve_url, expires_at, access, runner}``.
 
     ``X-Canopy-Runner-Proof`` (``canopy vault runner-proof``) is optional: with it, canopy says
     which approved runner asked (``runner_check``); without it the request is "not verified".
 
     ``scope`` is ``no-uservisit-data`` (the default) or ``full``; the person's passkey is
-    needed for either."""
+    needed for either. ``replaces`` is the ref of the caller's earlier request to this person:
+    its link then leads to the new one."""
     agent, err = _agent(request)
     if err:
         return err
@@ -83,6 +86,7 @@ def agent_request_create(request):
             recipient_key=body.get("recipient_key"),
             scope=body.get("scope") or token_scopes.NO_USERVISIT_DATA,
             runner=runner,
+            replaces=body.get("replaces"),
         )
     except agent_requests.AgentRequestError as exc:
         status = 429 if exc.code == "too_many_pending" else 401 if exc.code == "runner_proof_refused" else 400
@@ -102,7 +106,7 @@ def agent_request_create(request):
 @csrf_exempt
 @require_http_methods(["POST"])
 def agent_request_claim(request, ref):
-    """``POST`` -> ``{status}`` (``pending``, ``expired``, ``declined``, ``claimed``) or, once,
+    """``POST`` -> ``{status}`` (``pending``, ``expired``, ``declined``, ``replaced``, ``claimed``) or, once,
     ``{status: "approved", sealed_token}`` for the agent to unseal with its private key."""
     agent, err = _agent(request)
     if err:
@@ -169,6 +173,10 @@ def agent_request_page(request, ref):
     req = AgentTokenRequest.objects.select_related("requested_by").filter(ref=ref).first()
     if req is None:
         return render_page(request, ref)
+    now = agent_requests.current(req)
+    if now.pk != req.pk:
+        # Also for a POST from a page opened before: they read the new one before approving it.
+        return redirect("labs:mcp_agent_request", ref=now.ref)
     if request.method == "GET":
         return render_page(request, ref)
     action = request.POST.get("action")
