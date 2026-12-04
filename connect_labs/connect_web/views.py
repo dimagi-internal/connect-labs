@@ -427,7 +427,9 @@ def _learn_screen(detail: dict) -> dict:
         "learn_hours": hours,
         "learn_hours_text": _plural(hours, "Estimated time: %d hour", "Estimated time: %d hours"),
         "learn_modules_label": _plural(len(modules), "Learn Module", "Learn Modules"),
-        "learn_completed_on": max((str(a.get("date") or "") for a in learn["assessments"] if a.get("passed")), default=""),
+        "learn_completed_on": max(
+            (str(a.get("date") or "") for a in learn["assessments"] if a.get("passed")), default=""
+        ),
         "learn_score": next((a.get("score") for a in learn["assessments"] if a.get("passed")), None),
         "learning_started": _learning_started(detail),
     }

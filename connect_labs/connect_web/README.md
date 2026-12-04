@@ -472,7 +472,7 @@ MCP: `connect_web_messages_channels`, `connect_web_messages_read(channel)`,
 
 ## Surfaces: the Android replica (`surfaces.py`, `templates/connect_web/android/`)
 
-The worker pages render through a *surface*: `surfaces.template(request, "<page>.html")` returns
+The worker pages render through a _surface_: `surfaces.template(request, "<page>.html")` returns
 `connect_web/<surface>/<page>.html`. The default surface, `android`, is a replica of CommCare
 Android 2.65's Connect (PersonalID) screens: layout, spacing, colours, Roboto type, the app's own
 icons (`static/connect_web/android/icons.json`, converted from its vector drawables) and its
@@ -480,25 +480,26 @@ wording (quoted from commcare-android `res/values/strings.xml`). Each template n
 copies. Web tooling (who is being acted as, "Switch worker", custom-page links such as Sprouts)
 sits outside the app column and is not part of the replica.
 
-- **Connect home** (`opportunities.html`; `connect_job_list_item.xml`): sections *In Progress*,
-  *New Opportunities* and *Completed / Expired Opportunities*, each card with its expiry date and
+- **Connect home** (`opportunities.html`; `connect_job_list_item.xml`): sections _In Progress_,
+  _New Opportunities_ and _Completed / Expired Opportunities_, each card with its expiry date and
   the learn/delivery progress ring.
 - **Opportunity** (`opportunity.html` + `_opp_*.html` partials; `views.android_screen` picks the
   screen). The `?tab=` keys stay stable, because the player's back link, the action redirects and
   messages land on them:
 
-  | `?tab=` | Screen (Android layout) |
-  |---|---|
-  | `about` | job intro (`fragment_connect_job_intro`), the default for an untouched invite; CTA starts learning |
-  | `learn` | learning progress (`view_connect_learn_progress`), or learn-complete once learning is done |
-  | `claim` | learn-complete with the certificate (`view_connect_learn_complete`); its CTA claims |
-  | `deliver` | delivery Dashboard (`fragment_connect_delivery_dashboard`), the default once claimed; the work-areas map mounts here |
+  | `?tab=`    | Screen (Android layout)                                                                                                   |
+  | ---------- | ------------------------------------------------------------------------------------------------------------------------- |
+  | `about`    | job intro (`fragment_connect_job_intro`), the default for an untouched invite; CTA starts learning                        |
+  | `learn`    | learning progress (`view_connect_learn_progress`), or learn-complete once learning is done                                |
+  | `claim`    | learn-complete with the certificate (`view_connect_learn_complete`); its CTA claims                                       |
+  | `deliver`  | delivery Dashboard (`fragment_connect_delivery_dashboard`), the default once claimed; the work-areas map mounts here      |
   | `payments` | Payment (`fragment_connect_delivery_payment`): Earned / Transferred, "Received" / "Revert" dialogs POST `confirm_payment` |
-  | `visits` | Visits per payment unit; `&unit=<key>[&status=approved\|rejected\|pending]` is the visit list |
-  | `more` | More: tasks, Revisit Learning |
+  | `visits`   | Visits per payment unit; `&unit=<key>[&status=approved\|rejected\|pending]` is the visit list                             |
+  | `more`     | More: tasks, Revisit Learning                                                                                             |
 
   A delivery tab asked for before a claim falls back to the stage's own screen. The data-testid
   `cw-tab-<key>` names the tab asked for.
+
 - **Navigation drawer** (`base.html`): Opportunities, Messaging and Notifications. The phone's
   CommCare Apps, Work History, Manage Profile and About CommCare have no web equivalent and are
   left out.

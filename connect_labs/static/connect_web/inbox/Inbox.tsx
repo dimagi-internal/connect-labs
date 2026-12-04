@@ -384,17 +384,10 @@ export function InboxList({ config, client }: Props) {
 // ---------------------------------------------------------------------------
 
 /** A message's attachments (ConnectMessageAttachmentsBinder: image, audio, file). */
-function Attachments({
-  channelId,
-  msg,
-}: {
-  channelId: string;
-  msg: Message;
-}) {
+function Attachments({ channelId, msg }: { channelId: string; msg: Message }) {
   const listed = listedAttachments(msg);
   if (!listed.length) return null;
-  if (msg.expired)
-    return <p className="cwm-att__label">No longer available</p>;
+  if (msg.expired) return <p className="cwm-att__label">No longer available</p>;
   return (
     <>
       {listed.map((a) => {
@@ -409,7 +402,12 @@ function Attachments({
               rel="noopener noreferrer"
               className="cwm-att"
             >
-              <img src={url} alt={a.name} loading="lazy" className="cwm-att__img" />
+              <img
+                src={url}
+                alt={a.name}
+                loading="lazy"
+                className="cwm-att__img"
+              />
             </a>
           );
         if (kind === 'audio')
@@ -434,7 +432,12 @@ function Attachments({
           );
         // view_connect_message_attachment_file.xml
         return (
-          <a key={a.id} href={url} download={a.name} className="cwm-att cwm-att__file">
+          <a
+            key={a.id}
+            href={url}
+            download={a.name}
+            className="cwm-att cwm-att__file"
+          >
             <span className="cwm-att__circle" aria-hidden="true">
               <Icon name="ic_connect_message_file" size={24} />
             </span>
@@ -885,8 +888,8 @@ export function Conversation({ config, client }: Props) {
       <div className="cwm-screen">
         <Toolbar title="Channels" backHref={INBOX_ROUTE} />
         <p className="cwm-empty cwm-empty--channels">
-          Sorry, something went wrong, showing all available messaging
-          channels <a href={INBOX_ROUTE}>Channels</a>
+          Sorry, something went wrong, showing all available messaging channels{' '}
+          <a href={INBOX_ROUTE}>Channels</a>
         </p>
       </div>
     );

@@ -155,7 +155,9 @@ def test_opportunity_list_renders(acting, mocked):
 def test_the_list_has_the_android_sections_with_finished_ones_last(acting, monkeypatch):
     # ConnectOpportunityListAdapter: In Progress, New Opportunities, Completed / Expired Opportunities
     started = fakes.opportunity(name="Live one")
-    new = fakes.opportunity(opportunity_id="new-1", name="New one", learn_progress={"total_modules": 2, "completed_modules": 0})
+    new = fakes.opportunity(
+        opportunity_id="new-1", name="New one", learn_progress={"total_modules": 2, "completed_modules": 0}
+    )
     done = [fakes.opportunity(opportunity_id=f"done-{i}", name=f"Done {i}", is_active=False) for i in range(2)]
     monkeypatch.setattr(
         service, "list_opportunities", lambda s: [{"opp": o, **service.summary_of(o)} for o in [*done, new, started]]

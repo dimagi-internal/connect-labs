@@ -8,7 +8,9 @@
  */
 
 /* The page fills the phone: no UA body margin (android.css leaves it at 8px). */
-body.cwa { margin: 0; }
+body.cwa {
+  margin: 0;
+}
 
 .cwm-screen h1,
 .cwm-screen h2,
@@ -30,14 +32,23 @@ body.cwa { margin: 0; }
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
-.cwm-screen .cwa-toolbar__action:disabled { opacity: 0.5; cursor: default; }
+.cwm-screen .cwa-toolbar__action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 
 /* Window backgrounds: the messaging fragments are white; Notifications sits on the window
    background (the device capture's #F2F2F1). */
-.cwa-app.cwm-screen--white { background: #fff; }
-.cwa-app.cwm-screen--notifications { background: #f2f2f1; }
+.cwa-app.cwm-screen--white {
+  background: #fff;
+}
+.cwa-app.cwm-screen--notifications {
+  background: #f2f2f1;
+}
 
-.cwm-loading { min-height: 120px; }
+.cwm-loading {
+  min-height: 120px;
+}
 
 /* Errors (fragment_connect_message.xml tvUpdateBanner: error_banner_bg connect_red_light, radius
    connect_radius_card 8dp, padding connect_space_md 12dp; LabelM dark_red_brick_red) */
@@ -55,7 +66,11 @@ body.cwa { margin: 0; }
   font-weight: 500;
   letter-spacing: 0.0417em;
 }
-.cwm-banner p { flex: 1; min-width: 0; text-align: center; }
+.cwm-banner p {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+}
 .cwa .cwm-banner__retry {
   flex: none;
   border: 0;
@@ -93,7 +108,10 @@ body.cwa { margin: 0; }
   line-height: normal;
   color: #757575;
 }
-.cwm-empty--channels a { color: #3a42c7; text-decoration: underline; }
+.cwm-empty--channels a {
+  color: #3a42c7;
+  text-decoration: underline;
+}
 
 /* ---- The channel list (item_channel.xml) ---- */
 .cwm-channel {
@@ -133,7 +151,9 @@ body.cwa { margin: 0; }
   color: #000;
   overflow-wrap: anywhere;
 }
-.cwm-channel__name--off { color: #ababab; } /* steel_dust */
+.cwm-channel__name--off {
+  color: #ababab;
+} /* steel_dust */
 .cwm-channel__desc {
   margin-top: 2px;
   max-width: 100%;
@@ -142,7 +162,9 @@ body.cwa { margin: 0; }
   color: #9a9a9a; /* connect_grey */
   overflow-wrap: anywhere;
 }
-.cwm-channel__desc .cwa-icon { vertical-align: -2px; }
+.cwm-channel__desc .cwa-icon {
+  vertical-align: -2px;
+}
 .cwm-channel__pill {
   margin-top: 10px;
   padding: 5px 10px;
@@ -182,19 +204,27 @@ body.cwa { margin: 0; }
 }
 
 /* ---- Notifications (item_push_notification.xml) ---- */
-.cwm-notifs { margin-top: 8px !important; } /* rvNotifications marginTop standard_spacer */
+.cwm-notifs {
+  margin-top: 8px !important;
+} /* rvNotifications marginTop standard_spacer */
 .cwm-notif {
   display: block;
   background: #f7f9fa; /* read: connect_background_color */
   border-bottom: 1px solid #e5e7eb; /* connectOutlineVariant hairline */
 }
-.cwm-notif--unread { background: #fff; }
+.cwm-notif--unread {
+  background: #fff;
+}
 .cwm-notif__main {
   display: flex;
   align-items: center;
   padding: 16px 16px 0;
 }
-.cwm-notif__icon { flex: none; width: 30px; height: 30px; }
+.cwm-notif__icon {
+  flex: none;
+  width: 30px;
+  height: 30px;
+}
 .cwm-notif__text {
   flex: 1;
   min-width: 0;
@@ -215,9 +245,18 @@ body.cwa { margin: 0; }
 }
 
 /* ---- A conversation (fragment_connect_message.xml) ---- */
-.cwm-chat { display: flex; flex-direction: column; flex: 1; }
+.cwm-chat {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
 .cwa-app:has(.cwm-chat) .cwa-scroll,
-.cwa-app:has(.cwm-chat) #cw-inbox-root { display: flex; flex-direction: column; flex: 1; padding-bottom: 0; }
+.cwa-app:has(.cwm-chat) #cw-inbox-root {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  padding-bottom: 0;
+}
 .cwm-chat__list {
   flex: 1;
   margin: 0 4px !important; /* rvChat marginHorizontal 4dp */
@@ -225,20 +264,36 @@ body.cwa { margin: 0; }
 }
 
 /* item_chat_left_view / item_chat_right_view: a 70% guideline, 5dp/8dp margins, an 8dp edge */
-.cwm-msg { display: flex; flex-direction: column; }
-.cwm-msg--in { align-items: flex-start; }
-.cwm-msg--out { align-items: flex-end; }
+.cwm-msg {
+  display: flex;
+  flex-direction: column;
+}
+.cwm-msg--in {
+  align-items: flex-start;
+}
+.cwm-msg--out {
+  align-items: flex-end;
+}
 .cwm-msg__wrap {
   display: flex;
   align-items: flex-start;
   max-width: calc(70% - 10px);
   margin: 8px 5px;
 }
-.cwm-msg--out .cwm-msg__wrap { flex-direction: row-reverse; }
+.cwm-msg--out .cwm-msg__wrap {
+  flex-direction: row-reverse;
+}
 /* item_chat_left_rich_view: a bubble with attachments takes the whole row */
-.cwm-msg--rich .cwm-msg__wrap { max-width: calc(100% - 10px); width: calc(100% - 10px); }
-.cwm-msg--rich .cwm-msg__bubble { flex: 1; }
-.cwm-msg__edge { flex: none; }
+.cwm-msg--rich .cwm-msg__wrap {
+  max-width: calc(100% - 10px);
+  width: calc(100% - 10px);
+}
+.cwm-msg--rich .cwm-msg__bubble {
+  flex: 1;
+}
+.cwm-msg__edge {
+  flex: none;
+}
 .cwm-msg__bubble {
   min-width: 0;
   display: flex;
@@ -264,14 +319,29 @@ body.cwa { margin: 0; }
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.cwm-msg__text.cw-md { white-space: normal; }
+.cwm-msg__text.cw-md {
+  white-space: normal;
+}
 .cwm-msg__text.cw-md p + p,
 .cwm-msg__text.cw-md ul,
-.cwm-msg__text.cw-md ol { margin-top: 4px; }
-.cwm-msg__text.cw-md ul { list-style: disc; padding-left: 20px; }
-.cwm-msg__text.cw-md ol { list-style: decimal; padding-left: 20px; }
-.cwm-msg__text.cw-md a { text-decoration: underline; }
-.cwm-msg__text--note { font-style: italic; opacity: 0.85; }
+.cwm-msg__text.cw-md ol {
+  margin-top: 4px;
+}
+.cwm-msg__text.cw-md ul {
+  list-style: disc;
+  padding-left: 20px;
+}
+.cwm-msg__text.cw-md ol {
+  list-style: decimal;
+  padding-left: 20px;
+}
+.cwm-msg__text.cw-md a {
+  text-decoration: underline;
+}
+.cwm-msg__text--note {
+  font-style: italic;
+  opacity: 0.85;
+}
 .cwm-msg__meta {
   display: flex;
   align-items: center;
@@ -280,7 +350,9 @@ body.cwa { margin: 0; }
   font-size: 11px;
   line-height: normal;
 }
-.cwm-msg__tick { margin-left: 8px; }
+.cwm-msg__tick {
+  margin-left: 8px;
+}
 .cwm-msg__failed {
   margin: -4px 13px 4px !important;
   font-size: 12px;
@@ -306,7 +378,10 @@ body.cwa { margin: 0; }
   gap: 8px;
   margin-bottom: 8px;
 }
-.cwm-att { display: block; max-width: 100%; }
+.cwm-att {
+  display: block;
+  max-width: 100%;
+}
 .cwm-att__img {
   display: block;
   max-width: 100%;
@@ -314,7 +389,10 @@ body.cwa { margin: 0; }
   border-radius: 6px; /* connect_message_media_corner_radius */
   background: #e2e8f0;
 }
-.cwm-att__media { width: 100%; border-radius: 6px; }
+.cwm-att__media {
+  width: 100%;
+  border-radius: 6px;
+}
 .cwm-att__label {
   font-size: 12px;
   line-height: 16px;
@@ -322,7 +400,9 @@ body.cwa { margin: 0; }
   letter-spacing: 0.0417em;
   text-align: center;
 }
-.cwm-att__label a { text-decoration: underline; }
+.cwm-att__label a {
+  text-decoration: underline;
+}
 /* view_connect_message_attachment_file.xml */
 .cwm-att__file {
   display: flex;
@@ -340,7 +420,12 @@ body.cwa { margin: 0; }
   border-radius: 50%;
   background: #fff; /* connect_message_white_circle */
 }
-.cwm-att__meta { display: flex; flex-direction: column; min-width: 0; margin-left: 12px; }
+.cwm-att__meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin-left: 12px;
+}
 .cwm-att__name {
   overflow: hidden;
   white-space: nowrap;
@@ -348,9 +433,17 @@ body.cwa { margin: 0; }
   font-size: 14px;
   line-height: normal;
 }
-.cwm-att__size { font-size: 12px; line-height: 16px; letter-spacing: 0.0333em; }
-.cwm-msg--out .cwm-att__file { margin-top: 8px; }
-.cwm-msg--out .cwm-att__circle { background: #fff; }
+.cwm-att__size {
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0.0333em;
+}
+.cwm-msg--out .cwm-att__file {
+  margin-top: 8px;
+}
+.cwm-msg--out .cwm-att__circle {
+  background: #fff;
+}
 
 /* A card: the message's page, framed as the bubble's media attachment */
 .cwm-card {
@@ -360,7 +453,12 @@ body.cwa { margin: 0; }
   border-radius: 6px;
   background: #fff;
 }
-.cwm-card__frame { display: block; width: 100%; border: 0; background: #fff; }
+.cwm-card__frame {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: #fff;
+}
 
 /* (Button rules carry `.cwa` to outrank android.css `.cwa button { font: inherit }`.) */
 
@@ -396,11 +494,17 @@ body.cwa { margin: 0; }
   padding: 16px 15px;
   resize: none;
   outline: none;
-  font: 400 14px/16px Roboto, system-ui, sans-serif;
+  font:
+    400 14px/16px Roboto,
+    system-ui,
+    sans-serif;
   color: #000;
   overflow-y: auto;
 }
-.cwm-compose__input::placeholder { color: #000; opacity: 1; }
+.cwm-compose__input::placeholder {
+  color: #000;
+  opacity: 1;
+}
 .cwa .cwm-compose--off {
   display: flex;
   align-items: center;
@@ -423,10 +527,14 @@ body.cwa { margin: 0; }
   background: none;
   cursor: pointer;
 }
-.cwm-send .cwa-icon { display: block; }
+.cwm-send .cwa-icon {
+  display: block;
+}
 
 /* The overflow menu (a Material popup: 112dp min, 48dp items, 16sp) */
-.cwm-menu { position: relative; }
+.cwm-menu {
+  position: relative;
+}
 .cwm-menu__popup {
   position: absolute;
   top: 4px;
@@ -436,7 +544,9 @@ body.cwa { margin: 0; }
   padding: 8px 0;
   border-radius: 4px;
   background: #fff;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2), 0 8px 16px rgba(0, 0, 0, 0.14);
+  box-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.2),
+    0 8px 16px rgba(0, 0, 0, 0.14);
 }
 .cwa .cwm-menu__item {
   display: flex;
@@ -452,7 +562,10 @@ body.cwa { margin: 0; }
   cursor: pointer;
 }
 .cwm-menu__item:hover,
-.cwm-menu__item:focus-visible { background: rgba(0, 0, 0, 0.06); outline: none; }
+.cwm-menu__item:focus-visible {
+  background: rgba(0, 0, 0, 0.06);
+  outline: none;
+}
 
 /* The Unsubscribe / Resubscribe dialog (custom_three_button_alert_dialog.xml) */
 .cwm-dialog {
@@ -464,8 +577,13 @@ body.cwa { margin: 0; }
   background: #fff;
   color: rgba(0, 0, 0, 0.87);
 }
-.cwm-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
-.cwm-dialog__head { display: flex; align-items: center; }
+.cwm-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.6);
+}
+.cwm-dialog__head {
+  display: flex;
+  align-items: center;
+}
 .cwm-dialog__title {
   flex: 1;
   min-width: 0;
@@ -484,7 +602,9 @@ body.cwa { margin: 0; }
   background: none;
   cursor: pointer;
 }
-.cwm-dialog__close .cwa-icon { display: block; }
+.cwm-dialog__close .cwa-icon {
+  display: block;
+}
 .cwm-dialog__body {
   margin-top: 15px !important;
   font-size: 14px;
@@ -510,6 +630,16 @@ body.cwa { margin: 0; }
   background: #fff;
   color: #353ba8;
 }
-.cwm-dialog__btn--off { border: 0; background: #ff0000; color: #fff; } /* R.color.red */
-.cwm-dialog__btn--on { border: 0; background: #3a42c7; color: #fff; } /* connect_blue_color */
-.cwm-dialog__btn:disabled { opacity: 0.6; }
+.cwm-dialog__btn--off {
+  border: 0;
+  background: #ff0000;
+  color: #fff;
+} /* R.color.red */
+.cwm-dialog__btn--on {
+  border: 0;
+  background: #3a42c7;
+  color: #fff;
+} /* connect_blue_color */
+.cwm-dialog__btn:disabled {
+  opacity: 0.6;
+}
