@@ -99,6 +99,15 @@ function cellText(value: unknown): string {
   return String(value).trim();
 }
 
+/** A "days since last visit" count as words: "0" → "today", "1" → "yesterday", "5" → "5 days ago". */
+export function daysAgo(label: string, value: string): string {
+  if (!/days?\b/i.test(label) || !/^\d+$/.test(value.trim())) return value;
+  const n = Number(value.trim());
+  if (n === 0) return 'today';
+  if (n === 1) return 'yesterday';
+  return `${n} days ago`;
+}
+
 /**
  * A case list row as a person: the first shown column is the name; a "last visit" column becomes
  * how long ago that was; the other shown columns are facts (label + value), empty ones left out.
@@ -119,7 +128,9 @@ export function personFromRow(
     const label = String(headers[col] ?? '').trim();
     const value = cellText(entity.data?.[col]);
     if (LAST_VISIT.test(label)) {
-      const text = isDateValue(value) ? relativeDay(value, now) : value;
+      const text = isDateValue(value)
+        ? relativeDay(value, now)
+        : daysAgo(label, value);
       lastVisit = { label, text: text || 'Not visited yet', never: !value };
       continue;
     }

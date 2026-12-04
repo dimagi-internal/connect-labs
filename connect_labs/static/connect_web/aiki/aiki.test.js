@@ -174,3 +174,13 @@ describe('messages', () => {
     expect(updateLook('anything').icon).toBe('notifications');
   });
 });
+
+describe('daysAgo', () => {
+  it('reads a days-since count as words', async () => {
+    const { daysAgo } = await import('./logic.ts');
+    expect(daysAgo('Days since last visit', '0')).toBe('today');
+    expect(daysAgo('Days since last visit', '1')).toBe('yesterday');
+    expect(daysAgo('Days since last visit', '5')).toBe('5 days ago');
+    expect(daysAgo('Last visit', '2026-12-01')).toBe('2026-12-01');
+  });
+});
