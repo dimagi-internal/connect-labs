@@ -40,6 +40,15 @@ export function warmingFrom(status: number, data: unknown): Warming | null {
   };
 }
 
+/** Whether this answer came from the load balancer rather than labs. A fill that failed
+ * is a 502 from labs too, with labs' own `{error}`: that is the answer. Asking again only
+ * queues another fill, whose 202 clears the blip count, so it went round until the
+ * 30-minute timeout (2026-12-04: one page, 135 errors in 10 minutes). */
+export function isGatewayBlip(status: number, data: unknown): boolean {
+  if (![502, 503, 504].includes(status)) return false;
+  return !(data && typeof data === 'object' && 'error' in data);
+}
+
 export class WarmingTimeout extends Error {
   constructor() {
     super('The data is still loading. Try again in a few minutes.');

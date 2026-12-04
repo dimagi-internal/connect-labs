@@ -51,6 +51,7 @@ from connect_labs.workflow.pipeline_reads import (
     queue_fill,
     read_pipeline_data,
     read_pipeline_rows,
+    unfillable_reason,
 )
 from connect_labs.workflow.public_share_views import share_list_context
 from connect_labs.workflow.templates import (
@@ -3565,6 +3566,9 @@ def pipeline_query_api(request, definition_id):
         cache_scope = AnalysisPipeline.data_scope(config, rows_opp)
         qs = cached_queryset(config, cache_scope)
         if qs is None:
+            refused = unfillable_reason(config, cache_scope)
+            if refused:
+                return error(refused, 404)
             slot = pipeline_rows_slot(config, cache_scope)
             finished = None if slot.state() else slot.take_outcome()  # report once; the next call tries again
             if finished and finished.get("error"):

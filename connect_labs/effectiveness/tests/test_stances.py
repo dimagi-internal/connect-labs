@@ -72,6 +72,19 @@ class TestDefaultsMoveNothing:
         # only the fixture's own place_risk=0 (KC's existing switch, listed as a stance) is reported
         assert named["stances"]["used"] == ["Kangaroo Care risk by place: The model's 13% everywhere"]
 
+    def test_every_default_option_names_the_vendored_models_own_values(self):
+        # "Every default is the models' current behaviour" (stances.py). The options are written by hand against one
+        # connect-cea-models version, so a version that changes a value an option names (MBW 1.1: diarr_red 16% ->
+        # 12.6%, later 2.0 -> 1.5) fails here, by name, until stances.py is brought up to the new version.
+        stale = [
+            f"st.{s.key}={s.default}: {model}.{key} is {value} here, {engine.defaults(model)[key]} in the model"
+            for s in stances.STANCES
+            for model, sets in s.default_option.sets.items()
+            for key, value in sets.items()
+            if value != pytest.approx(engine.defaults(model)[key])
+        ]
+        assert not stale, "stances.py names an older model version's values: " + "; ".join(stale)
+
     def test_the_default_is_each_models_own_country_result(self, sized):
         got = rows(sized({}), "mbw")["NGA"]["multiple"]
         assert got == pytest.approx(x_at("mbw", "NGA"))
@@ -104,9 +117,10 @@ class TestStances:
         assert got["NGA"]["multiple"] == pytest.approx(x_at("mbw", "NGA", later=1.675))
         note = got["NGA"]["stance_notes"][0]
         assert note["kind"] == "later" and note["births_per_woman"] == NGA_TFR and not note["fallback"]
-        # DRC has no fertility figure here: the model's own 2.0, and the row says why
-        cod = got["COD"]["stance_notes"][0]
-        assert cod["fallback"] and cod["value"] == 2.0 and "no fertility figure" in cod["how"]
+        # DRC has no fertility figure here: the model's own value (MBW 1.0: 2.0), and the row says why
+        cod, own = got["COD"]["stance_notes"][0], engine.defaults("mbw")["later"]
+        assert cod["fallback"] and cod["value"] == own and "no fertility figure" in cod["how"]
+        assert f"the model's own {own:.1f} is used" in cod["how"]
         assert got["COD"]["multiple"] == pytest.approx(x_at("mbw", "COD"))
 
     def test_richmonds_rule_takes_the_repeat_enrolment_share_and_is_capped_at_two(self):

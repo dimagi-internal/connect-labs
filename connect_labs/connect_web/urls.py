@@ -38,11 +38,22 @@ urlpatterns = [
     ),
     # Custom pages on Connect Web (headless.py underneath): Sprouts newborn screening.
     path("x/sprouts/", _view(views.SproutsPageView), name="sprouts"),
-    path(
-        "x/sprouts/report/<str:case_id>/",
-        transaction.non_atomic_requests(views.SproutsPageView.as_view(page="report")),
-        name="sprouts_report",
-    ),
+    *[
+        path(
+            f"x/sprouts/{route}", transaction.non_atomic_requests(views.SproutsPageView.as_view(page=page)), name=name
+        )
+        for route, page, name in (
+            ("report/<str:case_id>/", "report", "sprouts_report"),
+            ("child/<str:case_id>/", "child", "sprouts_child"),
+            ("list/<str:key>/", "list", "sprouts_list"),
+            ("records/", "records", "sprouts_records"),
+            ("reports/", "reports", "sprouts_reports"),
+            ("partners/", "partners", "sprouts_partners"),
+            ("partners/<str:key>/", "partner", "sprouts_partner"),
+            ("settings/", "settings", "sprouts_settings"),
+            ("help/", "help", "sprouts_help"),
+        )
+    ],
     # The Inbox: PersonalID messages and notifications (messaging.py, inbox.py).
     path("inbox/", _page(views.InboxPageView), name="inbox"),
     path("inbox/<str:channel_id>/", _page(views.ChannelPageView), name="inbox_channel"),

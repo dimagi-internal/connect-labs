@@ -42,6 +42,7 @@ import {
 } from './protocol';
 import {
   WarmingTimeout,
+  isGatewayBlip,
   pollWhileWarming,
   warmingFrom,
   type Warming,
@@ -834,13 +835,17 @@ function isColdRead(checked: CheckedRequest): boolean {
 }
 
 /** A cold cache's 202, read off a proxied answer. The body is only decoded for a 202. */
-function warmingOfAnswer(answer: FetchAnswer): Warming | null {
-  if (answer.status !== 202) return null;
+function jsonOfAnswer(answer: FetchAnswer): unknown {
   try {
-    return warmingFrom(202, JSON.parse(new TextDecoder().decode(answer.body)));
+    return JSON.parse(new TextDecoder().decode(answer.body));
   } catch {
     return null;
   }
+}
+
+function warmingOfAnswer(answer: FetchAnswer): Warming | null {
+  if (answer.status !== 202) return null;
+  return warmingFrom(202, jsonOfAnswer(answer));
 }
 
 function errorAnswer(status: number, error: string): FetchAnswer {
@@ -977,7 +982,9 @@ export function createDispatcher(
     try {
       return await pollWhileWarming(read, {
         warmingOf: warmingOfAnswer,
-        isBlip: (answer) => [502, 503, 504].includes(answer.status),
+        isBlip: (answer) =>
+          answer.status >= 502 &&
+          isGatewayBlip(answer.status, jsonOfAnswer(answer)),
         onWarming: (warming) => w.warming?.(id, warming),
         stopped: () => closed,
         now,

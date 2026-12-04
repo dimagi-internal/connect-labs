@@ -749,6 +749,18 @@ describe('a read that finds a cold cache', () => {
     expect(out.every((o) => o.result && o.result.status === 200)).toBe(true);
   });
 
+  it('hands over a fill that failed, and rides out a gateway that did', async () => {
+    const failed = json({ error: 'The export answered 404' }, 502);
+    const gateway = {
+      ...failed,
+      body: new TextEncoder().encode('<html>502 Bad Gateway</html>').buffer,
+    };
+    const { d, w } = dispatcher([warming, gateway, warming, failed, warming]);
+    const answer = await request(d);
+    expect(answer.result.status).toBe(502);
+    expect(w.fetch).toHaveBeenCalledTimes(4);
+  });
+
   it('never reads a failure as something to wait on', async () => {
     const { d, w } = dispatcher([json({ error: 'no' }, 502)]);
     const answer = await request(d);

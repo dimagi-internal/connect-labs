@@ -379,6 +379,26 @@ class SolicitationsDataAccess:
         round_.save(update_fields=["priority_countries"])
         return round_
 
+    def set_round_goals(self, slug: str, goals: dict) -> Solicitation:
+        """Set what a directory round set out to achieve, or clear it with an empty object.
+
+        Checked against the round's own questions (`marketplace.goals.normalise`),
+        so a goal that could only ever count nobody is refused rather than shown
+        as zero.
+        """
+        from connect_labs.marketplace import goals as round_goals
+
+        round_ = Solicitation.objects.directory_rounds().select_related("owner_org").filter(slug=slug).first()
+        if round_ is None:
+            raise Solicitation.DoesNotExist(f"No marketplace round with slug {slug!r}")
+        access.require(
+            access.can_set_round_criteria(self.caller, round_),
+            "Only members of the organisation that ran this round may set its goals.",
+        )
+        round_.goals = round_goals.normalise(goals or {}, round_.questions)
+        round_.save(update_fields=["goals"])
+        return round_
+
     def set_round_criteria(self, slug: str, criteria: list, basis: str = "", outcome_rules: str = "") -> Solicitation:
         """Replace a directory round's evaluation criteria, and bump its rubric version.
 
