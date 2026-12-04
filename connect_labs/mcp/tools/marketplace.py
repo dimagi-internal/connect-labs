@@ -729,7 +729,9 @@ def marketplace_round_priorities_set(user, slug: str, countries: list) -> dict[s
         "'which programs would you deliver' ranking question, one per form), focus (program keys the "
         "round funds), per_program (credible first choices wanted per focus program), country_cap "
         "(at most this many from one country), area_choice_questions (ids of 'how did you choose your "
-        "areas', one per form), open_questions ([{question, inputs}] -- what the form cannot answer). "
+        "areas', one per form), area_choice_target (percent of those answering whose answer cites "
+        "data, labelled by `marketplace_round_area_choice_classify`), open_questions "
+        "([{question, inputs}] -- what the form cannot answer). "
         "Question ids come from `marketplace_rounds_list` with `slug`. Only members of the "
         "organisation that ran the round may set them. Get the requester's approval first."
     ),
@@ -759,6 +761,44 @@ def marketplace_round_goals_set(user, slug: str, goals: dict) -> dict[str, Any]:
     except ValidationError as e:
         raise MCPToolError("BAD_REQUEST", "; ".join(e.messages)) from e
     return {"slug": round_.slug, "goals": round_.goals}
+
+
+@register(
+    name="marketplace_round_area_choice_classify",
+    description=(
+        "Start the AI labelling of one marketplace round's answers to 'how did you choose the areas "
+        "you work in' (the question ids in the round's goals, `area_choice_questions`). Each answer "
+        "is filed as data (cites surveys, health or population data, assessments), need (names a "
+        "need, no evidence) or other (where they already are, access, donor's choice, not stated), "
+        "with a one-line reason; the round page grades the share labelled data against the goal "
+        "`area_choice_target`. Reads only answers that are new or changed since they were "
+        "labelled, in the background; a new EOI import queues it by itself. Returns how many are "
+        "waiting. Only members of the organisation that ran the round may start it."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "slug": {"type": "string", "description": "The round's slug, from `marketplace_rounds_list`."},
+        },
+        "required": ["slug"],
+        "additionalProperties": False,
+    },
+    is_write=True,
+)
+def marketplace_round_area_choice_classify(user, slug: str) -> dict[str, Any]:
+    from django.core.exceptions import PermissionDenied, ValidationError
+
+    from connect_labs.solicitations.data_access import SolicitationsDataAccess
+    from connect_labs.solicitations.local_models import Solicitation
+
+    try:
+        return SolicitationsDataAccess(user=user).classify_round_area_choices(slug)
+    except Solicitation.DoesNotExist as e:
+        raise MCPToolError("NOT_FOUND", str(e)) from e
+    except PermissionDenied as e:
+        raise MCPToolError("PERMISSION_DENIED", str(e)) from e
+    except ValidationError as e:
+        raise MCPToolError("BAD_REQUEST", "; ".join(e.messages)) from e
 
 
 @register(

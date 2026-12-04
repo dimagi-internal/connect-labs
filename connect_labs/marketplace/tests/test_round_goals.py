@@ -5,13 +5,14 @@ from django.core.exceptions import ValidationError
 from django.urls import reverse
 
 from connect_labs.labs.models import LabsOrg
-from connect_labs.marketplace import goals, queries
+from connect_labs.marketplace import area_choice, goals, queries
 from connect_labs.marketplace.models import OrgProfile
 from connect_labs.mcp.tool_registry import MCPToolError
 from connect_labs.mcp.tools import marketplace as tools
 from connect_labs.solicitations.local_models import (
     REVIEW_AI,
     REVIEW_HUMAN,
+    AreaChoiceLabel,
     Solicitation,
     SolicitationResponse,
     SolicitationReview,
@@ -105,6 +106,9 @@ class TestNormalise:
             {"focus": ["z"]},
             {"area_choice_questions": ["not_asked"]},
             {"open_questions": [{"inputs": ["x"]}]},
+            {"area_choice_target": 0},
+            {"area_choice_target": 101},
+            {"area_choice_questions": [], "area_choice_target": 40},
         ],
     )
     def test_refuses_what_could_only_mislead(self, change):
@@ -167,6 +171,7 @@ class TestProgress:
         rows = _progress(call)
         assert [a["text"] for a in rows["area_choice"]["answers"]] == ["Health survey data"]
         assert rows["area_choice"]["status"] == "pending"
+        assert rows["area_choice"]["summary"] == "1 answer · 1 not yet labelled"
         assert rows["open"]["status"] == "input" and rows["open"]["inputs"] == ["Interviews"]
 
 
@@ -202,3 +207,153 @@ class TestTheTool:
     def test_nobody_else_sets_them(self, call, outsider):
         with pytest.raises(MCPToolError):
             tools.marketplace_round_goals_set(outsider, "goals-2026", {"submissions": 9})
+
+
+AREA_ANSWERS = {
+    "alder": "Health survey data",
+    "birch": "Nous avons utilisé les données du district sanitaire",
+    "cedar": "The poorest villages",
+    "damson": "Where our office is",
+}
+LABELS = {
+    "Health survey data": "data",
+    "Nous avons utilisé les données du district sanitaire": "data",
+    "The poorest villages": "need",
+    "Where our office is": "other",
+}
+
+
+@pytest.fixture
+def answered(call):
+    """Every applicant answered the area question, one in French."""
+    for r in call.responses.select_related("llo_entity"):
+        r.responses = {**r.responses, "areas": AREA_ANSWERS[r.llo_entity.slug]}
+        r.save()
+    call.goals = goals.normalise({**GOALS, "area_choice_target": 50}, QUESTIONS)
+    call.save()
+    return call
+
+
+@pytest.fixture
+def model(monkeypatch):
+    """The model call, stubbed: a label from the text. Yields every text it was asked about."""
+    asked = []
+
+    def classify(text):
+        asked.append(text)
+        if text == "boom":
+            raise RuntimeError("model down")
+        return area_choice.AreaChoice(label=LABELS.get(text, "other"), reason=f"Read: {text[:20]}")
+
+    monkeypatch.setattr(area_choice, "classify_text", classify)
+    return asked
+
+
+def _set_answer(call, slug, text):
+    r = call.responses.get(llo_entity__slug=slug)
+    r.responses = {**r.responses, "areas": text}
+    r.save()
+    return r
+
+
+class TestClassify:
+    def test_labels_every_answer_once(self, answered, model):
+        result = area_choice.classify_round(answered)
+        assert (result["classified"], result["failed"], result["remaining"]) == (4, 0, 0)
+        assert sorted(AreaChoiceLabel.objects.values_list("label", flat=True)) == ["data", "data", "need", "other"]
+        # Nothing new: a second run asks the model nothing.
+        model.clear()
+        assert area_choice.classify_round(answered)["classified"] == 0
+        assert model == []
+
+    def test_reads_again_only_an_answer_that_changed(self, answered, model):
+        area_choice.classify_round(answered)
+        model.clear()
+        r = _set_answer(answered, "damson", "The poorest villages")
+        assert area_choice.classify_round(answered)["classified"] == 1
+        assert model == ["The poorest villages"]
+        assert AreaChoiceLabel.objects.get(response=r).label == "need"
+
+    def test_one_failure_does_not_stop_the_rest(self, answered, model):
+        _set_answer(answered, "damson", "boom")
+        result = area_choice.classify_round(answered)
+        assert (result["classified"], result["failed"], result["remaining"]) == (3, 1, 1)
+
+    def test_the_agent_returns_a_label_and_reason(self, settings):
+        # pydantic-ai's own test model: the wiring, with no network.
+        settings.MARKETPLACE_AREA_CHOICE_MODEL = "test"
+        result = area_choice.classify_text("We used the DHS survey")
+        assert result.label in {"data", "need", "other"} and isinstance(result.reason, str)
+
+    def test_the_task_classifies_the_round(self, answered, model):
+        from connect_labs.marketplace.tasks import classify_area_choices
+
+        assert classify_area_choices(answered.pk)["classified"] == 4
+
+
+class TestAreaChoiceGrade:
+    def test_graded_on_the_share_citing_data(self, answered, model):
+        area_choice.classify_round(answered)
+        row = _progress(answered)["area_choice"]
+        # 2 of 4 cite data against a 50% target.
+        assert (row["value"], row["of"], row["data_pct"], row["status"]) == (2, 4, 50, "green")
+        assert [k["count"] for k in row["kinds"]] == [2, 1, 1]
+        assert [i["label"] for i in row["answers"]] == ["data", "data", "need", "other"]
+        assert row["answers"][0]["reason"].startswith("Read: ")
+
+    def test_amber_and_red_against_the_target(self, answered, model):
+        area_choice.classify_round(answered)
+        answered.goals = {**answered.goals, "area_choice_target": 80}
+        assert _progress(answered)["area_choice"]["status"] == "amber"  # 50 is past 60% of 80
+        answered.goals = {**answered.goals, "area_choice_target": 100}
+        assert _progress(answered)["area_choice"]["status"] == "red"
+
+    def test_no_target_shows_the_split_without_a_verdict(self, answered, model):
+        area_choice.classify_round(answered)
+        answered.goals = {k: v for k, v in answered.goals.items() if k != "area_choice_target"}
+        assert _progress(answered)["area_choice"]["status"] == "none"
+
+    def test_a_label_for_old_text_does_not_count(self, answered, model):
+        area_choice.classify_round(answered)
+        _set_answer(answered, "alder", "Changed my mind")
+        row = _progress(answered)["area_choice"]
+        assert (row["value"], row["waiting"], row["status"]) == (1, 1, "red")
+        assert row["summary"] == "25% of 4 answers cite data · 1 not yet labelled"
+
+    def test_the_page_draws_the_bar_and_the_labels(self, client, answered, model, member):
+        area_choice.classify_round(answered)
+        client.force_login(member)
+        html = client.get(reverse("marketplace:round", args=["goals-2026"])).content.decode()
+        assert 'data-goal="area_choice" data-status="green"' in html
+        assert 'data-testid="area-choice-bar"' in html
+        assert html.count('data-testid="area-choice-answer" data-label="data"') == 2
+
+
+class TestStartingIt:
+    def test_the_owner_queues_a_run(self, answered, ace, monkeypatch):
+        queued = []
+        monkeypatch.setattr(area_choice, "queue", lambda round_: queued.append(round_.pk) or True)
+        result = tools.marketplace_round_area_choice_classify(ace, "goals-2026")
+        assert (result["answered"], result["waiting"], result["queued"]) == (4, 4, True)
+        assert queued == [answered.pk]
+
+    def test_nobody_else_does(self, answered, outsider):
+        with pytest.raises(MCPToolError):
+            tools.marketplace_round_area_choice_classify(outsider, "goals-2026")
+
+    def test_a_round_without_the_question_is_refused(self, call, ace):
+        call.goals = {"submissions": 4}
+        call.save()
+        with pytest.raises(MCPToolError):
+            tools.marketplace_round_area_choice_classify(ace, "goals-2026")
+
+    def test_the_command_runs_it_here(self, answered, model):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        out = StringIO()
+        call_command("marketplace_area_choice", "goals-2026", "--dry-run", stdout=out)
+        assert "4 waiting" in out.getvalue() and not model
+        call_command("marketplace_area_choice", "goals-2026", stdout=out)
+        assert AreaChoiceLabel.objects.count() == 4

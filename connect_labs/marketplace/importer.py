@@ -23,6 +23,7 @@ from __future__ import annotations
 import collections
 import logging
 from collections.abc import Callable
+from functools import partial
 
 from django.core.cache import cache
 from django.db import transaction
@@ -30,7 +31,7 @@ from django.db.models import ProtectedError
 from django.utils import timezone
 
 from connect_labs.labs.models import LabsOrg
-from connect_labs.marketplace import directory, eoi
+from connect_labs.marketplace import area_choice, directory, eoi
 from connect_labs.marketplace.identity import ensure_org
 from connect_labs.marketplace.models import OrgConnectSlug, OrgContact, OrgProfile
 from connect_labs.marketplace.quality import _fold as fold_name
@@ -472,6 +473,9 @@ def _import_rounds(sid, *, eoi_rounds: bool, emit: Emit, rounds=None, open_only=
             if key in forms
         }
         got = eoi.ingest_round(round_, rows, human_verdicts=verdicts)
+        # New or edited answers to "how did you choose your areas" are labelled in the
+        # background; a round whose goals do not name that question queues nothing.
+        transaction.on_commit(partial(area_choice.queue, round_))
         for key in totals:
             totals[key] += got[key]
         per_round.append(

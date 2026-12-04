@@ -365,6 +365,13 @@ Marketplace (`connect_labs/mcp/tools/marketplace.py`):
   score, the programs it asked applicants to rank and which it funds, per-program and
   per-country targets, open questions), which the round page grades red/amber/green
   (`marketplace/goals.py` defines every key). `marketplace_rounds_list` returns them.
+- `marketplace_round_area_choice_classify`: queue the AI labelling of the answers to
+  "how did you choose the areas you work in" (`goals.area_choice_questions`) as
+  `data` / `need` / `other`, each with a one-line reason, kept per submission
+  (`AreaChoiceLabel`). Only new or changed answers are read; an EOI import queues it
+  by itself, and `manage.py marketplace_area_choice <slug>` runs it from a shell. The
+  round page grades the share labelled `data` against `area_choice_target`
+  (`marketplace/area_choice.py`).
 - `marketplace_round_criteria_set`: replace the criteria and bump `rubric_version`;
   `outcome_rules` is kept on the new version.
 - `marketplace_round_observations_set`: write or clear the AI Observations on one
