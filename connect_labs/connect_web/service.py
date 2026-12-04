@@ -15,7 +15,8 @@ Sign-in, in order (cheapest first, never more than needed):
 
 1. a cached PersonalID access token that has more than `TOKEN_SKEW` left;
 2. the password grant with the PersonalID password saved on the worker;
-3. only if that fails with ``invalid_grant`` or ``LOGIN_FROM_DIFFERENT_DEVICE`` (or there is no password yet): full recovery —
+3. only if that fails with ``invalid_grant`` or ``LOGIN_FROM_DIFFERENT_DEVICE`` (or there is no password
+   yet): full recovery —
    ``start_configuration`` → ``complete_recovery`` (rotates the password) → password grant.
 
 Only one request signs a worker in at a time (`_sign_in_lock`, a short cache lock), and **no
@@ -309,7 +310,9 @@ def _sign_in(worker: PoolWorker) -> ConnectWebError | None:
                 if exc.error_code not in _PASSWORD_GONE:
                     raise
                 logger.info(
-                    "connect_web: password grant refused for pool worker %s (%s); recovering", worker.pk, exc.error_code
+                    "connect_web: password grant refused for pool worker %s (%s); recovering",
+                    worker.pk,
+                    exc.error_code,
                 )
         if token is None:
             token = _recover(worker)
