@@ -86,7 +86,7 @@ main() {
     echo
     echo "## What this version changes"
     echo
-    python3 "$here/cea_models_changes.py" --base HEAD~1 || echo "(the change summary could not be worked out; see the files below)"
+    python3 "$repo/connect_labs/effectiveness/model_changes.py" --base HEAD~1 || echo "(the change summary could not be worked out; see the files below)"
     echo
     echo "## Checks"
     echo

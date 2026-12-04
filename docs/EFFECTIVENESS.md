@@ -421,7 +421,7 @@ The models change over time on purpose (MBW 1.1, Dec 2026, moved later children 
 effect from 16% to 12.6%, and every MBW multiple by about 40%). Labs is built so that a new version goes live without
 anyone editing Labs, as long as Labs reproduces it:
 
-- **The sync PR says what changed.** `scripts/cea_models_changes.py` lists each model's version, every input whose
+- **The sync PR says what changed.** `effectiveness/model_changes.py` lists each model's version, every input whose
   value, type or source moved, and the headline multiples that move (median and biggest), for a person to check
   against the release.
 - **Tests compare Labs with the vendored model, never with typed figures.** A test that checks a multiple runs the

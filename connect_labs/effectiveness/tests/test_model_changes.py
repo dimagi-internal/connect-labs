@@ -1,12 +1,6 @@
-"""scripts/cea_models_changes.py: what a re-vendor changes, in the sync PR's words."""
+"""effectiveness/model_changes.py: what a re-vendor changes, in the sync PR's words."""
 
-import importlib.util
-from pathlib import Path
-
-SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "cea_models_changes.py"
-_spec = importlib.util.spec_from_file_location("cea_models_changes", SCRIPT)
-changes = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(changes)
+from connect_labs.effectiveness import model_changes as changes
 
 
 def _spec_with(**inputs):
