@@ -2767,6 +2767,100 @@ def _remember_preview(result_key: str, body: dict) -> None:
         logger.warning("could not store preview %s", result_key, exc_info=True)
 
 
+def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
+    """The live preview of a report with `config.preview_on_worker`: built on a worker and
+    kept until its data changes (preview_build.py). None for every other report, which
+    builds in the request as before.
+
+    Answers, in order: the kept answer for this viewer, run state and cached data; 202
+    while the cache fills or the build runs; the build's failure, once; else queue the
+    build and answer 202. A build that finds the cache missing makes this fill it, the
+    same fill a request-side build would have asked for.
+    """
+    from connect_labs.workflow import preview_build
+    from connect_labs.workflow.tasks import build_preview_snapshot
+
+    definition = data_access.get_definition(run.definition_id)
+    if definition is None or not preview_build.on_worker(definition):
+        return None
+    opportunity_ids = definition.opportunity_ids or ([run.opportunity_id] if run.opportunity_id else [])
+    refresh = request.GET.get("refresh") == "1"
+    if refresh:
+        preview_build.forget_fingerprint(opportunity_ids)
+    fingerprint = preview_build.data_fingerprint(opportunity_ids)
+    build_key, result_key = _preview_keys(request, run)
+    build_key += ":worker"
+    result_key += ":" + fingerprint
+    if not refresh:
+        kept = preview_build.load(result_key)
+        if kept is not None:
+            return JsonResponse(kept)
+
+    fill = visit_warm_slot(run.definition_id)
+    filling = fill.state()
+    if filling:
+        return warming_response(request, filling, COLD_CACHE_MESSAGE)
+
+    building = WarmSlot(build_key)
+    in_flight = building.state()
+    if in_flight is not None:
+        return warming_response(request, in_flight, PREVIEW_BUILDING_MESSAGE)
+    finished = building.take_outcome()
+    if finished is not None and finished.get("error"):
+        if finished.get("code") in ("cache_miss", "cold_cache", "partial_cache"):
+            owner = _warm_owner(definition, opportunity_ids)
+            if _warm_cache_on_read(definition) and owner is not None:
+                done = fill.take_outcome()
+                if done is not None and done.get("code") == "cchq_reconnect":
+                    return _cchq_reconnect_response()
+                if done is not None and done.get("error"):
+                    return JsonResponse(
+                        {"error": f"The report's data could not be loaded: {done['error']}", "code": "warm_failed"},
+                        status=502,
+                    )
+                if done is None:
+                    preview_build.forget_fingerprint(opportunity_ids)
+                    return _warm_in_background(request, data_access, definition, opportunity_ids)
+                # The fill finished cleanly since: build again below.
+            else:
+                return JsonResponse({"error": finished["error"], "code": finished.get("code")}, status=409)
+        else:
+            return JsonResponse(
+                {"error": f"The report could not be built: {finished['error']}", "code": "build_failed"}, status=502
+            )
+
+    connect_token = (request.session.get("labs_oauth", {}) or {}).get("access_token")
+    scope_opportunity = getattr(data_access, "opportunity_id", None)
+    scope_program = getattr(data_access, "program_id", None)
+    scope = (
+        {"program_id": scope_program}
+        if scope_program and not scope_opportunity
+        else {"opportunity_id": int(scope_opportunity or run.opportunity_id or opportunity_ids[0])}
+    )
+    labels = {}
+    try:
+        from connect_labs.workflow.snapshot_builders import opportunity_labels
+
+        labels = opportunity_labels(opportunity_ids, request=request)
+    except Exception:  # noqa: BLE001 -- a name is a label, never a reason to fail
+        logger.warning("could not read opportunity names for run %s", run.id, exc_info=True)
+    user_id = getattr(getattr(request, "user", None), "pk", None)
+    building.queue_once(
+        lambda claim: build_preview_snapshot.delay(
+            connect_token,
+            run_id=int(run.id),
+            scope=scope,
+            build_key=build_key,
+            result_key=result_key,
+            user_id=user_id,
+            claim=claim,
+            labels=labels,
+        ),
+        run_id=run.id,
+    )
+    return warming_response(request, building.state(), PREVIEW_BUILDING_MESSAGE)
+
+
 @login_required
 @require_GET
 def preview_snapshot_api(request, run_id):
@@ -2795,6 +2889,10 @@ def preview_snapshot_api(request, run_id):
             return no
         if run.is_completed and run.snapshot:
             return JsonResponse({"source": "stored", "snapshot": run.snapshot, "cache": None})
+
+        worker_answer = _preview_on_worker(request, data_access, run)
+        if worker_answer is not None:
+            return worker_answer
 
         build_key, result_key = _preview_keys(request, run)
         if request.GET.get("refresh") != "1":

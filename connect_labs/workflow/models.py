@@ -178,3 +178,33 @@ class PersonalPage(models.Model):
 
     def __str__(self):
         return f"{self.owner.username}/{self.slug}"
+
+
+class PreviewResult(models.Model):
+    """A live run's preview, built on a worker and kept until the data behind it changes.
+
+    The live (unsaved) run of a big report took minutes to build on the web tier on every
+    open (342 s for MBW's Solina report, 1 Dec 2026), and its answer was kept only 120 s in
+    the cache. A report that opts in (`config.preview_on_worker`) builds on a Celery worker
+    instead and keeps the answer here: gzip'd JSON, so a 9 MB payload is about a megabyte,
+    and in Postgres rather than the cache, which shares its Redis with the Celery broker.
+
+    `key` carries everything the answer depends on: the viewer (the build reads worker
+    names as them), the run, its state, and a fingerprint of the cached data it was built
+    from (preview_build.data_fingerprint). A change to any of them is a new key, so a row
+    is never stale, only unused; unused rows are removed when their run is built again,
+    and every row expires. The payload is aggregate report figures plus the run's case
+    index as the snapshot builder produces it, the same thing a saved run stores.
+    """
+
+    key = models.CharField(max_length=200, unique=True)
+    run_id = models.IntegerField(db_index=True)
+    user_id = models.IntegerField(null=True, blank=True)
+    body_gz = models.BinaryField()
+    size_bytes = models.IntegerField(default=0)
+    build_seconds = models.FloatField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField(db_index=True)
+
+    def __str__(self):
+        return f"preview run {self.run_id} user {self.user_id}"

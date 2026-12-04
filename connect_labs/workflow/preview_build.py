@@ -1,0 +1,252 @@
+"""A live run's preview, built on a worker and kept until its data changes.
+
+The live (unsaved) run of a big report built its figures inside the web request on
+every open: 342 s for MBW's Solina report with a warm cache, on a web task with one
+vCPU that also serves everyone else, and the answer was kept for 120 s (1 Dec 2026).
+The same build on a worker took about 50 s (history_rebuild, job 6840d808).
+
+A report that opts in with `config.preview_on_worker` gets the other half of the
+one-loading-path protocol (cache_warm.py) for its build as well as its fill:
+
+    the endpoint  answers from a kept result when the data it was built from is still
+                  the data in the cache; otherwise claims the build slot, queues
+                  `build_preview_snapshot`, and answers 202 "building"
+    the task      builds with the viewer's Connect token and no request (the path
+                  history_rebuild and the MCP already use), and keeps the answer in
+                  `PreviewResult`
+    the client    asks again until the answer stops being 202 (the sandbox host does
+                  this for every GET a render makes: sandbox/host.ts waitOutWarming)
+
+Every other report is unchanged: without the flag the endpoint builds in the request,
+exactly as before.
+
+What the worker build cannot see, and the web build could: the viewer's session.
+Two things read it. Opportunity names come from the viewer's Connect org data
+(snapshot_builders.opportunity_labels); the endpoint captures them at queue time and
+the task adds them to the payload's labels if the builder left them out. Supply
+sources (`snapshot_inputs.supply`) need the request; a report that declares supply is
+refused the worker path, so it keeps building in the request.
+"""
+
+from __future__ import annotations
+
+import gzip
+import hashlib
+import json
+import logging
+import time
+from datetime import timedelta
+from typing import Any
+
+from django.db.models import Max
+from django.utils import timezone
+
+logger = logging.getLogger(__name__)
+
+# How long a kept answer may be served at most. The key already changes when the data
+# does; this only bounds how long an unused row lingers.
+RESULT_HOURS = 24
+FINGERPRINT_SECONDS = 30
+BUILD_MESSAGE = "Building the report's figures in the background."
+
+
+def on_worker(definition) -> bool:
+    """Whether this report builds its live preview on a worker (`config.preview_on_worker`).
+
+    Resolved like `warm_cache_on_read`, and refused for a report whose snapshot reads
+    supply sources: those load as the viewer and need the web request."""
+    from connect_labs.workflow.templates import with_inherited_config_flags
+
+    data = with_inherited_config_flags(
+        getattr(definition, "data", None) or {}, getattr(definition, "template_type", None)
+    )
+    if not bool((data.get("config") or {}).get("preview_on_worker")):
+        return False
+    inputs = data.get("snapshot_inputs") or {}
+    if isinstance(inputs, dict) and inputs.get("supply"):
+        return False
+    return True
+
+
+def data_fingerprint(opportunity_ids) -> str:
+    """What cached data a build over these opportunities would read, in 16 hex chars.
+
+    Every raw slot of every opportunity (Connect visits and each CommCare HQ source):
+    its row-count label and when a row in it was last written. Every write to the raw
+    cache stamps `changed_at` (cache.py store_raw_visits, store_raw_visits_batch, and
+    the in-place feeds of incremental.py), so a re-download or a maintained update is a
+    new fingerprint, and an expired slot drops out. A kept answer is therefore served
+    exactly while the data it was built from is the data in the cache.
+
+    Remembered for FINGERPRINT_SECONDS: a page polls every few seconds, and the query
+    reads every row of the opportunity's slots (no index covers `expires_at`).
+    """
+    from django.core.cache import cache
+
+    from connect_labs.labs.analysis.backends.sql.models import RawVisitCache
+
+    ids = sorted({int(o) for o in opportunity_ids or []})
+    memo_key = "preview_fingerprint:" + ",".join(str(i) for i in ids)
+    try:
+        known = cache.get(memo_key)
+    except Exception:  # noqa: BLE001 -- the cache is an optimisation here
+        known = None
+    if known:
+        return known
+    rows = (
+        RawVisitCache.objects.filter(opportunity_id__in=ids, expires_at__gt=timezone.now())
+        .values("opportunity_id", "pipeline_id")
+        .annotate(n=Max("visit_count"), changed=Max("changed_at"))
+        .order_by("opportunity_id", "pipeline_id")
+    )
+    parts = [[r["opportunity_id"], r["pipeline_id"], r["n"], str(r["changed"])] for r in rows]
+    found = hashlib.sha256(json.dumps([ids, parts], default=str).encode()).hexdigest()[:16]
+    try:
+        cache.set(memo_key, found, FINGERPRINT_SECONDS)
+    except Exception:  # noqa: BLE001
+        pass
+    return found
+
+
+def forget_fingerprint(opportunity_ids) -> None:
+    """Drop the memoised fingerprint, so the next read sees a write at once."""
+    from django.core.cache import cache
+
+    ids = sorted({int(o) for o in opportunity_ids or []})
+    try:
+        cache.delete("preview_fingerprint:" + ",".join(str(i) for i in ids))
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def load(key: str) -> dict | None:
+    """The kept answer under `key`, or None."""
+    from connect_labs.workflow.models import PreviewResult
+
+    row = PreviewResult.objects.filter(key=key, expires_at__gt=timezone.now()).only("body_gz").first()
+    if row is None:
+        return None
+    try:
+        return json.loads(gzip.decompress(bytes(row.body_gz)))
+    except Exception:  # noqa: BLE001 -- an unreadable row is only a rebuild
+        logger.warning("unreadable preview result %s", key, exc_info=True)
+        return None
+
+
+def store(key: str, *, run_id: int, user_id: int | None, body: dict, build_seconds: float = 0.0) -> int:
+    """Keep `body` under `key`, and drop this viewer's older answers for the run.
+
+    Returns the stored (compressed) size in bytes."""
+    from connect_labs.workflow.models import PreviewResult
+
+    blob = gzip.compress(json.dumps(body, default=str).encode(), compresslevel=6)
+    now = timezone.now()
+    PreviewResult.objects.update_or_create(
+        key=key,
+        defaults={
+            "run_id": int(run_id),
+            "user_id": user_id,
+            "body_gz": blob,
+            "size_bytes": len(blob),
+            "build_seconds": float(build_seconds),
+            "expires_at": now + timedelta(hours=RESULT_HOURS),
+        },
+    )
+    PreviewResult.objects.filter(run_id=int(run_id), user_id=user_id).exclude(key=key).delete()
+    PreviewResult.objects.filter(expires_at__lte=now).delete()
+    return len(blob)
+
+
+def _add_labels(payload: Any, labels: dict[str, str] | None) -> None:
+    """Fill opportunity names the worker build could not read (no session), never
+    overriding a name the builder did set."""
+    if not labels or not isinstance(payload, dict):
+        return
+    state = payload.get("state") if isinstance(payload.get("state"), dict) else None
+    snap = (state or {}).get("snapshot") if state else None
+    for holder in (payload, snap):
+        if isinstance(holder, dict) and isinstance(holder.get("opportunity_labels"), dict):
+            for oid, name in labels.items():
+                holder["opportunity_labels"].setdefault(str(oid), name)
+
+
+def _fresh_token(user_id: int | None) -> str | None:
+    """The viewer's stored Connect token, refreshed if it has expired; None to fall back
+    to the session token the endpoint passed (a queued task may start minutes later)."""
+    if not user_id:
+        return None
+    try:
+        from django.contrib.auth import get_user_model
+
+        from connect_labs.labs.connect_tokens import get_valid_access_token
+
+        return get_valid_access_token(get_user_model().objects.get(pk=user_id))
+    except Exception:  # noqa: BLE001 -- no stored token: use the session's
+        logger.info("no stored Connect token for user %s; using the session token", user_id)
+        return None
+
+
+def build_and_keep(
+    access_token: str,
+    *,
+    run_id: int,
+    scope: dict,
+    build_key: str,
+    result_key: str,
+    user_id: int | None,
+    claim: str | None,
+    labels: dict[str, str] | None = None,
+) -> dict:
+    """The task's body: build the run's preview with no request, and keep it.
+
+    The outcome left on the build slot is what the endpoint answers the next poll with:
+    `{"error": None, "stored": True}` after a kept answer, `{"code": "cache_miss"}` when
+    the cache behind the build is missing (the endpoint then fills it), or an error."""
+    from connect_labs.workflow.cache_warm import WarmSlot
+    from connect_labs.workflow.data_access import WorkflowDataAccess
+    from connect_labs.workflow.snapshot_runtime import SnapshotBuildError, build_snapshot_for_run, cache_state
+
+    slot = WarmSlot(build_key, token=claim)
+    if slot.superseded():
+        return {"status": "superseded"}
+    program_id = scope.get("program_id")
+    opportunity_id = None if program_id else scope.get("opportunity_id")
+    access_token = _fresh_token(user_id) or access_token
+    data_access = WorkflowDataAccess(access_token=access_token, opportunity_id=opportunity_id, program_id=program_id)
+    started = time.monotonic()
+    try:
+        with slot.running() as outcome:
+            slot.report(BUILD_MESSAGE)
+            run = data_access.get_run(run_id)
+            if run is None:
+                outcome["error"] = f"run {run_id} not found"
+                return {"status": "failed", "error": outcome["error"]}
+            try:
+                built = build_snapshot_for_run(data_access, run, program_id=program_id)
+            except SnapshotBuildError as e:
+                outcome["error"] = e.message
+                outcome["code"] = e.code
+                return {"status": "failed", "code": e.code, "error": e.message}
+            cache_report = cache_state(built["opportunity_ids"])
+            if cache_report.get("cold_cache") or cache_report.get("partial_cache"):
+                # Not kept: a partial answer is about to be made whole by the fill behind it.
+                outcome["error"] = cache_report.get("cold_cache_hint") or "the cache is not complete"
+                outcome["code"] = "cold_cache" if cache_report.get("cold_cache") else "partial_cache"
+                return {"status": "failed", "code": outcome["code"]}
+            payload = built["payload"]
+            _add_labels(payload, labels)
+            body = {
+                "source": "preview",
+                "snapshot": payload,
+                "opportunity_id": built["opportunity_id"],
+                "opportunity_ids": built["opportunity_ids"],
+                "cache": cache_report,
+            }
+            seconds = time.monotonic() - started
+            size = store(result_key, run_id=run_id, user_id=user_id, body=body, build_seconds=seconds)
+            outcome["stored"] = True
+            outcome["build_seconds"] = round(seconds, 1)
+            logger.info("preview run %s built on worker in %.1fs, kept %d bytes", run_id, seconds, size)
+            return {"status": "stored", "build_seconds": round(seconds, 1), "size_bytes": size}
+    finally:
+        data_access.close()

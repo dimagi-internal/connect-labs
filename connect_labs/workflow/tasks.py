@@ -1381,3 +1381,18 @@ def warm_pipelines(access_token: str, **kwargs) -> dict:
     from connect_labs.workflow.pipeline_reads import fill_pipelines
 
     return fill_pipelines(access_token, **kwargs)
+
+
+@celery_app.task(acks_late=False, max_retries=0, soft_time_limit=900, time_limit=960)
+def build_preview_snapshot(access_token: str, **kwargs) -> dict:
+    """Build a live run's preview on a worker and keep it (preview_build.py).
+
+    Queued by the preview endpoint for a report with `config.preview_on_worker`. Not
+    retried and not redelivered: a worker lost mid-build loses its claim within minutes,
+    and the reader's next poll queues a new one. The limits are generous: the same build
+    took about 50 s on a worker for MBW (history_rebuild, 1 Dec 2026), and a stuck one
+    must not hold a worker slot for good.
+    """
+    from connect_labs.workflow.preview_build import build_and_keep
+
+    return build_and_keep(access_token, **kwargs)
