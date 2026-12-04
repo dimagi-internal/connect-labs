@@ -48,9 +48,7 @@ export function MediaImage({
   if (!src) return null;
   if (failedSrc === src)
     return (
-      <span className="cc-media-note">
-        The picture couldn't be loaded.
-      </span>
+      <span className="cc-media-note">The picture couldn't be loaded.</span>
     );
   return (
     <img

@@ -431,11 +431,7 @@ function SelectMany({ q, id, describedBy, handlers }: InputProps) {
         const on = chosen.includes(n);
         return (
           <label key={n} className="cc-choice">
-            <input
-              type="checkbox"
-              checked={on}
-              onChange={() => toggle(n)}
-            />
+            <input type="checkbox" checked={on} onChange={() => toggle(n)} />
             <span>{label}</span>
           </label>
         );
@@ -522,11 +518,7 @@ function Combobox({ q, id, describedBy, handlers }: InputProps) {
         autoComplete="off"
       />
       {open && (
-        <ul
-          id={listId}
-          role="listbox"
-          className="cc-listbox"
-        >
+        <ul id={listId} role="listbox" className="cc-listbox">
           {matches.length === 0 && <li className="cc-muted">No match</li>}
           {matches.map(({ label, ordinal }) => (
             <li
@@ -540,9 +532,7 @@ function Combobox({ q, id, describedBy, handlers }: InputProps) {
             </li>
           ))}
           {choices.length > 50 && matches.length === 50 && (
-            <li className="cc-muted">
-              Keep typing to narrow the list.
-            </li>
+            <li className="cc-muted">Keep typing to narrow the list.</li>
           )}
         </ul>
       )}

@@ -410,7 +410,11 @@ function PlayerScreens({
         : config.appName;
 
   const offline = !online && (
-    <div role="status" className="cc-banner-msg cc-banner-msg--warn" data-testid="cw-offline">
+    <div
+      role="status"
+      className="cc-banner-msg cc-banner-msg--warn"
+      data-testid="cw-offline"
+    >
       You're offline. Answers can't be saved until the connection is back.
     </div>
   );
@@ -623,7 +627,11 @@ function Submitted({
       </span>
       {/* android_translatable_strings.txt form.entry.complete.save.success */}
       <p>Form successfully completed</p>
-      {message && <p style={{ color: 'var(--cwa-cc-neutral)', fontSize: 16 }}>{message}</p>}
+      {message && (
+        <p style={{ color: 'var(--cwa-cc-neutral)', fontSize: 16 }}>
+          {message}
+        </p>
+      )}
       <a href={opportunityUrl(config, true)} className="cc-outlined">
         Back to the opportunity
       </a>
@@ -997,7 +1005,10 @@ function FormScreen({
           data-testid="cw-prev"
         >
           {atStart ? (
-            <Drawable name="icon_close_white" style={{ width: 14, height: 14 }} />
+            <Drawable
+              name="icon_close_white"
+              style={{ width: 14, height: 14 }}
+            />
           ) : (
             <Drawable
               name="icon_chevron_left_white"
@@ -1069,10 +1080,18 @@ function FormScreen({
       </h2>
 
       {banner && (
-        <div role="alert" className="cc-banner-msg" data-testid="cw-form-banner">
+        <div
+          role="alert"
+          className="cc-banner-msg"
+          data-testid="cw-form-banner"
+        >
           <p style={{ margin: '0 0 8px' }}>{banner.message}</p>
           {banner.retry && (
-            <button type="button" onClick={banner.retry} className="cc-outlined">
+            <button
+              type="button"
+              onClick={banner.retry}
+              className="cc-outlined"
+            >
               Try again
             </button>
           )}
@@ -1093,7 +1112,11 @@ function FormScreen({
       )}
 
       {submitError && (
-        <div role="alert" className="cc-banner-msg" data-testid="cw-submit-error">
+        <div
+          role="alert"
+          className="cc-banner-msg"
+          data-testid="cw-submit-error"
+        >
           {submitError}
         </div>
       )}
@@ -1125,7 +1148,12 @@ function FormScreen({
           </BusyContext.Provider>
         )}
         {!paged && (
-          <Review state={state} pages={pages} onGoto={() => undefined} compact />
+          <Review
+            state={state}
+            pages={pages}
+            onGoto={() => undefined}
+            compact
+          />
         )}
       </div>
 
@@ -1143,7 +1171,12 @@ function FormScreen({
           >
             <span className="cc-dialog__choice-icon" aria-hidden="true">
               <svg width="14" height="24" viewBox="0 0 14 24">
-                <path d="M2 2l10 10-10 10" fill="none" stroke="#3843d0" strokeWidth="2.2" />
+                <path
+                  d="M2 2l10 10-10 10"
+                  fill="none"
+                  stroke="#3843d0"
+                  strokeWidth="2.2"
+                />
               </svg>
             </span>
             <span className="cc-dialog__choice-text">STAY IN FORM</span>
@@ -1159,7 +1192,10 @@ function FormScreen({
             data-testid="cw-exit-without-saving"
           >
             <span className="cc-dialog__choice-icon" aria-hidden="true">
-              <Drawable name="icon_exit_form" style={{ width: 26, height: 26 }} />
+              <Drawable
+                name="icon_exit_form"
+                style={{ width: 26, height: 26 }}
+              />
             </span>
             <span className="cc-dialog__choice-text">EXIT WITHOUT SAVING</span>
           </button>
@@ -1182,7 +1218,10 @@ function FormScreen({
                 changeLang(l);
               }}
             >
-              <span className="cc-dialog__choice-text" style={{ textTransform: 'none', textAlign: 'left', padding: 0 }}>
+              <span
+                className="cc-dialog__choice-text"
+                style={{ textTransform: 'none', textAlign: 'left', padding: 0 }}
+              >
                 {languageName(l)}
                 {l === state.lang ? ' ✓' : ''}
               </span>
@@ -1192,11 +1231,15 @@ function FormScreen({
       )}
 
       {gps && (
-        <CcDialog title="No location for this visit" onCancel={() => setGps(null)} testId="cw-gps-prompt">
+        <CcDialog
+          title="No location for this visit"
+          onCancel={() => setGps(null)}
+          testId="cw-gps-prompt"
+        >
           <p className="cc-dialog__body">
-            {gps.reason} Without it, the opportunity may flag this visit as
-            “GPS missing”. Allow location for this site and try again, or
-            submit without it.
+            {gps.reason} Without it, the opportunity may flag this visit as “GPS
+            missing”. Allow location for this site and try again, or submit
+            without it.
           </p>
           <div className="cc-dialog__buttons">
             <button
@@ -1300,9 +1343,15 @@ function Review({
   return (
     <div className="cc-end" data-testid="cw-review">
       <p>You've reached the end of the form.</p>
-      <p style={{ color: 'var(--cwa-cc-neutral)', fontSize: 16, lineHeight: '22px' }}>
-        FINISH sends it to CommCare HQ with this device's location, as the
-        phone app does. Go back (‹) to check your answers first.
+      <p
+        style={{
+          color: 'var(--cwa-cc-neutral)',
+          fontSize: 16,
+          lineHeight: '22px',
+        }}
+      >
+        FINISH sends it to CommCare HQ with this device's location, as the phone
+        app does. Go back (‹) to check your answers first.
       </p>
       {withErrors.map(({ p, i }) => (
         <button

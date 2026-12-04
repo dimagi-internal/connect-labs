@@ -159,7 +159,9 @@ export function CcToolbar({
             </span>
           )}
         </div>
-        {busy && <div className="cc-busy" role="progressbar" aria-label="Loading" />}
+        {busy && (
+          <div className="cc-busy" role="progressbar" aria-label="Loading" />
+        )}
       </header>
       {below}
     </div>
@@ -201,8 +203,18 @@ export function endDateText(iso: string | null | undefined): string {
   if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return '';
   const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
   const months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
   ];
   return `${months[m - 1]} ${d}, ${y}`;
 }
@@ -270,7 +282,9 @@ export function HomeScreen({
                 aria-valuemax={max}
                 aria-valuenow={today}
               >
-                <span style={{ width: `${Math.min(100, (today / max) * 100)}%` }} />
+                <span
+                  style={{ width: `${Math.min(100, (today / max) * 100)}%` }}
+                />
               </span>
             </div>
           )}
@@ -349,7 +363,9 @@ function CommandIcon({ c }: { c: Command }) {
   if (resolve(c.imageUri)) return <MediaImage path={c.imageUri} className="" />;
   return (
     <Drawable
-      name={c.navigationState === 'JUMP' ? 'avatar_form_grid' : 'avatar_module_grid'}
+      name={
+        c.navigationState === 'JUMP' ? 'avatar_form_grid' : 'avatar_module_grid'
+      }
     />
   );
 }
@@ -571,7 +587,10 @@ export function CaseListScreen({
                 onToast("Scanning a barcode isn't available on the web.")
               }
             >
-              <Drawable name="startup_barcode" style={{ width: 28, height: 22 }} />
+              <Drawable
+                name="startup_barcode"
+                style={{ width: 28, height: 22 }}
+              />
             </button>
           </>
         }
