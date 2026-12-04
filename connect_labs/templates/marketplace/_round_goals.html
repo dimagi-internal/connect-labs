@@ -9,7 +9,7 @@ compiled stylesheet unless some template already used it.
 <div class="bg-white border border-brand-border-light rounded-lg px-4 sm:px-6 py-4 mb-4.5" data-testid="round-goals">
   <div class="flex flex-wrap items-baseline justify-between gap-2 mb-3">
     <span class="text-sm font-semibold text-brand-deep-purple">Progress towards the goals</span>
-    <span class="text-[11.5px] text-gray-400">Credible = latest review score {{ goals.credible_score }}+ · green met · amber {{ goals.amber_from }}–99% · red below</span>
+    <span class="text-[11.5px] text-gray-400">Credible = {{ goals.credible_rule }} · green met · amber {{ goals.amber_from }}–99% · red below</span>
   </div>
 
   {% if goals.tiles %}
@@ -72,7 +72,7 @@ compiled stylesheet unless some template already used it.
         <p>{{ row.value }} submission{{ row.value|pluralize }} from {{ row.organisations }} organization{{ row.organisations|pluralize }}{% if row.from_priority is not None %}, {{ row.from_priority }} of them working in a priority country{% endif %}.{% if row.deadline %} The deadline is {{ row.deadline|date:"j M Y" }}.{% endif %} The chart above shows when they arrived.</p>
 
       {% elif row.key == 'credible' %}
-        <p class="mb-2">{{ row.reviewed }} applicant{{ row.reviewed|pluralize }} have a review score. {{ row.value }} scored {{ goals.credible_score }} or more: {{ row.checked }} checked by a person, {{ row.ai_only }} scored by the AI only{% if row.ai_only %} and not yet checked{% endif %}.</p>
+        <p class="mb-2">{{ row.reviewed }} applicant{{ row.reviewed|pluralize }} have a review score. {{ row.value }} credible ({{ goals.credible_rule }}): {{ row.checked }} checked by a person, {{ row.ai_only }} by the AI only{% if row.ai_only %} and not yet checked{% endif %}.</p>
         {% if row.applicants %}
         <div class="max-h-80 overflow-y-auto">
         <table class="min-w-full text-[12.5px]">
@@ -92,7 +92,7 @@ compiled stylesheet unless some template already used it.
         {% endif %}
 
       {% elif row.key == 'per_program' %}
-        <p class="mb-2">Credible applicants (score {{ goals.credible_score }}+) whose first choice is the program{% if row.cap %}, counting at most {{ row.cap }} from any one country{% endif %}. Country is the first one listed for the organization.</p>
+        <p class="mb-2">Credible applicants ({{ goals.credible_rule }}) whose first choice is the program{% if row.cap %}, counting at most {{ row.cap }} from any one country{% endif %}. Country is the first one listed for the organization.</p>
         {% for p in row.programs %}
           <details class="mb-1.5">
             <summary class="cursor-pointer text-gray-800"><span class="font-medium">{{ p.label }}</span>: {{ p.counted }} of {{ row.target }} counted · {{ p.credible }} credible{% if p.capped %} · capped: {% for c, n in p.capped %}{{ c }} {{ n }} → {{ row.cap }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}</summary>

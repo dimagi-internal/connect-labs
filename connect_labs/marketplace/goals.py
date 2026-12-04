@@ -12,6 +12,11 @@ The keys, all optional:
     credible         how many applicants it wants Dimagi to rate credible
     credible_score   the review score (1-100) at or above which an applicant is
                      credible; 50 if not set
+    credible_outcomes
+                     instead of a score: the review outcomes that count as
+                     credible (["pick", "backup"]: Recommended and Recommended
+                     backup), read from the applicant's latest review, a
+                     person's ahead of the AI's
     amber_from       the share of a target (percent) from which a goal is amber
                      rather than red; 60 if not set
     programs         the programs the form asked applicants to rank, each
@@ -54,6 +59,7 @@ KEYS = frozenset(
         "submissions",
         "credible",
         "credible_score",
+        "credible_outcomes",
         "amber_from",
         "programs",
         "focus",
@@ -96,6 +102,19 @@ def normalise(raw: dict, questions: list[dict]) -> dict:
             if not low <= value <= high:
                 raise ValidationError(f"{key} must be between {low} and {high}.")
             out[key] = value
+
+    outcomes = [str(o).strip() for o in _list(raw, "credible_outcomes")]
+    if outcomes:
+        from connect_labs.solicitations import vocabulary
+
+        bad = sorted(set(outcomes) - set(vocabulary.OUTCOMES))
+        if bad:
+            raise ValidationError(
+                f"credible_outcomes: unknown outcomes {', '.join(bad)}; use {', '.join(vocabulary.OUTCOMES)}."
+            )
+        if "credible_score" in out:
+            raise ValidationError("Give credible_score or credible_outcomes, not both.")
+        out["credible_outcomes"] = list(dict.fromkeys(outcomes))
 
     if raw.get("starts") is not None:
         if not isinstance(raw["starts"], str):
@@ -221,6 +240,7 @@ def progress(round_, applicants: list[dict]) -> dict | None:
         return None
     amber_from = goals.get("amber_from", DEFAULT_AMBER_FROM)
     cutoff = goals.get("credible_score", DEFAULT_CREDIBLE_SCORE)
+    by_outcome = goals.get("credible_outcomes") or []
     programs = goals.get("programs", [])
     labels = {p["key"]: p["label"] for p in programs}
     focus = goals.get("focus", [])
@@ -228,10 +248,19 @@ def progress(round_, applicants: list[dict]) -> dict | None:
 
     for a in applicants:
         a["goal_ranks"] = ranks(a["response"], programs) if programs else {}
-        score = (a.get("review") or {}).get("score")
-        a["credible"] = score is not None and score >= cutoff
+        review = a.get("review") or {}
+        if by_outcome:
+            a["credible"] = review.get("outcome", "") in by_outcome
+        else:
+            a["credible"] = review.get("score") is not None and review["score"] >= cutoff
 
-    out: dict = {"credible_score": cutoff, "amber_from": amber_from, "tiles": [], "rows": []}
+    out: dict = {
+        "credible_score": cutoff,
+        "credible_rule": _credible_rule(by_outcome, cutoff),
+        "amber_from": amber_from,
+        "tiles": [],
+        "rows": [],
+    }
 
     # Submissions: every one, not organisations, because that is what the target counts.
     if goals.get("submissions"):
@@ -496,6 +525,18 @@ def _first_answer(response, question_ids: list[str]) -> str:
         if text:
             return text
     return ""
+
+
+def _credible_rule(outcomes: list[str], cutoff: int) -> str:
+    """What "credible" means on this round, in the words the page shows."""
+    if not outcomes:
+        return f"latest review score {cutoff}+"
+    from connect_labs.solicitations import vocabulary
+
+    labels = [vocabulary.OUTCOMES[o]["label"] for o in outcomes]
+    return "review outcome " + (
+        " or ".join(labels) if len(labels) < 3 else ", ".join(labels[:-1]) + " or " + labels[-1]
+    )
 
 
 def _pct(value: int, target: int) -> int:
