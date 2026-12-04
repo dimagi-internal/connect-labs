@@ -911,7 +911,7 @@ class AnalysisPipeline:
                     kept = deepcopy(config)
                     kept.filters = {}
                 yield (EVENT_STATUS, {"message": "Bringing the pipeline up to date with its data..."})
-                self.backend.maintain_in_place(kept, opp_id, reset=force_refresh)
+                self.backend.maintain_in_place(kept, opp_id, reset=force_refresh, access_token=self.access_token)
                 yield (EVENT_RESULT, _get_cached_for_stage(0) or self._empty_result(config, opp_id))
                 return
             if self._never_served_from_cache(config):

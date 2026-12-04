@@ -186,6 +186,14 @@ USER_VISITS_SOURCE = "connect_csv"
 # slot of configless non-visits callers.
 USER_VISITS_RAW_SLOT = -1
 
+# The same export kept up to date in place by its change feed (`connect_visits_feed`,
+# backends/sql/connect_feed.py): its own slot per opportunity, so the shared slot above
+# and every reader of it are untouched. The hashed gdrive / hq_store slots fill
+# [-(2**31 - 2), -2], so this is the one id below that range that fits the signed
+# 32-bit `RawVisitCache.pipeline_id`.
+CONNECT_FEED_SOURCE = "connect_visits_feed"
+CONNECT_FEED_RAW_SLOT = -(2**31 - 1)
+
 
 _FIELD_NAME_RE = re.compile(r"[a-z_][a-z0-9_]*")
 
@@ -442,6 +450,8 @@ def raw_cache_slot(pipeline_id: int | None, source_type: str = USER_VISITS_SOURC
     """
     if source_type == USER_VISITS_SOURCE:
         return USER_VISITS_RAW_SLOT
+    if source_type == CONNECT_FEED_SOURCE:
+        return CONNECT_FEED_RAW_SLOT
     if source_type == "gdrive" and data_source is not None:
         return gdrive_raw_slot(data_source)
     if source_type == "hq_store" and data_source is not None:
@@ -459,6 +469,7 @@ DATA_SOURCE_TYPES = (
     "gdrive",
     "labs_audits",
     "hq_store",
+    "connect_visits_feed",
 )
 
 # DataSourceConfig keys that belong to one particular source type.

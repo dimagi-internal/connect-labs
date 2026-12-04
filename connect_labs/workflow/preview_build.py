@@ -47,6 +47,10 @@ logger = logging.getLogger(__name__)
 # does; this only bounds how long an unused row lingers.
 RESULT_HOURS = 24
 FINGERPRINT_SECONDS = 30
+# A report whose visits come through the change feed is brought up to date in the background
+# once its feed was last caught up longer ago than this: as fresh as the hourly expiry of the
+# shared visits slot, without anyone waiting on a download.
+FRESH_MINUTES = 60
 BUILD_MESSAGE = "Building the report's figures in the background."
 
 
@@ -131,6 +135,44 @@ def load(key: str) -> dict | None:
     except Exception:  # noqa: BLE001 -- an unreadable row is only a rebuild
         logger.warning("unreadable preview result %s", key, exc_info=True)
         return None
+
+
+def load_latest(*, run_id: int, user_id: int | None, prefix: str) -> dict | None:
+    """This viewer's newest kept answer for the run under `prefix` (the same run state, any data):
+    what a reader is shown while the answer for the current data is built."""
+    from connect_labs.workflow.models import PreviewResult
+
+    row = (
+        PreviewResult.objects.filter(
+            run_id=int(run_id), user_id=user_id, key__startswith=prefix, expires_at__gt=timezone.now()
+        )
+        .order_by("-created_at")
+        .only("body_gz")
+        .first()
+    )
+    if row is None:
+        return None
+    try:
+        return json.loads(gzip.decompress(bytes(row.body_gz)))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def feed_needs_refresh(opportunity_ids) -> bool:
+    """Whether any of these opportunities has a change-feed slot last caught up more than FRESH_MINUTES ago.
+    False when none has a feed slot: a report on the shared hourly slot refreshes by its expiry."""
+    from connect_labs.labs.analysis.backends.sql.models import RawSlotState
+    from connect_labs.labs.analysis.config import CONNECT_FEED_RAW_SLOT
+
+    ids = [int(o) for o in opportunity_ids or []]
+    stamps = list(
+        RawSlotState.objects.filter(opportunity_id__in=ids, slot_id=CONNECT_FEED_RAW_SLOT).values_list(
+            "updated_at", flat=True
+        )
+    )
+    if not stamps:
+        return False
+    return min(stamps) < timezone.now() - timedelta(minutes=FRESH_MINUTES)
 
 
 def store(key: str, *, run_id: int, user_id: int | None, body: dict, build_seconds: float = 0.0) -> int:
