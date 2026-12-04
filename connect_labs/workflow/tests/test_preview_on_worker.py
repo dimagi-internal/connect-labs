@@ -1,0 +1,298 @@
+"""A live preview built on a worker and kept until its data changes (preview_build.py).
+
+MBW's Solina report built its live figures in the web request on every open: 342 s with
+a warm cache on a one-vCPU web task, kept 120 s. A report with `config.preview_on_worker`
+queues the build instead, answers 202 while it runs (the sandbox host polls), and serves
+the kept answer until the cached data behind it changes. These pin that, and that a
+report without the flag is untouched.
+"""
+
+import json
+from datetime import timedelta
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
+from django.core.cache import cache
+from django.test import RequestFactory
+from django.utils import timezone
+
+from connect_labs.workflow import preview_build, views
+from connect_labs.workflow.models import PreviewResult
+
+BUILT = {
+    "payload": {"state": {"snapshot": {"meta": {"cases": 3}}}, "opportunity_labels": {}},
+    "opportunity_id": 10042,
+    "opportunity_ids": [10042],
+}
+WHOLE = {"cold_cache": False, "partial_cache": False}
+
+
+@pytest.fixture(autouse=True)
+def _clear_cache():
+    cache.clear()
+    yield
+    cache.clear()
+
+
+def _dao(state, config, snapshot_inputs=None):
+    class _DAO:
+        opportunity_id = 10042
+        program_id = None
+
+        def __init__(self, *a, **k):
+            pass
+
+        def get_run(self, run_id, program_hint=None):
+            return SimpleNamespace(
+                id=run_id,
+                definition_id=5,
+                opportunity_id=10042,
+                is_completed=False,
+                snapshot=None,
+                data={"definition_id": 5, "state": dict(state)},
+            )
+
+        def get_definition(self, definition_id):
+            data = {"config": dict(config)}
+            if snapshot_inputs is not None:
+                data["snapshot_inputs"] = snapshot_inputs
+            return SimpleNamespace(id=definition_id, opportunity_id=10042, opportunity_ids=[], data=data)
+
+        def close(self):
+            pass
+
+    return _DAO
+
+
+class Harness:
+    def __init__(self, monkeypatch, config=None, snapshot_inputs=None):
+        self.monkeypatch = monkeypatch
+        self.builds = 0
+        self.state = {}
+        self.config = {"preview_on_worker": True} if config is None else config
+        self.snapshot_inputs = snapshot_inputs
+        self.queued = []
+        self.fingerprint = "f1"
+        self.build_error = None
+        self.cache_report = WHOLE
+        monkeypatch.setattr("connect_labs.workflow.snapshot_runtime.build_snapshot_for_run", self._build)
+        monkeypatch.setattr("connect_labs.workflow.snapshot_runtime.cache_state", lambda ids: self.cache_report)
+        monkeypatch.setattr(views, "_warm_cache_on_read", lambda d: True)
+        monkeypatch.setattr(preview_build, "data_fingerprint", lambda ids: self.fingerprint)
+        monkeypatch.setattr(preview_build, "_fresh_token", lambda uid: None)
+
+    def _build(self, *a, **k):
+        self.builds += 1
+        if self.build_error is not None:
+            raise self.build_error
+        return json.loads(json.dumps(BUILT))
+
+    def dao(self):
+        return _dao(self.state, self.config, self.snapshot_inputs)
+
+    def get(self, query="", user=7):
+        self.monkeypatch.setattr(views, "WorkflowDataAccess", self.dao())
+        request = RequestFactory().get("/" + query, headers={"x-labs-sandbox-for": "5"})
+        request.user = SimpleNamespace(is_authenticated=True, pk=user)
+        request.session = {"labs_oauth": {"access_token": "tok"}}
+        with (
+            patch("connect_labs.workflow.tasks.build_preview_snapshot") as task,
+            patch("connect_labs.workflow.tasks.warm_visit_cache") as warm,
+            patch.object(views, "probe_cchq_access", lambda *a, **k: None),
+        ):
+            task.delay.side_effect = lambda token, **kw: self.queued.append((token, kw))
+            self.warm = warm
+            return views.preview_snapshot_api.__wrapped__.__wrapped__(request, run_id=1)
+
+    def run_worker(self):
+        """Run the newest queued build as the worker would."""
+        token, kwargs = self.queued[-1]
+        self.monkeypatch.setattr("connect_labs.workflow.data_access.WorkflowDataAccess", self.dao())
+        return preview_build.build_and_keep(token, **kwargs)
+
+
+@pytest.mark.django_db
+def test_the_first_open_queues_the_build_and_builds_nothing_in_the_request(monkeypatch):
+    h = Harness(monkeypatch)
+    first = h.get()
+    assert first.status_code == 202
+    assert json.loads(first.content)["status"] == "warming"
+    assert h.builds == 0, "the web request must not build"
+    assert len(h.queued) == 1
+    token, kwargs = h.queued[0]
+    assert token == "tok" and kwargs["run_id"] == 1 and kwargs["scope"] == {"opportunity_id": 10042}
+
+
+@pytest.mark.django_db
+def test_polls_during_the_build_queue_nothing_more(monkeypatch):
+    h = Harness(monkeypatch)
+    h.get()
+    assert h.get().status_code == 202
+    assert h.get().status_code == 202
+    assert len(h.queued) == 1
+
+
+@pytest.mark.django_db
+def test_after_the_worker_builds_every_open_reads_the_kept_answer(monkeypatch):
+    h = Harness(monkeypatch)
+    h.get()
+    report = h.run_worker()
+    assert report["status"] == "stored"
+    for _ in range(3):
+        again = h.get()
+        assert again.status_code == 200
+        body = json.loads(again.content)
+        assert body["snapshot"]["state"]["snapshot"]["meta"]["cases"] == 3
+        assert body["cache"] == WHOLE
+    assert h.builds == 1
+    assert len(h.queued) == 1
+    assert PreviewResult.objects.count() == 1
+
+
+@pytest.mark.django_db
+def test_the_answer_is_kept_past_the_old_two_minutes(monkeypatch):
+    h = Harness(monkeypatch)
+    h.get()
+    h.run_worker()
+    row = PreviewResult.objects.get()
+    assert row.expires_at > timezone.now() + timedelta(hours=preview_build.RESULT_HOURS - 1)
+
+
+@pytest.mark.django_db
+def test_new_data_is_a_new_build_and_the_old_answer_is_dropped(monkeypatch):
+    h = Harness(monkeypatch)
+    h.get()
+    h.run_worker()
+    h.fingerprint = "f2"
+    assert h.get().status_code == 202
+    assert len(h.queued) == 2
+    h.run_worker()
+    assert h.get().status_code == 200
+    assert PreviewResult.objects.count() == 1, "this viewer's answer for the old data is removed"
+
+
+@pytest.mark.django_db
+def test_a_state_edit_is_a_new_build(monkeypatch):
+    h = Harness(monkeypatch)
+    h.get()
+    h.run_worker()
+    h.state = {"reviewed": True}
+    assert h.get().status_code == 202
+    assert len(h.queued) == 2
+
+
+@pytest.mark.django_db
+def test_another_viewer_does_not_read_my_answer(monkeypatch):
+    h = Harness(monkeypatch)
+    h.get(user=7)
+    h.run_worker()
+    assert h.get(user=8).status_code == 202
+
+
+@pytest.mark.django_db
+def test_refresh_builds_again(monkeypatch):
+    h = Harness(monkeypatch)
+    h.get()
+    h.run_worker()
+    assert h.get("?refresh=1").status_code == 202
+    assert len(h.queued) == 2
+
+
+@pytest.mark.django_db
+def test_a_failed_build_is_said_once_then_retried(monkeypatch):
+    h = Harness(monkeypatch)
+    h.get()
+    h.build_error = RuntimeError("db went away")
+    with pytest.raises(RuntimeError):
+        h.run_worker()
+    failed = h.get()
+    assert failed.status_code == 502
+    assert "db went away" in json.loads(failed.content)["error"]
+    h.build_error = None
+    assert h.get().status_code == 202, "the reader's Retry queues a new build"
+    assert len(h.queued) == 2
+
+
+@pytest.mark.django_db
+def test_a_build_over_a_missing_cache_fills_it(monkeypatch):
+    from connect_labs.workflow.snapshot_runtime import SnapshotBuildError
+
+    h = Harness(monkeypatch)
+    h.get()
+    h.build_error = SnapshotBuildError("cache_miss", "no cached data")
+    h.run_worker()
+    answer = h.get()
+    assert answer.status_code == 202
+    assert h.warm.delay.called, "the fill is queued, as a request-side build would have asked"
+
+
+@pytest.mark.django_db
+def test_a_cold_answer_is_not_kept(monkeypatch):
+    h = Harness(monkeypatch)
+    h.get()
+    h.cache_report = {"cold_cache": True, "partial_cache": False, "cold_cache_hint": "cold"}
+    h.run_worker()
+    assert PreviewResult.objects.count() == 0
+
+
+@pytest.mark.django_db
+def test_opportunity_names_the_worker_cannot_read_are_carried_from_the_request(monkeypatch):
+    h = Harness(monkeypatch)
+    monkeypatch.setattr(
+        "connect_labs.workflow.snapshot_builders.opportunity_labels",
+        lambda ids, request=None, declared=None: {"10042": "MBW"},
+    )
+    h.get()
+    h.run_worker()
+    body = json.loads(h.get().content)
+    assert body["snapshot"]["opportunity_labels"] == {"10042": "MBW"}
+
+
+def test_without_the_flag_nothing_changes(monkeypatch):
+    h = Harness(monkeypatch, config={})
+    answer = h.get()
+    assert answer.status_code == 200
+    assert h.builds == 1 and h.queued == []
+
+
+def test_a_report_with_supply_keeps_building_in_the_request(monkeypatch):
+    h = Harness(monkeypatch, snapshot_inputs={"supply": ["stock"]})
+    assert h.get().status_code == 200
+    assert h.builds == 1 and h.queued == []
+
+
+@pytest.mark.django_db
+def test_the_fingerprint_follows_writes_and_expiry():
+    from connect_labs.labs.analysis.backends.sql.models import RawVisitCache
+
+    real = preview_build.data_fingerprint
+    now = timezone.now()
+
+    def row(visit_id, changed, expires):
+        return RawVisitCache.objects.create(
+            opportunity_id=765,
+            pipeline_id=-1,
+            visit_count=2,
+            expires_at=expires,
+            visit_id=visit_id,
+            username="u",
+            changed_at=changed,
+        )
+
+    a = row("1", now, now + timedelta(hours=1))
+    row("2", now, now + timedelta(hours=1))
+    first = real([765])
+    assert real([765]) == first
+    preview_build.forget_fingerprint([765])
+    assert real([765]) == first, "the same data is the same fingerprint"
+
+    a.changed_at = now + timedelta(seconds=5)
+    a.save()
+    preview_build.forget_fingerprint([765])
+    changed = real([765])
+    assert changed != first, "a row written again is new data"
+
+    RawVisitCache.objects.update(expires_at=now - timedelta(seconds=1))
+    preview_build.forget_fingerprint([765])
+    assert real([765]) not in (first, changed), "expired data is not the data a kept answer was built from"
