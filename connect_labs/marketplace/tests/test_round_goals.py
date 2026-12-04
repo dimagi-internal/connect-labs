@@ -196,7 +196,10 @@ class TestProgress:
         for review in SolicitationReview.objects.filter(response__solicitation=call).select_related("response"):
             review.outcome = outcomes[review.response.llo_entity.slug]
             review.save()
-        call.goals = goals.normalise({**GOALS, "credible_outcomes": ["pick", "backup"]}, QUESTIONS)
+        call.goals = goals.normalise(
+            {**{k: v for k, v in GOALS.items() if k != "credible_score"}, "credible_outcomes": ["pick", "backup"]},
+            QUESTIONS,
+        )
         call.save()
         applicants = queries.round_applicants(call, {})
         queries.review_status(call, applicants)
