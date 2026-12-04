@@ -189,7 +189,7 @@ class TestIngest:
 
 class TestAreaChoice:
     def test_follow_up_answers_join_the_applicants_own(self, imported):
-        texts = dict((r.llo_entity.slug, t) for r, t in area_choice.answers(imported))
+        texts = {r.llo_entity.slug: t for r, t in area_choice.answers(imported)}
         assert texts["alder"] == "alder areas\n\n[Follow-up, Program A]\nTwo districts\nThe DHS survey"
         assert texts["birch"] == "birch areas"
 
