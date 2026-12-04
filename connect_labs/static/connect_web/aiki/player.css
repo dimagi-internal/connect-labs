@@ -1571,15 +1571,3 @@
     animation: none;
   }
 }
-
-/* aiki.css's `.cw-aiki button` / `.cw-aiki a { color: inherit }` outrank `.ak-btn`'s colours */
-.cw-aiki .ak-btn {
-  color: var(--ak-brand-ink);
-}
-.cw-aiki .ak-btn--ghost {
-  color: var(--ak-brand-strong);
-}
-.cw-aiki .ak-btn[disabled] {
-  color: var(--ak-ink-3);
-  box-shadow: none;
-}
