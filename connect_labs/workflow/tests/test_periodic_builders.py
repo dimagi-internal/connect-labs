@@ -120,6 +120,7 @@ def captured(monkeypatch):
 
     def fake_evaluate(*args, **kw):
         seen["as_of"] = kw.get("as_of")
+        seen["scopes"] = kw.get("scopes")
         return []
 
     monkeypatch.setattr(runtime, "evaluate", fake_evaluate)
@@ -137,13 +138,26 @@ def captured(monkeypatch):
     return seen
 
 
-def _run_builder(period_end):
+def _run_builder(period_end, **spec_extra):
     return semantic_snapshot(
-        spec={"series": "KMC", "scopes": ["programme"], "state_key": "snapshot"},
+        spec={"series": "KMC", "scopes": ["programme"], "state_key": "snapshot", **spec_extra},
         pipelines={},
         opportunity_id=10,
         context={"definition_id": 1, "opportunity_ids": [10], "period_end": period_end},
     )
+
+
+@pytest.mark.django_db
+def test_outcome_months_add_their_anchor_scopes_to_the_one_pass(captured):
+    _run_builder("2026-09-06", outcome_months={"d60": ["pct_deceased_d60"], "fv": ["pct_first_visit_on_time"]})
+    # No llo_map on this stub registry, so programme-level anchor scopes only.
+    assert captured["scopes"] == ["programme", "anchor_month:d60", "anchor_month:fv"]
+
+
+@pytest.mark.django_db
+def test_without_outcome_months_the_scopes_are_unchanged(captured):
+    _run_builder("2026-09-06")
+    assert captured["scopes"] == ["programme"]
 
 
 @pytest.mark.django_db

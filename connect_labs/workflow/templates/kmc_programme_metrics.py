@@ -781,6 +781,14 @@ SNAPSHOT_SCHEMA = {
             "Monthly series precomputed per drill scope (all / llo:<name> / opp:<id>) so a "
             "saved run still supports the LLO and opportunity drill without live pipelines"
         ),
+        "state.snapshot.outcomeMonthly": (
+            "Outcome-month trends, present only when the builder spec sets `outcome_months` "
+            "({anchor: [indicator ids]}). {anchor: {all | llo:<name>: [{month, n, ind: {<id>: "
+            "{id, n, value, band}}}]}}: each month holds the babies whose OUTCOME closed that "
+            "month (the registry's entity.month_anchors, e.g. d60 = enrol_date + 60), not their "
+            "registration month. Only the listed indicators, programme and LLO scopes only, "
+            "months up to the as-of month. Not handed down to opportunity reports"
+        ),
         "state.snapshot.nSeries": "The SQL tab's rows when that tab was run; null otherwise",
         "state.snapshot.schema": "Payload version, independent of this manifest's version",
         "state.snapshot.generated_at": "When the snapshot was built",

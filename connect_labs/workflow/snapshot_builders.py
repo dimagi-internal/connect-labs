@@ -194,6 +194,10 @@ def semantic_snapshot(
     # precisely because per-scope calls re-run the whole Layer 1 extraction, and
     # evaluating with no series filter returns every family in that one pass.
     scopes = list(spec.get("scopes") or ["programme"])
+    # Outcome-month scopes (spec `outcome_months`) ride in the SAME pass: one more
+    # grouping set per anchor, programme and LLO only. An anchor the registry does
+    # not declare in `entity.month_anchors` is refused by name by the compiler.
+    scopes += [s for s in snap.outcome_month_scopes(spec, llo_map) if s not in scopes]
     evaluate_kwargs = dict(
         extra_fields=extra_fields,
         registry_documents=(props_doc, full_registry),
@@ -985,5 +989,9 @@ BUILDER_SPEC_KEYS = {
         "dq_flags",
         # [indicator ids]: which indicators byWorker carries (semantic/snapshot.py)
         "worker_indicators",
+        # {<entity.month_anchors name>: [indicator ids]}: per-month trends grouped by
+        # the month each entity's OUTCOME closed, stored as snapshot.outcomeMonthly
+        # (programme + llo only; semantic/snapshot.py outcome_months_spec)
+        "outcome_months",
     },
 }

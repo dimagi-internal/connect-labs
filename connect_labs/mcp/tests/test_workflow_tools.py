@@ -1860,6 +1860,17 @@ class TestSnapshotInputsAcceptsABuilderSpec:
             is None
         )
 
+    def test_outcome_months_can_be_switched_on(self):
+        spec = {"builder": "semantic_snapshot", "outcome_months": {"d60": ["visits_per_case_60", "pct_deceased_d60"]}}
+        assert self._validate(spec) is None
+
+    def test_a_malformed_outcome_months_is_refused(self):
+        from connect_labs.mcp.tool_registry import MCPToolError
+
+        with pytest.raises(MCPToolError) as exc:
+            self._validate({"builder": "semantic_snapshot", "outcome_months": {"d60": "pct_deceased_d60"}})
+        assert "outcome_months" in str(exc.value)
+
     def test_an_unregistered_builder_is_refused_by_name(self):
         from connect_labs.mcp.tool_registry import MCPToolError
 

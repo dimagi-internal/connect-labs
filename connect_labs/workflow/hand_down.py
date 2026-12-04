@@ -252,6 +252,9 @@ _REPLACED = frozenset(
         "dqFlags",
         "monthly",
         "monthlyByScope",
+        # Programme and LLO outcome-month trends: other opportunities are in every
+        # one, and there is no opportunity-level series to slice. Not handed down.
+        "outcomeMonthly",
         "series",
         "weekly",
         "cases",

@@ -121,6 +121,55 @@ SCOPES: dict[str, list[str]] = {
 # which is the check defeating itself.
 INTRINSIC_SCOPE_COLUMNS = frozenset({"opportunity_id", "username", "cohort_month", "case_id"})
 
+# OUTCOME-MONTH scopes. Every month scope above groups by `cohort_month`, the month
+# an entity was REGISTERED. A figure about an outcome (alive at day 60, first visit
+# on time) is then filed under the intake month, months before the outcome closed.
+# A registry may declare `entity.month_anchors: {<name>: "<sql over properties>"}`;
+# each becomes a `<name>_month` column on `props` (see _build_ctes), and these
+# parameterised scopes group by it: `anchor_month:d60`, `llo_anchor_month:d60`,
+# `opportunity_anchor_month:d60`. Unknown anchors are refused by name in
+# _check_scopes. A registry that declares none compiles exactly as before.
+ANCHOR_SCOPE_PREFIXES: dict[str, list[str]] = {
+    "anchor_month": [],
+    "llo_anchor_month": ["llo"],
+    "opportunity_anchor_month": ["opportunity_id"],
+}
+_ANCHOR_NAME = re.compile(r"[a-z][a-z0-9_]{0,39}\Z")
+
+
+def anchor_month_column(name: str) -> str:
+    """The `props` column an anchor's month lands in."""
+    return f"{name}_month"
+
+
+def month_anchors(props_doc: dict[str, Any] | None) -> dict[str, str]:
+    """The registry's declared `entity.month_anchors`, or {} when it declares none."""
+    entity = (props_doc or {}).get("entity")
+    anchors = entity.get("month_anchors") if isinstance(entity, dict) else None
+    return dict(anchors) if isinstance(anchors, dict) else {}
+
+
+def _parse_anchor_scope(scope: Any) -> tuple[str, str] | None:
+    """`llo_anchor_month:d60` -> ("llo_anchor_month", "d60"); None if not that shape."""
+    if not isinstance(scope, str):
+        return None
+    prefix, sep, name = scope.partition(":")
+    if not sep or prefix not in ANCHOR_SCOPE_PREFIXES or not _ANCHOR_NAME.match(name):
+        return None
+    return prefix, name
+
+
+def scope_columns(scope: str) -> list[str]:
+    """The `props` columns a scope groups by: SCOPES, or an outcome-month scope's."""
+    if scope in SCOPES:
+        return SCOPES[scope]
+    parsed = _parse_anchor_scope(scope)
+    if parsed is None:
+        raise RegistryError(f"unknown scope {scope!r}")
+    prefix, name = parsed
+    return ANCHOR_SCOPE_PREFIXES[prefix] + [anchor_month_column(name)]
+
+
 # A measure's GRAIN: the rows it aggregates. Absent, it is the entity rows of
 # `props`, as every measure always has been. `worker_day` is one row per worker
 # per calendar day of the as-of-cut visits, for a figure that is a statistic of a
@@ -935,6 +984,29 @@ def _name_problems(kind: str, items: Any) -> list[str]:
     return problems
 
 
+def _month_anchor_problems(props_doc: dict[str, Any], constants: dict[str, Any], visible: frozenset[str]) -> list[str]:
+    """`entity.month_anchors`: {name: sql}. Each name a short lower-case identifier
+    whose `<name>_month` column collides with nothing `props` already carries; each
+    sql a Layer 2 fragment over the properties and everything below them."""
+    entity = props_doc.get("entity")
+    raw = entity.get("month_anchors") if isinstance(entity, dict) else None
+    if raw is None:
+        return []
+    if not isinstance(raw, dict):
+        return ["entity.month_anchors: must be a mapping of {name: sql}"]
+    problems: list[str] = []
+    for name, sql in raw.items():
+        label = f"entity.month_anchors.{name}"
+        if not isinstance(name, str) or not _ANCHOR_NAME.match(name) or name in _SESSION_WORDS:
+            problems.append(f"{label}: the name must be lower-case letters, digits and _ (at most 40)")
+            continue
+        if anchor_month_column(name) in visible:
+            problems.append(f"{label}: its column {anchor_month_column(name)!r} is already a column of props")
+            continue
+        problems.extend(_check_layer2_fragment(sql, label, constants, columns=visible))
+    return problems
+
+
 def validate_properties_doc(props_doc: dict[str, Any], llo_map: dict[Any, str] | None = None) -> list[str]:
     """Every SQL fragment in the properties document, against the Layer 2 grammar."""
     problems: list[str] = []
@@ -1024,6 +1096,7 @@ def validate_properties_doc(props_doc: dict[str, Any], llo_map: dict[Any, str] |
         problems.extend(
             _check_layer2_fragment(p.get("sql"), f"properties.{p['name']}", constants, columns=frozenset(visible))
         )
+    problems.extend(_month_anchor_problems(props_doc, constants, frozenset(visible)))
 
     # Registry lookup tables and the properties that interpolate from them (none: no-op).
     from connect_labs.semantic import tables
@@ -1682,6 +1755,17 @@ def _build_ctes(
         prev = name
     prop_cte_sql = ",\n".join(prop_ctes)
     final_props = prev
+    # Outcome-month columns (entity.month_anchors). They read PROPERTIES, so they sit
+    # after the last property level, on the final `props`. Absent, `props` is the
+    # same one-line CTE as ever and the statement is byte-identical.
+    anchors = month_anchors(props_doc)
+    if anchors:
+        anchor_cols = ",\n           ".join(
+            f"DATE_TRUNC('month', ({C(sql)}))::date AS {anchor_month_column(name)}" for name, sql in anchors.items()
+        )
+        props_cte = f"props AS (\n    SELECT {final_props}.*,\n           {anchor_cols}\n    FROM {final_props}\n)"
+    else:
+        props_cte = f"props AS (SELECT * FROM {final_props})"
 
     compiled = compile_measures(registry)
     llo_col = f",\n           {_llo_case_sql(llo_map)} AS llo" if llo_map else ""
@@ -1735,24 +1819,41 @@ base_m AS (
     FROM visit_agg v{series_join}{plaus_join}{grain_join}{worker_where}
 ),
 {prop_cte_sql},
-props AS (SELECT * FROM {final_props})"""
+{props_cte}"""
     return ctes.strip(), compiled
 
 
-def _check_scopes(scopes: list[str], llo_map: dict[Any, str] | None) -> None:
+def _check_scopes(
+    scopes: list[str], llo_map: dict[Any, str] | None, anchors: Any = (), props_doc: dict[str, Any] | None = None
+) -> None:
     """Refuse a scope whose column cannot be produced, loudly and early.
 
     LLO grouping is OPTIONAL. `llo` is not on a visit row: it is a CASE over the
     deployment's llo_map, so a registry that declares no map has no llo scopes --
     every other scope compiles, and asking for an llo one is refused by name here
     rather than emitted as SQL that references a column nothing defines.
+
+    An outcome-month scope (`anchor_month:<name>` and its llo/opportunity forms) is
+    refused by name unless the registry declares that anchor in
+    `entity.month_anchors` (pass the names as `anchors`, or the `props_doc`).
     """
-    unknown = [sc for sc in scopes if sc not in SCOPES]
+    declared = set(anchors or ()) | set(month_anchors(props_doc))
+    unknown = [sc for sc in scopes if sc not in SCOPES and _parse_anchor_scope(sc) is None]
     if unknown:
-        raise RegistryError(f"unknown scope(s) {unknown}; expected from {sorted(SCOPES)}")
-    available = available_scope_columns(llo_map)
+        raise RegistryError(
+            f"unknown scope(s) {unknown}; expected from {sorted(SCOPES)} or "
+            f"{sorted(p + ':<anchor>' for p in ANCHOR_SCOPE_PREFIXES)}"
+        )
     for sc in scopes:
-        missing = [c for c in SCOPES[sc] if c not in available]
+        parsed = _parse_anchor_scope(sc) if sc not in SCOPES else None
+        if parsed and parsed[1] not in declared:
+            raise RegistryError(
+                f"scope {sc!r} groups by month anchor {parsed[1]!r}, which this registry does not declare; "
+                f"entity.month_anchors declares {sorted(declared) or 'none'}"
+            )
+    available = available_scope_columns(llo_map, declared)
+    for sc in scopes:
+        missing = [c for c in scope_columns(sc) if c not in available]
         if missing:
             raise RegistryError(
                 f"scope {sc!r} groups by {missing}, which this registry cannot produce: it declares "
@@ -1762,8 +1863,10 @@ def _check_scopes(scopes: list[str], llo_map: dict[Any, str] | None) -> None:
             )
 
 
-def available_scope_columns(llo_map: dict[Any, str] | None) -> frozenset[str]:
-    return frozenset(INTRINSIC_SCOPE_COLUMNS | ({"llo"} if llo_map else set()))
+def available_scope_columns(llo_map: dict[Any, str] | None, anchors: Any = ()) -> frozenset[str]:
+    return frozenset(
+        INTRINSIC_SCOPE_COLUMNS | ({"llo"} if llo_map else set()) | {anchor_month_column(a) for a in anchors or ()}
+    )
 
 
 def available_scopes(llo_map: dict[Any, str] | None) -> list[str]:
@@ -1843,12 +1946,12 @@ def compile_indicator_sql(
     visit_filter: dict[str, Any] | None = None,
 ) -> str:
     """One statement for ONE scope. Prefer compile_rollup_sql for several."""
-    _check_scopes([scope], llo_map)
+    _check_scopes([scope], llo_map, props_doc=props_doc)
     ctes, compiled = _build_ctes(props_doc, registry, visit_sql, as_of, llo_map=llo_map, visit_filter=visit_filter)
     # worker_day measures, and measures referencing them, read this scope's level.
     compiled = {**compiled, **_per_scope(registry, scope, llo_map)}
     supp = _suppression_columns(registry, settings, llo_map)
-    scope_cols = SCOPES[scope]
+    scope_cols = scope_columns(scope)
     scope_select = "".join(f"props.{c},\n    " for c in scope_cols)
     group_by = ("GROUP BY " + ", ".join(f"props.{c}" for c in scope_cols)) if scope_cols else ""
     return f"""{ctes}
@@ -1883,7 +1986,7 @@ def compile_rollup_sql(
     Each output row carries a `scope` label naming the grouping set that produced it.
     """
     scopes = scopes or ["programme", "opportunity", "flw", "month"]
-    _check_scopes(scopes, llo_map)
+    _check_scopes(scopes, llo_map, props_doc=props_doc)
     ctes, compiled = _build_ctes(props_doc, registry, visit_sql, as_of, llo_map=llo_map, visit_filter=visit_filter)
     return f"{ctes}\n{_rollup_select(registry, compiled, scopes, settings, llo_map, source='props')}"
 
@@ -1902,17 +2005,18 @@ def _rollup_select(
 
     all_cols: list[str] = []
     for sc in scopes:
-        for c in SCOPES[sc]:
+        for c in scope_columns(sc):
             if c not in all_cols:
                 all_cols.append(c)
 
     sets = ", ".join(
-        ("(" + ", ".join(f"props.{c}" for c in SCOPES[sc]) + ")") if SCOPES[sc] else "()" for sc in scopes
+        ("(" + ", ".join(f"props.{c}" for c in scope_columns(sc)) + ")") if scope_columns(sc) else "()"
+        for sc in scopes
     )
     # GROUPING() reports 0 when a column participated in the row's grouping set,
     # which is how each row is labelled back to the scope that produced it.
     is_scope = {
-        sc: " AND ".join(f"GROUPING(props.{c}) = {0 if c in SCOPES[sc] else 1}" for c in all_cols) or "TRUE"
+        sc: " AND ".join(f"GROUPING(props.{c}) = {0 if c in scope_columns(sc) else 1}" for c in all_cols) or "TRUE"
         for sc in scopes
     }
     label_cases = "\n        ".join(f"WHEN {is_scope[sc]} THEN '{sc}'" for sc in scopes)
@@ -1968,6 +2072,7 @@ def case_row_columns(props_doc: dict[str, Any]) -> frozenset[str]:
         | derived
         | _plausibility_names(ws)
         | {p["name"] for p in props_doc.get("properties") or []}
+        | {anchor_month_column(a) for a in month_anchors(props_doc)}
     )
 
 
