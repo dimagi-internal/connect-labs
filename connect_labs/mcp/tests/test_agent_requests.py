@@ -14,8 +14,10 @@ canopy is stood in for at the SDK's boundary, as in ``test_full_access``.
 """
 
 import base64
+import importlib.util
 import json
 from datetime import timedelta
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -190,6 +192,116 @@ def test_an_agent_cannot_pile_up_requests(client, agent):
     resp = _ask(client, raw, public)
     assert resp.status_code == 429
     assert resp.json()["error"]["code"] == "TOO_MANY_PENDING"
+
+
+# --- asking again ----------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_asking_again_closes_the_old_request_and_its_link_leads_to_the_new_one(client, agent, person, canopy):
+    _, raw = agent
+    first = _ask(client, raw, _keypair()[1]).json()["ref"]
+    second = _ask(client, raw, _keypair()[1], reason="second", replaces=first).json()["ref"]
+    private, public = _keypair()
+    third = _ask(client, raw, public, reason="third", replaces=second).json()["ref"]
+
+    for old in (first, second):
+        assert _claim(client, raw, old).json() == {"status": "replaced"}
+        for resp in (client.get(_page(old)), client.post(_page(old), {"action": "approve"})):
+            assert (resp.status_code, resp["Location"]) == (302, _page(third))
+    assert not canopy.asked, "approving on a stale page must not approve what they have not read"
+
+    client.post(_page(third), {"action": "approve"})
+    _passkey_given(client, canopy, third)
+    assert MCPAccessToken.verify(_token_for(private, _claim(client, raw, third).json())).user_id == person.pk
+
+
+@pytest.mark.django_db
+def test_a_request_replaced_while_the_passkey_is_open_mints_nothing(client, agent, person, canopy):
+    _, raw = agent
+    first = _ask(client, raw, _keypair()[1]).json()["ref"]
+    client.post(_page(first), {"action": "approve"})
+    second = _ask(client, raw, _keypair()[1], scope=token_scopes.FULL, replaces=first).json()["ref"]
+
+    done = _passkey_given(client, canopy, first)
+
+    assert b"Open the newer request" in done.content
+    assert not MCPAccessToken.objects.filter(user=person).exists()
+    assert _claim(client, raw, second).json() == {"status": "pending"}
+
+
+@pytest.mark.django_db
+def test_only_an_agents_own_unanswered_request_is_replaced(client, agent, person, canopy):
+    """Another account's link, and a request the person already approved, are left alone; so is
+    one this account did not name: it may be for someone else."""
+    _, raw = agent
+    _, other_raw = mint_token(User.objects.create(username="agent-hal"), name="other")
+    theirs = _ask(client, other_raw, _keypair()[1]).json()["ref"]
+    approved = _ask(client, raw, _keypair()[1]).json()["ref"]
+    client.post(_page(approved), {"action": "approve"})
+    _passkey_given(client, canopy, approved)
+    unnamed = _ask(client, raw, _keypair()[1]).json()["ref"]
+
+    for ref in (theirs, approved, "nope"):
+        assert _ask(client, raw, _keypair()[1], replaces=ref).status_code in (201, 429)
+
+    assert _claim(client, other_raw, theirs).json() == {"status": "pending"}
+    assert _claim(client, raw, unnamed).json() == {"status": "pending"}
+    assert _claim(client, raw, approved).json()["status"] == "approved"
+
+
+@pytest.mark.django_db
+def test_replacing_works_at_the_limit(client, agent):
+    _, raw = agent
+    for _ in range(agent_requests.MAX_PENDING):
+        ref = _ask(client, raw, _keypair()[1]).json()["ref"]
+    assert _ask(client, raw, _keypair()[1], replaces=ref).status_code == 201
+    assert _ask(client, raw, _keypair()[1]).status_code == 429
+
+
+# --- the agent's helper ----------------------------------------------------------------
+
+
+@pytest.fixture
+def helper(tmp_path, monkeypatch):
+    path = Path(__file__).resolve().parents[3] / ".claude/skills/labs-token-setup/request_agent_token.py"
+    spec = importlib.util.spec_from_file_location("request_agent_token", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    mod.sent = []
+
+    def post(url, token, body=None, **kw):
+        mod.sent.append(body)
+        ref = f"ref-{len(mod.sent)}"
+        return 201, {"ref": ref, "approve_url": f"https://labs/{ref}", "expires_at": "x"}
+
+    monkeypatch.setattr(mod, "_post", post)
+    monkeypatch.setattr(mod, "STATE_DIR", tmp_path)
+    monkeypatch.setenv("LABS_MCP_TOKEN", "t")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-1")
+
+    def run(*extra, reason="read the CHC reports"):
+        monkeypatch.setattr("sys.argv", ["x", "ask", "https://labs", "--reason", reason, *extra])
+        return mod.main()
+
+    mod.run = run
+    return mod
+
+
+def test_the_helper_refuses_a_long_reason_before_sending(helper):
+    assert helper.REASON_MAX == agent_requests.REASON_MAX
+    with pytest.raises(SystemExit, match="201 characters"):
+        helper.run(reason="x" * 201)
+    assert helper.sent == []
+
+
+def test_the_helper_replaces_this_sessions_last_request_only(helper, monkeypatch):
+    helper.run()
+    helper.run()
+    helper.run("--replaces", "none")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-2")
+    helper.run()
+    assert [b.get("replaces") for b in helper.sent] == [None, "ref-1", None, None]
 
 
 # --- the person's page ---------------------------------------------------------------

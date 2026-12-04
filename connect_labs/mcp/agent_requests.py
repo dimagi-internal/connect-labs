@@ -28,6 +28,11 @@ What this deliberately is not:
   they can revoke it (``MCPAccessToken.TEMPORARY_LIFETIME``).
 * A request waits ``APPROVAL_WINDOW`` for an answer, and one agent account may have only
   ``MAX_PENDING`` waiting.
+* Not a pile of links. An agent that asks again names the request it replaces (``create``'s
+  ``replaces``): the old one can no longer be approved and its link leads to the new one, so
+  whichever link the person opens, they read and approve the request the agent is waiting for.
+  The agent names it because labs cannot tell which person a request is for: one agent account
+  serves several people at once, and one person's link must not lead to another's request.
 """
 
 from __future__ import annotations
@@ -77,9 +82,12 @@ def clean_reason(reason) -> str:
 
 
 def create(
-    agent_user, *, reason, recipient_key, scope=token_scopes.NO_USERVISIT_DATA, runner=None
+    agent_user, *, reason, recipient_key, scope=token_scopes.NO_USERVISIT_DATA, runner=None, replaces=None
 ) -> AgentTokenRequest:
     """Record an agent's request. ``agent_user`` is the account its own token resolved to.
+
+    ``replaces`` is the ref of this account's earlier request to the same person. One that was
+    never answered is closed and its link leads here; any other ref changes nothing.
 
     ``runner`` is what canopy vouched for (``runner_check.check``), or empty: not verified."""
     reason = clean_reason(reason)
@@ -91,25 +99,47 @@ def create(
     except sealed_output.SealedOutputError as exc:
         raise AgentRequestError("bad_recipient_key", str(exc)) from exc
     now = timezone.now()
-    open_requests = AgentTokenRequest.objects.filter(
-        requested_by=agent_user, status=AgentTokenRequest.PENDING, expires_at__gt=now
-    ).count()
-    if open_requests >= MAX_PENDING:
-        raise AgentRequestError(
-            "too_many_pending",
-            f"{open_requests} requests from this account are still waiting for an answer.",
+    with transaction.atomic():
+        old = (
+            AgentTokenRequest.objects.select_for_update()
+            .filter(ref=str(replaces), requested_by=agent_user, status=AgentTokenRequest.PENDING)
+            .first()
+            if replaces
+            else None
         )
-    return AgentTokenRequest.objects.create(
-        requested_by=agent_user,
-        reason=reason,
-        recipient_key=recipient_key,
-        scope=scope,
-        expires_at=now + APPROVAL_WINDOW,
-        runner=(runner or {}).get("runner", ""),
-        runner_key_kind=(runner or {}).get("kind", ""),
-        runner_agent=(runner or {}).get("agent", ""),
-        runner_serves_agent=bool((runner or {}).get("serves_agent")),
-    )
+        waiting = AgentTokenRequest.objects.filter(
+            requested_by=agent_user, status=AgentTokenRequest.PENDING, expires_at__gt=now
+        )
+        open_requests = waiting.exclude(pk=old.pk if old else None).count()
+        if open_requests >= MAX_PENDING:
+            raise AgentRequestError(
+                "too_many_pending",
+                f"{open_requests} requests from this account are still waiting for an answer.",
+            )
+        req = AgentTokenRequest.objects.create(
+            requested_by=agent_user,
+            reason=reason,
+            recipient_key=recipient_key,
+            scope=scope,
+            expires_at=now + APPROVAL_WINDOW,
+            runner=(runner or {}).get("runner", ""),
+            runner_key_kind=(runner or {}).get("kind", ""),
+            runner_agent=(runner or {}).get("agent", ""),
+            runner_serves_agent=bool((runner or {}).get("serves_agent")),
+        )
+        if old:
+            old.status = AgentTokenRequest.REPLACED
+            old.replaced_by = req
+            old.decided_at = now
+            old.save(update_fields=["status", "replaced_by", "decided_at"])
+    return req
+
+
+def current(req: AgentTokenRequest) -> AgentTokenRequest:
+    """The request ``req``'s link leads to: itself, or the last one that replaced it."""
+    while req.replaced_by_id:  # always a newer row, so this ends
+        req = req.replaced_by
+    return req
 
 
 def _audit(user, outcome: str, req: AgentTokenRequest, detail: str = "") -> None:
@@ -183,6 +213,8 @@ def decline(ref: str, person) -> AgentTokenRequest:
 
 
 def _must_be_open(req: AgentTokenRequest) -> None:
+    if req.status == AgentTokenRequest.REPLACED:
+        raise AgentRequestError("replaced", "The agent has replaced this request with a newer one.")
     if req.status != AgentTokenRequest.PENDING:
         raise AgentRequestError("already_answered", "This request has already been answered.")
     if req.expired:

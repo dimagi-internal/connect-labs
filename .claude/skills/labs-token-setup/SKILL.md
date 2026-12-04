@@ -90,8 +90,10 @@ you wait**, saying what you will read, then:
 
     python request_agent_token.py collect <ref> --output <scratchpad>/labs-token --wait 240
 
-Exit 4 means still waiting (run `collect` again if they say they are on it), 3 means declined or
-expired. The token is the PERSON's, lasts one hour and shows on their MCP access page. The agent's
+Exit 4 means still waiting (run `collect` again if they say they are on it), 3 means declined,
+expired or replaced. Keep the reason to 200 characters. If you must ask again, run `ask` again in the
+same session: it replaces your last unanswered request and the old link leads to the new one, so it
+does not matter which link the person opens. Asking a different person, pass `--replaces none`. The token is the PERSON's, lasts one hour and shows on their MCP access page. The agent's
 own labs token (`LABS_MCP_TOKEN` or `--token-file`) signs both calls; the script needs the
 `cryptography` package. Same rules as above: keep the token out of your output, delete the file
 when the job is done, and say what you read with it.

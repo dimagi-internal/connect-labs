@@ -108,7 +108,8 @@ An agent that is not on your computer (a cloud runner, a remote box) cannot rece
 (`/labs/mcp/agent-requests/<ref>/`) signed in as yourself, and you approve with your passkey in
 canopy. The token is then minted for your account, lasts one hour, and is returned sealed to a key
 only the agent holds. It is no-user-visit unless the agent asks for full access, and the passkey is
-needed for either level. It shows on your MCP access page, where you can revoke it.
+needed for either level. It shows on your MCP access page, where you can revoke it. If the agent asks
+you again before you answer, the earlier link leads to the newer request.
 
 The page also says which canopy runner asked. A runner with an approved device key signs the request when the agent asks it to
 (`request_agent_token.py ask --prove-runner`: `canopy vault runner-proof`, sent as `X-Canopy-Runner-Proof`; off by default), and labs asks canopy who holds the key
