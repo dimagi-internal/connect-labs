@@ -316,6 +316,50 @@ describe('trend card', () => {
     expect(out).toContain('Loading the trend');
     expect(out).toContain('On target');
   });
+  test('a y-axis label reads where its gridline sits (4.5, not 5)', () => {
+    // KC Pulse, Mean visits per case: points at about 4.4 with a target of 5
+    // put the axis at 3 to 6, so the middle gridline is 4.5. It was labelled
+    // "5", which made the points look like they sat on the target.
+    const out = html(
+      h(R.TrendCard, {
+        label: 'Mean visits per case',
+        target: 5,
+        format: (e) => String(e.value),
+        points: [
+          { date: '2026-11-22', entry: { value: 4.4, band: 'yellow', n: 900 } },
+          {
+            date: '2026-11-29',
+            entry: { value: 4.38, band: 'yellow', n: 950 },
+          },
+        ],
+      }),
+    );
+    // The three y-axis labels are drawn first (the target and date labels
+    // that also end-align come after them).
+    const labels = [...out.matchAll(/text-anchor="end"[^>]*>([^<]+)</g)]
+      .map((m) => m[1])
+      .slice(0, 3);
+    expect(labels).toEqual(['3', '4.5', '6']);
+  });
+  test('a % axis keeps whole-percent labels', () => {
+    const out = html(
+      h(R.TrendCard, {
+        label: 'x',
+        pct: true,
+        target: 0.5,
+        format: (e) => String(e.value),
+        points: [
+          { date: '2026-11-22', entry: { value: 0.62, band: 'green', n: 900 } },
+          { date: '2026-11-29', entry: { value: 0.61, band: 'green', n: 950 } },
+        ],
+      }),
+    );
+    const labels = [...out.matchAll(/text-anchor="end"[^>]*>([^<]+)</g)]
+      .map((m) => m[1])
+      .slice(0, 3);
+    expect(labels.length).toBe(3);
+    expect(labels.every((l) => /^\d+%$/.test(l))).toBe(true);
+  });
   test('says it is loading rather than that there is one report', () => {
     const out = html(
       h(R.TrendCard, { label: 'x', points: null, target: 0.5, format: String }),

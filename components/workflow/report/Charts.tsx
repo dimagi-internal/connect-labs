@@ -295,6 +295,15 @@ export function TrendCard(props: {
     const last = real[real.length - 1];
     const lastIdx = pts.lastIndexOf(last);
     const yTicks = [lo, (lo + hi) / 2, hi];
+    // A tick's label must read where its gridline sits. lo and hi are whole
+    // numbers (or whole tenths for a %), but their midpoint can be a half:
+    // 3 and 6 put the middle line at 4.5, which toFixed(0) labelled "5", so a
+    // point at 4.4 looked like it sat on 5. Whole ticks stay whole; any other
+    // tick gets one decimal.
+    const tickLabel = function (v: number) {
+      if (pct) return f(v);
+      return Number.isInteger(v) ? v.toFixed(0) : v.toFixed(1);
+    };
     const xTicks = [0, Math.floor((n - 1) / 2), n - 1];
     const dotColor = bandColour(last.e.band);
     body = (
@@ -315,7 +324,7 @@ export function TrendCard(props: {
                 fill="#6b7280"
                 textAnchor="end"
               >
-                {f(t)}
+                {tickLabel(t)}
               </text>
             </g>
           );
