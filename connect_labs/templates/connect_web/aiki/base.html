@@ -16,7 +16,8 @@
   {% comment %}
     The Aiki surface (surfaces.py): a worker app designed from the worker's day, over the same
     backend as connect-default. Blocks: title, surface_css, top (the page's own top bar), content,
-    nav (the bottom navigation; `nav_current` = today | visits | earnings | messages), shell_script.
+    nav (the bottom navigation; `nav_current` = today | visits | earnings | messages), cta (a
+    screen's one action, fixed at the foot), shell_script. Icons: _i.html.
   {% endcomment %}
   <body class="cw-aiki" data-cw-surface="aiki">
     {% if worker_session and not request.connect_web_present %}
@@ -33,13 +34,15 @@
         </div>
       {% endif %}
       <main class="ak-main">{% block content %}{% endblock %}</main>
+      {# A screen's one action, fixed above the bottom navigation (or the screen's foot without it) #}
+      {% block cta %}{% endblock %}
       {% block nav %}
         {% if worker_session %}
           <nav class="ak-nav" aria-label="Aiki">
-            <a href="{% url 'connect_web:opportunities' %}" {% if nav_current == "today" %}aria-current="page"{% endif %}>{% cwa_icon "md_check" 26 %}<span>Today</span></a>
-            <a href="{% url 'connect_web:opportunities' %}?view=visits" {% if nav_current == "visits" %}aria-current="page"{% endif %}>{% cwa_icon "ic_connect_footprint" 26 %}<span>Visits</span></a>
-            <a href="{% url 'connect_web:opportunities' %}?view=earnings" {% if nav_current == "earnings" %}aria-current="page"{% endif %}>{% cwa_icon "ic_connect_savings" 26 %}<span>Earnings</span></a>
-            <a href="{% url 'connect_web:inbox' %}" data-testid="cw-inbox-link" {% if nav_current == "messages" %}aria-current="page"{% endif %}>{% cwa_icon "ic_chat_bubble_outline" 26 %}<span>Messages</span><span data-cw-inbox-badge hidden class="ak-nav__badge"></span></a>
+            <a href="{% url 'connect_web:opportunities' %}" data-testid="ak-nav-today" {% if nav_current == "today" %}aria-current="page"{% endif %}>{% include "connect_web/aiki/_i.html" with i="home" s=26 %}<span>Today</span></a>
+            <a href="{% url 'connect_web:opportunities' %}?view=visits" data-testid="ak-nav-visits" {% if nav_current == "visits" %}aria-current="page"{% endif %}>{% include "connect_web/aiki/_i.html" with i="walk" s=26 %}<span>Visits</span></a>
+            <a href="{% url 'connect_web:opportunities' %}?view=earnings" data-testid="ak-nav-earnings" {% if nav_current == "earnings" %}aria-current="page"{% endif %}>{% include "connect_web/aiki/_i.html" with i="wallet" s=26 %}<span>Earnings</span></a>
+            <a href="{% url 'connect_web:inbox' %}" data-testid="cw-inbox-link" {% if nav_current == "messages" %}aria-current="page"{% endif %}>{% include "connect_web/aiki/_i.html" with i="chat" s=26 %}<span>Messages</span><span data-cw-inbox-badge hidden class="ak-nav__badge"></span></a>
           </nav>
         {% endif %}
       {% endblock %}
@@ -63,6 +66,11 @@
             if (t) t.textContent = off ? (el.getAttribute('data-offline') || 'Offline: showing what was saved') : (el.getAttribute('data-online') || 'Up to date');
           });
         }
+        // "Good morning" by the phone's own clock (the server's day can differ from the worker's).
+        var h = new Date().getHours();
+        document.querySelectorAll('[data-ak-greeting]').forEach(function (el) {
+          el.textContent = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+        });
         window.addEventListener('online', status); window.addEventListener('offline', status); status();
         document.addEventListener('click', function (e) {
           var t = e.target.closest('[data-ak-dialog-open],[data-ak-dialog-close]');

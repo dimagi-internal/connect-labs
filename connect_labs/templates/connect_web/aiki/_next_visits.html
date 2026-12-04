@@ -1,0 +1,33 @@
+{% comment %}
+  Next visits: the families waiting longest since their last visit (worker_day.families). A visit
+  opens the deliver app: Connect's entity id is not the CommCare case id (worker_day docstring),
+  so the player cannot be opened on the family's case.
+{% endcomment %}
+<section aria-labelledby="ak-next-title">
+  <div class="ak-sechead">
+    <h2 class="ak-h2" id="ak-next-title">Next visits</h2>
+    {% if families %}<a class="ak-sechead__link" href="{% url 'connect_web:opportunities' %}?view=visits">All {{ families|length }} families</a>{% endif %}
+  </div>
+  {% for f in next_families %}
+    <article class="ak-family" data-testid="ak-family">
+      <div class="ak-row">
+        <span class="ak-avatar" aria-hidden="true">{{ f.initial }}</span>
+        <div class="ak-grow">
+          <h3 class="ak-family__name">{{ f.name }}</h3>
+          <p class="ak-family__meta">Last visit {{ f.last_when }}{% if f.waiting %} · {{ f.waiting }} waiting for review{% endif %}</p>
+        </div>
+        <span class="ak-next"><span class="ak-next__n">{{ f.next_number }}</span><span class="ak-next__l">next visit</span></span>
+      </div>
+      <a class="ak-btn ak-btn--tonal ak-btn--block" href="{% url 'connect_web:form_entry' focus.opp.opportunity_id 'deliver' %}" aria-label="Start visit {{ f.next_number }} for {{ f.name }}">
+        {% include "connect_web/aiki/_i.html" with i="play" s=24 %} Start visit {{ f.next_number }}
+      </a>
+    </article>
+  {% empty %}
+    <div class="ak-empty">
+      <span class="ak-empty__icon">{% include "connect_web/aiki/_i.html" with i="group" s=36 %}</span>
+      <p class="ak-empty__title">No families yet</p>
+      <p class="ak-muted">Register your first family. They will appear here with their next visit.</p>
+      <a class="ak-btn ak-btn--ghost" href="{% url 'connect_web:form_entry' focus.opp.opportunity_id 'deliver' %}">{% include "connect_web/aiki/_i.html" with i="person_add" s=24 %} Register a family</a>
+    </div>
+  {% endfor %}
+</section>
