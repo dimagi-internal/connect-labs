@@ -72,18 +72,30 @@ class TestDefaultsMoveNothing:
         # only the fixture's own place_risk=0 (KC's existing switch, listed as a stance) is reported
         assert named["stances"]["used"] == ["Kangaroo Care risk by place: The model's 13% everywhere"]
 
-    def test_every_default_option_names_the_vendored_models_own_values(self):
-        # "Every default is the models' current behaviour" (stances.py). The options are written by hand against one
-        # connect-cea-models version, so a version that changes a value an option names (MBW 1.1: diarr_red 16% ->
-        # 12.6%, later 2.0 -> 1.5) fails here, by name, until stances.py is brought up to the new version.
-        stale = [
-            f"st.{s.key}={s.default}: {model}.{key} is {value} here, {engine.defaults(model)[key]} in the model"
-            for s in stances.STANCES
-            for model, sets in s.default_option.sets.items()
-            for key, value in sets.items()
-            if value != pytest.approx(engine.defaults(model)[key])
-        ]
-        assert not stale, "stances.py names an older model version's values: " + "; ".join(stale)
+    def test_every_default_is_the_vendored_models_own_and_says_its_value(self):
+        # connect-cea-models changes the models over time (MBW 1.1: diarr_red 16% -> 12.6%, later 2.0 -> 1.5). A
+        # default option sets nothing, so it is whatever the vendored version uses, and its label reads that value from
+        # the spec, so no stance can go stale when a new version is vendored.
+        for s in stances.STANCES:
+            d = s.default_option
+            assert not d.sets and d.factor == 1.0 and not d.per_place, s.key
+        assert (
+            stances.BY_KEY["mbw_effect"].default_option.label
+            == f"The model's own ({engine.defaults('mbw')['diarr_red']:.1%})"
+        )
+        assert (
+            stances.BY_KEY["later"].default_option.label == f"The model's own ({engine.defaults('mbw')['later']:.1f})"
+        )
+
+    def test_an_alternative_the_model_has_adopted_says_it_changes_nothing(self, monkeypatch):
+        effect = stances.BY_KEY["mbw_effect"]
+        shown = next(x for x in stances.describe({})["stances"] if x["key"] == "mbw_effect")["options"]
+        assert all("same_as_model" in o for o in shown)
+        own = engine.defaults("mbw")
+        for value, adopted in ((0.16, "all6"), (0.126, "home")):
+            monkeypatch.setattr(engine, "defaults", lambda m, v=value: {**own, "diarr_red": v})
+            assert [o.key for o in effect.options if o.same_as_model()] == [adopted]
+        assert not effect.default_option.same_as_model()  # the default sets nothing: it is the model
 
     def test_the_default_is_each_models_own_country_result(self, sized):
         got = rows(sized({}), "mbw")["NGA"]["multiple"]
@@ -113,8 +125,9 @@ class TestStances:
 
     def test_later_children_by_richmonds_rule_per_country_and_a_visible_fall_back(self, sized):
         got = rows(sized({"st.later": "richmond"}), "mbw")
-        assert stances.later_richmond(NGA_TFR) == pytest.approx(1 + 0.75 * 3.6 * 0.5 * 0.5)  # 1.675, "about 1.5"
-        assert got["NGA"]["multiple"] == pytest.approx(x_at("mbw", "NGA", later=1.675))
+        # the MBW model's own formula (MBW 1.1): 1 + (births per woman / 2 - 1) x 0.75 x (1 - 0.5)
+        assert stances.later_richmond(NGA_TFR) == pytest.approx(1 + (NGA_TFR / 2 - 1) * 0.75 * 0.5)  # 1.49
+        assert got["NGA"]["multiple"] == pytest.approx(x_at("mbw", "NGA", later=stances.later_richmond(NGA_TFR)))
         note = got["NGA"]["stance_notes"][0]
         assert note["kind"] == "later" and note["births_per_woman"] == NGA_TFR and not note["fallback"]
         # DRC has no fertility figure here: the model's own value (MBW 1.0: 2.0), and the row says why
@@ -124,7 +137,7 @@ class TestStances:
         assert got["COD"]["multiple"] == pytest.approx(x_at("mbw", "COD"))
 
     def test_richmonds_rule_takes_the_repeat_enrolment_share_and_is_capped_at_two(self):
-        assert stances.later_richmond(3.0, 0.0) == pytest.approx(1 + 0.75 * 2.0 * 0.5)
+        assert stances.later_richmond(3.0, 0.0) == pytest.approx(1 + (3.0 / 2 - 1) * 0.75)
         assert stances.later_richmond(12, 0.0) == 2.0
         assert stances.later_richmond(1.0) == 1.0
 
@@ -158,13 +171,15 @@ class TestStances:
         for s in stances.describe({})["stances"]:
             assert s["raised"] and s["decided"] and s["effects"]
         mbw = stances.effects(stances.BY_KEY["later"])["mbw"]
-        assert {r["option"]: r.get("change_pct") for r in mbw}["1"] == pytest.approx(-50.0)
+        own = engine.defaults("mbw")["later"]  # MBW 1.0: 2.0, so "1" was -50%
+        assert {r["option"]: r.get("change_pct") for r in mbw}["1"] == pytest.approx((1 / own - 1) * 100)
 
     def test_a_scenarios_summary_says_which_stances_it_used(self):
         sc = Scenario.from_params({"models": "mbw", "st.later": "1.5", "range": "10"})
         assert compare.settings(sc)["Effectiveness · MBW later children"] == "1.5 everywhere"
         assert compare.settings(sc)["Other assumptions · Stated range"] == "±10%"
-        assert "MBW later children: 1.5 everywhere (model: 2.0)" in compare.sets(sc)
+        own = engine.defaults("mbw")["later"]
+        assert f"MBW later children: 1.5 everywhere (model: {own:.1f})" in compare.sets(sc)
         assert sc.changes()["assumptions"] == 2
 
     def test_the_judgement_calls_ride_in_the_pages_state_apart_from_the_place_extras(self):

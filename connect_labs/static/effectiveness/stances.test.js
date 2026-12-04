@@ -138,3 +138,26 @@ describe('effectText', () => {
     expect(S.effectText(st, 'model')).toBe('');
   });
 });
+
+describe('optionText', () => {
+  it("marks the model's own as the default and an adopted alternative as changing nothing", () => {
+    const stance = {
+      default: 'model',
+      options: [
+        { key: 'model', label: "The model's own (12.6%)" },
+        { key: 'all6', label: 'All 6 trials, 16%' },
+        { key: 'home', label: 'Home-based trials, 12.6%', same_as_model: true },
+      ],
+      effects: { mbw: [{ option: 'all6', multiple: 19.7, change_pct: 27 }] },
+    };
+    expect(S.optionText(stance, stance.options[0])).toBe(
+      "The model's own (12.6%) (default)",
+    );
+    expect(S.optionText(stance, stance.options[2])).toBe(
+      'Home-based trials, 12.6% · the model now uses this',
+    );
+    expect(S.optionText(stance, stance.options[1])).toContain(
+      'All 6 trials, 16%',
+    );
+  });
+});

@@ -415,6 +415,29 @@ one that proves Labs reproduces every spec's own results. After the merge ACE de
 The drift check above is its other half: drift says the live Sheet differs from what Labs runs; the re-vendor brings
 what is in `connect-cea-models` into Labs. A Sheet edit reaches Labs once it is in that repo.
 
+### When a new model version arrives
+
+The models change over time on purpose (MBW 1.1, Dec 2026, moved later children from 2.0 to 1.5 and the diarrhoea
+effect from 16% to 12.6%, and every MBW multiple by about 40%). Labs is built so that a new version goes live without
+anyone editing Labs, as long as Labs reproduces it:
+
+- **The sync PR says what changed.** `scripts/cea_models_changes.py` lists each model's version, every input whose
+  value, type or source moved, and the headline multiples that move (median and biggest), for a person to check
+  against the release.
+- **Tests compare Labs with the vendored model, never with typed figures.** A test that checks a multiple runs the
+  vendored model with the inputs under test (`x_at`), and one that checks a model value reads it from the spec
+  (`engine.defaults`). A figure worked out on one version goes in a comment, labelled with that version. So CI fails
+  only when Labs computes something the model does not, which is worth a person's time.
+- **A stance's default is the model's own, whatever the version.** Its option sets nothing, and its label reads the
+  value from the spec being shown ("The model's own (12.6%)"). The other options are fixed alternatives with their value
+  in the label; one the model has since adopted says "the model now uses this" instead of an effect
+  (`stances.Option.same_as_model`). *Enforced:* `test_every_default_is_the_vendored_models_own_and_says_its_value`.
+- **Per-place rules use the model's own formula.** Richmond's rule for later children is the MBW spec's own formula,
+  worked out with each place's fertility (`stances.later_richmond`); if a version changes the formula, change it here.
+
+If the sync's CI fails, read the failing test's name: it says what Labs gets wrong. Fix Labs, not the test, unless the
+test types a figure from one version (then make it read the vendored model, as above).
+
 **Evidence cards.** The refresh also copies `connect-cea-models/evidence/{chc,mbw,kc,common}.json` into
 `effectiveness/data/evidence/` (`effectiveness.evidence`). Every model input shows its card on the models page (under
 "More"), in `cea_model_run` with `include: ["inputs"]` (`evidence`) and in the scenario pages' input metadata: what the

@@ -66,16 +66,21 @@ class TestEachArea:
         ]
 
     def test_the_mbw_30_nov_stance_set_is_three_effectiveness_changes(self):
+        # the effect-size stance the model does NOT use, at whichever version is vendored (MBW 1.0 used all 6 trials'
+        # 16%, MBW 1.1 the home-based trials' 12.6%), so the set always changes three things
+        own = engine.defaults("mbw")["diarr_red"]
+        effect, value = ("all6", "16.0%") if own == pytest.approx(0.126) else ("home", "12.6%")
         d = describe.describe(
-            sc(models="mbw", **{"st.later": "richmond", "st.confidence": "0.8", "st.mbw_effect": "home"})
+            sc(models="mbw", **{"st.later": "richmond", "st.confidence": "0.8", "st.mbw_effect": effect})
         )
         assert changed(d, "effectiveness") == ["st.confidence", "st.mbw_effect", "st.later"]
         assert d["summary"]["badges"] == [{"area": "effectiveness", "title": "Effectiveness", "count": 3}]
         later = next(i for i in area(d, "effectiveness")["items"] if i["key"] == "st.later")
         assert later["kind"] == "stance" and later["control"] == "st.later"
-        assert later["value"] == "Per country (Richmond's rule)" and later["model_value"] == "2.0"
+        assert later["value"] == "Per country (Richmond's rule)"
+        assert later["model_value"] == f"{engine.defaults('mbw')['later']:.1f}"  # MBW 1.0: 2.0
         # the effect the model now uses, said where effectiveness is read
-        assert area(d, "effectiveness")["headline"][0]["value"] == "12.6% (stance)"
+        assert area(d, "effectiveness")["headline"][0]["value"] == f"{value} (stance)"
         # read once: a changed headline value is said by its change, not twice
         reads = [r["label"] for r in area(d, "effectiveness")["reads"]]
         assert reads == ["Dimagi delivery confidence", "MBW effect size: which trials", "MBW later children"]
