@@ -16,6 +16,7 @@ import { DynamicWorkflow } from '@/components/workflow/DynamicWorkflow';
 import { SandboxFrame } from '@/components/workflow/sandbox/SandboxFrame';
 import {
   WarmingTimeout,
+  isGatewayBlip,
   pollWhileWarming,
   warmingFrom,
   type Warming,
@@ -484,7 +485,7 @@ function WorkflowRunner({
     pollWhileWarming(read, {
       warmingOf: ({ response, data }) => warmingFrom(response.status, data),
       // A deploy replaces the web tasks under a long wait; that says nothing about the fill.
-      isBlip: ({ response }) => response.status >= 502,
+      isBlip: ({ response, data }) => isGatewayBlip(response.status, data),
       onWarming: (warming) => {
         setPipelineWarming(warming);
         setPipelineLoadingStatus(warming.message);

@@ -3,6 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 import {
   MAX_CONSECUTIVE_BLIPS,
   WarmingTimeout,
+  isGatewayBlip,
   pollWhileWarming,
   warmingFrom,
 } from './warming';
@@ -31,7 +32,7 @@ function poll(read, extra = {}) {
   const seen = [];
   const done = pollWhileWarming(read, {
     warmingOf: (a) => warmingFrom(a.status, a.data),
-    isBlip: (a) => a.status >= 502,
+    isBlip: (a) => isGatewayBlip(a.status, a.data),
     onWarming: (w) => seen.push(w),
     now: () => clock,
     sleep,
@@ -95,6 +96,18 @@ describe('pollWhileWarming', () => {
       final,
     ]);
     await expect(poll(read).done).resolves.toBe(final);
+  });
+
+  it('takes a failed fill as the answer instead of queueing another', async () => {
+    const failed = { status: 502, data: { error: 'The export answered 404' } };
+    const read = script([
+      { status: 202, data: WARMING },
+      failed,
+      { status: 202, data: WARMING },
+      failed,
+    ]);
+    await expect(poll(read).done).resolves.toBe(failed);
+    expect(read).toHaveBeenCalledTimes(2);
   });
 
   it('stops forgiving once the outage has plainly outlasted a deploy', async () => {
