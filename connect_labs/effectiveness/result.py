@@ -126,7 +126,7 @@ def evaluate(
     bar_x: float,
     *,
     detail: bool = False,
-    settings: dict | None = None,
+    judgement: dict | None = None,
     own_inputs: dict | None = None,
 ) -> dict:
     """Value one delivery.
@@ -134,7 +134,7 @@ def evaluate(
     ``areas``: ``[{"name", "level", "share", "inputs": {key: baseline.Value}, "tfr"?}]``;
     an empty list values it at the country's figures. Shares must sum to 1.
 
-    ``settings`` are a scenario's stances and baseline method (``Scenario.stances``) and ``own_inputs`` the person's
+    ``judgement`` are a scenario's stances and baseline method (``Scenario.judgement``) and ``own_inputs`` the person's
     own values for this model's inputs (``Scenario.overrides_for``), as Market size and the Workspace take them;
     none is the models as published. They act per area exactly as on a market's place (``market.size``): the area's
     own figures, moved by the per-place stances and baseline method (``stances.place_adjuster``), beneath the
@@ -144,15 +144,15 @@ def evaluate(
     """
     from connect_labs.effectiveness import stances
 
-    settings = settings or {}
-    on_top = {**stances.model_overrides(settings, model), **(own_inputs or {})}
-    adjust = stances.place_adjuster(settings, model, on_top)
-    factor = stances.effect_factor(settings)
+    judgement = judgement or {}
+    on_top = {**stances.model_overrides(judgement, model), **(own_inputs or {})}
+    adjust = stances.place_adjuster(judgement, model, on_top)
+    factor = stances.effect_factor(judgement)
     kc = risk = None
     if model == "kc":
         from connect_labs.effectiveness import place_risk, sources
 
-        base, risk = stances.baseline(settings), place_risk.PLACE_RISK["kc"]
+        base, risk = stances.baseline(judgement), place_risk.PLACE_RISK["kc"]
         if not sources.moves_nothing(base):
             kc = True  # worked out per area below: a state GBD estimates takes its own newborn mortality
     per_area = []

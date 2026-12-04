@@ -34,14 +34,14 @@ CONTEXT_NOT_USED = method_decorator(page_chrome(labs_context=NOT_USED), name="di
 DEFAULT_MODEL = "chc"
 
 
-def link(model: str, overrides: dict | None = None, settings: dict | None = None) -> str:
-    """The Models page for ``model`` at ``overrides`` under ``settings`` (``explore.link_query``): every link to it
+def link(model: str, overrides: dict | None = None, calls: dict | None = None) -> str:
+    """The Models page for ``model`` at ``overrides`` under ``calls`` (``explore.link_query``): every link to it
     (the opportunity page, the agent tool) is written here."""
     from urllib.parse import urlencode
 
     from django.urls import reverse
 
-    return f"{reverse('cea:models')}?{urlencode(explore.link_query(model, overrides, settings))}"
+    return f"{reverse('cea:models')}?{urlencode(explore.link_query(model, overrides, calls))}"
 
 
 def _request_state(request) -> tuple[str, dict, dict]:
@@ -65,7 +65,7 @@ def _floats(raw: str) -> list[float]:
 @CONTEXT_NOT_USED
 class ModelExplorerView(LoginRequiredMixin, ModelVersionMixin, View):
     def get(self, request):
-        model, raw, settings = _request_state(request)
+        model, raw, calls = _request_state(request)
         error = None
         if model not in engine.MODELS:
             try:
@@ -76,10 +76,10 @@ class ModelExplorerView(LoginRequiredMixin, ModelVersionMixin, View):
             model = DEFAULT_MODEL
         try:
             overrides = explore.clean_overrides(model, raw)
-            run = explore.run(model, overrides, settings)
+            run = explore.run(model, overrides, calls)
         except explore.ExploreError as exc:
             overrides, error = {}, exc.message
-            run = explore.run(model, None, settings)
+            run = explore.run(model, None, calls)
         meta = explore.models()
         data = {
             "model": model,
@@ -89,7 +89,7 @@ class ModelExplorerView(LoginRequiredMixin, ModelVersionMixin, View):
             "blocks": groups.blocks(),
             "overrides": overrides,
             "run": run,
-            "sensitivity": explore.sensitivity(model, overrides, _included(request), settings),
+            "sensitivity": explore.sensitivity(model, overrides, _included(request), calls),
             "scenarios": explore.scenarios(model),
             "places": explore.places(model),
             "bar": valuation.bar(),
@@ -103,14 +103,14 @@ class ModelExplorerView(LoginRequiredMixin, ModelVersionMixin, View):
             "model_versions": engine.versions(),
             "run_url": request.path + "api/run/",
             # the judgement calls the link sets (the run is under them), and the stated range rule at that range
-            "stances": stances.describe(settings, [model]),
-            # the link keys of those settings, which the page carries into every link it writes
-            "settings_params": stances.to_params(settings),
+            "stances": stances.describe(calls, [model]),
+            # the link keys of those calls, which the page carries into every link it writes
+            "judgement_params": stances.to_params(calls),
             # each country under the link's baseline method, and its result under every published source
-            "baseline_spread": judgement.country_rows(model, stances.baseline(settings)),
+            "baseline_spread": judgement.country_rows(model, stances.baseline(calls)),
             "range": {
-                **ranges.describe(stances.range_pct(settings), [model]),
-                "factors": ranges.factors(stances.range_pct(settings), ranges.shape(model)),
+                **ranges.describe(stances.range_pct(calls), [model]),
+                "factors": ranges.factors(stances.range_pct(calls), ranges.shape(model)),
             },
         }
         # Other organisations' published figures, listed beside Labs' models and never run (investigations.py).
@@ -126,7 +126,7 @@ class ModelRunView(LoginRequiredMixin, ModelVersionMixin, View):
     """
 
     def get(self, request):
-        model, raw, settings = _request_state(request)
+        model, raw, calls = _request_state(request)
         try:
             investigations.refuse_run(model)
         except investigations.LinkedModelError as exc:
@@ -134,8 +134,8 @@ class ModelRunView(LoginRequiredMixin, ModelVersionMixin, View):
         try:
             overrides = explore.clean_overrides(model, raw)
             out = {
-                "run": explore.run(model, overrides, settings),
-                "sensitivity": explore.sensitivity(model, overrides, _included(request), settings),
+                "run": explore.run(model, overrides, calls),
+                "sensitivity": explore.sensitivity(model, overrides, _included(request), calls),
             }
             if request.GET.get("grid_x"):
                 out["grid"] = explore.grid(
@@ -145,7 +145,7 @@ class ModelRunView(LoginRequiredMixin, ModelVersionMixin, View):
                     request.GET.get("grid_y", ""),
                     _floats(request.GET.get("grid_ys", "")),
                     overrides,
-                    settings,
+                    calls,
                 )
         except explore.ExploreError as exc:
             return JsonResponse({"error": exc.message}, status=400)

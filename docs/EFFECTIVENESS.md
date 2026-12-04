@@ -480,6 +480,23 @@ headline, its sensitivity and its grid), so a scenario, an opportunity or an age
 stance function are gone); `stances.PLACE_RISK` only says it in the Stances panel's words, so the panel and a
 scenario's summary list it beside the stances, and the description names it `place_risk` in the Baseline area.
 
+**Words, one meaning each** (owner, 2026-12-04). A scenario (`Scenario`) holds:
+
+- **programmes** (`models`), **places** (`iso`, `regions`, `indicator`, `threshold`, `grain`; `place_extras` are the
+  baseline's own place keys, `extras` in a page's state), and the **plan** (`target`, `budget`, `min_place`,
+  `max_countries`, the ceilings);
+- **dials** per programme (`<model>_<dial>`: `extra`, `effect`, a market's `reach`, a delivery's `counted`);
+- **inputs**, the person's own values for a model's inputs (`Scenario.overrides`, `i.<model>.<input>`);
+- **judgement calls** (`Scenario.judgement`; `state.judgement` in a page, apart from `extras`; `judgement=` in
+  `result.evaluate` and the explorer): the **stances** (`st.<key>`, `stances.STANCES`), the repeat-enrolment share,
+  the **baseline method** (`baseline_method`, `sources`, `baseline_year`; `stances.baseline`) and the **stated range**
+  (`range`); `stances.link_keys()` lists their keys (`judgement_keys` in page data);
+- the **switches** `place_risk` (Kangaroo Care's risk by place), `trust` and `cost_basis`, and the **bar**.
+
+Implementations adds the page's own **view** (`price`: actual or the model's; `rank`; the filters), never part of the
+scenario. "Baseline" alone means the place figures (`baseline.py`); the method choosing among published sources is
+always "baseline method".
+
 ## Left to do
 
 - Saved scenarios: rename and share/unshare without re-saving, versions, and a way to attach one to a proposal.

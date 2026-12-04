@@ -30,7 +30,7 @@ def view(scenario: Scenario, params, data: dict | None = None) -> dict:
     bar = scenario.resolved_bar(data["bar_x"])
     rows = [r for r in reprice_rows(data["rows"], scenario, shown["price"], bar) if passes(r, shown, scenario.models)]
     rows = rank_rows(rows, shown["rank"])
-    notes = footnote(rows, scenario.stances, bar)
+    notes = footnote(rows, scenario.judgement, bar)
     return {
         "rows": rows,
         "notes": notes,

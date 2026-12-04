@@ -88,7 +88,7 @@ def opportunity_detail(opp_id: int, scenario: Scenario | None = None, params=Non
     reached = next(r for r in data["rows"] if r["id"] == opp_id)["reached"]  # every person, before the counted dial
     out["result"] = result.evaluate(
         key, iso3, areas, reached, total, bar, detail=True,
-        settings=scenario.stances, own_inputs=scenario.overrides_for(key),
+        judgement=scenario.judgement, own_inputs=scenario.overrides_for(key),
     )  # fmt: skip
     # the dials and the price act after the model, as on the ranking: the headline is the row's
     for k in ("x", "deaths_averted", "cost_per_death", "clears_bar", "cost_per_person"):
@@ -112,13 +112,13 @@ def by_source(
     held = [f for f in sources.held(key, iso3) if not sources.families().get(f["family"], {}).get("shown_only")]
     if len({f["family"] for f in held}) < 2:
         return []
-    keep = {k: v for k, v in scenario.stances.items() if k not in (sources.METHOD_KEY, sources.SOURCES_KEY)}
+    keep = {k: v for k, v in scenario.judgement.items() if k not in (sources.METHOD_KEY, sources.SOURCES_KEY)}
     dials = scenario.dials_for(key)
     out = []
     for fam in dict.fromkeys(f["family"] for f in held):
         st = {**keep, sources.METHOD_KEY: "latest", sources.SOURCES_KEY: fam}
         r = result.evaluate(
-            key, iso3, areas, reached, total, bar_x, settings=st, own_inputs=scenario.overrides_for(key)
+            key, iso3, areas, reached, total, bar_x, judgement=st, own_inputs=scenario.overrides_for(key)
         )
         r = reprice_row({**r, "status": STATUS_MODELLED, "reached": reached, "total_usd": total}, dials, price, bar_x)
         out.append(
@@ -159,7 +159,7 @@ def explore_links(key: str, row: dict, result: dict, scenario: Scenario | None =
                 "area": a["name"],
                 "level": a["level"],
                 "share": a["share"],
-                "path": link(key, {**scenario.overrides_for(key), **overrides}, scenario.stances),
+                "path": link(key, {**scenario.overrides_for(key), **overrides}, scenario.judgement),
             }
         )
     return links

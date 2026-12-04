@@ -138,7 +138,7 @@ class TestStances:
         assert st["link_key"] == "place_risk" and st["default"] == "on" and st["current"] == "off"
 
     def test_an_unknown_option_degrades_to_the_default(self):
-        assert Scenario.from_params({"st.later": "7", "st.nope": "x", "source": "moon", "range": "-3"}).stances == {}
+        assert Scenario.from_params({"st.later": "7", "st.nope": "x", "source": "moon", "range": "-3"}).judgement == {}
 
     def test_every_stance_names_who_raised_and_decided_it_and_its_effect(self):
         for s in stances.describe({})["stances"]:
@@ -153,9 +153,10 @@ class TestStances:
         assert "MBW later children: 1.5 everywhere (model: 2.0)" in compare.sets(sc)
         assert sc.changes()["assumptions"] == 2
 
-    def test_stances_ride_in_the_pages_extras_so_the_page_link_keeps_them(self):
-        sc = Scenario.from_params({"models": "mbw", "st.gap": "on", "source": "ihme"})
-        assert sc.to_state(6.0)["extras"] == {"st.gap": "on", "sources": "gbd"}
+    def test_the_judgement_calls_ride_in_the_pages_state_apart_from_the_place_extras(self):
+        sc = Scenario.from_params({"models": "mbw", "st.gap": "on", "source": "ihme", "method": "dhs"})
+        state = sc.to_state(6.0)
+        assert state["judgement"] == {"st.gap": "on", "sources": "gbd"} and state["extras"] == {"method": "dhs"}
         assert Scenario.from_params(sc.to_params()) == sc
 
 

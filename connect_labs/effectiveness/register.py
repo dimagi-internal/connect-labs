@@ -271,9 +271,11 @@ def _inputs(model: str, scenario, rows: list[dict], judgement: dict) -> list[dic
         if k in user:
             changed_by = "this scenario"
         elif k == "later" and how:
-            changed_by = _stance_label(model, "later", scenario.stances) or "stance: MBW later children (per country)"
+            changed_by = (
+                _stance_label(model, "later", scenario.judgement) or "stance: MBW later children (per country)"
+            )
         elif k in stance_sets:
-            changed_by = _stance_label(model, k, scenario.stances) or "stance"
+            changed_by = _stance_label(model, k, scenario.judgement) or "stance"
         elif how:
             kinds = {b.get("source") for b in how}
             if kinds & {"scenario"}:

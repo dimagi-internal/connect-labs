@@ -21,7 +21,10 @@
     "max_conflict": "10",
     "max_remote": "25",
     "trust": "60",
-    "budget": "100000000"
+    "budget": "100000000",
+    "st.confidence": "0.8",
+    "baseline_method": "average",
+    "range": "10"
   },
   "state": {
     "models": ["chc", "kc"],
@@ -41,6 +44,16 @@
       }
     ],
     "bar": 8.0,
+    "target": 1000000.0,
+    "budget": 100000000.0,
+    "min_place": 20000.0,
+    "max_countries": 5,
+    "max_conflict": 10.0,
+    "max_remote": 25.0,
+    "trust": 60.0,
+    "place_risk": false,
+    "grain": "territory",
+    "cost_basis": "observed",
     "dials": {
       "chc": {
         "extra": 0.0,
@@ -66,18 +79,25 @@
         "cost": 3.0
       }
     },
+    "judgement": {
+      "st.confidence": "0.8",
+      "baseline_method": "average",
+      "range": "10"
+    },
     "extras": {
       "method": "dhs"
-    },
-    "target": 1000000.0,
-    "place_risk": false,
-    "grain": "territory",
-    "cost_basis": "observed",
-    "min_place": 20000.0,
-    "max_countries": 5,
-    "max_conflict": 10.0,
-    "max_remote": 25.0,
-    "trust": 60.0,
-    "budget": 100000000.0
-  }
+    }
+  },
+  "judgement_keys": [
+    "st.confidence",
+    "st.mbw_effect",
+    "st.later",
+    "st.gap",
+    "st.funging",
+    "st.repeat_enrol",
+    "baseline_method",
+    "sources",
+    "baseline_year",
+    "range"
+  ]
 }

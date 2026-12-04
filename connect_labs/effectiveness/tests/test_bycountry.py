@@ -225,7 +225,7 @@ class TestInputSources:
         sc = Scenario.from_params({"models": "chc,mbw", "target": "1000", "i.chc.cost": "2", "st.later": "1.5"})
         got = register.scenario_for_country(sc, "pak")
         assert got.iso == ("PAK",) and got.target is None
-        assert got.overrides == sc.overrides and got.stances == sc.stances
+        assert got.overrides == sc.overrides and got.judgement == sc.judgement
 
 
 # ----------------------------------------------------------------------------------------------- the tables

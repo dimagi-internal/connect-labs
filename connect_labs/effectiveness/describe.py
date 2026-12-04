@@ -75,7 +75,7 @@ AREA_OF: dict[str, str] = {
     "bar": groups.OTHER,
     "dials": BY_PART,
     "overrides": BY_PART,
-    "stances": BY_PART,
+    "judgement": BY_PART,
     # the three dials
     "dial.extra": "cost",
     "dial.effect": "effectiveness",
@@ -306,7 +306,7 @@ def _effective(sc: Scenario, model: str, key: str) -> tuple[float | None, str]:
     own = sc.overrides.get(model, {})
     if key in own:
         return own[key], "this scenario"
-    by_stance = stances.model_overrides(sc.stances, model)
+    by_stance = stances.model_overrides(sc.judgement, model)
     if key in by_stance and by_stance[key] != _input(model, key)["value"]:
         return by_stance[key], "stance"
     return _input(model, key)["value"], "model"
@@ -332,7 +332,7 @@ def _stance_items(sc: Scenario, area: str) -> list[dict]:
     for s in stances.STANCES:
         if AREA_OF["st." + s.key] != area or not any(m in sc.models for m in s.models):
             continue
-        current = stances.choice(sc.stances, s.key)
+        current = stances.choice(sc.judgement, s.key)
         out.append(
             _item(
                 area,
@@ -345,8 +345,8 @@ def _stance_items(sc: Scenario, area: str) -> list[dict]:
                 changed=current != s.default,
             )
         )
-        if s.key == "later" and (current == "richmond" or stances.REPEAT_KEY in sc.stances):
-            rep = stances.repeat_enrol(sc.stances)
+        if s.key == "later" and (current == "richmond" or stances.REPEAT_KEY in sc.judgement):
+            rep = stances.repeat_enrol(sc.judgement)
             out.append(
                 _item(
                     area,
@@ -401,7 +401,7 @@ def _override_items(sc: Scenario, area: str) -> list[dict]:
             if area_of_override(m, k) != area:
                 continue
             i = _input(m, k)
-            stance_v = stances.model_overrides(sc.stances, m).get(k, i["value"])
+            stance_v = stances.model_overrides(sc.judgement, m).get(k, i["value"])
             out.append(
                 _item(
                     area,
@@ -419,7 +419,7 @@ def _override_items(sc: Scenario, area: str) -> list[dict]:
 
 
 def _baseline(sc: Scenario) -> tuple[list[dict], list[dict]]:
-    b = stances.baseline(sc.stances)
+    b = stances.baseline(sc.judgement)
     items, head = [], []
     # Shown beside a changed baseline: the models' own (the UN estimate), not the page's default method. The page's
     # default (per place, the most recent) and the models' own are both unchanged.
@@ -499,7 +499,7 @@ def _area(sc: Scenario, area: str) -> tuple[list[dict], list[dict]]:
     items += _dial_items(sc, area)
     items += _stance_items(sc, area)
     if area == "effectiveness":
-        f = stances.effect_factor(sc.stances)
+        f = stances.effect_factor(sc.judgement)
         if f != 1.0:
             head.append({"label": "Delivery confidence", "value": f"× {f:g} on every effect", "changed": True})
         for m in sc.models:
@@ -545,7 +545,7 @@ def _area(sc: Scenario, area: str) -> tuple[list[dict], list[dict]]:
                 "bar",
             )
         )
-        pct = stances.range_pct(sc.stances)
+        pct = stances.range_pct(sc.judgement)
         items.append(
             _item(
                 groups.OTHER,

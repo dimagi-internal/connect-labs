@@ -58,6 +58,7 @@ function data(state) {
     place_risk: PLACE_RISK,
     indicators: INDICATORS,
     bar: contract.default_bar,
+    judgement_keys: contract.judgement_keys,
   };
 }
 function fresh() {
@@ -280,6 +281,22 @@ describe("apply: changing a scenario in the link's own words", () => {
     const s = blank();
     s.apply(contract.link);
     expect(asObject(s.params())).toEqual(contract.link);
+  });
+
+  it('keeps the judgement calls apart from the place choices the baseline reads', () => {
+    const s = blank();
+    s.apply({
+      'st.confidence': '0.8',
+      baseline_method: 'average',
+      method: 'dhs',
+    });
+    expect(s.state.judgement).toEqual({
+      'st.confidence': '0.8',
+      baseline_method: 'average',
+    });
+    expect(s.state.extras).toEqual({ method: 'dhs' });
+    s.apply({ 'st.confidence': null });
+    expect(s.state.judgement).toEqual({ baseline_method: 'average' });
   });
 
   it('puts a key back at the model\'s own with null, an empty value or "default"', () => {

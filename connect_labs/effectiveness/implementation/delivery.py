@@ -94,7 +94,7 @@ def value(
         ]
     sc = scenario or Scenario()
     r = result.evaluate(
-        key, iso3, areas, reached, total_usd, m["bar_x"], settings=sc.stances, own_inputs=sc.overrides_for(key)
+        key, iso3, areas, reached, total_usd, m["bar_x"], judgement=sc.judgement, own_inputs=sc.overrides_for(key)
     )
     for k in ("model_x", "model_cost_per_person", "model_deaths_per_100k", "country_model_x", "x"):
         out[k] = r[k]

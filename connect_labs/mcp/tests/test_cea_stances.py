@@ -97,4 +97,4 @@ def test_a_saved_scenario_keeps_its_stances(django_user_model):
     from connect_labs.effectiveness import saved
 
     sc = saved.scenario_of(saved.get(user, got["id"]))
-    assert sc.stances == {"later": "1", "gap": "on", "sources": "gbd"}
+    assert sc.judgement == {"later": "1", "gap": "on", "sources": "gbd"}

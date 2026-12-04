@@ -242,8 +242,10 @@ class Scenario:
     dials: Mapping[str, Mapping[str, float]] = field(default_factory=dict)
     overrides: Mapping[str, Mapping[str, float]] = field(default_factory=dict)
     place_extras: Mapping[str, str] = field(default_factory=dict)
-    #: The stances, source policy and range that differ from the default (``stances.from_params``).
-    stances: Mapping[str, str] = field(default_factory=dict)
+    #: The judgement calls, where they differ from the default (``stances.from_params``): the stances (``<key>``), the
+    #: repeat-enrolment share, the baseline method (``baseline_method``, ``sources``, ``baseline_year``) and the
+    #: stated range (``range``). ``stances.baseline``, ``range_pct``, ``repeat_enrol`` and ``choice`` read it.
+    judgement: Mapping[str, str] = field(default_factory=dict)
 
     # ---- reading
 
@@ -296,7 +298,7 @@ class Scenario:
             dials=dials,
             overrides=overrides,
             place_extras={k: str(params[k]) for k in PLACE_EXTRAS if params.get(k)},
-            stances=_stances().from_params(params),
+            judgement=_stances().from_params(params),
         )
 
     # ---- what it says
@@ -347,7 +349,7 @@ class Scenario:
             + scaled_off
             + int(self.trust != 100.0)
             + int(self.cost_basis != "model")
-            + len(_stances().phrases(self.stances, True, self.models)),
+            + len(_stances().phrases(self.judgement, True, self.models)),
         }
 
     # ---- writing
@@ -368,7 +370,7 @@ class Scenario:
         if self.regions:
             out["regions"] = ",".join(self.regions)
         # the baseline method's year projects the counts too, unless the place question names its own target_year
-        year = self.stances.get("baseline_year")
+        year = self.judgement.get("baseline_year")
         if year and "target_year" not in out:
             out["target_year"] = year
         return out
@@ -404,7 +406,7 @@ class Scenario:
         if self.cost_basis != "model":
             out["cost_basis"] = self.cost_basis
         out.update(self.place_extras)
-        out.update(_stances().to_params(self.stances))
+        out.update(_stances().to_params(self.judgement))
         for m, changed in self.dials.items():
             out.update({f"{m}_{k}": _s(v) for k, v in changed.items()})
         for m, changed in self.overrides.items():
@@ -432,6 +434,7 @@ class Scenario:
             "cost_basis": self.cost_basis,
             "dials": {m: self.dials_for(m) for m in engine.MODELS},
             "overrides": {m: dict(v) for m, v in self.overrides.items()},
-            # stance keys ride with the extras, so the page's link keeps them as it keeps any key it does not spell
-            "extras": {**self.place_extras, **_stances().to_params(self.stances)},
+            # the judgement calls' link keys (``stances.link_keys``), apart from the place choices the baseline reads
+            "judgement": _stances().to_params(self.judgement),
+            "extras": dict(self.place_extras),
         }

@@ -101,7 +101,7 @@ def _used(payload: dict, model: str) -> list[str]:
         sc = Scenario.from_params(payload["link"])
     except explore.ExploreError:
         return list(payload["stances"]["used"])
-    return stances.phrases(sc.stances, sc.place_risk, [model])
+    return stances.phrases(sc.judgement, sc.place_risk, [model])
 
 
 def _baseline_moot(payload: dict, model: str) -> bool:
