@@ -75,7 +75,8 @@ first:
 
 1. A cached PersonalID access token with more than 60 seconds left.
 2. `POST {PERSONALID_SERVER_URL}/o/token/` (form) `grant_type=password, client_id=CONNECT_WEB_PERSONALID_CLIENT_ID, scope=openid, username, password` with the password saved on the worker.
-3. Only if that fails with `invalid_grant` (or there is no password yet), full recovery — the
+3. Only if that fails with `invalid_grant` or `LOGIN_FROM_DIFFERENT_DEVICE` (a phone signed in as the
+   same number since; recovering signs that phone out, #3458), or there is no password yet, full recovery — the
    Android app's flow for an existing account:
    1. `POST /users/start_configuration` (JSON, `Accept: application/json;version=3.0`, no auth)
       `{phone_number, application_id: "org.commcare.dalvik", cc_device_id: <PoolWorker.device_id>, device: "Connect Web (labs)"}` → `{token, required_lock, demo_user, ...}`. No Play

@@ -143,6 +143,25 @@ def test_invalid_grant_falls_back_to_full_recovery(servers, session):
     assert PoolWorker.objects.get(pk=session.pool_worker_id).personalid_password == "rotated-password-2"
 
 
+def test_a_worker_a_phone_signed_in_as_is_recovered_not_stranded(servers, session):
+    """#3458: once a phone configures the account, PersonalID answers the saved password with
+    LOGIN_FROM_DIFFERENT_DEVICE; Connect Web recovers with the backup code instead of failing forever."""
+    service.ensure_signed_in(session)
+    old = PoolWorker.objects.get(pk=session.pool_worker_id).personalid_password
+    servers.passwords[fakes.USERNAME] = "the-phones-password"
+    servers.other_device_passwords.add(old)
+    PoolWorker.objects.filter(pk=session.pool_worker_id).update(access_token_expires_at=timezone.now())
+    servers.requests.clear()
+    token = service.ensure_signed_in(WorkerSession.objects.get(pk=session.pk))
+    assert [r.url.path for r in servers.requests] == [
+        "/o/token/",
+        "/users/start_configuration",
+        "/users/recover/complete_recovery",
+        "/o/token/",
+    ]
+    assert token and PoolWorker.objects.get(pk=session.pool_worker_id).personalid_password == "rotated-password-2"
+
+
 def test_wrong_backup_code_blocks_sign_in_and_is_never_retried(servers, session):
     servers.backup_code = "999999"
     with pytest.raises(IncorrectBackupCode):

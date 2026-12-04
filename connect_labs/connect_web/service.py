@@ -15,7 +15,7 @@ Sign-in, in order (cheapest first, never more than needed):
 
 1. a cached PersonalID access token that has more than `TOKEN_SKEW` left;
 2. the password grant with the PersonalID password saved on the worker;
-3. only if that fails with ``invalid_grant`` (or there is no password yet): full recovery —
+3. only if that fails with ``invalid_grant`` or ``LOGIN_FROM_DIFFERENT_DEVICE`` (or there is no password yet): full recovery —
    ``start_configuration`` → ``complete_recovery`` (rotates the password) → password grant.
 
 Only one request signs a worker in at a time (`_sign_in_lock`, a short cache lock), and **no
@@ -306,9 +306,11 @@ def _sign_in(worker: PoolWorker) -> ConnectWebError | None:
             try:
                 token = personalid.password_grant(worker.personalid_username, worker.personalid_password)
             except PersonalIDError as exc:
-                if exc.error_code != "invalid_grant":
+                if exc.error_code not in _PASSWORD_GONE:
                     raise
-                logger.info("connect_web: password grant refused for pool worker %s; recovering", worker.pk)
+                logger.info(
+                    "connect_web: password grant refused for pool worker %s (%s); recovering", worker.pk, exc.error_code
+                )
         if token is None:
             token = _recover(worker)
     except ConnectWebError as exc:
@@ -322,6 +324,15 @@ def _sign_in(worker: PoolWorker) -> ConnectWebError | None:
     worker.access_token_expires_at = _expiry(token.expires_in)
     _save(worker, "access_token", "access_token_expires_at")
     return None
+
+
+#: PersonalID's answers to a password grant that mean the saved password is no longer this worker's:
+#: ``invalid_grant``, or ``LOGIN_FROM_DIFFERENT_DEVICE`` when a newer device (an Android phone or
+#: emulator signed in as the same pool number) has since configured the account
+#: (connect-id users/oauth.py + users/device_utils.py ``check_login_from_different_device``). Both
+#: recover with the backup code, as the Android app does on a new phone: checking a pool worker out
+#: is a choice to act as them, so the phone using that number is signed out (#3458).
+_PASSWORD_GONE = ("invalid_grant", "LOGIN_FROM_DIFFERENT_DEVICE")
 
 
 def _recover(worker: PoolWorker) -> personalid.AccessToken:
