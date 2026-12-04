@@ -18,7 +18,7 @@ Where a stance acts:
 * an input stance (MBW's evidence set, later children, the breastfeeding gap, funging) sets the model's own inputs,
   beneath anything the person sets by hand (``i.<model>.<input>`` still wins);
 * later children by Richmond's rule is per place: it needs the place's fertility (``tfr``, Labs' indicator) and falls
-  back to the model's own 2.0, saying so, where Labs holds none;
+  back to the model's own value, saying so, where Labs holds none;
 * Dimagi delivery confidence is a factor on every model's effect, applied in one place (``sizing``, through the effect
   dial's arithmetic, ``result.scale_multiple``), separate from GiveWell's external validity ``ev`` in each model;
 * Kangaroo Care's risk by place is the scenario's existing ``place_risk`` switch, registered here so it is listed with
@@ -340,7 +340,8 @@ def place_adjuster(
                         "value": engine.defaults(model)["later"],
                         "births_per_woman": None,
                         "fallback": True,
-                        "how": "Labs holds no fertility figure for this place: the model's own 2.0 is used.",
+                        "how": "Labs holds no fertility figure for this place: the model's own "
+                        f"{engine.defaults(model)['later']:.1f} is used.",
                     }
                 )
         return out, notes

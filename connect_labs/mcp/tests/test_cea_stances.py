@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from connect_labs.effectiveness import engine
 from connect_labs.mcp.tests.test_cea_tools import fake_people  # noqa: F401  (a fixture)
 from connect_labs.mcp.tool_registry import MCPToolError
 from connect_labs.mcp.tools import cea
@@ -16,7 +17,7 @@ def test_market_size_takes_stances_and_reports_them_with_a_range_on_every_result
         None, indicator="u5mr", model="mbw", stances={"confidence": "0.8", "later": "1.5"}, range_pct=10
     )
     a, b = plain["market"]["rows"][0], got["market"]["rows"][0]
-    assert b["multiple"] == pytest.approx(a["multiple"] * 0.8 * 1.5 / 2.0)
+    assert b["multiple"] == pytest.approx(a["multiple"] * 0.8 * 1.5 / engine.defaults("mbw")["later"])
     assert "st.confidence=0.8" in got["explorer_path"] and "st.later=1.5" in got["explorer_path"]
     assert "range=10" in got["explorer_path"]
     assert got["stances"]["used"] == [
@@ -45,7 +46,8 @@ def test_market_size_takes_a_baseline_method_and_refuses_an_unknown_one(fake_peo
     got = cea.cea_market_size(None, indicator="u5mr", model="mbw", baseline_method="average")
     assert "baseline_method=average" in got["explorer_path"]
     row = {r["iso3"]: r for r in got["market"]["rows"]}["NGA"]
-    assert row["source_bracket"]["text"].startswith("22.2x using a blend of published estimates")
+    # the blend's own result, whatever the vendored model gives for it (MBW 1.0: 22.2x)
+    assert row["source_bracket"]["text"].startswith(f"{row['multiple']:.1f}x using a blend of published estimates")
     assert {i["key"]: i for i in row["baseline_inputs"]}["nmr"]["method"] == "average"
     with pytest.raises(MCPToolError, match="baseline_method is one of"):
         cea.cea_market_size(None, indicator="u5mr", model="mbw", baseline_method="median")
