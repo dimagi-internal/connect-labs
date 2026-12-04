@@ -43,7 +43,7 @@ class TestStancesOnImplementations:
             pytest.skip("the vendored sources hold one family for Nigeria")
         _campaign(1)
         gbd = {"sources": "gbd"}
-        assert cea.scenario_of(gbd).stances  # not the default
+        assert cea.scenario_of(gbd).judgement  # not the default
         moved = _row(1, gbd)
         assert moved["model_x"] != pytest.approx(_row(1)["model_x"])
         assert cea.ranking(scenario=cea.scenario_of(gbd))["stances"]["used"]
@@ -90,7 +90,7 @@ class TestStancesOnImplementations:
         gbd = {"sources": "gbd"}
         # Kano is a state GBD estimates in its own right: its risk is GBD's own Kano newborn mortality over GBD's
         # reference, in place of the fixture's 40 per 1,000 over 28.4 (sources.kc_risk with the area)
-        k = sources.kc_risk(stances.baseline(cea.scenario_of(gbd).stances), "NGA", place_name="Kano", local_nmr=40.0)
+        k = sources.kc_risk(stances.baseline(cea.scenario_of(gbd).judgement), "NGA", place_name="Kano", local_nmr=40.0)
         assert k["area"] is True
         expected = _row(2)["model_x"] * k["factor"] * 28.4 / k["reference"]
         assert _row(2, gbd)["model_x"] == pytest.approx(expected, rel=1e-6)

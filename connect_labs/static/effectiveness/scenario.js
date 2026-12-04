@@ -68,6 +68,9 @@
       cost_basis: start.cost_basis || 'model',
       dials: start.dials,
       overrides: start.overrides || {},
+      // the judgement calls' link keys (stances, baseline method, range: data.judgement_keys), apart from the place
+      // choices the baseline reads (`extras`)
+      judgement: start.judgement || {},
       extras: start.extras || {},
     };
     capKeys().forEach(function (k) {
@@ -174,6 +177,9 @@
       if (!s.place_risk) p.set('place_risk', '0');
       if (s.grain !== COUNTRY) p.set('grain', s.grain);
       if (s.cost_basis !== 'model') p.set('cost_basis', s.cost_basis);
+      Object.keys(s.judgement).forEach(function (k) {
+        p.set(k, s.judgement[k]);
+      });
       Object.keys(s.extras).forEach(function (k) {
         p.set(k, s.extras[k]);
       });
@@ -397,8 +403,15 @@
             })[0];
             if (blank(v) || (meta && num(v) === meta.value)) delete o[input[2]];
             else o[input[2]] = num(v);
-          } else if (blank(v)) delete s.extras[k];
-          else s.extras[k] = String(v);
+          } else {
+            // a judgement call's key, or any other key the page does not spell (kept in the link as it is)
+            var bag =
+              (data.judgement_keys || []).indexOf(k) >= 0
+                ? s.judgement
+                : s.extras;
+            if (blank(v)) delete bag[k];
+            else bag[k] = String(v);
+          }
         });
         emit('reset');
       },

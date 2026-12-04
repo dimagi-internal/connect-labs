@@ -131,6 +131,10 @@ def test_the_server_and_the_browser_agree_on_the_link():
     sc = Scenario.from_params(contract["link"])
     assert sc.to_state(contract["default_bar"]) == contract["state"]
     assert sc.to_params() == contract["link"]
+    # the browser files a judgement call's key under `judgement` by this list (scenario.js `apply`)
+    from connect_labs.effectiveness import stances
+
+    assert contract["judgement_keys"] == stances.link_keys()
 
 
 def test_trust_and_the_plans_limits_are_in_the_link_only_when_set():

@@ -235,15 +235,15 @@
     });
   }
   // The page's link in the scenario pages' spelling (explore.link): the model, the person's own inputs as
-  // `i.<model>.<input>`, and the judgement calls the page was opened under (D.settings_params), so the link opens
+  // `i.<model>.<input>`, and the judgement calls the page was opened under (D.judgement_params), so the link opens
   // on Market size and the Workspace as it is, and a scenario's link opens here.
   function link(model, own) {
     var p = new URLSearchParams({ models: model });
     Object.keys(own).forEach(function (k) {
       p.set('i.' + model + '.' + k, own[k]);
     });
-    Object.keys(D.settings_params || {}).forEach(function (k) {
-      p.set(k, D.settings_params[k]);
+    Object.keys(D.judgement_params || {}).forEach(function (k) {
+      p.set(k, D.judgement_params[k]);
     });
     if (D.model_version && !D.model_version.live)
       p.set('model_version', D.model_version.name);

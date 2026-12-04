@@ -133,7 +133,7 @@ def ranking(opps_qs=None, scenario: Scenario | None = None) -> dict:
         },
         "source": m["source"],
         "generated": m["generated"],
-        "stances": _stances(scenario.stances),
+        "stances": _stances(scenario.judgement),
     }
 
 
@@ -174,8 +174,8 @@ def cached_ranking(scenario: Scenario | None = None) -> dict:
     from django.core.cache import cache
 
     scenario = scenario or Scenario()
-    valued_under = {"stances": dict(scenario.stances), "inputs": {m: dict(v) for m, v in scenario.overrides.items()}}
+    valued_under = {"stances": dict(scenario.judgement), "inputs": {m: dict(v) for m, v in scenario.overrides.items()}}
     key = RANKING_CACHE_KEY
-    if scenario.stances or scenario.overrides:
+    if scenario.judgement or scenario.overrides:
         key += ":" + hashlib.sha1(json.dumps(valued_under, sort_keys=True).encode()).hexdigest()[:12]
     return cache.get_or_set(key, lambda: ranking(scenario=scenario), RANKING_CACHE_SECONDS)

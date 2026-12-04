@@ -82,7 +82,7 @@ def freeze(user, pk: int, *, note: str = "", link: str = "") -> SavedScenario:
 def frozen_baseline(scenario) -> dict:
     from connect_labs.effectiveness import sources, stances
 
-    b = stances.baseline(scenario.stances)
+    b = stances.baseline(scenario.judgement)
     return {
         "method": sources.method(b),
         "sources": list(sources.sources_of(b)),

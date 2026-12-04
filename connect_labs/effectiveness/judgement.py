@@ -58,7 +58,7 @@ def _kc_hook(base: dict):
 
 def prepare(scenario, model: str, run: dict) -> dict:
     """``run`` (``sizing``'s keyword set for ``market.size``) with the scenario's stances on it."""
-    st = scenario.stances
+    st = scenario.judgement
     base = stances.baseline(st)
     out = dict(run)
     out["overrides"] = {**stances.model_overrides(st, model), **(run.get("overrides") or {})}
@@ -348,7 +348,7 @@ def baseline_inputs(model: str, r: dict, after: dict, user: dict, base: dict) ->
 
 def finish(scenario, payload: dict) -> dict:
     """The answer with the stances used, the baseline method's fallbacks and the stated range on every result."""
-    st = scenario.stances
+    st = scenario.judgement
     base = stances.baseline(st)
     for m in payload["models"]:
         fell_back = sorted(

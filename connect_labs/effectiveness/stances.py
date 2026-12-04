@@ -11,7 +11,7 @@ A scenario carries its stances in the link (``st.<key>=<option>``), so a saved s
 settings of the same kind that are not about one model's inputs: the baseline method (``baseline_method=``,
 ``sources=``, ``baseline_year=``: which published figures a place's mortality inputs rest on and how several are
 combined, ``sources``; an old link's ``source=`` is read as one of them) and ``range=`` (the ±X% of the stated range,
-``ranges``). ``Scenario.stances`` holds them all, only where they differ from the default.
+``ranges``). ``Scenario.judgement`` holds them all, only where they differ from the default.
 
 Where a stance acts:
 

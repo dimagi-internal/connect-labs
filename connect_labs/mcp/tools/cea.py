@@ -472,7 +472,7 @@ def cea_opportunities(
     shown = [dict(r) for r in rows[:limit]]  # in the page's order (``pageview.rank_rows``)
     # the Implementations page's footnotes for these rows: each row's `notes` are markers into `notes`
     bar_x = scenario.resolved_bar(data["bar_x"])
-    notes = footnote_rows(shown, scenario.stances, bar_x)
+    notes = footnote_rows(shown, scenario.judgement, bar_x)
     out = {
         "count": len(rows),
         "shown": len(shown),
