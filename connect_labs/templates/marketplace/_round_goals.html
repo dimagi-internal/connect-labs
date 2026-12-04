@@ -13,7 +13,7 @@ compiled stylesheet unless some template already used it.
   </div>
 
   {% if goals.tiles %}
-  <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mb-3" data-testid="goal-tiles">
+  <div class="grid grid-cols-1 sm:grid-cols-2 {% if goals.tiles|length > 3 %}lg:grid-cols-4{% else %}lg:grid-cols-3{% endif %} gap-2.5 mb-3" data-testid="goal-tiles">
     {% for t in goals.tiles %}
       <div class="rounded-lg px-3.5 py-2.5 {% if t.status == 'green' %}bg-green-50 text-green-800{% elif t.status == 'amber' %}bg-amber-50 text-amber-800{% else %}bg-red-50 text-red-800{% endif %}" data-testid="goal-tile" data-status="{{ t.status }}">
         <div class="text-[11.5px]">{{ t.label }}</div>
@@ -32,7 +32,13 @@ compiled stylesheet unless some template already used it.
       </span>
       <div class="min-w-0">
         <div class="text-[13.5px] text-gray-900">{{ row.question }}</div>
-        {% if row.key == 'submissions' %}
+        {% if row.key == 'country_submissions' %}
+          <div class="flex flex-wrap gap-1.5 mt-1" data-testid="country-chips">
+            {% for c in row.countries %}
+              <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums {% if c.status == 'green' %}bg-green-100 text-green-800{% elif c.status == 'amber' %}bg-amber-100 text-amber-800{% else %}bg-red-100 text-red-800{% endif %}" title="{{ c.value }} of {{ c.target }} submissions">{{ c.country|truncatechars:18 }} {{ c.value }}/{{ c.target }}</span>
+            {% endfor %}
+          </div>
+        {% elif row.key == 'submissions' %}
           <div class="h-1.5 rounded bg-gray-100 overflow-hidden mt-1.5"><div class="h-full" style="width: {{ row.pct }}%; background: {% if row.status == 'green' %}#16a34a{% elif row.status == 'amber' %}#d97706{% else %}#dc2626{% endif %}"></div></div>
         {% elif row.key == 'credible' %}
           <div class="h-1.5 rounded bg-gray-100 overflow-hidden mt-1.5 flex" title="Solid: checked by a person. Faded: scored by the AI only.">
@@ -58,7 +64,8 @@ compiled stylesheet unless some template already used it.
         {% endif %}
       </div>
       <span class="text-[12px] text-gray-500 tabular-nums text-right whitespace-nowrap">
-        {% if row.key == 'submissions' %}{{ row.value }} of {{ row.target }}
+        {% if row.key == 'country_submissions' %}{{ row.value }} of {{ row.target }} countries{% if row.days_left is not None %} · {% if row.days_left > 1 %}{{ row.days_left }} days left{% elif row.days_left == 1 %}1 day left{% elif row.days_left == 0 %}due today{% else %}deadline passed{% endif %}{% endif %}
+        {% elif row.key == 'submissions' %}{{ row.value }} of {{ row.target }}
         {% elif row.key == 'credible' %}{{ row.value }} of {{ row.target }} · {{ row.checked }} checked
         {% elif row.key == 'per_program' %}{{ row.counted }} of {{ row.of }} counted
         {% elif row.key == 'area_choice' and row.waiting < row.of %}{{ row.data_pct }}% cite data{% if row.target %} · target {{ row.target }}%{% endif %}
@@ -68,7 +75,19 @@ compiled stylesheet unless some template already used it.
     </summary>
 
     <div class="pl-1 sm:pl-[100px] pr-1 pb-3.5 text-[12.5px] text-gray-600">
-      {% if row.key == 'submissions' %}
+      {% if row.key == 'country_submissions' %}
+        <p class="mb-2">Submissions from organizations working in each country{% if row.own_targets %}, with its own target for {% for c, t in row.own_targets %}{{ c }} ({{ t }}){% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}{% if row.by %}, by {{ row.by|date:"j M Y" }}{% endif %}. A submission counts for every country it works in. Behind first.</p>
+        <table class="min-w-full text-[12.5px]" data-testid="country-table">
+          {% for c in row.countries %}
+          <tr class="border-t border-gray-100">
+            <td class="py-1 pr-3 whitespace-nowrap">{{ c.country }}</td>
+            <td class="py-1 pr-3 w-1/2"><div class="h-1.5 rounded bg-gray-100 overflow-hidden"><div class="h-full" style="width: {{ c.pct }}%; background: {% if c.status == 'green' %}#16a34a{% elif c.status == 'amber' %}#d97706{% else %}#dc2626{% endif %}"></div></div></td>
+            <td class="py-1 text-right tabular-nums whitespace-nowrap">{{ c.value }} of {{ c.target }}</td>
+          </tr>
+          {% endfor %}
+        </table>
+
+      {% elif row.key == 'submissions' %}
         <p>{{ row.value }} submission{{ row.value|pluralize }} from {{ row.organisations }} organization{{ row.organisations|pluralize }}{% if row.from_priority is not None %}, {{ row.from_priority }} of them working in a priority country{% endif %}.{% if row.deadline %} The deadline is {{ row.deadline|date:"j M Y" }}.{% endif %} The chart above shows when they arrived.</p>
 
       {% elif row.key == 'credible' %}
