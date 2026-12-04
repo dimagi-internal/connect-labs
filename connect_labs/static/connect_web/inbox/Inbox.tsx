@@ -1,11 +1,13 @@
 /**
  * Connect Web's Inbox, drawn as CommCare Android 2.65's Connect messaging and notification screens
- * (commcare-android app/res/layout, cited per component; styles in android/messaging.css):
+ * (commcare-android app/res/layout, cited per component; styles in connect-default/messaging.css):
  *
  * - the inbox: the channel list (fragment_channel_list.xml + item_channel.xml), titled "Channels";
  * - a channel: the conversation (fragment_connect_message.xml, item_chat_left_view.xml,
  *   item_chat_left_rich_view.xml, item_chat_right_view.xml), with the channel's overflow menu and
- *   its Unsubscribe / Resubscribe dialog (custom_three_button_alert_dialog.xml);
+ *   its Unsubscribe / Resubscribe dialog (custom_three_button_alert_dialog.xml) and result Toast;
+ *   cards inline with the full-screen card viewer, as commcare-android master draws them
+ *   (dimagi/commcare-android#4045; the released 2.65.0 shows labs' "update your app" fallback text);
  * - `?tab=activity`: Notifications (activity_push_notification.xml + item_push_notification.xml).
  *
  * Labs decrypts and encrypts server-side (connect_web/messaging.py); this only shows text and sends
@@ -14,6 +16,7 @@
 import React, {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -38,6 +41,8 @@ import {
   attachmentKind,
   CARD_INITIAL_HEIGHT,
   cardHeight,
+  cardInline,
+  cardViewerTitle,
   channelPreview,
   channelTime,
   listedAttachments,
@@ -102,26 +107,65 @@ function useScreenClass(name: string) {
   }, [name]);
 }
 
-/** The Connect toolbar (appbar_layout.xml): back arrow, title, actions. */
+/**
+ * The toolbar (appbar_layout.xml): navigation, title, actions. Notifications
+ * (PushNotificationActivity) has the Connect toolbar; the messaging screens (ConnectMessagingActivity,
+ * activity_connect_messaging.xml) draw the activity's own action bar: CommCare blue #5D70D2, the
+ * AppCompat 20sp medium title, 4dp elevation (`messaging`). The channel list's navigation opens the
+ * drawer (nav_drawer_base), as the activity's hamburger does; everything else goes back.
+ */
 function Toolbar({
   title,
   backHref,
+  onBack,
   backLabel = 'Navigate up',
+  drawer = false,
+  messaging = false,
   titleTestId,
   children,
 }: {
   title: string;
-  backHref: string;
+  backHref?: string;
+  onBack?: () => void;
   backLabel?: string;
+  drawer?: boolean;
+  messaging?: boolean;
   titleTestId?: string;
   children?: React.ReactNode;
 }) {
+  let nav: React.ReactNode;
+  if (drawer)
+    nav = (
+      <button
+        type="button"
+        className="cwa-toolbar__nav"
+        data-cwa-drawer-open=""
+        aria-label="Open navigation drawer"
+      >
+        <Icon name="md_menu" />
+      </button>
+    );
+  else if (onBack)
+    nav = (
+      <button
+        type="button"
+        className="cwa-toolbar__nav"
+        aria-label={backLabel}
+        onClick={onBack}
+      >
+        <Icon name="md_arrow_back" />
+      </button>
+    );
+  else
+    nav = (
+      <a className="cwa-toolbar__nav" href={backHref} aria-label={backLabel}>
+        <Icon name="md_arrow_back" />
+      </a>
+    );
   return (
-    <header className="cwa-toolbar">
+    <header className={`cwa-toolbar${messaging ? ' cwm-toolbar' : ''}`}>
       <div className="cwa-toolbar__row">
-        <a className="cwa-toolbar__nav" href={backHref} aria-label={backLabel}>
-          <Icon name="md_arrow_back" />
-        </a>
+        {nav}
         <div className="cwa-toolbar__titles">
           <h1 className="cwa-toolbar__title" data-testid={titleTestId}>
             {title}
@@ -130,6 +174,34 @@ function Toolbar({
         {children}
       </div>
     </header>
+  );
+}
+
+/**
+ * A Toast (Toast.makeText, LENGTH_SHORT): the consent result, a pill near the bottom of the window
+ * with the app's launcher icon, as the device draws one (captured on CommCare 2.65.0).
+ */
+const TOAST_MS = 2000;
+
+function useToast(): [string, (text: string) => void] {
+  const [toast, setToast] = useState('');
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const show = useCallback((text: string) => {
+    window.clearTimeout(timer.current);
+    setToast(text);
+    timer.current = window.setTimeout(() => setToast(''), TOAST_MS);
+  }, []);
+  return [toast, show];
+}
+
+function Toast({ text }: { text: string }) {
+  if (!text) return null;
+  return (
+    <div className="cwm-toast" role="status" data-testid="cw-toast">
+      <span className="cwm-toast__icon" aria-hidden="true" />
+      <span className="cwm-toast__text">{text}</span>
+    </div>
   );
 }
 
@@ -247,7 +319,7 @@ function ChannelList({ config, client }: Props) {
 
   return (
     <div className="cwm-screen" data-config-view={config.view}>
-      <Toolbar title="Channels" backHref={OPPORTUNITIES_ROUTE} />
+      <Toolbar title="Channels" drawer messaging />
       {error && <Banner text={error} onRetry={() => poller.now()} />}
       {ordered === null ? (
         <div className="cwm-loading" aria-busy="true" />
@@ -452,15 +524,24 @@ function Attachments({ channelId, msg }: { channelId: string; msg: Message }) {
   );
 }
 
+/** The window's height, kept current (the card's inline cap is a share of it). */
+function useWindowHeight(): number {
+  const [h, setH] = useState(() => window.innerHeight);
+  useEffect(() => {
+    const onResize = () => setH(window.innerHeight);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+  return h;
+}
+
 /**
- * A card (connect-id `format: card-html`): the message's `index.html`, framed from labs'
- * attachment endpoint, shown as the bubble's attachment (item_chat_left_rich_view.xml
- * llAttachments, media corners connect_message_media_corner_radius 6dp) — sandboxed with an
- * opaque origin (no `allow-same-origin`), and served with a policy that blocks the network and the
- * card's own scripts (`inbox.py` CARD_CSP). The page reports its height (the only script allowed)
- * so the card is as tall as its content; a card that never reports is shown as a link instead.
+ * Frames a card's page and listens for the height it reports. Sandboxed with an opaque origin (no
+ * `allow-same-origin`) and served with a policy that blocks the network and the card's own scripts
+ * (`inbox.py` CARD_CSP): the page's height report is the only script allowed. A card that never
+ * reports is shown as a link instead.
  */
-export function CardFrame({ url }: { url: string }) {
+function useCardFrame() {
   const frame = useRef<HTMLIFrameElement | null>(null);
   const [height, setHeight] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
@@ -488,18 +569,46 @@ export function CardFrame({ url }: { url: string }) {
       if (!reported.current) setFailed(true);
     }, 2500);
   };
+  return { frame, height, failed, onLoad };
+}
 
-  if (failed)
-    return (
-      <p className="cwm-att__label" data-testid="cw-card-fallback">
-        This card couldn&apos;t be shown here.{' '}
-        <a href={url} target="_blank" rel="noopener noreferrer">
-          Open the card
-        </a>
-      </p>
-    );
+function CardFallback({ url }: { url: string }) {
   return (
-    <div className="cwm-card" data-testid="cw-card">
+    <p className="cwm-att__label" data-testid="cw-card-fallback">
+      This card couldn&apos;t be shown here.{' '}
+      <a href={url} target="_blank" rel="noopener noreferrer">
+        Open the card
+      </a>
+    </p>
+  );
+}
+
+/**
+ * A card (connect-id `format: card-html`) in the chat, as commcare-android master draws it
+ * (dimagi/commcare-android#4045): the message's `index.html`, framed from labs' attachment
+ * endpoint as the rich bubble's attachment (item_chat_left_rich_view.xml llAttachments,
+ * view_connect_message_card.xml; media corners 6dp), as tall as the page reports up to 60% of the
+ * window (ConnectMessageCardSizer.kt). A card cut off there fades into the bubble over its last
+ * 40dp (connect_message_card_fade.xml) and shows an "Open" chip (connect_messaging_card_open,
+ * bottom|end, 48dp min) that opens the full-screen viewer.
+ */
+export function CardFrame({
+  url,
+  onOpen,
+}: {
+  url: string;
+  onOpen?: () => void;
+}) {
+  const { frame, height, failed, onLoad } = useCardFrame();
+  const windowHeight = useWindowHeight();
+  if (failed) return <CardFallback url={url} />;
+  const inline = height === null ? null : cardInline(height, windowHeight);
+  return (
+    <div
+      className="cwm-card"
+      data-testid="cw-card"
+      style={{ height: `${inline ? inline.height : CARD_INITIAL_HEIGHT}px` }}
+    >
       <iframe
         ref={frame}
         src={url}
@@ -514,6 +623,73 @@ export function CardFrame({ url }: { url: string }) {
           opacity: height === null ? 0 : 1,
         }}
       />
+      {inline && inline.cutOff && (
+        <>
+          <span className="cwm-card__fade" aria-hidden="true" />
+          {onOpen && (
+            <button
+              type="button"
+              className="cwm-card__open"
+              data-testid="cw-card-open"
+              onClick={onOpen}
+            >
+              Open
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The full-screen card viewer (ConnectMessageCardViewerFragment,
+ * fragment_connect_message_card_viewer.xml): the messaging toolbar titled with the message's date
+ * and time, and the same sandboxed page on white at the screen's size, scrolling inside itself.
+ * Back (the arrow or the browser's) returns to the chat.
+ */
+function CardViewer({
+  url,
+  timestamp,
+  onBack,
+}: {
+  url: string;
+  timestamp: string;
+  onBack: () => void;
+}) {
+  const { frame, height, failed, onLoad } = useCardFrame();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onBack();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onBack]);
+  return (
+    <div
+      className="cwm-viewer"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Card"
+      data-testid="cw-card-viewer"
+    >
+      <Toolbar title={cardViewerTitle(timestamp)} onBack={onBack} messaging />
+      <div className="cwm-viewer__body">
+        {failed ? (
+          <CardFallback url={url} />
+        ) : (
+          <iframe
+            ref={frame}
+            src={url}
+            title="Card"
+            sandbox="allow-scripts"
+            referrerPolicy="no-referrer"
+            onLoad={onLoad}
+            className="cwm-viewer__frame"
+            style={{ opacity: height === null ? 0 : 1 }}
+          />
+        )}
+      </div>
     </div>
   );
 }
@@ -522,10 +698,12 @@ function Bubble({
   channelId,
   msg,
   onRetry,
+  onOpenCard,
 }: {
   channelId: string;
   msg: Message;
   onRetry: (m: Message) => void;
+  onOpenCard: (m: Message) => void;
 }) {
   const mine = msg.direction === 'out';
   const card = !msg.unreadable && msg.card ? msg.card : null;
@@ -562,6 +740,7 @@ function Bubble({
                       msg.message_id,
                       card.attachment_id,
                     )}
+                    onOpen={() => onOpenCard(msg)}
                   />
                 ))}
               <Attachments channelId={channelId} msg={msg} />
@@ -755,7 +934,17 @@ export function Conversation({ config, client }: Props) {
   const [text, setText] = useState('');
   const [busyConsent, setBusyConsent] = useState(false);
   const [dialog, setDialog] = useState(false);
+  const [toast, showToast] = useToast();
+  const [viewing, setViewing] = useState<Message | null>(null);
   const lastCount = useRef(0);
+  const input = useRef<HTMLTextAreaElement | null>(null);
+  // The input grows to its lines inside the 50dp pill and stays centred, as etMessage does.
+  useLayoutEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    el.style.height = '0';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [text]);
   const sentAt = useRef<number | null>(null);
   useBadge(unread);
   useScreenClass('cwm-screen--white');
@@ -869,24 +1058,42 @@ export function Conversation({ config, client }: Props) {
     void deliver(optimistic(newMessageId(), body));
   };
 
+  // ConnectMessageFragment.handleConsentUpdate: the result is a Toast either way
+  // (connect_messaging_channel_(un|re)subscribe_(success|error)).
   const setConsent = async (consent: boolean) => {
     setBusyConsent(true);
     try {
       const result = await client.consent(channelId, consent);
       setChannel(result.channel);
       setError('');
+      showToast(
+        consent ? 'Successfully resubscribed' : 'Successfully unsubscribed',
+      );
       poller.now();
-    } catch (e) {
-      setError(message(e));
+    } catch {
+      showToast(consent ? 'Failed to resubscribe' : 'Failed to unsubscribe');
     } finally {
       setBusyConsent(false);
     }
   };
 
+  // The card viewer is a destination of its own (nav_graph_connect_messaging.xml), so the
+  // browser's back closes it as the phone's does.
+  const openCard = (m: Message) => {
+    window.history.pushState({ cwCard: m.message_id }, '');
+    setViewing(m);
+  };
+  useEffect(() => {
+    const onPop = () => setViewing(null);
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+  const closeCard = useCallback(() => window.history.back(), []);
+
   if (gone)
     return (
       <div className="cwm-screen">
-        <Toolbar title="Channels" backHref={INBOX_ROUTE} />
+        <Toolbar title="Channels" backHref={INBOX_ROUTE} messaging />
         <p className="cwm-empty cwm-empty--channels">
           Sorry, something went wrong, showing all available messaging channels{' '}
           <a href={INBOX_ROUTE}>Channels</a>
@@ -896,14 +1103,25 @@ export function Conversation({ config, client }: Props) {
 
   const consented = !!channel && channel.consent;
   const canSend = consented && !!channel && channel.readable;
-  // A channel without consent has no key: the app shows none of its messages.
-  const visible = channel && !channel.consent ? [] : shown;
+  // Leaving a channel keeps what was already read (the app keeps its stored messages on screen);
+  // one that was never joined has no key, so nothing in it can be read.
+  const visible =
+    channel && !channel.consent ? shown.filter((m) => !m.unreadable) : shown;
+  const viewingCard =
+    viewing && viewing.card && channel
+      ? attachmentUrl(
+          channel.channel_id,
+          viewing.message_id,
+          viewing.card.attachment_id,
+        )
+      : null;
   return (
     <div className="cwm-screen cwm-chat">
       <Toolbar
         title={channel ? channel.name : ''}
         backHref={INBOX_ROUTE}
         titleTestId="cw-channel-name"
+        messaging
       >
         {channel && (
           <ChannelMenu
@@ -920,6 +1138,7 @@ export function Conversation({ config, client }: Props) {
             channelId={channel ? channel.channel_id : channelId}
             msg={m}
             onRetry={(msg) => void deliver(msg)}
+            onOpenCard={openCard}
           />
         ))}
       </ol>
@@ -949,6 +1168,7 @@ export function Conversation({ config, client }: Props) {
             </label>
             <div className="cwm-compose">
               <textarea
+                ref={input}
                 id="cw-compose"
                 data-testid="cw-compose"
                 rows={1}
@@ -976,6 +1196,14 @@ export function Conversation({ config, client }: Props) {
           </form>
         )}
       </div>
+      <Toast text={toast} />
+      {viewing && viewingCard && (
+        <CardViewer
+          url={viewingCard}
+          timestamp={viewing.timestamp}
+          onBack={closeCard}
+        />
+      )}
       {dialog && channel && (
         <ConsentDialog
           name={channel.name}

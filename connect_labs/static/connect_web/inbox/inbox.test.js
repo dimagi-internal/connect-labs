@@ -10,6 +10,8 @@ import {
   CARD_MAX_HEIGHT,
   CARD_MIN_HEIGHT,
   cardHeight,
+  cardInline,
+  cardViewerTitle,
   channelPreview,
   channelTime,
   listedAttachments,
@@ -290,6 +292,27 @@ describe('cards', () => {
       page,
     ]);
     expect(listedAttachments({ attachments: [page] })).toEqual([page]);
+  });
+
+  it('cuts a card off at 60% of the window, as the app does (#4045)', () => {
+    expect(cardInline(300, 915)).toEqual({ height: 300, cutOff: false });
+    expect(cardInline(549, 915)).toEqual({ height: 549, cutOff: false });
+    expect(cardInline(1200, 915)).toEqual({ height: 549, cutOff: true });
+    expect(cardInline(10, 0)).toEqual({ height: 1, cutOff: true });
+  });
+
+  it("titles the card viewer with the message's date and time", () => {
+    const now = new Date(2026, 11, 4, 12, 0);
+    expect(
+      cardViewerTitle(new Date(2026, 10, 28, 10, 1).toISOString(), now),
+    ).toBe('Nov 28, 10:01 AM');
+    expect(cardViewerTitle(new Date(2025, 0, 2, 0, 5).toISOString(), now)).toBe(
+      'Jan 2, 2025, 12:05 AM',
+    );
+    expect(
+      cardViewerTitle(new Date(2026, 5, 9, 16, 44).toISOString(), now),
+    ).toBe('Jun 9, 4:44 PM');
+    expect(cardViewerTitle('nope', now)).toBe('');
   });
 
   it('a message the worker is sending is never a card', () => {
