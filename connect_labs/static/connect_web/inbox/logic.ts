@@ -157,3 +157,97 @@ export function followUpMs(opts: {
     return FOLLOW_UP_MS;
   return null;
 }
+
+// ---------------------------------------------------------------------------
+// The Android app's own formats (CommCare 2.65)
+// ---------------------------------------------------------------------------
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+/**
+ * A message's time in its bubble: "28/11/26 10:00" — `DateUtils.formatDateTime(...,
+ * FORMAT_HUMAN_READABLE_SHORT)` (ConnectMessageAdapter.bind: dd/MM/yy HH:mm).
+ */
+export function messageTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${pad2(d.getFullYear() % 100)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+/**
+ * A channel's last-message time in the channel list (ChannelAdapter.bind): "HH:mm" today, else
+ * "dd MMM, yyyy" (Locale.ENGLISH), e.g. "28 Nov, 2026".
+ */
+export function channelTime(iso: string, now: Date = new Date()): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  if (d.toDateString() === now.toDateString())
+    return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  return `${pad2(d.getDate())} ${MONTHS[d.getMonth()]}, ${d.getFullYear()}`;
+}
+
+/**
+ * A channel's preview line (ConnectMessagingDatabaseHelper.getMessagingChannels): the first line
+ * of the last message, cut to 25 characters ("…22 chars" + "...").
+ */
+export function channelPreview(text: string): string {
+  const first = (text || '').split('\n')[0];
+  return first.length > 25 ? `${first.substring(0, 22)}...` : first;
+}
+
+/**
+ * A notification's time (ConnectDateUtils.formatNotificationTime): "Just now", "5 minutes ago",
+ * "3 hours ago", "Yesterday 9:00 AM", a full date and time within a week, else a medium one.
+ */
+export function notificationTime(iso: string, now: Date = new Date()): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const diff = now.getTime() - d.getTime();
+  const minutes = Math.floor(diff / 60_000);
+  const hours = Math.floor(diff / 3_600_000);
+  const days = Math.floor(diff / 86_400_000);
+  if (minutes < 1) return 'Just now';
+  if (minutes < 60) return `${minutes} minutes ago`;
+  if (hours < 24) return `${hours} hours ago`;
+  const time = d.toLocaleTimeString(undefined, {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+  if (days < 2) return `Yesterday ${time}`;
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: days <= 7 ? 'full' : 'medium',
+    timeStyle: 'short',
+  }).format(d);
+}
+
+/** A notification's icon by its action (PushNotificationAdapter.onBindViewHolder). */
+export function notificationIcon(action: string): string | null {
+  switch (action) {
+    case 'ccc_payment':
+      return 'ic_dollar_payment_pn';
+    case 'ccc_message':
+      return 'ic_chat_bubble_outline';
+    case 'ccc_opportunity_summary_page':
+      return 'ic_connect_new_opportunity';
+    case 'ccc_learn_progress':
+      return 'ic_connect_learning';
+    case 'ccc_delivery_progress':
+      return 'ic_connect_delivery';
+    default:
+      return null;
+  }
+}
