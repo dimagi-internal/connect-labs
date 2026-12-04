@@ -208,7 +208,9 @@ PLAIN_LANGUAGE = {
     "RATE_LIMITED": "PersonalID is rate-limiting sign-ins. Wait a few minutes and try again.",
     "TOKEN_EXPIRED": "The PersonalID sign-in session expired. Please try again.",
     "INVALID_TOKEN": "The PersonalID sign-in session wasn't recognised. Please try again.",
-    "LOGIN_FROM_DIFFERENT_DEVICE": "PersonalID says this worker signed in on another device. Please try again.",
+    "LOGIN_FROM_DIFFERENT_DEVICE": (
+        "This worker was last signed in on a phone. Connect Web signs them in again here, which signs the phone out."
+    ),
     "invalid_grant": "PersonalID didn't accept this worker's saved password; they'll be signed in again.",
     "invalid_client": "PersonalID didn't recognise Connect Web's client id (CONNECT_WEB_PERSONALID_CLIENT_ID).",
     # Connect (commcare_connect/utils/error_codes.py)

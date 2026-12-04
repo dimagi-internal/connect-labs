@@ -124,6 +124,8 @@ class FakeServers:
         self.backup_code = BACKUP_CODE
         self.attempts_left = 3
         self.passwords = {USERNAME: None}  # set by recovery
+        #: Passwords PersonalID answers with LOGIN_FROM_DIFFERENT_DEVICE (a phone took the account over)
+        self.other_device_passwords: set[str] = set()
         self.issued = 0
         self.valid_access_tokens: set[str] = set()
         self.hq_issued = 0
@@ -274,6 +276,12 @@ class FakeServers:
             if form.get("client_id") != "pid-client":
                 return httpx.Response(401, json={"error": "invalid_client"})
             if self.passwords.get(form.get("username")) != form.get("password"):
+                if form.get("password") in self.other_device_passwords:
+                    # connect-id: an old device's password once a newer device configured the account
+                    return httpx.Response(
+                        400,
+                        json={"error": "LOGIN_FROM_DIFFERENT_DEVICE", "error_code": "LOGIN_FROM_DIFFERENT_DEVICE"},
+                    )
                 return httpx.Response(400, json={"error": "invalid_grant"})
             with self._lock:
                 token = f"pid-access-{len(self.valid_access_tokens) + 1}"
