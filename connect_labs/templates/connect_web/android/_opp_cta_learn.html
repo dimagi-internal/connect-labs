@@ -1,0 +1,22 @@
+{% load connect_web_tags %}
+{% comment %}
+  The learn CTA bar. The phone shows "Download App" until the learn app is installed, then
+  "Start" with the modules (or assessment) as subtitle (ConnectLearnProgressView.bindCtaBar).
+  On the web the app is always there, so the installed wording applies.
+{% endcomment %}
+<div class="cwa-cta__row">
+  <div class="cwa-grow">
+    <p class="cwa-cta__title cwa-title-s">{{ cta_title }}</p>
+    <p class="cwa-cta__sub cwa-body-s">{% if screen == "intro" %}{{ learn_modules_label }}{% else %}{{ learn_cta_subtitle }}{% endif %}</p>
+  </div>
+  {% if learning_started %}
+    <a class="cwa-btn" href="{% url 'connect_web:form_entry' opp.opportunity_id 'learn' %}" data-testid="cw-continue-learning">Start {% cwa_icon "ic_connect_arrow_forward" 18 %}</a>
+  {% else %}
+    {# Connect's start_learn_app creates the worker's HQ user in the learn domain, then the player opens #}
+    <form method="post" action="{% url 'connect_web:start_learning' opp.opportunity_id %}">
+      {% csrf_token %}
+      <input type="hidden" name="open_player" value="1">
+      <button type="submit" class="cwa-btn" data-testid="cw-start-learning">Start {% cwa_icon "ic_connect_arrow_forward" 18 %}</button>
+    </form>
+  {% endif %}
+</div>

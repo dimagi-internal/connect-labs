@@ -1,0 +1,57 @@
+{% load connect_web_tags %}
+{# fragment_connect_delivery_dashboard.xml (ConnectDeliveryDashboardFragment) #}
+{% include "connect_web/android/_opp_head.html" with kind="delivery" %}
+{# view_connect_progress_card.xml: title, SemiCircleProgressBar, the daily bar #}
+<div class="cwa-pcard cwa-pcard--delivery">
+  <div class="cwa-card cwa-card--progress">
+    <p class="cwa-title-s cwa-pcard__title">Visit Progress</p>
+    <div class="cwa-gauge" role="progressbar" aria-valuemin="0" aria-valuemax="{{ visits_total }}" aria-valuenow="{{ visits_completed }}">
+      <svg viewBox="0 0 268 141" aria-hidden="true">
+        <path d="M7 134 A127 127 0 0 1 261 134" fill="none" stroke="#e5e7eb" stroke-width="14" stroke-linecap="round"></path>
+        {% if visits_completed %}<path d="M7 134 A127 127 0 0 1 261 134" pathLength="100" fill="none" stroke="#3a42c7" stroke-width="14" stroke-linecap="round" stroke-dasharray="{{ visits_pct|default:0.01 }} 200"></path>{% endif %}
+      </svg>
+      <div class="cwa-gauge__text">
+        <p class="cwa-gauge__value">{{ visits_completed }} of {{ visits_total }}</p>
+        <p class="cwa-gauge__label">total visits completed</p>
+      </div>
+    </div>
+    <div class="cwa-pbar__row">
+      <span class="cwa-grow cwa-body-lg cwa-pbar__label">{% if daily_limit is not None %}Daily Visits{% else %}Visits Completed Today{% endif %}</span>
+      <span class="cwa-title-xl cwa-c-primary">{{ done_today }}{% if daily_limit %} of {{ daily_limit }}{% endif %}</span>
+    </div>
+    <div class="cwa-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ daily_pct }}"><span style="width: {{ daily_pct }}%"></span></div>
+    {% if remaining_today_text %}<p class="cwa-pbar__caption cwa-label-s">{{ remaining_today_text }}</p>{% endif %}
+  </div>
+  {# ConnectJobRecord.getCardMessageText (strings connect_progress_warning_*) #}
+  {% if ended %}
+    <p class="cwa-pcard__info cwa-title-s" data-testid="cw-delivery-warning">{% cwa_icon "ic_connect_warning" 20 %} The job has ended. You will not earn any progress for additional work.</p>
+  {% elif max_reached %}
+    <p class="cwa-pcard__info cwa-title-s" data-testid="cw-delivery-warning">{% cwa_icon "ic_connect_warning" 20 %} You have completed the maximum number of visits. You will not earn any progress for additional work.</p>
+  {% elif daily_max_reached %}
+    <p class="cwa-pcard__info cwa-title-s" data-testid="cw-delivery-warning">{% cwa_icon "ic_connect_warning" 20 %} You have reached the maximum number of visits for today. You may not earn any progress for additional work.</p>
+  {% endif %}
+</div>
+{% if detail.suspended %}
+  <p class="cwa-pcard__info cwa-pcard__info--alone cwa-title-s" data-testid="cw-suspended">{% cwa_icon "ic_connect_warning" 20 %} You are suspended in this opportunity.</p>
+{% endif %}
+{% include "connect_web/android/_opp_sync_card.html" %}
+<h2 class="cwa-section-title cwa-section-title--delivery cwa-title-m">Your Progress</h2>
+{# delivery_progress_grid: one ConnectInfoHalfCard per payment unit, then Total earnings #}
+<div class="cwa-grid">
+  {% for unit in units %}
+    <div class="cwa-tile">
+      <div class="cwa-tile__top"><span class="cwa-tile__value">{{ unit.approved }}</span>{% cwa_icon "ic_connect_footprint" 24 %}</div>
+      <p class="cwa-tile__label cwa-body-m">{{ unit.name }}</p>
+      <p class="cwa-tile__sub cwa-body-xs">{{ unit.amount|app_money:opp.currency }} each</p>
+    </div>
+  {% endfor %}
+  <div class="cwa-tile">
+    <div class="cwa-tile__top"><span class="cwa-tile__value">{{ detail.delivery.payment_accrued|default:0|app_money:opp.currency }}</span>{% cwa_icon "ic_connect_savings" 24 %}</div>
+    <p class="cwa-tile__label cwa-body-m">Total earnings</p>
+  </div>
+</div>
+{% if work_areas_config %}
+  {# "My work areas": the worker's Connect work-area cases on a map (static/connect_web/maps.tsx); shows nothing without any #}
+  {{ work_areas_config|json_script:"cw-work-areas-config" }}
+  <div id="cw-work-areas-root" class="cwa-work-areas"></div>
+{% endif %}

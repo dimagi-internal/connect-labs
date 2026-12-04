@@ -1,0 +1,28 @@
+{% load connect_web_tags %}
+{# view_connect_learn_progress.xml (ConnectLearnProgressView) #}
+{% include "connect_web/android/_opp_head.html" with kind="learn" %}
+{# view_connect_progress_card.xml with its linear bar (view_connect_progress_card_bar.xml) #}
+<div class="cwa-pcard">
+  <div class="cwa-card cwa-card--progress">
+    <div class="cwa-pbar__row">
+      <span class="cwa-grow cwa-body-lg cwa-pbar__label">Modules Completed</span>
+      <span class="cwa-title-xl cwa-c-primary">{{ detail.learn.modules_done }} of {{ detail.learn.modules_total }}</span>
+    </div>
+    <div class="cwa-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ learn_pct }}"><span style="width: {{ learn_pct }}%"></span></div>
+    <p class="cwa-pbar__caption cwa-label-s">Complete all modules to unlock assessment.</p>
+  </div>
+  {% if assessment_failed %}<p class="cwa-pcard__info cwa-title-s">You didn't pass the assessment. You can try again.</p>{% endif %}
+</div>
+{% include "connect_web/android/_opp_sync_card.html" %}
+<h2 class="cwa-section-title cwa-title-m">Continue Learning</h2>
+<div class="cwa-card cwa-card--outline cwa-continue" data-testid="cw-up-next">
+  <p class="cwa-title-s">{{ continue_card.label }}</p>
+  <p class="cwa-continue__title cwa-body-lg">{{ continue_card.title }}</p>
+  <p class="cwa-continue__sub cwa-body-s">{{ continue_card.subtitle }}</p>
+</div>
+{% with a=detail.learn.latest_assessment %}
+  {% if a %}
+    <p class="cwa-note cwa-body-s" data-testid="cw-assessment">Assessment score {{ a.score }} (pass mark {{ a.passing_score }}) —
+      {% if a.passed %}passed{% else %}not passed{% endif %}{% if detail.learn.passed and not a.passed %}; an earlier attempt passed{% endif %}.</p>
+  {% endif %}
+{% endwith %}

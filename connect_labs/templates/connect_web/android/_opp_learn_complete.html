@@ -1,0 +1,47 @@
+{% load connect_web_tags %}
+{# view_connect_learn_complete.xml (ConnectLearnCompleteView) with the certificate (view_connect_learn_certificate.xml) #}
+<div class="cwa-lc">
+  <div class="cwa-lc__head">
+    {% cwa_icon "ic_connect_learn_app" 24 "#3a42c7" %}
+    <div class="cwa-grow">
+      <h1 class="cwa-title-m cwa-c-primary">Learn</h1>
+      {% if detail.learn.complete %}
+        <p class="cwa-lc__on cwa-body-s">Completed on {{ learn_completed_on|short_date }}</p>
+      {% else %}
+        <p class="cwa-lc__on cwa-body-s">Modules: {{ detail.learn.modules_done }} of {{ detail.learn.modules_total }}</p>
+      {% endif %}
+    </div>
+    {% if detail.learn.complete %}{% cwa_icon "ic_connect_delivery_check_circle" 24 %}{% endif %}
+  </div>
+  {% if detail.learn.complete %}
+    <details class="cwa-lc__cert" open>
+      <summary class="cwa-label-m">Certificate {% cwa_icon "md_chevron_right" 24 "#374151" %}</summary>
+      <div class="cwa-cert">
+        <p class="cwa-title-s">Certificate</p>
+        <p class="cwa-cert__subject cwa-title-s">{{ opp.name }}</p>
+        <p class="cwa-body-s">{{ worker_session.pool_worker.display_name }}</p>
+        <p class="cwa-cert__meta">{% if learn_score is not None %}<span class="cwa-label-m">Score: <b>{{ learn_score }}</b></span>{% endif %}<span class="cwa-body-xs">Completed on {{ learn_completed_on|short_date }}</span></p>
+      </div>
+    </details>
+  {% else %}
+    {# Not claimable yet: what is missing (the old Claim tab's guard) #}
+    <div class="cwa-lc__guard cwa-body-s" data-testid="cw-claim-guard">
+      <p>This worker can claim once every learn module is done and an assessment is passed.</p>
+      <ul>
+        <li>{% if detail.learn.modules_complete %}{% cwa_icon "md_check" 16 "#16a085" %}{% else %}{% cwa_icon "md_close" 16 "#dc2626" %}{% endif %} Modules: {{ detail.learn.modules_done }} of {{ detail.learn.modules_total }}</li>
+        <li>{% if detail.learn.passed %}{% cwa_icon "md_check" 16 "#16a085" %}{% else %}{% cwa_icon "md_close" 16 "#dc2626" %}{% endif %} Assessment passed</li>
+      </ul>
+    </div>
+  {% endif %}
+</div>
+{% if detail.claimed %}
+  <p class="cwa-note cwa-body-s" data-testid="cw-claimed">Claimed{% if opp.claim.date_claimed %} on {{ opp.claim.date_claimed|short_date }}{% endif %}. Up to {{ opp.claim.max_payments }} visits{% if opp.claim.end_date %}, until {{ opp.claim.end_date|short_date }}{% endif %}.</p>
+{% endif %}
+<div class="cwa-intro-section">
+  {% cwa_icon "ic_connect_delivery_app" 24 "#3a42c7" %}
+  <div class="cwa-grow">
+    <h2 class="cwa-intro-section__title cwa-title-m">Delivery</h2>
+    <p class="cwa-intro-section__sub cwa-body-s">Complete visits and submit forms to receive payment</p>
+  </div>
+</div>
+{% include "connect_web/android/_opp_delivery_cards.html" %}

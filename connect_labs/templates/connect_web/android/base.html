@@ -66,17 +66,19 @@
       <div class="cwa-drawer" id="cwa-drawer" data-testid="cw-drawer">
         <button type="button" class="cwa-drawer__scrim" data-cwa-drawer-close aria-label="Close navigation drawer"></button>
         <nav class="cwa-drawer__panel" aria-label="Main menu">
-          <div class="cwa-drawer__logo">{% cwa_icon "commcare_by_dimagi" 150 "#fff" "CommCare by Dimagi" %}</div>
+          <div class="cwa-drawer__logo">{% cwa_icon "commcare_by_dimagi" 148 "#fff" "CommCare by Dimagi" %}</div>
+          {# nav_drawer_header: photo (the placeholder until the worker sets one) and name. "Manage Profile" is omitted: PersonalID's profile screens have no web equivalent. #}
           <div class="cwa-drawer__profile">
-            <span class="cwa-drawer__avatar" aria-hidden="true">{{ worker_session.pool_worker.display_name|initial }}</span>
-            <span class="cwa-drawer__name">{{ worker_session.pool_worker.display_name }}</span>
+            <span class="cwa-drawer__avatar" aria-hidden="true">{% cwa_icon "ic_personalid_avatar_placeholder" 72 "#e8eaf6" %}</span>
+            <span class="cwa-drawer__name" data-testid="cw-drawer-name">{{ worker_session.pool_worker.display_name }}</span>
           </div>
           <hr class="cwa-drawer__rule">
-          <a class="cwa-drawer__item" href="{% url 'connect_web:opportunities' %}">{% cwa_icon "ic_connect_opportunity_badge" 24 %} Opportunities</a>
-          <a class="cwa-drawer__item" href="{% url 'connect_web:inbox' %}">{% cwa_icon "ic_chat_bubble_outline" 24 %} Messaging</a>
+          {# BaseDrawerController's items. Only the ones that work on the web are here: "CommCare Apps" (the app picker), "Work History", "About CommCare" and the version line are left out. #}
+          <a class="cwa-drawer__item" href="{% url 'connect_web:opportunities' %}" {% if request.resolver_match.url_name == "opportunities" %}aria-current="page"{% endif %}>{% cwa_icon "connect_logo" 22 %} Opportunities</a>
+          <a class="cwa-drawer__item" href="{% url 'connect_web:inbox' %}">{% cwa_icon "ic_chat_bubble_outline" 22 "#fff" %} Messaging</a>
           <span class="cwa-drawer__spacer"></span>
           <hr class="cwa-drawer__rule">
-          <a class="cwa-drawer__item" href="{% url 'connect_web:inbox' %}?tab=activity">{% cwa_icon "ic_bell" 24 %} Notifications</a>
+          <a class="cwa-drawer__item" href="{% url 'connect_web:inbox' %}?tab=activity">{% cwa_icon "ic_bell" 22 "#fff" %} Notifications</a>
         </nav>
       </div>
     {% endif %}
