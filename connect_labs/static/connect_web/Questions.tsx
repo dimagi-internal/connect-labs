@@ -25,7 +25,7 @@ import { GeoMapPicker } from './maps';
 import { CaptionMedia, useMedia } from './media';
 import { CcDialog } from './Screens';
 import { markdownToHtml } from './text';
-import type { Answer, FormNode } from './tree';
+import type { Answer, FormNode, Widget } from './tree';
 import {
   UNSUPPORTED_WIDGETS,
   datetimeAnswer,
@@ -65,6 +65,18 @@ export interface QuestionHandlers {
  * question re-renders only when its own node, error or handlers change (see `QuestionView`).
  */
 export const BusyContext = createContext(false);
+
+/**
+ * Another surface's inputs (Player.tsx `PlayerSkin`): a widget given here replaces the default
+ * one; the question around it (label, media, help, hint, error) stays. `requiredText` replaces
+ * Android's words for a required question left empty.
+ */
+export interface QuestionSkin {
+  widgets?: Partial<Record<Widget, React.ComponentType<InputProps>>>;
+  requiredText?: string;
+}
+
+export const QuestionSkinContext = createContext<QuestionSkin>({});
 
 const DEBOUNCE_MS = 700;
 
@@ -302,7 +314,7 @@ function NumberQuestion({
 // Answered on change
 // ---------------------------------------------------------------------------
 
-interface InputProps {
+export interface InputProps {
   q: FormNode;
   id: string;
   describedBy: string;
@@ -757,6 +769,7 @@ export const QuestionView = memo(function QuestionView({
   handlers,
 }: QuestionViewProps) {
   const reactId = useId();
+  const skin = useContext(QuestionSkinContext);
   const id = `cwq-${reactId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const widget = widgetFor(q);
   const errorId = `${id}-error`;
@@ -783,42 +796,45 @@ export const QuestionView = memo(function QuestionView({
 
   let input: React.ReactNode;
   const props = { q, id, describedBy, handlers };
-  switch (widget) {
-    case 'text':
-    case 'phone':
-      input = <TextQuestion {...props} kind={widget} />;
-      break;
-    case 'int':
-    case 'longint':
-    case 'decimal':
-      input = <NumberQuestion {...props} kind={widget} />;
-      break;
-    case 'date':
-    case 'time':
-    case 'datetime':
-      input = <DateLike {...props} kind={widget} />;
-      break;
-    case 'select':
-      input = <SelectOne {...props} />;
-      break;
-    case 'dropdown':
-      input = <Dropdown {...props} />;
-      break;
-    case 'combobox':
-      input = <Combobox {...props} />;
-      break;
-    case 'multiselect':
-      input = <SelectMany {...props} />;
-      break;
-    case 'geo':
-      input = <GeoQuestion {...props} />;
-      break;
-    case 'image':
-      input = <PhotoQuestion {...props} />;
-      break;
-    default:
-      input = <Unsupported q={q} widget={widget} />;
-  }
+  const Custom = skin.widgets?.[widget];
+  if (Custom) input = <Custom {...props} />;
+  else
+    switch (widget) {
+      case 'text':
+      case 'phone':
+        input = <TextQuestion {...props} kind={widget} />;
+        break;
+      case 'int':
+      case 'longint':
+      case 'decimal':
+        input = <NumberQuestion {...props} kind={widget} />;
+        break;
+      case 'date':
+      case 'time':
+      case 'datetime':
+        input = <DateLike {...props} kind={widget} />;
+        break;
+      case 'select':
+        input = <SelectOne {...props} />;
+        break;
+      case 'dropdown':
+        input = <Dropdown {...props} />;
+        break;
+      case 'combobox':
+        input = <Combobox {...props} />;
+        break;
+      case 'multiselect':
+        input = <SelectMany {...props} />;
+        break;
+      case 'geo':
+        input = <GeoQuestion {...props} />;
+        break;
+      case 'image':
+        input = <PhotoQuestion {...props} />;
+        break;
+      default:
+        input = <Unsupported q={q} widget={widget} />;
+    }
 
   // QuestionWidget.java: the question text, its media, the help (i), the hint, the widget; an
   // invalid answer turns the whole widget into strong_warning_backdrop with the message in a
@@ -849,7 +865,9 @@ export const QuestionView = memo(function QuestionView({
       {input}
       {error && (
         <p id={errorId} role="alert" className="cc-q__warning">
-          {error === 'An answer is required.' ? REQUIRED_TEXT : error}
+          {error === 'An answer is required.'
+            ? skin.requiredText || REQUIRED_TEXT
+            : error}
         </p>
       )}
     </div>
