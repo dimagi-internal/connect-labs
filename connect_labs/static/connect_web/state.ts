@@ -52,6 +52,8 @@ export type Screen =
       breadcrumbs: string[];
       commands: Command[];
       notice?: Notice | null;
+      /** Formplayer's CommandListResponseBean `layoutStyle`: "grid" for a grid menu. */
+      layoutStyle?: string | null;
     }
   | {
       kind: 'cases';
@@ -120,6 +122,8 @@ export function screenFromNavigation(
       breadcrumbs,
       commands: resp.commands || [],
       notice: noticeOf(resp),
+      layoutStyle:
+        typeof resp.layoutStyle === 'string' ? resp.layoutStyle : null,
     };
   }
   if (resp?.type === 'entities') {
