@@ -22,7 +22,7 @@ from django.views.generic import TemplateView
 
 from connect_labs.utils.dimagi_user import is_dimagi_staff
 
-from . import api, formplayer, journey, pool, service
+from . import api, formplayer, journey, pool, service, surfaces
 from .access import ConnectWebAccessMixin
 from .errors import ConnectWebError, user_message
 from .models import PoolWorker, WorkerSession
@@ -58,6 +58,14 @@ class _SessionMixin(ConnectWebAccessMixin):
 
     def shell_context(self) -> dict:
         return {"worker_session": self.worker_session}
+
+    #: The page's template within the surface (``connect_web/<surface>/<surface_template>``).
+    surface_template = ""
+
+    def get_template_names(self):
+        if self.surface_template:
+            return [surfaces.template(self.request, self.surface_template)]
+        return super().get_template_names()
 
 
 def mapbox_token() -> str:
@@ -148,7 +156,7 @@ class ReleaseView(ConnectWebAccessMixin, View):
 
 
 class OpportunityListView(_SessionMixin, TemplateView):
-    template_name = "connect_web/opportunities.html"
+    surface_template = "opportunities.html"
 
     def get(self, request, *args, **kwargs):
         if response := self._require_session():
@@ -176,7 +184,7 @@ class OpportunityListView(_SessionMixin, TemplateView):
 
 
 class OpportunityDetailView(_SessionMixin, TemplateView):
-    template_name = "connect_web/opportunity.html"
+    surface_template = "opportunity.html"
 
     def get(self, request, *args, **kwargs):
         if response := self._require_session():
@@ -294,7 +302,7 @@ class FormEntryView(_SessionMixin, TemplateView):
     app id reaches the browser — every engine call is made by labs.
     """
 
-    template_name = "connect_web/form_entry.html"
+    surface_template = "form_entry.html"
 
     def get(self, request, *args, **kwargs):
         if kwargs["app_kind"] not in service.APP_KINDS:
@@ -367,7 +375,7 @@ class FormEntryView(_SessionMixin, TemplateView):
 class _InboxPage(_SessionMixin, TemplateView):
     """The Inbox pages: a shell the inbox bundle (static/connect_web/inbox) fills in from inbox.py."""
 
-    template_name = "connect_web/inbox.html"
+    surface_template = "inbox.html"
 
     def get(self, request, *args, **kwargs):
         if response := self._require_session():

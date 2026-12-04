@@ -1,13 +1,9 @@
-{% extends "connect_web/base.html" %}
+{% extends "connect_web/android/base.html" %}
 {% load static %}
 {% block title %}{% if in_channel %}Conversation{% else %}Inbox{% endif %}{% endblock %}
-{% block back %}
-  <a href="{% if in_channel %}{% url 'connect_web:inbox' %}{% else %}{% url 'connect_web:opportunities' %}{% endif %}"
-     aria-label="{% if in_channel %}Back to the inbox{% else %}Back to my opportunities{% endif %}"
-     class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-white">
-    <i class="fa-solid fa-arrow-left" aria-hidden="true"></i>
-  </a>
-{% endblock %}
+{% block surface_css %}<link rel="stylesheet" href="{% static 'connect_web/android/messaging.css' %}">{% endblock %}
+{# The inbox bundle draws the toolbar itself (its title changes with the conversation) #}
+{% block app_bar %}{% endblock %}
 {% block content %}
   {{ inbox_config|json_script:"cw-inbox-config" }}
   <div id="cw-inbox-root" data-testid="cw-inbox">
