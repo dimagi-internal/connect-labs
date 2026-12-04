@@ -314,6 +314,70 @@ def test_the_report_page_carries_its_case_and_an_explicit_opportunity(sprouts):
     assert config["explicit"] is True and [c["id"] for c in config["candidates"]] == [OPP]
 
 
+#: Every Sprouts page: (url name, args, the path client.ts builds, the page name the bundle draws).
+SPROUTS_PAGES = [
+    ("sprouts_child", ["c1"], "/connect-web/x/sprouts/child/c1/"),
+    ("sprouts_list", ["hearing"], "/connect-web/x/sprouts/list/hearing/"),
+    ("sprouts_records", [], "/connect-web/x/sprouts/records/"),
+    ("sprouts_reports", [], "/connect-web/x/sprouts/reports/"),
+    ("sprouts_partners", [], "/connect-web/x/sprouts/partners/"),
+    (
+        "sprouts_partner",
+        ["parkview-regional-medical-center"],
+        "/connect-web/x/sprouts/partners/parkview-regional-medical-center/",
+    ),
+    ("sprouts_settings", [], "/connect-web/x/sprouts/settings/"),
+    ("sprouts_help", [], "/connect-web/x/sprouts/help/"),
+]
+
+
+@pytest.mark.parametrize(
+    "name, args, page, case_id, key",
+    [
+        ("sprouts_child", ["c1"], "child", "c1", ""),
+        *[("sprouts_list", [k], "list", "", k) for k in ("hearing", "assignments", "early", "guides", "transfers")],
+        ("sprouts_records", [], "records", "", ""),
+        ("sprouts_reports", [], "reports", "", ""),
+        ("sprouts_partners", [], "partners", "", ""),
+        ("sprouts_partner", ["sidney-lois-eskenazi-hospital"], "partner", "", "sidney-lois-eskenazi-hospital"),
+        ("sprouts_settings", [], "settings", "", ""),
+        ("sprouts_help", [], "help", "", ""),
+    ],
+)
+def test_every_page_renders_the_bundle_with_its_page_name_and_keeps_the_opportunity(
+    sprouts, pool_worker, name, args, page, case_id, key
+):
+    response = sprouts.get(reverse(f"connect_web:{name}", args=args) + f"?opportunity={OPP}&chip=x")
+    assert response.status_code == 200
+    config = response.context["sprouts_config"]
+    assert (config["page"], config["caseId"], config["key"]) == (page, case_id, key)
+    # Opened with an opportunity: every link the bundle builds keeps it (client.ts oppOf).
+    assert config["explicit"] is True and [c["id"] for c in config["candidates"]] == [OPP]
+    assert config["worker"] == {"name": pool_worker.display_name}
+    assert b"connect-web-sprouts-bundle.js" in response.content
+    # The server sends no case data: the bundle reads it through the headless API.
+    assert set(config) == {"page", "caseId", "key", "worker", "candidates", "explicit", "csrfToken", "today"}
+
+
+def test_without_an_opportunity_the_pages_try_every_claimed_one(sprouts):
+    config = sprouts.get(reverse("connect_web:sprouts_records")).context["sprouts_config"]
+    assert config["explicit"] is False and config["page"] == "records"
+
+
+@pytest.mark.parametrize(
+    "name, args", [("sprouts_list", ["nope"]), ("sprouts_partner", ["Bad Slug"]), ("sprouts_partner", ["-x"])]
+)
+def test_an_unknown_worklist_or_facility_is_a_404(sprouts, name, args):
+    assert sprouts.get(reverse(f"connect_web:{name}", args=args)).status_code == 404
+
+
+def test_the_new_pages_need_a_checked_out_worker_too(client, staff):
+    client.force_login(staff)
+    response = client.get(reverse("connect_web:sprouts_child", args=["c1"]))
+    assert response.status_code == 200 and b'data-testid="sp-pick-worker"' in response.content
+    assert b"/connect-web/workers/?next=/connect-web/x/sprouts/child/c1/" in response.content
+
+
 def test_an_opportunity_the_worker_does_not_have_is_said_plainly(sprouts):
     response = sprouts.get(reverse("connect_web:sprouts") + "?opportunity=nope")
     assert "sprouts_config" not in response.context and response.context["error"]
@@ -328,6 +392,8 @@ def test_the_routes_the_sprouts_bundle_builds_match_the_urls():
     )
     assert reverse("connect_web:sprouts") == "/connect-web/x/sprouts/"
     assert reverse("connect_web:sprouts_report", args=["C"]) == "/connect-web/x/sprouts/report/C/"
+    for name, args, path in SPROUTS_PAGES:
+        assert reverse(f"connect_web:{name}", args=args) == path
     assert reverse("connect_web:workers") == "/connect-web/workers/"
 
 

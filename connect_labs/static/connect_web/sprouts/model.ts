@@ -187,6 +187,9 @@ export type Tone = 'red' | 'yellow' | 'blue' | 'teal';
 export interface Chip {
   text: string;
   tone: Tone;
+  /** What the chip counts, as a filter on its worklist (`?chip=`). */
+  key?: string;
+  href?: string;
 }
 
 /** `Hearing: Diagnosis to record` → `{area: 'Hearing', detail: 'Diagnosis to record'}`. */
@@ -207,18 +210,149 @@ function toneOf(detail: string): Tone {
   return 'blue';
 }
 
+/** `Diagnosis to record` → `diagnosis-to-record` (a chip's filter key). */
+export function slug(text: string): string {
+  return (text || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
 function countChips(
   items: string[],
   wording: (detail: string, n: number) => string,
+  tone?: Tone,
 ): Chip[] {
   const counts = new Map<string, number>();
   for (const item of items) counts.set(item, (counts.get(item) || 0) + 1);
   const chips = [...counts.entries()].map(([detail, n]) => ({
     text: `${n} ${wording(detail, n)}`,
-    tone: toneOf(detail),
+    tone: tone || toneOf(detail),
+    key: slug(detail),
   }));
   const order: Record<Tone, number> = { red: 0, yellow: 1, blue: 2, teal: 3 };
   return chips.sort((a, b) => order[a.tone] - order[b.tone]);
+}
+
+// ---------------------------------------------------------------------------
+// Worklists: the babies each glance row counts (the glance row and its page share one selection)
+// ---------------------------------------------------------------------------
+
+export const WORKLIST_KEYS = [
+  'hearing',
+  'assignments',
+  'early',
+  'guides',
+  'transfers',
+] as const;
+export type WorklistKey = (typeof WORKLIST_KEYS)[number];
+
+interface WorklistDef {
+  title: string;
+  icon: string;
+  /** What the page says it lists. */
+  blurb: string;
+  select: (b: Baby) => boolean;
+  /** What a baby adds to the chips (one entry per chip it counts towards). */
+  items: (b: Baby) => string[];
+  wording: (detail: string, n: number) => string;
+  tone?: Tone;
+}
+
+const isEarly = (text: string) => /early intervention|toolkit/i.test(text);
+
+const WORKLISTS: Record<WorklistKey, WorklistDef> = {
+  hearing: {
+    title: 'Hearing Follow-Up',
+    icon: 'ear',
+    blurb: 'Babies whose open follow-up is a hearing one.',
+    select: (b) => splitFollowup(b.followup).area.toLowerCase() === 'hearing',
+    // Early intervention and its toolkit have their own row.
+    items: (b) => {
+      const detail = splitFollowup(b.followup).detail;
+      return isEarly(detail) ? [] : [detail];
+    },
+    wording: (d) => d.charAt(0).toLowerCase() + d.slice(1),
+  },
+  assignments: {
+    title: 'Assignments',
+    icon: 'clipboard',
+    blurb: 'Babies with a screen still open.',
+    select: (b) => SCREENS.some((s) => b.screens[s].status === 'open'),
+    items: (b) => SCREENS.filter((s) => b.screens[s].status === 'open'),
+    wording: (s, n) =>
+      `${SCREEN_NAMES[s as Screen].toLowerCase()} ${n === 1 ? 'screen' : 'screens'} open`,
+    tone: 'yellow',
+  },
+  early: {
+    title: 'Early Intervention',
+    icon: 'link',
+    blurb:
+      'Babies whose follow-up is early intervention or an early intervention toolkit.',
+    select: (b) => isEarly(b.followup),
+    items: (b) => [
+      /toolkit/i.test(b.followup) ? 'toolkit overdue' : 'in early intervention',
+    ],
+    wording: (d) => d,
+  },
+  guides: {
+    title: 'Parent Guides',
+    icon: 'family',
+    blurb: 'Families with a Guide By Your Side (GBYS) follow-up.',
+    select: (b) => /^gbys/i.test(b.followup),
+    items: () => ['with a guide'],
+    wording: (d, n) => `${n === 1 ? 'family' : 'families'} ${d}`,
+    tone: 'yellow',
+  },
+  transfers: {
+    title: 'Transfers',
+    icon: 'transfer',
+    blurb: 'Babies whose record carries a transfer note.',
+    select: (b) => !!b.transfer,
+    items: (b) => [
+      /transferred in/i.test(b.transfer)
+        ? 'transferred in'
+        : /transferred out/i.test(b.transfer)
+          ? 'transferred out'
+          : 'with a transfer note',
+    ],
+    wording: (d) => d,
+    tone: 'blue',
+  },
+};
+
+export function isWorklistKey(key: string): key is WorklistKey {
+  return (WORKLIST_KEYS as readonly string[]).includes(key);
+}
+
+export interface Worklist {
+  key: WorklistKey;
+  title: string;
+  icon: string;
+  blurb: string;
+  babies: Baby[];
+  chips: Chip[];
+}
+
+/** A worklist's babies (by name) and its chips: exactly what its glance row counts. */
+export function worklist(key: WorklistKey, babies: Baby[]): Worklist {
+  const def = WORKLISTS[key];
+  const chosen = babies.filter(def.select);
+  return {
+    key,
+    title: def.title,
+    icon: def.icon,
+    blurb: def.blurb,
+    babies: [...chosen].sort((a, b) => a.name.localeCompare(b.name)),
+    // Chips in the order the case list first shows each (then by tone).
+    chips: countChips(chosen.flatMap(def.items), def.wording, def.tone),
+  };
+}
+
+/** The babies one chip of a worklist counts (`?chip=<key>`); an unknown chip is none. */
+export function chipBabies(list: Worklist, chip: string): Baby[] {
+  const def = WORKLISTS[list.key];
+  return list.babies.filter((b) => def.items(b).map(slug).includes(chip));
 }
 
 export interface GlanceItem {
@@ -313,98 +447,58 @@ export function reportFromRow(row: Row): FacilityReport {
   };
 }
 
+export interface GlanceUrls {
+  list: (key: WorklistKey, chip?: string) => string;
+  report: (id: string) => string;
+  reports: () => string;
+}
+
 export function glance(
   babies: Baby[],
   reports: FacilityReport[],
   today: Date,
-  reportUrl: (id: string) => string,
+  urls: GlanceUrls,
 ): GlanceItem[] {
-  const hearing = babies.filter(
-    (b) => splitFollowup(b.followup).area.toLowerCase() === 'hearing',
-  );
-  const early = babies.filter((b) =>
-    /early intervention|toolkit/i.test(b.followup),
-  );
-  const guides = babies.filter((b) => /^gbys/i.test(b.followup));
-  const open = babies.filter((b) =>
-    SCREENS.some((s) => b.screens[s].status === 'open'),
-  );
+  const row = (key: WorklistKey): GlanceItem => {
+    const list = worklist(key, babies);
+    return {
+      key,
+      title: list.title,
+      icon: list.icon,
+      count: list.babies.length,
+      href: urls.list(key),
+      chips: list.chips.map((c) => ({ ...c, href: urls.list(key, c.key) })),
+    };
+  };
   const openReports = reports.filter((r) => r.status !== 'complete');
   return [
-    {
-      key: 'hearing',
-      title: 'Hearing Follow-Up',
-      icon: 'ear',
-      count: hearing.length,
-      chips: countChips(
-        // Early intervention and its toolkit have their own row.
-        hearing
-          .map((b) => splitFollowup(b.followup).detail)
-          .filter((d) => !/early intervention|toolkit/i.test(d)),
-        (d) => d.charAt(0).toLowerCase() + d.slice(1),
-      ),
-    },
-    {
-      key: 'assignments',
-      title: 'Assignments',
-      icon: 'clipboard',
-      count: open.length,
-      chips: countChips(
-        open.flatMap((b) =>
-          SCREENS.filter((s) => b.screens[s].status === 'open').map((s) => s),
-        ),
-        (s, n) =>
-          `${SCREEN_NAMES[s as Screen].toLowerCase()} ${n === 1 ? 'screen' : 'screens'} open`,
-      ).map((c) => ({ ...c, tone: 'yellow' as Tone })),
-    },
+    row('hearing'),
+    row('assignments'),
     {
       key: 'facility',
       title: 'Facility Reporting',
       icon: 'chart',
       count: openReports.length,
-      href: openReports.length ? reportUrl(openReports[0].id) : undefined,
+      href: urls.reports(),
       chips: openReports.map((r) => {
         const late = daysLate(r.due, today);
         const name = r.facility.split(' ')[0];
+        const href = urls.report(r.id);
         return late !== null && late > 0
           ? {
               text: `${name} ${monthName(r.monthLabel)} report ${late} ${late === 1 ? 'day' : 'days'} late`,
               tone: 'red' as Tone,
+              href,
             }
           : {
               text: `${name} ${monthName(r.monthLabel)} report open`,
               tone: 'yellow' as Tone,
+              href,
             };
       }),
     },
-    {
-      key: 'early',
-      title: 'Early Intervention',
-      icon: 'link',
-      count: early.length,
-      chips: countChips(
-        early.map((b) =>
-          /toolkit/i.test(b.followup)
-            ? 'toolkit overdue'
-            : 'in early intervention',
-        ),
-        (d) => d,
-      ),
-    },
-    {
-      key: 'guides',
-      title: 'Parent Guides',
-      icon: 'family',
-      count: guides.length,
-      chips: guides.length
-        ? [
-            {
-              text: `${guides.length} ${guides.length === 1 ? 'family' : 'families'} with a guide`,
-              tone: 'yellow',
-            },
-          ]
-        : [],
-    },
+    row('early'),
+    row('guides'),
   ];
 }
 
@@ -493,20 +587,112 @@ export function matches(b: Baby, s: Search): boolean {
   return true;
 }
 
-/** The Child Records table: newest update first; without a search, the ten most recent. */
+export const SORT_KEYS = [
+  'name',
+  'pid',
+  'dob',
+  'sex',
+  'mother',
+  'county',
+  'facility',
+  'followup',
+  'updated',
+] as const;
+export type SortKey = (typeof SORT_KEYS)[number];
+export interface Sort {
+  key: SortKey;
+  dir: 'asc' | 'desc';
+}
+/** Newest update first: the Child Records default. */
+export const DEFAULT_SORT: Sort = { key: 'updated', dir: 'desc' };
+
+const sortValue = (b: Baby, key: SortKey): string => {
+  switch (key) {
+    case 'name':
+      return b.name;
+    case 'pid':
+      return b.pid;
+    case 'dob':
+      return b.dob;
+    case 'sex':
+      return b.sex;
+    case 'mother':
+      return b.mother;
+    case 'county':
+      return b.county;
+    case 'facility':
+      return b.facility;
+    case 'followup':
+      return hasFollowup(b) ? b.followup : '';
+    default:
+      return b.lastUpdated;
+  }
+};
+
+/** Sorted on one column (then by name); an empty value sorts last either way. */
+export function sortBabies(babies: Baby[], sort: Sort = DEFAULT_SORT): Baby[] {
+  const sign = sort.dir === 'desc' ? -1 : 1;
+  return [...babies].sort((a, b) => {
+    const va = sortValue(a, sort.key);
+    const vb = sortValue(b, sort.key);
+    if (!va !== !vb) return va ? -1 : 1;
+    return sign * va.localeCompare(vb) || a.name.localeCompare(b.name);
+  });
+}
+
+/** The Child Records table: sorted (newest update first); without a search, the `limit` first. */
 export function childRecords(
   babies: Baby[],
   search: Search,
   limit = 10,
+  sort: Sort = DEFAULT_SORT,
 ): Baby[] {
-  const sorted = [...babies].sort(
-    (a, b) =>
-      b.lastUpdated.localeCompare(a.lastUpdated) ||
-      a.name.localeCompare(b.name),
-  );
+  const sorted = sortBabies(babies, sort);
   return isSearching(search)
     ? sorted.filter((b) => matches(b, search))
     : sorted.slice(0, limit);
+}
+
+const SEARCH_PARAMS: [keyof Search, string][] = [
+  ['name', 'name'],
+  ['pid', 'pid'],
+  ['dob', 'dob'],
+  ['mother', 'mother'],
+  ['phone', 'phone'],
+  ['county', 'county'],
+  ['facility', 'facility'],
+];
+
+/** `?name=mil&open=1&sort=name&dir=asc` → the search and the sort (anything unknown is dropped). */
+export function searchFromQuery(qs: string): { search: Search; sort: Sort } {
+  const p = new URLSearchParams(qs);
+  const search: Search = { ...EMPTY_SEARCH };
+  for (const [field, param] of SEARCH_PARAMS)
+    (search as any)[field] = (p.get(param) || '').slice(0, 200);
+  search.openOnly = p.get('open') === '1';
+  const key = p.get('sort') || '';
+  const sort: Sort = (SORT_KEYS as readonly string[]).includes(key)
+    ? { key: key as SortKey, dir: p.get('dir') === 'desc' ? 'desc' : 'asc' }
+    : DEFAULT_SORT;
+  return { search, sort };
+}
+
+/** The query string (no `?`) for a search and a sort; the defaults are left out. */
+export function searchToQuery(
+  search: Search,
+  sort: Sort = DEFAULT_SORT,
+): string {
+  const p = new URLSearchParams();
+  for (const [field, param] of SEARCH_PARAMS) {
+    const v = String(search[field] || '').trim();
+    if (v) p.set(param, v);
+  }
+  if (search.openOnly) p.set('open', '1');
+  if (sort.key !== DEFAULT_SORT.key || sort.dir !== DEFAULT_SORT.dir) {
+    p.set('sort', sort.key);
+    p.set('dir', sort.dir);
+  }
+  return p.toString();
 }
 
 export function distinct(values: string[]): string[] {
@@ -519,23 +705,124 @@ export function distinct(values: string[]): string[] {
 // The monthly report
 // ---------------------------------------------------------------------------
 
-const facilityKey = (name: string) =>
-  name
+const ABBREVIATIONS: Record<string, string> = {
+  cntr: 'center',
+  ctr: 'center',
+  centre: 'center',
+  hosp: 'hospital',
+  med: 'medical',
+  womens: 'women',
+};
+
+/** A facility's name, normalized: `Parkview Regional Medical Cntr.` → `parkview regional medical center`. */
+export function facilityKey(name: string): string {
+  return (name || '')
+    .split(' — ')[0]
     .toLowerCase()
     .replace(/[^a-z0-9 ]/g, ' ')
     .split(/\s+/)
     .filter(Boolean)
-    .slice(0, 2)
+    .map((w) => ABBREVIATIONS[w] || w)
     .join(' ');
+}
 
-/** The babies born at the report's facility (matched on its first two words: "Parkview Regional"). */
+/** The same facility: the same normalized name, or one is the other's start ("Parkview Regional"). */
+export function sameFacility(a: string, b: string): boolean {
+  const ka = facilityKey(a);
+  const kb = facilityKey(b);
+  if (!ka || !kb) return false;
+  return ka === kb || ka.startsWith(`${kb} `) || kb.startsWith(`${ka} `);
+}
+
+export function facilitySlug(name: string): string {
+  return slug(facilityKey(name));
+}
+
+/** The babies born at the report's facility, however its name is shortened. */
 export function babiesAt(babies: Baby[], facility: string): Baby[] {
-  const key = facilityKey(facility);
   const waiting = (b: Baby) => SCREENS.filter((s) => waitingOn(b, s)).length;
   // The babies waiting on the most screens first, then by name.
   return babies
-    .filter((b) => key && facilityKey(b.facility) === key)
+    .filter((b) => sameFacility(b.facility, facility))
     .sort((a, b) => waiting(b) - waiting(a) || a.name.localeCompare(b.name));
+}
+
+export interface Partner {
+  slug: string;
+  name: string;
+  counties: string[];
+  babies: Baby[];
+  /** Screens still open across its babies. */
+  openScreens: number;
+  /** Its babies with an open follow-up. */
+  openFollowups: number;
+  reports: FacilityReport[];
+  openReport: FacilityReport | null;
+}
+
+/** The birth facilities the baby cases name (and any a report names), with what is open at each. */
+export function partners(babies: Baby[], reports: FacilityReport[]): Partner[] {
+  const groups: {
+    names: string[];
+    babies: Baby[];
+    reports: FacilityReport[];
+  }[] = [];
+  const groupFor = (name: string) => {
+    let g = groups.find((x) => x.names.some((n) => sameFacility(n, name)));
+    if (!g) {
+      g = { names: [], babies: [], reports: [] };
+      groups.push(g);
+    }
+    g.names.push(name);
+    return g;
+  };
+  for (const b of babies) if (b.facility) groupFor(b.facility).babies.push(b);
+  for (const r of reports) if (r.facility) groupFor(r.facility).reports.push(r);
+  return groups
+    .map((g) => {
+      // The name the cases use most (a report's full name wins a tie).
+      const counts = new Map<string, number>();
+      for (const n of g.names) counts.set(n, (counts.get(n) || 0) + 1);
+      const name = [...counts.entries()].sort(
+        (a, b) => b[1] - a[1] || b[0].length - a[0].length,
+      )[0][0];
+      const open = g.reports.filter((r) => r.status !== 'complete');
+      return {
+        slug: facilitySlug(name),
+        name,
+        counties: distinct(g.babies.map((b) => b.county)),
+        babies: [...g.babies].sort((a, b) => a.name.localeCompare(b.name)),
+        openScreens: g.babies.reduce(
+          (n, b) =>
+            n + SCREENS.filter((s) => b.screens[s].status === 'open').length,
+          0,
+        ),
+        openFollowups: g.babies.filter(hasFollowup).length,
+        reports: g.reports,
+        openReport: open[0] || null,
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function partnerFor(list: Partner[], facility: string): Partner | null {
+  return list.find((p) => sameFacility(p.name, facility)) || null;
+}
+
+/** `27 days` / `5 weeks` / `3 months` old on `today`; '' when the date isn't readable. */
+export function ageText(dob: string, today: Date): string {
+  const d = parseDate(dob);
+  if (!d) return '';
+  const days = daysLate(dob, today) ?? 0;
+  if (days < 0) return '';
+  if (days < 14) return `${days} ${days === 1 ? 'day' : 'days'}`;
+  if (days < 56) return `${Math.floor(days / 7)} weeks`;
+  let months =
+    (today.getFullYear() - d.getFullYear()) * 12 +
+    today.getMonth() -
+    d.getMonth();
+  if (today.getDate() < d.getDate()) months -= 1;
+  return `${months} ${months === 1 ? 'month' : 'months'}`;
 }
 
 /** The result a baby's screen has now: the unsaved choice, else the case's. */
@@ -638,6 +925,47 @@ export interface SavePlan {
 }
 
 /**
+ * One baby's "Update screens" submission: the changed results (a final result closes an open
+ * screen), stamped with today and the report month; and the screens it moves from waiting to
+ * screened here (the monthly report counts those). Null when nothing changed. The report page and
+ * the child page both submit through this.
+ */
+export function screensUpdate(
+  b: Baby,
+  screenEdits: Partial<Record<Screen, string>>,
+  today: Date,
+  reportMonth = '',
+  followup?: string,
+): { update: BabyUpdate; screened: Screen[] } | null {
+  const screens = changed(b, { [b.id]: screenEdits });
+  const followupChanged =
+    followup !== undefined && followup.trim() !== b.followup.trim();
+  if (!screens.length && !followupChanged) return null;
+  const answers: Record<string, string> = { last_updated: isoDate(today) };
+  if (reportMonth) answers.report_month = reportMonth;
+  const summary: string[] = [];
+  const screened: Screen[] = [];
+  for (const s of screens) {
+    const result = screenEdits[s] as string;
+    answers[`${s}_result`] = result;
+    if (FINAL_RESULTS.has(result) && b.screens[s].status === 'open') {
+      // A final result closes an open screen; a screen with nothing open stays as it is.
+      answers[`${s}_status`] = 'complete';
+      if (s !== 'pulse') answers[`${s}_note`] = '';
+      if (waitingOn(b, s) && SCREENED_RESULTS.has(result)) screened.push(s);
+    }
+    summary.push(
+      `${SCREEN_NAMES[s].toLowerCase()} ${(RESULT_LABEL[result] || result).toLowerCase()}`,
+    );
+  }
+  if (followupChanged) {
+    answers.followup = (followup as string).trim();
+    summary.push(`follow-up ${answers.followup || 'cleared'}`);
+  }
+  return { update: { caseId: b.id, name: b.name, answers, summary }, screened };
+}
+
+/**
  * What "Save report" submits: one "Update screens" per changed baby (the changed results; a final
  * result closes the screen) and one "Update monthly report" (counts moved by the babies screened
  * here, the typed counts, completion, and a "Report updated" entry at the top of its history).
@@ -656,28 +984,10 @@ export function planSave(
     hearing: 0,
   };
   for (const b of babies) {
-    const screens = changed(b, edits);
-    if (!screens.length) continue;
-    const answers: Record<string, string> = {
-      last_updated: isoDate(today),
-      report_month: report.monthLabel,
-    };
-    const summary: string[] = [];
-    for (const s of screens) {
-      const result = edits[b.id][s] as string;
-      answers[`${s}_result`] = result;
-      if (FINAL_RESULTS.has(result) && b.screens[s].status === 'open') {
-        // A final result closes an open screen; a screen with nothing open stays as it is.
-        answers[`${s}_status`] = 'complete';
-        if (s !== 'pulse') answers[`${s}_note`] = '';
-        if (waitingOn(b, s) && SCREENED_RESULTS.has(result))
-          screenedMore[s] += 1;
-      }
-      summary.push(
-        `${SCREEN_NAMES[s].toLowerCase()} ${(RESULT_LABEL[result] || result).toLowerCase()}`,
-      );
-    }
-    updates.push({ caseId: b.id, name: b.name, answers, summary });
+    const u = screensUpdate(b, edits[b.id] || {}, today, report.monthLabel);
+    if (!u) continue;
+    for (const s of u.screened) screenedMore[s] += 1;
+    updates.push(u.update);
   }
   const out: Record<string, string | number> = {};
   const notes: string[] = updates.map(
@@ -716,4 +1026,28 @@ export function planSave(
   };
   out.history_json = JSON.stringify([entry, ...report.history]);
   return { babies: updates, report: out, historyText };
+}
+
+/**
+ * A child page's save also moves the open monthly report's counts, as the report's own Save would:
+ * each screen it takes from waiting to screened adds one to `<screen>_screened`, with a history
+ * entry. Null when it screened nothing (the report is left alone).
+ */
+export function reportFromChildSave(
+  report: FacilityReport,
+  u: { update: BabyUpdate; screened: Screen[] },
+  today: Date,
+): Record<string, string> | null {
+  if (!u.screened.length) return null;
+  const out: Record<string, string> = {};
+  for (const s of u.screened)
+    out[`${s}_screened`] = String(report.screens[s].screened + 1);
+  const entry: HistoryEntry = {
+    icon: 'check',
+    who: 'Screen recorded',
+    date: monthDay(today),
+    text: `${u.update.name}: ${u.update.summary.join(', ')}. From the child’s record.`,
+  };
+  out.history_json = JSON.stringify([entry, ...report.history]);
+  return out;
 }

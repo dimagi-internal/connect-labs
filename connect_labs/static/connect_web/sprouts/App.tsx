@@ -1,280 +1,147 @@
 /**
- * Sprouts on Connect Web: the EHDI coordinator's home and a hospital's monthly report, drawn from
- * CommCare cases read and written as the checked-out worker (client.ts → connect_web/headless.py).
+ * Sprouts on Connect Web: the EHDI coordinator's home and a hospital's monthly report (here), and
+ * the pages they link to (pages.tsx), drawn from CommCare cases read and written as the
+ * checked-out worker (data.ts → client.ts → connect_web/headless.py).
  */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 
 import * as I from './icons';
 import {
   APP,
   ApiError,
-  type CaseList,
   type SproutsConfig,
-  Sprouts,
-  connect,
-  homeUrl,
+  childUrl,
+  listUrl,
+  partnerUrl,
   playerUrl,
+  recordsUrl,
   reportUrl,
+  reportsUrl,
 } from './client';
+import { forget, useSproutsData } from './data';
+import { SearchForm } from './search';
 import {
   type Baby,
   type Edits,
-  EMPTY_SEARCH,
   type FacilityReport,
+  EMPTY_SEARCH,
   FILTERS,
   type Filter,
+  type GlanceUrls,
   type ReportEdits,
   RESULTS,
-  RESULT_LABEL,
   SCREENS,
   SCREEN_NAMES,
   type Screen,
-  type Search,
   babiesAt,
-  babyFromRow,
   changed,
   childRecords,
   daysLate,
-  distinct,
+  facilitySlug,
   filterCounts,
   findBaby,
   glance,
-  hasFollowup,
   inFilter,
-  isSearching,
   longDay,
   monthName,
   parseDate,
   planSave,
   reportChanged,
-  reportFromRow,
   resultOf,
   sinceYesterday,
-  splitFollowup,
   usDate,
   waitingOn,
 } from './model';
+import {
+  ChildPage,
+  HelpPage,
+  ListPage,
+  PartnerPage,
+  PartnersPage,
+  RecordsPage,
+  ReportsPage,
+  SettingsPage,
+} from './pages';
+import {
+  COORDINATOR,
+  ChildTable,
+  Chip,
+  Loading,
+  Problem,
+  ScreenLine,
+  Shell,
+  StatusWord,
+  coordinatorRail,
+  here,
+  hospitalRail,
+  oppOf,
+  sexWord,
+} from './shell';
+
+export function glanceUrls(opp: string | null): GlanceUrls {
+  return {
+    list: (key, chip) => listUrl(key, opp, chip),
+    report: (id) => reportUrl(id, opp),
+    reports: () => reportsUrl(opp),
+  };
+}
 
 // ---------------------------------------------------------------------------
-// The shell: top bar and icon rail
+// The coordinator home
 // ---------------------------------------------------------------------------
-
-type RailItem = {
-  key: string;
-  label: string;
-  icon: (p: { size?: number }) => React.ReactElement;
-  dot?: boolean;
-  href?: string;
-};
-
-function Shell({
-  user,
-  rail,
-  active,
-  children,
-}: {
-  user: string;
-  rail: RailItem[];
-  active: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="sp-app">
-      <header className="sp-topbar">
-        <span className="sp-brand">SPROUTS</span>
-        <span className="sp-user" data-testid="sp-user">
-          {user}
-        </span>
-      </header>
-      <div className="sp-frame">
-        <nav className="sp-rail" aria-label="Sprouts">
-          {rail.map((item) => {
-            const Icon = item.icon;
-            const body = (
-              <>
-                <Icon size={34} />
-                {item.dot ? (
-                  <span className="sp-dot" aria-hidden="true" />
-                ) : null}
-              </>
-            );
-            const cls = `sp-rail-item${item.key === active ? ' is-active' : ''}`;
-            return item.href ? (
-              <a
-                key={item.key}
-                className={cls}
-                href={item.href}
-                title={item.label}
-                aria-label={item.label}
-              >
-                {body}
-              </a>
-            ) : (
-              <span
-                key={item.key}
-                className={cls}
-                title={item.label}
-                aria-label={item.label}
-                role="img"
-              >
-                {body}
-              </span>
-            );
-          })}
-        </nav>
-        <main className="sp-main">{children}</main>
-      </div>
-    </div>
-  );
-}
-
-function Problem({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
-  const message = error instanceof Error ? error.message : String(error);
-  const noWorker = error instanceof ApiError && error.code === 'NO_WORKER';
-  return (
-    <div className="sp-problem" role="alert" data-testid="sp-problem">
-      <I.AlertCircle size={20} />
-      <div>
-        <p>{message}</p>
-        {noWorker ? (
-          <a href="/connect-web/workers/">Choose a worker to act as</a>
-        ) : onRetry ? (
-          <button type="button" className="sp-linkbtn" onClick={onRetry}>
-            Try again
-          </button>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-function Loading({ what }: { what: string }) {
-  return (
-    <p className="sp-loading" aria-busy="true" data-testid="sp-loading">
-      <span className="sp-spinner" aria-hidden="true" /> {what}
-    </p>
-  );
-}
-
-const sexLetter = (sex: string) =>
-  sex.startsWith('f') ? 'F' : sex.startsWith('m') ? 'M' : sex.toUpperCase();
-const sexWord = (sex: string) =>
-  sex.startsWith('f') ? 'Female' : sex.startsWith('m') ? 'Male' : sex;
-
-// ---------------------------------------------------------------------------
-// The coordinator home (Child Records)
-// ---------------------------------------------------------------------------
-
-function Chip({ text, tone }: { text: string; tone: string }) {
-  return <span className={`sp-chip sp-chip-${tone}`}>{text}</span>;
-}
-
-function FollowupChip({ text }: { text: string }) {
-  if (!text || text.toLowerCase() === 'none')
-    return <span className="sp-none">None</span>;
-  const { area } = splitFollowup(text);
-  const tone = /^(hearing|gbys)$/i.test(area) ? 'teal' : 'blue';
-  return <span className={`sp-tag sp-tag-${tone}`}>{text}</span>;
-}
 
 function Home({ config }: { config: SproutsConfig }) {
   const today = parseDate(config.today) || new Date();
-  const [client, setClient] = useState<Sprouts | null>(null);
-  const [babies, setBabies] = useState<Baby[] | null>(null);
-  const [reports, setReports] = useState<FacilityReport[]>([]);
-  const [error, setError] = useState<unknown>(null);
-  const [draft, setDraft] = useState<Search>(EMPTY_SEARCH);
-  const [search, setSearch] = useState<Search>(EMPTY_SEARCH);
-
-  const load = useCallback(async () => {
-    setError(null);
-    try {
-      const { client: c, babies: list } = await connect(config);
-      setClient(c);
-      setBabies(list.cases.map(babyFromRow));
-      try {
-        const r = await c.cases(APP.reports, APP.updateReport);
-        setReports(r.cases.map(reportFromRow));
-      } catch {
-        setReports([]); // the home still stands without the reports
-      }
-    } catch (e) {
-      setError(e);
-    }
-  }, [config]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  const opp = config.explicit && client ? client.opportunityId : null;
-  const toReport = (id: string) => reportUrl(id, opp);
-  const items = babies ? glance(babies, reports, today, toReport) : [];
+  const data = useSproutsData(config);
+  const { babies, reports, error } = data;
+  const opp = oppOf(config);
+  const items = babies
+    ? glance(babies, reports || [], today, glanceUrls(opp))
+    : [];
   const since = babies ? sinceYesterday(babies) : [];
-  const rows = babies ? childRecords(babies, search) : [];
-  const openReport = reports.find((r) => r.status !== 'complete');
-  const rail: RailItem[] = [
-    { key: 'home', label: 'Home', icon: I.Home, href: homeUrl(opp) },
-    { key: 'records', label: 'Child records', icon: I.Records },
-    {
-      key: 'assignments',
-      label: 'Assignments',
-      icon: I.Clipboard,
-      dot: items.some((i) => i.key === 'assignments' && i.count),
-    },
-    {
-      key: 'hearing',
-      label: 'Hearing follow-up',
-      icon: I.Ear,
-      dot: items.some((i) => i.key === 'hearing' && i.count),
-    },
-    {
-      key: 'early',
-      label: 'Early intervention',
-      icon: I.Chain,
-      dot: items.some((i) => i.key === 'early' && i.count),
-    },
-    { key: 'partners', label: 'Partners', icon: I.Handshake },
-    {
-      key: 'guides',
-      label: 'Parent guides',
-      icon: I.Family,
-      dot: items.some((i) => i.key === 'guides' && i.count),
-    },
-    {
-      key: 'reporting',
-      label: 'Facility reporting',
-      icon: I.Chart,
-      dot: !!openReport,
-      href: openReport ? toReport(openReport.id) : undefined,
-    },
-    { key: 'settings', label: 'Settings', icon: I.Settings },
-    { key: 'help', label: 'Help', icon: I.Headset },
-  ];
+  const rows = babies ? childRecords(babies, EMPTY_SEARCH) : [];
+  const back = here();
   const left = items.filter((i) =>
     ['hearing', 'assignments', 'facility'].includes(i.key),
   );
   const right = items.filter((i) => ['early', 'guides'].includes(i.key));
-  const counties = distinct((babies || []).map((b) => b.county));
-  const facilities = distinct((babies || []).map((b) => b.facility));
-  const set = (patch: Partial<Search>) => setDraft((d) => ({ ...d, ...patch }));
 
   const glanceRow = (item: (typeof items)[number]) => {
     const Icon = I.GLANCE_ICONS[item.icon];
-    const inner = (
-      <>
+    const isFacility = item.key === 'facility';
+    const chips =
+      isFacility && data.reportsError ? (
+        <span className="sp-chip sp-chip-red" data-testid="sp-reports-error">
+          Couldn’t read the facility reports.{' '}
+          <button
+            type="button"
+            className="sp-linkbtn"
+            onClick={() => data.reloadReports()}
+          >
+            Try again
+          </button>
+        </span>
+      ) : isFacility && !reports ? (
+        <span className="sp-quiet">Reading the reports…</span>
+      ) : item.chips.length ? (
+        item.chips.map((c) => <Chip key={c.text} {...c} />)
+      ) : (
+        <span className="sp-quiet">Nothing open</span>
+      );
+    return (
+      <div
+        key={item.key}
+        className="sp-glance-row"
+        data-testid={`sp-glance-${item.key}`}
+      >
         <span className="sp-glance-icon">
           <Icon size={40} />
         </span>
         <span className="sp-glance-body">
-          <span className="sp-glance-title">{item.title}</span>
-          <span className="sp-chips">
-            {item.chips.length ? (
-              item.chips.map((c) => <Chip key={c.text} {...c} />)
-            ) : (
-              <span className="sp-quiet">Nothing open</span>
-            )}
-          </span>
+          <a className="sp-glance-title sp-stretch" href={item.href}>
+            {item.title}
+          </a>
+          <span className="sp-chips">{chips}</span>
         </span>
         {item.count ? (
           <span className="sp-count">{item.count}</span>
@@ -282,37 +149,26 @@ function Home({ config }: { config: SproutsConfig }) {
           <span className="sp-count-empty" />
         )}
         <I.ChevronRight size={20} className="sp-chev" />
-      </>
-    );
-    return item.href ? (
-      <a
-        key={item.key}
-        className="sp-glance-row"
-        href={item.href}
-        data-testid={`sp-glance-${item.key}`}
-      >
-        {inner}
-      </a>
-    ) : (
-      <div
-        key={item.key}
-        className="sp-glance-row"
-        data-testid={`sp-glance-${item.key}`}
-      >
-        {inner}
       </div>
     );
   };
 
   return (
     <Shell
-      user="Rebecca Lang, EHDI Program Coordinator"
-      rail={rail}
+      user={COORDINATOR}
+      rail={coordinatorRail(opp, babies, reports)}
       active="home"
     >
       <div className="sp-home">
         <h1 className="sp-day">{longDay(today)}</h1>
-        {error ? <Problem error={error} onRetry={load} /> : null}
+        {error ? <Problem error={error} onRetry={() => data.reload()} /> : null}
+        {data.reportsError ? (
+          <Problem
+            what="Couldn’t read the facility reports from CommCare."
+            error={data.reportsError}
+            onRetry={() => data.reloadReports()}
+          />
+        ) : null}
         <div className="sp-top">
           <section className="sp-card sp-glance" aria-labelledby="sp-glance-h">
             <header className="sp-card-head">
@@ -336,7 +192,12 @@ function Home({ config }: { config: SproutsConfig }) {
                 Since yesterday
               </h2>
               {since.map((s) => (
-                <div className="sp-since-item" key={s.id}>
+                <a
+                  className="sp-since-item"
+                  key={s.id}
+                  href={childUrl(s.id, opp, back)}
+                  data-testid="sp-since-item"
+                >
                   {s.icon === 'clock' ? (
                     <I.Clock size={18} />
                   ) : (
@@ -349,7 +210,7 @@ function Home({ config }: { config: SproutsConfig }) {
                     </p>
                     <p className="sp-since-text">{s.text}</p>
                   </div>
-                </div>
+                </a>
               ))}
               {babies && !since.length ? (
                 <p className="sp-quiet">Nothing new since yesterday.</p>
@@ -361,173 +222,24 @@ function Home({ config }: { config: SproutsConfig }) {
         <section className="sp-records" aria-labelledby="sp-records-h">
           <header className="sp-records-head">
             <I.Records size={40} />
-            <h2 id="sp-records-h">Child Records</h2>
+            <h2 id="sp-records-h">
+              <a href={recordsUrl(opp)} className="sp-head-link">
+                Child Records
+              </a>
+            </h2>
           </header>
           <div className="sp-records-body">
-            <form
-              className="sp-searchcard"
-              onSubmit={(e) => {
-                e.preventDefault();
-                setSearch(draft);
-              }}
-            >
-              <div className="sp-search-actions">
-                <button
-                  type="button"
-                  className="sp-btn sp-btn-outline"
-                  onClick={() => {
-                    setDraft(EMPTY_SEARCH);
-                    setSearch(EMPTY_SEARCH);
-                  }}
-                >
-                  Clear
-                </button>
-                <button
-                  type="submit"
-                  className="sp-btn sp-btn-primary"
-                  data-testid="sp-search"
-                >
-                  Search
-                </button>
-              </div>
-              <Field
-                label="Child Name"
-                help="First or last name; part of a name is enough."
-                shade
-              >
-                <input
-                  value={draft.name}
-                  onChange={(e) => set({ name: e.target.value })}
-                />
-              </Field>
-              <Field label="PID">
-                <input
-                  value={draft.pid}
-                  onChange={(e) => set({ pid: e.target.value })}
-                />
-              </Field>
-              <Field label="Date of Birth" shade>
-                <input
-                  type="date"
-                  value={draft.dob}
-                  onChange={(e) => set({ dob: e.target.value })}
-                />
-              </Field>
-              <Field label="Mother’s Name">
-                <input
-                  value={draft.mother}
-                  onChange={(e) => set({ mother: e.target.value })}
-                />
-              </Field>
-              <Field
-                label="Phone Number"
-                help="The mother's phone number; digits only is fine."
-                shade
-              >
-                <input
-                  value={draft.phone}
-                  onChange={(e) => set({ phone: e.target.value })}
-                />
-              </Field>
-              <Field label="County">
-                <select
-                  value={draft.county}
-                  onChange={(e) => set({ county: e.target.value })}
-                >
-                  <option value="" />
-                  {counties.map((c) => (
-                    <option key={c}>{c}</option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="Birth Facility" shade>
-                <select
-                  value={draft.facility}
-                  onChange={(e) => set({ facility: e.target.value })}
-                >
-                  <option value="" />
-                  {facilities.map((c) => (
-                    <option key={c}>{c}</option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="Open Follow-Up">
-                <label className="sp-check">
-                  <input
-                    type="checkbox"
-                    checked={draft.openOnly}
-                    onChange={(e) => set({ openOnly: e.target.checked })}
-                  />
-                  Only children with an open follow-up
-                </label>
-              </Field>
-            </form>
+            <SearchForm initial={EMPTY_SEARCH} babies={babies} opp={opp} />
             <div className="sp-tablecard">
               <p className="sp-table-caption" data-testid="sp-registry-count">
-                {isSearching(search)
-                  ? `${rows.length} found`
-                  : 'Recently updated'}{' '}
-                · {(babies?.length ?? 0).toLocaleString('en-US')} children in
-                the registry
+                Recently updated ·{' '}
+                {(babies?.length ?? 0).toLocaleString('en-US')} children in the
+                registry ·{' '}
+                <a href={recordsUrl(opp)} data-testid="sp-all-records">
+                  See all
+                </a>
               </p>
-              <table className="sp-table" data-testid="sp-child-records">
-                <colgroup>
-                  <col style={{ width: 221 }} />
-                  <col style={{ width: 98 }} />
-                  <col style={{ width: 129 }} />
-                  <col style={{ width: 72 }} />
-                  <col style={{ width: 134 }} />
-                  <col style={{ width: 96 }} />
-                  <col style={{ width: 358 }} />
-                  <col style={{ width: 224 }} />
-                  <col />
-                </colgroup>
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>PID</th>
-                    <th>Date of Birth</th>
-                    <th>Sex</th>
-                    <th>Mother</th>
-                    <th>County</th>
-                    <th>Birth Facility</th>
-                    <th>Open Follow-Up</th>
-                    <th>
-                      Last Updated{' '}
-                      <I.ChevronDown size={14} className="sp-sort" />
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((b) => (
-                    <tr key={b.id}>
-                      <td>
-                        {b.name}
-                        {b.twin ? (
-                          <span className="sp-twin">{b.twin}</span>
-                        ) : null}
-                      </td>
-                      <td className="sp-muted">{b.pid}</td>
-                      <td>{usDate(b.dob)}</td>
-                      <td>{sexLetter(b.sex)}</td>
-                      <td>{b.mother}</td>
-                      <td>{b.county}</td>
-                      <td>{b.facility}</td>
-                      <td>
-                        <FollowupChip text={hasFollowup(b) ? b.followup : ''} />
-                      </td>
-                      <td>{usDate(b.lastUpdated)}</td>
-                    </tr>
-                  ))}
-                  {babies && !rows.length ? (
-                    <tr>
-                      <td colSpan={9} className="sp-quiet">
-                        No child matches this search.
-                      </td>
-                    </tr>
-                  ) : null}
-                </tbody>
-              </table>
+              <ChildTable babies={rows} opp={opp} />
               {!babies && !error ? (
                 <Loading what="Reading child records from CommCare…" />
               ) : null}
@@ -539,76 +251,9 @@ function Home({ config }: { config: SproutsConfig }) {
   );
 }
 
-function Field({
-  label,
-  help,
-  shade,
-  children,
-}: {
-  label: string;
-  help?: string;
-  shade?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className={`sp-field${shade ? ' is-shaded' : ''}`}>
-      <div className="sp-field-label">
-        <label>{label}</label>
-        {help ? (
-          <span className="sp-help" title={help} aria-label={help}>
-            ?
-          </span>
-        ) : null}
-      </div>
-      {children}
-    </div>
-  );
-}
-
 // ---------------------------------------------------------------------------
 // The monthly report
 // ---------------------------------------------------------------------------
-
-function StatusWord({ status }: { status: string }) {
-  return status === 'complete' ? (
-    <span className="sp-status sp-ok">
-      <I.CheckCircle size={16} /> <span className="sp-ink">Complete</span>
-    </span>
-  ) : (
-    <span className="sp-status">
-      <I.Clock size={16} /> Open
-    </span>
-  );
-}
-
-function ScreenLine({ baby, screen }: { baby: Baby; screen: Screen }) {
-  const s = baby.screens[screen];
-  if (s.status === 'open')
-    return (
-      <p className="sp-screen-line sp-amber">
-        <I.Clock size={15} /> Open{s.note ? `: ${s.note}` : ''}
-      </p>
-    );
-  if (s.status === 'complete')
-    return (
-      <p className="sp-screen-line sp-ok">
-        <I.CheckCircle size={15} />{' '}
-        <span className="sp-ink">
-          Complete{FINAL(s.result) ? `: ${RESULT_LABEL[s.result]}` : ''}
-        </span>
-      </p>
-    );
-  return (
-    <p
-      className={`sp-screen-line ${screen === 'pulse' ? 'sp-faint' : 'sp-grey'}`}
-    >
-      <I.MinusCircle size={15} /> Nothing open
-    </p>
-  );
-}
-
-const FINAL = (r: string) =>
-  !!RESULT_LABEL[r] && r !== 'not_updated' && r !== 'no_change';
 
 interface SaveState {
   busy: boolean;
@@ -621,45 +266,27 @@ interface SaveState {
 
 function Report({ config }: { config: SproutsConfig }) {
   const today = parseDate(config.today) || new Date();
-  const [client, setClient] = useState<Sprouts | null>(null);
-  const [allBabies, setAllBabies] = useState<Baby[] | null>(null);
-  const [report, setReport] = useState<FacilityReport | null>(null);
-  const [error, setError] = useState<unknown>(null);
+  const data = useSproutsData(config);
+  const { client, babies: allBabies } = data;
+  const report = useMemo(
+    () => data.reports?.find((r) => r.id === config.caseId) || null,
+    [data.reports, config.caseId],
+  );
+  const error =
+    data.error ||
+    data.reportsError ||
+    (data.reports && !report
+      ? new ApiError(
+          'This monthly report isn’t one the worker can see.',
+          'NO_REPORT',
+          404,
+        )
+      : null);
   const [edits, setEdits] = useState<Edits>({});
   const [reportEdits, setReportEdits] = useState<ReportEdits>({});
   const [filter, setFilter] = useState<Filter>('needs');
   const [query, setQuery] = useState('');
   const [save, setSave] = useState<SaveState | null>(null);
-
-  const apply = useCallback(
-    (babyList: CaseList, reportList: CaseList) => {
-      const row = reportList.cases.find((c) => c.case_id === config.caseId);
-      if (!row)
-        throw new ApiError(
-          'This monthly report isn’t one the worker can see.',
-          'NO_REPORT',
-          404,
-        );
-      setAllBabies(babyList.cases.map(babyFromRow));
-      setReport(reportFromRow(row));
-    },
-    [config.caseId],
-  );
-
-  const load = useCallback(async () => {
-    setError(null);
-    try {
-      const { client: c, babies } = await connect(config);
-      setClient(c);
-      apply(babies, await c.cases(APP.reports, APP.updateReport));
-    } catch (e) {
-      setError(e);
-    }
-  }, [config, apply]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
 
   const babies = useMemo(
     () => (report && allBabies ? babiesAt(allBabies, report.facility) : []),
@@ -672,7 +299,8 @@ function Report({ config }: { config: SproutsConfig }) {
   const unsavedBabies = babies.filter((b) => changed(b, edits).length).length;
   const unsavedReport = report ? reportChanged(report, reportEdits).length : 0;
   const dirty = unsavedBabies + unsavedReport > 0;
-  const opp = config.explicit && client ? client.opportunityId : null;
+  const opp = oppOf(config);
+  const back = here();
   const waiting = (s: Screen) => babies.filter((b) => waitingOn(b, s)).length;
 
   useEffect(() => {
@@ -735,8 +363,8 @@ function Report({ config }: { config: SproutsConfig }) {
         total,
         label: 'Reading the report back from CommCare',
       });
-      const babyList = await client.cases(APP.babies, APP.updateScreens);
-      apply(babyList, await client.cases(APP.reports, APP.updateReport));
+      forget();
+      await data.reload();
       setEdits({});
       setReportEdits({});
       setSave({
@@ -757,14 +385,7 @@ function Report({ config }: { config: SproutsConfig }) {
     }
   }
 
-  const rail: RailItem[] = [
-    { key: 'home', label: 'Home', icon: I.Home, href: homeUrl(opp) },
-    { key: 'report', label: 'Monthly summary report', icon: I.ReportDoc },
-    { key: 'transfers', label: 'Transfers', icon: I.Transfer },
-    { key: 'tasks', label: 'Tasks', icon: I.Clipboard },
-    { key: 'settings', label: 'Settings', icon: I.Settings },
-    { key: 'help', label: 'Help', icon: I.Headset },
-  ];
+  const rail = hospitalRail(opp);
   const user = report
     ? [
         report.reporter &&
@@ -779,11 +400,16 @@ function Report({ config }: { config: SproutsConfig }) {
     return (
       <Shell user={user} rail={rail} active="report">
         <div className="sp-crumbs">
-          <a href={homeUrl(opp)}>Monthly Summary Report</a>
+          <a href={reportsUrl(opp)}>Monthly Summary Report</a>
         </div>
         <div className="sp-report-pad">
           {error ? (
-            <Problem error={error} onRetry={load} />
+            <Problem
+              error={error}
+              onRetry={() =>
+                data.error ? data.reload() : data.reloadReports()
+              }
+            />
           ) : (
             <Loading what="Reading the report from CommCare…" />
           )}
@@ -799,7 +425,7 @@ function Report({ config }: { config: SproutsConfig }) {
   return (
     <Shell user={user} rail={rail} active="report">
       <nav className="sp-crumbs" aria-label="Breadcrumb">
-        <a href={homeUrl(opp)}>Monthly Summary Report</a>
+        <a href={reportsUrl(opp)}>Monthly Summary Report</a>
         <I.ChevronRight size={14} />
         <span>{report.monthLabel}</span>
       </nav>
@@ -808,7 +434,14 @@ function Report({ config }: { config: SproutsConfig }) {
           <h1>{report.monthLabel}</h1>
           <dl>
             <dt>Facility</dt>
-            <dd>{report.facility}</dd>
+            <dd>
+              <a
+                href={partnerUrl(facilitySlug(report.facility), opp)}
+                data-testid="sp-report-facility"
+              >
+                {report.facility}
+              </a>
+            </dd>
             <dt>Due</dt>
             <dd
               className={
@@ -926,8 +559,16 @@ function Report({ config }: { config: SproutsConfig }) {
                 >
                   <div className="sp-baby-id">
                     <p className="sp-baby-name">
-                      {b.name}
-                      <span
+                      <a
+                        href={childUrl(b.id, opp, back)}
+                        data-testid="sp-baby-link"
+                      >
+                        {b.name}
+                      </a>
+                      <a
+                        href={childUrl(b.id, opp, back)}
+                        className="sp-info-link"
+                        aria-label={`${b.name}: the child's record`}
                         title={[
                           b.pid && `PID ${b.pid}`,
                           b.mother && `Mother: ${b.mother}`,
@@ -936,7 +577,7 @@ function Report({ config }: { config: SproutsConfig }) {
                           .join(' · ')}
                       >
                         <I.Info size={17} />
-                      </span>
+                      </a>
                     </p>
                     <dl>
                       <dt>Born</dt>
@@ -1254,7 +895,7 @@ function Report({ config }: { config: SproutsConfig }) {
   );
 }
 
-function groupContacts(
+export function groupContacts(
   report: FacilityReport,
 ): [string, FacilityReport['contacts']][] {
   const groups = new Map<string, FacilityReport['contacts']>();
@@ -1266,9 +907,26 @@ function groupContacts(
 }
 
 export function App({ config }: { config: SproutsConfig }) {
-  return config.page === 'report' ? (
-    <Report config={config} />
-  ) : (
-    <Home config={config} />
-  );
+  switch (config.page) {
+    case 'report':
+      return <Report config={config} />;
+    case 'child':
+      return <ChildPage config={config} />;
+    case 'list':
+      return <ListPage config={config} />;
+    case 'records':
+      return <RecordsPage config={config} />;
+    case 'reports':
+      return <ReportsPage config={config} />;
+    case 'partners':
+      return <PartnersPage config={config} />;
+    case 'partner':
+      return <PartnerPage config={config} />;
+    case 'settings':
+      return <SettingsPage config={config} />;
+    case 'help':
+      return <HelpPage config={config} />;
+    default:
+      return <Home config={config} />;
+  }
 }

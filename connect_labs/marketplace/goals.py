@@ -19,6 +19,8 @@ The keys, all optional:
                      question's ids, one per form (English, French...), whose
                      answers read "1st choice", "1er choix" and so on
     focus            the program keys the round is funding, in the order shown
+    starts           when the funded programs would start, as the form asked it
+                     ("Q1 2027"); shown in the "where could they start" question
     per_program      credible applicants wanted per focus program, counting
                      their FIRST choice only
     country_cap      at most this many of those counted from one country
@@ -57,6 +59,7 @@ KEYS = frozenset(
         "focus",
         "per_program",
         "country_cap",
+        "starts",
         "area_choice_questions",
         "area_choice_target",
         "open_questions",
@@ -94,11 +97,17 @@ def normalise(raw: dict, questions: list[dict]) -> dict:
                 raise ValidationError(f"{key} must be between {low} and {high}.")
             out[key] = value
 
+    if raw.get("starts") is not None:
+        if not isinstance(raw["starts"], str):
+            raise ValidationError("starts must be text.")
+        if raw["starts"].strip():
+            out["starts"] = raw["starts"].strip()
+
     programs = []
-    for p in raw.get("programs") or []:
+    for p in _list(raw, "programs"):
         if not isinstance(p, dict) or not str(p.get("key") or "").strip():
             raise ValidationError("Each program needs a key.")
-        ids = [str(q) for q in p.get("questions") or []]
+        ids = [str(q) for q in _list(p, "questions", f"Program {p['key']!r} questions")]
         missing = [q for q in ids if q not in asked]
         if not ids or missing:
             raise ValidationError(
@@ -113,14 +122,14 @@ def normalise(raw: dict, questions: list[dict]) -> dict:
         out["programs"] = programs
 
     known = {p["key"] for p in programs}
-    focus = [str(k).strip().lower() for k in raw.get("focus") or []]
+    focus = [str(k).strip().lower() for k in _list(raw, "focus")]
     stray = [k for k in focus if k not in known]
     if stray:
         raise ValidationError(f"Focus programs not in programs: {', '.join(stray)}")
     if focus:
         out["focus"] = list(dict.fromkeys(focus))
 
-    area = [str(q) for q in raw.get("area_choice_questions") or []]
+    area = [str(q) for q in _list(raw, "area_choice_questions")]
     missing = [q for q in area if q not in asked]
     if missing:
         raise ValidationError(f"area_choice_questions not on this round: {', '.join(missing)}")
@@ -130,14 +139,28 @@ def normalise(raw: dict, questions: list[dict]) -> dict:
         raise ValidationError("area_choice_target needs area_choice_questions.")
 
     open_questions = []
-    for item in raw.get("open_questions") or []:
+    for item in _list(raw, "open_questions"):
         if not isinstance(item, dict) or not str(item.get("question") or "").strip():
             raise ValidationError("Each open question needs its question.")
-        inputs = [str(i).strip() for i in item.get("inputs") or [] if str(i).strip()]
+        inputs = [str(i).strip() for i in _list(item, "inputs", "An open question's inputs") if str(i).strip()]
         open_questions.append({"question": str(item["question"]).strip(), "inputs": inputs})
     if open_questions:
         out["open_questions"] = open_questions
     return out
+
+
+def _list(container: dict, key: str, name: str = "") -> list:
+    """A list-valued goal key: absent or null is empty, anything else but a list is refused.
+
+    Iterating a string would read "Interviews" as ten one-letter inputs, and a
+    number would raise TypeError (a server error, not a refusal).
+    """
+    value = container.get(key)
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise ValidationError(f"{name or key} must be a list.")
+    return value
 
 
 def _positive_int(value, key: str) -> int:
@@ -263,7 +286,7 @@ def progress(round_, applicants: list[dict]) -> dict | None:
             chosen = [a for a in applicants if a["credible"] and a["goal_ranks"].get(key) == 1]
             by_country: dict[str, list] = {}
             for a in chosen:
-                by_country.setdefault(a.get("country") or NOT_STATED, []).append(a)
+                by_country.setdefault(_home_country(a), []).append(a)
             counted = sum(min(len(v), cap) if cap else len(v) for v in by_country.values())
             per.append(
                 {
@@ -355,7 +378,9 @@ def progress(round_, applicants: list[dict]) -> dict | None:
         out["rows"].append(
             {
                 "key": "where",
-                "question": "Where could LLOs start each program in Q1 2027?",
+                "question": "Where could LLOs start each program"
+                + (f" in {goals['starts']}" if goals.get("starts") else "")
+                + "?",
                 "status": "none",
                 "summary": (", ".join(leaders) + " lead" if leaders else "No first choices yet")
                 + (f" · {len(covered)} of {len(priority)} priority countries covered" if priority else ""),
@@ -375,6 +400,19 @@ def progress(round_, applicants: list[dict]) -> dict | None:
             }
         )
     return out
+
+
+def _home_country(applicant: dict) -> str:
+    """The one country an applicant counts under for a per-country cap.
+
+    The directory's first country, else the first one its form answer resolves
+    to, in ISO 3166's words, so "DRC" and "Congo, Democratic Republic of the"
+    share one cap and "Nigeria, Ghana" is not a country of its own.
+    """
+    from connect_labs.marketplace.queries import _countries_named
+
+    named = _countries_named(_profile(applicant), applicant["response"])
+    return named[0] if named else NOT_STATED
 
 
 AREA_KINDS = (("data", "Cites data"), ("need", "Names a need"), ("other", "Other"))
