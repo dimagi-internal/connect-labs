@@ -1,0 +1,14 @@
+{# Each payment the worker has not said arrived: one big question, one button (opens _pay_dialog) #}
+{% for p in earnings.waiting_payments %}
+  <div class="ak-ask" data-testid="cw-payment">
+    <span class="ak-ask__icon">{% include "connect_web/aiki/_i.html" with i="cash" s=28 %}</span>
+    <div class="ak-grow">
+      <p class="ak-ask__title"><b>{{ p.amount_text }}</b> was sent to you {{ p.paid_when }}</p>
+      <p class="ak-ask__sub">Did it reach you?</p>
+    </div>
+  </div>
+  <button type="button" class="ak-btn ak-btn--sun ak-btn--block ak-ask__btn" data-ak-dialog-open="ak-pay-{{ p.confirm_id }}">
+    {% include "connect_web/aiki/_i.html" with i="check" s=24 %} Confirm you received {{ p.amount_text }}
+  </button>
+  {% include "connect_web/aiki/_pay_dialog.html" %}
+{% endfor %}

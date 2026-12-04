@@ -63,6 +63,14 @@ export function MediaImage({
   );
 }
 
+/**
+ * Another surface's audio control (a big "Listen" button, say) in place of the browser's own
+ * player; null draws `<audio controls>`.
+ */
+export const AudioButtonContext = createContext<React.ComponentType<{
+  src: string;
+}> | null>(null);
+
 /** The image, audio and video attached to a caption (or to its help text). */
 export function CaptionMedia({
   image,
@@ -76,13 +84,15 @@ export function CaptionMedia({
   alt?: string;
 }) {
   const resolve = useMedia();
+  const AudioButton = useContext(AudioButtonContext);
   const audioSrc = resolve(audio);
   const videoSrc = resolve(video);
   if (!resolve(image) && !audioSrc && !videoSrc) return null;
   return (
     <span style={{ display: 'block' }}>
       <MediaImage path={image} alt={alt} />
-      {audioSrc && (
+      {audioSrc && AudioButton && <AudioButton src={audioSrc} />}
+      {audioSrc && !AudioButton && (
         <audio
           controls
           preload="none"

@@ -1,0 +1,28 @@
+{% comment %}
+  Confirm (or take back) one payment: the SAME form as connect-default's payment dialog
+  (connect_web:confirm_payment with payment_id + decision), worded for the worker.
+{% endcomment %}
+<dialog class="ak-dialog" id="ak-pay-{{ p.confirm_id }}" aria-labelledby="ak-pay-{{ p.confirm_id }}-title">
+  <form method="post" action="{% url 'connect_web:confirm_payment' focus.opp.opportunity_id %}">
+    {% csrf_token %}
+    <input type="hidden" name="payment_id" value="{{ p.confirm_id }}">
+    <span class="ak-dialog__icon{% if p.state == 'confirmed' %} ak-dialog__icon--sun{% endif %}">{% include "connect_web/aiki/_i.html" with i="cash" s=36 %}</span>
+    {% if p.state == 'confirmed' %}
+      <h2 class="ak-dialog__title" id="ak-pay-{{ p.confirm_id }}-title">The money did not reach you?</h2>
+      <p class="ak-dialog__amount">{{ p.amount_text }}</p>
+      <p class="ak-dialog__text">Sent {{ p.paid_when }}. Your organisation will be told it has not arrived.</p>
+      <div class="ak-dialog__actions">
+        <button type="submit" class="ak-btn ak-btn--block ak-btn--alert" name="decision" value="dispute">It did not arrive</button>
+        <button type="button" class="ak-btn ak-btn--block ak-btn--quiet" data-ak-dialog-close>Cancel</button>
+      </div>
+    {% else %}
+      <h2 class="ak-dialog__title" id="ak-pay-{{ p.confirm_id }}-title">Did you receive this money?</h2>
+      <p class="ak-dialog__amount">{{ p.amount_text }}</p>
+      <p class="ak-dialog__text">Sent {{ p.paid_when }}. Say yes only when it has reached you.</p>
+      <div class="ak-dialog__actions">
+        <button type="submit" class="ak-btn ak-btn--block ak-btn--xl" name="decision" value="confirm" data-testid="cw-payment-received">{% include "connect_web/aiki/_i.html" with i="check" s=26 %} Yes, I received it</button>
+        <button type="button" class="ak-btn ak-btn--block ak-btn--quiet" data-ak-dialog-close>Not yet</button>
+      </div>
+    {% endif %}
+  </form>
+</dialog>

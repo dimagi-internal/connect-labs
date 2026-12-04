@@ -1,0 +1,50 @@
+{% load connect_web_tags %}
+{% comment %}
+  The Today card for the claimed opportunity in `focus`: today's visits against the daily limit
+  (views._delivery_screen: done_today / daily_limit, the Android dashboard's "Daily Visits"), the
+  whole job's progress, the job's warnings, and the day's one action.
+{% endcomment %}
+{% with opp=focus.opp %}
+<section class="ak-hero" aria-labelledby="ak-hero-title" data-testid="ak-today">
+  <div class="ak-hero__top">
+    <div class="ak-ring" role="img" aria-label="{{ day.done_today }} of {% firstof day.daily_limit day.visits_total %} visits {% if day.daily_limit %}today{% else %}done{% endif %}">
+      <svg viewBox="0 0 120 120" width="120" height="120" aria-hidden="true">
+        <circle cx="60" cy="60" r="52" class="ak-ring__track"></circle>
+        {% if today_ring %}<circle cx="60" cy="60" r="52" class="ak-ring__fill" stroke-dasharray="{{ today_ring }} 400" transform="rotate(-90 60 60)"></circle>{% endif %}
+      </svg>
+      <span class="ak-ring__text"><span class="ak-ring__num">{{ day.done_today }}</span><span class="ak-ring__of">of {% firstof day.daily_limit day.visits_total %}</span></span>
+    </div>
+    <div class="ak-grow">
+      <h2 class="ak-hero__title" id="ak-hero-title">Today</h2>
+      <p class="ak-hero__line"><b>{{ day.done_today }} visit{{ day.done_today|pluralize }}</b> done</p>
+      {% if day.daily_limit %}
+        {% if day.daily_max_reached %}
+          <p class="ak-hero__sub">You have reached today’s limit</p>
+        {% else %}
+          <p class="ak-hero__sub">Up to {{ day.daily_limit|add:0 }} a day</p>
+        {% endif %}
+      {% endif %}
+    </div>
+  </div>
+  <div class="ak-hero__total">
+    <div class="ak-row ak-hero__totalrow">
+      <span class="ak-grow"><b>{{ day.visits_completed }}</b> of {{ day.visits_total }} visits for this job</span>
+      <span class="ak-hero__days">{% include "connect_web/aiki/_i.html" with i="calendar" s=18 %} {{ day.days_remaining }} day{{ day.days_remaining|pluralize }} left</span>
+    </div>
+    <div class="ak-bar" role="progressbar" aria-label="Visits for this job" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ day.visits_pct }}"><span style="width: {{ day.visits_pct }}%"></span></div>
+  </div>
+  {% if day.ended %}
+    <p class="ak-hero__warn" data-testid="cw-delivery-warning">{% include "connect_web/aiki/_i.html" with i="error" s=20 %} This job has ended. New visits will not be paid.</p>
+  {% elif day.max_reached %}
+    <p class="ak-hero__warn" data-testid="cw-delivery-warning">{% include "connect_web/aiki/_i.html" with i="error" s=20 %} You have done every visit this job pays for. New visits will not be paid.</p>
+  {% elif day.daily_max_reached %}
+    <p class="ak-hero__warn" data-testid="cw-delivery-warning">{% include "connect_web/aiki/_i.html" with i="error" s=20 %} Today’s limit is reached. More visits today may not be paid.</p>
+  {% endif %}
+  {% if focus.suspended %}
+    <p class="ak-hero__warn" data-testid="cw-suspended">{% include "connect_web/aiki/_i.html" with i="error" s=20 %} You are suspended in this job. Ask your supervisor.</p>
+  {% endif %}
+  <a class="ak-btn ak-btn--sun ak-btn--block ak-btn--xl" href="{% url 'connect_web:form_entry' opp.opportunity_id 'deliver' %}" data-testid="cw-new-visit">
+    {% include "connect_web/aiki/_i.html" with i="walk" s=28 %} Start a visit
+  </a>
+</section>
+{% endwith %}

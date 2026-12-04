@@ -1,0 +1,51 @@
+{% comment %}
+  Visits: every visit of the claimed opportunity in `focus`, grouped by family
+  (worker_day.families), with its review state in words and the reason when it was turned down.
+{% endcomment %}
+{% with opp=focus.opp %}
+<div data-testid="ak-visits">
+  <div class="ak-stats" role="list">
+    <div class="ak-stat ak-stat--ok" role="listitem"><span class="ak-stat__n">{{ visit_counts.approved }}</span><span class="ak-stat__l">Approved</span></div>
+    <div class="ak-stat ak-stat--wait" role="listitem"><span class="ak-stat__n">{{ visit_counts.waiting }}</span><span class="ak-stat__l">Waiting for review</span></div>
+    <div class="ak-stat ak-stat--bad" role="listitem"><span class="ak-stat__n">{{ visit_counts.needs_fix }}</span><span class="ak-stat__l">Needs fixing</span></div>
+  </div>
+  <div class="ak-actions">
+    <a class="ak-btn ak-btn--block" href="{% url 'connect_web:form_entry' opp.opportunity_id 'deliver' %}" data-testid="cw-new-visit">{% include "connect_web/aiki/_i.html" with i="walk" s=24 %} New visit</a>
+    <a class="ak-btn ak-btn--ghost ak-btn--block" href="{% url 'connect_web:form_entry' opp.opportunity_id 'deliver' %}">{% include "connect_web/aiki/_i.html" with i="person_add" s=24 %} Add family</a>
+  </div>
+  {% include "connect_web/aiki/_needs_fix.html" %}
+  <h2 class="ak-h2">Families <span class="ak-count">{{ families|length }}</span></h2>
+  {% for f in families|dictsortreversed:"last_date" %}
+    <article class="ak-card ak-fam" data-testid="ak-family">
+      <div class="ak-row ak-fam__head">
+        <span class="ak-avatar" aria-hidden="true">{{ f.initial }}</span>
+        <div class="ak-grow">
+          <h3 class="ak-family__name">{{ f.name }}</h3>
+          <p class="ak-family__meta">Visit {{ f.next_number }} next · last visit {{ f.last_when }}</p>
+        </div>
+      </div>
+      <ol class="ak-visits">
+        {% for v in f.visits %}
+          <li class="ak-visit ak-visit--{{ v.tone }}" data-testid="cw-visit">
+            <span class="ak-visit__mark" aria-hidden="true">{% if v.tone == "ok" %}{% include "connect_web/aiki/_i.html" with i="check" s=18 %}{% elif v.tone == "bad" %}{% include "connect_web/aiki/_i.html" with i="close" s=18 %}{% else %}{% include "connect_web/aiki/_i.html" with i="hourglass" s=16 %}{% endif %}</span>
+            <div class="ak-grow">
+              <div class="ak-visit__top">
+                <p class="ak-visit__title">{{ v.title }}</p>
+                <span class="ak-chip ak-chip--{{ v.tone }}">{{ v.state_label }}</span>
+              </div>
+              <p class="ak-visit__when">{{ v.when|capfirst }}</p>
+              {% if v.reason and v.tone != "ok" %}<p class="ak-visit__reason">{{ v.reason }}</p>{% endif %}
+            </div>
+          </li>
+        {% endfor %}
+      </ol>
+    </article>
+  {% empty %}
+    <div class="ak-empty">
+      <span class="ak-empty__icon">{% include "connect_web/aiki/_i.html" with i="walk" s=36 %}</span>
+      <p class="ak-empty__title">No visits yet</p>
+      <p class="ak-muted">Your visits will appear here after you send them, with whether they were approved.</p>
+    </div>
+  {% endfor %}
+</div>
+{% endwith %}

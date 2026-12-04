@@ -484,3 +484,22 @@ def test_a_surface_without_a_page_falls_back_to_the_default_template(rf):
 def test_choosing_sprouts_sends_home_to_its_entry_page(acting, mocked):
     response = acting.get(reverse("connect_web:opportunities") + "?surface=sprouts")
     assert response.status_code == 302 and response["Location"] == reverse("connect_web:sprouts")
+
+
+def test_the_aiki_surface_draws_the_same_player_and_inbox_bundles(acting, mocked):
+    # templates/connect_web/aiki/form_entry.html + inbox.html: the same bundles and labs-only config,
+    # with the surface in the config so the bundle draws Aiki's screens (static/connect_web/aiki).
+    response = acting.get(reverse("connect_web:form_entry", args=[OPP, "learn"]) + "?surface=aiki")
+    body = response.content.decode()
+    assert response.templates[0].name == "connect_web/aiki/form_entry.html"
+    assert response.context["player_config"]["surface"] == "aiki"
+    assert 'id="cw-form-player-root"' in body and "connect-web-bundle.js" in body
+    assert "connect_web/aiki/player.css" in body and 'id="akp-info"' in body
+    for secret in ("nets-learn", "learnapp123", "commcarehq.org", "PoolUserOne"):
+        assert secret not in body
+    inbox = acting.get(reverse("connect_web:inbox"))
+    page = inbox.content.decode()
+    assert inbox.templates[0].name == "connect_web/aiki/inbox.html"
+    assert inbox.context["inbox_config"]["surface"] == "aiki"
+    assert "connect-web-inbox-bundle.js" in page and "connect_web/aiki/messages.css" in page
+    assert 'aria-label="Aiki"' in page  # the bottom navigation, with Messages current

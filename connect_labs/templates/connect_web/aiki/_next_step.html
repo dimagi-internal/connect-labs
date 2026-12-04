@@ -1,0 +1,31 @@
+{% load humanize %}
+{% comment %}
+  Today without a job: the worker's next step in focus (views._aiki_home `next_step`): the
+  learning under way (one tap back into the lessons), else a job offer (one tap to see it).
+{% endcomment %}
+{% with opp=next_step.opp %}
+<section class="ak-hero ak-hero--step" aria-labelledby="ak-step-title" data-testid="ak-next-step">
+  {% if next_step.is_new %}
+    <p class="ak-hero__title">{% include "connect_web/aiki/_i.html" with i="trophy" s=18 %} New job offer</p>
+    <h2 class="ak-step__name" id="ak-step-title">{{ opp.name }}</h2>
+    {% if opp.short_description %}<p class="ak-hero__sub">{{ opp.short_description }}</p>{% endif %}
+    <div class="ak-hero__total">
+      <p class="ak-step__pay">Earn up to <b>{{ next_step.max_earnings_text }}</b></p>
+      <p class="ak-hero__sub">{{ next_step.facts.max_visits|intcomma }} visits · learn first, then start</p>
+    </div>
+    <a class="ak-btn ak-btn--sun ak-btn--block ak-btn--xl" href="{% url 'connect_web:opportunity' opp.opportunity_id %}" data-testid="cw-opportunity">{% include "connect_web/aiki/_i.html" with i="arrow" s=26 %} See the offer</a>
+  {% else %}
+    <p class="ak-hero__title">{% include "connect_web/aiki/_i.html" with i="school" s=18 %} Keep learning</p>
+    <h2 class="ak-step__name" id="ak-step-title">{{ opp.name }}</h2>
+    <div class="ak-hero__total">
+      <div class="ak-row ak-hero__totalrow">
+        <span class="ak-grow"><b>{{ next_step.progress_done }}</b> of {{ next_step.progress_total }} lessons done</span>
+        {% if next_step.progress_done < next_step.progress_total %}<span class="ak-hero__days">Lesson {{ next_step.progress_done|add:1 }} next</span>{% else %}<span class="ak-hero__days">Test next</span>{% endif %}
+      </div>
+      <div class="ak-bar" role="progressbar" aria-label="Lessons done" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ next_step.progress_pct }}"><span style="width: {{ next_step.progress_pct }}%"></span></div>
+    </div>
+    <a class="ak-btn ak-btn--sun ak-btn--block ak-btn--xl" href="{% url 'connect_web:form_entry' opp.opportunity_id 'learn' %}" data-testid="cw-continue-learning">{% include "connect_web/aiki/_i.html" with i="play" s=26 %} Continue learning</a>
+    <a class="ak-step__link" href="{% url 'connect_web:opportunity' opp.opportunity_id %}?tab=learn" data-testid="cw-opportunity">See your lessons {% include "connect_web/aiki/_i.html" with i="chevron" s=20 %}</a>
+  {% endif %}
+</section>
+{% endwith %}

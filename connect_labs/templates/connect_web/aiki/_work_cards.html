@@ -1,0 +1,30 @@
+{% load connect_web_tags humanize %}
+{% comment %}
+  The worker's other work on Today: job offers (nothing learned yet) and learning in progress, each
+  as its own card with one action. `offers` / `learning` come from views._aiki_home.
+{% endcomment %}
+{% for item in learning %}
+  <a class="ak-work ak-work--learn" href="{% url 'connect_web:opportunity' item.opp.opportunity_id %}" data-testid="cw-opportunity">
+    <span class="ak-work__ring" role="img" aria-label="{{ item.progress_done }} of {{ item.progress_total }} lessons done">
+      <svg viewBox="0 0 56 56" width="56" height="56" aria-hidden="true"><circle cx="28" cy="28" r="23" class="ak-mini__track"></circle><circle cx="28" cy="28" r="23" class="ak-mini__fill" stroke-dasharray="{% widthratio item.progress_pct 100 144.5 %} 200" transform="rotate(-90 28 28)"></circle></svg>
+      {% include "connect_web/aiki/_i.html" with i="school" s=24 %}
+    </span>
+    <span class="ak-grow">
+      <span class="ak-work__kicker">Learning</span>
+      <span class="ak-work__name">{{ item.opp.name }}</span>
+      <span class="ak-work__meta">{{ item.progress_done }} of {{ item.progress_total }} lessons done</span>
+    </span>
+    <span class="ak-work__go">Continue {% include "connect_web/aiki/_i.html" with i="chevron" s=22 %}</span>
+  </a>
+{% endfor %}
+{% for item in offers %}
+  <a class="ak-work ak-work--offer" href="{% url 'connect_web:opportunity' item.opp.opportunity_id %}" data-testid="cw-opportunity">
+    <span class="ak-work__badge">{% include "connect_web/aiki/_i.html" with i="trophy" s=26 %}</span>
+    <span class="ak-grow">
+      <span class="ak-work__kicker">New job offer</span>
+      <span class="ak-work__name">{{ item.opp.name }}</span>
+      <span class="ak-work__meta">Earn up to <b>{{ item.max_earnings_text }}</b>{% if item.facts.max_visits %} · {{ item.facts.max_visits|intcomma }} visits{% endif %}</span>
+    </span>
+    <span class="ak-work__go">See offer {% include "connect_web/aiki/_i.html" with i="chevron" s=22 %}</span>
+  </a>
+{% endfor %}

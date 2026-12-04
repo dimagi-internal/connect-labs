@@ -1,0 +1,57 @@
+{% extends "connect_web/aiki/base.html" %}
+{% load static connect_web_tags %}
+{% block title %}{% if app_kind == "learn" %}Learn{% else %}Visit{% endif %}{% endblock %}
+{% block surface_css %}<link rel="stylesheet" href="{% static 'connect_web/aiki/player.css' %}">{% endblock %}
+{% block app_class %}ak-app--no-nav ak-app--player{% endblock %}
+{% comment %}
+  The form player under the Aiki surface: the same player bundle and API as connect-default
+  (static/js/connect-web.tsx picks Aiki's screens by player_config.surface): AikiPlayerShell.tsx
+  for the app's menus, people and the sent screen, AikiForm.tsx for the form. Styles: player.css.
+  No bottom navigation here: a visit is one task, with its own Back / Next.
+{% endcomment %}
+{% block top %}{% if error or not engine_configured %}
+  <header class="ak-top akp-top">
+    <a href="{% url 'connect_web:opportunities' %}" class="ak-iconbtn" aria-label="Back to Today">{% cwa_icon "md_arrow_back" 28 %}</a>
+    <div class="ak-top__title">{% if app_kind == "learn" %}Learn{% else %}Visit{% endif %}{% if opp %}<span class="ak-top__sub">{{ opp.name }}</span>{% endif %}</div>
+  </header>
+{% endif %}{% endblock %}
+{% block nav %}{% endblock %}
+{% block content %}
+  {% if error %}
+    <div class="akp-problem" role="alert" data-testid="cw-error">
+      <span class="akp-problem__icon" aria-hidden="true">{% cwa_icon "ic_connect_warning" 48 %}</span>
+      <h1 class="akp-problem__title">This can't open right now</h1>
+      <p class="akp-problem__body">{{ error }}</p>
+      <div class="akp-problem__actions">
+        <a href="{% url 'connect_web:opportunities' %}" class="ak-btn ak-btn--block">Back to Today</a>
+      </div>
+    </div>
+  {% elif not engine_configured %}
+    <div class="akp-problem" data-testid="cw-engine-not-configured">
+      <span class="akp-problem__icon" aria-hidden="true">{% cwa_icon "ic_connect_warning" 48 %}</span>
+      <h1 class="akp-problem__title">Forms can't open on this server yet</h1>
+      <p class="akp-problem__body">
+        This labs server has no form engine set up (<code>CONNECT_WEB_FORMPLAYER_URL</code> and
+        <code>CONNECT_WEB_FORMPLAYER_KEY</code>), so
+        {% if app_kind == "learn" %}lessons and tests{% else %}visits{% endif %} can't be filled in here.
+        Use the CommCare app on a phone for this for now.
+      </p>
+      <div class="akp-problem__actions">
+        <a href="{% url 'connect_web:opportunities' %}" class="ak-btn ak-btn--block">Back to Today</a>
+      </div>
+    </div>
+  {% else %}
+    {{ player_config|json_script:"cw-player-config" }}
+    {# What a visit earns, for the sent screen (AikiPlayerShell.tsx readAikiInfo) #}
+    <div id="akp-info" hidden data-currency="{{ opp.currency|default:'' }}" data-user="{{ worker_session.pool_worker.display_name|default:'' }}"></div>
+    {% if app_kind == "deliver" %}{{ opp.payment_units|json_script:"akp-units" }}{% endif %}
+    <div id="cw-form-player-root" class="akp-root" data-testid="cw-form-player">
+      {# What a visitor sees until the bundle runs (and if JavaScript is off) #}
+      <div class="akp-loading" aria-busy="true">
+        <span class="akp-spinner" aria-hidden="true"></span>
+        <noscript><p>The form player needs JavaScript.</p></noscript>
+      </div>
+    </div>
+    <script src="{% static 'bundles/js/connect-web-bundle.js' %}" defer></script>
+  {% endif %}
+{% endblock %}

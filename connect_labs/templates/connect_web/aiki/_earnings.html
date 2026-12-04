@@ -1,0 +1,65 @@
+{% comment %}
+  Earnings: a statement for the claimed opportunity in `focus` (worker_day.earnings): what approved
+  visits earned, what was paid, what is still owed and what is waiting for review; each payment
+  with its state and the confirm question; the visit-by-visit ledger; how pay works.
+{% endcomment %}
+<div data-testid="ak-earnings">
+  <section class="ak-card ak-statement" aria-labelledby="ak-earned-title">
+    <p class="ak-pay__label" id="ak-earned-title">Earned so far</p>
+    <p class="ak-statement__earned">{{ earnings.earned_text }}</p>
+    <div class="ak-split ak-split--lg" role="img" aria-label="{{ earnings.paid_text }} paid of {{ earnings.earned_text }} earned">
+      <span class="ak-split__paid" style="width: {{ earnings.paid_pct }}%"></span>
+    </div>
+    <dl class="ak-ledger-sum">
+      <div><dt><span class="ak-dot ak-dot--ok"></span>Paid to you</dt><dd>{{ earnings.paid_text }}</dd></div>
+      <div><dt><span class="ak-dot ak-dot--sun"></span>Earned, not paid yet</dt><dd>{{ earnings.owed_text }}</dd></div>
+      {% if earnings.pending_value %}<div class="ak-ledger-sum__soft"><dt><span class="ak-dot ak-dot--line"></span>Visits waiting for review</dt><dd>+{{ earnings.pending_value_text }}</dd></div>{% endif %}
+    </dl>
+  </section>
+
+  {% include "connect_web/aiki/_confirm_cards.html" %}
+
+  <h2 class="ak-h2">Payments</h2>
+  {% for p in earnings.payments %}
+    <div class="ak-payment ak-payment--{{ p.state }}" data-testid="ak-payment">
+      <span class="ak-payment__icon" aria-hidden="true">{% if p.state == "confirmed" %}{% include "connect_web/aiki/_i.html" with i="check_circle" s=28 %}{% elif p.state == "disputed" %}{% include "connect_web/aiki/_i.html" with i="error" s=28 %}{% else %}{% include "connect_web/aiki/_i.html" with i="cash" s=28 %}{% endif %}</span>
+      <div class="ak-grow">
+        <p class="ak-payment__amount">{{ p.amount_text }}</p>
+        <p class="ak-payment__when">Sent {{ p.paid_when }}</p>
+      </div>
+      {% if p.state == "confirmed" %}
+        <div class="ak-payment__right">
+          <span class="ak-chip ak-chip--ok">Received</span>
+          <button type="button" class="ak-textbtn" data-ak-dialog-open="ak-pay-{{ p.confirm_id }}">Not received?</button>
+        </div>
+        {% include "connect_web/aiki/_pay_dialog.html" %}
+      {% elif p.state == "disputed" %}
+        <span class="ak-chip ak-chip--bad">Not received</span>
+      {% else %}
+        <span class="ak-chip ak-chip--wait">Waiting for you</span>
+      {% endif %}
+    </div>
+  {% empty %}
+    <p class="ak-note">No payments yet. Your organisation sends money for approved visits; each payment will appear here.</p>
+  {% endfor %}
+
+  {% if earnings.ledger %}
+    <h2 class="ak-h2">Visit by visit</h2>
+    <ol class="ak-card ak-ledger">
+      {% for v in earnings.ledger %}
+        <li class="ak-ledger__row">
+          <div class="ak-grow">
+            <p class="ak-ledger__name">{{ v.name }}</p>
+            <p class="ak-ledger__meta">{{ v.unit }} · {{ v.when }}</p>
+          </div>
+          <div class="ak-ledger__right">
+            <p class="ak-ledger__amt{% if v.tone == 'bad' %} ak-ledger__amt--off{% endif %}">{% if v.amount_text %}{{ v.amount_text }}{% else %}—{% endif %}</p>
+            <span class="ak-chip ak-chip--{{ v.tone }} ak-chip--sm">{% if v.tone == "ok" %}Earned{% elif v.tone == "bad" %}Not paid{% else %}Waiting{% endif %}</span>
+          </div>
+        </li>
+      {% endfor %}
+    </ol>
+  {% endif %}
+
+  {% include "connect_web/aiki/_pay_rules.html" %}
+</div>
