@@ -246,3 +246,20 @@ def submit(worker_session: WorkerSession, session_id: Any, meta_location: Any = 
         service.form_submitted(worker_session, row.opportunity_id, row.app_kind)
         FormSession.objects.filter(pk=row.pk).delete()  # Formplayer has closed it
     return result, row
+
+
+def instance(worker_session: WorkerSession, session_id: Any) -> tuple[dict, FormSession]:
+    """The open form's instance XML (Formplayer ``get-instance``), for a form labs opened in this
+    checkout: ``(Formplayer's response, the row)``. Read-only: the form stays open, nothing is sent."""
+    row, result = _in_form(worker_session, session_id, lambda fp, row: formplayer.get_instance(fp, row.session_id))
+    return result, row
+
+
+def discard(worker_session: WorkerSession, session_id: Any) -> FormSession:
+    """Close a form labs opened without submitting it: labs forgets the session, so no later answer
+    or submit can reach it. Formplayer keeps its own copy, unsent, until its cleanup drops it; only a
+    submit (``submit-all``) ever sends a form to HQ."""
+    row = form_session(worker_session, session_id)
+    FormSession.objects.filter(pk=row.pk).delete()
+    logger.info("connect_web: form discarded for opportunity %s (%s), engine", row.opportunity_id, row.app_kind)
+    return row

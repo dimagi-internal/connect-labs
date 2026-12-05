@@ -66,6 +66,8 @@ TOOLS = [
     "connect_web_form_answer",
     "connect_web_form_repeat",
     "connect_web_form_submit",
+    "connect_web_form_instance",
+    "connect_web_form_discard",
     "connect_web_work_areas",
 ]
 WRITES = {
@@ -75,6 +77,7 @@ WRITES = {
     "connect_web_claim",
     "connect_web_confirm_payment",
     "connect_web_form_submit",
+    "connect_web_form_discard",
 }
 
 
@@ -106,6 +109,8 @@ def test_someone_connect_web_is_not_open_to_is_refused(name, outsider):
         "connect_web_form_answer": {"session_id": SESSION_ID, "ix": "1", "answer": "x"},
         "connect_web_form_repeat": {"session_id": SESSION_ID, "ix": "15_1", "action": "add"},
         "connect_web_form_submit": {"session_id": SESSION_ID},
+        "connect_web_form_instance": {"session_id": SESSION_ID},
+        "connect_web_form_discard": {"session_id": SESSION_ID},
         "connect_web_work_areas": {"opportunity_id": OPP},
     }.get(name, {})
     with pytest.raises(MCPToolError) as err:
@@ -400,11 +405,14 @@ def test_a_form_session_from_another_checkout_is_refused(acting, other_staff, se
     for call in (
         lambda: tools.connect_web_form_answer(other_staff, SESSION_ID, "1", "x"),
         lambda: tools.connect_web_form_submit(other_staff, SESSION_ID),
+        lambda: tools.connect_web_form_instance(other_staff, SESSION_ID),
+        lambda: tools.connect_web_form_discard(other_staff, SESSION_ID),
     ):
         with pytest.raises(MCPToolError) as err:
             call()
         assert err.value.details["error_code"] == "SESSION_UNKNOWN"
     assert not servers.formplayer.body_for("answer")
+    assert not servers.formplayer.body_for("get-instance")
 
 
 def test_a_released_checkout_forgets_its_forms(acting, servers):
@@ -423,3 +431,69 @@ def test_a_form_opened_in_the_browser_is_not_submitted_blind(acting, servers):
         tools.connect_web_form_submit(acting, SESSION_ID)
     assert err.value.code == "BAD_REQUEST"
     assert not servers.formplayer.body_for("submit-all")
+
+
+# -- reading the instance, and closing a form without submitting ------------------------------
+
+
+def test_the_instance_is_read_without_submitting(acting, servers):
+    _open_form(acting)
+    tools.connect_web_form_answer(acting, SESSION_ID, "1", "Amina")
+    result = tools.connect_web_form_instance(acting, SESSION_ID)
+    assert set(result) == {"session_id", "opportunity_id", "app_kind", "xmlns", "instance_xml"}
+    assert result["session_id"] == SESSION_ID and result["opportunity_id"] == OPP and result["app_kind"] == "learn"
+    assert result["xmlns"] == fake_formplayer.FakeFormplayer.XMLNS
+    xml = result["instance_xml"]
+    assert "<hh_name>Amina</hh_name>" in xml and "<n0:timeStart>" in xml and "<n0:instanceID>" in xml
+    assert servers.formplayer.body_for("get-instance")[-1]["session_id"] == SESSION_ID
+    assert not servers.formplayer.body_for("submit-all")
+    assert FormSession.objects.filter(session_id=SESSION_ID).exists()  # still open: answer or submit on
+    for secret in ("hq-1", "pid-access", fakes.BUILD_IDS["learnapp123"]):
+        assert secret not in json.dumps(result), secret
+    # The other tools' responses don't start carrying the XML.
+    answered = tools.connect_web_form_answer(acting, SESSION_ID, "1", "Amina", full_form=True)
+    assert "instance" not in json.dumps(answered).lower()
+
+
+def test_an_instance_formplayer_has_lost_says_start_again(acting, servers):
+    _open_form(acting)
+    servers.formplayer.open_sessions.discard(SESSION_ID)
+    with pytest.raises(MCPToolError) as err:
+        tools.connect_web_form_instance(acting, SESSION_ID)
+    assert err.value.details["error_code"] == "SESSION_EXPIRED"
+
+
+def test_an_empty_instance_is_an_upstream_error(acting, servers):
+    _open_form(acting)
+    servers.formplayer.responses["get-instance"] = {"output": "", "xmlns": None}
+    with pytest.raises(MCPToolError) as err:
+        tools.connect_web_form_instance(acting, SESSION_ID)
+    assert err.value.code == "UPSTREAM_ERROR"
+
+
+def test_a_discarded_form_is_closed_and_never_submitted(acting, servers):
+    _open_form(acting)
+    result = tools.connect_web_form_discard(acting, SESSION_ID)
+    assert result == {"discarded": True, "session_id": SESSION_ID, "opportunity_id": OPP, "app_kind": "learn"}
+    assert not FormSession.objects.filter(session_id=SESSION_ID).exists()
+    assert not servers.formplayer.body_for("submit-all")
+    for call in (
+        lambda: tools.connect_web_form_answer(acting, SESSION_ID, "1", "x"),
+        lambda: tools.connect_web_form_submit(acting, SESSION_ID),
+        lambda: tools.connect_web_form_instance(acting, SESSION_ID),
+        lambda: tools.connect_web_form_discard(acting, SESSION_ID),
+    ):
+        with pytest.raises(MCPToolError) as err:
+            call()
+        assert err.value.details["error_code"] == "SESSION_UNKNOWN"
+    assert service.current_session(acting) is not None  # the checkout is untouched
+
+
+def test_instance_and_discard_act_as_the_handles_worker(staff, pool_worker):
+    handle = tools.connect_web_checkout(staff, pool_worker.pk, holder="ace edesia-demo reset")["checkout"]
+    screen = tools.connect_web_form_open(staff, OPP, "learn", checkout=handle)
+    screen = tools.connect_web_form_select(staff, OPP, "learn", selection="0", path=screen["path"], checkout=handle)
+    tools.connect_web_form_select(staff, OPP, "learn", selection="0", path=screen["path"], checkout=handle)
+    assert tools.connect_web_form_instance(staff, SESSION_ID, checkout=handle)["session_id"] == SESSION_ID
+    assert tools.connect_web_form_discard(staff, SESSION_ID, checkout=handle)["discarded"] is True
+    assert not FormSession.objects.filter(session_id=SESSION_ID).exists()

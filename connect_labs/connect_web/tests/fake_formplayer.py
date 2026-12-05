@@ -180,9 +180,39 @@ class FakeFormplayer:
                 return httpx.Response(200, json=fixture("submit_success"))
             tree = self.trees.setdefault(session_id, fixture("form")["tree"])
             return httpx.Response(200, json=self._edit(endpoint, body, tree, session_id))
+        if endpoint == "get-instance":
+            session_id = body.get("session_id")
+            if session_id not in self.open_sessions:
+                return httpx.Response(200, json=fixture("engine_session_gone"))
+            tree = self.trees.setdefault(session_id, fixture("form")["tree"])
+            return httpx.Response(200, json=self._instance(tree, session_id))
         if endpoint == "sync-db":
             return httpx.Response(200, json=fixture("sync_ok"))
         return httpx.Response(404)
+
+    XMLNS = "http://openrosa.org/formdesigner/HOUSEHOLD-VISIT"
+
+    def _instance(self, tree: list, session_id: str) -> dict:
+        """``get-instance`` (``GetInstanceResponseBean``): the answers so far as instance XML, plus the
+        meta a real one carries (no timeEnd until a submit finalises the form)."""
+        from xml.sax.saxutils import escape
+
+        def nodes(items):
+            for n in items:
+                if n.get("question_id") and n.get("datatype") != "info":
+                    answer = "" if n.get("answer") is None else escape(str(n["answer"]))
+                    yield f"<{n['question_id']}>{answer}</{n['question_id']}>"
+                yield from nodes(n.get("children") or [])
+
+        xml = (
+            f'<data xmlns="{self.XMLNS}" uiVersion="1" version="7" name="Household visit">'
+            + "".join(nodes(tree))
+            + '<n0:meta xmlns:n0="http://openrosa.org/jr/xforms"><n0:deviceID>Formplayer</n0:deviceID>'
+            "<n0:timeStart>2026-12-05T09:30:00.000000Z</n0:timeStart><n0:timeEnd/>"
+            "<n0:username>pooluserone</n0:username><n0:userID>a1b2c3</n0:userID>"
+            f"<n0:instanceID>uuid:{session_id}</n0:instanceID></n0:meta></data>"
+        )
+        return {"output": xml, "xmlns": self.XMLNS, "instanceXml": {"output": xml}}
 
     # A little of Formplayer's behaviour, enough to drive the player end to end.
     @staticmethod
