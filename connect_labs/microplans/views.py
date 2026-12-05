@@ -1594,8 +1594,10 @@ def _followup_context(request, program_id, plan_id=None) -> dict:
         "followup_default_opportunity": str(request.GET.get("opportunity", "") or "")[:20],
         "followup_firm_url": "",
         "followup_key_url": "",
+        "followup_monitor_url": "",
     }
     if plan_id is not None:
+        ctx["followup_monitor_url"] = reverse("microplans:program_followup_monitor", args=[program_id, plan_id])
         ctx["followup_firm_url"] = reverse("microplans:program_followup_download", args=[program_id, plan_id, "firm"])
         ctx["followup_key_url"] = reverse("microplans:program_followup_download", args=[program_id, plan_id, "key"])
     if not ctx["followup_default_opportunity"].isdigit():
@@ -2002,6 +2004,74 @@ class ProgramFollowupDownloadView(_ProgramScopeMixin, LoginRequiredMixin, View):
         writer.writeheader()
         writer.writerows(rows)
         return response
+
+
+class ProgramFollowupMonitorView(_ProgramScopeMixin, LoginRequiredMixin, TemplateView):
+    """A follow-up study's fieldwork, by group: the firm's visits joined to the key.
+
+    The key never leaves labs; this page is for whoever can open the plan (the study's owner),
+    never the firm. Per group: households assigned and visited, and the headline answers as
+    design-weighted shares."""
+
+    template_name = "microplans/followup_monitor.html"
+    sync_labs_context = True
+
+    GROUP_LABELS = {
+        "treated": ("Treated", "Children the programme referred for treatment"),
+        "screened_not_treated": ("Screened, not treated", "Screened children with no treatment indicated"),
+        "intervention_area": ("Intervention ward", "Rooftop sample where the programme worked"),
+        "comparison_area": ("Comparison ward", "Rooftop sample in a bordering ward"),
+    }
+
+    def get_context_data(self, **kwargs):
+        from django.urls import reverse
+
+        from connect_labs.microplans.core.data_access import ProgramPlanDataAccess
+        from connect_labs.microplans.followup import service
+
+        ctx = super().get_context_data(**kwargs)
+        program_id, plan_id = int(kwargs["program_id"]), int(kwargs["plan_id"])
+        da = ProgramPlanDataAccess(program_id, request=self.request)
+        plan = da.get_plan(plan_id)
+        try:
+            result = service.owner_monitor(plan)
+        except service.FollowupFieldworkError:
+            raise Http404("No generated follow-up study here.")
+        by_group = {g["group"]: g for g in result["groups"]}
+        groups = []
+        for group in result["groups"]:
+            label, blurb = self.GROUP_LABELS.get(group["group"], (group["group"], ""))
+            groups.append({**group, "label": label, "blurb": blurb})
+        # Programme reach, like with like: the two rooftop samples, same method in both wards.
+        reach = []
+        inter, comp = by_group.get("intervention_area"), by_group.get("comparison_area")
+        if inter and comp:
+            for a, b in zip(inter["headline"], comp["headline"]):
+                if a["question"] == "reached":
+                    continue
+                diff = None if a["share"] is None or b["share"] is None else a["share"] - b["share"]
+                reach.append({"label": a["label"], "intervention": a["share"], "comparison": b["share"], "diff": diff})
+        followup = (plan.data or {}).get("followup") or {}
+        wards = (followup.get("summary") or {}).get("wards") or []
+        ctx.update(
+            {
+                "plan": plan,
+                "program_id": program_id,
+                "monitor": result,
+                "groups": groups,
+                "reach": reach,
+                "wards": wards,
+                "review_url": reverse("microplans:program_review", args=[program_id, plan_id]),
+                "key_url": reverse("microplans:program_followup_download", args=[program_id, plan_id, "key"]),
+                "firm_url": reverse("microplans:program_followup_download", args=[program_id, plan_id, "firm"]),
+                "call_url": (
+                    reverse("solicitations:public_detail", kwargs={"pk": result["firm"]["solicitation_id"]})
+                    if result.get("firm")
+                    else ""
+                ),
+            }
+        )
+        return ctx
 
 
 class ProgramPlanRegroupView(_ProgramScopeMixin, LoginRequiredMixin, View):

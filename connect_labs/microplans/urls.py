@@ -193,6 +193,11 @@ urlpatterns = [
         name="program_followup_generate",
     ),
     path(
+        "program/<int:program_id>/plan/<int:plan_id>/followup/monitor/",
+        views.ProgramFollowupMonitorView.as_view(),
+        name="program_followup_monitor",
+    ),
+    path(
         "program/<int:program_id>/plan/<int:plan_id>/followup/<str:which>.csv",
         views.ProgramFollowupDownloadView.as_view(),
         name="program_followup_download",

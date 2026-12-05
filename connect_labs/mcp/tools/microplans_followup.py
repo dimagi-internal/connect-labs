@@ -211,3 +211,107 @@ def microplans_followup_status(user, *, task_id):
         "opportunity_id": followup.get("opportunity_id"),
         "urls": payload.get("urls") or {},
     }
+
+
+def _followup_plan(user, program_id, plan_id):
+    """The plan, loaded as the caller (program access checked), and its data access."""
+    _require_program_access(user, program_id)
+    da = _data_access(user, program_id)
+    plan = da.get_plan(int(plan_id))
+    if plan is None:
+        raise MCPToolError("NOT_FOUND", f"plan {plan_id} is not in program {program_id}, or you cannot open it")
+    return plan
+
+
+@register(
+    name="microplans_followup_simulate_visits",
+    description=(
+        "Simulate the awarded survey firm's fieldwork on a follow-up study, on a labs-only SYNTHETIC "
+        "programme only. Needs a call made from the plan (create_solicitation source_plan_id) with an "
+        "awarded response: the visits are recorded as that firm's. One visit per household id on the "
+        "firm's list (id, lat, lon) for `completion` of them, spread over `days`, with plausible synthetic "
+        "answers on screening, referral, RUTF, recovery and satisfaction. Re-running replaces the earlier "
+        "simulated visits. Returns the firm's own progress (visited ids), never groups: read the split by "
+        "group with microplans_followup_monitor."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "program_id": {"type": "integer"},
+            "plan_id": {"type": "integer"},
+            "completion": {"type": "number", "default": 0.92, "minimum": 0, "maximum": 1},
+            "days": {"type": "integer", "default": 12, "minimum": 1, "maximum": 120},
+            "seed": {"type": "integer", "default": 1},
+        },
+        "required": ["program_id", "plan_id"],
+        "additionalProperties": False,
+    },
+    is_write=True,
+)
+def microplans_followup_simulate_visits(user, *, program_id, plan_id, completion=0.92, days=12, seed=1):
+    from connect_labs.labs.synthetic.local_records_backend import is_labs_only_opportunity_id
+    from connect_labs.microplans.followup import service, survey
+    from connect_labs.microplans.models import FollowupVisit
+
+    if not is_labs_only_opportunity_id(int(program_id)):
+        raise MCPToolError(
+            "FAILED_PRECONDITION",
+            "Simulated fieldwork is only for a labs-only synthetic programme; a real study gets real visits.",
+        )
+    plan = _followup_plan(user, program_id, plan_id)
+    try:
+        block = service.generated_block(plan)
+    except service.FollowupFieldworkError as e:
+        raise MCPToolError("FAILED_PRECONDITION", str(e))
+    award = service.awarded_firm(plan.id)
+    if award is None:
+        raise MCPToolError(
+            "FAILED_PRECONDITION",
+            "No awarded response on a call made from this plan. Create the call with source_plan_id, then award one.",
+        )
+    _, response = award
+    firm = service.firm_slug(response)
+    visits = survey.simulate_visits(
+        block["key"], seed=int(seed), completion=float(completion), days=max(1, min(120, int(days)))
+    )
+    FollowupVisit.objects.filter(plan_id=plan.id, synthetic=True).delete()
+    result = service.record_visits(program_id=int(program_id), plan=plan, firm=firm, visits=visits, synthetic=True)
+    progress = service.firm_view(plan)
+    return {
+        "plan_id": plan.id,
+        "firm": firm,
+        "recorded": result["recorded"],
+        "refused": result["refused"][:20],
+        "firm_progress": {"total": progress["total"], "visited": progress["visited"]},
+    }
+
+
+@register(
+    name="microplans_followup_monitor",
+    description=(
+        "A follow-up study's monitoring, by group: the firm's visits joined to the study's key (labs-side; "
+        "only someone who can open the plan). Per group (treated, screened_not_treated, intervention_area, "
+        "comparison_area): households assigned and visited, completion, and the headline answers as "
+        "design-weighted shares (interviewed, screened, told to seek treatment, received RUTF, recovered) "
+        "plus mean satisfaction. Also the awarded firm. The page is /microplans/program/<program_id>/plan/"
+        "<plan_id>/followup/monitor/."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {"program_id": {"type": "integer"}, "plan_id": {"type": "integer"}},
+        "required": ["program_id", "plan_id"],
+        "additionalProperties": False,
+    },
+)
+def microplans_followup_monitor(user, *, program_id, plan_id):
+    from django.urls import reverse
+
+    from connect_labs.microplans.followup import service
+
+    plan = _followup_plan(user, program_id, plan_id)
+    try:
+        result = service.owner_monitor(plan)
+    except service.FollowupFieldworkError as e:
+        raise MCPToolError("FAILED_PRECONDITION", str(e))
+    result["url"] = reverse("microplans:program_followup_monitor", args=[int(program_id), plan.id])
+    return result
