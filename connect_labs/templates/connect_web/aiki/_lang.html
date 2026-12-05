@@ -1,0 +1,5 @@
+{% load aiki_tags %}{% comment %}
+  The interface language switch (aiki_strings.py): a pill naming the OTHER language, in that
+  language, that reloads this page with ?lang= (remembered for the browser's session). Only Aiki's
+  own words change; an app's questions keep the app's own languages (the form's language switch).
+{% endcomment %}{% ak_other_language as other %}<a class="ak-lang" href="{{ other.url }}" hreflang="{{ other.code }}" lang="{{ other.code }}" aria-label="{{ other.aria }}" data-testid="ak-lang">{% include "connect_web/aiki/_i.html" with i="translate" s=20 %}<span>{{ other.label }}</span></a>

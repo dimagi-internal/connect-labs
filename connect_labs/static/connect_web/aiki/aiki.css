@@ -430,6 +430,25 @@
   box-shadow: var(--ak-shadow);
   color: var(--ak-ink-2);
 }
+/* The interface language switch (_lang.html): the other language, named in itself */
+.ak-lang {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px 0 12px;
+  border-radius: 999px;
+  background: var(--ak-surface);
+  box-shadow: var(--ak-shadow);
+  color: var(--ak-brand-strong);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+.ak-lang .ak-i {
+  color: var(--ak-brand);
+}
 .ak-dotbadge {
   position: absolute;
   top: 12px;

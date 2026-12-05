@@ -1,1 +1,1 @@
-<li><span class="ak-rules__amt">{{ r.amount_text }}</span><span>for each <b>{{ r.name }}</b>{% if r.limits %}<span class="ak-rules__lim">{{ r.limits }}</span>{% endif %}</span></li>
+{% load aiki_tags %}<li><span class="ak-rules__amt">{{ r.amount_text }}</span><span>{% ak "rules.each" name=r.name %}{% if r.limits %}<span class="ak-rules__lim">{{ r.limits }}</span>{% endif %}</span></li>

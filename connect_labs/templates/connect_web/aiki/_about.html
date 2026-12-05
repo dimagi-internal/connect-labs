@@ -1,23 +1,23 @@
-{% load connect_web_tags humanize %}
+{% load connect_web_tags humanize aiki_tags %}
 {# About this job (a claimed opportunity): the job's limits, the certificate and a way back into the lessons #}
 {% with opp=focus.opp %}
 <section aria-labelledby="ak-about-title" data-testid="ak-about">
-  <h2 class="ak-h2" id="ak-about-title">About this job</h2>
+  <h2 class="ak-h2" id="ak-about-title">{% ak "about.title" %}</h2>
   <div class="ak-facts">
-    <div class="ak-fact"><span class="ak-fact__n">{{ day.visits_total|intcomma }}</span><span class="ak-fact__l">visits in all{% if facts.per_day %}<br>{{ facts.per_day|lower }}{% endif %}</span></div>
-    <div class="ak-fact"><span class="ak-fact__n">{{ day.days_remaining }}</span><span class="ak-fact__l">days left<br>ends {{ day.end_date|long_date }}</span></div>
-    <div class="ak-fact ak-fact--wide"><span class="ak-fact__n">{{ max_earnings_text }}</span><span class="ak-fact__l">the most this job can pay you</span></div>
+    <div class="ak-fact"><span class="ak-fact__n">{{ day.visits_total|intcomma }}</span><span class="ak-fact__l">{% ak "about.visits_all" %}{% if facts.daily %}<br>{% ak "job.per_day" n=facts.daily %}{% endif %}</span></div>
+    <div class="ak-fact"><span class="ak-fact__n">{{ day.days_remaining }}</span><span class="ak-fact__l">{% ak "job.days_left" %}<br>{% ak_date day.end_date "long" as end %}{% ak "job.ends" date=end %}</span></div>
+    <div class="ak-fact ak-fact--wide"><span class="ak-fact__n">{{ max_earnings_text }}</span><span class="ak-fact__l">{% ak "about.most" %}</span></div>
   </div>
   {% if focus.learn.complete %}
     <div class="ak-card ak-cert ak-cert--small">
       <span class="ak-cert__seal" aria-hidden="true">{% include "connect_web/aiki/_i.html" with i="trophy" s=26 %}</span>
       <div class="ak-grow">
-        <p class="ak-cert__kicker">Certificate</p>
-        <p class="ak-cert__line">Learning complete{% if learn_completed_on %} · {{ learn_completed_on|long_date }}{% endif %}{% if learn_score is not None %} · score {{ learn_score }}{% endif %}</p>
+        <p class="ak-cert__kicker">{% ak "cert.title" %}</p>
+        <p class="ak-cert__line">{% ak "opp.learn_complete" %}{% if learn_completed_on %} · {% ak_date learn_completed_on "long" %}{% endif %}{% if learn_score is not None %} · {% ak "cert.score_inline" n=learn_score %}{% endif %}</p>
       </div>
     </div>
   {% endif %}
-  <a class="ak-btn ak-btn--ghost ak-btn--block" href="{% url 'connect_web:form_entry' opp.opportunity_id 'learn' %}">{% include "connect_web/aiki/_i.html" with i="school" s=24 %} Review the lessons</a>
+  <a class="ak-btn ak-btn--ghost ak-btn--block" href="{% url 'connect_web:form_entry' opp.opportunity_id 'learn' %}">{% include "connect_web/aiki/_i.html" with i="school" s=24 %} {% ak "about.review" %}</a>
   {% include "connect_web/aiki/_pay_rules.html" %}
 </section>
 {% endwith %}

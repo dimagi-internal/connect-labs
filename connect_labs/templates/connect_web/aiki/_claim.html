@@ -1,4 +1,4 @@
-{% load connect_web_tags humanize %}
+{% load connect_web_tags humanize aiki_tags %}
 {% comment %}
   Learning complete, and the claim as a moment (?tab=claim, or ?tab=learn once learning is
   complete; the Android view_connect_learn_complete + its certificate). The cta block claims
@@ -8,35 +8,35 @@
   {% if detail.learn.complete %}
     <div class="ak-celebrate">
       <span class="ak-celebrate__medal" aria-hidden="true">{% include "connect_web/aiki/_i.html" with i="trophy" s=56 %}</span>
-      <h1 class="ak-h1 ak-celebrate__title">{% if detail.claimed %}You’re in{% else %}You passed!{% endif %}</h1>
-      <p class="ak-lead">{% if detail.claimed %}This job is yours. Go to Today to start your visits.{% else %}You finished every lesson and passed the test. The job is ready for you.{% endif %}</p>
+      <h1 class="ak-h1 ak-celebrate__title">{% if detail.claimed %}{% ak "claim.in" %}{% else %}{% ak "claim.passed" %}{% endif %}</h1>
+      <p class="ak-lead">{% if detail.claimed %}{% ak "claim.in_text" %}{% else %}{% ak "claim.passed_text" %}{% endif %}</p>
     </div>
     <div class="ak-cert" data-testid="ak-certificate">
-      <p class="ak-cert__kicker">Certificate</p>
+      <p class="ak-cert__kicker">{% ak "cert.title" %}</p>
       <p class="ak-cert__name">{{ worker_session.pool_worker.display_name }}</p>
-      <p class="ak-cert__for">completed the training for</p>
+      <p class="ak-cert__for">{% ak "cert.for" %}</p>
       <p class="ak-cert__opp">{{ opp.name }}</p>
       <div class="ak-cert__meta">
-        {% if learn_score is not None %}<span><b>{{ learn_score }}</b> score</span>{% endif %}
-        {% if learn_completed_on %}<span>{{ learn_completed_on|long_date }}</span>{% endif %}
+        {% if learn_score is not None %}<span>{% ak "cert.score" n=learn_score %}</span>{% endif %}
+        {% if learn_completed_on %}<span>{% ak_date learn_completed_on "long" %}</span>{% endif %}
       </div>
     </div>
   {% else %}
-    <h1 class="ak-h1">Almost there</h1>
-    <p class="ak-lead">You can take this job once every lesson is done and the test is passed.</p>
+    <h1 class="ak-h1">{% ak "claim.almost" %}</h1>
+    <p class="ak-lead">{% ak "claim.almost_text" %}</p>
     <ul class="ak-checklist" data-testid="cw-claim-guard">
-      <li class="{% if detail.learn.modules_complete %}is-done{% endif %}">{% if detail.learn.modules_complete %}{% include "connect_web/aiki/_i.html" with i="check_circle" s=26 %}{% else %}{% include "connect_web/aiki/_i.html" with i="clock" s=26 %}{% endif %} Lessons: {{ detail.learn.modules_done }} of {{ detail.learn.modules_total }}</li>
-      <li class="{% if detail.learn.passed %}is-done{% endif %}">{% if detail.learn.passed %}{% include "connect_web/aiki/_i.html" with i="check_circle" s=26 %}{% else %}{% include "connect_web/aiki/_i.html" with i="clock" s=26 %}{% endif %} Test passed</li>
+      <li class="{% if detail.learn.modules_complete %}is-done{% endif %}">{% if detail.learn.modules_complete %}{% include "connect_web/aiki/_i.html" with i="check_circle" s=26 %}{% else %}{% include "connect_web/aiki/_i.html" with i="clock" s=26 %}{% endif %} {% ak "claim.lessons" done=detail.learn.modules_done total=detail.learn.modules_total %}</li>
+      <li class="{% if detail.learn.passed %}is-done{% endif %}">{% if detail.learn.passed %}{% include "connect_web/aiki/_i.html" with i="check_circle" s=26 %}{% else %}{% include "connect_web/aiki/_i.html" with i="clock" s=26 %}{% endif %} {% ak "claim.test_passed" %}</li>
     </ul>
   {% endif %}
   {% if detail.claimed %}
-    <p class="ak-note" data-testid="cw-claimed">Claimed{% if opp.claim.date_claimed %} on {{ opp.claim.date_claimed|long_date }}{% endif %}. Up to {{ opp.claim.max_payments }} visits{% if opp.claim.end_date %}, until {{ opp.claim.end_date|long_date }}{% endif %}.</p>
+    <p class="ak-note" data-testid="cw-claimed">{% if opp.claim.date_claimed %}{% ak_date opp.claim.date_claimed "long" as claimed_on %}{% ak "claim.claimed_on" date=claimed_on %}{% else %}{% ak "claim.claimed" %}{% endif %} {% if opp.claim.end_date %}{% ak_date opp.claim.end_date "long" as until %}{% ak "claim.up_to_until" n=opp.claim.max_payments date=until %}{% else %}{% ak "claim.up_to" n=opp.claim.max_payments %}{% endif %}</p>
   {% else %}
-    <h2 class="ak-h2">Your job</h2>
+    <h2 class="ak-h2">{% ak "claim.your_job" %}</h2>
     <div class="ak-facts">
-      <div class="ak-fact"><span class="ak-fact__icon">{% include "connect_web/aiki/_i.html" with i="walk" s=22 %}</span><span class="ak-fact__n">{{ facts.max_visits|intcomma }}</span><span class="ak-fact__l">visits{% if facts.per_day %}<br>{{ facts.per_day|lower }}{% endif %}</span></div>
-      <div class="ak-fact"><span class="ak-fact__icon">{% include "connect_web/aiki/_i.html" with i="calendar" s=22 %}</span><span class="ak-fact__n">{{ facts.days_remaining|intcomma }}</span><span class="ak-fact__l">days left<br>ends {% firstof opp.claim.end_date opp.end_date as end %}{{ end|long_date }}</span></div>
-      <div class="ak-fact ak-fact--wide"><span class="ak-fact__icon">{% include "connect_web/aiki/_i.html" with i="cash" s=22 %}</span><span class="ak-fact__n">{{ max_earnings_text }}</span><span class="ak-fact__l">the most you can earn</span></div>
+      <div class="ak-fact"><span class="ak-fact__icon">{% include "connect_web/aiki/_i.html" with i="walk" s=22 %}</span><span class="ak-fact__n">{{ facts.max_visits|intcomma }}</span><span class="ak-fact__l">{% ak "job.visits" %}{% if facts.daily %}<br>{% ak "job.per_day" n=facts.daily %}{% endif %}</span></div>
+      <div class="ak-fact"><span class="ak-fact__icon">{% include "connect_web/aiki/_i.html" with i="calendar" s=22 %}</span><span class="ak-fact__n">{{ facts.days_remaining|intcomma }}</span><span class="ak-fact__l">{% ak "job.days_left" %}<br>{% firstof opp.claim.end_date opp.end_date as end %}{% ak_date end "long" as end_text %}{% ak "job.ends" date=end_text %}</span></div>
+      <div class="ak-fact ak-fact--wide"><span class="ak-fact__icon">{% include "connect_web/aiki/_i.html" with i="cash" s=22 %}</span><span class="ak-fact__n">{{ max_earnings_text }}</span><span class="ak-fact__l">{% ak "claim.most" %}</span></div>
     </div>
     {% include "connect_web/aiki/_pay_rules.html" %}
   {% endif %}

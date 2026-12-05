@@ -1,30 +1,30 @@
-{% load connect_web_tags humanize %}
+{% load connect_web_tags humanize aiki_tags %}
 {% comment %}
   A job offer (?tab=about; the Android job intro, fragment_connect_job_intro.xml): what, where,
   pay and days, the path from learning to paid visits, and one "Start learning" (the cta block).
 {% endcomment %}
 <div class="ak-offer" data-testid="ak-offer">
-  <span class="ak-kicker ak-kicker--sun">{% include "connect_web/aiki/_i.html" with i="trophy" s=18 %} New job offer</span>
+  <span class="ak-kicker ak-kicker--sun">{% include "connect_web/aiki/_i.html" with i="trophy" s=18 %} {% ak "offer.new" %}</span>
   <h1 class="ak-h1">{{ opp.name }}</h1>
   {% if opp.short_description %}<p class="ak-lead">{{ opp.short_description }}</p>{% endif %}
-  <section class="ak-payband" aria-label="Pay">
-    <p class="ak-payband__l">Earn up to</p>
+  <section class="ak-payband" aria-label="{% ak "offer.pay" %}">
+    <p class="ak-payband__l">{% ak "offer.earn_label" %}</p>
     <p class="ak-payband__n">{{ max_earnings_text }}</p>
-    <p class="ak-payband__s">for {{ facts.max_visits|intcomma }} visits{% if facts.per_day %} · {{ facts.per_day|lower }}{% endif %}</p>
+    <p class="ak-payband__s">{% ak "offer.for_visits" n=facts.max_visits|intcomma %}{% if facts.daily %} · {% ak "job.per_day" n=facts.daily %}{% endif %}</p>
   </section>
   <div class="ak-facts">
-    <div class="ak-fact"><span class="ak-fact__icon">{% include "connect_web/aiki/_i.html" with i="calendar" s=22 %}</span><span class="ak-fact__n">{{ facts.days_remaining|intcomma }}</span><span class="ak-fact__l">days to do the work<br>ends {{ opp.end_date|long_date }}</span></div>
-    <div class="ak-fact"><span class="ak-fact__icon">{% include "connect_web/aiki/_i.html" with i="school" s=22 %}</span><span class="ak-fact__n">{{ detail.learn.modules_total }}</span><span class="ak-fact__l">lessons first<br>about {{ learn_hours }} hour{{ learn_hours|pluralize }}</span></div>
+    <div class="ak-fact"><span class="ak-fact__icon">{% include "connect_web/aiki/_i.html" with i="calendar" s=22 %}</span><span class="ak-fact__n">{{ facts.days_remaining|intcomma }}</span><span class="ak-fact__l">{% ak "offer.days" %}<br>{% ak_date opp.end_date "long" as end %}{% ak "job.ends" date=end %}</span></div>
+    <div class="ak-fact"><span class="ak-fact__icon">{% include "connect_web/aiki/_i.html" with i="school" s=22 %}</span><span class="ak-fact__n">{{ detail.learn.modules_total }}</span><span class="ak-fact__l">{% ak "offer.lessons_first" %}<br>{% akn "learn.about_hours" learn_hours %}</span></div>
   </div>
-  <h2 class="ak-h2">How it works</h2>
+  <h2 class="ak-h2">{% ak "offer.how" %}</h2>
   <ol class="ak-path">
-    <li class="ak-path__step ak-path__step--now"><span class="ak-path__dot">1</span><div><p class="ak-path__t">Learn</p><p class="ak-path__s">{{ detail.learn.modules_total }} short lessons on your phone</p></div></li>
-    <li class="ak-path__step"><span class="ak-path__dot">2</span><div><p class="ak-path__t">Pass the test</p><p class="ak-path__s">and get your certificate</p></div></li>
-    <li class="ak-path__step"><span class="ak-path__dot">3</span><div><p class="ak-path__t">Visit families, get paid</p><p class="ak-path__s">for every approved visit</p></div></li>
+    <li class="ak-path__step ak-path__step--now"><span class="ak-path__dot">1</span><div><p class="ak-path__t">{% ak "offer.step1" %}</p><p class="ak-path__s">{% ak "offer.step1_sub" n=detail.learn.modules_total %}</p></div></li>
+    <li class="ak-path__step"><span class="ak-path__dot">2</span><div><p class="ak-path__t">{% ak "offer.step2" %}</p><p class="ak-path__s">{% ak "offer.step2_sub" %}</p></div></li>
+    <li class="ak-path__step"><span class="ak-path__dot">3</span><div><p class="ak-path__t">{% ak "offer.step3" %}</p><p class="ak-path__s">{% ak "offer.step3_sub" %}</p></div></li>
   </ol>
   {% if detail.learn.modules %}
     <details class="ak-card ak-more" data-testid="cw-learn-modules">
-      <summary><span class="ak-grow">See the {{ detail.learn.modules_total }} lessons</span>{% include "connect_web/aiki/_i.html" with i="expand" s=26 %}</summary>
+      <summary><span class="ak-grow">{% ak "offer.see_lessons" n=detail.learn.modules_total %}</span>{% include "connect_web/aiki/_i.html" with i="expand" s=26 %}</summary>
       <ol class="ak-lessons">
         {% for m in detail.learn.modules %}<li><span class="ak-lessons__n">{{ forloop.counter }}</span>{{ m.name }}</li>{% endfor %}
       </ol>

@@ -1,6 +1,6 @@
 {% extends "connect_web/aiki/base.html" %}
-{% load static %}
-{% block title %}{% if in_channel %}Conversation{% elif request.GET.tab == "activity" %}Updates{% else %}Messages{% endif %}{% endblock %}
+{% load static aiki_tags %}
+{% block title %}{% if in_channel %}{% ak "inbox.conversation" %}{% elif request.GET.tab == "activity" %}{% ak "top.updates" %}{% else %}{% ak "nav.messages" %}{% endif %}{% endblock %}
 {% block surface_css %}<link rel="stylesheet" href="{% static 'connect_web/aiki/player.css' %}"><link rel="stylesheet" href="{% static 'connect_web/aiki/messages.css' %}">{% endblock %}
 {% block app_class %}{% if in_channel %}ak-app--no-nav akm-app--chat{% else %}akm-app{% endif %}{% endblock %}
 {% comment %}
@@ -15,7 +15,7 @@
   {{ inbox_config|json_script:"cw-inbox-config" }}
   <div id="cw-inbox-root" data-testid="cw-inbox">
     {# What a visitor sees until the bundle runs (and if JavaScript is off) #}
-    <header class="ak-top" aria-busy="true"><span class="ak-top__title">Messages</span></header>
+    <header class="ak-top" aria-busy="true"><span class="ak-top__title">{% ak "nav.messages" %}</span></header>
     <noscript><p style="padding:16px">Messages need JavaScript.</p></noscript>
   </div>
 {% endblock %}

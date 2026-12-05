@@ -1,4 +1,4 @@
-{% comment %}
+{% load aiki_tags %}{% comment %}
   Next visits: the families waiting longest since their last visit (worker_day.families). "Start
   visit" opens the deliver player on the family (`?family=`): Connect's entity id is not the
   CommCare case id, so the player asks labs for the family's case (family_cases.py) and walks the
@@ -6,8 +6,8 @@
 {% endcomment %}
 <section aria-labelledby="ak-next-title">
   <div class="ak-sechead">
-    <h2 class="ak-h2" id="ak-next-title">Next visits</h2>
-    {% if families %}<a class="ak-sechead__link" href="{% url 'connect_web:opportunities' %}?view=visits">All {{ families|length }} families</a>{% endif %}
+    <h2 class="ak-h2" id="ak-next-title">{% ak "next.title" %}</h2>
+    {% if families %}<a class="ak-sechead__link" href="{% url 'connect_web:opportunities' %}?view=visits">{% ak "next.all" n=families|length %}</a>{% endif %}
   </div>
   {% for f in next_families %}
     <article class="ak-family" data-testid="ak-family">
@@ -15,20 +15,20 @@
         <span class="ak-avatar" aria-hidden="true">{{ f.initial }}</span>
         <div class="ak-grow">
           <h3 class="ak-family__name">{{ f.name }}</h3>
-          <p class="ak-family__meta">Last visit {{ f.last_when }}{% if f.waiting %} · {{ f.waiting }} waiting for review{% endif %}</p>
+          <p class="ak-family__meta">{% ak "next.last" when=f.last_when %}{% if f.waiting %} · {% ak "next.waiting" n=f.waiting %}{% endif %}</p>
         </div>
-        <span class="ak-next"><span class="ak-next__n">{{ f.next_number }}</span><span class="ak-next__l">next visit</span></span>
+        <span class="ak-next"><span class="ak-next__n">{{ f.next_number }}</span><span class="ak-next__l">{% ak "next.next_visit" %}</span></span>
       </div>
-      <a class="ak-btn ak-btn--tonal ak-btn--block" href="{% url 'connect_web:form_entry' focus.opp.opportunity_id 'deliver' %}?family={{ f.key|urlencode }}&amp;name={{ f.name|urlencode }}" data-testid="ak-start-visit" aria-label="Start visit {{ f.next_number }} for {{ f.name }}">
-        {% include "connect_web/aiki/_i.html" with i="play" s=24 %} Start visit {{ f.next_number }}
+      <a class="ak-btn ak-btn--tonal ak-btn--block" href="{% url 'connect_web:form_entry' focus.opp.opportunity_id 'deliver' %}?family={{ f.key|urlencode }}&amp;name={{ f.name|urlencode }}" data-testid="ak-start-visit" aria-label="{% ak "next.start_for" n=f.next_number name=f.name %}">
+        {% include "connect_web/aiki/_i.html" with i="play" s=24 %} {% ak "next.start" n=f.next_number %}
       </a>
     </article>
   {% empty %}
     <div class="ak-empty">
       <span class="ak-empty__icon">{% include "connect_web/aiki/_i.html" with i="group" s=36 %}</span>
-      <p class="ak-empty__title">No families yet</p>
-      <p class="ak-muted">Register your first family. They will appear here with their next visit.</p>
-      <a class="ak-btn ak-btn--ghost" href="{% url 'connect_web:form_entry' focus.opp.opportunity_id 'deliver' %}">{% include "connect_web/aiki/_i.html" with i="person_add" s=24 %} Register a family</a>
+      <p class="ak-empty__title">{% ak "next.none" %}</p>
+      <p class="ak-muted">{% ak "next.none_text" %}</p>
+      <a class="ak-btn ak-btn--ghost" href="{% url 'connect_web:form_entry' focus.opp.opportunity_id 'deliver' %}">{% include "connect_web/aiki/_i.html" with i="person_add" s=24 %} {% ak "next.register" %}</a>
     </div>
   {% endfor %}
 </section>

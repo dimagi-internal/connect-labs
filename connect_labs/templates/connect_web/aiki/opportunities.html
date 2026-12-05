@@ -1,5 +1,5 @@
 {% extends "connect_web/aiki/base.html" %}
-{% load static connect_web_tags %}
+{% load static connect_web_tags aiki_tags %}
 {% comment %}
   The worker's home under Aiki (views.OpportunityListView + views._aiki_home), three views of the
   claimed opportunity in focus (`focus`, chosen by worker_day.pick_focus):
@@ -9,33 +9,34 @@
     ?view=earnings         the pay statement (_earnings.html)
   A worker with no claimed opportunity sees their offers and learning as the day's work.
 {% endcomment %}
-{% block title %}{% if view == "visits" %}Visits{% elif view == "earnings" %}Earnings{% else %}Today{% endif %}{% endblock %}
+{% block title %}{% if view == "visits" %}{% ak "nav.visits" %}{% elif view == "earnings" %}{% ak "nav.earnings" %}{% else %}{% ak "nav.today" %}{% endif %}{% endblock %}
 
 {% block top %}
   <header class="ak-top ak-top--home">
     <div class="ak-top__title">
       {% if view == "today" %}
-        <span class="ak-top__hello"><span data-ak-greeting>Hello</span>, {{ worker_session.pool_worker.display_name }}</span>
-        <span class="ak-top__sub">{{ today|date:"l j F" }}</span>
-      {% elif view == "visits" %}Visits{% if focus %}<span class="ak-top__sub">{{ focus.opp.name }}</span>{% endif %}
-      {% else %}Earnings{% if focus %}<span class="ak-top__sub">{{ focus.opp.name }}</span>{% endif %}{% endif %}
+        <span class="ak-top__hello"><span data-ak-greeting>{% ak "greet.hello" %}</span>, {{ worker_session.pool_worker.display_name }}</span>
+        <span class="ak-top__sub">{% ak_date today "day" %}</span>
+      {% elif view == "visits" %}{% ak "nav.visits" %}{% if focus %}<span class="ak-top__sub">{{ focus.opp.name }}</span>{% endif %}
+      {% else %}{% ak "nav.earnings" %}{% if focus %}<span class="ak-top__sub">{{ focus.opp.name }}</span>{% endif %}{% endif %}
     </div>
-    <a class="ak-iconbtn ak-iconbtn--soft" href="{% url 'connect_web:inbox' %}?tab=activity" aria-label="Updates">
+    {% include "connect_web/aiki/_lang.html" %}
+    <a class="ak-iconbtn ak-iconbtn--soft" href="{% url 'connect_web:inbox' %}?tab=activity" aria-label="{% ak "top.updates" %}">
       {% include "connect_web/aiki/_i.html" with i="bell" s=26 %}<span data-cw-inbox-badge hidden class="ak-dotbadge"></span>
     </a>
   </header>
 {% endblock %}
 
 {% block content %}
-  <p class="ak-status" data-ak-status data-online="Up to date" data-offline="Offline: showing what was saved">
-    <span class="ak-status__dot" aria-hidden="true"></span><span data-ak-status-text>Up to date</span>
-    <a class="ak-status__refresh" href="{{ request.get_full_path }}">{% include "connect_web/aiki/_i.html" with i="refresh" s=18 %} Refresh</a>
+  <p class="ak-status" data-ak-status>
+    <span class="ak-status__dot" aria-hidden="true"></span><span data-ak-status-text>{% ak "status.online" %}</span>
+    <a class="ak-status__refresh" href="{{ request.get_full_path }}">{% include "connect_web/aiki/_i.html" with i="refresh" s=18 %} {% ak "status.refresh" %}</a>
   </p>
 
   {% if error %}
     <div class="ak-alert" data-testid="cw-error" role="alert">
       <p class="ak-alert__title">{{ error }}</p>
-      <a class="ak-btn ak-btn--ghost" href="{{ request.get_full_path }}">{% include "connect_web/aiki/_i.html" with i="refresh" s=22 %} Try again</a>
+      <a class="ak-btn ak-btn--ghost" href="{{ request.get_full_path }}">{% include "connect_web/aiki/_i.html" with i="refresh" s=22 %} {% ak "action.try_again" %}</a>
     </div>
   {% endif %}
 
@@ -43,14 +44,14 @@
     {# Several claimed jobs: which one these screens are about (the most recently active unless chosen) #}
     <details class="ak-switch" data-testid="ak-switch">
       <summary>
-        <span class="ak-switch__k">Job</span>
+        <span class="ak-switch__k">{% ak "job.label" %}</span>
         <span class="ak-switch__name">{{ focus.opp.name }}</span>
-        <span class="ak-switch__more">{% include "connect_web/aiki/_i.html" with i="swap" s=20 %} Change</span>
+        <span class="ak-switch__more">{% include "connect_web/aiki/_i.html" with i="swap" s=20 %} {% ak "job.change" %}</span>
       </summary>
       <ul class="ak-switch__list">
         {% for c in claimed %}
           <li><a href="?view={{ view }}&amp;opp={{ c.detail.opp.opportunity_id }}" {% if c.detail.opp.opportunity_id == focus.opp.opportunity_id %}aria-current="true"{% endif %}>
-            <span class="ak-grow"><b>{{ c.detail.opp.name }}</b><span class="ak-switch__meta">{{ c.detail.progress_done }} of {{ c.detail.progress_total }} visits{% if c.last_when %} · active {{ c.last_when }}{% endif %}</span></span>
+            <span class="ak-grow"><b>{{ c.detail.opp.name }}</b><span class="ak-switch__meta">{% ak "job.visits_of" done=c.detail.progress_done total=c.detail.progress_total %}{% if c.last_when %} · {% ak "job.active" when=c.last_when %}{% endif %}</span></span>
             {% if c.detail.opp.opportunity_id == focus.opp.opportunity_id %}{% include "connect_web/aiki/_i.html" with i="check" s=22 %}{% endif %}
           </a></li>
         {% endfor %}
@@ -58,7 +59,7 @@
     </details>
   {% elif focus and view == "today" %}
     <a class="ak-jobline" href="{% url 'connect_web:opportunity' focus.opp.opportunity_id %}" data-testid="cw-opportunity">
-      <span class="ak-switch__k">Job</span><span class="ak-grow ak-jobline__name">{{ focus.opp.name }}</span>{% include "connect_web/aiki/_i.html" with i="chevron" s=22 %}
+      <span class="ak-switch__k">{% ak "job.label" %}</span><span class="ak-grow ak-jobline__name">{{ focus.opp.name }}</span>{% include "connect_web/aiki/_i.html" with i="chevron" s=22 %}
     </a>
   {% endif %}
 
@@ -82,28 +83,28 @@
       {% include "connect_web/aiki/_next_step.html" %}
     {% endif %}
     {% if offers or learning %}
-      <h2 class="ak-h2">{% if focus %}More work for you{% else %}Also for you{% endif %}</h2>
+      <h2 class="ak-h2">{% if focus %}{% ak "home.more_work" %}{% else %}{% ak "home.also" %}{% endif %}</h2>
       {% include "connect_web/aiki/_work_cards.html" %}
     {% elif not focus and not next_step and not error %}
       <div class="ak-empty ak-empty--big" data-testid="cw-no-opportunities">
         <span class="ak-empty__icon">{% include "connect_web/aiki/_i.html" with i="trophy" s=40 %}</span>
-        <p class="ak-empty__title">No work yet</p>
-        <p class="ak-muted">When an organisation offers you a job, it will appear here.</p>
+        <p class="ak-empty__title">{% ak "home.no_work" %}</p>
+        <p class="ak-muted">{% ak "home.no_work_text" %}</p>
       </div>
     {% endif %}
 
     <a class="ak-help" href="{% url 'connect_web:inbox' %}" data-testid="ak-help">
       <span class="ak-help__icon">{% include "connect_web/aiki/_i.html" with i="help" s=30 %}</span>
-      <span class="ak-grow"><span class="ak-help__t">Ask for help</span><span class="ak-help__s">Message your supervisor or the assistant</span></span>
+      <span class="ak-grow"><span class="ak-help__t">{% ak "help.title" %}</span><span class="ak-help__s">{% ak "help.sub" %}</span></span>
       {% include "connect_web/aiki/_i.html" with i="chevron" s=24 %}
     </a>
 
     {% if finished %}
       <details class="ak-card ak-more" data-testid="cw-finished-opportunities">
-        <summary><span class="ak-grow">Finished jobs ({{ finished|length }})</span>{% include "connect_web/aiki/_i.html" with i="expand" s=26 %}</summary>
+        <summary><span class="ak-grow">{% ak "home.finished" n=finished|length %}</span>{% include "connect_web/aiki/_i.html" with i="expand" s=26 %}</summary>
         <ul class="ak-finished">
           {% for item in finished %}
-            <li><a href="{% url 'connect_web:opportunity' item.opp.opportunity_id %}" data-testid="cw-opportunity"><span class="ak-grow">{{ item.opp.name }}<span class="ak-finished__meta">{% if item.completed_delivery %}Completed{% else %}Ended{% endif %} {{ item.date|long_date }}</span></span>{% include "connect_web/aiki/_i.html" with i="chevron" s=22 %}</a></li>
+            <li><a href="{% url 'connect_web:opportunity' item.opp.opportunity_id %}" data-testid="cw-opportunity"><span class="ak-grow">{{ item.opp.name }}<span class="ak-finished__meta">{% if item.completed_delivery %}{% ak "home.completed" %}{% else %}{% ak "home.ended" %}{% endif %} {% ak_date item.date "long" %}</span></span>{% include "connect_web/aiki/_i.html" with i="chevron" s=22 %}</a></li>
           {% endfor %}
         </ul>
       </details>

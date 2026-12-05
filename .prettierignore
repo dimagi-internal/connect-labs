@@ -31,3 +31,4 @@ connect_labs/audit_reviews/tests/parity/cases.json
 # Audit reviews' page source: joined into one render-code string and pushed to workflow 30017 as is, so the
 # live code can be compared byte for byte with a local build. Reformatting would make every push a full rewrite.
 connect_labs/audit_reviews/page/
+connect_labs/static/connect_web/aiki/strings.json

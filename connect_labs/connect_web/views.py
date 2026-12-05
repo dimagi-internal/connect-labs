@@ -24,7 +24,7 @@ from django.views.generic import TemplateView
 
 from connect_labs.utils.dimagi_user import is_dimagi_staff
 
-from . import api, formplayer, journey, pool, service, surfaces, worker_day
+from . import aiki_strings, api, formplayer, journey, pool, service, surfaces, worker_day
 from .access import ConnectWebAccessMixin
 from .errors import ConnectWebError, user_message
 from .models import PoolWorker, WorkerSession
@@ -61,6 +61,8 @@ class _SessionMixin(ConnectWebAccessMixin):
         self.worker_session = None
         # ``?surface=<id>`` picks the look for this browser's session (surfaces.py).
         surfaces.remember(request)
+        # ``?lang=`` picks Aiki's interface language for the session (aiki_strings.py).
+        aiki_strings.remember(request)
         if request.user.is_authenticated:
             self.worker_session = service.current_session(request.user)
             if self.worker_session is not None:
@@ -319,12 +321,12 @@ def _aiki_offer(item: dict) -> dict:
     return {**item, "facts": facts, "max_earnings_text": worker_day.money(facts["max_earnings"], opp.get("currency"))}
 
 
-def _aiki_claimed(detail: dict) -> dict:
-    """Everything the Aiki screens show for one claimed opportunity."""
+def _aiki_claimed(detail: dict, lang: str = aiki_strings.DEFAULT) -> dict:
+    """Everything the Aiki screens show for one claimed opportunity (its words in `lang`)."""
     opp = detail["opp"]
     day = _delivery_screen(detail, "deliver", {})
     units = opp.get("payment_units") or []
-    families = worker_day.families(detail["deliveries"], units, opp.get("currency") or "")
+    families = worker_day.families(detail["deliveries"], units, opp.get("currency") or "", lang=lang)
     return {
         "focus": detail,
         "day": day,
@@ -335,8 +337,8 @@ def _aiki_claimed(detail: dict) -> dict:
         "next_families": [f for f in families if not f["visited_today"]][:3] or families[:3],
         "needs_fix": [v for f in families for v in f["visits"] if v["tone"] == "bad"],
         "visit_counts": worker_day.visit_counts(detail["deliveries"]),
-        "earnings": worker_day.earnings(detail),
-        "pay_rules": worker_day.pay_rules(opp),
+        "earnings": worker_day.earnings(detail, lang=lang),
+        "pay_rules": worker_day.pay_rules(opp, lang=lang),
         "max_earnings_text": worker_day.money(_job_facts(detail)["max_earnings"], opp.get("currency")),
         "work_areas_config": {"opportunityId": str(opp["opportunity_id"]), "mapboxToken": mapbox_token()},
     }
@@ -347,6 +349,7 @@ def _aiki_home(request, session, opportunities: list[dict]) -> dict:
     the worker's job offers and learning as their own cards."""
     view = request.GET.get("view")
     view = view if view in AIKI_VIEWS else "today"
+    lang = aiki_strings.language_for(request)
     details = []
     for item in [i for i in opportunities if i["opp"].get("claim")][:AIKI_MAX_CLAIMED]:
         try:
@@ -361,12 +364,14 @@ def _aiki_home(request, session, opportunities: list[dict]) -> dict:
         "view": view,
         "nav_current": view,
         "today": timezone.localdate(),
-        "claimed": [{"detail": d, "last_when": worker_day.relative_day(worker_day.last_active(d))} for d in details],
+        "claimed": [
+            {"detail": d, "last_when": worker_day.relative_day(worker_day.last_active(d), lang=lang)} for d in details
+        ],
         "offers": [_aiki_offer(i) for i in opportunities if i["is_new"]],
         "learning": [_aiki_offer(i) for i in opportunities if not i["is_new"] and not i["opp"].get("claim")],
     }
     if focus is not None:
-        ctx.update(_aiki_claimed(focus))
+        ctx.update(_aiki_claimed(focus, lang))
     elif ctx["learning"] or ctx["offers"]:
         # No job yet: the day's work is the learning under way, else the newest offer, in focus.
         first = ctx["learning"] or ctx["offers"]
@@ -384,12 +389,13 @@ def _aiki_opportunity_page(request, detail: dict, screen: str) -> dict:
         # The learning journey's "up next": the first lesson not done (1-based; 0 once all are done).
         "learn_next_index": next((i + 1 for i, m in enumerate(modules) if not m["done"]), 0),
     }
+    lang = aiki_strings.language_for(request)
     if detail["claimed"]:
         request.session[AIKI_FOCUS_KEY] = str(detail["opp"]["opportunity_id"])
-        ctx.update(_aiki_claimed(detail))
+        ctx.update(_aiki_claimed(detail, lang))
     else:
         ctx["max_earnings_text"] = worker_day.money(_job_facts(detail)["max_earnings"], detail["opp"].get("currency"))
-        ctx["pay_rules"] = worker_day.pay_rules(detail["opp"])
+        ctx["pay_rules"] = worker_day.pay_rules(detail["opp"], lang=lang)
     return ctx
 
 
@@ -541,6 +547,7 @@ def _job_facts(detail: dict) -> dict:
     return {
         "max_visits": max_visits,
         "per_day": f"Up to {daily} per day" if daily > 0 else "",
+        "daily": daily if daily > 0 else 0,
         "days_remaining": _days_remaining(claim.get("end_date") or opp.get("end_date")),
         "max_earnings": budget,
         "units_label": _plural(len(units), "%d payment unit", "%d payment units"),
