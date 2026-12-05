@@ -55,6 +55,7 @@ from .errors import (
     INCORRECT_BACKUP_CODE,
     LEARNING_INCOMPLETE,
     SIGN_IN_BUSY,
+    CheckoutLost,
     ConnectAPIError,
     ConnectWebError,
     GuardRefused,
@@ -97,10 +98,60 @@ _FETCH_POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix="connect-web-
 
 
 def current_session(user) -> WorkerSession | None:
-    """The user's open session, if any."""
+    """The user's open default checkout (the pages'), if any. Handled checkouts are `handled_session`."""
     if not getattr(user, "is_authenticated", False):
         return None
-    return WorkerSession.objects.filter(user=user, ended_at__isnull=True).select_related("pool_worker").first()
+    return (
+        WorkerSession.objects.filter(user=user, ended_at__isnull=True, handle__isnull=True)
+        .select_related("pool_worker")
+        .first()
+    )
+
+
+def _parse_handle(handle) -> uuid_lib.UUID:
+    try:
+        return uuid_lib.UUID(str(handle).strip())
+    except (TypeError, ValueError, AttributeError):
+        raise CheckoutLost(
+            "That is not a checkout handle; pass the `checkout` connect_web_checkout returned.",
+            error_code="CHECKOUT_UNKNOWN",
+        ) from None
+
+
+def handled_session(user, handle) -> WorkerSession:
+    """The user's open checkout with this handle, or `CheckoutLost` saying what became of it.
+
+    A handle belongs to the labs user who checked out with it; another user's handle is unknown.
+    The error names the worker and who holds it now, so the caller can stop instead of writing as
+    whoever else is checked out (ace#3631).
+    """
+    value = _parse_handle(handle)
+    if not getattr(user, "is_authenticated", False):
+        raise CheckoutLost("No such checkout.", error_code="CHECKOUT_UNKNOWN")
+    rows = WorkerSession.objects.filter(user=user, handle=value).select_related("pool_worker").order_by("-started_at")
+    session = rows.filter(ended_at__isnull=True).first()
+    if session is not None:
+        return session
+    ended = rows.first()
+    if ended is None:
+        raise CheckoutLost(
+            "No such checkout for you; check a worker out again (connect_web_checkout).", error_code="CHECKOUT_UNKNOWN"
+        )
+    worker = ended.pool_worker
+    now = worker.active_session()
+    held = f"; {worker.display_name} is now held by {describe_holder(now)}" if now else ""
+    raise CheckoutLost(
+        f"Your checkout of {worker.display_name} ({ended.holder or 'no holder'}) ended at "
+        f"{ended.ended_at.isoformat(timespec='seconds')}{held}. Nothing was done as the worker; "
+        "check out again if the worker is free.",
+        error_code="CHECKOUT_LOST",
+    )
+
+
+def describe_holder(session: WorkerSession) -> str:
+    """Who holds a checkout, for people and errors: the labs user, and the agent holder if handled."""
+    who = display_user(session.user)
+    return f"{who} ({session.holder})" if session.holder else who
 
 
 def _idle_takeover_after() -> timedelta:
@@ -112,30 +163,65 @@ def can_take_over(session: WorkerSession) -> bool:
     return timezone.now() - session.last_used_at >= _idle_takeover_after()
 
 
-def check_out(user, pool_worker: PoolWorker, *, take_over: bool = False) -> WorkerSession:
-    """Start acting as `pool_worker`. Ends the user's other open session, if any.
+def _same_checkout(held: WorkerSession, user, handle: uuid_lib.UUID | None) -> bool:
+    return held.user_id == user.pk and held.handle == handle
 
-    Refuses a worker someone else has checked out unless `take_over` and their session is idle
-    (`can_take_over`). Checking out the worker you already hold returns your session.
+
+def check_out(
+    user, pool_worker: PoolWorker, *, take_over: bool = False, holder: str | None = None, checkout=None
+) -> WorkerSession:
+    """Start acting as `pool_worker`.
+
+    Without `holder` this is the user's **default** checkout (the pages'): it ends the user's other
+    default checkout, if any. With `holder` it is a **handled** checkout: a new `handle`, and none
+    of the user's other checkouts is touched -- so two agent sessions acting as one labs user never
+    end each other's (ace#3631). Passing `checkout` (an open handle of yours) re-checks-out that
+    same checkout: a no-op on its own worker, otherwise it moves to `pool_worker`.
+
+    A worker held by any other checkout -- someone else's, or another of your own -- is refused
+    unless `take_over` and that checkout is idle (`can_take_over`). The error names the holder.
     """
     if not pool_worker.active:
         raise WorkerUnavailable(f"{pool_worker.display_name} is not available (inactive).")
+    holder = (holder or "").strip()[:120]
+    mine = handled_session(user, checkout) if checkout not in (None, "") else None
+    if mine is not None:
+        holder = mine.holder
     with transaction.atomic():
         PoolWorker.objects.select_for_update().get(pk=pool_worker.pk)
         held = pool_worker.sessions.filter(ended_at__isnull=True).select_related("user").first()
-        if held and held.user_id == user.pk:
+        if mine is not None and held is not None and held.pk == mine.pk:
+            return held
+        if held and mine is None and not holder and _same_checkout(held, user, None):
             return held
         if held:
             if not (take_over and can_take_over(held)):
-                raise WorkerUnavailable(f"{pool_worker.display_name} is checked out by {display_user(held.user)}.")
+                raise WorkerUnavailable(
+                    f"{pool_worker.display_name} is checked out by {describe_holder(held)}"
+                    f" (last used {held.last_used_at.isoformat(timespec='seconds')}).",
+                    error_code="WORKER_HELD",
+                )
             _end(held)
-        for mine in WorkerSession.objects.select_for_update().filter(user=user, ended_at__isnull=True):
-            _end(mine)
+        handle = None
+        if mine is not None:
+            _end(WorkerSession.objects.select_for_update().get(pk=mine.pk))
+            handle = mine.handle
+        elif holder:
+            handle = uuid_lib.uuid4()
+        else:
+            for other in WorkerSession.objects.select_for_update().filter(
+                user=user, ended_at__isnull=True, handle__isnull=True
+            ):
+                _end(other)
         try:
             with transaction.atomic():
-                session = WorkerSession.objects.create(user=user, pool_worker=pool_worker)
+                session = WorkerSession.objects.create(
+                    user=user, pool_worker=pool_worker, handle=handle, holder=holder
+                )
         except IntegrityError:
-            raise WorkerUnavailable(f"{pool_worker.display_name} was just checked out by someone else.") from None
+            raise WorkerUnavailable(
+                f"{pool_worker.display_name} was just checked out by someone else.", error_code="WORKER_HELD"
+            ) from None
         schedule_player_warm(session)
         return session
 

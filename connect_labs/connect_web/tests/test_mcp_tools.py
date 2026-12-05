@@ -158,6 +158,82 @@ def test_someone_elses_worker_is_refused_unless_idle_and_taken_over(staff, other
     assert service.current_session(staff).pool_worker == pool_worker
 
 
+# -- handled checkouts: one labs user, several agent sessions (ace#3631) -------------------------
+
+
+@pytest.fixture
+def second_worker(db):
+    return PoolWorker.objects.create(phone_number="+74260000002", display_name="Test Worker 2", backup_code="1")
+
+
+def test_two_sessions_of_one_labs_user_each_hold_their_own_worker(staff, pool_worker, second_worker, servers):
+    a = tools.connect_web_checkout(staff, pool_worker.pk, holder="session A")
+    b = tools.connect_web_checkout(staff, second_worker.pk, holder="session B")
+    assert a["checkout"] != b["checkout"] and a["holder"] == "session A"
+    # B's checkout did not end A's: both are open, and neither is the user's default checkout.
+    assert WorkerSession.objects.filter(ended_at__isnull=True).count() == 2
+    assert service.current_session(staff) is None
+    # (The fakes sign in only Test Worker 1, so worker 2's checkout is read, not driven.)
+    assert tools.connect_web_opportunities(staff, checkout=a["checkout"])["worker"] == "Test Worker 1"
+    assert service.handled_session(staff, b["checkout"]).pool_worker == second_worker
+    # A default checkout (the pages', or a caller with no handle) leaves both alone.
+    third = PoolWorker.objects.create(phone_number="+74260000003", display_name="Test Worker 3", backup_code="1")
+    tools.connect_web_checkout(staff, third.pk)
+    assert WorkerSession.objects.filter(ended_at__isnull=True).count() == 3
+    assert service.current_session(staff).pool_worker == third
+    assert tools.connect_web_opportunities(staff, checkout=a["checkout"])["worker"] == "Test Worker 1"
+
+
+def test_a_worker_another_of_your_sessions_holds_is_refused_naming_the_holder(staff, pool_worker):
+    tools.connect_web_checkout(staff, pool_worker.pk, holder="session A")
+    for kwargs in ({"holder": "session B"}, {}):
+        with pytest.raises(MCPToolError) as err:
+            tools.connect_web_checkout(staff, pool_worker.pk, take_over=True, **kwargs)
+        assert err.value.code == "CONFLICT" and "session A" in err.value.message
+
+
+def test_a_call_on_a_lost_checkout_fails_and_names_who_holds_the_worker_now(staff, pool_worker, servers):
+    a = tools.connect_web_checkout(staff, pool_worker.pk, holder="session A")
+    WorkerSession.objects.update(last_used_at="2000-01-01T00:00:00Z")
+    tools.connect_web_checkout(staff, pool_worker.pk, holder="session B", take_over=True)
+    before = len(servers.requests)
+    with pytest.raises(MCPToolError) as err:
+        tools.connect_web_opportunities(staff, checkout=a["checkout"])
+    assert err.value.code == "CONFLICT"
+    assert err.value.details["error_code"] == "CHECKOUT_LOST"
+    assert "Test Worker 1" in err.value.message and "session B" in err.value.message
+    assert len(servers.requests) == before  # nothing was done as the worker
+    assert tools.connect_web_release(staff, checkout=a["checkout"])["released"] is None
+
+
+def test_a_handle_moves_to_another_worker_and_releases(staff, pool_worker, second_worker):
+    a = tools.connect_web_checkout(staff, pool_worker.pk, holder="session A")
+    moved = tools.connect_web_checkout(staff, second_worker.pk, checkout=a["checkout"])
+    assert moved["checkout"] == a["checkout"] and moved["holder"] == "session A"
+    assert pool_worker.active_session() is None and second_worker.active_session().handle is not None
+    again = tools.connect_web_checkout(staff, second_worker.pk, checkout=a["checkout"])
+    assert again["since"] == moved["since"]  # the same checkout, not a new one
+    assert tools.connect_web_release(staff, checkout=a["checkout"]) == {"released": "Test Worker 2"}
+    assert WorkerSession.objects.filter(ended_at__isnull=True).count() == 0
+
+
+def test_a_handle_is_its_labs_users_own(staff, other_staff, pool_worker):
+    a = tools.connect_web_checkout(staff, pool_worker.pk, holder="session A")
+    for handle in (a["checkout"], "not-a-handle"):
+        with pytest.raises(MCPToolError) as err:
+            tools.connect_web_opportunities(other_staff, checkout=handle)
+        assert err.value.details["error_code"] == "CHECKOUT_UNKNOWN"
+
+
+def test_workers_show_the_holder_of_a_handled_checkout(staff, pool_worker):
+    tools.connect_web_checkout(staff, pool_worker.pk, holder="ace edesia-demo reset")
+    row = tools.connect_web_workers(staff)["workers"][0]
+    assert row["state"] == "in_use" and row["holder"] == "ace edesia-demo reset" and row["your_labs_user"] is True
+    with pytest.raises(MCPToolError) as err:
+        tools.connect_web_opportunities(staff)
+    assert err.value.code == "NO_WORKER" and "checkout" in err.value.message
+
+
 def test_an_unknown_worker_is_not_found(staff, pool_worker):
     with pytest.raises(MCPToolError) as err:
         tools.connect_web_checkout(staff, "Nobody")

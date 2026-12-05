@@ -104,6 +104,14 @@ def test_take_over_puts_the_holders_checkout_back(servers, pool_worker, other_st
     assert pool_worker.active_session().user == other_staff
 
 
+def test_take_over_puts_an_agents_handled_checkout_back_under_its_handle(servers, pool_worker, other_staff):
+    held = service.check_out(other_staff, pool_worker, holder="ace session")
+    WorkerSession.objects.update(last_used_at="2000-01-01T00:00:00Z")
+    result = journey.run(worker=WORKER, take_over=True)
+    assert result.ok, journey.format_table(result)
+    assert service.handled_session(other_staff, held.handle).holder == "ace session"
+
+
 def test_an_unknown_worker_fails_setup(servers, db):
     result = journey.run(worker="Nobody")
     assert result.status == "failed" and result.failed_step == "setup"

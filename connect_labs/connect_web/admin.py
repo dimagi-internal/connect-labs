@@ -55,11 +55,11 @@ class PoolWorkerAdmin(admin.ModelAdmin):
 
 @admin.register(WorkerSession)
 class WorkerSessionAdmin(admin.ModelAdmin):
-    list_display = ("pk", "pool_worker", "user", "started_at", "last_used_at", "ended_at")
+    list_display = ("pk", "pool_worker", "user", "holder", "started_at", "last_used_at", "ended_at")
     list_filter = ("ended_at",)
-    search_fields = ("pool_worker__display_name", "user__username", "user__email")
+    search_fields = ("pool_worker__display_name", "user__username", "user__email", "holder")
     # Secrets (password, tokens) are never shown or editable here.
-    fields = ("pool_worker", "user", "started_at", "last_used_at", "ended_at")
+    fields = ("pool_worker", "user", "holder", "started_at", "last_used_at", "ended_at")
     readonly_fields = fields
 
     def has_add_permission(self, request):
