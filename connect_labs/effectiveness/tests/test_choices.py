@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from connect_labs.effectiveness import choices, compare, engine, people, ranges, result, sizing, sources
+from connect_labs.effectiveness import choices, compare, describe, engine, people, ranges, result, sizing, sources
 from connect_labs.effectiveness.scenario import Scenario
 
 #: Births per woman Labs holds for Nigeria (DHS 2024, read from labs.connect.dimagi.com on 1 Dec 2026). The DRC place
@@ -178,7 +178,7 @@ class TestChoices:
         assert compare.settings(sc)["Other assumptions · Stated range"] == "±10%"
         own = engine.defaults("mbw")["later"]
         assert f"MBW later children: 1.5 everywhere (model: {own:.1f})" in compare.sets(sc)
-        assert sc.changes()["assumptions"] == 2
+        assert describe.describe(sc)["summary"]["changed"] == 2
 
     def test_the_judgement_calls_ride_in_the_pages_state_apart_from_the_place_extras(self):
         sc = Scenario.from_params({"models": "mbw", "gap": "on", "source": "ihme", "method": "dhs"})

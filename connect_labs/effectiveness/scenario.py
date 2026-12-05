@@ -416,23 +416,6 @@ class Scenario:
     def resolved_bar(self, default: float) -> float:
         return self.other.bar if self.other.bar is not None else default
 
-    def changes(self) -> dict[str, int]:
-        """How far the scenario is from the models as published, for the panel's "N changed" line.
-
-        Only the programmes in play count: a dial left on a model that is switched off does not change what is shown.
-        Switching off place-scaled risk counts as an input, when a programme in play has it."""
-        from connect_labs.effectiveness.place_risk import PLACE_RISK
-
-        scaled_off = int(not self.baseline.place_risk and any(m in PLACE_RISK for m in self.models))
-        return {
-            "dials": sum(len(self.dials.get(m, {})) for m in self.models),
-            "assumptions": sum(len(self.inputs.get(m, {})) for m in self.models)
-            + scaled_off
-            + int(self.baseline.trust != 100.0)
-            + int(self.cost.basis != "model")
-            + len(choices.phrases(self.values(), True, self.models)),
-        }
-
     # ---- writing
 
     def place_params(self) -> dict[str, str]:

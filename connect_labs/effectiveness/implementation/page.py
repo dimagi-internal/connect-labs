@@ -9,7 +9,7 @@ from connect_labs.effectiveness import describe
 from connect_labs.effectiveness.implementation.build import cached_ranking
 from connect_labs.effectiveness.implementation.catalog import models
 from connect_labs.effectiveness.implementation.pageview import passes, rank_rows, reprice_rows, view_from
-from connect_labs.effectiveness.implementation.totals import programmes, rollup
+from connect_labs.effectiveness.implementation.totals import no_model, programmes, rollup
 from connect_labs.effectiveness.scenario import Scenario
 
 
@@ -36,6 +36,8 @@ def view(scenario: Scenario, params, data: dict | None = None) -> dict:
         "notes": notes,
         "totals": rollup(rows),
         "programmes": programmes(rows),
+        # spend with no model yet, by service (the page's chart draws it as given)
+        "no_model": no_model(rows),
         "view": shown,
         "bar_x": bar,
         # the chosen inputs and baseline method the figures rest on, for the rail's chosen inputs

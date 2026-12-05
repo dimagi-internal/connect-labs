@@ -592,25 +592,12 @@
     }
 
     // ---------- unmodelled spend ----------
-    function noModel(rows) {
+    function noModel() {
       var svg = document.getElementById('nomodel');
       svg.innerHTML = '';
-      var by = {};
-      rows
-        .filter(function (r) {
-          return r.status === 'no_model' || r.status === 'no_country_data';
-        })
-        .forEach(function (r) {
-          var k =
-            r.status === 'no_country_data'
-              ? r.service_name + " (outside the models' countries)"
-              : r.service_name;
-          by[k] = by[k] || { k: k, usd: 0, n: 0 };
-          by[k].usd += r.total_usd;
-          by[k].n += 1;
-        });
-      var items = Object.values(by).sort(function (a, b) {
-        return b.usd - a.usd;
+      // totalled by the server (implementation.totals.no_model), most spend first
+      var items = (V.no_model || []).map(function (g) {
+        return { k: g.label, usd: g.usd, n: g.opportunities };
       });
       var W = Math.max(svg.parentNode.clientWidth - 4, 260),
         R = 120;
@@ -1062,7 +1049,7 @@
       programmes(V.programmes);
       rankChart(current);
       scatter(current);
-      noModel(current);
+      noModel();
       table(current);
       if (mapReady) {
         map.getSource('opps').setData(geo(current));
@@ -1076,7 +1063,7 @@
       rt = setTimeout(function () {
         rankChart(current);
         scatter(current);
-        noModel(current);
+        noModel();
       }, 150);
     });
     initMap();

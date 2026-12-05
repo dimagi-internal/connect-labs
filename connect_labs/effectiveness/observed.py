@@ -12,7 +12,7 @@ reasons it is not the default. A small early programme's cost per person is not 
 million (fixed costs and learning both move it), and one country's opportunities are a handful of organisations, not a
 price list. ``blend`` therefore leans on the model's figure until there is a body of delivery behind the observed one.
 
-Pure: rows come in as ``effectiveness.implementation.ranking()`` makes them.
+Pure: rows come in as ``effectiveness.implementation.ranking()`` makes them (any order).
 """
 
 from __future__ import annotations

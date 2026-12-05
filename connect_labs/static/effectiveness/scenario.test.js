@@ -156,12 +156,15 @@ describe('the link', () => {
     expect(s.state.trust).toBe(0);
   });
 
-  it('counts believing the places less as a change, and a limit as none', () => {
+  // How many settings differ from the models as published is the server's description's to count
+  // (describe.summary.changed); these hold what the controls write.
+  it('writes believing the places less and a plan limit to the link', () => {
     const s = blank();
     s.setLimit('min_place', 1000);
-    expect(s.changes()).toEqual({ dials: 0, assumptions: 0 });
     s.setTrust(50);
-    expect(s.changes()).toEqual({ dials: 0, assumptions: 1 });
+    const link = asObject(s.params());
+    expect(link.min_place).toBe('1000');
+    expect(link.trust).toBe('50');
   });
 
   it('takes a blank or zero target as no target', () => {
@@ -216,19 +219,19 @@ describe('changing it', () => {
     expect(s.state.models).toEqual(['kc']);
   });
 
-  it('counts changes only on the programmes in play', () => {
+  it('keeps a dial and an input set on a programme that is not in play', () => {
     s.setDial('chc', 'reach', 50);
-    s.setDial('kc', 'reach', 50);
+    s.setDial('kc', 'reach', 40);
     s.setInput('kc', 'cost', 99, 60);
-    expect(s.changes()).toEqual({ dials: 1, assumptions: 0 });
+    expect(s.state.dials.kc.reach).toBe(40);
+    expect(s.state.inputs.kc.cost).toBe(99);
   });
 
-  it('counts switching off place risk as a change only when a programme in play has it', () => {
+  it('writes switching off place risk to the link', () => {
     const s = blank();
     s.setPlaceRisk(false);
-    expect(s.changes()).toEqual({ dials: 0, assumptions: 0 });
-    s.toggleModel('kc', true);
-    expect(s.changes()).toEqual({ dials: 0, assumptions: 1 });
+    expect(s.state.place_risk).toBe(false);
+    expect(asObject(s.params()).place_risk).toBe('0');
   });
 
   it('keeps the target and the places through a reset, and puts Kangaroo Care back to half', () => {
@@ -260,7 +263,9 @@ describe('changing it', () => {
     s.setInput('chc', 'cost', 3, 1.4);
     s.set({ bar: 9 }, 'bar');
     s.reset();
-    expect(s.changes()).toEqual({ dials: 0, assumptions: 0 });
+    const link = asObject(s.params());
+    expect(link.chc_reach).toBeUndefined();
+    expect(link['i.chc.cost']).toBeUndefined();
     expect(s.state.bar).toBe(contract.default_bar);
     expect(s.state.indicator).toBe('u5mr');
   });

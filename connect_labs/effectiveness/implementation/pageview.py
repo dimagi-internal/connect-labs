@@ -10,7 +10,13 @@ figure on the page is the figure in the JSON, the CSV and the agent tool. ``resu
 
 from __future__ import annotations
 
-from connect_labs.effectiveness.implementation.catalog import STATUS_MODELLED
+from connect_labs.effectiveness.implementation.catalog import (
+    STATUS_COST_POOLED,
+    STATUS_MODELLED,
+    STATUS_NO_COUNTRY,
+    STATUS_NO_MODEL,
+    STATUS_NOTHING_DELIVERED,
+)
 from connect_labs.effectiveness.result import reprice
 from connect_labs.effectiveness.scenario import Scenario, number
 
@@ -84,13 +90,28 @@ def passes(row: dict, view: dict, models) -> bool:
     return True
 
 
+#: The order of the rows that are not ranked: nothing delivered, then no country, no model, cost pooled into another.
+REST_ORDER = (STATUS_NOTHING_DELIVERED, STATUS_NO_COUNTRY, STATUS_NO_MODEL, STATUS_COST_POOLED)
+
+
 def rank_rows(rows: list[dict], key: str) -> list[dict]:
-    """Modelled rows first, ranked by ``key`` (lowest cost per death first, otherwise highest first), then the rest."""
-    modelled = [r for r in rows if r["status"] == STATUS_MODELLED]
-    modelled.sort(key=lambda r: (r[key] or 0), reverse=(key != "cost_per_death"))
+    """Modelled rows first, ranked by ``key`` (lowest cost per death first, otherwise highest first; equal ones by
+    spend, most first), then the rest by ``REST_ORDER`` and spend: the one place the Implementations rows are
+    ordered and ranked."""
+    sign = 1 if key == "cost_per_death" else -1
+    modelled = sorted(
+        (r for r in rows if r["status"] == STATUS_MODELLED),
+        key=lambda r: (sign * (r[key] or 0), -r["total_usd"]),
+    )
     for i, r in enumerate(modelled, 1):
         r["rank"] = i
-    rest = [r for r in rows if r["status"] != STATUS_MODELLED]
+    rest = sorted(
+        (r for r in rows if r["status"] != STATUS_MODELLED),
+        key=lambda r: (
+            REST_ORDER.index(r["status"]) if r["status"] in REST_ORDER else len(REST_ORDER),
+            -r["total_usd"],
+        ),
+    )
     for r in rest:
         r["rank"] = None
     return modelled + rest

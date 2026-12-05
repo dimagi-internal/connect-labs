@@ -146,7 +146,6 @@ def market_of(scenario: Scenario) -> dict:
                 # say them (``place_set``)
                 "places_asked": place_set.places_summary(scenario),
             },
-            "changes": scenario.changes(),
             "link": scenario.to_params(),
         },
     )

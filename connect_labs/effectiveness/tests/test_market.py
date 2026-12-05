@@ -283,7 +283,7 @@ class TestPageAndApi:
 
     def test_the_dials_travel_in_the_link_and_come_back_in_the_answer(self, client_in):
         got = client_in.get(reverse("cea:market_data"), {"models": "kc", "kc_reach": "30"}).json()
-        assert got["models"][0]["dials"]["reach"] == 30.0 and got["changes"] == {"dials": 1, "assumptions": 0}
+        assert got["models"][0]["dials"]["reach"] == 30.0 and got["description"]["summary"]["changed"] == 1
         assert got["link"] == {"models": "kc", "kc_reach": "30"}
 
     def test_the_page_starts_from_the_link_as_the_server_read_it(self, client_in):
