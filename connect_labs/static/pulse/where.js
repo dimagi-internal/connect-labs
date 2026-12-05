@@ -429,12 +429,13 @@
       'Built ' +
       String(data.generated_at).slice(0, 16).replace('T', ' ') +
       ' UTC. ' +
-      (data.attributed_share == null
-        ? ''
-        : Math.round(data.attributed_share * 1000) / 10 +
-          '% of services are tied to an opportunity and LLO. The rest, folded into ' +
-          'the map before Labs kept every visit, is counted by service only and ' +
-          'drops out when you filter by status, LLO or opportunity.');
+      'Every service shown is a visit recorded in Connect, with its opportunity and LLO.' +
+      (data.unbacked_history_services
+        ? ' ' +
+          Number(data.unbacked_history_services).toLocaleString() +
+          ' older services that Labs counted before it kept visit records have no visit in ' +
+          'Connect behind them, so they are not shown.'
+        : '');
 
     var controls = {
       status: doc.getElementById('f-status'),

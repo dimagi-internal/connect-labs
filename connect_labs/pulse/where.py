@@ -282,6 +282,14 @@ def build() -> dict:
     counts = _boundary_counts()
 
     # Every distinct cell, by country.
+    # Only visits are shown. Every one is a visit Connect recorded, with its place,
+    # opportunity and LLO: the proof the page promises. The grid's remainder -- counts
+    # folded before Labs kept visit rows (2026-08) that no visit Connect still serves
+    # accounts for -- is reported, not drawn. A full re-read of Connect (2026-12-05)
+    # returned no visits Labs did not already hold, so nothing can tie it to anyone.
+    unbacked = sum(r[5] for r in history)
+    history = []
+
     cells_by_country: dict[str, set] = defaultdict(set)
     weight: Counter = Counter()
     for r in history:
@@ -404,6 +412,8 @@ def build() -> dict:
         "generated_at": started.isoformat(),
         # Share of the services on the map that are tied to an opportunity and LLO.
         "attributed_share": round(attributed / counted, 3) if counted else None,
+        # Services the night map counts that no visit in Connect backs; not shown here.
+        "unbacked_history_services": unbacked,
         "countries": countries,
         "areas": [{"id": a, **area_meta[a]} for a in area_ids],
         "services": {s: service_label(s) if s else "Unspecified" for s in services},

@@ -19,6 +19,7 @@ class Command(BaseCommand):
         parser.add_argument("--request", action="store_true", help="Run at the next nightly slot (00:30 UTC)")
         parser.add_argument("--by", default="", help="Who asked, recorded on the request")
         parser.add_argument("--status", action="store_true", help="Print the current request/run state")
+        parser.add_argument("--cancel", action="store_true", help="Withdraw a request; the nightly fold resumes")
         parser.add_argument("--coverage", action="store_true", help="How much of the grid the visit rows cover")
         parser.add_argument(
             "--rebuild-now",
@@ -31,9 +32,11 @@ class Command(BaseCommand):
 
         if opts["request"]:
             self.stdout.write(json.dumps(regrid.request(by=opts["by"]), default=str))
+        if opts["cancel"]:
+            self.stdout.write(json.dumps(regrid.cancel(by=opts["by"]), default=str))
         if opts["coverage"]:
             self.stdout.write(json.dumps(regrid.coverage()))
         if opts["rebuild_now"]:
             self.stdout.write(json.dumps(regrid.rebuild_now(), default=str))
-        if opts["status"] or not (opts["request"] or opts["coverage"] or opts["rebuild_now"]):
+        if opts["status"] or not (opts["request"] or opts["coverage"] or opts["rebuild_now"] or opts["cancel"]):
             self.stdout.write(json.dumps(regrid.status(), default=str))

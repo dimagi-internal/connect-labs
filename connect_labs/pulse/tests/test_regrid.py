@@ -159,3 +159,12 @@ def test_an_unfinished_walk_stays_requested_for_the_next_night(indefinite, monke
     state = regrid.run()
     assert state["state"] == "walking"
     assert regrid.in_progress()
+
+
+def test_cancel_releases_the_fold(indefinite):
+    regrid.request()
+    assert regrid.in_progress()
+    state = regrid.cancel(by="jjackson@dimagi.com")
+    assert state["state"] == "cancelled"
+    assert not regrid.in_progress()
+    assert tasks.fold_events_to_grid() != {"skipped": "full regrid in progress"}
