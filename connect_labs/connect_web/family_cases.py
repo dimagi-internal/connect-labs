@@ -16,7 +16,11 @@ family key was computed from, most certain first:
 3. the only case whose name is the family's name.
 
 At each step more than one candidate is narrowed to those whose name is the family's name; still
-more than one is no answer (a visit must never open the wrong family's form). The player then walks
+more than one (or none) goes on to the next step, and no step answering is no answer (a visit must
+never open the wrong family's form). Seen live on the Kangaroo Care demo (2026-12-05): a worker's
+open ``visit`` cases carry ``child_name`` + ``mothers_phone_number`` too, and old ones from an
+earlier registration spell a Connect key whose baby case is gone; the only open case named as the
+family is then the answer. The player then walks
 the menus to the case exactly as a ``?case=`` link does (static/connect_web/state.ts `locateCase`).
 
 A found case id is cached per worker and family (`FAMILY_CASE_TTL`); "not found" is not cached, so
@@ -63,6 +67,8 @@ def _named(case: dict, name: str) -> bool:
 
 
 def _one(candidates: list[dict], name: str) -> str | None:
+    if not candidates:
+        return None
     if len(candidates) > 1:
         candidates = [c for c in candidates if _named(c, name)]
     return candidates[0]["case_id"] if len(candidates) == 1 else None
@@ -78,9 +84,8 @@ def match_case(cases: list[dict], key: str, name: str = "") -> str | None:
     ):
         if test is None:
             continue
-        found = [c for c in cases if test(c)]
-        if found:
-            return _one(found, name)
+        if case_id := _one([c for c in cases if test(c)], name):
+            return case_id
     return None
 
 
