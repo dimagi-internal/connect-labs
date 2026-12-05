@@ -1,0 +1,95 @@
+"""Read a follow-up study's visits from its real Connect opportunities.
+
+The survey and back-check Deliver apps submit their answers as top-level form fields. This module
+turns Connect visit rows (as ``AnalysisPipeline.backend.fetch_raw_visits`` returns them: ``username``,
+``visit_date``, ``form_json``, …) into the shape ``survey`` and ``recurring`` read:
+``{household_id, enumerator, visited_at, answers}``, with answers under the instrument's own ids.
+
+Survey form: ``form.household_id``, ``form.reached``, ``form.child_under5``, ``form.child_screened``,
+``form.referred``, ``form.received_rutf``, ``form.recovered``, ``form.satisfaction``.
+Back-check form: ``form.household_id``, ``form.bc_reached``, ``form.bc_child_under5``,
+``form.bc_child_screened``, ``form.bc_received_rutf``.
+
+The household id is ``form.household_id``; a visit without one falls back to its work area's slug
+when the row carries one. The visit's ``username`` is the enumerator.
+"""
+
+from __future__ import annotations
+
+SURVEY_FIELDS = {
+    "reached": "reached",
+    "child_under5": "child_under5",
+    "child_screened": "screened",
+    "referred": "referred",
+    "received_rutf": "received_rutf",
+    "recovered": "recovered",
+    "satisfaction": "satisfaction",
+}
+
+BACKCHECK_FIELDS = {
+    "bc_reached": "reached",
+    "bc_child_under5": "child_under5",
+    "bc_child_screened": "screened",
+    "bc_received_rutf": "received_rutf",
+}
+
+_ALIASES = {"don't_know": "dont_know", "dont know": "dont_know", "don't know": "dont_know", "dk": "dont_know"}
+
+
+def _clean(value) -> str:
+    text = str(value if value is not None else "").strip().lower()
+    return _ALIASES.get(text, text)
+
+
+def _form(visit: dict) -> dict:
+    form_json = visit.get("form_json") or {}
+    form = form_json.get("form") if isinstance(form_json, dict) else None
+    return form if isinstance(form, dict) else {}
+
+
+def _work_area_slug(visit: dict) -> str:
+    for key in ("work_area_slug", "work_area"):
+        value = visit.get(key)
+        if isinstance(value, dict):
+            value = value.get("slug")
+        if value:
+            return str(value).strip()
+    return ""
+
+
+def normalise(visits: list[dict], fields: dict) -> list[dict]:
+    """Connect visit rows as ``{household_id, enumerator, visited_at, answers}``; rows with no
+    household id (neither the form field nor a work area) are left out."""
+    out = []
+    for visit in visits or []:
+        form = _form(visit)
+        hid = str(form.get("household_id") or "").strip() or _work_area_slug(visit)
+        if not hid:
+            continue
+        answers = {}
+        for source, target in fields.items():
+            value = _clean(form.get(source))
+            if value:
+                answers[target] = value
+        if "satisfaction" in answers:
+            try:
+                answers["satisfaction"] = str(int(float(answers["satisfaction"])))
+            except ValueError:
+                answers.pop("satisfaction")
+        out.append(
+            {
+                "household_id": hid.upper(),
+                "enumerator": str(visit.get("username") or ""),
+                "visited_at": str(visit.get("visit_date") or ""),
+                "answers": answers,
+            }
+        )
+    return out
+
+
+def survey_visits(visits: list[dict]) -> list[dict]:
+    return normalise(visits, SURVEY_FIELDS)
+
+
+def backcheck_visits(visits: list[dict]) -> list[dict]:
+    return normalise(visits, BACKCHECK_FIELDS)

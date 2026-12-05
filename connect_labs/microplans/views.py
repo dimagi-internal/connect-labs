@@ -1600,6 +1600,10 @@ def _followup_context(request, program_id, plan_id=None) -> dict:
         ctx["followup_monitor_url"] = reverse("microplans:program_followup_monitor", args=[program_id, plan_id])
         ctx["followup_firm_url"] = reverse("microplans:program_followup_download", args=[program_id, plan_id, "firm"])
         ctx["followup_key_url"] = reverse("microplans:program_followup_download", args=[program_id, plan_id, "key"])
+        # JS fills in kind / number / which: /followup/batch/1/work_areas.csv
+        ctx["followup_batch_url_template"] = reverse(
+            "microplans:program_followup_batch_download", args=[program_id, plan_id, "KIND", 999999, "WHICH"]
+        )
     if not ctx["followup_default_opportunity"].isdigit():
         ctx["followup_default_opportunity"] = ""
     return ctx
@@ -1983,7 +1987,8 @@ class ProgramFollowupDownloadView(_ProgramScopeMixin, LoginRequiredMixin, View):
 
     COLUMNS = {
         "firm": ("id", "lat", "lon"),
-        "key": ("id", "group", "weight", "source", "worker", "lat", "lon"),
+        "key": ("id", "group", "weight", "source", "worker", "lat", "lon", "quarter", "batch", "ward"),
+        "backcheck_key": ("id", "household_id", "enumerator", "quarter", "batch", "draw", "lat", "lon"),
     }
 
     def get(self, request, program_id, plan_id, which):
@@ -1996,13 +2001,58 @@ class ProgramFollowupDownloadView(_ProgramScopeMixin, LoginRequiredMixin, View):
         block = (plan.data.get("followup") or {}) if plan is not None else {}
         if plan is None or plan.mode != "followup" or "key" not in block:
             return JsonResponse({"status": "error", "detail": "No generated follow-up study here."}, status=404)
-        rows = block["firm"] if which == "firm" else block["key"]
+        from connect_labs.microplans.followup import service
+
+        # A recurring study's firm list is what has been issued so far.
+        rows = service.issued_firm_rows(block) if which == "firm" else block.get(which) or []
         response = HttpResponse(content_type="text/csv")
-        name = "households" if which == "firm" else "key"
+        name = "households" if which == "firm" else which
         response["Content-Disposition"] = f'attachment; filename="followup_plan{plan_id}_{name}.csv"'
         writer = csv.DictWriter(response, fieldnames=list(self.COLUMNS[which]), extrasaction="ignore")
         writer.writeheader()
         writer.writerows(rows)
+        return response
+
+
+class ProgramFollowupBatchDownloadView(_ProgramScopeMixin, LoginRequiredMixin, View):
+    """A recurring follow-up study's monthly batch (``kind=batch``) or back-check draw
+    (``kind=backcheck``), as the blinded list (``households``: id, lat, lon) or Connect's work-area
+    import CSV (``work_areas``). Same access as the plan; nothing in either file names a group."""
+
+    def get(self, request, program_id, plan_id, kind, number, which):
+        from connect_labs.microplans.core.data_access import ProgramPlanDataAccess
+        from connect_labs.microplans.followup import recurring as rec
+        from connect_labs.microplans.followup import service
+
+        if kind not in ("batch", "backcheck") or which not in ("households", "work_areas"):
+            raise Http404("Not found.")
+        da = ProgramPlanDataAccess(program_id, request=request)
+        plan = da.get_plan(int(plan_id))
+        try:
+            block = service.recurring_block(plan)
+            if kind == "batch":
+                batch = service.find_batch(block, int(number))
+                if not batch.get("issued_at"):
+                    raise service.FollowupFieldworkError(f"Batch {number} is not issued yet.")
+                rows = service.batch_key_rows(block, batch)
+            else:
+                rows = service.backcheck_work_rows(block, service.backcheck_rows(block, int(number)))
+                if not rows:
+                    raise service.FollowupFieldworkError(f"No back-check draw {number}.")
+        except service.FollowupFieldworkError as e:
+            return JsonResponse({"status": "error", "detail": str(e)}, status=404)
+        if which == "households":
+            text, missing = service.households_csv(rec.firm_rows_for(rows)), []
+        else:
+            text, missing = service.connect_csv(plan, rows)
+        response = HttpResponse(text, content_type="text/csv")
+        label = "backcheck" if kind == "backcheck" else "batch"
+        response["Content-Disposition"] = (
+            f'attachment; filename="followup_plan{plan_id}_{label}{int(number)}_{which}.csv"'
+        )
+        response["X-Followup-Rows"] = str(len(rows))
+        if which == "work_areas":
+            response["X-Microplan-Connect-Ready"] = "false" if missing else "true"
         return response
 
 
@@ -2033,8 +2083,18 @@ class ProgramFollowupMonitorView(_ProgramScopeMixin, LoginRequiredMixin, Templat
         program_id, plan_id = int(kwargs["program_id"]), int(kwargs["plan_id"])
         da = ProgramPlanDataAccess(program_id, request=self.request)
         plan = da.get_plan(plan_id)
+        request, refresh = self.request, self.request.GET.get("refresh") == "1"
+
+        def visits_loader(opportunity_id):
+            from connect_labs.microplans.tasks import load_opportunity_visits
+
+            token = (request.session.get("labs_oauth") or {}).get("access_token")
+            if not token:
+                raise ValueError("sign in to Connect again")
+            return load_opportunity_visits(int(opportunity_id), token, request.user, force_refresh=refresh)
+
         try:
-            result = service.owner_monitor(plan)
+            result = service.owner_monitor(plan, visits_loader)
         except service.FollowupFieldworkError:
             raise Http404("No generated follow-up study here.")
         by_group = {g["group"]: g for g in result["groups"]}
@@ -2072,6 +2132,16 @@ class ProgramFollowupMonitorView(_ProgramScopeMixin, LoginRequiredMixin, Templat
                 "review_url": reverse("microplans:program_review", args=[program_id, plan_id]),
                 "key_url": reverse("microplans:program_followup_download", args=[program_id, plan_id, "key"]),
                 "firm_url": reverse("microplans:program_followup_download", args=[program_id, plan_id, "firm"]),
+                "backcheck_key_url": reverse(
+                    "microplans:program_followup_download", args=[program_id, plan_id, "backcheck_key"]
+                ),
+                "recurring": bool(result.get("recurring")),
+                "months": result.get("months") or [],
+                "backchecks": result.get("backchecks") or {},
+                "rolling_batches": (result.get("rolling") or {}).get("batches") or [],
+                "monitor_source": result.get("source") or "labs",
+                "monitor_errors": result.get("errors") or [],
+                "connect": result.get("connect") or {},
                 "call_url": (
                     reverse("solicitations:public_detail", kwargs={"pk": result["firm"]["solicitation_id"]})
                     if result.get("firm")

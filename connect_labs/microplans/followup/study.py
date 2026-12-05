@@ -143,6 +143,58 @@ class FollowupError(ValueError):
     """A follow-up study that cannot be generated, with a reason the owner can act on."""
 
 
+def draw_households(
+    visits,
+    input_areas: list,
+    *,
+    resolve_boundary,
+    frame_fn,
+    frame_config,
+    config: ff.FollowupConfig,
+    referred_path=ff.DEFAULT_REFERRED_PATH,
+    exclude_sources=frozenset(),
+) -> dict:
+    """Draw the four groups, unblinded: ``{areas, list_households, area_households, frame, result}``.
+
+    ``exclude_sources`` (programme case ids) are left out of the list frame: a recurring study
+    passes the cases surveyed in its last few quarters. Raises ``FollowupError`` like ``generate``."""
+    areas = arm_areas(input_areas, resolve_boundary)
+    if not any(a["arm"] == "intervention" for a in areas):
+        raise FollowupError("Add an intervention ward: the area the programme worked in.")
+    if not any(a["arm"] == "comparison" for a in areas):
+        raise FollowupError("Add a comparison ward: a bordering ward the programme did not work in.")
+
+    records, dropped = ff.screening_records(visits, referred_path=referred_path)
+    in_ward = records_inside(records, _union(areas, "intervention"))
+    dropped = {**dropped, "outside_intervention_ward": len(records) - len(in_ward)}
+    if not in_ward:
+        raise FollowupError(
+            f"None of the opportunity's {len(records)} screenings with GPS lie inside the intervention ward. "
+            "Pick the ward the visits are in."
+        )
+    eligible = [r for r in in_ward if r.entity_id not in exclude_sources] if exclude_sources else in_ward
+    if exclude_sources:
+        dropped["surveyed_recently"] = len(in_ward) - len(eligible)
+
+    list_households = ff.draw_list_groups(eligible, config)
+    result = frame_fn([{"arm": a["arm"], "geometry": a["geometry"]} for a in areas], frame_config)
+    area_households = ff.area_households(result.pins_geojson.get("features", []))
+    frame = {
+        "screened_with_gps": len(records),
+        "screened_in_ward": len(in_ward),
+        "referred_in_ward": sum(1 for r in in_ward if r.referred),
+        "not_referred_in_ward": sum(1 for r in in_ward if not r.referred),
+        "dropped": dropped,
+    }
+    return {
+        "areas": areas,
+        "list_households": list_households,
+        "area_households": area_households,
+        "frame": frame,
+        "result": result,
+    }
+
+
 def generate(
     visits,
     input_areas: list,
@@ -158,25 +210,17 @@ def generate(
     ``frame_fn(areas, frame_config)`` is ``sampling.frame.generate_frame`` in production.
     Raises ``FollowupError`` when the plan has no intervention or comparison ward, or the
     opportunity has no screening inside the intervention ward."""
-    areas = arm_areas(input_areas, resolve_boundary)
-    if not any(a["arm"] == "intervention" for a in areas):
-        raise FollowupError("Add an intervention ward: the area the programme worked in.")
-    if not any(a["arm"] == "comparison" for a in areas):
-        raise FollowupError("Add a comparison ward: a bordering ward the programme did not work in.")
-
-    records, dropped = ff.screening_records(visits, referred_path=referred_path)
-    in_ward = records_inside(records, _union(areas, "intervention"))
-    dropped = {**dropped, "outside_intervention_ward": len(records) - len(in_ward)}
-    if not in_ward:
-        raise FollowupError(
-            f"None of the opportunity's {len(records)} screenings with GPS lie inside the intervention ward. "
-            "Pick the ward the visits are in."
-        )
-
-    list_households = ff.draw_list_groups(in_ward, config)
-    result = frame_fn([{"arm": a["arm"], "geometry": a["geometry"]} for a in areas], frame_config)
-    area_households = ff.area_households(result.pins_geojson.get("features", []))
-    firm, key = ff.blind(list_households + area_households, seed=config.seed)
+    drawn = draw_households(
+        visits,
+        input_areas,
+        resolve_boundary=resolve_boundary,
+        frame_fn=frame_fn,
+        frame_config=frame_config,
+        config=config,
+        referred_path=referred_path,
+    )
+    areas, result = drawn["areas"], drawn["result"]
+    firm, key = ff.blind(drawn["list_households"] + drawn["area_households"], seed=config.seed)
 
     # The key also holds each household's point, so the owner can map or re-find any row.
     points = {row["id"]: (row["lat"], row["lon"]) for row in firm}
@@ -184,13 +228,7 @@ def generate(
         row["lat"], row["lon"] = points[row["id"]]
 
     summary = ff.summarise(key)
-    summary["frame"] = {
-        "screened_with_gps": len(records),
-        "screened_in_ward": len(in_ward),
-        "referred_in_ward": sum(1 for r in in_ward if r.referred),
-        "not_referred_in_ward": sum(1 for r in in_ward if not r.referred),
-        "dropped": dropped,
-    }
+    summary["frame"] = drawn["frame"]
     summary["wards"] = [{"name": a["name"], "arm": a["arm"]} for a in areas]
     return {
         "work_areas": household_work_areas(firm, _ward_namer(areas)),
@@ -199,6 +237,64 @@ def generate(
         "summary": summary,
         "frame_stats": result.stats,
         "psu_hulls": result.hulls_geojson,
+    }
+
+
+def generate_quarter(
+    visits,
+    input_areas: list,
+    *,
+    resolve_boundary,
+    frame_fn,
+    frame_config,
+    config: ff.FollowupConfig,
+    referred_path=ff.DEFAULT_REFERRED_PATH,
+    previous_key: list | None = None,
+    quarter: int,
+    recurring_cfg: dict,
+    start_number: int,
+) -> dict:
+    """Draw one quarter of a recurring study (``recurring.py``): a fresh frame, minus the list cases
+    surveyed in the last ``exclude_quarters`` quarters, issued as monthly batches whose ids carry on
+    from ``start_number``. Returns ``{firm, key, summary, notes, frame_stats, psu_hulls, wards}``
+    for THIS quarter; the caller appends them to the plan's running key."""
+    from connect_labs.microplans.followup import recurring as rec
+
+    previous_key = list(previous_key or [])
+    exclude = rec.recent_list_sources(previous_key, quarter, recurring_cfg["exclude_quarters"])
+    drawn = draw_households(
+        visits,
+        input_areas,
+        resolve_boundary=resolve_boundary,
+        frame_fn=frame_fn,
+        frame_config=frame_config,
+        config=config,
+        referred_path=referred_path,
+        exclude_sources=frozenset(exclude),
+    )
+    occupied = rec.occupied_cells(previous_key)
+    firm, key, notes = rec.draw_quarter(
+        drawn["list_households"] + drawn["area_households"],
+        quarter=quarter,
+        batches=recurring_cfg["batches"],
+        seed=rec.quarter_seed(config.seed, quarter),
+        start_number=start_number,
+        occupied=occupied,
+        recent_cells=rec.recent_area_cells(previous_key, quarter, recurring_cfg["exclude_quarters"]),
+    )
+    ward_for = _ward_namer(drawn["areas"])
+    for row in key:
+        row["ward"] = ward_for(row["lon"], row["lat"])
+    summary = rec.quarter_summary(key, quarter, recurring_cfg["batches"])
+    summary["frame"] = drawn["frame"]
+    summary["wards"] = [{"name": a["name"], "arm": a["arm"]} for a in drawn["areas"]]
+    return {
+        "firm": firm,
+        "key": key,
+        "summary": summary,
+        "notes": notes,
+        "frame_stats": drawn["result"].stats,
+        "psu_hulls": drawn["result"].hulls_geojson,
     }
 
 
@@ -228,4 +324,4 @@ def public_followup(record: dict | None) -> dict | None:
     Both are served as downloads by their own endpoints."""
     if not record:
         return None
-    return {k: v for k, v in record.items() if k not in ("key", "firm")}
+    return {k: v for k, v in record.items() if k not in ("key", "firm", "backcheck_key")}

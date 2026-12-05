@@ -1042,6 +1042,55 @@
       $('followup-firm-link').href = FOLLOWUP_FIRM_URL || '#';
     if ($('followup-key-link'))
       $('followup-key-link').href = FOLLOWUP_KEY_URL || '#';
+    renderFollowupBatches(fu);
+  }
+
+  // A recurring study: one row per monthly batch, with its two files once issued.
+  function followupBatchUrl(kind, number, which) {
+    const tpl = CFG.followup_batch_url_template || '';
+    return tpl
+      .replace('KIND', kind)
+      .replace('999999', String(number))
+      .replace('WHICH', which);
+  }
+  function renderFollowupBatches(fu) {
+    const box = $('followup-batches');
+    if (!box) return;
+    const rec = fu && fu.recurring;
+    const batches = (rec && rec.batches) || [];
+    box.classList.toggle('hidden', !batches.length);
+    if (!batches.length) return;
+    const rows = batches
+      .map((b) => {
+        const files = b.issued_at
+          ? `<a class="underline" href="${esc(
+              followupBatchUrl('batch', b.number, 'work_areas'),
+            )}" download>Connect work areas</a> · <a class="underline" href="${esc(
+              followupBatchUrl('batch', b.number, 'households'),
+            )}" download>list</a>`
+          : '<span class="text-gray-400">not issued</span>';
+        return `<tr><td class="pr-2">Batch ${esc(b.number)} <span class="text-gray-400">(Q${esc(
+          b.quarter,
+        )}·${esc(b.batch)})</span></td><td class="pr-2">${esc(
+          b.households,
+        )} households</td><td>${files}</td></tr>`;
+      })
+      .join('');
+    const draws = ((rec && rec.backcheck_draws) || [])
+      .map(
+        (d) =>
+          `<tr><td class="pr-2">Back checks ${esc(d.draw)}</td><td class="pr-2">${esc(
+            d.rows,
+          )} households</td><td><a class="underline" href="${esc(
+            followupBatchUrl('backcheck', d.draw, 'work_areas'),
+          )}" download>Connect work areas</a> · <a class="underline" href="${esc(
+            followupBatchUrl('backcheck', d.draw, 'households'),
+          )}" download>list</a></td></tr>`,
+      )
+      .join('');
+    box.innerHTML =
+      '<div class="font-semibold text-gray-700 uppercase tracking-wide mb-1">Monthly batches</div>' +
+      `<table>${rows}${draws}</table>`;
   }
 
   // Defaults for a new study: the RUTF outcome field, and ?opportunity= from the link.
@@ -1137,13 +1186,16 @@
           (k.excluded ? k.excluded.buildings : 0) +
           ' buildings sit in those excluded areas.)',
       ),
-      chip(
-        k.dimension === 'worker' ? 'Workers' : 'Groups',
-        p.territory_count ?? 0,
-        k.dimension === 'worker'
-          ? 'Number of distinct workers with assigned work areas.'
-          : 'Number of distinct work-area groups (WAGs). Switches to counting workers once any are assigned.',
-      ),
+      // A follow-up study's "groups" are just its wards: no chip for them.
+      mpMode === 'followup' && k.dimension !== 'worker'
+        ? ''
+        : chip(
+            k.dimension === 'worker' ? 'Workers' : 'Groups',
+            p.territory_count ?? 0,
+            k.dimension === 'worker'
+              ? 'Number of distinct workers with assigned work areas.'
+              : 'Number of distinct work-area groups (WAGs). Switches to counting workers once any are assigned.',
+          ),
     ].join('');
     const flwDim = $('flw-dim');
     if (flwDim)
@@ -2565,6 +2617,9 @@
     $('coverage-config')?.classList.toggle('hidden', samp);
     $('sampling-config')?.classList.toggle('hidden', !samp);
     $('followup-config')?.classList.toggle('hidden', !fu);
+    // Work-area groups are a planning tool; a follow-up study's are only its wards.
+    $('flw-section')?.classList.toggle('hidden', fu);
+    $('dim-section')?.classList.toggle('hidden', fu);
     [
       'btn-generate-sample',
       'generate-plan-hint',

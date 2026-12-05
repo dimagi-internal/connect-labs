@@ -503,6 +503,18 @@ class ProgramPlanDataAccess(BaseDataAccess):
         data["psu_hulls"] = psu_hulls or {"type": "FeatureCollection", "features": []}
         return self._save_plan(plan, data, base_revision)
 
+    def update_followup(
+        self, plan_id: int, *, followup: dict, work_areas: list | None = None, base_revision: int | None = None
+    ) -> PlanRecord:
+        """Replace a follow-up plan's ``followup`` block (and its work areas, when given), keeping
+        everything else: issuing a batch or drawing back checks changes nothing but these."""
+        plan = self._load_plan(plan_id)
+        data = dict(plan.data)
+        data["followup"] = dict(followup)
+        if work_areas is not None:
+            data["work_areas"] = list(work_areas)
+        return self._save_plan(plan, data, base_revision)
+
     def set_followup_inputs(self, plan_id: int, *, followup: dict, input_areas: list | None = None) -> PlanRecord:
         """Replace a follow-up plan's settings (and wards, when given) before it is regenerated.
 

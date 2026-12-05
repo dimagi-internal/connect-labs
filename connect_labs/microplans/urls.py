@@ -197,6 +197,12 @@ urlpatterns = [
         views.ProgramFollowupMonitorView.as_view(),
         name="program_followup_monitor",
     ),
+    # A recurring study's monthly batch / back-check draw: the blinded list and the Connect import.
+    path(
+        "program/<int:program_id>/plan/<int:plan_id>/followup/<str:kind>/<int:number>/<str:which>.csv",
+        views.ProgramFollowupBatchDownloadView.as_view(),
+        name="program_followup_batch_download",
+    ),
     path(
         "program/<int:program_id>/plan/<int:plan_id>/followup/<str:which>.csv",
         views.ProgramFollowupDownloadView.as_view(),

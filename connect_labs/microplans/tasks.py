@@ -791,7 +791,9 @@ def generate_group_samples_task(self, program_id, group_id, config, access_token
     return {"status": "ok", **out}
 
 
-def load_opportunity_visits(opportunity_id: int, access_token: str | None, user=None) -> list[dict]:
+def load_opportunity_visits(
+    opportunity_id: int, access_token: str | None, user=None, *, force_refresh: bool = False
+) -> list[dict]:
     """The opportunity's visits with their form data, read as the requesting user.
 
     The same loader labsdata's ``warm()`` uses (``AnalysisPipeline.backend.fetch_raw_visits``),
@@ -805,6 +807,7 @@ def load_opportunity_visits(opportunity_id: int, access_token: str | None, user=
             access_token=access_token,
             expected_visit_count=analysis.expected_visits_for(int(opportunity_id)),
             user=user,
+            force_refresh=force_refresh,
         )
         or []
     )
@@ -847,6 +850,19 @@ def generate_followup_plan(da, plan_id, *, visits_loader, frame_config_payload=N
 
     say("Reading the opportunity's visits…")
     visits = visits_loader(int(block["opportunity_id"]))
+    if block.get("recurring"):
+        return _generate_followup_quarter(
+            da,
+            plan,
+            block,
+            visits=visits,
+            config=config,
+            referred_path=referred_path,
+            frame_config_payload=frame_config_payload,
+            revision=revision,
+            resolve_boundary=resolve_boundary,
+            say=say,
+        )
     say(f"Drawing the sample from {len(visits)} visits and the two wards' buildings…")
     generated = study.generate(
         visits,
@@ -873,6 +889,119 @@ def generate_followup_plan(da, plan_id, *, visits_loader, frame_config_payload=N
     )
     from connect_labs.microplans.view_helpers import _plan_scoped_urls
 
+    out = serialization.plan_to_json(plan)
+    out["urls"] = _plan_scoped_urls(da.program_id, plan.id)
+    return out
+
+
+def _generate_followup_quarter(
+    da, plan, block, *, visits, config, referred_path, frame_config_payload, revision, resolve_boundary, say
+):
+    """Draw the next quarter of a RECURRING follow-up study and issue its first monthly batch.
+
+    ``block["recurring"]["draw_quarter"]`` names the quarter (1 starts the study afresh: any
+    earlier key is dropped). The quarter's households are appended to the running key with ids
+    that carry on from the last quarter's, in grid cells no earlier household used."""
+    from dataclasses import replace
+
+    from connect_labs.microplans import serialization
+    from connect_labs.microplans.followup import recurring as rec
+    from connect_labs.microplans.followup import service, study
+    from connect_labs.microplans.sampling.frame import FrameConfig, generate_frame
+    from connect_labs.microplans.view_helpers import _plan_scoped_urls
+
+    recurring = dict(block.get("recurring") or {})
+    cfg = rec.recurring_config(recurring.get("config"))
+    quarter = int(recurring.get("draw_quarter") or 1)
+    if quarter <= 1:
+        quarter = 1
+        previous_key, quarters, all_batches, next_number = [], [], [], 1
+        backcheck_key = []
+        recurring.pop("next_backcheck", None)
+        recurring.pop("backcheck_draws", None)
+    else:
+        previous_key = list(block.get("key") or [])
+        quarters = list(recurring.get("quarters") or [])
+        all_batches = list(recurring.get("batches") or [])
+        next_number = int(recurring.get("next_household") or len(previous_key) + 1)
+        backcheck_key = list(block.get("backcheck_key") or [])
+    frame_payload = {
+        "target_clusters": cfg["target_clusters"],
+        "primary_per_psu": cfg["primary_per_psu"],
+        **dict(frame_config_payload or block.get("frame_config") or {}),
+    }
+    fcfg = FrameConfig.from_payload(frame_payload)
+    qseed = rec.quarter_seed(config.seed, quarter)
+    fcfg.seed = qseed
+    # The list groups are a fixed-size random sample each quarter, never a census.
+    qconfig = replace(
+        config,
+        treated_census_max=0,
+        treated_n=max(1, cfg["treated_n"]),
+        not_treated_n=cfg["not_treated_n"],
+        seed=qseed,
+    )
+    say(f"Drawing quarter {quarter} from {len(visits)} visits and the two wards' buildings…")
+    drawn = study.generate_quarter(
+        visits,
+        plan.data.get("input_areas") or [],
+        resolve_boundary=resolve_boundary,
+        frame_fn=generate_frame,
+        frame_config=fcfg,
+        config=qconfig,
+        referred_path=referred_path,
+        previous_key=previous_key,
+        quarter=quarter,
+        recurring_cfg=cfg,
+        start_number=next_number,
+    )
+    now = rec.now_iso()
+    quarters.append({"quarter": quarter, "drawn_at": now, "summary": drawn["summary"], "notes": drawn["notes"]})
+    for b in range(1, cfg["batches"] + 1):
+        all_batches.append(
+            {
+                "number": rec.batch_number(quarter, b, cfg["batches"]),
+                "quarter": quarter,
+                "batch": b,
+                "households": len(rec.batch_rows(drawn["key"], quarter, b)),
+                "issued_at": now if b == 1 else None,
+            }
+        )
+    recurring.update(
+        {
+            "config": cfg,
+            "quarters": quarters,
+            "batches": all_batches,
+            "next_household": drawn["notes"]["next_number"],
+            "draw_quarter": quarter,
+        }
+    )
+    key = previous_key + drawn["key"]
+    record = {
+        **study.followup_record(
+            opportunity_id=block["opportunity_id"], referred_path=referred_path, config=config, generated=None
+        ),
+        "recurring": recurring,
+        "key": key,
+        "firm": rec.firm_rows_for(key),
+        "backcheck_key": backcheck_key,
+        "summary": {**drawn["summary"], "total": drawn["summary"]["total"]},
+        "frame_stats": drawn["frame_stats"],
+        "generated_at": now,
+    }
+    if block.get("connect"):
+        record["connect"] = block["connect"]
+    if frame_config_payload or block.get("frame_config"):
+        record["frame_config"] = dict(frame_config_payload or block.get("frame_config"))
+    say("Saving the households…")
+    plan = da.write_followup(
+        int(plan.id),
+        work_areas=service.work_areas_for(service.issued_key_rows(record)),
+        followup=record,
+        psu_hulls=drawn["psu_hulls"],
+        base_revision=revision,
+        state=_followup_state(plan),
+    )
     out = serialization.plan_to_json(plan)
     out["urls"] = _plan_scoped_urls(da.program_id, plan.id)
     return out

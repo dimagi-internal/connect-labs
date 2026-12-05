@@ -358,6 +358,16 @@ def test_responses_list_is_blind_and_links_to_review(client, world):
     assert "get_solicitation_data" not in body
 
 
+def test_responses_list_puts_the_score_beside_the_applicant(client, world):
+    # At the far right the sticky Actions column covered the Score column on narrower screens.
+    make_response(world["call"], world["applicant"], org_name="Firm Org")
+    login(client, world["owner"])
+    body = client.get(url("responses_list", pk=world["call"].public_id)).content.decode()
+    headers = [h for h in ("Applicant</th>", "Score</th>", "Selected coverage</th>", "Actions</th>") if h in body]
+    assert [body.index(h) for h in headers] == sorted(body.index(h) for h in headers)
+    assert len(headers) == 4
+
+
 @pytest.mark.parametrize("name", ["review", "award"])
 def test_non_owner_refused_review_and_award(client, world, name):
     response = make_response(world["call"], world["applicant"])

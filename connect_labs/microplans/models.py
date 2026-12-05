@@ -185,6 +185,8 @@ class FollowupVisit(models.Model):
     plan_id = models.IntegerField()
     household_id = models.CharField(max_length=32)
     firm = models.CharField(max_length=200, blank=True, default="")
+    # The field worker who made the visit (a recurring study's back checks are tracked per worker).
+    enumerator = models.CharField(max_length=200, blank=True, default="")
     lat = models.FloatField(null=True, blank=True)
     lon = models.FloatField(null=True, blank=True)
     visited_at = models.DateTimeField()
@@ -199,6 +201,7 @@ class FollowupVisit(models.Model):
     def as_dict(self) -> dict:
         return {
             "household_id": self.household_id,
+            "enumerator": self.enumerator,
             "lat": self.lat,
             "lon": self.lon,
             "visited_at": self.visited_at.isoformat() if self.visited_at else None,

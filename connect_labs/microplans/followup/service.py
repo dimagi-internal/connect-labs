@@ -59,7 +59,7 @@ def record_visits(*, program_id: int, plan, firm: str, visits: list[dict], synth
     from connect_labs.microplans.models import FollowupVisit
 
     block = generated_block(plan)
-    firm_ids = [row["id"] for row in block["firm"]]
+    firm_ids = [row["id"] for row in issued_firm_rows(block)]
     recorded, refused = 0, []
     with transaction.atomic():
         for visit in visits:
@@ -81,6 +81,7 @@ def record_visits(*, program_id: int, plan, firm: str, visits: list[dict], synth
                 defaults={
                     "program_id": int(program_id),
                     "firm": firm[:200],
+                    "enumerator": str(visit.get("enumerator") or "")[:200],
                     "lat": visit.get("lat"),
                     "lon": visit.get("lon"),
                     "visited_at": when,
@@ -95,13 +96,23 @@ def record_visits(*, program_id: int, plan, firm: str, visits: list[dict], synth
 def firm_view(plan) -> dict:
     """What the firm sees of its own work: its list and which ids are done. No key."""
     block = generated_block(plan)
-    return survey.firm_progress(block["firm"], plan_visits(plan.id))
+    visits = [v for v in plan_visits(plan.id) if not v["household_id"].startswith("BC-")]
+    return survey.firm_progress(issued_firm_rows(block), visits)
 
 
-def owner_monitor(plan) -> dict:
-    """The owner's monitor: the firm's visits joined to the key, per group."""
+def owner_monitor(plan, visits_loader=None) -> dict:
+    """The owner's monitor: the firm's visits joined to the key, per group. A recurring study adds
+    the monthly batches, LQAS flags and back-check agreement (``recurring_monitor``), read from its
+    Connect opportunities when they are set."""
     block = generated_block(plan)
-    result = survey.monitor(block["key"], plan_visits(plan.id))
+    if is_recurring(block):
+        result = recurring_monitor(plan, visits_loader)
+        # The per-group tables read the rolling quarter.
+        result.update({k: result["rolling"][k] for k in ("groups", "total", "unmatched", "last_visit_at")})
+        result["recurring"] = True
+    else:
+        result = survey.monitor(block["key"], plan_visits(plan.id))
+        result["recurring"] = False
     award = awarded_firm(plan.id)
     if award:
         call, response = award
@@ -117,3 +128,361 @@ def owner_monitor(plan) -> dict:
     else:
         result["firm"] = None
     return result
+
+
+# --- a recurring study: batches, back checks and Connect -----------------------------------------
+
+
+def is_recurring(block: dict | None) -> bool:
+    return bool((block or {}).get("recurring"))
+
+
+def recurring_block(plan) -> dict:
+    """The generated block of a RECURRING follow-up plan, or ``FollowupFieldworkError``."""
+    block = generated_block(plan)
+    if not is_recurring(block):
+        raise FollowupFieldworkError("This follow-up study is a one-off draw, not a recurring one.")
+    return block
+
+
+def batches(block: dict) -> list[dict]:
+    return sorted(((block.get("recurring") or {}).get("batches") or []), key=lambda b: int(b["number"]))
+
+
+def issued_batches(block: dict) -> list[dict]:
+    return [b for b in batches(block) if b.get("issued_at")]
+
+
+def find_batch(block: dict, number: int | None) -> dict:
+    """The batch with this study-wide number; ``None`` means the latest issued one."""
+    issued = issued_batches(block)
+    if number is None:
+        if not issued:
+            raise FollowupFieldworkError("No batch has been issued yet.")
+        return issued[-1]
+    for b in batches(block):
+        if int(b["number"]) == int(number):
+            return b
+    raise FollowupFieldworkError(f"No batch {number} in this study.")
+
+
+def batch_key_rows(block: dict, batch: dict) -> list[dict]:
+    from connect_labs.microplans.followup import recurring as rec
+
+    return rec.batch_rows(block.get("key") or [], batch["quarter"], batch["batch"])
+
+
+def issued_key_rows(block: dict) -> list[dict]:
+    if not is_recurring(block):
+        return list(block.get("key") or [])
+    out = []
+    for b in issued_batches(block):
+        out += batch_key_rows(block, b)
+    return out
+
+
+def issued_firm_rows(block: dict) -> list[dict]:
+    """The households a field team has been given so far: every issued batch, id and point only."""
+    from connect_labs.microplans.followup import recurring as rec
+
+    if not is_recurring(block):
+        return list(block.get("firm") or [])
+    return rec.firm_rows_for(issued_key_rows(block))
+
+
+def work_areas_for(rows: list[dict]) -> list[dict]:
+    """Connect work areas for key rows (households or back checks): grid cell + ward only."""
+    from connect_labs.microplans.followup import recurring as rec
+
+    return [rec.work_area_for(row, str(row.get("ward") or "")) for row in rows]
+
+
+def _csv_text(fieldnames, rows) -> str:
+    import csv
+    import io
+
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=list(fieldnames), extrasaction="ignore")
+    writer.writeheader()
+    writer.writerows(rows)
+    return buffer.getvalue()
+
+
+def households_csv(rows: list[dict]) -> str:
+    """The blinded list a field team gets: ``id, lat, lon``."""
+    return _csv_text(("id", "lat", "lon"), rows)
+
+
+def connect_csv(plan, rows: list[dict]) -> tuple[str, list[str]]:
+    """Connect's work-area import CSV for these rows, and the labels it is missing (LGA/State).
+
+    Built from each row's id, point, cell and ward; LGA and State come from the plan."""
+    from connect_labs.microplans.core import plan as plan_lib
+    from connect_labs.microplans.core.workarea import CSV_HEADERS, to_csv_rows
+
+    lga, state = plan_lib.derive_lga_state(plan.data or {})
+    csv_rows = to_csv_rows(plan_lib.to_workarea_payloads(work_areas_for(rows), lga=lga, state=state))
+    missing = [k for k, v in (("LGA", lga), ("State", state)) if not v]
+    return _csv_text(CSV_HEADERS.values(), csv_rows), missing
+
+
+def backcheck_rows(block: dict, draw: int | None = None) -> list[dict]:
+    rows = list(block.get("backcheck_key") or [])
+    if draw is not None:
+        rows = [r for r in rows if int(r.get("draw") or 0) == int(draw)]
+    return rows
+
+
+def backcheck_work_rows(block: dict, rows: list[dict]) -> list[dict]:
+    """Back-check rows with the ward of the household they re-visit (for the work-area CSV)."""
+    wards = {r["id"]: r.get("ward") for r in block.get("key") or []}
+    return [{**r, "ward": wards.get(r["household_id"]) or ""} for r in rows]
+
+
+def connect_config(block: dict) -> dict:
+    connect = dict((block or {}).get("connect") or {})
+    return {
+        "survey_opportunity_id": connect.get("survey_opportunity_id"),
+        "backcheck_opportunity_id": connect.get("backcheck_opportunity_id"),
+    }
+
+
+def _local_visits(plan_id: int) -> tuple[list[dict], list[dict]]:
+    """Simulated / labs-recorded visits, split into survey and back-check visits."""
+    from connect_labs.microplans.models import FollowupVisit
+
+    survey_visits, bc_visits = [], []
+    for v in FollowupVisit.objects.filter(plan_id=int(plan_id)).order_by("visited_at", "pk"):
+        row = v.as_dict()
+        (bc_visits if v.household_id.startswith("BC-") else survey_visits).append(row)
+    return survey_visits, bc_visits
+
+
+def study_visits(plan, visits_loader=None) -> dict:
+    """The study's survey and back-check visits: from its Connect opportunities when they are set
+    (``visits_loader(opportunity_id)`` reads one as the caller), else the labs-recorded ones.
+
+    Returns ``{source, survey, backcheck, errors}``."""
+    from connect_labs.microplans.followup import connect_visits
+
+    block = (plan.data or {}).get("followup") or {}
+    connect = connect_config(block)
+    if not (connect["survey_opportunity_id"] or connect["backcheck_opportunity_id"]):
+        survey_visits, bc_visits = _local_visits(plan.id)
+        return {"source": "labs", "survey": survey_visits, "backcheck": bc_visits, "errors": []}
+    if visits_loader is None:
+        raise FollowupFieldworkError("Reading the Connect opportunities needs a Connect login.")
+    out = {"source": "connect", "survey": [], "backcheck": [], "errors": [], "opportunities": connect}
+    for which, opp, normalise in (
+        ("survey", connect["survey_opportunity_id"], connect_visits.survey_visits),
+        ("backcheck", connect["backcheck_opportunity_id"], connect_visits.backcheck_visits),
+    ):
+        if not opp:
+            continue
+        try:
+            out[which] = normalise(visits_loader(int(opp)))
+        except Exception as e:  # noqa: BLE001 -- one unreadable opportunity must not blank the other
+            out["errors"].append(f"Could not read opportunity {opp}: {e}")
+    return out
+
+
+def recurring_monitor(plan, visits_loader=None) -> dict:
+    from connect_labs.microplans.followup import recurring as rec
+
+    block = recurring_block(plan)
+    visits = study_visits(plan, visits_loader)
+    result = rec.monitor(
+        block.get("key") or [],
+        batches(block),
+        visits["survey"],
+        backcheck_rows(block),
+        visits["backcheck"],
+    )
+    result["source"] = visits["source"]
+    result["errors"] = visits["errors"]
+    result["connect"] = connect_config(block)
+    result["quarters"] = [
+        {k: q.get(k) for k in ("quarter", "drawn_at", "notes")} for q in (block["recurring"].get("quarters") or [])
+    ]
+    result["batches"] = [
+        {
+            "number": int(b["number"]),
+            "quarter": int(b["quarter"]),
+            "batch": int(b["batch"]),
+            "households": int(b.get("households") or 0),
+            "issued_at": b.get("issued_at"),
+        }
+        for b in batches(block)
+    ]
+    return result
+
+
+def _save_followup(da, plan, block: dict):
+    """Write the follow-up block back, with the plan's work areas = every issued household."""
+    return da.update_followup(
+        int(plan.id),
+        followup=block,
+        work_areas=work_areas_for(issued_key_rows(block)) if is_recurring(block) else None,
+        base_revision=(plan.data or {}).get("revision"),
+    )
+
+
+def issue_next_batch(da, plan) -> dict | None:
+    """Issue the next batch of the current quarter. Returns it, or None when the quarter's batches
+    are all out (draw the next quarter)."""
+    from connect_labs.microplans.followup import recurring as rec
+
+    block = dict(recurring_block(plan))
+    block["recurring"] = dict(block["recurring"])
+    all_batches = [dict(b) for b in batches(block)]
+    pending = [b for b in all_batches if not b.get("issued_at")]
+    if not pending:
+        return None
+    pending[0]["issued_at"] = rec.now_iso()
+    block["recurring"]["batches"] = all_batches
+    _save_followup(da, plan, block)
+    return pending[0]
+
+
+def draw_backchecks(da, plan, *, visits_loader=None, share: float | None = None, batch: int | None = None) -> dict:
+    """Draw back checks from the completed survey visits (reached = yes) of the issued batches.
+
+    Returns ``{draw, rows}`` (rows = the new back-check key rows; an empty list when every batch
+    already has its share)."""
+    from connect_labs.microplans.followup import recurring as rec
+
+    block = dict(recurring_block(plan))
+    block["recurring"] = dict(block["recurring"])
+    cfg = rec.recurring_config(block["recurring"].get("config"))
+    share = cfg["backcheck_share"] if share is None else max(0.0, min(1.0, float(share)))
+    visits = study_visits(plan, visits_loader)
+    issued = {(int(b["quarter"]), int(b["batch"])): b for b in issued_batches(block)}
+    if batch is not None:
+        chosen = find_batch(block, int(batch))
+        issued = {(int(chosen["quarter"]), int(chosen["batch"])): chosen}
+    completed = [
+        v
+        for v in rec.latest_visits(visits["survey"]).values()
+        if (v.get("answers") or {}).get("reached") == survey.YES
+    ]
+    already = backcheck_rows(block)
+    draw = 1 + max([int(r.get("draw") or 0) for r in already] or [0])
+    rows = rec.draw_backchecks(
+        block.get("key") or [],
+        completed,
+        already,
+        share=share,
+        seed=int((block.get("config") or {}).get("seed") or 1) + 104729 * draw,
+        start_number=int(block["recurring"].get("next_backcheck") or 1),
+        occupied=rec.occupied_cells(already),
+        draw=draw,
+        batches=set(issued),
+    )
+    if rows:
+        for r in rows:
+            r["drawn_at"] = rec.now_iso()
+        block["backcheck_key"] = already + rows
+        block["recurring"]["next_backcheck"] = int(block["recurring"].get("next_backcheck") or 1) + len(rows)
+        draws = list(block["recurring"].get("backcheck_draws") or [])
+        draws.append({"draw": draw, "drawn_at": rec.now_iso(), "rows": len(rows), "source": visits["source"]})
+        block["recurring"]["backcheck_draws"] = draws
+        _save_followup(da, plan, block)
+    return {"draw": draw if rows else None, "rows": rows, "source": visits["source"], "errors": visits["errors"]}
+
+
+def set_connect(da, plan, *, survey_opportunity_id=None, backcheck_opportunity_id=None):
+    block = dict(generated_block(plan))
+    connect = connect_config(block)
+    if survey_opportunity_id is not None:
+        connect["survey_opportunity_id"] = int(survey_opportunity_id) or None
+    if backcheck_opportunity_id is not None:
+        connect["backcheck_opportunity_id"] = int(backcheck_opportunity_id) or None
+    block["connect"] = connect
+    _save_followup(da, plan, block)
+    return connect
+
+
+#: The answers a back-check visit may carry, and their options.
+BACKCHECK_OPTIONS = {
+    "reached": (survey.YES, survey.NO),
+    "child_under5": (survey.YES, survey.NO),
+    "screened": (survey.YES, survey.NO, survey.DONT_KNOW),
+    "received_rutf": (survey.YES, survey.NO, survey.DONT_KNOW),
+}
+
+
+def record_backcheck_visits(*, program_id: int, plan, firm: str, visits: list[dict], synthetic: bool) -> dict:
+    """Record back-check visits (by BC id, checked against the drawn back checks only)."""
+    from connect_labs.microplans.models import FollowupVisit
+
+    block = recurring_block(plan)
+    ids = {r["id"] for r in backcheck_rows(block)}
+    recorded, refused = 0, []
+    with transaction.atomic():
+        for visit in visits:
+            hid = str(visit.get("household_id") or "")
+            answers = visit.get("answers") or {}
+            bad = [q for q, v in answers.items() if v not in BACKCHECK_OPTIONS.get(q, ())]
+            when = visit.get("visited_at")
+            if isinstance(when, str):
+                when = parse_datetime(when)
+            if hid not in ids or bad or not isinstance(when, datetime) or "reached" not in answers:
+                refused.append({"household_id": hid, "reason": "not a drawn back check, or answers not recognised"})
+                continue
+            FollowupVisit.objects.update_or_create(
+                plan_id=int(plan.id),
+                household_id=hid,
+                defaults={
+                    "program_id": int(program_id),
+                    "firm": firm[:200],
+                    "enumerator": str(visit.get("enumerator") or "")[:200],
+                    "lat": visit.get("lat"),
+                    "lon": visit.get("lon"),
+                    "visited_at": when,
+                    "answers": dict(answers),
+                    "synthetic": bool(synthetic),
+                },
+            )
+            recorded += 1
+    return {"recorded": recorded, "refused": refused}
+
+
+def backdate_synthetic_call(plan_id: int, fieldwork_start) -> dict:
+    """Date a synthetic call made from this plan BEFORE its simulated fieldwork.
+
+    Seeded responses are created after the visits are simulated, so they read as answered after the
+    work was done. When every response on the call is synthetic, the call is published three weeks
+    before fieldwork starts, responses arrive in the week after that, are scored, and the award
+    lands three days before fieldwork. A call with any real response is never touched.
+    Returns ``{solicitation_id, responses, changed}``."""
+    import random
+    from datetime import timedelta
+
+    from connect_labs.solicitations.local_models import Solicitation, SolicitationResponse, SolicitationReview
+
+    out = {"solicitation_id": None, "responses": 0, "changed": False}
+    for call in Solicitation.objects.filter(source_plan_ids__contains=[int(plan_id)]).order_by("-pk"):
+        responses = list(SolicitationResponse.objects.filter(solicitation=call).order_by("pk"))
+        if not responses or not all(r.synthetic for r in responses):
+            continue
+        published = fieldwork_start - timedelta(days=21)
+        rng = random.Random(int(call.pk))
+        with transaction.atomic():
+            Solicitation.objects.filter(pk=call.pk).update(
+                published_on=published.date(),
+                application_deadline=(fieldwork_start - timedelta(days=10)).date(),
+                decision_on=(fieldwork_start - timedelta(days=3)).date(),
+                expected_start_date=fieldwork_start.date(),
+            )
+            for response in responses:
+                submitted = published + timedelta(days=2 + rng.randrange(8), minutes=rng.randrange(8 * 60, 18 * 60))
+                fields = {"submission_date": submitted, "created_at": submitted}
+                if response.awarded_at:
+                    fields["awarded_at"] = fieldwork_start - timedelta(days=3)
+                SolicitationResponse.objects.filter(pk=response.pk).update(**fields)
+                SolicitationReview.all_versions.filter(response_id=response.pk).update(
+                    review_date=fieldwork_start - timedelta(days=6, minutes=rng.randrange(600))
+                )
+        out.update({"solicitation_id": call.pk, "responses": len(responses), "changed": True})
+        break
+    return out
