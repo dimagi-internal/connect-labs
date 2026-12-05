@@ -79,6 +79,9 @@ HEADLINES = (
     ("recovered", YES, "Recovered (of those treated)"),
 )
 
+#: Below this many answers a share is shown but marked: too few to read as a finding.
+FEW_ANSWERS = 20
+
 #: Fields that exist only on the owner's side. Nothing returned to the firm may carry them.
 KEY_FIELDS = ("group", "weight", "source", "worker")
 
@@ -208,7 +211,7 @@ def monitor(key_rows: list[dict], visits: list[dict]) -> dict:
         headline = []
         for qid, value, label in HEADLINES:
             share, n = _weighted_share(rows, qid, value)
-            headline.append({"question": qid, "label": label, "share": share, "n": n})
+            headline.append({"question": qid, "label": label, "share": share, "n": n, "few": n < FEW_ANSWERS})
         sat, sat_n = _weighted_mean(rows, "satisfaction")
         visited = len(rows)
         groups.append(
