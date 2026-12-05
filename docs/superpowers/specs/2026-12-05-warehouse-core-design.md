@@ -74,3 +74,35 @@ These read Connect as the person, under that person's permissions:
 ## What changes on screen in phase 1
 
 The night map draws the same visits as before, minus 248,569 services that no visit row backs (counts kept from before 2026-08, when Labs pruned visit rows). Those counts are kept in `grid_before_warehouse` if they are ever needed. "Where we work" is unchanged; it already read only visits (#3494, #3499).
+
+## Audit (2026-12-05, after phase 3)
+
+Jon asked whether the design is maximally efficient and sound. An independent read of the code plus production checks found the following; the fixes landed in one PR.
+
+**Fixed**
+- **Readers treated retention 0 as a zero-day window.** Production keeps every visit (`PULSE_EVENT_RETENTION_DAYS=0`), but four readers computed `now - timedelta(days=setting)`:
+  - the opportunity tracker's daily unique workers were blank on every day;
+  - Pulse reports' geography always fell back to the all-time grid, even for a windowed report;
+  - their flag-quality panel always read "unavailable";
+  - the worker views never used Labs' own visits.
+
+  `core.visit_history_days()` now answers `None` for "every visit kept", and every reader asks it. The code default is now 0, matching production.
+- **Concurrent rollup rebuilds could collide.** The tail, the backfill and the nightly transform each delete and insert, so two at once fail on the unique key. Fixes:
+  - an advisory lock serialises them;
+  - the backfill no longer rebuilds (the 03:20 transform does);
+  - the tail rebuilds only the opportunities it read.
+- **One run at a time:** the transforms and the reconcile each take an advisory lock.
+- **Approved visits never got their value.** `usd_to_worker` is set only when a visit is stored approved. The reconcile now applies it with the review.
+- **The reconcile re-read everything nightly.** It now runs on a cadence by cursor tier: hot and warm nightly, cold weekly, dormant monthly.
+  - In prod, dormant opportunities hold 1.56M of the 2.12M visits.
+  - So nightly reads fall from about 2.1M to about 0.33M rows.
+  - A late change on a dormant opportunity lands within 30 days.
+- **The legacy incremental fold is removed** (`fold_events_to_grid`, `prune_folded_events`, `pulse_regrid`, the fold task). With retention 0, running it would have added every visit to the grid a second time. `pulse_backfill --fold` now rebuilds the grid transform. The grid also no longer rewrites `folded_at`, and it leaves out test opportunities like every other Pulse figure.
+
+**Open, needing a decision**
+1. **Collapse the backfill into the reconcile.** The reconcile's forward walk already adds every missing visit, so two walkers with two sets of cursor state is redundant.
+2. **Keep the core to Connect's own columns.** `PulseEvent` carries values derived at ingest: `program_id`, `org_slug`, `service_slug`, `country` and `usd_to_worker`. These are patched in place hourly. Moving them into transforms (joins) makes the core a pure mirror, which a production incremental sync needs.
+3. **Reconcile works (`PulseWork`).** Works sync forward only, so status and payment-date changes and deletions don't arrive. The whole stream is about 87 MB, so a nightly re-read is cheap.
+4. **Upstream ask to Connect: a modified-since filter and field selection on `user_visits`.** This is the largest efficiency lever. Every reader (this reconcile, the workflow feed, the hourly CSV) re-downloads about 4.6 KB of form JSON per visit to learn whether a status changed.
+5. **The per-page delete race.** A visit committed in Connect out of id order, and stored by the tail between a reconcile page's fetch and its apply, can be deleted. The next reconcile adds it back. This is rare and self-healing.
+6. **The `folded_at` column and the `grid_before_warehouse` backup** can be dropped once the grid is verified for a week.

@@ -45,8 +45,13 @@ from django.utils import timezone
 logger = logging.getLogger(__name__)
 
 STATUS_KEY = "warehouse_reconcile"
-#: The fields a review changes after a visit is first stored.
-REVIEW_FIELDS = ("status", "flagged", "flag_type", "review_status")
+#: The fields a review changes after a visit is first stored. ``usd_to_worker`` follows the
+#: status: only approved work pays, so a visit stored while pending gets its value on approval.
+REVIEW_FIELDS = ("status", "flagged", "flag_type", "review_status", "usd_to_worker")
+#: How often each cursor tier (``PulseCursor.tier``, from the newest visit's age) is walked.
+#: Reviews and deletions cluster on recent visits; an opportunity with nothing in 90 days is
+#: re-read monthly, so a late change there lands within 30 days.
+CADENCE_DAYS = {"hot": 1, "warm": 1, "cold": 7, "dormant": 30}
 MASS_DELETE_FLOOR = 100
 
 
@@ -185,18 +190,27 @@ def reconcile_opportunity(client, cursor, *, deadline: float | None = None, page
     return totals
 
 
-def due_cursors():
-    """Visit cursors to reconcile, an unfinished walk first, then the longest unreconciled."""
+def due_cursors(now=None):
+    """Visit cursors due a reconcile (``CADENCE_DAYS`` by tier): an unfinished walk first,
+    then the longest unreconciled."""
+    from datetime import timedelta
+
     from django.db.models import F
 
     from connect_labs.pulse import ingest
     from connect_labs.pulse.models import PulseCursor, PulseOpportunity
 
+    now = now or timezone.now()
+    due = Q(reconciled_at__isnull=True) | Q(reconcile_started_at__isnull=False)
+    for tier, days in CADENCE_DAYS.items():
+        # A little slack, so a walk that finished late last night is still due tonight.
+        due |= Q(tier=tier, reconciled_at__lt=now - timedelta(days=days) + timedelta(hours=6))
     tests = PulseOpportunity.objects.filter(is_test=True).values("opportunity_id")
     return (
         PulseCursor.objects.filter(endpoint=ingest.VISITS_ENDPOINT)
         .exclude(opportunity_id__in=tests)
         .filter(Q(last_id__isnull=False) | Q(backfill_oldest_id__isnull=False))
+        .filter(due)
         .order_by(
             F("reconcile_started_at").asc(nulls_last=True),
             F("reconciled_at").asc(nulls_first=True),
@@ -206,14 +220,29 @@ def due_cursors():
 
 
 def run(client, *, max_seconds: int | None = None, opportunity_ids=None, page_pause: float = 0.0) -> dict:
-    """Reconcile opportunities in turn until done or ``max_seconds``; record the result."""
-    from connect_labs.pulse.models import PulseScalar
+    """Reconcile due opportunities in turn until done or ``max_seconds``; record the result.
+
+    Named opportunities (``opportunity_ids``) are reconciled whether due or not. One run at a time.
+    """
+    from connect_labs.warehouse.core import LOCK_RECONCILE, session_lock
+
+    with session_lock(LOCK_RECONCILE, "warehouse reconcile"):
+        return _run(client, max_seconds=max_seconds, opportunity_ids=opportunity_ids, page_pause=page_pause)
+
+
+def _run(client, *, max_seconds, opportunity_ids, page_pause) -> dict:
+    from connect_labs.pulse import ingest
+    from connect_labs.pulse.models import PulseCursor, PulseOpportunity, PulseScalar
 
     started = time.monotonic()
     deadline = started + max_seconds if max_seconds else None
-    qs = due_cursors()
     if opportunity_ids:
-        qs = qs.filter(opportunity_id__in=opportunity_ids)
+        tests = PulseOpportunity.objects.filter(is_test=True).values("opportunity_id")
+        qs = PulseCursor.objects.filter(endpoint=ingest.VISITS_ENDPOINT, opportunity_id__in=opportunity_ids).exclude(
+            opportunity_id__in=tests
+        )
+    else:
+        qs = due_cursors()
     summary = {"added": 0, "updated": 0, "deleted": 0, "read": 0, "finished": 0, "refused": [], "failed": []}
     per_opp = {}
     for cursor in qs:

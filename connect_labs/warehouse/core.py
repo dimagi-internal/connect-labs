@@ -6,9 +6,9 @@ API by ``pulse/ingest.py`` and ``pulse/tasks.py``:
 ==========================  ===========================================  =============================
 Table                       Synced how                                   Connect source
 ==========================  ===========================================  =============================
-``PulseOrganization``       every 5 min (``poll_cheap_tier``)            ``opp_org_program_list``
-``PulseProgram``            every 5 min                                  ``opp_org_program_list``
-``PulseOpportunity``        every 5 min                                  ``opp_org_program_list``
+``PulseOrganization``       every 15 min (``poll_cheap_tier``)            ``opp_org_program_list``
+``PulseProgram``            every 15 min                                 ``opp_org_program_list``
+``PulseOpportunity``        every 15 min                                 ``opp_org_program_list``
 ``PulseEvent`` (visits)     per-opportunity cursor: minute tail +        ``opportunity/<id>/user_visits``
                             nightly catch-up walk + nightly reconcile
                             (status changes, deletions;
@@ -48,14 +48,65 @@ from __future__ import annotations
 
 from django.conf import settings
 
+#: Advisory-lock keys: one writer at a time for each derived table or sync job.
+LOCK_ROLLUPS = 4210001
+LOCK_RECONCILE = 4210002
+LOCK_TRANSFORMS = 4210003
+
+
+def lock_for_transaction(key: int) -> None:
+    """Wait for the advisory lock ``key``, held until the current transaction ends."""
+    from django.db import connection
+
+    with connection.cursor() as cur:
+        cur.execute("SELECT pg_advisory_xact_lock(%s)", [key])
+
+
+class AlreadyRunning(RuntimeError):
+    """Another process holds this job's lock; this run was skipped."""
+
+
+class session_lock:
+    """Hold the advisory lock ``key`` for a block, or raise ``AlreadyRunning`` if another process has it."""
+
+    def __init__(self, key: int, name: str):
+        self.key, self.name = key, name
+
+    def __enter__(self):
+        from django.db import connection
+
+        with connection.cursor() as cur:
+            cur.execute("SELECT pg_try_advisory_lock(%s)", [self.key])
+            if not cur.fetchone()[0]:
+                raise AlreadyRunning(f"{self.name} is already running")
+        return self
+
+    def __exit__(self, *exc):
+        from django.db import connection
+
+        with connection.cursor() as cur:
+            cur.execute("SELECT pg_advisory_unlock(%s)", [self.key])
+        return False
+
 
 class CoreIncomplete(RuntimeError):
     """The core does not hold every visit, so a rebuild from it would lose history."""
 
 
+def visit_history_days() -> int | None:
+    """How many days of visit rows the core holds: ``None`` when it keeps them all.
+
+    ``PULSE_EVENT_RETENTION_DAYS`` of 0 (or None / "") means *keep indefinitely*, not a
+    zero-day window. Readers that bound a query by retention must ask here rather than
+    compute ``now - timedelta(days=setting)``, which with 0 selects nothing.
+    """
+    raw = getattr(settings, "PULSE_EVENT_RETENTION_DAYS", 0)
+    return None if raw in (None, 0, "") else int(raw)
+
+
 def require_complete_visits() -> None:
     """Refuse unless visit rows are kept indefinitely (retention 0 / None)."""
-    if getattr(settings, "PULSE_EVENT_RETENTION_DAYS", 30) not in (None, 0, ""):
+    if visit_history_days() is not None:
         raise CoreIncomplete(
             "PULSE_EVENT_RETENTION_DAYS is not 0: visit rows are pruned, so a transform "
             "rebuilt from them would drop history"

@@ -42,6 +42,7 @@ from connect_labs.pulse.models import (
 )
 from connect_labs.pulse.normalize import COUNTRY_NAMES, FLAG_LABELS, SERVICE_LABELS, service_label
 from connect_labs.pulse.partner_names import resolve as resolve_partner
+from connect_labs.warehouse.core import visit_history_days
 
 MAX_EVENTS = 2000
 DEFAULT_REPLAY_HOURS = 48
@@ -1324,7 +1325,7 @@ class SummaryView(View):
             "trends": _trend_series(sc, conn_rows),
             "connectivity": connectivity.distribution(connectivity.per_worker(conn_rows)),
             "activity": _activity_strip(sc),
-            "retention_days": getattr(settings, "PULSE_EVENT_RETENTION_DAYS", 30),
+            "retention_days": visit_history_days(),
             "money": {
                 "to_workers": float(money["to_workers"] or 0),
                 "to_orgs": float(money["to_orgs"] or 0),

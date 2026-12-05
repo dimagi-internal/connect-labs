@@ -407,9 +407,12 @@ class ExportFacade(ConnectWorkerSource):
 
 
 def _pulse_retention_days() -> int:
-    from django.conf import settings
+    """How recent a ``since`` Pulse's tail answers for. Pulse now keeps every visit row
+    (``warehouse.core.visit_history_days()`` is None), but its per-opportunity history
+    is only as complete as the backfill, so the recent window it was built for stays 30 days."""
+    from connect_labs.warehouse.core import visit_history_days
 
-    return int(getattr(settings, "PULSE_EVENT_RETENTION_DAYS", 30) or 0)
+    return visit_history_days() or 30
 
 
 def _pulse_visits(opp_id: int, *, username=None, since=None) -> list[dict] | None:

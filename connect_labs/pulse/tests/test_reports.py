@@ -193,15 +193,15 @@ class TestScopeParams:
 
 
 class TestBackfillOrdering:
-    """Rollups must be built before the fold deletes the events they read.
+    """``pulse_backfill --fold`` rebuilds the pulled window's rollups, then the grid.
 
     Guards the ordering bug in ``pulse_backfill``: folding first left days
     31..N with no rollup rows at all, permanently, while the command reported
     success.
     """
 
-    def test_rollups_are_rebuilt_before_events_are_folded(self, opp, monkeypatch, settings):
-        settings.PULSE_EVENT_RETENTION_DAYS = 30
+    def test_rollups_are_rebuilt_before_the_grid(self, opp, monkeypatch, settings):
+        settings.PULSE_EVENT_RETENTION_DAYS = 0
         from connect_labs.pulse import ingest
 
         # Past the 30-day retention, inside the 365-day backfill: measured from
@@ -220,13 +220,13 @@ class TestBackfillOrdering:
         )
 
         calls = []
-        real_rollups, real_fold = ingest.rebuild_rollups, ingest.fold_events_to_grid
+        from connect_labs.warehouse import transforms
+
+        real_rollups, real_run = ingest.rebuild_rollups, transforms.run
         monkeypatch.setattr(
             ingest, "rebuild_rollups", lambda *a, **k: (calls.append("rollup"), real_rollups(*a, **k))[1]
         )
-        monkeypatch.setattr(
-            ingest, "fold_events_to_grid", lambda *a, **k: (calls.append("fold"), real_fold(*a, **k))[1]
-        )
+        monkeypatch.setattr(transforms, "run", lambda *a, **k: (calls.append("grid"), real_run(*a, **k))[1])
 
         from connect_labs.pulse.management.commands.pulse_backfill import Command
 
@@ -234,6 +234,6 @@ class TestBackfillOrdering:
         monkeypatch.setattr(cmd, "_report", lambda: None)
         cmd.handle(works=False, visits=False, countries=False, all=False, days=365, fold=True)
 
-        assert calls == ["rollup", "fold"], "the fold must not run before the rollup pass"
+        assert calls == ["rollup", "grid"]
         # And the historical event survived into a rollup rather than being lost.
         assert PulseRollup.objects.filter(status="approved").exists()

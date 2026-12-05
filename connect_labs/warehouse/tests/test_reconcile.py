@@ -159,3 +159,37 @@ def test_run_skips_test_opportunities_records_the_result_and_isolates_failures(c
     assert PulseScalar.objects.get(key=reconcile.STATUS_KEY).value["changed_opportunities"] == {
         str(OPP): {"added": 0, "updated": 1, "deleted": 1}
     }
+
+
+def test_an_approval_gives_the_visit_its_value(cursor):
+    PulseOpportunity.objects.filter(opportunity_id=OPP).update(usd_per_service=2)
+    _held(10)
+    assert PulseEvent.objects.get(connect_visit_id=10).usd_to_worker is None, "pending work pays nothing"
+    reconcile.reconcile_opportunity(_Client([_row(10, "approved")]), cursor)
+    assert PulseEvent.objects.get(connect_visit_id=10).usd_to_worker == 2
+
+
+def test_quiet_opportunities_are_reconciled_less_often(cursor):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    now = timezone.now()
+    rows = {
+        1: ("hot", 2),  # due: hot is nightly
+        2: ("cold", 2),  # not due: cold is weekly
+        3: ("cold", 8),  # due
+        4: ("dormant", 20),  # not due: dormant is monthly
+        5: ("dormant", 31),  # due
+    }
+    PulseCursor.objects.all().delete()
+    for opp_id, (tier, days) in rows.items():
+        PulseCursor.objects.create(
+            opportunity_id=opp_id,
+            endpoint=ingest.VISITS_ENDPOINT,
+            last_id=1,
+            tier=tier,
+            reconciled_at=now - timedelta(days=days),
+        )
+    PulseCursor.objects.create(opportunity_id=6, endpoint=ingest.VISITS_ENDPOINT, last_id=1, tier="dormant")
+    assert sorted(c.opportunity_id for c in reconcile.due_cursors(now)) == [1, 3, 5, 6]

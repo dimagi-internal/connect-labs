@@ -709,7 +709,8 @@ class TestReplayRange:
         data = client.get(reverse("pulse:api_summary")).json()
         assert data["activity"], "expected hourly activity across the retention window"
         assert {"t", "n"} <= set(data["activity"][0])
-        assert data["retention_days"] >= 1
+        # Every visit row is kept (retention 0), so there is no retention window to report.
+        assert data["retention_days"] is None
 
 
 class TestShareableUrlContract:

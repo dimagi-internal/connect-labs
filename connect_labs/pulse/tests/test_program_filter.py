@@ -291,38 +291,39 @@ class TestGridProgramAttribution:
     "COUNTRIES 1".
     """
 
-    def test_folding_records_the_program(self, two_programs):
-        from connect_labs.pulse import ingest
+    def test_the_grid_records_the_program(self, two_programs):
         from connect_labs.pulse.models import PulseGridCell
+        from connect_labs.warehouse.transforms import build_grid
 
         old = timezone.now() - timedelta(days=400)
         PulseEvent.objects.filter(opportunity_id=100).update(field_ts=old)
-        ingest.fold_events_to_grid()
+        build_grid()
 
         cells = PulseGridCell.objects.exclude(program_id=None)
-        assert cells.exists(), "fold dropped the program it was given"
-        assert set(cells.values_list("program_id", flat=True)) == {1}
+        assert cells.exists(), "the grid dropped the program it was given"
+        held = set(PulseEvent.objects.exclude(program_id=None).values_list("program_id", flat=True))
+        assert set(cells.values_list("program_id", flat=True)) == held
 
     def test_two_programs_in_one_place_stay_separate(self, two_programs):
         """Same coordinates, different programs — they must not merge into one
         cell, or filtering could never separate them again."""
-        from connect_labs.pulse import ingest
         from connect_labs.pulse.models import PulseGridCell
+        from connect_labs.warehouse.transforms import build_grid
 
         old = timezone.now() - timedelta(days=400)
         PulseEvent.objects.update(field_ts=old, lat=11.0, lon=7.6)
-        ingest.fold_events_to_grid()
+        build_grid()
 
         at_point = PulseGridCell.objects.filter(lat_q=1100, lon_q=760)
         assert at_point.count() >= 2
         assert len(set(at_point.values_list("program_id", flat=True))) >= 2
 
     def test_filtered_grid_prefers_exact_cells(self, client, two_programs):
-        from connect_labs.pulse import ingest
+        from connect_labs.warehouse.transforms import build_grid
 
         old = timezone.now() - timedelta(days=400)
         PulseEvent.objects.update(field_ts=old)
-        ingest.fold_events_to_grid()
+        build_grid()
 
         d = client.get(reverse("pulse:api_grid"), {"program": 1}).json()
         assert d["exact"] is True

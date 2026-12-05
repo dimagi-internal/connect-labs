@@ -8,13 +8,11 @@ a scheduled job — it is the expensive path and must never stall the live tail.
     python manage.py pulse_backfill --works              # money spine, all history
     python manage.py pulse_backfill --visits --days 30   # map + ticker
     python manage.py pulse_backfill --countries          # geography for old opps
-    python manage.py pulse_backfill --fold               # run retention now
+    python manage.py pulse_backfill --fold               # rebuild the night map's grid now
     python manage.py pulse_backfill --all --days 30
 
-Pair ``--fold`` with ``--visits``. A history pull loads visits that are mostly
-older than ``PULSE_EVENT_RETENTION_DAYS`` already, so without it those rows sit
-at beneficiary level until the next nightly fold -- up to 24 hours, purely
-because of when the backfill happened to run.
+Pair ``--fold`` with ``--visits`` to see pulled history on the map now rather
+than after the nightly warehouse transforms (03:20 UTC).
 
 Cost, measured: ``completed_works`` is ~53 B/row gzipped, so the whole works
 history is ~87 MB. ``user_visits`` is ~4.6 KB/row because it ships every form's
@@ -43,7 +41,9 @@ class Command(BaseCommand):
         parser.add_argument("--countries", action="store_true", help="Resolve country by sampling one visit per opp.")
         parser.add_argument("--all", action="store_true", help="All three.")
         parser.add_argument("--days", type=int, default=30, help="Visit history depth in days (default 30).")
-        parser.add_argument("--fold", action="store_true", help="Fold aged visits into the anonymous grid afterwards.")
+        parser.add_argument(
+            "--fold", action="store_true", help="Rebuild the night map's grid from the visit rows afterwards."
+        )
         parser.add_argument(
             "--from-start",
             action="store_true",
@@ -90,29 +90,16 @@ class Command(BaseCommand):
                 if want_countries:
                     self._run("countries", lambda: ingest.sample_opportunity_countries(client, limit=1000))
 
-        # Rollups BEFORE the fold, and this order is load-bearing.
-        #
-        # `fold_events_to_grid` deletes every event older than
-        # PULSE_EVENT_RETENTION_DAYS (30). Rebuilding rollups afterwards means
-        # a `--visits --days 365 --fold` run reads its own aggregates out of a
-        # table the fold has already emptied from day 31 back -- so days 31-365
-        # get no rollup rows at all, permanently, while the command reports
-        # success because the fold printed a large "folded" count.
-        #
-        # That matters because rollups are the ONLY permanent record of visit
-        # volume by status: events expire, and works count payment units rather
-        # than visits. Rolling up first is also privacy-neutral -- a rollup is
-        # an hourly count keyed on (opportunity, status) and holds nothing at
-        # beneficiary level, which is precisely why it may outlive the rows.
+        # Rollups for the pulled window now; the nightly `rollups` transform rebuilds the rest.
         ingest.rebuild_rollups(since=timezone.now() - timezone.timedelta(days=options["days"]))
 
         if want_fold:
-            self._run("fold to grid", lambda: ingest.fold_events_to_grid()["folded"])
-            # Retention is the destructive half and is applied separately, so
-            # `--fold` still means "age these out" under the configured policy
-            # while PULSE_EVENT_RETENTION_DAYS=0 keeps the rows for re-deriving
-            # future aggregates without another full pull.
-            self._run("prune folded", ingest.prune_folded_events)
+            # The grid is a warehouse transform rebuilt whole from the visit rows
+            # (connect_labs/warehouse/transforms.py); `--fold` rebuilds it now
+            # rather than waiting for the nightly run.
+            from connect_labs.warehouse import transforms
+
+            self._run("rebuild grid", lambda: transforms.run("grid")["result"]["cells"])
 
         ingest.refresh_opportunity_countries()
         ingest.resync_service_slugs()

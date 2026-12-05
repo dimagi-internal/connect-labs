@@ -170,7 +170,9 @@ def compute(report: PulseReport, sc) -> dict:
     from connect_labs.pulse import geo as geo_module
 
     grid = _grid_for_report(sc)
-    geography = geo_module.resolve(sc, grid, retention_days=getattr(settings, "PULSE_EVENT_RETENTION_DAYS", 30))
+    from connect_labs.warehouse.core import visit_history_days
+
+    geography = geo_module.resolve(sc, grid, retention_days=visit_history_days())
 
     return {
         "report": report,
@@ -329,11 +331,13 @@ def _quality(sc, report: PulseReport) -> Quality:
     ago is a false statement, not a missing panel.
     """
     q = Quality()
-    retention = getattr(settings, "PULSE_EVENT_RETENTION_DAYS", 30)
-    cutoff = timezone.now() - timedelta(days=retention)
+    from connect_labs.warehouse.core import visit_history_days
 
+    history_days = visit_history_days()
     window_from = sc.get("window_from")
-    if window_from is None or window_from < cutoff:
+    if window_from is None:
+        return q
+    if history_days is not None and window_from < timezone.now() - timedelta(days=history_days):
         return q
 
     agg = sc["events"].aggregate(

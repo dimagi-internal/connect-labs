@@ -1017,142 +1017,7 @@ def record_failure(tier: str, error: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-def fold_events_to_grid(before=None, batch: int = 5000) -> dict:
-    """Fold visit coordinates into ~1 km cells, then drop the visit rows.
-
-    This is what lets the map show years of coverage while labs retains no deep
-    archive of beneficiary-level records. A cell recording "412 services here"
-    cannot be resolved back to a household, and it accumulates indefinitely —
-    so the map gets *denser* over time even as the underlying rows expire.
-
-    Idempotent: folding is keyed on the cell, and folded rows are deleted in the
-    same transaction, so a retry cannot double-count.
-    """
-    from django.conf import settings
-
-    retention_days = getattr(settings, "PULSE_EVENT_RETENTION_DAYS", 30)
-    cutoff = before or (timezone.now() - timedelta(days=retention_days))
-
-    folded = deleted = 0
-    while True:
-        # `folded_at__isnull=True` is load-bearing twice over: it stops a second
-        # pass from adding the same point to a cell again, and it is what lets
-        # this loop terminate at all now that folding no longer removes rows --
-        # without it the same batch is re-read forever.
-        rows = list(
-            PulseEvent.objects.filter(field_ts__lt=cutoff, folded_at__isnull=True).values(
-                "id", "lat", "lon", "country", "field_ts", "service_slug", "status", "flagged", "program_id"
-            )[:batch]
-        )
-        if not rows:
-            break
-
-        cells: dict[tuple[int, int, str], dict] = {}
-        for row in rows:
-            if row["lat"] is None or row["lon"] is None:
-                continue
-            key = (
-                int(round(row["lat"] * 100)),
-                int(round(row["lon"] * 100)),
-                row["service_slug"] or "",
-                row["program_id"],
-            )
-            cell = cells.setdefault(
-                key,
-                {
-                    "n": 0,
-                    "approved_n": 0,
-                    "flagged_n": 0,
-                    "country": row["country"] or "",
-                    "program_id": row["program_id"],
-                    "first": row["field_ts"],
-                    "last": row["field_ts"],
-                },
-            )
-            cell["n"] += 1
-            if row["status"] == "approved":
-                cell["approved_n"] += 1
-            if row["flagged"]:
-                cell["flagged_n"] += 1
-            if row["field_ts"] < cell["first"]:
-                cell["first"] = row["field_ts"]
-            if row["field_ts"] > cell["last"]:
-                cell["last"] = row["field_ts"]
-
-        with transaction.atomic():
-            for (lat_q, lon_q, service_slug, program_id), data in cells.items():
-                existing = (
-                    PulseGridCell.objects.select_for_update()
-                    .filter(lat_q=lat_q, lon_q=lon_q, service_slug=service_slug, program_id=program_id)
-                    .first()
-                )
-                if existing is None:
-                    PulseGridCell.objects.create(
-                        lat_q=lat_q,
-                        lon_q=lon_q,
-                        service_slug=service_slug,
-                        program_id=program_id,
-                        country=data["country"],
-                        n=data["n"],
-                        approved_n=data["approved_n"],
-                        flagged_n=data["flagged_n"],
-                        first_ts=data["first"],
-                        last_ts=data["last"],
-                    )
-                else:
-                    existing.n += data["n"]
-                    existing.approved_n += data["approved_n"]
-                    existing.flagged_n += data["flagged_n"]
-                    if existing.first_ts is None or data["first"] < existing.first_ts:
-                        existing.first_ts = data["first"]
-                    if existing.last_ts is None or data["last"] > existing.last_ts:
-                        existing.last_ts = data["last"]
-                    existing.save(update_fields=["n", "approved_n", "flagged_n", "first_ts", "last_ts"])
-                folded += data["n"]
-
-            # Mark, don't delete. Idempotency is preserved because the mark is
-            # written in the same transaction as the cell updates and the
-            # selection below excludes already-folded rows -- exactly the
-            # guarantee deleting used to provide. Deletion is now a separate
-            # step (`prune_folded_events`) so the rows can be retained as a
-            # local fact store without the map double-counting them.
-            marked = PulseEvent.objects.filter(id__in=[r["id"] for r in rows]).update(folded_at=timezone.now())
-            deleted += marked
-
-        if len(rows) < batch:
-            break
-
-    if folded:
-        logger.info("[pulse] folded %s points into grid across %s events", folded, deleted)
-    return {"folded": folded, "marked": deleted, "deleted": 0, "cutoff": cutoff.isoformat()}
-
-
-def prune_folded_events(retention_days=None) -> int:
-    """Delete events already folded into the grid, if retention says to.
-
-    Split out of the fold so that "the map has this point" and "we still hold
-    the visit row" are independent decisions. Returning 0 when retention is
-    disabled is the point: an operator can keep the rows as a re-derivable fact
-    store, and turn deletion back on later without touching the fold.
-    """
-    from django.conf import settings
-
-    if retention_days is None:
-        retention_days = getattr(settings, "PULSE_EVENT_RETENTION_DAYS", 30)
-    # None / 0 means retain indefinitely. Written as an explicit check rather
-    # than a falsy test so that a misconfigured empty string cannot silently
-    # become "delete everything older than now".
-    if retention_days in (None, 0, ""):
-        return 0
-
-    cutoff = timezone.now() - timedelta(days=int(retention_days))
-    deleted = PulseEvent.objects.filter(folded_at__isnull=False, field_ts__lt=cutoff).delete()[0]
-    if deleted:
-        logger.info("[pulse] pruned %s folded events older than %s days", deleted, retention_days)
-    return deleted
-
-
-def rebuild_rollups(since=None) -> int:
+def rebuild_rollups(since=None, opportunity_ids=None) -> int:
     """Rebuild the hourly aggregates (``PulseRollup``) from the visit rows, so cards never scan raw events.
 
     A rebuild, not an upsert: every rollup hour from ``since`` (the whole table when None) is deleted
@@ -1160,7 +1025,9 @@ def rebuild_rollups(since=None) -> int:
     (hour, opportunity, status) combinations it saw, so a visit whose review moved it from pending to
     approved, or that Connect deleted, left its old count behind for good (prod, 2026-12-05: 2,397
     rollup rows holding 4,085 visits with no visit behind them). The nightly warehouse transform
-    ``rollups`` rebuilds it whole; the tail rebuilds its recent window.
+    ``rollups`` rebuilds it whole; the tail rebuilds its recent window for the opportunities
+    it just read (``opportunity_ids``). One rebuild at a time: concurrent ones would each
+    delete before the other's insert commits and then collide on the unique key.
     """
     from django.db import connection
 
@@ -1168,14 +1035,24 @@ def rebuild_rollups(since=None) -> int:
 
     rollups = PulseRollup._meta.db_table
     events = PulseEvent._meta.db_table
-    where, params = "", []
+    from connect_labs.warehouse.core import LOCK_ROLLUPS, lock_for_transaction
+
+    ev_where, r_where, params = [], [], []
     if since is not None:
-        where, params = "WHERE field_ts >= date_trunc('hour', %s::timestamptz)", [since]
+        ev_where.append("field_ts >= date_trunc('hour', %s::timestamptz)")
+        r_where.append("bucket_hour >= date_trunc('hour', %s::timestamptz)")
+        params.append(since)
+    if opportunity_ids is not None:
+        ids = sorted({int(i) for i in opportunity_ids})
+        if not ids:
+            return 0
+        ev_where.append("opportunity_id = ANY(%s)")
+        r_where.append("opportunity_id = ANY(%s)")
+        params.append(ids)
+    where = ("WHERE " + " AND ".join(ev_where)) if ev_where else ""
     with transaction.atomic(), connection.cursor() as cur:
-        if since is None:
-            cur.execute(f"DELETE FROM {rollups}")
-        else:
-            cur.execute(f"DELETE FROM {rollups} WHERE bucket_hour >= date_trunc('hour', %s::timestamptz)", [since])
+        lock_for_transaction(LOCK_ROLLUPS)
+        cur.execute(f"DELETE FROM {rollups} " + (("WHERE " + " AND ".join(r_where)) if r_where else ""), params)
         cur.execute(
             f"""
             INSERT INTO {rollups} (bucket_hour, opportunity_id, status, n, flagged_n, usd)

@@ -100,12 +100,13 @@ def _points_from_grid(cells) -> list[tuple[float, float, int]]:
     return [(lon_q / 100.0, lat_q / 100.0, n) for lon_q, lat_q, n in rows]
 
 
-def resolve(sc, grid_cells, *, retention_days: int = 30) -> Geography:
+def resolve(sc, grid_cells, *, retention_days: int | None = 30) -> Geography:
     """Build the report's geography from whichever spine can honestly answer.
 
     ``sc`` is a ``_program_scope`` result; ``grid_cells`` the matching
     ``PulseGridCell`` queryset. Events win when the window falls inside
-    retention because they can be filtered to it exactly.
+    retention because they can be filtered to it exactly. ``retention_days=None``
+    means every visit row is kept, so any window is inside it.
     """
     from datetime import timedelta
 
@@ -114,8 +115,9 @@ def resolve(sc, grid_cells, *, retention_days: int = 30) -> Geography:
     geo = Geography()
 
     window_from = sc.get("window_from")
-    cutoff = timezone.now() - timedelta(days=retention_days)
-    use_events = window_from is not None and window_from >= cutoff
+    use_events = window_from is not None and (
+        retention_days is None or window_from >= timezone.now() - timedelta(days=retention_days)
+    )
     points = _points_from_events(sc["events"]) if use_events else []
     if points:
         geo.source = "events"
