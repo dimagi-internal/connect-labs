@@ -579,9 +579,9 @@ def import_partner_directory():
     call_command("marketplace_import", eoi=True)
 
 
-@celery_app.task(name="connect_labs.pulse.tasks.build_where_we_work")
-def build_where_we_work() -> dict:
-    """Recompute the where-we-work payload (pulse/where.py) after the nightly fold."""
-    from connect_labs.pulse import where
+@celery_app.task(name="connect_labs.pulse.tasks.warehouse_transforms")
+def warehouse_transforms() -> dict:
+    """Nightly: rebuild every warehouse transform from the synced core (connect_labs/warehouse)."""
+    from connect_labs.warehouse import transforms
 
-    return where.build()
+    return transforms.run_all()
