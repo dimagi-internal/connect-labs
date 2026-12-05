@@ -585,3 +585,19 @@ def warehouse_transforms() -> dict:
     from connect_labs.warehouse import transforms
 
     return transforms.run_all()
+
+
+@celery_app.task(name="connect_labs.pulse.tasks.warehouse_reconcile")
+def warehouse_reconcile(max_seconds: int = 7200, opportunity_ids: list[int] | None = None) -> dict:
+    """Nightly: make the core's visits match Connect (status changes, deletions).
+
+    Bounded by ``max_seconds`` and resumable per page, so the estate is covered over
+    as many nights as it takes; see connect_labs/warehouse/reconcile.py.
+    """
+    from django.conf import settings
+
+    from connect_labs.warehouse import reconcile
+
+    pause = float(getattr(settings, "PULSE_BACKFILL_PAGE_PAUSE", 0.25))
+    with get_client(timeout=300.0) as client:
+        return reconcile.run(client, max_seconds=max_seconds, opportunity_ids=opportunity_ids, page_pause=pause)

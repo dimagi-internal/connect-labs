@@ -10,8 +10,10 @@ Table                       Synced how                                   Connect
 ``PulseProgram``            every 5 min                                  ``opp_org_program_list``
 ``PulseOpportunity``        every 5 min                                  ``opp_org_program_list``
 ``PulseEvent`` (visits)     per-opportunity cursor: minute tail +        ``opportunity/<id>/user_visits``
-                            nightly catch-up walk; kept indefinitely
-                            (``PULSE_EVENT_RETENTION_DAYS=0``)
+                            nightly catch-up walk + nightly reconcile
+                            (status changes, deletions;
+                            ``warehouse/reconcile.py``); kept
+                            indefinitely (``PULSE_EVENT_RETENTION_DAYS=0``)
 ``PulseWork``               per-opportunity cursor (``poll_works``)      ``completed_works``
 ==========================  ===========================================  =============================
 
@@ -21,7 +23,9 @@ Rules for the core, which every transform relies on:
    computed from them is a transform (``warehouse/transforms.py``).
 2. **Complete.** Visit rows are never pruned while transforms rebuild from them;
    ``require_complete_visits`` refuses otherwise.
-3. **One shape.** Rows keep Connect's identifiers (``connect_visit_id``,
+3. **Matches Connect.** The tail and history walk only add; the reconcile applies
+   what changes later (a visit's review) and what Connect deletes.
+4. **One shape.** Rows keep Connect's identifiers (``connect_visit_id``,
    ``opportunity_id``, ``program_id``, ``org_slug``) so the core can later be
    replaced by an incremental sync in production without changing any transform.
 
