@@ -24,8 +24,11 @@ AWSTemplateFormatVersion: '2010-09-09'
 #
 # Who. labs-read is FENCED on canopy-web (2026-11-24): Ada and Hal hold it
 # standing for devops, any other agent needs a passkey-approved grant. So the
-# trust names canopy-web's task role and SSO users only; the cloud runners'
-# box brokers are no longer trusted (they cannot tell which agent asks).
+# trust names canopy-web's task role, the role's sealed key user, SSO users and
+# ONE cloud machine: the devops box, where Ada and Hal each have a runner (a
+# Unix user) of their own, so its root broker knows which agent asks (canopy-web
+# runner/ec2/aws_broker.py). Every other cloud machine is untrusted: its agents
+# share a user, so it cannot tell them apart.
 #
 # canopy calls this role `labs-read` (`canopy aws profile --role labs-read`;
 # `labs-observe` is the old name, still accepted). The IAM name stays
@@ -56,9 +59,8 @@ AWSTemplateFormatVersion: '2010-09-09'
 Description: >-
   Labs read-only role (labs-jj-observe-readonly, canopy labs-read): AWS
   ReadOnlyAccess (raw logs, objects, task definitions, CloudTrail included)
-  with denies on secret values, KMS decrypt and exec. Assumable by canopy
-  runners (cloud + fleet), the canopy-web credential broker and SSO users. No
-  writes.
+  with denies on secret values, KMS decrypt and exec. Assumable by the
+  canopy devops box, the canopy-web credential broker and SSO users. No writes.
 
 Parameters:
   RoleName:
@@ -68,21 +70,21 @@ Parameters:
 
   RunnerRoleNamePattern:
     Type: String
-    Default: ''
+    Default: canopy-cloud-runner-devops-RunnerRole-*
     Description: >-
-      Role-name pattern (ArnLike) of the canopy cloud runners' instance roles
-      (e.g. canopy-cloud-runner*-RunnerRole-*). Empty (the default since
-      2026-11-24): labs-read is fenced, a person approves it per agent with a
-      passkey on canopy-web, and a box's broker cannot tell which agent asks,
-      so it cannot honour that. Agents get labs-read only through canopy-web.
+      Role-name pattern (ArnLike) of the devops box's instance role (canopy-web
+      runner/ec2, runner cloud-ec2-devops, stack canopy-cloud-runner-devops),
+      the one machine whose broker may assume this role. Never widen it to
+      canopy-cloud-runner*, which would trust machines whose agents share one
+      user. Empty = trust no cloud machine.
 
   FleetRoleNamePattern:
     Type: String
     Default: ''
     Description: >-
       Role-name pattern of runner-fleet members' instance roles (e.g.
-      canopy-fleet-*). Empty (the default since 2026-11-24), for the same
-      reason as RunnerRoleNamePattern.
+      canopy-fleet-*). Empty (the default since 2026-11-24): a fleet member's
+      agents share one user, so its broker cannot tell which agent asks.
 
   BrokerRoleName:
     Type: String

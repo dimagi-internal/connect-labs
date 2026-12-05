@@ -388,11 +388,11 @@ Trust is account-root plus an `aws:PrincipalArn` match, so **the caller's own
 identity policy must also allow `sts:AssumeRole` on this role** — the stack alone
 lets nobody in. Who may assume it:
 
-| Caller                                          | How                                                                                                      | Login?                                                                                      |
-| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| A human on a laptop                             | the same `labs` SSO login, then a chained profile (below), or a `LabsObserveReadOnly` permission set     | **No new login.** Same SSO sign-in; you pick a narrower role instead of AdministratorAccess |
-| An agent on a canopy cloud runner (cloud-ec2-*) | a root-owned broker on the box assumes the role with the instance role and hands the runner uid 1h creds | **None.** The instance role is the identity; runner uids never see it (IMDS is root-only)   |
-| An agent on a laptop                            | canopy-web (`canopy-web-task-role`) assumes the role and vends 1h creds to the authenticated agent       | **None.** The agent's canopy identity is the gate; no phone approval                        |
+| Caller                                            | How                                                                                                                                                                             | Login?                                                                                      |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| A human on a laptop                               | the same `labs` SSO login, then a chained profile (below), or a `LabsObserveReadOnly` permission set                                                                            | **No new login.** Same SSO sign-in; you pick a narrower role instead of AdministratorAccess |
+| Ada or Hal on the devops box (`cloud-ec2-devops`) | each has a runner (a Unix user) of its own there; the box's root broker assumes the role with the instance role and hands that user 1h creds. No other cloud machine is trusted | **None.** The instance role is the identity; runner uids never see it (IMDS is root-only)   |
+| An agent on a laptop                              | canopy-web (`canopy-web-task-role`) assumes the role and vends 1h creds to the authenticated agent                                                                              | **None.** The agent's canopy identity is the gate; no phone approval                        |
 
 A human's chained profile, needing nothing but the existing `labs` session:
 
