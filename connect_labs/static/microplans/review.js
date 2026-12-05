@@ -28,7 +28,10 @@
   const COMPARE_SURROUNDING_URL = CFG.compare_surrounding_url;
   // Sampling-mode state (two-arm rooftop study). Declared early so the
   // service-delivery derive-boundary handler can tag derived polys to the arm.
-  let mpMode = 'coverage'; // "coverage" | "sampling"
+  let mpMode = 'coverage'; // "coverage" | "sampling" | "followup"
+  // Sampling and the follow-up study both pick wards into two study arms.
+  const isTwoArm = () => mpMode === 'sampling' || mpMode === 'followup';
+  const FOLLOWUP_GENERATE_URL = CFG.followup_generate_url;
   let currentArm = 'intervention'; // "intervention" | "comparison"
   let lastSample = null; // { pins, hulls } from the most recent Generate
   const ARM_COLOR = { intervention: '#10b981', comparison: '#3b82f6' };
@@ -618,7 +621,7 @@
               draw.add({
                 type: 'Feature',
                 geometry: g,
-                properties: mpMode === 'sampling' ? { arm: currentArm } : {},
+                properties: isTwoArm() ? { arm: currentArm } : {},
               });
           });
           Microplans.fitTo(map, feature);
@@ -637,8 +640,7 @@
         // In sampling mode each picked boundary belongs to a study arm (set via the
         // per-boundary pill in the rail). Tag the draw feature so collectArmAreas +
         // the sample paint read it; coverage mode carries no arm.
-        const props =
-          mpMode === 'sampling' ? { arm: arm || 'intervention' } : {};
+        const props = isTwoArm() ? { arm: arm || 'intervention' } : {};
         // Tag the draw feature with its source boundary id so the below-map
         // planning table's per-row ✕ can remove it via adminBoundaries.removeArea.
         props.boundaryId = boundaryId;
@@ -681,7 +683,7 @@
       // Re-tag a picked boundary's draw feature(s) when its arm pill changes, so the
       // next Generate samples it under the right arm.
       function adminSetArm(boundaryId, arm) {
-        if (!draw || mpMode !== 'sampling') return;
+        if (!draw || !isTwoArm()) return;
         (adminDrawIds[boundaryId] || []).forEach((id) => {
           try {
             draw.setFeatureProperty(id, 'arm', arm);
@@ -724,7 +726,7 @@
           forgetWardPopulation(boundaryId);
         },
         onArmChange: (boundaryId, arm) => adminSetArm(boundaryId, arm),
-        armEnabled: () => mpMode === 'sampling',
+        armEnabled: () => isTwoArm(),
       });
       // Boundaries layer: ON for a fresh plan (pick wards + click-select straight
       // away); OFF once the plan has work areas, so the map shows ONLY the selected
@@ -910,7 +912,7 @@
     pendingSampling = null;
     // Show the plan's boundary outlines for every mode (coverage included).
     drawPlanBoundaries(d);
-    if (d.mode !== 'sampling') return;
+    if (d.mode !== 'sampling' && d.mode !== 'followup') return;
     // Re-add the picked ward boundaries to the draw surface so they're visible AND
     // collectArmAreas (Regenerate) can read them back.
     const inputs = Array.isArray(d.input_areas) ? d.input_areas : [];
@@ -963,7 +965,82 @@
     render(d);
     pendingSampling = d;
     drawSamplingOverlay();
+    renderFollowup(d);
   }
+
+  // ---- follow-up study ---------------------------------------------------------
+  // Per-group counts + the two downloads (the firm's blinded list, the owner's key).
+  // The plan payload never carries the key itself, only the counts.
+  const FOLLOWUP_GROUPS = [
+    ['treated', 'Treated', 'Referred for treatment at screening'],
+    ['screened_not_treated', 'Screened, not treated', 'Sampled across workers'],
+    [
+      'intervention_area',
+      'Intervention rooftops',
+      'Area sample, intervention ward',
+    ],
+    ['comparison_area', 'Comparison rooftops', 'Area sample, comparison ward'],
+  ];
+  let FOLLOWUP_FIRM_URL = CFG.followup_firm_url;
+  let FOLLOWUP_KEY_URL = CFG.followup_key_url;
+  function renderFollowup(d) {
+    const box = $('followup-readout');
+    if (!box) return;
+    const fu = d && d.mode === 'followup' ? d.followup : null;
+    if (fu) {
+      if (fu.opportunity_id && $('fu-opportunity'))
+        $('fu-opportunity').value = fu.opportunity_id;
+      if (fu.referred_path && $('fu-referred-path'))
+        $('fu-referred-path').value = fu.referred_path;
+      const c = fu.config || {};
+      if (c.treated_census_max != null && $('fu-treated-max'))
+        $('fu-treated-max').value = c.treated_census_max;
+      if (c.not_treated_n != null && $('fu-not-treated-n'))
+        $('fu-not-treated-n').value = c.not_treated_n;
+    }
+    const summary = fu && fu.summary;
+    box.classList.toggle('hidden', !summary);
+    if (!summary) return;
+    const byGroup = summary.by_group || {};
+    const fmt = (n) => Number(n || 0).toLocaleString();
+    $('followup-total').textContent = `${fmt(summary.total)} households`;
+    $('followup-groups').innerHTML = FOLLOWUP_GROUPS.map(
+      ([k, label, hint]) =>
+        `<div class="fu-group" data-group="${esc(k)}"><div class="l">${esc(
+          label,
+        )}</div><div class="n">${esc(fmt(byGroup[k]))}</div><div class="d">${esc(
+          hint,
+        )}</div></div>`,
+    ).join('');
+    const f = summary.frame || {};
+    const dropped = (f.dropped || {}).outside_intervention_ward || 0;
+    const noGps = (f.dropped || {}).no_gps || 0;
+    $('followup-frame').textContent =
+      `Opportunity ${fu.opportunity_id}: ${fmt(f.screened_in_ward)} children screened inside the ` +
+      `intervention ward, ${fmt(f.referred_in_ward)} referred. ` +
+      `${fmt(dropped)} screened elsewhere and ${fmt(noGps)} without GPS are left out.`;
+    const urls = d.urls || {};
+    if (urls.followup_firm) FOLLOWUP_FIRM_URL = urls.followup_firm;
+    if (urls.followup_key) FOLLOWUP_KEY_URL = urls.followup_key;
+    if ($('followup-firm-link'))
+      $('followup-firm-link').href = FOLLOWUP_FIRM_URL || '#';
+    if ($('followup-key-link'))
+      $('followup-key-link').href = FOLLOWUP_KEY_URL || '#';
+  }
+
+  // Defaults for a new study: the RUTF outcome field, and ?opportunity= from the link.
+  (function initFollowupForm() {
+    const cfg = $('followup-config');
+    if (!cfg) return;
+    if ($('fu-referred-path') && !$('fu-referred-path').value)
+      $('fu-referred-path').value = cfg.dataset.defaultReferredPath || '';
+    if (
+      $('fu-opportunity') &&
+      !$('fu-opportunity').value &&
+      cfg.dataset.defaultOpportunity
+    )
+      $('fu-opportunity').value = cfg.dataset.defaultOpportunity;
+  })();
   function chip(label, value, hint) {
     // A KPI tile: small uppercase label (with an info icon carrying the full
     // explanation as a native tooltip — same dotted-underline pattern as the
@@ -1026,7 +1103,7 @@
       // sample deliberately visits a fraction of the frame, and a "Coverage 100 %"
       // chip beside a few hundred sampled rooftops reads as "we visit every
       // household". Same number, honest name.
-      mpMode === 'sampling'
+      isTwoArm()
         ? chip(
             'Frame retained',
             (k.coverage_pct ?? 100) + ' %',
@@ -2439,6 +2516,7 @@
           setupAreaDef();
           pendingSampling = d;
           drawSamplingOverlay();
+          renderFollowup(d);
         } else {
           const s = $('status');
           if (s) s.textContent = d.detail || 'load failed';
@@ -2461,11 +2539,21 @@
   // sampling (PPS PSUs → primary/alternate pins) per arm and renders both.
   function setMode(m) {
     mpMode = m;
-    const samp = m === 'sampling';
+    // A follow-up study is a two-arm rooftop sample plus the programme's own records,
+    // so it shows everything sampling shows, and its own settings + Generate button.
+    const fu = m === 'followup';
+    const samp = m === 'sampling' || fu;
     $('btn-mode-coverage')?.classList.toggle('is-on', !samp);
-    $('btn-mode-sampling')?.classList.toggle('is-on', samp);
+    $('btn-mode-sampling')?.classList.toggle('is-on', m === 'sampling');
+    $('btn-mode-followup')?.classList.toggle('is-on', fu);
     $('coverage-config')?.classList.toggle('hidden', samp);
     $('sampling-config')?.classList.toggle('hidden', !samp);
+    $('followup-config')?.classList.toggle('hidden', !fu);
+    [
+      'btn-generate-sample',
+      'generate-plan-hint',
+      'generate-sample-status',
+    ].forEach((id) => $(id)?.classList.toggle('hidden', fu));
     // Coverage commits on "Create plan / Apply"; sampling previews on "Generate".
     $('btn-apply-area')?.classList.toggle('hidden', samp);
     // Sampling groups are the PSUs from generation — geometric auto-grouping is a
@@ -2488,6 +2576,7 @@
   }
   on('btn-mode-coverage', 'click', () => setMode('coverage'));
   on('btn-mode-sampling', 'click', () => setMode('sampling'));
+  on('btn-mode-followup', 'click', () => setMode('followup'));
   // Post-creation exclusion filters: live preview as inputs change, persist on Apply.
   [
     'flt-min-roof',
@@ -2527,7 +2616,7 @@
   // at draw.add above).
   if (map) {
     map.on('draw.create', (e) => {
-      if (mpMode !== 'sampling' || !draw) return;
+      if (!isTwoArm() || !draw) return;
       (e.features || []).forEach((f) => {
         try {
           draw.setFeatureProperty(f.id, 'arm', currentArm);
@@ -3891,6 +3980,94 @@
       if (btn) btn.disabled = false;
     }
   });
+
+  // Generate (or regenerate) a follow-up study: the server creates the plan if needed,
+  // then reads the opportunity's visits as you, draws the four groups and writes one
+  // blinded work area per household. Polls the worker; hydrates the page in place.
+  on('btn-generate-followup', 'click', async () => {
+    const statusEl = $('generate-followup-status');
+    const say = (m) => {
+      if (statusEl) statusEl.textContent = m;
+    };
+    if (!FOLLOWUP_GENERATE_URL)
+      return say('Follow-up studies are not available here.');
+    const opp = parseInt(($('fu-opportunity')?.value || '').trim(), 10);
+    if (!opp) return say('Enter the source opportunity id.');
+    const areas = collectArmAreas();
+    const arms = new Set(areas.map((a) => a.arm));
+    if (!PLAN_ID && !(arms.has('intervention') && arms.has('comparison')))
+      return say(
+        'Pick an intervention ward and a comparison ward (use the arm pills).',
+      );
+    const name = ($('inp-plan-name')?.value || '').trim();
+    if (!PLAN_ID && !name)
+      return say('Give the study a name first (top of this panel).');
+    const btn = $('btn-generate-followup');
+    if (btn) btn.disabled = true;
+    say('Queued… reading visits and buildings can take a minute or two.');
+    try {
+      const data = await Microplans.enqueueAndPoll(
+        FOLLOWUP_GENERATE_URL,
+        {
+          plan_id: PLAN_ID || undefined,
+          name,
+          region: ($('inp-plan-region')?.value || '').trim(),
+          input_areas: areas.length ? areas : undefined,
+          opportunity_id: opp,
+          referred_path: ($('fu-referred-path')?.value || '').trim(),
+          config: {
+            treated_census_max: parseInt(
+              $('fu-treated-max')?.value || '500',
+              10,
+            ),
+            not_treated_n: parseInt($('fu-not-treated-n')?.value || '200', 10),
+          },
+          frame_config: samplingConfig(),
+        },
+        { csrf: CSRF, onProgress: say, timeoutMs: 600000 },
+      );
+      if (!data || data.status !== 'ok')
+        return say((data && data.detail) || 'Generation failed.');
+      if (!PLAN_ID) {
+        PLAN_ID = String(data.plan_id);
+        const u = data.urls || {};
+        if (u.regenerate) REGENERATE_URL = u.regenerate;
+        if (u.plan) PLAN_URL = u.plan;
+        if (u.footprints) FOOTPRINTS_URL = u.footprints;
+        if (u.regroup) REGROUP_URL = u.regroup;
+        if (u.reassign) REASSIGN_URL = u.reassign;
+        if (u.csv) CSV_URL = u.csv;
+        if (u.edit) EDIT_URL = u.edit;
+        if (u.review) {
+          try {
+            history.pushState({}, '', u.review);
+          } catch (_) {}
+        }
+        if (btn) btn.textContent = 'Regenerate study';
+      }
+      applyPlanData(data);
+      const total =
+        (data.followup &&
+          data.followup.summary &&
+          data.followup.summary.total) ||
+        0;
+      say(`Study ready: ${total.toLocaleString()} households.`);
+      $('followup-readout')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    } catch (e) {
+      say('Failed: ' + (e && e.message ? e.message : e));
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+  // A link to /new/?mode=followup (or ?opportunity=…) opens in follow-up mode.
+  if (!PLAN_ID) {
+    const qs = new URLSearchParams(location.search);
+    if (qs.get('mode') === 'followup' || qs.get('opportunity'))
+      setMode('followup');
+  }
 
   // Restore remembered config choices (providers, min-confidence, cell size,
   // population source) so the page reflects your last settings after any reload.

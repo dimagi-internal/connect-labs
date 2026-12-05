@@ -789,3 +789,110 @@ def generate_group_samples_task(self, program_id, group_id, config, access_token
         except Exception:  # noqa: BLE001
             logger.exception("generate_group_samples: status flip failed (group=%s)", group_id)
     return {"status": "ok", **out}
+
+
+def load_opportunity_visits(opportunity_id: int, access_token: str | None, user=None) -> list[dict]:
+    """The opportunity's visits with their form data, read as the requesting user.
+
+    The same loader labsdata's ``warm()`` uses (``AnalysisPipeline.backend.fetch_raw_visits``),
+    but keeping ``form_json``: the follow-up study reads the screening outcome from the form."""
+    from connect_labs.labs.analysis.pipeline import AnalysisPipeline
+
+    analysis = AnalysisPipeline(access_token=access_token)
+    return (
+        analysis.backend.fetch_raw_visits(
+            opportunity_id=int(opportunity_id),
+            access_token=access_token,
+            expected_visit_count=analysis.expected_visits_for(int(opportunity_id)),
+            user=user,
+        )
+        or []
+    )
+
+
+def generate_followup_plan(da, plan_id, *, visits_loader, frame_config_payload=None, progress=None):
+    """Generate (or re-generate) a follow-up study plan in-process.
+
+    Reads the plan's ``followup`` block (source opportunity, outcome path, draw config) and its
+    two-arm ``input_areas``, loads the opportunity's visits through ``visits_loader(opp_id)``,
+    and writes one blinded work area per household plus the key (``followup.study``). Returns
+    ``plan_to_json`` of the written plan. Raises ``FollowupError`` for a study that cannot be
+    drawn (no comparison ward, no screening inside the intervention ward, …)."""
+    import json as _json
+
+    from connect_labs.labs.admin_boundaries.models import AdminBoundary
+    from connect_labs.microplans import serialization
+    from connect_labs.microplans.followup import study
+    from connect_labs.microplans.sampling.frame import FrameConfig, generate_frame
+
+    def say(message):
+        if progress is not None:
+            progress(message)
+
+    plan = da.get_plan(int(plan_id))
+    if plan is None:
+        raise study.FollowupError("Plan not found.")
+    block = dict(plan.data.get("followup") or {})
+    if not block.get("opportunity_id"):
+        raise study.FollowupError("Choose the opportunity whose visits the study follows up.")
+    config = study.config_from_payload(block.get("config"))
+    referred_path = study.parse_path(block.get("referred_path"))
+    fcfg = FrameConfig.from_payload(frame_config_payload or block.get("frame_config") or {})
+    fcfg.seed = config.seed  # one seed for the whole study: the same inputs give the same households
+
+    def resolve_boundary(bid):
+        b = AdminBoundary.objects.filter(boundary_id=bid).first()
+        return _json.loads(b.geometry.geojson) if (b and b.geometry) else None
+
+    say("Reading the opportunity's visits…")
+    visits = visits_loader(int(block["opportunity_id"]))
+    say(f"Drawing the sample from {len(visits)} visits and the two wards' buildings…")
+    generated = study.generate(
+        visits,
+        plan.data.get("input_areas") or [],
+        resolve_boundary=resolve_boundary,
+        frame_fn=generate_frame,
+        frame_config=fcfg,
+        config=config,
+        referred_path=referred_path,
+    )
+    record = study.followup_record(
+        opportunity_id=block["opportunity_id"], referred_path=referred_path, config=config, generated=generated
+    )
+    if frame_config_payload or block.get("frame_config"):
+        record["frame_config"] = dict(frame_config_payload or block.get("frame_config"))
+    say("Saving the households…")
+    plan = da.write_followup(
+        int(plan_id), work_areas=generated["work_areas"], followup=record, psu_hulls=generated["psu_hulls"]
+    )
+    from connect_labs.microplans.view_helpers import _plan_scoped_urls
+
+    out = serialization.plan_to_json(plan)
+    out["urls"] = _plan_scoped_urls(da.program_id, plan.id)
+    return out
+
+
+@celery_app.task(bind=True)
+def generate_followup_task(self, program_id, plan_id, access_token, user_id=None, frame_config=None):
+    """Celery wrapper around :func:`generate_followup_plan`: reads visits as the requesting user
+    (their Connect token, and their user for the cache's attribution), then writes the study."""
+    from django.contrib.auth import get_user_model
+
+    from connect_labs.microplans.core.data_access import ProgramPlanDataAccess
+    from connect_labs.microplans.followup.study import FollowupError
+
+    user = get_user_model().objects.filter(pk=user_id).first() if user_id else None
+    da = ProgramPlanDataAccess(int(program_id), access_token=access_token)
+    set_task_progress(self, "Starting…")
+    try:
+        return generate_followup_plan(
+            da,
+            plan_id,
+            visits_loader=lambda opp: load_opportunity_visits(opp, access_token, user),
+            frame_config_payload=frame_config,
+            progress=lambda m: set_task_progress(self, m),
+        )
+    except FollowupError as e:
+        return {"status": "error", "detail": str(e)}
+    except ValueError as e:  # the sampler's own actionable errors ("area too large", …)
+        return {"status": "error", "detail": str(e)}

@@ -50,6 +50,7 @@ def plan_to_json(plan) -> dict:
     layout — the LLO sees ``what was used`` without a separate config header.
     """
     from connect_labs.microplans.core import plan as plan_lib
+    from connect_labs.microplans.followup.study import public_followup
 
     work_areas = plan.work_areas
     return {
@@ -77,6 +78,9 @@ def plan_to_json(plan) -> dict:
         # created together in a batch or via a non-standard hand-off — {} for a
         # normal plan. See core/data_access.py:create_plan's run_meta param.
         "run_meta": plan.data.get("run_meta") or {},
+        # Follow-up study: source opportunity, config and per-group counts. The key and the
+        # firm's list are downloads of their own, never part of this payload.
+        "followup": public_followup(plan.data.get("followup")),
     }
 
 

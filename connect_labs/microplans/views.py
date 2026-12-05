@@ -1582,6 +1582,27 @@ class ProgramGroupPageView(_LabsContextSyncMixin, LoginRequiredMixin, TemplateVi
         return context
 
 
+def _followup_context(request, program_id, plan_id=None) -> dict:
+    """Setup/review page context for the follow-up study mode."""
+    from django.urls import reverse
+
+    from connect_labs.microplans.followup.study import DEFAULT_REFERRED_PATH
+
+    ctx = {
+        "followup_generate_url": reverse("microplans:program_followup_generate", args=[program_id]),
+        "followup_default_referred_path": DEFAULT_REFERRED_PATH,
+        "followup_default_opportunity": str(request.GET.get("opportunity", "") or "")[:20],
+        "followup_firm_url": "",
+        "followup_key_url": "",
+    }
+    if plan_id is not None:
+        ctx["followup_firm_url"] = reverse("microplans:program_followup_download", args=[program_id, plan_id, "firm"])
+        ctx["followup_key_url"] = reverse("microplans:program_followup_download", args=[program_id, plan_id, "key"])
+    if not ctx["followup_default_opportunity"].isdigit():
+        ctx["followup_default_opportunity"] = ""
+    return ctx
+
+
 @method_decorator(ensure_csrf_cookie, name="dispatch")
 class ProgramReviewView(_LabsContextSyncMixin, LoginRequiredMixin, TemplateView):
     """Program-scoped per-plan review page (reuses review.html via context URLs)."""
@@ -1624,6 +1645,7 @@ class ProgramReviewView(_LabsContextSyncMixin, LoginRequiredMixin, TemplateView)
         context["compare_url"] = reverse("microplans:program_compare_page", args=[program_id]) + f"?plans={plan_id}"
         context.update(_sd_urls())
         context["back_url"] = reverse("microplans:program_workspace", args=[program_id])
+        context.update(_followup_context(self.request, program_id, plan_id))
         return context
 
 
@@ -1867,6 +1889,119 @@ class ProgramPlanRegenerateView(_ProgramScopeMixin, LoginRequiredMixin, View):
         )
 
 
+class ProgramFollowupGenerateView(_ProgramScopeMixin, LoginRequiredMixin, View):
+    """Create or regenerate a follow-up survey study plan (mode ``followup``), on the worker.
+
+    Body: ``{plan_id?, name, region, state, input_areas, opportunity_id, referred_path, config,
+    frame_config}``. ``input_areas`` are wards tagged ``intervention`` / ``comparison``. Without
+    ``plan_id`` a boundary-only plan is created first; with it, the plan's wards and settings are
+    replaced. Then ``generate_followup_task`` reads the opportunity's visits AS THE CALLER and
+    writes one blinded work area per household. 202 + poll URL; the result is ``plan_to_json``
+    plus the plan-scoped ``urls``."""
+
+    def post(self, request, program_id):
+        from connect_labs.microplans.access import scope_denied_reason
+        from connect_labs.microplans.core.data_access import ProgramPlanDataAccess
+        from connect_labs.microplans.followup import study
+        from connect_labs.microplans.tasks import generate_followup_task
+
+        try:
+            payload = json.loads(request.body)
+            opportunity_id = int(payload.get("opportunity_id"))
+            input_areas = payload.get("input_areas")
+            if input_areas is not None and not isinstance(input_areas, list):
+                raise TypeError("input_areas must be a list")
+            plan_id = payload.get("plan_id")
+            plan_id = int(plan_id) if plan_id not in (None, "") else None
+            frame_config = payload.get("frame_config") if isinstance(payload.get("frame_config"), dict) else None
+            config = study.config_from_payload(
+                payload.get("config") if isinstance(payload.get("config"), dict) else {}
+            )
+            referred_path = study.parse_path(payload.get("referred_path"))
+        except (json.JSONDecodeError, TypeError, ValueError) as e:
+            return JsonResponse({"status": "error", "detail": f"Invalid request: {e}"}, status=400)
+        if scope_denied_reason(request.user, opportunity_id=opportunity_id):
+            return JsonResponse({"status": "error", "detail": "Opportunity not found."}, status=404)
+        access_token = (request.session.get("labs_oauth") or {}).get("access_token")
+        if not access_token:
+            return JsonResponse(
+                {"status": "error", "detail": "Not authenticated with Connect — sign in again."}, status=401
+            )
+
+        da = ProgramPlanDataAccess(program_id, request=request)
+        block = study.followup_record(
+            opportunity_id=opportunity_id, referred_path=referred_path, config=config, generated=None
+        )
+        if frame_config:
+            block["frame_config"] = frame_config
+        try:
+            if plan_id is None:
+                if not input_areas:
+                    return JsonResponse({"status": "error", "detail": "Pick the two wards first."}, status=400)
+                region = str(payload.get("region", "")).strip()[:255]
+                name = str(payload.get("name", "") or region or "Follow-up survey").strip()[:255]
+                state = str(payload.get("state", "")).strip()[:255] or _adm1_state_for(input_areas, None)
+                plan = da.create_plan(
+                    region=region or name,
+                    name=name,
+                    mode="followup",
+                    pins={"type": "FeatureCollection", "features": []},
+                    hulls={"type": "FeatureCollection", "features": []},
+                    input_areas=input_areas,
+                    lga=region or name,
+                    state=state,
+                    team=_new_record_team(da, payload.get("team") or request.GET.get("team"), None),
+                    followup=block,
+                )
+                plan_id = plan.id
+            else:
+                plan = da.get_plan(plan_id)
+                if plan is None:
+                    return JsonResponse({"status": "error", "detail": "Plan not found."}, status=404)
+                da.set_followup_inputs(plan_id, followup=block, input_areas=input_areas)
+        except Exception as e:  # noqa: BLE001
+            logger.exception("microplans followup create failed (program=%s)", program_id)
+            return JsonResponse({"status": "error", "detail": f"Could not save the study: {e}"}, status=502)
+
+        task = generate_followup_task.delay(int(program_id), int(plan_id), access_token, request.user.pk, frame_config)
+        response = _queued(task, request)
+        body = json.loads(response.content)
+        body.update({"plan_id": plan_id, "urls": _plan_scoped_urls(program_id, plan_id)})
+        return JsonResponse(body, status=202)
+
+
+class ProgramFollowupDownloadView(_ProgramScopeMixin, LoginRequiredMixin, View):
+    """A follow-up study's two lists, as CSV.
+
+    ``firm``: what the survey firm gets -- ``id, lat, lon``, shuffled, nothing else.
+    ``key``: the owner's key -- each id's group, design weight, source (programme case or
+    area cluster), worker and point. Both need the same access as the plan itself."""
+
+    COLUMNS = {
+        "firm": ("id", "lat", "lon"),
+        "key": ("id", "group", "weight", "source", "worker", "lat", "lon"),
+    }
+
+    def get(self, request, program_id, plan_id, which):
+        from connect_labs.microplans.core.data_access import ProgramPlanDataAccess
+
+        if which not in self.COLUMNS:
+            raise Http404("Not found.")
+        da = ProgramPlanDataAccess(program_id, request=request)
+        plan = da.get_plan(int(plan_id))
+        block = (plan.data.get("followup") or {}) if plan is not None else {}
+        if plan is None or plan.mode != "followup" or "key" not in block:
+            return JsonResponse({"status": "error", "detail": "No generated follow-up study here."}, status=404)
+        rows = block["firm"] if which == "firm" else block["key"]
+        response = HttpResponse(content_type="text/csv")
+        name = "households" if which == "firm" else "key"
+        response["Content-Disposition"] = f'attachment; filename="followup_plan{plan_id}_{name}.csv"'
+        writer = csv.DictWriter(response, fieldnames=list(self.COLUMNS[which]), extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(rows)
+        return response
+
+
 class ProgramPlanRegroupView(_ProgramScopeMixin, LoginRequiredMixin, View):
     """Phase-1 op: re-apply the grouping strategy to a plan's cells (Celery-offloaded).
 
@@ -2015,6 +2150,7 @@ class ProgramSetupView(_LabsContextSyncMixin, _SimpleMicroplanOnlyInWorkspaceMix
             "compare_url",
         ):
             context[k] = ""
+        context.update(_followup_context(self.request, program_id))
         return context
 
 
