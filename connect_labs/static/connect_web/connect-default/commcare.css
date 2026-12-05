@@ -219,19 +219,28 @@ body.cw-connect-default {
   font-size: 14px;
   line-height: 19px;
 }
+/* No daily maximum: the bar is gone and the count sits at the end (layout_goneMarginEnd 0dp) */
+.cc-jobcard__visits-count:last-child {
+  padding-right: 0;
+}
 .cc-jobcard__bar {
   flex: 1 0 0;
   height: 8px;
   margin-left: 20px;
-  border-radius: 4px;
+  border-radius: 5px;
   background: #ebecfa;
   overflow: hidden;
 }
+/* LinearProgressBar: 5dp corners (connect_radius_sm), connect_un_fill_progress behind, the fill
+   Color.BLUE (its default; the adapter never sets another) until the maximum, then @color/green */
 .cc-jobcard__bar > span {
   display: block;
   height: 100%;
-  border-radius: 4px;
-  background: #3942c7;
+  border-radius: 5px;
+  background: #00f;
+}
+.cc-jobcard__bar--reached > span {
+  background: #87d13e;
 }
 .cc-jobcard__end {
   margin: 10px 0 0;

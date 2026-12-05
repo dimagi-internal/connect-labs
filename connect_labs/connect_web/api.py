@@ -197,6 +197,8 @@ def _deliver_progress(delivery: dict | None) -> dict:
         statuses[key] = statuses.get(key, 0) + 1
     return {
         "visits": len(deliveries),
+        # The CommCare home screen's "Daily Visits" (ConnectJobRecord.numberOfDeliveriesToday).
+        "today": service.visits_today(delivery),
         "statuses": statuses,
         "accrued": (delivery or {}).get("payment_accrued"),
     }

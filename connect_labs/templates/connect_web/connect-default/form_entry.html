@@ -35,15 +35,19 @@
     {% comment %}
       CommCare's home screen job card (view_progress_job_card.xml; StandardHomeActivityUIController
       .setupConnectJobTile): the title, the short description, the project's end date and who is
-      logged in. Today's visits aren't in Connect's opportunity list item, so "Daily Visits" shows
-      only when a visits_today count is given. Read by Player.tsx (readHomeInfo).
+      logged in. A deliver app's card also has the visits row (updateConnectJobProgress): "Daily
+      Visits" today/max, or "Visits Completed Today" with no daily maximum. Today's count comes from
+      the delivery progress labs already holds (views._home_visits, no Connect call); when it holds
+      none, data-visits-today is empty and the player reads it after the screen is up. Read by
+      Player.tsx (readHomeInfo).
     {% endcomment %}
     <div id="cw-cc-home" hidden
          data-name="{{ opp.name|default:'' }}"
          data-description="{{ opp.short_description|default:'' }}"
          data-end-date="{{ opp.end_date|default:'' }}"
-         data-daily-max="{% if app_kind == 'deliver' %}{{ opp.daily_max_visits_per_user|default:'' }}{% endif %}"
-         data-visits-today="{% if app_kind == 'deliver' %}{{ opp.visits_today|default_if_none:'' }}{% endif %}"
+         data-visits-row="{% if home_visits %}1{% endif %}"
+         data-daily-max="{% if home_visits %}{{ home_visits.daily_max }}{% endif %}"
+         data-visits-today="{% if home_visits %}{{ home_visits.today|default_if_none:'' }}{% endif %}"
          data-user="{{ worker_session.pool_worker.display_name|default:'' }}"></div>
     <div id="cw-form-player-root" class="cc-player" data-testid="cw-form-player">
       {# What a visitor sees until the bundle runs (and if JavaScript is off) #}

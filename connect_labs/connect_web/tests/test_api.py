@@ -11,6 +11,7 @@ import pytest
 from django.core.cache import cache
 from django.test import Client
 from django.urls import reverse
+from django.utils import timezone
 
 from connect_labs.connect_web import service
 from connect_labs.connect_web.models import PoolWorker
@@ -442,10 +443,24 @@ def test_progress_for_one_kind_is_one_fresh_connect_call(acting, servers, kind):
         assert data["learn"]["modules_done"] == 1 and data["deliver"] is None
     else:
         assert data["deliver"]["visits"] == 2 and data["learn"] is None
+        # Neither fake visit is dated today: the home screen's "Daily Visits" counts none.
+        assert data["deliver"]["today"] == 0
     # Fresh every time: it is the poll for something Connect hasn't counted yet.
     servers.learn_progress["completed_modules"].append({"module": 2})
     acting.get(f"{url}?kind={kind}")
     assert len(servers.connect_calls()) == 2
+
+
+def test_deliver_progress_counts_todays_visits_whatever_their_status(acting, servers):
+    """ConnectJobRecord.numberOfDeliveriesToday: every delivery dated today, approved or not."""
+    today = timezone.localdate().isoformat()
+    _claim(servers)
+    deliveries = servers.delivery_progress["deliveries"]
+    deliveries[0]["visit_date"] = today
+    deliveries[1]["visit_date"] = f"{today}T09:30:00Z"
+    deliveries.append({**deliveries[0], "id": 3, "status": "rejected", "visit_date": "2020-01-01"})
+    data = acting.get(reverse("connect_web:api_progress", args=[OPP]) + "?kind=deliver").json()
+    assert data["deliver"]["visits"] == 3 and data["deliver"]["today"] == 2
 
 
 def test_a_constraint_error_comes_back_as_a_result(acting, servers):
