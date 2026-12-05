@@ -1132,9 +1132,6 @@ CELERY_BEAT_SCHEDULE = {
         "task": "connect_labs.pulse.tasks.poll_works",
         "schedule": crontab(minute="*/2"),
     },
-    # The warehouse transforms (connect_labs/warehouse/transforms.py): every table
-    # derived from the synced core -- the night map's grid, Where we work -- rebuilt
-    # from it each night, in order, with each result recorded.
     # The warehouse reconcile (connect_labs/warehouse/reconcile.py): the core's visits
     # brought into line with Connect -- review status changes applied, deleted visits
     # removed. Two hours a night, resumable, oldest-reconciled first; done before the
@@ -1144,6 +1141,9 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=21, minute=30),
         "kwargs": {"max_seconds": 7200},
     },
+    # The warehouse transforms (connect_labs/warehouse/transforms.py): every table
+    # derived from the synced core -- rollups, the night map's grid, Where we work --
+    # rebuilt from it each night, in order, with each result recorded.
     "warehouse-transforms": {
         "task": "connect_labs.pulse.tasks.warehouse_transforms",
         "schedule": crontab(hour=3, minute=20),

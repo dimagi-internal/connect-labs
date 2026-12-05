@@ -1153,30 +1153,37 @@ def prune_folded_events(retention_days=None) -> int:
 
 
 def rebuild_rollups(since=None) -> int:
-    """Recompute hourly aggregates so cards never scan raw events."""
-    from django.db.models import Count, Q, Sum
-    from django.db.models.functions import TruncHour
+    """Rebuild the hourly aggregates (``PulseRollup``) from the visit rows, so cards never scan raw events.
+
+    A rebuild, not an upsert: every rollup hour from ``since`` (the whole table when None) is deleted
+    and recomputed from the visits in one transaction. The upsert this replaces only ever wrote the
+    (hour, opportunity, status) combinations it saw, so a visit whose review moved it from pending to
+    approved, or that Connect deleted, left its old count behind for good (prod, 2026-12-05: 2,397
+    rollup rows holding 4,085 visits with no visit behind them). The nightly warehouse transform
+    ``rollups`` rebuilds it whole; the tail rebuilds its recent window.
+    """
+    from django.db import connection
 
     from connect_labs.pulse.models import PulseRollup
 
-    qs = PulseEvent.objects.all()
+    rollups = PulseRollup._meta.db_table
+    events = PulseEvent._meta.db_table
+    where, params = "", []
     if since is not None:
-        qs = qs.filter(field_ts__gte=since)
-
-    rows = (
-        qs.annotate(bucket=TruncHour("field_ts"))
-        .values("bucket", "opportunity_id", "status")
-        .annotate(n=Count("id"), flagged_n=Count("id", filter=Q(flagged=True)), usd=Sum("usd_to_worker"))
-    )
-
-    written = 0
-    with transaction.atomic():
-        for row in rows:
-            PulseRollup.objects.update_or_create(
-                bucket_hour=row["bucket"],
-                opportunity_id=row["opportunity_id"],
-                status=row["status"],
-                defaults={"n": row["n"], "flagged_n": row["flagged_n"], "usd": row["usd"] or 0},
-            )
-            written += 1
-    return written
+        where, params = "WHERE field_ts >= date_trunc('hour', %s::timestamptz)", [since]
+    with transaction.atomic(), connection.cursor() as cur:
+        if since is None:
+            cur.execute(f"DELETE FROM {rollups}")
+        else:
+            cur.execute(f"DELETE FROM {rollups} WHERE bucket_hour >= date_trunc('hour', %s::timestamptz)", [since])
+        cur.execute(
+            f"""
+            INSERT INTO {rollups} (bucket_hour, opportunity_id, status, n, flagged_n, usd)
+            SELECT date_trunc('hour', field_ts), opportunity_id, status, count(*),
+                   count(*) FILTER (WHERE flagged), coalesce(sum(usd_to_worker), 0)
+            FROM {events} {where}
+            GROUP BY 1, 2, 3
+            """,
+            params,
+        )
+        return cur.rowcount

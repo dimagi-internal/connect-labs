@@ -1,6 +1,6 @@
 # Warehouse: one synced core, transforms on top
 
-**Status:** phases 1 and 2 built (2026-12-05). Owner direction: Jonathan Jackson, on the #3399 thread:
+**Status:** phases 1–3 built (2026-12-05). Owner direction: Jonathan Jackson, on the #3399 thread:
 
 > Workflows should stay separate, because that's identified/acl. Everything else globally should be built off one core maintained set that also provides the proper transforms. This should be powerful, flexible and well structured and probably eventually we move this back to prod and do incremental sync. So build the core that would be this synced global warehouse and then the transforms on top. Leave identified/opp level acl things (workflows and micro planning) as is.
 
@@ -53,15 +53,21 @@ These read Connect as the person, under that person's permissions:
    - a visit Connect deletes, which the workflow cache drops (`connect_feed._remove_missing`) but the core kept.
 
    A reconcile walks each opportunity's export forward by id. Each page settles its own id range: it adds what the core lacks, updates changed review fields and deletes core rows in that range the page doesn't return. So it is resumable by page (`PulseCursor.reconcile_from_id`) and never holds the whole id set. After the last page, rows above it are deleted only up to the highest id held when the walk started, so rows the tail added meanwhile are safe. A page that would delete more than half of its range, or an empty export against held visits, stops that opportunity, with the refusal recorded. Beat `warehouse-reconcile` runs at 21:30 UTC for two hours, oldest-reconciled first, so the 03:20 transforms rebuild from a reconciled core. Run it by hand with `manage.py warehouse_reconcile [--opp N] [--max-seconds S] [--status]`. Works (`PulseWork`) are not reconciled yet.
-3. **Move the other global derived data onto transforms:**
-   - display rollups (`rebuild_rollups`);
-   - the warmed Pulse summaries;
-   - the network page's aggregate (`network_api`);
-   - CEA implementation reach and totals (`effectiveness/implementation/*`, which already read Pulse);
-   - marketplace queries;
-   - cost figures.
+3. **(built) The other global derived data.** Each candidate was checked for what it reads and whether it keeps a copy:
+   - **Display rollups (`PulseRollup`) were a maintained copy, and drifted.** `rebuild_rollups` upserted the (hour, opportunity, status) rows it saw and never removed any, so a reviewed or deleted visit left its old count behind. In prod on 2026-12-05, 2,397 rollup rows held 4,085 visits that no visit backs, and 1,563 more were off by a net 2,610. Now:
+     - `rebuild_rollups(since)` deletes and recomputes every hour from `since` in one SQL transaction;
+     - a nightly `rollups` transform (order 5) rebuilds the whole table;
+     - the tail still rebuilds its recent window between nights.
+   - **The rest already compute from the core, with short caches and no maintained copy:**
+     - the warmed Pulse summaries (60 s);
+     - the network page's aggregate (`marketplace.queries`, 30 min);
+     - CEA implementation reach and totals (`effectiveness/implementation/*`, 60 s);
+     - marketplace queries;
+     - cost figures (`pulse/costs.py`, which also reads the ledger imports `PulseCostEntry` and `PulseReconstructedInvoice`; these are inputs entered outside Connect, not derived data).
 
-   Each becomes a registered transform with its reads declared, and its ad-hoc schedule entry goes.
+     They are *views* of the core: a cache can go stale for its TTL but can't drift from the core, so they stay as they are. `warehouse/core.py` lists them.
+   - **Left for later:** derived columns stored on core rows by the hourly `poll_slow_maintenance` (an opportunity's modal country, `is_test`, `service_slug`). These are recomputed from the core every hour, so they don't accumulate drift; moving them into transforms would change their cadence, not their correctness.
+
 4. **Global readers that call Connect directly move to the core**, where they don't need a person's permissions. Candidates to check one by one: the funder dashboard (`funder_dashboard/data_access.py`), the admin usage pages, supply-chain visit sources.
 5. **Production.** Move the core's sync into Connect production as an incremental sync of the same tables, by the same identifiers, and keep the transforms in Labs or move them with it. Because transforms only read through `warehouse.core`, they don't change.
 

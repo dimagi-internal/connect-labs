@@ -38,6 +38,7 @@ def _visit(vid, lat=10.2, status="approved", flagged=False, service="chc", progr
 
 def test_the_registry_declares_what_each_transform_reads():
     assert transforms.REGISTRY["grid"].reads == ["visits"]
+    assert transforms.REGISTRY["rollups"].reads == ["visits"]
     assert "visits" in transforms.REGISTRY["where_we_work"].reads
     names = [t.name for t in sorted(transforms.REGISTRY.values(), key=lambda t: (t.order, t.name))]
     assert names.index("grid") < names.index("where_we_work")
@@ -91,7 +92,7 @@ def test_run_all_records_every_result_and_one_failure_does_not_stop_the_rest(mon
         transforms.Transform("b_ok", ["visits"], lambda: calls.append(1) or {"n": 1}, order=2),
     )
     monkeypatch.setattr(transforms, "build_grid", lambda: {})
-    for name in ("grid", "where_we_work"):
+    for name in ("rollups", "grid", "where_we_work"):
         monkeypatch.setitem(
             transforms.REGISTRY, name, transforms.Transform(name, ["visits"], lambda: {"skipped": True}, order=50)
         )
@@ -99,3 +100,38 @@ def test_run_all_records_every_result_and_one_failure_does_not_stop_the_rest(mon
     assert calls == [1]
     assert out["a_boom"]["ok"] is False and "source down" in out["a_boom"]["error"]
     assert transforms.status()["b_ok"]["result"] == {"n": 1}
+
+
+def _rollups():
+    from connect_labs.pulse.models import PulseRollup
+
+    return {(r.opportunity_id, r.status): r.n for r in PulseRollup.objects.all()}
+
+
+def test_rollups_follow_a_review_and_a_deletion():
+    # The upsert this replaced left the pending count behind when a visit was approved,
+    # and a deleted visit's count behind for good.
+    _visit(1, status="pending")
+    _visit(2, status="pending")
+    transforms.run("rollups")
+    assert _rollups() == {(1, "pending"): 2}
+    PulseEvent.objects.filter(connect_visit_id=1).update(status="approved")
+    PulseEvent.objects.filter(connect_visit_id=2).delete()
+    entry = transforms.run("rollups")
+    assert _rollups() == {(1, "approved"): 1}
+    assert entry["result"]["visits_before"] == 2 and entry["result"]["visits_after"] == 1
+
+
+def test_a_window_rebuild_leaves_older_hours_alone():
+    from connect_labs.pulse import ingest
+
+    _visit(1, status="pending", days_ago=10)
+    _visit(2, status="pending", days_ago=1)
+    ingest.rebuild_rollups()
+    PulseEvent.objects.update(status="approved")
+    ingest.rebuild_rollups(since=timezone.now() - dt.timedelta(days=4))
+    from connect_labs.pulse.models import PulseRollup
+
+    statuses = sorted(PulseRollup.objects.order_by("bucket_hour").values_list("status", flat=True))
+    assert statuses == ["approved", "pending"], "the recent hour is rebuilt, the old one waits for the nightly"
+    assert PulseRollup.objects.count() == 2
