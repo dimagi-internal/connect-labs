@@ -11,6 +11,23 @@
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&display=swap" rel="stylesheet">
 <style>
   #review-map { position: absolute; inset: 0; }
+  /* Follow-up readout: per-group tiles + the two downloads. */
+  .fu-groups { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:.5rem; }
+  .fu-group { border:1px solid #e5e7eb; border-radius:.6rem; padding:.45rem .65rem; }
+  .fu-group .n { font-size:20px; font-weight:800; font-variant-numeric:tabular-nums; color:#0f1222; }
+  .fu-group .l { font-size:10px; text-transform:uppercase; letter-spacing:.04em; color:#6b7280; font-weight:600; }
+  .fu-group .d { font-size:10.5px; color:#9ca3af; line-height:1.3; }
+  .fu-downloads { display:flex; flex-wrap:wrap; gap:.5rem; }
+  /* Phones: stack the page. Map and results first, the setup rail under them, nothing
+     wider than the screen. */
+  @media (max-width: 768px) {
+    .mp-layout { flex-direction:column; }
+    .mp-layout > .mp-rail { order:2; width:100%; position:static; height:auto; max-height:none; border-right:0; border-top:1px solid #e5e7eb; }
+    .mp-layout > .mp-rail .railscroll { overflow:visible; }
+    .mp-layout > .flex-1 { order:1; width:100%; }
+    .mp-layout #map-pane { height:55vh !important; }
+    .fu-downloads > a { flex:1 1 100%; text-align:center; }
+  }
   .hidden { display: none !important; }
 
   /* Area-definition controls — copied from setup.html so the look matches. */
@@ -148,7 +165,7 @@
 {% endblock %}
 
 {% block content %}
-<div class="flex" x-data>
+<div class="flex mp-layout" x-data>
   <!-- Left: sticky sidebar that stays visible while the center column scrolls -->
   <aside class="mp-rail w-72 flex-shrink-0 border-r border-gray-200 bg-white text-sm sticky top-0 self-start h-screen max-h-screen">
     <div class="railhead">
@@ -176,11 +193,12 @@
           <span class="chev">›</span>
         </summary>
         <div class="space-y-3 mt-2 text-xs">
-          <div class="seg-row" style="grid-template-columns: repeat(2, 1fr);">
+          <div class="seg-row" style="grid-template-columns: repeat(3, 1fr);">
             <button type="button" id="btn-mode-coverage" class="seg-tab is-on">Coverage</button>
             <button type="button" id="btn-mode-sampling" class="seg-tab">Sampling</button>
+            <button type="button" id="btn-mode-followup" class="seg-tab">Follow-up</button>
           </div>
-          <p class="text-[10px] text-gray-500 mt-1" id="mode-help">Coverage visits every household; Sampling draws a statistical rooftop subset across one or two study arms.</p>
+          <p class="text-[10px] text-gray-500 mt-1" id="mode-help">Coverage visits every household; Sampling draws a statistical rooftop subset across one or two study arms; Follow-up surveys a programme's own households blind, beside rooftop samples.</p>
         </div>
       </details>
     </section>
@@ -325,6 +343,23 @@
               </div>
             </div>
             {% sampling_defaults_json %}
+            <div id="followup-config" class="hidden space-y-2 border-t border-gray-100 pt-2" data-default-referred-path="{{ followup_default_referred_path }}" data-default-opportunity="{{ followup_default_opportunity }}">
+              <div class="text-gray-600 font-medium">Follow-up study</div>
+              <p class="text-[10px] text-gray-500 leading-snug">Pick the <b>intervention</b> ward (where the programme's visits are) and a bordering <b>comparison</b> ward with the arm pills. The study surveys four groups: children referred for treatment, a sample of those screened and not referred, and rooftop samples in both wards (the settings above). The firm gets one shuffled list of ids and points; which group each household is in stays in your key.</p>
+              <label class="block"><span class="text-gray-600">Source opportunity id</span>
+                <input id="fu-opportunity" type="number" min="1" step="1" inputmode="numeric" class="base-input mt-0.5 text-xs" placeholder="e.g. 10243"></label>
+              <label class="block"><span class="text-gray-600">Referred-for-treatment field</span>
+                <input id="fu-referred-path" type="text" class="base-input mt-0.5 text-xs" autocomplete="off" spellcheck="false"></label>
+              <p class="text-[10px] text-gray-400 -mt-1">Path in the visit form; "yes" there = referred. Defaults to the RUTF screening outcome.</p>
+              <div class="grid grid-cols-2 gap-1">
+                <label class="block cursor-help" title="Survey every referred child when there are at most this many; above it, a random sample of the size below."><span class="text-gray-600 underline decoration-dotted underline-offset-2">Treated: all up to</span>
+                  <input id="fu-treated-max" type="number" value="500" min="0" step="1" class="base-input mt-0.5 text-xs"></label>
+                <label class="block cursor-help" title="Screened children not referred for treatment, sampled across workers in proportion to how many each screened."><span class="text-gray-600 underline decoration-dotted underline-offset-2">Not treated: sample</span>
+                  <input id="fu-not-treated-n" type="number" value="200" min="0" step="1" class="base-input mt-0.5 text-xs"></label>
+              </div>
+              <button type="button" id="btn-generate-followup" class="button button-sm primary-dark w-full">{% if plan_id %}Regenerate study{% else %}Generate study{% endif %}</button>
+              <p class="text-[10px] text-gray-500" id="generate-followup-status" aria-live="polite"></p>
+            </div>
             <button type="button" id="btn-generate-sample" class="button button-sm primary-dark w-full">{% if plan_id %}Regenerate plan{% else %}Generate plan{% endif %}</button>
             <p class="text-[10px] text-gray-500" id="generate-plan-hint">{% if plan_id %}Re-rolls a fresh random sample and rebuilds this plan's work areas.{% else %}Draws the PSUs + households and saves them as this plan in one step.{% endif %}</p>
             <p class="text-[10px] text-gray-500" id="generate-sample-status"></p>
@@ -693,6 +728,21 @@
       so the Summary below leads. Outside the plan_id block so it also works in the
       create-in-place editor (/new/).
     {% endcomment %}
+    <!-- Follow-up study readout: households per group (owner only) and the two downloads. -->
+    <section id="followup-readout" class="hidden mx-3 my-2 rounded-xl border border-gray-200 bg-white shadow-sm px-4 py-3 text-sm">
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <h2 class="text-xs font-semibold text-gray-700 uppercase tracking-wide">Follow-up study</h2>
+        <span id="followup-total" class="text-xs text-gray-500"></span>
+      </div>
+      <div id="followup-groups" class="fu-groups mt-2"></div>
+      <p id="followup-frame" class="text-[11px] text-gray-500 mt-2 leading-snug"></p>
+      <div class="fu-downloads mt-3">
+        <a id="followup-firm-link" class="button button-sm primary-dark" href="#" download>Firm's list (id, lat, lon)</a>
+        <a id="followup-key-link" class="button button-sm outline-style" href="#" download>Key (groups, weights)</a>
+      </div>
+      <p class="text-[10px] text-gray-400 mt-2 leading-snug">Only the firm's list goes to the survey firm. Every household in it looks the same: a neutral id and a point. The key stays with you; it joins the firm's answers back to the groups.</p>
+    </section>
+
     <div id="study-readout" class="hidden mx-3 my-2 rounded-xl border border-gray-200 bg-white shadow-sm overflow-hidden">
       <section id="sampling-comparability" class="hidden text-sm">
         <div id="comparability-body"></div>
@@ -825,6 +875,9 @@
     admin_area_geometry_url: "{{ admin_area_geometry_url|default:''|escapejs }}",
     population_by_name_url: "{{ population_by_name_url|default:''|escapejs }}",
     create_plan_url: "{{ create_plan_url|default:''|escapejs }}",
+    followup_generate_url: "{{ followup_generate_url|default:''|escapejs }}",
+    followup_firm_url: "{{ followup_firm_url|default:''|escapejs }}",
+    followup_key_url: "{{ followup_key_url|default:''|escapejs }}",
     program_url: "{{ program_url|default:''|escapejs }}",
     plan_id: "{{ plan_id|default:''|escapejs }}",
     map_center_lng: {{ map_center_lng|default:"8.6753" }},

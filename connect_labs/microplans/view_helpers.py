@@ -164,6 +164,8 @@ def _plan_scoped_urls(program_id, plan_id) -> dict:
         "reassign": reverse("microplans:program_plan_reassign", args=[program_id, plan_id]),
         "csv": reverse("microplans:program_plan_csv", args=[program_id, plan_id]),
         "edit": reverse("microplans:program_plan_edit", args=[program_id, plan_id]),
+        "followup_firm": reverse("microplans:program_followup_download", args=[program_id, plan_id, "firm"]),
+        "followup_key": reverse("microplans:program_followup_download", args=[program_id, plan_id, "key"]),
     }
 
 

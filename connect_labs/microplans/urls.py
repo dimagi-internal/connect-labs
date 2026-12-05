@@ -185,6 +185,18 @@ urlpatterns = [
         views.ProgramPlanRegroupView.as_view(),
         name="program_plan_regroup",
     ),
+    # Follow-up survey study: create/regenerate (Celery), and the two downloads -- the
+    # firm's blinded list and the owner's key.
+    path(
+        "program/<int:program_id>/followup/generate/",
+        views.ProgramFollowupGenerateView.as_view(),
+        name="program_followup_generate",
+    ),
+    path(
+        "program/<int:program_id>/plan/<int:plan_id>/followup/<str:which>.csv",
+        views.ProgramFollowupDownloadView.as_view(),
+        name="program_followup_download",
+    ),
     path(
         "program/<int:program_id>/plan/<int:plan_id>/regenerate/",
         views.ProgramPlanRegenerateView.as_view(),

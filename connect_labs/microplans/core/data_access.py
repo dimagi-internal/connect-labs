@@ -240,6 +240,7 @@ class ProgramPlanDataAccess(BaseDataAccess):
         coverage_stats: list | None = None,
         run_meta: dict | None = None,
         team: str | None = None,
+        followup: dict | None = None,
     ) -> PlanRecord:
         """Create a Draft plan in the program from a generated frame (one work area
         per cluster/pin). ``input_areas`` is the original draw/admin/pin payload
@@ -312,6 +313,10 @@ class ProgramPlanDataAccess(BaseDataAccess):
                 data["coverage_stats"] = coverage_stats
         if run_meta:
             data["run_meta"] = dict(run_meta)
+        # Follow-up study (mode "followup"): the source opportunity, outcome path and draw
+        # config. Created boundary-only; ``write_followup`` adds the households and the key.
+        if mode == "followup" and followup:
+            data["followup"] = dict(followup)
         stamp = self.team_for_new_records(team)
         if stamp is not None:
             data["team"] = stamp
@@ -466,6 +471,49 @@ class ProgramPlanDataAccess(BaseDataAccess):
             if coverage_stats is not None:
                 data["coverage_stats"] = coverage_stats
         return self._save_plan(plan, data, base_revision)
+
+    def write_followup(
+        self,
+        plan_id: int,
+        *,
+        work_areas: list,
+        followup: dict,
+        psu_hulls: dict | None = None,
+        input_areas: list | None = None,
+        base_revision: int | None = None,
+    ) -> PlanRecord:
+        """Replace a follow-up study plan's households (destructive, like ``regenerate_plan``).
+
+        ``work_areas`` are the blinded households (``followup.study.household_work_areas``);
+        ``followup`` is the full block including the key, which stays on the plan record and is
+        stripped from ``plan_to_json``."""
+        plan = self._load_plan(plan_id)
+        data = dict(plan.data)
+        data["mode"] = "followup"
+        data["work_areas"] = list(work_areas)
+        if input_areas is not None:
+            data["input_areas"] = list(input_areas)
+        data["followup"] = dict(followup)
+        data["grouping"] = {}
+        data["assignment"] = {}
+        data["area_targets"] = {}
+        data["psu_hulls"] = psu_hulls or {"type": "FeatureCollection", "features": []}
+        return self._save_plan(plan, data, base_revision)
+
+    def set_followup_inputs(self, plan_id: int, *, followup: dict, input_areas: list | None = None) -> PlanRecord:
+        """Replace a follow-up plan's settings (and wards, when given) before it is regenerated.
+
+        Drops the previous households, firm list and key: they were drawn from the old settings,
+        and a regeneration that then fails must not leave them downloadable as if current."""
+        plan = self._load_plan(plan_id)
+        data = dict(plan.data)
+        data["followup"] = dict(followup)
+        data["work_areas"] = []
+        data["psu_hulls"] = {"type": "FeatureCollection", "features": []}
+        data["mode"] = "followup"
+        if input_areas:
+            data["input_areas"] = list(input_areas)
+        return self._save_plan(plan, data)
 
     def list_plans(self) -> list[PlanRecord]:
         plans = self.labs_api.get_records(
