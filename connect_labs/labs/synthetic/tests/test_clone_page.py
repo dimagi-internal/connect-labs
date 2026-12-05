@@ -94,3 +94,69 @@ def test_the_status_page_shows_the_new_opportunity_and_hides_others_jobs(client,
     assert "#10120" in body and "a copy of #2230" in body
     with mock.patch(STATUS, side_effect=MCPToolError("NOT_FOUND", "no")):
         assert client.get(reverse("labs:synthetic:clone_status", args=["t-2"])).status_code == 404
+
+
+MANY = {
+    "opportunities": [
+        {"id": 2230, "name": "RUTF Deliver", "visit_count": 900},
+        {"id": 2231, "name": "KMC Deliver", "visit_count": 50},
+        {"id": 2232, "name": "MBW Deliver", "visit_count": 70},
+    ]
+}
+
+
+def _row(body, opp_id):
+    """The <label> row for one opportunity, from its opening tag to its checkbox."""
+    start = body.index('data-search="', body.index(f'value="{opp_id}"') - 600)
+    return body[body.rfind("<label", 0, start) : body.index(f'value="{opp_id}"')]
+
+
+@pytest.mark.django_db
+def test_a_link_that_names_an_opportunity_shows_only_that_one_ticked(client, signed_in):
+    with mock.patch(ORG_DATA, return_value=MANY):
+        body = client.get(reverse("labs:synthetic:clone") + "?opportunity=2230").content.decode()
+    assert 'value="2230" class="mt-0.5 shrink-0 sm:mt-0" checked' in body
+    # The others are on the page, but out of view until "Show all".
+    assert "data-unfocused" in _row(body, 2231) and " hidden" in _row(body, 2231)
+    assert "data-unfocused" not in _row(body, 2230)
+    assert 'data-testid="clone-show-all"' in body and "Show all 3 opportunities" in body
+
+
+@pytest.mark.django_db
+def test_without_a_named_opportunity_the_whole_list_shows_and_there_is_no_show_all(client, signed_in):
+    with mock.patch(ORG_DATA, return_value=MANY):
+        body = client.get(reverse("labs:synthetic:clone")).content.decode()
+    assert all("data-unfocused" not in _row(body, opp_id) for opp_id in (2230, 2231, 2232))
+    assert 'data-testid="clone-show-all"' not in body
+
+
+@pytest.mark.django_db
+def test_a_link_can_name_several_opportunities(client, signed_in):
+    with mock.patch(ORG_DATA, return_value=MANY):
+        body = client.get(reverse("labs:synthetic:clone") + "?opportunity=2230&opportunity=2232").content.decode()
+    assert "data-unfocused" not in _row(body, 2230) and "data-unfocused" not in _row(body, 2232)
+    assert "data-unfocused" in _row(body, 2231)
+
+
+@pytest.mark.django_db
+def test_a_named_opportunity_the_account_cannot_see_is_called_out(client, signed_in):
+    with mock.patch(ORG_DATA, return_value=MANY):
+        body = client.get(reverse("labs:synthetic:clone") + "?opportunity=9999").content.decode()
+    assert 'data-testid="clone-chosen-missing"' in body and "#9999" in body
+
+
+@pytest.mark.django_db
+def test_a_started_clone_does_not_rebuild_the_picker(client, signed_in):
+    """On success the person goes straight to the status page; the list is not needed."""
+    with mock.patch(ORG_DATA, return_value=MANY) as org, mock.patch(CLONE, return_value={"task_id": "t-9"}):
+        response = client.post(reverse("labs:synthetic:clone"), {"opportunity": ["2230"]})
+    assert response.status_code == 302
+    org.assert_not_called()
+
+
+@pytest.mark.django_db
+def test_the_start_button_shows_it_is_working(client, signed_in):
+    with mock.patch(ORG_DATA, return_value=MANY):
+        body = client.get(reverse("labs:synthetic:clone")).content.decode()
+    assert 'data-testid="clone-start-spinner"' in body
+    assert "Starting the clone…" in body  # set on submit, with the button disabled
