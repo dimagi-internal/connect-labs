@@ -368,16 +368,18 @@ class CloneRealOppView(LoginRequiredMixin, View):
 
         # A link that names its opportunities (?opportunity=2230, repeatable) opens with just
         # those ticked and in view; "Show all" brings back the rest.
-        chosen = [x for x in request.GET.getlist("opportunity") if str(x).isdigit()]
+        named = [x for x in request.GET.getlist("opportunity") if str(x).isdigit()]
         choices = _clone_choices(request)
         visible = {str(c["id"]) for c in choices}
+        # Focus only on named opportunities the account can see; if it can see none of
+        # them, show the whole list (with the warning) rather than an empty box.
         return render(
             request,
             self.template_name,
             {
                 "choices": choices,
-                "chosen": chosen,
-                "chosen_missing": [x for x in chosen if x not in visible],
+                "chosen": [x for x in named if x in visible],
+                "chosen_missing": [x for x in named if x not in visible],
                 "templates": _template_names(),
             },
         )
