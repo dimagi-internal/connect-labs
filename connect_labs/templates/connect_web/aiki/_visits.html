@@ -24,6 +24,9 @@
           <p class="ak-family__meta">Visit {{ f.next_number }} next · last visit {{ f.last_when }}</p>
         </div>
       </div>
+      <a class="ak-btn ak-btn--tonal ak-btn--block" href="{% url 'connect_web:form_entry' opp.opportunity_id 'deliver' %}?family={{ f.key|urlencode }}&amp;name={{ f.name|urlencode }}" data-testid="ak-start-visit" aria-label="Start visit {{ f.next_number }} for {{ f.name }}">
+        {% include "connect_web/aiki/_i.html" with i="play" s=24 %} Start visit {{ f.next_number }}
+      </a>
       <ol class="ak-visits">
         {% for v in f.visits %}
           <li class="ak-visit ak-visit--{{ v.tone }}" data-testid="cw-visit">

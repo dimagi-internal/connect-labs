@@ -147,24 +147,81 @@ export function personFromRow(
 // Menus
 // ---------------------------------------------------------------------------
 
+/** What a menu item's words say it is, most specific first: [pattern, icon]. */
+const MENU_KINDS: Array<[RegExp, string]> = [
+  [
+    /regist|enrol|new (family|household|mother|baby|child|person|case)|add /,
+    'person_add',
+  ],
+  [/update|edit|change|correct/, 'edit'],
+  [/learn|lesson|module|training|course|intro/, 'school'],
+  [/assess|quiz|test|exam|certif/, 'assignment'],
+  [/visit|follow.?up|check.?in/, 'walk'],
+  [/progress|performance|dashboard|summary|stat|result/, 'trending_up'],
+  [/\bqr\b|scan|barcode/, 'qr_code'],
+  [/chat|bot|message|assistant|support/, 'chat'],
+  [/pay|earn|money|wallet|invoice/, 'money'],
+  [
+    /stock|supply|supplies|inventory|commodit|sachet|deliver(y|ies) of/,
+    'inventory',
+  ],
+  [/map|area|location|route/, 'map'],
+  [/schedule|calendar|appointment|\bdue\b|\bplan/, 'event'],
+  [/search|find|look ?up/, 'search'],
+  [/report|survey|record|\blog\b/, 'list'],
+  [/baby|child|newborn|infant|kid/, 'child'],
+  [/house|famil|mother|patient|people|member|client|case|person/, 'family'],
+  [/health|care|nutrition|clinic|danger/, 'favorite'],
+];
+
+/** Icons a menu item gets when its words say nothing (or another item already has its icon). */
+const MENU_SPARE = [
+  'star',
+  'bar_chart',
+  'event',
+  'favorite',
+  'list',
+  'map',
+  'assignment',
+  'folder',
+];
+
 /** An icon for a menu item, from its words: a person's list, a visit, learning, a form, a folder. */
 export function menuIcon(
   c: Pick<Command, 'displayText' | 'navigationState'>,
 ): string {
   const t = (c.displayText || '').toLowerCase();
-  const form = c.navigationState === 'JUMP';
-  if (
-    /regist|enrol|new (family|household|mother|baby|child|person|case)|add /.test(
-      t,
-    )
-  )
-    return 'person_add';
-  if (/learn|lesson|module|training|course|intro/.test(t)) return 'school';
-  if (/assess|quiz|test|exam/.test(t)) return 'assignment';
-  if (/visit|follow.?up|check.?in/.test(t)) return 'walk';
-  if (/house|famil|mother|child|baby|patient|people|member|client|case/.test(t))
-    return 'family';
-  return form ? 'assignment' : 'folder';
+  for (const [re, icon] of MENU_KINDS) if (re.test(t)) return icon;
+  return c.navigationState === 'JUMP' ? 'assignment' : 'folder';
+}
+
+function textHash(text: string): number {
+  let h = 0;
+  for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) >>> 0;
+  return h;
+}
+
+/**
+ * One icon per menu item, never the same one twice on a menu: each item's own (`menuIcon`); an
+ * item whose icon another item already has gets a spare one, chosen from its words (the same
+ * words always get the same icon).
+ */
+export function menuIcons(
+  commands: Array<Pick<Command, 'displayText' | 'navigationState'>>,
+): string[] {
+  const used = new Set<string>();
+  return commands.map((c) => {
+    let icon = menuIcon(c);
+    if (used.has(icon)) {
+      const start = textHash(c.displayText || '') % MENU_SPARE.length;
+      const spare = MENU_SPARE.map(
+        (_, i) => MENU_SPARE[(start + i) % MENU_SPARE.length],
+      ).find((s) => !used.has(s));
+      if (spare) icon = spare;
+    }
+    used.add(icon);
+    return icon;
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -305,6 +362,48 @@ export const QUICK_ASKS = [
   'I need help with a family',
   'The app is not working',
 ];
+
+/** "Plumpy'Mum" in "Your Plumpy'Mum stock is running low", else "" (stock in general). */
+const STOCK_LOW =
+  /(?:your\s+)?([A-Z][\w'’-]*(?:\s+[A-Z][\w'’-]*){0,2})?\s*(?:stock|supply|supplies)\s+(?:is\s+|are\s+)?(?:running\s+)?(?:low|out)\b|\b(?:running\s+low|out\s+of\s+stock|low\s+stock)\b/i;
+
+/** The question the newest "stock running low" message raises, else null. */
+export function stockAsk(messages: Message[]): string | null {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.direction !== 'in' || !m.text) continue;
+    const hit = STOCK_LOW.exec(m.text);
+    if (!hit) continue;
+    const item = (hit[1] || '').replace(/^your\s+/i, '').trim();
+    return item
+      ? `How much ${item} do I have left?`
+      : 'How much stock do I have left?';
+  }
+  return null;
+}
+
+/**
+ * The quick-question chips: the worker's own state first (`context`, from labs — the next
+ * family's visit, a payment to confirm — and what the conversation raised, e.g. stock running
+ * low), then the generic questions, `max` in all, none twice. With nothing known, the generic ones.
+ */
+export function chipsFor(
+  context: string[],
+  messages: Message[] = [],
+  max = 4,
+): string[] {
+  const out: string[] = [];
+  const add = (q: string | null | undefined) => {
+    const t = (q || '').trim();
+    if (t && !out.includes(t) && out.length < max) out.push(t);
+  };
+  context.slice(0, 2).forEach(add);
+  add(stockAsk(messages));
+  context.slice(2).forEach(add);
+  const aboutPay = out.some((q) => /arrive|owed|paid|payment/i.test(q));
+  for (const q of QUICK_ASKS) if (!(aboutPay && /paid/i.test(q))) add(q);
+  return out;
+}
 
 /** A conversation in day groups ("Today", "Yesterday", a date), oldest first. */
 export function groupByDay(

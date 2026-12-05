@@ -1,7 +1,8 @@
 {% comment %}
-  Next visits: the families waiting longest since their last visit (worker_day.families). A visit
-  opens the deliver app: Connect's entity id is not the CommCare case id (worker_day docstring),
-  so the player cannot be opened on the family's case.
+  Next visits: the families waiting longest since their last visit (worker_day.families). "Start
+  visit" opens the deliver player on the family (`?family=`): Connect's entity id is not the
+  CommCare case id, so the player asks labs for the family's case (family_cases.py) and walks the
+  menus to it as a `?case=` link does; a family it can't find opens the app's menu with a note.
 {% endcomment %}
 <section aria-labelledby="ak-next-title">
   <div class="ak-sechead">
@@ -18,7 +19,7 @@
         </div>
         <span class="ak-next"><span class="ak-next__n">{{ f.next_number }}</span><span class="ak-next__l">next visit</span></span>
       </div>
-      <a class="ak-btn ak-btn--tonal ak-btn--block" href="{% url 'connect_web:form_entry' focus.opp.opportunity_id 'deliver' %}" aria-label="Start visit {{ f.next_number }} for {{ f.name }}">
+      <a class="ak-btn ak-btn--tonal ak-btn--block" href="{% url 'connect_web:form_entry' focus.opp.opportunity_id 'deliver' %}?family={{ f.key|urlencode }}&amp;name={{ f.name|urlencode }}" data-testid="ak-start-visit" aria-label="Start visit {{ f.next_number }} for {{ f.name }}">
         {% include "connect_web/aiki/_i.html" with i="play" s=24 %} Start visit {{ f.next_number }}
       </a>
     </article>

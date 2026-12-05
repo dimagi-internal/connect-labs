@@ -343,3 +343,75 @@ def test_aiki_before_a_claim_offers_learning_and_the_claim_with_the_same_forms(a
     html = aiki.get(reverse("connect_web:opportunity", args=[OPP]) + "?tab=claim").content.decode()
     assert 'data-testid="ak-certificate"' in html and 'data-testid="cw-claim"' in html
     assert reverse("connect_web:claim", args=[OPP]) in html
+
+
+# -- the assistant's quick questions ---------------------------------------------------------
+
+
+def test_quick_asks_come_from_the_next_family_a_payment_and_a_visit_to_fix():
+    detail = _claimed_detail(
+        payments=[{"id": 5, "payment_id": "p-new", "amount": "3000.00", "date_paid": "2026-12-03", "confirmed": False}]
+    )
+    assert worker_day.quick_asks([], detail, TODAY) == [
+        "What should I check on Aminu's visit 3?",  # waiting longest; visits 1 and 2 done
+        "How is Aminu doing?",
+        "When will my NGN 3,000 arrive?",
+        "Why does Yusuf's visit 1 need fixing?",
+    ]
+
+
+def test_quick_asks_say_what_is_owed_when_nothing_waits_to_be_confirmed():
+    asks = worker_day.quick_asks([], _claimed_detail(), TODAY)
+    assert "When will I get the NGN 6,000 I'm owed?" in asks
+
+
+def test_quick_asks_for_a_recruit_are_about_learning():
+    new = fakes.opportunity(
+        short_description="KMC visits", learn_progress={"total_modules": 4, "completed_modules": 0}
+    )
+    started = fakes.opportunity(short_description="Nets", learn_progress={"total_modules": 4, "completed_modules": 2})
+    assert worker_day.quick_asks([{"opp": new, **service.summary_of(new)}]) == [
+        "How do I start the KMC visits learning?"
+    ]
+    assert worker_day.quick_asks([{"opp": started, **service.summary_of(started)}]) == [
+        "What is left to learn for Nets?"
+    ]
+    assert worker_day.quick_asks([]) == []
+
+
+def test_focus_item_is_the_job_today_is_about_else_the_newest_claim():
+    def item(oid, claimed):
+        o = fakes.opportunity(opportunity_id=oid, claim={"date_claimed": claimed} if claimed else None)
+        return {"opp": o, **service.summary_of(o)}
+
+    a, b, offer = item("a", "2026-11-01"), item("b", "2026-11-20"), item("c", None)
+    assert worker_day.focus_item([a, b, offer]) is b
+    assert worker_day.focus_item([a, b, offer], "a") is a
+    assert worker_day.focus_item([offer]) is None
+
+
+@pytest.mark.django_db
+def test_the_asks_api_reads_the_job_in_focus(aiki):
+    response = aiki.get(reverse("connect_web:api_aiki_asks"))
+    assert response.status_code == 200, response.content
+    asks = response.json()["asks"]
+    assert asks and all(isinstance(q, str) for q in asks)
+    assert any("House" in q for q in asks)  # the fake opportunity's families
+
+
+@pytest.mark.django_db
+def test_the_asks_api_is_empty_when_connect_fails(aiki, monkeypatch):
+    def boom(session):
+        raise service.ConnectWebError("down")
+
+    monkeypatch.setattr(service, "list_opportunities", boom)
+    assert aiki.get(reverse("connect_web:api_aiki_asks")).json() == {"asks": []}
+
+
+@pytest.mark.django_db
+def test_aiki_start_visit_names_the_family(aiki):
+    html = aiki.get(reverse("connect_web:opportunities")).content.decode()
+    base = reverse("connect_web:form_entry", args=[OPP, "deliver"])
+    assert f'href="{base}?family=' in html and "&amp;name=House" in html
+    html = aiki.get(reverse("connect_web:opportunities") + "?view=visits").content.decode()
+    assert 'data-testid="ak-start-visit"' in html

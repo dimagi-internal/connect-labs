@@ -29,7 +29,7 @@ from django.middleware.csrf import CsrfViewMiddleware
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 
-from . import engine, formplayer, headless, media, service, work_areas
+from . import engine, family_cases, formplayer, headless, media, service, work_areas, worker_day
 from .access import can_use
 from .errors import (
     ENGINE_AUTH_FAILED,
@@ -493,3 +493,39 @@ class FillFormView(_HeadlessView):
             case_id=data.get("case_id"),
             meta_location=data.get("meta_location"),
         )
+
+
+class FamilyCaseView(_HeadlessView):
+    """``{family, name?}`` → ``{"case_id": <CommCare case id> | null}``: the case of one of the worker's
+    families (a Connect delivery's entity id up to its first ``-``, and the family's name), read from
+    the worker's restore (`family_cases`). Aiki's "Start visit" opens that case's form with it.
+    Deliver only.
+    """
+
+    def handle(self, data, opportunity_id, app_kind):
+        if app_kind != "deliver":
+            raise InvalidInput("Families are in the deliver app.")
+        family, name = data.get("family"), data.get("name")
+        if not isinstance(family, str) or (name is not None and not isinstance(name, str)):
+            raise InvalidInput("Name the family to look for.")
+        return {"case_id": family_cases.case_for_family(self.worker_session, opportunity_id, family, name or "")}
+
+
+class AikiAsksView(_JSONView):
+    """``GET`` → ``{"asks": [question, ...]}``: the Aiki assistant's quick questions from the worker's
+    own state (`worker_day.quick_asks`) — the next family's visit, a payment to confirm, a visit to
+    fix, learning not finished. Asked by the conversation after it has drawn (generic questions show
+    until then), from the same cached reads the Today page makes; a failure is an empty list.
+    """
+
+    http_method_names = ["get"]
+
+    def get(self, request):
+        try:
+            items = service.list_opportunities(self.worker_session)
+            item = worker_day.focus_item(items, request.session.get(worker_day.AIKI_FOCUS_KEY))
+            detail = service.opportunity_detail(self.worker_session, item["opp"]["opportunity_id"]) if item else None
+        except ConnectWebError as exc:
+            logger.info("connect_web aiki asks: %s", exc)
+            return JsonResponse({"asks": []})
+        return JsonResponse({"asks": worker_day.quick_asks(items, detail)})

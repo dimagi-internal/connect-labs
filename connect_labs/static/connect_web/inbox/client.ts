@@ -12,6 +12,8 @@ import { ApiError, readResponse } from '../api';
 export const INBOX_ROUTE = '/connect-web/inbox/';
 export const MESSAGES_API = '/connect-web/api/messages/';
 export const NOTIFICATIONS_API = `${MESSAGES_API}notifications/`;
+/** The Aiki assistant's quick questions from the worker's state (connect_web/api.py AikiAsksView). */
+export const AIKI_ASKS_API = '/connect-web/api/aiki/asks/';
 
 export interface InboxConfig {
   csrfToken: string;
@@ -148,6 +150,14 @@ export class InboxClient {
 
   poll(): Promise<PollResult> {
     return this.call(MESSAGES_API);
+  }
+
+  /** Questions from the worker's state, for Aiki's chips (empty when nothing stands out). */
+  async asks(): Promise<string[]> {
+    const r = await this.call(AIKI_ASKS_API);
+    return Array.isArray(r?.asks)
+      ? r.asks.filter((q: unknown) => typeof q === 'string' && q.trim())
+      : [];
   }
 
   notifications(): Promise<{ notifications: Notification[]; unread: Unread }> {

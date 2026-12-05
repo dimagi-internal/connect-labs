@@ -1,7 +1,7 @@
 /**
  * Aiki's form player screens (the Aiki surface's `PlayerSkin`, chosen in static/js/connect-web.tsx
  * by `config.surface`): no CommCare home screen — the app opens on its menu (or on the case a
- * `?case=` link names); a menu is big icon + word tiles; a case list is people (name first, the
+ * `?case=` link names, or the family a `?family=` link names — "Start visit" on Today); a menu is big icon + word tiles; a case list is people (name first, the
  * facts that tell them apart, when they were last visited); a case is a person's page with one
  * "Start visit"; after sending, a celebration that keeps checking with Connect (the progress API,
  * as progress.ts does) until the visit is counted.
@@ -13,10 +13,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 
 import { opportunityUrl } from '../api';
 import type { PlayerConfig } from '../api';
-import { MediaImage, useMedia } from '../media';
+import { useMedia } from '../media';
 import type { PlayerShellProps, PlayerSkin } from '../Player';
 import { pollProgress, takeBaseline } from '../progress';
-import { CASES_PER_PAGE } from '../state';
+import { CASES_PER_PAGE, familyParam } from '../state';
 import type { Command, EntityList, Notice } from '../state';
 import { AikiForm } from './AikiForm';
 import { AkIcon } from './icons';
@@ -25,7 +25,7 @@ import {
   earnsText,
   initials,
   isDateValue,
-  menuIcon,
+  menuIcons,
   personFromRow,
   relativeDay,
   verificationText,
@@ -152,11 +152,25 @@ function Loading({ label }: { label?: string }) {
 // Menus
 // ---------------------------------------------------------------------------
 
-function TileIcon({ c }: { c: Command }) {
+/** The app's own menu image (the module's or form's `media_image`), else Aiki's icon for it. */
+function TileIcon({ c, icon }: { c: Command; icon: string }) {
   const resolve = useMedia();
-  if (resolve(c.imageUri))
-    return <MediaImage path={c.imageUri} className="akp-tile__img" />;
-  return <AkIcon name={menuIcon(c)} size={36} />;
+  const src = resolve(c.imageUri);
+  // Which URL failed: an image that can't be loaded gives way to the icon, never to a note.
+  const [failed, setFailed] = useState<string | null>(null);
+  if (src && failed !== src)
+    return (
+      <img
+        src={src}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        className="akp-tile__img"
+        data-testid="akp-tile-img"
+        onError={() => setFailed(src)}
+      />
+    );
+  return <AkIcon name={icon} size={36} />;
 }
 
 function Menu({
@@ -174,6 +188,7 @@ function Menu({
   const grid =
     commands.length > 1 &&
     commands.every((c) => (c.displayText || '').length <= 28);
+  const icons = menuIcons(commands);
   return (
     <ul
       className={`akp-tiles${grid ? ' akp-tiles--grid' : ''}`}
@@ -189,7 +204,7 @@ function Menu({
             onClick={() => onSelect(c.index)}
           >
             <span className="akp-tile__icon" aria-hidden="true">
-              <TileIcon c={c} />
+              <TileIcon c={c} icon={icons[i]} />
             </span>
             <span className="akp-tile__text">{c.displayText}</span>
             {c.badgeText && (
@@ -672,8 +687,14 @@ function ErrorScreen({
 export function AikiShell(props: PlayerShellProps) {
   const { config, screen, busy, canGoBack, go, back } = props;
   const info = useMemo(readAikiInfo, []);
-  // The person a visit is for: the case row tapped (or, from a `?case=` link, the details' name).
-  const [person, setPerson] = useState('');
+  // The person a visit is for: the case row tapped (or, from a `?case=` link, the details' name;
+  // from a `?family=` link, the family's name).
+  const [person, setPerson] = useState(
+    () =>
+      (typeof window !== 'undefined' &&
+        familyParam(window.location.search)?.name) ||
+      '',
+  );
   const home = homeUrl(config);
   const leave = () => {
     window.location.href = home;
@@ -929,6 +950,7 @@ function Toast({ message }: { message: string }) {
 /** The Aiki surface's look for the player (static/js/connect-web.tsx). */
 export const AIKI_PLAYER: PlayerSkin = {
   startAtMenu: true,
+  opensFamilies: true,
   Shell: AikiShell,
   Form: AikiForm,
 };

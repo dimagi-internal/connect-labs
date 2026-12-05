@@ -4,6 +4,9 @@ import { describe, expect, it } from 'vitest';
 import fixtures from '../../connect_web/tests/fixtures/formplayer_responses.json';
 import {
   currentIndex,
+  familyMissText,
+  familyParam,
+  findFamilyCase,
   formProgress,
   formReducer,
   newForm,
@@ -170,6 +173,42 @@ describe('inside a form', () => {
   it('opens straight on the review screen for a form with no questions', () => {
     expect(newForm({ session_id: 'abcdef12-0000', tree: [] }, []).review).toBe(
       true,
+    );
+  });
+});
+
+describe('a family link (Aiki "Start visit")', () => {
+  it('reads the family key and name, and nothing else', () => {
+    expect(familyParam('?family=Aminu8031040130&name=Aminu')).toEqual({
+      key: 'Aminu8031040130',
+      name: 'Aminu',
+    });
+    expect(familyParam('?case=abc')).toBeNull();
+    expect(familyParam('')).toBeNull();
+  });
+
+  it("asks labs for the family's case and accepts only a case id", async () => {
+    const calls = [];
+    const client = (answer) => ({
+      post: async (name, body) => {
+        calls.push([name, body]);
+        if (answer instanceof Error) throw answer;
+        return answer;
+      },
+    });
+    const fam = { key: 'Aminu8031040130', name: 'Aminu' };
+    expect(await findFamilyCase(client({ case_id: 'c-1_2' }), fam)).toBe(
+      'c-1_2',
+    );
+    expect(calls[0]).toEqual([
+      'family_case',
+      { family: 'Aminu8031040130', name: 'Aminu' },
+    ]);
+    expect(await findFamilyCase(client({ case_id: null }), fam)).toBeNull();
+    expect(await findFamilyCase(client({ case_id: '../x?y' }), fam)).toBeNull();
+    expect(await findFamilyCase(client(new Error('down')), fam)).toBeNull();
+    expect(familyMissText(fam)).toBe(
+      "Couldn't find Aminu in the app. Pick them from the list.",
     );
   });
 });

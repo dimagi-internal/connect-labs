@@ -58,6 +58,8 @@ urlpatterns = [
     path("inbox/", _page(views.InboxPageView), name="inbox"),
     path("inbox/<str:channel_id>/", _page(views.ChannelPageView), name="inbox_channel"),
     path("api/messages/", _view(inbox.PollView), name="api_messages"),
+    # The Aiki assistant's quick questions, from the worker's state (worker_day.quick_asks).
+    path("api/aiki/asks/", _view(api.AikiAsksView), name="api_aiki_asks"),
     path("api/messages/notifications/", _view(inbox.NotificationsView), name="api_notifications"),
     path("api/messages/<str:channel_id>/", _view(inbox.ConversationView), name="api_conversation"),
     path("api/messages/<str:channel_id>/send/", _view(inbox.SendView), name="api_send"),
@@ -94,6 +96,8 @@ urlpatterns = [
             # The headless API (headless.py): a module's cases as data; a form filled by question id.
             ("cases", api.CasesView, "cases"),
             ("fill-form", api.FillFormView, "fill_form"),
+            # Aiki's "Start visit": a Connect family's CommCare case (family_cases.py).
+            ("family-case", api.FamilyCaseView, "family_case"),
         )
     ],
 ]
