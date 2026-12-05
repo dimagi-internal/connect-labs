@@ -116,6 +116,13 @@ class WorkerSession(models.Model):
     #: Who the handled checkout is for, as its caller named it (e.g. "ace edesia-demo reset"); shown
     #: to everyone who looks at the pool. Empty for the default checkout.
     holder = models.CharField(max_length=120, blank=True, default="")
+    #: canopy-web's ``test-worker`` lease this checkout holds on the worker's slot (canopy_lease.py):
+    #: one lock with device sessions. Empty when canopy is off, the worker has no slot, or canopy
+    #: was unreachable at checkout (the next use tries again).
+    canopy_lease_id = models.CharField(max_length=64, blank=True, default="")
+    canopy_slot = models.CharField(max_length=40, blank=True, default="")
+    #: The canopy reservation the checkout acts for (``connect_web_checkout(reservation=...)``).
+    canopy_reservation = models.CharField(max_length=60, blank=True, default="")
     started_at = models.DateTimeField(default=timezone.now)
     last_used_at = models.DateTimeField(default=timezone.now)
     ended_at = models.DateTimeField(null=True, blank=True)

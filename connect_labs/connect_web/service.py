@@ -48,7 +48,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from . import cache as lcache
-from . import hq, personalid
+from . import canopy_lease, hq, personalid
 from .connect_api import ConnectClient
 from .errors import (
     FAILED_USER_CREATE,
@@ -168,7 +168,13 @@ def _same_checkout(held: WorkerSession, user, handle: uuid_lib.UUID | None) -> b
 
 
 def check_out(
-    user, pool_worker: PoolWorker, *, take_over: bool = False, holder: str | None = None, checkout=None
+    user,
+    pool_worker: PoolWorker,
+    *,
+    take_over: bool = False,
+    holder: str | None = None,
+    checkout=None,
+    reservation: str | None = None,
 ) -> WorkerSession:
     """Start acting as `pool_worker`.
 
@@ -180,28 +186,73 @@ def check_out(
 
     A worker held by any other checkout -- someone else's, or another of your own -- is refused
     unless `take_over` and that checkout is idle (`can_take_over`). The error names the holder.
+
+    **One lock with canopy-web** (canopy_lease.py): a new checkout also takes canopy's
+    ``test-worker`` lease on the worker's slot -- before the row lock, never inside it -- acting
+    for `reservation` when given. Canopy refusing (a device session holds the worker, or it is
+    reserved for someone else) is ``WORKER_HELD`` with canopy's words; canopy unreachable is
+    logged and the checkout goes ahead without a lease (`touch` tries again).
     """
     if not pool_worker.active:
         raise WorkerUnavailable(f"{pool_worker.display_name} is not available (inactive).")
     holder = (holder or "").strip()[:120]
+    reservation = (reservation or "").strip()[:60]
     mine = handled_session(user, checkout) if checkout not in (None, "") else None
     if mine is not None:
         holder = mine.holder
+    # What labs would refuse, refused before canopy is asked; a no-op re-checkout takes no lease.
+    held = pool_worker.sessions.filter(ended_at__isnull=True).select_related("user").first()
+    if held is not None:
+        if _is_noop(held, user, mine, holder):
+            return held
+        if not (take_over and can_take_over(held)):
+            raise _held_error(pool_worker, held)
+    lease = _take_lease(user, pool_worker, holder, reservation, taken_over=held)
+    try:
+        session, created = _check_out_locked(
+            user, pool_worker, mine, holder, take_over, lease, reservation, released=_released_by(held)
+        )
+    except BaseException:
+        if lease is not None:
+            canopy_lease.release(lease.lease_id, reason="the connect-web checkout was refused")
+        raise
+    if not created and lease is not None:
+        canopy_lease.release(lease.lease_id, reason="the connect-web checkout already held the worker")
+    return session
+
+
+def _is_noop(held: WorkerSession, user, mine: WorkerSession | None, holder: str) -> bool:
+    if mine is not None:
+        return held.pk == mine.pk
+    return not holder and _same_checkout(held, user, None)
+
+
+def _held_error(pool_worker: PoolWorker, held: WorkerSession) -> WorkerUnavailable:
+    return WorkerUnavailable(
+        f"{pool_worker.display_name} is checked out by {describe_holder(held)}"
+        f" (last used {held.last_used_at.isoformat(timespec='seconds')}).",
+        error_code="WORKER_HELD",
+    )
+
+
+def _released_by(held: WorkerSession | None) -> str:
+    """The canopy lease `_take_lease` released for a take-over of `held` (so `_end` needn't)."""
+    return (held.canopy_lease_id if held is not None and canopy_lease.enabled() else "") or ""
+
+
+def _check_out_locked(
+    user, pool_worker, mine, holder, take_over, lease, reservation, *, released: str = ""
+) -> tuple[WorkerSession, bool]:
+    """The checkout under the worker's row lock: ``(session, created)``."""
     with transaction.atomic():
         PoolWorker.objects.select_for_update().get(pk=pool_worker.pk)
         held = pool_worker.sessions.filter(ended_at__isnull=True).select_related("user").first()
-        if mine is not None and held is not None and held.pk == mine.pk:
-            return held
-        if held and mine is None and not holder and _same_checkout(held, user, None):
-            return held
+        if held is not None and _is_noop(held, user, mine, holder):
+            return held, False
         if held:
             if not (take_over and can_take_over(held)):
-                raise WorkerUnavailable(
-                    f"{pool_worker.display_name} is checked out by {describe_holder(held)}"
-                    f" (last used {held.last_used_at.isoformat(timespec='seconds')}).",
-                    error_code="WORKER_HELD",
-                )
-            _end(held)
+                raise _held_error(pool_worker, held)
+            _end(held, release_lease=held.canopy_lease_id != released)
         handle = None
         if mine is not None:
             _end(WorkerSession.objects.select_for_update().get(pk=mine.pk))
@@ -216,14 +267,48 @@ def check_out(
         try:
             with transaction.atomic():
                 session = WorkerSession.objects.create(
-                    user=user, pool_worker=pool_worker, handle=handle, holder=holder
+                    user=user,
+                    pool_worker=pool_worker,
+                    handle=handle,
+                    holder=holder,
+                    canopy_lease_id=lease.lease_id if lease else "",
+                    canopy_slot=lease.slot if lease else "",
+                    canopy_reservation=reservation if lease else "",
                 )
         except IntegrityError:
             raise WorkerUnavailable(
                 f"{pool_worker.display_name} was just checked out by someone else.", error_code="WORKER_HELD"
             ) from None
         schedule_player_warm(session)
-        return session
+        return session, True
+
+
+def _lease_holder(user, holder: str) -> str:
+    return canopy_lease.holder_label(display_user(user), holder)
+
+
+def _take_lease(user, pool_worker: PoolWorker, holder: str, reservation: str, *, taken_over=None):
+    """canopy's lease on the worker's slot for this checkout, or None (canopy off or unreachable, or
+    the worker has no slot). Taking over an idle labs checkout releases ITS lease first. Raises
+    ``WORKER_HELD`` with canopy's detail when canopy refuses the slot."""
+    if not canopy_lease.enabled():
+        return None
+    if taken_over is not None and taken_over.canopy_lease_id:
+        # Released first: canopy refuses a held slot, even to the site that holds it. If the take-over
+        # then fails, the idle checkout keeps its labs row and its next use takes the lease again.
+        canopy_lease.release(taken_over.canopy_lease_id, reason=f"taken over in connect-web by {display_user(user)}")
+    slot = canopy_lease.slot_for(pool_worker)
+    if not slot:
+        return None
+    try:
+        return canopy_lease.acquire(
+            slot, _lease_holder(user, holder), person=getattr(user, "email", "") or "", reservation=reservation
+        )
+    except canopy_lease.CanopyRefused as exc:
+        raise WorkerUnavailable(exc.detail, error_code="WORKER_HELD") from None
+    except canopy_lease.CanopyError as exc:
+        logger.warning("connect_web: checking out pool worker %s without a canopy lease (%s)", pool_worker.pk, exc)
+        return None
 
 
 def release(session: WorkerSession) -> None:
@@ -231,10 +316,14 @@ def release(session: WorkerSession) -> None:
     _end(session)
 
 
-def _end(session: WorkerSession) -> None:
+def _end(session: WorkerSession, *, release_lease: bool = True) -> None:
+    """End the checkout; its canopy lease is released once the ending commits (best effort)."""
     session.ended_at = timezone.now()
     session.save(update_fields=["ended_at"])
     FormSession.objects.filter(worker_session=session).delete()
+    lease_id = session.canopy_lease_id
+    if lease_id and release_lease:
+        transaction.on_commit(lambda: canopy_lease.release(lease_id, reason="the connect-web checkout ended"))
 
 
 def schedule_player_warm(session: WorkerSession, opportunity: dict | None = None) -> bool:
@@ -286,11 +375,72 @@ def display_user(user) -> str:
 
 
 def touch(session: WorkerSession) -> None:
-    """Record that the session is in use (at most once a minute): it decides idle takeover."""
+    """Record that the session is in use (at most once a minute): it decides idle takeover.
+
+    The same once-a-minute write keeps the checkout's canopy lease (`_keep_lease`), so it may raise
+    `CheckoutLost` -- callers turn that into their own refusal (a page redirects to the picker).
+    """
     now = timezone.now()
-    if now - session.last_used_at > TOUCH_EVERY:
-        session.last_used_at = now
-        WorkerSession.objects.filter(pk=session.pk).update(last_used_at=now)
+    if now - session.last_used_at <= TOUCH_EVERY:
+        return
+    session.last_used_at = now
+    # Conditional, so of several requests at once exactly one keeps the lease.
+    claimed = WorkerSession.objects.filter(pk=session.pk, last_used_at__lt=now - TOUCH_EVERY).update(last_used_at=now)
+    if claimed and session.is_open:
+        _keep_lease(session)
+
+
+def _keep_lease(session: WorkerSession) -> None:
+    """Heartbeat the checkout's canopy lease; take it again if canopy let it go (idle 15 minutes)
+    or the checkout never got one (canopy was down). If canopy has since given the worker to
+    someone else -- a device session, say -- the checkout ends and `CheckoutLost` names them."""
+    if not canopy_lease.enabled():
+        return
+    row = (
+        WorkerSession.objects.filter(pk=session.pk, ended_at__isnull=True)
+        .values("canopy_lease_id", "canopy_slot", "canopy_reservation")
+        .first()
+    )
+    if row is None:
+        return
+    if row["canopy_lease_id"]:
+        try:
+            if canopy_lease.heartbeat(row["canopy_lease_id"]).ready:
+                return
+        except canopy_lease.LeaseGone:
+            pass
+        except canopy_lease.CanopyError as exc:
+            logger.info("connect_web: canopy heartbeat for session %s skipped (%s)", session.pk, exc)
+            return
+    slot = row["canopy_slot"] or canopy_lease.slot_for(session.pool_worker)
+    if not slot:
+        return
+    try:
+        lease = canopy_lease.acquire(
+            slot,
+            _lease_holder(session.user, session.holder),
+            person=getattr(session.user, "email", "") or "",
+            reservation=row["canopy_reservation"],
+        )
+    except canopy_lease.CanopyRefused as exc:
+        name = session.pool_worker.display_name
+        _end(session, release_lease=False)
+        logger.info("connect_web: session %s lost %s to canopy (%s)", session.pk, name, exc.code)
+        raise CheckoutLost(
+            f"Your checkout of {name} ended: while it was idle, canopy-web gave the worker to someone "
+            f"else -- {exc.detail} Nothing was done as the worker; pick another worker.",
+            error_code="CHECKOUT_LOST",
+        ) from None
+    except canopy_lease.CanopyError as exc:
+        logger.info("connect_web: canopy lease for session %s not taken (%s)", session.pk, exc)
+        return
+    kept = WorkerSession.objects.filter(pk=session.pk, ended_at__isnull=True).update(
+        canopy_lease_id=lease.lease_id, canopy_slot=lease.slot or slot
+    )
+    if not kept:  # the checkout ended meanwhile
+        canopy_lease.release(lease.lease_id, reason="the connect-web checkout ended")
+        return
+    session.canopy_lease_id, session.canopy_slot = lease.lease_id, lease.slot or slot
 
 
 # ---------------------------------------------------------------------------

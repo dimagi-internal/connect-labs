@@ -136,8 +136,8 @@ class _JSONView(View):
             self.worker_session = service.current_session(request.user)
         if self.worker_session is None:
             return error_response("NO_WORKER", "Pick a worker to act as first.", 409)
-        service.touch(self.worker_session)  # the player in use keeps the checkout from looking idle
         try:
+            service.touch(self.worker_session)  # the player in use keeps the checkout from looking idle
             return super().dispatch(request, *args, **kwargs)
         except PermissionDenied:
             return error_response("FORBIDDEN", "Connect Web isn't open to this account.", 403)
