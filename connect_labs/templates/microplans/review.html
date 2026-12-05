@@ -27,6 +27,9 @@
     .mp-layout > .flex-1 { order:1; width:100%; }
     .mp-layout #map-pane { height:55vh !important; }
     .fu-downloads > a { flex:1 1 100%; text-align:center; }
+    /* Wide tables scroll inside their own box instead of widening the page. Phones
+       only: on a desktop the box would stop the tables' sticky headers sticking. */
+    .mp-table-scroll { max-width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; }
   }
   .hidden { display: none !important; }
 
@@ -690,7 +693,7 @@
       </div>
       <p class="text-[11px] text-gray-500 mb-1.5 leading-snug">One row per area. <b>Total</b> &amp; <b>U5</b> come from the <b>Population data source</b> (left rail). Before the plan is created, <b>Update table</b> fetches <b>Buildings</b> for the ticked providers; once created, the table summarises the plan's work areas (<b># WAs</b>, <b>Avg U5/WA</b>), and editing <b>U5 for calc</b> brings back an <b>Update table</b> button to save the change.</p>
       <div class="overflow-x-auto">
-        <table class="w-full text-[12px] tabular-nums" id="setup-table">
+        <div class="mp-table-scroll"><table class="w-full text-[12px] tabular-nums" id="setup-table">
           <thead><tr class="text-left text-gray-400 border-b border-gray-100">
             <th class="pr-2 py-1" id="setup-th-area">Ward / area</th>
             <th class="pr-2 py-1" id="setup-th-lga">LGA</th>
@@ -705,7 +708,7 @@
             <th class="py-1"></th>
           </tr></thead>
           <tbody id="setup-tbody"></tbody>
-        </table>
+        </table></div>
       </div>
       <p class="text-[11px] text-gray-400 mt-1.5" id="setup-empty">Select or draw areas to populate this table.</p>
     </section>
@@ -777,7 +780,7 @@
     <section class="border-t border-gray-200 bg-white px-3 py-2 text-sm">
       <h2 class="text-xs font-semibold text-gray-700 uppercase tracking-wide mb-1" id="flw-section-title">Per-group breakdown</h2>
       <div class="max-h-40 overflow-auto border border-gray-100 rounded">
-        <table class="min-w-full text-xs">
+        <div class="mp-table-scroll"><table class="min-w-full text-xs">
           <thead class="bg-gray-50 sticky top-0"><tr class="text-left text-gray-500">
             <th class="p-1.5 flw-th" data-flw-sort="name" id="flw-dim">Group <span class="sort-ind"></span></th>
             <th class="p-1.5 flw-th" data-flw-sort="work_areas">Work areas <span class="sort-ind"></span></th>
@@ -787,7 +790,7 @@
             <th class="p-1.5 flw-th" data-flw-sort="spread_km">Spread (km) <span class="sort-ind"></span></th>
           </tr></thead>
           <tbody id="flw-body"></tbody>
-        </table>
+        </table></div>
       </div>
     </section>
 
@@ -816,7 +819,7 @@
         <span class="text-xs font-semibold text-gray-600 uppercase tracking-wide">Work areas</span>
         <button type="button" id="toggle-collapse-all" class="text-xs text-brand-cornflower-blue">Collapse all groups</button>
       </div>
-      <table class="min-w-full text-sm">
+      <div class="mp-table-scroll"><table class="min-w-full text-sm">
         <thead class="bg-gray-50 sticky top-0">
           <tr class="text-left text-gray-500">
             <th class="p-2"><input type="checkbox" id="sel-all"></th>
@@ -830,7 +833,7 @@
           </tr>
         </thead>
         <tbody id="wa-body"></tbody>
-      </table>
+      </table></div>
     </div>
   </div>
 </div>

@@ -345,8 +345,9 @@ def test_the_generator_writes_households_and_key_to_the_plan(monkeypatch):
     written = {}
 
     class DA(_FakeDA):
-        def write_followup(self, pid, *, work_areas, followup, psu_hulls=None, base_revision=None):
+        def write_followup(self, pid, *, work_areas, followup, psu_hulls=None, base_revision=None, state=None):
             assert base_revision == 0  # the revision read before sampling guards the write
+            assert state == "Borno"  # derived when the plan has none (Connect's importer needs it)
             plan = self.plans[int(pid)]
             plan.data.update({"work_areas": work_areas, "followup": followup, "psu_hulls": psu_hulls, "revision": 1})
             written.update(followup)
@@ -356,6 +357,7 @@ def test_the_generator_writes_households_and_key_to_the_plan(monkeypatch):
         opportunity_id=10243, referred_path="", config=ff.FollowupConfig(not_treated_n=20), generated=None
     )
     DA.plans = {3: _Plan({"mode": "followup", "input_areas": INPUT_AREAS, "followup": block, "revision": 0}, pid=3)}
+    monkeypatch.setattr("connect_labs.microplans.view_helpers._adm1_state_for", lambda areas, hulls: "Borno")
     loaded = []
     out = tasks.generate_followup_plan(DA(10242), 3, visits_loader=lambda opp: loaded.append(opp) or _visits())
     assert loaded == [10243]
@@ -388,6 +390,8 @@ def test_a_plan_changed_while_sampling_is_not_overwritten(monkeypatch):
     class DA(_FakeDA):
         def write_followup(self, *a, **k):
             raise StalePlanError("changed")
+
+    monkeypatch.setattr("connect_labs.microplans.view_helpers._adm1_state_for", lambda areas, hulls: "")
 
     block = study.followup_record(opportunity_id=10243, referred_path="", config=ff.FollowupConfig(), generated=None)
     DA.plans = {3: _Plan({"mode": "followup", "input_areas": INPUT_AREAS, "followup": block, "revision": 4}, pid=3)}
