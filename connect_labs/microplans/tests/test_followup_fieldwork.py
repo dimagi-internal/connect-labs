@@ -157,10 +157,12 @@ def tool_access(monkeypatch, awarded):
     fake = SimpleNamespace(program_id=10242, get_plan=lambda pid: plan if int(pid) == plan.id else None)
     monkeypatch.setattr(tools, "_require_program_access", lambda user, program_id: None)
     monkeypatch.setattr(tools, "_data_access", lambda user, program_id: fake)
-    # 10242 stands for a labs-only synthetic programme (a registered SyntheticOpportunity live).
-    monkeypatch.setattr(
-        "connect_labs.labs.synthetic.local_records_backend.is_labs_only_opportunity_id", lambda pid: int(pid) >= 10_000
-    )
+    # 10242 is a labs-only programme the way a synthetic clone is filed (its opportunity, 10243,
+    # under it): the programme check says so; the opportunity check alone would not.
+    from connect_labs.labs.synthetic import local_records_backend as lrb
+
+    monkeypatch.setattr(lrb, "is_labs_only_program_id", lambda pid: int(pid) == 10242)
+    monkeypatch.setattr(lrb, "is_labs_only_opportunity_id", lambda pid: False)
     return awarded
 
 
