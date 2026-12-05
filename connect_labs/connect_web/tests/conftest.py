@@ -25,6 +25,8 @@ def _connect_web_settings(settings):
     settings.CONNECT_WEB_MEDIA_MAX_BYTES = 4 * 1048576 - 1024
     # Resolving a build queues a Formplayer warm (formplayer.schedule_warm); only test_warm turns it on.
     settings.CONNECT_WEB_WARM_APPS = False
+    # No canopy lease unless a test turns it on (test_canopy_lease.py): checkouts as before.
+    settings.CONNECT_WEB_CANOPY_POOL = ""
     # Build ids and app targets are cached; no test may see another's.
     cache.clear()
     yield

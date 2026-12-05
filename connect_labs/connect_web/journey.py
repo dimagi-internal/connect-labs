@@ -38,7 +38,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from . import engine, screens, service
-from .errors import ConnectWebError, user_message
+from .errors import ConnectWebError, WorkerUnavailable, user_message
 from .models import JourneyCheck, PoolWorker, WorkerSession
 
 logger = logging.getLogger(__name__)
@@ -305,7 +305,13 @@ def run(
                 if not take_over:
                     raise Skipped(f"{pool_worker.display_name} is checked out by {service.describe_holder(held)}")
                 state["previous"] = held
-            state["session"] = service.check_out(actor, pool_worker, take_over=take_over)
+            try:
+                state["session"] = service.check_out(actor, pool_worker, take_over=take_over)
+            except WorkerUnavailable as exc:
+                if exc.error_code != "WORKER_HELD":
+                    raise
+                # canopy-web says a device session (or a reservation) has the worker: not a failure.
+                raise Skipped(str(exc)) from None
             state["ours"] = True
             return "took over (restored after)" if theirs else ""
 

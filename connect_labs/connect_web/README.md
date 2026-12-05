@@ -175,6 +175,7 @@ guard reads learn progress fresh. Learn and delivery progress are read concurren
 | `CONNECT_WEB_MEDIA_MAX_BYTES`       | 4 MB − 1 KB                                       | Largest photo; never above Formplayer's own limit             |
 | `CONNECT_WEB_MEDIA_PROXY_MAX_BYTES` | 16 MB                                             | Largest app media file (image, audio, video) labs relays      |
 | `CONNECT_WEB_WARM_APPS`             | `True`                                            | Pre-install builds in Formplayer's shared build cache         |
+| `CONNECT_WEB_CANOPY_POOL`           | `ace/test-worker`                                 | canopy-web pool whose lease each checkout takes; empty = off  |
 
 **Pre-warming builds** (`tasks.py`, formplayer patches `0010`–`0011`): the first time labs resolves
 a newly released build it queues `formplayer.warm_app` on Celery (once per build per day), and the
@@ -204,6 +205,42 @@ handle whose checkout has ended fails `CHECKOUT_LOST`, naming who holds the work
 nothing as the worker. A worker held by any other checkout -- someone else's, or another of your own
 -- can be taken over only after `CONNECT_WEB_IDLE_TAKEOVER_MINUTES` of inactivity, and the refusal
 names the holder.
+
+### One lock with canopy-web (`canopy_lease.py`)
+
+The pool workers are the same PersonalID accounts ACE's device sessions sign in as, and those
+check them out through canopy-web's capability pool (agent `ace`, capability `test-worker`, slots
+`worker-1` … `worker-10`). Two locks on one account let a browser and an emulator sign each other
+out, so canopy's lease is **the** lock and labs' own checkout follows it:
+
+- **Every checkout takes the slot's lease** (`service.check_out`) -- a person at the picker or an
+  agent through `connect_web_checkout`. The slot is found by phone (canopy's slot `phone` is the
+  worker's number), else by name. The lease's holder reads `"<person> in connect-web"` for a
+  person's checkout and `"<holder> (<labs user>) in connect-web"` for an agent's handled one; the
+  labs user's email goes as `person`. The lease is taken before the worker's row lock (no
+  transaction is held across the call) and released again if labs then refuses; a no-op
+  re-checkout takes none; taking over an idle labs checkout releases its lease first.
+- **Canopy refusing is `WORKER_HELD` with canopy's words**: a device session holds the worker
+  ("worker-5 is held by ACE device session (ace@…)"), or it is reserved ("held for reservation
+  'edesia-demo' …"). A reserved worker is checked out _for_ the reservation: the picker's button
+  says "Use for edesia-demo", the MCP tool takes `reservation`; canopy checks the person is one of
+  the reservation's holders.
+- **Use keeps it**: the once-a-minute `touch` heartbeats the lease. If canopy let it go (idle 15
+  minutes) labs takes it again; if canopy has since given the worker to someone else, the
+  checkout ends and the call fails `CHECKOUT_LOST` naming them (a page goes back to the picker).
+- **Ending a checkout releases it** (release, moving, take-over), after the ending commits.
+- **The picker and `connect_web_workers` show canopy's word**: "In use on a device: …" (not
+  offered), "Reserved: edesia-demo — reason, until …"; the tool adds per worker
+  `canopy: {slot, reservation, held_by, held_elsewhere}` (null when the worker has no slot).
+- **Canopy is never why a demo can't start.** With `CONNECT_WEB_CANOPY_POOL` empty, or no
+  `CANOPY_SIGNING_KEY` / `CANOPY_BASE_URL`, nothing is sent. Canopy unreachable, a 5xx, the route
+  missing, or canopy refusing labs itself (signature, site not allowed on the pool) is logged and
+  the checkout goes ahead without a lease (nothing more is sent for 30 s; the next use retries).
+
+The wire is `POST {CANOPY_BASE_URL}/api/sites/capability-leases`, a compact JWS signed with labs'
+host-site key (the one its contact updates use), `typ` `canopy-capability-lease+jwt`, 60 s,
+single-use `jti`; ops `list` (cached 30 s), `acquire`, `heartbeat`, `release`. Canopy must name
+labs' site in the capability's `sites` and let it offer the agent.
 
 The form player's JSON API (`api.py`: photo answers, sync, progress, …) acts as the default
 checkout, unless the request carries an `X-Connect-Web-Checkout: <handle>` header: then it acts as
@@ -623,8 +660,8 @@ every MCP write.
 
 | Tool                                                                                 | Does                                                                    |
 | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
-| `connect_web_workers()`                                                              | The pool, and who holds each worker (`can_take_over` once idle)         |
-| `connect_web_checkout(worker, take_over=false, holder?, checkout?)`                  | Act as a worker; `holder` → a `checkout` handle of your own             |
+| `connect_web_workers()`                                                              | The pool, who holds each worker, and canopy's word (`canopy`)           |
+| `connect_web_checkout(worker, take_over=false, holder?, checkout?, reservation?)`    | Act as a worker; `holder` → a handle; takes canopy's lease too          |
 | `connect_web_release(checkout?)`                                                     | Stop acting as them (that handle, else your default checkout)           |
 | `connect_web_opportunities()`                                                        | The worker's opportunities: stage and progress                          |
 | `connect_web_opportunity(opportunity_id)`                                            | Learn modules, assessments, `can_claim`; deliveries and payments        |

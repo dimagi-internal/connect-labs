@@ -31,7 +31,7 @@ from typing import Any
 
 from connect_labs.mcp.tool_registry import MCPToolError, register
 
-from . import api, engine, messaging, screens, service, work_areas
+from . import api, canopy_lease, engine, messaging, screens, service, work_areas
 from .access import can_use
 from .errors import (
     ConnectWebError,
@@ -82,7 +82,7 @@ def _session(user, checkout=None) -> WorkerSession:
         if session is None:
             handled = WorkerSession.objects.filter(user=user, ended_at__isnull=True, handle__isnull=False).exists()
             raise MCPToolError("NO_WORKER", NO_DEFAULT_WORKER if handled else NO_WORKER)
-    service.touch(session)  # in use: keeps the checkout from looking idle to a colleague
+    _call(service.touch, session)  # in use: keeps the checkout (and its canopy lease) from looking idle
     return session
 
 
@@ -118,10 +118,23 @@ def _call(fn, *args, **kwargs):
 # ---------------------------------------------------------------------------
 
 
-def _worker_row(worker: PoolWorker, held: WorkerSession | None, user) -> dict[str, Any]:
+def _worker_row(worker: PoolWorker, held: WorkerSession | None, user, canopy: dict | None = None) -> dict[str, Any]:
     row: dict[str, Any] = {"worker_id": worker.pk, "name": worker.display_name}
+    # canopy-web's word on the same account (one lock with device sessions): null when the worker
+    # has no slot in the pool or canopy is off / unreachable.
+    view = canopy_lease.worker_view(worker, canopy)
+    row["canopy"] = (
+        {
+            "slot": view["slot"],
+            "reservation": view["reservation"],
+            "held_by": view["held_by"] or None,
+            "held_elsewhere": view["held_elsewhere"],
+        }
+        if view
+        else None
+    )
     if held is None:
-        row["state"] = "available"
+        row["state"] = "in_use_elsewhere" if view and view["held_elsewhere"] else "available"
     elif held.user_id == user.pk and held.is_default:
         row["state"] = "checked_out_by_you"
     else:
@@ -150,14 +163,20 @@ def _worker_row(worker: PoolWorker, held: WorkerSession | None, user) -> dict[st
         "Connect Web's pool of Connect test workers, and who has each checked out (held_by, and the "
         "agent `holder` of a handled checkout). Pick one for connect_web_checkout. A worker in use by "
         "anyone else -- including another session of your own labs user -- can be taken over only "
-        "once idle (can_take_over)."
+        "once idle (can_take_over). Each worker's `canopy` is canopy-web's test-worker pool, the one "
+        "lock device sessions share: {slot, reservation: {name, reason, expires_at, holders} | null, "
+        "held_by, held_elsewhere}; held_elsewhere (state in_use_elsewhere) means a device session or "
+        "another canopy holder has the account -- don't check it out. A reserved worker is checked "
+        "out with connect_web_checkout(reservation=<its name>). `canopy` is null for a worker not in "
+        "the pool or when canopy can't be reached."
     ),
     input_schema={"type": "object", "properties": {}, "additionalProperties": False},
 )
 def connect_web_workers(user) -> dict[str, Any]:
     _allowed(user)
     held = {s.pool_worker_id: s for s in WorkerSession.objects.filter(ended_at__isnull=True).select_related("user")}
-    workers = [_worker_row(w, held.get(w.pk), user) for w in PoolWorker.objects.filter(active=True)]
+    canopy = canopy_lease.listing()
+    workers = [_worker_row(w, held.get(w.pk), user, canopy) for w in PoolWorker.objects.filter(active=True)]
     mine = service.current_session(user)
     return {"workers": workers, "checked_out": mine.pool_worker.display_name if mine else None}
 
@@ -172,7 +191,10 @@ def connect_web_workers(user) -> dict[str, Any]:
         "worker. Without `holder` this is your default checkout, shared with the Connect Web pages, "
         "and it ends the default worker you had. Passing `checkout` moves that handled checkout to "
         "this worker. A worker held by anyone else (another of your own sessions included) is "
-        "refused, naming the holder, unless take_over=true and their checkout is idle. Everything "
+        "refused, naming the holder, unless take_over=true and their checkout is idle. The checkout "
+        "also takes canopy-web's test-worker lease on the worker (one lock with device sessions): a "
+        "worker canopy says is held elsewhere or reserved is refused WORKER_HELD naming the holder "
+        "or the reservation; pass `reservation` to act for a reservation you belong to. Everything "
         "you do lands in the worker's REAL Connect opportunities."
     ),
     input_schema={
@@ -186,13 +208,23 @@ def connect_web_workers(user) -> dict[str, Any]:
                 "description": "Who this checkout is for (shown in connect_web_workers). Gives you a handle.",
             },
             "checkout": _CHECKOUT,
+            "reservation": {
+                "type": "string",
+                "maxLength": 60,
+                "description": (
+                    "Act for this canopy-web reservation (its name, from connect_web_workers canopy.reservation). "
+                    "Needed to check out a reserved worker; you must be one of its holders."
+                ),
+            },
         },
         "required": ["worker"],
         "additionalProperties": False,
     },
     is_write=True,
 )
-def connect_web_checkout(user, worker, take_over=False, holder=None, checkout=None) -> dict[str, Any]:
+def connect_web_checkout(
+    user, worker, take_over=False, holder=None, checkout=None, reservation=None
+) -> dict[str, Any]:
     _allowed(user)
     found = None
     if isinstance(worker, int) or str(worker).strip().isdigit():
@@ -202,7 +234,13 @@ def connect_web_checkout(user, worker, take_over=False, holder=None, checkout=No
     if found is None:
         raise MCPToolError("NOT_FOUND", f"No active pool worker {worker!r}; connect_web_workers lists them.")
     session = _call(
-        service.check_out, user, found, take_over=bool(take_over), holder=holder or None, checkout=checkout or None
+        service.check_out,
+        user,
+        found,
+        take_over=bool(take_over),
+        holder=holder or None,
+        checkout=checkout or None,
+        reservation=reservation or None,
     )
     out: dict[str, Any] = {
         "checked_out": found.display_name,
@@ -212,6 +250,15 @@ def connect_web_checkout(user, worker, take_over=False, holder=None, checkout=No
     if session.handle is not None:
         out["checkout"] = str(session.handle)
         out["holder"] = session.holder
+    out["canopy"] = (
+        {
+            "slot": session.canopy_slot,
+            "lease_id": session.canopy_lease_id,
+            "reservation": session.canopy_reservation or None,
+        }
+        if session.canopy_lease_id
+        else None
+    )
     return out
 
 

@@ -18,13 +18,14 @@ from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
 from django.views.generic import TemplateView
 
 from connect_labs.utils.dimagi_user import is_dimagi_staff
 
-from . import aiki_strings, api, formplayer, journey, pool, service, surfaces, worker_day
+from . import aiki_strings, api, canopy_lease, formplayer, journey, pool, service, surfaces, worker_day
 from .access import ConnectWebAccessMixin
 from .errors import ConnectWebError, user_message
 from .models import PoolWorker, WorkerSession
@@ -67,7 +68,11 @@ class _SessionMixin(ConnectWebAccessMixin):
             self.worker_session = service.current_session(request.user)
             if self.worker_session is not None:
                 # A page served from the cache makes no sign-in call; it is still use.
-                service.touch(self.worker_session)
+                try:
+                    service.touch(self.worker_session)
+                except ConnectWebError as exc:  # canopy gave the worker away while it sat idle
+                    messages.error(request, user_message(exc))
+                    return redirect("connect_web:workers")
         return super().dispatch(request, *args, **kwargs)
 
     def _require_session(self):
@@ -117,6 +122,8 @@ class WorkerPickerView(ConnectWebAccessMixin, TemplateView):
         held_by_worker = {
             s.pool_worker_id: s for s in WorkerSession.objects.filter(ended_at__isnull=True).select_related("user")
         }
+        # canopy-web's view of the same workers (cached ~30 s): device sessions and reservations.
+        canopy = canopy_lease.listing()
         rows = []
         for worker in PoolWorker.objects.filter(active=True):
             held = held_by_worker.get(worker.pk)
@@ -124,6 +131,7 @@ class WorkerPickerView(ConnectWebAccessMixin, TemplateView):
                 {
                     "worker": worker,
                     "held": held,
+                    "canopy": _canopy_row(worker, canopy),
                     # An agent's handled checkout under your login is not yours to act through here.
                     "held_by_me": bool(held and held.user_id == self.request.user.pk and held.is_default),
                     "held_by": service.describe_holder(held) if held else "",
@@ -147,12 +155,25 @@ class WorkerPickerView(ConnectWebAccessMixin, TemplateView):
             raise Http404("No such pool worker") from None
         worker = get_object_or_404(PoolWorker, pk=worker_pk, active=True)
         try:
-            service.check_out(request.user, worker, take_over=request.POST.get("take_over") == "1")
+            service.check_out(
+                request.user,
+                worker,
+                take_over=request.POST.get("take_over") == "1",
+                reservation=(request.POST.get("reservation") or "").strip() or None,
+            )
         except ConnectWebError as exc:
             messages.error(request, user_message(exc))
             return redirect("connect_web:workers")
         messages.success(request, f"You're now acting as {worker.display_name}.")
         return redirect(_safe_next(request) or "connect_web:opportunities")
+
+
+def _canopy_row(worker, listing) -> dict | None:
+    """canopy's word on a worker for the picker, with the reservation's end as a datetime."""
+    view = canopy_lease.worker_view(worker, listing)
+    if view and view["reservation"]:
+        view["reservation"]["until"] = parse_datetime(view["reservation"]["expires_at"] or "")
+    return view
 
 
 def _safe_next(request) -> str:
