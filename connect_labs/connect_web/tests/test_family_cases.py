@@ -53,6 +53,19 @@ def test_two_cases_spelling_the_key_are_narrowed_by_name_else_none():
     assert family_cases.match_case(clones, "Aminu1", "Aminu") is None  # never a guess
 
 
+def test_stale_visit_cases_spelling_the_key_give_way_to_the_familys_name():
+    # Live, ACE Test 7 (2026-12-05): Connect's key is from an earlier registration; only that
+    # registration's open visit cases spell it, while the baby case has a newer phone.
+    cases = [
+        _case("v1", "Visit 1", "visit", child_name="Khadija", mothers_phone_number="8034040132"),
+        _case("v2", "Visit 2", "visit", child_name="Khadija", mothers_phone_number="8034040132"),
+        _case("mum", "RABI LAWAL", "caregiver", child_name="Khadija", mothers_phone_number="8034041735"),
+        _case("baby", "Khadija", child_name="Khadija", mothers_phone_number="8034041735"),
+    ]
+    assert family_cases.match_case(cases, "Khadija8034040132", "Khadija") == "baby"
+    assert family_cases.match_case(cases, "Khadija8034041735", "Khadija") == "baby"
+
+
 def test_no_match_is_none():
     assert family_cases.match_case(KC, "Nobody123", "Nobody") is None
     assert family_cases.match_case([], "Aminu8031040130", "Aminu") is None
