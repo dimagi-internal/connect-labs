@@ -1,0 +1,66 @@
+# Warehouse: one synced core, transforms on top
+
+**Status:** phase 1 built (2026-12-05). Owner direction: Jonathan Jackson, on the #3399 thread:
+
+> Workflows should stay separate, because that's identified/acl. Everything else globally should be built off one core maintained set that also provides the proper transforms. This should be powerful, flexible and well structured and probably eventually we move this back to prod and do incremental sync. So build the core that would be this synced global warehouse and then the transforms on top. Leave identified/opp level acl things (workflows and micro planning) as is.
+
+## Why
+
+Labs kept several copies of Connect's data, each fed and maintained on its own: Pulse's visit rows, the night map's grid, a visit cache for workflows, and direct export reads in several features (#3498). Copies that are *maintained* rather than *derived* drift apart. The grid held 248,569 services with no visit behind them, because the old fold added visits to cells and then deleted the rows. "Where we work" then needed a re-read of Connect to reconcile a copy against its source (#3422, #3486), which was the wrong kind of fix.
+
+## Shape
+
+```
+Connect export API ──sync──▶ CORE (synced tables)  ──transforms──▶ derived tables ──▶ pages, APIs, agents
+                              orgs, programs,                    grid, where-we-work,
+                              opportunities, visits, works       rollups, summaries, CEA, …
+```
+
+### The core (`connect_labs/warehouse/core.py`)
+
+Today the core is Pulse's mirror (`PulseOrganization`, `PulseProgram`, `PulseOpportunity`, `PulseEvent`, `PulseWork`), kept current by `pulse/ingest.py`: a 5-minute cheap tier for orgs, programs and opportunities; a per-opportunity visit cursor with a minute tail and a nightly catch-up walk; and a works cursor.
+
+Rules:
+1. **Only the core is synced from Connect.** Everything else is a transform.
+2. **The core is complete.** Visit rows are kept indefinitely (`PULSE_EVENT_RETENTION_DAYS=0`). A transform that rebuilds from visits refuses otherwise (`core.require_complete_visits`).
+3. **Connect's identifiers, Connect's shape**, so a production incremental sync can replace the ingest without any transform changing.
+4. **Transforms read the core through `warehouse.core` accessors**, not by reaching into ingest internals.
+
+### Transforms (`connect_labs/warehouse/transforms.py`)
+
+- A transform is a declared function: `@transform(name, reads=[...], order=N)`.
+- It builds its output wholly from the core: it can always be dropped and rebuilt, and is never patched from its own previous output.
+- `run_all()` runs nightly on beat (`warehouse-transforms`, 03:20 UTC), in order. One failure doesn't stop the rest.
+- Each result (`ok`, `result`, `seconds`, `reads`, or the error) is recorded under `PulseScalar` `warehouse_transforms`.
+- `manage.py warehouse_transforms [name…] [--status|--list]` runs or inspects them.
+
+## Out of scope: stays as is
+
+These read Connect as the person, under that person's permissions:
+- **workflows and their visit caches** (`labs/analysis`: `RawVisitCache`, per opportunity, per token);
+- **microplanning and Mopup**;
+- **audit**;
+- **per-user worker views** (`workers/`);
+- **the labs context** (`labs/context.py`).
+
+## Phases
+
+1. **(this PR)** The `warehouse` package: core accessors and rules, the transforms registry and runner, recorded status. Two transforms:
+   - **`grid`:** the night map's cells, rebuilt from every visit row in one transaction. This replaces the fold that let cells outlive their visits. The pre-warehouse grid is kept once under `grid_before_warehouse`.
+   - **`where_we_work`.**
+2. **Deletions.** The core applies Connect's deletions. Today Pulse never removes a visit Connect has deleted; the workflow cache does (`connect_feed._remove_missing`), so the same opportunity can count differently. Bring that check to the core's visit cursor.
+3. **Move the other global derived data onto transforms:**
+   - display rollups (`rebuild_rollups`);
+   - the warmed Pulse summaries;
+   - the network page's aggregate (`network_api`);
+   - CEA implementation reach and totals (`effectiveness/implementation/*`, which already read Pulse);
+   - marketplace queries;
+   - cost figures.
+
+   Each becomes a registered transform with its reads declared, and its ad-hoc schedule entry goes.
+4. **Global readers that call Connect directly move to the core**, where they don't need a person's permissions. Candidates to check one by one: the funder dashboard (`funder_dashboard/data_access.py`), the admin usage pages, supply-chain visit sources.
+5. **Production.** Move the core's sync into Connect production as an incremental sync of the same tables, by the same identifiers, and keep the transforms in Labs or move them with it. Because transforms only read through `warehouse.core`, they don't change.
+
+## What changes on screen in phase 1
+
+The night map draws the same visits as before, minus 248,569 services that no visit row backs (counts kept from before 2026-08, when Labs pruned visit rows). Those counts are kept in `grid_before_warehouse` if they are ever needed. "Where we work" is unchanged; it already read only visits (#3494, #3499).

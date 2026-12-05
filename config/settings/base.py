@@ -1132,17 +1132,12 @@ CELERY_BEAT_SCHEDULE = {
         "task": "connect_labs.pulse.tasks.poll_works",
         "schedule": crontab(minute="*/2"),
     },
-    # Fold expiring visit rows into ~1km cells overnight. The map keeps getting
-    # denser; labs stops holding the beneficiary-level rows that made it dense.
-    "pulse-fold-grid": {
-        "task": "connect_labs.pulse.tasks.fold_events_to_grid",
+    # The warehouse transforms (connect_labs/warehouse/transforms.py): every table
+    # derived from the synced core -- the night map's grid, Where we work -- rebuilt
+    # from it each night, in order, with each result recorded.
+    "warehouse-transforms": {
+        "task": "connect_labs.pulse.tasks.warehouse_transforms",
         "schedule": crontab(hour=3, minute=20),
-    },
-    # Where we work: place the spine in admin areas once the night's fold has
-    # run, so the page reads one stored payload instead of a spatial join.
-    "pulse-where-we-work": {
-        "task": "connect_labs.pulse.tasks.build_where_we_work",
-        "schedule": crontab(hour=4, minute=10),
     },
     # Recompute the cached display summary before its TTL lapses, so the
     # ~18s full-history aggregation never runs on a viewer's first paint.
