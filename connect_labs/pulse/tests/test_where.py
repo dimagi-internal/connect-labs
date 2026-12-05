@@ -137,12 +137,12 @@ class TestBuild:
         assert payload["countries"]["NG"]["sources"] == {"1": "geoboundaries", "2": "geopode", "3": "grid3"}
 
         rows = payload["rows"]
-        assert sum(r[4] for r in rows) == 42  # 40 in the cell + 2 unfolded, never 45
+        assert sum(r[4] for r in rows) == 5  # only visits are shown
         attributed = [r for r in rows if r[3] is not None]
         assert [(r[3], r[4], r[5]) for r in attributed] == [(1, 5, 5)]  # every held visit names the opp
-        history = [r for r in rows if r[3] is None]
-        assert [r[4] for r in history] == [37]  # the cell's 40, less the 3 held visits folded into it
-        assert payload["attributed_share"] == round(5 / 42, 3)
+        assert not [r for r in rows if r[3] is None], "no unattributed rows: every service is a visit"
+        assert payload["unbacked_history_services"] == 37  # the cell's 40, less its 3 held visits
+        assert payload["attributed_share"] == 1.0
         assert set(payload["opps"]) == {"1"}
         assert payload["orgs"] == {"partner-a": "partner-a"}
         # No managing org recorded for the program, so the link goes through the LLO's own.
@@ -151,18 +151,22 @@ class TestBuild:
         geo = PulseScalar.objects.get(key=where.GEO_SCALAR_KEY).value
         assert [f["id"] for f in geo["features"]] == [area["id"]]
 
-    def test_a_cell_with_no_country_is_not_placed_through_a_neighbour_with_one(self, nigeria):
+    def test_a_visit_with_no_country_is_not_placed_through_a_neighbour_with_one(self, nigeria):
         # Same coordinates, one row with a country and one without: only the
         # first can be placed; the other is reported, not borrowed.
-        PulseGridCell.objects.create(lat_q=1020, lon_q=1020, country="NG", service_slug="chc", program_id=7, n=4)
-        PulseGridCell.objects.create(lat_q=1020, lon_q=1020, country="", service_slug="kmc", program_id=7, n=6)
+        for vid in range(4):
+            self._event(100 + vid, 1, folded=False)
+        for vid in range(6):
+            e = self._event(200 + vid, 1, folded=False)
+            PulseEvent.objects.filter(pk=e.pk).update(country="")
         summary = where.build()
         payload = PulseScalar.objects.get(key=where.SCALAR_KEY).value
         assert sum(r[4] for r in payload["rows"]) == 4
         assert summary["unplaced_services"] == 6
 
     def test_points_outside_every_boundary_are_reported_not_dropped_silently(self, nigeria):
-        PulseGridCell.objects.create(lat_q=3000, lon_q=3000, country="NG", service_slug="chc", program_id=7, n=9)
+        for vid in range(9):
+            self._event(300 + vid, 1, folded=False, lat=30.0, lon=30.0)
         summary = where.build()
         assert summary["areas"] == 0
         assert summary["unplaced_services"] == 9

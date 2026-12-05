@@ -84,6 +84,15 @@ def request(by: str = "") -> dict:
     return state
 
 
+def cancel(by: str = "") -> dict:
+    """Withdraw a request (the nightly fold and catch-up resume). Idempotent."""
+    state = status()
+    if state.get("state") in ("requested", "walking"):
+        state.update(state="cancelled", cancelled_at=timezone.now().isoformat(), cancelled_by=by)
+        _save(state)
+    return state
+
+
 def _retention_is_indefinite() -> bool:
     return getattr(settings, "PULSE_EVENT_RETENTION_DAYS", 30) in (None, 0, "")
 
