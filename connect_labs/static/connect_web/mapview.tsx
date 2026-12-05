@@ -28,6 +28,52 @@ export interface Fix {
   altitude?: number | null;
 }
 
+/**
+ * How a surface draws its maps: the pins, clusters, selection, the worker's own position, the area
+ * labels and the map's frame. `DEFAULT_LOOK` is connect-default's (unchanged); Aiki passes its own
+ * (aiki/AikiMaps.tsx). Only colours, sizes and class names: what is drawn and how it behaves is
+ * the same for every surface.
+ */
+export interface MapLook {
+  /** A case's pin when it has no colour of its own. */
+  pin: string;
+  /** The selected pin and the selected area's outline. */
+  selected: string;
+  /** The geopoint picker's pin. */
+  pickPin: string;
+  pinSize: number;
+  selectedPinSize: number;
+  /** `pinIcon`'s SVG for a pin of `color` and `size` (px). */
+  pinSvg: (color: string, size: number) => string;
+  /** The cluster bubble's inline style (count, size), the count drawn inside it. */
+  clusterStyle: (size: number) => string;
+  fixStroke: string;
+  fixFill: string;
+  /** The class of an area's permanent name label (a Leaflet tooltip). */
+  labelClass: string;
+  /** The map's frame (the element Leaflet draws into); the caller adds its height. */
+  frameClass: string;
+}
+
+const DEFAULT_PIN_SVG = (color: string, size: number) =>
+  `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><path d="M12 2C7.6 2 4 5.5 4 9.9c0 5.6 7 11.6 7.3 11.9.4.3 1 .3 1.4 0 .3-.3 7.3-6.3 7.3-11.9C20 5.5 16.4 2 12 2z" fill="${color}" stroke="#fff" stroke-width="1.5"/><circle cx="12" cy="10" r="3" fill="#fff"/></svg>`;
+
+/** connect-default's maps (the look they have always had). */
+export const DEFAULT_LOOK: MapLook = {
+  pin: '#4338ca',
+  selected: '#1e1b4b',
+  pickPin: '#dc2626',
+  pinSize: 26,
+  selectedPinSize: 34,
+  pinSvg: DEFAULT_PIN_SVG,
+  clusterStyle: (size) =>
+    `display:flex;width:${size}px;height:${size}px;align-items:center;justify-content:center;border-radius:9999px;background:rgba(67,56,202,.9);color:#fff;font:600 13px system-ui,sans-serif;box-shadow:0 0 0 4px rgba(67,56,202,.25)`,
+  fixStroke: '#2563eb',
+  fixFill: '#3b82f6',
+  labelClass: 'cw-map-label',
+  frameClass: 'relative z-0 w-full overflow-hidden rounded-xl bg-slate-200',
+};
+
 function baseLayers(map: L.Map, tiles: TileLayer[]): void {
   const layers: Record<string, L.TileLayer> = {};
   tiles.forEach((t, i) => {
@@ -94,35 +140,43 @@ function ensureStyles(): void {
   document.head.appendChild(style);
 }
 
-function pinIcon(color: string, selected: boolean): L.DivIcon {
-  const size = selected ? 34 : 26;
+function pinIcon(
+  color: string,
+  selected: boolean,
+  look: MapLook = DEFAULT_LOOK,
+): L.DivIcon {
+  const size = selected ? look.selectedPinSize : look.pinSize;
   return L.divIcon({
     className: 'cw-map-pin',
     iconSize: [size, size],
     iconAnchor: [size / 2, size],
-    html: `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><path d="M12 2C7.6 2 4 5.5 4 9.9c0 5.6 7 11.6 7.3 11.9.4.3 1 .3 1.4 0 .3-.3 7.3-6.3 7.3-11.9C20 5.5 16.4 2 12 2z" fill="${color}" stroke="#fff" stroke-width="1.5"/><circle cx="12" cy="10" r="3" fill="#fff"/></svg>`,
+    html: look.pinSvg(color, size),
   });
 }
 
-function clusterIcon(count: number): L.DivIcon {
+function clusterIcon(count: number, look: MapLook = DEFAULT_LOOK): L.DivIcon {
   const size = count < 10 ? 34 : count < 100 ? 40 : 46;
   return L.divIcon({
     className: 'cw-map-cluster',
     iconSize: [size, size],
-    html: `<span style="display:flex;width:${size}px;height:${size}px;align-items:center;justify-content:center;border-radius:9999px;background:rgba(67,56,202,.9);color:#fff;font:600 13px system-ui,sans-serif;box-shadow:0 0 0 4px rgba(67,56,202,.25)">${count}</span>`,
+    html: `<span style="${look.clusterStyle(size)}">${count}</span>`,
   });
 }
 
 /** The worker's own position: a blue dot and, when known, the accuracy circle around it. */
-function drawFix(layer: L.LayerGroup, fix: Fix | null): void {
+function drawFix(
+  layer: L.LayerGroup,
+  fix: Fix | null,
+  look: MapLook = DEFAULT_LOOK,
+): void {
   layer.clearLayers();
   if (!fix) return;
   if (fix.accuracy && fix.accuracy > 0)
     L.circle([fix.lat, fix.lon], {
       radius: fix.accuracy,
-      color: '#2563eb',
+      color: look.fixStroke,
       weight: 1,
-      fillColor: '#3b82f6',
+      fillColor: look.fixFill,
       fillOpacity: 0.12,
       interactive: false,
     }).addTo(layer);
@@ -130,7 +184,7 @@ function drawFix(layer: L.LayerGroup, fix: Fix | null): void {
     radius: 7,
     color: '#fff',
     weight: 2,
-    fillColor: '#2563eb',
+    fillColor: look.fixStroke,
     fillOpacity: 1,
     interactive: false,
   }).addTo(layer);
@@ -150,6 +204,9 @@ export function FeatureMap({
   fix,
   showLabels = false,
   className = '',
+  look = DEFAULT_LOOK,
+  clusterTitle = (n: number) => `${n} cases here: zoom in`,
+  clusterAlt = (n: number) => `${n} cases`,
 }: {
   markers: MapMarker[];
   areas: MapArea[];
@@ -159,6 +216,10 @@ export function FeatureMap({
   fix: Fix | null;
   showLabels?: boolean;
   className?: string;
+  look?: MapLook;
+  /** A cluster's tooltip and alt text, for `n` cases (a surface's own words). */
+  clusterTitle?: (n: number) => string;
+  clusterAlt?: (n: number) => string;
 }) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
@@ -192,7 +253,7 @@ export function FeatureMap({
         const shape = L.polygon(
           a.polygons.map((rings) => rings.map((r) => r as L.LatLngTuple[])),
           {
-            color: selected ? '#1e1b4b' : a.color,
+            color: selected ? look.selected : a.color,
             weight: selected ? 4 : 2,
             fillColor: a.color,
             fillOpacity: selected ? 0.4 : 0.25,
@@ -205,7 +266,7 @@ export function FeatureMap({
           L.tooltip({
             permanent: true,
             direction: 'center',
-            className: 'cw-map-label',
+            className: look.labelClass,
             interactive: false,
           })
             .setLatLng(center as L.LatLngTuple)
@@ -216,10 +277,10 @@ export function FeatureMap({
       const { singles, clusters } = clusterMarkers(markers, m.getZoom());
       for (const c of clusters) {
         const marker = L.marker([c.lat, c.lon], {
-          icon: clusterIcon(c.ids.length),
+          icon: clusterIcon(c.ids.length, look),
           keyboard: true,
-          title: `${c.ids.length} cases here: zoom in`,
-          alt: `${c.ids.length} cases`,
+          title: clusterTitle(c.ids.length),
+          alt: clusterAlt(c.ids.length),
         });
         marker.on('click', () => {
           const pts = markers
@@ -233,7 +294,11 @@ export function FeatureMap({
       for (const mk of singles) {
         const selected = mk.id === selectedId;
         const marker = L.marker([mk.lat, mk.lon], {
-          icon: pinIcon(selected ? '#1e1b4b' : mk.color || '#4338ca', selected),
+          icon: pinIcon(
+            selected ? look.selected : mk.color || look.pin,
+            selected,
+            look,
+          ),
           keyboard: true,
           title: mk.title,
           alt: mk.title,
@@ -257,16 +322,17 @@ export function FeatureMap({
     return () => {
       m.off('zoomend', draw);
     };
-  }, [markers, areas, selectedId, showLabels, tiles]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the cluster words are copy, not data
+  }, [markers, areas, selectedId, showLabels, tiles, look]);
 
   useEffect(() => {
-    if (fixLayer.current) drawFix(fixLayer.current, fix);
-  }, [fix, tiles]);
+    if (fixLayer.current) drawFix(fixLayer.current, fix, look);
+  }, [fix, tiles, look]);
 
   return (
     <div
       ref={el}
-      className={`relative z-0 w-full overflow-hidden rounded-xl bg-slate-200 ${className}`}
+      className={`${look.frameClass} ${className}`}
       data-testid="cw-map"
     />
   );
@@ -283,6 +349,10 @@ export function PointPickerMap({
   onMove,
   tiles,
   recenter,
+  look = DEFAULT_LOOK,
+  className = 'h-72',
+  pinTitle = 'The point: drag to move it',
+  pinAlt = 'The chosen point',
 }: {
   point: LatLon | null;
   fix: Fix | null;
@@ -290,6 +360,12 @@ export function PointPickerMap({
   tiles: TileLayer[];
   /** Changes whenever the map should centre on the fix ("Use my location" pressed). */
   recenter: number;
+  look?: MapLook;
+  /** The frame's height (and any class of the surface's own). */
+  className?: string;
+  /** The pin's tooltip and alt text. */
+  pinTitle?: string;
+  pinAlt?: string;
 }) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
@@ -324,11 +400,11 @@ export function PointPickerMap({
     }
     if (!pin.current) {
       pin.current = L.marker(point as L.LatLngTuple, {
-        icon: pinIcon('#dc2626', true),
+        icon: pinIcon(look.pickPin, true, look),
         draggable: true,
         keyboard: true,
-        title: 'The point: drag to move it',
-        alt: 'The chosen point',
+        title: pinTitle,
+        alt: pinAlt,
         autoPan: true,
       }).addTo(m);
       pin.current.on('dragend', () => {
@@ -340,12 +416,13 @@ export function PointPickerMap({
       centred.current = true;
       m.setView(point as L.LatLngTuple, Math.max(m.getZoom(), 17));
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the pin is drawn once, in its look
   }, [point, tiles]);
 
   const lastRecenter = useRef(recenter);
   useEffect(() => {
     const m = map.current;
-    if (fixLayer.current) drawFix(fixLayer.current, fix);
+    if (fixLayer.current) drawFix(fixLayer.current, fix, look);
     if (!m || !fix) return;
     // The view moves to the fix only for the first fix (no point yet) or after "Use my location"
     // was pressed, once — never while the worker is placing the point by hand.
@@ -354,12 +431,13 @@ export function PointPickerMap({
       lastRecenter.current = recenter;
       m.setView([fix.lat, fix.lon], Math.max(m.getZoom(), 17));
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a look is fixed for a surface
   }, [fix, recenter, tiles]);
 
   return (
     <div
       ref={el}
-      className="relative z-0 h-72 w-full overflow-hidden rounded-xl bg-slate-200"
+      className={`${look.frameClass} ${className}`}
       data-testid="cw-point-map"
     />
   );

@@ -16,6 +16,7 @@ import { PageBody } from '../Player';
 import type { FormViewProps } from '../Player';
 import { BusyContext, QuestionSkinContext } from '../Questions';
 import type { InputProps, QuestionSkin } from '../Questions';
+import { answerAltitude } from '../geo';
 import { languageName } from '../text';
 import {
   geoAnswer,
@@ -25,6 +26,7 @@ import {
   selectedOrdinals,
   toggleChoice,
 } from '../tree';
+import { AikiGeoPicker } from './AikiMaps';
 import { AkIcon } from './icons';
 import { REQUIRED_PLAIN, answerText, stepProgress, stepText } from './logic';
 
@@ -294,6 +296,8 @@ function PhotoMoment({ q, id, describedBy, handlers }: InputProps) {
 function GeoMoment({ q, describedBy, handlers }: InputProps) {
   const value = geoValue(q.answer);
   const busy = useContext(BusyContext);
+  // "Pick on the map", as the default surface's location question has it (maps.tsx GeoMapPicker).
+  const [picking, setPicking] = useState(false);
   const [state, setState] = useState<{
     finding: boolean;
     error: string;
@@ -332,6 +336,34 @@ function GeoMoment({ q, describedBy, handlers }: InputProps) {
       {state.error}
     </p>
   );
+  const pickOnMap = (
+    <button
+      type="button"
+      className="ak-btn ak-btn--ghost"
+      onClick={() => setPicking(true)}
+      disabled={busy}
+      data-testid="cw-geo-pick-map"
+    >
+      <AkIcon name="map" size={22} />
+      Pick on the map
+    </button>
+  );
+  if (picking)
+    return (
+      <div aria-describedby={describedBy || undefined}>
+        <AikiGeoPicker
+          initial={value}
+          altitude={answerAltitude(q.answer)}
+          busy={busy}
+          onCancel={() => setPicking(false)}
+          onUse={(answer) => {
+            setPicking(false);
+            setState({ finding: false, error: '', accuracy: null });
+            void handlers.answer(q.ix, answer);
+          }}
+        />
+      </div>
+    );
   if (!value)
     return (
       <div aria-describedby={describedBy || undefined}>
@@ -358,6 +390,7 @@ function GeoMoment({ q, describedBy, handlers }: InputProps) {
           </span>
         </button>
         {error}
+        <div className="akp-geo-alt">{pickOnMap}</div>
       </div>
     );
   return (
@@ -387,6 +420,7 @@ function GeoMoment({ q, describedBy, handlers }: InputProps) {
           <AkIcon name="my_location" size={22} />
           {state.finding ? 'Finding…' : 'Record again'}
         </button>
+        {pickOnMap}
         {!isRequired(q) && (
           <button
             type="button"

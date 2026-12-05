@@ -44,7 +44,7 @@ import {
   Toast,
 } from './Screens';
 import type { HomeInfo, OverflowItem } from './Screens';
-import type { FormAction, FormState, Screen } from './state';
+import type { EntityList, FormAction, FormState, Screen } from './state';
 import {
   CASES_PER_PAGE,
   caseParam,
@@ -110,6 +110,8 @@ export interface PlayerShellProps {
   restart: () => void;
   /** The form on the form screen, drawn by the surface's `Form` (`context` reaches it as is). */
   renderForm: (context?: Record<string, unknown>) => React.ReactNode;
+  /** On a case list: its first `MAP_CASES` cases with the same search, for a map (maps.tsx). */
+  loadAll?: () => Promise<EntityList>;
   headingRef: React.RefObject<HTMLHeadingElement>;
 }
 
@@ -581,6 +583,16 @@ function PlayerScreens({
         sync={() => void sync()}
         restart={startApp}
         headingRef={headingRef}
+        loadAll={
+          screen.kind === 'cases'
+            ? () =>
+                client.navigate(screen.selections, {
+                  search_text: screen.search || undefined,
+                  offset: 0,
+                  cases_per_page: MAP_CASES,
+                })
+            : undefined
+        }
         renderForm={(context = {}) =>
           screen.kind === 'form' ? (
             <FormScreen

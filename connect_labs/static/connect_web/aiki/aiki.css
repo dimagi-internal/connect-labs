@@ -2022,3 +2022,365 @@
   color: #fff;
   text-decoration: none;
 }
+
+/* ---- Maps (aiki/AikiMaps.tsx): People's map, the location picker, Today's work areas ----
+   The Leaflet maps of mapview.tsx in Aiki's look (`AIKI_LOOK`): the frame and its controls here,
+   pins and clusters drawn in Aiki's palette by the look itself. */
+.akmap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.akmap-map {
+  position: relative;
+  z-index: 0; /* Leaflet's panes stay under the sticky top bar and the bottom navigation */
+  isolation: isolate;
+  width: 100%;
+  height: 18rem;
+  overflow: hidden;
+  border-radius: var(--ak-radius);
+  background: #e9e4d8;
+  box-shadow:
+    inset 0 0 0 1px var(--ak-line),
+    var(--ak-shadow);
+  font-family: inherit;
+}
+.akmap-map--tall {
+  height: 60vh;
+  min-height: 20rem;
+}
+.akmap-map--pick {
+  height: 20rem;
+}
+.akmap-map--areas {
+  height: 20rem;
+}
+.akmap-map--loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--ak-ink-3);
+  font-weight: 600;
+}
+/* Leaflet's controls as Aiki controls: round, 44px, ink on white, the app's type */
+.akmap-map.leaflet-container .leaflet-bar {
+  border: 0;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: var(--ak-shadow);
+}
+.akmap-map .leaflet-bar a,
+.akmap-map .leaflet-bar a:hover {
+  width: 44px;
+  height: 44px;
+  line-height: 44px;
+  border-bottom: 1px solid var(--ak-line);
+  background: var(--ak-surface);
+  color: var(--ak-ink);
+  font:
+    700 22px/44px 'Noto Sans',
+    system-ui,
+    sans-serif;
+}
+.akmap-map .leaflet-bar a:last-child {
+  border-bottom: 0;
+}
+.akmap-map.leaflet-container .leaflet-control-layers {
+  border: 0;
+  border-radius: 14px;
+  box-shadow: var(--ak-shadow);
+  font:
+    600 0.9375rem 'Noto Sans',
+    system-ui,
+    sans-serif;
+  color: var(--ak-ink);
+}
+.akmap-map .leaflet-control-layers-toggle {
+  width: 44px;
+  height: 44px;
+}
+.akmap-map .leaflet-control-layers-expanded {
+  padding: 8px 12px;
+}
+.akmap-map .leaflet-control-attribution {
+  border-radius: 8px 0 0 0;
+  background: rgba(255, 255, 255, 0.85);
+  color: var(--ak-ink-2);
+  font:
+    0.6875rem 'Noto Sans',
+    system-ui,
+    sans-serif;
+}
+.akmap-map .leaflet-control-attribution a {
+  color: var(--ak-sky);
+}
+.akmap-map .cw-map-pin svg {
+  filter: drop-shadow(0 2px 3px rgba(29, 27, 22, 0.35));
+}
+.leaflet-tooltip.akmap-label {
+  padding: 1px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 1px 3px rgba(29, 27, 22, 0.2);
+  color: var(--ak-ink);
+  font:
+    700 0.75rem/1.4 'Noto Sans',
+    system-ui,
+    sans-serif;
+}
+.leaflet-tooltip.akmap-label::before {
+  display: none;
+}
+.akmap-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.akmap-row--end {
+  justify-content: flex-end;
+}
+.akmap-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 800;
+}
+.akmap-title .ak-icon {
+  color: var(--ak-brand);
+}
+.akmap-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--ak-ink-2);
+  font-weight: 600;
+}
+.akmap-hint .ak-icon {
+  flex: none;
+  color: var(--ak-alert);
+}
+.akmap-count {
+  margin: 0;
+  color: var(--ak-ink-3);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.akmap-note {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: var(--ak-radius-sm);
+  background: var(--ak-sun-soft);
+  color: var(--ak-sun-ink);
+  font-weight: 600;
+}
+.akmap-alert {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--ak-radius-sm);
+  background: var(--ak-sun-soft);
+  color: var(--ak-sun-ink);
+  font-weight: 600;
+}
+.akmap-alert .ak-icon {
+  flex: none;
+}
+/* "My location": a pill that lights up sky while it follows the worker */
+.akmap-locate {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ak-surface);
+  box-shadow: inset 0 0 0 2px var(--ak-line);
+  color: var(--ak-ink);
+  font-weight: 700;
+  cursor: pointer;
+}
+.akmap-locate .ak-icon {
+  color: var(--ak-sky);
+}
+.akmap-locate--on {
+  background: var(--ak-sky-soft);
+  box-shadow: inset 0 0 0 2px var(--ak-sky);
+  color: var(--ak-sky);
+}
+/* Map / List: two halves of one rounded switch */
+.akmap-seg {
+  display: inline-flex;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(29, 27, 22, 0.07);
+}
+.akmap-seg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ak-ink-2);
+  font-weight: 700;
+  cursor: pointer;
+}
+.akmap-seg button[aria-pressed='true'] {
+  background: var(--ak-surface);
+  color: var(--ak-brand-strong);
+  box-shadow: 0 1px 3px rgba(29, 27, 22, 0.15);
+}
+/* Status legend: a chip per status, its colour as a dot, its count in bold */
+.akmap-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.akmap-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--ak-bg);
+  box-shadow: inset 0 0 0 1px var(--ak-line);
+  color: var(--ak-ink-2);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.akmap-legend b {
+  color: var(--ak-ink);
+  font-weight: 800;
+}
+.akmap-dot {
+  display: inline-block;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9);
+}
+.akmap-status {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--ak-bg);
+  color: var(--ak-ink);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+/* The selected person or work area, as an Aiki card */
+.akmap-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--ak-radius);
+  background: var(--ak-surface);
+  box-shadow: var(--ak-shadow);
+}
+.akmap-card--picked {
+  box-shadow:
+    inset 0 0 0 3px var(--ak-brand),
+    var(--ak-shadow);
+}
+.akmap-card__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.akmap-card__titles {
+  flex: 1;
+  min-width: 0;
+}
+.akmap-card__title {
+  margin: 0;
+  font-size: 1.1875rem;
+  font-weight: 800;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.akmap-card__sub {
+  margin: 2px 0 0;
+  color: var(--ak-ink-3);
+  font-size: 0.9375rem;
+}
+.akmap-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--tone-bg, var(--ak-brand-soft));
+  color: var(--tone-fg, var(--ak-brand-strong));
+  font-weight: 800;
+}
+.akmap-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  margin: -8px -8px 0 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ak-ink-2);
+  cursor: pointer;
+}
+.akmap-facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 0;
+}
+.akmap-facts div {
+  padding: 10px 12px;
+  border-radius: var(--ak-radius-sm);
+  background: var(--ak-bg);
+}
+.akmap-facts dt {
+  color: var(--ak-ink-3);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.akmap-facts dd {
+  margin: 0;
+  font-size: 1.375rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.akmap-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.akmap-areas .akmap-card {
+  box-shadow: inset 0 0 0 1px var(--ak-line);
+}
+.akmap-areas .akmap-card--picked {
+  box-shadow: inset 0 0 0 3px var(--ak-brand);
+}

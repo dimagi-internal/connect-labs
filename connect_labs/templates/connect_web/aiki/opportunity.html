@@ -14,7 +14,6 @@
   progress poll (static/connect_web/progress.ts) wired.
 {% endcomment %}
 {% block title %}{% if opp %}{{ opp.name }}{% else %}Job{% endif %}{% endblock %}
-{% block surface_css %}{% if screen == "dashboard" and work_areas_config %}<link rel="stylesheet" href="{% static 'connect_web/connect-default/commcare.css' %}">{% endif %}{% endblock %}
 {% block app_class %}{% if not detail.claimed %}ak-app--no-nav{% endif %}{% if screen == "intro" or screen == "learn" or screen == "learn_complete" %} ak-app--cta{% endif %}{% endblock %}
 
 {# Before a claim the screen is one step with one action at its foot: no bottom navigation #}
@@ -67,7 +66,7 @@
         {% include "connect_web/aiki/_needs_fix.html" with show_link=True %}
         {% include "connect_web/aiki/_pay_card.html" %}
         {{ work_areas_config|json_script:"cw-work-areas-config" }}
-        <div id="cw-work-areas-root" class="cwa-work-areas ak-areas"></div>
+        <div id="cw-work-areas-root" class="ak-areas"></div>
         {% include "connect_web/aiki/_about.html" %}
       {% elif screen == "payment" %}
         {% include "connect_web/aiki/_earnings.html" %}

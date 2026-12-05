@@ -1161,9 +1161,22 @@
 }
 .akp-captured__actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+/* "Pick on the map" under the location moment (AikiForm GeoMoment) */
+.akp-geo-alt {
+  display: flex;
+  justify-content: center;
+  margin-top: 12px;
+}
+/* People's Map / List switch (AikiPlayerShell People) */
+.akp-viewbar {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 0 12px;
 }
 .akp-captured label.ak-btn {
   cursor: pointer;

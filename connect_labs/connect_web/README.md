@@ -435,6 +435,15 @@ preferring a header that says so. A list with no `address` column but a column h
   `location` [lat, lon] and `boundary` (centre, vertex count, a 24-vertex outline, colour);
   `connect_web_work_areas(opportunity_id)` lists the work areas.
 
+- **A surface's look.** The maps are the same on every surface: the data hooks in `maps.tsx`
+  (`useCaseMap`, `usePointPicker`, `useWorkAreas`, `useFix`) and the drawing in `mapview.tsx`.
+  What differs is a `MapLook` (pin, cluster, selection and GPS colours, pin sizes, the label
+  class, the frame class): connect-default draws with `DEFAULT_LOOK`, unchanged. Aiki
+  (`static/connect_web/aiki/AikiMaps.tsx`, styles `akmap-` in `aiki/aiki.css`) draws People's map
+  view, the location question's "Pick on the map" and Today's work areas with `AIKI_LOOK`: its
+  palette (work-area statuses too), Noto Sans, round pins sized for a thumb, Leaflet's controls as
+  Aiki controls, a Map / List switch, and the selected person or area as an Aiki card.
+
 Not yet, against Android: the map shows the first 100 cases (the phone shows all); the phone's
 `geo_points` / `geo_points_colors_hex` extra points; a terrain/hybrid layer (map and satellite
 only); custom marker icons from an `image` column; reading the boundary column by its template form
