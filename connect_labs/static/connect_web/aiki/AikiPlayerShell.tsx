@@ -12,13 +12,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
 
 import { opportunityUrl } from '../api';
+import { hasMap, initialView, mapFields, storeView, storedView } from '../geo';
 import type { PlayerConfig } from '../api';
 import { useMedia } from '../media';
 import type { PlayerShellProps, PlayerSkin } from '../Player';
 import { pollProgress, takeBaseline } from '../progress';
-import { CASES_PER_PAGE, familyParam } from '../state';
+import { CASES_PER_PAGE, familyParam, visibleColumns } from '../state';
 import type { Command, EntityList, Notice } from '../state';
 import { AikiForm } from './AikiForm';
+import { AikiCaseMap, ViewSwitch } from './AikiMaps';
 import { AkIcon } from './icons';
 import {
   avatarTone,
@@ -233,6 +235,7 @@ function People({
   onPage,
   onOpen,
   onAction,
+  loadAll,
   notice,
 }: {
   title: string;
@@ -243,13 +246,31 @@ function People({
   onPage: (page: number) => void;
   onOpen: (caseId: string, name: string) => void;
   onAction: (index: number) => void;
+  /** The list's first page of up to 100 cases, for the map (as the default surface's). */
+  loadAll?: () => Promise<EntityList>;
   notice?: Notice | null;
 }) {
   const [query, setQuery] = useState(search);
   useEffect(() => setQuery(search), [search]);
   const now = useMemo(() => new Date(), []);
   const entities = list.entities || [];
-  const people = entities.map((e) => personFromRow(list, e, now));
+  // The map view, as the default surface's case list has it (Screens.tsx): offered when a column
+  // holds a location or an area, remembered per device (the same choice on either surface).
+  const fields = useMemo(() => mapFields(list), [list]);
+  const mappable = hasMap(fields) && !!loadAll;
+  const [view, setView] = useState<'map' | 'list'>(() =>
+    initialView(mappable, storedView()),
+  );
+  const showMap = mappable && view === 'map';
+  const choose = (v: 'map' | 'list') => {
+    setView(v);
+    storeView(v);
+  };
+  // The map's own columns (a boundary ring, a colour) are noise in a row.
+  const skip = [fields.boundary, fields.color].filter(
+    (c): c is number => c !== null,
+  );
+  const people = entities.map((e) => personFromRow(list, e, now, skip));
   const page = list.currentPage ?? 0;
   const pages = list.pageCount ?? 0;
   const actions = list.actions || [];
@@ -291,6 +312,11 @@ function People({
           </button>
         )}
       </form>
+      {mappable && (
+        <div className="akp-viewbar">
+          <ViewSwitch view={view} onChange={choose} label={`Show ${noun} as`} />
+        </div>
+      )}
       <NoticeLine notice={notice} />
       {list.isMultiSelect && (
         <div className="akp-alert akp-alert--sun">
@@ -306,7 +332,16 @@ function People({
           Results for “{search}”
         </p>
       )}
-      {people.length === 0 ? (
+      {showMap && entities.length > 0 ? (
+        <AikiCaseMap
+          list={list}
+          fields={fields}
+          shown={visibleColumns(list)}
+          loadAll={loadAll!}
+          onOpen={onOpen}
+          busy={busy}
+        />
+      ) : people.length === 0 ? (
         <div className="akp-empty">
           <AkIcon name="family" size={48} />
           <p>
@@ -361,7 +396,7 @@ function People({
           ))}
         </ul>
       )}
-      {pages > 1 && (
+      {pages > 1 && !showMap && (
         <nav className="akp-pager" aria-label="Pages">
           <button
             type="button"
@@ -846,6 +881,7 @@ export function AikiShell(props: PlayerShellProps) {
             setPerson('');
             void go([...screen.selections, `action ${i}`]);
           }}
+          loadAll={props.loadAll}
           onOpen={(caseId, name) => {
             setPerson(name);
             void props.openCase(

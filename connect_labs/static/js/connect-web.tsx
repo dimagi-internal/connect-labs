@@ -8,6 +8,7 @@ import { createRoot } from 'react-dom/client';
 
 import { Player } from '../connect_web/Player';
 import { AIKI_PLAYER } from '../connect_web/aiki/AikiPlayerShell';
+import { AikiWorkAreas } from '../connect_web/aiki/AikiMaps';
 import { TilesContext, WorkAreasHome } from '../connect_web/maps';
 import { tileLayers } from '../connect_web/geo';
 import { mountProgress } from '../connect_web/progress';
@@ -33,10 +34,16 @@ function start() {
   const areasConfig = document.getElementById('cw-work-areas-config');
   if (areas && areasConfig) {
     const c = JSON.parse(areasConfig.textContent || '{}');
+    // The page's surface draws them (base.html's `data-cw-surface`): Aiki's, else Android's.
+    const aiki = document.body?.dataset.cwSurface === 'aiki';
     if (typeof c.opportunityId === 'string' && c.opportunityId)
       createRoot(areas).render(
         <TilesContext.Provider value={tileLayers(c.mapboxToken)}>
-          <WorkAreasHome opportunityId={c.opportunityId} />
+          {aiki ? (
+            <AikiWorkAreas opportunityId={c.opportunityId} />
+          ) : (
+            <WorkAreasHome opportunityId={c.opportunityId} />
+          )}
         </TilesContext.Provider>,
       );
   }

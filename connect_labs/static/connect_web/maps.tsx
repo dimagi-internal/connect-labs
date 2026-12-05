@@ -34,12 +34,13 @@ import { openCaseUrl, workAreasApiUrl } from './api';
 import type { Fix } from './mapview';
 import type { EntityList } from './state';
 
-const FeatureMap = React.lazy(() =>
+/** The Leaflet maps, loaded on first use (a chunk of their own). Exported for other surfaces. */
+export const FeatureMap = React.lazy(() =>
   import(/* webpackChunkName: "connect-web-map" */ './mapview').then((m) => ({
     default: m.FeatureMap,
   })),
 );
-const PointPickerMap = React.lazy(() =>
+export const PointPickerMap = React.lazy(() =>
   import(/* webpackChunkName: "connect-web-map" */ './mapview').then((m) => ({
     default: m.PointPickerMap,
   })),
@@ -64,8 +65,12 @@ function MapFallback({ className = 'h-72' }: { className?: string }) {
 }
 
 /** Contains a failed chunk load (offline, a deploy in between) to the map, not the whole player. */
-class MapBoundary extends React.Component<
-  { children: React.ReactNode },
+export class MapBoundary extends React.Component<
+  {
+    children: React.ReactNode;
+    /** What shows instead of the map when it couldn't load (a surface's own). */
+    failed?: React.ReactNode;
+  },
   { failed: boolean }
 > {
   state = { failed: false };
@@ -75,26 +80,47 @@ class MapBoundary extends React.Component<
   render() {
     if (this.state.failed)
       return (
-        <p
-          className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
-          role="alert"
-        >
-          The map couldn't be loaded. Check the connection and reload the page;
-          the list still works.
-        </p>
+        this.props.failed ?? (
+          <p
+            className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+            role="alert"
+          >
+            The map couldn't be loaded. Check the connection and reload the
+            page; the list still works.
+          </p>
+        )
       );
     return this.props.children;
   }
 }
 
+/** What `useFix` says when the position can't be had (a surface may word it its own way). */
+export interface FixWords {
+  unsupported: string;
+  denied: string;
+  notYet: string;
+}
+
+const FIX_WORDS: FixWords = {
+  unsupported: "This browser can't share its location.",
+  denied:
+    'Location permission was refused. Allow it in the browser settings to see where you are.',
+  notYet: "Your location couldn't be found yet.",
+};
+
 /** The browser's position while `active`: a watch, ended when inactive or unmounted. */
-export function useFix(active: boolean): { fix: Fix | null; error: string } {
+export function useFix(
+  active: boolean,
+  words: FixWords = FIX_WORDS,
+): { fix: Fix | null; error: string } {
   const [fix, setFix] = useState<Fix | null>(null);
   const [error, setError] = useState('');
+  const said = useRef(words);
+  said.current = words;
   useEffect(() => {
     if (!active) return;
     if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
-      setError("This browser can't share its location.");
+      setError(said.current.unsupported);
       return;
     }
     setError('');
@@ -109,8 +135,8 @@ export function useFix(active: boolean): { fix: Fix | null; error: string } {
       (err) =>
         setError(
           err.code === err.PERMISSION_DENIED
-            ? 'Location permission was refused. Allow it in the browser settings to see where you are.'
-            : "Your location couldn't be found yet.",
+            ? said.current.denied
+            : said.current.notYet,
         ),
       { enableHighAccuracy: true, timeout: 30000, maximumAge: 10000 },
     );
@@ -148,6 +174,65 @@ function LocateButton({
 /** The cases most a map shows (Formplayer's largest page). */
 export const MAP_CASES = 100;
 
+/**
+ * The case list map's data, shared by every surface's map view: the list's first `MAP_CASES`
+ * cases (loaded with the same search when the list has more than one page), what of them is on
+ * the map, and how many. `failedText` is said when the load fails without a message of its own.
+ */
+export function useCaseMap(
+  list: EntityList,
+  fields: MapFields,
+  shown: number[],
+  loadAll: () => Promise<EntityList>,
+  failedText = "The cases couldn't be loaded for the map.",
+): {
+  all: EntityList | null;
+  failed: string;
+  features: { markers: MapMarker[]; areas: MapArea[] };
+  total: number;
+  located: Set<string>;
+} {
+  const [all, setAll] = useState<EntityList | null>(
+    (list.pageCount ?? 0) > 1 ? null : list,
+  );
+  const [failed, setFailed] = useState('');
+  const load = useRef(loadAll);
+  load.current = loadAll;
+  const failedWords = useRef(failedText);
+  failedWords.current = failedText;
+
+  useEffect(() => {
+    if ((list.pageCount ?? 0) <= 1) {
+      setAll(list);
+      return;
+    }
+    let live = true;
+    setAll(null);
+    setFailed('');
+    load
+      .current()
+      .then((l) => live && setAll(l))
+      .catch((e) => live && setFailed((e && e.message) || failedWords.current));
+    return () => {
+      live = false;
+    };
+  }, [list]);
+
+  const features = useMemo(
+    () =>
+      all
+        ? buildFeatures(all, fields, shown)
+        : { markers: [] as MapMarker[], areas: [] as MapArea[] },
+    [all, fields, shown],
+  );
+  const total = all?.entities?.length ?? 0;
+  const located = new Set([
+    ...features.markers.map((m) => m.id),
+    ...features.areas.map((a) => a.id),
+  ]);
+  return { all, failed, features, total, located };
+}
+
 export function CaseMapPanel({
   list,
   fields,
@@ -167,51 +252,15 @@ export function CaseMapPanel({
   busy: boolean;
 }) {
   const tiles = useContext(TilesContext);
-  const [all, setAll] = useState<EntityList | null>(
-    (list.pageCount ?? 0) > 1 ? null : list,
+  const { all, failed, features, total, located } = useCaseMap(
+    list,
+    fields,
+    shown,
+    loadAll,
   );
-  const [failed, setFailed] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
   const { fix, error: fixError } = useFix(locating);
-  const load = useRef(loadAll);
-  load.current = loadAll;
-
-  useEffect(() => {
-    if ((list.pageCount ?? 0) <= 1) {
-      setAll(list);
-      return;
-    }
-    let live = true;
-    setAll(null);
-    setFailed('');
-    load
-      .current()
-      .then((l) => live && setAll(l))
-      .catch(
-        (e) =>
-          live &&
-          setFailed(
-            (e && e.message) || "The cases couldn't be loaded for the map.",
-          ),
-      );
-    return () => {
-      live = false;
-    };
-  }, [list]);
-
-  const features = useMemo(
-    () =>
-      all
-        ? buildFeatures(all, fields, shown)
-        : { markers: [] as MapMarker[], areas: [] as MapArea[] },
-    [all, fields, shown],
-  );
-  const total = all?.entities?.length ?? 0;
-  const located = new Set([
-    ...features.markers.map((m) => m.id),
-    ...features.areas.map((a) => a.id),
-  ]);
   const entity = selected
     ? (all?.entities || []).find((e) => e.id === selected)
     : undefined;
@@ -319,6 +368,31 @@ export function CaseMapPanel({
  * Place the point on a map (tap, or drag the pin), with the GPS fix and its accuracy circle shown.
  * "Use this point" saves it the way the phone's map picker does (`geo.pickedAnswer`: accuracy 10).
  */
+/**
+ * The geopoint map picker's state, shared by every surface's picker: the point (tap or drag), the
+ * live GPS fix, and "move to my GPS" (puts the point on the fix and centres the map on it).
+ */
+export function usePointPicker(
+  initial: LatLon | null,
+  words?: FixWords,
+): {
+  point: LatLon | null;
+  setPoint: (p: LatLon) => void;
+  recenter: number;
+  fix: Fix | null;
+  error: string;
+  toFix: () => void;
+} {
+  const [point, setPoint] = useState<LatLon | null>(initial);
+  const [recenter, setRecenter] = useState(0);
+  const { fix, error } = useFix(true, words);
+  const toFix = useCallback(() => {
+    if (fix) setPoint([fix.lat, fix.lon]);
+    setRecenter((n) => n + 1);
+  }, [fix]);
+  return { point, setPoint, recenter, fix, error, toFix };
+}
+
 export function GeoMapPicker({
   initial,
   altitude,
@@ -333,13 +407,14 @@ export function GeoMapPicker({
   busy: boolean;
 }) {
   const tiles = useContext(TilesContext);
-  const [point, setPoint] = useState<LatLon | null>(initial);
-  const [recenter, setRecenter] = useState(0);
-  const { fix, error } = useFix(true);
-  const useFixHere = useCallback(() => {
-    if (fix) setPoint([fix.lat, fix.lon]);
-    setRecenter((n) => n + 1);
-  }, [fix]);
+  const {
+    point,
+    setPoint,
+    recenter,
+    fix,
+    error,
+    toFix: useFixHere,
+  } = usePointPicker(initial);
   return (
     <div className="space-y-2" data-testid="cw-geo-map">
       <p className="text-sm text-slate-600">
@@ -409,15 +484,21 @@ export interface WorkArea {
   group?: string;
 }
 
+/** A work area status's name and colour (`geo.workAreaStatus`, or a surface's own). */
+export type StatusLook = (status: unknown) => { label: string; color: string };
+
 /** Work areas as map features: a polygon coloured by status, labelled at its centre (or a pin). */
-export function workAreaFeatures(areas: WorkArea[]): {
+export function workAreaFeatures(
+  areas: WorkArea[],
+  statusOf: StatusLook = workAreaStatus,
+): {
   markers: MapMarker[];
   areas: MapArea[];
 } {
   const markers: MapMarker[] = [];
   const shapes: MapArea[] = [];
   for (const a of areas) {
-    const { label, color } = workAreaStatus(a.status);
+    const { label, color } = statusOf(a.status);
     if (a.polygons && a.polygons.length)
       shapes.push({
         id: a.case_id,
@@ -441,7 +522,10 @@ export function workAreaFeatures(areas: WorkArea[]): {
 }
 
 /** How many areas are in each status, in the order the legend shows them. */
-export function statusCounts(areas: WorkArea[]): Array<{
+export function statusCounts(
+  areas: WorkArea[],
+  statusOf: StatusLook = workAreaStatus,
+): Array<{
   status: string;
   label: string;
   color: string;
@@ -457,20 +541,31 @@ export function statusCounts(areas: WorkArea[]): Array<{
     .sort(
       ([a], [b]) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99),
     )
-    .map(([status, count]) => ({ status, count, ...workAreaStatus(status) }));
+    .map(([status, count]) => ({ status, count, ...statusOf(status) }));
 }
 
-export function WorkAreasHome({ opportunityId }: { opportunityId: string }) {
-  // Both URLs are built from fixed routes (api.ts), never taken from the page.
+/** What a work-areas load says when it fails without a message of its own. */
+export interface WorkAreaWords {
+  failed: string;
+  wrong: string;
+}
+
+const WORK_AREA_WORDS: WorkAreaWords = {
+  failed: "Your work areas couldn't be loaded.",
+  wrong: 'Something went wrong.',
+};
+
+/** The worker's work areas for an opportunity (null while loading), shared by every surface. */
+export function useWorkAreas(
+  opportunityId: string,
+  words: WorkAreaWords = WORK_AREA_WORDS,
+): { data: WorkArea[] | null; error: string } {
+  // The URL is built from a fixed route (api.ts), never taken from the page.
   const url = workAreasApiUrl(opportunityId);
   const [data, setData] = useState<WorkArea[] | null>(null);
   const [error, setError] = useState('');
-  const [selected, setSelected] = useState<string | null>(null);
-  const [locating, setLocating] = useState(false);
-  const [view, setView] = useState<'map' | 'list'>('map');
-  const { fix } = useFix(locating);
-  const tiles = useContext(TilesContext);
-
+  const said = useRef(words);
+  said.current = words;
   useEffect(() => {
     let live = true;
     fetch(url, {
@@ -479,18 +574,26 @@ export function WorkAreasHome({ opportunityId }: { opportunityId: string }) {
     })
       .then(async (r) => {
         const body = await r.json().catch(() => ({}));
-        if (!r.ok)
-          throw new Error(
-            body?.error?.message || "Your work areas couldn't be loaded.",
-          );
+        if (!r.ok) throw new Error(body?.error?.message || said.current.failed);
         if (live)
           setData(Array.isArray(body.work_areas) ? body.work_areas : []);
       })
-      .catch((e) => live && setError(e.message || 'Something went wrong.'));
+      .catch((e) => live && setError(e.message || said.current.wrong));
     return () => {
       live = false;
     };
   }, [url]);
+  return { data, error };
+}
+
+export function WorkAreasHome({ opportunityId }: { opportunityId: string }) {
+  // Both URLs are built from fixed routes (api.ts), never taken from the page.
+  const { data, error } = useWorkAreas(opportunityId);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [view, setView] = useState<'map' | 'list'>('map');
+  const { fix } = useFix(locating);
+  const tiles = useContext(TilesContext);
 
   const features = useMemo(() => workAreaFeatures(data || []), [data]);
   if (error)
