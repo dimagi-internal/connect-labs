@@ -218,3 +218,41 @@ def test_latency_alarm_is_labs_scoped_and_gated_on_request_count():
     assert metrics["gated"]["Expression"] == "IF(n >= ${LatencyMinRequests}, p95, 0)"
     assert [m["Id"] for m in props["Metrics"] if m.get("ReturnData")] == ["gated"]
     assert doc["Parameters"]["LatencyMinRequests"]["Default"] > 0
+
+
+def test_canopy_web_p95_alarm_leaves_out_the_designed_long_polls():
+    """2026-12-05. canopy-web's capability-lease and agent-task GETs long-poll up to 20s
+    (`wait_s` 0-20), and ALB TargetResponseTime cannot filter by route, so one runner
+    polling a lease exec on a quiet afternoon put the raw p95 at 20s and paged while every
+    other route ran under 2s. The alarm now counts requests over the threshold from
+    /labs-jj/observe/alb-requests with those routes left out. Both filters must leave out
+    the SAME routes, or the percentage compares two different populations."""
+    path = INFRA / "labs-tenant-monitoring.yml"
+    doc = yaml.load(path.read_text(), Loader=_SubKeepingLoader)
+    resources = doc["Resources"]
+    filters = {
+        r["Properties"]["MetricTransformations"][0]["MetricName"]: r["Properties"]["FilterPattern"]
+        for r in resources.values()
+        if r.get("Type") == "AWS::Logs::MetricFilter"
+    }
+    long_polls = ('"*/capabilities/leases/{id}"', '"*/capabilities/leases/{id}/exec/{id}"', '"*/agent-tasks/{id}"')
+    for name in ("RequestsNoLongPoll", "SlowRequestsNoLongPoll"):
+        pattern = filters[name]
+        assert '$.target_group = "labs-jj-canopy-web-tg"' in pattern
+        for route in long_polls:
+            assert f"$.route != {route}" in pattern, f"{name} counts the {route} long-poll"
+    assert "$.target_s > ${CanopyWebP95ResponseSeconds}" in filters["SlowRequestsNoLongPoll"]
+
+    props = next(
+        r["Properties"]
+        for r in resources.values()
+        if r.get("Properties", {}).get("AlarmName") == "labs-jj-canopy-web-p95-slow"
+    )
+    assert len(props["AlarmDescription"]) <= MAX_ALARM_DESCRIPTION
+    metrics = {m["Id"]: m for m in props["Metrics"]}
+    assert metrics["n"]["MetricStat"]["Metric"]["MetricName"] == "RequestsNoLongPoll"
+    assert metrics["slow"]["MetricStat"]["Metric"]["MetricName"] == "SlowRequestsNoLongPoll"
+    assert metrics["pctslow"]["Expression"] == "IF(n >= ${CanopyWebMinRequests}, 100 * FILL(slow, 0) / n, 0)"
+    assert [m["Id"] for m in props["Metrics"] if m.get("ReturnData")] == ["pctslow"]
+    # p95 > X  <=>  more than 5% of requests slower than X.
+    assert props["Threshold"] == 5

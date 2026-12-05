@@ -730,6 +730,21 @@ use the same `labs-jj-postgres`. So answer "which service?" from metrics before 
   The stop **reason** (`describe-tasks`, exit code 137 + `OutOfMemoryError`) needs `labs` SSO and
   ages out about an hour after the stop, so start that login as soon as a death shows up.
 
+- **canopy-web slow** (`labs-jj-canopy-web-p95-slow`): name the route. Logs Insights on
+  `/labs-jj/observe/alb-requests` (`labs-observe`, no SSO) over the page's 15 minutes:
+
+  ```
+  filter target_group = "labs-jj-canopy-web-tg"
+  | stats count(*) as n, sum(target_s > 10) as over10, pct(target_s, 50) as p50 by method, route
+  | sort over10 desc | limit 15
+  ```
+
+  The alarm already leaves out the three GETs that long-poll up to 20s on purpose
+  (`capabilities/leases/{id}`, `…/exec/{id}`, `w/<ws>/agent-tasks/{id}`; `wait_s` 0-20). A route
+  that sits near 20s with a fast p50 elsewhere is a NEW long-poll: add it to both
+  `labs-tenant-monitoring.yml` filters, don't chase it. (2026-12-05: the raw p95 sat at 20s for
+  15 minutes, the median at 0.1s, and all 36 slow requests were lease polls.)
+
 ---
 
 ## Anti-patterns — each one has cost real time

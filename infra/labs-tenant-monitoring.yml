@@ -87,6 +87,17 @@ Parameters:
       2.0s, p90 3.8s, p99 8.0s. At 10s the rule fires on two incidents in those
       14 days, both on 2026-11-24 (from 01:19Z and 13:39Z, the second during the
       HealthyHostCount dips); 8s/3-of-3 fired 5 times, 5s/3-of-3 11 times.
+      Also the "slow" line in the CanopyWebSlow* metric filters: a request over
+      this many seconds counts toward the alarm's 5%.
+
+  CanopyWebMinRequests:
+    Type: Number
+    Default: 40
+    Description: >-
+      The p95 alarm judges a 5-minute bucket only when it holds at least this
+      many non-long-poll requests (labs-monitoring.yml's LatencyMinRequests
+      shape): on a handful of requests p95 is just the slowest one. canopy-web
+      serves ~100-600 per bucket, so this only skips near-empty buckets.
 
 Resources:
   # ── canopy-web: down, slow, saturated (connect-labs, 2026-11-25) ─────
@@ -129,30 +140,83 @@ Resources:
       AlarmActions: [!ImportValue labs-jj-alert-topic-arn]
       OKActions: [!ImportValue labs-jj-alert-topic-arn]
 
+  # Slow: "p95 over 10s" measured as "more than 5% of requests over 10s" (the
+  # same rule), counted from /labs-jj/observe/alb-requests so the designed
+  # long-polls can be left out. ALB TargetResponseTime cannot filter by route,
+  # and canopy-web has three GETs that hold the request open up to 20s on
+  # purpose (`wait_s` 0-20): capabilities/leases/{id}, .../exec/{id} and
+  # w/<ws>/agent-tasks/{id}. One runner polling a lease exec on a quiet
+  # Saturday (2026-12-05 15:28-15:43Z, ~130 requests per bucket) put the raw p95
+  # at exactly 20s while the median stayed 0.1s, CPU <55% and every other route
+  # under 2s, and this alarm paged. Replayed over 30 days (11-05..12-05, 8,638
+  # buckets): the raw-p95 rule fired 4 times (the three 11-24 incidents, and
+  # 12-05); this rule fires on the same three 11-24 incidents and not on 12-05.
+  # Cost: ALB logs land every 5 minutes, so this pages ~5-10 minutes later than
+  # the raw metric did. A new long-poll route must be added to BOTH patterns.
+  CanopyWebRequestsNoLongPollFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: /labs-jj/observe/alb-requests
+      FilterName: labs-jj-canopy-web-requests-no-longpoll
+      FilterPattern: >-
+        { $.target_group = "labs-jj-canopy-web-tg" && ($.method != "GET" ||
+        ($.route != "*/capabilities/leases/{id}" && $.route != "*/capabilities/leases/{id}/exec/{id}"
+        && $.route != "*/agent-tasks/{id}")) }
+      MetricTransformations:
+        - MetricNamespace: Labs/CanopyWeb
+          MetricName: RequestsNoLongPoll
+          MetricValue: '1'
+          Unit: Count
+  CanopyWebSlowRequestsNoLongPollFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: /labs-jj/observe/alb-requests
+      FilterName: labs-jj-canopy-web-slow-requests-no-longpoll
+      FilterPattern: !Sub >-
+        { $.target_group = "labs-jj-canopy-web-tg" && $.target_s > ${CanopyWebP95ResponseSeconds} && ($.method != "GET" ||
+        ($.route != "*/capabilities/leases/{id}" && $.route != "*/capabilities/leases/{id}/exec/{id}"
+        && $.route != "*/agent-tasks/{id}")) }
+      MetricTransformations:
+        - MetricNamespace: Labs/CanopyWeb
+          MetricName: SlowRequestsNoLongPoll
+          MetricValue: '1'
+          Unit: Count
+
   CanopyWebSlowAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmName: labs-jj-canopy-web-p95-slow
       AlarmDescription: >-
-        canopy-web's p95 response time was above the threshold in 3 of 4 five-minute
-        buckets. Its normal p95 is ~2s (p99 of buckets ~8s), so this is a real slowdown,
-        not long agent calls. FIRST: aws cloudwatch describe-alarms --profile labs-observe
+        canopy-web's p95 was over 10s (over 5% of requests slower than 10s) in 3 of 4
+        five-minute buckets, counting buckets with 40+ requests and leaving out the 20s
+        long-polls (capabilities/leases GETs, agent-tasks/{id}). Normal p95 is ~2s, so this
+        is a real slowdown. FIRST: aws cloudwatch describe-alarms --profile labs-observe
         --region us-east-1 --state-value ALARM --query 'MetricAlarms[].AlarmName' --output
-        text. labs-jj-canopy-web-cpu-high too means saturated (autoscaling maxed at 4 tasks
-        or not keeping up); labs-jj-rds-* means the shared database. Then name the slow route: Logs Insights on
-        /labs-jj/observe/alb-requests (runbook docs/PERFORMANCE_RUNBOOK.md §10).
-      Namespace: AWS/ApplicationELB
-      MetricName: TargetResponseTime
-      Dimensions:
-        - Name: LoadBalancer
-          Value: !Ref LoadBalancerDimension
-        - Name: TargetGroup
-          Value: !Ref CanopyWebTargetGroupDimension
-      ExtendedStatistic: p95
-      Period: 300
+        text. labs-jj-canopy-web-cpu-high too means saturated; labs-jj-rds-* means the shared
+        database. Then name the slow route: Logs Insights on /labs-jj/observe/alb-requests,
+        stats by route (runbook docs/PERFORMANCE_RUNBOOK.md §10).
+      Metrics:
+        - Id: n
+          ReturnData: false
+          MetricStat:
+            Metric:
+              { Namespace: Labs/CanopyWeb, MetricName: RequestsNoLongPoll }
+            Period: 300
+            Stat: Sum
+        - Id: slow
+          ReturnData: false
+          MetricStat:
+            Metric:
+              { Namespace: Labs/CanopyWeb, MetricName: SlowRequestsNoLongPoll }
+            Period: 300
+            Stat: Sum
+        - Id: pctslow
+          Label: '% of canopy-web requests over 10s (long-polls excluded), 0 under CanopyWebMinRequests'
+          Expression: !Sub 'IF(n >= ${CanopyWebMinRequests}, 100 * FILL(slow, 0) / n, 0)'
+          ReturnData: true
       EvaluationPeriods: 4
       DatapointsToAlarm: 3
-      Threshold: !Ref CanopyWebP95ResponseSeconds
+      Threshold: 5
       ComparisonOperator: GreaterThanThreshold
       TreatMissingData: notBreaching
       AlarmActions: [!ImportValue labs-jj-alert-topic-arn]
