@@ -134,3 +134,32 @@ def test_settings_shows_the_surface_as_a_choice(client, staff):
     body = client.get(f"/labs/settings/user/{staff.username}/").content.decode()
     assert 'data-testid="settings-fields-connect_web"' in body
     assert '<option value="aiki"' in body
+
+
+def test_the_mcp_tool_refreshes_a_stale_org_tree_once_for_a_new_opportunity(staff, monkeypatch):
+    # labs keeps a person's org tree for an hour; a just-created opportunity is refused until it is re-read.
+    calls, refreshed = [], []
+
+    def update(namespace, scope, patch, caller, **kw):
+        calls.append(scope)
+        if not refreshed:
+            raise config.Forbidden("opportunity 2556 is not accessible to your account")
+        return {"scope": {"type": scope.type, "key": scope.key}, "value": patch, "data": patch, "version": 1}
+
+    monkeypatch.setattr(config, "update", update)
+    monkeypatch.setattr("connect_labs.mcp.tools.scope_config.require_connect_token", lambda user: "token")
+    monkeypatch.setattr(mcp_tools, "_refresh_org_data", lambda user: refreshed.append(user))
+    got = mcp_tools.connect_web_surface_set(staff, "aiki", opportunity_id=2556)
+    assert got["surface"] == "aiki" and len(calls) == 2 and refreshed == [staff]
+
+
+def test_a_refusal_after_the_refresh_is_still_a_refusal(staff, monkeypatch):
+    def update(*args, **kw):
+        raise config.Forbidden("not yours")
+
+    monkeypatch.setattr(config, "update", update)
+    monkeypatch.setattr("connect_labs.mcp.tools.scope_config.require_connect_token", lambda user: "token")
+    monkeypatch.setattr(mcp_tools, "_refresh_org_data", lambda user: None)
+    with pytest.raises(MCPToolError) as exc:
+        mcp_tools.connect_web_surface_set(staff, "aiki", opportunity_id=2556)
+    assert exc.value.code == "PERMISSION_DENIED"

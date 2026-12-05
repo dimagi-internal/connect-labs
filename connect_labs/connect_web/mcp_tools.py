@@ -898,6 +898,14 @@ def connect_web_messages_consent(user, channel, consent, checkout=None) -> dict[
 # ---------------------------------------------------------------------------
 
 
+def _refresh_org_data(user) -> None:
+    """Re-read the caller's Connect org tree into labs' cache (it is otherwise kept for an hour)."""
+    from connect_labs.labs.integrations.connect.oauth import fetch_user_organization_data
+    from connect_labs.mcp.connect_token import require_connect_token
+
+    fetch_user_organization_data(require_connect_token(user), force_refresh=True, owner=user.username)
+
+
 @register(
     name="connect_web_surface_set",
     description=(
@@ -929,14 +937,27 @@ def connect_web_surface_set(user, surface, opportunity_id=None, username=None) -
     if (opportunity_id is None) == (username is None):
         raise MCPToolError("INVALID_SCHEMA", "Pass exactly one of opportunity_id and username.")
     scope = Scope.of("opportunity", opportunity_id) if opportunity_id is not None else Scope.of("user", username)
-    got = _run(
-        config.update,
-        surfaces.NAMESPACE_KEY,
-        scope,
-        {"surface": surface or None},
-        _caller(user),
-        via="mcp:connect_web_surface_set",
-    )
+
+    def update():
+        return _run(
+            config.update,
+            surfaces.NAMESPACE_KEY,
+            scope,
+            {"surface": surface or None},
+            _caller(user),
+            via="mcp:connect_web_surface_set",
+        )
+
+    try:
+        got = update()
+    except MCPToolError as exc:
+        # labs keeps a person's Connect org tree for an hour, so an opportunity created a minute ago
+        # (the Edesia demo reset makes a fresh one each time) reads as "not accessible". Ask Connect
+        # again once and retry; a real refusal is refused again.
+        if exc.code != "PERMISSION_DENIED" or opportunity_id is None:
+            raise
+        _refresh_org_data(user)
+        got = update()
     return {
         "scope": got["scope"],
         "surface": (got["value"] or {}).get("surface") or surfaces.DEFAULT_SURFACE,
