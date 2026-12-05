@@ -166,6 +166,7 @@
                 <span class="font-medium text-gray-800">{{ p.name }}</span>
                 {% if p.region and p.region not in p.name %}<span class="text-gray-400">· {{ p.region }}</span>{% endif %}
                 {% if p.wards %}<div class="text-xs text-gray-500 mt-0.5">{{ p.wards|join:", " }}</div>{% endif %}
+                {% if p.household_count %}<div class="text-xs text-gray-500 mt-0.5">{{ p.household_count }} households, each given as an id and a GPS point</div>{% endif %}
               </li>
               {% endfor %}
             </ul>

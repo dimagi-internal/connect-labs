@@ -438,6 +438,7 @@ _CANONICAL_FIELD_PROPERTIES = {
                 "wards": {"type": "array", "items": {"type": "string"}},
                 "arms": {"type": "array", "items": {"type": "string"}},
                 "work_area_count": {"type": "integer"},
+                "household_count": {"type": "integer"},
                 "population": {"type": "integer"},
             },
             "required": ["plan_id", "name"],
@@ -502,6 +503,25 @@ def _validation_error_to_mcp(exc: ValidationError) -> MCPToolError:
     return MCPToolError("INVALID_SCHEMA", summary, details=details)
 
 
+def _snapshot_from_plan(user, program_id, plan_id) -> dict:
+    """The coverage snapshot of a micro-plan, built as the caller (the create form's 'from plan' path)."""
+    from connect_labs.microplans.core.solicitation_snapshot import build_plan_snapshot
+
+    from .microplans import _data_access, _require_program_access
+
+    if not program_id:
+        raise MCPToolError("INVALID_SCHEMA", "source_plan_id needs program_id: the programme the plan is in")
+    try:
+        program = int(program_id)
+    except (TypeError, ValueError):
+        raise MCPToolError("INVALID_SCHEMA", "program_id must be an integer to use source_plan_id")
+    _require_program_access(user, program)
+    da = _data_access(user, program)
+    if da.get_plan(int(plan_id)) is None:
+        raise MCPToolError("NOT_FOUND", f"plan {plan_id} is not in programme {program}, or you cannot open it")
+    return build_plan_snapshot(da, plan_id=int(plan_id))
+
+
 @register(
     name="create_solicitation",
     description=(
@@ -533,6 +553,16 @@ def _validation_error_to_mcp(exc: ValidationError) -> MCPToolError:
                 "description": "Alternative to org_slug: the owning organisation's Connect id or slug.",
             },
             "is_public": {"type": "boolean", "default": False},
+            "source_plan_id": {
+                "type": "integer",
+                "description": (
+                    "Create the call from this micro-plan (needs program_id): its coverage snapshot is built "
+                    "here, exactly as the create form's 'from plan' path builds it, and fills plans, "
+                    "source_program_id, source_plan_ids and (if not given) scope_of_work. A follow-up survey "
+                    "study's snapshot names only its wards and household count -- never a group or arm. "
+                    "Do not also pass plans."
+                ),
+            },
             **_CANONICAL_FIELD_PROPERTIES,
         },
         "required": ["title", "description", "solicitation_type"],
@@ -546,6 +576,7 @@ def create_solicitation(
     program_id: str | None = None,
     organization_id: str | None = None,
     is_public: bool = False,
+    source_plan_id: int | None = None,
     **fields,
 ) -> dict:
     """Thin shim over SolicitationsDataAccess.create_solicitation (validation lives there).
@@ -556,6 +587,15 @@ def create_solicitation(
     if not isinstance(is_public, bool):
         raise MCPToolError("INVALID_SCHEMA", "is_public must be a boolean")
     data = dict(fields)
+    if source_plan_id is not None:
+        if data.get("plans"):
+            raise MCPToolError("INVALID_SCHEMA", "pass source_plan_id or plans, not both")
+        snapshot = _snapshot_from_plan(user, program_id, source_plan_id)
+        data["plans"] = snapshot["plans"]
+        data["source_program_id"] = snapshot["source_program_id"]
+        data["source_plan_ids"] = snapshot["source_plan_ids"]
+        if not data.get("scope_of_work"):
+            data["scope_of_work"] = snapshot["suggested_scope"]
     data.pop("created_by", None)  # the caller is the creator
     data["is_public"] = is_public
     if org_slug:
