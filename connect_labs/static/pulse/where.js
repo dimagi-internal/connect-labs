@@ -429,13 +429,7 @@
       'Built ' +
       String(data.generated_at).slice(0, 16).replace('T', ' ') +
       ' UTC. ' +
-      'Every service shown is a visit recorded in Connect, with its opportunity and LLO.' +
-      (data.unbacked_history_services
-        ? ' ' +
-          Number(data.unbacked_history_services).toLocaleString() +
-          ' older services that Labs counted before it kept visit records have no visit in ' +
-          'Connect behind them, so they are not shown.'
-        : '');
+      'Every service shown is a visit recorded in Connect, with its opportunity and LLO.';
 
     var controls = {
       status: doc.getElementById('f-status'),

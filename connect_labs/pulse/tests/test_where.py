@@ -107,7 +107,7 @@ class TestBuild:
             folded_at=now if folded else None,
         )
 
-    def test_held_visits_are_attributed_and_cells_add_only_their_remainder(self, nigeria):
+    def test_every_visit_is_attributed_and_the_grid_adds_nothing(self, nigeria):
         # 40 services already folded into a cell, 3 of them still retained as events.
         PulseGridCell.objects.create(
             lat_q=1020,
@@ -141,7 +141,6 @@ class TestBuild:
         attributed = [r for r in rows if r[3] is not None]
         assert [(r[3], r[4], r[5]) for r in attributed] == [(1, 5, 5)]  # every held visit names the opp
         assert not [r for r in rows if r[3] is None], "no unattributed rows: every service is a visit"
-        assert payload["unbacked_history_services"] == 37  # the cell's 40, less its 3 held visits
         assert payload["attributed_share"] == 1.0
         assert set(payload["opps"]) == {"1"}
         assert payload["orgs"] == {"partner-a": "partner-a"}
@@ -193,38 +192,18 @@ class TestEndpoints:
         assert client.get(reverse("pulse:where")).status_code == 200
 
 
-@pytest.mark.django_db(transaction=True)
-def test_reads_both_spines_in_one_snapshot_outside_any_transaction():
-    # The beat task runs with no outer transaction, so this is the path that
-    # sets REPEATABLE READ; inside a test transaction it is skipped.
-    PulseGridCell.objects.create(lat_q=1, lon_q=1, country="NG", service_slug="chc", program_id=7, n=3)
-    history, recent = where.collect_rows()
-    assert [h[5] for h in history] == [3]
-    assert recent == []
-
-
 @pytest.mark.django_db
-def test_re_fetched_old_visits_are_not_counted_twice_before_the_rebuild():
-    # A full regrid re-fetches pruned visits as unfolded rows dated inside an existing
-    # cell's span; they must come out of the cell's remainder, not be added on top.
+def test_the_grid_is_not_read_only_visits_count():
+    # A grid cell with no visit behind it adds nothing: the page draws visits only.
     now = timezone.now()
-    PulseGridCell.objects.create(
-        lat_q=1020,
-        lon_q=1020,
-        country="NG",
-        service_slug="chc",
-        program_id=7,
-        n=10,
-        first_ts=now - dt.timedelta(days=300),
-        last_ts=now - dt.timedelta(days=200),
-    )
+    PulseGridCell.objects.create(lat_q=1020, lon_q=1020, country="NG", service_slug="chc", program_id=7, n=10)
     for vid in range(4):
         PulseEvent.objects.create(
             connect_visit_id=900 + vid,
             opportunity_id=1,
             program_id=7,
             org_slug="a",
-            field_ts=now - dt.timedelta(days=250),
+            field_ts=now - dt.timedelta(days=5),
             sync_ts=now,
             lat=10.2,
             lon=10.2,
@@ -232,6 +211,5 @@ def test_re_fetched_old_visits_are_not_counted_twice_before_the_rebuild():
             service_slug="chc",
             status="approved",
         )
-    history, recent = where.collect_rows()
-    assert [h[5] for h in history] == [6]
-    assert sum(r[6] for r in recent) == 4
+    rows = where.collect_rows()
+    assert [(r[5], r[6]) for r in rows] == [(1, 4)]
