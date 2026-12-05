@@ -29,6 +29,7 @@ import type { MapLook } from '../mapview';
 import type { EntityList } from '../state';
 import { AkIcon } from './icons';
 import { avatarTone, initials, personFromRow } from './logic';
+import { t } from './strings';
 
 // ---------------------------------------------------------------------------
 // The look
@@ -65,18 +66,15 @@ export const AIKI_LOOK: MapLook = {
   frameClass: 'akmap-map',
 };
 
-/** A work area's status in Aiki's palette (same statuses and words as geo.ts). */
-const AIKI_STATUS: Record<string, { label: string; color: string }> = {
-  NOT_VISITED: { label: 'Not visited', color: AK.sky },
-  VISITED: { label: 'Visited', color: AK.sun },
-  EXPECTED_VISIT_REACHED: { label: 'Visits complete', color: AK.brand },
-  REQUEST_FOR_INACCESSIBLE: {
-    label: 'Inaccessible (requested)',
-    color: AK.ember,
-  },
-  INACCESSIBLE: { label: 'Inaccessible', color: AK.alert },
-  EXCLUDED: { label: 'Excluded', color: AK.ink3 },
-  UNASSIGNED: { label: 'Unassigned', color: AK.stone },
+/** A work area's status in Aiki's palette (the statuses of geo.ts; words in strings `wa.*`). */
+const AIKI_STATUS: Record<string, string> = {
+  NOT_VISITED: AK.sky,
+  VISITED: AK.sun,
+  EXPECTED_VISIT_REACHED: AK.brand,
+  REQUEST_FOR_INACCESSIBLE: AK.ember,
+  INACCESSIBLE: AK.alert,
+  EXCLUDED: AK.ink3,
+  UNASSIGNED: AK.stone,
 };
 
 export function aikiAreaStatus(status: unknown): {
@@ -84,20 +82,19 @@ export function aikiAreaStatus(status: unknown): {
   color: string;
 } {
   const key = String(status || '').toUpperCase();
-  return (
-    AIKI_STATUS[key] || {
-      label: key ? key.replace(/_/g, ' ').toLowerCase() : 'Unknown',
-      color: AK.ink3,
-    }
-  );
+  if (key in AIKI_STATUS)
+    return { label: t(`wa.${key.toLowerCase()}`), color: AIKI_STATUS[key] };
+  return {
+    label: key ? key.replace(/_/g, ' ').toLowerCase() : t('wa.unknown'),
+    color: AK.ink3,
+  };
 }
 
-const FIX_WORDS: FixWords = {
-  unsupported: "This phone's browser can't share its location.",
-  denied:
-    'The phone did not allow its location. Allow location for this site in the browser to see where you are.',
-  notYet: "Your location couldn't be found yet.",
-};
+const fixWords = (): FixWords => ({
+  unsupported: t('g.unsupported'),
+  denied: t('g.denied'),
+  notYet: t('g.not_yet'),
+});
 
 // ---------------------------------------------------------------------------
 // Pieces
@@ -110,7 +107,7 @@ function Loading({ tall }: { tall?: boolean }) {
       aria-busy="true"
     >
       <AkIcon name="map" size={28} />
-      Loading the map…
+      {t('map.loading')}
     </div>
   );
 }
@@ -124,13 +121,10 @@ function Failed({ message }: { message: string }) {
   );
 }
 
-const MAP_FAILED =
-  "The map couldn't load. Check the connection and open this page again.";
-
 /** A map that may fail to load (its chunk, offline), shown as an Aiki alert, never a blank. */
 function Framed({
   tall,
-  failed = MAP_FAILED,
+  failed,
   children,
 }: {
   tall?: boolean;
@@ -138,7 +132,7 @@ function Framed({
   children: React.ReactNode;
 }) {
   return (
-    <MapBoundary failed={<Failed message={failed} />}>
+    <MapBoundary failed={<Failed message={failed || t('map.failed')} />}>
       <Suspense fallback={<Loading tall={tall} />}>{children}</Suspense>
     </MapBoundary>
   );
@@ -147,7 +141,7 @@ function Framed({
 function LocateButton({
   active,
   onClick,
-  label = 'My location',
+  label,
 }: {
   active: boolean;
   onClick: () => void;
@@ -161,7 +155,7 @@ function LocateButton({
       onClick={onClick}
     >
       <AkIcon name="my_location" size={22} />
-      {label}
+      {label || t('map.my_location')}
     </button>
   );
 }
@@ -187,7 +181,7 @@ export function ViewSwitch({
           data-testid={v === 'map' ? 'cw-view-toggle' : undefined}
         >
           <AkIcon name={v} size={20} />
-          {v === 'map' ? 'Map' : 'List'}
+          {v === 'map' ? t('map.map') : t('map.list')}
         </button>
       ))}
     </div>
@@ -222,7 +216,7 @@ export function AikiCaseMap({
   );
   const [selected, setSelected] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
-  const { fix, error: fixError } = useFix(locating, FIX_WORDS);
+  const { fix, error: fixError } = useFix(locating, fixWords());
   const now = useMemo(() => new Date(), []);
   const entity = selected
     ? (all?.entities || []).find((e) => e.id === selected)
@@ -251,16 +245,16 @@ export function AikiCaseMap({
             fix={fix}
             look={AIKI_LOOK}
             className="akmap-map--tall"
-            clusterTitle={(n) => `${n} people here: zoom in`}
-            clusterAlt={(n) => `${n} people`}
+            clusterTitle={(n) => t('map.people_here', { n })}
+            clusterAlt={(n) => t('map.people', { n })}
           />
         </Framed>
       )}
       <div className="akmap-row">
         <p className="akmap-count" aria-live="polite">
           {all
-            ? `${located.size} of ${total} on the map${(all.pageCount ?? 0) > 1 ? ` (the first ${MAP_CASES}: search to see others)` : ''}`
-            : 'Finding people…'}
+            ? `${t('map.on_map', { n: located.size, total })}${(all.pageCount ?? 0) > 1 ? ` ${t('map.first', { n: MAP_CASES })}` : ''}`
+            : t('map.finding_people')}
         </p>
         <LocateButton
           active={locating}
@@ -298,7 +292,7 @@ export function AikiCaseMap({
             <button
               type="button"
               className="akmap-close"
-              aria-label="Close"
+              aria-label={t('action.close')}
               onClick={() => setSelected(null)}
             >
               <AkIcon name="close" size={24} />
@@ -313,8 +307,8 @@ export function AikiCaseMap({
                 size={16}
               />
               {person.lastVisit.never
-                ? 'Not visited yet'
-                : `Last visit: ${person.lastVisit.text}`}
+                ? t('p.not_visited')
+                : t('p.last_visit', { when: person.lastVisit.text })}
             </span>
           )}
           <button
@@ -324,7 +318,7 @@ export function AikiCaseMap({
             onClick={() => onOpen(entity.id, person.name)}
             data-testid="cw-map-open"
           >
-            Open
+            {t('map.open')}
             <AkIcon name="arrow_forward" size={22} />
           </button>
         </div>
@@ -353,13 +347,13 @@ export function AikiGeoPicker({
   const tiles = useContext(TilesContext);
   const { point, setPoint, recenter, fix, error, toFix } = usePointPicker(
     initial,
-    FIX_WORDS,
+    fixWords(),
   );
   return (
     <div className="akmap akmap-picker" data-testid="cw-geo-map">
       <p className="akmap-hint">
         <AkIcon name="pin" size={22} />
-        Tap the map to place the point, or drag the red pin.
+        {t('map.pick_hint')}
       </p>
       <Framed>
         <PointPickerMap
@@ -370,15 +364,16 @@ export function AikiGeoPicker({
           recenter={recenter}
           look={AIKI_LOOK}
           className="akmap-map--pick"
-          pinTitle="The point: drag it to move it"
-          pinAlt="The chosen point"
+          pinTitle={t('map.pin_title')}
+          pinAlt={t('map.pin_alt')}
         />
       </Framed>
       <p className="akmap-count" aria-live="polite">
         {fix
-          ? `Your GPS: within ${Math.round(fix.accuracy || 0)} m.`
-          : error || 'Finding your GPS…'}
-        {point && ` Point: ${point[0].toFixed(6)}, ${point[1].toFixed(6)}.`}
+          ? t('map.gps', { m: Math.round(fix.accuracy || 0) })
+          : error || t('map.finding_gps')}
+        {point &&
+          ` ${t('map.point', { lat: point[0].toFixed(6), lon: point[1].toFixed(6) })}`}
       </p>
       <button
         type="button"
@@ -390,12 +385,16 @@ export function AikiGeoPicker({
         data-testid="cw-geo-map-use"
       >
         <AkIcon name="check" size={22} />
-        Use this point
+        {t('map.use_point')}
       </button>
       <div className="akmap-row">
-        <LocateButton active={false} onClick={toFix} label="Move to my GPS" />
+        <LocateButton
+          active={false}
+          onClick={toFix}
+          label={t('map.move_gps')}
+        />
         <button type="button" className="akp-textbtn" onClick={onCancel}>
-          Cancel
+          {t('action.cancel')}
         </button>
       </div>
     </div>
@@ -407,11 +406,14 @@ export function AikiGeoPicker({
 // ---------------------------------------------------------------------------
 
 export function AikiWorkAreas({ opportunityId }: { opportunityId: string }) {
-  const { data, error } = useWorkAreas(opportunityId);
+  const { data, error } = useWorkAreas(opportunityId, {
+    failed: t('map.areas_failed'),
+    wrong: t('m.wrong'),
+  });
   const [selected, setSelected] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
   const [view, setView] = useState<'map' | 'list'>('map');
-  const { fix } = useFix(locating, FIX_WORDS);
+  const { fix } = useFix(locating, fixWords());
   const tiles = useContext(TilesContext);
   const features = useMemo(
     () => workAreaFeatures(data || [], aikiAreaStatus),
@@ -427,7 +429,7 @@ export function AikiWorkAreas({ opportunityId }: { opportunityId: string }) {
   if (data === null)
     return (
       <p className="ak-sr" aria-live="polite">
-        Looking for your work areas…
+        {t('map.areas_looking')}
       </p>
     );
   if (!data.length) return null; // no microplanning: nothing to show
@@ -439,11 +441,15 @@ export function AikiWorkAreas({ opportunityId }: { opportunityId: string }) {
       <div className="akmap-row">
         <h2 className="akmap-title">
           <AkIcon name="map" size={24} />
-          My work areas
+          {t('map.areas')}
         </h2>
-        <ViewSwitch view={view} onChange={setView} label="Show work areas as" />
+        <ViewSwitch
+          view={view}
+          onChange={setView}
+          label={t('map.areas_show')}
+        />
       </div>
-      <ul className="akmap-legend" aria-label="Work areas by status">
+      <ul className="akmap-legend" aria-label={t('map.areas_by_status')}>
         {counts.map((c) => (
           <li key={c.status}>
             <span
@@ -469,8 +475,8 @@ export function AikiWorkAreas({ opportunityId }: { opportunityId: string }) {
               showLabels
               look={AIKI_LOOK}
               className="akmap-map--areas"
-              clusterTitle={(n) => `${n} areas here: zoom in`}
-              clusterAlt={(n) => `${n} areas`}
+              clusterTitle={(n) => t('map.areas_here', { n })}
+              clusterAlt={(n) => t('map.areas_n', { n })}
             />
           </Framed>
           <div className="akmap-row akmap-row--end">
@@ -525,7 +531,7 @@ function AreaCard({
           <button
             type="button"
             className="akmap-close"
-            aria-label="Close"
+            aria-label={t('action.close')}
             onClick={onClose}
           >
             <AkIcon name="close" size={24} />
@@ -542,11 +548,11 @@ function AreaCard({
       </span>
       <dl className="akmap-facts">
         <div>
-          <dt>Expected visits</dt>
+          <dt>{t('map.expected')}</dt>
           <dd>{area.expected_visit_count ?? '—'}</dd>
         </div>
         <div>
-          <dt>Buildings</dt>
+          <dt>{t('map.buildings')}</dt>
           <dd>{area.building_count ?? '—'}</dd>
         </div>
       </dl>
@@ -555,7 +561,7 @@ function AreaCard({
         className="ak-btn ak-btn--block"
         data-testid="cw-work-area-open"
       >
-        Open in the app
+        {t('map.open_app')}
         <AkIcon name="arrow_forward" size={22} />
       </a>
     </div>

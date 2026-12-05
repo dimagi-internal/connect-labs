@@ -29,7 +29,7 @@ from django.middleware.csrf import CsrfViewMiddleware
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 
-from . import engine, family_cases, formplayer, headless, media, service, work_areas, worker_day
+from . import aiki_strings, engine, family_cases, formplayer, headless, media, service, work_areas, worker_day
 from .access import can_use
 from .errors import (
     ENGINE_AUTH_FAILED,
@@ -528,4 +528,4 @@ class AikiAsksView(_JSONView):
         except ConnectWebError as exc:
             logger.info("connect_web aiki asks: %s", exc)
             return JsonResponse({"asks": []})
-        return JsonResponse({"asks": worker_day.quick_asks(items, detail)})
+        return JsonResponse({"asks": worker_day.quick_asks(items, detail, lang=aiki_strings.language_for(request))})

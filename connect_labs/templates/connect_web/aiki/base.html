@@ -1,5 +1,5 @@
-{% load static connect_web_tags %}<!DOCTYPE html>
-<html lang="en">
+{% load static connect_web_tags aiki_tags %}<!DOCTYPE html>
+<html lang="{% ak_lang %}">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -19,7 +19,9 @@
     nav (the bottom navigation; `nav_current` = today | visits | earnings | messages), cta (a
     screen's one action, fixed at the foot), shell_script. Icons: _i.html.
   {% endcomment %}
-  <body class="cw-aiki" data-cw-surface="aiki">
+  <body class="cw-aiki" data-cw-surface="aiki"
+        data-ak-morning="{% ak "greet.morning" %}" data-ak-afternoon="{% ak "greet.afternoon" %}" data-ak-evening="{% ak "greet.evening" %}"
+        data-ak-online="{% ak "status.online" %}" data-ak-offline="{% ak "status.offline" %}">
     {% if worker_session and not request.connect_web_present %}
       <div class="cw-webtools" data-testid="cw-webtools">
         <span class="cw-webtools__who">Connect Web · acting as <b data-testid="cw-worker-name">{{ worker_session.pool_worker.display_name }}</b></span>
@@ -39,10 +41,10 @@
       {% block nav %}
         {% if worker_session %}
           <nav class="ak-nav" aria-label="Aiki">
-            <a href="{% url 'connect_web:opportunities' %}" data-testid="ak-nav-today" {% if nav_current == "today" %}aria-current="page"{% endif %}>{% include "connect_web/aiki/_i.html" with i="home" s=26 %}<span>Today</span></a>
-            <a href="{% url 'connect_web:opportunities' %}?view=visits" data-testid="ak-nav-visits" {% if nav_current == "visits" %}aria-current="page"{% endif %}>{% include "connect_web/aiki/_i.html" with i="walk" s=26 %}<span>Visits</span></a>
-            <a href="{% url 'connect_web:opportunities' %}?view=earnings" data-testid="ak-nav-earnings" {% if nav_current == "earnings" %}aria-current="page"{% endif %}>{% include "connect_web/aiki/_i.html" with i="wallet" s=26 %}<span>Earnings</span></a>
-            <a href="{% url 'connect_web:inbox' %}" data-testid="cw-inbox-link" {% if nav_current == "messages" %}aria-current="page"{% endif %}>{% include "connect_web/aiki/_i.html" with i="chat" s=26 %}<span>Messages</span><span data-cw-inbox-badge hidden class="ak-nav__badge"></span></a>
+            <a href="{% url 'connect_web:opportunities' %}" data-testid="ak-nav-today" {% if nav_current == "today" %}aria-current="page"{% endif %}>{% include "connect_web/aiki/_i.html" with i="home" s=26 %}<span>{% ak "nav.today" %}</span></a>
+            <a href="{% url 'connect_web:opportunities' %}?view=visits" data-testid="ak-nav-visits" {% if nav_current == "visits" %}aria-current="page"{% endif %}>{% include "connect_web/aiki/_i.html" with i="walk" s=26 %}<span>{% ak "nav.visits" %}</span></a>
+            <a href="{% url 'connect_web:opportunities' %}?view=earnings" data-testid="ak-nav-earnings" {% if nav_current == "earnings" %}aria-current="page"{% endif %}>{% include "connect_web/aiki/_i.html" with i="wallet" s=26 %}<span>{% ak "nav.earnings" %}</span></a>
+            <a href="{% url 'connect_web:inbox' %}" data-testid="cw-inbox-link" {% if nav_current == "messages" %}aria-current="page"{% endif %}>{% include "connect_web/aiki/_i.html" with i="chat" s=26 %}<span>{% ak "nav.messages" %}</span><span data-cw-inbox-badge hidden class="ak-nav__badge"></span></a>
           </nav>
         {% endif %}
       {% endblock %}
@@ -55,7 +57,7 @@
           if (isNaN(d.getTime())) return;
           var opts = { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' };
           if (d.getFullYear() !== thisYear) opts.year = 'numeric';
-          el.textContent = d.toLocaleString(undefined, opts);
+          el.textContent = d.toLocaleString(document.documentElement.lang || undefined, opts);
         });
         // Offline-first wording: the status line says plainly whether the phone is online.
         function status() {
@@ -63,13 +65,14 @@
             var off = !navigator.onLine;
             el.classList.toggle('ak-status--offline', off);
             var t = el.querySelector('[data-ak-status-text]');
-            if (t) t.textContent = off ? (el.getAttribute('data-offline') || 'Offline: showing what was saved') : (el.getAttribute('data-online') || 'Up to date');
+            if (t) t.textContent = off ? (el.getAttribute('data-offline') || document.body.dataset.akOffline) : (el.getAttribute('data-online') || document.body.dataset.akOnline);
           });
         }
         // "Good morning" by the phone's own clock (the server's day can differ from the worker's).
         var h = new Date().getHours();
         document.querySelectorAll('[data-ak-greeting]').forEach(function (el) {
-          el.textContent = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+          var b = document.body.dataset;
+          el.textContent = h < 12 ? b.akMorning : h < 17 ? b.akAfternoon : b.akEvening;
         });
         window.addEventListener('online', status); window.addEventListener('offline', status); status();
         document.addEventListener('click', function (e) {

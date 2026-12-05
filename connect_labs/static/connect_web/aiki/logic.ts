@@ -9,6 +9,7 @@ import type { FormNode } from '../tree';
 import { selectedOrdinals, widgetFor } from '../tree';
 import { dayLabel } from '../inbox/logic';
 import type { Message } from '../inbox/client';
+import { shortDate, t, tn } from './strings';
 
 // ---------------------------------------------------------------------------
 // People (the case list) and dates
@@ -67,14 +68,11 @@ export function relativeDay(value: string, now: Date = new Date()): string {
   if (!d) return '';
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const days = Math.round((today.getTime() - d.getTime()) / 86_400_000);
-  if (days === 0) return 'Today';
-  if (days === 1) return 'Yesterday';
-  if (days > 1 && days < 7) return `${days} days ago`;
-  if (days >= 7 && days < 28) {
-    const weeks = Math.floor(days / 7);
-    return weeks === 1 ? '1 week ago' : `${weeks} weeks ago`;
-  }
-  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+  if (days === 0) return t('rel.today');
+  if (days === 1) return t('rel.yesterday');
+  if (days > 1 && days < 7) return tn('rel.days_ago', days);
+  if (days >= 7 && days < 28) return tn('rel.weeks_ago', Math.floor(days / 7));
+  return shortDate(d, MONTHS[d.getMonth()]);
 }
 
 export interface Fact {
@@ -103,9 +101,9 @@ function cellText(value: unknown): string {
 export function daysAgo(label: string, value: string): string {
   if (!/days?\b/i.test(label) || !/^\d+$/.test(value.trim())) return value;
   const n = Number(value.trim());
-  if (n === 0) return 'today';
-  if (n === 1) return 'yesterday';
-  return `${n} days ago`;
+  if (n === 0) return t('day.today');
+  if (n === 1) return t('day.yesterday');
+  return t('day.days_ago', { n });
 }
 
 /**
@@ -121,7 +119,7 @@ export function personFromRow(
   const headers = list.headers || [];
   const columns = visibleColumns(list).filter((c) => !skip.includes(c));
   const [nameCol, ...rest] = columns;
-  const name = cellText(entity.data?.[nameCol ?? 0]) || 'No name';
+  const name = cellText(entity.data?.[nameCol ?? 0]) || t('p.no_name');
   const facts: Fact[] = [];
   let lastVisit: Person['lastVisit'] = null;
   for (const col of rest) {
@@ -131,7 +129,7 @@ export function personFromRow(
       const text = isDateValue(value)
         ? relativeDay(value, now)
         : daysAgo(label, value);
-      lastVisit = { label, text: text || 'Not visited yet', never: !value };
+      lastVisit = { label, text: text || t('p.not_visited'), never: !value };
       continue;
     }
     if (!value) continue;
@@ -230,7 +228,7 @@ export function menuIcons(
 
 export function stepText(index: number, total: number): string {
   if (total <= 0) return '';
-  return `Step ${Math.min(index + 1, total)} of ${total}`;
+  return t('f.step', { n: Math.min(index + 1, total), total });
 }
 
 /** 0..100 through the form: the share of steps finished, full at the end. */
@@ -259,21 +257,21 @@ export function answerText(q: FormNode): string {
         .filter(Boolean)
         .join(', ');
     case 'geo':
-      return 'Location recorded';
+      return t('f.location_recorded');
     case 'image':
-      return 'Photo added';
+      return t('f.photo_added');
     case 'signature':
     case 'audio':
     case 'video':
     case 'document':
-      return 'Added';
+      return t('f.added');
     default:
       return Array.isArray(a) ? a.join(' ') : String(a);
   }
 }
 
 /** Plain words for an answer Formplayer refused (the default surface's words are Android's). */
-export const REQUIRED_PLAIN = 'Please answer this before you go on.';
+export const REQUIRED_PLAIN = t('f.required');
 
 // ---------------------------------------------------------------------------
 // Money and what a visit earns
@@ -308,9 +306,12 @@ export function earnsText(
   if (!amounts.length) return '';
   const lo = Math.min(...amounts);
   const hi = Math.max(...amounts);
-  return lo === hi
-    ? `Earns ${moneyText(lo, currency)} once it is approved`
-    : `Earns ${moneyText(lo, currency)}–${moneyText(hi, '')} once it is approved`;
+  return t('p.earns', {
+    amount:
+      lo === hi
+        ? moneyText(lo, currency)
+        : `${moneyText(lo, currency)}–${moneyText(hi, '')}`,
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -324,30 +325,16 @@ export function verificationText(
   state: Verification,
   kind: 'learn' | 'deliver',
 ): { title: string; body: string } {
-  const what = kind === 'learn' ? 'lesson' : 'visit';
+  const k = kind === 'learn' ? 'lesson' : 'visit';
   switch (state) {
     case 'processed':
-      return kind === 'learn'
-        ? { title: 'Recorded', body: 'Connect has counted this lesson.' }
-        : {
-            title: 'Recorded — waiting for review',
-            body: 'Connect has your visit. Someone checks it next; it shows in Visits.',
-          };
+      return { title: t(`v.processed.${k}`), body: t(`v.processed.${k}_body`) };
     case 'waiting':
-      return {
-        title: 'Sent — not counted yet',
-        body: `Connect can take a few minutes to count a ${what}. You don't need to send it again.`,
-      };
+      return { title: t('v.waiting'), body: t(`v.waiting.${k}_body`) };
     case 'unknown':
-      return {
-        title: 'Sent',
-        body: `Your ${what} is saved. It shows in Visits once Connect has it.`,
-      };
+      return { title: t('v.unknown'), body: t(`v.unknown.${k}_body`) };
     default:
-      return {
-        title: 'Sent — checking with Connect',
-        body: `Your ${what} is saved. Checking that Connect has it…`,
-      };
+      return { title: t('v.checking'), body: t(`v.checking.${k}_body`) };
   }
 }
 
@@ -357,10 +344,10 @@ export function verificationText(
 
 /** Questions a worker can send with one tap: ordinary text, through the same send API. */
 export const QUICK_ASKS = [
-  'When will I be paid?',
-  'How do I record a visit?',
-  'I need help with a family',
-  'The app is not working',
+  t('m.ask_paid'),
+  t('m.ask_record'),
+  t('m.ask_family'),
+  t('m.ask_app'),
 ];
 
 /** "Plumpy'Mum" in "Your Plumpy'Mum stock is running low", else "" (stock in general). */
@@ -375,9 +362,7 @@ export function stockAsk(messages: Message[]): string | null {
     const hit = STOCK_LOW.exec(m.text);
     if (!hit) continue;
     const item = (hit[1] || '').replace(/^your\s+/i, '').trim();
-    return item
-      ? `How much ${item} do I have left?`
-      : 'How much stock do I have left?';
+    return item ? t('m.stock_item', { item }) : t('m.stock');
   }
   return null;
 }
@@ -394,15 +379,23 @@ export function chipsFor(
 ): string[] {
   const out: string[] = [];
   const add = (q: string | null | undefined) => {
-    const t = (q || '').trim();
-    if (t && !out.includes(t) && out.length < max) out.push(t);
+    const ask = (q || '').trim();
+    if (ask && !out.includes(ask) && out.length < max) out.push(ask);
   };
   context.slice(0, 2).forEach(add);
   add(stockAsk(messages));
   context.slice(2).forEach(add);
   const aboutPay = out.some((q) => /arrive|owed|paid|payment/i.test(q));
-  for (const q of QUICK_ASKS) if (!(aboutPay && /paid/i.test(q))) add(q);
+  const paidAsk = QUICK_ASKS[0]; // "When will I be paid?" in Aiki's language
+  for (const q of QUICK_ASKS) if (!(aboutPay && q === paidAsk)) add(q);
   return out;
+}
+
+/** The shared inbox's "Today" / "Yesterday" in Aiki's words (a date stays as it is). */
+function aikiDay(label: string): string {
+  if (label === 'Today') return t('rel.today');
+  if (label === 'Yesterday') return t('rel.yesterday');
+  return label;
 }
 
 /** A conversation in day groups ("Today", "Yesterday", a date), oldest first. */
@@ -412,7 +405,7 @@ export function groupByDay(
 ): Array<{ day: string; messages: Message[] }> {
   const groups: Array<{ day: string; messages: Message[] }> = [];
   for (const m of messages) {
-    const day = dayLabel(m.timestamp, now) || '';
+    const day = aikiDay(dayLabel(m.timestamp, now) || '');
     const last = groups[groups.length - 1];
     if (last && last.day === day) last.messages.push(m);
     else groups.push({ day, messages: [m] });

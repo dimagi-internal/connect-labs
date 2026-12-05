@@ -1,31 +1,31 @@
-{% comment %}
+{% load aiki_tags %}{% comment %}
   Visits: every visit of the claimed opportunity in `focus`, grouped by family
   (worker_day.families), with its review state in words and the reason when it was turned down.
 {% endcomment %}
 {% with opp=focus.opp %}
 <div data-testid="ak-visits">
   <div class="ak-stats" role="list">
-    <div class="ak-stat ak-stat--ok" role="listitem"><span class="ak-stat__n">{{ visit_counts.approved }}</span><span class="ak-stat__l">Approved</span></div>
-    <div class="ak-stat ak-stat--wait" role="listitem"><span class="ak-stat__n">{{ visit_counts.waiting }}</span><span class="ak-stat__l">Waiting for review</span></div>
-    <div class="ak-stat ak-stat--bad" role="listitem"><span class="ak-stat__n">{{ visit_counts.needs_fix }}</span><span class="ak-stat__l">Needs fixing</span></div>
+    <div class="ak-stat ak-stat--ok" role="listitem"><span class="ak-stat__n">{{ visit_counts.approved }}</span><span class="ak-stat__l">{% ak "state.approved" %}</span></div>
+    <div class="ak-stat ak-stat--wait" role="listitem"><span class="ak-stat__n">{{ visit_counts.waiting }}</span><span class="ak-stat__l">{% ak "state.pending" %}</span></div>
+    <div class="ak-stat ak-stat--bad" role="listitem"><span class="ak-stat__n">{{ visit_counts.needs_fix }}</span><span class="ak-stat__l">{% ak "state.rejected" %}</span></div>
   </div>
   <div class="ak-actions">
-    <a class="ak-btn ak-btn--block" href="{% url 'connect_web:form_entry' opp.opportunity_id 'deliver' %}" data-testid="cw-new-visit">{% include "connect_web/aiki/_i.html" with i="walk" s=24 %} New visit</a>
-    <a class="ak-btn ak-btn--ghost ak-btn--block" href="{% url 'connect_web:form_entry' opp.opportunity_id 'deliver' %}">{% include "connect_web/aiki/_i.html" with i="person_add" s=24 %} Add family</a>
+    <a class="ak-btn ak-btn--block" href="{% url 'connect_web:form_entry' opp.opportunity_id 'deliver' %}" data-testid="cw-new-visit">{% include "connect_web/aiki/_i.html" with i="walk" s=24 %} {% ak "visits.new" %}</a>
+    <a class="ak-btn ak-btn--ghost ak-btn--block" href="{% url 'connect_web:form_entry' opp.opportunity_id 'deliver' %}">{% include "connect_web/aiki/_i.html" with i="person_add" s=24 %} {% ak "visits.add_family" %}</a>
   </div>
   {% include "connect_web/aiki/_needs_fix.html" %}
-  <h2 class="ak-h2">Families <span class="ak-count">{{ families|length }}</span></h2>
+  <h2 class="ak-h2">{% ak "visits.families" %} <span class="ak-count">{{ families|length }}</span></h2>
   {% for f in families|dictsortreversed:"last_date" %}
     <article class="ak-card ak-fam" data-testid="ak-family">
       <div class="ak-row ak-fam__head">
         <span class="ak-avatar" aria-hidden="true">{{ f.initial }}</span>
         <div class="ak-grow">
           <h3 class="ak-family__name">{{ f.name }}</h3>
-          <p class="ak-family__meta">Visit {{ f.next_number }} next · last visit {{ f.last_when }}</p>
+          <p class="ak-family__meta">{% ak "visits.fam_meta" n=f.next_number when=f.last_when %}</p>
         </div>
       </div>
-      <a class="ak-btn ak-btn--tonal ak-btn--block" href="{% url 'connect_web:form_entry' opp.opportunity_id 'deliver' %}?family={{ f.key|urlencode }}&amp;name={{ f.name|urlencode }}" data-testid="ak-start-visit" aria-label="Start visit {{ f.next_number }} for {{ f.name }}">
-        {% include "connect_web/aiki/_i.html" with i="play" s=24 %} Start visit {{ f.next_number }}
+      <a class="ak-btn ak-btn--tonal ak-btn--block" href="{% url 'connect_web:form_entry' opp.opportunity_id 'deliver' %}?family={{ f.key|urlencode }}&amp;name={{ f.name|urlencode }}" data-testid="ak-start-visit" aria-label="{% ak "next.start_for" n=f.next_number name=f.name %}">
+        {% include "connect_web/aiki/_i.html" with i="play" s=24 %} {% ak "next.start" n=f.next_number %}
       </a>
       <ol class="ak-visits">
         {% for v in f.visits %}
@@ -46,8 +46,8 @@
   {% empty %}
     <div class="ak-empty">
       <span class="ak-empty__icon">{% include "connect_web/aiki/_i.html" with i="walk" s=36 %}</span>
-      <p class="ak-empty__title">No visits yet</p>
-      <p class="ak-muted">Your visits will appear here after you send them, with whether they were approved.</p>
+      <p class="ak-empty__title">{% ak "nojob.visits" %}</p>
+      <p class="ak-muted">{% ak "visits.none_text" %}</p>
     </div>
   {% endfor %}
 </div>

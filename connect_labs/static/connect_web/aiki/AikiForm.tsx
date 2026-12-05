@@ -28,6 +28,7 @@ import {
 } from '../tree';
 import { AikiGeoPicker } from './AikiMaps';
 import { AkIcon } from './icons';
+import { t, tn } from './strings';
 import { REQUIRED_PLAIN, answerText, stepProgress, stepText } from './logic';
 
 // ---------------------------------------------------------------------------
@@ -118,7 +119,7 @@ export function ListenButton({ src }: { src: string }) {
       data-media="audio"
     >
       <AkIcon name="volume" size={26} />
-      {playing ? 'Stop' : 'Listen'}
+      {playing ? t('f.stop') : t('f.listen')}
     </button>
   );
 }
@@ -171,7 +172,7 @@ function SelectTiles({ q, id, describedBy, handlers }: InputProps) {
           className="akp-textbtn"
           onClick={() => choose(null)}
         >
-          Clear the answer
+          {t('f.clear')}
         </button>
       )}
     </div>
@@ -196,7 +197,7 @@ function MultiTiles({ q, id, describedBy, handlers }: InputProps) {
       aria-describedby={describedBy || undefined}
       className="akp-options"
     >
-      <p className="akp-options__hint">Choose all that apply</p>
+      <p className="akp-options__hint">{t('f.choose_all')}</p>
       {(q.choices || []).map((label, i) => {
         const n = i + 1;
         const on = chosen.includes(n);
@@ -261,9 +262,9 @@ function PhotoMoment({ q, id, describedBy, handlers }: InputProps) {
           <AkIcon name="camera" size={40} />
         </span>
         <span className="akp-moment__title">
-          {busy ? 'Saving the photo…' : 'Take a photo'}
+          {busy ? t('f.photo_saving') : t('f.photo_take')}
         </span>
-        <span className="akp-moment__sub">Opens the camera</span>
+        <span className="akp-moment__sub">{t('f.photo_camera')}</span>
         {picker}
       </label>
     );
@@ -272,7 +273,7 @@ function PhotoMoment({ q, id, describedBy, handlers }: InputProps) {
       {preview ? (
         <img
           src={preview}
-          alt="The photo you took"
+          alt={t('f.photo_alt')}
           className="akp-captured__img"
         />
       ) : (
@@ -282,11 +283,11 @@ function PhotoMoment({ q, id, describedBy, handlers }: InputProps) {
       )}
       <p className="akp-captured__status">
         <AkIcon name="check_circle" size={22} />
-        {busy ? 'Saving the new photo…' : 'Photo saved'}
+        {busy ? t('f.photo_saving_new') : t('f.photo_saved')}
       </p>
       <label htmlFor={id} className="ak-btn ak-btn--ghost ak-btn--block">
         <AkIcon name="camera" size={22} />
-        Take it again
+        {t('f.photo_again')}
         {picker}
       </label>
     </div>
@@ -307,7 +308,7 @@ function GeoMoment({ q, describedBy, handlers }: InputProps) {
     if (!('geolocation' in navigator)) {
       setState({
         finding: false,
-        error: "This phone's browser can't share its location.",
+        error: t('g.unsupported'),
         accuracy: null,
       });
       return;
@@ -323,8 +324,8 @@ function GeoMoment({ q, describedBy, handlers }: InputProps) {
           finding: false,
           error:
             err.code === err.PERMISSION_DENIED
-              ? 'The phone did not allow its location. Allow location for this site in the browser, then try again.'
-              : "The location couldn't be found. Step outside, away from walls, and try again.",
+              ? t('g.denied_retry')
+              : t('g.not_found'),
           accuracy: null,
         }),
       { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 },
@@ -345,7 +346,7 @@ function GeoMoment({ q, describedBy, handlers }: InputProps) {
       data-testid="cw-geo-pick-map"
     >
       <AkIcon name="map" size={22} />
-      Pick on the map
+      {t('g.pick_map')}
     </button>
   );
   if (picking)
@@ -381,12 +382,10 @@ function GeoMoment({ q, describedBy, handlers }: InputProps) {
             <AkIcon name="pin" size={40} />
           </span>
           <span className="akp-moment__title">
-            {state.finding ? 'Finding where you are…' : 'Record the location'}
+            {state.finding ? t('g.finding') : t('g.record')}
           </span>
           <span className="akp-moment__sub">
-            {state.finding
-              ? 'Hold the phone still'
-              : 'Stand at the house, outside if you can'}
+            {state.finding ? t('g.hold_still') : t('g.stand')}
           </span>
         </button>
         {error}
@@ -404,10 +403,11 @@ function GeoMoment({ q, describedBy, handlers }: InputProps) {
       </span>
       <p className="akp-captured__status">
         <AkIcon name="check_circle" size={22} />
-        Location recorded
+        {t('f.location_recorded')}
       </p>
       <p className="akp-captured__detail">
-        {state.accuracy !== null && `Within ${Math.round(state.accuracy)} m · `}
+        {state.accuracy !== null &&
+          `${t('g.within', { m: Math.round(state.accuracy) })} · `}
         {value[0].toFixed(5)}, {value[1].toFixed(5)}
       </p>
       <div className="akp-captured__actions">
@@ -418,7 +418,7 @@ function GeoMoment({ q, describedBy, handlers }: InputProps) {
           disabled={state.finding || busy}
         >
           <AkIcon name="my_location" size={22} />
-          {state.finding ? 'Finding…' : 'Record again'}
+          {state.finding ? t('g.finding_short') : t('g.again')}
         </button>
         {pickOnMap}
         {!isRequired(q) && (
@@ -427,7 +427,7 @@ function GeoMoment({ q, describedBy, handlers }: InputProps) {
             className="akp-textbtn"
             onClick={() => void handlers.answer(q.ix, null)}
           >
-            Remove
+            {t('f.remove')}
           </button>
         )}
       </div>
@@ -469,11 +469,7 @@ function LanguageSwitch({
   };
   if (langs.length <= 3)
     return (
-      <div
-        className="akp-lang"
-        role="group"
-        aria-label="Language of the questions"
-      >
+      <div className="akp-lang" role="group" aria-label={t('f.lang_questions')}>
         <AkIcon name="translate" size={20} />
         {langs.map((l) => (
           <button
@@ -500,11 +496,11 @@ function LanguageSwitch({
         data-testid="akp-lang"
       >
         <AkIcon name="translate" size={20} />
-        {lang ? name(lang) : 'Language'}
+        {lang ? name(lang) : t('f.lang')}
       </button>
       {choosing && (
         <AkDialog
-          title="Language"
+          title={t('f.lang')}
           icon="translate"
           onCancel={() => setChoosing(false)}
         >
@@ -554,18 +550,12 @@ function CheckAndSend({
   );
   return (
     <div className="akp-review" data-testid="cw-review">
-      <h1 className="akp-q-title">Check your answers</h1>
-      <p className="akp-review__lead">
-        Tap an answer to change it. When it looks right, press <b>Send</b>.
-      </p>
+      <h1 className="akp-q-title">{t('f.check_answers')}</h1>
+      <p className="akp-review__lead">{t('f.review_lead')}</p>
       {errorIx.length > 0 && (
         <div className="akp-alert" role="alert">
           <AkIcon name="error" size={24} />
-          <span>
-            {errorIx.length === 1
-              ? '1 answer needs fixing'
-              : `${errorIx.length} answers need fixing`}
-          </span>
+          <span>{tn('f.answers_fix', errorIx.length)}</span>
         </div>
       )}
       <ul className="akp-review__list">
@@ -579,11 +569,13 @@ function CheckAndSend({
                 className={`akp-review__row${bad ? ' akp-review__row--bad' : ''}`}
                 onClick={() => onGoto(i)}
               >
-                <span className="akp-review__q">{q.caption || 'Question'}</span>
+                <span className="akp-review__q">
+                  {q.caption || t('f.question')}
+                </span>
                 <span
                   className={`akp-review__a${text ? '' : ' akp-review__a--none'}`}
                 >
-                  {bad ? errors[q.ix] : text || 'Not answered'}
+                  {bad ? errors[q.ix] : text || t('f.not_answered')}
                 </span>
                 <AkIcon
                   name="arrow_forward"
@@ -597,7 +589,7 @@ function CheckAndSend({
       </ul>
       <p className="akp-review__note">
         <AkIcon name="pin" size={18} />
-        Sending adds this phone&apos;s location, as the app does.
+        {t('f.adds_location')}
       </p>
     </div>
   );
@@ -632,7 +624,7 @@ export function AikiForm(props: FormViewProps) {
   const review = state.review;
   const progress = stepProgress(index, total, review);
   const deliver = config.appKind === 'deliver';
-  const what = deliver ? 'visit' : 'lesson';
+  const k = deliver ? 'visit' : 'lesson';
   // Not "saved" while the first answer hasn't been given: there's nothing to save yet.
   const [answered, setAnswered] = useState(false);
   useEffect(() => {
@@ -647,7 +639,7 @@ export function AikiForm(props: FormViewProps) {
             type="button"
             className="ak-iconbtn akp-formhead__close"
             onClick={() => setLeaving(true)}
-            aria-label={`Leave this ${what}`}
+            aria-label={t(`f.leave.${k}`)}
             data-testid="cw-back"
           >
             <AkIcon name="close" size={28} />
@@ -667,12 +659,12 @@ export function AikiForm(props: FormViewProps) {
             className={`akp-saved${saving > 0 ? ' akp-saved--busy' : ''}`}
             aria-live="polite"
           >
-            {saving > 0 ? 'Saving…' : answered ? 'Saved' : ''}
+            {saving > 0 ? t('f.saving') : answered ? t('f.saved') : ''}
           </span>
         </div>
         <div className="akp-formhead__row akp-formhead__row--step">
           <span className="akp-step" data-testid="akp-step">
-            {review ? 'Check and send' : stepText(index, total)}
+            {review ? t('f.check_send') : stepText(index, total)}
           </span>
           <LanguageSwitch
             langs={state.langs}
@@ -687,14 +679,14 @@ export function AikiForm(props: FormViewProps) {
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={progress}
-          aria-label="Progress through the form"
+          aria-label={t('f.progress')}
         >
           <span style={{ width: `${progress}%` }} />
         </div>
       </header>
 
       <h2 ref={props.headingRef} tabIndex={-1} className="ak-sr">
-        {review ? 'Check your answers' : stepText(index, total)}
+        {review ? t('f.check_answers') : stepText(index, total)}
       </h2>
 
       <div className="akp-formbody">
@@ -709,7 +701,7 @@ export function AikiForm(props: FormViewProps) {
                   onClick={banner.retry}
                   className="akp-textbtn"
                 >
-                  Try again
+                  {t('action.try_again')}
                 </button>
               )}
               {banner.sessionGone && (
@@ -718,7 +710,7 @@ export function AikiForm(props: FormViewProps) {
                   onClick={props.restart}
                   className="akp-textbtn"
                 >
-                  Start the {what} again
+                  {t(`f.restart.${k}`)}
                 </button>
               )}
             </div>
@@ -728,9 +720,9 @@ export function AikiForm(props: FormViewProps) {
           <div className="akp-alert akp-alert--sun">
             <AkIcon name="error" size={24} />
             <p>
-              This {what} needs something the web can&apos;t record yet (
-              {blocking.map((q) => q.caption).join(', ')}), so it can&apos;t be
-              sent from here. Use the CommCare app on a phone for it.
+              {t(`f.blocking.${k}`, {
+                what: blocking.map((q) => q.caption).join(', '),
+              })}
             </p>
           </div>
         )}
@@ -766,7 +758,7 @@ export function AikiForm(props: FormViewProps) {
         ) : null}
       </div>
 
-      <nav className="akp-actions" aria-label="Form navigation">
+      <nav className="akp-actions" aria-label={t('f.nav')}>
         <button
           type="button"
           className="ak-btn ak-btn--ghost akp-actions__back"
@@ -777,7 +769,7 @@ export function AikiForm(props: FormViewProps) {
           data-testid="cw-prev"
         >
           <AkIcon name={atStart ? 'close' : 'arrow_back'} size={24} />
-          {atStart ? 'Leave' : 'Back'}
+          {atStart ? t('f.leave') : t('action.back')}
         </button>
         {review ? (
           <button
@@ -787,7 +779,7 @@ export function AikiForm(props: FormViewProps) {
             disabled={state.submitting || blocking.length > 0 || saving > 0}
             data-testid="cw-submit"
           >
-            {state.submitting ? 'Sending…' : `Send ${what}`}
+            {state.submitting ? t('f.sending') : t(`f.send.${k}`)}
             {!state.submitting && <AkIcon name="send" size={22} />}
           </button>
         ) : (
@@ -798,7 +790,7 @@ export function AikiForm(props: FormViewProps) {
             disabled={state.submitting || busy}
             data-testid="cw-next"
           >
-            {lastPage ? 'Check answers' : 'Next'}
+            {lastPage ? t('f.check_short') : t('f.next')}
             <AkIcon name="arrow_forward" size={24} />
           </button>
         )}
@@ -806,21 +798,19 @@ export function AikiForm(props: FormViewProps) {
 
       {leaving && (
         <AkDialog
-          title={`Leave this ${what}?`}
+          title={t(`f.leave_q.${k}`)}
           icon="error"
           onCancel={() => setLeaving(false)}
           testId="cw-exit-dialog"
         >
-          <p className="akp-dialog__body">
-            Your answers are not sent yet. If you leave now, they will be lost.
-          </p>
+          <p className="akp-dialog__body">{t('f.leave_text')}</p>
           <div className="akp-dialog__buttons">
             <button
               type="button"
               className="ak-btn ak-btn--block"
               onClick={() => setLeaving(false)}
             >
-              Keep going
+              {t('f.keep_going')}
             </button>
             <button
               type="button"
@@ -831,7 +821,7 @@ export function AikiForm(props: FormViewProps) {
               }}
               data-testid="cw-exit-without-saving"
             >
-              Leave without sending
+              {t('f.leave_unsent')}
             </button>
           </div>
         </AkDialog>
@@ -839,15 +829,13 @@ export function AikiForm(props: FormViewProps) {
 
       {props.gps && (
         <AkDialog
-          title="No location for this visit"
+          title={t('f.no_location')}
           icon="pin"
           onCancel={props.clearGps}
           testId="cw-gps-prompt"
         >
           <p className="akp-dialog__body">
-            {props.gps.reason} Without it, the visit may be marked “location
-            missing”. Allow location for this site and try again, or send
-            without it.
+            {props.gps.reason} {t('f.no_location_text')}
           </p>
           <div className="akp-dialog__buttons">
             <button
@@ -859,14 +847,14 @@ export function AikiForm(props: FormViewProps) {
               }}
             >
               <AkIcon name="my_location" size={22} />
-              Try again
+              {t('action.try_again')}
             </button>
             <button
               type="button"
               className="ak-btn ak-btn--ghost ak-btn--block"
               onClick={props.submitWithoutLocation}
             >
-              Send without location
+              {t('f.send_no_location')}
             </button>
           </div>
         </AkDialog>

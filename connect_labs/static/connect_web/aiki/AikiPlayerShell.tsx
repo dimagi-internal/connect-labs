@@ -22,6 +22,7 @@ import type { Command, EntityList, Notice } from '../state';
 import { AikiForm } from './AikiForm';
 import { AikiCaseMap, ViewSwitch } from './AikiMaps';
 import { AkIcon } from './icons';
+import { t } from './strings';
 import {
   avatarTone,
   earnsText,
@@ -106,7 +107,11 @@ function Top({
       </div>
       {actions}
       {busy && (
-        <span className="akp-busy" role="progressbar" aria-label="Loading" />
+        <span
+          className="akp-busy"
+          role="progressbar"
+          aria-label={t('p.loading')}
+        />
       )}
     </header>
   );
@@ -140,7 +145,7 @@ function Loading({ label }: { label?: string }) {
   return (
     <div className="akp-loading" aria-busy="true" aria-live="polite">
       <span className="akp-spinner" aria-hidden="true" />
-      <p>{label || 'Loading…'}</p>
+      <p>{label || t('p.loading_dots')}</p>
       <div className="akp-skeleton" aria-hidden="true">
         <span />
         <span />
@@ -184,8 +189,7 @@ function Menu({
   busy: boolean;
   onSelect: (index: number) => void;
 }) {
-  if (!commands.length)
-    return <p className="akp-empty">There&apos;s nothing here yet.</p>;
+  if (!commands.length) return <p className="akp-empty">{t('p.nothing')}</p>;
   // Short words sit two to a row as big squares; long ones get the row's whole width.
   const grid =
     commands.length > 1 &&
@@ -274,7 +278,7 @@ function People({
   const page = list.currentPage ?? 0;
   const pages = list.pageCount ?? 0;
   const actions = list.actions || [];
-  const noun = (title || 'people').toLowerCase();
+  const noun = (title || t('p.people')).toLowerCase();
   return (
     <div className="akp-people" data-testid="cw-case-list">
       <form
@@ -286,7 +290,7 @@ function People({
         }}
       >
         <label htmlFor="akp-search" className="ak-sr">
-          Search {noun}
+          {t('p.search', { noun })}
         </label>
         <AkIcon name="search" size={24} />
         <input
@@ -294,7 +298,7 @@ function People({
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder={`Search ${noun} by name`}
+          placeholder={t('p.search_by_name', { noun })}
           enterKeyHint="search"
           autoComplete="off"
         />
@@ -302,7 +306,7 @@ function People({
           <button
             type="button"
             className="akp-search__clear"
-            aria-label="Clear the search"
+            aria-label={t('p.clear_search')}
             onClick={() => {
               setQuery('');
               if (search) onSearch('');
@@ -314,22 +318,23 @@ function People({
       </form>
       {mappable && (
         <div className="akp-viewbar">
-          <ViewSwitch view={view} onChange={choose} label={`Show ${noun} as`} />
+          <ViewSwitch
+            view={view}
+            onChange={choose}
+            label={t('p.show_as', { noun })}
+          />
         </div>
       )}
       <NoticeLine notice={notice} />
       {list.isMultiSelect && (
         <div className="akp-alert akp-alert--sun">
           <AkIcon name="error" size={24} />
-          <p>
-            Choosing several at once isn&apos;t possible on the web yet; pick
-            one.
-          </p>
+          <p>{t('p.multi')}</p>
         </div>
       )}
       {search && (
         <p className="akp-count" role="status">
-          Results for “{search}”
+          {t('p.results', { search })}
         </p>
       )}
       {showMap && entities.length > 0 ? (
@@ -345,8 +350,7 @@ function People({
         <div className="akp-empty">
           <AkIcon name="family" size={48} />
           <p>
-            {list.noItemsText ||
-              (search ? 'Nobody matches that name.' : 'Nobody here yet.')}
+            {list.noItemsText || (search ? t('p.no_match') : t('p.nobody'))}
           </p>
         </div>
       ) : (
@@ -381,8 +385,8 @@ function People({
                         size={16}
                       />
                       {p.lastVisit.never
-                        ? 'Not visited yet'
-                        : `Last visit: ${p.lastVisit.text}`}
+                        ? t('p.not_visited')
+                        : t('p.last_visit', { when: p.lastVisit.text })}
                     </span>
                   )}
                 </span>
@@ -405,18 +409,16 @@ function People({
             onClick={() => onPage(page - 1)}
           >
             <AkIcon name="arrow_back" size={22} />
-            Back
+            {t('action.back')}
           </button>
-          <span>
-            Page {page + 1} of {pages}
-          </span>
+          <span>{t('p.page', { page: page + 1, pages })}</span>
           <button
             type="button"
             className="ak-btn ak-btn--ghost"
             disabled={busy || page + 1 >= pages}
             onClick={() => onPage(page + 1)}
           >
-            More
+            {t('p.more')}
             <AkIcon name="arrow_forward" size={22} />
           </button>
         </nav>
@@ -432,14 +434,15 @@ function People({
               onClick={() => onAction(i)}
             >
               <AkIcon name="person_add" size={24} />
-              {a.text || 'Register someone new'}
+              {a.text || t('p.register_new')}
             </button>
           ))}
         </div>
       )}
       <p className="ak-sr" aria-live="polite">
-        {people.length} shown{pages > 1 ? `, page ${page + 1} of ${pages}` : ''}
-        .
+        {pages > 1
+          ? t('p.shown_page', { n: people.length, page: page + 1, pages })
+          : t('p.shown', { n: people.length })}
       </p>
     </div>
   );
@@ -471,7 +474,7 @@ function PersonPage({
   const now = useMemo(() => new Date(), []);
   // The first detail's first value is the person's name when the list didn't give one.
   const shownName =
-    name || detailText(details[0]?.details?.[0]) || 'This person';
+    name || detailText(details[0]?.details?.[0]) || t('p.this_person');
   const sub = detailText(details[0]?.details?.[1]);
   return (
     <div className="akp-personpage" data-testid="cw-case-detail">
@@ -480,9 +483,7 @@ function PersonPage({
         <h1 className="akp-hero__name">{shownName}</h1>
         {sub && <p className="akp-hero__sub">{sub}</p>}
       </div>
-      {details.length === 0 && (
-        <p className="akp-empty">No details for this person.</p>
-      )}
+      {details.length === 0 && <p className="akp-empty">{t('p.no_details')}</p>}
       {details.map((d, i) => (
         <section
           key={i}
@@ -521,7 +522,7 @@ function PersonPage({
             name={kind === 'deliver' ? 'walk' : 'arrow_forward'}
             size={28}
           />
-          {kind === 'deliver' ? 'Start visit' : 'Continue'}
+          {kind === 'deliver' ? t('p.start_visit') : t('work.continue')}
         </button>
       </div>
     </div>
@@ -593,9 +594,9 @@ function Celebration({
         ))}
       </div>
       <h1 className="akp-done__title">
-        {deliver ? 'Visit sent!' : 'Lesson done!'}
+        {deliver ? t('p.visit_sent') : t('p.lesson_done')}
       </h1>
-      {person && <p className="akp-done__who">for {person}</p>}
+      {person && <p className="akp-done__who">{t('p.for', { person })}</p>}
 
       <div
         className={`ak-card akp-verify akp-verify--${state}`}
@@ -617,7 +618,7 @@ function Celebration({
           <p className="akp-verify__body">{status.body}</p>
           {state === 'checking' && total > 0 && (
             <p className="akp-verify__check">
-              Check {check} of {total}
+              {t('p.check', { check, total })}
             </p>
           )}
         </div>
@@ -640,7 +641,7 @@ function Celebration({
           data-testid="akp-home"
         >
           <AkIcon name="home" size={24} />
-          {deliver ? 'Back to Today' : 'Back to learning'}
+          {deliver ? t('action.back_today') : t('cta.back_learning')}
         </a>
         <button
           type="button"
@@ -648,7 +649,7 @@ function Celebration({
           onClick={onAnother}
         >
           <AkIcon name="add" size={24} />
-          {deliver ? 'Start another visit' : 'Open the lessons'}
+          {deliver ? t('p.another') : t('p.open_lessons')}
         </button>
       </div>
     </div>
@@ -683,10 +684,10 @@ function ErrorScreen({
       </span>
       <h1 className="akp-problem__title">
         {code === 'ENGINE_NOT_CONFIGURED'
-          ? "Forms can't open on this server yet"
+          ? t('p.no_engine')
           : code === 'NETWORK'
-            ? 'No connection'
-            : "That didn't work"}
+            ? t('p.no_connection')
+            : t('p.didnt_work')}
       </h1>
       <p className="akp-problem__body">{message}</p>
       <div className="akp-problem__actions">
@@ -697,7 +698,7 @@ function ErrorScreen({
             onClick={onRetry}
           >
             <AkIcon name="sync" size={24} />
-            Try again
+            {t('action.try_again')}
           </button>
         )}
         {canGoBack && (
@@ -707,12 +708,12 @@ function ErrorScreen({
             onClick={onBack}
           >
             <AkIcon name="arrow_back" size={24} />
-            Go back
+            {t('p.go_back')}
           </button>
         )}
         <a href={home} className="ak-btn ak-btn--ghost ak-btn--block">
           <AkIcon name="home" size={24} />
-          Back to Today
+          {t('action.back_today')}
         </a>
       </div>
     </div>
@@ -753,8 +754,7 @@ export function AikiShell(props: PlayerShellProps) {
   const offline = !props.online && (
     <div className="akp-offline" role="status" data-testid="cw-offline">
       <AkIcon name="error" size={20} />
-      You&apos;re offline. Answers can&apos;t be saved until the connection is
-      back.
+      {t('p.offline')}
     </div>
   );
 
@@ -762,7 +762,7 @@ export function AikiShell(props: PlayerShellProps) {
     <button
       type="button"
       className="ak-iconbtn"
-      aria-label="Get the latest from the server"
+      aria-label={t('p.sync')}
       onClick={props.sync}
       disabled={busy}
       data-testid="akp-sync"
@@ -777,7 +777,7 @@ export function AikiShell(props: PlayerShellProps) {
       title={title}
       sub={sub}
       onBack={up}
-      backLabel={canGoBack ? 'Back' : 'Back to Today'}
+      backLabel={canGoBack ? t('action.back') : t('action.back_today')}
       busy={busy}
     />
   );
@@ -792,7 +792,7 @@ export function AikiShell(props: PlayerShellProps) {
           title={config.appName}
           sub={sub}
           onBack={leave}
-          backLabel="Back to Today"
+          backLabel={t('action.back_today')}
         />
       );
       break;
@@ -809,7 +809,12 @@ export function AikiShell(props: PlayerShellProps) {
         />
       );
       top = (
-        <Top title={config.appName} sub={sub} onBack={up} backLabel="Back" />
+        <Top
+          title={config.appName}
+          sub={sub}
+          onBack={up}
+          backLabel={t('action.back')}
+        />
       );
       break;
     case 'menu':
@@ -818,7 +823,7 @@ export function AikiShell(props: PlayerShellProps) {
           title={title}
           sub={sub}
           onBack={up}
-          backLabel={canGoBack ? 'Back' : 'Back to Today'}
+          backLabel={canGoBack ? t('action.back') : t('action.back_today')}
           busy={busy}
           actions={syncButton}
         />
@@ -827,7 +832,7 @@ export function AikiShell(props: PlayerShellProps) {
         <>
           <NoticeLine notice={screen.notice} />
           <p className="akp-ask">
-            {canGoBack ? 'Choose one' : 'What do you want to do?'}
+            {canGoBack ? t('p.choose_one') : t('p.what_do')}
           </p>
           <Menu
             commands={screen.commands}
@@ -843,7 +848,7 @@ export function AikiShell(props: PlayerShellProps) {
           title={title}
           sub={sub}
           onBack={up}
-          backLabel="Back"
+          backLabel={t('action.back')}
           busy={busy}
           actions={syncButton}
         />
@@ -898,10 +903,10 @@ export function AikiShell(props: PlayerShellProps) {
       const name = person || detailText(screen.details[0]?.details?.[0]);
       top = (
         <Top
-          title={screen.title || 'Details'}
+          title={screen.title || t('p.details')}
           sub={sub}
           onBack={up}
-          backLabel="Back"
+          backLabel={t('action.back')}
           busy={busy}
         />
       );

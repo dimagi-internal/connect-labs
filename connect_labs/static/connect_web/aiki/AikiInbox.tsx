@@ -62,11 +62,10 @@ import {
   initials,
   updateLook,
 } from './logic';
+import { t } from './strings';
 
 function problem(e: unknown): string {
-  return e instanceof ApiError
-    ? e.message
-    : 'Something went wrong. Please try again.';
+  return e instanceof ApiError ? e.message : t('m.wrong');
 }
 
 function useBadge(unread: Unread | null) {
@@ -115,7 +114,7 @@ function Alert({ text, onRetry }: { text: string; onRetry?: () => void }) {
       <p>{text}</p>
       {onRetry && (
         <button type="button" onClick={onRetry} className="akm-alert__retry">
-          Try again
+          {t('action.try_again')}
         </button>
       )}
     </div>
@@ -136,7 +135,7 @@ function Tabs({
   const count = (n: number | undefined) =>
     n ? <span className="akm-tabs__count">{n > 99 ? '99+' : n}</span> : null;
   return (
-    <nav className="akm-tabs" aria-label="Messages">
+    <nav className="akm-tabs" aria-label={t('nav.messages')}>
       <a
         href={INBOX_ROUTE}
         className="akm-tabs__tab"
@@ -144,7 +143,7 @@ function Tabs({
         data-testid="akm-tab-chats"
       >
         <AkIcon name="chat" size={22} />
-        Chats
+        {t('m.chats')}
         {count(unread?.messages)}
       </a>
       <a
@@ -154,7 +153,7 @@ function Tabs({
         data-testid="akm-tab-updates"
       >
         <AkIcon name="notifications" size={22} />
-        Updates
+        {t('top.updates')}
         {count(unread?.notifications)}
       </a>
     </nav>
@@ -170,11 +169,11 @@ function ListTop({
 }) {
   return (
     <header className="ak-top akm-top">
-      <h1 className="ak-top__title akm-top__h">Messages</h1>
+      <h1 className="ak-top__title akm-top__h">{t('nav.messages')}</h1>
       <button
         type="button"
         className="ak-iconbtn"
-        aria-label="Check for new messages"
+        aria-label={t('m.check_new')}
         disabled={busy}
         onClick={onRefresh}
       >
@@ -189,11 +188,11 @@ function ChannelCard({ channel }: { channel: ChannelSummary }) {
   const on = channel.consent;
   const preview = last
     ? last.kind === 'card'
-      ? 'Sent you a card'
+      ? t('m.sent_card')
       : last.kind === 'attachment'
-        ? 'Sent a file'
+        ? t('m.sent_file')
         : (last.preview || '').split('\n')[0]
-    : 'No messages yet';
+    : t('m.no_messages');
   return (
     <li>
       <a
@@ -207,13 +206,13 @@ function ChannelCard({ channel }: { channel: ChannelSummary }) {
           {on ? (
             <span className="akm-channel__preview">
               {last?.direction === 'out' && (
-                <span className="akm-channel__you">You: </span>
+                <span className="akm-channel__you">{t('m.you')} </span>
               )}
               {preview}
             </span>
           ) : (
             <span className="ak-chip ak-chip--wait akm-channel__off">
-              Messages turned off
+              {t('m.off')}
             </span>
           )}
         </span>
@@ -226,7 +225,7 @@ function ChannelCard({ channel }: { channel: ChannelSummary }) {
           {on && channel.unread > 0 && (
             <span
               className="akm-channel__unread"
-              aria-label={`${channel.unread} unread`}
+              aria-label={t('m.unread', { n: channel.unread })}
             >
               {channel.unread}
             </span>
@@ -296,11 +295,9 @@ function Chats({ client }: { client: InboxClient }) {
                 <AkIcon name="help" size={28} />
               </span>
               <span className="ak-grow">
-                <span className="akm-help__title">
-                  Need help with your work?
-                </span>
+                <span className="akm-help__title">{t('m.need_help')}</span>
                 <span className="akm-help__body">
-                  Ask {helper.name}. They answer here.
+                  {t('m.ask_helper', { name: helper.name })}
                 </span>
               </span>
               <AkIcon name="arrow_forward" size={24} />
@@ -310,8 +307,8 @@ function Chats({ client }: { client: InboxClient }) {
       ) : (
         <div className="akm-empty">
           <AkIcon name="chat" size={48} />
-          <p className="akm-empty__title">No conversations yet</p>
-          <p>When your program adds you to a conversation, it shows here.</p>
+          <p className="akm-empty__title">{t('m.no_convos')}</p>
+          <p>{t('m.no_convos_text')}</p>
         </div>
       )}
     </div>
@@ -336,7 +333,7 @@ function UpdateRow({ n }: { n: Notification }) {
         )}
         <span className="akm-update__time">{shortTime(n.timestamp)}</span>
       </span>
-      {n.unread && <span className="akm-update__dot" aria-label="New" />}
+      {n.unread && <span className="akm-update__dot" aria-label={t('m.new')} />}
     </>
   );
   const cls = `akm-update${n.unread ? ' akm-update--unread' : ''}`;
@@ -413,8 +410,8 @@ function Updates({ client }: { client: InboxClient }) {
       ) : (
         <div className="akm-empty">
           <AkIcon name="notifications" size={48} />
-          <p className="akm-empty__title">No updates yet</p>
-          <p>News about your visits, payments and learning shows here.</p>
+          <p className="akm-empty__title">{t('m.no_updates')}</p>
+          <p>{t('m.no_updates_text')}</p>
         </div>
       )}
     </div>
@@ -528,9 +525,7 @@ function ChatMessage({
           </div>
         )}
         {msg.unreadable ? (
-          <p className="akm-msg__text akm-note">
-            This message couldn&apos;t be opened.
-          </p>
+          <p className="akm-msg__text akm-note">{t('m.unreadable')}</p>
         ) : mine ? (
           <p className="akm-msg__text">{text}</p>
         ) : text ? (
@@ -545,19 +540,20 @@ function ChatMessage({
       </div>
       <p className="akm-msg__meta">
         <span>{clockText(msg.timestamp)}</span>
-        {mine && msg.status === 'sending' && <span>· Sending…</span>}
+        {mine && msg.status === 'sending' && <span>· {t('f.sending')}</span>}
         {mine && msg.status === 'sent' && (
           <span className="akm-msg__sent">
-            · Sent <AkIcon name="check" size={14} />
+            · {t('m.sent')} <AkIcon name="check" size={14} />
           </span>
         )}
       </p>
       {mine && msg.status === 'failed' && (
         <p className="akm-msg__failed" role="alert">
           <AkIcon name="error" size={18} />
-          Not sent{msg.error ? `: ${msg.error}` : ''}.
+          {t('m.not_sent')}
+          {msg.error ? `: ${msg.error}` : ''}.
           <button type="button" onClick={() => onRetry(msg)}>
-            Try again
+            {t('action.try_again')}
           </button>
         </p>
       )}
@@ -581,19 +577,13 @@ function ConsentDialog({
 }) {
   return (
     <AkDialog
-      title={
-        turnOn
-          ? `Turn on messages from ${name}?`
-          : `Turn off messages from ${name}?`
-      }
+      title={turnOn ? t('m.on_q', { name }) : t('m.off_q', { name })}
       icon={turnOn ? 'notifications' : 'close'}
       onCancel={onCancel}
       testId="cw-consent-dialog"
     >
       <p className="akp-dialog__body">
-        {turnOn
-          ? `You will get messages from ${name} again, and can write to them.`
-          : 'You will no longer get messages from this program, and can’t write to them until you turn messages back on.'}
+        {turnOn ? t('m.on_text', { name }) : t('m.off_text')}
       </p>
       <div className="akp-dialog__buttons">
         <button
@@ -603,14 +593,14 @@ function ConsentDialog({
           onClick={onConfirm}
           data-testid="cw-consent-confirm"
         >
-          {turnOn ? 'Turn on messages' : 'Turn off messages'}
+          {turnOn ? t('m.turn_on') : t('m.turn_off')}
         </button>
         <button
           type="button"
           className="ak-btn ak-btn--ghost ak-btn--block"
           onClick={onCancel}
         >
-          Cancel
+          {t('action.cancel')}
         </button>
       </div>
     </AkDialog>
@@ -649,7 +639,7 @@ function ChannelMenu({
       <button
         type="button"
         className="ak-iconbtn"
-        aria-label="More options"
+        aria-label={t('m.more')}
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={disabled}
@@ -668,7 +658,7 @@ function ChannelMenu({
             }}
           >
             <AkIcon name={consented ? 'close' : 'notifications'} size={22} />
-            {consented ? 'Turn off messages' : 'Turn messages back on'}
+            {consented ? t('m.turn_off') : t('m.turn_back_on')}
           </button>
         </div>
       )}
@@ -844,22 +834,16 @@ function Conversation({
     return (
       <div className="akm akm-chat">
         <header className="ak-top akm-chattop">
-          <a
-            href={INBOX_ROUTE}
-            className="ak-iconbtn"
-            aria-label="Back to Messages"
-          >
+          <a href={INBOX_ROUTE} className="ak-iconbtn" aria-label={t('m.back')}>
             <AkIcon name="arrow_back" size={28} />
           </a>
           <span className="ak-top__title">Messages</span>
         </header>
         <div className="akm-empty">
           <AkIcon name="chat" size={48} />
-          <p className="akm-empty__title">
-            This conversation isn&apos;t available
-          </p>
+          <p className="akm-empty__title">{t('m.unavailable')}</p>
           <a href={INBOX_ROUTE} className="ak-btn">
-            See all messages
+            {t('m.see_all')}
           </a>
         </div>
       </div>
@@ -874,11 +858,7 @@ function Conversation({
   return (
     <div className="akm akm-chat">
       <header className="ak-top akm-chattop">
-        <a
-          href={INBOX_ROUTE}
-          className="ak-iconbtn"
-          aria-label="Back to Messages"
-        >
+        <a href={INBOX_ROUTE} className="ak-iconbtn" aria-label={t('m.back')}>
           <AkIcon name="arrow_back" size={28} />
         </a>
         {channel && <Avatar name={name} off={!consented} />}
@@ -888,7 +868,7 @@ function Conversation({
           </h1>
           {channel && (
             <span className="ak-top__sub">
-              {consented ? 'Messages on' : 'Messages turned off'}
+              {consented ? t('m.on') : t('m.off')}
             </span>
           )}
         </div>
@@ -911,11 +891,8 @@ function Conversation({
         {messages !== null && consented && visible.length === 0 && (
           <div className="akm-empty">
             <AkIcon name="chat" size={44} />
-            <p className="akm-empty__title">Say hello</p>
-            <p>
-              Ask {name} anything about your work. Tap a question below or type
-              your own.
-            </p>
+            <p className="akm-empty__title">{t('m.hello')}</p>
+            <p>{t('m.hello_text', { name })}</p>
           </div>
         )}
         {groups.map((g) => (
@@ -941,13 +918,13 @@ function Conversation({
         {error && <Alert text={error} onRetry={() => poller.now()} />}
         {consented && channel && !channel.readable && (
           <Alert
-            text={`Messages here can't be read or sent yet: labs is still getting this conversation's key.${channel.key_problem ? ` (${channel.key_problem})` : ''}`}
+            text={`${t('m.no_key')}${channel.key_problem ? ` (${channel.key_problem})` : ''}`}
             onRetry={() => poller.now()}
           />
         )}
         {channel && !channel.consent ? (
           <div className="akm-off" data-testid="cw-consent-prompt">
-            <p>You turned off messages from {name}.</p>
+            <p>{t('m.you_off', { name })}</p>
             <button
               type="button"
               className="ak-btn ak-btn--block"
@@ -955,17 +932,13 @@ function Conversation({
               onClick={() => setDialog(true)}
             >
               <AkIcon name="notifications" size={22} />
-              Turn messages back on
+              {t('m.turn_back_on')}
             </button>
           </div>
         ) : (
           <>
             {canSend && (
-              <div
-                className="akm-asks"
-                role="group"
-                aria-label="Quick questions"
-              >
+              <div className="akm-asks" role="group" aria-label={t('m.quick')}>
                 {asks.map((q) => (
                   <button
                     key={q}
@@ -981,7 +954,7 @@ function Conversation({
             )}
             <form onSubmit={onSubmit} className="akm-compose">
               <label htmlFor="cw-compose" className="ak-sr">
-                Message
+                {t('m.message')}
               </label>
               <textarea
                 id="cw-compose"
@@ -994,13 +967,13 @@ function Conversation({
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) onSubmit();
                 }}
-                placeholder="Write a message"
+                placeholder={t('m.write')}
                 className="akm-compose__input"
               />
               <button
                 type="submit"
                 data-testid="cw-send"
-                aria-label="Send"
+                aria-label={t('m.send')}
                 className="akm-send"
                 disabled={!canSend || !text.trim()}
               >

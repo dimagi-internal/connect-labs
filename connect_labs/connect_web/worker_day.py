@@ -28,7 +28,10 @@ from decimal import Decimal, InvalidOperation
 
 from django.utils import timezone
 
-#: How each Connect visit status reads to a worker, and its chip tone (ok / wait / bad).
+from . import aiki_strings
+
+#: How each Connect visit status reads to a worker (in English; `state_label` for the worker's
+#: language, keys ``state.<status>`` in aiki_strings.py), and its chip tone (ok / wait / bad).
 STATES = {
     "approved": ("Approved", "ok"),
     "pending": ("Waiting for review", "wait"),
@@ -78,20 +81,29 @@ def local_date(value) -> date | None:
     return moment.date() if isinstance(moment, datetime) else moment
 
 
-def relative_day(value, today: date | None = None) -> str:
-    """``today`` / ``yesterday`` / ``3 days ago`` / ``on 4 Nov`` (a week or more back)."""
+def relative_day(value, today: date | None = None, lang: str = aiki_strings.DEFAULT) -> str:
+    """``today`` / ``yesterday`` / ``3 days ago`` / ``on 4 Nov`` (a week or more back), in `lang`."""
     day = local_date(value)
     if day is None:
         return ""
     today = today or timezone.localdate()
     days = (today - day).days
     if days <= 0:
-        return "today"
+        return aiki_strings.text(lang, "day.today")
     if days == 1:
-        return "yesterday"
+        return aiki_strings.text(lang, "day.yesterday")
     if days < 7:
-        return f"{days} days ago"
-    return f"on {day.day} {day:%b}"
+        return aiki_strings.text(lang, "day.days_ago", n=days)
+    if lang == aiki_strings.DEFAULT:
+        return f"on {day.day} {day:%b}"
+    return aiki_strings.text(lang, "day.on", day=day.day, month=aiki_strings.MONTHS[lang][day.month - 1])
+
+
+def state_label(state: str, lang: str = aiki_strings.DEFAULT) -> str:
+    """A visit status in the worker's words (an unknown one as Connect names it)."""
+    if state in STATES:
+        return aiki_strings.text(lang, f"state.{state}")
+    return state.replace("_", " ").capitalize()
 
 
 def state_of(delivery: dict) -> str:
@@ -130,9 +142,9 @@ def family_key(delivery: dict) -> str:
     return family_name(delivery).lower()
 
 
-def family_name(delivery: dict) -> str:
+def family_name(delivery: dict, lang: str = aiki_strings.DEFAULT) -> str:
     name = str(delivery.get("entity_name") or "").strip()
-    return _NAME_SPLIT.split(name, maxsplit=1)[0] if name else "Unnamed"
+    return _NAME_SPLIT.split(name, maxsplit=1)[0] if name else aiki_strings.text(lang, "visit.unnamed")
 
 
 def visit_number(delivery: dict) -> int | None:
@@ -152,19 +164,22 @@ def ring_dash(done: int, total: int | None, radius: float) -> float:
 # ---------------------------------------------------------------------------
 
 
-def visit_row(delivery: dict, units: list[dict], currency: str = "", today: date | None = None) -> dict:
+def visit_row(
+    delivery: dict, units: list[dict], currency: str = "", today: date | None = None, lang: str = aiki_strings.DEFAULT
+) -> dict:
     state = state_of(delivery)
-    label, tone = STATES.get(state, (state.replace("_", " ").capitalize(), "wait"))
+    tone = STATES.get(state, ("", "wait"))[1]
+    label = state_label(state, lang)
     unit = unit_for(delivery, units) or {}
     number = visit_number(delivery)
-    unit_name = unit.get("name") or delivery.get("deliver_unit_name") or "Visit"
+    unit_name = unit.get("name") or delivery.get("deliver_unit_name") or aiki_strings.text(lang, "visit.default")
     return {
         "id": delivery.get("id"),
-        "name": str(delivery.get("entity_name") or family_name(delivery)),
-        "title": f"Visit {number}" if number else unit_name,
+        "name": str(delivery.get("entity_name") or family_name(delivery, lang)),
+        "title": aiki_strings.text(lang, "visit.numbered", n=number) if number else unit_name,
         "unit": unit_name,
         "date": delivery.get("visit_date"),
-        "when": relative_day(delivery.get("visit_date"), today),
+        "when": relative_day(delivery.get("visit_date"), today, lang),
         "state": state,
         "state_label": label,
         "tone": tone,
@@ -174,7 +189,13 @@ def visit_row(delivery: dict, units: list[dict], currency: str = "", today: date
     }
 
 
-def families(deliveries: list[dict], units: list[dict], currency: str = "", today: date | None = None) -> list[dict]:
+def families(
+    deliveries: list[dict],
+    units: list[dict],
+    currency: str = "",
+    today: date | None = None,
+    lang: str = aiki_strings.DEFAULT,
+) -> list[dict]:
     """The worker's families, the one waiting longest for a visit first.
 
     Each: ``name``, ``visits`` (newest first, as `visit_row`), ``last_when``, ``next_label``
@@ -188,10 +209,10 @@ def families(deliveries: list[dict], units: list[dict], currency: str = "", toda
     out = []
     for key, rows in grouped.items():
         rows = sorted(rows, key=lambda d: str(d.get("visit_date") or ""), reverse=True)
-        visits = [visit_row(d, units, currency, today) for d in rows]
+        visits = [visit_row(d, units, currency, today, lang) for d in rows]
         # A registration (no "Visit n" in its name) names the family best; else the newest visit's name.
         registration = next((d for d in rows if visit_number(d) is None), None)
-        name = family_name(registration or rows[0])
+        name = family_name(registration or rows[0], lang)
         done = [visit_number(d) for d in rows if state_of(d) not in ("rejected", "duplicate")]
         next_n = max((n for n in done if n), default=0) + 1
         last = rows[0].get("visit_date")
@@ -202,10 +223,10 @@ def families(deliveries: list[dict], units: list[dict], currency: str = "", toda
                 "initial": name[:1].upper(),
                 "visits": visits,
                 "last_date": last,
-                "last_when": relative_day(last, today),
+                "last_when": relative_day(last, today, lang),
                 "visited_today": local_date(last) == today,
                 "next_number": next_n,
-                "next_label": f"Visit {next_n} next",
+                "next_label": aiki_strings.text(lang, "visit.next", n=next_n),
                 "approved": sum(1 for v in visits if v["state"] == "approved"),
                 "waiting": sum(1 for v in visits if v["tone"] == "wait"),
                 "needs_fix": sum(1 for v in visits if v["tone"] == "bad"),
@@ -229,7 +250,7 @@ def visit_counts(deliveries: list[dict]) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def earnings(detail: dict, today: date | None = None) -> dict:
+def earnings(detail: dict, today: date | None = None, lang: str = aiki_strings.DEFAULT) -> dict:
     """The worker's statement for one claimed opportunity.
 
     ``earned`` is Connect's ``payment_accrued`` (what approved visits are worth); ``paid`` the
@@ -248,14 +269,14 @@ def earnings(detail: dict, today: date | None = None) -> dict:
             {
                 **p,
                 "amount_text": money(p.get("amount"), currency),
-                "paid_when": relative_day(p.get("date_paid"), today),
+                "paid_when": relative_day(p.get("date_paid"), today, lang),
             }
         )
     paid = sum((_decimal(p.get("amount")) for p in payments), Decimal(0))
     confirmed = sum((_decimal(p.get("amount")) for p in payments if p.get("state") == "confirmed"), Decimal(0))
     waiting = [p for p in payments if p.get("state") == "unconfirmed"]
     to_confirm = sum((_decimal(p.get("amount")) for p in waiting), Decimal(0))
-    ledger = [visit_row(d, units, currency, today) for d in detail.get("deliveries") or []]
+    ledger = [visit_row(d, units, currency, today, lang) for d in detail.get("deliveries") or []]
     pending_value = sum((_decimal(v["amount"]) for v in ledger if v["tone"] == "wait"), Decimal(0))
     owed = max(Decimal(0), earned - paid)
     return {
@@ -277,19 +298,19 @@ def earnings(detail: dict, today: date | None = None) -> dict:
     }
 
 
-def pay_rules(opp: dict) -> list[dict]:
+def pay_rules(opp: dict, lang: str = aiki_strings.DEFAULT) -> list[dict]:
     """ "How pay works": one line per payment unit (what it pays, and its limits)."""
     currency = opp.get("currency") or ""
     rules = []
     for unit in opp.get("payment_units") or []:
         limits = []
         if unit.get("max_total"):
-            limits.append(f"up to {unit['max_total']} in all")
+            limits.append(aiki_strings.text(lang, "rules.up_to_all", n=unit["max_total"]))
         if unit.get("max_daily"):
-            limits.append(f"{unit['max_daily']} a day")
+            limits.append(aiki_strings.text(lang, "rules.a_day", n=unit["max_daily"]))
         rules.append(
             {
-                "name": unit.get("name") or "Visit",
+                "name": unit.get("name") or aiki_strings.text(lang, "visit.default"),
                 "amount_text": money(unit.get("amount"), currency),
                 "limits": ", ".join(limits),
             }
@@ -335,7 +356,9 @@ def _short_name(opp: dict) -> str:
     return str(opp.get("short_description") or opp.get("name") or "this job").strip()[:40]
 
 
-def quick_asks(items: list[dict], focus: dict | None = None, today: date | None = None) -> list[str]:
+def quick_asks(
+    items: list[dict], focus: dict | None = None, today: date | None = None, lang: str = aiki_strings.DEFAULT
+) -> list[str]:
     """The questions the worker is most likely to have now, from what the Today page already reads.
 
     `items` are `service.list_opportunities` rows; `focus` the claimed opportunity in view
@@ -348,29 +371,30 @@ def quick_asks(items: list[dict], focus: dict | None = None, today: date | None 
     if focus is not None and focus.get("claimed"):
         opp = focus["opp"]
         fams = families(
-            focus.get("deliveries") or [], opp.get("payment_units") or [], opp.get("currency") or "", today
+            focus.get("deliveries") or [], opp.get("payment_units") or [], opp.get("currency") or "", today, lang
         )
         upcoming = [f for f in fams if not f["visited_today"]] or fams
         if upcoming:
             nxt = upcoming[0]
-            asks.append(f"What should I check on {nxt['name']}'s visit {nxt['next_number']}?")
-            asks.append(f"How is {nxt['name']} doing?")
-        pay = earnings(focus, today)
+            asks.append(aiki_strings.text(lang, "ask.check_visit", name=nxt["name"], n=nxt["next_number"]))
+            asks.append(aiki_strings.text(lang, "ask.how_is", name=nxt["name"]))
+        pay = earnings(focus, today, lang)
         if pay["waiting_payments"]:
-            asks.append(f"When will my {pay['waiting_payments'][0]['amount_text']} arrive?")
+            asks.append(aiki_strings.text(lang, "ask.when_arrive", amount=pay["waiting_payments"][0]["amount_text"]))
         elif pay["owed"] > 0:
-            asks.append(f"When will I get the {pay['owed_text']} I'm owed?")
+            asks.append(aiki_strings.text(lang, "ask.when_owed", amount=pay["owed_text"]))
         bad = next((v for f in fams for v in f["visits"] if v["tone"] == "bad"), None)
         if bad:
-            asks.append(f"Why does {family_name({'entity_name': bad['name']})}'s {bad['title'].lower()} need fixing?")
+            name = family_name({"entity_name": bad["name"]}, lang)
+            asks.append(aiki_strings.text(lang, "ask.why_fix", name=name, visit=bad["title"].lower()))
     for item in items:
         opp = item.get("opp") or {}
         if opp.get("claim") or item.get("finished") or item.get("stage") != "learn":
             continue
         if item.get("is_new"):
-            asks.append(f"How do I start the {_short_name(opp)} learning?")
+            asks.append(aiki_strings.text(lang, "ask.start_learning", name=_short_name(opp)))
         else:
-            asks.append(f"What is left to learn for {_short_name(opp)}?")
+            asks.append(aiki_strings.text(lang, "ask.left_learn", name=_short_name(opp)))
         break
     return asks[:MAX_ASKS]
 

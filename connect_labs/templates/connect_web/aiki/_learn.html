@@ -1,4 +1,4 @@
-{% load connect_web_tags %}
+{% load connect_web_tags aiki_tags %}
 {% comment %}
   Learning as a journey to a certificate (?tab=learn; the Android view_connect_learn_progress):
   lessons done (folded away), the lesson up next, the lessons after it, the test, the certificate.
@@ -7,7 +7,7 @@
 {% with learn=detail.learn %}
 <div class="ak-journey" data-testid="ak-learn">
   <div class="ak-journey__head">
-    <div class="ak-ring ak-ring--sm" role="img" aria-label="{{ learn.modules_done }} of {{ learn.modules_total }} lessons done">
+    <div class="ak-ring ak-ring--sm" role="img" aria-label="{% ak "learn.done" done=learn.modules_done total=learn.modules_total %}">
       <svg viewBox="0 0 120 120" width="88" height="88" aria-hidden="true">
         <circle cx="60" cy="60" r="52" class="ak-ring__track ak-ring__track--light"></circle>
         {% if learn_pct %}<circle cx="60" cy="60" r="52" class="ak-ring__fill ak-ring__fill--brand" stroke-dasharray="{% widthratio learn_pct 100 326.7 %} 400" transform="rotate(-90 60 60)"></circle>{% endif %}
@@ -15,9 +15,9 @@
       <span class="ak-ring__text"><span class="ak-ring__num ak-ring__num--sm">{{ learn_pct }}%</span></span>
     </div>
     <div class="ak-grow">
-      <p class="ak-kicker">{% include "connect_web/aiki/_i.html" with i="school" s=18 %} Learning</p>
+      <p class="ak-kicker">{% include "connect_web/aiki/_i.html" with i="school" s=18 %} {% ak "learn.kicker" %}</p>
       <h1 class="ak-h1 ak-h1--sm">{{ opp.name }}</h1>
-      <p class="ak-muted"><b class="ak-ink">{{ learn.modules_done }} of {{ learn.modules_total }}</b> lessons done</p>
+      <p class="ak-muted">{% ak "learn.done_ink" done=learn.modules_done total=learn.modules_total %}</p>
     </div>
   </div>
 
@@ -26,7 +26,7 @@
       <li class="ak-path__step ak-path__step--done">
         <span class="ak-path__dot">{% include "connect_web/aiki/_i.html" with i="check" s=20 %}</span>
         <details class="ak-path__fold">
-          <summary><span class="ak-path__t">{{ learn.modules_done }} lesson{{ learn.modules_done|pluralize }} done</span>{% include "connect_web/aiki/_i.html" with i="expand" s=24 %}</summary>
+          <summary><span class="ak-path__t">{% akn "learn.n_done" learn.modules_done %}</span>{% include "connect_web/aiki/_i.html" with i="expand" s=24 %}</summary>
           <ul class="ak-lessons ak-lessons--done">{% for m in learn.modules %}{% if m.done %}<li>{% include "connect_web/aiki/_i.html" with i="check" s=18 %}{{ m.name }}</li>{% endif %}{% endfor %}</ul>
         </details>
       </li>
@@ -37,9 +37,9 @@
           <li class="ak-path__step ak-path__step--now" data-testid="cw-up-next">
             <span class="ak-path__dot">{{ forloop.counter }}</span>
             <div class="ak-now">
-              <p class="ak-now__kicker">Up next · lesson {{ forloop.counter }} of {{ learn.modules_total }}</p>
+              <p class="ak-now__kicker">{% ak "learn.up_next" n=forloop.counter total=learn.modules_total %}</p>
               <p class="ak-now__title">{{ m.name }}</p>
-              {% if m.time_estimate %}<p class="ak-now__sub">{% include "connect_web/aiki/_i.html" with i="clock" s=18 %} About {{ m.time_estimate }} hour{{ m.time_estimate|pluralize }}</p>{% endif %}
+              {% if m.time_estimate %}<p class="ak-now__sub">{% include "connect_web/aiki/_i.html" with i="clock" s=18 %} {% akn "learn.about_hours" m.time_estimate %}</p>{% endif %}
             </div>
           </li>
         {% else %}
@@ -50,20 +50,20 @@
     <li class="ak-path__step{% if learn.passed %} ak-path__step--done{% elif learn.modules_complete %} ak-path__step--now{% endif %}" data-testid="cw-assessment">
       <span class="ak-path__dot">{% if learn.passed %}{% include "connect_web/aiki/_i.html" with i="check" s=20 %}{% else %}{% include "connect_web/aiki/_i.html" with i="quiz" s=20 %}{% endif %}</span>
       <div>
-        <p class="ak-path__t">Test</p>
+        <p class="ak-path__t">{% ak "learn.test" %}</p>
         {% with a=learn.latest_assessment %}
-          {% if learn.passed %}<p class="ak-path__s">Passed{% if learn_score is not None %} · score {{ learn_score }}{% endif %}</p>
-          {% elif a %}<p class="ak-path__s ak-path__s--bad">Score {{ a.score }} — you need {{ a.passing_score }}. You can try again.</p>
-          {% elif learn.modules_complete %}<p class="ak-path__s">Ready for you now{% if opp.learn_app.passing_score %} · pass mark {{ opp.learn_app.passing_score }}%{% endif %}</p>
-          {% else %}<p class="ak-path__s">Opens after the last lesson{% if opp.learn_app.passing_score %} · pass mark {{ opp.learn_app.passing_score }}%{% endif %}</p>{% endif %}
+          {% if learn.passed %}<p class="ak-path__s">{% ak "learn.passed" %}{% if learn_score is not None %} · {% ak "cert.score_inline" n=learn_score %}{% endif %}</p>
+          {% elif a %}<p class="ak-path__s ak-path__s--bad">{% ak "learn.failed" score=a.score need=a.passing_score %}</p>
+          {% elif learn.modules_complete %}<p class="ak-path__s">{% ak "learn.ready" %}{% if opp.learn_app.passing_score %} · {% ak "learn.pass_mark" n=opp.learn_app.passing_score %}{% endif %}</p>
+          {% else %}<p class="ak-path__s">{% ak "learn.opens_after" %}{% if opp.learn_app.passing_score %} · {% ak "learn.pass_mark" n=opp.learn_app.passing_score %}{% endif %}</p>{% endif %}
         {% endwith %}
       </div>
     </li>
     <li class="ak-path__step ak-path__step--goal">
       <span class="ak-path__dot">{% include "connect_web/aiki/_i.html" with i="trophy" s=20 %}</span>
-      <div><p class="ak-path__t">Certificate</p><p class="ak-path__s">Then you can start visits and get paid</p></div>
+      <div><p class="ak-path__t">{% ak "cert.title" %}</p><p class="ak-path__s">{% ak "learn.then" %}</p></div>
     </li>
   </ol>
-  {% if opp.is_active is False %}<p class="ak-note ak-note--warn">This job has ended. Lessons still open, but new work will not be paid.</p>{% endif %}
+  {% if opp.is_active is False %}<p class="ak-note ak-note--warn">{% ak "learn.ended" %}</p>{% endif %}
 </div>
 {% endwith %}

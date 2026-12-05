@@ -1,20 +1,20 @@
-{# How pay works, from the opportunity's payment units (worker_day.pay_rules) #}
+{% load aiki_tags %}{# How pay works, from the opportunity's payment units (worker_day.pay_rules) #}
 {% if pay_rules %}
   <section class="ak-card ak-rules" aria-labelledby="ak-rules-title">
-    <h2 class="ak-h3" id="ak-rules-title">{% include "connect_web/aiki/_i.html" with i="help" s=22 %} How pay works</h2>
+    <h2 class="ak-h3" id="ak-rules-title">{% include "connect_web/aiki/_i.html" with i="help" s=22 %} {% ak "rules.title" %}</h2>
     <ul class="ak-rules__list">
       {% for r in pay_rules|slice:":3" %}{% include "connect_web/aiki/_pay_rule.html" %}{% endfor %}
     </ul>
     {% if pay_rules|length > 3 %}
       <details class="ak-rules__all">
-        <summary>{% include "connect_web/aiki/_i.html" with i="expand" s=22 %} See all {{ pay_rules|length }} kinds of visit</summary>
+        <summary>{% include "connect_web/aiki/_i.html" with i="expand" s=22 %} {% ak "rules.see_all" n=pay_rules|length %}</summary>
         <ul class="ak-rules__list">{% for r in pay_rules|slice:"3:" %}{% include "connect_web/aiki/_pay_rule.html" %}{% endfor %}</ul>
       </details>
     {% endif %}
     <ol class="ak-steps-mini">
-      <li>You send a visit. It waits for review.</li>
-      <li>An approved visit is added to what you earned.</li>
-      <li>Your organisation sends the money. Tell us when it arrives.</li>
+      <li>{% ak "rules.step1" %}</li>
+      <li>{% ak "rules.step2" %}</li>
+      <li>{% ak "rules.step3" %}</li>
     </ol>
   </section>
 {% endif %}

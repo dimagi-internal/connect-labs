@@ -1,5 +1,5 @@
 {% extends "connect_web/aiki/base.html" %}
-{% load static connect_web_tags %}
+{% load static connect_web_tags aiki_tags %}
 {% comment %}
   One opportunity under Aiki (views.OpportunityDetailView: `screen` from views.android_screen, the
   same ?tab= keys as connect-default; extra context from views._aiki_opportunity_page):
@@ -13,7 +13,7 @@
   The player comes back with ?tab=learn|deliver&submitted=…: _submitted.html keeps the
   progress poll (static/connect_web/progress.ts) wired.
 {% endcomment %}
-{% block title %}{% if opp %}{{ opp.name }}{% else %}Job{% endif %}{% endblock %}
+{% block title %}{% if opp %}{{ opp.name }}{% else %}{% ak "job.label" %}{% endif %}{% endblock %}
 {% block app_class %}{% if not detail.claimed %}ak-app--no-nav{% endif %}{% if screen == "intro" or screen == "learn" or screen == "learn_complete" %} ak-app--cta{% endif %}{% endblock %}
 
 {# Before a claim the screen is one step with one action at its foot: no bottom navigation #}
@@ -22,21 +22,22 @@
 {% block top %}
   <header class="ak-top">
     {% if screen == "intro" %}
-      <a class="ak-iconbtn" href="{% url 'connect_web:opportunities' %}" aria-label="Close">{% include "connect_web/aiki/_i.html" with i="close" s=26 %}</a>
+      <a class="ak-iconbtn" href="{% url 'connect_web:opportunities' %}" aria-label="{% ak "action.close" %}">{% include "connect_web/aiki/_i.html" with i="close" s=26 %}</a>
     {% else %}
-      <a class="ak-iconbtn" href="{% url 'connect_web:opportunities' %}" aria-label="Back to Today">{% include "connect_web/aiki/_i.html" with i="back" s=26 %}</a>
+      <a class="ak-iconbtn" href="{% url 'connect_web:opportunities' %}" aria-label="{% ak "action.back_today" %}">{% include "connect_web/aiki/_i.html" with i="back" s=26 %}</a>
     {% endif %}
     <div class="ak-top__title">
-      {% if error %}Job
-      {% elif screen == "intro" %}Job offer
-      {% elif screen == "learn" %}Learning
-      {% elif screen == "learn_complete" %}{% if detail.learn.complete %}Learning complete{% else %}Take the job{% endif %}
-      {% elif screen == "payment" %}Earnings<span class="ak-top__sub">{{ opp.name }}</span>
-      {% elif screen == "visits" or screen == "visit_list" %}Visits<span class="ak-top__sub">{{ opp.name }}</span>
-      {% elif screen == "more" %}About this job<span class="ak-top__sub">{{ opp.name }}</span>
+      {% if error %}{% ak "job.label" %}
+      {% elif screen == "intro" %}{% ak "opp.offer" %}
+      {% elif screen == "learn" %}{% ak "learn.kicker" %}
+      {% elif screen == "learn_complete" %}{% if detail.learn.complete %}{% ak "opp.learn_complete" %}{% else %}{% ak "opp.take" %}{% endif %}
+      {% elif screen == "payment" %}{% ak "nav.earnings" %}<span class="ak-top__sub">{{ opp.name }}</span>
+      {% elif screen == "visits" or screen == "visit_list" %}{% ak "nav.visits" %}<span class="ak-top__sub">{{ opp.name }}</span>
+      {% elif screen == "more" %}{% ak "about.title" %}<span class="ak-top__sub">{{ opp.name }}</span>
       {% else %}{{ opp.name }}{% endif %}
     </div>
-    <a class="ak-iconbtn ak-iconbtn--soft" href="{% url 'connect_web:inbox' %}?tab=activity" aria-label="Updates" data-testid="cw-inbox-link">
+    {% include "connect_web/aiki/_lang.html" %}
+    <a class="ak-iconbtn ak-iconbtn--soft" href="{% url 'connect_web:inbox' %}?tab=activity" aria-label="{% ak "top.updates" %}" data-testid="cw-inbox-link">
       {% include "connect_web/aiki/_i.html" with i="bell" s=26 %}<span data-cw-inbox-badge hidden class="ak-dotbadge"></span>
     </a>
   </header>
@@ -46,7 +47,7 @@
   {% if error %}
     <div class="ak-alert" data-testid="cw-error" role="alert">
       <p class="ak-alert__title">{{ error }}</p>
-      <a class="ak-btn ak-btn--ghost" href="{% url 'connect_web:opportunity' opportunity_id %}">{% include "connect_web/aiki/_i.html" with i="refresh" s=22 %} Try again</a>
+      <a class="ak-btn ak-btn--ghost" href="{% url 'connect_web:opportunity' opportunity_id %}">{% include "connect_web/aiki/_i.html" with i="refresh" s=22 %} {% ak "action.try_again" %}</a>
     </div>
   {% else %}
     {% include "connect_web/aiki/_submitted.html" %}
@@ -86,28 +87,28 @@
         {% if learning_started %}
           <a class="ak-btn ak-btn--block ak-btn--xl" href="{% url 'connect_web:form_entry' opp.opportunity_id 'learn' %}" data-testid="cw-continue-learning">
             {% include "connect_web/aiki/_i.html" with i="play" s=28 %}
-            {% if detail.learn.modules_complete %}{% if detail.learn.latest_assessment %}Take the test again{% else %}Take the test{% endif %}{% else %}Continue lesson {{ learn_next_index }}{% endif %}
+            {% if detail.learn.modules_complete %}{% if detail.learn.latest_assessment %}{% ak "cta.test_again" %}{% else %}{% ak "cta.test" %}{% endif %}{% else %}{% ak "cta.continue_lesson" n=learn_next_index %}{% endif %}
           </a>
         {% else %}
           {# Connect's start_learn_app creates the worker's learn user, then the player opens (views.StartLearningView) #}
           <form method="post" action="{% url 'connect_web:start_learning' opp.opportunity_id %}">
             {% csrf_token %}
             <input type="hidden" name="open_player" value="1">
-            <button type="submit" class="ak-btn ak-btn--block ak-btn--xl" data-testid="cw-start-learning">{% include "connect_web/aiki/_i.html" with i="school" s=28 %} Start learning</button>
+            <button type="submit" class="ak-btn ak-btn--block ak-btn--xl" data-testid="cw-start-learning">{% include "connect_web/aiki/_i.html" with i="school" s=28 %} {% ak "cta.start_learning" %}</button>
           </form>
         {% endif %}
       </div>
     {% elif screen == "learn_complete" %}
       <div class="ak-cta" data-testid="cw-cta">
         {% if detail.claimed %}
-          <a class="ak-btn ak-btn--block ak-btn--xl" href="{% url 'connect_web:opportunities' %}">{% include "connect_web/aiki/_i.html" with i="home" s=28 %} Go to Today</a>
+          <a class="ak-btn ak-btn--block ak-btn--xl" href="{% url 'connect_web:opportunities' %}">{% include "connect_web/aiki/_i.html" with i="home" s=28 %} {% ak "action.go_today" %}</a>
         {% elif detail.can_claim %}
           <form method="post" action="{% url 'connect_web:claim' opp.opportunity_id %}">
             {% csrf_token %}
-            <button type="submit" class="ak-btn ak-btn--sun ak-btn--block ak-btn--xl" data-testid="cw-claim">{% include "connect_web/aiki/_i.html" with i="check" s=28 %} Take the job and start visits</button>
+            <button type="submit" class="ak-btn ak-btn--sun ak-btn--block ak-btn--xl" data-testid="cw-claim">{% include "connect_web/aiki/_i.html" with i="check" s=28 %} {% ak "cta.claim" %}</button>
           </form>
         {% else %}
-          <a class="ak-btn ak-btn--block ak-btn--xl" href="?tab=learn" data-testid="cw-claim-blocked">{% include "connect_web/aiki/_i.html" with i="school" s=28 %} Back to learning</a>
+          <a class="ak-btn ak-btn--block ak-btn--xl" href="?tab=learn" data-testid="cw-claim-blocked">{% include "connect_web/aiki/_i.html" with i="school" s=28 %} {% ak "cta.back_learning" %}</a>
         {% endif %}
       </div>
     {% endif %}

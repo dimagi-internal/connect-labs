@@ -521,6 +521,29 @@ mothers_phone_number)`), or the only case with the family's name — never a gue
   confirm or still owed, a visit to fix, learning not finished — plus "stock running low" from the
   conversation itself; generic questions fill the rest (`logic.ts` `chipsFor`).
 
+### Aiki's languages: English and Hausa
+
+Aiki's own interface words (not an app's questions, which keep the app's own languages and the
+form's language switch) come in English and Hausa (`ha`). **The Hausa strings need native-speaker
+review**: they are a careful first draft, and Lily Olson's team has been asked who writes the Hausa.
+Until then treat every Hausa line as provisional.
+
+| File                                    | What it is                                                                                                |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `aiki_strings.py`                       | **The strings file**: one row per key, English and Hausa side by side, the reviewer's notes at the top    |
+| `templatetags/aiki_tags.py`             | `{% ak "key" name=value %}`, `{% akn "key" count %}`, `{% ak_date %}`, `{% ak_lang %}`, the switch's link |
+| `static/connect_web/aiki/strings.json`  | The browser's copy, generated: `python -m connect_labs.connect_web.aiki_strings > …/aiki/strings.json`    |
+| `static/connect_web/aiki/strings.ts`    | `t(key, values)` / `tn(key, count)` for the player, the maps and messages                                 |
+| `templates/connect_web/aiki/_lang.html` | The switch on Today and a job's page: the other language, named in itself                                 |
+
+Which language (`aiki_strings.language_for`): `?lang=ha` / `?lang=en` on any page (remembered for the
+browser's session), else the one remembered, else the phone's own language (its `Accept-Language`:
+the first of English or Hausa it lists), else English. The page says it in `<html lang>`, which the
+scripts read. A line missing in Hausa falls back to English; `tests/test_aiki_strings.py` and
+`static/connect_web/aiki/strings.test.js` check that every Hausa key has an English one, that the
+placeholders match, that the JSON is current and that every key a template or script uses exists.
+connect-default is never translated (it is the Android app's English).
+
 ### connect-default: the Android replica
 
 `connect-default` is a replica of CommCare
