@@ -171,3 +171,39 @@ class TaskOwner(models.Model):
 
     def __str__(self) -> str:
         return f"{self.task_id} ({self.user_id})"
+
+
+class FollowupVisit(models.Model):
+    """One household visit a survey firm recorded for a follow-up study (microplans mode ``followup``).
+
+    Holds only what the firm sends: the household id from its list, where and when, and the
+    answers. The household's group lives in the plan's key, labs-side, and is joined in only by the
+    owner's monitoring view (``followup.survey.monitor``). ``firm`` is the awarded organisation's
+    labs slug; ``synthetic`` marks a simulated visit on a synthetic programme."""
+
+    program_id = models.IntegerField()
+    plan_id = models.IntegerField()
+    household_id = models.CharField(max_length=32)
+    firm = models.CharField(max_length=200, blank=True, default="")
+    lat = models.FloatField(null=True, blank=True)
+    lon = models.FloatField(null=True, blank=True)
+    visited_at = models.DateTimeField()
+    answers = models.JSONField(default=dict)
+    synthetic = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["plan_id", "household_id"], name="followup_visit_once")]
+        indexes = [models.Index(fields=["program_id", "plan_id"])]
+
+    def as_dict(self) -> dict:
+        return {
+            "household_id": self.household_id,
+            "lat": self.lat,
+            "lon": self.lon,
+            "visited_at": self.visited_at.isoformat() if self.visited_at else None,
+            "answers": self.answers or {},
+        }
+
+    def __str__(self) -> str:
+        return f"plan {self.plan_id} {self.household_id}"

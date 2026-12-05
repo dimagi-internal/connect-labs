@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% load microplans_extras %}
+{% block title %}Follow-up monitoring · {{ plan.name }}{% endblock %}
+
+{% block content %}
+<style>
+  .fm-wrap { max-width: 72rem; margin: 0 auto; padding: 1rem .75rem 3rem; }
+  .fm-card { background: #fff; border-radius: .75rem; box-shadow: 0 1px 2px rgba(0,0,0,.06); padding: 1rem; min-width: 0; }
+  .fm-grid { display: grid; grid-template-columns: 1fr; gap: .75rem; }
+  @media (min-width: 640px) { .fm-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (min-width: 1100px) { .fm-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  .fm-bar { height: .45rem; background: #eef2ff; border-radius: 999px; overflow: hidden; }
+  .fm-bar > span { display: block; height: 100%; background: #4f46e5; }
+  .fm-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .15rem .5rem; align-items: baseline; font-size: .85rem; margin-top: .55rem; }
+  .fm-row .fm-bar { grid-column: 1 / -1; }
+  .fm-n { color: #6b7280; font-size: .7rem; font-weight: 400; }
+  .fm-table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+  .fm-table th, .fm-table td { padding: .4rem .35rem; border-bottom: 1px solid #f3f4f6; text-align: right; }
+  .fm-table th:first-child, .fm-table td:first-child { text-align: left; }
+  .fm-links { display: flex; flex-wrap: wrap; gap: .5rem; }
+</style>
+<div class="fm-wrap">
+  <nav class="text-xs text-gray-500 mb-2"><a class="underline" href="{{ review_url }}">← {{ plan.name }}</a></nav>
+  <h1 class="text-xl font-bold text-brand-deep-purple">Follow-up survey: fieldwork by group</h1>
+  <p class="text-sm text-gray-600 mt-1">
+    The firm's visits joined to the study's key. Only people who can open this plan see this page; the firm sees its list of ids and points, never the groups.
+  </p>
+
+  <section class="fm-card mt-3" aria-label="Overall progress">
+    <div class="flex flex-wrap items-baseline justify-between gap-2">
+      <div>
+        <div class="text-xs uppercase tracking-wide text-gray-500">Households visited</div>
+        <div class="text-2xl font-bold text-gray-900">{{ monitor.total.visited }} <span class="text-base font-normal text-gray-500">of {{ monitor.total.assigned }}</span> <span class="text-base font-semibold text-brand-indigo">{{ monitor.total.completion|share_pct }}</span></div>
+      </div>
+      <div class="text-sm text-gray-600 min-w-0">
+        {% if monitor.firm %}
+          Survey firm: <b>{{ monitor.firm.name }}</b>{% if monitor.firm.demonstration_award %} <span class="text-xs rounded bg-amber-100 text-amber-800 px-1.5 py-0.5">demonstration award</span>{% endif %}
+          {% if call_url %}· <a class="underline" href="{{ call_url }}">the call</a>{% endif %}
+        {% else %}
+          No firm awarded yet.
+        {% endif %}
+        {% if monitor.last_visit_at %}<div class="text-xs text-gray-500">Last visit {{ monitor.last_visit_at|slice:":10" }}</div>{% endif %}
+      </div>
+    </div>
+    <div class="fm-bar mt-2"><span style="width: {{ monitor.total.completion|share_width }}%"></span></div>
+    {% if wards %}<p class="text-xs text-gray-500 mt-2">Wards: {% for w in wards %}{{ w.name }} ({{ w.arm }}){% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+  </section>
+
+  <div class="fm-grid mt-3">
+    {% for g in groups %}
+    <section class="fm-card" aria-label="{{ g.label }}" data-group="{{ g.group }}">
+      <h2 class="font-semibold text-gray-900">{{ g.label }}</h2>
+      <p class="text-xs text-gray-500">{{ g.blurb }}</p>
+      <div class="fm-row">
+        <span>Visited <span class="fm-n">{{ g.visited }} of {{ g.assigned }}</span></span><b>{{ g.completion|share_pct }}</b>
+        <div class="fm-bar"><span style="width: {{ g.completion|share_width }}%"></span></div>
+      </div>
+      {% for h in g.headline %}
+      <div class="fm-row">
+        <span>{{ h.label }} <span class="fm-n">n={{ h.n }}</span></span><b>{{ h.share|share_pct }}</b>
+        <div class="fm-bar"><span style="width: {{ h.share|share_width }}%; background: #0d9488"></span></div>
+      </div>
+      {% endfor %}
+      <div class="fm-row">
+        <span>Satisfaction, 1–5 <span class="fm-n">n={{ g.satisfaction.n }}</span></span>
+        <b>{% if g.satisfaction.mean is not None %}{{ g.satisfaction.mean|floatformat:1 }}{% else %}—{% endif %}</b>
+      </div>
+    </section>
+    {% endfor %}
+  </div>
+
+  {% if reach %}
+  <section class="fm-card mt-3" aria-label="Programme reach">
+    <h2 class="font-semibold text-gray-900">Programme reach: intervention vs comparison ward</h2>
+    <p class="text-xs text-gray-500 mb-2">Both are rooftop samples drawn the same way, so the difference is what the programme reached.</p>
+    <div class="overflow-x-auto">
+    <table class="fm-table">
+      <thead><tr><th>Answer</th><th>Intervention</th><th>Comparison</th><th>Difference</th></tr></thead>
+      <tbody>
+        {% for r in reach %}
+        <tr><td>{{ r.label }}</td><td>{{ r.intervention|share_pct }}</td><td>{{ r.comparison|share_pct }}</td><td><b>{{ r.diff|signed_pts }}</b></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="fm-card mt-3 text-xs text-gray-600">
+    <p>Shares are weighted by each household's design weight (population over sample) and count the households asked the question; "don't know" is left out. {% if monitor.unmatched %}{{ monitor.unmatched }} visit(s) name an id that is not in the key and are left out.{% endif %}</p>
+    <div class="fm-links mt-2">
+      <a class="button button-sm outline-style" href="{{ firm_url }}" download>Firm's list (id, lat, lon)</a>
+      <a class="button button-sm outline-style" href="{{ key_url }}" download>Key (groups, weights)</a>
+    </div>
+  </section>
+</div>
+{% endblock %}

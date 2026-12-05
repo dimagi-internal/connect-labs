@@ -34,3 +34,32 @@ def sampling_defaults_json():
     fallbacks: ``JSON.parse(document.getElementById('sampling-defaults').textContent)``.
     ``json_script`` escapes ``<``/``>``/``&`` so the embedded JSON is XSS-safe + valid."""
     return json_script(SAMPLING_DEFAULTS, "sampling-defaults")
+
+
+@register.filter
+def share_pct(value):
+    """A 0–1 share as a whole percent (``0.734`` → ``73%``); ``—`` when there is none."""
+    if value is None or value == "":
+        return "—"
+    try:
+        return f"{round(float(value) * 100)}%"
+    except (TypeError, ValueError):
+        return "—"
+
+
+@register.filter
+def share_width(value):
+    """A 0–1 share as a CSS width percent for a bar, clamped to 0–100."""
+    try:
+        return max(0, min(100, round(float(value) * 100)))
+    except (TypeError, ValueError):
+        return 0
+
+
+@register.filter
+def signed_pts(value):
+    """A difference of shares in percentage points, signed (``0.42`` → ``+42 pts``)."""
+    if value is None:
+        return "—"
+    pts = round(float(value) * 100)
+    return f"{'+' if pts > 0 else ''}{pts} pts"

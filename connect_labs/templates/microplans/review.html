@@ -742,6 +742,7 @@
       <div class="fu-downloads mt-3">
         <a id="followup-firm-link" class="button button-sm primary-dark" href="#" download>Firm's list (id, lat, lon)</a>
         <a id="followup-key-link" class="button button-sm outline-style" href="#" download>Key (groups, weights)</a>
+        {% if followup_monitor_url %}<a id="followup-monitor-link" class="button button-sm outline-style" href="{{ followup_monitor_url }}">Fieldwork by group</a>{% endif %}
       </div>
       <p class="text-[10px] text-gray-400 mt-2 leading-snug">Only the firm's list goes to the survey firm. Every household in it looks the same: a neutral id and a point. The key stays with you; it joins the firm's answers back to the groups.</p>
     </section>
