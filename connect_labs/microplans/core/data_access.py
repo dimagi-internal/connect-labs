@@ -481,6 +481,7 @@ class ProgramPlanDataAccess(BaseDataAccess):
         psu_hulls: dict | None = None,
         input_areas: list | None = None,
         base_revision: int | None = None,
+        state: str | None = None,
     ) -> PlanRecord:
         """Replace a follow-up study plan's households (destructive, like ``regenerate_plan``).
 
@@ -490,6 +491,8 @@ class ProgramPlanDataAccess(BaseDataAccess):
         plan = self._load_plan(plan_id)
         data = dict(plan.data)
         data["mode"] = "followup"
+        if state and not (data.get("state") or "").strip():
+            data["state"] = state  # Connect's work-area importer needs a State on every row
         data["work_areas"] = list(work_areas)
         if input_areas is not None:
             data["input_areas"] = list(input_areas)

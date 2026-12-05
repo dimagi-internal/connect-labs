@@ -869,12 +869,28 @@ def generate_followup_plan(da, plan_id, *, visits_loader, frame_config_payload=N
         followup=record,
         psu_hulls=generated["psu_hulls"],
         base_revision=revision,
+        state=_followup_state(plan),
     )
     from connect_labs.microplans.view_helpers import _plan_scoped_urls
 
     out = serialization.plan_to_json(plan)
     out["urls"] = _plan_scoped_urls(da.program_id, plan.id)
     return out
+
+
+def _followup_state(plan) -> str:
+    """The plan's State, else the ADM1 its wards lie in: Connect's importer rejects a CSV
+    without one, and a study created headlessly (MCP) has none yet."""
+    state = (plan.data.get("state") or "").strip()
+    if state:
+        return state
+    from connect_labs.microplans.view_helpers import _adm1_state_for
+
+    try:
+        return _adm1_state_for(plan.data.get("input_areas") or [], None)
+    except Exception:  # noqa: BLE001 -- best effort, as on the create page
+        logger.warning("followup: State lookup failed (plan=%s)", plan.id, exc_info=True)
+        return ""
 
 
 @celery_app.task(bind=True)
