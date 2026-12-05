@@ -4,13 +4,13 @@
 
 
 {% block content %}
-<div class="container mx-auto max-w-3xl px-4 py-8">
+<div class="container mx-auto max-w-3xl px-3 py-6 sm:px-4 sm:py-8">
   <a href="{% url 'labs:synthetic:list' %}" class="mb-4 inline-flex items-center text-sm text-gray-600 hover:text-gray-900">
     <i class="fa-solid fa-arrow-left mr-2"></i> Synthetic opportunities
   </a>
-  <h1 class="mb-2 text-2xl font-bold text-gray-900">Clone a real opportunity</h1>
+  <h1 class="mb-2 text-xl font-bold text-gray-900 sm:text-2xl">Clone a real opportunity</h1>
   {% comment %}What the clone is, in the words of someone who has never made one.{% endcomment %}
-  <p class="mb-6 text-gray-700">
+  <p class="mb-6 text-sm text-gray-700 sm:text-base">
     Makes a <strong>synthetic copy</strong> you can demo and build on freely. Labs measures the real
     opportunity as it stands today -- how many workers, how many cases each, how visits are spaced, what
     the forms answer -- and generates new data with the same shape. <strong>No real visit, case, name or
@@ -21,23 +21,45 @@
   <div class="mb-4 rounded-lg border border-message-error-text/30 bg-message-error px-4 py-3 text-sm text-message-error-text" role="alert" data-testid="clone-error">{{ error }}</div>
   {% endif %}
 
-  <form method="post" class="flex flex-col gap-5 rounded-lg border border-gray-200 bg-white p-6" data-testid="clone-form">
+  <form method="post" class="flex flex-col gap-5 rounded-lg border border-gray-200 bg-white p-4 sm:p-6" data-testid="clone-form">
     {% csrf_token %}
     <fieldset>
       <legend class="mb-2 font-medium text-gray-900">Opportunity to clone</legend>
+      {% if chosen_missing %}
+      <p class="mb-2 rounded-md bg-message-warning px-3 py-2 text-sm text-message-warning-text" data-testid="clone-chosen-missing">
+        {% for id in chosen_missing %}#{{ id }}{% if not forloop.last %}, {% endif %}{% endfor %}
+        {% if chosen_missing|length == 1 %}is not{% else %}are not{% endif %} among the opportunities your Connect account can see, so
+        {% if chosen_missing|length == 1 %}it{% else %}they{% endif %} cannot be cloned from this account.
+      </p>
+      {% endif %}
       {% if choices %}
-      {% comment %}A long list: typing narrows it by name or number; ticked ones always stay in view.{% endcomment %}
-      <input type="search" class="base-input mb-2 w-full" placeholder="Search by name or number" aria-label="Search opportunities" data-testid="clone-search" autocomplete="off">
+      {% comment %}
+        A link that names its opportunities opens with only those in view ("focused"); the search and
+        the rest of the list come back with "Show all". Otherwise: the whole list, narrowed by typing;
+        ticked ones always stay in view.
+      {% endcomment %}
+      <div class="{% if chosen %}hidden{% endif %}" data-testid="clone-search-wrap">
+        <input type="search" class="base-input mb-2 w-full" placeholder="Search by name or number" aria-label="Search opportunities" data-testid="clone-search" autocomplete="off">
+      </div>
       <div class="flex max-h-80 flex-col gap-1 overflow-y-auto rounded-md border border-gray-200 p-2" data-testid="clone-choices">
         {% for opp in choices %}
-        <label class="flex items-center gap-3 rounded px-2 py-1.5 text-sm hover:bg-gray-50" data-search="{{ opp.name|lower }} {{ opp.id }}">
-          <input type="checkbox" name="opportunity" value="{{ opp.id }}"{% if chosen == opp.id|stringformat:"d" %} checked{% endif %}>
-          <span class="text-gray-900">{{ opp.name }}</span>
-          <span class="ml-auto whitespace-nowrap text-xs text-gray-600">#{{ opp.id }}{% if opp.visits %} · {{ opp.visits }} visits{% endif %}</span>
+        {% with opp_id=opp.id|stringformat:"d" %}
+        <label class="flex items-start gap-3 rounded px-2 py-2 text-sm hover:bg-gray-50 sm:items-center sm:py-1.5{% if chosen and opp_id not in chosen %} hidden{% endif %}" data-search="{{ opp.name|lower }} {{ opp.id }}"{% if chosen and opp_id not in chosen %} data-unfocused{% endif %}>
+          <input type="checkbox" name="opportunity" value="{{ opp.id }}" class="mt-0.5 shrink-0 sm:mt-0"{% if opp_id in chosen %} checked{% endif %}>
+          <span class="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-3">
+            <span class="break-words text-gray-900">{{ opp.name }}</span>
+            <span class="text-xs text-gray-600 sm:ml-auto sm:whitespace-nowrap">#{{ opp.id }}{% if opp.visits %} · {{ opp.visits }} visits{% endif %}</span>
+          </span>
         </label>
+        {% endwith %}
         {% endfor %}
       </div>
       <p class="mt-2 hidden text-sm text-gray-600" data-testid="clone-no-match">No opportunity matches.</p>
+      {% if chosen %}
+      <button type="button" class="mt-2 text-sm font-medium text-brand-indigo underline" data-testid="clone-show-all">
+        Show all {{ choices|length }} opportunities
+      </button>
+      {% endif %}
       <p class="mt-1 text-xs text-gray-600">Only the opportunities your Connect account can see are listed. Tick more than one to clone them into one program.</p>
       {% else %}
       <p class="text-sm text-gray-600">Your Connect account sees no opportunities. Sign out and in again if you expected some.</p>
@@ -62,9 +84,12 @@
       <span><span class="font-medium text-gray-900">Follow each case over time</span><br>
         <span class="text-gray-600">Recommended: cases grow, are revisited and close the way real ones do. Untick for a faster copy that only matches each answer's overall spread.</span></span>
     </label>
-    <div class="flex items-center gap-4">
-      <button type="submit" class="button button-md primary-dark" data-testid="clone-start">Make the clone</button>
-      <span class="text-xs text-gray-600">Takes a few minutes; a large opportunity up to about 20. You can leave the page.</span>
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+      <button type="submit" class="button button-md primary-dark w-full justify-center sm:w-auto" data-testid="clone-start">
+        <i class="fa-solid fa-spinner fa-spin mr-2 hidden" aria-hidden="true" data-testid="clone-start-spinner"></i>
+        <span data-testid="clone-start-label">Make the clone</span>
+      </button>
+      <span class="text-xs text-gray-600" data-testid="clone-start-note">Takes a few minutes; a large opportunity up to about 20. You can leave the page.</span>
     </div>
   </form>
 </div>
@@ -75,21 +100,47 @@
   <script>
     (function () {
       var box = document.querySelector("[data-testid=clone-search]");
-      if (!box) return;
       var rows = document.querySelectorAll("[data-testid=clone-choices] label");
       var none = document.querySelector("[data-testid=clone-no-match]");
-      box.addEventListener("input", function () {
-        var words = box.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-        var shown = 0;
-        rows.forEach(function (row) {
-          var text = row.getAttribute("data-search");
-          var ticked = row.querySelector("input").checked;
-          var match = ticked || words.every(function (w) { return text.indexOf(w) !== -1; });
-          row.classList.toggle("hidden", !match);
-          if (match) shown += 1;
+      var showAll = document.querySelector("[data-testid=clone-show-all]");
+      if (showAll) {
+        showAll.addEventListener("click", function () {
+          rows.forEach(function (row) { row.classList.remove("hidden"); row.removeAttribute("data-unfocused"); });
+          document.querySelector("[data-testid=clone-search-wrap]").classList.remove("hidden");
+          showAll.classList.add("hidden");
+          if (box) box.focus();
         });
-        none.classList.toggle("hidden", shown > 0);
-      });
+      }
+      if (box) {
+        box.addEventListener("input", function () {
+          var words = box.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+          var shown = 0;
+          rows.forEach(function (row) {
+            var text = row.getAttribute("data-search");
+            var ticked = row.querySelector("input").checked;
+            var match = ticked || words.every(function (w) { return text.indexOf(w) !== -1; });
+            row.classList.toggle("hidden", !match);
+            if (match) shown += 1;
+          });
+          none.classList.toggle("hidden", shown > 0);
+        });
+      }
+      // Starting a clone first checks with Connect that you can read the opportunity, which takes
+      // a few seconds before the status page opens. Show that at once, and stop a second press
+      // from starting the same job twice.
+      var form = document.querySelector("[data-testid=clone-form]");
+      var start = document.querySelector("[data-testid=clone-start]");
+      if (form && start) {
+        form.addEventListener("submit", function () {
+          start.disabled = true;
+          start.setAttribute("aria-busy", "true");
+          start.classList.add("opacity-75", "cursor-wait");
+          document.querySelector("[data-testid=clone-start-spinner]").classList.remove("hidden");
+          document.querySelector("[data-testid=clone-start-label]").textContent = "Starting the clone…";
+          document.querySelector("[data-testid=clone-start-note]").textContent =
+            "Checking with Connect that you can read the opportunity, then queueing the job. The status page opens in a few seconds.";
+        });
+      }
     })();
   </script>
 {% endblock %}

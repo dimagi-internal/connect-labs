@@ -366,11 +366,20 @@ class CloneRealOppView(LoginRequiredMixin, View):
     def get(self, request):
         from django.shortcuts import render
 
-        chosen = request.GET.get("opportunity")
+        # A link that names its opportunities (?opportunity=2230, repeatable) opens with just
+        # those ticked and in view; "Show all" brings back the rest.
+        chosen = [x for x in request.GET.getlist("opportunity") if str(x).isdigit()]
+        choices = _clone_choices(request)
+        visible = {str(c["id"]) for c in choices}
         return render(
             request,
             self.template_name,
-            {"choices": _clone_choices(request), "chosen": chosen, "templates": _template_names()},
+            {
+                "choices": choices,
+                "chosen": chosen,
+                "chosen_missing": [x for x in chosen if x not in visible],
+                "templates": _template_names(),
+            },
         )
 
     def post(self, request):
@@ -381,10 +390,21 @@ class CloneRealOppView(LoginRequiredMixin, View):
 
         ids = [int(x) for x in request.POST.getlist("opportunity") if str(x).isdigit()]
         template = (request.POST.get("template") or "").strip() or None
-        context = {"choices": _clone_choices(request), "chosen": None, "templates": _template_names()}
-        if not ids and not template:
-            context["error"] = "Choose at least one opportunity to clone, or a template."
+
+        def refused(message):
+            # The picker is rebuilt only when the page is shown again, not on the way to a
+            # started job: on success the person is sent straight to the job's status page.
+            context = {
+                "choices": _clone_choices(request),
+                "chosen": [str(i) for i in ids],
+                "chosen_missing": [],
+                "templates": _template_names(),
+                "error": message,
+            }
             return render(request, self.template_name, context, status=400)
+
+        if not ids and not template:
+            return refused("Choose at least one opportunity to clone, or a template.")
         try:
             started = synthetic_clone_opp(
                 request.user,
@@ -395,8 +415,7 @@ class CloneRealOppView(LoginRequiredMixin, View):
                 template=template,
             )
         except MCPToolError as error:
-            context["error"] = getattr(error, "message", None) or str(error)
-            return render(request, self.template_name, context, status=400)
+            return refused(getattr(error, "message", None) or str(error))
         return HttpResponseRedirect(reverse("labs:synthetic:clone_status", args=[started["task_id"]]))
 
 
