@@ -9,6 +9,7 @@ order, and each run's result is recorded under ``PulseScalar`` key
 
 Registered here:
 
+- ``rollups``: hourly visit counts by opportunity and status, read by reports and the API.
 - ``grid``: the night map's ~1 km density cells, aggregated from every visit row.
   Replaces the old fold, which added visits to cells and then deleted the rows, so
   cells outlived the visits behind them.
@@ -101,6 +102,25 @@ def run_all() -> dict:
             logger.exception("[warehouse] transform %s failed", t.name)
             out[t.name] = status().get(t.name)
     return out
+
+
+@transform("rollups", reads=["visits"], order=5)
+def build_rollups() -> dict:
+    """Hourly visit counts by opportunity and status (``PulseRollup``), rebuilt whole from every visit row.
+
+    Read by the Pulse reports, the opportunity tracker and the API's status series. The tail keeps
+    the recent days current between nightly rebuilds (``ingest.rebuild_rollups(since=...)``).
+    """
+    from django.db.models import Sum
+
+    from connect_labs.pulse import ingest
+    from connect_labs.pulse.models import PulseRollup
+
+    core.require_complete_visits()
+    before = PulseRollup.objects.aggregate(s=Sum("n"))["s"] or 0
+    rows = ingest.rebuild_rollups()
+    after = PulseRollup.objects.aggregate(s=Sum("n"))["s"] or 0
+    return {"rows": rows, "visits_before": before, "visits_after": after}
 
 
 @transform("grid", reads=["visits"], order=10)

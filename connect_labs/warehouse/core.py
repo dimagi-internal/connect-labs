@@ -29,6 +29,18 @@ Rules for the core, which every transform relies on:
    ``opportunity_id``, ``program_id``, ``org_slug``) so the core can later be
    replaced by an incremental sync in production without changing any transform.
 
+Three kinds of thing read the core:
+
+* **Transforms** (``warehouse/transforms.py``) write derived tables, rebuilt whole each
+  night: ``rollups``, ``grid``, ``where_we_work``.
+* **Views** compute live from the core behind a short cache and keep no copy, so they
+  can't drift from it. These are the warmed Pulse summaries, the network page's
+  aggregate (``marketplace/queries.py``), CEA implementation reach and totals
+  (``effectiveness/implementation``), marketplace queries and cost figures
+  (``pulse/costs.py``, which also reads the ledger imports, inputs entered outside Connect).
+* **Identified, per-person reads stay outside the warehouse:** workflows and their visit
+  caches, microplanning, audit and worker views.
+
 Accessors below are what transforms read, so the core can move without them changing.
 """
 
