@@ -160,3 +160,19 @@ def test_the_start_button_shows_it_is_working(client, signed_in):
         body = client.get(reverse("labs:synthetic:clone")).content.decode()
     assert 'data-testid="clone-start-spinner"' in body
     assert "Starting the clone…" in body  # set on submit, with the button disabled
+
+
+@pytest.mark.django_db
+def test_a_named_opportunity_the_account_cannot_see_leaves_the_full_list_in_view(client, signed_in):
+    with mock.patch(ORG_DATA, return_value=MANY):
+        body = client.get(reverse("labs:synthetic:clone") + "?opportunity=9999").content.decode()
+    assert 'data-testid="clone-chosen-missing"' in body
+    assert all("data-unfocused" not in _row(body, opp_id) for opp_id in (2230, 2231, 2232))
+    assert 'data-testid="clone-show-all"' not in body
+
+
+@pytest.mark.django_db
+def test_the_spinner_is_hidden_on_a_wrapper_font_awesome_cannot_override(client, signed_in):
+    with mock.patch(ORG_DATA, return_value=MANY):
+        body = client.get(reverse("labs:synthetic:clone")).content.decode()
+    assert '<span class="mr-2 hidden" aria-hidden="true" data-testid="clone-start-spinner">' in body

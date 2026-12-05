@@ -86,7 +86,8 @@
     </label>
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
       <button type="submit" class="button button-md primary-dark w-full justify-center sm:w-auto" data-testid="clone-start">
-        <i class="fa-solid fa-spinner fa-spin mr-2 hidden" aria-hidden="true" data-testid="clone-start-spinner"></i>
+        {% comment %}The spinner sits in a span: Font Awesome's display rule on the icon itself beats Tailwind's "hidden".{% endcomment %}
+        <span class="mr-2 hidden" aria-hidden="true" data-testid="clone-start-spinner"><i class="fa-solid fa-spinner fa-spin"></i></span>
         <span data-testid="clone-start-label">Make the clone</span>
       </button>
       <span class="text-xs text-gray-600" data-testid="clone-start-note">Takes a few minutes; a large opportunity up to about 20. You can leave the page.</span>
