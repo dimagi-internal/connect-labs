@@ -718,6 +718,12 @@ def change_locale(fp: Formplayer, session_id: str, locale: str) -> dict:
     return fp.call("change_locale", {"session_id": session_id, "locale": locale})
 
 
+def get_instance(fp: Formplayer, session_id: str) -> dict:
+    """``get-instance``: the form's instance XML as it stands (``output``, irrelevant nodes left out,
+    as a submit would send it before finalising) and its ``xmlns``. Read-only: nothing is submitted."""
+    return fp.call("get-instance", {"session_id": session_id})
+
+
 def submit(fp: Formplayer, session_id: str, answers: dict, meta_location: str | None) -> dict:
     extra: dict[str, Any] = {"session_id": session_id, "answers": answers, "prevalidated": True}
     if meta_location:

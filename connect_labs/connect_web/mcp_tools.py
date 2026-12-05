@@ -17,7 +17,8 @@ The rules are Connect Web's own, unchanged:
 * **What:** every call goes through `service` and the form-engine bridge (`engine`, `formplayer`),
   so the opportunity must be the worker's own, a deliver app needs a claim, and a form session id
   is accepted only if a navigation in this checkout opened it (`FormSession`).
-* **Never** a PersonalID or HQ token, an HQ username, a domain or a build id in a result.
+* **Never** a PersonalID or HQ token, a domain or a build id in a result, nor an HQ username except
+  inside a form's own instance XML (`connect_web_form_instance`).
 
 Screens are rendered compactly (`screens.py`): a menu's items and a case list's rows carry the
 ``select`` value to pass to `connect_web_form_select` with the screen's ``path``; a form's questions
@@ -678,6 +679,64 @@ def connect_web_form_submit(user, session_id, location=None, checkout=None) -> d
     rendered["opportunity_id"] = row.opportunity_id
     rendered["app_kind"] = row.app_kind
     return rendered
+
+
+@register(
+    name="connect_web_form_instance",
+    description=(
+        "Read the open form's instance XML as Formplayer holds it now (answers, case blocks and "
+        "meta: instanceID, timeStart, userID, username), as a submit would send it before "
+        "finalising (timeEnd is filled only at submit; a photo answer is its file name). Read-only: "
+        "it never submits and the form stays open. Returns session_id, opportunity_id, app_kind, "
+        "xmlns and instance_xml."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {"checkout": _CHECKOUT, "session_id": _SESSION},
+        "required": ["session_id"],
+        "additionalProperties": False,
+    },
+)
+def connect_web_form_instance(user, session_id, checkout=None) -> dict[str, Any]:
+    session = _session(user, checkout)
+    result, row = _call(engine.instance, session, session_id)
+    xml = result.get("output") if isinstance(result, dict) else None
+    if not isinstance(xml, str) or not xml.strip():
+        raise MCPToolError("UPSTREAM_ERROR", "The form engine returned no instance for this form.")
+    xmlns = result.get("xmlns")
+    return {
+        "session_id": row.session_id,
+        "opportunity_id": row.opportunity_id,
+        "app_kind": row.app_kind,
+        "xmlns": xmlns if isinstance(xmlns, str) else None,
+        "instance_xml": xml,
+    }
+
+
+@register(
+    name="connect_web_form_discard",
+    description=(
+        "Close an open form without submitting it: labs forgets the session, so nothing more can be "
+        "answered or submitted on it (open the form again to start over). Nothing goes to HQ or "
+        "Connect; only connect_web_form_submit sends a form."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {"checkout": _CHECKOUT, "session_id": _SESSION},
+        "required": ["session_id"],
+        "additionalProperties": False,
+    },
+    is_write=True,
+)
+def connect_web_form_discard(user, session_id, checkout=None) -> dict[str, Any]:
+    session = _session(user, checkout)
+    row = _call(engine.discard, session, session_id)
+    return {
+        "discarded": True,
+        "session_id": row.session_id,
+        "opportunity_id": row.opportunity_id,
+        "app_kind": row.app_kind,
+    }
 
 
 # ---------------------------------------------------------------------------

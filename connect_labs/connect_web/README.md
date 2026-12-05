@@ -559,8 +559,9 @@ handled checkout named by `checkout` (an agent passes `holder` to `connect_web_c
 one; every tool below except `connect_web_workers` takes `checkout`), else the labs user's default
 checkout — the same `WorkerSession` the pages use, so a checkout made by an agent shows on the
 worker picker. Agents should always use a handle: every ACE session acts as one labs user, and
-without handles they share one default slot (ace#3631; § Access). Results never carry a token, an HQ username, a domain or a build id. Writes (checkout,
-release, start learning, claim, confirm payment, submit) are rate-limited and argument-logged like
+without handles they share one default slot (ace#3631; § Access). Results never carry a token, a domain or a build id, nor an HQ username outside the form
+instance XML below. Writes (checkout, release, start learning, claim, confirm payment, submit,
+discard) are rate-limited and argument-logged like
 every MCP write.
 
 | Tool                                                                                 | Does                                                                    |
@@ -578,6 +579,8 @@ every MCP write.
 | `connect_web_form_answer(session_id, ix, answer)`                                    | Answer a question; the form as it is now, or why it was refused         |
 | `connect_web_form_repeat(session_id, ix, action)`                                    | Add (`add`) or remove (`delete`) a repeat instance                      |
 | `connect_web_form_submit(session_id, location?)`                                     | Submit with every answer the form holds: HQ's message or the errors     |
+| `connect_web_form_instance(session_id)`                                              | The open form's instance XML (read-only; never submits)                 |
+| `connect_web_form_discard(session_id)`                                               | Close the form without submitting it                                    |
 | `connect_web_work_areas(opportunity_id, fresh?)`                                     | The worker's Connect work areas: status, centroid, outline, counts      |
 
 A screen is `{"screen": "menu" | "case_list" | "form" | "unsupported", "path": [...], ...}`. A menu's
@@ -618,6 +621,16 @@ connect_web_release()
 
 Submitting is real: the form reaches CommCare HQ and Connect as if from the phone. Use a test
 opportunity.
+
+**Reading a form's instance without submitting it.** `connect_web_form_instance(session_id)` returns
+`{session_id, opportunity_id, app_kind, xmlns, instance_xml}`: the XML Formplayer holds for the open
+form right now (its `get-instance`, irrelevant nodes left out), with the answers, case blocks and
+`meta` (`instanceID`, `timeStart`, `userID`, and the worker's HQ `username`, which can name the
+domain and which Connect needs to attribute a submission). It is the form as a submit would send it
+before finalising, so `timeEnd` is empty and a photo answer is the file name Formplayer gave it. It
+never submits and the form stays open. `connect_web_form_discard(session_id)` then closes it without submitting: labs forgets the
+session (answer, submit and instance on it say "start the form again"); Formplayer's own copy is
+never sent anywhere, since only `connect_web_form_submit` sends a form to HQ.
 
 ## Custom pages: the headless API (`headless.py`) and Sprouts
 
