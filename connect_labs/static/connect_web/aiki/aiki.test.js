@@ -8,6 +8,10 @@ import {
   groupByDay,
   initials,
   menuIcon,
+  menuIcons,
+  chipsFor,
+  stockAsk,
+  QUICK_ASKS,
   moneyText,
   personFromRow,
   relativeDay,
@@ -97,6 +101,99 @@ describe('menus', () => {
     expect(menuIcon({ displayText: 'Other', navigationState: 'NEXT' })).toBe(
       'folder',
     );
+  });
+});
+
+describe('menu icons on one menu', () => {
+  // The Kangaroo Care deliver app's root menu (suite.xml, 2026-12-05).
+  const KC = [
+    { displayText: 'Register a Family', navigationState: 'NEXT' },
+    { displayText: 'Home Visits', navigationState: 'JUMP' },
+    { displayText: 'My Progress', navigationState: 'JUMP' },
+    { displayText: 'Chatbot QR Code', navigationState: 'JUMP' },
+  ];
+
+  it('gives each kind of module its own icon', () => {
+    expect(menuIcons(KC)).toEqual([
+      'person_add',
+      'walk',
+      'trending_up',
+      'qr_code',
+    ]);
+    expect(
+      menuIcon({
+        displayText: 'Update Family Details',
+        navigationState: 'JUMP',
+      }),
+    ).toBe('edit');
+    expect(
+      menuIcon({ displayText: 'Learn about KMC', navigationState: 'NEXT' }),
+    ).toBe('school');
+    expect(
+      menuIcon({ displayText: 'Stock count', navigationState: 'JUMP' }),
+    ).toBe('inventory');
+  });
+
+  it('never repeats an icon, and the same words always get the same one', () => {
+    const menu = [
+      { displayText: 'Alpha', navigationState: 'NEXT' },
+      { displayText: 'Beta', navigationState: 'NEXT' },
+      { displayText: 'Gamma', navigationState: 'NEXT' },
+      { displayText: 'Register a baby', navigationState: 'JUMP' },
+      { displayText: 'Register a mother', navigationState: 'JUMP' },
+    ];
+    const icons = menuIcons(menu);
+    expect(new Set(icons).size).toBe(menu.length);
+    expect(icons[0]).toBe('folder');
+    expect(icons[3]).toBe('person_add');
+    expect(menuIcons(menu)).toEqual(icons);
+  });
+});
+
+describe('quick questions', () => {
+  const msg = (text, direction = 'in') => ({
+    message_id: text,
+    direction,
+    text,
+  });
+
+  it("puts the worker's own questions first, then the generic ones", () => {
+    const chips = chipsFor(
+      [
+        "What should I check on Aminu's visit 4?",
+        'How is Aminu doing?',
+        'When will my NGN 9,000 arrive?',
+      ],
+      [
+        msg(
+          "📦 Your Plumpy'Mum stock is running low. Reply here to see your stock.",
+        ),
+      ],
+    );
+    expect(chips).toEqual([
+      "What should I check on Aminu's visit 4?",
+      'How is Aminu doing?',
+      "How much Plumpy'Mum do I have left?",
+      'When will my NGN 9,000 arrive?',
+    ]);
+  });
+
+  it('falls back to the generic questions, without a second pay question', () => {
+    expect(chipsFor([], [])).toEqual(QUICK_ASKS);
+    const chips = chipsFor(['When will my NGN 9,000 arrive?'], []);
+    expect(chips[0]).toBe('When will my NGN 9,000 arrive?');
+    expect(chips).not.toContain('When will I be paid?');
+    expect(chips).toHaveLength(4);
+  });
+
+  it('reads stock running low from an incoming message only', () => {
+    expect(stockAsk([msg('Your stock is running low')])).toBe(
+      'How much stock do I have left?',
+    );
+    expect(
+      stockAsk([msg("My Plumpy'Mum stock is running low", 'out')]),
+    ).toBeNull();
+    expect(stockAsk([msg('Visit verified')])).toBeNull();
   });
 });
 

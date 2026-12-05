@@ -107,8 +107,9 @@ def _local(tag) -> str:
     return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
 
 
-def parse_cases(content: bytes, case_type: str = CASE_TYPE) -> list[dict]:
-    """``[{case_id, case_name, properties}]`` for the open cases of `case_type` in a restore.
+def parse_cases(content: bytes, case_type: str | None = CASE_TYPE) -> list[dict]:
+    """``[{case_id, case_name, case_type, properties}]`` for the open cases of `case_type` (``None``:
+    every type) in a restore.
 
     A document with a DTD is refused (no entity expansion). The restore is read as a stream and
     each case element dropped once read.
@@ -140,9 +141,9 @@ def parse_cases(content: bytes, case_type: str = CASE_TYPE) -> list[dict]:
                         props[key] = value
             case_id = element.get("case_id")
             element.clear()
-            if closed or ctype != case_type or not case_id:
+            if closed or not case_id or (case_type is not None and ctype != case_type):
                 continue
-            out.append({"case_id": case_id, "case_name": name or "", "properties": props})
+            out.append({"case_id": case_id, "case_name": name or "", "case_type": ctype or "", "properties": props})
     except ET.ParseError:
         logger.warning("connect_web work areas: the restore isn't valid XML (read %d cases)", len(out))
     return out

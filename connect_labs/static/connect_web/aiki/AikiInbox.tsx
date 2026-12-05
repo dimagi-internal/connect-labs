@@ -55,8 +55,8 @@ import { markdownToHtml } from '../text';
 import { AkDialog } from './AikiForm';
 import { AkIcon } from './icons';
 import {
-  QUICK_ASKS,
   avatarTone,
+  chipsFor,
   clockText,
   groupByDay,
   initials,
@@ -693,6 +693,18 @@ function Conversation({
   const [text, setText] = useState('');
   const [busyConsent, setBusyConsent] = useState(false);
   const [dialog, setDialog] = useState(false);
+  // The worker's own questions (labs reads them after the page has drawn); generic until then.
+  const [context, setContext] = useState<string[]>([]);
+  useEffect(() => {
+    let live = true;
+    client.asks().then(
+      (asks) => live && setContext(asks),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [client]);
   const lastCount = useRef(0);
   const sentAt = useRef<number | null>(null);
   useBadge(unread);
@@ -736,6 +748,10 @@ function Conversation({
   const shown = useMemo(
     () => mergeOutbox(messages || [], outbox),
     [messages, outbox],
+  );
+  const asks = useMemo(
+    () => chipsFor(context, messages || []),
+    [context, messages],
   );
 
   // Keep the newest message above the composer while the reader is at the end.
@@ -950,7 +966,7 @@ function Conversation({
                 role="group"
                 aria-label="Quick questions"
               >
-                {QUICK_ASKS.map((q) => (
+                {asks.map((q) => (
                   <button
                     key={q}
                     type="button"

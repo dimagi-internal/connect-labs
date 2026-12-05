@@ -305,7 +305,7 @@ class OpportunityDetailView(_SessionMixin, TemplateView):
 
 #: The Aiki Today screen's views (``?view=``) and the session key of the opportunity it is about.
 AIKI_VIEWS = ("today", "visits", "earnings")
-AIKI_FOCUS_KEY = "connect_web_aiki_focus"
+AIKI_FOCUS_KEY = worker_day.AIKI_FOCUS_KEY
 #: At most this many claimed opportunities are read in full for the Today screen's chooser.
 AIKI_MAX_CLAIMED = 4
 #: Which bottom-nav place an opportunity screen belongs to.
@@ -796,6 +796,7 @@ class FormEntryView(_SessionMixin, TemplateView):
                 "submit",
                 "sync",
                 "media",
+                "family_case",
             )
         }
         api["progress"] = reverse("connect_web:api_progress", args=[uuid])

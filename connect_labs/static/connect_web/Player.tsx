@@ -48,6 +48,9 @@ import type { FormAction, FormState, Screen } from './state';
 import {
   CASES_PER_PAGE,
   caseParam,
+  familyMissText,
+  familyParam,
+  findFamilyCase,
   currentIndex,
   locateCase,
   formReducer,
@@ -151,6 +154,8 @@ export interface FormViewProps {
 export interface PlayerSkin {
   /** Open on the app's root menu rather than CommCare's home screen. */
   startAtMenu?: boolean;
+  /** Honour `?family=<Connect family key>&name=`: open that family's case form (family_cases.py). */
+  opensFamilies?: boolean;
   Shell: React.ComponentType<PlayerShellProps>;
   Form: React.ComponentType<FormViewProps>;
 }
@@ -395,9 +400,11 @@ function PlayerScreens({
   useEffect(() => {
     // The first navigation of a page load: labs resyncs the worker's cases first if it hasn't
     // lately (connect_web README, "Restore freshness").
-    const wanted =
-      typeof window === 'undefined' ? null : caseParam(window.location.search);
-    if (!wanted && skin?.startAtMenu) {
+    const search = typeof window === 'undefined' ? '' : window.location.search;
+    const wanted = caseParam(search);
+    // `?family=` (a surface that opts in: Aiki's "Start visit"): labs names the family's case.
+    const family = !wanted && skin?.opensFamilies ? familyParam(search) : null;
+    if (!wanted && !family && skin?.startAtMenu) {
       // A surface without CommCare's home screen opens on the root menu.
       history.current = [];
       void go([], { start: true }).then((shown) => {
@@ -406,7 +413,7 @@ function PlayerScreens({
       });
       return;
     }
-    if (!wanted) {
+    if (!wanted && !family) {
       // CommCare's home screen shows first; the root menu is asked for behind it.
       const ask = client.navigate([], { start: true });
       ask.then(
@@ -431,23 +438,48 @@ function PlayerScreens({
         return;
       }
       history.current = [{ selections: [] }];
+      let caseId = wanted;
+      if (family) {
+        setScreen({
+          kind: 'loading',
+          label: `Finding ${family.name || 'the family'} in the app…`,
+        });
+        caseId = await findFamilyCase(client, family);
+        if (!caseId) {
+          setBusy(false);
+          setScreen(screenFromNavigation(root, []));
+          setToast(familyMissText(family));
+          return;
+        }
+      }
+      if (!caseId) {
+        setBusy(false);
+        return;
+      }
       setScreen({ kind: 'loading', label: 'Finding that case in the app…' });
       const path = await locateCase(
         (sel, extra) => client.navigate(sel, extra),
-        wanted,
+        caseId,
         root,
       );
       setBusy(false);
       if (!path) {
         setScreen(screenFromNavigation(root, []));
-        setToast("That case isn't in any of this app's case lists.");
+        setToast(
+          family
+            ? familyMissText(family)
+            : "That case isn't in any of this app's case lists.",
+        );
         return;
       }
       const list = await go(path);
-      if (list?.kind === 'cases')
+      if (list?.kind !== 'cases') return;
+      // A family's visit: straight on to its form, as tapping the row and then "Start visit" does.
+      if (family) await go([...list.selections, caseId]);
+      else
         await openCase(
           list.selections,
-          wanted,
+          caseId,
           list.title,
           list.list.hasDetails !== false,
         );

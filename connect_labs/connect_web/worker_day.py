@@ -319,3 +319,69 @@ def pick_focus(details: list[dict], wanted: str | None = None) -> dict | None:
             if str(d["opp"].get("opportunity_id")) == str(wanted):
                 return d
     return max(details, key=last_active)
+
+
+# ---------------------------------------------------------------------------
+# Quick questions (the Aiki assistant's chips)
+# ---------------------------------------------------------------------------
+
+#: The session key of the claimed opportunity the Aiki pages are about (views.py sets it).
+AIKI_FOCUS_KEY = "connect_web_aiki_focus"
+#: At most this many questions come from the worker's state (the page adds generic ones after them).
+MAX_ASKS = 4
+
+
+def _short_name(opp: dict) -> str:
+    return str(opp.get("short_description") or opp.get("name") or "this job").strip()[:40]
+
+
+def quick_asks(items: list[dict], focus: dict | None = None, today: date | None = None) -> list[str]:
+    """The questions the worker is most likely to have now, from what the Today page already reads.
+
+    `items` are `service.list_opportunities` rows; `focus` the claimed opportunity in view
+    (`service.opportunity_detail`), or None. In order: the next family's visit, a payment to
+    confirm or still owed, a visit to fix, learning not finished; at most `MAX_ASKS`. Empty when
+    nothing stands out: the page then shows its generic questions (static/connect_web/aiki/logic.ts
+    `chipsFor`, which also adds what the conversation itself raises, e.g. stock running low).
+    """
+    asks: list[str] = []
+    if focus is not None and focus.get("claimed"):
+        opp = focus["opp"]
+        fams = families(
+            focus.get("deliveries") or [], opp.get("payment_units") or [], opp.get("currency") or "", today
+        )
+        upcoming = [f for f in fams if not f["visited_today"]] or fams
+        if upcoming:
+            nxt = upcoming[0]
+            asks.append(f"What should I check on {nxt['name']}'s visit {nxt['next_number']}?")
+            asks.append(f"How is {nxt['name']} doing?")
+        pay = earnings(focus, today)
+        if pay["waiting_payments"]:
+            asks.append(f"When will my {pay['waiting_payments'][0]['amount_text']} arrive?")
+        elif pay["owed"] > 0:
+            asks.append(f"When will I get the {pay['owed_text']} I'm owed?")
+        bad = next((v for f in fams for v in f["visits"] if v["tone"] == "bad"), None)
+        if bad:
+            asks.append(f"Why does {family_name({'entity_name': bad['name']})}'s {bad['title'].lower()} need fixing?")
+    for item in items:
+        opp = item.get("opp") or {}
+        if opp.get("claim") or item.get("finished") or item.get("stage") != "learn":
+            continue
+        if item.get("is_new"):
+            asks.append(f"How do I start the {_short_name(opp)} learning?")
+        else:
+            asks.append(f"What is left to learn for {_short_name(opp)}?")
+        break
+    return asks[:MAX_ASKS]
+
+
+def focus_item(items: list[dict], wanted: str | None = None) -> dict | None:
+    """The claimed list item the assistant's questions are about: the one Today is about
+    (`AIKI_FOCUS_KEY`), else the most recently claimed. No Connect call."""
+    claimed = [i for i in items if (i.get("opp") or {}).get("claim") and not i.get("finished")]
+    if not claimed:
+        return None
+    for item in claimed:
+        if wanted and str(item["opp"].get("opportunity_id")) == str(wanted):
+            return item
+    return max(claimed, key=lambda i: str((i["opp"].get("claim") or {}).get("date_claimed") or ""))

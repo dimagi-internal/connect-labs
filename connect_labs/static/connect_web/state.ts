@@ -408,3 +408,43 @@ export function caseParam(search: string): string | null {
   const v = new URLSearchParams(search).get('case');
   return v && /^[A-Za-z0-9_-]{1,64}$/.test(v) ? v : null;
 }
+
+/** A Connect family named by a `?family=<key>&name=<name>` link (Aiki's "Start visit"). */
+export interface FamilyParam {
+  key: string;
+  name: string;
+}
+
+/** The family a link names, else null. */
+export function familyParam(search: string): FamilyParam | null {
+  const p = new URLSearchParams(search);
+  const key = (p.get('family') || '').trim().slice(0, 200);
+  const name = (p.get('name') || '').trim().slice(0, 120);
+  return key || name ? { key, name } : null;
+}
+
+/** The CommCare case id labs finds for the family (connect_web/family_cases.py), else null. */
+export async function findFamilyCase(
+  client: {
+    post: (name: string, body: Record<string, unknown>) => Promise<any>;
+  },
+  family: FamilyParam,
+): Promise<string | null> {
+  try {
+    const r = await client.post('family_case', {
+      family: family.key,
+      name: family.name,
+    });
+    const id = r?.case_id;
+    return typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id)
+      ? id
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What the worker reads when the family's case can't be found (the app's menu shows instead). */
+export function familyMissText(family: FamilyParam): string {
+  return `Couldn't find ${family.name || 'that family'} in the app. Pick them from the list.`;
+}
