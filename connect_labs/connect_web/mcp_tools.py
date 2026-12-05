@@ -31,7 +31,7 @@ from typing import Any
 
 from connect_labs.mcp.tool_registry import MCPToolError, register
 
-from . import api, canopy_lease, engine, messaging, screens, service, work_areas
+from . import api, canopy_lease, engine, messaging, screens, service, surfaces, work_areas
 from .access import can_use
 from .errors import (
     ConnectWebError,
@@ -891,3 +891,55 @@ def connect_web_messages_send(user, channel, text, checkout=None) -> dict[str, A
 def connect_web_messages_consent(user, channel, consent, checkout=None) -> dict[str, Any]:
     session = _session(user, checkout)
     return {"channel": _call(messaging.set_consent, session, str(channel), bool(consent))}
+
+
+# ---------------------------------------------------------------------------
+# Which surface draws an opportunity's or a person's pages (surfaces.py)
+# ---------------------------------------------------------------------------
+
+
+@register(
+    name="connect_web_surface_set",
+    description=(
+        "Choose the surface Connect Web draws an opportunity's pages with (opportunity_id: its numeric Connect "
+        "id) or one labs user's (username: overrides the opportunity's, for that person only). surface: "
+        "'connect-default' (the Android app's screens), 'aiki' (the worker-day design) or 'sprouts'; '' clears "
+        "it (inherit; the default is connect-default). Dimagi staff only. Stored in labs Settings (namespace "
+        "connect_web), attributed and undoable with labs_config_undo; ?surface= in a URL still overrides it "
+        "for one browser session. Returns the layer now in effect."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "surface": {"type": "string", "enum": ["", *surfaces.SURFACES]},
+            "opportunity_id": {"type": "integer", "minimum": 1},
+            "username": {"type": "string", "minLength": 1, "maxLength": 150},
+        },
+        "required": ["surface"],
+        "additionalProperties": False,
+    },
+    is_write=True,
+)
+def connect_web_surface_set(user, surface, opportunity_id=None, username=None) -> dict[str, Any]:
+    from connect_labs.mcp.tools.scope_config import _caller, _run
+    from connect_labs.scope_config import service as config
+    from connect_labs.scope_config.scopes import Scope
+
+    _allowed(user)
+    if (opportunity_id is None) == (username is None):
+        raise MCPToolError("INVALID_SCHEMA", "Pass exactly one of opportunity_id and username.")
+    scope = Scope.of("opportunity", opportunity_id) if opportunity_id is not None else Scope.of("user", username)
+    got = _run(
+        config.update,
+        surfaces.NAMESPACE_KEY,
+        scope,
+        {"surface": surface or None},
+        _caller(user),
+        via="mcp:connect_web_surface_set",
+    )
+    return {
+        "scope": got["scope"],
+        "surface": (got["value"] or {}).get("surface") or surfaces.DEFAULT_SURFACE,
+        "own": got["data"],
+        "version": got["version"],
+    }

@@ -223,6 +223,8 @@ def _fields(namespace, got) -> list[dict] | None:
                 "own": own.get(key),
                 "effective": value.get(key),
                 "max_length": spec.get("maxLength"),
+                # A string with a fixed set of values is a choice (a select; empty = inherit).
+                "choices": list(spec["enum"]) if spec.get("enum") else None,
             }
         )
     return fields

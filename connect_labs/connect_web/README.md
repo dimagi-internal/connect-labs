@@ -537,8 +537,18 @@ The worker pages render through a _surface_, a whole look over the same backend 
 api.py, inbox.py). `surfaces.templates(request, "<page>.html")` returns
 `connect_web/<surface>/<page>.html`, then the default surface's template as a fallback. Choosing one:
 `?surface=<id>` on any page (remembered for the browser's session; `?surface=default` forgets it),
-then the session, then `surfaces.configured_surface` (the seam for a per-opportunity or per-user
-choice; none yet), then the default. The player and Inbox configs carry `surface`.
+then the session (`?surface=connect-default` pins the default even where another is configured),
+then `surfaces.configured_surface`, then the default. The player and Inbox configs carry `surface`.
+
+**Configured surfaces** live in labs Settings, namespace `connect_web` (`{"surface": "<id>"}`), on two
+layers: an **opportunity** (by its numeric Connect id) and a **person** (their labs username, which
+wins over the opportunity's). A page with an opportunity in its URL reads that opportunity's; a page
+without one (the home list, the Inbox) reads the first of the worker's active opportunities that has
+one. Only Dimagi staff may change it (`surfaces._check_writer`). Set it at
+`/labs/settings/opportunity/<id>/` (a select), with `connect_web_surface_set(surface, opportunity_id |
+username)`, or with `labs_config_set(namespace="connect_web", ...)`; every change is attributed and
+undoable (`labs_config_undo`). A stored surface that no longer exists, or a failed read, draws the
+default.
 
 | Surface           | What it is                                                                                                                                                                                   |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

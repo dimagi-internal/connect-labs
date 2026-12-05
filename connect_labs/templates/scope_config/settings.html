@@ -50,6 +50,12 @@
           <input type="checkbox" name="field_{{ field.key }}" {% if field.own %}checked{% endif %} class="rounded border-gray-300" data-testid="settings-field-{{ field.key }}">
           {{ field.label }}
         </label>
+        {% elif field.choices %}
+        <label for="field_{{ field.key }}" class="block text-sm font-medium text-gray-900">{{ field.label }}</label>
+        <select id="field_{{ field.key }}" name="field_{{ field.key }}" class="mt-1 block w-full border border-gray-300 rounded-md px-2 py-1.5 text-sm bg-white" data-testid="settings-field-{{ field.key }}">
+          <option value="" {% if field.own is None %}selected{% endif %}>Not set here{% if field.own is None and field.effective is not None %} ({{ field.effective }}, set further up){% endif %}</option>
+          {% for choice in field.choices %}<option value="{{ choice }}" {% if choice == field.own %}selected{% endif %}>{{ choice }}</option>{% endfor %}
+        </select>
         {% else %}
         <label for="field_{{ field.key }}" class="block text-sm font-medium text-gray-900">{{ field.label }}</label>
         <input id="field_{{ field.key }}" name="field_{{ field.key }}" type="{% if field.type == 'string' %}text{% else %}number{% endif %}"{% if field.type == "number" %} step="any"{% endif %}
