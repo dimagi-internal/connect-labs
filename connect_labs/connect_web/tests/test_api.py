@@ -497,3 +497,29 @@ def test_a_browser_form_still_keeps_no_answers(acting, servers):
     _open_form(acting)
     post(acting, "answer", {"session_id": SESSION_ID, "ix": "1", "answer": "Amina"})
     assert FormSession.objects.get(session_id=SESSION_ID).last_tree == ""
+
+
+# -- an agent's handled checkout (ace#3631) --------------------------------------------------
+
+
+def test_the_page_api_acts_as_a_handled_checkout_named_in_the_header(client, staff, pool_worker, servers):
+    from connect_labs.connect_web import mcp_tools as tools
+
+    client.force_login(staff)
+    handle = tools.connect_web_checkout(staff, pool_worker.pk, holder="ace reset")["checkout"]
+    # No default checkout: without the header the page API has no worker to act as.
+    assert post(client, "sync").json()["error"]["code"] == "NO_WORKER"
+    response = client.post(
+        _url("sync"), data="{}", content_type="application/json", HTTP_X_CONNECT_WEB_CHECKOUT=handle
+    )
+    assert response.status_code == 200 and response.json() == {"status": "accepted"}
+    assert servers.formplayer.body_for("sync-db")[-1]["username"] == LEARN_USER
+
+
+def test_a_lost_or_foreign_handle_is_refused(client, staff, pool_worker):
+    client.force_login(staff)
+    for handle in ("not-a-handle", "00000000-0000-0000-0000-000000000000"):
+        response = client.post(
+            _url("sync"), data="{}", content_type="application/json", HTTP_X_CONNECT_WEB_CHECKOUT=handle
+        )
+        assert response.status_code == 409 and response.json()["error"]["code"] == "CHECKOUT_UNKNOWN"

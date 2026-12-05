@@ -205,6 +205,12 @@ nothing as the worker. A worker held by any other checkout -- someone else's, or
 -- can be taken over only after `CONNECT_WEB_IDLE_TAKEOVER_MINUTES` of inactivity, and the refusal
 names the holder.
 
+The form player's JSON API (`api.py`: photo answers, sync, progress, …) acts as the default
+checkout, unless the request carries an `X-Connect-Web-Checkout: <handle>` header: then it acts as
+that handled checkout, exactly as the MCP tools do with `checkout`. That is how an agent uploads a
+photo (which no MCP tool can) to a form it opened under its handle. Only the labs user's own open
+handle resolves; anything else is refused with `CHECKOUT_LOST` / `CHECKOUT_UNKNOWN` (409).
+
 ## Adding a pool worker
 
 The worker must already exist in PersonalID with a backup code, on a `+7426` demo number, and

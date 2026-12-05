@@ -53,6 +53,9 @@ logger = logging.getLogger(__name__)
 MAX_JSON_BODY = 2 * 1024 * 1024
 #: Room for a multipart upload's other parts and boundaries, on top of the photo itself.
 MULTIPART_OVERHEAD = 64 * 1024
+#: Request header naming an agent's handled checkout (`connect_web_checkout`'s `checkout`). Without
+#: it the page API acts as the labs user's default checkout (the pages' own).
+CHECKOUT_HEADER = "X-Connect-Web-Checkout"
 #: How long labs remembers that it opened a form session (engine.py keeps the table).
 FORM_SESSION_TTL = engine.FORM_SESSION_TTL
 
@@ -117,7 +120,20 @@ class _JSONView(View):
         if request.method not in ("GET", "HEAD", "OPTIONS", "TRACE"):
             if _csrf.process_view(request, None, (), {}) is not None:
                 return error_response("CSRF_FAILED", "Labs refused the request. Reload the page and try again.", 403)
-        self.worker_session = service.current_session(request.user)
+        handle = request.headers.get(CHECKOUT_HEADER)
+        if handle:
+            # An agent's handled checkout (connect_web_checkout with a holder): the page API acts
+            # as that checkout's worker, as the MCP tools do with `checkout` (ace#3631). Only the
+            # labs user's own handle resolves; an ended one fails CHECKOUT_LOST naming the holder.
+            try:
+                self.worker_session = service.handled_session(request.user, handle)
+            except ConnectWebError as exc:
+                status, retryable = _status(exc)
+                return error_response(
+                    exc.error_code or type(exc).__name__, user_message(exc), status, retryable=retryable
+                )
+        else:
+            self.worker_session = service.current_session(request.user)
         if self.worker_session is None:
             return error_response("NO_WORKER", "Pick a worker to act as first.", 409)
         service.touch(self.worker_session)  # the player in use keeps the checkout from looking idle
