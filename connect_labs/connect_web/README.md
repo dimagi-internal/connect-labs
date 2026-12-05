@@ -139,17 +139,18 @@ Namespaced per **pool worker** (the data is the worker's) with a generation coun
 (except a 30-second "no released build"). A cache outage degrades to direct fetches, never to an
 error.
 
-| Entry                              | TTL     | Dropped by                                                              |
-| ---------------------------------- | ------- | ----------------------------------------------------------------------- |
-| `opps` (the worker's list)         | 60 s    | start learning, claim, confirm payment, a submitted form                |
-| `learn:<opp>` / `deliv:<opp>`      | 30 s    | start learning (learn); claim (both); confirm payment (deliv); a submit |
-| `target:<opp>:<kind>` (app target) | 10 min  | claim; an engine error or no released build                             |
-| `build:<host>:<domain>:<app>`      | 5 min   | an engine error. Shared by all workers; "no released build" kept 30 s   |
-| `awaiting:<opp>`                   | 5 min   | set by a submitted form: the opportunity page reads Connect, not cache  |
-| `synced:<domain>`                  | 1 day   | when labs last asked Formplayer to `sync-db` the worker (see below)     |
-| `warm:<host>:<domain>:<build>`     | 1 day   | shared: labs queued Formplayer's install of that build (see below)      |
-| `apps`                             | 14 days | shared: apps of the active opportunities workers' lists showed          |
-| `wa:<opp>`                         | 5 min   | a submitted deliver form; the worker's work areas (`work_areas.py`)     |
+| Entry                              | TTL     | Dropped by                                                               |
+| ---------------------------------- | ------- | ------------------------------------------------------------------------ |
+| `opps` (the worker's list)         | 60 s    | start learning, claim, confirm payment, a submitted form                 |
+| `learn:<opp>` / `deliv:<opp>`      | 30 s    | start learning (learn); claim (both); confirm payment (deliv); a submit  |
+| `target:<opp>:<kind>` (app target) | 10 min  | claim; an engine error or no released build                              |
+| `build:<host>:<domain>:<app>`      | 5 min   | an engine error. Shared by all workers; "no released build" kept 30 s    |
+| `awaiting:<opp>`                   | 5 min   | set by a submitted form: the opportunity page reads Connect, not cache   |
+| `synced:<domain>`                  | 1 day   | when labs last asked Formplayer to `sync-db` the worker (see below)      |
+| `warm:<host>:<domain>:<build>`     | 1 day   | shared: labs queued Formplayer's install of that build (see below)       |
+| `apps`                             | 14 days | shared: apps of the active opportunities workers' lists showed           |
+| `wa:<opp>`                         | 5 min   | a submitted deliver form; the worker's work areas (`work_areas.py`)      |
+| `fam:<opp>:<hash>`                 | 10 min  | never; a found family's CommCare case id (`family_cases.py`), not a miss |
 
 Within a request, values are memoised on the `WorkerSession` object, so nothing is fetched twice; a
 15-second single-flight lock keeps the player and the progress poll from both fetching the list. A
@@ -492,6 +493,24 @@ choice; none yet), then the default. The player and Inbox configs carry `surface
 | `connect-default` | The default: a replica of CommCare Android's Connect and CommCare screens (`templates/connect_web/connect-default/`, `static/connect_web/connect-default/`, CSS scope `.cw-connect-default`) |
 | `aiki`            | A worker app designed from the worker's day (`templates/connect_web/aiki/`, `static/connect_web/aiki/`)                                                                                      |
 | `sprouts`         | A custom app with routes of its own (`x/sprouts/`); choosing it sends the worker's home to its entry page                                                                                    |
+
+### aiki: Start visit, menu icons, quick questions
+
+- **Start visit** on a family (Today's next visits, Visits) opens the deliver player at
+  `?family=<entity key>&name=<name>`. Connect's delivery `entity_id` is computed by the app's form,
+  not the CommCare case id, so the player (only a skin with `opensFamilies`) asks
+  `POST api/opportunities/<opp>/deliver/family-case/` `{family, name}` → `{case_id}`:
+  `family_cases.py` reads the worker's restore (as `work_areas.py` does) and finds the case whose
+  name or property is the key, or which spells it as two of its values (`concat(child_name,
+mothers_phone_number)`), or the only case with the family's name — never a guess between two.
+  The player then walks the menus to the case as `?case=` does and goes on to its form; no case
+  shows the app's menu with "Couldn't find <name> in the app".
+- **Menu tiles** show the app's own menu image (an image that fails shows the icon), else an
+  icon per kind of module (`logic.ts` `menuIcons`), never the same one twice on a menu.
+- **Quick questions** in a conversation: `GET api/aiki/asks/` (`worker_day.quick_asks`, read after
+  the page draws, from the same cached reads Today makes) — the next family's visit, a payment to
+  confirm or still owed, a visit to fix, learning not finished — plus "stock running low" from the
+  conversation itself; generic questions fill the rest (`logic.ts` `chipsFor`).
 
 ### connect-default: the Android replica
 
