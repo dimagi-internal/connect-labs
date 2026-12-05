@@ -20,6 +20,7 @@ import logging
 import os
 import re
 import secrets
+import time
 
 import httpx
 
@@ -57,6 +58,19 @@ def _load_credentials(scopes=None):
         info = json.loads(raw)
         return service_account.Credentials.from_service_account_info(info, scopes=scopes)
     return service_account.Credentials.from_service_account_file(raw, scopes=scopes)
+
+
+#: The post-upload size check is a read, so transient Drive errors on it are retried.
+_VERIFY_ATTEMPTS = 4
+_VERIFY_BACKOFF_S = 1.0
+
+
+def _is_transient(error: httpx.HTTPError) -> bool:
+    """A Drive error worth retrying: a 5xx, a 429, or the request never completing."""
+    if isinstance(error, httpx.HTTPStatusError):
+        status = error.response.status_code
+        return status >= 500 or status == 429
+    return isinstance(error, httpx.TransportError)
 
 
 class DriveClient:
@@ -291,16 +305,30 @@ class DriveClient:
         # practice during the opp-1237 demo dump on 2026-04-21). A silent
         # 0-byte file shows up later as empty fixture data and fails
         # obscurely; fail loudly here instead.
-        try:
-            meta = httpx.get(
-                f"{DRIVE_API}/files/{file_id}",
-                headers=self._headers(),
-                params={"fields": "size", **_SHARED_DRIVES},
-                timeout=self._timeout,
-            )
-            meta.raise_for_status()
-        except httpx.HTTPError as e:
-            raise DriveAPIError(f"upload_file({filename}) size verify failed: {e}") from e
+        #
+        # The verify is a read, so a transient Drive error on it is retried: the file is
+        # already stored, and one Google 500 here used to throw the whole clone away
+        # ("No clone was made", opp 2230, 2026-12-05 00:36 UTC). The upload itself is
+        # NOT retried -- repeating a multipart POST would leave a duplicate file.
+        meta = None
+        for attempt in range(_VERIFY_ATTEMPTS):
+            try:
+                meta = httpx.get(
+                    f"{DRIVE_API}/files/{file_id}",
+                    headers=self._headers(),
+                    params={"fields": "size", **_SHARED_DRIVES},
+                    timeout=self._timeout,
+                )
+                meta.raise_for_status()
+                break
+            except httpx.HTTPError as e:
+                if attempt + 1 < _VERIFY_ATTEMPTS and _is_transient(e):
+                    logger.warning(
+                        "upload_file(%s) size verify attempt %d failed, retrying: %s", filename, attempt + 1, e
+                    )
+                    time.sleep(_VERIFY_BACKOFF_S * (2**attempt))
+                    continue
+                raise DriveAPIError(f"upload_file({filename}) size verify failed: {e}") from e
         stored = int(meta.json().get("size", 0))
         expected = len(content)
         if stored != expected:

@@ -317,3 +317,44 @@ def test_get_name_returns_the_folders_name(httpx_mock, fake_creds):
 def test_get_name_refuses_an_id_that_is_not_a_drive_id(fake_creds):
     with pytest.raises(gdrive.DriveAPIError):
         gdrive.DriveClient().get_name("a b")
+
+
+_UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true"
+_VERIFY_URL = "https://www.googleapis.com/drive/v3/files/file-new?fields=size&supportsAllDrives=true"
+
+
+def test_upload_file_retries_a_transient_size_verify_error(httpx_mock, fake_creds, monkeypatch):
+    """One Google 500 on the post-upload size check must not fail the upload.
+
+    The file is already stored; the check is a read. Seen 2026-12-05 00:36 UTC: a 500 on
+    this GET threw away a whole clone of opp 2230 ("No clone was made").
+    """
+    monkeypatch.setattr(gdrive.time, "sleep", lambda _s: None)
+    content = b'[{"id": 1}]'
+    httpx_mock.add_response(method="POST", url=_UPLOAD_URL, json={"id": "file-new"})
+    httpx_mock.add_response(method="GET", url=_VERIFY_URL, status_code=500)
+    httpx_mock.add_response(method="GET", url=_VERIFY_URL, json={"size": str(len(content))})
+
+    assert gdrive.DriveClient().upload_file("folder-abc", "completed_module.json", content) == "file-new"
+    # The upload is never repeated: only the read is.
+    assert [r.method for r in httpx_mock.get_requests()] == ["POST", "GET", "GET"]
+
+
+def test_upload_file_size_verify_gives_up_on_a_persistent_error(httpx_mock, fake_creds, monkeypatch):
+    monkeypatch.setattr(gdrive.time, "sleep", lambda _s: None)
+    httpx_mock.add_response(method="POST", url=_UPLOAD_URL, json={"id": "file-new"})
+    for _ in range(gdrive._VERIFY_ATTEMPTS):
+        httpx_mock.add_response(method="GET", url=_VERIFY_URL, status_code=500)
+
+    with pytest.raises(gdrive.DriveAPIError, match="size verify failed"):
+        gdrive.DriveClient().upload_file("folder-abc", "completed_module.json", b"[]")
+
+
+def test_upload_file_size_verify_does_not_retry_a_permanent_error(httpx_mock, fake_creds, monkeypatch):
+    monkeypatch.setattr(gdrive.time, "sleep", lambda _s: None)
+    httpx_mock.add_response(method="POST", url=_UPLOAD_URL, json={"id": "file-new"})
+    httpx_mock.add_response(method="GET", url=_VERIFY_URL, status_code=403)
+
+    with pytest.raises(gdrive.DriveAPIError, match="size verify failed"):
+        gdrive.DriveClient().upload_file("folder-abc", "completed_module.json", b"[]")
+    assert len([r for r in httpx_mock.get_requests() if r.method == "GET"]) == 1
