@@ -98,7 +98,7 @@ _CRITERION_FIELDS: frozenset[str] = frozenset(
     {"id", "name", "weight", "description", "scoring_guide", "linked_questions"}
 )
 _PLAN_FIELDS: frozenset[str] = frozenset(
-    {"plan_id", "name", "region", "wards", "arms", "work_area_count", "population", "boundaries"}
+    {"plan_id", "name", "region", "wards", "arms", "work_area_count", "household_count", "population", "boundaries"}
 )
 _BOUNDARY_FIELDS: frozenset[str] = frozenset({"name", "arm", "geometry"})
 
@@ -330,7 +330,7 @@ def _validate_plans(plans) -> None:
                 if not isinstance(val, list) or not all(isinstance(x, str) for x in val):
                     raise ValidationError({f"{prefix}.{list_field}": "must be a list of strings"})
 
-        for int_field in ("work_area_count", "population"):
+        for int_field in ("work_area_count", "household_count", "population"):
             if int_field in p:
                 val = p[int_field]
                 if not isinstance(val, int) or isinstance(val, bool):
