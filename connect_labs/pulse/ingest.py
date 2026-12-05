@@ -54,7 +54,6 @@ from connect_labs.pulse.models import (
     TIER_WARM,
     PulseCursor,
     PulseEvent,
-    PulseGridCell,
     PulseIngestHealth,
     PulseInvoice,
     PulseOpportunity,
