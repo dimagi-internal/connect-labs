@@ -498,6 +498,13 @@ class PulseCursor(models.Model):
     # with no record of when it last tried. Backoff needs its own clock. (#1277)
     last_failed_at = models.DateTimeField(null=True, blank=True)
 
+    # The warehouse reconcile (connect_labs/warehouse/reconcile.py): a forward walk of
+    # the whole export that applies status changes and deletions, resumable by page.
+    reconciled_at = models.DateTimeField(null=True, blank=True)
+    reconcile_started_at = models.DateTimeField(null=True, blank=True)
+    reconcile_from_id = models.BigIntegerField(null=True, blank=True)
+    reconcile_held_max = models.BigIntegerField(null=True, blank=True)
+
     class Meta:
         unique_together = [("opportunity_id", "endpoint")]
 

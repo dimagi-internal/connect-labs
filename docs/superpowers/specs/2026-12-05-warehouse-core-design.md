@@ -1,6 +1,6 @@
 # Warehouse: one synced core, transforms on top
 
-**Status:** phase 1 built (2026-12-05). Owner direction: Jonathan Jackson, on the #3399 thread:
+**Status:** phases 1 and 2 built (2026-12-05). Owner direction: Jonathan Jackson, on the #3399 thread:
 
 > Workflows should stay separate, because that's identified/acl. Everything else globally should be built off one core maintained set that also provides the proper transforms. This should be powerful, flexible and well structured and probably eventually we move this back to prod and do incremental sync. So build the core that would be this synced global warehouse and then the transforms on top. Leave identified/opp level acl things (workflows and micro planning) as is.
 
@@ -48,7 +48,11 @@ These read Connect as the person, under that person's permissions:
 1. **(this PR)** The `warehouse` package: core accessors and rules, the transforms registry and runner, recorded status. Two transforms:
    - **`grid`:** the night map's cells, rebuilt from every visit row in one transaction. This replaces the fold that let cells outlive their visits. The pre-warehouse grid is kept once under `grid_before_warehouse`.
    - **`where_we_work`.**
-2. **Deletions.** The core applies Connect's deletions. Today Pulse never removes a visit Connect has deleted; the workflow cache does (`connect_feed._remove_missing`), so the same opportunity can count differently. Bring that check to the core's visit cursor.
+2. **(built) The core matches Connect: `warehouse/reconcile.py`.** The tail and the history walk only ever added visits, with `ignore_conflicts`, so two kinds of change never reached the core:
+   - a visit's review (`status`, `flagged`, `flag_type`, `review_status`), which comes after it is first stored as pending and never moves its id;
+   - a visit Connect deletes, which the workflow cache drops (`connect_feed._remove_missing`) but the core kept.
+
+   A reconcile walks each opportunity's export forward by id. Each page settles its own id range: it adds what the core lacks, updates changed review fields and deletes core rows in that range the page doesn't return. So it is resumable by page (`PulseCursor.reconcile_from_id`) and never holds the whole id set. After the last page, rows above it are deleted only up to the highest id held when the walk started, so rows the tail added meanwhile are safe. A page that would delete more than half of its range, or an empty export against held visits, stops that opportunity, with the refusal recorded. Beat `warehouse-reconcile` runs at 21:30 UTC for two hours, oldest-reconciled first, so the 03:20 transforms rebuild from a reconciled core. Run it by hand with `manage.py warehouse_reconcile [--opp N] [--max-seconds S] [--status]`. Works (`PulseWork`) are not reconciled yet.
 3. **Move the other global derived data onto transforms:**
    - display rollups (`rebuild_rollups`);
    - the warmed Pulse summaries;
