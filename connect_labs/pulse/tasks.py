@@ -227,7 +227,6 @@ def backfill_visits(
     page_pause: float | None = None,
     max_seconds: int | None = None,
     max_pages_per_opp: int | None = None,
-    respect_regrid: bool = True,
 ) -> dict:
     """Walk history backwards, one opportunity at a time, resumably.
 
@@ -253,13 +252,6 @@ def backfill_visits(
     from django.conf import settings
     from django.utils import timezone
 
-    from connect_labs.pulse import regrid
-
-    # A full regrid (pulse/regrid.py) walks the same cursors itself; a second
-    # walker at the same time would only duplicate requests to Connect.
-    if respect_regrid and regrid.in_progress():
-        return {"skipped": "full regrid in progress"}
-
     if page_pause is None:
         page_pause = float(getattr(settings, "PULSE_BACKFILL_PAGE_PAUSE", 0.25))
 
@@ -272,8 +264,16 @@ def backfill_visits(
     # `backfill_complete` alone let a shallow pass permanently cap every deeper
     # one -- see PulseCursor.backfill_complete_to. A NULL depth is treated as
     # unknown and re-checked, which costs one request and cannot hide history.
-    qs = PulseCursor.objects.filter(endpoint=ingest.VISITS_ENDPOINT).exclude(
-        Q(backfill_complete=True) & Q(backfill_complete_to__isnull=False) & Q(backfill_complete_to__lte=cutoff)
+    # Test opportunities are left out of every Pulse figure, and Connect's export
+    # 404s many of them to the poller, so walking them only ever fails and leaves
+    # them "remaining" forever (connect-labs#3495: 205 of 219 incomplete cursors).
+    tests = PulseOpportunity.objects.filter(is_test=True).values("opportunity_id")
+    qs = (
+        PulseCursor.objects.filter(endpoint=ingest.VISITS_ENDPOINT)
+        .exclude(opportunity_id__in=tests)
+        .exclude(
+            Q(backfill_complete=True) & Q(backfill_complete_to__isnull=False) & Q(backfill_complete_to__lte=cutoff)
+        )
     )
     if opportunity_ids:
         qs = qs.filter(opportunity_id__in=opportunity_ids)
@@ -315,7 +315,11 @@ def backfill_visits(
     if total:
         ingest.rebuild_rollups(since=cutoff if days <= 90 else None)
 
-    remaining = PulseCursor.objects.filter(endpoint=ingest.VISITS_ENDPOINT, backfill_complete=False).count()
+    remaining = (
+        PulseCursor.objects.filter(endpoint=ingest.VISITS_ENDPOINT, backfill_complete=False)
+        .exclude(opportunity_id__in=tests)
+        .count()
+    )
     return {
         "stored": total,
         "opportunities_completed": done,
@@ -483,13 +487,6 @@ def fold_events_to_grid() -> dict:
     visit rows as a local, re-derivable fact store -- the map is unaffected
     either way, because it reads the grid.
     """
-    from connect_labs.pulse import regrid
-
-    # While a full regrid re-fetches pruned history, folding would add those old
-    # visits a second time to cells that already count them; the regrid rebuilds
-    # the grid from every visit row when its walk finishes.
-    if regrid.in_progress():
-        return {"skipped": "full regrid in progress"}
     result = ingest.fold_events_to_grid()
     result["deleted"] = ingest.prune_folded_events()
     return result
@@ -588,11 +585,3 @@ def build_where_we_work() -> dict:
     from connect_labs.pulse import where
 
     return where.build()
-
-
-@celery_app.task(name="connect_labs.pulse.tasks.full_regrid")
-def full_regrid() -> dict:
-    """Nightly, 00:30 UTC: run a requested full regrid (pulse/regrid.py); otherwise nothing."""
-    from connect_labs.pulse import regrid
-
-    return regrid.run()
