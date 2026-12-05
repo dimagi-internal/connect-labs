@@ -38,7 +38,7 @@ import time
 import uuid as uuid_lib
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any, TypeVar
 from urllib.parse import urlsplit
 
@@ -747,6 +747,33 @@ def progress(session: WorkerSession, opportunity_id: str, kind: str) -> dict:
         "learn": learn_status(opp, learn_raw) if learn_raw is not None else None,
         "delivery": values.get(lcache.delivery_name(uuid)),
     }
+
+
+def is_today(value) -> bool:
+    """Is a visit's date (``YYYY-MM-DD`` or an ISO timestamp) today, in labs' time zone?"""
+    text = str(value or "")
+    try:
+        moment = datetime.fromisoformat(text.replace("Z", "+00:00")) if "T" in text else None
+    except ValueError:
+        return False
+    if moment is None:
+        return text[:10] == timezone.localdate().isoformat()
+    if timezone.is_aware(moment):
+        moment = timezone.localtime(moment)
+    return moment.date() == timezone.localdate()
+
+
+def visits_today(delivery: dict | None) -> int:
+    """ConnectJobRecord.numberOfDeliveriesToday: the worker's visits dated today, whatever their status."""
+    deliveries = (delivery or {}).get("deliveries") or []
+    return sum(1 for d in deliveries if isinstance(d, dict) and is_today(d.get("visit_date")))
+
+
+def cached_visits_today(session: WorkerSession, opportunity_uuid: str) -> int | None:
+    """Today's visits from the delivery progress labs already holds (the opportunity page read it),
+    or None. Never calls Connect: the form page must not wait on it."""
+    delivery = lcache.lookup(session, lcache.delivery_name(opportunity_uuid))
+    return visits_today(delivery) if isinstance(delivery, dict) else None
 
 
 def start_learning(session: WorkerSession, opportunity_id: str) -> None:

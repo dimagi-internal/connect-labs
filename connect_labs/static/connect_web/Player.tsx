@@ -222,6 +222,7 @@ export function readHomeInfo(): HomeInfo {
   if (d.description) info.description = d.description;
   if (d.endDate) info.endDate = d.endDate;
   if (d.user) info.user = d.user;
+  info.visitsRow = d.visitsRow === '1';
   info.dailyMax = count(d.dailyMax);
   info.visitsToday = count(d.visitsToday);
   return info;
@@ -293,7 +294,7 @@ function PlayerScreens({
   const [lastSync, setLastSync] = useState<number | null>(() =>
     readSynced(config),
   );
-  const homeInfo = useMemo(readHomeInfo, []);
+  const [homeInfo, setHomeInfo] = useState<HomeInfo>(readHomeInfo);
   const history = useRef<
     Array<{ selections: string[]; extra?: Record<string, unknown> }>
   >([]);
@@ -452,6 +453,25 @@ function PlayerScreens({
         );
     })();
   }, [go, client, openCase, config, markSynced, skin]);
+
+  // The job card's visits row (StandardHomeActivityUIController.updateConnectJobProgress): the page
+  // brings today's count when labs held the delivery progress; otherwise it is read once the home
+  // screen is up (an effect runs after paint), beside the root menu's fetch, never before either.
+  useEffect(() => {
+    if (!homeInfo.visitsRow || homeInfo.visitsToday != null) return;
+    let live = true;
+    client.progress().then(
+      (p) => {
+        const today = p?.deliver?.today;
+        if (live && typeof today === 'number')
+          setHomeInfo((info) => ({ ...info, visitsToday: today }));
+      },
+      () => undefined, // no count, no row: the card is still the card
+    );
+    return () => {
+      live = false;
+    };
+  }, [client, homeInfo.visitsRow, homeInfo.visitsToday]);
 
   /** Start: the root menu (StandardHomeActivity.enterRootModule). */
   const startApp = useCallback(() => {

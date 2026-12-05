@@ -1,8 +1,49 @@
 import { describe, expect, it } from 'vitest';
 
-import { endDateText, lastSyncText } from './Screens';
+import { endDateText, lastSyncText, visitsRow } from './Screens';
 import { screenFromNavigation } from './state';
 import fixtures from '../../connect_web/tests/fixtures/formplayer_responses.json';
+
+describe("the job card's visits row (updateConnectJobProgress)", () => {
+  it('shows Daily Visits today/max with a bar, green once the maximum is reached', () => {
+    expect(visitsRow({ visitsRow: true, visitsToday: 2, dailyMax: 5 })).toEqual(
+      {
+        title: 'Daily Visits',
+        count: '2/5',
+        pct: 40,
+        reached: false,
+      },
+    );
+    const full = visitsRow({ visitsRow: true, visitsToday: 6, dailyMax: 5 });
+    expect(full.count).toBe('6/5');
+    expect(full.pct).toBe(100);
+    expect(full.reached).toBe(true);
+  });
+
+  it('shows Visits Completed Today and the count alone with no daily maximum', () => {
+    expect(visitsRow({ visitsRow: true, visitsToday: 3, dailyMax: 0 })).toEqual(
+      {
+        title: 'Visits Completed Today',
+        count: '3',
+        pct: null,
+        reached: false,
+      },
+    );
+    expect(
+      visitsRow({ visitsRow: true, visitsToday: 0, dailyMax: null }).count,
+    ).toBe('0');
+  });
+
+  it('has no row for a learn app or a finished job, nor before the count is known', () => {
+    expect(visitsRow({ visitsToday: 2, dailyMax: 5 })).toBeNull();
+    expect(
+      visitsRow({ visitsRow: false, visitsToday: 2, dailyMax: 5 }),
+    ).toBeNull();
+    expect(
+      visitsRow({ visitsRow: true, visitsToday: null, dailyMax: 5 }),
+    ).toBeNull();
+  });
+});
 
 describe('CommCare home screen text', () => {
   it('formats the project end date as the job card does', () => {

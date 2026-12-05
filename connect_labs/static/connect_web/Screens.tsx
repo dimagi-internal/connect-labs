@@ -189,13 +189,43 @@ export interface HomeInfo {
   /** The opportunity's name and description (view_progress_job_card: tv_job_title / description). */
   name?: string;
   description?: string;
-  /** "Daily Visits" (item_progress_job_summary_visit): today's visits and the daily maximum. */
+  /** Whether the card has the visits row (a deliver app in a job still running). */
+  visitsRow?: boolean;
+  /** Today's visits (ConnectJobRecord.numberOfDeliveriesToday) and the daily maximum (0: none). */
   visitsToday?: number | null;
   dailyMax?: number | null;
   /** "Complete Project by …" (connect_job_end_date): an ISO date. */
   endDate?: string | null;
   /** "Logged In: …" (home.logged.in.message). */
   user?: string;
+}
+
+/** The job card's visits row, as StandardHomeActivityUIController.updateConnectJobProgress builds it
+ * and ConnectProgressJobSummaryAdapter draws it: "Daily Visits" `today/max` with a progress bar (green
+ * once the maximum is reached), or with no daily maximum "Visits Completed Today" and the count alone.
+ * Null when the card has no row, or today's count isn't known yet. */
+export function visitsRow(info: HomeInfo): {
+  title: string;
+  count: string;
+  pct: number | null;
+  reached: boolean;
+} | null {
+  const today = info.visitsToday ?? null;
+  if (!info.visitsRow || today === null) return null;
+  const max = info.dailyMax ?? 0;
+  if (max <= 0)
+    return {
+      title: 'Visits Completed Today', // connect_visits_completed_today
+      count: String(today),
+      pct: null,
+      reached: false,
+    };
+  return {
+    title: 'Daily Visits', // connect_job_tile_daily_visits
+    count: `${today}/${max}`,
+    pct: Math.min(100, (today / max) * 100),
+    reached: today >= max,
+  };
 }
 
 /** `Dec 31, 2026`, as ConnectJobRecord formats the project's end date. */
@@ -257,8 +287,7 @@ export function HomeScreen({
   onSync: () => void;
   onLogout: () => void;
 }) {
-  const max = info.dailyMax ?? null;
-  const today = info.visitsToday ?? null;
+  const visits = visitsRow(info);
   const end = endDateText(info.endDate);
   return (
     <div className="cc-home" data-testid="cw-cc-home">
@@ -268,24 +297,22 @@ export function HomeScreen({
           {info.description && (
             <p className="cc-jobcard__desc">{info.description}</p>
           )}
-          {max !== null && max > 0 && today !== null && (
-            <div className="cc-jobcard__visits">
-              <span className="cc-jobcard__visits-title">Daily Visits</span>
-              <span className="cc-jobcard__visits-count">
-                {today}/{max}
-              </span>
-              <span
-                className="cc-jobcard__bar"
-                role="progressbar"
-                aria-label="Daily visits"
-                aria-valuemin={0}
-                aria-valuemax={max}
-                aria-valuenow={today}
-              >
+          {visits && (
+            <div className="cc-jobcard__visits" data-testid="cw-cc-visits">
+              <span className="cc-jobcard__visits-title">{visits.title}</span>
+              <span className="cc-jobcard__visits-count">{visits.count}</span>
+              {visits.pct !== null && (
                 <span
-                  style={{ width: `${Math.min(100, (today / max) * 100)}%` }}
-                />
-              </span>
+                  className={`cc-jobcard__bar${visits.reached ? ' cc-jobcard__bar--reached' : ''}`}
+                  role="progressbar"
+                  aria-label={visits.title}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(visits.pct)}
+                >
+                  <span style={{ width: `${visits.pct}%` }} />
+                </span>
+              )}
             </div>
           )}
           {end && <p className="cc-jobcard__end">Complete Project by {end}</p>}

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import date, datetime
+from datetime import date
 
 from django.conf import settings
 from django.contrib import messages
@@ -465,19 +465,6 @@ def _visit_reason(delivery: dict) -> str:
     return ", ".join(str(f) for f in flags)
 
 
-def _is_today(value) -> bool:
-    text = str(value or "")
-    try:
-        moment = datetime.fromisoformat(text.replace("Z", "+00:00")) if "T" in text else None
-    except ValueError:
-        return False
-    if moment is None:
-        return text[:10] == timezone.localdate().isoformat()
-    if timezone.is_aware(moment):
-        moment = timezone.localtime(moment)
-    return moment.date() == timezone.localdate()
-
-
 def _remaining_text(pending: int, days: int) -> str:
     """ConnectDeliveryPaymentUnitAdapter.remainingText (connect_results_summary_*)."""
     if pending <= 0:
@@ -602,7 +589,7 @@ def _delivery_screen(detail: dict, tab: str, query) -> dict:
     # Visit Progress (ConnectDeliveryDashboardFragment.bindVisitProgress / getJobDailyProgress)
     total = _int(delivery.get("max_payments")) or _int(claim.get("max_payments"))
     completed = _int(opp.get("deliver_progress")) or len(deliveries)
-    done_today = sum(1 for d in deliveries if _is_today(d.get("visit_date")))
+    done_today = service.visits_today({"deliveries": deliveries})
     daily_limit = _int(opp.get("daily_max_visits_per_user"))
     daily = None
     if daily_limit > 0:
@@ -788,6 +775,7 @@ class FormEntryView(_SessionMixin, TemplateView):
             ctx["error"] = user_message(exc)
             return ctx
         uuid = opp["opportunity_id"]
+        ctx["home_visits"] = _home_visits(self.worker_session, opp, app_kind)
         if ctx["engine_configured"]:
             # Resolve and cache the app target now (the list is already in hand), so the player's
             # first navigation makes no Connect call. A failure here is the player's to show.
@@ -827,6 +815,25 @@ class FormEntryView(_SessionMixin, TemplateView):
             "surface": surfaces.surface_for(self.request),
         }
         return ctx
+
+
+def _home_visits(session, opp: dict, app_kind: str) -> dict | None:
+    """The home screen job card's visits row (StandardHomeActivityUIController.updateConnectJobProgress),
+    or None where Android hides it: a learn app, or a job that is finished (ConnectJobRecord.isFinished:
+    inactive or no days left).
+
+    ``today`` is the cached delivery progress's count when labs holds one (no Connect call: the page
+    never waits on it), else None and the player reads it after the screen is up.
+    """
+    if app_kind != "deliver" or not opp.get("claim"):
+        return None
+    end_date = (opp.get("claim") or {}).get("end_date") or opp.get("end_date")
+    if opp.get("is_active") is False or (end_date and _days_remaining(end_date) <= 0):
+        return None
+    return {
+        "daily_max": _int(opp.get("daily_max_visits_per_user")),
+        "today": service.cached_visits_today(session, opp["opportunity_id"]),
+    }
 
 
 class _InboxPage(_SessionMixin, TemplateView):
