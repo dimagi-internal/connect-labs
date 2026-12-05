@@ -832,6 +832,7 @@ def generate_followup_plan(da, plan_id, *, visits_loader, frame_config_payload=N
     plan = da.get_plan(int(plan_id))
     if plan is None:
         raise study.FollowupError("Plan not found.")
+    revision = plan.data.get("revision")  # a change to the plan while we sample makes the write fail
     block = dict(plan.data.get("followup") or {})
     if not block.get("opportunity_id"):
         raise study.FollowupError("Choose the opportunity whose visits the study follows up.")
@@ -863,7 +864,11 @@ def generate_followup_plan(da, plan_id, *, visits_loader, frame_config_payload=N
         record["frame_config"] = dict(frame_config_payload or block.get("frame_config"))
     say("Saving the households…")
     plan = da.write_followup(
-        int(plan_id), work_areas=generated["work_areas"], followup=record, psu_hulls=generated["psu_hulls"]
+        int(plan_id),
+        work_areas=generated["work_areas"],
+        followup=record,
+        psu_hulls=generated["psu_hulls"],
+        base_revision=revision,
     )
     from connect_labs.microplans.view_helpers import _plan_scoped_urls
 
@@ -878,7 +883,7 @@ def generate_followup_task(self, program_id, plan_id, access_token, user_id=None
     (their Connect token, and their user for the cache's attribution), then writes the study."""
     from django.contrib.auth import get_user_model
 
-    from connect_labs.microplans.core.data_access import ProgramPlanDataAccess
+    from connect_labs.microplans.core.data_access import ProgramPlanDataAccess, StalePlanError
     from connect_labs.microplans.followup.study import FollowupError
 
     user = get_user_model().objects.filter(pk=user_id).first() if user_id else None
@@ -894,5 +899,7 @@ def generate_followup_task(self, program_id, plan_id, access_token, user_id=None
         )
     except FollowupError as e:
         return {"status": "error", "detail": str(e)}
+    except StalePlanError:
+        return {"status": "conflict", "detail": "The study was changed while it was being drawn. Generate it again."}
     except ValueError as e:  # the sampler's own actionable errors ("area too large", …)
         return {"status": "error", "detail": str(e)}

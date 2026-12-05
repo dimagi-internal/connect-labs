@@ -198,7 +198,9 @@ def test_the_solicitation_snapshot_names_wards_and_household_count_only():
     da = SimpleNamespace(program_id=10242, get_plan=lambda pid: plan)
     snapshot = build_plan_snapshot(da, plan_id=plan.id)
     entry = snapshot["plans"][0]
-    assert entry["wards"] == ["Gwale", "Dala"]
+    # Alphabetical, not intervention-first: the order must not say which ward is which arm.
+    assert entry["wards"] == ["Dala", "Gwale"]
+    assert [b["name"] for b in entry["boundaries"]] == ["Dala", "Gwale"]
     assert entry["household_count"] == len(out["firm"])
     assert "arms" not in entry and all("arm" not in b for b in entry["boundaries"])
     # What a reader of the solicitation sees: the plan entries and the suggested text (the
@@ -343,7 +345,8 @@ def test_the_generator_writes_households_and_key_to_the_plan(monkeypatch):
     written = {}
 
     class DA(_FakeDA):
-        def write_followup(self, pid, *, work_areas, followup, psu_hulls=None):
+        def write_followup(self, pid, *, work_areas, followup, psu_hulls=None, base_revision=None):
+            assert base_revision == 0  # the revision read before sampling guards the write
             plan = self.plans[int(pid)]
             plan.data.update({"work_areas": work_areas, "followup": followup, "psu_hulls": psu_hulls, "revision": 1})
             written.update(followup)
@@ -352,7 +355,7 @@ def test_the_generator_writes_households_and_key_to_the_plan(monkeypatch):
     block = study.followup_record(
         opportunity_id=10243, referred_path="", config=ff.FollowupConfig(not_treated_n=20), generated=None
     )
-    DA.plans = {3: _Plan({"mode": "followup", "input_areas": INPUT_AREAS, "followup": block}, pid=3)}
+    DA.plans = {3: _Plan({"mode": "followup", "input_areas": INPUT_AREAS, "followup": block, "revision": 0}, pid=3)}
     loaded = []
     out = tasks.generate_followup_plan(DA(10242), 3, visits_loader=lambda opp: loaded.append(opp) or _visits())
     assert loaded == [10243]
@@ -373,3 +376,23 @@ def test_the_setup_page_offers_the_follow_up_mode(client, django_user_model, set
     assert 'data-default-opportunity="10243"' in body
     assert ".".join(ff.DEFAULT_REFERRED_PATH) in body
     assert reverse("microplans:program_followup_generate", args=[25]) in body
+
+
+@pytest.mark.django_db
+def test_a_plan_changed_while_sampling_is_not_overwritten(monkeypatch):
+    from connect_labs.microplans import tasks
+    from connect_labs.microplans.core.data_access import StalePlanError
+
+    monkeypatch.setattr("connect_labs.microplans.sampling.frame.generate_frame", _fake_frame)
+
+    class DA(_FakeDA):
+        def write_followup(self, *a, **k):
+            raise StalePlanError("changed")
+
+    block = study.followup_record(opportunity_id=10243, referred_path="", config=ff.FollowupConfig(), generated=None)
+    DA.plans = {3: _Plan({"mode": "followup", "input_areas": INPUT_AREAS, "followup": block, "revision": 4}, pid=3)}
+    monkeypatch.setattr("connect_labs.microplans.core.data_access.ProgramPlanDataAccess", DA)
+    monkeypatch.setattr(tasks, "load_opportunity_visits", lambda *a, **k: _visits())
+    monkeypatch.setattr(tasks, "set_task_progress", lambda *a, **k: None)
+    out = tasks.generate_followup_task.run(10242, 3, "tok")
+    assert out["status"] == "conflict"

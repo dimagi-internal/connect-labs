@@ -16,13 +16,16 @@ def _followup_entry(plan) -> dict:
     which ward is the comparison. So no ``arms``, no arm on a boundary, no per-group counts."""
     data = plan.data or {}
     input_areas = data.get("input_areas", []) or []
-    wards = [str(a.get("name") or a.get("ward") or "") for a in input_areas]
-    wards = [w for w in wards if w]
-    boundaries = [
-        {"name": str(a.get("name") or a.get("ward") or ""), "geometry": a["geometry"]}
-        for a in input_areas
-        if a.get("geometry")
-    ]
+    # Sorted by name: the stored order puts intervention wards first, and must not say so.
+    wards = sorted({str(a.get("name") or a.get("ward") or "") for a in input_areas} - {""})
+    boundaries = sorted(
+        (
+            {"name": str(a.get("name") or a.get("ward") or ""), "geometry": a["geometry"]}
+            for a in input_areas
+            if a.get("geometry")
+        ),
+        key=lambda b: b["name"],
+    )
     entry = {
         "plan_id": int(plan.id),
         "name": plan.name or f"Plan #{plan.id}",

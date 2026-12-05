@@ -1918,8 +1918,10 @@ class ProgramFollowupGenerateView(_ProgramScopeMixin, LoginRequiredMixin, View):
                 payload.get("config") if isinstance(payload.get("config"), dict) else {}
             )
             referred_path = study.parse_path(payload.get("referred_path"))
-        except (json.JSONDecodeError, TypeError, ValueError) as e:
-            return JsonResponse({"status": "error", "detail": f"Invalid request: {e}"}, status=400)
+        except (json.JSONDecodeError, TypeError, ValueError):
+            return JsonResponse(
+                {"status": "error", "detail": "Invalid request: give opportunity_id and the wards."}, status=400
+            )
         if scope_denied_reason(request.user, opportunity_id=opportunity_id):
             return JsonResponse({"status": "error", "detail": "Opportunity not found."}, status=404)
         access_token = (request.session.get("labs_oauth") or {}).get("access_token")
@@ -1959,9 +1961,9 @@ class ProgramFollowupGenerateView(_ProgramScopeMixin, LoginRequiredMixin, View):
                 if plan is None:
                     return JsonResponse({"status": "error", "detail": "Plan not found."}, status=404)
                 da.set_followup_inputs(plan_id, followup=block, input_areas=input_areas)
-        except Exception as e:  # noqa: BLE001
+        except Exception:  # noqa: BLE001
             logger.exception("microplans followup create failed (program=%s)", program_id)
-            return JsonResponse({"status": "error", "detail": f"Could not save the study: {e}"}, status=502)
+            return JsonResponse({"status": "error", "detail": "Could not save the study."}, status=502)
 
         task = generate_followup_task.delay(int(program_id), int(plan_id), access_token, request.user.pk, frame_config)
         response = _queued(task, request)

@@ -132,16 +132,18 @@ def microplans_followup_create(
     da = _data_access(user, program_id)
     try:
         if plan_id is None:
-            intervention = [a["name"] for a in areas if a["arm"] == "intervention"]
-            title = name or f"Follow-up survey: {', '.join(intervention)}"
+            # Arm-neutral defaults: the name and region reach the solicitation, so they list
+            # every ward alphabetically and never single out the intervention one.
+            wards = ", ".join(sorted({a["name"] for a in areas}))
+            title = name or f"Follow-up survey: {wards}"
             plan = da.create_plan(
-                region=", ".join(intervention),
+                region=wards[:255],
                 name=title[:255],
                 mode="followup",
                 pins={"type": "FeatureCollection", "features": []},
                 hulls={"type": "FeatureCollection", "features": []},
                 input_areas=areas,
-                lga=", ".join(intervention)[:255],
+                lga=wards[:255],
                 followup=block,
             )
             plan_id = plan.id

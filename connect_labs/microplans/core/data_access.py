@@ -503,12 +503,13 @@ class ProgramPlanDataAccess(BaseDataAccess):
     def set_followup_inputs(self, plan_id: int, *, followup: dict, input_areas: list | None = None) -> PlanRecord:
         """Replace a follow-up plan's settings (and wards, when given) before it is regenerated.
 
-        Keeps the generated households and key until ``write_followup`` replaces them."""
+        Drops the previous households, firm list and key: they were drawn from the old settings,
+        and a regeneration that then fails must not leave them downloadable as if current."""
         plan = self._load_plan(plan_id)
         data = dict(plan.data)
-        previous = dict(data.get("followup") or {})
-        kept = {k: previous[k] for k in ("summary", "firm", "key", "frame_stats", "generated_at") if k in previous}
-        data["followup"] = {**dict(followup), **kept}
+        data["followup"] = dict(followup)
+        data["work_areas"] = []
+        data["psu_hulls"] = {"type": "FeatureCollection", "features": []}
         data["mode"] = "followup"
         if input_areas:
             data["input_areas"] = list(input_areas)

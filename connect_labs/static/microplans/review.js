@@ -997,6 +997,22 @@
         $('fu-treated-max').value = c.treated_census_max;
       if (c.not_treated_n != null && $('fu-not-treated-n'))
         $('fu-not-treated-n').value = c.not_treated_n;
+      // The rooftop settings the study was drawn with, so a regenerate keeps them.
+      const fc = fu.frame_config || {};
+      const setVal = (id, v) => {
+        if (v != null && $(id)) $(id).value = v;
+      };
+      setVal('cfg-target-clusters', fc.target_clusters);
+      setVal('cfg-primary', fc.primary_per_psu);
+      setVal('cfg-alternate', fc.alternates_per_psu);
+      setVal('cfg-bands', fc.size_balance_bands);
+      setVal('cfg-min-confidence', fc.min_confidence);
+      setVal('cfg-area-min', fc.area_min_m2);
+      setVal('cfg-area-max', fc.area_max_m2);
+      if (Array.isArray(fc.sources))
+        document
+          .querySelectorAll('.src-cb')
+          .forEach((cb) => (cb.checked = fc.sources.includes(cb.value)));
     }
     const summary = fu && fu.summary;
     box.classList.toggle('hidden', !summary);
