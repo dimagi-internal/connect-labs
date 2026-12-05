@@ -69,7 +69,7 @@ def test_refuses_while_visits_are_still_pruned(settings, no_walk):
     assert no_walk == []
 
 
-def test_refuses_to_erase_history_the_visits_do_not_cover(indefinite, no_walk):
+def test_history_no_visit_explains_is_kept_as_unattributed(indefinite, no_walk):
     now = timezone.now()
     PulseGridCell.objects.create(
         lat_q=1020,
@@ -81,11 +81,51 @@ def test_refuses_to_erase_history_the_visits_do_not_cover(indefinite, no_walk):
         first_ts=now - dt.timedelta(days=400),
         last_ts=now - dt.timedelta(days=100),
     )
-    _visit(1, 300)  # only 1 of the cell's 100 services has a visit behind it
+    _visit(1, 300)  # 1 of the cell's 100 services has a visit behind it
     regrid.request()
     state = regrid.run()
-    assert state["state"] == "refused"
-    assert PulseGridCell.objects.get().n == 100, "the grid is untouched"
+    assert state["state"] == "done", state
+    assert state["coverage"]["uncovered"] == 99
+    assert state["rebuild"]["kept_unattributed"] == 99
+    cell = PulseGridCell.objects.get()
+    assert cell.n == 100, "the visit plus the 99 kept: nothing the map showed is lost"
+
+
+def test_a_relabelled_visit_still_covers_its_cell(indefinite, no_walk):
+    # Cells folded before they carried a program, and service slugs re-synced later:
+    # the visit is the same visit, so it explains the old cell's service.
+    now = timezone.now()
+    PulseGridCell.objects.create(
+        lat_q=1020,
+        lon_q=1020,
+        country="NG",
+        service_slug="old-slug",
+        program_id=None,
+        n=1,
+        first_ts=now - dt.timedelta(days=400),
+        last_ts=now - dt.timedelta(days=100),
+    )
+    _visit(1, 300)  # service chc, program 7
+    assert regrid.coverage()["uncovered"] == 0
+    regrid.request()
+    state = regrid.run()
+    assert state["rebuild"]["kept_unattributed"] == 0
+    assert list(PulseGridCell.objects.values_list("service_slug", "program_id", "n")) == [("chc", 7, 1)]
+
+
+def test_rebuild_now_waits_for_the_walk_then_rebuilds(indefinite):
+    from connect_labs.pulse import ingest
+    from connect_labs.pulse.models import PulseCursor
+
+    cursor = PulseCursor.objects.create(opportunity_id=1, endpoint=ingest.VISITS_ENDPOINT, backfill_complete=False)
+    _visit(1, 30, folded=False)
+    assert regrid.rebuild_now()["state"] == "refused"
+    cursor.backfill_complete = True
+    cursor.save()
+    state = regrid.rebuild_now()
+    assert state["state"] == "done"
+    assert PulseGridCell.objects.get().n == 1
+    assert not regrid.in_progress()
 
 
 def test_rebuilds_the_grid_from_every_visit_atomically(indefinite, no_walk):

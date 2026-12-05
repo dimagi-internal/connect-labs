@@ -20,6 +20,11 @@ class Command(BaseCommand):
         parser.add_argument("--by", default="", help="Who asked, recorded on the request")
         parser.add_argument("--status", action="store_true", help="Print the current request/run state")
         parser.add_argument("--coverage", action="store_true", help="How much of the grid the visit rows cover")
+        parser.add_argument(
+            "--rebuild-now",
+            action="store_true",
+            help="Rebuild the grid now, without walking (cursors must be complete)",
+        )
 
     def handle(self, *args, **opts):
         from connect_labs.pulse import regrid
@@ -28,5 +33,7 @@ class Command(BaseCommand):
             self.stdout.write(json.dumps(regrid.request(by=opts["by"]), default=str))
         if opts["coverage"]:
             self.stdout.write(json.dumps(regrid.coverage()))
-        if opts["status"] or not (opts["request"] or opts["coverage"]):
+        if opts["rebuild_now"]:
+            self.stdout.write(json.dumps(regrid.rebuild_now(), default=str))
+        if opts["status"] or not (opts["request"] or opts["coverage"] or opts["rebuild_now"]):
             self.stdout.write(json.dumps(regrid.status(), default=str))
