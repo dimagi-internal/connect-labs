@@ -10,7 +10,6 @@
   A worker with no claimed opportunity sees their offers and learning as the day's work.
 {% endcomment %}
 {% block title %}{% if view == "visits" %}Visits{% elif view == "earnings" %}Earnings{% else %}Today{% endif %}{% endblock %}
-{% block surface_css %}{% if focus and view == "today" %}<link rel="stylesheet" href="{% static 'connect_web/connect-default/commcare.css' %}">{% endif %}{% endblock %}
 
 {% block top %}
   <header class="ak-top ak-top--home">
@@ -73,9 +72,9 @@
       {% include "connect_web/aiki/_next_visits.html" %}
       {% include "connect_web/aiki/_needs_fix.html" with show_link=True %}
       {% include "connect_web/aiki/_pay_card.html" %}
-      {# "My work areas" (static/connect_web/maps.tsx): shows nothing unless the worker has work areas #}
+      {# "My work areas" (static/connect_web/aiki/AikiMaps.tsx, styles akm- in aiki.css): shows nothing unless the worker has work areas #}
       {{ work_areas_config|json_script:"cw-work-areas-config" }}
-      <div id="cw-work-areas-root" class="cwa-work-areas ak-areas"></div>
+      <div id="cw-work-areas-root" class="ak-areas"></div>
       <script src="{% static 'bundles/js/connect-web-bundle.js' %}" defer></script>
     {% endif %}
 
