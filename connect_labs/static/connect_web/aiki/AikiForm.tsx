@@ -17,7 +17,7 @@ import type { FormViewProps } from '../Player';
 import { BusyContext, QuestionSkinContext } from '../Questions';
 import type { InputProps, QuestionSkin } from '../Questions';
 import { answerAltitude } from '../geo';
-import { languageName } from '../text';
+import { languageName, plainCaption } from '../text';
 import {
   geoAnswer,
   geoValue,
@@ -570,7 +570,7 @@ function CheckAndSend({
                 onClick={() => onGoto(i)}
               >
                 <span className="akp-review__q">
-                  {q.caption || t('f.question')}
+                  {plainCaption(q.caption || '') || t('f.question')}
                 </span>
                 <span
                   className={`akp-review__a${text ? '' : ' akp-review__a--none'}`}
@@ -721,7 +721,9 @@ export function AikiForm(props: FormViewProps) {
             <AkIcon name="error" size={24} />
             <p>
               {t(`f.blocking.${k}`, {
-                what: blocking.map((q) => q.caption).join(', '),
+                what: blocking
+                  .map((q) => plainCaption(q.caption || ''))
+                  .join(', '),
               })}
             </p>
           </div>

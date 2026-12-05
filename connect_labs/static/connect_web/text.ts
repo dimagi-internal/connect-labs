@@ -120,3 +120,20 @@ export function languageName(code: string, locale?: string): string {
     return code;
   }
 }
+
+/**
+ * A question caption as plain words, for a place that shows it as text (Aiki's check-your-answers
+ * list): markdown emphasis, code and heading marks and images dropped, links reduced to their text.
+ * A caption authored in markdown otherwise reads "**Weight of the baby (grams) :**" there.
+ */
+export function plainCaption(caption: string): string {
+  return caption
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/(\*\*|__)(.+?)\1/g, '$2')
+    .replace(/(^|[\s(])[*_]([^*_\s][^*_]*?)[*_](?=[\s).,:;!?]|$)/g, '$1$2')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
