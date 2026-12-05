@@ -159,6 +159,7 @@ def poll_visit_tail(
     """
     started = time.monotonic()
     stored = polled = sweeps = 0
+    touched: set[int] = set()
     try:
         with get_client() as client:
             while True:
@@ -169,6 +170,8 @@ def poll_visit_tail(
                     try:
                         result = ingest.tail_visits(client, cursor)
                         stored += result["stored"]
+                        if result["stored"]:
+                            touched.add(cursor.opportunity_id)
                         polled += 1
                     except Exception as exc:
                         # Isolate per-opportunity failures: one opp erroring must
@@ -202,8 +205,8 @@ def poll_visit_tail(
                     break
                 time.sleep(sweep_interval)
 
-        if stored:
-            ingest.rebuild_rollups(since=_recent_window())
+        if touched:
+            ingest.rebuild_rollups(since=_recent_window(), opportunity_ids=touched)
         return {"polled": polled, "stored": stored, "sweeps": sweeps}
     except PulseAuthError as exc:
         ingest.record_failure(TIER_TAIL, f"auth: {exc}")
@@ -306,14 +309,8 @@ def backfill_visits(
                 failed += 1
                 logger.warning("[pulse] backfill failed for opp %s: %s", cursor.opportunity_id, exc)
 
-    # Roll up everything just pulled, not merely the requested window: the rows
-    # are about to age out into the grid, and the rollups are the only permanent
-    # record of visit volume by status. Scoping this to `cutoff` was how a deep
-    # pull could leave no trace of the history it had just fetched. A pass that
-    # stored nothing has nothing to roll up -- and this now runs nightly as the
-    # catch-up task, where the common case is exactly that.
-    if total:
-        ingest.rebuild_rollups(since=cutoff if days <= 90 else None)
+    # Rollups are not rebuilt here: the nightly warehouse transform `rollups` (03:20)
+    # rebuilds them whole from the visit rows, including everything this pass stored.
 
     remaining = (
         PulseCursor.objects.filter(endpoint=ingest.VISITS_ENDPOINT, backfill_complete=False)
@@ -475,21 +472,6 @@ def poll_works(limit: int = 40) -> dict:
     except Exception as exc:
         ingest.record_failure(TIER_WORKS, str(exc))
         raise
-
-
-@celery_app.task(name="connect_labs.pulse.tasks.fold_events_to_grid")
-def fold_events_to_grid() -> dict:
-    """Age out visit-level rows into the anonymous grid, then apply retention.
-
-    Runs nightly. Two steps, deliberately separate: folding makes the map
-    denser and is always safe to run, while pruning is the destructive half and
-    obeys ``PULSE_EVENT_RETENTION_DAYS``. Setting that to ``None`` keeps the
-    visit rows as a local, re-derivable fact store -- the map is unaffected
-    either way, because it reads the grid.
-    """
-    result = ingest.fold_events_to_grid()
-    result["deleted"] = ingest.prune_folded_events()
-    return result
 
 
 @celery_app.task(name="connect_labs.pulse.tasks.warm_summary_cache")

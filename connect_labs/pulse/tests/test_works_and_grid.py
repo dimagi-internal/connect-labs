@@ -16,6 +16,7 @@ from django.utils import timezone
 from connect_labs.pulse import ingest
 from connect_labs.pulse.models import PulseEvent, PulseGridCell, PulseOpportunity, PulseWork
 from connect_labs.pulse.normalize import work_key_for, work_to_fields
+from connect_labs.warehouse.transforms import build_grid
 
 # Shape taken from a real /export/opportunity/765/completed_works/ row.
 # entity_id carries a beneficiary name and phone, as production does.
@@ -135,7 +136,9 @@ class TestWorkStorage:
 
 
 @pytest.mark.django_db
-class TestGridFold:
+class TestGrid:
+    """The night map's grid (the warehouse ``grid`` transform)."""
+
     def _event(self, vid, lat, lon, days_old, country="NG"):
         ts = timezone.now() - timedelta(days=days_old)
         return PulseEvent.objects.create(
@@ -149,101 +152,32 @@ class TestGridFold:
             status="approved",
         )
 
-    def test_folds_old_events_and_marks_them(self):
-        for i in range(5):
-            self._event(i, 11.0330, 7.6380, days_old=60)
-        self._event(99, 11.0330, 7.6380, days_old=1)  # inside retention
-
-        result = ingest.fold_events_to_grid()
-
-        assert result["folded"] == 5
-        assert PulseGridCell.objects.get().n == 5
-        # Folding no longer destroys: it records that the point reached the map.
-        assert PulseEvent.objects.filter(folded_at__isnull=False).count() == 5
-        assert PulseEvent.objects.filter(folded_at__isnull=True).count() == 1
-
-    def test_pruning_deletes_folded_rows_past_retention(self):
-        for i in range(5):
-            self._event(i, 11.0330, 7.6380, days_old=60)
-        self._event(99, 11.0330, 7.6380, days_old=1)
-
-        ingest.fold_events_to_grid()
-        deleted = ingest.prune_folded_events(retention_days=30)
-
-        assert deleted == 5
-        assert PulseEvent.objects.count() == 1  # the recent one survives
-        assert PulseGridCell.objects.get().n == 5  # map is unaffected
-
-    def test_retention_of_zero_keeps_the_rows_as_a_fact_store(self):
-        """The whole point of splitting fold from prune: opt out of deleting."""
-        for i in range(3):
-            self._event(i, 11.03, 7.63, days_old=60)
-
-        ingest.fold_events_to_grid()
-
-        assert ingest.prune_folded_events(retention_days=0) == 0
-        assert PulseEvent.objects.count() == 3
-        assert PulseGridCell.objects.get().n == 3
-
-    def test_unfolded_rows_are_never_pruned(self):
-        """Deleting a row whose point never reached the grid would lose it."""
-        self._event(1, 11.03, 7.63, days_old=60)
-        assert ingest.prune_folded_events(retention_days=30) == 0
-        assert PulseEvent.objects.count() == 1
-
     def test_nearby_points_share_a_cell(self):
         """~1km binning: a village is one cell, not fifty households."""
         self._event(1, 11.0330, 7.6380, 60)
         self._event(2, 11.0334, 7.6382, 60)
-        ingest.fold_events_to_grid()
+        build_grid()
         assert PulseGridCell.objects.count() == 1
         assert PulseGridCell.objects.get().n == 2
 
     def test_distant_points_do_not(self):
         self._event(1, 11.03, 7.63, 60)
         self._event(2, 12.00, 8.52, 60)
-        ingest.fold_events_to_grid()
+        build_grid()
         assert PulseGridCell.objects.count() == 2
 
-    def test_folding_is_idempotent(self):
-        """A retry after partial failure must not double-count the map."""
+    def test_rebuilding_is_idempotent(self):
+        """A rebuild must not double-count the map."""
         for i in range(4):
             self._event(i, 11.03, 7.63, 60)
-        ingest.fold_events_to_grid()
-        ingest.fold_events_to_grid()
+        build_grid()
+        build_grid()
         assert PulseGridCell.objects.get().n == 4
-
-    def test_accumulates_across_folds(self):
-        """The map gets denser over time even though rows keep expiring."""
-        for i in range(3):
-            self._event(i, 11.03, 7.63, 60)
-        ingest.fold_events_to_grid()
-        ingest.prune_folded_events(retention_days=30)
-        for i in range(10, 12):
-            self._event(i, 11.03, 7.63, 60)
-        ingest.fold_events_to_grid()
-        ingest.prune_folded_events(retention_days=30)
-        assert PulseGridCell.objects.get().n == 5
-        assert PulseEvent.objects.count() == 0
-
-    def test_events_without_gps_are_still_expired(self):
-        """No coordinate means nothing to fold, but the row must not linger.
-
-        It is still marked folded: there was nothing to add to the grid, so the
-        row is fully accounted for and must not be re-examined on every pass.
-        """
-        ts = timezone.now() - timedelta(days=60)
-        PulseEvent.objects.create(connect_visit_id=500, opportunity_id=765, field_ts=ts, sync_ts=ts, status="approved")
-        ingest.fold_events_to_grid()
-        assert PulseEvent.objects.filter(folded_at__isnull=False).count() == 1
-        ingest.prune_folded_events(retention_days=30)
-        assert PulseEvent.objects.count() == 0
-        assert PulseGridCell.objects.count() == 0
 
     def test_cell_tracks_its_time_span(self):
         self._event(1, 11.03, 7.63, 90)
         self._event(2, 11.03, 7.63, 45)
-        ingest.fold_events_to_grid()
+        build_grid()
         cell = PulseGridCell.objects.get()
         assert cell.first_ts < cell.last_ts
 
@@ -260,7 +194,7 @@ class TestGridFold:
         this list exists to enforce.
         """
         self._event(1, 11.0330133, 7.6380900, 60)
-        ingest.fold_events_to_grid()
+        build_grid()
         fields = {f.name for f in PulseGridCell._meta.get_fields()}
         assert fields == {
             "id",

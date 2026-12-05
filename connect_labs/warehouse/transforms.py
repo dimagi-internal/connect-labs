@@ -93,7 +93,12 @@ def run(name: str) -> dict:
 
 
 def run_all() -> dict:
-    """Build every transform in order; one failing does not stop the rest."""
+    """Build every transform in order; one failing does not stop the rest. One run at a time."""
+    with core.session_lock(core.LOCK_TRANSFORMS, "warehouse transforms"):
+        return _run_all()
+
+
+def _run_all() -> dict:
     out = {}
     for t in sorted(REGISTRY.values(), key=lambda t: (t.order, t.name)):
         try:
@@ -129,12 +134,16 @@ def build_grid() -> dict:
 
     Rebuilt whole in one transaction, so readers see the previous grid until it commits.
     The grid as it stood before the first rebuild is kept once under ``grid_before_warehouse``.
+    Test opportunities are left out, as in every Pulse figure.
     """
     from connect_labs.pulse.models import PulseEvent, PulseGridCell
 
     core.require_complete_visits()
+    from connect_labs.pulse.models import PulseOpportunity
+
     cells = PulseGridCell._meta.db_table
     events = PulseEvent._meta.db_table
+    opps = PulseOpportunity._meta.db_table
     with transaction.atomic():
         before = PulseGridCell.objects.aggregate(s=Sum("n"))["s"] or 0
         if not _scalar().objects.filter(key=GRID_BACKUP_KEY).exists():
@@ -162,9 +171,9 @@ def build_grid() -> dict:
                        min(field_ts), max(field_ts)
                 FROM {events}
                 WHERE lat IS NOT NULL AND lon IS NOT NULL
+                  AND opportunity_id NOT IN (SELECT opportunity_id FROM {opps} WHERE is_test)
                 GROUP BY 1, 2, 4, 5
                 """)
-            cur.execute(f"UPDATE {events} SET folded_at = %s WHERE folded_at IS NULL", [timezone.now()])
         after = PulseGridCell.objects.aggregate(s=Sum("n"))["s"] or 0
     return {"cells": PulseGridCell.objects.count(), "services_before": before, "services_after": after}
 

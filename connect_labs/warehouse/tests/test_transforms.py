@@ -55,7 +55,6 @@ def test_the_grid_is_exactly_the_visits_and_old_cells_do_not_survive():
     assert entry["ok"] and entry["result"]["services_before"] == 99 and entry["result"]["services_after"] == 4
     cells = {(c.service_slug, c.n, c.approved_n, c.flagged_n) for c in PulseGridCell.objects.all()}
     assert cells == {("chc", 3, 2, 1), ("kmc", 1, 1, 0)}
-    assert not PulseEvent.objects.filter(folded_at=None).exists()
     # The grid as it stood before the first rebuild is kept once.
     backup = PulseScalar.objects.get(key=transforms.GRID_BACKUP_KEY).value
     assert backup["cells"][0]["n"] == 99
@@ -135,3 +134,46 @@ def test_a_window_rebuild_leaves_older_hours_alone():
     statuses = sorted(PulseRollup.objects.order_by("bucket_hour").values_list("status", flat=True))
     assert statuses == ["approved", "pending"], "the recent hour is rebuilt, the old one waits for the nightly"
     assert PulseRollup.objects.count() == 2
+
+
+def test_the_grid_leaves_out_test_opportunities():
+    from connect_labs.pulse.models import PulseOpportunity
+
+    PulseOpportunity.objects.create(opportunity_id=1, name="Real", org_slug="a")
+    PulseOpportunity.objects.create(opportunity_id=2, name="Test", org_slug="a", is_test=True)
+    _visit(1)
+    PulseEvent.objects.create(
+        **{
+            **{
+                f: getattr(PulseEvent.objects.get(connect_visit_id=1), f)
+                for f in (
+                    "program_id",
+                    "org_slug",
+                    "lat",
+                    "lon",
+                    "country",
+                    "service_slug",
+                    "status",
+                    "flagged",
+                    "field_ts",
+                    "sync_ts",
+                )
+            },
+            "connect_visit_id": 2,
+            "opportunity_id": 2,
+        }
+    )
+    transforms.run("grid")
+    assert sum(c.n for c in PulseGridCell.objects.all()) == 1
+
+
+def test_a_rollup_rebuild_for_some_opportunities_leaves_the_others_alone():
+    from connect_labs.pulse import ingest
+    from connect_labs.pulse.models import PulseRollup
+
+    _visit(1, status="pending")
+    ingest.rebuild_rollups()
+    PulseRollup.objects.create(bucket_hour=timezone.now(), opportunity_id=99, status="approved", n=7)
+    PulseEvent.objects.update(status="approved")
+    ingest.rebuild_rollups(since=timezone.now() - dt.timedelta(days=4), opportunity_ids=[1])
+    assert _rollups() == {(1, "approved"): 1, (99, "approved"): 7}

@@ -721,3 +721,15 @@ def test_opportunity_tracker_detail_table_failure_does_not_blank_the_charts(clie
     assert resp.status_code == 200
     assert resp.context["detail_rows"] == []  # this tab's own safe default
     assert resp.context["chart_data"]["runningVisits"]  # unrelated tabs still rendered
+
+
+def test_daily_users_count_when_every_visit_row_is_kept(db, settings):
+    """Retention 0 means keep every visit, not a zero-day window. Read as a window, it
+    left every day's unique users blank in production (PULSE_EVENT_RETENTION_DAYS=0)."""
+    settings.PULSE_EVENT_RETENTION_DAYS = 0
+    _make_opp(1)
+    day = timezone.now() - timedelta(days=200)
+    _make_event(1, worker="flw-a", field_ts=day)
+    _make_event(1, worker="flw-b", field_ts=day)
+    points = ot.daily_visits_and_users([1])
+    assert next(p for p in points if p["t"] == day.date().isoformat())["unique_users"] == 2

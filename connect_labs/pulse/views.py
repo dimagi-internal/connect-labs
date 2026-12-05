@@ -405,9 +405,8 @@ class PulseReportEditView(LoginRequiredMixin, View):
         return report
 
     def get(self, request, slug):
-        from django.conf import settings
-
         from connect_labs.pulse import reports as reports_module
+        from connect_labs.warehouse.core import visit_history_days
 
         report = self._get_report(slug)
         context = reports_module.compute(report, _report_scope(report))
@@ -415,7 +414,7 @@ class PulseReportEditView(LoginRequiredMixin, View):
             {
                 "programs": reports_module.programs_for_picker(),
                 "basis_choices": PulseReport.BASIS_CHOICES,
-                "retention_days": getattr(settings, "PULSE_EVENT_RETENTION_DAYS", 30),
+                "retention_days": visit_history_days(),
             }
         )
         return render(request, "pulse/report_edit.html", context)

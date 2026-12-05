@@ -26,7 +26,6 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from django.conf import settings
 from django.db.models import Count, Min, Q, Sum
 from django.db.models.functions import TruncDate, TruncMonth
 from django.utils import timezone
@@ -426,12 +425,15 @@ def daily_visits_and_users(opp_ids: list[int]) -> list[dict]:
         .values("day")
         .annotate(n=Sum("n"))
     }
-    retention_days = getattr(settings, "PULSE_EVENT_RETENTION_DAYS", 30)
-    cutoff = timezone.now() - timedelta(days=retention_days)
+    from connect_labs.warehouse.core import visit_history_days
+
+    events = PulseEvent.objects.filter(opportunity_id__in=opp_ids)
+    history_days = visit_history_days()
+    if history_days is not None:
+        events = events.filter(field_ts__gte=timezone.now() - timedelta(days=history_days))
     daily_users = {
         row["day"].isoformat(): row["n"]
-        for row in PulseEvent.objects.filter(opportunity_id__in=opp_ids, field_ts__gte=cutoff)
-        .exclude(worker_hash="")
+        for row in events.exclude(worker_hash="")
         .annotate(day=TruncDate("field_ts"))
         .values("day")
         .annotate(n=Count("worker_hash", distinct=True))

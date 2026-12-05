@@ -1204,7 +1204,7 @@ PULSE_BACKFILL_PAGE_PAUSE = env.float("PULSE_BACKFILL_PAGE_PAUSE", default=0.25)
 # ~2 GB). Storage is not the constraint -- no form_json is stored, so all
 # history is roughly 300 MB. The trade is purely how much a compromise of the
 # labs database would expose.
-PULSE_EVENT_RETENTION_DAYS = env.int("PULSE_EVENT_RETENTION_DAYS", default=30)
+PULSE_EVENT_RETENTION_DAYS = env.int("PULSE_EVENT_RETENTION_DAYS", default=0)
 
 # The Connect user Pulse polls as; their org membership defines what the
 # dashboard can see. Must have logged into labs in a browser at least once so a
