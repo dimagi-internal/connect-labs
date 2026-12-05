@@ -76,8 +76,8 @@ describe("Aiki's map look", () => {
     expect(AIKI_LOOK.pinSvg(AK.brand, 34)).toContain(`fill="${AK.brand}"`);
     expect(AIKI_LOOK.clusterStyle(40)).toContain(AK.brand);
     expect(AIKI_LOOK.clusterStyle(40)).toContain('Noto Sans');
-    expect(AIKI_LOOK.frameClass).toBe('akm-map');
-    expect(AIKI_LOOK.labelClass).toBe('akm-label');
+    expect(AIKI_LOOK.frameClass).toBe('akmap-map');
+    expect(AIKI_LOOK.labelClass).toBe('akmap-label');
   });
 
   it('makes pins big enough for a thumb', () => {
@@ -135,19 +135,19 @@ describe("Aiki's work areas", () => {
     });
     const section = host.querySelector('[data-testid="cw-work-areas"]');
     expect(section).not.toBeNull();
-    expect(section.className).toContain('akm-areas');
-    const legend = [...host.querySelectorAll('.akm-legend li')].map(
+    expect(section.className).toContain('akmap-areas');
+    const legend = [...host.querySelectorAll('.akmap-legend li')].map(
       (li) => li.textContent,
     );
     expect(legend).toEqual(['Not visited1', 'Visited1']);
-    const list = [...host.querySelectorAll('.akm-seg button')].find((b) =>
+    const list = [...host.querySelectorAll('.akmap-seg button')].find((b) =>
       b.textContent.includes('List'),
     );
     await act(async () => list.click());
     const cards = host.querySelectorAll('[data-testid="cw-work-area"]');
     expect(cards).toHaveLength(2);
     expect(cards[0].textContent).toContain('Gwale, Gwale, Kano');
-    expect(cards[0].querySelector('.akm-facts').textContent).toContain('12');
+    expect(cards[0].querySelector('.akmap-facts').textContent).toContain('12');
     const open = cards[0].querySelector('[data-testid="cw-work-area-open"]');
     expect(open.className).toContain('ak-btn');
     expect(open.getAttribute('href')).toContain('opp-1');

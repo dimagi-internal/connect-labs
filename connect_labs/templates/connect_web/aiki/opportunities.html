@@ -72,7 +72,7 @@
       {% include "connect_web/aiki/_next_visits.html" %}
       {% include "connect_web/aiki/_needs_fix.html" with show_link=True %}
       {% include "connect_web/aiki/_pay_card.html" %}
-      {# "My work areas" (static/connect_web/aiki/AikiMaps.tsx, styles akm- in aiki.css): shows nothing unless the worker has work areas #}
+      {# "My work areas" (static/connect_web/aiki/AikiMaps.tsx, styles akmap- in aiki.css): shows nothing unless the worker has work areas #}
       {{ work_areas_config|json_script:"cw-work-areas-config" }}
       <div id="cw-work-areas-root" class="ak-areas"></div>
       <script src="{% static 'bundles/js/connect-web-bundle.js' %}" defer></script>

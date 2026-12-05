@@ -4,7 +4,7 @@
  * same data hooks, the same Leaflet drawing and the same behaviour (what is loaded, what a tap
  * selects, "Open", "Use this point" answering as the phone's picker does); only the look is
  * Aiki's: its palette, Noto Sans, round pins with a ring, the selected person or area as an Aiki
- * card, a segmented Map / List switch and status chips. Styles: aiki.css (`akm-`).
+ * card, a segmented Map / List switch and status chips. Styles: aiki.css (`akmap-`).
  */
 import React, { Suspense, useContext, useMemo, useState } from 'react';
 
@@ -61,8 +61,8 @@ export const AIKI_LOOK: MapLook = {
     `display:flex;width:${size}px;height:${size}px;align-items:center;justify-content:center;border-radius:9999px;background:${AK.brand};border:3px solid #fff;color:#fff;font:800 14px 'Noto Sans',system-ui,sans-serif;box-shadow:0 0 0 5px rgba(11,110,79,.28),0 2px 6px rgba(29,27,22,.25)`,
   fixStroke: AK.sky,
   fixFill: AK.sky,
-  labelClass: 'akm-label',
-  frameClass: 'akm-map',
+  labelClass: 'akmap-label',
+  frameClass: 'akmap-map',
 };
 
 /** A work area's status in Aiki's palette (same statuses and words as geo.ts). */
@@ -106,7 +106,7 @@ const FIX_WORDS: FixWords = {
 function Loading({ tall }: { tall?: boolean }) {
   return (
     <div
-      className={`akm-map akm-map--loading${tall ? ' akm-map--tall' : ''}`}
+      className={`akmap-map akmap-map--loading${tall ? ' akmap-map--tall' : ''}`}
       aria-busy="true"
     >
       <AkIcon name="map" size={28} />
@@ -117,7 +117,7 @@ function Loading({ tall }: { tall?: boolean }) {
 
 function Failed({ message }: { message: string }) {
   return (
-    <p className="akm-alert" role="alert">
+    <p className="akmap-alert" role="alert">
       <AkIcon name="error" size={22} />
       {message}
     </p>
@@ -156,7 +156,7 @@ function LocateButton({
   return (
     <button
       type="button"
-      className={`akm-locate${active ? ' akm-locate--on' : ''}`}
+      className={`akmap-locate${active ? ' akmap-locate--on' : ''}`}
       aria-pressed={active}
       onClick={onClick}
     >
@@ -177,7 +177,7 @@ export function ViewSwitch({
   label: string;
 }) {
   return (
-    <div className="akm-seg" role="group" aria-label={label}>
+    <div className="akmap-seg" role="group" aria-label={label}>
       {(['list', 'map'] as const).map((v) => (
         <button
           key={v}
@@ -235,7 +235,7 @@ export function AikiCaseMap({
     entity && all ? personFromRow(all, entity, now, skip) : undefined;
 
   return (
-    <div className="akm" data-testid="cw-case-map">
+    <div className="akmap" data-testid="cw-case-map">
       {failed ? (
         <Failed message={failed} />
       ) : !all ? (
@@ -250,14 +250,14 @@ export function AikiCaseMap({
             tiles={tiles}
             fix={fix}
             look={AIKI_LOOK}
-            className="akm-map--tall"
+            className="akmap-map--tall"
             clusterTitle={(n) => `${n} people here: zoom in`}
             clusterAlt={(n) => `${n} people`}
           />
         </Framed>
       )}
-      <div className="akm-row">
-        <p className="akm-count" aria-live="polite">
+      <div className="akmap-row">
+        <p className="akmap-count" aria-live="polite">
           {all
             ? `${located.size} of ${total} on the map${(all.pageCount ?? 0) > 1 ? ` (the first ${MAP_CASES}: search to see others)` : ''}`
             : 'Finding people…'}
@@ -268,26 +268,26 @@ export function AikiCaseMap({
         />
       </div>
       {fixError && locating && (
-        <p className="akm-note" role="status">
+        <p className="akmap-note" role="status">
           {fixError}
         </p>
       )}
       {entity && person && (
         <div
-          className="akm-card akm-card--picked"
+          className="akmap-card akmap-card--picked"
           data-testid="cw-map-selected"
         >
-          <div className="akm-card__head">
+          <div className="akmap-card__head">
             <span
-              className={`akm-avatar akp-tone-${avatarTone(person.name)}`}
+              className={`akmap-avatar akp-tone-${avatarTone(person.name)}`}
               aria-hidden="true"
             >
               {initials(person.name)}
             </span>
-            <div className="akm-card__titles">
-              <p className="akm-card__title">{person.name}</p>
+            <div className="akmap-card__titles">
+              <p className="akmap-card__title">{person.name}</p>
               {person.facts.length > 0 && (
-                <p className="akm-card__sub">
+                <p className="akmap-card__sub">
                   {person.facts
                     .slice(0, 3)
                     .map((f) => f.value)
@@ -297,7 +297,7 @@ export function AikiCaseMap({
             </div>
             <button
               type="button"
-              className="akm-close"
+              className="akmap-close"
               aria-label="Close"
               onClick={() => setSelected(null)}
             >
@@ -356,8 +356,8 @@ export function AikiGeoPicker({
     FIX_WORDS,
   );
   return (
-    <div className="akm akm-picker" data-testid="cw-geo-map">
-      <p className="akm-hint">
+    <div className="akmap akmap-picker" data-testid="cw-geo-map">
+      <p className="akmap-hint">
         <AkIcon name="pin" size={22} />
         Tap the map to place the point, or drag the red pin.
       </p>
@@ -369,12 +369,12 @@ export function AikiGeoPicker({
           tiles={tiles}
           recenter={recenter}
           look={AIKI_LOOK}
-          className="akm-map--pick"
+          className="akmap-map--pick"
           pinTitle="The point: drag it to move it"
           pinAlt="The chosen point"
         />
       </Framed>
-      <p className="akm-count" aria-live="polite">
+      <p className="akmap-count" aria-live="polite">
         {fix
           ? `Your GPS: within ${Math.round(fix.accuracy || 0)} m.`
           : error || 'Finding your GPS…'}
@@ -392,7 +392,7 @@ export function AikiGeoPicker({
         <AkIcon name="check" size={22} />
         Use this point
       </button>
-      <div className="akm-row">
+      <div className="akmap-row">
         <LocateButton active={false} onClick={toFix} label="Move to my GPS" />
         <button type="button" className="akp-textbtn" onClick={onCancel}>
           Cancel
@@ -419,7 +419,7 @@ export function AikiWorkAreas({ opportunityId }: { opportunityId: string }) {
   );
   if (error)
     return (
-      <p className="akm-alert" role="status">
+      <p className="akmap-alert" role="status">
         <AkIcon name="error" size={22} />
         {error}
       </p>
@@ -435,19 +435,19 @@ export function AikiWorkAreas({ opportunityId }: { opportunityId: string }) {
   const counts = statusCounts(data, aikiAreaStatus);
   const caseUrl = (id: string) => openCaseUrl(opportunityId, id);
   return (
-    <section className="akm akm-areas" data-testid="cw-work-areas">
-      <div className="akm-row">
-        <h2 className="akm-title">
+    <section className="akmap akmap-areas" data-testid="cw-work-areas">
+      <div className="akmap-row">
+        <h2 className="akmap-title">
           <AkIcon name="map" size={24} />
           My work areas
         </h2>
         <ViewSwitch view={view} onChange={setView} label="Show work areas as" />
       </div>
-      <ul className="akm-legend" aria-label="Work areas by status">
+      <ul className="akmap-legend" aria-label="Work areas by status">
         {counts.map((c) => (
           <li key={c.status}>
             <span
-              className="akm-dot"
+              className="akmap-dot"
               style={{ background: c.color }}
               aria-hidden="true"
             />
@@ -468,12 +468,12 @@ export function AikiWorkAreas({ opportunityId }: { opportunityId: string }) {
               fix={fix}
               showLabels
               look={AIKI_LOOK}
-              className="akm-map--areas"
+              className="akmap-map--areas"
               clusterTitle={(n) => `${n} areas here: zoom in`}
               clusterAlt={(n) => `${n} areas`}
             />
           </Framed>
-          <div className="akm-row akm-row--end">
+          <div className="akmap-row akmap-row--end">
             <LocateButton
               active={locating}
               onClick={() => setLocating((v) => !v)}
@@ -488,7 +488,7 @@ export function AikiWorkAreas({ opportunityId }: { opportunityId: string }) {
           )}
         </>
       ) : (
-        <ul className="akm-list">
+        <ul className="akmap-list">
           {data.map((a) => (
             <li key={a.case_id}>
               <AreaCard area={a} href={caseUrl(a.case_id)} />
@@ -513,18 +513,18 @@ function AreaCard({
   const where = [area.ward, area.lga, area.state].filter(Boolean).join(', ');
   return (
     <div
-      className={`akm-card${onClose ? ' akm-card--picked' : ''}`}
+      className={`akmap-card${onClose ? ' akmap-card--picked' : ''}`}
       data-testid="cw-work-area"
     >
-      <div className="akm-card__head">
-        <div className="akm-card__titles">
-          <p className="akm-card__title">{area.name}</p>
-          {where && <p className="akm-card__sub">{where}</p>}
+      <div className="akmap-card__head">
+        <div className="akmap-card__titles">
+          <p className="akmap-card__title">{area.name}</p>
+          {where && <p className="akmap-card__sub">{where}</p>}
         </div>
         {onClose && (
           <button
             type="button"
-            className="akm-close"
+            className="akmap-close"
             aria-label="Close"
             onClick={onClose}
           >
@@ -532,15 +532,15 @@ function AreaCard({
           </button>
         )}
       </div>
-      <span className="akm-status">
+      <span className="akmap-status">
         <span
-          className="akm-dot"
+          className="akmap-dot"
           style={{ background: status.color }}
           aria-hidden="true"
         />
         {status.label}
       </span>
-      <dl className="akm-facts">
+      <dl className="akmap-facts">
         <div>
           <dt>Expected visits</dt>
           <dd>{area.expected_visit_count ?? '—'}</dd>

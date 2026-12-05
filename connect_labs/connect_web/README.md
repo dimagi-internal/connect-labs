@@ -439,7 +439,7 @@ preferring a header that says so. A list with no `address` column but a column h
   (`useCaseMap`, `usePointPicker`, `useWorkAreas`, `useFix`) and the drawing in `mapview.tsx`.
   What differs is a `MapLook` (pin, cluster, selection and GPS colours, pin sizes, the label
   class, the frame class): connect-default draws with `DEFAULT_LOOK`, unchanged. Aiki
-  (`static/connect_web/aiki/AikiMaps.tsx`, styles `akm-` in `aiki/aiki.css`) draws People's map
+  (`static/connect_web/aiki/AikiMaps.tsx`, styles `akmap-` in `aiki/aiki.css`) draws People's map
   view, the location question's "Pick on the map" and Today's work areas with `AIKI_LOOK`: its
   palette (work-area statuses too), Noto Sans, round pins sized for a thumb, Leaflet's controls as
   Aiki controls, a Map / List switch, and the selected person or area as an Aiki card.
