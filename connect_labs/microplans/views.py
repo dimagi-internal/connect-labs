@@ -2050,7 +2050,15 @@ class ProgramFollowupMonitorView(_ProgramScopeMixin, LoginRequiredMixin, Templat
                 if a["question"] == "reached":
                     continue
                 diff = None if a["share"] is None or b["share"] is None else a["share"] - b["share"]
-                reach.append({"label": a["label"], "intervention": a["share"], "comparison": b["share"], "diff": diff})
+                reach.append(
+                    {
+                        "label": a["label"],
+                        "intervention": a["share"],
+                        "comparison": b["share"],
+                        "diff": diff,
+                        "few": a["few"] or b["few"],
+                    }
+                )
         followup = (plan.data or {}).get("followup") or {}
         wards = (followup.get("summary") or {}).get("wards") or []
         ctx.update(

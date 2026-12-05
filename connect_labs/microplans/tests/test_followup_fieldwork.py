@@ -93,6 +93,7 @@ def test_monitor_counts_completion_and_weights_shares_by_group():
     assert (by["treated"]["assigned"], by["treated"]["visited"], by["treated"]["completion"]) == (2, 1, 0.5)
     rutf = {h["question"]: h for h in by["intervention_area"]["headline"]}["received_rutf"]
     assert rutf["share"] == pytest.approx(0.75) and rutf["n"] == 2  # weight 3 of 4
+    assert rutf["few"] is True  # two answers: shown, but marked as too few to read
     assert by["comparison_area"]["visited"] == 0 and by["comparison_area"]["completion"] == 0.0
     assert result["total"] == {"assigned": 5, "visited": 3, "completion": 0.6}
     assert result["unmatched"] == 1 and result["last_visit_at"].startswith("2026-12-03")
@@ -222,6 +223,7 @@ def test_the_monitor_page_shows_each_group_to_whoever_can_open_the_plan(  # noqa
     for label in ("Treated", "Screened, not treated", "Intervention ward", "Comparison ward", "Programme reach"):
         assert label in html
     assert "Sahel Field Research" in html
+    assert "few answers" in html  # the small test study has groups under 20 answers
 
 
 @pytest.mark.django_db

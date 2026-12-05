@@ -14,8 +14,12 @@
   .fm-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .15rem .5rem; align-items: baseline; font-size: .85rem; margin-top: .55rem; }
   .fm-row .fm-bar { grid-column: 1 / -1; }
   .fm-n { color: #6b7280; font-size: .7rem; font-weight: 400; }
-  .fm-table { width: 100%; border-collapse: collapse; font-size: .85rem; }
-  .fm-table th, .fm-table td { padding: .4rem .35rem; border-bottom: 1px solid #f3f4f6; text-align: right; }
+  .fm-table { width: 100%; border-collapse: collapse; font-size: .8rem; table-layout: fixed; }
+  .fm-table th, .fm-table td { padding: .35rem .2rem; border-bottom: 1px solid #f3f4f6; text-align: right; overflow-wrap: anywhere; }
+  .fm-table th:first-child, .fm-table td:first-child { width: 40%; }
+  .fm-few { color: #9ca3af; }
+  .fm-few .fm-bar > span { background: #d1d5db !important; }
+  .fm-tag { font-size: .65rem; color: #9ca3af; font-weight: 400; }
   .fm-table th:first-child, .fm-table td:first-child { text-align: left; }
   .fm-links { display: flex; flex-wrap: wrap; gap: .5rem; }
 </style>
@@ -56,8 +60,8 @@
         <div class="fm-bar"><span style="width: {{ g.completion|share_width }}%"></span></div>
       </div>
       {% for h in g.headline %}
-      <div class="fm-row">
-        <span>{{ h.label }} <span class="fm-n">n={{ h.n }}</span></span><b>{{ h.share|share_pct }}</b>
+      <div class="fm-row{% if h.few %} fm-few{% endif %}">
+        <span>{{ h.label }} <span class="fm-n">n={{ h.n }}{% if h.few %}, few answers{% endif %}</span></span><b>{{ h.share|share_pct }}</b>
         <div class="fm-bar"><span style="width: {{ h.share|share_width }}%; background: #0d9488"></span></div>
       </div>
       {% endfor %}
@@ -75,10 +79,10 @@
     <p class="text-xs text-gray-500 mb-2">Both are rooftop samples drawn the same way, so the difference is what the programme reached.</p>
     <div class="overflow-x-auto">
     <table class="fm-table">
-      <thead><tr><th>Answer</th><th>Intervention</th><th>Comparison</th><th>Difference</th></tr></thead>
+      <thead><tr><th>Answer</th><th>Interv.</th><th>Comp.</th><th>Diff.</th></tr></thead>
       <tbody>
         {% for r in reach %}
-        <tr><td>{{ r.label }}</td><td>{{ r.intervention|share_pct }}</td><td>{{ r.comparison|share_pct }}</td><td><b>{{ r.diff|signed_pts }}</b></td></tr>
+        <tr{% if r.few %} class="fm-few"{% endif %}><td>{{ r.label }}{% if r.few %} <span class="fm-tag">few answers</span>{% endif %}</td><td>{{ r.intervention|share_pct }}</td><td>{{ r.comparison|share_pct }}</td><td>{% if r.few %}{{ r.diff|signed_pts }}{% else %}<b>{{ r.diff|signed_pts }}</b>{% endif %}</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -87,7 +91,7 @@
   {% endif %}
 
   <section class="fm-card mt-3 text-xs text-gray-600">
-    <p>Shares are weighted by each household's design weight (population over sample) and count the households asked the question; "don't know" is left out. {% if monitor.unmatched %}{{ monitor.unmatched }} visit(s) name an id that is not in the key and are left out.{% endif %}</p>
+    <p>Shares are weighted by each household's design weight (population over sample) and count the households asked the question; "don't know" is left out. A share from fewer than 20 answers is greyed: too few to read as a finding. {% if monitor.unmatched %}{{ monitor.unmatched }} visit(s) name an id that is not in the key and are left out.{% endif %}</p>
     <div class="fm-links mt-2">
       <a class="button button-sm outline-style" href="{{ firm_url }}" download>Firm's list (id, lat, lon)</a>
       <a class="button button-sm outline-style" href="{{ key_url }}" download>Key (groups, weights)</a>
