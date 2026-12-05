@@ -90,6 +90,8 @@ Fill in:
 
 After you save a new solicitation, Labs takes you directly to that solicitation's responses page so you can monitor for incoming submissions right away.
 
+**Scores visible on the responses list.** Each applicant's score is shown directly on the responses list, alongside the applicant's name — you no longer need to open the Actions column to see it.
+
 **Programme tag:**
 Every solicitation now carries a programme tag drawn from Connect's standard programme names (for example, Kangaroo Mother Care, Child Health Campaign, Readers Distribution, Malaria). This tag appears on the marketplace home page, the solicitation page, and the organization page. When creating a solicitation, select the programme it belongs to so organizations can find it through the programme filters and so it is clearly distinguished from other rounds — for example, "CHC 2024 — Northern Nigeria" and "CHC 2025 — East & Southern Africa" appear as separate, clearly labelled rounds rather than both showing as "CHC".
 
@@ -158,6 +160,4 @@ To choose an area, pick the country, then click the area on the map, or search f
 
 The **Pick by** buttons let you select all areas at a given administrative level at once — for example, all districts in a state. Only levels that actually cover the country are offered: if a country's data includes only regions and districts, you will see only those two levels as options. Levels that exist in the underlying data but cover only a scattered handful of locations are not shown, so every offered level gives you a complete, usable picture of the country.
 
-The call's page shows these areas on a map, as a dashed outline, so applicants know where the work is before they start.
-
-A call started from a micro-plan offers its plans instead, as described above. A call offers one or the other.
+The call's page shows these areas on a map,
