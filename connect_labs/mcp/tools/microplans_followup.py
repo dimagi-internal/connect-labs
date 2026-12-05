@@ -249,11 +249,14 @@ def _followup_plan(user, program_id, plan_id):
     is_write=True,
 )
 def microplans_followup_simulate_visits(user, *, program_id, plan_id, completion=0.92, days=12, seed=1):
-    from connect_labs.labs.synthetic.local_records_backend import is_labs_only_opportunity_id
+    from connect_labs.labs.synthetic.local_records_backend import is_labs_only_program_id
     from connect_labs.microplans.followup import service, survey
     from connect_labs.microplans.models import FollowupVisit
 
-    if not is_labs_only_opportunity_id(int(program_id)):
+    # A labs-only programme: one whose synthetic opportunity is filed under it (10243 under
+    # 10242), or one whose id is its own opportunity's. The opportunity-id check alone misses
+    # the first kind, which is how a synthetic clone is filed.
+    if not is_labs_only_program_id(int(program_id)):
         raise MCPToolError(
             "FAILED_PRECONDITION",
             "Simulated fieldwork is only for a labs-only synthetic programme; a real study gets real visits.",
