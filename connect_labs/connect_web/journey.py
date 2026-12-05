@@ -300,13 +300,14 @@ def run(
 
         def checkout():
             held = pool_worker.active_session()
-            if held and held.user_id != actor.pk:
+            theirs = held is not None and not (held.user_id == actor.pk and held.is_default)
+            if theirs:
                 if not take_over:
-                    raise Skipped(f"{pool_worker.display_name} is checked out by {service.display_user(held.user)}")
+                    raise Skipped(f"{pool_worker.display_name} is checked out by {service.describe_holder(held)}")
                 state["previous"] = held
             state["session"] = service.check_out(actor, pool_worker, take_over=take_over)
             state["ours"] = True
-            return "took over (restored after)" if held and held.user_id != actor.pk else ""
+            return "took over (restored after)" if theirs else ""
 
         steps.step("checkout", checkout)
         ws: WorkerSession = state["session"]
@@ -380,15 +381,22 @@ def _release(state: dict) -> str:
     previous: WorkerSession | None = state.get("previous")
     if previous is None:
         return ""
-    if WorkerSession.objects.filter(user_id=previous.user_id, ended_at__isnull=True).exists():
+    # A default checkout is restored only if its user has not checked out another since; a handled
+    # (agent) one comes back under the same handle, so its holder's next call works again.
+    if (
+        previous.handle is None
+        and WorkerSession.objects.filter(user_id=previous.user_id, ended_at__isnull=True, handle__isnull=True).exists()
+    ):
         return f"not restored: {service.display_user(previous.user)} has another worker checked out"
     WorkerSession.objects.create(
         user_id=previous.user_id,
         pool_worker_id=previous.pool_worker_id,
+        handle=previous.handle,
+        holder=previous.holder,
         started_at=previous.started_at,
         last_used_at=previous.last_used_at,
     )
-    return f"restored {service.display_user(previous.user)}'s checkout"
+    return f"restored {service.describe_holder(previous)}'s checkout"
 
 
 # ---------------------------------------------------------------------------

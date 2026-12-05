@@ -32,6 +32,14 @@ class WorkerUnavailable(ConnectWebError):
     """The pool worker is checked out by someone else, inactive, or blocked from signing in."""
 
 
+class CheckoutLost(WorkerUnavailable):
+    """An agent's checkout handle no longer holds its worker (released, taken over), or is unknown.
+
+    ``error_code`` is ``CHECKOUT_LOST`` (it ended; the message names who holds the worker now) or
+    ``CHECKOUT_UNKNOWN`` (not a handle of this labs user). Nothing was done as the worker.
+    """
+
+
 class GuardRefused(ConnectWebError):
     """Our own rule refused the action before anything was sent (e.g. claim before learning)."""
 

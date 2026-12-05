@@ -193,9 +193,16 @@ in `CONNECT_WEB_ALLOWED_EMAILS`. Labs has no feature-flag library (waffle was re
 simplification), so the opt-in is that env list. Everyone else gets a 403; anonymous visitors
 go to the labs login.
 
-A labs user has at most one worker checked out, and a worker at most one labs user (both are
-database constraints). Checking out a second worker releases the first; someone else's worker
-can be taken over only after `CONNECT_WEB_IDLE_TAKEOVER_MINUTES` of inactivity.
+A worker is held by at most one checkout (a database constraint). A labs user has at most one
+**default** checkout -- the pages', and an MCP caller's that passes no handle; checking out a second
+worker releases the first. An agent passes `holder` to `connect_web_checkout` and gets a **handled**
+checkout: a `checkout` handle it passes to every later `connect_web_*` call. A labs user may hold any
+number of handled checkouts, so concurrent agent sessions acting as one labs user (every ACE
+session is ACE's labs user) no longer share, and silently switch, one slot (ace#3631). A call on a
+handle whose checkout has ended fails `CHECKOUT_LOST`, naming who holds the worker now, and does
+nothing as the worker. A worker held by any other checkout -- someone else's, or another of your own
+-- can be taken over only after `CONNECT_WEB_IDLE_TAKEOVER_MINUTES` of inactivity, and the refusal
+names the holder.
 
 ## Adding a pool worker
 
@@ -547,17 +554,20 @@ Python port of the player's reading of Formplayer's JSON (`state.ts` `screenFrom
 ### The MCP tools (`mcp_tools.py`)
 
 On labs' MCP server (`/mcp/`), for the same people as the pages (`access.can_use`; never a
-restricted "no user visit data" call). They act as the worker **the caller's labs user has checked
-out** — the same `WorkerSession` the pages use, so a checkout made by an agent shows on the worker
-picker. Results never carry a token, an HQ username, a domain or a build id. Writes (checkout,
+restricted "no user visit data" call). They act as the worker of **the caller's checkout**: the
+handled checkout named by `checkout` (an agent passes `holder` to `connect_web_checkout` and gets
+one; every tool below except `connect_web_workers` takes `checkout`), else the labs user's default
+checkout — the same `WorkerSession` the pages use, so a checkout made by an agent shows on the
+worker picker. Agents should always use a handle: every ACE session acts as one labs user, and
+without handles they share one default slot (ace#3631; § Access). Results never carry a token, an HQ username, a domain or a build id. Writes (checkout,
 release, start learning, claim, confirm payment, submit) are rate-limited and argument-logged like
 every MCP write.
 
 | Tool                                                                                 | Does                                                                    |
 | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
 | `connect_web_workers()`                                                              | The pool, and who holds each worker (`can_take_over` once idle)         |
-| `connect_web_checkout(worker, take_over=false)`                                      | Act as a worker (id or name); ends your other checkout                  |
-| `connect_web_release()`                                                              | Stop acting as them                                                     |
+| `connect_web_checkout(worker, take_over=false, holder?, checkout?)`                  | Act as a worker; `holder` → a `checkout` handle of your own             |
+| `connect_web_release(checkout?)`                                                     | Stop acting as them (that handle, else your default checkout)           |
 | `connect_web_opportunities()`                                                        | The worker's opportunities: stage and progress                          |
 | `connect_web_opportunity(opportunity_id)`                                            | Learn modules, assessments, `can_claim`; deliveries and payments        |
 | `connect_web_start_learning(opportunity_id)`                                         | Connect's `start_learn_app`                                             |
@@ -583,7 +593,9 @@ the last three).
 
 ```text
 connect_web_workers()                     → {"workers": [{"worker_id": 4, "name": "ACE Test 4", "state": "available"}, …]}
-connect_web_checkout(worker="ACE Test 4") → {"checked_out": "ACE Test 4", "worker_id": 4, …}
+connect_web_checkout(worker="ACE Test 4", holder="ace journey check")
+                                          → {"checked_out": "ACE Test 4", "worker_id": 4, "checkout": "9c1e…", …}
+# every call below also passes checkout="9c1e…" (omitted for brevity)
 connect_web_opportunities()               → {"opportunities": [{"opportunity_id": "3f2a…", "name": "Malaria nets", "stage": "learn", "progress": "1/2 modules", …}]}
 connect_web_start_learning(opportunity_id="3f2a…")       # once, if the invite isn't accepted yet
 connect_web_form_open(opportunity_id="3f2a…", app_kind="learn")

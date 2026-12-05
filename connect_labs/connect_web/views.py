@@ -122,10 +122,13 @@ class WorkerPickerView(ConnectWebAccessMixin, TemplateView):
                 {
                     "worker": worker,
                     "held": held,
-                    "held_by_me": bool(held and held.user_id == self.request.user.pk),
-                    "held_by": service.display_user(held.user) if held else "",
+                    # An agent's handled checkout under your login is not yours to act through here.
+                    "held_by_me": bool(held and held.user_id == self.request.user.pk and held.is_default),
+                    "held_by": service.describe_holder(held) if held else "",
                     "can_take_over": bool(
-                        held and held.user_id != self.request.user.pk and service.can_take_over(held)
+                        held
+                        and not (held.user_id == self.request.user.pk and held.is_default)
+                        and service.can_take_over(held)
                     ),
                 }
             )

@@ -99,10 +99,23 @@ class PoolWorker(models.Model):
 
 
 class WorkerSession(models.Model):
-    """One labs user acting as one pool worker. At most one open session per worker and per user."""
+    """One labs user acting as one pool worker. At most one open session per worker.
+
+    A session is either the user's **default** checkout (``handle`` null: the pages, and an MCP
+    caller that passes no handle) -- at most one open per user -- or a **handled** checkout an
+    agent asked for with a ``holder`` label (``connect_web_checkout(holder=...)``): it gets a
+    ``handle`` the caller passes to every later tool, so several agent sessions acting as the same
+    labs user each hold their own worker instead of sharing (and silently switching) one slot
+    (ace#3631). A user may hold any number of handled checkouts; a worker is still held by one.
+    """
 
     pool_worker = models.ForeignKey(PoolWorker, on_delete=models.CASCADE, related_name="sessions")
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="connect_web_sessions")
+    #: The checkout handle a holder passes back (``checkout``); null for the default checkout.
+    handle = models.UUIDField(null=True, blank=True, db_index=True)
+    #: Who the handled checkout is for, as its caller named it (e.g. "ace edesia-demo reset"); shown
+    #: to everyone who looks at the pool. Empty for the default checkout.
+    holder = models.CharField(max_length=120, blank=True, default="")
     started_at = models.DateTimeField(default=timezone.now)
     last_used_at = models.DateTimeField(default=timezone.now)
     ended_at = models.DateTimeField(null=True, blank=True)
@@ -116,7 +129,14 @@ class WorkerSession(models.Model):
                 name="connect_web_one_open_session_per_worker",
             ),
             models.UniqueConstraint(
-                fields=["user"], condition=Q(ended_at__isnull=True), name="connect_web_one_open_session_per_user"
+                fields=["user"],
+                condition=Q(ended_at__isnull=True, handle__isnull=True),
+                name="connect_web_one_open_default_session_per_user",
+            ),
+            models.UniqueConstraint(
+                fields=["handle"],
+                condition=Q(ended_at__isnull=True, handle__isnull=False),
+                name="connect_web_one_open_session_per_handle",
             ),
         ]
 
@@ -130,6 +150,11 @@ class WorkerSession(models.Model):
     @property
     def is_open(self) -> bool:
         return self.ended_at is None
+
+    @property
+    def is_default(self) -> bool:
+        """The user's default checkout (the pages'), not an agent's handled one."""
+        return self.handle is None
 
 
 class FormSession(models.Model):

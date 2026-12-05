@@ -8,8 +8,12 @@ The rules are Connect Web's own, unchanged:
 
 * **Who:** the same people as its pages (`access.can_use`: Dimagi staff, plus
   ``CONNECT_WEB_ALLOWED_EMAILS``). Not reachable by a restricted ("no user visit data") call.
-* **As whom:** the worker the caller's labs user has checked out -- the same `WorkerSession` the
-  pages use, so a checkout made here shows on the worker picker and the other way round.
+* **As whom:** the worker of the caller's checkout. An agent passes ``holder`` to
+  `connect_web_checkout` and gets a ``checkout`` handle it passes to every later call, so concurrent
+  sessions of ONE labs user (every ACE session is ACE's labs user) each hold their own worker; a
+  call on an ended handle fails ``CHECKOUT_LOST`` naming the new holder (ace#3631). Without a handle
+  a call uses the user's default checkout -- the same `WorkerSession` the pages use, so a checkout
+  made here shows on the worker picker and the other way round.
 * **What:** every call goes through `service` and the form-engine bridge (`engine`, `formplayer`),
   so the opportunity must be the worker's own, a deliver app needs a claim, and a form session id
   is accepted only if a navigation in this checkout opened it (`FormSession`).
@@ -41,10 +45,23 @@ from .models import PoolWorker, WorkerSession
 
 DENIED = "Connect Web is open to Dimagi staff and people it has been opened to."
 NO_WORKER = "Check a worker out first (connect_web_checkout); connect_web_workers lists the pool."
+NO_DEFAULT_WORKER = (
+    "You have no default checkout, but you hold handled ones: pass `checkout` (the handle "
+    "connect_web_checkout returned) to act as that worker."
+)
 
 _OPP = {"type": "string", "description": "The opportunity's Connect uuid (opportunity_id) or numeric id."}
 _KIND = {"type": "string", "enum": ["learn", "deliver"], "description": "Which app: learn or deliver."}
 _SESSION = {"type": "string", "description": "The form's session_id, from the form screen."}
+_CHECKOUT = {
+    "type": "string",
+    "description": (
+        "Your checkout handle, from connect_web_checkout(holder=...). Pass it on every call so you act as "
+        "YOUR worker even when other sessions of your labs user check workers out; if that checkout has "
+        "ended the call fails CHECKOUT_LOST (naming who holds the worker now) instead of acting as another "
+        "worker. Omit it to use your default checkout (the Connect Web pages')."
+    ),
+}
 #: Cases per case-list page (the player's CASES_PER_PAGE, static/connect_web/state.ts).
 CASES_PER_PAGE = 10
 
@@ -54,11 +71,16 @@ def _allowed(user) -> None:
         raise MCPToolError("PERMISSION_DENIED", DENIED)
 
 
-def _session(user) -> WorkerSession:
+def _session(user, checkout=None) -> WorkerSession:
+    """The checkout a call acts as: the handle's (`checkout`), else the user's default one."""
     _allowed(user)
-    session = service.current_session(user)
-    if session is None:
-        raise MCPToolError("NO_WORKER", NO_WORKER)
+    if checkout not in (None, ""):
+        session = _call(service.handled_session, user, checkout)
+    else:
+        session = service.current_session(user)
+        if session is None:
+            handled = WorkerSession.objects.filter(user=user, ended_at__isnull=True, handle__isnull=False).exists()
+            raise MCPToolError("NO_WORKER", NO_DEFAULT_WORKER if handled else NO_WORKER)
     service.touch(session)  # in use: keeps the checkout from looking idle to a colleague
     return session
 
@@ -99,9 +121,11 @@ def _worker_row(worker: PoolWorker, held: WorkerSession | None, user) -> dict[st
     row: dict[str, Any] = {"worker_id": worker.pk, "name": worker.display_name}
     if held is None:
         row["state"] = "available"
-    elif held.user_id == user.pk:
+    elif held.user_id == user.pk and held.is_default:
         row["state"] = "checked_out_by_you"
     else:
+        # Someone else's checkout, or one of your own handled ones (another agent session of your
+        # labs user): either way not yours to act through without its handle.
         row.update(
             {
                 "state": "in_use",
@@ -110,6 +134,10 @@ def _worker_row(worker: PoolWorker, held: WorkerSession | None, user) -> dict[st
                 "can_take_over": service.can_take_over(held),
             }
         )
+        if held.holder:
+            row["holder"] = held.holder
+        if held.user_id == user.pk:
+            row["your_labs_user"] = True
     if worker.sign_in_blocked_reason:
         row["sign_in_paused"] = worker.sign_in_blocked_reason
     return row
@@ -118,9 +146,10 @@ def _worker_row(worker: PoolWorker, held: WorkerSession | None, user) -> dict[st
 @register(
     name="connect_web_workers",
     description=(
-        "Connect Web's pool of Connect test workers, and who has each checked out. Pick one for "
-        "connect_web_checkout. A worker in use by someone else can be taken over only once idle "
-        "(can_take_over)."
+        "Connect Web's pool of Connect test workers, and who has each checked out (held_by, and the "
+        "agent `holder` of a handled checkout). Pick one for connect_web_checkout. A worker in use by "
+        "anyone else -- including another session of your own labs user -- can be taken over only "
+        "once idle (can_take_over)."
     ),
     input_schema={"type": "object", "properties": {}, "additionalProperties": False},
 )
@@ -135,23 +164,34 @@ def connect_web_workers(user) -> dict[str, Any]:
 @register(
     name="connect_web_checkout",
     description=(
-        "Act as a pool worker (by worker_id or name): every other connect_web_* tool then runs as "
-        "them, exactly like the Connect Web pages. Ends any other worker you had checked out. A "
-        "worker someone else holds is refused unless take_over=true and their session is idle. "
-        "Everything you do lands in the worker's REAL Connect opportunities."
+        "Act as a pool worker (by worker_id or name). AGENTS: pass `holder` (who you are, e.g. 'ace "
+        "edesia-demo reset') and you get a `checkout` handle of your own -- pass it to every other "
+        "connect_web_* call. Several sessions of one labs user then each hold their own worker, and "
+        "a call whose checkout has ended fails CHECKOUT_LOST instead of acting as someone else's "
+        "worker. Without `holder` this is your default checkout, shared with the Connect Web pages, "
+        "and it ends the default worker you had. Passing `checkout` moves that handled checkout to "
+        "this worker. A worker held by anyone else (another of your own sessions included) is "
+        "refused, naming the holder, unless take_over=true and their checkout is idle. Everything "
+        "you do lands in the worker's REAL Connect opportunities."
     ),
     input_schema={
         "type": "object",
         "properties": {
             "worker": {"type": ["string", "integer"], "description": "worker_id or name from connect_web_workers."},
             "take_over": {"type": "boolean", "default": False},
+            "holder": {
+                "type": "string",
+                "maxLength": 120,
+                "description": "Who this checkout is for (shown in connect_web_workers). Gives you a handle.",
+            },
+            "checkout": _CHECKOUT,
         },
         "required": ["worker"],
         "additionalProperties": False,
     },
     is_write=True,
 )
-def connect_web_checkout(user, worker, take_over=False) -> dict[str, Any]:
+def connect_web_checkout(user, worker, take_over=False, holder=None, checkout=None) -> dict[str, Any]:
     _allowed(user)
     found = None
     if isinstance(worker, int) or str(worker).strip().isdigit():
@@ -160,19 +200,39 @@ def connect_web_checkout(user, worker, take_over=False) -> dict[str, Any]:
         found = PoolWorker.objects.filter(display_name__iexact=str(worker).strip(), active=True).first()
     if found is None:
         raise MCPToolError("NOT_FOUND", f"No active pool worker {worker!r}; connect_web_workers lists them.")
-    session = _call(service.check_out, user, found, take_over=bool(take_over))
-    return {"checked_out": found.display_name, "worker_id": found.pk, "since": session.started_at.isoformat()}
+    session = _call(
+        service.check_out, user, found, take_over=bool(take_over), holder=holder or None, checkout=checkout or None
+    )
+    out: dict[str, Any] = {
+        "checked_out": found.display_name,
+        "worker_id": found.pk,
+        "since": session.started_at.isoformat(),
+    }
+    if session.handle is not None:
+        out["checkout"] = str(session.handle)
+        out["holder"] = session.holder
+    return out
 
 
 @register(
     name="connect_web_release",
-    description="Stop acting as your checked-out worker (their sign-in stays on the worker for next time).",
-    input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+    description=(
+        "Stop acting as a worker: the handled checkout `checkout`, else your default one (the "
+        "worker's sign-in stays on the worker for next time). Releasing a handle that has already "
+        "ended reports released=null and what became of it."
+    ),
+    input_schema={"type": "object", "properties": {"checkout": _CHECKOUT}, "additionalProperties": False},
     is_write=True,
 )
-def connect_web_release(user) -> dict[str, Any]:
+def connect_web_release(user, checkout=None) -> dict[str, Any]:
     _allowed(user)
-    session = service.current_session(user)
+    if checkout not in (None, ""):
+        try:
+            session = service.handled_session(user, checkout)
+        except ConnectWebError as exc:
+            return {"released": None, "note": user_message(exc)}
+    else:
+        session = service.current_session(user)
     if session is None:
         return {"released": None}
     service.release(session)
@@ -206,10 +266,10 @@ def _opportunity_card(item: dict) -> dict[str, Any]:
 @register(
     name="connect_web_opportunities",
     description="Your checked-out worker's Connect opportunities: stage (learn / claimed / deliver) and progress.",
-    input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+    input_schema={"type": "object", "properties": {"checkout": _CHECKOUT}, "additionalProperties": False},
 )
-def connect_web_opportunities(user) -> dict[str, Any]:
-    session = _session(user)
+def connect_web_opportunities(user, checkout=None) -> dict[str, Any]:
+    session = _session(user, checkout)
     items = _call(service.list_opportunities, session)
     return {"worker": session.pool_worker.display_name, "opportunities": [_opportunity_card(i) for i in items]}
 
@@ -221,10 +281,14 @@ def connect_web_opportunities(user) -> dict[str, Any]:
         "can be claimed, and once claimed its deliveries and payments (payment_id for "
         "connect_web_confirm_payment). Read it again after a submit to see Connect's progress move."
     ),
-    input_schema={"type": "object", "properties": {"opportunity_id": _OPP}, "required": ["opportunity_id"]},
+    input_schema={
+        "type": "object",
+        "properties": {"checkout": _CHECKOUT, "opportunity_id": _OPP},
+        "required": ["opportunity_id"],
+    },
 )
-def connect_web_opportunity(user, opportunity_id) -> dict[str, Any]:
-    session = _session(user)
+def connect_web_opportunity(user, opportunity_id, checkout=None) -> dict[str, Any]:
+    session = _session(user, checkout)
     detail = _call(service.opportunity_detail, session, str(opportunity_id))
     opp, learn = detail["opp"], detail["learn"]
     latest = learn.get("latest_assessment") or {}
@@ -300,6 +364,7 @@ WORK_AREA_OUTLINE = 24
     input_schema={
         "type": "object",
         "properties": {
+            "checkout": _CHECKOUT,
             "opportunity_id": _OPP,
             "fresh": {"type": "boolean", "default": False, "description": "Re-read HQ, not labs' 5-minute cache."},
         },
@@ -307,8 +372,8 @@ WORK_AREA_OUTLINE = 24
         "additionalProperties": False,
     },
 )
-def connect_web_work_areas(user, opportunity_id, fresh=False) -> dict[str, Any]:
-    session = _session(user)
+def connect_web_work_areas(user, opportunity_id, fresh=False, checkout=None) -> dict[str, Any]:
+    session = _session(user, checkout)
     areas = _call(work_areas.for_opportunity, session, str(opportunity_id), fresh=bool(fresh))
     rows = []
     for a in areas:
@@ -339,11 +404,15 @@ def _worker_seats(opp: dict) -> int | None:
         "Accept the opportunity's invite and set up the learn app for the worker (Connect's "
         "start_learn_app). Then open it with connect_web_form_open(app_kind='learn')."
     ),
-    input_schema={"type": "object", "properties": {"opportunity_id": _OPP}, "required": ["opportunity_id"]},
+    input_schema={
+        "type": "object",
+        "properties": {"checkout": _CHECKOUT, "opportunity_id": _OPP},
+        "required": ["opportunity_id"],
+    },
     is_write=True,
 )
-def connect_web_start_learning(user, opportunity_id) -> dict[str, Any]:
-    session = _session(user)
+def connect_web_start_learning(user, opportunity_id, checkout=None) -> dict[str, Any]:
+    session = _session(user, checkout)
     _call(service.start_learning, session, str(opportunity_id))
     return {"started": True, "next": "connect_web_form_open(opportunity_id, 'learn')"}
 
@@ -354,11 +423,15 @@ def connect_web_start_learning(user, opportunity_id) -> dict[str, Any]:
         "Claim the opportunity, as the app does once learning is complete (every module done and an "
         "assessment passed; refused otherwise). Then deliver with connect_web_form_open(app_kind='deliver')."
     ),
-    input_schema={"type": "object", "properties": {"opportunity_id": _OPP}, "required": ["opportunity_id"]},
+    input_schema={
+        "type": "object",
+        "properties": {"checkout": _CHECKOUT, "opportunity_id": _OPP},
+        "required": ["opportunity_id"],
+    },
     is_write=True,
 )
-def connect_web_claim(user, opportunity_id) -> dict[str, Any]:
-    session = _session(user)
+def connect_web_claim(user, opportunity_id, checkout=None) -> dict[str, Any]:
+    session = _session(user, checkout)
     created = _call(service.claim, session, str(opportunity_id))
     return {"claimed": True, "newly_claimed": bool(created)}
 
@@ -372,6 +445,7 @@ def connect_web_claim(user, opportunity_id) -> dict[str, Any]:
     input_schema={
         "type": "object",
         "properties": {
+            "checkout": _CHECKOUT,
             "opportunity_id": _OPP,
             "payment_id": {"type": ["string", "integer"]},
             "confirmed": {"type": "boolean", "default": True},
@@ -381,8 +455,8 @@ def connect_web_claim(user, opportunity_id) -> dict[str, Any]:
     },
     is_write=True,
 )
-def connect_web_confirm_payment(user, opportunity_id, payment_id, confirmed=True) -> dict[str, Any]:
-    session = _session(user)
+def connect_web_confirm_payment(user, opportunity_id, payment_id, confirmed=True, checkout=None) -> dict[str, Any]:
+    session = _session(user, checkout)
     payment = str(payment_id).strip()
     if not payment:
         raise MCPToolError("BAD_REQUEST", "Give the payment_id from connect_web_opportunity.")
@@ -405,13 +479,13 @@ def connect_web_confirm_payment(user, opportunity_id, payment_id, confirmed=True
     ),
     input_schema={
         "type": "object",
-        "properties": {"opportunity_id": _OPP, "app_kind": _KIND},
+        "properties": {"checkout": _CHECKOUT, "opportunity_id": _OPP, "app_kind": _KIND},
         "required": ["opportunity_id", "app_kind"],
         "additionalProperties": False,
     },
 )
-def connect_web_form_open(user, opportunity_id, app_kind) -> dict[str, Any]:
-    session = _session(user)
+def connect_web_form_open(user, opportunity_id, app_kind, checkout=None) -> dict[str, Any]:
+    session = _session(user, checkout)
     result, _ = _call(engine.navigate, session, str(opportunity_id), app_kind, [], start=True)
     return screens.render_navigation(result, [])
 
@@ -426,6 +500,7 @@ def connect_web_form_open(user, opportunity_id, app_kind) -> dict[str, Any]:
     input_schema={
         "type": "object",
         "properties": {
+            "checkout": _CHECKOUT,
             "opportunity_id": _OPP,
             "app_kind": _KIND,
             "selection": {"type": "string", "description": "An item's / row's / action's `select` value."},
@@ -442,9 +517,9 @@ def connect_web_form_open(user, opportunity_id, app_kind) -> dict[str, Any]:
     },
 )
 def connect_web_form_select(
-    user, opportunity_id, app_kind, selection=None, path=None, page=None, search=None
+    user, opportunity_id, app_kind, selection=None, path=None, page=None, search=None, checkout=None
 ) -> dict[str, Any]:
-    session = _session(user)
+    session = _session(user, checkout)
     if path is not None and not isinstance(path, list):
         raise MCPToolError("BAD_REQUEST", "path is the screen's `path`: a list of strings.")
     selections = [str(s) for s in (path or [])]
@@ -513,6 +588,7 @@ def _form_changes(session_id: str, before: list | None, after: list | None, ix: 
     input_schema={
         "type": "object",
         "properties": {
+            "checkout": _CHECKOUT,
             "session_id": _SESSION,
             "ix": {"type": "string", "description": "The question's ix from the form screen."},
             "answer": {"description": "The answer (string, number, list, or null)."},
@@ -526,8 +602,8 @@ def _form_changes(session_id: str, before: list | None, after: list | None, ix: 
         "additionalProperties": False,
     },
 )
-def connect_web_form_answer(user, session_id, ix, answer=None, full_form=False) -> dict[str, Any]:
-    session = _session(user)
+def connect_web_form_answer(user, session_id, ix, answer=None, full_form=False, checkout=None) -> dict[str, Any]:
+    session = _session(user, checkout)
     before = None if full_form else _call(engine.form_session, session, session_id).get_tree()
     result, tree = _call(engine.answer, session, session_id, ix, answer)
     ix = str(ix)
@@ -557,6 +633,7 @@ def connect_web_form_answer(user, session_id, ix, answer=None, full_form=False) 
     input_schema={
         "type": "object",
         "properties": {
+            "checkout": _CHECKOUT,
             "session_id": _SESSION,
             "ix": {"type": "string"},
             "action": {"type": "string", "enum": ["add", "delete"]},
@@ -565,8 +642,8 @@ def connect_web_form_answer(user, session_id, ix, answer=None, full_form=False) 
         "additionalProperties": False,
     },
 )
-def connect_web_form_repeat(user, session_id, ix, action) -> dict[str, Any]:
-    session = _session(user)
+def connect_web_form_repeat(user, session_id, ix, action, checkout=None) -> dict[str, Any]:
+    session = _session(user, checkout)
     _result, tree = _call(engine.repeat, session, session_id, ix, action)
     return {"form": _form_screen(session_id, tree)}
 
@@ -583,6 +660,7 @@ def connect_web_form_repeat(user, session_id, ix, action) -> dict[str, Any]:
     input_schema={
         "type": "object",
         "properties": {
+            "checkout": _CHECKOUT,
             "session_id": _SESSION,
             "location": {"type": "string", "description": "'lat lon [altitude [accuracy]]', optional."},
         },
@@ -591,8 +669,8 @@ def connect_web_form_repeat(user, session_id, ix, action) -> dict[str, Any]:
     },
     is_write=True,
 )
-def connect_web_form_submit(user, session_id, location=None) -> dict[str, Any]:
-    session = _session(user)
+def connect_web_form_submit(user, session_id, location=None, checkout=None) -> dict[str, Any]:
+    session = _session(user, checkout)
     row = _call(engine.form_session, session, session_id)
     tree = row.get_tree()
     result, row = _call(engine.submit, session, session_id, location)
@@ -628,10 +706,10 @@ def _synced(session: WorkerSession) -> str | None:
         "channel_id, name, consent, unread count and the last message, plus unread notification count. "
         "Syncs with PersonalID first, as the phone does. Read one with connect_web_messages_read."
     ),
-    input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+    input_schema={"type": "object", "properties": {"checkout": _CHECKOUT}, "additionalProperties": False},
 )
-def connect_web_messages_channels(user) -> dict[str, Any]:
-    session = _session(user)
+def connect_web_messages_channels(user, checkout=None) -> dict[str, Any]:
+    session = _session(user, checkout)
     sync_error = _synced(session)
     out = {
         "worker": session.pool_worker.display_name,
@@ -652,13 +730,13 @@ def connect_web_messages_channels(user) -> dict[str, Any]:
     ),
     input_schema={
         "type": "object",
-        "properties": {"channel": _CHANNEL},
+        "properties": {"checkout": _CHECKOUT, "channel": _CHANNEL},
         "required": ["channel"],
         "additionalProperties": False,
     },
 )
-def connect_web_messages_read(user, channel) -> dict[str, Any]:
-    session = _session(user)
+def connect_web_messages_read(user, channel, checkout=None) -> dict[str, Any]:
+    session = _session(user, checkout)
     sync_error = _synced(session)
     out = _call(messaging.conversation, session, str(channel))
     if sync_error:
@@ -676,6 +754,7 @@ def connect_web_messages_read(user, channel) -> dict[str, Any]:
     input_schema={
         "type": "object",
         "properties": {
+            "checkout": _CHECKOUT,
             "channel": _CHANNEL,
             "text": {"type": "string", "minLength": 1, "maxLength": messaging.MAX_TEXT},
         },
@@ -684,8 +763,8 @@ def connect_web_messages_read(user, channel) -> dict[str, Any]:
     },
     is_write=True,
 )
-def connect_web_messages_send(user, channel, text) -> dict[str, Any]:
-    session = _session(user)
+def connect_web_messages_send(user, channel, text, checkout=None) -> dict[str, Any]:
+    session = _session(user, checkout)
     return {"message": _call(messaging.send, session, str(channel), str(text))}
 
 
@@ -697,12 +776,12 @@ def connect_web_messages_send(user, channel, text) -> dict[str, Any]:
     ),
     input_schema={
         "type": "object",
-        "properties": {"channel": _CHANNEL, "consent": {"type": "boolean"}},
+        "properties": {"checkout": _CHECKOUT, "channel": _CHANNEL, "consent": {"type": "boolean"}},
         "required": ["channel", "consent"],
         "additionalProperties": False,
     },
     is_write=True,
 )
-def connect_web_messages_consent(user, channel, consent) -> dict[str, Any]:
-    session = _session(user)
+def connect_web_messages_consent(user, channel, consent, checkout=None) -> dict[str, Any]:
+    session = _session(user, checkout)
     return {"channel": _call(messaging.set_consent, session, str(channel), bool(consent))}
