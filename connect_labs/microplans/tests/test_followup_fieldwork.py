@@ -141,7 +141,7 @@ def test_visits_are_recorded_against_the_firms_list_and_monitored_by_group(award
     stored = FollowupVisit.objects.filter(plan_id=plan.id)
     assert stored.count() == len(visits) - 1
     for visit in stored:
-        assert set(visit.as_dict()) == {"household_id", "lat", "lon", "visited_at", "answers"}
+        assert set(visit.as_dict()) == {"household_id", "enumerator", "lat", "lon", "visited_at", "answers"}
     _assert_firm_safe(service.firm_view(plan), out["key"])
     monitor = service.owner_monitor(plan)
     assert monitor["total"]["visited"] == len(visits) - 1

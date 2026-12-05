@@ -57,7 +57,13 @@ Nigeria-specific names. Track the Connect-side change as the trigger.
   OAuth `export` scope**. There is no JSON/API write endpoint for work areas.
 - **Async:** the view saves the file and enqueues `import_work_areas_task` (Celery);
   the page polls `import_status/`. Result is `{"created": N}` or `{"errors": {...}}`.
-- **Opportunity must be EMPTY.** `import_work_areas_task` aborts with
+- **2026-12 update: adding to a non-empty opportunity is allowed.** Current Connect
+  (`WorkAreaCSVImporter`, `is_adding_work_areas`) appends to an opportunity that already has
+  work areas, refusing a slug that already exists and any new work area that overlaps another
+  non-excluded one by more than `WORK_AREA_MAX_OVERLAP_RATIO` (0.05) of the smaller one's area.
+  A recurring follow-up study relies on this: one CSV per monthly batch, grid-cell boundaries
+  that only ever share edges (`followup/recurring.py`). The paragraph below is the old rule.
+- **Opportunity must be EMPTY (historical).** `import_work_areas_task` aborts with
   _"Work Areas already exist for this opportunity"_ if **any** `WorkArea` already
   exists for the opp. Import is **all-or-nothing for a fresh opp** — no append,
   no re-import, no upsert. (This is why a failed-validation upload is safe: it

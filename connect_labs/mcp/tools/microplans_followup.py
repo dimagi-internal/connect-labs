@@ -10,6 +10,7 @@ itself is never returned here; the plan page serves it as a download to whoever 
 
 from __future__ import annotations
 
+from ..connect_token import require_connect_token
 from ..tool_registry import MCPToolError, register
 from .microplans import _data_access, _require_program_access
 from .microplans_create import _access_token_for, _restricted_call
@@ -91,8 +92,39 @@ def _require_source_access(user, opportunity_id: int) -> None:
                 "alternates_per_psu, sources, min_confidence, …); defaults are the sampling defaults.",
                 "additionalProperties": True,
             },
+            "recurring": {
+                "type": ["object", "null"],
+                "description": "Run the study as continuous monitoring: a quarterly frame issued as monthly "
+                "batches (batch 1 is issued at once; microplans_followup_issue_batch issues the next). Keys "
+                "(defaults): batches (3), treated_n (105), not_treated_n (60), target_clusters (32) and "
+                "primary_per_psu (8) per ward, exclude_quarters (2), backcheck_share (0.10). Pass {} for the "
+                "defaults.",
+                "additionalProperties": False,
+                "properties": {
+                    "batches": {"type": "integer"},
+                    "treated_n": {"type": "integer"},
+                    "not_treated_n": {"type": "integer"},
+                    "target_clusters": {"type": "integer"},
+                    "primary_per_psu": {"type": "integer"},
+                    "exclude_quarters": {"type": "integer"},
+                    "backcheck_share": {"type": "number"},
+                },
+            },
+            "from_plan_id": {
+                "type": ["integer", "null"],
+                "description": "Copy the wards (and, unless given, the source opportunity and outcome path) "
+                "from this follow-up plan in the same program. Ward ids may then be omitted.",
+            },
+            "survey_opportunity_id": {
+                "type": ["integer", "null"],
+                "description": "The real Connect opportunity the survey firm submits to (monitor reads it).",
+            },
+            "backcheck_opportunity_id": {
+                "type": ["integer", "null"],
+                "description": "The real Connect opportunity the back-check team submits to.",
+            },
         },
-        "required": ["program_id", "opportunity_id"],
+        "required": ["program_id"],
         "additionalProperties": False,
     },
     is_write=True,
@@ -101,7 +133,6 @@ def microplans_followup_create(
     user,
     *,
     program_id,
-    opportunity_id,
     intervention_boundary_ids=None,
     comparison_boundary_ids=None,
     name="",
@@ -109,16 +140,40 @@ def microplans_followup_create(
     referred_path="",
     config=None,
     frame_config=None,
+    recurring=None,
+    from_plan_id=None,
+    survey_opportunity_id=None,
+    backcheck_opportunity_id=None,
+    opportunity_id=None,
 ):
+    from connect_labs.microplans.followup import recurring as rec
     from connect_labs.microplans.followup import study
     from connect_labs.microplans.models import TaskOwner
     from connect_labs.microplans.tasks import generate_followup_task
 
     _require_program_access(user, program_id)
-    _require_source_access(user, opportunity_id)
     areas = _ward_areas(intervention_boundary_ids, "intervention") + _ward_areas(comparison_boundary_ids, "comparison")
-    if plan_id is None and not (intervention_boundary_ids and comparison_boundary_ids):
-        raise MCPToolError("INVALID_SCHEMA", "A new study needs intervention_boundary_ids and comparison_boundary_ids")
+    if from_plan_id is not None:
+        source = _followup_plan(user, program_id, from_plan_id)
+        source_block = (source.data or {}).get("followup") or {}
+        if not areas:
+            areas = [dict(a) for a in (source.data or {}).get("input_areas") or []]
+        opportunity_id = opportunity_id or source_block.get("opportunity_id")
+        referred_path = referred_path or source_block.get("referred_path") or ""
+        if config is None and source_block.get("config"):
+            config = {"seed": source_block["config"].get("seed")}
+    if not opportunity_id:
+        raise MCPToolError(
+            "INVALID_SCHEMA", "Give opportunity_id (or from_plan_id): the programme the study follows up."
+        )
+    _require_source_access(user, opportunity_id)
+    if plan_id is None and not (
+        any(a.get("arm") == "intervention" for a in areas) and any(a.get("arm") == "comparison" for a in areas)
+    ):
+        raise MCPToolError(
+            "INVALID_SCHEMA",
+            "A new study needs intervention_boundary_ids and comparison_boundary_ids (or from_plan_id)",
+        )
 
     block = study.followup_record(
         opportunity_id=opportunity_id,
@@ -128,6 +183,13 @@ def microplans_followup_create(
     )
     if frame_config:
         block["frame_config"] = dict(frame_config)
+    if recurring is not None:
+        block["recurring"] = {"config": rec.recurring_config(recurring), "draw_quarter": 1}
+    if survey_opportunity_id or backcheck_opportunity_id:
+        block["connect"] = {
+            "survey_opportunity_id": int(survey_opportunity_id) if survey_opportunity_id else None,
+            "backcheck_opportunity_id": int(backcheck_opportunity_id) if backcheck_opportunity_id else None,
+        }
 
     da = _data_access(user, program_id)
     try:
@@ -226,13 +288,15 @@ def _followup_plan(user, program_id, plan_id):
 @register(
     name="microplans_followup_simulate_visits",
     description=(
-        "Simulate the awarded survey firm's fieldwork on a follow-up study, on a labs-only SYNTHETIC "
-        "programme only. Needs a call made from the plan (create_solicitation source_plan_id) with an "
-        "awarded response: the visits are recorded as that firm's. One visit per household id on the "
-        "firm's list (id, lat, lon) for `completion` of them, spread over `days`, with plausible synthetic "
-        "answers on screening, referral, RUTF, recovery and satisfaction. Re-running replaces the earlier "
-        "simulated visits. Returns the firm's own progress (visited ids), never groups: read the split by "
-        "group with microplans_followup_monitor."
+        "Simulate fieldwork on a follow-up study, on a labs-only SYNTHETIC programme only. A one-off study "
+        "needs a call made from the plan (create_solicitation source_plan_id) with an awarded response: the "
+        "visits are recorded as that firm's. One visit per household id on the firm's list (id, lat, lon) for "
+        "`completion` of them, spread over the last `days`, with plausible synthetic answers. On a RECURRING "
+        "study only the issued batches are visited, each visit carries a simulated enumerator, and the drawn "
+        "back checks get simulated back-check visits (one enumerator's answers often disagree). A synthetic "
+        "call made from the plan is dated before the fieldwork (published three weeks before, responses and "
+        "award before it starts). Re-running replaces the earlier simulated visits. Returns the firm's own "
+        "progress (visited ids), never groups: read the split with microplans_followup_monitor."
     ),
     input_schema={
         "type": "object",
@@ -249,7 +313,10 @@ def _followup_plan(user, program_id, plan_id):
     is_write=True,
 )
 def microplans_followup_simulate_visits(user, *, program_id, plan_id, completion=0.92, days=12, seed=1):
+    from datetime import datetime, timedelta, timezone
+
     from connect_labs.labs.synthetic.local_records_backend import is_labs_only_program_id
+    from connect_labs.microplans.followup import recurring as rec
     from connect_labs.microplans.followup import service, survey
     from connect_labs.microplans.models import FollowupVisit
 
@@ -266,19 +333,37 @@ def microplans_followup_simulate_visits(user, *, program_id, plan_id, completion
         block = service.generated_block(plan)
     except service.FollowupFieldworkError as e:
         raise MCPToolError("FAILED_PRECONDITION", str(e))
+    recurring = service.is_recurring(block)
     award = service.awarded_firm(plan.id)
-    if award is None:
+    if award is None and not recurring:
         raise MCPToolError(
             "FAILED_PRECONDITION",
             "No awarded response on a call made from this plan. Create the call with source_plan_id, then award one.",
         )
-    _, response = award
-    firm = service.firm_slug(response)
-    visits = survey.simulate_visits(
-        block["key"], seed=int(seed), completion=float(completion), days=max(1, min(120, int(days)))
-    )
+    firm = service.firm_slug(award[1]) if award else "simulated-firm"
+    days = max(1, min(120, int(days)))
+    start = datetime.now(timezone.utc) - timedelta(days=days)
+    rows = service.issued_key_rows(block)
+    if recurring:
+        visits = rec.simulate_survey_visits(rows, seed=int(seed), completion=float(completion), days=days, start=start)
+    else:
+        visits = survey.simulate_visits(rows, seed=int(seed), completion=float(completion), days=days, start=start)
     FollowupVisit.objects.filter(plan_id=plan.id, synthetic=True).delete()
     result = service.record_visits(program_id=int(program_id), plan=plan, firm=firm, visits=visits, synthetic=True)
+    backchecks = None
+    if recurring and service.backcheck_rows(block):
+        by_id = rec.latest_visits(visits)
+        bc_visits = rec.simulate_backcheck_visits(
+            service.backcheck_rows(block),
+            by_id,
+            seed=int(seed) + 1,
+            start=datetime.now(timezone.utc) - timedelta(days=3),
+        )
+        backchecks = service.record_backcheck_visits(
+            program_id=int(program_id), plan=plan, firm="simulated-backcheck-team", visits=bc_visits, synthetic=True
+        )
+        backchecks = {"recorded": backchecks["recorded"], "refused": backchecks["refused"][:20]}
+    dated = service.backdate_synthetic_call(plan.id, start)
     progress = service.firm_view(plan)
     return {
         "plan_id": plan.id,
@@ -286,18 +371,162 @@ def microplans_followup_simulate_visits(user, *, program_id, plan_id, completion
         "recorded": result["recorded"],
         "refused": result["refused"][:20],
         "firm_progress": {"total": progress["total"], "visited": progress["visited"]},
+        "backchecks": backchecks,
+        "fieldwork_start": start.isoformat(),
+        "call_dated_before_fieldwork": dated,
     }
+
+
+def _visits_loader(user, program_id, refresh=False):
+    """Read a Connect opportunity's visits as the caller (their Connect token)."""
+    from connect_labs.microplans.tasks import load_opportunity_visits
+
+    def load(opportunity_id):
+        token = require_connect_token(user)
+        return load_opportunity_visits(int(opportunity_id), token, user, force_refresh=bool(refresh))
+
+    return load
 
 
 @register(
     name="microplans_followup_monitor",
     description=(
-        "A follow-up study's monitoring, by group: the firm's visits joined to the study's key (labs-side; "
-        "only someone who can open the plan). Per group (treated, screened_not_treated, intervention_area, "
-        "comparison_area): households assigned and visited, completion, and the headline answers as "
-        "design-weighted shares (interviewed, screened, told to seek treatment, received RUTF, recovered) "
-        "plus mean satisfaction. Also the awarded firm. The page is /microplans/program/<program_id>/plan/"
-        "<plan_id>/followup/monitor/."
+        "A follow-up study's monitoring, by group: the visits joined to the study's key (labs-side; only "
+        "someone who can open the plan). Per group (treated, screened_not_treated, intervention_area, "
+        "comparison_area): households assigned and visited, completion, the headline answers as "
+        "design-weighted shares and mean satisfaction. A RECURRING study reports the rolling quarter (last "
+        "3 issued monthly batches) in those groups and adds `months` (per batch: assigned, visited and an "
+        "LQAS flag per list group: pass / fail / too_few, with the binomial decision rule for that month's "
+        "n) and `backchecks` (agreement by original enumerator, per stable question and overall, % agree, "
+        "n re-visited, flagged above 15% disagreement). Visits come from the study's Connect opportunities "
+        "when set (microplans_followup_set_connect), read as you; `refresh` re-reads them from Connect. "
+        "The page is /microplans/program/<program_id>/plan/<plan_id>/followup/monitor/."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "program_id": {"type": "integer"},
+            "plan_id": {"type": "integer"},
+            "refresh": {"type": "boolean", "default": False},
+        },
+        "required": ["program_id", "plan_id"],
+        "additionalProperties": False,
+    },
+)
+def microplans_followup_monitor(user, *, program_id, plan_id, refresh=False):
+    from django.urls import reverse
+
+    from connect_labs.microplans.followup import service
+
+    plan = _followup_plan(user, program_id, plan_id)
+    try:
+        result = service.owner_monitor(plan, _visits_loader(user, program_id, refresh))
+    except service.FollowupFieldworkError as e:
+        raise MCPToolError("FAILED_PRECONDITION", str(e))
+    result["url"] = reverse("microplans:program_followup_monitor", args=[int(program_id), plan.id])
+    return result
+
+
+def _recurring_plan(user, program_id, plan_id):
+    from connect_labs.microplans.followup import service
+
+    plan = _followup_plan(user, program_id, plan_id)
+    try:
+        block = service.recurring_block(plan)
+    except service.FollowupFieldworkError as e:
+        raise MCPToolError("FAILED_PRECONDITION", str(e))
+    return plan, block
+
+
+def _download_urls(program_id, plan_id, kind, number):
+    from django.urls import reverse
+
+    return {
+        "households_csv": reverse(
+            "microplans:program_followup_batch_download",
+            args=[int(program_id), int(plan_id), kind, int(number), "households"],
+        ),
+        "work_areas_csv": reverse(
+            "microplans:program_followup_batch_download",
+            args=[int(program_id), int(plan_id), kind, int(number), "work_areas"],
+        ),
+    }
+
+
+def _batch_payload(program_id, plan, block, batch, include_csv):
+    from connect_labs.microplans.followup import recurring as rec
+    from connect_labs.microplans.followup import service
+
+    rows = service.batch_key_rows(block, batch)
+    out = {
+        "plan_id": plan.id,
+        "batch": int(batch["number"]),
+        "quarter": int(batch["quarter"]),
+        "batch_in_quarter": int(batch["batch"]),
+        "issued_at": batch.get("issued_at"),
+        "households": len(rows),
+        "work_area_rows": len(rows),
+        "first_id": rows and min(r["id"] for r in rows) or None,
+        "last_id": rows and max(r["id"] for r in rows) or None,
+        "urls": _download_urls(program_id, plan.id, "batch", batch["number"]),
+        # Owner-side only: never forward this to the firm.
+        "owner_counts_by_group": rec.quarter_summary(rows, batch["quarter"], 0)["by_group"],
+    }
+    if include_csv:
+        csv_text, missing = service.connect_csv(plan, rows)
+        out["work_areas_csv"] = csv_text
+        out["households_csv"] = service.households_csv(rec.firm_rows_for(rows))
+        out["connect_ready"] = not missing
+        if missing:
+            out["missing"] = missing
+    return out
+
+
+@register(
+    name="microplans_followup_batch",
+    description=(
+        "A recurring follow-up study's monthly batch, for the field team: the blinded households (id, lat, "
+        "lon) and Connect's work-area import CSV (one work area per household, slug = the household id, a "
+        "grid-cell boundary that never overlaps another work area in the opportunity; Connect accepts it on "
+        "an opportunity that already has work areas). `batch` is the study-wide month number (quarter 1 = "
+        "batches 1-3); default the latest issued. With include_csv (default true) the CSV text is returned "
+        "inline; the same files are downloads at urls.*. owner_counts_by_group is for the study owner only."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "program_id": {"type": "integer"},
+            "plan_id": {"type": "integer"},
+            "batch": {"type": ["integer", "null"]},
+            "include_csv": {"type": "boolean", "default": True},
+        },
+        "required": ["program_id", "plan_id"],
+        "additionalProperties": False,
+    },
+)
+def microplans_followup_batch(user, *, program_id, plan_id, batch=None, include_csv=True):
+    from connect_labs.microplans.followup import service
+
+    plan, block = _recurring_plan(user, program_id, plan_id)
+    try:
+        chosen = service.find_batch(block, batch)
+    except service.FollowupFieldworkError as e:
+        raise MCPToolError("NOT_FOUND", str(e))
+    if not chosen.get("issued_at"):
+        raise MCPToolError(
+            "FAILED_PRECONDITION", f"Batch {chosen['number']} is not issued yet: microplans_followup_issue_batch."
+        )
+    return _batch_payload(program_id, plan, block, chosen, include_csv)
+
+
+@register(
+    name="microplans_followup_issue_batch",
+    description=(
+        "Issue the next monthly batch of a recurring follow-up study. When the quarter's batches are all "
+        "issued, draws the next quarter instead (a fresh frame without the list households surveyed in the "
+        "last exclude_quarters quarters; ids carry on) on the worker and issues its first batch: then returns "
+        "{task_id} to poll with microplans_followup_status. Otherwise returns the issued batch (as "
+        "microplans_followup_batch, without CSV text)."
     ),
     input_schema={
         "type": "object",
@@ -305,16 +534,180 @@ def microplans_followup_simulate_visits(user, *, program_id, plan_id, completion
         "required": ["program_id", "plan_id"],
         "additionalProperties": False,
     },
+    is_write=True,
 )
-def microplans_followup_monitor(user, *, program_id, plan_id):
-    from django.urls import reverse
+def microplans_followup_issue_batch(user, *, program_id, plan_id):
+    from connect_labs.microplans.followup import service
+    from connect_labs.microplans.models import TaskOwner
+    from connect_labs.microplans.tasks import generate_followup_task
 
+    plan, block = _recurring_plan(user, program_id, plan_id)
+    da = _data_access(user, program_id)
+    try:
+        issued = service.issue_next_batch(da, plan)
+        if issued is not None:
+            plan = da.get_plan(int(plan_id))
+            return _batch_payload(program_id, plan, service.generated_block(plan), issued, False)
+        next_quarter = 1 + max(int(q["quarter"]) for q in block["recurring"].get("quarters") or [{"quarter": 0}])
+        new_block = dict(block)
+        new_block["recurring"] = {**block["recurring"], "draw_quarter": next_quarter}
+        da.update_followup(int(plan_id), followup=new_block)
+    finally:
+        da.close()
+    access_token = _access_token_for(user, int(program_id))
+    task = generate_followup_task.delay(int(program_id), int(plan_id), access_token, getattr(user, "pk", None), None)
+    TaskOwner.record(task.id, user, restricted=_restricted_call())
+    return {
+        "plan_id": int(plan_id),
+        "quarter": next_quarter,
+        "task_id": task.id,
+        "poll_with": "microplans_followup_status",
+    }
+
+
+def _backcheck_payload(program_id, plan, block, draw, rows, include_csv):
+    from connect_labs.microplans.followup import recurring as rec
+    from connect_labs.microplans.followup import service
+
+    out = {
+        "plan_id": plan.id,
+        "draw": draw,
+        "backchecks": len(rows),
+        "work_area_rows": len(rows),
+        "by_batch": {},
+        "urls": _download_urls(program_id, plan.id, "backcheck", draw) if draw else {},
+    }
+    for r in rows:
+        out["by_batch"][str(r["batch"])] = out["by_batch"].get(str(r["batch"]), 0) + 1
+    if include_csv and rows:
+        csv_text, missing = service.connect_csv(plan, service.backcheck_work_rows(block, rows))
+        out["work_areas_csv"] = csv_text
+        out["households_csv"] = service.households_csv(rec.firm_rows_for(rows))
+        out["connect_ready"] = not missing
+    return out
+
+
+@register(
+    name="microplans_followup_draw_backchecks",
+    description=(
+        "Draw back checks for a recurring follow-up study: a random backcheck_share (default 10%, at least "
+        "one) of each issued batch's COMPLETED survey visits (reached = yes), read from the survey Connect "
+        "opportunity when set, else the labs-recorded visits. A batch already checked is topped up to its "
+        "share, never re-drawn. Each back check gets a new neutral id (BC-0001) and its own grid-cell work "
+        "area for the back-check opportunity; the key (BC id -> household id, original enumerator, batch) "
+        "stays labs-side. Returns the draw's blinded list and Connect work-area CSV (include_csv)."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "program_id": {"type": "integer"},
+            "plan_id": {"type": "integer"},
+            "batch": {"type": ["integer", "null"], "description": "Only this study-wide batch number."},
+            "share": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+            "include_csv": {"type": "boolean", "default": True},
+            "refresh": {"type": "boolean", "default": False},
+        },
+        "required": ["program_id", "plan_id"],
+        "additionalProperties": False,
+    },
+    is_write=True,
+)
+def microplans_followup_draw_backchecks(
+    user, *, program_id, plan_id, batch=None, share=None, include_csv=True, refresh=False
+):
+    from connect_labs.microplans.followup import service
+
+    plan, block = _recurring_plan(user, program_id, plan_id)
+    da = _data_access(user, program_id)
+    try:
+        drawn = service.draw_backchecks(
+            da, plan, visits_loader=_visits_loader(user, program_id, refresh), share=share, batch=batch
+        )
+        plan = da.get_plan(int(plan_id))
+    except service.FollowupFieldworkError as e:
+        raise MCPToolError("FAILED_PRECONDITION", str(e))
+    finally:
+        da.close()
+    out = _backcheck_payload(
+        program_id, plan, service.generated_block(plan), drawn["draw"], drawn["rows"], include_csv
+    )
+    out["source"] = drawn["source"]
+    out["errors"] = drawn["errors"]
+    if not drawn["rows"]:
+        out["note"] = "No new back checks: every issued batch already has its share of completed visits."
+    return out
+
+
+@register(
+    name="microplans_followup_backchecks",
+    description=(
+        "A recurring follow-up study's back-check draws: per draw, the count and download URLs; with `draw`, "
+        "that draw's blinded list (id, lat, lon) and Connect work-area CSV inline (include_csv)."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "program_id": {"type": "integer"},
+            "plan_id": {"type": "integer"},
+            "draw": {"type": ["integer", "null"]},
+            "include_csv": {"type": "boolean", "default": True},
+        },
+        "required": ["program_id", "plan_id"],
+        "additionalProperties": False,
+    },
+)
+def microplans_followup_backchecks(user, *, program_id, plan_id, draw=None, include_csv=True):
+    from connect_labs.microplans.followup import service
+
+    plan, block = _recurring_plan(user, program_id, plan_id)
+    if draw is None:
+        return {
+            "plan_id": plan.id,
+            "draws": [
+                {**d, "urls": _download_urls(program_id, plan.id, "backcheck", d["draw"])}
+                for d in block["recurring"].get("backcheck_draws") or []
+            ],
+        }
+    rows = service.backcheck_rows(block, int(draw))
+    if not rows:
+        raise MCPToolError("NOT_FOUND", f"No back-check draw {draw}.")
+    return _backcheck_payload(program_id, plan, block, int(draw), rows, include_csv)
+
+
+@register(
+    name="microplans_followup_set_connect",
+    description=(
+        "Point a follow-up study's monitor at its real Connect opportunities: the survey opportunity (the "
+        "firm's Deliver app; form.household_id = the work-area slug) and the back-check opportunity. Once "
+        "set, microplans_followup_monitor and the monitor page read visits from Connect (as the viewer) "
+        "instead of labs-recorded ones. Pass 0 to clear one."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "program_id": {"type": "integer"},
+            "plan_id": {"type": "integer"},
+            "survey_opportunity_id": {"type": ["integer", "null"]},
+            "backcheck_opportunity_id": {"type": ["integer", "null"]},
+        },
+        "required": ["program_id", "plan_id"],
+        "additionalProperties": False,
+    },
+    is_write=True,
+)
+def microplans_followup_set_connect(
+    user, *, program_id, plan_id, survey_opportunity_id=None, backcheck_opportunity_id=None
+):
     from connect_labs.microplans.followup import service
 
     plan = _followup_plan(user, program_id, plan_id)
+    da = _data_access(user, program_id)
     try:
-        result = service.owner_monitor(plan)
+        connect = service.set_connect(
+            da, plan, survey_opportunity_id=survey_opportunity_id, backcheck_opportunity_id=backcheck_opportunity_id
+        )
     except service.FollowupFieldworkError as e:
         raise MCPToolError("FAILED_PRECONDITION", str(e))
-    result["url"] = reverse("microplans:program_followup_monitor", args=[int(program_id), plan.id])
-    return result
+    finally:
+        da.close()
+    return {"plan_id": int(plan_id), "connect": connect}

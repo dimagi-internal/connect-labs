@@ -330,7 +330,7 @@ def test_downloads_serve_the_firm_list_blind_and_the_key_in_full(client, django_
     key = client.get(reverse("microplans:program_followup_download", args=[25, 9, "key"]))
     assert key.status_code == 200
     lines = key.content.decode().splitlines()
-    assert lines[0] == "id,group,weight,source,worker,lat,lon"
+    assert lines[0] == "id,group,weight,source,worker,lat,lon,quarter,batch,ward"
     assert any(",treated," in line for line in lines)
 
     assert client.get(reverse("microplans:program_followup_download", args=[25, 9, "other"])).status_code == 404

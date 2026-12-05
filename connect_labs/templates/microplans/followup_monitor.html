@@ -22,6 +22,11 @@
   .fm-tag { font-size: .65rem; color: #9ca3af; font-weight: 400; }
   .fm-table th:first-child, .fm-table td:first-child { text-align: left; }
   .fm-links { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .fm-flag { display: inline-block; font-size: .7rem; font-weight: 600; border-radius: .35rem; padding: .05rem .4rem; }
+  .fm-pass { background: #dcfce7; color: #166534; }
+  .fm-fail { background: #fee2e2; color: #991b1b; }
+  .fm-too_few { background: #f3f4f6; color: #6b7280; }
+  .fm-wide th:first-child, .fm-wide td:first-child { width: 28%; }
 </style>
 <div class="fm-wrap">
   <nav class="text-xs text-gray-500 mb-2"><a class="underline" href="{{ review_url }}">← {{ plan.name }}</a></nav>
@@ -29,6 +34,16 @@
   <p class="text-sm text-gray-600 mt-1">
     The firm's visits joined to the study's key. Only people who can open this plan see this page; the firm sees its list of ids and points, never the groups.
   </p>
+
+  {% if recurring %}
+  <section class="fm-card mt-3 text-sm text-gray-700" aria-label="Continuous monitoring">
+    <b>Continuous monitoring.</b> A quarterly sample issued as monthly batches.
+    The groups below pool the rolling quarter: batch{{ rolling_batches|pluralize:"es" }} {{ rolling_batches|join:", " }}.
+    Visits read from
+    {% if monitor_source == "connect" %}Connect{% if connect.survey_opportunity_id %}: survey opportunity {{ connect.survey_opportunity_id }}{% endif %}{% if connect.backcheck_opportunity_id %}, back-check opportunity {{ connect.backcheck_opportunity_id }}{% endif %} (<a class="underline" href="?refresh=1">refresh from Connect</a>){% else %}labs (no Connect opportunity set yet){% endif %}.
+    {% for e in monitor_errors %}<div class="text-red-700 text-xs mt-1">{{ e }}</div>{% endfor %}
+  </section>
+  {% endif %}
 
   <section class="fm-card mt-3" aria-label="Overall progress">
     <div class="flex flex-wrap items-baseline justify-between gap-2">
@@ -90,11 +105,57 @@
   </section>
   {% endif %}
 
+  {% if recurring %}
+  <section class="fm-card mt-3" aria-label="Monthly LQAS flags">
+    <h2 class="font-semibold text-gray-900">Monthly alarms (LQAS) on the list groups</h2>
+    <p class="text-xs text-gray-500 mb-2">Each month's batch classified on its own: adequate (80% or more) or failing (50% or less). The decision rule comes from the binomial for that month's number of answers; "too few" when either misclassification risk would be above 15%.</p>
+    <div class="overflow-x-auto">
+    <table class="fm-table fm-wide">
+      <thead><tr><th>Batch</th><th>Visited</th><th>Indicator</th><th>Yes / n</th><th>Rule</th><th>Flag</th></tr></thead>
+      <tbody>
+        {% for m in months %}{% for f in m.lqas %}
+        <tr data-batch="{{ m.number }}" data-group="{{ f.group }}">
+          <td>{% if forloop.first %}{{ m.number }} <span class="fm-tag">Q{{ m.quarter }}·{{ m.batch }}</span>{% endif %}</td>
+          <td>{% if forloop.first %}{{ m.visited }}/{{ m.assigned }}{% endif %}</td>
+          <td>{% if f.group == "treated" %}Treated{% else %}Screened, not treated{% endif %}: {{ f.indicator }}</td>
+          <td>{{ f.yes }} / {{ f.n }}</td>
+          <td>{% if f.decision_rule is not None %}≥{{ f.decision_rule }}{% else %}—{% endif %}</td>
+          <td><span class="fm-flag fm-{{ f.status }}">{% if f.status == "pass" %}pass{% elif f.status == "fail" %}fail{% else %}too few{% endif %}</span></td>
+        </tr>
+        {% endfor %}{% empty %}<tr><td colspan="6">No batch issued yet.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </section>
+
+  <section class="fm-card mt-3" aria-label="Back checks">
+    <h2 class="font-semibold text-gray-900">Back checks by enumerator</h2>
+    <p class="text-xs text-gray-500 mb-2">A separate team re-asks the stable questions at {{ backchecks.drawn|default:0 }} drawn household{{ backchecks.drawn|pluralize }} ({{ backchecks.revisited|default:0 }} re-visited). Agreement is over the questions both visits answered; more than 15% disagreement is flagged for a supervisor visit.</p>
+    <div class="overflow-x-auto">
+    <table class="fm-table fm-wide">
+      <thead><tr><th>Enumerator</th><th>Re-visited</th>{% for q in backchecks.enumerators.0.questions %}<th>{{ q.label }}</th>{% endfor %}<th>Overall</th></tr></thead>
+      <tbody>
+        {% for e in backchecks.enumerators %}
+        <tr{% if e.flag %} class="text-red-700"{% endif %} data-enumerator="{{ e.enumerator }}">
+          <td>{{ e.enumerator|default:"(unknown)" }}{% if e.flag %} <span class="fm-flag fm-fail">flag</span>{% endif %}</td>
+          <td>{{ e.revisited }} / {{ e.drawn }}</td>
+          {% for q in e.questions %}<td>{{ q.share|share_pct }} <span class="fm-tag">n={{ q.n }}</span></td>{% endfor %}
+          <td><b>{{ e.overall.share|share_pct }}</b> <span class="fm-tag">n={{ e.overall.n }}</span></td>
+        </tr>
+        {% empty %}<tr><td colspan="6">No back checks drawn yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </section>
+  {% endif %}
+
   <section class="fm-card mt-3 text-xs text-gray-600">
     <p>Shares are weighted by each household's design weight (population over sample) and count the households asked the question; "don't know" is left out. A share from fewer than 20 answers is greyed: too few to read as a finding. {% if monitor.unmatched %}{{ monitor.unmatched }} visit(s) name an id that is not in the key and are left out.{% endif %}</p>
     <div class="fm-links mt-2">
       <a class="button button-sm outline-style" href="{{ firm_url }}" download>Firm's list (id, lat, lon)</a>
       <a class="button button-sm outline-style" href="{{ key_url }}" download>Key (groups, weights)</a>
+      {% if recurring %}<a class="button button-sm outline-style" href="{{ backcheck_key_url }}" download>Back-check key</a>{% endif %}
     </div>
   </section>
 </div>

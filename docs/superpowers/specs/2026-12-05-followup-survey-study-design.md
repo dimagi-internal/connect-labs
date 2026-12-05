@@ -62,3 +62,32 @@ other programmes record it elsewhere. Points come from the visit's GPS (`locatio
    and read them back in a monitoring view broken down by group (the key joins the firm's
    submissions to groups).
 5. **DDD walkthrough videos** of the setup, the solicitation and the monitoring view.
+
+## Continuous monitoring (recurring study, 2026-12-05)
+
+Asked for by Jon Jackson after the sample-size research: run the study continuously, with a real
+Connect app. Code: `followup/recurring.py` (pure), `followup/connect_visits.py`, `followup/service.py`.
+
+- **Quarters and batches.** `followup.recurring` on a plan. Each quarter draws a fresh frame
+  (`study.generate_quarter`): treated 105 and screened-not-treated 60 by SRS, rooftops 32 clusters
+  of 8 a ward, minus the list cases surveyed in the last `exclude_quarters` (2) quarters and any
+  rooftop on a cell surveyed then. It is issued as three monthly batches: list groups split
+  household by household, rooftop groups split by cluster (about a third of each ward's clusters a
+  month). Batch 1 is issued at once; `microplans_followup_issue_batch` issues the next, and after
+  the third draws the next quarter. Weights are the quarter's design weights; the rolling estimate
+  is a ratio estimator over the last three batches.
+- **Ids and work areas.** `HH-` ids run on across batches and quarters. Each household's Connect
+  work area is one cell of a fixed 0.0001° grid, so no two work areas in the opportunity overlap
+  (Connect refuses an overlap above `WORK_AREA_MAX_OVERLAP_RATIO`, 5% of the smaller); a second
+  household in a cell takes the nearest free one. Connect now accepts work areas added to an
+  opportunity that has some, so each batch is its own CSV.
+- **Back checks.** `microplans_followup_draw_backchecks`: a random 10% (at least one) of each
+  issued batch's completed visits (reached = yes), topped up on later draws, never re-drawn. New
+  `BC-` ids and their own grid for the back-check opportunity. The key (BC id → household id,
+  original enumerator, batch) stays labs-side; the team's files carry an id and a point only.
+- **Monitor.** Reads the survey and back-check Connect opportunities (`followup.connect`, set with
+  `microplans_followup_set_connect`) as the viewer, joining `form.household_id` (else the work-area
+  slug) to the key; labs-recorded (simulated) visits otherwise. Shows the rolling-quarter groups,
+  a monthly LQAS flag per list group (rule from the binomial for that month's n, 80% vs 50%;
+  "too few" when either risk is above 15%), and back-check agreement by enumerator on the stable
+  questions (flag above 15% disagreement).
