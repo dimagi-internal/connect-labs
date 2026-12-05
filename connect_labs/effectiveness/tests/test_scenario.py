@@ -14,11 +14,18 @@ from connect_labs.effectiveness.scenario import (
 )
 
 
+def changed(sc) -> int:
+    """How many settings differ from the models as published: the description's count, the one every page shows."""
+    from connect_labs.effectiveness import describe
+
+    return describe.describe(sc)["summary"]["changed"]
+
+
 def test_the_default_scenario_is_the_bare_page():
     sc = Scenario.from_params({})
     assert sc.models == ("chc",) and sc.places.everywhere and sc.places.indicator == EVERYWHERE
     assert sc.to_params() == {"models": "chc"}
-    assert sc.changes() == {"dials": 0, "assumptions": 0}
+    assert changed(sc) == 0
 
 
 def test_a_link_round_trips_and_only_what_differs_is_written():
@@ -71,8 +78,8 @@ def test_a_target_the_risk_switch_and_the_grain_are_in_the_link_only_when_not_th
 
 
 def test_switching_off_place_risk_counts_as_a_change_only_for_a_model_that_has_it():
-    assert Scenario.from_params({"models": "kc", "place_risk": "0"}).changes() == {"dials": 0, "assumptions": 1}
-    assert Scenario.from_params({"models": "chc", "place_risk": "0"}).changes() == {"dials": 0, "assumptions": 0}
+    assert changed(Scenario.from_params({"models": "kc", "place_risk": "0"})) == 1
+    assert changed(Scenario.from_params({"models": "chc", "place_risk": "0"})) == 0
 
 
 def test_a_territory_grain_asks_the_baseline_for_every_state_not_a_country_folded_into_one_row():
@@ -103,7 +110,7 @@ def test_an_assumption_that_is_not_an_input_says_so_in_words():
 
 def test_only_the_programmes_in_play_count_as_changes():
     sc = Scenario.from_params({"models": "chc", "chc_reach": "50", "kc_reach": "50", "i.kc.cost": "99"})
-    assert sc.changes() == {"dials": 1, "assumptions": 0}
+    assert changed(sc) == 1
 
 
 def test_iso_codes_are_upper_cased_and_split_on_commas_or_spaces():
@@ -160,8 +167,5 @@ def test_trust_cannot_go_past_everything_and_a_fractional_country_count_is_one()
 
 
 def test_believing_the_places_less_counts_as_a_change_and_a_limit_does_not():
-    assert Scenario.from_params({"models": "kc", "trust": "50"}).changes() == {"dials": 0, "assumptions": 1}
-    assert Scenario.from_params({"models": "kc", "min_place": "1000", "max_countries": "3"}).changes() == {
-        "dials": 0,
-        "assumptions": 0,
-    }
+    assert changed(Scenario.from_params({"models": "kc", "trust": "50"})) == 1
+    assert changed(Scenario.from_params({"models": "kc", "min_place": "1000", "max_countries": "3"})) == 0

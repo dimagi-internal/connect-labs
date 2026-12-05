@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from connect_labs.effectiveness.implementation.catalog import STATUS_MODELLED
+from connect_labs.effectiveness.implementation.catalog import STATUS_MODELLED, STATUS_NO_COUNTRY, STATUS_NO_MODEL
 
 
 def rollup(rows: list[dict]) -> dict:
@@ -61,3 +61,18 @@ def programmes(rows: list[dict]) -> list[dict]:
         )
     out.sort(key=lambda g: -g["spend"])
     return out
+
+
+def no_model(rows: list[dict]) -> list[dict]:
+    """Spend with no model yet, by service, most first: ``[{"label", "usd", "opportunities"}]``. A delivery whose
+    service has a model but whose country has none is its own line ("... (outside the models' countries)")."""
+    by: dict[str, dict] = {}
+    for r in rows:
+        if r["status"] not in (STATUS_NO_MODEL, STATUS_NO_COUNTRY):
+            continue
+        name = r.get("service_name") or "Unclassified"
+        label = f"{name} (outside the models' countries)" if r["status"] == STATUS_NO_COUNTRY else name
+        got = by.setdefault(label, {"label": label, "usd": 0.0, "opportunities": 0})
+        got["usd"] += r["total_usd"]
+        got["opportunities"] += 1
+    return sorted(by.values(), key=lambda g: -g["usd"])

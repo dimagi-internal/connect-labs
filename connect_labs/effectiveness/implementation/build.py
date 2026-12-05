@@ -5,17 +5,12 @@ from __future__ import annotations
 from connect_labs.effectiveness import engine
 from connect_labs.effectiveness.implementation.catalog import (
     STATUS_COST_POOLED,
-    STATUS_MODELLED,
-    STATUS_NO_COUNTRY,
-    STATUS_NO_MODEL,
-    STATUS_NOTHING_DELIVERED,
     STATUS_TEXT,
     models,
 )
 from connect_labs.effectiveness.implementation.delivery import value
 from connect_labs.effectiveness.implementation.pooling import pool_cost_only
 from connect_labs.effectiveness.implementation.reach import centres, opportunity_areas, people_reached
-from connect_labs.effectiveness.implementation.totals import programmes, rollup
 from connect_labs.effectiveness.scenario import Scenario
 from connect_labs.pulse import costs
 from connect_labs.pulse.normalize import COUNTRY_NAMES, service_label
@@ -27,7 +22,8 @@ RANKING_CACHE_SECONDS = 60
 
 
 def ranking(opps_qs=None, scenario: Scenario | None = None) -> dict:
-    """Every real opportunity, modelled ones ranked by multiple at their actual cost.
+    """Every real opportunity, valued under the scenario, in opportunity order (``page.view`` ranks, filters and
+    totals them).
 
     ``scenario``: what each delivery is valued under, as Market size and the Workspace read a link: every input,
     section by section (its dials re-price the rows after, ``pageview``); none is the models as published. The answer
@@ -105,26 +101,10 @@ def ranking(opps_qs=None, scenario: Scenario | None = None) -> dict:
         row["status_text"] = STATUS_TEXT[row["status"]]
         rows.append(row)
 
-    order = {
-        STATUS_MODELLED: 0,
-        STATUS_NOTHING_DELIVERED: 1,
-        STATUS_NO_COUNTRY: 2,
-        STATUS_NO_MODEL: 3,
-        STATUS_COST_POOLED: 4,
-    }
-    rows.sort(key=lambda r: (order[r["status"]], -(r["x"] or 0), -r["total_usd"]))
-    rank = 0
-    for r in rows:
-        if r["status"] == STATUS_MODELLED:
-            rank += 1
-            r["rank"] = rank
-        else:
-            r["rank"] = None
-
+    # in opportunity order: ordering, ranks and totals are the page's view's (``page.view``), worked out once there
+    rows.sort(key=lambda r: r["id"])
     return {
         "rows": rows,
-        "totals": rollup(rows),
-        "programmes": programmes(rows),
         "bar_x": m["bar_x"],
         "bar_note": m["bar_note"],
         "placed_at": placed_at(),

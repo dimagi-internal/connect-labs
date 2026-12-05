@@ -109,40 +109,6 @@
         return d.key;
       });
     }
-    function changed(model) {
-      return {
-        dials: dialKeys().filter(function (k) {
-          return s.dials[model][k] !== dialDefault(model, k);
-        }),
-        assumptions: Object.keys(s.inputs[model] || {}),
-      };
-    }
-    // Whether a programme in play has a baseline risk that scales to the place, and the switch is off.
-    function riskOff() {
-      return (
-        !s.place_risk &&
-        s.models.some(function (m) {
-          return data.place_risk[m];
-        })
-      );
-    }
-
-    // How far the scenario is from the models as published; only programmes in play count.
-    function changes() {
-      var out = {
-        dials: 0,
-        assumptions:
-          (riskOff() ? 1 : 0) +
-          (s.trust !== 100 ? 1 : 0) +
-          (s.cost_basis !== 'model' ? 1 : 0),
-      };
-      s.models.forEach(function (m) {
-        var c = changed(m);
-        out.dials += c.dials.length;
-        out.assumptions += c.assumptions.length;
-      });
-      return out;
-    }
 
     // Only what differs from the default, so the default scenario is the bare page.
     function params() {
@@ -221,8 +187,6 @@
       ui: ui,
       dialDefault: dialDefault,
       indicatorMeta: indicatorMeta,
-      changed: changed,
-      changes: changes,
       params: params,
       link: link,
       onChange: function (fn) {

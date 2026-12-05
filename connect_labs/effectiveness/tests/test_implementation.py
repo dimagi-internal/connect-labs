@@ -52,6 +52,12 @@ def _fresh_costs():
     costs.invalidate()
 
 
+def _view():
+    """The Implementations page's view of the ranking at the models as published: ranked, rolled up, by programme
+    (``page.view``; ``ranking`` only values the rows)."""
+    return cea.view(cea.scenario_of({}), {}, cea.ranking())
+
+
 class TestValue:
     """The arithmetic, against the vendored model numbers themselves."""
 
@@ -147,12 +153,17 @@ class TestRanking:
         for oid, n in ((10, 100), (11, 100), (12, 400), (13, 50)):
             for _ in range(n):
                 _work(oid, 2)
-        out = cea.ranking()
+        out = _view()
         ids = [r["id"] for r in out["rows"]]
         # Nigeria's CHC multiple is far above Uganda's at the same price.
         assert ids[:2] == [10, 11]
         assert [r["rank"] for r in out["rows"]] == [1, 2, None, None]
         assert {r["id"]: r["status_text"] for r in out["rows"]}[12] == "No model"
+        # spend with no model yet, totalled on the server: chlorine has no model, KMC none in India
+        assert out["no_model"] == [
+            {"label": "Water Chlorination Hand Pumps", "usd": 800.0, "opportunities": 1},
+            {"label": "Kangaroo Mother Care (outside the models' countries)", "usd": 100.0, "opportunities": 1},
+        ]
         assert out["totals"]["modelled"] == 2
         assert out["totals"]["spend"] == pytest.approx(1300)
         modelled = [r for r in out["rows"] if r["rank"]]
@@ -175,7 +186,7 @@ class TestRanking:
         PulseCostEntry.objects.create(opportunity_id=42, usd=D("800"), kind="fixed", reason="invoice")
         for m in range(50):
             _work(43, 1, who=f"c-{m}")
-        out = cea.ranking()
+        out = _view()
         rows = {r["id"]: r for r in out["rows"]}
         # Shared by people reached: 100 and 300 of 400.
         assert rows[40]["total_usd"] == pytest.approx(100 + 200)
@@ -252,7 +263,7 @@ class TestProgrammesAndTheExplorer:
         _opp(73, "chlorine", program_id=8)  # no model: counted in spend, not in the multiple
         for _ in range(40):
             _work(73, 1)
-        out = cea.ranking()
+        out = _view()
         by = {g["program_id"]: g for g in out["programmes"]}
         assert by[7]["name"] == "CHC Nigeria 2026" and by[8]["name"] == "Programme 8"
         assert sorted(by[7]["opportunity_ids"]) == [70, 71] and by[7]["models"] == ["chc"]
