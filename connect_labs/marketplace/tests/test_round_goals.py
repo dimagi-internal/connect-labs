@@ -336,13 +336,22 @@ class TestThePage:
         assert 'data-testid="country-chips"' in html and "Countries at target" in html
         assert 'data-testid="country-applicants"' in html and 'data-testid="applicant-countries"' in html
 
-    def test_the_profile_figures_show_under_the_tiles(self, client, call, member):
+    def test_the_profile_figures_show_in_the_first_card_not_the_goals(self, client, call, member):
         call.goals = goals.normalise({**GOALS, "profile": PROFILE}, QUESTIONS)
         call.save()
         client.force_login(member)
         html = client.get(reverse("marketplace:round", args=["goals-2026"])).content.decode()
         assert 'data-testid="profile-figure"' in html and "legally registered" in html
-        assert html.index('data-testid="goal-tiles"') < html.index('data-testid="profile-figures"')
+        assert html.index('data-testid="round-figures"') < html.index('data-testid="profile-figures"')
+        assert html.index('data-testid="profile-figures"') < html.index('data-testid="round-goals"')
+
+    def test_a_round_with_only_profile_figures_draws_no_goals_card(self, client, call, member):
+        call.goals = goals.normalise({"profile": PROFILE}, QUESTIONS)
+        call.save()
+        client.force_login(member)
+        html = client.get(reverse("marketplace:round", args=["goals-2026"])).content.decode()
+        assert 'data-testid="profile-figures"' in html
+        assert 'data-testid="round-goals"' not in html
 
     def test_nobody_else_does(self, client, call, outsider):
         client.force_login(outsider)

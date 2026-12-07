@@ -497,10 +497,9 @@ class TestTheRoundPageDoesNotClaimCausation:
         is and links to where it is fixed, and is gone when there is nothing to fix."""
         client.force_login(user)
         body = client.get(reverse("marketplace:round", args=["chc-2025"])).content.decode()
-        assert "UNIDENTIFIED" in body
         assert "not linked to a directory org" in body
         body = client.get(reverse("marketplace:round", args=["timed-2025"])).content.decode()
-        assert "UNIDENTIFIED" not in body
+        assert "not linked to a directory org" not in body
 
 
 @pytest.mark.django_db
