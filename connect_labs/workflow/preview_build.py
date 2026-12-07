@@ -264,9 +264,6 @@ def _memo_value(value) -> tuple[str, list[int] | None] | None:
     if isinstance(value, dict) and value.get("stamp"):
         slots = value.get("slots")
         return value["stamp"], (None if slots is None else [int(x) for x in slots])
-    if isinstance(value, str) and value:
-        # Kept before the slots were: the whole-opportunity fingerprint, as then.
-        return value, None
     return None
 
 
@@ -278,7 +275,9 @@ def stamp_slots_and_whether_complete(request, definition) -> tuple[str, list[int
     from django.core.cache import cache
 
     base = _digest(getattr(definition, "data", None) or {})
-    memo_key = f"preview_definition:{getattr(definition, 'id', '')}:{base}"
+    # Its own key, not `preview_definition:`: a process still on the code before slots (a rolling
+    # deploy) reads that key's value as a plain stamp, and must never be handed this one's dict.
+    memo_key = f"preview_definition_slots:{getattr(definition, 'id', '')}:{base}"
     try:
         known = _memo_value(cache.get(memo_key))
     except Exception:  # noqa: BLE001 -- the cache is an optimisation here

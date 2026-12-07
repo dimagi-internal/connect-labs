@@ -773,12 +773,15 @@ def test_an_incomplete_stamp_never_narrows_the_fingerprint(monkeypatch):
 
 
 @pytest.mark.django_db
-def test_a_stamp_remembered_before_slots_existed_reads_as_whole_opportunity(monkeypatch):
+def test_the_slots_memo_never_shares_a_key_with_the_plain_stamp_memo(monkeypatch):
+    """A process still on the code before slots (rolling deploy) reads `preview_definition:` as a stamp."""
     Harness(monkeypatch)
     definition = SimpleNamespace(id=5, data={"snapshot_inputs": SEMANTIC})
-    memo_key = f"preview_definition:5:{preview_build._digest(definition.data)}"
-    cache.set(memo_key, "oldstamp", 60)
-    assert preview_build.stamp_slots_and_whether_complete(None, definition) == ("oldstamp", None, True)
+    old_key = f"preview_definition:5:{preview_build._digest(definition.data)}"
+    cache.set(old_key, "oldstamp", 60)
+    stamp, _slots, _ = preview_build.stamp_slots_and_whether_complete(None, definition)
+    assert stamp != "oldstamp", "the old key's value is not read as this memo"
+    assert cache.get(old_key) == "oldstamp", "and this memo never writes a dict where old code reads a stamp"
 
 
 @pytest.mark.django_db
