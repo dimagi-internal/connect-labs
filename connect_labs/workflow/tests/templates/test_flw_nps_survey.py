@@ -85,3 +85,10 @@ def test_the_export_schema_reads_a_drive_folder_of_participant_exports():
 def test_the_render_reads_either_source():
     assert "fromExport" in RENDER_CODE
     assert "file_name" in RENDER_CODE
+
+
+def test_internal_accounts_are_left_out_by_default():
+    from connect_labs.workflow.templates.flw_nps_survey import DEFINITION
+
+    assert DEFINITION["config"]["excludeDomains"] == ["dimagi.com"]
+    assert "isInternal" in RENDER_CODE

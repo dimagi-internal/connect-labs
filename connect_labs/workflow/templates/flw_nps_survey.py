@@ -74,6 +74,9 @@ DEFINITION = {
         ],
         # OCS participant identifiers to leave out (test and demo accounts).
         "excludeParticipants": [],
+        # Email domains whose participants are internal (staff testing the bot):
+        # left out of every figure.
+        "excludeDomains": ["dimagi.com"],
         "minGroupSize": 10,
         "minToReport": 30,
         "minToRank": 100,
@@ -170,6 +173,12 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
   var NPS_HIGH = (config.npsHighAt === undefined || config.npsHighAt === null) ? 30 : config.npsHighAt;
   var CSAT_HIGH = config.csatHighAt || 4.0;
   var excluded = new Set((config.excludeParticipants || []).map(String));
+  // Internal (staff / test) accounts, by email domain: never counted.
+  var internalDomains = (config.excludeDomains || ["dimagi.com"]).map(function (d) { return String(d).toLowerCase().replace(/^@/, ""); });
+  function isInternal(who) {
+    var w = who.toLowerCase();
+    return excluded.has(who) || internalDomains.some(function (d) { return w.slice(-(d.length + 1)) === "@" + d; });
+  }
 
   var selectedState = React.useState(0);
   var selected = selectedState[0], setSelected = selectedState[1];
@@ -268,16 +277,18 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
     var seenSessions = new Set();
     var byWorker = {};
     var sessions = 0;
+    var internal = new Set();
     rowsFor(s.alias).forEach(function (row) {
       var sid = text(row.session_id) || text(row.id);
       if (sid && seenSessions.has(sid)) return; // the same session read for several opportunities
       if (sid) seenSessions.add(sid);
       var who = text(row.participant) || text(row.username);
-      if (!who || excluded.has(who) || !inWindow(row, s)) return;
+      if (!who || !inWindow(row, s)) return;
+      if (isInternal(who)) { internal.add(who); return; }
       sessions++;
       byWorker[who] = byWorker[who] ? better(byWorker[who], row) : row;
     });
-    return { list: Object.keys(byWorker).map(function (k) { return byWorker[k]; }), sessions: sessions };
+    return { list: Object.keys(byWorker).map(function (k) { return byWorker[k]; }), sessions: sessions, internal: internal.size };
   }
 
   // ---- figures ---------------------------------------------------------------
@@ -350,6 +361,7 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
     var flags = list.filter(function (r) { return answered(r.flag); }).map(function (r) { return text(r.flag); });
     return {
       survey: s,
+      internal: got.internal,
       workers: list.length,
       sessions: got.sessions,
       status: status,
@@ -487,6 +499,12 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
           ) : <div className="text-sm font-medium text-gray-700">{label(s)}</div>}
         </div>
         {s.paymentStatus ? <p className="text-xs text-gray-600 mt-2">Payment status at the time of the survey: {s.paymentStatus}</p> : null}
+        <div className={"mt-3 rounded border p-3 text-sm " + (s.invited ? "bg-indigo-50 border-indigo-200 text-indigo-900" : "bg-amber-50 border-amber-200 text-amber-900")}>
+          {s.invited
+            ? <span><span className="font-semibold">Response rate {pct(cur.rate)}</span>: {cur.n} of {s.invited} invited workers answered.</span>
+            : <span><span className="font-semibold">Response rate not known yet</span>: {cur.n} workers answered, but the number invited isn't set for this round (surveys[].invited). The OCS export lists only workers who opened the chat, so it can't tell how many were invited.</span>}
+          {cur.internal ? <div className="text-xs opacity-75 mt-1">{cur.internal} internal {cur.internal === 1 ? "account" : "accounts"} (dimagi.com, or listed in excludeParticipants) left out of every figure.</div> : null}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
