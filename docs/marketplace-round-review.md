@@ -365,7 +365,8 @@ Marketplace (`connect_labs/mcp/tools/marketplace.py`):
   each country by a date, shown first: each organisation once, in every country it works in,
   as the round's table of applicants shows; targets, the credible
   score or the review outcomes that count as credible, the programs it asked applicants
-  to rank and which it funds, per-program and per-country targets, open questions), which the round page grades red/amber/green
+  to rank and which it funds, per-program and per-country targets, open questions, and
+  `profile`: "who is applying" shares such as legally registered, shown ungraded), which the round page grades red/amber/green
   (`marketplace/goals.py` defines every key). `marketplace_rounds_list` returns them.
 - `marketplace_round_followups_set`: name where the round's follow-up forms are (forms
   sent only to those who already applied: sheet, tab, the program each is about or the

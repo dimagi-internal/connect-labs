@@ -45,6 +45,13 @@ The keys, all optional:
                      cites data; without it the split is shown with no verdict
     open_questions   questions the round must answer that its form cannot,
                      each {question, inputs}: what is needed from outside it
+    profile          who is applying, as shares of the applicants who answered a
+                     question, each {label, questions, answers}: `questions` are
+                     its ids, one per form; `answers` the options that count, read
+                     from the start of the answer, ignoring case and accents
+                     ("Yes, registered", "Oui enregistr"). No target: shown, not
+                     graded. One per organisation, from its latest submission,
+                     like the table of applicants
 
 Grading: a goal with a target is green once met, amber from `amber_from`% of
 it, red below. A goal with no target (which programs applicants want, where
@@ -77,6 +84,7 @@ KEYS = frozenset(
         "area_choice_questions",
         "area_choice_target",
         "open_questions",
+        "profile",
     }
 )
 
@@ -176,6 +184,27 @@ def normalise(raw: dict, questions: list[dict], priority_countries: list[str] | 
         open_questions.append({"question": str(item["question"]).strip(), "inputs": inputs})
     if open_questions:
         out["open_questions"] = open_questions
+
+    profile = []
+    for item in _list(raw, "profile"):
+        if not isinstance(item, dict) or not str(item.get("label") or "").strip():
+            raise ValidationError("Each profile figure needs a label.")
+        label = str(item["label"]).strip()
+        ids = [str(q) for q in _list(item, "questions", f"Profile {label!r} questions")]
+        missing = [q for q in ids if q not in asked]
+        if not ids or missing:
+            raise ValidationError(
+                f"Profile {label!r}: "
+                + (f"questions not on this round: {', '.join(missing)}" if missing else "needs its questions")
+            )
+        options = [str(a).strip() for a in _list(item, "answers", f"Profile {label!r} answers") if str(a).strip()]
+        if not options:
+            raise ValidationError(f"Profile {label!r} needs the answers that count.")
+        profile.append({"label": label, "questions": ids, "answers": options})
+    if len(profile) > 8:
+        raise ValidationError("At most 8 profile figures.")
+    if profile:
+        out["profile"] = profile
     return out
 
 
@@ -528,7 +557,40 @@ def progress(round_, applicants: list[dict]) -> dict | None:
                 "inputs": item["inputs"],
             }
         )
+
+    if goals.get("profile"):
+        out["profile"] = [_profile_figure(item, applicants) for item in goals["profile"]]
     return out
+
+
+def _plain(text: str) -> str:
+    import unicodedata
+
+    decomposed = unicodedata.normalize("NFD", text)
+    return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold().strip()
+
+
+def _profile_figure(item: dict, applicants: list[dict]) -> dict:
+    """The share of applicants who answered the question with one of the answers that count.
+
+    One per organisation, from the submission its row in the table shows. Those
+    who left it blank are left out of the share, and said.
+    """
+    options = [_plain(a) for a in item["answers"]]
+    answered = matched = 0
+    for a in applicants:
+        text = _plain(_first_answer(a["response"], item["questions"]))
+        if not text:
+            continue
+        answered += 1
+        if any(text.startswith(o) for o in options):
+            matched += 1
+    return {
+        "label": item["label"],
+        "value": matched,
+        "answered": answered,
+        "pct": round(100 * matched / answered) if answered else None,
+    }
 
 
 def _home_country(applicant: dict) -> str:

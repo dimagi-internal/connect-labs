@@ -27,7 +27,11 @@ QUESTIONS = [
     {"id": "rank_c", "text": "Which programs? [Program C]"},
     {"id": "rang_a", "text": "Quels programmes ? [Programme A]"},
     {"id": "areas", "text": "How did you choose the areas you work in?"},
+    {"id": "registered", "text": "Is your organization legally registered?"},
+    {"id": "enregistree", "text": "Votre organisation est-elle enregistrée ?"},
 ]
+
+PROFILE = [{"label": "legally registered", "questions": ["registered", "enregistree"], "answers": ["Yes", "Oui"]}]
 
 GOALS = {
     "submissions": 4,
@@ -283,6 +287,38 @@ class TestProgress:
         assert rows["open"]["status"] == "input" and rows["open"]["inputs"] == ["Interviews"]
 
 
+class TestProfile:
+    def test_shares_of_those_who_answered_one_per_organisation_any_form(self, call):
+        answers = {"alder": {"registered": "Yes, registered"}, "birch": {"enregistree": "Oui enregistrée"}}
+        answers["cedar"] = {"registered": "Registration in progress"}
+        for response in SolicitationResponse.objects.filter(solicitation=call).select_related("llo_entity"):
+            response.responses = {**response.responses, **answers.get(response.llo_entity.slug, {})}
+            response.save()
+        call.goals = goals.normalise({**GOALS, "profile": PROFILE}, QUESTIONS)
+        call.save()
+        applicants = queries.round_applicants(call, {})
+        queries.review_status(call, applicants)
+        (figure,) = goals.progress(call, applicants)["profile"]
+        # Damson left it blank, so is not in the share.
+        assert figure == {"label": "legally registered", "value": 2, "answered": 3, "pct": 67}
+
+    def test_accents_and_case_do_not_matter(self):
+        assert goals._plain("  OUI Enregistrée") == "oui enregistree"
+
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            [{"questions": ["registered"], "answers": ["Yes"]}],
+            [{"label": "x", "questions": ["nowhere"], "answers": ["Yes"]}],
+            [{"label": "x", "questions": ["registered"], "answers": []}],
+            [{"label": "x", "questions": ["registered"], "answers": ["Yes"]}] * 9,
+        ],
+    )
+    def test_refuses_what_would_count_nobody(self, bad):
+        with pytest.raises(ValidationError):
+            goals.normalise({"profile": bad}, QUESTIONS)
+
+
 class TestThePage:
     def test_the_owner_sees_the_goals(self, client, call, member):
         client.force_login(member)
@@ -299,6 +335,14 @@ class TestThePage:
         assert html.index('data-goal="country_submissions"') < html.index('data-goal="submissions"')
         assert 'data-testid="country-chips"' in html and "Countries at target" in html
         assert 'data-testid="country-applicants"' in html and 'data-testid="applicant-countries"' in html
+
+    def test_the_profile_figures_show_under_the_tiles(self, client, call, member):
+        call.goals = goals.normalise({**GOALS, "profile": PROFILE}, QUESTIONS)
+        call.save()
+        client.force_login(member)
+        html = client.get(reverse("marketplace:round", args=["goals-2026"])).content.decode()
+        assert 'data-testid="profile-figure"' in html and "legally registered" in html
+        assert html.index('data-testid="goal-tiles"') < html.index('data-testid="profile-figures"')
 
     def test_nobody_else_does(self, client, call, outsider):
         client.force_login(outsider)
