@@ -185,6 +185,30 @@ class TestProgress:
         ]
         assert (row["value"], row["target"], row["status"], row["days_left"]) == (1, 2, "red", 5)
 
+    def test_country_goal_counts_each_organisation_once_in_every_country_the_table_shows(self, call):
+        alder = SolicitationResponse.objects.get(solicitation=call, llo_entity__slug="alder")
+        # Alder also works in Benin, and sent the form a second time.
+        alder.llo_entity.marketplace_profile.countries = ["Niger", "Benin"]
+        alder.llo_entity.marketplace_profile.save()
+        SolicitationResponse.objects.create(
+            solicitation=call,
+            llo_entity=alder.llo_entity,
+            org_name="Alder",
+            source_row=9,
+            match_state=SolicitationResponse.MATCH_EMAIL,
+            responses={},
+        )
+        call.goals = goals.normalise(
+            {**GOALS, "country_submissions": {"target": 2}}, QUESTIONS, call.priority_countries
+        )
+        call.save()
+        applicants = queries.round_applicants(call, {})
+        queries.review_status(call, applicants)
+        row = goals.progress(call, applicants)["rows"][0]
+        by_country = {c["country"]: [a["name"] for a in c["applicants"]] for c in row["countries"]}
+        assert by_country == {"Niger": ["Alder", "Birch"], "Benin": ["Alder", "Damson"]}
+        assert next(a for a in applicants if a["name"] == "Alder")["countries"] == ["Niger", "Benin"]
+
     def test_country_submissions_refuses_a_target_for_a_country_not_counted(self):
         with pytest.raises(ValidationError):
             goals.normalise({"country_submissions": {"target": 10, "targets": {"India": 30}}}, QUESTIONS, ["Niger"])
@@ -274,6 +298,7 @@ class TestThePage:
         html = client.get(reverse("marketplace:round", args=["goals-2026"])).content.decode()
         assert html.index('data-goal="country_submissions"') < html.index('data-goal="submissions"')
         assert 'data-testid="country-chips"' in html and "Countries at target" in html
+        assert 'data-testid="country-applicants"' in html and 'data-testid="applicant-countries"' in html
 
     def test_nobody_else_does(self, client, call, outsider):
         client.force_login(outsider)

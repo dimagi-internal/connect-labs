@@ -76,13 +76,24 @@ compiled stylesheet unless some template already used it.
 
     <div class="pl-1 sm:pl-[100px] pr-1 pb-3.5 text-[12.5px] text-gray-600">
       {% if row.key == 'country_submissions' %}
-        <p class="mb-2">Submissions from organizations working in each country{% if row.own_targets %}, with its own target for {% for c, t in row.own_targets %}{{ c }} ({{ t }}){% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}{% if row.by %}, by {{ row.by|date:"j M Y" }}{% endif %}. A submission counts for every country it works in. Behind first.</p>
+        <p class="mb-2">Organizations working in each country{% if row.own_targets %}, with its own target for {% for c, t in row.own_targets %}{{ c }} ({{ t }}){% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}{% if row.by %}, by {{ row.by|date:"j M Y" }}{% endif %}. An organization counts once, in every country it works in, as in the table of applicants below. Behind first; open a country for who is counted.</p>
         <table class="min-w-full text-[12.5px]" data-testid="country-table">
           {% for c in row.countries %}
           <tr class="border-t border-gray-100">
-            <td class="py-1 pr-3 whitespace-nowrap">{{ c.country }}</td>
-            <td class="py-1 pr-3 w-1/2"><div class="h-1.5 rounded bg-gray-100 overflow-hidden"><div class="h-full" style="width: {{ c.pct }}%; background: {% if c.status == 'green' %}#16a34a{% elif c.status == 'amber' %}#d97706{% else %}#dc2626{% endif %}"></div></div></td>
-            <td class="py-1 text-right tabular-nums whitespace-nowrap">{{ c.value }} of {{ c.target }}</td>
+            <td class="py-1 pr-3 whitespace-nowrap align-top">
+              {% if c.applicants %}
+              <details data-testid="country-applicants">
+                <summary class="cursor-pointer">{{ c.country }}</summary>
+                <ul class="mt-1 mb-1 space-y-0.5">
+                  {% for a in c.applicants %}
+                  <li><a href="{% url 'solicitations:response_detail' a.response.pk %}" class="text-brand-deep-purple hover:text-brand-indigo">{{ a.name }}</a></li>
+                  {% endfor %}
+                </ul>
+              </details>
+              {% else %}{{ c.country }}{% endif %}
+            </td>
+            <td class="py-1 pr-3 w-1/2 align-top"><div class="mt-1.5 h-1.5 rounded bg-gray-100 overflow-hidden"><div class="h-full" style="width: {{ c.pct }}%; background: {% if c.status == 'green' %}#16a34a{% elif c.status == 'amber' %}#d97706{% else %}#dc2626{% endif %}"></div></div></td>
+            <td class="py-1 text-right tabular-nums whitespace-nowrap align-top">{{ c.value }} of {{ c.target }}</td>
           </tr>
           {% endfor %}
         </table>

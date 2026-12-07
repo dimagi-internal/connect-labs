@@ -189,7 +189,7 @@
                   </div>
                 </div>
               </td>
-              <td class="hidden sm:table-cell px-4 sm:px-5 py-3 text-[12.5px] text-gray-600">{{ a.country|default:"—"|truncatechars:30 }}</td>
+              <td class="hidden sm:table-cell px-4 sm:px-5 py-3 text-[12.5px] text-gray-600" data-testid="applicant-countries">{% if a.countries %}{{ a.countries|join:", " }}{% else %}{{ a.country|default:"—"|truncatechars:30 }}{% endif %}</td>
               <td class="px-4 sm:px-5 py-3 whitespace-nowrap" data-sort-value="{{ a.review.sort }}">
                 {% if a.review.outcome %}
                   <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold

@@ -843,6 +843,8 @@ def round_applicants(round_: Solicitation, first_service: dict):
             "org": org,
             "name": (org.name if org else response.org_name) or "(organization name not given)",
             "country": (profile.countries[0] if profile and profile.countries else response.country_as_submitted),
+            # Every country it works in: what the round table shows and the country goal counts.
+            "countries": _countries_named(profile, response),
             "outcome": outcome,
             "started": started,
             "submissions": 1,
