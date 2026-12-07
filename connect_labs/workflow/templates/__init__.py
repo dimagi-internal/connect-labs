@@ -68,6 +68,8 @@ SANDBOX_CHECKED = frozenset(
         "chc_audit_history",
         "chc_nutrition_analysis",
         "flw_audit_trend_dashboard",
+        # Reads only its props (pipelines, definition.config): no fetch, no actions, no links.
+        "flw_nps_survey",
         "flw_daily_indicator_report",
         "flw_daily_indicator_table",
         "flw_daily_summary_report",
@@ -534,6 +536,8 @@ TEMPLATE_GROUP_OF: dict[str, str] = {
     "supply_stock_forecast": "reports",
     # Which work areas a second revisit round should cover, per ward, with a map.
     "r2_revisit_analysis": "reports",
+    # The FLW NPS & feedback survey bots' results, per program and round (OCS sessions).
+    "flw_nps_survey": "reports",
     # Automatic reports: run themselves on a schedule, no statuses.
     "flw_weekly_audit_report": "automatic",
     "flw_daily_indicator_report": "automatic",

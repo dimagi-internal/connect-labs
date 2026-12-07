@@ -1,0 +1,65 @@
+"""The FLW NPS survey report reads the survey bots' saved answers from OCS participant
+data, on the bots' own team, with no key in its schema."""
+
+from connect_labs.workflow.templates import TEMPLATE_GROUP_OF, get_template
+from connect_labs.workflow.templates.flw_nps_survey import RENDER_CODE, RESPONSES_SCHEMA
+
+
+def test_registered_as_a_report():
+    template = get_template("flw_nps_survey")
+    assert template is not None
+    assert TEMPLATE_GROUP_OF["flw_nps_survey"] == "reports"
+
+
+def test_the_schema_reads_participant_data_on_the_bots_team_without_a_key():
+    source = RESPONSES_SCHEMA["data_source"]
+    assert source["type"] == "ocs_sessions"
+    assert source["session_detail"] is True
+    assert source["ocs_team"]
+    assert "api_key" not in source
+    paths = {f["name"]: f["path"] for f in RESPONSES_SCHEMA["fields"]}
+    for q in range(1, 9):
+        assert paths[f"q{q}"] == f"session.participant_data.q{q}"
+    assert paths["session_id"] == "session.id"  # the render dedupes sessions read once per opportunity
+
+
+def test_the_schema_builds_a_pipeline_config():
+    from connect_labs.labs.analysis.config import DataSourceConfig
+
+    source = {k: v for k, v in RESPONSES_SCHEMA["data_source"].items()}
+    source["experiment_id"] = "bot-1"
+    DataSourceConfig(**source)
+
+
+def test_no_breakdown_below_the_minimum_group():
+    # The survey design: never break results into groups smaller than 10 workers.
+    assert "minGroupSize" in RENDER_CODE
+    assert "MIN_GROUP" in RENDER_CODE
+
+
+def test_render_code_is_valid_jsx():
+    """A syntax error here doesn't fail loudly — Babel transpiles the render
+    in the browser, so the whole page just goes blank."""
+    import shutil
+    import subprocess
+    import tempfile
+    from pathlib import Path
+
+    import pytest
+
+    if not shutil.which("npx"):
+        pytest.skip("npx unavailable")
+
+    with tempfile.TemporaryDirectory() as d:
+        src = Path(d) / "render.jsx"
+        src.write_text(RENDER_CODE)
+        try:
+            proc = subprocess.run(
+                ["npx", "--yes", "esbuild@0.21.5", "--loader:.jsx=jsx", str(src)],
+                capture_output=True,
+                text=True,
+                timeout=240,
+            )
+        except (subprocess.TimeoutExpired, OSError):
+            pytest.skip("esbuild unavailable (offline)")
+    assert proc.returncode == 0, proc.stderr

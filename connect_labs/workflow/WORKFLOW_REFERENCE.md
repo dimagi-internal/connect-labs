@@ -246,16 +246,33 @@ A pipeline schema defines how raw form submission data is extracted, transformed
 
 #### `data_source`
 
-| Property        | Values          | Description                                                                                                                   |
-| --------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `type`          | `"connect_csv"` | Fetch from Connect production paginated JSON export (default). Token name predates the v2 migration; most templates use this. |
-| `type`          | `"cchq_forms"`  | Fetch from CommCare HQ Form API. Requires `form_name` or `app_id`.                                                            |
-| `form_name`     | string          | (cchq_forms only) Human-readable form name, e.g., `"Register Mother"`. Used for xmlns discovery.                              |
-| `app_id_source` | `"opportunity"` | (cchq_forms only) Derive the CommCare app ID from opportunity metadata.                                                       |
-| `app_id`        | string          | (cchq_forms only) Explicit CommCare application ID.                                                                           |
-| `gs_app_id`     | string          | (cchq_forms only) Explicit Gold Standard supervisor app ID.                                                                   |
-| `type`          | `"gdrive"`      | Read CSV / Google Sheet / JSON files from Google Drive. See [Google Drive sources](#google-drive-sources).                    |
-| `type`          | `"labs_audits"` | Labs image-audit results: one row per audited visit. See [Labs audit results](#labs-audit-results-labs_audits).               |
+| Property        | Values           | Description                                                                                                                              |
+| --------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `type`          | `"connect_csv"`  | Fetch from Connect production paginated JSON export (default). Token name predates the v2 migration; most templates use this.            |
+| `type`          | `"cchq_forms"`   | Fetch from CommCare HQ Form API. Requires `form_name` or `app_id`.                                                                       |
+| `form_name`     | string           | (cchq_forms only) Human-readable form name, e.g., `"Register Mother"`. Used for xmlns discovery.                                         |
+| `app_id_source` | `"opportunity"`  | (cchq_forms only) Derive the CommCare app ID from opportunity metadata.                                                                  |
+| `app_id`        | string           | (cchq_forms only) Explicit CommCare application ID.                                                                                      |
+| `gs_app_id`     | string           | (cchq_forms only) Explicit Gold Standard supervisor app ID.                                                                              |
+| `type`          | `"gdrive"`       | Read CSV / Google Sheet / JSON files from Google Drive. See [Google Drive sources](#google-drive-sources).                               |
+| `type`          | `"labs_audits"`  | Labs image-audit results: one row per audited visit. See [Labs audit results](#labs-audit-results-labs_audits).                          |
+| `type`          | `"ocs_sessions"` | Open Chat Studio sessions of one chatbot: one row per session. See [Open Chat Studio sessions](#open-chat-studio-sessions-ocs_sessions). |
+
+#### Open Chat Studio sessions (`ocs_sessions`)
+
+`"type": "ocs_sessions"` reads every session of one OCS chatbot (`experiment_id`: the bot's public
+id). Each session is one row; the session is under `form_json["session"]`, so paths read
+`session.status`, `session.participant.identifier`, `session.state.<key>`, `session.tags`, and the
+row's `username` is the participant's identifier (`grouping_key: "username"` works).
+
+| Key              | Meaning                                                                                                                                                                                                                                                                                                                                                                     |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `experiment_id`  | The chatbot's public id (required).                                                                                                                                                                                                                                                                                                                                         |
+| `ocs_team`       | The OCS team that owns the bot, when it is not the team of the server's `OCS_API_KEY`. Its key comes from the `OCS_TEAM_API_KEYS` setting (a JSON object of team slug to key, deploy configuration); a team with no key configured is an error, not a read of the default team. Never put a key in a schema: schemas are readable records and this repository is public.    |
+| `session_detail` | `true` also reads each session's detail (`GET /api/sessions/<id>/`, one request per session), which the list leaves out: `session.participant_data.<key>` (OCS's snapshot as of the session's latest trace, so a later session does not overwrite an earlier one's) and `session.message_count`. Use it when a bot saves what it collects with the `update-user-data` tool. |
+
+Under an MCP call the pipeline reads as the caller, with their own OCS token, never with a server key.
+Template: `flw_nps_survey` (the FLW feedback survey bots).
 
 #### Labs audit results (`labs_audits`)
 

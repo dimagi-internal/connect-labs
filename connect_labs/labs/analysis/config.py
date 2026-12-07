@@ -479,6 +479,8 @@ _SOURCE_SPECIFIC_KEYS = (
     "app_id_source",
     "gs_app_id",
     "experiment_id",
+    "ocs_team",
+    "session_detail",
     "endpoint",
     "case_type",
     "form_lookback_days",
@@ -536,6 +538,16 @@ class DataSourceConfig:
             so session data is accessible regardless of which OCS team the viewer
             belongs to. Store only in pipeline schemas that are already
             access-controlled via the LabsRecord permission model.
+        ocs_team: (ocs_sessions only) The slug of the OCS team that owns the
+            experiment, when it is not the team settings.OCS_API_KEY belongs to.
+            The key is looked up in settings.OCS_TEAM_API_KEYS (deploy
+            configuration), so a schema names the team and never holds a key.
+        session_detail: (ocs_sessions only) Also read each session's detail
+            (GET /api/sessions/<id>/), which the list endpoint leaves out, and put
+            its participant data at session.participant_data and its message
+            count at session.message_count. Needed when a bot keeps its answers
+            in participant data (the update-user-data tool) rather than session
+            state. One extra request per session.
         endpoint: (connect_export only) The export endpoint path segment,
             e.g. "audit_reports", "audit_report_entries", "assigned_tasks".
         case_type: (cchq_cases only) CommCare HQ case type to fetch via the
@@ -585,6 +597,8 @@ class DataSourceConfig:
     gs_app_id: str = ""
     experiment_id: str = ""
     api_key: str = ""
+    ocs_team: str = ""
+    session_detail: bool = False
     endpoint: str = ""
     case_type: str = ""
     form_lookback_days: int = 0
@@ -637,6 +651,12 @@ class DataSourceConfig:
             stray = [name for name in _SOURCE_SPECIFIC_KEYS if getattr(self, name) not in ("", 0, None, [""], {})]
             if stray:
                 raise ValueError(f"a labs_audits data_source takes no other keys; remove {', '.join(sorted(stray))}")
+        if self.type != "ocs_sessions" and (self.ocs_team or self.session_detail):
+            raise ValueError("data_source.ocs_team / session_detail are only valid for type='ocs_sessions'")
+        if self.ocs_team and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", self.ocs_team):
+            raise ValueError(f"data_source.ocs_team must be an OCS team slug; got {self.ocs_team!r}")
+        if not isinstance(self.session_detail, bool):
+            raise ValueError("data_source.session_detail must be true or false")
         # One path SEGMENT (audit_reports, assigned_tasks, ...). The fetcher builds
         # f".../export/opportunity/{opp}/{endpoint}/" and httpx collapses "..", so a
         # segment carrying "/" or ".." would read another opportunity's export.

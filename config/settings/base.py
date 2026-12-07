@@ -840,6 +840,10 @@ UMAMI_ADMIN_PASSWORD = env("UMAMI_ADMIN_PASSWORD", default="")
 # ------------------------------------------------------------------------------
 OCS_BASE_URL = env("OCS_BASE_URL", default="")
 OCS_API_KEY = env("OCS_API_KEY", default="")
+# Keys for OCS teams other than OCS_API_KEY's, by team slug: a JSON object, e.g.
+# {"<team-slug>": "<key>"}. An ocs_sessions pipeline names its team (data_source.ocs_team)
+# and reads with that team's key; the key itself never sits in a schema.
+OCS_TEAM_API_KEYS = env.json("OCS_TEAM_API_KEYS", default={})
 # The Open Chat Studio chatbot (public id) supply update links are sent through, offered as the
 # default when a link is issued. Empty = the issuer must choose one.
 SUPPLY_LINK_OCS_BOT = env("SUPPLY_LINK_OCS_BOT", default="")

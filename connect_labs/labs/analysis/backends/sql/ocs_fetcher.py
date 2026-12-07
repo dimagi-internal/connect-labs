@@ -25,6 +25,37 @@ class OCSHeadlessError(Exception):
     pass
 
 
+def ocs_api_key_for(data_source_dict: dict, *, mcp_caller=None) -> str:
+    """The team key an ocs_sessions pipeline reads with ("" = read as a person).
+
+    An explicit ``api_key`` in the schema wins (the old route for a non-default
+    team). Under an MCP call the server's keys are never used: the pipeline reads
+    as the caller, with their own OCS token (ocs_tokens.current_mcp_caller). A
+    schema that names ``ocs_team`` reads with that team's key from
+    settings.OCS_TEAM_API_KEYS, which is deploy configuration, so no key is ever
+    written into a schema or a template; a team with no key configured is an
+    error rather than a silent read of the default team (which would return no
+    sessions and look like a bot nobody has talked to). Otherwise the default
+    team's settings.OCS_API_KEY.
+    """
+    from django.conf import settings
+
+    if data_source_dict.get("api_key"):
+        return data_source_dict["api_key"]
+    if mcp_caller is not None:
+        return ""
+    team = data_source_dict.get("ocs_team") or ""
+    if team:
+        key = (getattr(settings, "OCS_TEAM_API_KEYS", None) or {}).get(team, "")
+        if not key:
+            raise ValueError(
+                f"No Open Chat Studio key is configured for team '{team}'. "
+                "Add one to the OCS_TEAM_API_KEYS setting (a JSON object of team slug to key)."
+            )
+        return key
+    return getattr(settings, "OCS_API_KEY", "") or ""
+
+
 def normalize_ocs_session_to_visit_dict(session: dict, index: int) -> dict:
     """
     Normalize an OCS session dict to look like a Connect visit dict.
@@ -178,7 +209,38 @@ def fetch_ocs_sessions_as_visit_dicts(
         all_sessions.extend(results)
         logger.debug(f"[OCS Fetcher] Page {page}: {len(results)} sessions (total: {len(all_sessions)})")
 
-    close_client()
+    try:
+        if data_source.session_detail:
+            for session in all_sessions:
+                _add_session_detail(http_client, base_url, session)
+    finally:
+        close_client()
     logger.info(f"[OCS Fetcher] Fetched {len(all_sessions)} sessions for experiment {experiment_id}")
 
     return [normalize_ocs_session_to_visit_dict(s, i) for i, s in enumerate(all_sessions)]
+
+
+def _add_session_detail(http_client, base_url: str, session: dict) -> None:
+    """Add what only a session's detail carries: its participant data and message count.
+
+    The list endpoint omits both (OCS ExperimentSessionSerializer drops messages,
+    usage and participant_data unless include_messages). participant_data is OCS's
+    snapshot as of the session's latest trace, so each session keeps the answers it
+    collected even when the same participant answers again in a later session. The
+    messages themselves are not kept: they are counted, and the answers a report
+    needs are the ones the bot saved.
+    """
+    from connect_labs.labs.integrations.ocs.api_client import OCSAPIError
+
+    session_id = session.get("id")
+    if not session_id:
+        return
+    url = f"{base_url}/api/sessions/{session_id}/"
+    try:
+        response = http_client.get(url)
+        response.raise_for_status()
+        detail = response.json()
+    except Exception as e:
+        raise OCSAPIError(f"Failed to fetch OCS session detail for {session_id}: {e}") from e
+    session["participant_data"] = detail.get("participant_data") or {}
+    session["message_count"] = len(detail.get("messages") or [])

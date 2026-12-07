@@ -3522,6 +3522,7 @@ class PipelineDataAccess(BaseDataAccess):
 
         # Parse data source config
         data_source_dict = schema.get("data_source") or {}
+        from connect_labs.labs.analysis.backends.sql.ocs_fetcher import ocs_api_key_for
         from connect_labs.labs.integrations.ocs.ocs_tokens import (
             OCSTokenError,
             current_mcp_caller,
@@ -3559,7 +3560,9 @@ class PipelineDataAccess(BaseDataAccess):
             # template carried a live OCS key inline since 2026-06-30.)
             # Under an MCP call the server's key is never used: the pipeline reads
             # OCS as the caller (ocs_tokens.current_mcp_caller).
-            api_key=data_source_dict.get("api_key") or ("" if mcp_ocs_caller is not None else settings.OCS_API_KEY),
+            api_key=ocs_api_key_for(data_source_dict, mcp_caller=mcp_ocs_caller),
+            ocs_team=data_source_dict.get("ocs_team", ""),
+            session_detail=data_source_dict.get("session_detail", False),
             bearer_token=mcp_ocs_bearer,
             endpoint=data_source_dict.get("endpoint", ""),
             case_type=data_source_dict.get("case_type", ""),

@@ -1,0 +1,612 @@
+"""FLW NPS & feedback survey report — Open Chat Studio survey bots, by program and round.
+
+Every Connect opportunity shares one standard worker feedback survey (6 core
+questions about Connect, up to 2 about the program), run by an OCS bot. This
+report is the main record of its results: NPS with counts, CSAT, response rate,
+the program questions, and the workers' own words, per survey round, and a
+comparison across rounds/programs once there are two or more.
+
+Data path. The bots save each answer with OCS's update-user-data tool, so the
+answers live in OCS *participant data* (keys q1..q8, interview_status,
+preferred_language, flag). The session list API leaves participant data out,
+so the pipeline sets ``session_detail`` (one detail read per session; OCS's
+snapshot of participant data as of that session's latest trace, so a later
+round does not overwrite an earlier one). The bots live on their own OCS team,
+named by ``ocs_team``; its key comes from settings.OCS_TEAM_API_KEYS, never
+from the schema. Nothing about the bot changes.
+
+One survey = one pipeline + one entry in ``config.surveys`` naming its alias.
+Add a program or round by adding a pipeline source (same schema, its own
+experiment_id) and a ``surveys`` entry.
+
+Reporting rules (from the survey design):
+  * counts always shown beside a score ("18 promoters, 12 passives, 10
+    detractors of 40; NPS +20");
+  * no breakdown of fewer than ``minGroupSize`` (10) workers;
+  * a score needs ``minToReport`` (30) responses, a ranking ``minToRank`` (100);
+  * one response per worker per round: the first complete one, else the most
+    advanced partial one;
+  * individual answers never carry a worker's identity here — the report shows
+    aggregates and the workers' words, not who said them.
+"""
+
+#: The OCS team the FLW feedback survey bots live on. Each instance's pipeline
+#: names its bot (experiment_id); this is only the template's default team.
+DEFAULT_OCS_TEAM = "feedback-connect-flws"
+
+DEFINITION = {
+    "name": "FLW NPS & Feedback Survey",
+    "description": (
+        "NPS, CSAT, response rate and the workers' own words from the Connect FLW feedback survey "
+        "bots (Open Chat Studio), per program and round."
+    ),
+    "version": 1,
+    "templateType": "flw_nps_survey",
+    "statuses": [
+        {"id": "in_progress", "label": "In Progress", "color": "blue"},
+        {"id": "completed", "label": "Completed", "color": "green"},
+    ],
+    "config": {
+        "auth_requires": ["connect"],
+        # One entry per survey round. `alias` names its pipeline source.
+        # invited: workers sent the survey this round (the response-rate denominator).
+        # excluded: workers left out by the eligibility rules, with why.
+        # start / end (YYYY-MM-DD, optional): only sessions created in the window.
+        "surveys": [
+            {
+                "alias": "responses",
+                "program": "CHC",
+                "round": "Endline",
+                "invited": None,
+                "excluded": None,
+                "exclusionNote": "",
+                "paymentStatus": "",
+                "start": "",
+                "end": "",
+            }
+        ],
+        # OCS participant identifiers to leave out (test and demo accounts).
+        "excludeParticipants": [],
+        "minGroupSize": 10,
+        "minToReport": 30,
+        "minToRank": 100,
+        # Where "high" starts, for the NPS x CSAT reading. Programme decisions,
+        # not facts: change them here.
+        "npsHighAt": 30,
+        "csatHighAt": 4.0,
+    },
+    "pipeline_sources": [],
+}
+
+PARTICIPANT_DATA_KEYS = [
+    "q1",
+    "q2",
+    "q3",
+    "q4",
+    "q5",
+    "q6",
+    "q7",
+    "q8",
+    "interview_status",
+    "preferred_language",
+    "flag",
+    "interview_start_time",
+]
+
+RESPONSES_SCHEMA = {
+    # One row per OCS session (terminal_stage visit_level). The fetcher puts the
+    # whole session under form_json["session"]; session_detail adds
+    # session.participant_data and session.message_count.
+    "data_source": {
+        "type": "ocs_sessions",
+        "experiment_id": "",  # the survey bot's public id, set per instance
+        "ocs_team": DEFAULT_OCS_TEAM,
+        "session_detail": True,
+    },
+    "grouping_key": "username",  # participant.identifier, set by the fetcher
+    "terminal_stage": "visit_level",
+    "fields": [
+        {"name": "session_id", "path": "session.id", "aggregation": "first"},
+        {"name": "participant", "path": "session.participant.identifier", "aggregation": "first"},
+        {"name": "session_status", "path": "session.status", "aggregation": "first"},
+        {"name": "created_at", "path": "session.created_at", "aggregation": "first"},
+        {"name": "updated_at", "path": "session.updated_at", "aggregation": "first"},
+        {"name": "message_count", "path": "session.message_count", "aggregation": "first"},
+    ]
+    + [
+        {"name": key, "path": f"session.participant_data.{key}", "aggregation": "first"}
+        for key in PARTICIPANT_DATA_KEYS
+    ],
+}
+
+PIPELINE_SCHEMAS = [
+    {
+        "alias": "responses",
+        "name": "FLW survey sessions (OCS)",
+        "description": "One row per survey bot session, with the answers the bot saved (participant data).",
+        "schema": RESPONSES_SCHEMA,
+    },
+]
+
+RENDER_CODE = r"""
+function WorkflowUI({ definition, instance, workers, pipelines, links, actions, onUpdateState, view }) {
+  var config = (definition && definition.config) || {};
+  var surveys = (config.surveys && config.surveys.length) ? config.surveys : [{ alias: "responses", program: "", round: "" }];
+  var MIN_GROUP = config.minGroupSize || 10;
+  var MIN_REPORT = config.minToReport || 30;
+  var MIN_RANK = config.minToRank || 100;
+  var NPS_HIGH = (config.npsHighAt === undefined || config.npsHighAt === null) ? 30 : config.npsHighAt;
+  var CSAT_HIGH = config.csatHighAt || 4.0;
+  var excluded = new Set((config.excludeParticipants || []).map(String));
+
+  var selectedState = React.useState(0);
+  var selected = selectedState[0], setSelected = selectedState[1];
+
+  function rowsFor(alias) {
+    var src = (view && view.pipelines && view.pipelines[alias]) || (pipelines && pipelines[alias]);
+    return (src && src.rows) || [];
+  }
+
+  // ---- parsing the bot's saved answers -------------------------------------
+  function text(v) {
+    if (v === null || v === undefined) return "";
+    return String(v).trim();
+  }
+  function english(v) {
+    // Open answers in another language are saved as "<original> [EN: <translation>]".
+    var t = text(v);
+    var m = t.match(/\[EN:\s*([\s\S]*?)\]\s*$/i);
+    return m ? m[1].trim() : t;
+  }
+  function isSkipped(v) {
+    return /^skip/i.test(text(v));
+  }
+  function answered(v) {
+    return text(v) !== "" && !isSkipped(v);
+  }
+  var WORD_NUMBERS = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+  function scale(v, lo, hi) {
+    var t = english(v).toLowerCase();
+    if (!t || isSkipped(t)) return null;
+    var m = t.match(/-?\d+(\.\d+)?/);
+    var n = m ? Math.round(parseFloat(m[0])) : null;
+    if (n === null) {
+      var w = t.match(/\b(zero|one|two|three|four|five|six|seven|eight|nine|ten)\b/);
+      n = w ? WORD_NUMBERS[w[1]] : null;
+    }
+    return (n !== null && n >= lo && n <= hi) ? n : null;
+  }
+  var PAY_OPTIONS = ["much lower", "lower", "about the same", "higher", "much higher"];
+  function payComparison(v) {
+    var t = english(v).toLowerCase();
+    if (!t || isSkipped(t)) return null;
+    if (/much\s+lower/.test(t)) return "much lower";
+    if (/much\s+higher/.test(t)) return "much higher";
+    if (/same/.test(t)) return "about the same";
+    if (/lower/.test(t)) return "lower";
+    if (/higher/.test(t)) return "higher";
+    var n = scale(t, 1, 5);
+    return n ? PAY_OPTIONS[n - 1] : null;
+  }
+
+  // ---- one response per worker per round -----------------------------------
+  function inWindow(row, s) {
+    var d = text(row.created_at).slice(0, 10);
+    if (s.start && d && d < s.start) return false;
+    if (s.end && d && d > s.end) return false;
+    return true;
+  }
+  var STATUS_RANK = { interview_complete: 4, interview_partial: 3, interview_ongoing: 2, interview_later: 1 };
+  function answeredCount(r) {
+    var n = 0;
+    for (var i = 1; i <= 8; i++) if (text(r["q" + i])) n++;
+    return n;
+  }
+  function better(a, b) {
+    // Prefer the first complete response; otherwise the most advanced one.
+    var ra = STATUS_RANK[text(a.interview_status)] || 0, rb = STATUS_RANK[text(b.interview_status)] || 0;
+    if (ra === 4 && rb === 4) return text(a.created_at) <= text(b.created_at) ? a : b;
+    if (ra !== rb) return ra > rb ? a : b;
+    var na = answeredCount(a), nb = answeredCount(b);
+    if (na !== nb) return na > nb ? a : b;
+    return text(a.updated_at) >= text(b.updated_at) ? a : b;
+  }
+  function responsesFor(s) {
+    var seenSessions = new Set();
+    var byWorker = {};
+    var sessions = 0;
+    rowsFor(s.alias).forEach(function (row) {
+      var sid = text(row.session_id) || text(row.id);
+      if (sid && seenSessions.has(sid)) return; // the same session read for several opportunities
+      if (sid) seenSessions.add(sid);
+      var who = text(row.participant) || text(row.username);
+      if (!who || excluded.has(who) || !inWindow(row, s)) return;
+      sessions++;
+      byWorker[who] = byWorker[who] ? better(byWorker[who], row) : row;
+    });
+    return { list: Object.keys(byWorker).map(function (k) { return byWorker[k]; }), sessions: sessions };
+  }
+
+  // ---- figures ---------------------------------------------------------------
+  function summarise(s) {
+    var got = responsesFor(s);
+    var list = got.list;
+    var status = { interview_complete: 0, interview_partial: 0, interview_ongoing: 0, interview_later: 0, none: 0 };
+    list.forEach(function (r) {
+      var st = text(r.interview_status);
+      if (status[st] !== undefined) status[st]++; else status.none++;
+    });
+    var scored = list.filter(function (r) { return scale(r.q1, 0, 10) !== null; });
+    var p = 0, pa = 0, d = 0;
+    scored.forEach(function (r) {
+      var n = scale(r.q1, 0, 10);
+      if (n >= 9) p++; else if (n >= 7) pa++; else d++;
+    });
+    var n = scored.length;
+    var nps = n ? Math.round(((p - d) / n) * 100) : null;
+    var moe = null;
+    if (n) {
+      var pp = p / n, pd = d / n;
+      moe = Math.round(1.96 * Math.sqrt(Math.max(0, pp + pd - Math.pow(pp - pd, 2)) / n) * 100);
+    }
+    function dist(key, lo, hi) {
+      var counts = {}, total = 0, sum = 0, unclear = 0, skipped = 0;
+      for (var i = lo; i <= hi; i++) counts[i] = 0;
+      list.forEach(function (r) {
+        var v = r[key];
+        if (!text(v)) return;
+        if (isSkipped(v)) { skipped++; return; }
+        var x = scale(v, lo, hi);
+        if (x === null) { unclear++; return; }
+        counts[x]++; total++; sum += x;
+      });
+      return { counts: counts, total: total, mean: total ? sum / total : null, unclear: unclear, skipped: skipped };
+    }
+    var pay = { counts: {}, total: 0, unclear: 0, skipped: 0 };
+    PAY_OPTIONS.forEach(function (o) { pay.counts[o] = 0; });
+    list.forEach(function (r) {
+      if (!text(r.q6)) return;
+      if (isSkipped(r.q6)) { pay.skipped++; return; }
+      var o = payComparison(r.q6);
+      if (o) { pay.counts[o]++; pay.total++; } else pay.unclear++;
+    });
+    var csat = dist("q8", 1, 5);
+    var cross = { promoter: { hi: 0, lo: 0 }, passive: { hi: 0, lo: 0 }, detractor: { hi: 0, lo: 0 } };
+    var crossN = 0;
+    list.forEach(function (r) {
+      var a = scale(r.q1, 0, 10), c = scale(r.q8, 1, 5);
+      if (a === null || c === null) return;
+      var cat = a >= 9 ? "promoter" : a >= 7 ? "passive" : "detractor";
+      cross[cat][c >= 4 ? "hi" : "lo"]++;
+      crossN++;
+    });
+    var languages = {};
+    list.forEach(function (r) {
+      var l = text(r.preferred_language).toLowerCase() || "not chosen";
+      languages[l] = (languages[l] || 0) + 1;
+    });
+    function words(key) {
+      return list
+        .filter(function (r) { return answered(r[key]); })
+        .map(function (r) {
+          var a = scale(r.q1, 0, 10);
+          return { text: english(r[key]), original: text(r[key]), cat: a === null ? "" : a >= 9 ? "promoter" : a >= 7 ? "passive" : "detractor" };
+        })
+        .sort(function (x, y) { return x.text.localeCompare(y.text); });
+    }
+    var flags = list.filter(function (r) { return answered(r.flag); }).map(function (r) { return text(r.flag); });
+    return {
+      survey: s,
+      workers: list.length,
+      sessions: got.sessions,
+      status: status,
+      n: n, p: p, pa: pa, d: d, nps: nps, moe: moe,
+      payEase: dist("q5", 1, 5),
+      pay: pay,
+      llo: dist("q7", 1, 5),
+      csat: csat,
+      cross: cross, crossN: crossN,
+      languages: languages,
+      reasons: words("q2"), valuable: words("q3"), improve: words("q4"),
+      flags: flags,
+      rate: (s.invited ? n / s.invited : null),
+    };
+  }
+  var all = surveys.map(summarise);
+  var cur = all[Math.min(selected, all.length - 1)];
+
+  // ---- formatting ------------------------------------------------------------
+  function signed(x) { return x === null ? "—" : (x > 0 ? "+" : "") + x; }
+  function pct(x) { return x === null || x === undefined ? "—" : Math.round(x * 100) + "%"; }
+  function one(x) { return x === null || x === undefined ? "—" : x.toFixed(1); }
+  function countsLine(r) {
+    return r.p + " promoters, " + r.pa + " passives, " + r.d + " detractors of " + r.n + "; NPS " + signed(r.nps);
+  }
+  function label(s) { return [s.program, s.round].filter(Boolean).join(" · ") || s.alias; }
+  function scoreState(r) {
+    if (r.n < MIN_GROUP) return "hidden";
+    if (r.n < MIN_REPORT) return "counts";
+    return "score";
+  }
+  function reading(r) {
+    if (scoreState(r) !== "score" || r.csat.mean === null) return null;
+    // Compare the CSAT people see (one decimal), so "4.0" is never read as low.
+    var nh = r.nps >= NPS_HIGH, ch = Math.round(r.csat.mean * 10) / 10 >= CSAT_HIGH;
+    if (nh && ch) return { tone: "green", head: "High NPS, high CSAT: healthy", act: "Keep going; quote promoters." };
+    if (nh && !ch) return { tone: "amber", head: "High NPS, low CSAT: the income is valued but the day-to-day is painful", act: "Fix the experience (payments, the app, support) before workers find alternatives." };
+    if (!nh && ch) return { tone: "amber", head: "Low NPS, high CSAT: the experience is fine but workers won't recommend it", act: "Read the reasons for the score (too little work, low pay, competing for slots); don't treat it as a product failure." };
+    return { tone: "red", head: "Low NPS, low CSAT: a real problem", act: "Escalate to the PM and LLO within one week." };
+  }
+
+  var card = "bg-white rounded-lg shadow-sm p-5";
+  var h2 = "text-base font-semibold text-gray-900 mb-3";
+  var muted = "text-xs text-gray-500";
+  var th = "px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider";
+  var td = "px-3 py-2 text-sm text-gray-900";
+  var tones = { green: "bg-green-50 border-green-200 text-green-900", amber: "bg-amber-50 border-amber-200 text-amber-900", red: "bg-red-50 border-red-200 text-red-900" };
+
+  function Bars(props) {
+    var entries = props.entries, total = props.total;
+    if (total < MIN_GROUP) {
+      return <p className={muted}>{total} answers — fewer than {MIN_GROUP}, so not broken down.</p>;
+    }
+    return (
+      <div className="space-y-1">
+        {entries.map(function (e) {
+          var w = total ? Math.round((e[1] / total) * 100) : 0;
+          return (
+            <div key={e[0]} className="flex items-center gap-2 text-sm">
+              <div className="w-40 shrink-0 text-gray-700">{e[0]}</div>
+              <div className="flex-1 bg-gray-100 rounded h-4"><div className="bg-indigo-500 h-4 rounded" style={{ width: w + "%" }}></div></div>
+              <div className="w-20 text-right tabular-nums text-gray-700">{e[1]} ({w}%)</div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+  function scaleEntries(dist, labels) {
+    return Object.keys(dist.counts).map(function (k) { return [labels ? labels[k] : k, dist.counts[k]]; });
+  }
+  function Extra(props) {
+    var d = props.d;
+    var bits = [];
+    if (d.skipped) bits.push(d.skipped + " skipped");
+    if (d.unclear) bits.push(d.unclear + " unclear");
+    return bits.length ? <p className={muted + " mt-1"}>{bits.join(", ")}</p> : null;
+  }
+  function Words(props) {
+    var items = props.items;
+    var filterState = React.useState("all");
+    var f = filterState[0], setF = filterState[1];
+    var counts = { promoter: 0, passive: 0, detractor: 0 };
+    items.forEach(function (i) { if (counts[i.cat] !== undefined) counts[i.cat]++; });
+    var shown = items.filter(function (i) { return f === "all" || i.cat === f; });
+    return (
+      <div className={card}>
+        <div className="flex items-baseline justify-between mb-2">
+          <h3 className="text-sm font-semibold text-gray-900">{props.title} <span className={muted}>({items.length})</span></h3>
+          <div className="flex gap-1 text-xs">
+            {["all", "promoter", "passive", "detractor"].map(function (k) {
+              var ok = k === "all" || counts[k] >= MIN_GROUP;
+              return (
+                <button key={k} disabled={!ok} onClick={function () { setF(k); }}
+                  className={"px-2 py-0.5 rounded border " + (f === k ? "bg-indigo-600 text-white border-indigo-600" : ok ? "bg-white text-gray-700 border-gray-300" : "bg-gray-50 text-gray-300 border-gray-200 cursor-not-allowed")}
+                  title={ok ? "" : "Fewer than " + MIN_GROUP + " answers in this group"}>
+                  {k === "all" ? "All" : k + "s"}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        {shown.length === 0 ? <p className={muted}>No answers yet.</p> : (
+          <ul className="space-y-1 max-h-72 overflow-y-auto">
+            {shown.map(function (i, idx) {
+              return (
+                <li key={idx} className="text-sm text-gray-800 border-l-2 border-gray-200 pl-2">
+                  {i.text}
+                  {i.original !== i.text ? <div className={muted}>{i.original.replace(/\s*\[EN:[\s\S]*\]\s*$/i, "")}</div> : null}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    );
+  }
+
+  var st = scoreState(cur);
+  var read = reading(cur);
+  var s = cur.survey;
+
+  return (
+    <div className="space-y-5">
+      <div className={card}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-lg font-semibold text-gray-900">FLW NPS &amp; Feedback Survey</h1>
+            <p className={muted}>Answers saved by the survey bot in Open Chat Studio. One response per worker per round. Individual answers are shown without names.</p>
+          </div>
+          {all.length > 1 ? (
+            <select className="border border-gray-300 rounded px-2 py-1 text-sm" value={selected} onChange={function (e) { setSelected(parseInt(e.target.value, 10)); }}>
+              {all.map(function (r, i) { return <option key={i} value={i}>{label(r.survey)}</option>; })}
+            </select>
+          ) : <div className="text-sm font-medium text-gray-700">{label(s)}</div>}
+        </div>
+        {s.paymentStatus ? <p className="text-xs text-gray-600 mt-2">Payment status at the time of the survey: {s.paymentStatus}</p> : null}
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div className={card}>
+          <div className={muted}>NPS</div>
+          {st === "score" ? (
+            <div>
+              <div className="text-3xl font-semibold text-gray-900">{signed(cur.nps)}</div>
+              <div className={muted}>±{cur.moe} points (95%)</div>
+            </div>
+          ) : st === "counts" ? (
+            <div className="text-sm text-gray-700 mt-1">Not scored: {cur.n} responses, a score needs {MIN_REPORT}.</div>
+          ) : (
+            <div className="text-sm text-gray-700 mt-1">{cur.n} responses: fewer than {MIN_GROUP}.</div>
+          )}
+        </div>
+        <div className={card}>
+          <div className={muted}>Responses (Q1 answered)</div>
+          <div className="text-3xl font-semibold text-gray-900">{cur.n}</div>
+          <div className={muted}>{cur.workers} workers started · {cur.sessions} sessions</div>
+        </div>
+        <div className={card}>
+          <div className={muted}>Response rate</div>
+          <div className="text-3xl font-semibold text-gray-900">{pct(cur.rate)}</div>
+          <div className={muted}>{s.invited ? cur.n + " of " + s.invited + " invited" : "Set surveys[].invited to show it"}{s.excluded ? " · " + s.excluded + " excluded" + (s.exclusionNote ? " (" + s.exclusionNote + ")" : "") : ""}</div>
+        </div>
+        <div className={card}>
+          <div className={muted}>CSAT (Q8, 1–5)</div>
+          <div className="text-3xl font-semibold text-gray-900">{cur.csat.total >= MIN_GROUP ? one(cur.csat.mean) : "—"}</div>
+          <div className={muted}>{cur.csat.total >= MIN_GROUP ? (cur.csat.counts[4] + cur.csat.counts[5]) + " of " + cur.csat.total + " satisfied (4–5)" : cur.csat.total + " answers"}</div>
+        </div>
+      </div>
+
+      <div className={card}>
+        <h2 className={h2}>Q1 · How likely to recommend Connect (0–10)</h2>
+        {cur.n >= MIN_GROUP ? (
+          <div>
+            <p className="text-sm text-gray-800 mb-3 font-medium">{countsLine(cur)}{st === "score" ? "" : " (not a reportable score below " + MIN_REPORT + ")"}</p>
+            <Bars total={cur.n} entries={[["Promoters (9–10)", cur.p], ["Passives (7–8)", cur.pa], ["Detractors (0–6)", cur.d]]} />
+          </div>
+        ) : <p className={muted}>{cur.n} responses so far — fewer than {MIN_GROUP}, so nothing is broken down yet.</p>}
+        {read ? (
+          <div className={"mt-4 border rounded p-3 text-sm " + tones[read.tone]}>
+            <div className="font-medium">{read.head}</div>
+            <div>{read.act}</div>
+            <div className="text-xs opacity-75 mt-1">"High" means NPS at least {signed(NPS_HIGH)} and CSAT at least {CSAT_HIGH} (config npsHighAt / csatHighAt).</div>
+          </div>
+        ) : null}
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className={card}>
+          <h2 className={h2}>Q5 · Getting paid on time (1 very difficult – 5 very easy)</h2>
+          <Bars total={cur.payEase.total} entries={scaleEntries(cur.payEase)} />
+          {cur.payEase.total >= MIN_GROUP ? <p className={muted + " mt-1"}>Mean {one(cur.payEase.mean)}</p> : null}
+          <Extra d={cur.payEase} />
+        </div>
+        <div className={card}>
+          <h2 className={h2}>Q6 · Pay per visit vs other local paid work</h2>
+          <Bars total={cur.pay.total} entries={PAY_OPTIONS.map(function (o) { return [o, cur.pay.counts[o]]; })} />
+          <Extra d={cur.pay} />
+        </div>
+        <div className={card}>
+          <h2 className={h2}>Q7 · Clarity of the LLO's instructions (1 very unclear – 5 very clear)</h2>
+          <Bars total={cur.llo.total} entries={scaleEntries(cur.llo)} />
+          {cur.llo.total >= MIN_GROUP ? <p className={muted + " mt-1"}>Mean {one(cur.llo.mean)}</p> : null}
+          <Extra d={cur.llo} />
+        </div>
+        <div className={card}>
+          <h2 className={h2}>Q8 · Satisfaction with Connect (CSAT, 1–5)</h2>
+          <Bars total={cur.csat.total} entries={scaleEntries(cur.csat)} />
+          <Extra d={cur.csat} />
+        </div>
+      </div>
+
+      <div className={card}>
+        <h2 className={h2}>NPS and CSAT together</h2>
+        {cur.crossN >= MIN_GROUP ? (
+          <div>
+            <table className="min-w-full">
+              <thead><tr><th className={th}></th><th className={th + " text-right"}>CSAT 4–5</th><th className={th + " text-right"}>CSAT 1–3</th></tr></thead>
+              <tbody className="divide-y divide-gray-100">
+                {["promoter", "passive", "detractor"].map(function (k) {
+                  return <tr key={k}><td className={td + " capitalize"}>{k}s</td><td className={td + " text-right tabular-nums"}>{cur.cross[k].hi}</td><td className={td + " text-right tabular-nums"}>{cur.cross[k].lo}</td></tr>;
+                })}
+              </tbody>
+            </table>
+            <p className={muted + " mt-2"}>If promoters are nearly all satisfied and detractors nearly all not, NPS and CSAT are moving together: after two rounds, consider dropping CSAT.</p>
+          </div>
+        ) : <p className={muted}>{cur.crossN} workers answered both — fewer than {MIN_GROUP}.</p>}
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <Words title="Q2 · Main reason for the score" items={cur.reasons} />
+        <Words title="Q3 · Most valuable about Connect" items={cur.valuable} />
+        <Words title="Q4 · One thing to improve" items={cur.improve} />
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className={card}>
+          <h2 className={h2}>Where workers are</h2>
+          <table className="min-w-full">
+            <tbody className="divide-y divide-gray-100">
+              {[["Completed", cur.status.interview_complete], ["Stopped early", cur.status.interview_partial], ["In progress", cur.status.interview_ongoing], ["Said LATER", cur.status.interview_later], ["Not started", cur.status.none]].map(function (e) {
+                return <tr key={e[0]}><td className={td}>{e[0]}</td><td className={td + " text-right tabular-nums"}>{e[1]}</td></tr>;
+              })}
+            </tbody>
+          </table>
+          <p className={muted + " mt-2"}>Language: {Object.keys(cur.languages).map(function (k) { return k + " " + cur.languages[k]; }).join(", ") || "—"}</p>
+        </div>
+        <div className={card}>
+          <h2 className={h2}>Serious issues raised <span className={muted}>({cur.flags.length})</span></h2>
+          {cur.flags.length === 0 ? <p className={muted}>None flagged by the bot.</p> : (
+            <ul className="space-y-1">
+              {cur.flags.map(function (f, i) { return <li key={i} className="text-sm text-red-800">{f}</li>; })}
+            </ul>
+          )}
+          <p className={muted + " mt-2"}>Raise each with the PM within 5 working days, without the worker's identity unless they agree.</p>
+        </div>
+      </div>
+
+      {all.length > 1 ? (
+        <div className={card}>
+          <h2 className={h2}>Comparison across programs and rounds</h2>
+          <table className="min-w-full">
+            <thead>
+              <tr>
+                <th className={th}>Survey</th><th className={th + " text-right"}>Responses</th><th className={th + " text-right"}>Response rate</th>
+                <th className={th}>NPS (counts)</th><th className={th + " text-right"}>CSAT</th><th className={th}>Payment status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {all.map(function (r, i) {
+                var state = scoreState(r);
+                return (
+                  <tr key={i}>
+                    <td className={td}>{label(r.survey)}</td>
+                    <td className={td + " text-right tabular-nums"}>{r.n}</td>
+                    <td className={td + " text-right tabular-nums"}>{pct(r.rate)}</td>
+                    <td className={td}>{state === "hidden" ? "fewer than " + MIN_GROUP : state === "counts" ? countsLine(r).replace(/; NPS.*$/, "") + " (not scored)" : countsLine(r) + " ±" + r.moe}</td>
+                    <td className={td + " text-right tabular-nums"}>{r.csat.total >= MIN_GROUP ? one(r.csat.mean) : "—"}</td>
+                    <td className={td}>{r.survey.paymentStatus || "—"}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {(function () {
+            var notes = [];
+            var rates = all.filter(function (r) { return r.rate !== null; }).map(function (r) { return r.rate; });
+            if (rates.length > 1 && Math.max.apply(null, rates) - Math.min.apply(null, rates) > 0.15) notes.push("Response rates differ by more than 15 points: compare with care.");
+            if (all.some(function (r) { return r.n < MIN_RANK; })) notes.push("Some surveys have fewer than " + MIN_RANK + " responses: report counts and the workers' words, don't rank programs.");
+            if (all.some(function (r) { return !r.survey.invited; })) notes.push("Set invited for every survey to compare response rates.");
+            return notes.length ? <ul className="mt-3 list-disc pl-5 text-xs text-amber-800 space-y-0.5">{notes.map(function (n, i) { return <li key={i}>{n}</li>; })}</ul> : null;
+          })()}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+"""
+
+TEMPLATE = {
+    "key": "flw_nps_survey",
+    "name": "FLW NPS & Feedback Survey",
+    "description": (
+        "Results of the Connect FLW feedback survey bots (Open Chat Studio): NPS with counts, CSAT, "
+        "response rate, the program questions and the workers' own words, per program and round."
+    ),
+    "icon": "fa-face-smile",
+    "color": "indigo",
+    "supports_saved_runs": False,
+    "definition": DEFINITION,
+    "render_code": RENDER_CODE,
+    "pipeline_schemas": PIPELINE_SCHEMAS,
+}
