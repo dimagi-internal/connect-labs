@@ -26,6 +26,16 @@ Two things read it. Opportunity names come from the viewer's Connect org data
 the task adds them to the payload's labels if the builder left them out. Supply
 sources (`snapshot_inputs.supply`) need the request; a report that declares supply is
 refused the worker path, so it keeps building in the request.
+
+Shared answers (`config.preview_shared`, with `preview_on_worker`): one kept answer per run,
+scope and data for every viewer, instead of one per viewer. Each viewer used to pay the
+whole build (5-8 min for MBW's Solina report, 7 Dec 2026) and only their own earlier answer
+could be shown while a new one built. A shared answer is kept without the two things the
+build reads as the person who triggered it, and they are added for each reader when it is
+served (`personalise`): the worker list (Connect's export with the reader's own token) and
+opportunity names (the reader's org data). Everything else the build reads is shared by
+opportunity already: the visit cache, the feed slot, CommCare HQ slots, stage caches. A
+reader whose definition stamp could not be read in full keeps a per-viewer answer.
 """
 
 from __future__ import annotations
@@ -73,6 +83,21 @@ def on_worker(definition) -> bool:
     if isinstance(inputs, dict) and inputs.get("supply"):
         return False
     return True
+
+
+def shared(definition) -> bool:
+    """Whether this report's kept answer is shared by its viewers (`config.preview_shared`).
+
+    Only on the worker path: the request-side build reads supply and names as the viewer
+    and keeps its answer under the viewer's own key."""
+    from connect_labs.workflow.templates import with_inherited_config_flags
+
+    if not on_worker(definition):
+        return False
+    data = with_inherited_config_flags(
+        getattr(definition, "data", None) or {}, getattr(definition, "template_type", None)
+    )
+    return bool((data.get("config") or {}).get("preview_shared"))
 
 
 def data_fingerprint(opportunity_ids) -> str:
@@ -148,6 +173,10 @@ def _source_versions(request, definition) -> dict:
     return out
 
 
+def _reader_memo(memo_key: str, request) -> str:
+    return f"{memo_key}:reader:{getattr(getattr(request, 'user', None), 'pk', None)}"
+
+
 def definition_stamp(request, definition) -> str:
     """What a build of this workflow would compute FROM, in 16 hex chars: the workflow definition
     (its pipeline list, registry binding and config) and the contents of that registry and those
@@ -159,6 +188,13 @@ def definition_stamp(request, definition) -> str:
     the registry's and pipelines' contents are remembered for DEFINITION_SECONDS. If they cannot be
     read, the stamp falls back to the definition alone (logged), so a failed read never fails a page.
     """
+    return stamp_and_whether_complete(request, definition)[0]
+
+
+def stamp_and_whether_complete(request, definition) -> tuple[str, bool]:
+    """`definition_stamp`, and whether it covers the registry and pipelines (False when their read
+    failed and the stamp is the definition alone). A shared answer is kept only under a complete one:
+    a reader who cannot read a source must not split everyone's key."""
     from django.core.cache import cache
 
     base = _digest(getattr(definition, "data", None) or {})
@@ -168,20 +204,33 @@ def definition_stamp(request, definition) -> str:
     except Exception:  # noqa: BLE001 -- the cache is an optimisation here
         known = None
     if known:
-        return known
+        return known, True
+    try:
+        mine = cache.get(_reader_memo(memo_key, request))
+    except Exception:  # noqa: BLE001
+        mine = None
+    if mine:
+        return mine, False
     try:
         versions = _source_versions(request, definition)
     except Exception:  # noqa: BLE001 -- see the docstring
         logger.warning(
             "preview: could not read the sources of definition %s", getattr(definition, "id", None), exc_info=True
         )
-        return base
+        return base, False
     stamp = _digest([base, versions])
+    if any(v is None for v in versions.values()):
+        # A source this reader cannot see (or one deleted): their stamp, remembered for them only.
+        try:
+            cache.set(_reader_memo(memo_key, request), stamp, DEFINITION_SECONDS)
+        except Exception:  # noqa: BLE001
+            pass
+        return stamp, False
     try:
         cache.set(memo_key, stamp, DEFINITION_SECONDS)
     except Exception:  # noqa: BLE001
         pass
-    return stamp
+    return stamp, True
 
 
 def forget_fingerprint(opportunity_ids) -> None:
@@ -247,8 +296,18 @@ def feed_needs_refresh(opportunity_ids) -> bool:
     return min(stamps) < timezone.now() - timedelta(minutes=FRESH_MINUTES)
 
 
-def store(key: str, *, run_id: int, user_id: int | None, body: dict, build_seconds: float = 0.0) -> int:
-    """Keep `body` under `key`, and drop this viewer's older answers for the run.
+def store(
+    key: str,
+    *,
+    run_id: int,
+    user_id: int | None,
+    body: dict,
+    build_seconds: float = 0.0,
+    shared_prefix: str | None = None,
+) -> int:
+    """Keep `body` under `key`, and drop this viewer's older answers for the run; for a shared answer
+    (`shared_prefix`, stored with no user), the other shared answers under that prefix only (the run in
+    this scope, any run state).
 
     Returns the stored (compressed) size in bytes."""
     from connect_labs.workflow.models import PreviewResult
@@ -266,7 +325,12 @@ def store(key: str, *, run_id: int, user_id: int | None, body: dict, build_secon
             "expires_at": now + timedelta(hours=RESULT_HOURS),
         },
     )
-    PreviewResult.objects.filter(run_id=int(run_id), user_id=user_id).exclude(key=key).delete()
+    if shared_prefix is not None:
+        PreviewResult.objects.filter(run_id=int(run_id), user_id__isnull=True, key__startswith=shared_prefix).exclude(
+            key=key
+        ).delete()
+    else:
+        PreviewResult.objects.filter(run_id=int(run_id), user_id=user_id).exclude(key=key).delete()
     PreviewResult.objects.filter(expires_at__lte=now).delete()
     return len(blob)
 
@@ -300,6 +364,29 @@ def _fresh_token(user_id: int | None) -> str | None:
         return None
 
 
+def personalise(body: dict, *, workers: list[dict] | None, labels: dict[str, str] | None) -> dict:
+    """A shared answer as one reader sees it: the worker list (when the build captured one,
+    `reader_workers`) replaced by the reader's own, and opportunity names the payload lacks filled from
+    the reader's org data.
+    The kept body itself is not changed."""
+    snapshot = body.get("snapshot") if isinstance(body.get("snapshot"), dict) else None
+    if snapshot is None:
+        return body
+    snapshot = dict(snapshot)
+    if body.get("reader_workers") and workers is not None:
+        snapshot["workers"] = list(workers)
+    if isinstance(snapshot.get("opportunity_labels"), dict):
+        snapshot["opportunity_labels"] = dict(snapshot["opportunity_labels"])
+    state = snapshot.get("state")
+    if isinstance(state, dict) and isinstance(state.get("snapshot"), dict):
+        inner = dict(state["snapshot"])
+        if isinstance(inner.get("opportunity_labels"), dict):
+            inner["opportunity_labels"] = dict(inner["opportunity_labels"])
+        snapshot["state"] = {**state, "snapshot": inner}
+    _add_labels(snapshot, labels)
+    return {**body, "snapshot": snapshot}
+
+
 def build_and_keep(
     access_token: str,
     *,
@@ -312,12 +399,16 @@ def build_and_keep(
     labels: dict[str, str] | None = None,
     answer_prefix: str | None = None,
     opportunity_ids: list[int] | None = None,
+    shared_prefix: str | None = None,
 ) -> dict:
     """The task's body: build the run's preview with no request, and keep it.
 
     The outcome left on the build slot is what the endpoint answers the next poll with:
     `{"error": None, "stored": True}` after a kept answer, `{"code": "cache_miss"}` when
-    the cache behind the build is missing (the endpoint then fills it), or an error."""
+    the cache behind the build is missing (the endpoint then fills it), or an error.
+
+    With `shared_prefix` the answer is kept for every viewer of the run (no user, no names: those are
+    added per reader by `personalise`); `user_id` is then only whose stored token builds it."""
     from connect_labs.workflow.cache_warm import WarmSlot
     from connect_labs.workflow.data_access import WorkflowDataAccess
     from connect_labs.workflow.snapshot_runtime import SnapshotBuildError, build_snapshot_for_run, cache_state
@@ -356,7 +447,14 @@ def build_and_keep(
                 outcome["code"] = "cold_cache" if cache_report.get("cold_cache") else "partial_cache"
                 return {"status": "failed", "code": outcome["code"]}
             payload = built["payload"]
-            _add_labels(payload, labels)
+            if shared_prefix is None:
+                _add_labels(payload, labels)
+            reader_workers = False
+            if shared_prefix is not None and isinstance(payload, dict) and "workers" in payload:
+                # Read with the builder's token: each reader gets their own (`personalise`). A list the
+                # builder leaves empty on purpose (the semantic reports') stays empty and costs no call.
+                reader_workers = bool(payload["workers"])
+                payload["workers"] = []
             body = {
                 "source": "preview",
                 "snapshot": payload,
@@ -364,8 +462,17 @@ def build_and_keep(
                 "opportunity_ids": built["opportunity_ids"],
                 "cache": cache_report,
             }
+            if reader_workers:
+                body["reader_workers"] = True
             seconds = time.monotonic() - started
-            size = store(result_key, run_id=run_id, user_id=user_id, body=body, build_seconds=seconds)
+            size = store(
+                result_key,
+                run_id=run_id,
+                user_id=None if shared_prefix is not None else user_id,
+                body=body,
+                build_seconds=seconds,
+                shared_prefix=shared_prefix,
+            )
             outcome["stored"] = True
             outcome["build_seconds"] = round(seconds, 1)
             logger.info("preview run %s built on worker in %.1fs, kept %d bytes", run_id, seconds, size)
