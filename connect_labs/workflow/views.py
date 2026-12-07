@@ -2761,6 +2761,65 @@ def _preview_keys(request, run) -> tuple[str, str]:
     return f"{base}:build", f"{base}:result:{run.definition_id}:{digest}"
 
 
+def _shared_preview_keys(run, scope_tag: str) -> tuple[str, str]:
+    """`_preview_keys` for an answer every viewer of the run in this scope shares
+    (`config.preview_shared`): no viewer in it."""
+    data = getattr(run, "data", None) or {}
+    digest = hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()[:16]
+    base = f"snapshot_preview:shared:{scope_tag}:{int(run.id)}"
+    return f"{base}:build", f"{base}:result:{run.definition_id}:{digest}"
+
+
+#: How long a reader's opportunity names are remembered for a shared answer.
+READER_SECONDS = 600
+#: How long a reader's worker list is: it carries live counts (see WorkflowRunView._load_workers, #1301),
+#: so only long enough that the polls of one wait do not each ask Connect again.
+READER_WORKERS_SECONDS = 60
+
+
+def _cache_get(key):
+    try:
+        return cache.get(key)
+    except Exception:  # noqa: BLE001 -- the cache is an optimisation here
+        return None
+
+
+def _cache_set(key, value, seconds):
+    try:
+        cache.set(key, value, seconds)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _reader_view(request, data_access, body: dict) -> dict:
+    """A shared kept answer as this reader sees it (preview_build.personalise): their own worker list,
+    read with their own token (only when the build captured one), and their opportunity names."""
+    from connect_labs.workflow import preview_build
+    from connect_labs.workflow.data_access import in_project_scope
+    from connect_labs.workflow.snapshot_builders import opportunity_labels
+
+    ids = sorted({int(o) for o in (body.get("opportunity_ids") or [body.get("opportunity_id")]) if o})
+    user = _viewer_pk(request)
+    tag = ",".join(str(i) for i in ids)
+    workers = None
+    if body.get("reader_workers") and not in_project_scope(data_access):
+        key = f"preview_reader_workers:{user}:{tag}"
+        workers = _cache_get(key)
+        if workers is None:
+            # Concurrent, one call per opportunity; one the reader cannot list shows no workers.
+            workers = WorkflowRunView._load_workers(data_access, ids)
+            _cache_set(key, workers, READER_WORKERS_SECONDS)
+    key = f"preview_reader_labels:{user}:{tag}"
+    labels = _cache_get(key)
+    if labels is None:
+        try:
+            labels = opportunity_labels(ids, request=request)
+        except Exception:  # noqa: BLE001 -- a name is a label
+            labels = {}
+        _cache_set(key, labels, READER_SECONDS)
+    return preview_build.personalise(body, workers=workers, labels=labels)
+
+
 def _remember_preview(result_key: str, body: dict) -> None:
     try:
         cache.set(result_key, body, PREVIEW_RESULT_SECONDS)
@@ -2796,14 +2855,36 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
     if refresh:
         preview_build.forget_fingerprint(opportunity_ids)
     fingerprint = preview_build.data_fingerprint(opportunity_ids)
-    build_key, result_key = _preview_keys(request, run)
+    stamp, stamp_complete = preview_build.stamp_and_whether_complete(request, definition)
+    scope_opportunity = getattr(data_access, "opportunity_id", None)
+    scope_program = getattr(data_access, "program_id", None)
+    scope = (
+        {"program_id": scope_program}
+        if scope_program and not scope_opportunity
+        else {"opportunity_id": int(scope_opportunity or run.opportunity_id or (opportunity_ids or [0])[0])}
+    )
+    # One answer for every viewer (config.preview_shared), unless this reader's stamp is not the whole
+    # one: then their own, as before. The scope is in the key: a program-scoped build reads more.
+    share = stamp_complete and preview_build.shared(definition)
+    if share:
+        scope_tag = f"p{scope['program_id']}" if "program_id" in scope else f"o{scope['opportunity_id']}"
+        build_key, result_key = _shared_preview_keys(run, scope_tag)
+        shared_base = build_key[: -len("build")]
+    else:
+        build_key, result_key = _preview_keys(request, run)
     build_key += ":worker"
     # The definition the figures are computed from is part of the key, beside the data. An answer
     # for this run under any definition or data (`run_prefix`) is what is shown, marked stale,
     # while the current one builds.
     run_prefix = result_key + ":"
-    answer_prefix = f"{run_prefix}{preview_build.definition_stamp(request, definition)}:"
+    answer_prefix = f"{run_prefix}{stamp}:"
     result_key = answer_prefix + fingerprint
+
+    def answer(body, **extra):
+        if share:
+            body = _reader_view(request, data_access, body)
+        return JsonResponse({**body, **extra})
+
     fill = visit_warm_slot(run.definition_id)
     owner = _warm_owner(definition, opportunity_ids)
     can_fill = _warm_cache_on_read(definition) and owner is not None
@@ -2818,14 +2899,18 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
                     kept = {**kept, "refreshing": True}
                 except Exception:  # noqa: BLE001 -- the kept figures are still the answer
                     logger.warning("could not queue the feed refresh for run %s", run.id, exc_info=True)
-            return JsonResponse(kept)
+            return answer(kept)
     older = (
-        None if refresh else preview_build.load_latest(run_id=run.id, user_id=_viewer_pk(request), prefix=run_prefix)
+        None
+        if refresh
+        else preview_build.load_latest(
+            run_id=run.id, user_id=None if share else _viewer_pk(request), prefix=run_prefix
+        )
     )
 
     def waiting(state, message):
         if older is not None:
-            return JsonResponse({**older, "stale": True, "refreshing": True})
+            return answer(older, stale=True, refreshing=True)
         return warming_response(request, state, message)
 
     filling = fill.state()
@@ -2845,35 +2930,28 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
                     return _cchq_reconnect_response()
                 if done is not None and done.get("error"):
                     if older is not None:
-                        return JsonResponse({**older, "stale": True, "refresh_error": done["error"]})
+                        return answer(older, stale=True, refresh_error=done["error"])
                     return JsonResponse(
                         {"error": f"The report's data could not be loaded: {done['error']}", "code": "warm_failed"},
                         status=502,
                     )
                 if done is None:
                     preview_build.forget_fingerprint(opportunity_ids)
-                    answer = _warm_in_background(request, data_access, definition, opportunity_ids)
-                    if older is not None and answer.status_code == 202:
-                        return JsonResponse({**older, "stale": True, "refreshing": True})
-                    return answer
+                    warming = _warm_in_background(request, data_access, definition, opportunity_ids)
+                    if older is not None and warming.status_code == 202:
+                        return answer(older, stale=True, refreshing=True)
+                    return warming
                 # The fill finished cleanly since: build again below.
             else:
                 return JsonResponse({"error": finished["error"], "code": finished.get("code")}, status=409)
         else:
             if older is not None:
-                return JsonResponse({**older, "stale": True, "refresh_error": finished["error"]})
+                return answer(older, stale=True, refresh_error=finished["error"])
             return JsonResponse(
                 {"error": f"The report could not be built: {finished['error']}", "code": "build_failed"}, status=502
             )
 
     connect_token = (request.session.get("labs_oauth", {}) or {}).get("access_token")
-    scope_opportunity = getattr(data_access, "opportunity_id", None)
-    scope_program = getattr(data_access, "program_id", None)
-    scope = (
-        {"program_id": scope_program}
-        if scope_program and not scope_opportunity
-        else {"opportunity_id": int(scope_opportunity or run.opportunity_id or opportunity_ids[0])}
-    )
     labels = {}
     try:
         from connect_labs.workflow.snapshot_builders import opportunity_labels
@@ -2893,6 +2971,7 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
             labels=labels,
             answer_prefix=answer_prefix,
             opportunity_ids=[int(o) for o in opportunity_ids],
+            **({"shared_prefix": shared_base} if share else {}),
         ),
         run_id=run.id,
     )
