@@ -1084,14 +1084,21 @@ def _brief_workers(merged: dict, roster: dict[str, dict], briefing) -> list[dict
         row = by_key.get(item["key"])
         # The person chose this worker's metrics (the audit picker's ticked ones): brief
         # on exactly those, whatever their band. Otherwise, everything red or yellow.
+        # When the registry says what the coach may discuss (``meta.coach``), the rest
+        # of the worker's figures ride along as context the coach never raises.
         chosen = item.get("indicators")
-        if row and chosen:
-            topics = coach_briefing.chosen_topics(graded, row.get("ind") or {}, chosen)
-        else:
-            topics = coach_briefing.coachable_topics(graded, row.get("ind") or {}) if row else []
-        if not topics and not own:
+        topics, context = (
+            coach_briefing.briefing_plan(graded, row.get("ind") or {}, chosen if chosen else None) if row else ([], [])
+        )
+        declared = coach_briefing.coach_plan(graded.get("cMeasures") or []) is not None
+        if not topics and (declared or not own):
+            # A worker with nothing left to discuss gets no check-in. Where the registry
+            # declares the topics, their own text does not change that: a note cannot
+            # make background into a topic.
             if not row:
                 reason = coach_briefing.SKIP_NOT_GRADED
+            elif declared:
+                reason = coach_briefing.SKIP_NOTHING_TO_DISCUSS
             elif chosen:
                 reason = coach_briefing.SKIP_NONE_CHOSEN
             else:
@@ -1102,6 +1109,7 @@ def _brief_workers(merged: dict, roster: dict[str, dict], briefing) -> list[dict
             programme=programme,
             worker=((row or {}).get("name") or who["name"] or who["username"]),
             topics=topics,
+            context=context,
             note="\n\n".join(t.strip() for t in (own, note) if t and t.strip()) or None,
             limit=_PROMPT_MAX,
         )
@@ -1326,9 +1334,64 @@ def briefing_source(user, wda, run, definition, *, opportunity_id=None, program_
                 "grading_unavailable",
                 f"Could not read this run's indicators to brief the coach: {e.message}. Try again shortly.",
             ) from e
+        if graded.get("source") == "stored":
+            graded = _with_live_coaching(graded, definition, wda, opportunity_id, program_id)
         return graded, coach_briefing.programme_name(graded, definition)
 
     return load
+
+
+def _with_live_coaching(graded: dict, definition, wda, opportunity_id, program_id) -> dict:
+    """A saved run's grading, coached by TODAY's rules.
+
+    A saved run froze its indicator catalog when it was saved, so a later change to
+    what the coach may discuss (``meta.coach``) or a band added to a figure that had
+    none would not reach a conversation started from last week's run -- which is
+    where supervisors start most of them. So ``coach`` comes from the registry as it
+    is now, and a figure the saved catalog left unbanded is banded by today's
+    thresholds, for the briefing only: the report still shows the run as saved.
+    Figures are never re-computed. If the registry cannot be read, the saved run is
+    used as it is."""
+    from connect_labs.semantic.runtime import measure_catalog
+    from connect_labs.semantic.snapshot import band_of
+    from connect_labs.semantic.workflow_binding import resolve_registry_for
+    from connect_labs.workflow.data_access import SemanticRegistryDataAccess
+
+    try:
+        _props, full, *_rest = resolve_registry_for(
+            definition,
+            registry_access_factory=lambda: SemanticRegistryDataAccess(
+                access_token=wda.access_token, opportunity_id=opportunity_id, program_id=program_id
+            ),
+        )
+        live = {(m.get("indicator") or m.get("id")): m for m in measure_catalog(full)}
+    except Exception:  # noqa: BLE001 -- the saved run still briefs, by its own catalog
+        logger.warning("coach briefing: could not read the live registry; using the saved catalog", exc_info=True)
+        return graded
+
+    measures, rebanded = [], {}
+    for m in graded.get("cMeasures") or []:
+        ind = m.get("indicator") or m.get("id")
+        now = live.get(ind) or {}
+        m = {**m, "coach": now.get("coach")}
+        if not m.get("bands") and now.get("bands"):
+            m["bands"], m["direction"] = now["bands"], now.get("direction")
+            rebanded[ind] = m
+        measures.append(m)
+
+    def reband(cells: dict) -> dict:
+        out = dict(cells or {})
+        for ind, m in rebanded.items():
+            cell = out.get(ind)
+            value = (cell or {}).get("value")
+            if not cell or cell.get("band") not in (None, "unbanded", "none") or not isinstance(value, (int, float)):
+                continue
+            raw = value * 100 if m.get("unit") == "%" else value  # grade() bands the 0-100 figure
+            out[ind] = {**cell, "band": band_of(m.get("direction"), m["bands"], raw)}
+        return out
+
+    by_flw = [{**f, "ind": reband(f.get("ind"))} for f in graded.get("byFLW") or []] if rebanded else None
+    return {**graded, "cMeasures": measures, **({"byFLW": by_flw} if by_flw is not None else {})}
 
 
 def _check_deliver_to(user, arguments: dict) -> None:

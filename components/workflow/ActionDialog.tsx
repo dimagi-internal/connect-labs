@@ -457,9 +457,28 @@ export function ActionDialog({
                               >
                                 {t.status}
                               </span>
+                              {t.parts && t.parts.length > 0 && (
+                                <ul className="ml-4 text-gray-600">
+                                  {t.parts.map((p, j) => (
+                                    <li key={j}>
+                                      {p.label} — {p.figure}, {p.status}
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
                             </li>
                           ))}
                         </ul>
+                        {w.briefing.context && w.briefing.context.length > 0 && (
+                          <p className="mt-1 text-gray-500">
+                            <span className="font-medium">
+                              Background only, not raised:
+                            </span>{' '}
+                            {w.briefing.context
+                              .map((c) => `${c.label} (${c.figure})`)
+                              .join('; ')}
+                          </p>
+                        )}
                         {w.briefing.note && (
                           <p className="mt-1 whitespace-pre-wrap">
                             <span className="font-medium">
