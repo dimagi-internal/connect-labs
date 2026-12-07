@@ -52,27 +52,19 @@ WINDOW_EVERY_MINUTES = 15
 FULL_CHECK_HOURS = 24
 
 
-class ConnectVisitsFeed:
-    """``catch_up`` for one pipeline's ``connect_visits_feed`` source (see the module docstring)."""
-
-    needs_token = True
-
-    def __init__(self, data_source, access_token: str | None = None):
-        self.data_source = data_source
-        self.access_token = access_token
+class MaintainedSlotFeed:
+    """What every feed that keeps its rows' contents in its own slot shares: the upsert that touches only
+    rows whose contents changed (so ``changed_at``, and with it the preview fingerprint and the stages,
+    move only on a real change), and the removal of rows the source no longer has. Rows are keyed by
+    their visit dict's ``id``. ``cchq_feed`` is the other one."""
 
     def rows_sql(self, slot_id: int) -> str:
         """The slot holds the rows' contents itself, so the table is the source (``source_rows_cte``)."""
         return ""
 
-    # -- the export ------------------------------------------------------------------------------
-
-    def _pages(self, client, opportunity_id: int, params: dict, partial_ok: bool = False):
-        from connect_labs.labs.analysis.backends.visit_record import record_to_visit_dict
-
-        endpoint = f"/export/opportunity/{opportunity_id}/user_visits/"
-        for page in client.paginate(endpoint, params={"page_size": PAGE_SIZE, **params}, partial_ok=partial_ok):
-            yield [record_to_visit_dict(record, opportunity_id) for record in page]
+    def _hash(self, visit: dict) -> str:
+        """The row's content hash: what decides whether a row read again is a change."""
+        return _content_hash(visit)
 
     # -- the slot --------------------------------------------------------------------------------
 
@@ -81,7 +73,7 @@ class ConnectVisitsFeed:
         alone; the cursor saved in the same transaction. Returns the rows written."""
         from connect_labs.labs.analysis.backends.sql.cache import raw_row
 
-        hashes = {str(v.get("id")): _content_hash(v) for v in visits}
+        hashes = {str(v.get("id")): self._hash(v) for v in visits}
         with transaction.atomic():
             held = dict(
                 RawVisitCache.objects.filter(
@@ -143,6 +135,26 @@ class ConnectVisitsFeed:
             state.source_cursor = cursor
             state.save(update_fields=["source_cursor", "changed_through", "generation", "updated_at"])
         return len(gone)
+
+
+
+class ConnectVisitsFeed(MaintainedSlotFeed):
+    """``catch_up`` for one pipeline's ``connect_visits_feed`` source (see the module docstring)."""
+
+    needs_token = True
+
+    def __init__(self, data_source, access_token: str | None = None):
+        self.data_source = data_source
+        self.access_token = access_token
+
+    # -- the export ------------------------------------------------------------------------------
+
+    def _pages(self, client, opportunity_id: int, params: dict, partial_ok: bool = False):
+        from connect_labs.labs.analysis.backends.visit_record import record_to_visit_dict
+
+        endpoint = f"/export/opportunity/{opportunity_id}/user_visits/"
+        for page in client.paginate(endpoint, params={"page_size": PAGE_SIZE, **params}, partial_ok=partial_ok):
+            yield [record_to_visit_dict(record, opportunity_id) for record in page]
 
     # -- catch_up ------------------------------------------------------------------------------------
 

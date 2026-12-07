@@ -83,7 +83,7 @@ class Harness:
         monkeypatch.setattr(preview_build, "data_fingerprint", self._fingerprint)
         monkeypatch.setattr(preview_build, "_fresh_token", lambda uid: None)
         self.feed_stale = False
-        monkeypatch.setattr(preview_build, "feed_needs_refresh", lambda ids: self.feed_stale)
+        monkeypatch.setattr(preview_build, "feed_needs_refresh", lambda ids, slots=None: self.feed_stale)
         self.sources = {"registry:26480": "r1", "pipeline:26664": "p1"}
         self.sources_error = None
         self.slot_map = {26664: 26664}

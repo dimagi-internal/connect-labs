@@ -131,7 +131,7 @@ def data_fingerprint(opportunity_ids, slots=None) -> str:
     """
     from django.core.cache import cache
 
-    from connect_labs.labs.analysis.backends.sql.models import RawVisitCache
+    from connect_labs.labs.analysis.backends.sql.models import RawSlotState, RawVisitCache
 
     ids = sorted({int(o) for o in opportunity_ids or []})
     slots = _slot_list(slots)
@@ -151,8 +151,19 @@ def data_fingerprint(opportunity_ids, slots=None) -> str:
         .order_by("opportunity_id", "pipeline_id")
     )
     parts = [[r["opportunity_id"], r["pipeline_id"], r["n"], str(r["changed"])] for r in rows]
+    # A feed's slot (incremental.py) also moves when it only REMOVES rows (a deleted form, an archived one):
+    # then no row is newer, but its state's `changed_through` and `generation` move.
+    states = RawSlotState.objects.filter(opportunity_id__in=ids)
+    if slots is not None:
+        states = states.filter(slot_id__in=slots)
+    kept = [
+        [s["opportunity_id"], s["slot_id"], str(s["changed_through"]), s["generation"]]
+        for s in states.values("opportunity_id", "slot_id", "changed_through", "generation").order_by(
+            "opportunity_id", "slot_id"
+        )
+    ]
     covered = [ids] if slots is None else [ids, slots]
-    found = hashlib.sha256(json.dumps([*covered, parts], default=str).encode()).hexdigest()[:16]
+    found = hashlib.sha256(json.dumps([*covered, parts, kept], default=str).encode()).hexdigest()[:16]
     try:
         cache.set(memo_key, found, FINGERPRINT_SECONDS)
     except Exception:  # noqa: BLE001
@@ -363,17 +374,21 @@ def load_latest(*, run_id: int, user_id: int | None, prefix: str) -> dict | None
         return None
 
 
-def feed_needs_refresh(opportunity_ids) -> bool:
+def feed_needs_refresh(opportunity_ids, slots=None) -> bool:
     """Whether any of these opportunities has a change-feed slot last caught up more than FRESH_MINUTES ago.
-    False when none has a feed slot: a report on the shared hourly slot refreshes by its expiry."""
+    False when none has a feed slot: a report on the shared hourly slot refreshes by its expiry.
+
+    The Connect visits feed's slot, and with `slots` (the raw slots this report reads) each of those kept
+    by a feed too: a CommCare HQ feed (``cchq_feed``) never expires either, so this is what brings it up to
+    date. Only this report's own slots: a stale slot of another report would ask for a refresh this
+    report's fill never makes, on every read."""
     from connect_labs.labs.analysis.backends.sql.models import RawSlotState
     from connect_labs.labs.analysis.config import CONNECT_FEED_RAW_SLOT
 
     ids = [int(o) for o in opportunity_ids or []]
+    slot_ids = {CONNECT_FEED_RAW_SLOT, *(int(s) for s in (slots or []))}
     stamps = list(
-        RawSlotState.objects.filter(opportunity_id__in=ids, slot_id=CONNECT_FEED_RAW_SLOT).values_list(
-            "updated_at", flat=True
-        )
+        RawSlotState.objects.filter(opportunity_id__in=ids, slot_id__in=slot_ids).values_list("updated_at", flat=True)
     )
     if not stamps:
         return False

@@ -2894,7 +2894,7 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
     if not refresh:
         kept = preview_build.load(result_key)
         if kept is not None:
-            if can_fill and not fill.state() and preview_build.feed_needs_refresh(opportunity_ids):
+            if can_fill and not fill.state() and preview_build.feed_needs_refresh(opportunity_ids, slots):
                 try:
                     preview_build.forget_fingerprint(opportunity_ids, slots)
                     _warm_in_background(request, data_access, definition, opportunity_ids)

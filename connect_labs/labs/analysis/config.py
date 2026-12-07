@@ -493,6 +493,7 @@ _SOURCE_SPECIFIC_KEYS = (
     "project_id",
     "xmlns",
     "store_kind",
+    "incremental",
 )
 
 
@@ -603,6 +604,9 @@ class DataSourceConfig:
     project_id: int = 0
     store_kind: str = ""
     xmlns: str = ""
+    # (cchq_forms / cchq_cases only) Keep the pipeline's slot up to date with what HQ changed
+    # (backends/sql/cchq_feed.py) instead of downloading it whole every hour.
+    incremental: bool = False
     # (ocs_sessions only) A specific person's OCS OAuth access token, read as a
     # Bearer instead of a team key: set for an MCP caller (ocs_tokens.current_mcp_caller)
     # so they read only sessions they can see in OCS. Never stored, never hashed.
@@ -667,6 +671,12 @@ class DataSourceConfig:
             raise ValueError("data_source.file_id / folder_id are only valid for type='gdrive'")
         elif self.columns is not None:
             raise ValueError(_COLUMNS_NOT_GDRIVE)
+        if self.incremental and self.type not in ("cchq_forms", "cchq_cases"):
+            raise ValueError("data_source.incremental is only valid for type='cchq_forms' or 'cchq_cases'")
+        if self.incremental and self.form_lookback_days:
+            raise ValueError(
+                "data_source.incremental keeps every form; it cannot be combined with form_lookback_days"
+            )
         if self.domain and self.type not in ("cchq_forms", "cchq_cases"):
             raise ValueError("data_source.domain is only valid for type='cchq_forms' or 'cchq_cases'")
         if self.domain and self.type == "cchq_forms" and not self.app_id:

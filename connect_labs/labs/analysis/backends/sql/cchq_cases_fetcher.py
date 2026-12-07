@@ -69,6 +69,48 @@ def normalize_cchq_case_to_visit_dict(case: dict, opportunity_id: int, index: in
     }
 
 
+def resolve_cchq_case_target(
+    request: HttpRequest | None,
+    data_source: DataSourceConfig,
+    access_token: str,
+    opportunity_id: int,
+    *,
+    cchq_access_token: str | None = None,
+):
+    """The client and the target ``{"domain", "case_type"}`` the whole fetch reads, resolved exactly as
+    ``fetch_cchq_cases_as_visit_dicts`` resolves them. For the change feed (``cchq_feed``)."""
+    if not data_source.case_type:
+        raise ValueError("cchq_cases data source requires case_type to be set in the pipeline schema.")
+    if request is None and cchq_access_token is None:
+        from connect_labs.labs.integrations.commcare.api_client import CCHQHeadlessError
+
+        raise CCHQHeadlessError(
+            "Pipeline data_source.type is 'cchq_cases', which requires a CommCare HQ OAuth token from the "
+            "user's web session or a cchq_access_token for a headless caller."
+        )
+    if data_source.domain:
+        cc_domain = data_source.domain
+    else:
+        metadata = fetch_opportunity_metadata(access_token, opportunity_id)
+        cc_domain = metadata.get("cc_domain")
+        if not cc_domain:
+            raise ValueError(f"No cc_domain found for opportunity {opportunity_id}")
+    client = CommCareDataAccess(request, cc_domain, cchq_access_token=cchq_access_token)
+    if not client.check_token_valid():
+        raise ValueError(
+            "CommCare OAuth not configured or expired. Please authorize CommCare access at /labs/commcare/initiate/"
+        )
+    if not client.verify_hq_access():
+        from connect_labs.labs.integrations.commcare.api_client import CCHQAuthError
+
+        raise CCHQAuthError(
+            f"CommCare HQ rejected the access probe for domain {cc_domain!r}. "
+            f"User needs to re-authorize CommCare access at /labs/commcare/initiate/.",
+            domain=cc_domain,
+        )
+    return client, {"domain": cc_domain, "case_type": data_source.case_type}
+
+
 def fetch_cchq_cases_as_visit_dicts(
     request: HttpRequest | None,
     data_source: DataSourceConfig,
