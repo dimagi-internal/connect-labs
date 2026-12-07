@@ -137,7 +137,6 @@ class MaintainedSlotFeed:
         return len(gone)
 
 
-
 class ConnectVisitsFeed(MaintainedSlotFeed):
     """``catch_up`` for one pipeline's ``connect_visits_feed`` source (see the module docstring)."""
 

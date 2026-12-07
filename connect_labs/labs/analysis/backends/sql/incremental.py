@@ -237,7 +237,13 @@ def maintain(
 
 
 def maintain_raw(
-    config, opportunity_id: int, *, report=None, deadline=None, access_token: str | None = None, cchq: dict | None = None
+    config,
+    opportunity_id: int,
+    *,
+    report=None,
+    deadline=None,
+    access_token: str | None = None,
+    cchq: dict | None = None,
 ) -> int:
     """Bring just ``config``'s raw slot up to date (what the semantic layer reads: it computes from the slot
     itself, not from a stage). Returns the source rows read."""

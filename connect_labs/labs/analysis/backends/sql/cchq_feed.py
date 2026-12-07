@@ -109,7 +109,9 @@ class _CchqFeed(MaintainedSlotFeed):
         """Bring the slot up to date with HQ: the delta, then the full check when it is due. Returns the rows read."""
         if self.request is None and not self.cchq_token:
             # Headless with no CommCare token (the semantic layer's own catch-up): leave the slot as it is.
-            logger.warning("[cchq feed] opp %s slot %s: no CommCare access, slot left as it is", opportunity_id, slot_id)
+            logger.warning(
+                "[cchq feed] opp %s slot %s: no CommCare access, slot left as it is", opportunity_id, slot_id
+            )
             return 0
         cursor = dict(state.source_cursor or {})
         now = timezone.now()
@@ -125,11 +127,19 @@ class _CchqFeed(MaintainedSlotFeed):
         else:
             client, target = self._resolve(opportunity_id)
             if target is None:
-                logger.warning("[cchq feed] opp %s slot %s: nothing to read in HQ, slot left as it is", opportunity_id, slot_id)
+                logger.warning(
+                    "[cchq feed] opp %s slot %s: nothing to read in HQ, slot left as it is", opportunity_id, slot_id
+                )
                 return 0
             if held and held != target:
                 # Another domain, app or form: the rows held are not this source's any more.
-                logger.info("[cchq feed] opp %s slot %s: target moved %s -> %s, starting over", opportunity_id, slot_id, held, target)
+                logger.info(
+                    "[cchq feed] opp %s slot %s: target moved %s -> %s, starting over",
+                    opportunity_id,
+                    slot_id,
+                    held,
+                    target,
+                )
                 self._empty(opportunity_id, slot_id, state)
                 cursor = {}
             cursor["target"] = target
@@ -137,7 +147,9 @@ class _CchqFeed(MaintainedSlotFeed):
         read = 0
         if not cursor.get("full_checked_at"):
             # The first whole read, resumed from its watermark if it stopped part way.
-            read += self._walk(client, opportunity_id, slot_id, state, cursor, self._since(cursor), None, say, deadline)
+            read += self._walk(
+                client, opportunity_id, slot_id, state, cursor, self._since(cursor), None, say, deadline
+            )
             cursor["full_checked_at"] = cursor["caught_up_at"] = now.isoformat()
             self._write(opportunity_id, slot_id, state, [], dict(cursor))
             logger.info("[cchq feed] opp %s slot %s: first catch-up read %s rows", opportunity_id, slot_id, read)
@@ -208,7 +220,9 @@ class _CchqFeed(MaintainedSlotFeed):
         if page:
             flush()
         if skipped:
-            logger.warning("[cchq feed] opp %s slot %s: skipped %s rows HQ sent with no id", opportunity_id, slot_id, skipped)
+            logger.warning(
+                "[cchq feed] opp %s slot %s: skipped %s rows HQ sent with no id", opportunity_id, slot_id, skipped
+            )
         return read
 
     def _delete(self, opportunity_id: int, slot_id: int, state, ids: list[str]) -> int:

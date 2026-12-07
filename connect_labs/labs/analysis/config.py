@@ -674,9 +674,7 @@ class DataSourceConfig:
         if self.incremental and self.type not in ("cchq_forms", "cchq_cases"):
             raise ValueError("data_source.incremental is only valid for type='cchq_forms' or 'cchq_cases'")
         if self.incremental and self.form_lookback_days:
-            raise ValueError(
-                "data_source.incremental keeps every form; it cannot be combined with form_lookback_days"
-            )
+            raise ValueError("data_source.incremental keeps every form; it cannot be combined with form_lookback_days")
         if self.domain and self.type not in ("cchq_forms", "cchq_cases"):
             raise ValueError("data_source.domain is only valid for type='cchq_forms' or 'cchq_cases'")
         if self.domain and self.type == "cchq_forms" and not self.app_id:
