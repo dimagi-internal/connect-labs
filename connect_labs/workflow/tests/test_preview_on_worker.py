@@ -421,7 +421,7 @@ def test_a_registry_or_pipeline_edit_reaches_the_answer_within_a_minute(monkeypa
     h.run_worker()
     h.sources = {**h.sources, "registry:26480": "r2"}
     assert "stale" not in json.loads(h.get().content), "remembered for DEFINITION_SECONDS"
-    cache.delete_many([k for k in [f"preview_definition:5:{preview_build._digest({'config': h.config})}"]])
+    cache.delete_many([k for k in [f"preview_definition_slots:5:{preview_build._digest({'config': h.config})}"]])
     answer = json.loads(h.get().content)
     assert answer["stale"] is True
     assert len(h.queued) == 2
