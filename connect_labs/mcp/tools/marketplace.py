@@ -742,7 +742,10 @@ def marketplace_round_priorities_set(user, slug: str, countries: list) -> dict[s
         "'Q1 2027'), area_choice_questions (ids of 'how did you choose your "
         "areas', one per form), area_choice_target (percent of those answering whose answer cites "
         "data, labelled by `marketplace_round_area_choice_classify`), open_questions "
-        "([{question, inputs}] -- what the form cannot answer). "
+        "([{question, inputs}] -- what the form cannot answer), profile ([{label, questions, answers}], "
+        "at most 8 -- 'who is applying' shares shown ungraded, e.g. {label: 'legally registered', "
+        "questions: [en id, fr id], answers: ['Yes', 'Oui']}: the share of organisations whose answer "
+        "starts with one of `answers`, ignoring case and accents, of those who answered). "
         "Question ids come from `marketplace_rounds_list` with `slug`. Only members of the "
         "organisation that ran the round may set them. Get the requester's approval first."
     ),

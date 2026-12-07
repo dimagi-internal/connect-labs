@@ -23,6 +23,22 @@ compiled stylesheet unless some template already used it.
   </div>
   {% endif %}
 
+  {% if goals.profile %}
+  {# Who is applying: shares, not targets, so grey. One per organisation, as in the table of applicants. #}
+  <div class="mb-3" data-testid="profile-figures">
+    <div class="text-[11px] font-semibold text-gray-500 uppercase tracking-wider mb-1.5">Who is applying</div>
+    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+      {% for f in goals.profile %}
+        <div class="rounded-lg px-3.5 py-2.5 bg-gray-50 text-gray-800" data-testid="profile-figure" title="{{ f.value }} of the {{ f.answered }} organization{{ f.answered|pluralize }} that answered">
+          <div class="text-[22px] font-semibold tabular-nums leading-tight">{% if f.pct is None %}—{% else %}{{ f.pct }}%{% endif %}</div>
+          <div class="text-[11.5px]">{{ f.label }}</div>
+          <div class="text-[10.5px] text-gray-400 tabular-nums mt-0.5">{{ f.value }} of {{ f.answered }} who answered</div>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
   {% for row in goals.rows %}
   <details class="group border-t border-brand-border-light" data-testid="goal-row" data-goal="{{ row.key }}" data-status="{{ row.status }}">
     <summary class="list-none cursor-pointer hover:bg-gray-50 grid grid-cols-[88px_1fr_auto_16px] items-center gap-3 py-2.5 px-1">
