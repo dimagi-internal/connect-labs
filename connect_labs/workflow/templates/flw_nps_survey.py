@@ -54,6 +54,8 @@ DEFINITION = {
         "auth_requires": ["connect"],
         # One entry per survey round. `alias` names its pipeline source.
         # invited: workers sent the survey this round (the response-rate denominator).
+        #   Leave it null to count it from Connect (see ELIGIBILITY_SCHEMA): workers
+        #   who delivered on minDeliveryDays+ days, not suspended, with a phone number.
         # excluded: workers left out by the eligibility rules, with why.
         # start / end (YYYY-MM-DD, optional): only sessions created in the window.
         # file (optional, for the Drive export source): only rows from files whose
@@ -77,6 +79,9 @@ DEFINITION = {
         # Email domains whose participants are internal (staff testing the bot):
         # left out of every figure.
         "excludeDomains": ["dimagi.com"],
+        # The survey design's invite rule: delivered on at least this many separate
+        # days across the program's opportunities.
+        "minDeliveryDays": 3,
         "minGroupSize": 10,
         "minToReport": 30,
         "minToRank": 100,
@@ -154,6 +159,21 @@ EXPORT_SCHEMA = {
     ],
 }
 
+#: Who was invited, from Connect: one row per worker per opportunity with
+#: days_active (distinct days with a delivered visit: approved, rejected or
+#: over_limit). Attach as alias "eligibility" and set the workflow's
+#: opportunity_ids to every opportunity of the program (revisit rounds included);
+#: the render sums days across them and takes suspension and phone number from
+#: Connect's worker list. A worker who delivered for two opportunities on the same
+#: date counts that date twice -- only matters right at the 3-day line.
+ELIGIBILITY_SCHEMA = {
+    "data_source": {"type": "connect_csv"},
+    "filters": {"status": ["approved", "rejected", "over_limit"]},
+    "grouping_key": "username",
+    "terminal_stage": "aggregated",
+    "fields": [],
+}
+
 PIPELINE_SCHEMAS = [
     {
         "alias": "responses",
@@ -179,6 +199,51 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
     var w = who.toLowerCase();
     return excluded.has(who) || internalDomains.some(function (d) { return w.slice(-(d.length + 1)) === "@" + d; });
   }
+
+  // ---- who was invited, from Connect (the survey design's "Who gets the survey") ----
+  // Invited = delivered on MIN_DAYS+ separate days across the program's
+  // opportunities (revisit rounds included), not suspended, with a phone number.
+  // Delivery days come from the `eligibility` pipeline (one row per worker per
+  // opportunity, days_active = distinct delivery days there), summed across
+  // opportunities; suspension and phone come from Connect's worker list.
+  // A config surveys[].invited overrides it for that round.
+  var MIN_DAYS = config.minDeliveryDays || 3;
+  var nOpps = 0;
+  function connectInvited() {
+    var alias = config.eligibilityAlias || "eligibility";
+    var src = (view && view.pipelines && view.pipelines[alias]) || (pipelines && pipelines[alias]);
+    var rows = (src && src.rows) || [];
+    if (!rows.length) return null;
+    var days = {}, opps = new Set();
+    rows.forEach(function (r) {
+      var u = r.username === null || r.username === undefined ? "" : String(r.username);
+      if (!u) return;
+      if (r.opportunity_id !== null && r.opportunity_id !== undefined) opps.add(String(r.opportunity_id));
+      days[u] = (days[u] || 0) + (parseInt(r.days_active, 10) || 0);
+    });
+    nOpps = opps.size;
+    var info = {};
+    var phoneKnown = false;
+    (workers || []).forEach(function (w) {
+      var u = w && w.username ? String(w.username) : "";
+      if (!u) return;
+      var i = info[u] || (info[u] = { suspended: false, phone: false });
+      if (w.suspended === true || w.suspended === "true" || w.suspended === "True") i.suspended = true;
+      if (w.phone_number !== undefined) phoneKnown = true;
+      if (w.phone_number && String(w.phone_number).trim()) i.phone = true;
+    });
+    var out = { invited: 0, fewDays: 0, neverDelivered: 0, suspended: 0, noPhone: 0, phoneKnown: phoneKnown };
+    new Set(Object.keys(info).concat(Object.keys(days))).forEach(function (u) {
+      var d = days[u] || 0, i = info[u] || {};
+      if (d === 0) { out.neverDelivered++; return; }
+      if (d < MIN_DAYS) { out.fewDays++; return; }
+      if (i.suspended) { out.suspended++; return; }
+      if (phoneKnown && !i.phone) { out.noPhone++; return; }
+      out.invited++;
+    });
+    return out;
+  }
+  var fromConnect = connectInvited();
 
   var selectedState = React.useState(0);
   var selected = selectedState[0], setSelected = selectedState[1];
@@ -374,7 +439,9 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
       languages: languages,
       reasons: words("q2"), valuable: words("q3"), improve: words("q4"),
       flags: flags,
-      rate: (s.invited ? n / s.invited : null),
+      invited: s.invited || (fromConnect && fromConnect.invited) || null,
+      invitedFrom: s.invited ? "config" : (fromConnect && fromConnect.invited) ? "connect" : null,
+      rate: (s.invited || (fromConnect && fromConnect.invited)) ? n / (s.invited || fromConnect.invited) : null,
     };
   }
   var all = surveys.map(summarise);
@@ -499,10 +566,17 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
           ) : <div className="text-sm font-medium text-gray-700">{label(s)}</div>}
         </div>
         {s.paymentStatus ? <p className="text-xs text-gray-600 mt-2">Payment status at the time of the survey: {s.paymentStatus}</p> : null}
-        <div className={"mt-3 rounded border p-3 text-sm " + (s.invited ? "bg-indigo-50 border-indigo-200 text-indigo-900" : "bg-amber-50 border-amber-200 text-amber-900")}>
-          {s.invited
-            ? <span><span className="font-semibold">Response rate {pct(cur.rate)}</span>: {cur.n} of {s.invited} invited workers answered.</span>
-            : <span><span className="font-semibold">Response rate not known yet</span>: {cur.n} workers answered, but the number invited isn't set for this round (surveys[].invited). The OCS export lists only workers who opened the chat, so it can't tell how many were invited.</span>}
+        <div className={"mt-3 rounded border p-3 text-sm " + (cur.invited ? "bg-indigo-50 border-indigo-200 text-indigo-900" : "bg-amber-50 border-amber-200 text-amber-900")}>
+          {cur.invited
+            ? <span><span className="font-semibold">Response rate {pct(cur.rate)}</span>: {cur.n} of {cur.invited} invited workers answered.</span>
+            : <span><span className="font-semibold">Response rate not known yet</span>: {cur.n} workers answered, but the number invited isn't known: Connect's worker data didn't load, and surveys[].invited isn't set.</span>}
+          {cur.invitedFrom === "connect" ? (
+            <div className="text-xs opacity-75 mt-1">
+              Invited, from Connect: workers who delivered on {MIN_DAYS}+ separate days across the program's {nOpps} opportunities{fromConnect.phoneKnown ? " and have a phone number" : ""}, not suspended.
+              {" "}Left out: {fromConnect.fewDays} delivered on fewer than {MIN_DAYS} days, {fromConnect.neverDelivered} enrolled but never delivered, {fromConnect.suspended} suspended{fromConnect.phoneKnown ? ", " + fromConnect.noPhone + " without a phone number" : ""}.
+              {" "}Counted from Connect today, not as of the survey date.
+            </div>
+          ) : cur.invitedFrom === "config" ? <div className="text-xs opacity-75 mt-1">Invited: entered for this round (surveys[].invited).</div> : null}
           {cur.internal ? <div className="text-xs opacity-75 mt-1">{cur.internal} internal {cur.internal === 1 ? "account" : "accounts"} (dimagi.com, or listed in excludeParticipants) left out of every figure.</div> : null}
         </div>
       </div>
@@ -529,7 +603,7 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
         <div className={card}>
           <div className={muted}>Response rate</div>
           <div className="text-3xl font-semibold text-gray-900">{pct(cur.rate)}</div>
-          <div className={muted}>{s.invited ? cur.n + " of " + s.invited + " invited" : "Set surveys[].invited to show it"}{s.excluded ? " · " + s.excluded + " excluded" + (s.exclusionNote ? " (" + s.exclusionNote + ")" : "") : ""}</div>
+          <div className={muted}>{cur.invited ? cur.n + " of " + cur.invited + " invited" : "Number invited not known"}{s.excluded ? " · " + s.excluded + " excluded" + (s.exclusionNote ? " (" + s.exclusionNote + ")" : "") : ""}</div>
         </div>
         <div className={card}>
           <div className={muted}>CSAT (Q8, 1–5)</div>
@@ -657,7 +731,7 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
             var rates = all.filter(function (r) { return r.rate !== null; }).map(function (r) { return r.rate; });
             if (rates.length > 1 && Math.max.apply(null, rates) - Math.min.apply(null, rates) > 0.15) notes.push("Response rates differ by more than 15 points: compare with care.");
             if (all.some(function (r) { return r.n < MIN_RANK; })) notes.push("Some surveys have fewer than " + MIN_RANK + " responses: report counts and the workers' words, don't rank programs.");
-            if (all.some(function (r) { return !r.survey.invited; })) notes.push("Set invited for every survey to compare response rates.");
+            if (all.some(function (r) { return !r.invited; })) notes.push("Some surveys have no invited count, so their response rates can't be compared.");
             return notes.length ? <ul className="mt-3 list-disc pl-5 text-xs text-amber-800 space-y-0.5">{notes.map(function (n, i) { return <li key={i}>{n}</li>; })}</ul> : null;
           })()}
         </div>

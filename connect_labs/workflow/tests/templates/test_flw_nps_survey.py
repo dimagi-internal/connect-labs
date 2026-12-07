@@ -92,3 +92,16 @@ def test_internal_accounts_are_left_out_by_default():
 
     assert DEFINITION["config"]["excludeDomains"] == ["dimagi.com"]
     assert "isInternal" in RENDER_CODE
+
+
+def test_invited_is_counted_from_connect_by_the_survey_rule():
+    """The survey design: invited = delivered on 3+ separate days across the
+    program's opportunities, not suspended, with a phone number."""
+    from connect_labs.labs.analysis.config import DataSourceConfig
+    from connect_labs.workflow.templates.flw_nps_survey import DEFINITION, ELIGIBILITY_SCHEMA
+
+    assert DEFINITION["config"]["minDeliveryDays"] == 3
+    DataSourceConfig(**ELIGIBILITY_SCHEMA["data_source"])
+    assert ELIGIBILITY_SCHEMA["terminal_stage"] == "aggregated"  # one row per worker per opportunity
+    assert set(ELIGIBILITY_SCHEMA["filters"]["status"]) == {"approved", "rejected", "over_limit"}
+    assert "connectInvited" in RENDER_CODE
