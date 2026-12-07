@@ -760,3 +760,42 @@ def test_connect_unreadable_refuses_rather_than_dropping_the_task(user):
             arguments={"workers": [{"key": "10::b10"}]},
             briefing=source,
         )
+
+
+def test_a_lead_below_its_minimum_heads_its_topic_without_a_figure_and_is_not_context():
+    cells = {
+        "VV_PASS": {"band": "red", "value": 0.2, "n": 5},
+        "PHOTO_OK": {"band": "red", "value": 0.4, "n": 10},
+    }
+    topics, context = coach_briefing.briefing_plan(DECLARED, cells)
+    assert [(t["key"], t["band"], "numerator" in t) for t in topics] == [("VV_PASS", "none", False)]
+    assert [p["key"] for p in topics[0]["parts"]] == ["PHOTO_OK"]
+    assert context == []
+
+
+def test_a_topic_with_many_parts_is_cut_to_fit():
+    parts = [{"key": f"P{i}", "label": "p" * 64, "band": "red", "value": 1} for i in range(40)]
+    topics = [{"key": "T", "label": "Topic", "band": "red", "value": 1, "parts": parts}]
+    text, kept = coach_briefing.fit_briefing(programme="P", worker="W", topics=topics, note=None, limit=4000)
+    assert len(text) <= 4000 and [t["key"] for t in kept] == ["T"] and 0 < len(kept[0]["parts"]) < 40
+    assert len(topics[0]["parts"]) == 40  # the caller's topics are not changed
+
+
+def test_a_saved_run_keeps_todays_topics_it_has_no_figure_for(monkeypatch):
+    saved = {
+        "source": "stored",
+        "cMeasures": [{"indicator": "EXPIRING", "label": "Expiring in 7 days", "unit": "n", "flw_applicable": True}],
+        "byFLW": [{"key": "10::a10", "ind": {"EXPIRING": {"band": "red", "value": 25, "n": 40}}}],
+    }
+    live = [
+        {"indicator": "EXPIRING", "label": "Expiring in 7 days", "unit": "n", "flw_applicable": True},
+        {"indicator": "NEW_TOPIC", "label": "New", "unit": "%", "flw_applicable": True, "coach": {"role": "topic"}},
+    ]
+    monkeypatch.setattr(
+        "connect_labs.semantic.workflow_binding.resolve_registry_for", lambda *a, **k: ({}, {}, 0, 0, 0, 0)
+    )
+    monkeypatch.setattr("connect_labs.semantic.runtime.measure_catalog", lambda full: live)
+    out = actions._with_live_coaching(saved, SimpleNamespace(), MagicMock(), 10, None)
+    topics, context = coach_briefing.briefing_plan(out, out["byFLW"][0]["ind"])
+    # Expiring is background under today's plan, so it is never raised as a topic.
+    assert topics == [] and [c["key"] for c in context] == ["EXPIRING"]

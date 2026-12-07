@@ -1446,6 +1446,15 @@ def _with_live_coaching(graded: dict, definition, wda, opportunity_id, program_i
             m["bands"], m["direction"] = now["bands"], now.get("direction")
             rebanded[ind] = m
         measures.append(m)
+    # An indicator added to the registry since the run was saved has no figure here, but
+    # its declaration still says what the coach may discuss: without it, a catalog whose
+    # saved indicators are all background would read as declaring nothing (the old rule).
+    saved_ids = {m.get("indicator") or m.get("id") for m in measures}
+    for ind, now in live.items():
+        if ind not in saved_ids and now.get("coach"):
+            measures.append(
+                {k: now.get(k) for k in ("id", "indicator", "title", "category", "unit", "flw_applicable", "coach")}
+            )
 
     def reband(cells: dict) -> dict:
         out = dict(cells or {})

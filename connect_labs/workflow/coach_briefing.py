@@ -240,7 +240,8 @@ def briefing_plan(payload: dict, cells: dict, chosen=None) -> tuple[list[dict], 
         )
         if not (raised(ind) or any(raised(k) for k in parts)):
             continue
-        if ind in items and enough(ind):
+        own = ind in items and enough(ind)
+        if own:
             topic = dict(items[ind])
         else:
             meta = by_id.get(ind) or {}
@@ -249,6 +250,8 @@ def briefing_plan(payload: dict, cells: dict, chosen=None) -> tuple[list[dict], 
         if parts:
             topic["parts"] = [items[k] for k in parts]
         topics.append(topic)
+        # A lead below its min_n heads the topic without its figure, and is kept out of
+        # context: listing it there too would tell the coach not to discuss its own topic.
         used.update([ind, *parts])
     context = [items[i] for i in sorted(items, key=reg) if i not in used]
     return topics, context
@@ -362,12 +365,20 @@ def fit_briefing(
     context: list[dict] | None = None,
 ) -> tuple[str, list]:
     """``render_briefing`` within ``limit`` characters, dropping context first, then
-    the least important topics (never the first). Returns the text and the topics it
-    kept."""
+    the least important topics (never the first, never open tasks), then parts.
+    Returns the text and the topics it kept."""
     kept, ctx = list(topics), list(context or [])
 
     def render():
         return render_briefing(programme=programme, worker=worker, topics=kept, note=note, context=ctx)
+
+    def drop_part() -> bool:
+        # Last resort: a topic's parts, from the last topic that has any.
+        for i in range(len(kept) - 1, -1, -1):
+            if kept[i].get("parts"):
+                kept[i] = {**kept[i], "parts": kept[i]["parts"][:-1]}
+                return True
+        return False
 
     def droppable() -> int | None:
         # The least important topic that may go: never the first, never open tasks.
@@ -382,7 +393,7 @@ def fit_briefing(
             ctx.pop()
         elif droppable() is not None:
             kept.pop(droppable())
-        else:
+        elif not drop_part():
             break
         text = render()
     return text, kept
