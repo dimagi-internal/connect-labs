@@ -15,6 +15,10 @@ round does not overwrite an earlier one). The bots live on their own OCS team,
 named by ``ocs_team``; its key comes from settings.OCS_TEAM_API_KEYS, never
 from the schema. Nothing about the bot changes.
 
+No key? ``EXPORT_SCHEMA`` reads OCS Participants exports from a Drive folder
+instead (one CSV per round; ``surveys[].file`` picks the round's file). The
+render reads either source.
+
 One survey = one pipeline + one entry in ``config.surveys`` naming its alias.
 Add a program or round by adding a pipeline source (same schema, its own
 experiment_id) and a ``surveys`` entry.
@@ -52,6 +56,8 @@ DEFINITION = {
         # invited: workers sent the survey this round (the response-rate denominator).
         # excluded: workers left out by the eligibility rules, with why.
         # start / end (YYYY-MM-DD, optional): only sessions created in the window.
+        # file (optional, for the Drive export source): only rows from files whose
+        # name contains it, e.g. "round-1".
         "surveys": [
             {
                 "alias": "responses",
@@ -63,6 +69,7 @@ DEFINITION = {
                 "paymentStatus": "",
                 "start": "",
                 "end": "",
+                "file": "",
             }
         ],
         # OCS participant identifiers to leave out (test and demo accounts).
@@ -119,6 +126,31 @@ RESPONSES_SCHEMA = {
     ],
 }
 
+#: The no-key alternative: OCS Participants exports (one CSV per round, exported
+#: from the OCS Participants page filtered to the survey bot) dropped in a Drive
+#: folder under the workflow-data root. The export has one row per participant:
+#: identifier, channel, name, and a "data.<key>" column per participant-data key.
+#: Field paths split on dots, so a "data.q1" column cannot be read by path; the
+#: `row` field takes the whole kept row (JSON) and the render unpacks it.
+#: `columns` drops the worker's name. Export each round before the next starts:
+#: participant data holds only the latest answers.
+EXPORT_SCHEMA = {
+    "data_source": {
+        "type": "gdrive",
+        "folder_id": "",  # set per instance; a Drive folder under the workflow-data root
+        "file_pattern": "*.csv",
+        "username_column": "identifier",
+        "columns": ["identifier"] + [f"data.{key}" for key in PARTICIPANT_DATA_KEYS],
+    },
+    "grouping_key": "username",
+    "terminal_stage": "visit_level",
+    "fields": [
+        {"name": "row", "path": "row", "aggregation": "first"},
+        {"name": "file_name", "path": "file.name", "aggregation": "first"},
+        {"name": "file_modified", "path": "file.modified", "aggregation": "first"},
+    ],
+}
+
 PIPELINE_SCHEMAS = [
     {
         "alias": "responses",
@@ -144,7 +176,25 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
 
   function rowsFor(alias) {
     var src = (view && view.pipelines && view.pipelines[alias]) || (pipelines && pipelines[alias]);
-    return (src && src.rows) || [];
+    return ((src && src.rows) || []).map(fromExport);
+  }
+  // A row of an OCS Participants export (read from Drive) carries the whole CSV
+  // row in `row`, as JSON text: identifier plus data.<key> cells. Unpack it into
+  // the same shape a session row has, so everything below reads either source.
+  function fromExport(row) {
+    var cells = row && row.row;
+    if (typeof cells === "string") {
+      try { cells = JSON.parse(cells); } catch (e) { cells = null; }
+    }
+    if (!cells || typeof cells !== "object") return row;
+    var out = Object.assign({}, row);
+    Object.keys(cells).forEach(function (k) {
+      var key = k.indexOf("data.") === 0 ? k.slice(5) : k;
+      if (out[key] === undefined || out[key] === null || out[key] === "") out[key] = cells[k];
+    });
+    if (!out.participant) out.participant = cells.identifier;
+    if (!out.created_at) out.created_at = out.interview_start_time;
+    return out;
   }
 
   // ---- parsing the bot's saved answers -------------------------------------
@@ -191,7 +241,10 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
 
   // ---- one response per worker per round -----------------------------------
   function inWindow(row, s) {
+    // A survey read from a Drive folder of exports names its round's file.
+    if (s.file && text(row.file_name).toLowerCase().indexOf(String(s.file).toLowerCase()) < 0) return false;
     var d = text(row.created_at).slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) d = ""; // no usable date: the window can't apply
     if (s.start && d && d < s.start) return false;
     if (s.end && d && d > s.end) return false;
     return true;

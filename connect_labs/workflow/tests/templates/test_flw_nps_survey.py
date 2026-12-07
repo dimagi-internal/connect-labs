@@ -63,3 +63,25 @@ def test_render_code_is_valid_jsx():
         except (subprocess.TimeoutExpired, OSError):
             pytest.skip("esbuild unavailable (offline)")
     assert proc.returncode == 0, proc.stderr
+
+
+def test_the_export_schema_reads_a_drive_folder_of_participant_exports():
+    """No key: OCS Participants exports in Drive. Their "data.q1" headers can't be
+    read by a dotted path, so the schema takes the whole kept row and leaves the
+    worker's name out of it."""
+    from connect_labs.labs.analysis.config import DataSourceConfig, schema_gdrive_column_problems
+    from connect_labs.workflow.templates.flw_nps_survey import EXPORT_SCHEMA
+
+    source = dict(EXPORT_SCHEMA["data_source"], folder_id="folder-1")
+    DataSourceConfig(**source)
+    assert schema_gdrive_column_problems({**EXPORT_SCHEMA, "data_source": source}) == []
+    assert "name" not in source["columns"]
+    assert "data.q1" in source["columns"]
+    paths = {f["name"]: f["path"] for f in EXPORT_SCHEMA["fields"]}
+    assert paths["row"] == "row"
+    assert paths["file_name"] == "file.name"
+
+
+def test_the_render_reads_either_source():
+    assert "fromExport" in RENDER_CODE
+    assert "file_name" in RENDER_CODE
