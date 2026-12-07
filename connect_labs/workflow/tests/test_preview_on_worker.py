@@ -731,7 +731,9 @@ def test_a_pipeline_maps_to_the_raw_slot_its_rows_sit_in():
     assert preview_build._slot_of(26664, record("connect_csv")) == USER_VISITS_RAW_SLOT
     for kind in ("cchq_forms", "cchq_cases", "connect_export", "labs_audits", "ocs_sessions"):
         assert preview_build._slot_of(26665, record(kind)) == 26665, kind
-    assert preview_build._slot_of(1, record("gdrive", folder_id="x")) is None, "a Drive source sits under another scope"
+    assert (
+        preview_build._slot_of(1, record("gdrive", folder_id="x")) is None
+    ), "a Drive source sits under another scope"
     assert preview_build._slot_of(1, record("hq_store", project_id=3)) is None, "a project's rows sit under its scope"
     assert preview_build._slot_of(1, record("something_new")) is None, "an unknown source is whole-opportunity"
     assert preview_build._slot_of(1, {}) is None and preview_build._slot_of(1, None) is None
