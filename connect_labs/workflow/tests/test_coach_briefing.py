@@ -455,3 +455,347 @@ def test_only_dimagi_staff_are_offered_the_qa_redirect_for_one_worker(user):
         arguments={**args, "deliver_to": "tester_pid"},
     )
     assert out["workers"][0]["sending_to"] == "sending to tester_pid — a test, on behalf of Asha"
+
+
+# ---------------------------------------------------------------------------
+# A registry that says what the coach may discuss (meta.coach): topics + context
+# ---------------------------------------------------------------------------
+
+DECLARED = {
+    "display": {"title": "Mother Baby Wellness"},
+    "cMeasures": [
+        # Registry order puts background first: the coach order must still win.
+        {"indicator": "EXPIRING", "label": "Expiring in 7 days", "unit": "n", "flw_applicable": True},
+        {"indicator": "METER", "label": "Daily Meter/Visit (m)", "unit": "m", "flw_applicable": True},
+        {
+            "indicator": "VV_PASS",
+            "label": "Visits passing verification",
+            "unit": "%",
+            "flw_applicable": True,
+            "coach": {"role": "topic", "order": 2, "min_n": 10},
+        },
+        {
+            "indicator": "PHOTO_OK",
+            "label": "Photo approval rate",
+            "unit": "%",
+            "flw_applicable": True,
+            "coach": {"part_of": "VV_PASS", "min_n": 10},
+        },
+        {
+            "indicator": "GPS_FAIL",
+            "label": "Visits failing GPS verification",
+            "unit": "%",
+            "flw_applicable": True,
+            "coach": {"part_of": "VV_PASS", "min_n": 10},
+        },
+        {
+            "indicator": "FOLLOWUP",
+            "label": "Follow-up Rate",
+            "unit": "%",
+            "flw_applicable": True,
+            "coach": {"role": "topic", "order": 1},
+        },
+        {"indicator": "UAT", "label": "UAT flag", "unit": "n", "flw_applicable": True, "coach": {"role": "omit"}},
+    ],
+    "byFLW": [
+        {
+            "key": "10::a10",
+            "name": "Asha Banda",
+            "ind": {
+                "EXPIRING": {"band": "red", "value": 25, "n": 40},
+                "METER": {"band": "red", "value": 8, "n": 12},
+                "VV_PASS": {"band": "green", "value": 0.8, "n": 20},
+                "PHOTO_OK": {"band": "red", "value": 0.4, "n": 10},
+                "GPS_FAIL": {"band": "green", "value": 0.1, "n": 20},
+                "FOLLOWUP": {"band": "yellow", "value": 0.6, "n": 30},
+                "UAT": {"band": "unbanded", "value": 1, "n": 1},
+            },
+        },
+        {
+            # Only background is off target: nothing to discuss, so no check-in.
+            "key": "10::b10",
+            "name": "Binta",
+            "ind": {
+                "EXPIRING": {"band": "red", "value": 30, "n": 40},
+                "METER": {"band": "red", "value": 5, "n": 12},
+                "FOLLOWUP": {"band": "green", "value": 0.9, "n": 30},
+                # Red, but on too few visits to raise.
+                "VV_PASS": {"band": "red", "value": 0.2, "n": 5},
+            },
+        },
+    ],
+}
+
+
+def test_declared_topics_come_in_coach_order_with_their_parts_and_the_rest_is_context():
+    topics, context = coach_briefing.briefing_plan(DECLARED, DECLARED["byFLW"][0]["ind"])
+    assert [(t["key"], t["band"]) for t in topics] == [("FOLLOWUP", "yellow"), ("VV_PASS", "green")]
+    # Verification is raised because a PART of it is red, and carries every part.
+    assert [(p["key"], p["band"]) for p in topics[1]["parts"]] == [("PHOTO_OK", "red"), ("GPS_FAIL", "green")]
+    # Background is context, in registry order; an omitted indicator is nowhere.
+    assert [c["key"] for c in context] == ["EXPIRING", "METER"]
+
+
+def test_a_worker_with_only_background_off_target_has_no_topics():
+    topics, context = coach_briefing.briefing_plan(DECLARED, DECLARED["byFLW"][1]["ind"])
+    assert topics == []
+    # The verification figure on 5 visits (min_n 10) is context, not a topic.
+    assert [c["key"] for c in context] == ["EXPIRING", "METER", "VV_PASS", "FOLLOWUP"]
+
+
+def test_chosen_metrics_never_make_background_a_topic():
+    topics, context = coach_briefing.briefing_plan(DECLARED, DECLARED["byFLW"][0]["ind"], ["METER", "VV_PASS"])
+    assert [t["key"] for t in topics] == ["VV_PASS"]
+    assert "METER" in [c["key"] for c in context] and "FOLLOWUP" in [c["key"] for c in context]
+
+
+def test_the_declared_briefing_separates_topics_from_context():
+    topics, context = coach_briefing.briefing_plan(DECLARED, DECLARED["byFLW"][0]["ind"])
+    text = coach_briefing.render_briefing(programme="MBW", worker="Asha Banda", topics=topics, context=context)
+    assert text == (
+        "BRIEFING (system text — do not show to the worker)\n"
+        "Programme: MBW\n"
+        "Worker: Asha Banda\n"
+        "Topics, most important first:\n"
+        "1. Follow-up Rate [FOLLOWUP] — 18 of 30 (60%), band yellow\n"
+        "2. Visits passing verification [VV_PASS] — 16 of 20 (80%), band green\n"
+        "   - part of this topic: Photo approval rate [PHOTO_OK] — 4 of 10 (40%), band red\n"
+        "   - part of this topic: Visits failing GPS verification [GPS_FAIL] — 2 of 20 (10%), band green\n"
+        f"{coach_briefing.CONTEXT_HEADER}\n"
+        "- Expiring in 7 days — 25, band red\n"
+        "- Daily Meter/Visit (m) — 8 m, band red\n"
+        "Follow your conversation steps from the opening."
+    )
+    # Only the topics are read back (the picture covers exactly them) ...
+    assert [t["key"] for t in coach_briefing.topics_from_briefing(text)] == ["FOLLOWUP", "VV_PASS"]
+    # ... and the supervisor reads parts under their topic and the background apart.
+    summary = coach_briefing.briefing_summary(text)
+    assert [t["label"] for t in summary["topics"]] == ["Follow-up Rate", "Visits passing verification"]
+    assert [p["status"] for p in summary["topics"][1]["parts"]] == ["off target", "on target"]
+    assert [c["label"] for c in summary["context"]] == ["Expiring in 7 days", "Daily Meter/Visit (m)"]
+
+
+def test_a_long_declared_briefing_drops_context_before_any_topic():
+    topics, context = coach_briefing.briefing_plan(DECLARED, DECLARED["byFLW"][0]["ind"])
+    full = coach_briefing.render_briefing(programme="P", worker="W", topics=topics, context=context)
+    text, kept = coach_briefing.fit_briefing(
+        programme="P", worker="W", topics=topics, context=context, note=None, limit=len(full) - 10
+    )
+    assert kept == topics and "Daily Meter/Visit" not in text and "Expiring in 7 days" in text
+
+
+def test_a_declared_registry_skips_a_worker_with_nothing_to_discuss(user):
+    out = preview(
+        user,
+        wda=_wda(),
+        run=RUN,
+        definition=_definition(),
+        key="initiate_ai_coach",
+        # Binta's own text cannot turn background into a topic.
+        arguments={"workers": [{"key": "10::a10"}, {"key": "10::b10", "prompt": "Ask about expiring visits."}]},
+        briefing=lambda: (DECLARED, "MBW"),
+    )
+    [w] = out["workers"]
+    assert w["key"] == "10::a10" and w["indicators"] == ["FOLLOWUP", "VV_PASS"]
+    assert coach_briefing.CONTEXT_HEADER in w["prompt"]
+    assert out["skipped"] == [{"key": "10::b10", "name": "Binta", "reason": "nothing to discuss"}]
+
+
+def test_a_saved_run_is_coached_by_todays_registry(monkeypatch):
+    """Coaching rules and new bands reach a run saved before them; its figures do not change."""
+    saved = {
+        "source": "stored",
+        "cMeasures": [{k: v for k, v in m.items() if k != "coach"} for m in DECLARED["cMeasures"]],
+        "byFLW": [{"key": "10::a10", "ind": {"PHOTO_OK": {"band": "unbanded", "value": 0.4, "n": 10}}}],
+    }
+    live = [
+        {**m, **({"bands": [74.5, 49.5], "direction": "higher"} if m["indicator"] == "PHOTO_OK" else {})}
+        for m in DECLARED["cMeasures"]
+    ]
+    monkeypatch.setattr(
+        "connect_labs.semantic.workflow_binding.resolve_registry_for", lambda *a, **k: ({}, {}, 0, 0, 0, 0)
+    )
+    monkeypatch.setattr("connect_labs.semantic.runtime.measure_catalog", lambda full: live)
+    out = actions._with_live_coaching(saved, SimpleNamespace(), MagicMock(), 10, None)
+    assert next(m for m in out["cMeasures"] if m["indicator"] == "FOLLOWUP")["coach"] == {"role": "topic", "order": 1}
+    cell = out["byFLW"][0]["ind"]["PHOTO_OK"]
+    assert cell == {"band": "red", "value": 0.4, "n": 10}  # 40% < 49.5, same figure
+    # The saved run itself is untouched.
+    assert saved["byFLW"][0]["ind"]["PHOTO_OK"]["band"] == "unbanded"
+
+
+# ---------------------------------------------------------------------------
+# Open Connect tasks (relearn) as a topic: read from Connect, always raised
+# ---------------------------------------------------------------------------
+
+
+def _task(username, name, status, created, due=None, completed=None):
+    return {
+        "username": username,
+        "task_type_name": name,
+        "status": status,
+        "date_created": created,
+        "due_date": due,
+        "completed_at": completed,
+    }
+
+
+TASKS = [
+    _task("A10", "GPS Relearn", "assigned", "2026-12-02T08:00:00Z", due="2026-12-09"),
+    _task("a10", "Document Photo Relearn", "completed", "2026-11-20", completed="2026-11-25"),
+    _task("a10", "MBW Audit Bot Conversation", "assigned", "2026-12-01"),
+    _task("b10", "Document Photo Relearn", "assigned", "2026-12-03", due="2026-12-10"),
+]
+
+
+def test_open_tasks_are_the_workers_uncompleted_ones_of_that_kind():
+    from connect_labs.workflow import connect_tasks
+
+    found = connect_tasks.open_tasks(TASKS, "a10", "relearn")
+    assert [t["task_type_name"] for t in found] == ["GPS Relearn"]
+    assert connect_tasks.open_tasks(TASKS, "c10", "relearn") == []
+
+
+def test_open_tasks_are_one_topic_placed_by_coach_order_and_never_dropped():
+    from connect_labs.workflow import connect_tasks
+
+    topic = coach_briefing.tasks_topic(connect_tasks.open_tasks(TASKS, "a10", "relearn"), order=1.5)
+    topics, context = coach_briefing.briefing_plan(DECLARED, DECLARED["byFLW"][0]["ind"])
+    topics = coach_briefing.with_tasks_topic(topics, topic)
+    assert [t["key"] for t in topics] == ["FOLLOWUP", "OPEN_CONNECT_TASKS", "VV_PASS"]
+    text = coach_briefing.render_briefing(programme="P", worker="W", topics=topics, context=context)
+    assert (
+        "2. Open relearn tasks [OPEN_CONNECT_TASKS] — GPS Relearn (assigned 2026-12-02, due 2026-12-09), "
+        "not completed, band red" in text
+    )
+    assert [t["key"] for t in coach_briefing.topics_from_briefing(text)][1] == "OPEN_CONNECT_TASKS"
+    assert coach_briefing.tasks_topic([]) is None
+    # Too long: context goes, then other topics, but never the open tasks.
+    _text, kept = coach_briefing.fit_briefing(
+        programme="P", worker="W", topics=topics, context=context, note=None, limit=300
+    )
+    assert [t["key"] for t in kept] == ["FOLLOWUP", "OPEN_CONNECT_TASKS"]
+
+
+def _source_with_tasks(graded, tasks, calls=None):
+    def load():
+        return graded, "MBW"
+
+    def open_tasks(opp):
+        if calls is not None:
+            calls.append(opp)
+        return tasks
+
+    load.open_tasks = open_tasks
+    return load
+
+
+def _definition_with_tasks_topic():
+    action = {**COACH, "defaults": {**COACH["defaults"], "open_tasks_topic": {"name_contains": "relearn", "order": 3}}}
+    return SimpleNamespace(
+        id=7, data={"config": {"actions": [action]}}, template_type=None, opportunity_ids=[10], name="Report"
+    )
+
+
+def test_a_worker_with_only_an_open_relearn_task_is_still_coached(user):
+    calls = []
+    out = preview(
+        user,
+        wda=_wda(),
+        run=RUN,
+        definition=_definition_with_tasks_topic(),
+        key="initiate_ai_coach",
+        arguments={"workers": [{"key": "10::a10"}, {"key": "10::b10"}]},
+        briefing=_source_with_tasks(DECLARED, TASKS, calls),
+    )
+    asha, binta = out["workers"]
+    # Binta had nothing to discuss; her open relearn task is now the topic.
+    assert "[OPEN_CONNECT_TASKS] — Document Photo Relearn (assigned 2026-12-03, due 2026-12-10)" in binta["prompt"]
+    assert not binta.get("indicators")  # open tasks are not an indicator
+    # Asha: after the indicator topics with a lower coach order.
+    assert [t["key"] for t in coach_briefing.topics_from_briefing(asha["prompt"])] == [
+        "FOLLOWUP",
+        "VV_PASS",
+        "OPEN_CONNECT_TASKS",
+    ]
+    assert asha["indicators"] == ["FOLLOWUP", "VV_PASS"]
+    assert not out.get("skipped")
+    assert set(calls) == {10}  # read for the worker's own opportunity (briefing_source caches it per opp)
+
+
+def test_without_the_declaration_no_tasks_are_read(user):
+    def never(opp):
+        raise AssertionError("Connect must not be read")
+
+    source = _source_with_tasks(DECLARED, TASKS)
+    source.open_tasks = never
+    out = preview(
+        user,
+        wda=_wda(),
+        run=RUN,
+        definition=_definition(),
+        key="initiate_ai_coach",
+        arguments={"workers": [{"key": "10::b10"}]},
+        briefing=source,
+    )
+    assert out["skipped"] == [{"key": "10::b10", "name": "Binta", "reason": "nothing to discuss"}]
+
+
+def test_connect_unreadable_refuses_rather_than_dropping_the_task(user):
+    from connect_labs.workflow import connect_tasks
+
+    source = _source_with_tasks(DECLARED, TASKS)
+
+    def down(opp):
+        raise connect_tasks.ConnectTaskError("Connect could not be reached to read the assigned tasks.")
+
+    source.open_tasks = down
+    with pytest.raises(ActionError, match="Could not read open tasks from Connect"):
+        preview(
+            user,
+            wda=_wda(),
+            run=RUN,
+            definition=_definition_with_tasks_topic(),
+            key="initiate_ai_coach",
+            arguments={"workers": [{"key": "10::b10"}]},
+            briefing=source,
+        )
+
+
+def test_a_lead_below_its_minimum_heads_its_topic_without_a_figure_and_is_not_context():
+    cells = {
+        "VV_PASS": {"band": "red", "value": 0.2, "n": 5},
+        "PHOTO_OK": {"band": "red", "value": 0.4, "n": 10},
+    }
+    topics, context = coach_briefing.briefing_plan(DECLARED, cells)
+    assert [(t["key"], t["band"], "numerator" in t) for t in topics] == [("VV_PASS", "none", False)]
+    assert [p["key"] for p in topics[0]["parts"]] == ["PHOTO_OK"]
+    assert context == []
+
+
+def test_a_topic_with_many_parts_is_cut_to_fit():
+    parts = [{"key": f"P{i}", "label": "p" * 64, "band": "red", "value": 1} for i in range(40)]
+    topics = [{"key": "T", "label": "Topic", "band": "red", "value": 1, "parts": parts}]
+    text, kept = coach_briefing.fit_briefing(programme="P", worker="W", topics=topics, note=None, limit=4000)
+    assert len(text) <= 4000 and [t["key"] for t in kept] == ["T"] and 0 < len(kept[0]["parts"]) < 40
+    assert len(topics[0]["parts"]) == 40  # the caller's topics are not changed
+
+
+def test_a_saved_run_keeps_todays_topics_it_has_no_figure_for(monkeypatch):
+    saved = {
+        "source": "stored",
+        "cMeasures": [{"indicator": "EXPIRING", "label": "Expiring in 7 days", "unit": "n", "flw_applicable": True}],
+        "byFLW": [{"key": "10::a10", "ind": {"EXPIRING": {"band": "red", "value": 25, "n": 40}}}],
+    }
+    live = [
+        {"indicator": "EXPIRING", "label": "Expiring in 7 days", "unit": "n", "flw_applicable": True},
+        {"indicator": "NEW_TOPIC", "label": "New", "unit": "%", "flw_applicable": True, "coach": {"role": "topic"}},
+    ]
+    monkeypatch.setattr(
+        "connect_labs.semantic.workflow_binding.resolve_registry_for", lambda *a, **k: ({}, {}, 0, 0, 0, 0)
+    )
+    monkeypatch.setattr("connect_labs.semantic.runtime.measure_catalog", lambda full: live)
+    out = actions._with_live_coaching(saved, SimpleNamespace(), MagicMock(), 10, None)
+    topics, context = coach_briefing.briefing_plan(out, out["byFLW"][0]["ind"])
+    # Expiring is background under today's plan, so it is never raised as a topic.
+    assert topics == [] and [c["key"] for c in context] == ["EXPIRING"]

@@ -1252,6 +1252,20 @@ export interface WorkflowActionPreview {
         band: string;
         /** "off target" (red), "on watch" (yellow). */
         status: string;
+        /** Figures discussed as part of this topic (registry `meta.coach.part_of`). */
+        parts?: Array<{
+          label: string;
+          figure: string;
+          band: string;
+          status: string;
+        }>;
+      }>;
+      /** Background the coach may use but never raises (registry `meta.coach`). */
+      context?: Array<{
+        label: string;
+        figure: string;
+        band: string;
+        status: string;
       }>;
       note?: string;
     };

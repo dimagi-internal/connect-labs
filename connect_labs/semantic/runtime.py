@@ -398,6 +398,11 @@ def measure_catalog(registry: dict[str, Any]) -> list[dict[str, Any]]:
                 # comment in the render put it best: an unlabelled pair reads as a bug.
                 "scope_note": meta.get("scope_note"),
                 "flw_applicable": meta.get("flw_applicable", False),
+                # What a coaching conversation may DISCUSS about this indicator --
+                # a topic, part of one, background only, or nothing
+                # (workflow/coach_briefing.py:coach_plan). Absent on every indicator
+                # means the old rule: whatever is red or yellow.
+                "coach": meta.get("coach"),
                 # A count graded over a deployment target (semantic/targets.py), not a
                 # ratio of two counts: the snapshot builder fills these cells itself.
                 **({"target_plan": meta["target_plan"]} if meta.get("target_plan") else {}),

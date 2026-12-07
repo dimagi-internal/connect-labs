@@ -478,6 +478,7 @@ The `meta` block controls how the figure is shown:
 | `min_denominator` | The fewest entities (babies, on KMC) needed to show a figure. Below it the cell shows `n<20`, or whatever the minimum is. Indicators without one use the registry's `defaults.min_denominator` (20 on KMC, 5 on `visit_quality`). |
 | `inputs` | The questions the indicator needs. If an opportunity's app never asks one, the figure is **n/a**, not 0. |
 | `scope_note`, `prominence`, `category`, `benchmarkable`, `flw_applicable` | Captions, placement on the page, grouping, whether it can be benchmarked across opportunities, whether it makes sense per worker |
+| `coach` | What a coaching conversation may discuss about this indicator. `{role: topic, order: 1}` makes it a topic (raised when red or yellow, in `order`); `{part_of: <topic id>}` discusses it as part of that topic; `{role: omit}` keeps it from the coach entirely; `min_n` is the fewest cases or visits before it is raised. Once any indicator has `coach`, every other one is background: the coach is told it under "Context (do not discuss)" and never raises it, and a worker with no topic left gets no check-in. With no `coach` anywhere, the coach raises whatever is red or yellow. |
 
 The indicators document also has **suppression rules**. For example, `mortality` at LLO level depends on whether that LLO records deaths credibly.
 

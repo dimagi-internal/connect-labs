@@ -73,6 +73,57 @@ def list_task_types(access_token: str, opportunity_id: int) -> list[dict]:
     return out
 
 
+def list_assigned_tasks(access_token: str, opportunity_id: int) -> list[dict]:
+    """Every task assigned on the opportunity, read from Connect now (``GET
+    /export/opportunity/<id>/assigned_tasks/``, every page): ``{username,
+    task_type_name, status, due_date, date_created, completed_at, ...}``. Read
+    directly rather than through the report's pipeline cache, which can be an hour
+    old -- a coaching briefing must not miss a task assigned since."""
+    url = f"{_base()}/export/opportunity/{int(opportunity_id)}/assigned_tasks/"
+    out: list[dict] = []
+    params: dict | None = {"page_size": 500}
+    pages = 0
+    while url and pages < 50:
+        pages += 1
+        try:
+            response = httpx.get(
+                url, headers=_headers(access_token), params=params, timeout=TIMEOUT, follow_redirects=True
+            )
+        except httpx.HTTPError as e:
+            raise ConnectTaskError("Connect could not be reached to read the assigned tasks.") from e
+        if response.status_code != 200:
+            raise ConnectTaskError(
+                f"Connect would not list this opportunity's assigned tasks (HTTP {response.status_code}).",
+                response.status_code,
+            )
+        body = response.json()
+        if isinstance(body, list):
+            out.extend(body)
+            break
+        out.extend(body.get("results") or [])
+        url, params = body.get("next"), None
+    return out
+
+
+_DONE_STATUSES = {"completed", "complete", "closed", "done", "resolved", "cancelled", "canceled"}
+
+
+def open_tasks(tasks: list[dict], username: str, name_contains: str) -> list[dict]:
+    """A worker's tasks still open -- not completed, by date or status -- whose type name
+    contains ``name_contains`` (case ignored), oldest first."""
+    want = (name_contains or "").strip().casefold()
+    who = (username or "").strip().casefold()
+    out = [
+        t
+        for t in tasks or []
+        if str(t.get("username") or "").strip().casefold() == who
+        and want in str(t.get("task_type_name") or "").casefold()
+        and not t.get("completed_at")
+        and str(t.get("status") or "").strip().casefold() not in _DONE_STATUSES
+    ]
+    return sorted(out, key=lambda t: str(t.get("date_created") or ""))
+
+
 def find_task_type(
     access_token: str, opportunity_id: int, *, task_type_id: str | None = None, name: str | None = None
 ) -> dict | None:
