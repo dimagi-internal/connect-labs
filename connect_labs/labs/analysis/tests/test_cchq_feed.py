@@ -131,6 +131,8 @@ def hq(monkeypatch):
     )
     monkeypatch.setattr(cchq_feed._CchqFeed, "_client", lambda self, target: holder.hq)
     monkeypatch.setattr(cchq_feed, "PAGE", 3)
+    # Every catch-up asks HQ here; the gap has its own tests.
+    monkeypatch.setattr(cchq_feed, "MIN_GAP_MINUTES", 0)
     return holder
 
 
@@ -203,7 +205,10 @@ def test_a_stored_schema_opts_in_only_with_a_real_true():
         return pda._schema_to_config(schema, 1).data_source.incremental
 
     assert parsed(True) is True
-    assert parsed("true") is False and parsed(1) is False and parsed(None) is False
+    assert parsed(False) is False and parsed(None) is False
+    for wrong in ("true", 1, "yes"):
+        with pytest.raises(ValueError, match="must be true or false"):
+            parsed(wrong)
 
 
 # -- forms ------------------------------------------------------------------------------------
@@ -307,12 +312,22 @@ def test_the_full_check_removes_a_form_hq_no_longer_has_and_the_fingerprint_move
 
 
 @pytest.mark.django_db
-def test_with_no_commcare_access_the_slot_is_left_alone(hq):
+def test_with_no_commcare_access_a_recent_slot_is_served_then_refused_as_the_whole_fetch_was(hq):
+    from connect_labs.labs.integrations.commcare.api_client import CCHQHeadlessError
+
+    def headless(cchq):
+        return incremental.maintain_raw(forms_config(), OPP, access_token="connect-tok", cchq=cchq)
+
+    with pytest.raises(CCHQHeadlessError):
+        headless(None)  # never filled: no silent empty slot
     catch_up()
-    before = stamps()
-    assert incremental.maintain_raw(forms_config(), OPP, access_token="connect-tok", cchq=None) == 0
-    assert incremental.maintain_raw(forms_config(), OPP, access_token="connect-tok", cchq={"token": None}) == 0
-    assert stamps() == before
+    before, calls = stamps(), len(hq.hq.calls)
+    assert headless(None) == 0 and headless({"token": None}) == 0
+    assert stamps() == before and len(hq.hq.calls) == calls, "served as it is, HQ not asked"
+    age(caught_up_at=timedelta(hours=cchq_feed.HELD_WITHOUT_ACCESS_HOURS, minutes=1))
+    with pytest.raises(CCHQHeadlessError):
+        headless(None)
+    assert stamps() == before, "refused, rows kept for the next reader with access"
 
 
 @pytest.mark.django_db
@@ -344,10 +359,99 @@ def test_a_moved_target_at_the_full_check_starts_the_slot_over(hq):
 
 
 @pytest.mark.django_db
-def test_no_form_namespace_found_leaves_the_slot_alone(hq):
+def test_no_form_namespace_found_empties_the_slot_as_the_whole_fetch_returns_none(hq, monkeypatch):
     hq.target = None
     assert catch_up() == 0
     assert rows().count() == 0
+    hq.target = {"domain": "ccc-mbw", "xmlns": XMLNS, "app_id": "app1"}
+    catch_up()
+    assert rows().count() == 7
+    hq.target = None
+    age(full_checked_at=timedelta(hours=cchq_feed.FULL_CHECK_HOURS + 1))
+    catch_up()
+    assert rows().count() == 0, "the form went away in HQ: so do its rows"
+    s = state()
+    generation, fresh = s.generation, s.updated_at
+    age(full_checked_at=timedelta(hours=cchq_feed.FULL_CHECK_HOURS + 1))
+    catch_up()
+    assert state().generation == generation, "emptying an empty slot is not a change"
+    assert state().updated_at > fresh, "but it counts as caught up (no refresh loop)"
+    monkeypatch.setattr(cchq_feed, "MIN_GAP_MINUTES", 5)
+    resolved = []
+    monkeypatch.setattr(
+        "connect_labs.labs.analysis.backends.sql.cchq_fetcher.resolve_cchq_form_target",
+        lambda *a, **k: resolved.append(1) or (hq.hq, hq.target),
+    )
+    catch_up()
+    assert resolved == [], "a source with nothing to read is not asked again within the gap"
+    monkeypatch.setattr(cchq_feed, "MIN_GAP_MINUTES", 0)
+    hq.target = {"domain": "ccc-mbw", "xmlns": XMLNS, "app_id": "app1"}
+    age(full_checked_at=timedelta(hours=cchq_feed.FULL_CHECK_HOURS + 1))
+    catch_up()
+    assert rows().count() == 7, "found again: read whole again"
+
+
+@pytest.mark.django_db
+def test_a_slot_caught_up_minutes_ago_is_served_without_asking_hq(hq, monkeypatch):
+    monkeypatch.setattr(cchq_feed, "MIN_GAP_MINUTES", 5)
+    catch_up()
+    calls = len(hq.hq.calls)
+    hq.hq.forms["f9"] = form(9, minutes=60)
+    assert catch_up() == 0 and len(hq.hq.calls) == calls, "within the gap HQ is not asked"
+    age(caught_up_at=timedelta(minutes=5))
+    catch_up()
+    assert len(hq.hq.calls) > calls and rows().filter(visit_id="f9").exists(), "after it, the delta runs"
+    calls = len(hq.hq.calls)
+    age(full_checked_at=timedelta(hours=cchq_feed.FULL_CHECK_HOURS + 1))
+    catch_up()
+    assert len(hq.hq.calls) > calls, "a full check that is due is never held back by the gap"
+
+
+@pytest.mark.django_db
+def test_rows_a_whole_fetch_left_in_the_slot_are_dropped_before_the_first_read(hq):
+    from connect_labs.labs.analysis.backends.sql.cchq_fetcher import normalize_cchq_form_to_visit_dict
+
+    now = timezone.now()
+    incremental.slot_state(OPP, FORMS_PIPELINE)  # the state exists; then a whole fetch still running finishes
+    stale = [normalize_cchq_form_to_visit_dict(form(i), i) for i in (1, 2, 50)]
+    RawVisitCache.objects.bulk_create(
+        [raw_row(OPP, FORMS_PIPELINE, v, 3, now + timedelta(hours=1), False, now) for v in stale]
+    )
+    assert rows().count() == 3
+    catch_up()
+    assert rows().count() == 7 and not rows().exclude(visit_count=incremental.MAINTAINED_LABEL).exists()
+    assert not rows().filter(visit_id="f50").exists()
+
+
+@pytest.mark.django_db
+def test_switching_incremental_off_drops_the_feed_slot_so_the_whole_fetch_reads_hq_again(hq):
+    catch_up()
+    assert rows().count() == 7
+    assert incremental.drop_switched_off_feed(forms_config(), OPP) is False, "a feed keeps its slot"
+    assert rows().count() == 7
+    off = forms_config()
+    off.data_source.incremental = False
+    assert incremental.drop_switched_off_feed(off, OPP) is True
+    assert rows().count() == 0
+    assert not RawSlotState.objects.filter(opportunity_id=OPP, slot_id=FORMS_PIPELINE).exists()
+    assert incremental.drop_switched_off_feed(off, OPP) is False, "nothing left to drop"
+    csv = SimpleNamespace(data_source=DataSourceConfig(type="connect_csv"), raw_slot_id=-1)
+    assert incremental.drop_switched_off_feed(csv, OPP) is False
+
+
+def test_the_whole_fetch_branch_drops_a_switched_off_feed_slot_and_refetches():
+    import inspect
+
+    from connect_labs.labs.analysis import pipeline
+
+    src = inspect.getsource(pipeline)
+    at = src.index("if drop_switched_off_feed(config, opp_id):")
+    assert "force_refresh = True" in src[at : at + 120]
+    assert (
+        src.index("if maintains_in_place(config):")
+        < at
+        < src.index("cached_result = _get_cached_for_stage(expected_count)")
+    )
 
 
 @pytest.mark.django_db

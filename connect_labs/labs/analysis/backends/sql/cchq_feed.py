@@ -5,8 +5,8 @@ A plain ``cchq_forms`` / ``cchq_cases`` pipeline keeps a slot that expires every
 (``PIPELINE_CACHE_TTL_HOURS``), and the next reader after that downloads every form or case again. Every
 row of that new copy carries a new ``changed_at``, so a live preview keyed on the cached data
 (``preview_build.data_fingerprint``) is rebuilt every hour whether or not anything changed in HQ. For
-MBW's report (opp 765, about 32,000 cases and 26,000 registration forms) that is a 7-15 minute rebuild
-every hour, measured live on 7 Dec 2026.
+MBW's report (opp 765: pipeline 26666 read 197,816 visit cases on 4 Dec 2026, api_client.py) that is a
+7-15 minute rebuild every hour, measured live on 7 Dec 2026.
 
 With ``incremental: true`` the pipeline keeps its own slot (``raw_cache_slot``: still the pipeline id,
 under the opportunity, so the semantic layer's extraction and lookups read it unchanged) and catches it
@@ -26,6 +26,14 @@ asked for archived forms); when a walk sees one form twice it keeps the later co
 the first); a row HQ sends with no id is skipped and logged (the whole fetch keyed it by its list index).
 ``form_lookback_days`` is refused with ``incremental`` (config.py): a window that moves every day is not
 a feed.
+
+Reads: a slot caught up in the last ``MIN_GAP_MINUTES`` is served without asking HQ. With no CommCare
+access a filled slot is served for ``HELD_WITHOUT_ACCESS_HOURS`` (as long as the whole fetch kept its copy),
+then ``CCHQHeadlessError``, as before. Known limits: a row deleted in HQ stays until the next full check;
+the full check runs inside the read under the slot lock, as the Connect feed's does, and starts over if it
+stops part way (it is the same read the whole fetch made every hour); a first catch-up commits page by
+page, so a reader of the raw slot during it sees part of the rows. Switching ``incremental`` off drops the
+slot (``incremental.drop_switched_off_feed``).
 """
 
 from __future__ import annotations
@@ -47,6 +55,11 @@ logger = logging.getLogger(__name__)
 #: How far before the watermark a delta starts (hqdata/sync.py OVERLAP, for the same reason).
 OVERLAP = timedelta(minutes=10)
 FULL_CHECK_HOURS = 24
+#: A slot caught up this recently is served as it is, without asking HQ again (readers come in bursts).
+MIN_GAP_MINUTES = 5
+#: With no CommCare access, a filled slot is served for as long as the whole fetch kept its copy
+#: (``PIPELINE_CACHE_TTL_HOURS``); after that the read fails as the whole fetch did (``CCHQHeadlessError``).
+HELD_WITHOUT_ACCESS_HOURS = 1
 #: Rows written per transaction.
 PAGE = 1000
 #: Keys HQ rewrites when it re-indexes a row without changing it. Left out of the content hash, so a
@@ -107,15 +120,30 @@ class _CchqFeed(MaintainedSlotFeed):
 
     def catch_up(self, opportunity_id: int, slot_id: int, state, report=None, deadline=None) -> int:
         """Bring the slot up to date with HQ: the delta, then the full check when it is due. Returns the rows read."""
-        if self.request is None and not self.cchq_token:
-            # Headless with no CommCare token (the semantic layer's own catch-up): leave the slot as it is.
-            logger.warning(
-                "[cchq feed] opp %s slot %s: no CommCare access, slot left as it is", opportunity_id, slot_id
-            )
-            return 0
         cursor = dict(state.source_cursor or {})
         now = timezone.now()
         full_due = _due(cursor.get("full_checked_at"), timedelta(hours=FULL_CHECK_HOURS), now)
+        if self.request is None and not self.cchq_token:
+            # Headless with no CommCare token: what the whole fetch did, serve a recent copy, else refuse.
+            if cursor.get("full_checked_at") and not _due(
+                cursor.get("caught_up_at"), timedelta(hours=HELD_WITHOUT_ACCESS_HOURS), now
+            ):
+                logger.warning(
+                    "[cchq feed] opp %s slot %s: no CommCare access, slot served as it is", opportunity_id, slot_id
+                )
+                return 0
+            from connect_labs.labs.integrations.commcare.api_client import CCHQHeadlessError
+
+            raise CCHQHeadlessError(
+                "This pipeline reads CommCare HQ and no CommCare access was given to bring it up to date. "
+                "Authorize CommCare in the web app, then run it there."
+            )
+        if (
+            cursor.get("full_checked_at")
+            and not full_due
+            and not _due(cursor.get("caught_up_at"), timedelta(minutes=MIN_GAP_MINUTES), now)
+        ):
+            return 0
 
         def say(message: str):
             if report:
@@ -127,11 +155,15 @@ class _CchqFeed(MaintainedSlotFeed):
         else:
             client, target = self._resolve(opportunity_id)
             if target is None:
+                # The whole fetch returns no rows here, so the slot holds none either.
                 logger.warning(
-                    "[cchq feed] opp %s slot %s: nothing to read in HQ, slot left as it is", opportunity_id, slot_id
+                    "[cchq feed] opp %s slot %s: nothing to read in HQ, slot emptied", opportunity_id, slot_id
                 )
+                self._empty(opportunity_id, slot_id, state)
+                stamp = now.isoformat()
+                self._write(opportunity_id, slot_id, state, [], {"full_checked_at": stamp, "caught_up_at": stamp})
                 return 0
-            if held and held != target:
+            if held != target and (held or cursor.get("full_checked_at")):
                 # Another domain, app or form: the rows held are not this source's any more.
                 logger.info(
                     "[cchq feed] opp %s slot %s: target moved %s -> %s, starting over",
@@ -146,7 +178,10 @@ class _CchqFeed(MaintainedSlotFeed):
 
         read = 0
         if not cursor.get("full_checked_at"):
-            # The first whole read, resumed from its watermark if it stopped part way.
+            # The first whole read, resumed from its watermark if it stopped part way. Rows a whole fetch
+            # wrote into this slot (before the switch, or one still finishing) go first: they would be read
+            # beside the feed's own.
+            self._drop_foreign(opportunity_id, slot_id, state)
             read += self._walk(
                 client, opportunity_id, slot_id, state, cursor, self._since(cursor), None, say, deadline
             )
@@ -238,11 +273,25 @@ class _CchqFeed(MaintainedSlotFeed):
 
     def _empty(self, opportunity_id: int, slot_id: int, state) -> None:
         with transaction.atomic():
-            RawVisitCache.objects.filter(opportunity_id=opportunity_id, pipeline_id=slot_id).delete()
-            state.generation += 1
-            state.changed_through = next_stamp(state.changed_through)
+            removed, _ = RawVisitCache.objects.filter(opportunity_id=opportunity_id, pipeline_id=slot_id).delete()
+            if removed:
+                state.generation += 1
+                state.changed_through = next_stamp(state.changed_through)
             state.source_cursor = {}
             state.save(update_fields=["source_cursor", "changed_through", "generation", "updated_at"])
+
+    def _drop_foreign(self, opportunity_id: int, slot_id: int, state) -> int:
+        with transaction.atomic():
+            removed, _ = (
+                RawVisitCache.objects.filter(opportunity_id=opportunity_id, pipeline_id=slot_id)
+                .exclude(visit_count=MAINTAINED_LABEL)
+                .delete()
+            )
+            if removed:
+                state.generation += 1
+                state.changed_through = next_stamp(state.changed_through)
+                state.save(update_fields=["changed_through", "generation", "updated_at"])
+        return removed
 
 
 class CchqFormsFeed(_CchqFeed):

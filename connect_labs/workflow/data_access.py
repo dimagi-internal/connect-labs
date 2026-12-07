@@ -3568,7 +3568,7 @@ class PipelineDataAccess(BaseDataAccess):
             project_id=data_source_dict.get("project_id", 0) or 0,
             store_kind=data_source_dict.get("store_kind", ""),
             xmlns=data_source_dict.get("xmlns", ""),
-            incremental=data_source_dict.get("incremental") is True,
+            incremental=False if data_source_dict.get("incremental") is None else data_source_dict.get("incremental"),
             file_id=data_source_dict.get("file_id", ""),
             folder_id=data_source_dict.get("folder_id", ""),
             file_pattern=data_source_dict.get("file_pattern", ""),

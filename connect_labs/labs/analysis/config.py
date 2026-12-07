@@ -671,6 +671,8 @@ class DataSourceConfig:
             raise ValueError("data_source.file_id / folder_id are only valid for type='gdrive'")
         elif self.columns is not None:
             raise ValueError(_COLUMNS_NOT_GDRIVE)
+        if not isinstance(self.incremental, bool):
+            raise ValueError("data_source.incremental must be true or false")
         if self.incremental and self.type not in ("cchq_forms", "cchq_cases"):
             raise ValueError("data_source.incremental is only valid for type='cchq_forms' or 'cchq_cases'")
         if self.incremental and self.form_lookback_days:
