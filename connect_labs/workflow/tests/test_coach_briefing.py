@@ -622,3 +622,141 @@ def test_a_saved_run_is_coached_by_todays_registry(monkeypatch):
     assert cell == {"band": "red", "value": 0.4, "n": 10}  # 40% < 49.5, same figure
     # The saved run itself is untouched.
     assert saved["byFLW"][0]["ind"]["PHOTO_OK"]["band"] == "unbanded"
+
+
+# ---------------------------------------------------------------------------
+# Open Connect tasks (relearn) as a topic: read from Connect, always raised
+# ---------------------------------------------------------------------------
+
+
+def _task(username, name, status, created, due=None, completed=None):
+    return {
+        "username": username,
+        "task_type_name": name,
+        "status": status,
+        "date_created": created,
+        "due_date": due,
+        "completed_at": completed,
+    }
+
+
+TASKS = [
+    _task("A10", "GPS Relearn", "assigned", "2026-12-02T08:00:00Z", due="2026-12-09"),
+    _task("a10", "Document Photo Relearn", "completed", "2026-11-20", completed="2026-11-25"),
+    _task("a10", "MBW Audit Bot Conversation", "assigned", "2026-12-01"),
+    _task("b10", "Document Photo Relearn", "assigned", "2026-12-03", due="2026-12-10"),
+]
+
+
+def test_open_tasks_are_the_workers_uncompleted_ones_of_that_kind():
+    from connect_labs.workflow import connect_tasks
+
+    found = connect_tasks.open_tasks(TASKS, "a10", "relearn")
+    assert [t["task_type_name"] for t in found] == ["GPS Relearn"]
+    assert connect_tasks.open_tasks(TASKS, "c10", "relearn") == []
+
+
+def test_open_tasks_are_one_topic_placed_by_coach_order_and_never_dropped():
+    from connect_labs.workflow import connect_tasks
+
+    topic = coach_briefing.tasks_topic(connect_tasks.open_tasks(TASKS, "a10", "relearn"), order=1.5)
+    topics, context = coach_briefing.briefing_plan(DECLARED, DECLARED["byFLW"][0]["ind"])
+    topics = coach_briefing.with_tasks_topic(topics, topic)
+    assert [t["key"] for t in topics] == ["FOLLOWUP", "OPEN_CONNECT_TASKS", "VV_PASS"]
+    text = coach_briefing.render_briefing(programme="P", worker="W", topics=topics, context=context)
+    assert (
+        "2. Open relearn tasks [OPEN_CONNECT_TASKS] — GPS Relearn (assigned 2026-12-02, due 2026-12-09), "
+        "not completed, band red" in text
+    )
+    assert [t["key"] for t in coach_briefing.topics_from_briefing(text)][1] == "OPEN_CONNECT_TASKS"
+    assert coach_briefing.tasks_topic([]) is None
+    # Too long: context goes, then other topics, but never the open tasks.
+    _text, kept = coach_briefing.fit_briefing(
+        programme="P", worker="W", topics=topics, context=context, note=None, limit=300
+    )
+    assert [t["key"] for t in kept] == ["FOLLOWUP", "OPEN_CONNECT_TASKS"]
+
+
+def _source_with_tasks(graded, tasks, calls=None):
+    def load():
+        return graded, "MBW"
+
+    def open_tasks(opp):
+        if calls is not None:
+            calls.append(opp)
+        return tasks
+
+    load.open_tasks = open_tasks
+    return load
+
+
+def _definition_with_tasks_topic():
+    action = {**COACH, "defaults": {**COACH["defaults"], "open_tasks_topic": {"name_contains": "relearn", "order": 3}}}
+    return SimpleNamespace(
+        id=7, data={"config": {"actions": [action]}}, template_type=None, opportunity_ids=[10], name="Report"
+    )
+
+
+def test_a_worker_with_only_an_open_relearn_task_is_still_coached(user):
+    calls = []
+    out = preview(
+        user,
+        wda=_wda(),
+        run=RUN,
+        definition=_definition_with_tasks_topic(),
+        key="initiate_ai_coach",
+        arguments={"workers": [{"key": "10::a10"}, {"key": "10::b10"}]},
+        briefing=_source_with_tasks(DECLARED, TASKS, calls),
+    )
+    asha, binta = out["workers"]
+    # Binta had nothing to discuss; her open relearn task is now the topic.
+    assert "[OPEN_CONNECT_TASKS] — Document Photo Relearn (assigned 2026-12-03, due 2026-12-10)" in binta["prompt"]
+    assert binta["indicators"] == []
+    # Asha: after the indicator topics with a lower coach order.
+    assert [t["key"] for t in coach_briefing.topics_from_briefing(asha["prompt"])] == [
+        "FOLLOWUP",
+        "VV_PASS",
+        "OPEN_CONNECT_TASKS",
+    ]
+    assert asha["indicators"] == ["FOLLOWUP", "VV_PASS"]
+    assert not out.get("skipped")
+    assert calls == [10]  # Connect read once per opportunity
+
+
+def test_without_the_declaration_no_tasks_are_read(user):
+    def never(opp):
+        raise AssertionError("Connect must not be read")
+
+    source = _source_with_tasks(DECLARED, TASKS)
+    source.open_tasks = never
+    out = preview(
+        user,
+        wda=_wda(),
+        run=RUN,
+        definition=_definition(),
+        key="initiate_ai_coach",
+        arguments={"workers": [{"key": "10::b10"}]},
+        briefing=source,
+    )
+    assert out["skipped"] == [{"key": "10::b10", "name": "Binta", "reason": "nothing to discuss"}]
+
+
+def test_connect_unreadable_refuses_rather_than_dropping_the_task(user):
+    from connect_labs.workflow import connect_tasks
+
+    source = _source_with_tasks(DECLARED, TASKS)
+
+    def down(opp):
+        raise connect_tasks.ConnectTaskError("Connect could not be reached to read the assigned tasks.")
+
+    source.open_tasks = down
+    with pytest.raises(ActionError, match="Could not read open tasks from Connect"):
+        preview(
+            user,
+            wda=_wda(),
+            run=RUN,
+            definition=_definition_with_tasks_topic(),
+            key="initiate_ai_coach",
+            arguments={"workers": [{"key": "10::b10"}]},
+            briefing=source,
+        )

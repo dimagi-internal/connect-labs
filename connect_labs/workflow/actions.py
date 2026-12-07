@@ -182,6 +182,11 @@ CASE = "case"
 #: (``coach_charts/case_card.py``). Only a case conversation reads it.
 SUPERVISOR = "supervisor_contact"
 
+#: ``start_ocs_outreach``: a worker's OPEN Connect tasks of a kind (relearn) as a briefing
+#: topic, read from Connect when the briefing is written. Declared on the workflow's action
+#: (``defaults``): ``{name_contains, label?, order?}``.
+OPEN_TASKS_TOPIC = "open_tasks_topic"
+
 #: Server-owned: the frozen chart each worker's preview showed, ``{worker key: chart
 #: id}`` (``coach_charts/store.py``). Labs writes it; a caller's own is only ever a
 #: reference back to a chart this person previewed, re-checked before it is used.
@@ -578,6 +583,23 @@ ACTION_TYPES: dict[str, ActionType] = {
                         ),
                     },
                     PICTURE: _picture_schema(),
+                    OPEN_TASKS_TOPIC: {
+                        "type": "object",
+                        "description": (
+                            "Raise each worker's OPEN Connect tasks whose type name contains `name_contains` "
+                            "(e.g. 'relearn') as one briefing topic, read from Connect as the briefing is "
+                            "written: `label` names the topic, `order` places it among the registry's coach "
+                            "topics (meta.coach.order; default last). A worker with an open one is always "
+                            "briefed, and the topic is never dropped to fit. Declare it on the workflow's action."
+                        ),
+                        "properties": {
+                            "name_contains": {"type": "string", "minLength": 1, "maxLength": 100},
+                            "label": {"type": "string", "minLength": 1, "maxLength": 100},
+                            "order": {"type": "number"},
+                        },
+                        "required": ["name_contains"],
+                        "additionalProperties": False,
+                    },
                     SUPERVISOR: {
                         "type": "object",
                         "description": (
@@ -1090,6 +1112,7 @@ def _brief_workers(merged: dict, roster: dict[str, dict], briefing) -> list[dict
         topics, context = (
             coach_briefing.briefing_plan(graded, row.get("ind") or {}, chosen if chosen else None) if row else ([], [])
         )
+        topics = coach_briefing.with_tasks_topic(topics, _open_tasks_topic(merged, item["key"], briefing))
         declared = coach_briefing.coach_plan(graded.get("cMeasures") or []) is not None
         if not topics and (declared or not own):
             # A worker with nothing left to discuss gets no check-in. Where the registry
@@ -1114,14 +1137,44 @@ def _brief_workers(merged: dict, roster: dict[str, dict], briefing) -> list[dict
             limit=_PROMPT_MAX,
         )
         item["prompt"] = text
+        # The coaching-progress denominator is indicators only: open tasks are not one.
+        covered = [t["key"] for t in used if t["key"] != coach_briefing.TASKS_TOPIC_KEY]
         if chosen and row:
             # What the briefing actually covers: a chosen key with no figure is dropped.
-            item["indicators"] = [t["key"] for t in used]
+            item["indicators"] = covered
         else:
-            item.setdefault("indicators", [t["key"] for t in used])
+            item.setdefault("indicators", covered)
         kept.append(item)
     merged["workers"] = kept
     return skipped
+
+
+def _open_tasks_topic(merged: dict, worker_key: str, briefing) -> dict | None:
+    """The worker's open Connect tasks as a briefing topic, when the action declares
+    ``open_tasks_topic`` (``coach_briefing.tasks_topic``). Read from Connect through the
+    briefing source (``briefing.open_tasks``); a read that fails refuses the preview
+    rather than briefing the coach without a task it must raise. A labs-only
+    (synthetic) opportunity has no Connect tasks."""
+    from connect_labs.labs.synthetic.local_records_backend import is_labs_only_opportunity_id
+    from connect_labs.workflow import coach_briefing, connect_tasks
+    from connect_labs.workflow.agent_sharing import split_worker_key
+
+    spec = merged.get(OPEN_TASKS_TOPIC)
+    reader = getattr(briefing, "open_tasks", None)
+    if not spec or reader is None:
+        return None
+    opp, username = split_worker_key(worker_key)
+    if not opp or is_labs_only_opportunity_id(int(opp)):
+        return None
+    try:
+        rows = reader(int(opp))
+    except connect_tasks.ConnectTaskError as e:
+        raise ActionError(
+            "connect_tasks_unavailable",
+            f"Could not read open tasks from Connect to brief the coach: {e.public_message} Try again shortly.",
+        ) from e
+    found = connect_tasks.open_tasks(rows, username, spec["name_contains"])
+    return coach_briefing.tasks_topic(found, label=spec.get("label"), order=spec.get("order"))
 
 
 def _check_notes(merged: dict, roster: dict[str, dict]) -> None:
@@ -1179,7 +1232,11 @@ def _picture_workers(merged: dict, roster: dict[str, dict], pictures, prior_char
             charts[item["key"]] = pictures.case(item, prior_charts.get(item["key"]), merged.get(SUPERVISOR))
             continue
         who = roster[item["key"]]
-        default_topics = [t["key"] for t in coach_briefing.topics_from_briefing(prompt)]
+        default_topics = [
+            t["key"]
+            for t in coach_briefing.topics_from_briefing(prompt)
+            if t["key"] != coach_briefing.TASKS_TOPIC_KEY  # not an indicator: nothing to chart
+        ]
         request = item.get(PICTURE) or merged.get(PICTURE)
         if not default_topics and not ((request or {}).get("params") or {}).get("topics"):
             continue  # a briefing with no topics (only a note): nothing to picture
@@ -1338,6 +1395,17 @@ def briefing_source(user, wda, run, definition, *, opportunity_id=None, program_
             graded = _with_live_coaching(graded, definition, wda, opportunity_id, program_id)
         return graded, coach_briefing.programme_name(graded, definition)
 
+    tasks_memo: dict[int, list] = {}
+
+    def open_tasks(opp: int) -> list[dict]:
+        """Every task assigned on ``opp``, read from Connect once per preview, as the person."""
+        from connect_labs.workflow import connect_tasks
+
+        if opp not in tasks_memo:
+            tasks_memo[opp] = connect_tasks.list_assigned_tasks(wda.access_token, opp)
+        return tasks_memo[opp]
+
+    load.open_tasks = open_tasks
     return load
 
 

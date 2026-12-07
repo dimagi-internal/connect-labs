@@ -245,12 +245,52 @@ def briefing_plan(payload: dict, cells: dict, chosen=None) -> tuple[list[dict], 
         else:
             meta = by_id.get(ind) or {}
             topic = {"key": ind, "label": meta.get("label") or meta.get("title") or ind, "band": "none"}
+        topic["order"] = plan[ind]["order"]
         if parts:
             topic["parts"] = [items[k] for k in parts]
         topics.append(topic)
         used.update([ind, *parts])
     context = [items[i] for i in sorted(items, key=reg) if i not in used]
     return topics, context
+
+
+#: The briefing key of a worker's open Connect tasks (relearn): not an indicator.
+TASKS_TOPIC_KEY = "OPEN_CONNECT_TASKS"
+
+
+def tasks_topic(tasks: list[dict], *, label: str | None = None, order=None) -> dict | None:
+    """One topic for a worker's open Connect tasks (``connect_tasks.open_tasks``), or None
+    when there are none. Always raised (band red): an open task is something the worker
+    has been asked to do and has not done. ``order`` places it among the registry's
+    coach topics (``briefing_plan``); without one it goes last."""
+    if not tasks:
+        return None
+
+    def one(t: dict) -> str:
+        bits = [f"assigned {str(t['date_created'])[:10]}"] if t.get("date_created") else []
+        if t.get("due_date"):
+            bits.append(f"due {str(t['due_date'])[:10]}")
+        return str(t.get("task_type_name") or "task") + (f" ({', '.join(bits)})" if bits else "") + ", not completed"
+
+    return {
+        "key": TASKS_TOPIC_KEY,
+        "label": label or "Open relearn tasks",
+        "band": "red",
+        "figure": "; ".join(one(t) for t in tasks),
+        "order": float(order) if _is_num(order) else None,
+    }
+
+
+def with_tasks_topic(topics: list[dict], topic: dict | None) -> list[dict]:
+    """``topics`` with the open-tasks topic in its place: before the first topic with a
+    higher coach order, else last."""
+    if topic is None:
+        return list(topics)
+    order = topic.get("order")
+    at = len(topics)
+    if order is not None:
+        at = next((i for i, t in enumerate(topics) if _is_num(t.get("order")) and t["order"] > order), len(topics))
+    return [*topics[:at], topic, *topics[at:]]
 
 
 def _topic(ind: str, meta: dict, cell: dict) -> dict:
@@ -329,12 +369,21 @@ def fit_briefing(
     def render():
         return render_briefing(programme=programme, worker=worker, topics=kept, note=note, context=ctx)
 
+    def droppable() -> int | None:
+        # The least important topic that may go: never the first, never open tasks.
+        for i in range(len(kept) - 1, 0, -1):
+            if kept[i].get("key") != TASKS_TOPIC_KEY:
+                return i
+        return None
+
     text = render()
-    while len(text) > limit and (ctx or len(kept) > 1):
+    while len(text) > limit:
         if ctx:
             ctx.pop()
+        elif droppable() is not None:
+            kept.pop(droppable())
         else:
-            kept.pop()
+            break
         text = render()
     return text, kept
 
