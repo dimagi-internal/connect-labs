@@ -108,6 +108,16 @@
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2">
+        {# Narrows the rows below as you type: name, country, recommendation, follow-up, anything shown. #}
+        <label class="flex items-center gap-2 bg-white border border-brand-border-light rounded-lg px-2.5 h-9 w-56">
+          <i class="fa-solid fa-magnifying-glass text-gray-400 text-xs"></i>
+          <span class="sr-only">Search applicants</span>
+          <input type="search" id="applicant-search" placeholder="Search applicants" autocomplete="off"
+                 class="w-full border-0 p-0 text-[13px] focus:ring-0 placeholder:text-gray-400" data-testid="applicant-search">
+        </label>
+        <span id="applicant-search-count" class="hidden text-[12px] text-gray-500 tabular-nums" data-testid="applicant-search-count"></span>
+        {# Always in the page, so a screen reader hears the result while focus stays in the box. #}
+        <span id="applicant-search-status" role="status" aria-live="polite" class="sr-only" data-testid="applicant-search-status"></span>
         {% comment %}
         Asks the round's canopy agent to run the AI first pass. The words sent are
         fixed in data-ask, so nobody has to know what to type; the agent learns
@@ -245,6 +255,7 @@
           {% endfor %}
         </tbody>
       </table>
+      <p id="applicant-search-none" class="hidden px-4 sm:px-5 py-6 text-center text-[13px] text-gray-500">No applicants match your search.</p>
       </div>
       {% if followups_not_linked %}
       {# Follow-ups that matched no applicant: kept and shown, never dropped (marketplace/followup_responses.py). #}
@@ -394,6 +405,35 @@ inside <head>, where `document.body` is still null.
         else window.location.href = row.dataset.href;
       });
     });
+  </script>
+  <script>
+    // The search box hides the rows of "Who applied" that do not contain what
+    // was typed, ignoring case and accents, so "cote" finds "Côte d'Ivoire".
+    (() => {
+      const input = document.getElementById("applicant-search");
+      const table = document.querySelector('table[data-testid="applicants"]');
+      if (!input || !table) return;
+      const plain = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+      const rows = [...table.querySelectorAll("tbody tr[data-href]")].map((row) => [row, plain(row.textContent)]);
+      const count = document.getElementById("applicant-search-count");
+      const none = document.getElementById("applicant-search-none");
+      const status = document.getElementById("applicant-search-status");
+      input.addEventListener("input", () => {
+        const words = plain(input.value).split(/\s+/).filter(Boolean);
+        let shown = 0;
+        for (const [row, text] of rows) {
+          const match = words.every((word) => text.includes(word));
+          row.hidden = !match;
+          if (match) shown += 1;
+        }
+        count.textContent = `${shown} of ${rows.length}`;
+        count.classList.toggle("hidden", !words.length);
+        if (none) none.classList.toggle("hidden", shown > 0 || !rows.length);
+        if (status) {
+          status.textContent = !words.length ? "" : shown ? `${shown} of ${rows.length} applicants shown` : "No applicants match your search.";
+        }
+      });
+    })();
   </script>
   <script src="{% static 'marketplace/round_review.js' %}"></script>
   {% include "canopy_host/panel.html" %}
