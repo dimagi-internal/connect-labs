@@ -361,8 +361,9 @@ Marketplace (`connect_labs/mcp/tools/marketplace.py`):
 - `marketplace_round_version_archive`: put an earlier version and its AI reviews into history.
 - `marketplace_round_version_delete`: delete an earlier version and every review on it.
 - `marketplace_round_summary_set`: set or clear `summary_url` (https only).
-- `marketplace_round_goals_set`: set or clear the round's goals (submissions wanted from
-  each country by a date, shown first; targets, the credible
+- `marketplace_round_goals_set`: set or clear the round's goals (applicants wanted from
+  each country by a date, shown first: each organisation once, in every country it works in,
+  as the round's table of applicants shows; targets, the credible
   score or the review outcomes that count as credible, the programs it asked applicants
   to rank and which it funds, per-program and per-country targets, open questions), which the round page grades red/amber/green
   (`marketplace/goals.py` defines every key). `marketplace_rounds_list` returns them.

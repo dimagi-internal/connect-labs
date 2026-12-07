@@ -236,21 +236,24 @@ def _country_submissions(raw, priority: list[str]) -> dict:
     return out
 
 
-def _country_row(round_, goal: dict, amber_from: int) -> dict:
-    """Submissions per country against each country's target, and the days left."""
+def _country_row(round_, goal: dict, amber_from: int, applicants: list[dict]) -> dict:
+    """Applicants per country against each country's target, and the days left.
+
+    Counted from the round table's own rows, so the two agree: one per
+    organisation (a second submission from it is not counted again), in every
+    country it works in (`queries._countries_named`), which the table shows.
+    """
     import datetime
 
     from django.utils import timezone
 
-    from connect_labs.marketplace.queries import _countries_named
-
     countries = goal.get("countries") or list(round_.priority_countries or [])
-    counts = dict.fromkeys(countries, 0)
-    for response in round_.responses.select_related("llo_entity__marketplace_profile"):
-        profile = getattr(response.llo_entity, "marketplace_profile", None) if response.llo_entity_id else None
-        for country in set(_countries_named(profile, response)):
-            if country in counts:
-                counts[country] += 1
+    behind = {country: [] for country in countries}
+    for a in applicants:
+        for country in dict.fromkeys(a.get("countries") or []):
+            if country in behind:
+                behind[country].append(a)
+    counts = {country: len(rows) for country, rows in behind.items()}
     targets = goal.get("targets", {})
     rows = []
     for country in countries:
@@ -262,12 +265,13 @@ def _country_row(round_, goal: dict, amber_from: int) -> dict:
                 "target": target,
                 "status": grade(counts[country], target, amber_from),
                 "pct": _pct(counts[country], target),
+                "applicants": sorted(behind[country], key=lambda a: a["name"].lower()),
             }
         )
     met = sum(1 for r in rows if r["status"] == "green")
     by = datetime.date.fromisoformat(goal["by"]) if goal.get("by") else None
     days_left = (by - timezone.localdate()).days if by else None
-    question = f"Can we get {goal['target']} submissions from each of the {len(rows)} countries"
+    question = f"Can we get {goal['target']} applicants from each of the {len(rows)} countries"
     question += f" by {by.day} {by:%b}?" if by else "?"
     return {
         "key": "country_submissions",
@@ -352,7 +356,7 @@ def progress(round_, applicants: list[dict]) -> dict | None:
 
     # Submissions from each country by a date: the round's first goal.
     if goals.get("country_submissions"):
-        row = _country_row(round_, goals["country_submissions"], amber_from)
+        row = _country_row(round_, goals["country_submissions"], amber_from, applicants)
         out["rows"].append(row)
         out["tiles"].append(
             {"label": "Countries at target", "value": row["value"], "of": row["target"], "status": row["status"]}
