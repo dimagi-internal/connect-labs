@@ -45,6 +45,23 @@ def _client():
     return CommCareDataAccess(_fake_request(), domain="connect-chc-ng-isodaf")
 
 
+@pytest.fixture(autouse=True)
+def _no_pauses(monkeypatch):
+    """Page retries pause between tries; tests do not wait."""
+    pauses = []
+    monkeypatch.setattr("connect_labs.labs.integrations.commcare.api_client._pause", pauses.append)
+    return pauses
+
+
+def _server_error(status_code=500):
+    resp = MagicMock(spec=httpx.Response)
+    resp.status_code = status_code
+    resp.raise_for_status.side_effect = httpx.HTTPStatusError(
+        f"{status_code} error", request=MagicMock(), response=resp
+    )
+    return resp
+
+
 class TestFetchCasesAuthHandling:
     def test_retries_once_after_401_then_succeeds(self):
         client = _client()
@@ -120,7 +137,7 @@ class TestFetchCasesAuthHandling:
         )
 
         with (
-            patch("httpx.get", side_effect=[first_page_ok, second_page_error]),
+            patch("httpx.get", side_effect=[first_page_ok, second_page_error, second_page_error, second_page_error]),
             patch.object(client, "check_token_valid", return_value=True),
             patch.object(client, "_validate_pagination_url", return_value=True),
         ):
@@ -352,3 +369,67 @@ class TestFetchFormsRaiseOnHttpError:
         ):
             with pytest.raises(httpx.ConnectError):
                 list(getattr(client, method)(xmlns="x", raise_on_http_error=True))
+
+
+class TestCaseDownloadSurvivesHqBlips:
+    """MBW pipeline 26666 (197,816 'visit' cases, about 200 pages), 4 Dec 2026: one download failed on a
+    case HQ returned twice, the next on one HQ 500. Either used to fail the whole download."""
+
+    def test_a_server_error_on_one_page_is_tried_again(self, _no_pauses):
+        client = _client()
+        pages = [
+            _ok_response([{"case_id": "a"}], next_url="https://x/next"),
+            _server_error(500),
+            _ok_response([{"case_id": "b"}]),
+        ]
+        with (
+            patch("httpx.get", side_effect=pages),
+            patch.object(client, "check_token_valid", return_value=True),
+            patch.object(client, "_validate_pagination_url", return_value=True),
+        ):
+            cases = client.fetch_cases(case_type="visit", raise_on_http_error=True)
+        assert [c["case_id"] for c in cases] == ["a", "b"]
+        assert _no_pauses == [2]
+
+    def test_a_network_error_on_one_page_is_tried_again(self, _no_pauses):
+        client = _client()
+        with (
+            patch("httpx.get", side_effect=[httpx.ReadTimeout("slow"), _ok_response([{"case_id": "a"}])]),
+            patch.object(client, "check_token_valid", return_value=True),
+        ):
+            cases = client.fetch_cases(case_type="visit", raise_on_http_error=True)
+        assert cases == [{"case_id": "a"}]
+
+    def test_a_page_that_keeps_failing_still_fails_after_three_tries(self, _no_pauses):
+        client = _client()
+        with (
+            patch("httpx.get", side_effect=[_server_error(502)] * 3) as get,
+            patch.object(client, "check_token_valid", return_value=True),
+        ):
+            with pytest.raises(httpx.HTTPStatusError):
+                client.fetch_cases(case_type="visit", raise_on_http_error=True)
+        assert get.call_count == 3 and _no_pauses == [2, 10]
+
+    def test_a_client_error_is_not_tried_again(self, _no_pauses):
+        client = _client()
+        with (
+            patch("httpx.get", side_effect=[_server_error(404)]) as get,
+            patch.object(client, "check_token_valid", return_value=True),
+        ):
+            with pytest.raises(httpx.HTTPStatusError):
+                client.fetch_cases(case_type="visit", raise_on_http_error=True)
+        assert get.call_count == 1 and _no_pauses == []
+
+    def test_a_case_returned_again_on_a_later_page_is_kept_once_as_its_newer_copy(self):
+        client = _client()
+        pages = [
+            _ok_response([{"case_id": "a", "v": 1}, {"case_id": "b"}], next_url="https://x/next"),
+            _ok_response([{"case_id": "c"}, {"case_id": "a", "v": 2}]),
+        ]
+        with (
+            patch("httpx.get", side_effect=pages),
+            patch.object(client, "check_token_valid", return_value=True),
+            patch.object(client, "_validate_pagination_url", return_value=True),
+        ):
+            cases = client.fetch_cases(case_type="visit", raise_on_http_error=True)
+        assert cases == [{"case_id": "a", "v": 2}, {"case_id": "b"}, {"case_id": "c"}]
