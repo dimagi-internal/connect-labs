@@ -225,6 +225,7 @@ class TestRoundPage:
         body = client.get(reverse("marketplace:round", args=["chc-2025"])).content.decode()
         assert 'data-testid="applicant-search"' in body
         assert body.index('data-testid="applicant-search"') < body.index('data-testid="applicants"')
+        assert 'role="status"' in body and 'data-testid="applicant-search-status"' in body
 
     def test_counts_applicants_by_outcome(self, client, user, marketplace):
         client.force_login(user)
