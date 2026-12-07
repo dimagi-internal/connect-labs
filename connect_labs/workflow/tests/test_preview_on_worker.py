@@ -83,6 +83,14 @@ class Harness:
         monkeypatch.setattr(preview_build, "_fresh_token", lambda uid: None)
         self.feed_stale = False
         monkeypatch.setattr(preview_build, "feed_needs_refresh", lambda ids: self.feed_stale)
+        self.sources = {"registry:26480": "r1", "pipeline:26664": "p1"}
+        self.sources_error = None
+        monkeypatch.setattr(preview_build, "_source_versions", self._sources)
+
+    def _sources(self, request, definition):
+        if self.sources_error is not None:
+            raise self.sources_error
+        return dict(self.sources)
 
     def _build(self, *a, **k):
         self.builds += 1
@@ -382,3 +390,40 @@ def test_the_answer_is_kept_under_the_data_the_build_read_not_the_data_when_aske
     answer = h.get()
     assert answer.status_code == 200 and "stale" not in json.loads(answer.content)
     assert len(h.queued) == 1, "no second build"
+
+
+@pytest.mark.django_db
+def test_a_definition_edit_is_not_served_the_old_answer_as_current(monkeypatch):
+    # Live, 4 Dec 2026: re-pointing a copy's `visits` pipeline kept serving the answer built from the old one.
+    h = Harness(monkeypatch)
+    h.get()
+    h.run_worker()
+    h.config = {**h.config, "pipeline_swapped": True}  # any edit to the definition record
+    answer = json.loads(h.get().content)
+    assert answer["stale"] is True and answer["refreshing"] is True, "the old figures, said to be old"
+    assert len(h.queued) == 2, "and a build for the edited definition"
+    h.run_worker()
+    assert "stale" not in json.loads(h.get().content)
+
+
+@pytest.mark.django_db
+def test_a_registry_or_pipeline_edit_reaches_the_answer_within_a_minute(monkeypatch):
+    h = Harness(monkeypatch)
+    h.get()
+    h.run_worker()
+    h.sources = {**h.sources, "registry:26480": "r2"}
+    assert "stale" not in json.loads(h.get().content), "remembered for DEFINITION_SECONDS"
+    cache.delete_many([k for k in [f"preview_definition:5:{preview_build._digest({'config': h.config})}"]])
+    answer = json.loads(h.get().content)
+    assert answer["stale"] is True
+    assert len(h.queued) == 2
+
+
+@pytest.mark.django_db
+def test_an_unreadable_registry_falls_back_to_the_definition_and_the_page_still_answers(monkeypatch):
+    h = Harness(monkeypatch)
+    h.sources_error = RuntimeError("labs api down")
+    h.get()
+    h.run_worker()
+    again = h.get()
+    assert again.status_code == 200 and "stale" not in json.loads(again.content)

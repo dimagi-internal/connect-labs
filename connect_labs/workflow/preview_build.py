@@ -47,6 +47,9 @@ logger = logging.getLogger(__name__)
 # does; this only bounds how long an unused row lingers.
 RESULT_HOURS = 24
 FINGERPRINT_SECONDS = 30
+#: How long the registry's and pipelines' contents are remembered for `definition_stamp`: an edit to
+#: one of them reaches a kept answer within this long (the old in-request preview kept its answer 120 s).
+DEFINITION_SECONDS = 60
 # A report whose visits come through the change feed is brought up to date in the background
 # once its feed was last caught up longer ago than this: as fresh as the hourly expiry of the
 # shared visits slot, without anyone waiting on a download.
@@ -110,6 +113,75 @@ def data_fingerprint(opportunity_ids) -> str:
     except Exception:  # noqa: BLE001
         pass
     return found
+
+
+def _digest(value) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def _source_versions(request, definition) -> dict:
+    """The contents of the registry and each pipeline this workflow's figures are computed from."""
+    from connect_labs.workflow.data_access import PipelineDataAccess, SemanticRegistryDataAccess
+
+    out: dict[str, str | None] = {}
+    sources = list(getattr(definition, "pipeline_sources", None) or [])
+    if sources:
+        pipes = PipelineDataAccess(request=request).use_sources(sources)
+        try:
+            for source in sources:
+                pid = int(source["pipeline_id"])
+                record = pipes.get_definition(pid)
+                out[f"pipeline:{pid}"] = _digest(record.data) if record is not None else None
+        finally:
+            if hasattr(pipes, "close"):
+                pipes.close()
+    binding = dict(getattr(definition, "registry_source", None) or {})
+    if binding.get("registry_id"):
+        home = {k: v for k, v in binding.items() if k not in ("registry_id", "source", "name")}
+        registries = SemanticRegistryDataAccess(request=request)
+        try:
+            record = registries.get_registry(int(binding["registry_id"]), **home)
+            out[f"registry:{binding['registry_id']}"] = _digest(record.data) if record is not None else None
+        finally:
+            if hasattr(registries, "close"):
+                registries.close()
+    return out
+
+
+def definition_stamp(request, definition) -> str:
+    """What a build of this workflow would compute FROM, in 16 hex chars: the workflow definition
+    (its pipeline list, registry binding and config) and the contents of that registry and those
+    pipelines. Part of a kept answer's key, so an answer is never served for a definition it was not
+    built from (found live on 4 Dec 2026: re-pointing a copy's `visits` pipeline kept serving the
+    answer built from the old one).
+
+    The definition is read on every request already, so an edit to it changes the stamp at once;
+    the registry's and pipelines' contents are remembered for DEFINITION_SECONDS. If they cannot be
+    read, the stamp falls back to the definition alone (logged), so a failed read never fails a page.
+    """
+    from django.core.cache import cache
+
+    base = _digest(getattr(definition, "data", None) or {})
+    memo_key = f"preview_definition:{getattr(definition, 'id', '')}:{base}"
+    try:
+        known = cache.get(memo_key)
+    except Exception:  # noqa: BLE001 -- the cache is an optimisation here
+        known = None
+    if known:
+        return known
+    try:
+        versions = _source_versions(request, definition)
+    except Exception:  # noqa: BLE001 -- see the docstring
+        logger.warning(
+            "preview: could not read the sources of definition %s", getattr(definition, "id", None), exc_info=True
+        )
+        return base
+    stamp = _digest([base, versions])
+    try:
+        cache.set(memo_key, stamp, DEFINITION_SECONDS)
+    except Exception:  # noqa: BLE001
+        pass
+    return stamp
 
 
 def forget_fingerprint(opportunity_ids) -> None:
