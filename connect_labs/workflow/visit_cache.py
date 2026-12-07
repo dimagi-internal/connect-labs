@@ -239,9 +239,7 @@ def _is_feed(mgr) -> bool:
 def _feed_only(managers) -> bool:
     """True when some pipeline reads Connect visits through the feed and none reads the shared slot: a
     pipeline whose config could not be resolved counts as reading it (that is the slot it falls back to)."""
-    from connect_labs.labs.analysis.config import USER_VISITS_SOURCE
-
-    from connect_labs.labs.analysis.config import CONNECT_FEED_SOURCE
+    from connect_labs.labs.analysis.config import CONNECT_FEED_SOURCE, USER_VISITS_SOURCE
 
     managers = list(managers)
     # Connect visits through their feed: a CommCare HQ feed alone says nothing about the visits slot.

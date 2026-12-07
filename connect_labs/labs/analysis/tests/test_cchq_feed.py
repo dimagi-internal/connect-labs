@@ -226,9 +226,37 @@ def test_a_later_catch_up_reads_from_the_watermark_less_the_overlap_and_writes_n
     updated = state().updated_at
     catch_up()
     since = hq.hq.calls[-1][1]
-    assert since == (BASE + timedelta(minutes=7) - cchq_feed.OVERLAP).replace(tzinfo=None).isoformat()
+    assert since == (BASE + timedelta(minutes=7) - timedelta(minutes=10)).replace(tzinfo=None).isoformat()
     assert stamps() == before, "rows read again with the same contents are not rewritten"
     assert state().updated_at > updated, "but the slot is marked caught up"
+
+
+@pytest.mark.django_db
+def test_a_form_hq_makes_visible_late_still_arrives(hq):
+    """HQ indexes asynchronously: a form can appear with an indexed_on a little before the newest one seen."""
+    catch_up()
+    hq.hq.forms["f8"] = form(8, minutes=7 - 5)  # indexed 5 minutes before the watermark, seen only now
+    catch_up()
+    assert rows().filter(visit_id="f8").exists()
+
+
+@pytest.mark.django_db
+def test_a_page_whose_write_fails_leaves_the_watermark_at_the_page_before(hq, monkeypatch):
+    calls = {"n": 0}
+    real = cchq_feed._CchqFeed._write
+
+    def failing(self, *a, **k):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise RuntimeError("database went away")
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(cchq_feed._CchqFeed, "_write", failing)
+    with pytest.raises(RuntimeError):
+        catch_up()
+    s = state()
+    assert rows().count() == 3
+    assert (s.source_cursor or {}).get("watermark", "").startswith("2026-12-01T08:03:00"), "not the unwritten page's"
 
 
 @pytest.mark.django_db
@@ -308,8 +336,10 @@ def test_a_moved_target_at_the_full_check_starts_the_slot_over(hq):
     hq.target = {"domain": "ccc-mbw", "xmlns": "http://other", "app_id": "app2"}
     hq.hq.forms = {f["id"]: f for f in [form(i) for i in (20, 21)]}
     age(full_checked_at=timedelta(hours=cchq_feed.FULL_CHECK_HOURS + 1))
+    seen = len(hq.hq.calls)
     catch_up()
     assert sorted(rows().values_list("visit_id", flat=True)) == ["f20", "f21"]
+    assert hq.hq.calls[seen:] == [("forms", None, "http://other", "app2", True)], "one whole read of the new target"
     assert state().source_cursor["target"] == hq.target
 
 
