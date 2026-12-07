@@ -349,10 +349,16 @@ def rounds(request):
 
 
 def _outcome_figures(counts, undecided):
-    """The four recommendations and the undecided, with their counts: the figures both of a round's pages show."""
-    return [{"key": key, **meaning, "count": counts.get(key, 0)} for key, meaning in vocabulary.OUTCOMES.items()] + [
-        {"key": "", **vocabulary.NO_OUTCOME, "count": undecided}
-    ]
+    """The four recommendations and the undecided, with their counts: the figures both of a round's pages show.
+
+    `pct` is each one's share of the whole, for the Overview's review bar.
+    """
+    figures = [{"key": key, **meaning, "count": counts.get(key, 0)} for key, meaning in vocabulary.OUTCOMES.items()]
+    figures.append({"key": "", **vocabulary.NO_OUTCOME, "count": undecided})
+    total = sum(f["count"] for f in figures)
+    for f in figures:
+        f["pct"] = round(100 * f["count"] / total, 1) if total else 0
+    return figures
 
 
 # What the round page's AI-review button sends to the canopy agent. The agent

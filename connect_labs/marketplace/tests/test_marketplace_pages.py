@@ -497,10 +497,9 @@ class TestTheRoundPageDoesNotClaimCausation:
         is and links to where it is fixed, and is gone when there is nothing to fix."""
         client.force_login(user)
         body = client.get(reverse("marketplace:round", args=["chc-2025"])).content.decode()
-        assert "UNIDENTIFIED" in body
         assert "not linked to a directory org" in body
         body = client.get(reverse("marketplace:round", args=["timed-2025"])).content.decode()
-        assert "UNIDENTIFIED" not in body
+        assert "not linked to a directory org" not in body
 
 
 @pytest.mark.django_db
@@ -589,7 +588,7 @@ class TestTheSubmissionTrend:
     def test_the_page_draws_the_trend(self, client, user, spread):
         client.force_login(user)
         body = client.get(reverse("marketplace:round", args=["spread-2025"])).content.decode()
-        assert "SUBMISSIONS PER" in body
+        assert "Submissions per" in body
         assert "submissions from 3 Feb 2025" in body or "submission" in body
 
 
