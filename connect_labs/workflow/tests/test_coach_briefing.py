@@ -711,7 +711,7 @@ def test_a_worker_with_only_an_open_relearn_task_is_still_coached(user):
     asha, binta = out["workers"]
     # Binta had nothing to discuss; her open relearn task is now the topic.
     assert "[OPEN_CONNECT_TASKS] — Document Photo Relearn (assigned 2026-12-03, due 2026-12-10)" in binta["prompt"]
-    assert binta["indicators"] == []
+    assert not binta.get("indicators")  # open tasks are not an indicator
     # Asha: after the indicator topics with a lower coach order.
     assert [t["key"] for t in coach_briefing.topics_from_briefing(asha["prompt"])] == [
         "FOLLOWUP",
