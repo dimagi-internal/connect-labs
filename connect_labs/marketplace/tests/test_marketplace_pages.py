@@ -588,7 +588,7 @@ class TestTheSubmissionTrend:
     def test_the_page_draws_the_trend(self, client, user, spread):
         client.force_login(user)
         body = client.get(reverse("marketplace:round", args=["spread-2025"])).content.decode()
-        assert "SUBMISSIONS PER" in body
+        assert "Submissions per" in body
         assert "submissions from 3 Feb 2025" in body or "submission" in body
 
 
