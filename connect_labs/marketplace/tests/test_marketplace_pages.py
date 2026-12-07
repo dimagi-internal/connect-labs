@@ -220,6 +220,12 @@ class TestRoundPage:
         assert "started after" in body
         assert "never activated" in body
 
+    def test_has_a_search_box_over_who_applied(self, client, user, marketplace):
+        client.force_login(user)
+        body = client.get(reverse("marketplace:round", args=["chc-2025"])).content.decode()
+        assert 'data-testid="applicant-search"' in body
+        assert body.index('data-testid="applicant-search"') < body.index('data-testid="applicants"')
+
     def test_counts_applicants_by_outcome(self, client, user, marketplace):
         client.force_login(user)
         response = client.get(reverse("marketplace:round", args=["chc-2025"]))
