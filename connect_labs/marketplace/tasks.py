@@ -43,3 +43,26 @@ def classify_area_choices(solicitation_id: int) -> dict:
         return area_choice.classify_round(round_)
     finally:
         cache.delete(lock)
+
+
+@celery_app.task(name="connect_labs.marketplace.tasks.refresh_open_rounds")
+def refresh_open_rounds() -> dict:
+    """Re-read the rounds still taking applications, between the daily full import.
+
+    A round in its last weeks takes dozens of submissions a day, and a day's wait
+    meant the round page and its goals lagged what the team saw in the form. Only
+    open rounds are read (a closed one does not change), and with none open this
+    does nothing. Another import already running is not an error: it is skipped.
+    """
+    from connect_labs.marketplace import queries
+    from connect_labs.marketplace.importer import ImportFailed, run_import
+
+    if not queries.open_rounds().exists():
+        return {"skipped": "no open rounds"}
+    try:
+        result = run_import(eoi_rounds=True, open_only=True)
+    except ImportFailed as exc:
+        if exc.code == "IMPORT_IN_PROGRESS":
+            return {"skipped": "another import is running"}
+        raise
+    return {"rounds": (result.get("rounds") or {}).get("selected", [])}
