@@ -130,6 +130,13 @@ def get_config_hash(config) -> str:
         identity = f"{ds.project_id}:{ds.store_kind}:{ds.app_id}:{ds.xmlns}:{ds.case_type}"
         parts.append(f"hq_store:{hashlib.sha256(identity.encode()).hexdigest()}")
 
+    # An OCS read with session_detail fetches each session's detail (participant data
+    # and all), which a list-only read never has: left out, turning it on would keep
+    # serving the cached list rows, with no participant data. Appended only when on,
+    # so every other OCS pipeline keeps the hash its caches were written under.
+    if ds is not None and ds.type == "ocs_sessions" and getattr(ds, "session_detail", False):
+        parts.append("ocs_session_detail")
+
     # Generate hash
     config_str = "|".join(parts)
     return hashlib.md5(config_str.encode()).hexdigest()[:12]

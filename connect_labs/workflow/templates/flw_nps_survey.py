@@ -60,6 +60,9 @@ DEFINITION = {
         # start / end (YYYY-MM-DD, optional): only sessions created in the window.
         # file (optional, for the Drive export source): only rows from files whose
         # name contains it, e.g. "round-1".
+        # eligibilityAlias / opportunityIds (optional): when one report holds several
+        # programs, each survey's invited count reads its own eligibility source and
+        # only its program's opportunities' workers. Rounds of one program share them.
         "surveys": [
             {
                 "alias": "responses",
@@ -186,8 +189,14 @@ EXPORT_SCHEMA = {
 #: over_limit). Attach as alias "eligibility" and set the workflow's
 #: opportunity_ids to every opportunity of the program (revisit rounds included);
 #: the render sums days across them and takes suspension and phone number from
-#: Connect's worker list. A worker who delivered for two opportunities on the same
-#: date counts that date twice -- only matters right at the 3-day line.
+#: Connect's worker list. Two known limits, both only at the 3-day line:
+#:  * a worker who delivered for two opportunities on the same date counts that
+#:    date twice (a list of dates can't be aggregated over pre_aggregate_by, so the
+#:    union of dates isn't available from an aggregated pipeline);
+#:  * the aggregated stage doesn't apply `filters` to days_active
+#:    (build_flw_aggregation_query), so a day with only pending or duplicate visits
+#:    counts too. Program 217 has only approved, rejected and over_limit visits, so
+#:    there it changes nothing.
 ELIGIBILITY_SCHEMA = {
     "data_source": {"type": "connect_csv"},
     "filters": {"status": ["approved", "rejected", "over_limit"]},
@@ -230,31 +239,45 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
   // opportunities; suspension and phone come from Connect's worker list.
   // A config surveys[].invited overrides it for that round.
   var MIN_DAYS = config.minDeliveryDays || 3;
-  var nOpps = 0;
-  function connectInvited() {
-    var alias = config.eligibilityAlias || "eligibility";
-    var src = (view && view.pipelines && view.pipelines[alias]) || (pipelines && pipelines[alias]);
+  // Each survey can name its own eligibility source (surveys[].eligibilityAlias) and
+  // the opportunities its workers come from (surveys[].opportunityIds), so programs
+  // in one report never share a denominator. Rounds of one program share them.
+  var invitedCache = {};
+  function connectInvited(s) {
+    var alias = (s && s.eligibilityAlias) || config.eligibilityAlias || "eligibility";
+    var oppIds = (s && s.opportunityIds && s.opportunityIds.length) ? new Set(s.opportunityIds.map(String)) : null;
+    var key = alias + "|" + (oppIds ? Array.from(oppIds).sort().join(",") : "*");
+    if (invitedCache[key] !== undefined) return invitedCache[key];
+    return (invitedCache[key] = countInvited(alias, oppIds));
+  }
+  function countInvited(alias, oppIds) {
+    var src = pipelineSource(alias);
+    if (sourceError(src)) return null; // a failed read is "not known", never a count
     var rows = (src && src.rows) || [];
     if (!rows.length) return null;
+    // Without Connect's worker list, suspension and phone can't be checked:
+    // the number invited is not known rather than everyone who delivered.
+    if (!workers || !workers.length) return null;
+    var inScope = function (o) { return !oppIds || (o !== null && o !== undefined && oppIds.has(String(o))); };
     var days = {}, opps = new Set();
     rows.forEach(function (r) {
       var u = r.username === null || r.username === undefined ? "" : String(r.username);
-      if (!u) return;
+      if (!u || isInternal(u) || !inScope(r.opportunity_id)) return;
       if (r.opportunity_id !== null && r.opportunity_id !== undefined) opps.add(String(r.opportunity_id));
       days[u] = (days[u] || 0) + (parseInt(r.days_active, 10) || 0);
     });
-    nOpps = opps.size;
     var info = {};
     var phoneKnown = false;
-    (workers || []).forEach(function (w) {
+    workers.forEach(function (w) {
       var u = w && w.username ? String(w.username) : "";
-      if (!u) return;
+      if (!u || isInternal(u)) return;
+      if (oppIds && w.opportunity_id !== undefined && w.opportunity_id !== null && !oppIds.has(String(w.opportunity_id))) return;
       var i = info[u] || (info[u] = { suspended: false, phone: false });
       if (w.suspended === true || w.suspended === "true" || w.suspended === "True") i.suspended = true;
       if (w.phone_number !== undefined) phoneKnown = true;
       if (w.phone_number && String(w.phone_number).trim()) i.phone = true;
     });
-    var out = { invited: 0, fewDays: 0, neverDelivered: 0, suspended: 0, noPhone: 0, phoneKnown: phoneKnown };
+    var out = { invited: 0, fewDays: 0, neverDelivered: 0, suspended: 0, noPhone: 0, phoneKnown: phoneKnown, nOpps: opps.size };
     new Set(Object.keys(info).concat(Object.keys(days))).forEach(function (u) {
       var d = days[u] || 0, i = info[u] || {};
       if (d === 0) { out.neverDelivered++; return; }
@@ -265,7 +288,6 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
     });
     return out;
   }
-  var fromConnect = connectInvited();
 
   var selectedState = React.useState(0);
   var selected = selectedState[0], setSelected = selectedState[1];
@@ -301,9 +323,29 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
     }
   }
 
-  function rowsFor(alias) {
-    var src = (view && view.pipelines && view.pipelines[alias]) || (pipelines && pipelines[alias]);
-    var rows = ((src && src.rows) || []).map(fromExport);
+  function pipelineSource(alias) {
+    return (view && view.pipelines && view.pipelines[alias]) || (pipelines && pipelines[alias]);
+  }
+  // A read that failed is reported, not shown as zero responses: the pipeline's own
+  // error, or any opportunity's (a multi-opportunity read keeps those per opportunity).
+  function sourceError(src) {
+    var m = src && src.metadata;
+    if (!m) return "";
+    if (m.error) return text(m.error);
+    if (m.auth_error) return text(m.auth_error);
+    var per = m.per_opp || {};
+    for (var k in per) {
+      if (per[k] && per[k].error) return text(per[k].error);
+    }
+    return "";
+  }
+  function rowsFor(s) {
+    var src = pipelineSource(s.alias);
+    // A survey read from a Drive folder of exports can name its round's file. Pick
+    // the files first, so a Chat session is collapsed from this round's files only.
+    var rows = ((src && src.rows) || []).filter(function (r) {
+      return !s.file || text(r.file_name).toLowerCase().indexOf(String(s.file).toLowerCase()) >= 0;
+    }).map(fromExport);
     // A Chat export has one row per message: keep one row per session, with the
     // participant data of its latest message (the same message in two exports is
     // the same message, so a newer export simply supersedes an older one).
@@ -417,8 +459,6 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
 
   // ---- one response per worker per round -----------------------------------
   function inWindow(row, s) {
-    // A survey read from a Drive folder of exports names its round's file.
-    if (s.file && text(row.file_name).toLowerCase().indexOf(String(s.file).toLowerCase()) < 0) return false;
     var d = text(row.created_at).slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) d = ""; // no usable date: the window can't apply
     if (s.start && d && d < s.start) return false;
@@ -446,14 +486,15 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
     var sessions = 0;
     var internal = new Set();
     var messaged = new Set(), replied = new Set();
-    rowsFor(s.alias).forEach(function (row) {
+    rowsFor(s).forEach(function (row) {
+      // The same session can be read more than once (once per opportunity): it is
+      // counted once, and the copies are resolved by better() below, not read order.
       var sid = text(row.session_id) || text(row.id);
-      if (sid && seenSessions.has(sid)) return; // the same session read for several opportunities
-      if (sid) seenSessions.add(sid);
       var who = text(row.participant) || text(row.username);
       if (!who || !inWindow(row, s)) return;
       if (isInternal(who)) { internal.add(who); return; }
-      sessions++;
+      if (!sid || !seenSessions.has(sid)) sessions++;
+      if (sid) seenSessions.add(sid);
       if (row.chat) { messaged.add(who); if (row.replied) replied.add(who); }
       byWorker[who] = byWorker[who] ? better(byWorker[who], row) : row;
     });
@@ -462,6 +503,8 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
 
   // ---- figures ---------------------------------------------------------------
   function summarise(s) {
+    var error = sourceError(pipelineSource(s.alias));
+    var fromConnect = s.invited ? null : connectInvited(s);
     var got = responsesFor(s);
     var list = got.list;
     var status = { interview_complete: 0, interview_partial: 0, interview_ongoing: 0, interview_later: 0, none: 0 };
@@ -544,6 +587,8 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
       reasons: words("q2"), valuable: words("q3"), improve: words("q4"),
       flags: flags,
       messaged: got.messaged, replied: got.replied,
+      error: error,
+      fromConnect: fromConnect,
       invited: s.invited || (fromConnect && fromConnect.invited) || null,
       invitedFrom: s.invited ? "config" : (fromConnect && fromConnect.invited) ? "connect" : null,
       rate: (s.invited || (fromConnect && fromConnect.invited)) ? n / (s.invited || fromConnect.invited) : null,
@@ -557,8 +602,13 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
   function pct(x) { return x === null || x === undefined ? "—" : Math.round(x * 100) + "%"; }
   function one(x) { return x === null || x === undefined ? "—" : x.toFixed(1); }
   function countsLine(r) {
-    return r.p + " promoters, " + r.pa + " passives, " + r.d + " detractors of " + r.n + "; NPS " + signed(r.nps);
+    // The score only beside counts that can carry it (minToReport answers).
+    var c = r.p + " promoters, " + r.pa + " passives, " + r.d + " detractors of " + r.n;
+    return r.n >= MIN_REPORT ? c + "; NPS " + signed(r.nps) : c;
   }
+  // A mean (CSAT, Q5, Q7) needs minToReport answers to that question; below it
+  // only the counts are shown (from minGroupSize).
+  function hasScore(d) { return d.total >= MIN_REPORT && d.mean !== null; }
   function label(s) { return [s.program, s.round].filter(Boolean).join(" · ") || s.alias; }
   function scoreState(r) {
     if (r.n < MIN_GROUP) return "hidden";
@@ -566,7 +616,7 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
     return "score";
   }
   function reading(r) {
-    if (scoreState(r) !== "score" || r.csat.mean === null) return null;
+    if (scoreState(r) !== "score" || !hasScore(r.csat)) return null;
     // Compare the CSAT people see (one decimal), so "4.0" is never read as low.
     var nh = r.nps >= NPS_HIGH, ch = Math.round(r.csat.mean * 10) / 10 >= CSAT_HIGH;
     if (nh && ch) return { tone: "green", head: "High NPS, high CSAT: healthy", act: "Keep going; quote promoters." };
@@ -714,14 +764,16 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
           ) : <div className="text-sm font-medium text-gray-700">{label(s)}</div>}
         </div>
         {s.paymentStatus ? <p className="text-xs text-gray-600 mt-2">Payment status at the time of the survey: {s.paymentStatus}</p> : null}
-        <div className={"mt-3 rounded border p-3 text-sm " + (cur.invited ? "bg-indigo-50 border-indigo-200 text-indigo-900" : "bg-amber-50 border-amber-200 text-amber-900")}>
-          {cur.invited
+        <div className={"mt-3 rounded border p-3 text-sm " + (cur.invited && !cur.error ? "bg-indigo-50 border-indigo-200 text-indigo-900" : "bg-amber-50 border-amber-200 text-amber-900")}>
+          {cur.error
+            ? <span><span className="font-semibold">Response rate not known</span>: this survey's answers couldn't be read (see below).</span>
+            : cur.invited
             ? <span><span className="font-semibold">Response rate {pct(cur.rate)}</span>: {cur.n} of {cur.invited} invited workers answered.</span>
-            : <span><span className="font-semibold">Response rate not known yet</span>: {cur.n} workers answered, but the number invited isn't known: Connect's worker data didn't load, and surveys[].invited isn't set.</span>}
+            : <span><span className="font-semibold">Response rate not known yet</span>: {cur.n} workers answered, but the number invited isn't known: Connect's delivery or worker data didn't load, and surveys[].invited isn't set.</span>}
           {cur.invitedFrom === "connect" ? (
             <div className="text-xs opacity-75 mt-1">
-              Invited, from Connect: workers who delivered on {MIN_DAYS}+ separate days across the program's {nOpps} opportunities{fromConnect.phoneKnown ? " and have a phone number" : ""}, not suspended.
-              {" "}Left out: {fromConnect.fewDays} delivered on fewer than {MIN_DAYS} days, {fromConnect.neverDelivered} enrolled but never delivered, {fromConnect.suspended} suspended{fromConnect.phoneKnown ? ", " + fromConnect.noPhone + " without a phone number" : ""}.
+              Invited, from Connect: workers who delivered on {MIN_DAYS}+ separate days across the program's {cur.fromConnect.nOpps} opportunities{cur.fromConnect.phoneKnown ? " and have a phone number" : ""}, not suspended.
+              {" "}Left out: {cur.fromConnect.fewDays} delivered on fewer than {MIN_DAYS} days, {cur.fromConnect.neverDelivered} enrolled but never delivered, {cur.fromConnect.suspended} suspended{cur.fromConnect.phoneKnown ? ", " + cur.fromConnect.noPhone + " without a phone number" : ""}.
               {" "}Counted from Connect today, not as of the survey date.
             </div>
           ) : cur.invitedFrom === "config" ? <div className="text-xs opacity-75 mt-1">Invited: entered for this round (surveys[].invited).</div> : null}
@@ -730,6 +782,14 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
         </div>
       </div>
 
+      {cur.error ? (
+        <div className="bg-red-50 border border-red-200 rounded-lg p-5 text-sm text-red-900">
+          <div className="font-semibold">Couldn't read this survey's answers</div>
+          <div className="mt-1">{cur.error}</div>
+          <div className="text-xs opacity-75 mt-2">No figures are shown for it until the read works: zero responses would be wrong. Try Sync; if it keeps failing, check the pipeline's source.</div>
+        </div>
+      ) : null}
+      {cur.error ? null : (<React.Fragment>
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <div className={card}>
           <div className={muted}>NPS</div>
@@ -756,8 +816,8 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
         </div>
         <div className={card}>
           <div className={muted}>CSAT (Q8, 1–5)</div>
-          <div className="text-3xl font-semibold text-gray-900">{cur.csat.total >= MIN_GROUP ? one(cur.csat.mean) : "—"}</div>
-          <div className={muted}>{cur.csat.total >= MIN_GROUP ? (cur.csat.counts[4] + cur.csat.counts[5]) + " of " + cur.csat.total + " satisfied (4–5)" : cur.csat.total + " answers"}</div>
+          <div className="text-3xl font-semibold text-gray-900">{hasScore(cur.csat) ? one(cur.csat.mean) : "—"}</div>
+          <div className={muted}>{cur.csat.total >= MIN_GROUP ? (cur.csat.counts[4] + cur.csat.counts[5]) + " of " + cur.csat.total + " satisfied (4–5)" + (hasScore(cur.csat) ? "" : "; a score needs " + MIN_REPORT) : cur.csat.total + " answers"}</div>
         </div>
       </div>
 
@@ -782,7 +842,7 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
         <div className={card}>
           <h2 className={h2}>Q5 · Getting paid on time (1 very difficult – 5 very easy)</h2>
           <Bars total={cur.payEase.total} entries={scaleEntries(cur.payEase)} />
-          {cur.payEase.total >= MIN_GROUP ? <p className={muted + " mt-1"}>Mean {one(cur.payEase.mean)}</p> : null}
+          {hasScore(cur.payEase) ? <p className={muted + " mt-1"}>Mean {one(cur.payEase.mean)}</p> : null}
           <Extra d={cur.payEase} />
         </div>
         <div className={card}>
@@ -793,7 +853,7 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
         <div className={card}>
           <h2 className={h2}>Q7 · Clarity of the LLO's instructions (1 very unclear – 5 very clear)</h2>
           <Bars total={cur.llo.total} entries={scaleEntries(cur.llo)} />
-          {cur.llo.total >= MIN_GROUP ? <p className={muted + " mt-1"}>Mean {one(cur.llo.mean)}</p> : null}
+          {hasScore(cur.llo) ? <p className={muted + " mt-1"}>Mean {one(cur.llo.mean)}</p> : null}
           <Extra d={cur.llo} />
         </div>
         <div className={card}>
@@ -828,7 +888,8 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className={card}>
-          <h2 className={h2}>Where workers are</h2>
+          <h2 className={h2}>Where workers are <span className={muted}>({cur.workers})</span></h2>
+          {cur.workers < MIN_GROUP ? <p className={muted}>{cur.workers} workers — fewer than {MIN_GROUP}, so not broken down.</p> : (<React.Fragment>
           <table className="min-w-full">
             <tbody className="divide-y divide-gray-100">
               {[["Completed", cur.status.interview_complete], ["Stopped early", cur.status.interview_partial], ["In progress", cur.status.interview_ongoing], ["Said LATER", cur.status.interview_later], [cur.messaged ? "Not started (messaged, no answers saved)" : "Not started", cur.status.none]].map(function (e) {
@@ -837,6 +898,7 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
             </tbody>
           </table>
           <p className={muted + " mt-2"}>Language: {Object.keys(cur.languages).map(function (k) { return k + " " + cur.languages[k]; }).join(", ") || "—"}</p>
+          </React.Fragment>)}
         </div>
         <div className={card}>
           <h2 className={h2}>Serious issues raised <span className={muted}>({cur.flags.length})</span></h2>
@@ -848,6 +910,7 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
           <p className={muted + " mt-2"}>Raise each with the PM within 5 working days, without the worker's identity unless they agree.</p>
         </div>
       </div>
+      </React.Fragment>)}
 
       {all.length > 1 ? (
         <div className={card}>
@@ -867,8 +930,8 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
                     <td className={td}>{label(r.survey)}</td>
                     <td className={td + " text-right tabular-nums"}>{r.n}</td>
                     <td className={td + " text-right tabular-nums"}>{pct(r.rate)}</td>
-                    <td className={td}>{state === "hidden" ? "fewer than " + MIN_GROUP : state === "counts" ? countsLine(r).replace(/; NPS.*$/, "") + " (not scored)" : countsLine(r) + " ±" + r.moe}</td>
-                    <td className={td + " text-right tabular-nums"}>{r.csat.total >= MIN_GROUP ? one(r.csat.mean) : "—"}</td>
+                    <td className={td}>{r.error ? "couldn't read" : state === "hidden" ? "fewer than " + MIN_GROUP : state === "counts" ? countsLine(r) + " (not scored)" : countsLine(r) + " ±" + r.moe}</td>
+                    <td className={td + " text-right tabular-nums"}>{!r.error && hasScore(r.csat) ? one(r.csat.mean) : "—"}</td>
                     <td className={td}>{r.survey.paymentStatus || "—"}</td>
                   </tr>
                 );

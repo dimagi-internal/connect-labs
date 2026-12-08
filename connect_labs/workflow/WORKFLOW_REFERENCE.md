@@ -272,6 +272,10 @@ row's `username` is the participant's identifier (`grouping_key: "username"` wor
 | `session_detail` | `true` also reads each session's detail (`GET /api/sessions/<id>/`, one request per session), which the list leaves out: `session.participant_data.<key>` (OCS's snapshot as of the session's latest trace, so a later session does not overwrite an earlier one's) and `session.message_count`. Use it when a bot saves what it collects with the `update-user-data` tool. |
 
 Under an MCP call the pipeline reads as the caller, with their own OCS token, never with a server key.
+The one exception is a legacy schema that names an explicit `api_key` (to reach a non-default OCS
+instance): that key is used for every read, MCP calls included, and the caller's token is not asked
+for. Don't add `api_key` to a new schema. `session_detail` is part of the cache key, so turning it on
+never serves rows cached from a list-only read.
 Template: `flw_nps_survey` (the FLW feedback survey bots).
 
 #### Labs audit results (`labs_audits`)

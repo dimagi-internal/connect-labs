@@ -141,3 +141,13 @@ def test_without_session_detail_only_the_list_is_read(monkeypatch):
 
     assert calls == ["https://ocs.example/api/sessions/"]
     assert "participant_data" not in rows[0]["form_json"]["session"]
+
+
+@override_settings(OCS_API_KEY="DEFAULT-TEAM-KEY")
+def test_turning_on_session_detail_does_not_reuse_a_list_only_cache():
+    from connect_labs.labs.analysis.utils import get_config_hash
+
+    plain = get_config_hash(_config(_schema()))
+    assert get_config_hash(_config(_schema(session_detail=True))) != plain
+    # Off is the same as never set, so existing OCS caches keep their key.
+    assert get_config_hash(_config(_schema(session_detail=False))) == plain

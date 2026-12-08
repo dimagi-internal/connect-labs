@@ -128,3 +128,12 @@ def test_upload_and_sync_buttons():
     assert "actions.reload" in RENDER_CODE  # Labs re-reads Drive when its files changed
     assert "botName" in DEFINITION["config"]
     assert "How to upload the survey answers" in RENDER_CODE  # the (i) button's steps
+
+
+def test_review_rules_hold_in_the_render():
+    """A failed read is shown, not zero; a mean needs minToReport answers to its own
+    question; invited is per survey and leaves internal accounts out."""
+    assert "sourceError" in RENDER_CODE and "per_opp" in RENDER_CODE
+    assert "hasScore" in RENDER_CODE
+    assert "s.eligibilityAlias" in RENDER_CODE and "isInternal(u)" in RENDER_CODE
+    assert "rowsFor(s)" in RENDER_CODE  # the round's files are picked before sessions are collapsed
