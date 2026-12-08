@@ -956,7 +956,12 @@ def _generate_followup_quarter(
         start_number=next_number,
     )
     now = rec.now_iso()
-    quarters.append({"quarter": quarter, "drawn_at": now, "summary": drawn["summary"], "notes": drawn["notes"]})
+    # A dated simulation (labs-only synthetic programmes; microplans_followup_create
+    # simulated_dates) places the draw and the first batch's issue at simulated moments.
+    simulated = recurring.pop("simulated_dates", None) or {}
+    drawn_at = str(simulated.get("drawn_at") or now)
+    first_issue = str(simulated.get("first_batch_issued_at") or drawn_at)
+    quarters.append({"quarter": quarter, "drawn_at": drawn_at, "summary": drawn["summary"], "notes": drawn["notes"]})
     for b in range(1, cfg["batches"] + 1):
         all_batches.append(
             {
@@ -964,7 +969,7 @@ def _generate_followup_quarter(
                 "quarter": quarter,
                 "batch": b,
                 "households": len(rec.batch_rows(drawn["key"], quarter, b)),
-                "issued_at": now if b == 1 else None,
+                "issued_at": first_issue if b == 1 else None,
             }
         )
     recurring.update(

@@ -10,6 +10,7 @@ from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.core.exceptions import BadRequest
 from django.http import Http404, HttpResponse, JsonResponse
 from django.utils.decorators import method_decorator
 from django.views import View
@@ -1624,6 +1625,19 @@ class ProgramReviewView(_LabsContextSyncMixin, LoginRequiredMixin, TemplateView)
         context["plan_id"] = plan_id
         context["mapbox_token"] = settings.MAPBOX_TOKEN or ""
         context["plan_url"] = reverse("microplans:program_plan", args=[program_id, plan_id])
+        as_of = (self.request.GET.get("as_of") or "").strip()
+        if as_of:
+            # The plan as it stood then (a time-based simulation's earlier frame): the page's JSON
+            # read hides later batch issues and back-check draws.
+            from urllib.parse import quote
+
+            from connect_labs.microplans.followup import service as followup_service
+
+            try:
+                context["as_of"] = followup_service.parse_as_of(as_of)
+            except followup_service.FollowupFieldworkError as e:
+                raise BadRequest(str(e))
+            context["plan_url"] += f"?as_of={quote(as_of)}"
         context["edit_url"] = reverse("microplans:program_plan_edit", args=[program_id, plan_id])
         context["area_targets_url"] = reverse("microplans:program_plan_area_targets", args=[program_id, plan_id])
         context["csv_url"] = reverse("microplans:program_plan_csv", args=[program_id, plan_id])
@@ -1671,7 +1685,13 @@ class ProgramPlanView(_ProgramScopeMixin, LoginRequiredMixin, View):
         # raising AttributeError → 500.
         if plan is None:
             return JsonResponse({"status": "error", "detail": "Plan not found."}, status=404)
-        return JsonResponse(serialization.plan_to_json(plan))
+        from connect_labs.microplans.followup import service as followup_service
+
+        try:
+            as_of = followup_service.parse_as_of(request.GET.get("as_of"))
+        except followup_service.FollowupFieldworkError as e:
+            return JsonResponse({"status": "error", "detail": str(e)}, status=400)
+        return JsonResponse(followup_service.plan_json_as_of(serialization.plan_to_json(plan), as_of))
 
     def delete(self, request, program_id, plan_id):
         """Hard-delete a draft plan. Archive (a status transition) is the normal
@@ -2094,9 +2114,16 @@ class ProgramFollowupMonitorView(_ProgramScopeMixin, LoginRequiredMixin, Templat
             return load_opportunity_visits(int(opportunity_id), token, request.user, force_refresh=refresh)
 
         try:
-            result = service.owner_monitor(plan, visits_loader)
+            as_of = service.parse_as_of(request.GET.get("as_of"))
+        except service.FollowupFieldworkError as e:
+            # A typo must never silently show today's state as an earlier one.
+            raise BadRequest(str(e))
+        try:
+            result = service.owner_monitor(plan, visits_loader, as_of=as_of)
         except service.FollowupFieldworkError:
             raise Http404("No generated follow-up study here.")
+        ctx["as_of"] = as_of
+        ctx["as_of_param"] = request.GET.get("as_of") or ""
         by_group = {g["group"]: g for g in result["groups"]}
         groups = []
         for group in result["groups"]:

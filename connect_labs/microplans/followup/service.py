@@ -18,6 +18,99 @@ class FollowupFieldworkError(ValueError):
     """Fieldwork that cannot go ahead, with a reason the owner can act on."""
 
 
+# --- "as of": the study as it stood at a moment -----------------------------------------------
+#
+# A time-based simulation (ace-web docs/specs/2026-12-08-time-based-simulation-design.md) shows
+# the monitor and the plan page as they looked at earlier points. ``as_of`` hides everything
+# dated after it: visits, batch issues and back-check draws. Nothing is invented for the earlier
+# moment; the quarter's draw is not dated by ``as_of`` (it has one timestamp, when it was drawn).
+
+
+def parse_as_of(value) -> datetime | None:
+    """``"2026-11-16"`` (the END of that day, UTC) or an ISO date-time; None when blank.
+
+    Raises ``FollowupFieldworkError`` for anything else, so a typo never silently shows today."""
+    from datetime import time, timezone
+
+    from django.utils.dateparse import parse_date
+
+    if value in (None, ""):
+        return None
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    text = str(value).strip()
+    try:
+        day = parse_date(text) if len(text) == 10 else None
+        when = None if day is not None else parse_datetime(text)
+    except ValueError:
+        day = when = None
+    if day is not None:
+        when = datetime.combine(day, time(23, 59, 59, 999999))
+    if when is None:
+        raise FollowupFieldworkError(f"as_of must be a date (YYYY-MM-DD) or an ISO date-time, not {text!r}")
+    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+
+
+def _stamp(value) -> datetime | None:
+    """A record's timestamp as an aware datetime (a bare date is the start of that day)."""
+    if value in (None, ""):
+        return None
+    try:
+        return parse_as_of(str(value)[:10] + "T00:00:00" if len(str(value)) == 10 else value)
+    except FollowupFieldworkError:
+        return None
+
+
+def at_or_before(value, as_of: datetime | None) -> bool:
+    """True when ``value`` is on or before ``as_of`` (always True with no ``as_of``). A record
+    with no timestamp cannot be placed in time, so an ``as_of`` view leaves it out."""
+    if as_of is None:
+        return True
+    when = _stamp(value)
+    return when is not None and when <= as_of
+
+
+def visits_as_of(visits: list[dict], as_of: datetime | None) -> list[dict]:
+    return [v for v in visits if at_or_before(v.get("visited_at"), as_of)]
+
+
+def block_as_of(block: dict, as_of: datetime | None) -> dict:
+    """A copy of a follow-up block as it stood at ``as_of``: batches issued later read as not yet
+    issued, back-check draws made later are gone, and ``as_of`` is recorded on it."""
+    if as_of is None or not block:
+        return block
+    out = dict(block)
+    out["as_of"] = as_of.isoformat()
+    if out.get("backcheck_key"):
+        out["backcheck_key"] = [r for r in out["backcheck_key"] if at_or_before(r.get("drawn_at"), as_of)]
+    recurring = out.get("recurring")
+    if recurring:
+        recurring = dict(recurring)
+        recurring["batches"] = [
+            {**b, "issued_at": b.get("issued_at") if at_or_before(b.get("issued_at"), as_of) else None}
+            for b in recurring.get("batches") or []
+        ]
+        recurring["backcheck_draws"] = [
+            d for d in recurring.get("backcheck_draws") or [] if at_or_before(d.get("drawn_at"), as_of)
+        ]
+        out["recurring"] = recurring
+    return out
+
+
+def plan_json_as_of(data: dict, as_of: datetime | None) -> dict:
+    """The plan page's JSON with its follow-up block as it stood at ``as_of``."""
+    if as_of is None or not isinstance(data, dict) or not isinstance(data.get("followup"), dict):
+        return data
+    return {**data, "followup": block_as_of(data["followup"], as_of), "as_of": as_of.isoformat()}
+
+
+def stamp_iso(at: datetime | None = None) -> str:
+    """``at`` (a simulated moment) or now, as ISO."""
+    from connect_labs.microplans.followup import recurring as rec
+
+    return at.isoformat() if at is not None else rec.now_iso()
+
+
 def generated_block(plan) -> dict:
     """The plan's generated follow-up block (firm list + key), or ``FollowupFieldworkError``."""
     block = ((plan.data or {}).get("followup") or {}) if plan is not None else {}
@@ -100,19 +193,20 @@ def firm_view(plan) -> dict:
     return survey.firm_progress(issued_firm_rows(block), visits)
 
 
-def owner_monitor(plan, visits_loader=None) -> dict:
+def owner_monitor(plan, visits_loader=None, as_of: datetime | None = None) -> dict:
     """The owner's monitor: the firm's visits joined to the key, per group. A recurring study adds
     the monthly batches, LQAS flags and back-check agreement (``recurring_monitor``), read from its
     Connect opportunities when they are set."""
     block = generated_block(plan)
     if is_recurring(block):
-        result = recurring_monitor(plan, visits_loader)
+        result = recurring_monitor(plan, visits_loader, as_of=as_of)
         # The per-group tables read the rolling quarter.
         result.update({k: result["rolling"][k] for k in ("groups", "total", "unmatched", "last_visit_at")})
         result["recurring"] = True
     else:
-        result = survey.monitor(block["key"], plan_visits(plan.id))
+        result = survey.monitor(block["key"], visits_as_of(plan_visits(plan.id), as_of))
         result["recurring"] = False
+    result["as_of"] = as_of.isoformat() if as_of else None
     award = awarded_firm(plan.id)
     if award:
         call, response = award
@@ -286,11 +380,13 @@ def study_visits(plan, visits_loader=None) -> dict:
     return out
 
 
-def recurring_monitor(plan, visits_loader=None) -> dict:
+def recurring_monitor(plan, visits_loader=None, as_of: datetime | None = None) -> dict:
     from connect_labs.microplans.followup import recurring as rec
 
-    block = recurring_block(plan)
+    block = block_as_of(recurring_block(plan), as_of)
     visits = study_visits(plan, visits_loader)
+    visits["survey"] = visits_as_of(visits["survey"], as_of)
+    visits["backcheck"] = visits_as_of(visits["backcheck"], as_of)
     result = rec.monitor(
         block.get("key") or [],
         batches(block),
@@ -327,24 +423,24 @@ def _save_followup(da, plan, block: dict):
     )
 
 
-def issue_next_batch(da, plan) -> dict | None:
+def issue_next_batch(da, plan, at: datetime | None = None) -> dict | None:
     """Issue the next batch of the current quarter. Returns it, or None when the quarter's batches
-    are all out (draw the next quarter)."""
-    from connect_labs.microplans.followup import recurring as rec
-
+    are all out (draw the next quarter). ``at`` dates the issue at a simulated moment."""
     block = dict(recurring_block(plan))
     block["recurring"] = dict(block["recurring"])
     all_batches = [dict(b) for b in batches(block)]
     pending = [b for b in all_batches if not b.get("issued_at")]
     if not pending:
         return None
-    pending[0]["issued_at"] = rec.now_iso()
+    pending[0]["issued_at"] = stamp_iso(at)
     block["recurring"]["batches"] = all_batches
     _save_followup(da, plan, block)
     return pending[0]
 
 
-def draw_backchecks(da, plan, *, visits_loader=None, share: float | None = None, batch: int | None = None) -> dict:
+def draw_backchecks(
+    da, plan, *, visits_loader=None, share: float | None = None, batch: int | None = None, at: datetime | None = None
+) -> dict:
     """Draw back checks from the completed survey visits (reached = yes) of the issued batches.
 
     Returns ``{draw, rows}`` (rows = the new back-check key rows; an empty list when every batch
@@ -356,7 +452,9 @@ def draw_backchecks(da, plan, *, visits_loader=None, share: float | None = None,
     cfg = rec.recurring_config(block["recurring"].get("config"))
     share = cfg["backcheck_share"] if share is None else max(0.0, min(1.0, float(share)))
     visits = study_visits(plan, visits_loader)
-    issued = {(int(b["quarter"]), int(b["batch"])): b for b in issued_batches(block)}
+    # A draw made at a simulated moment sees only the visits done by then.
+    visits["survey"] = visits_as_of(visits["survey"], at)
+    issued = {(int(b["quarter"]), int(b["batch"])): b for b in issued_batches(block_as_of(block, at))}
     if batch is not None:
         chosen = find_batch(block, int(batch))
         issued = {(int(chosen["quarter"]), int(chosen["batch"])): chosen}
@@ -380,11 +478,11 @@ def draw_backchecks(da, plan, *, visits_loader=None, share: float | None = None,
     )
     if rows:
         for r in rows:
-            r["drawn_at"] = rec.now_iso()
+            r["drawn_at"] = stamp_iso(at)
         block["backcheck_key"] = already + rows
         block["recurring"]["next_backcheck"] = int(block["recurring"].get("next_backcheck") or 1) + len(rows)
         draws = list(block["recurring"].get("backcheck_draws") or [])
-        draws.append({"draw": draw, "drawn_at": rec.now_iso(), "rows": len(rows), "source": visits["source"]})
+        draws.append({"draw": draw, "drawn_at": stamp_iso(at), "rows": len(rows), "source": visits["source"]})
         block["recurring"]["backcheck_draws"] = draws
         _save_followup(da, plan, block)
     return {"draw": draw if rows else None, "rows": rows, "source": visits["source"], "errors": visits["errors"]}

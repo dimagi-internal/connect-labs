@@ -123,6 +123,18 @@ def _require_source_access(user, opportunity_id: int) -> None:
                 "type": ["integer", "null"],
                 "description": "The real Connect opportunity the back-check team submits to.",
             },
+            "simulated_dates": {
+                "type": ["object", "null"],
+                "description": (
+                    "Labs-only synthetic programmes, recurring studies: date a simulation. drawn_at = when "
+                    "the quarter is drawn, first_batch_issued_at = when batch 1 is issued (YYYY-MM-DD or ISO)."
+                ),
+                "properties": {
+                    "drawn_at": {"type": "string"},
+                    "first_batch_issued_at": {"type": "string"},
+                },
+                "additionalProperties": False,
+            },
         },
         "required": ["program_id"],
         "additionalProperties": False,
@@ -145,6 +157,7 @@ def microplans_followup_create(
     survey_opportunity_id=None,
     backcheck_opportunity_id=None,
     opportunity_id=None,
+    simulated_dates=None,
 ):
     from connect_labs.microplans.followup import recurring as rec
     from connect_labs.microplans.followup import study
@@ -185,6 +198,14 @@ def microplans_followup_create(
         block["frame_config"] = dict(frame_config)
     if recurring is not None:
         block["recurring"] = {"config": rec.recurring_config(recurring), "draw_quarter": 1}
+        if simulated_dates:
+            dates = {
+                k: _simulated_at(program_id, simulated_dates.get(k), name=f"simulated_dates.{k}")
+                for k in ("drawn_at", "first_batch_issued_at")
+            }
+            block["recurring"]["simulated_dates"] = {k: v.isoformat() for k, v in dates.items() if v}
+    elif simulated_dates:
+        raise MCPToolError("INVALID_SCHEMA", "simulated_dates is for a recurring study (give `recurring`).")
     if survey_opportunity_id or backcheck_opportunity_id:
         block["connect"] = {
             "survey_opportunity_id": int(survey_opportunity_id) if survey_opportunity_id else None,
@@ -296,7 +317,9 @@ def _followup_plan(user, program_id, plan_id):
         "back checks get simulated back-check visits (one enumerator's answers often disagree). A synthetic "
         "call made from the plan is dated before the fieldwork (published three weeks before, responses and "
         "award before it starts). Re-running replaces the earlier simulated visits. Returns the firm's own "
-        "progress (visited ids), never groups: read the split with microplans_followup_monitor."
+        "progress (visited ids), never groups: read the split with microplans_followup_monitor. "
+        "`start_date` (YYYY-MM-DD) dates a simulation: visits spread over `days` FROM that date instead of "
+        "over the last `days`, and each back check is visited one to three days after its own draw."
     ),
     input_schema={
         "type": "object",
@@ -306,13 +329,16 @@ def _followup_plan(user, program_id, plan_id):
             "completion": {"type": "number", "default": 0.92, "minimum": 0, "maximum": 1},
             "days": {"type": "integer", "default": 12, "minimum": 1, "maximum": 120},
             "seed": {"type": "integer", "default": 1},
+            "start_date": {"type": ["string", "null"], "description": "First day of simulated fieldwork"},
         },
         "required": ["program_id", "plan_id"],
         "additionalProperties": False,
     },
     is_write=True,
 )
-def microplans_followup_simulate_visits(user, *, program_id, plan_id, completion=0.92, days=12, seed=1):
+def microplans_followup_simulate_visits(
+    user, *, program_id, plan_id, completion=0.92, days=12, seed=1, start_date=None
+):
     from datetime import datetime, timedelta, timezone
 
     from connect_labs.labs.synthetic.local_records_backend import is_labs_only_program_id
@@ -342,7 +368,14 @@ def microplans_followup_simulate_visits(user, *, program_id, plan_id, completion
         )
     firm = service.firm_slug(award[1]) if award else "simulated-firm"
     days = max(1, min(120, int(days)))
-    start = datetime.now(timezone.utc) - timedelta(days=days)
+    dated_sim = start_date not in (None, "")
+    if dated_sim:
+        try:
+            start = service.parse_as_of(start_date).replace(hour=0, minute=0, second=0, microsecond=0)
+        except service.FollowupFieldworkError as e:
+            raise MCPToolError("INVALID_SCHEMA", str(e))
+    else:
+        start = datetime.now(timezone.utc) - timedelta(days=days)
     rows = service.issued_key_rows(block)
     if recurring:
         visits = rec.simulate_survey_visits(rows, seed=int(seed), completion=float(completion), days=days, start=start)
@@ -358,6 +391,7 @@ def microplans_followup_simulate_visits(user, *, program_id, plan_id, completion
             by_id,
             seed=int(seed) + 1,
             start=datetime.now(timezone.utc) - timedelta(days=3),
+            after_draw=dated_sim,
         )
         backchecks = service.record_backcheck_visits(
             program_id=int(program_id), plan=plan, firm="simulated-backcheck-team", visits=bc_visits, synthetic=True
@@ -375,6 +409,34 @@ def microplans_followup_simulate_visits(user, *, program_id, plan_id, completion
         "fieldwork_start": start.isoformat(),
         "call_dated_before_fieldwork": dated,
     }
+
+
+def _simulated_at(program_id, at, name="at"):
+    """A simulated moment for a dated simulation (ace-web's time-based simulations). Only a labs-only
+    synthetic programme may date its records; a real study is stamped with the real time."""
+    from connect_labs.labs.synthetic.local_records_backend import is_labs_only_program_id
+    from connect_labs.microplans.followup import service
+
+    if at in (None, ""):
+        return None
+    if not is_labs_only_program_id(int(program_id)):
+        raise MCPToolError(
+            "FAILED_PRECONDITION",
+            f"`{name}` dates a simulated step; it is only for a labs-only synthetic programme.",
+        )
+    try:
+        return service.parse_as_of(at)
+    except service.FollowupFieldworkError as e:
+        raise MCPToolError("INVALID_SCHEMA", str(e))
+
+
+def _as_of(value):
+    from connect_labs.microplans.followup import service
+
+    try:
+        return service.parse_as_of(value)
+    except service.FollowupFieldworkError as e:
+        raise MCPToolError("INVALID_SCHEMA", str(e))
 
 
 def _visits_loader(user, program_id, refresh=False):
@@ -400,7 +462,9 @@ def _visits_loader(user, program_id, refresh=False):
         "n) and `backchecks` (agreement by original enumerator, per stable question and overall, % agree, "
         "n re-visited, flagged above 15% disagreement). Visits come from the study's Connect opportunities "
         "when set (microplans_followup_set_connect), read as you; `refresh` re-reads them from Connect. "
-        "The page is /microplans/program/<program_id>/plan/<plan_id>/followup/monitor/."
+        "The page is /microplans/program/<program_id>/plan/<plan_id>/followup/monitor/. `as_of` "
+        "(YYYY-MM-DD = end of that day, or an ISO date-time) shows the study as it stood then: later "
+        "visits, batch issues and back-check draws are hidden (the page takes ?as_of= too)."
     ),
     input_schema={
         "type": "object",
@@ -408,22 +472,25 @@ def _visits_loader(user, program_id, refresh=False):
             "program_id": {"type": "integer"},
             "plan_id": {"type": "integer"},
             "refresh": {"type": "boolean", "default": False},
+            "as_of": {"type": ["string", "null"], "description": "YYYY-MM-DD or ISO date-time"},
         },
         "required": ["program_id", "plan_id"],
         "additionalProperties": False,
     },
 )
-def microplans_followup_monitor(user, *, program_id, plan_id, refresh=False):
+def microplans_followup_monitor(user, *, program_id, plan_id, refresh=False, as_of=None):
     from django.urls import reverse
 
     from connect_labs.microplans.followup import service
 
     plan = _followup_plan(user, program_id, plan_id)
     try:
-        result = service.owner_monitor(plan, _visits_loader(user, program_id, refresh))
+        result = service.owner_monitor(plan, _visits_loader(user, program_id, refresh), as_of=_as_of(as_of))
     except service.FollowupFieldworkError as e:
         raise MCPToolError("FAILED_PRECONDITION", str(e))
     result["url"] = reverse("microplans:program_followup_monitor", args=[int(program_id), plan.id])
+    if as_of:
+        result["url"] += f"?as_of={as_of}"
     return result
 
 
@@ -526,25 +593,31 @@ def microplans_followup_batch(user, *, program_id, plan_id, batch=None, include_
         "issued, draws the next quarter instead (a fresh frame without the list households surveyed in the "
         "last exclude_quarters quarters; ids carry on) on the worker and issues its first batch: then returns "
         "{task_id} to poll with microplans_followup_status. Otherwise returns the issued batch (as "
-        "microplans_followup_batch, without CSV text)."
+        "microplans_followup_batch, without CSV text). `at` (labs-only synthetic programmes only) dates the "
+        "issue at a simulated moment instead of now."
     ),
     input_schema={
         "type": "object",
-        "properties": {"program_id": {"type": "integer"}, "plan_id": {"type": "integer"}},
+        "properties": {
+            "program_id": {"type": "integer"},
+            "plan_id": {"type": "integer"},
+            "at": {"type": ["string", "null"], "description": "Simulated moment, YYYY-MM-DD or ISO date-time"},
+        },
         "required": ["program_id", "plan_id"],
         "additionalProperties": False,
     },
     is_write=True,
 )
-def microplans_followup_issue_batch(user, *, program_id, plan_id):
+def microplans_followup_issue_batch(user, *, program_id, plan_id, at=None):
     from connect_labs.microplans.followup import service
     from connect_labs.microplans.models import TaskOwner
     from connect_labs.microplans.tasks import generate_followup_task
 
+    when = _simulated_at(program_id, at)
     plan, block = _recurring_plan(user, program_id, plan_id)
     da = _data_access(user, program_id)
     try:
-        issued = service.issue_next_batch(da, plan)
+        issued = service.issue_next_batch(da, plan, at=when)
         if issued is not None:
             plan = da.get_plan(int(plan_id))
             return _batch_payload(program_id, plan, service.generated_block(plan), issued, False)
@@ -595,7 +668,9 @@ def _backcheck_payload(program_id, plan, block, draw, rows, include_csv):
         "opportunity when set, else the labs-recorded visits. A batch already checked is topped up to its "
         "share, never re-drawn. Each back check gets a new neutral id (BC-0001) and its own grid-cell work "
         "area for the back-check opportunity; the key (BC id -> household id, original enumerator, batch) "
-        "stays labs-side. Returns the draw's blinded list and Connect work-area CSV (include_csv)."
+        "stays labs-side. Returns the draw's blinded list and Connect work-area CSV (include_csv). `at` "
+        "(labs-only synthetic programmes only) makes it a draw at that simulated moment: it sees only the "
+        "visits done by then and is dated then."
     ),
     input_schema={
         "type": "object",
@@ -606,6 +681,7 @@ def _backcheck_payload(program_id, plan, block, draw, rows, include_csv):
             "share": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
             "include_csv": {"type": "boolean", "default": True},
             "refresh": {"type": "boolean", "default": False},
+            "at": {"type": ["string", "null"], "description": "Simulated moment, YYYY-MM-DD or ISO date-time"},
         },
         "required": ["program_id", "plan_id"],
         "additionalProperties": False,
@@ -613,7 +689,7 @@ def _backcheck_payload(program_id, plan, block, draw, rows, include_csv):
     is_write=True,
 )
 def microplans_followup_draw_backchecks(
-    user, *, program_id, plan_id, batch=None, share=None, include_csv=True, refresh=False
+    user, *, program_id, plan_id, batch=None, share=None, include_csv=True, refresh=False, at=None
 ):
     from connect_labs.microplans.followup import service
 
@@ -621,7 +697,12 @@ def microplans_followup_draw_backchecks(
     da = _data_access(user, program_id)
     try:
         drawn = service.draw_backchecks(
-            da, plan, visits_loader=_visits_loader(user, program_id, refresh), share=share, batch=batch
+            da,
+            plan,
+            visits_loader=_visits_loader(user, program_id, refresh),
+            share=share,
+            batch=batch,
+            at=_simulated_at(program_id, at),
         )
         plan = da.get_plan(int(plan_id))
     except service.FollowupFieldworkError as e:
