@@ -79,17 +79,25 @@ class Harness:
         monkeypatch.setattr("connect_labs.workflow.snapshot_runtime.build_snapshot_for_run", self._build)
         monkeypatch.setattr("connect_labs.workflow.snapshot_runtime.cache_state", lambda ids: self.cache_report)
         monkeypatch.setattr(views, "_warm_cache_on_read", lambda d: True)
-        monkeypatch.setattr(preview_build, "data_fingerprint", lambda ids: self.fingerprint)
+        self.fingerprint_slots = []
+        monkeypatch.setattr(preview_build, "data_fingerprint", self._fingerprint)
         monkeypatch.setattr(preview_build, "_fresh_token", lambda uid: None)
         self.feed_stale = False
-        monkeypatch.setattr(preview_build, "feed_needs_refresh", lambda ids: self.feed_stale)
+        monkeypatch.setattr(preview_build, "feed_needs_refresh", lambda ids, slots=None: self.feed_stale)
         self.sources = {"registry:26480": "r1", "pipeline:26664": "p1"}
         self.sources_error = None
+        self.slot_map = {26664: 26664}
         monkeypatch.setattr(preview_build, "_source_versions", self._sources)
 
-    def _sources(self, request, definition):
+    def _fingerprint(self, ids, slots=None):
+        self.fingerprint_slots.append(slots)
+        return self.fingerprint
+
+    def _sources(self, request, definition, slots=None):
         if self.sources_error is not None:
             raise self.sources_error
+        if slots is not None:
+            slots.update(self.slot_map)
         return dict(self.sources)
 
     def _build(self, *a, **k):
@@ -413,7 +421,7 @@ def test_a_registry_or_pipeline_edit_reaches_the_answer_within_a_minute(monkeypa
     h.run_worker()
     h.sources = {**h.sources, "registry:26480": "r2"}
     assert "stale" not in json.loads(h.get().content), "remembered for DEFINITION_SECONDS"
-    cache.delete_many([k for k in [f"preview_definition:5:{preview_build._digest({'config': h.config})}"]])
+    cache.delete_many([k for k in [f"preview_definition_slots:5:{preview_build._digest({'config': h.config})}"]])
     answer = json.loads(h.get().content)
     assert answer["stale"] is True
     assert len(h.queued) == 2
@@ -624,7 +632,7 @@ def test_an_incomplete_stamp_is_remembered_for_that_reader_only(monkeypatch):
     h = SharedHarness(monkeypatch)
     reads = []
     h.sources = {"registry:26480": None}
-    monkeypatch.setattr(preview_build, "_source_versions", lambda r, d: reads.append(1) or dict(h.sources))
+    monkeypatch.setattr(preview_build, "_source_versions", lambda r, d, slots=None: reads.append(1) or dict(h.sources))
     definition = SimpleNamespace(id=5, data={"a": 1})
     reader = SimpleNamespace(user=SimpleNamespace(pk=8))
     preview_build.stamp_and_whether_complete(reader, definition)
@@ -633,3 +641,192 @@ def test_an_incomplete_stamp_is_remembered_for_that_reader_only(monkeypatch):
     h.sources = {"registry:26480": "r1"}
     _, complete = preview_build.stamp_and_whether_complete(SimpleNamespace(user=SimpleNamespace(pk=7)), definition)
     assert complete is True
+
+
+# --- The fingerprint covers the raw slots this report reads, not every slot of its opportunity ---
+
+SEMANTIC = {"builder": "semantic_snapshot"}
+
+
+def _raw(opp, slot, visit_id, changed, expires, count=1):
+    from connect_labs.labs.analysis.backends.sql.models import RawVisitCache
+
+    return RawVisitCache.objects.create(
+        opportunity_id=opp,
+        pipeline_id=slot,
+        visit_count=count,
+        expires_at=expires,
+        visit_id=visit_id,
+        username="u",
+        changed_at=changed,
+    )
+
+
+@pytest.mark.django_db
+def test_a_write_to_a_slot_this_report_does_not_read_leaves_its_fingerprint():
+    real = preview_build.data_fingerprint
+    now = timezone.now()
+    later = now + timedelta(hours=1)
+    mine = _raw(765, 26665, "1", now, later)
+    _raw(765, -1, "2", now, later)
+    first = real([765], [26665])
+    other = _raw(765, 99999, "3", now, later)
+    preview_build.forget_fingerprint([765], [26665])
+    assert real([765], [26665]) == first, "another report's slot on the same opportunity is not this report's data"
+    preview_build.forget_fingerprint([765])
+    whole = real([765])
+    other.changed_at = now + timedelta(seconds=5)
+    other.save()
+    preview_build.forget_fingerprint([765])
+    assert real([765]) != whole, "without slots, every slot still counts (the old behaviour)"
+
+    mine.changed_at = now + timedelta(seconds=9)
+    mine.save()
+    preview_build.forget_fingerprint([765], [26665])
+    moved = real([765], [26665])
+    assert moved != first, "a write to a slot this report reads is new data"
+
+    mine.expires_at = now - timedelta(seconds=1)
+    mine.save()
+    preview_build.forget_fingerprint([765], [26665])
+    assert real([765], [26665]) not in (first, moved), "an expired slot this report reads drops out"
+
+
+@pytest.mark.django_db
+def test_each_read_slot_counts_and_the_slot_list_is_part_of_the_fingerprint():
+    real = preview_build.data_fingerprint
+    now = timezone.now()
+    later = now + timedelta(hours=1)
+    rows = {slot: _raw(765, slot, str(slot), now, later) for slot in (-1, 26665, 26666)}
+    base = real([765], [-1, 26665, 26666])
+    assert real([765], [26666, 26665, -1]) == base, "the order of the slots does not matter"
+    assert real([765], [-1, 26665]) != base, "a different set of slots is a different fingerprint"
+    for slot, row in rows.items():
+        row.changed_at = row.changed_at + timedelta(seconds=3)
+        row.save()
+        preview_build.forget_fingerprint([765], [-1, 26665, 26666])
+        now_fp = real([765], [-1, 26665, 26666])
+        assert now_fp != base, f"a write to slot {slot} moves it"
+        base = now_fp
+
+
+@pytest.mark.django_db
+def test_the_memo_of_one_slot_list_is_not_another_reports():
+    real = preview_build.data_fingerprint
+    now = timezone.now()
+    _raw(765, 1, "1", now, now + timedelta(hours=1))
+    _raw(765, 2, "2", now, now + timedelta(hours=1))
+    one, two = real([765], [1]), real([765], [2])
+    assert one != two
+    assert real([765], [1]) == one and real([765], [2]) == two
+
+
+def test_a_pipeline_maps_to_the_raw_slot_its_rows_sit_in():
+    from connect_labs.labs.analysis.config import CONNECT_FEED_RAW_SLOT, USER_VISITS_RAW_SLOT
+
+    def record(kind, **extra):
+        return {"schema": {"data_source": {"type": kind, **extra}}}
+
+    assert preview_build._slot_of(31119, record("connect_visits_feed")) == CONNECT_FEED_RAW_SLOT
+    assert preview_build._slot_of(26664, record("connect_csv")) == USER_VISITS_RAW_SLOT
+    for kind in ("cchq_forms", "cchq_cases", "connect_export", "labs_audits", "ocs_sessions"):
+        assert preview_build._slot_of(26665, record(kind)) == 26665, kind
+    assert (
+        preview_build._slot_of(1, record("gdrive", folder_id="x")) is None
+    ), "a Drive source sits under another scope"
+    assert preview_build._slot_of(1, record("hq_store", project_id=3)) is None, "a project's rows sit under its scope"
+    assert preview_build._slot_of(1, record("something_new")) is None, "an unknown source is whole-opportunity"
+    assert preview_build._slot_of(1, {}) is None and preview_build._slot_of(1, None) is None
+
+
+@pytest.mark.django_db
+def test_slots_are_given_only_for_a_report_whose_reads_all_go_through_its_sources(monkeypatch):
+    h = Harness(monkeypatch)
+    h.slot_map = {26664: -1, 26665: 26665}
+    reader = SimpleNamespace(user=SimpleNamespace(pk=7))
+    semantic = SimpleNamespace(id=5, data={"snapshot_inputs": SEMANTIC})
+    stamp, slots, complete = preview_build.stamp_slots_and_whether_complete(reader, semantic)
+    assert slots == [-1, 26665] and complete is True
+    assert preview_build.stamp_and_whether_complete(reader, semantic) == (stamp, True), "the stamp is unchanged"
+    cache.clear()
+    hook = SimpleNamespace(id=6, data={"config": {}})
+    assert preview_build.stamp_slots_and_whether_complete(reader, hook)[1] is None, "a template hook may read anything"
+    cache.clear()
+    h.slot_map = {26664: -1, 26665: None}
+    assert preview_build.stamp_slots_and_whether_complete(reader, semantic)[1] is None, "one unsure source: whole opp"
+    cache.clear()
+    h.slot_map = {}
+    assert preview_build.stamp_slots_and_whether_complete(reader, semantic)[1] is None, "no sources: whole opp"
+
+
+@pytest.mark.django_db
+def test_an_incomplete_stamp_never_narrows_the_fingerprint(monkeypatch):
+    h = Harness(monkeypatch)
+    h.slot_map = {26664: -1}
+    h.sources = {"registry:26480": None, "pipeline:26664": "p1"}
+    reader = SimpleNamespace(user=SimpleNamespace(pk=8))
+    semantic = SimpleNamespace(id=5, data={"snapshot_inputs": SEMANTIC})
+    _, slots, complete = preview_build.stamp_slots_and_whether_complete(reader, semantic)
+    assert complete is False and slots is None
+    _, slots, complete = preview_build.stamp_slots_and_whether_complete(reader, semantic)
+    assert complete is False and slots is None, "remembered for that reader, still whole opp"
+
+
+@pytest.mark.django_db
+def test_the_slots_memo_never_shares_a_key_with_the_plain_stamp_memo(monkeypatch):
+    """A process still on the code before slots (rolling deploy) reads `preview_definition:` as a stamp."""
+    Harness(monkeypatch)
+    definition = SimpleNamespace(id=5, data={"snapshot_inputs": SEMANTIC})
+    old_key = f"preview_definition:5:{preview_build._digest(definition.data)}"
+    cache.set(old_key, "oldstamp", 60)
+    stamp, _slots, _ = preview_build.stamp_slots_and_whether_complete(None, definition)
+    assert stamp != "oldstamp", "the old key's value is not read as this memo"
+    assert cache.get(old_key) == "oldstamp", "and this memo never writes a dict where old code reads a stamp"
+
+
+@pytest.mark.django_db
+def test_the_reader_and_the_worker_take_the_fingerprint_over_the_same_slots(monkeypatch):
+    h = Harness(monkeypatch, snapshot_inputs=SEMANTIC)
+    h.slot_map = {26664: -1}
+    assert h.get().status_code == 202
+    _, kwargs = h.queued[-1]
+    assert kwargs["slots"] == [-1], "the worker is told the reader's slots"
+    h.run_worker()
+    assert h.fingerprint_slots and all(s == [-1] for s in h.fingerprint_slots)
+    assert h.get().status_code == 200, "the worker kept its answer under the reader's key"
+
+
+@pytest.mark.django_db
+def test_a_report_with_a_template_hook_keeps_the_whole_opportunity_fingerprint(monkeypatch):
+    h = Harness(monkeypatch)
+    h.slot_map = {26664: -1}
+    h.get()
+    _, kwargs = h.queued[-1]
+    assert "slots" not in kwargs
+    h.run_worker()
+    assert all(s is None for s in h.fingerprint_slots)
+    assert h.get().status_code == 200
+
+
+@pytest.mark.django_db
+def test_another_reports_write_on_the_same_opportunity_keeps_the_kept_answer_live(monkeypatch):
+    """End to end with the real fingerprint: MBW's case on 7 Dec 2026 (live report 26762 refetching its
+    CommCare slot every hour on opp 765 made the test copy's answer stale every time)."""
+    h = Harness(monkeypatch, snapshot_inputs=SEMANTIC)
+    h.slot_map = {26664: -1}
+    monkeypatch.setattr(preview_build, "data_fingerprint", _real_fingerprint)
+    now = timezone.now()
+    _raw(10042, -1, "1", now, now + timedelta(hours=1))
+    other = _raw(10042, 55555, "2", now, now + timedelta(hours=1))
+    h.get()
+    h.run_worker()
+    assert h.get().status_code == 200
+    other.changed_at = now + timedelta(seconds=30)
+    other.save()
+    preview_build.forget_fingerprint([10042], [-1])
+    body = h.get()
+    assert body.status_code == 200 and not json.loads(body.content).get("stale"), "not stale for another's write"
+    assert h.builds == 1
+
+
+_real_fingerprint = preview_build.data_fingerprint

@@ -7,7 +7,9 @@ children, that Connect records under the "Legacy Real Program" as a non-managed 
 
 from django.db import migrations, models
 
-SEED = [(263, "chc", 'A Child Health Campaign (its name, 5,000 children) recorded by Connect as "non-managed-opportunity"')]
+SEED = [
+    (263, "chc", 'A Child Health Campaign (its name, 5,000 children) recorded by Connect as "non-managed-opportunity"')
+]
 
 
 def seed(apps, schema_editor):
@@ -15,7 +17,8 @@ def seed(apps, schema_editor):
     Opp = apps.get_model("pulse", "PulseOpportunity")
     for opp, service, note in SEED:
         Override.objects.update_or_create(
-            opportunity_id=opp, defaults={"service_slug": service, "note": note, "set_by": "jjackson@dimagi.com (via ACE)"}
+            opportunity_id=opp,
+            defaults={"service_slug": service, "note": note, "set_by": "jjackson@dimagi.com (via ACE)"},
         )
         Opp.objects.filter(opportunity_id=opp).update(service_slug=service)
 

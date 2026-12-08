@@ -226,19 +226,27 @@ def _default_slot(
 
 
 def _is_feed(mgr) -> bool:
-    from connect_labs.labs.analysis.config import CONNECT_FEED_SOURCE
+    """Whether the pipeline's slot is kept up to date in place (a change feed), whose rows never expire."""
+    from connect_labs.labs.analysis.backends.sql.incremental import maintains_in_place
 
     config = getattr(mgr, "config", None)
-    return getattr(getattr(config, "data_source", None), "type", None) == CONNECT_FEED_SOURCE
+    try:
+        return config is not None and maintains_in_place(config)
+    except Exception:  # noqa: BLE001 -- an unresolvable config is read as the whole-fetch slot
+        return False
 
 
 def _feed_only(managers) -> bool:
     """True when some pipeline reads Connect visits through the feed and none reads the shared slot: a
     pipeline whose config could not be resolved counts as reading it (that is the slot it falls back to)."""
-    from connect_labs.labs.analysis.config import USER_VISITS_SOURCE
+    from connect_labs.labs.analysis.config import CONNECT_FEED_SOURCE, USER_VISITS_SOURCE
 
     managers = list(managers)
-    if not any(_is_feed(m) for m in managers):
+    # Connect visits through their feed: a CommCare HQ feed alone says nothing about the visits slot.
+    if not any(
+        getattr(getattr(getattr(m, "config", None), "data_source", None), "type", None) == CONNECT_FEED_SOURCE
+        for m in managers
+    ):
         return False
     for m in managers:
         config = getattr(m, "config", None)

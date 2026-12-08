@@ -2852,10 +2852,12 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
         return None
     opportunity_ids = definition.opportunity_ids or ([run.opportunity_id] if run.opportunity_id else [])
     refresh = request.GET.get("refresh") == "1"
+    # The raw slots this report's build reads (None: every slot of its opportunities), so another
+    # report's write on the same opportunity does not make this one's kept answer stale.
+    stamp, slots, stamp_complete = preview_build.stamp_slots_and_whether_complete(request, definition)
     if refresh:
-        preview_build.forget_fingerprint(opportunity_ids)
-    fingerprint = preview_build.data_fingerprint(opportunity_ids)
-    stamp, stamp_complete = preview_build.stamp_and_whether_complete(request, definition)
+        preview_build.forget_fingerprint(opportunity_ids, slots)
+    fingerprint = preview_build.data_fingerprint(opportunity_ids, slots)
     scope_opportunity = getattr(data_access, "opportunity_id", None)
     scope_program = getattr(data_access, "program_id", None)
     scope = (
@@ -2892,9 +2894,9 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
     if not refresh:
         kept = preview_build.load(result_key)
         if kept is not None:
-            if can_fill and not fill.state() and preview_build.feed_needs_refresh(opportunity_ids):
+            if can_fill and not fill.state() and preview_build.feed_needs_refresh(opportunity_ids, slots):
                 try:
-                    preview_build.forget_fingerprint(opportunity_ids)
+                    preview_build.forget_fingerprint(opportunity_ids, slots)
                     _warm_in_background(request, data_access, definition, opportunity_ids)
                     kept = {**kept, "refreshing": True}
                 except Exception:  # noqa: BLE001 -- the kept figures are still the answer
@@ -2936,7 +2938,7 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
                         status=502,
                     )
                 if done is None:
-                    preview_build.forget_fingerprint(opportunity_ids)
+                    preview_build.forget_fingerprint(opportunity_ids, slots)
                     warming = _warm_in_background(request, data_access, definition, opportunity_ids)
                     if older is not None and warming.status_code == 202:
                         return answer(older, stale=True, refreshing=True)
@@ -2971,6 +2973,7 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
             labels=labels,
             answer_prefix=answer_prefix,
             opportunity_ids=[int(o) for o in opportunity_ids],
+            **({"slots": slots} if slots is not None else {}),
             **({"shared_prefix": shared_base} if share else {}),
         ),
         run_id=run.id,

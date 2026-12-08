@@ -100,39 +100,70 @@ def shared(definition) -> bool:
     return bool((data.get("config") or {}).get("preview_shared"))
 
 
-def data_fingerprint(opportunity_ids) -> str:
+def _fingerprint_memo_key(ids, slots) -> str:
+    key = "preview_fingerprint:" + ",".join(str(i) for i in ids)
+    if slots is not None:
+        key += ":slots:" + ",".join(str(s) for s in slots)
+    return key
+
+
+def _slot_list(slots) -> list[int] | None:
+    return None if slots is None else sorted({int(s) for s in slots})
+
+
+def data_fingerprint(opportunity_ids, slots=None) -> str:
     """What cached data a build over these opportunities would read, in 16 hex chars.
 
-    Every raw slot of every opportunity (Connect visits and each CommCare HQ source):
-    its row-count label and when a row in it was last written. Every write to the raw
-    cache stamps `changed_at` (cache.py store_raw_visits, store_raw_visits_batch, and
-    the in-place feeds of incremental.py), so a re-download or a maintained update is a
-    new fingerprint, and an expired slot drops out. A kept answer is therefore served
-    exactly while the data it was built from is the data in the cache.
+    Each raw slot read (Connect visits and each CommCare HQ source): its row-count label and
+    when a row in it was last written. Every write to the raw cache stamps `changed_at`
+    (cache.py store_raw_visits, store_raw_visits_batch, and the in-place feeds of
+    incremental.py), so a re-download or a maintained update is a new fingerprint, and an
+    expired slot drops out. A kept answer is therefore served exactly while the data it was
+    built from is the data in the cache.
+
+    `slots` (from `stamp_slots_and_whether_complete`) narrows it to the raw slots this report's
+    build reads. Without them it is every slot of the opportunities: then a write by ANOTHER
+    report on the same opportunity (MBW opp 765: the live report's hourly CommCare refetch) moved
+    every report's key, and each kept answer went stale within the hour (read in code, 7 Dec 2026).
 
     Remembered for FINGERPRINT_SECONDS: a page polls every few seconds, and the query
     reads every row of the opportunity's slots (no index covers `expires_at`).
     """
     from django.core.cache import cache
 
-    from connect_labs.labs.analysis.backends.sql.models import RawVisitCache
+    from connect_labs.labs.analysis.backends.sql.models import RawSlotState, RawVisitCache
 
     ids = sorted({int(o) for o in opportunity_ids or []})
-    memo_key = "preview_fingerprint:" + ",".join(str(i) for i in ids)
+    slots = _slot_list(slots)
+    memo_key = _fingerprint_memo_key(ids, slots)
     try:
         known = cache.get(memo_key)
     except Exception:  # noqa: BLE001 -- the cache is an optimisation here
         known = None
     if known:
         return known
+    rows = RawVisitCache.objects.filter(opportunity_id__in=ids, expires_at__gt=timezone.now())
+    if slots is not None:
+        rows = rows.filter(pipeline_id__in=slots)
     rows = (
-        RawVisitCache.objects.filter(opportunity_id__in=ids, expires_at__gt=timezone.now())
-        .values("opportunity_id", "pipeline_id")
+        rows.values("opportunity_id", "pipeline_id")
         .annotate(n=Max("visit_count"), changed=Max("changed_at"))
         .order_by("opportunity_id", "pipeline_id")
     )
     parts = [[r["opportunity_id"], r["pipeline_id"], r["n"], str(r["changed"])] for r in rows]
-    found = hashlib.sha256(json.dumps([ids, parts], default=str).encode()).hexdigest()[:16]
+    # A feed's slot (incremental.py) also moves when it only REMOVES rows (a deleted form, an archived one):
+    # then no row is newer, but its state's `changed_through` and `generation` move.
+    states = RawSlotState.objects.filter(opportunity_id__in=ids)
+    if slots is not None:
+        states = states.filter(slot_id__in=slots)
+    kept = [
+        [s["opportunity_id"], s["slot_id"], str(s["changed_through"]), s["generation"]]
+        for s in states.values("opportunity_id", "slot_id", "changed_through", "generation").order_by(
+            "opportunity_id", "slot_id"
+        )
+    ]
+    covered = [ids] if slots is None else [ids, slots]
+    found = hashlib.sha256(json.dumps([*covered, parts, kept], default=str).encode()).hexdigest()[:16]
     try:
         cache.set(memo_key, found, FINGERPRINT_SECONDS)
     except Exception:  # noqa: BLE001
@@ -144,8 +175,47 @@ def _digest(value) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
-def _source_versions(request, definition) -> dict:
-    """The contents of the registry and each pipeline this workflow's figures are computed from."""
+#: The snapshot builders whose every raw read goes through the definition's own pipeline sources
+#: (Layer 1 and registry lookups name a source alias; semantic/layer1.py), so the raw slots those
+#: sources map to are all the raw data a build reads. A template hook may read anything: whole-opp.
+SLOT_SCOPED_BUILDERS = ("semantic_snapshot",)
+
+#: Source types whose rows sit under the opportunity itself, in the slot `raw_cache_slot` gives.
+#: A Google Drive or CommCare-project source sits under another scope id (program, project):
+#: a definition with one keeps the whole-opportunity fingerprint.
+_OPPORTUNITY_SCOPED_TYPES = (
+    "connect_csv",
+    "connect_visits_feed",
+    "cchq_forms",
+    "cchq_cases",
+    "ocs_sessions",
+    "connect_export",
+    "labs_audits",
+)
+
+
+def _slot_of(pipeline_id: int, record_data) -> int | None:
+    """The raw slot a pipeline record's rows sit in under its opportunity, or None if unsure."""
+    from connect_labs.labs.analysis.config import raw_cache_slot
+
+    schema = (record_data or {}).get("schema") if isinstance(record_data, dict) else None
+    source = (schema or {}).get("data_source") if isinstance(schema, dict) else None
+    kind = (source or {}).get("type") if isinstance(source, dict) else None
+    if kind not in _OPPORTUNITY_SCOPED_TYPES:
+        return None
+    return raw_cache_slot(int(pipeline_id), kind)
+
+
+def _slot_scoped(definition) -> bool:
+    data = getattr(definition, "data", None) or {}
+    inputs = data.get("snapshot_inputs") if isinstance(data, dict) else None
+    return isinstance(inputs, dict) and inputs.get("builder") in SLOT_SCOPED_BUILDERS
+
+
+def _source_versions(request, definition, slots: dict | None = None) -> dict:
+    """The contents of the registry and each pipeline this workflow's figures are computed from.
+
+    With `slots`, also the raw slot each pipeline's rows sit in (`_slot_of`), by pipeline id."""
     from connect_labs.workflow.data_access import PipelineDataAccess, SemanticRegistryDataAccess
 
     out: dict[str, str | None] = {}
@@ -157,6 +227,8 @@ def _source_versions(request, definition) -> dict:
                 pid = int(source["pipeline_id"])
                 record = pipes.get_definition(pid)
                 out[f"pipeline:{pid}"] = _digest(record.data) if record is not None else None
+                if slots is not None:
+                    slots[pid] = _slot_of(pid, record.data) if record is not None else None
         finally:
             if hasattr(pipes, "close"):
                 pipes.close()
@@ -195,51 +267,74 @@ def stamp_and_whether_complete(request, definition) -> tuple[str, bool]:
     """`definition_stamp`, and whether it covers the registry and pipelines (False when their read
     failed and the stamp is the definition alone). A shared answer is kept only under a complete one:
     a reader who cannot read a source must not split everyone's key."""
+    stamp, _slots, complete = stamp_slots_and_whether_complete(request, definition)
+    return stamp, complete
+
+
+def _memo_value(value) -> tuple[str, list[int] | None] | None:
+    if isinstance(value, dict) and value.get("stamp"):
+        slots = value.get("slots")
+        return value["stamp"], (None if slots is None else [int(x) for x in slots])
+    return None
+
+
+def stamp_slots_and_whether_complete(request, definition) -> tuple[str, list[int] | None, bool]:
+    """`stamp_and_whether_complete`, plus the raw slots this report's build reads (`data_fingerprint`'s
+    `slots`), read from the same pipeline records as the stamp so the two always agree. None means
+    the whole opportunity: a builder whose reads are not all through its pipeline sources, a source
+    kept under another scope (Drive, a CommCare project), or a record this reader could not read."""
     from django.core.cache import cache
 
     base = _digest(getattr(definition, "data", None) or {})
-    memo_key = f"preview_definition:{getattr(definition, 'id', '')}:{base}"
+    # Its own key, not `preview_definition:`: a process still on the code before slots (a rolling
+    # deploy) reads that key's value as a plain stamp, and must never be handed this one's dict.
+    memo_key = f"preview_definition_slots:{getattr(definition, 'id', '')}:{base}"
     try:
-        known = cache.get(memo_key)
+        known = _memo_value(cache.get(memo_key))
     except Exception:  # noqa: BLE001 -- the cache is an optimisation here
         known = None
     if known:
-        return known, True
+        return known[0], known[1], True
     try:
-        mine = cache.get(_reader_memo(memo_key, request))
+        mine = _memo_value(cache.get(_reader_memo(memo_key, request)))
     except Exception:  # noqa: BLE001
         mine = None
     if mine:
-        return mine, False
+        return mine[0], mine[1], False
+    by_pipeline: dict = {}
     try:
-        versions = _source_versions(request, definition)
+        versions = _source_versions(request, definition, slots=by_pipeline)
     except Exception:  # noqa: BLE001 -- see the docstring
         logger.warning(
             "preview: could not read the sources of definition %s", getattr(definition, "id", None), exc_info=True
         )
-        return base, False
+        return base, None, False
     stamp = _digest([base, versions])
+    slots = None
+    if _slot_scoped(definition) and by_pipeline and all(v is not None for v in by_pipeline.values()):
+        slots = sorted({int(v) for v in by_pipeline.values()})
+    value = {"stamp": stamp, "slots": slots}
     if any(v is None for v in versions.values()):
         # A source this reader cannot see (or one deleted): their stamp, remembered for them only.
         try:
-            cache.set(_reader_memo(memo_key, request), stamp, DEFINITION_SECONDS)
+            cache.set(_reader_memo(memo_key, request), {"stamp": stamp, "slots": None}, DEFINITION_SECONDS)
         except Exception:  # noqa: BLE001
             pass
-        return stamp, False
+        return stamp, None, False
     try:
-        cache.set(memo_key, stamp, DEFINITION_SECONDS)
+        cache.set(memo_key, value, DEFINITION_SECONDS)
     except Exception:  # noqa: BLE001
         pass
-    return stamp, True
+    return stamp, slots, True
 
 
-def forget_fingerprint(opportunity_ids) -> None:
+def forget_fingerprint(opportunity_ids, slots=None) -> None:
     """Drop the memoised fingerprint, so the next read sees a write at once."""
     from django.core.cache import cache
 
     ids = sorted({int(o) for o in opportunity_ids or []})
     try:
-        cache.delete("preview_fingerprint:" + ",".join(str(i) for i in ids))
+        cache.delete(_fingerprint_memo_key(ids, _slot_list(slots)))
     except Exception:  # noqa: BLE001
         pass
 
@@ -279,17 +374,21 @@ def load_latest(*, run_id: int, user_id: int | None, prefix: str) -> dict | None
         return None
 
 
-def feed_needs_refresh(opportunity_ids) -> bool:
+def feed_needs_refresh(opportunity_ids, slots=None) -> bool:
     """Whether any of these opportunities has a change-feed slot last caught up more than FRESH_MINUTES ago.
-    False when none has a feed slot: a report on the shared hourly slot refreshes by its expiry."""
+    False when none has a feed slot: a report on the shared hourly slot refreshes by its expiry.
+
+    The Connect visits feed's slot, and with `slots` (the raw slots this report reads) each of those kept
+    by a feed too: a CommCare HQ feed (``cchq_feed``) never expires either, so this is what brings it up to
+    date. Only this report's own slots: a stale slot of another report would ask for a refresh this
+    report's fill never makes, on every read."""
     from connect_labs.labs.analysis.backends.sql.models import RawSlotState
     from connect_labs.labs.analysis.config import CONNECT_FEED_RAW_SLOT
 
     ids = [int(o) for o in opportunity_ids or []]
+    slot_ids = {CONNECT_FEED_RAW_SLOT, *(int(s) for s in (slots or []))}
     stamps = list(
-        RawSlotState.objects.filter(opportunity_id__in=ids, slot_id=CONNECT_FEED_RAW_SLOT).values_list(
-            "updated_at", flat=True
-        )
+        RawSlotState.objects.filter(opportunity_id__in=ids, slot_id__in=slot_ids).values_list("updated_at", flat=True)
     )
     if not stamps:
         return False
@@ -400,6 +499,7 @@ def build_and_keep(
     answer_prefix: str | None = None,
     opportunity_ids: list[int] | None = None,
     shared_prefix: str | None = None,
+    slots: list[int] | None = None,
 ) -> dict:
     """The task's body: build the run's preview with no request, and keep it.
 
@@ -428,8 +528,9 @@ def build_and_keep(
                 # The data this build reads is the data in the cache NOW, not when the reader asked:
                 # a fill that finished moments ago left the reader's remembered fingerprint behind,
                 # and an answer kept under it would never be found (live test, copy 31107, 4 Dec 2026).
-                forget_fingerprint(opportunity_ids or [])
-                result_key = answer_prefix + data_fingerprint(opportunity_ids or [])
+                # The same slots the reader's key was taken over (`slots`), so the two keys agree.
+                forget_fingerprint(opportunity_ids or [], slots)
+                result_key = answer_prefix + data_fingerprint(opportunity_ids or [], slots)
             run = data_access.get_run(run_id)
             if run is None:
                 outcome["error"] = f"run {run_id} not found"

@@ -7,31 +7,39 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('connect_web', '0005_drop_canary_beat_entry'),
+        ("connect_web", "0005_drop_canary_beat_entry"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
     operations = [
         migrations.RemoveConstraint(
-            model_name='workersession',
-            name='connect_web_one_open_session_per_user',
+            model_name="workersession",
+            name="connect_web_one_open_session_per_user",
         ),
         migrations.AddField(
-            model_name='workersession',
-            name='handle',
+            model_name="workersession",
+            name="handle",
             field=models.UUIDField(blank=True, db_index=True, null=True),
         ),
         migrations.AddField(
-            model_name='workersession',
-            name='holder',
-            field=models.CharField(blank=True, default='', max_length=120),
+            model_name="workersession",
+            name="holder",
+            field=models.CharField(blank=True, default="", max_length=120),
         ),
         migrations.AddConstraint(
-            model_name='workersession',
-            constraint=models.UniqueConstraint(condition=models.Q(('ended_at__isnull', True), ('handle__isnull', True)), fields=('user',), name='connect_web_one_open_default_session_per_user'),
+            model_name="workersession",
+            constraint=models.UniqueConstraint(
+                condition=models.Q(("ended_at__isnull", True), ("handle__isnull", True)),
+                fields=("user",),
+                name="connect_web_one_open_default_session_per_user",
+            ),
         ),
         migrations.AddConstraint(
-            model_name='workersession',
-            constraint=models.UniqueConstraint(condition=models.Q(('ended_at__isnull', True), ('handle__isnull', False)), fields=('handle',), name='connect_web_one_open_session_per_handle'),
+            model_name="workersession",
+            constraint=models.UniqueConstraint(
+                condition=models.Q(("ended_at__isnull", True), ("handle__isnull", False)),
+                fields=("handle",),
+                name="connect_web_one_open_session_per_handle",
+            ),
         ),
     ]

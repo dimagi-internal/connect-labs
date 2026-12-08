@@ -76,6 +76,70 @@ def normalize_cchq_form_to_visit_dict(form: dict, index: int) -> dict:
     }
 
 
+def resolve_cchq_form_target(
+    request: HttpRequest | None,
+    data_source: DataSourceConfig,
+    access_token: str,
+    opportunity_id: int,
+    *,
+    cchq_access_token: str | None = None,
+):
+    """The client and the target ``{"domain", "xmlns", "app_id"}`` the whole fetch reads, resolved exactly as
+    ``fetch_cchq_forms_as_visit_dicts`` resolves them (domain override or the opportunity's domain and app,
+    then the form namespace by gs_app_id, app_id, then every app). Target None when no namespace is found
+    (the whole fetch then returns no forms). For the change feed (``cchq_feed``)."""
+    if request is None and cchq_access_token is None:
+        from connect_labs.labs.integrations.commcare.api_client import CCHQHeadlessError
+
+        raise CCHQHeadlessError(
+            "Pipeline data_source.type is 'cchq_forms', which requires a CommCare HQ OAuth token from the "
+            "user's web session or a cchq_access_token for a headless caller."
+        )
+    if data_source.domain:
+        cc_domain = data_source.domain
+        app_id = data_source.app_id
+    else:
+        metadata = fetch_opportunity_metadata(access_token, opportunity_id)
+        cc_domain = metadata.get("cc_domain")
+        if not cc_domain:
+            raise ValueError(f"No cc_domain found for opportunity {opportunity_id}")
+        app_id = data_source.app_id
+        if not app_id and data_source.app_id_source == "opportunity":
+            app_id = metadata.get("cc_app_id", "")
+
+    client = CommCareDataAccess(request, cc_domain, cchq_access_token=cchq_access_token)
+    if not client.check_token_valid():
+        raise ValueError(
+            "CommCare OAuth not configured or expired. Please authorize CommCare access at /labs/commcare/initiate/"
+        )
+    if not client.verify_hq_access():
+        from connect_labs.labs.integrations.commcare.api_client import CCHQAuthError
+
+        raise CCHQAuthError(
+            f"CommCare HQ rejected the access probe for domain {cc_domain!r}. "
+            f"User needs to re-authorize CommCare access at /labs/commcare/initiate/.",
+            domain=cc_domain,
+        )
+
+    form_name = data_source.form_name
+    xmlns = None
+    fetch_app_id = None
+    if data_source.gs_app_id:
+        xmlns = client.get_form_xmlns(data_source.gs_app_id, form_name)
+        if xmlns:
+            fetch_app_id = data_source.gs_app_id
+    if not xmlns and app_id:
+        xmlns = client.get_form_xmlns(app_id, form_name)
+        if xmlns:
+            fetch_app_id = app_id
+    if not xmlns:
+        xmlns = client.discover_form_xmlns(form_name)
+    if not xmlns:
+        logger.warning(f"[CCHQ Fetcher] Could not discover xmlns for '{form_name}'")
+        return client, None
+    return client, {"domain": cc_domain, "xmlns": xmlns, "app_id": fetch_app_id or ""}
+
+
 def fetch_cchq_forms_as_visit_dicts(
     request: HttpRequest | None,
     data_source: DataSourceConfig,

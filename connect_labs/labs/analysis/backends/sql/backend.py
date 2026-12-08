@@ -1714,12 +1714,13 @@ class SQLBackend:
         reset: bool = False,
         report=None,
         access_token: str | None = None,
+        cchq: dict | None = None,
     ):
         """Bring a config whose source has a change feed up to date in place, stage by stage
         (``incremental.maintain``); afterwards its cached result is current and the cache reads serve it."""
         from connect_labs.labs.analysis.backends.sql.incremental import maintain
 
-        return maintain(config, opportunity_id, reset=reset, report=report, access_token=access_token)
+        return maintain(config, opportunity_id, reset=reset, report=report, access_token=access_token, cchq=cchq)
 
     def process_and_cache(
         self,
