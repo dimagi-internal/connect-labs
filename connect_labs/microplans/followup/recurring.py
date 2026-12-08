@@ -623,9 +623,12 @@ def _flip(value: str) -> str:
 
 
 def simulate_backcheck_visits(
-    backcheck_rows: list[dict], survey_by_id: dict, *, seed: int, start, days: int = 3
+    backcheck_rows: list[dict], survey_by_id: dict, *, seed: int, start, days: int = 3, after_draw: bool = False
 ) -> list[dict]:
     """A simulated back-check team's visits: ``{household_id (BC id), lat, lon, visited_at, answers}``.
+
+    ``after_draw``: date each visit within ``days`` after its own row's ``drawn_at`` (a dated
+    simulation), falling back to ``start`` for a row with no draw time.
 
     It re-asks the stable questions; answers mostly match the survey's, except for
     ``SIM_CARELESS``'s households, where about a third disagree."""
@@ -644,7 +647,14 @@ def simulate_backcheck_visits(
                 if q == "child_under5" or answers.get("child_under5") == survey.YES:
                     value = original.get(q) or (survey.YES if rng.random() < 0.5 else survey.NO)
                     answers[q] = _flip(value) if rng.random() < p_flip else value
-        when = start + timedelta(days=rng.randrange(max(1, days)), minutes=rng.randrange(8 * 60, 17 * 60))
+        base = start
+        if after_draw and row.get("drawn_at"):
+            from django.utils.dateparse import parse_datetime
+
+            drawn = parse_datetime(str(row["drawn_at"]))
+            if drawn is not None:
+                base = drawn.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+        when = base + timedelta(days=rng.randrange(max(1, days)), minutes=rng.randrange(8 * 60, 17 * 60))
         out.append(
             {
                 "household_id": row["id"],

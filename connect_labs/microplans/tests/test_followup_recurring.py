@@ -82,13 +82,15 @@ class _DA(_FakeDA):
         pass
 
 
-def _recurring_plan(monkeypatch, pid=7):
+def _recurring_plan(monkeypatch, pid=7, simulated_dates=None):
     from connect_labs.microplans import tasks
 
     monkeypatch.setattr("connect_labs.microplans.sampling.frame.generate_frame", _frame)
     monkeypatch.setattr("connect_labs.microplans.view_helpers._adm1_state_for", lambda areas, hulls: "Borno")
     block = study.followup_record(opportunity_id=10243, referred_path="", config=ff.FollowupConfig(), generated=None)
     block["recurring"] = {"config": recurring.recurring_config(CFG), "draw_quarter": 1}
+    if simulated_dates:
+        block["recurring"]["simulated_dates"] = dict(simulated_dates)
     _DA.plans = {
         pid: _Plan(
             {"mode": "followup", "input_areas": INPUT_AREAS, "followup": block, "revision": 0, "lga": "Maiduguri"},
@@ -560,3 +562,150 @@ def test_nothing_new_here_leaks_through_plan_json(monkeypatch):
     assert set(study.public_followup(block)) == {"recurring"}
     assert json.dumps(survey.KEY_FIELDS)
     _ = SimpleNamespace
+
+
+# --- as of: the study as it stood at an earlier moment (time-based simulations) ----------------
+
+
+def _dated_survey(plan, start, days, seed=5):
+    rows = service.issued_key_rows(plan.data["followup"])
+    visits = recurring.simulate_survey_visits(rows, seed=seed, completion=1.0, days=days, start=start)
+    service.record_visits(program_id=10242, plan=plan, firm="f", visits=visits, synthetic=True)
+    return visits
+
+
+def test_as_of_parses_a_day_as_its_end_and_refuses_junk():
+    end = service.parse_as_of("2026-11-16")
+    assert (end.hour, end.minute, end.tzinfo is not None) == (23, 59, True)
+    assert service.parse_as_of("") is None
+    with pytest.raises(service.FollowupFieldworkError):
+        service.parse_as_of("last tuesday")
+    assert service.at_or_before("2026-11-16T10:00:00+00:00", end)
+    assert not service.at_or_before("2026-11-17", end)
+    assert not service.at_or_before(None, end)  # undated: cannot be placed in time
+    assert service.at_or_before(None, None)
+
+
+@pytest.mark.django_db
+def test_an_earlier_as_of_hides_later_visits_batches_and_back_check_draws(monkeypatch):
+    da, plan = _recurring_plan(
+        monkeypatch,
+        simulated_dates={
+            "drawn_at": "2026-11-02T09:00:00+00:00",
+            "first_batch_issued_at": "2026-11-15T09:00:00+00:00",
+        },
+    )
+    rec_block = plan.data["followup"]["recurring"]
+    assert rec_block["quarters"][0]["drawn_at"] == "2026-11-02T09:00:00+00:00"
+    assert rec_block["batches"][0]["issued_at"] == "2026-11-15T09:00:00+00:00"
+    assert "simulated_dates" not in rec_block
+    before_issue = service.owner_monitor(plan, as_of=service.parse_as_of("2026-11-10"))
+    assert before_issue["months"] == [] and before_issue["total"]["assigned"] == 0
+
+    start = datetime(2026, 11, 16, tzinfo=timezone.utc)
+    visits = _dated_survey(plan, start, days=14)
+    service.draw_backchecks(da, da.plans[plan.id], at=service.parse_as_of("2026-11-20"))
+    service.issue_next_batch(da, da.plans[plan.id], at=service.parse_as_of("2026-11-25"))
+    plan = da.plans[plan.id]
+
+    early = service.parse_as_of("2026-11-19")
+    expected = sum(1 for v in visits if v["visited_at"] <= early.isoformat())
+    result = service.owner_monitor(plan, as_of=early)
+    assert result["as_of"] == early.isoformat()
+    assert result["total"]["visited"] == expected < len(visits)
+    assert result["batches"][1]["issued_at"] is None  # batch 2 was issued on the 25th
+    assert [m["number"] for m in result["months"]] == [1]
+    assert result["backchecks"]["drawn"] == 0  # the draw was on the 20th
+
+    later = service.owner_monitor(plan, as_of=service.parse_as_of("2026-11-21"))
+    assert later["backchecks"]["drawn"] >= 1
+    assert later["total"]["visited"] > result["total"]["visited"]
+
+    today = service.owner_monitor(plan)
+    assert today["total"]["visited"] == len({v["household_id"] for v in visits})
+    assert [m["number"] for m in today["months"]] == [1, 2]
+
+
+@pytest.mark.django_db
+def test_a_draw_at_a_simulated_moment_sees_only_the_visits_done_by_then(monkeypatch):
+    da, plan = _recurring_plan(monkeypatch)
+    _dated_survey(plan, datetime(2026, 11, 16, tzinfo=timezone.utc), days=10)
+    at = service.parse_as_of("2026-11-17")
+    drawn = service.draw_backchecks(da, plan, at=at, share=1.0)
+    done_by_then = {
+        v["household_id"]
+        for v in service.visits_as_of(service.plan_visits(plan.id), at)
+        if v["answers"].get("reached") == "yes"
+    }
+    assert {r["household_id"] for r in drawn["rows"]} <= done_by_then
+    assert all(r["drawn_at"] == at.isoformat() for r in drawn["rows"])
+
+
+def test_plan_json_as_of_hides_later_issues_and_draws():
+    data = {
+        "followup": {
+            "recurring": {
+                "batches": [
+                    {"number": 1, "issued_at": "2026-11-02T09:00:00+00:00"},
+                    {"number": 2, "issued_at": "2026-12-01T09:00:00+00:00"},
+                ],
+                "backcheck_draws": [{"draw": 1, "drawn_at": "2026-12-02T09:00:00+00:00"}],
+            },
+            "backcheck_key": [{"id": "BC-0001", "drawn_at": "2026-12-02T09:00:00+00:00"}],
+        }
+    }
+    out = service.plan_json_as_of(data, service.parse_as_of("2026-11-20"))
+    batches = out["followup"]["recurring"]["batches"]
+    assert [b["issued_at"] is not None for b in batches] == [True, False]
+    assert out["followup"]["recurring"]["backcheck_draws"] == []
+    assert out["followup"]["backcheck_key"] == []
+    assert data["followup"]["recurring"]["batches"][1]["issued_at"]  # the stored plan is untouched
+    assert service.plan_json_as_of(data, None) is data
+
+
+def test_dated_back_check_visits_come_after_their_own_draw():
+    rows = [
+        {
+            "id": f"BC-{i:04d}",
+            "household_id": f"HH-{i:04d}",
+            "lat": 0,
+            "lon": 0,
+            "enumerator": "e",
+            "drawn_at": "2026-11-20T10:00:00+00:00",
+        }
+        for i in range(1, 30)
+    ]
+    out = recurring.simulate_backcheck_visits(
+        rows, {}, seed=2, start=datetime(2026, 1, 1, tzinfo=timezone.utc), after_draw=True
+    )
+    assert out and all("2026-11-21" <= v["visited_at"][:10] <= "2026-11-23" for v in out)
+
+
+@pytest.mark.django_db
+def test_the_monitor_and_plan_pages_take_as_of(client, django_user_model, monkeypatch, fake_da):  # noqa: F811
+    _login(client, django_user_model)
+    da, plan = _recurring_plan(monkeypatch)
+    fake_da.plans[plan.id] = plan
+    _dated_survey(plan, datetime(2026, 11, 16, tzinfo=timezone.utc), days=14)
+    url = reverse("microplans:program_followup_monitor", args=[10242, plan.id])
+    html = client.get(url + "?as_of=2026-11-18").content.decode()
+    assert "As of 18 Nov 2026" in html
+    assert client.get(url + "?as_of=nonsense").status_code == 400
+    plan_json = client.get(reverse("microplans:program_plan", args=[10242, plan.id]) + "?as_of=2000-01-01")
+    assert plan_json.status_code == 200
+    assert all(b["issued_at"] is None for b in plan_json.json()["followup"]["recurring"]["batches"])
+
+
+@pytest.mark.django_db
+def test_simulated_dates_are_for_synthetic_programmes_only(recurring_tools, monkeypatch):
+    from connect_labs.labs.synthetic import local_records_backend as lrb
+
+    user, plan = recurring_tools["user"], recurring_tools["plan"]
+    args = {"program_id": 10242, "plan_id": plan.id, "at": "2026-11-25"}
+    issued = _call(user, "microplans_followup_issue_batch", args)["structuredContent"]
+    assert issued["batch"] == 2
+    batch2 = recurring_tools["da"].plans[plan.id].data["followup"]["recurring"]["batches"][1]
+    assert batch2["issued_at"].startswith("2026-11-25")
+    monkeypatch.setattr(lrb, "is_labs_only_program_id", lambda pid: False)
+    refused = _call(user, "microplans_followup_issue_batch", args)
+    assert refused.get("isError")

@@ -732,6 +732,11 @@
       create-in-place editor (/new/).
     {% endcomment %}
     <!-- Follow-up study readout: households per group (owner only) and the two downloads. -->
+    {% if as_of %}
+    <p class="mx-3 my-2 rounded-xl border px-4 py-2 text-sm" style="background:#fffbeb;border-color:#f59e0b" data-as-of="{{ as_of|date:'c' }}">
+      <b>As of {{ as_of|date:"j M Y, H:i" }} UTC.</b> Batches issued and back checks drawn later are not shown. <a class="underline" href="?">Show today</a>
+    </p>
+    {% endif %}
     <section id="followup-readout" class="hidden mx-3 my-2 rounded-xl border border-gray-200 bg-white shadow-sm px-4 py-3 text-sm">
       <div class="flex items-center justify-between gap-2 flex-wrap">
         <h2 class="text-xs font-semibold text-gray-700 uppercase tracking-wide">Follow-up study</h2>
