@@ -47,9 +47,13 @@ class TestDetectColumns:
             qs = build_questions(["Timestamp", "Organization name", header])
             assert detect_columns(qs).get("country") == qs[2].id, header
 
-    def test_the_french_where_question_is_not_taken_for_the_country(self):
-        qs = build_questions(["Timestamp", "Où travaillez-vous actuellement dans chaque pays ?"])
-        assert "country" not in detect_columns(qs)
+    def test_the_french_where_and_plans_questions_are_not_taken_for_the_country(self):
+        for header in [
+            "Où travaillez-vous actuellement dans chaque pays ?",
+            "Dans quels pays prévoyez-vous de travailler ?",
+        ]:
+            qs = build_questions(["Timestamp", header])
+            assert "country" not in detect_columns(qs), header
 
     def test_the_sheets_column_map_overrides_detection(self):
         qs = build_questions(["Timestamp", "Organization name", "Legal entity"])
