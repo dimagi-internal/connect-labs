@@ -27,8 +27,10 @@ AWSTemplateFormatVersion: '2010-09-09'
 # trust names canopy-web's task role, the role's sealed key user, SSO users and
 # ONE cloud machine: the devops box, where Ada and Hal each have a runner (a
 # Unix user) of their own, so its root broker knows which agent asks (canopy-web
-# runner/ec2/aws_broker.py). Every other cloud machine is untrusted: its agents
-# share a user, so it cannot tell them apart.
+# runner/ec2/aws_broker.py), and that broker also needs Jonathan's signed vouch
+# for the runner's own KMS key, which it verifies itself. Every other cloud
+# machine is untrusted: its agents share a user, so it cannot tell them apart.
+# The KMS key outlives the instance, so a replaced box keeps its vouches.
 #
 # canopy calls this role `labs-read` (`canopy aws profile --role labs-read`;
 # `labs-observe` is the old name, still accepted). The IAM name stays
@@ -84,7 +86,9 @@ Parameters:
     Description: >-
       Role-name pattern of runner-fleet members' instance roles (e.g.
       canopy-fleet-*). Empty (the default since 2026-11-24): a fleet member's
-      agents share one user, so its broker cannot tell which agent asks.
+      agents share one user, so its broker cannot tell which agent asks. Set it
+      only for a fleet whose members run agents' own runners; the broker there
+      still vends only to a runner key a person vouched for.
 
   BrokerRoleName:
     Type: String
