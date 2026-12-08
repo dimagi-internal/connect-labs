@@ -247,7 +247,7 @@
                   </div>
                 </div>
               </td>
-              <td class="hidden sm:table-cell px-4 sm:px-5 py-3 text-[12.5px] text-gray-600" data-testid="applicant-countries">{% if a.countries %}{{ a.countries|join:", " }}{% else %}{{ a.country|default:"—"|truncatechars:30 }}{% endif %}</td>
+              <td class="hidden sm:table-cell px-4 sm:px-5 py-3 text-[12.5px] text-gray-600" data-testid="applicant-countries"{% if a.home_basis_text %} title="Based in {{ a.home_country }}: {{ a.home_basis_text }}{% if a.countries|length > 1 %}. Works in {{ a.countries|join:", " }}{% endif %}"{% endif %}>{% if a.home_country %}{{ a.home_country }}{% if a.home_basis == "unsure" %} <span class="text-gray-400" data-testid="home-unsure">(unsure)</span>{% endif %}{% else %}{{ a.country|default:"—"|truncatechars:30 }}{% endif %}</td>
               <td class="px-4 sm:px-5 py-3 whitespace-nowrap" data-sort-value="{{ a.review.sort }}">
                 {% if a.review.outcome %}
                   <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold
@@ -407,7 +407,7 @@
       {% if mix.countries or mix.priority %}
         <div class="bg-white border border-brand-border-light rounded-lg overflow-hidden" data-testid="country-counts">
           <div class="px-[18px] py-3 border-b border-gray-100">
-            <span class="text-xs font-semibold text-brand-deep-purple tracking-wide">WHERE APPLICANTS WORK</span>
+            <span class="text-xs font-semibold text-brand-deep-purple tracking-wide">WHERE APPLICANTS ARE BASED</span>
           </div>
           <div class="px-[18px] py-3.5 flex flex-col gap-2">
             {% if mix.priority %}
@@ -426,7 +426,7 @@
                 <span class="text-gray-900 font-medium tabular-nums">{{ count }}</span>
               </div>
             {% endfor %}
-            <div class="text-[11px] text-gray-400 pt-1 leading-snug">Organizations, not submissions. One working in two countries counts in each.</div>
+            <div class="text-[11px] text-gray-400 pt-1 leading-snug">Organizations, not submissions, each counted once in the country it is based in: the only country it works in, else its head office, else its contact phone number, else the first country it named.</div>
           </div>
         </div>
       {% endif %}

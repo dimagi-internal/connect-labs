@@ -76,7 +76,7 @@ compiled stylesheet unless some template already used it.
 
     <div class="pl-1 sm:pl-[100px] pr-1 pb-3.5 text-[12.5px] text-gray-600">
       {% if row.key == 'country_submissions' %}
-        <p class="mb-2">Organizations working in each country{% if row.own_targets %}, with its own target for {% for c, t in row.own_targets %}{{ c }} ({{ t }}){% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}{% if row.by %}, by {{ row.by|date:"j M Y" }}{% endif %}. An organization counts once, in every country it works in, as in the table of applicants below. Behind first; open a country for who is counted.</p>
+        <p class="mb-2">Organizations based in each country{% if row.own_targets %}, with its own target for {% for c, t in row.own_targets %}{{ c }} ({{ t }}){% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}{% if row.by %}, by {{ row.by|date:"j M Y" }}{% endif %}. An organization counts once, in the country it is based in, as in the table of applicants below. Behind first; open a country for who is counted.</p>
         <table class="min-w-full text-[12.5px]" data-testid="country-table">
           {% for c in row.countries %}
           <tr class="border-t border-gray-100">
@@ -168,7 +168,7 @@ compiled stylesheet unless some template already used it.
         </div>
 
       {% elif row.key == 'where' %}
-        <p class="mb-2">Organizations that ranked each program as their 1st choice, by the countries they work in. One working in two countries counts in each. Priority countries first, shown even at zero.</p>
+        <p class="mb-2">Organizations that ranked each program as their 1st choice, by the country they are based in. Priority countries first, shown even at zero.</p>
         <div class="max-h-80 overflow-y-auto">
         <table class="min-w-full text-[12.5px]">
           <thead><tr class="text-left text-[11px] text-gray-400 uppercase tracking-wider"><th class="py-1 pr-3 font-semibold">Country</th>{% for label in row.labels %}<th class="py-1 pr-3 font-semibold text-right">{{ label }}</th>{% endfor %}</tr></thead>
