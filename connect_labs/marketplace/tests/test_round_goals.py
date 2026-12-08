@@ -298,6 +298,30 @@ class TestProgress:
         assert list(countries)[:2] == ["Niger", "Benin"]
         assert countries == {"Niger": [2, 0], "Benin": [0, 1], "Ghana": [1, 1]}
 
+    def test_a_program_with_its_own_priority_countries_is_read_against_them(self, call):
+        own = {**GOALS, "programs": [{**GOALS["programs"][0], "countries": ["Ghana", "Togo"]}, *GOALS["programs"][1:]]}
+        call.goals = goals.normalise(own, QUESTIONS)
+        row = _progress(call)["where"]
+        countries = {c["country"]: c for c in row["countries"]}
+        # A's own list (Ghana, Togo) replaces the round's for A; B keeps Niger and Benin.
+        assert countries["Ghana"]["priority_for"] == ["A"]
+        assert [cell["priority"] for cell in countries["Ghana"]["cells"]] == [True, False]
+        assert countries["Togo"]["counts"] == [0, 0] and countries["Togo"]["priority_for"] == ["A"]
+        assert countries["Niger"]["priority_for"] == ["B"]
+        assert [cell["priority"] for cell in countries["Niger"]["cells"]] == [False, False]
+        # A: Ghana has a first choice, Togo none. B: Benin has one, Niger none.
+        assert row["summary"].endswith("A 1 of 2, B 1 of 2 priority countries covered")
+        assert row["own_lists"] == ["A"]
+
+    def test_a_programs_countries_are_resolved_and_a_non_country_refused(self):
+        own = {**GOALS, "programs": [{**GOALS["programs"][0], "countries": ["DRC", "Cote d'Ivoire"]}]}
+        own["focus"] = ["a"]
+        stored = goals.normalise(own, QUESTIONS)["programs"][0]["countries"]
+        assert stored == ["Congo, Democratic Republic of the", "Côte d'Ivoire"]
+        own["programs"][0]["countries"] = ["Atlantis"]
+        with pytest.raises(ValidationError, match="not countries: Atlantis"):
+            goals.normalise(own, QUESTIONS)
+
     def test_area_choice_lists_answers_and_open_questions_need_input(self, call):
         rows = _progress(call)
         assert [a["text"] for a in rows["area_choice"]["answers"]] == ["Health survey data"]

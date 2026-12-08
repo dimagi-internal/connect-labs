@@ -168,15 +168,15 @@ compiled stylesheet unless some template already used it.
         </div>
 
       {% elif row.key == 'where' %}
-        <p class="mb-2">Organizations that ranked each program as their 1st choice, by the country they are based in. Priority countries first, shown even at zero.</p>
+        <p class="mb-2">Organizations that ranked each program as their 1st choice, by the country they are based in. Priority countries first, shown even at zero.{% if row.own_lists %} {{ row.own_lists|join:", " }} {% if row.own_lists|length == 1 %}uses its{% else %}use their{% endif %} own priority countries, outlined in {% if row.own_lists|length == 1 %}its column{% else %}their columns{% endif %}.{% endif %}</p>
         <div class="max-h-80 overflow-y-auto">
         <table class="min-w-full text-[12.5px]">
           <thead><tr class="text-left text-[11px] text-gray-400 uppercase tracking-wider"><th class="py-1 pr-3 font-semibold">Country</th>{% for label in row.labels %}<th class="py-1 pr-3 font-semibold text-right">{{ label }}</th>{% endfor %}</tr></thead>
           <tbody class="divide-y divide-gray-100">
           {% for c in row.countries %}
             <tr>
-              <td class="py-1 pr-3 {% if c.priority %}font-medium text-gray-900{% elif c.country == 'Not stated' %}italic text-gray-400{% endif %}">{{ c.country }}{% if c.priority %} <span class="text-[10.5px] text-brand-indigo">priority</span>{% endif %}</td>
-              {% for n in c.counts %}<td class="py-1 pr-3 text-right tabular-nums {% if not n %}text-gray-300{% endif %}">{{ n }}</td>{% endfor %}
+              <td class="py-1 pr-3 {% if c.priority %}font-medium text-gray-900{% elif c.country == 'Not stated' %}italic text-gray-400{% endif %}">{{ c.country }}{% if c.priority %} <span class="text-[10.5px] text-brand-indigo">priority{% if c.priority_for %} for {{ c.priority_for|join:", " }}{% endif %}</span>{% endif %}</td>
+              {% for cell in c.cells %}<td class="py-1 pr-3 text-right tabular-nums {% if not cell.count %}text-gray-300{% endif %}"{% if cell.priority %} data-testid="where-own-priority"{% endif %}>{% if cell.priority %}<span class="inline-block px-1 rounded" style="min-width:1.5rem;border:1px solid #6366f1;">{{ cell.count }}</span>{% else %}{{ cell.count }}{% endif %}</td>{% endfor %}
             </tr>
           {% endfor %}
           </tbody>
