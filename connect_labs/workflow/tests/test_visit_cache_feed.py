@@ -129,3 +129,33 @@ def test_cache_state_counts_the_feed_slot():
     )
     state = cache_state([765])
     assert not state["cold_cache"] and state["opportunities_with_data"] == [765]
+
+
+@pytest.mark.django_db
+def test_cache_state_never_fetches_the_cached_rows():
+    """It asks whether a live row EXISTS, once per opportunity. Fetching the rows was every cached
+    visit of the opportunity on every poll of a live preview, and paged the ALB latency alarm (#3523)."""
+    from datetime import UTC, datetime
+
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    from connect_labs.labs.analysis.backends.sql.models import RawVisitCache
+    from connect_labs.labs.analysis.config import USER_VISITS_RAW_SLOT
+    from connect_labs.workflow.snapshot_runtime import cache_state
+
+    for i in range(5):
+        RawVisitCache.objects.create(
+            opportunity_id=765,
+            pipeline_id=USER_VISITS_RAW_SLOT,
+            visit_count=5,
+            expires_at=datetime(2999, 1, 1, tzinfo=UTC),
+            visit_id=str(i),
+            username="u",
+        )
+    with CaptureQueriesContext(connection) as queries:
+        state = cache_state([765, 766])
+    assert state["opportunities_with_data"] == [765] and state["opportunities_missing"] == [766]
+    assert state["partial_cache"] and not state["cold_cache"]
+    assert len(queries) == 2
+    assert all("LIMIT 1" in q["sql"] for q in queries), [q["sql"] for q in queries]
