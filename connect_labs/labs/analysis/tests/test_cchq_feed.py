@@ -652,3 +652,11 @@ def test_cache_only_reads_miss_while_a_switched_off_feed_holds_the_slot(hq):
         assert at < src.index("self.backend.get_cached_"), f"{name} checks before reading the cache"
     incremental.drop_switched_off_feed(off, OPP)
     assert incremental.switched_off_feed_holds(off, OPP) is False
+
+
+@pytest.mark.django_db
+def test_a_whole_fetch_config_is_never_held_back_as_an_unfinished_stage():
+    whole = SimpleNamespace(data_source=DataSourceConfig(type="cchq_forms", form_name="Register Mother"))
+    assert incremental.visits_stage_unfinished(whole, OPP) is False
+    assert incremental.visits_stage_unfinished(SimpleNamespace(), OPP) is False
+    assert incremental.visits_stage_unfinished(None, OPP) is False
