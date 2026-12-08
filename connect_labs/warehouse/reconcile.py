@@ -269,3 +269,124 @@ def _run(client, *, max_seconds, opportunity_ids, page_pause) -> dict:
     PulseScalar.objects.update_or_create(key=STATUS_KEY, defaults={"value": summary})
     logger.info("[warehouse] reconcile: %s", {k: v for k, v in summary.items() if k != "changed_opportunities"})
     return summary
+
+
+# -- works -------------------------------------------------------------------------------------
+
+WORKS_STATUS_KEY = "warehouse_reconcile_works"
+
+
+def reconcile_works_opportunity(client, cursor) -> dict:
+    """Re-read one opportunity's whole ``completed_works`` export: changes applied, deletions removed.
+
+    ``poll_works`` reads works forward by id only, so a work's later status, payment date or
+    amounts, and a work Connect deletes, never arrived. The works stream is small (about 87 MB
+    for all history), so the whole of an opportunity is re-read: every row is upserted
+    (``ingest._store_works`` updates what changed) and its key noted in a temporary table; then
+    works the export no longer returns are deleted. Only works held when the walk started are
+    considered, so ones ``poll_works`` adds meanwhile are safe. The same refusals as visits apply.
+    """
+    from django.db import connection
+
+    from connect_labs.pulse import ingest
+    from connect_labs.pulse.models import PulseOpportunity, PulseWork
+    from connect_labs.pulse.normalize import work_to_fields
+
+    opp_id = cursor.opportunity_id
+    opp = PulseOpportunity.objects.filter(opportunity_id=opp_id).first()
+    works = PulseWork._meta.db_table
+    held_max = PulseWork.objects.filter(opportunity_id=opp_id).aggregate(m=Max("id"))["m"]
+    endpoint = f"/export/opportunity/{opp_id}/{ingest.WORKS_ENDPOINT}/"
+    read = 0
+    with connection.cursor() as cur:
+        cur.execute("CREATE TEMP TABLE IF NOT EXISTS warehouse_seen_works (k varchar(64) PRIMARY KEY)")
+        cur.execute("TRUNCATE warehouse_seen_works")
+        for page, _next in ingest._paginate_with_next(
+            client, endpoint, {"cursor_order": "forward", "page_size": ingest.PAGE_SIZE}
+        ):
+            if not page:
+                continue
+            read += len(page)
+            ingest._store_works(page, opp)
+            keys = sorted({f["work_key"] for f in (work_to_fields(r, opp) for r in page) if f is not None})
+            if keys:
+                cur.execute(
+                    "INSERT INTO warehouse_seen_works (k) SELECT unnest(%s::varchar[]) ON CONFLICT DO NOTHING", [keys]
+                )
+        deleted = 0
+        if held_max is not None:
+            gone_sql = (
+                f"FROM {works} WHERE opportunity_id = %s AND id <= %s "
+                "AND NOT EXISTS (SELECT 1 FROM warehouse_seen_works s WHERE s.k = work_key)"
+            )
+            cur.execute(f"SELECT count(*) {gone_sql}", [opp_id, held_max])
+            gone = cur.fetchone()[0]
+            held = PulseWork.objects.filter(opportunity_id=opp_id, id__lte=held_max).count()
+            if gone and read == 0 and gone > MASS_DELETE_FLOOR:
+                raise ReconcileRefused(
+                    f"works opp {opp_id}: export returned nothing against {held} held works; refused"
+                )
+            if gone > MASS_DELETE_FLOOR and gone * 2 > held:
+                raise ReconcileRefused(f"works opp {opp_id}: would delete {gone} of {held} works; refused")
+            if gone:
+                cur.execute(f"DELETE {gone_sql}", [opp_id, held_max])
+                deleted = cur.rowcount
+    cursor.reconciled_at = timezone.now()
+    cursor.save(update_fields=["reconciled_at"])
+    return {"read": read, "deleted": deleted}
+
+
+def due_works_cursors(now=None):
+    """Works cursors due a re-read, by the same tier cadence as visits."""
+    from datetime import timedelta
+
+    from django.db.models import F
+
+    from connect_labs.pulse import ingest
+    from connect_labs.pulse.models import PulseCursor, PulseOpportunity
+
+    now = now or timezone.now()
+    due = Q(reconciled_at__isnull=True)
+    for tier, days in CADENCE_DAYS.items():
+        due |= Q(tier=tier, reconciled_at__lt=now - timedelta(days=days) + timedelta(hours=6))
+    tests = PulseOpportunity.objects.filter(is_test=True).values("opportunity_id")
+    return (
+        PulseCursor.objects.filter(endpoint=ingest.WORKS_ENDPOINT)
+        .exclude(opportunity_id__in=tests)
+        .filter(due)
+        .order_by(F("reconciled_at").asc(nulls_first=True), "opportunity_id")
+    )
+
+
+def run_works(client, *, max_seconds: int | None = None, opportunity_ids=None) -> dict:
+    """Re-read due opportunities' works until done or ``max_seconds``; record the result. One run at a time."""
+    from connect_labs.pulse import ingest
+    from connect_labs.pulse.models import PulseCursor, PulseScalar
+    from connect_labs.warehouse.core import LOCK_RECONCILE_WORKS, session_lock
+
+    with session_lock(LOCK_RECONCILE_WORKS, "warehouse works reconcile"):
+        started = time.monotonic()
+        if opportunity_ids:
+            qs = PulseCursor.objects.filter(endpoint=ingest.WORKS_ENDPOINT, opportunity_id__in=opportunity_ids)
+        else:
+            qs = due_works_cursors()
+        summary = {"read": 0, "deleted": 0, "finished": 0, "refused": [], "failed": []}
+        for cursor in qs:
+            if max_seconds and time.monotonic() - started >= max_seconds:
+                break
+            try:
+                out = reconcile_works_opportunity(client, cursor)
+            except ReconcileRefused as exc:
+                summary["refused"].append(str(exc))
+                continue
+            except Exception as exc:  # noqa: BLE001 -- one opportunity's failure must not stop the rest
+                summary["failed"].append(f"opp {cursor.opportunity_id}: {type(exc).__name__}: {exc}"[:300])
+                logger.warning("[warehouse] works reconcile failed for opp %s: %s", cursor.opportunity_id, exc)
+                continue
+            summary["read"] += out["read"]
+            summary["deleted"] += out["deleted"]
+            summary["finished"] += 1
+        summary["seconds"] = round(time.monotonic() - started, 1)
+        summary["at"] = timezone.now().isoformat()
+        PulseScalar.objects.update_or_create(key=WORKS_STATUS_KEY, defaults={"value": summary})
+        return summary

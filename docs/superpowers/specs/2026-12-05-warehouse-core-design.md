@@ -106,3 +106,29 @@ Jon asked whether the design is maximally efficient and sound. An independent re
 4. **Upstream ask to Connect: a modified-since filter and field selection on `user_visits`.** This is the largest efficiency lever. Every reader (this reconcile, the workflow feed, the hourly CSV) re-downloads about 4.6 KB of form JSON per visit to learn whether a status changed.
 5. **The per-page delete race.** A visit committed in Connect out of id order, and stored by the tail between a reconcile page's fetch and its apply, can be deleted. The next reconcile adds it back. This is rare and self-healing.
 6. **The `folded_at` column and the `grid_before_warehouse` backup** can be dropped once the grid is verified for a week.
+
+
+## Recommendations carried out (2026-12-08)
+
+Jon: "fix/do everything you recommend".
+
+1. **One walker.** The nightly history catch-up (`pulse-backfill-catchup`) is retired. The reconcile walks each opportunity's export from its first visit and adds what is missing, so a new opportunity, or one whose export the poller has just gained access to, gets its history on its first reconcile. `pulse_backfill` stays as a manual command.
+2. **One writer for derived row values** (`warehouse/attributes.py`). The program, partner, delivery type, country and payment value on each visit and work come from the opportunity tables. They are set by `attributes.apply()`, which runs hourly and first in the nightly transforms (`row_attributes`). Before this they were written in four places: ingest, the hourly delivery-type push, the hourly works-country push, and nowhere at all for payment value after ingest. Ingest now uses the same rules provisionally, so the live view is right within the minute. A production sync of the core only has to write Connect's own fields. The columns stay on the rows because every global page filters on them.
+3. **Works are reconciled** (`reconcile.run_works`, beat `warehouse-reconcile-works` at 00:00 UTC, by the same tier cadence). Each due opportunity's whole `completed_works` export is re-read: changes are upserted and works the export no longer returns are deleted. Only works held when the walk started are considered, and the same refusals apply.
+4. **Retired beat rows deleted.** The database scheduler never removes a row whose entry left `CELERY_BEAT_SCHEDULE`. So `pulse-fold-grid`, `pulse-where-we-work` and `pulse-full-regrid` kept firing at tasks that no longer exist, and `pulse-backfill-catchup` would have kept running. Migration `pulse/0034` deletes them.
+5. **The Connect ask** (below), extending `docs/connect-asks.md` § 2, which had never been filed upstream.
+
+### Draft issue for dimagi/commcare-connect
+
+> **Title:** Export API: `modified_since` and field selection on `user_visits` (and `completed_works`)
+>
+> Labs keeps a synced copy of Connect's visits and works for its global pages (delivery maps, Where we work, CEA, funder views). The export API pages by id only, and `user_visits` always includes each visit's whole form (`form_json`). So the only way to learn that a visit was reviewed or deleted is to re-download the opportunity's entire export, forms included.
+>
+> On 7 December 2026, Labs' nightly check read 215,929 visits from the 12 active opportunities and found no change. Nearly all of those bytes were form JSON that Labs discards.
+>
+> **Ask**
+> 1. `GET /export/opportunity/<id>/user_visits/?modified_since=<iso8601>`, filtering on `status_modified_date` (already on `UserVisit`) or a `date_modified`. The same for `completed_works` (`status_modified_date`, `payment_date`).
+> 2. `?exclude=form_json` (or `?fields=id,status,flagged,review_status,…`) on `user_visits`.
+> 3. Deletions: either tombstones (`…/deleted/?since=`) or, with (2), a cheap ids-only listing Labs can diff against.
+>
+> With (1) and (2), Labs' nightly read becomes the visits that changed plus an ids-only list. Labs' workflow cache and worker profiles would use the same parameters (`docs/connect-asks.md` § 2 in connect-labs).

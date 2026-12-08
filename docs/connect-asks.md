@@ -69,6 +69,14 @@ deleted payment is a recorded fact, not an absence.
 the difference between an *observed* event ("labs noticed by 14:30") and an *exact* one.
 Facade: `entities(..., since=)` (`Capabilities.since`), and visits via `visits_thin`.
 
+**Also the warehouse's largest cost** (`docs/superpowers/specs/2026-12-05-warehouse-core-design.md`).
+The warehouse reconcile re-reads each opportunity's whole `user_visits` export to learn which
+visits were reviewed or deleted. On 2026-12-07 it read 215,929 visits from the 12 active
+opportunities and found no change; every row carried its whole form. `status_modified_date`
+is already on `UserVisit`, so `modified_since` on it, together with `exclude=form_json` (or a
+`fields=` list), turns that walk into a read of what changed plus an ids-only list for
+deletions. The draft issue for the Connect team is in the warehouse spec.
+
 ## 3. More task fields
 
 **Today.** `assigned_tasks` has no `assigned_by`, `ocs_session_id`,

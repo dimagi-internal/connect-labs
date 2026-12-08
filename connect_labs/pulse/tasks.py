@@ -583,3 +583,13 @@ def warehouse_reconcile(max_seconds: int = 7200, opportunity_ids: list[int] | No
     pause = float(getattr(settings, "PULSE_BACKFILL_PAGE_PAUSE", 0.25))
     with get_client(timeout=300.0) as client:
         return reconcile.run(client, max_seconds=max_seconds, opportunity_ids=opportunity_ids, page_pause=pause)
+
+
+@celery_app.task(name="connect_labs.pulse.tasks.warehouse_reconcile_works")
+def warehouse_reconcile_works(max_seconds: int = 3600) -> dict:
+    """Nightly: re-read due opportunities' works so later status, payment and deletions arrive
+    (connect_labs/warehouse/reconcile.py, ``run_works``)."""
+    from connect_labs.warehouse import reconcile
+
+    with get_client(timeout=300.0) as client:
+        return reconcile.run_works(client, max_seconds=max_seconds)
