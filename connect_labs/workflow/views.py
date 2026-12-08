@@ -2854,7 +2854,7 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
     refresh = request.GET.get("refresh") == "1"
     # The raw slots this report's build reads (None: every slot of its opportunities), so another
     # report's write on the same opportunity does not make this one's kept answer stale.
-    stamp, slots, stamp_complete = preview_build.stamp_slots_and_whether_complete(request, definition)
+    stamp, slots, feed_slots, stamp_complete = preview_build.stamp_sources(request, definition)
     if refresh:
         preview_build.forget_fingerprint(opportunity_ids, slots)
     fingerprint = preview_build.data_fingerprint(opportunity_ids, slots)
@@ -2894,7 +2894,7 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
     if not refresh:
         kept = preview_build.load(result_key)
         if kept is not None:
-            if can_fill and not fill.state() and preview_build.feed_needs_refresh(opportunity_ids, slots):
+            if can_fill and not fill.state() and preview_build.feed_needs_refresh(opportunity_ids, feed_slots):
                 try:
                     preview_build.forget_fingerprint(opportunity_ids, slots)
                     _warm_in_background(request, data_access, definition, opportunity_ids)
