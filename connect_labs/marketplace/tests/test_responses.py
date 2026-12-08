@@ -37,6 +37,24 @@ class TestDetectColumns:
             qs = build_questions(["Timestamp", header])
             assert "org_name" in detect_columns(qs), header
 
+    def test_finds_the_country_question_on_the_english_and_the_french_form(self):
+        """The French form asked "Dans quels pays..." and matched nothing, so
+        every French applicant arrived with no country of its own."""
+        for header in [
+            "Which countries do you work in today? (Choose all that apply)",
+            "Dans quels pays travaillez-vous actuellement ? (Cochez tout ce qui s'applique)",
+        ]:
+            qs = build_questions(["Timestamp", "Organization name", header])
+            assert detect_columns(qs).get("country") == qs[2].id, header
+
+    def test_the_french_where_and_plans_questions_are_not_taken_for_the_country(self):
+        for header in [
+            "Où travaillez-vous actuellement dans chaque pays ?",
+            "Dans quels pays prévoyez-vous de travailler ?",
+        ]:
+            qs = build_questions(["Timestamp", header])
+            assert "country" not in detect_columns(qs), header
+
     def test_the_sheets_column_map_overrides_detection(self):
         qs = build_questions(["Timestamp", "Organization name", "Legal entity"])
         got = detect_columns(qs, overrides={"org_name": "Legal entity"})

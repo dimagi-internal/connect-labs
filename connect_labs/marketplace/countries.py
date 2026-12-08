@@ -28,7 +28,63 @@ import csv
 import io
 
 from connect_labs.microplans.core import iso as iso_codes
-from connect_labs.pulse.hq_location import country_to_iso3
+from connect_labs.pulse.hq_location import _name_key
+from connect_labs.pulse.hq_location import country_to_iso3 as _english_iso3
+
+# Country names in French, as the French forms' checkboxes and free text give
+# them (folded: no accents, no punctuation). Rounds run an English and a French
+# form side by side, and a French applicant's countries were read as nothing.
+# Names that fold to the English one already (Bénin, Sénégal, Mali, Niger,
+# Burkina Faso, Haïti, Côte d'Ivoire...) need no entry.
+FRENCH = {
+    "rdc": "COD",
+    "rd congo": "COD",
+    "r d congo": "COD",
+    "republique democratique du congo": "COD",
+    "congo kinshasa": "COD",
+    "congo brazzaville": "COG",
+    "republique du congo": "COG",
+    "soudan du sud": "SSD",
+    "sud soudan": "SSD",
+    "soudan": "SDN",
+    "republique centrafricaine": "CAF",
+    "republique centrafrique": "CAF",
+    "republique centrafricaine car": "CAF",
+    "centrafrique": "CAF",
+    "rca": "CAF",
+    "cameroun": "CMR",
+    "tchad": "TCD",
+    "guinee": "GIN",
+    "guinee conakry": "GIN",
+    "republique de guinee": "GIN",
+    "guinee bissau": "GNB",
+    "guinee equatoriale": "GNQ",
+    "ouganda": "UGA",
+    "tanzanie": "TZA",
+    "ethiopie": "ETH",
+    "erythree": "ERI",
+    "somalie": "SOM",
+    "egypte": "EGY",
+    "maroc": "MAR",
+    "algerie": "DZA",
+    "tunisie": "TUN",
+    "libye": "LBY",
+    "mauritanie": "MRT",
+    "gambie": "GMB",
+    "zambie": "ZMB",
+    "namibie": "NAM",
+    "afrique du sud": "ZAF",
+    "comores": "COM",
+    "maurice": "MUS",
+    "cap vert": "CPV",
+    "inde": "IND",
+    "chili": "CHL",
+}
+
+
+def country_to_iso3(name: str) -> str | None:
+    """ISO 3166 alpha-3 for an English or a French country name."""
+    return _english_iso3(name) or FRENCH.get(_name_key(name))
 
 
 def _tokens(raw: str) -> list[str]:
