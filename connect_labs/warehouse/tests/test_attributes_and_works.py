@@ -162,8 +162,15 @@ def test_retired_beat_rows_are_deleted():
     from django_celery_beat.models import CrontabSchedule, PeriodicTask
 
     every = CrontabSchedule.objects.create(minute="0", hour="3")
-    for name in ("pulse-fold-grid", "pulse-where-we-work", "pulse-full-regrid", "pulse-backfill-catchup", "pulse-works"):
+    for name in (
+        "pulse-fold-grid",
+        "pulse-where-we-work",
+        "pulse-full-regrid",
+        "pulse-backfill-catchup",
+        "pulse-works",
+    ):
         PeriodicTask.objects.create(name=name, task=f"connect_labs.pulse.tasks.{name}", crontab=every)
     migration = importlib.import_module("connect_labs.pulse.migrations.0034_drop_retired_beat_rows")
     migration.drop(global_apps, None)
-    assert list(PeriodicTask.objects.values_list("name", flat=True)) == ["pulse-works"]
+    left = set(PeriodicTask.objects.filter(name__startswith="pulse-").values_list("name", flat=True))
+    assert left == {"pulse-works"}
