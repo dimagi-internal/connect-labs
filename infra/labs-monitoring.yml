@@ -136,23 +136,15 @@ Parameters:
       over the 5 days to 2026-07-29 was 0.8%; above 90% accounts for ~1.1h of
       those 5 days and is almost entirely the incident itself.
 
-  LatencyP95Threshold:
+  LatencySlowPerMinute:
     Type: Number
-    Default: 10
+    Default: 1.5
     Description: >-
-      Alarm when the labs web target group's p95 response time (seconds) is
-      above this in 3 of 5 judged 5-minute periods (see LatencyMinRequests).
-
-  LatencyMinRequests:
-    Type: Number
-    Default: 40
-    Description: >-
-      A 5-minute period is judged for latency only if the labs web target group
-      served at least this many requests; below it p95 is one or two slow
-      requests, not "users waiting" (#2768). 40 is the knee of a replay over the
-      14 days to 2026-10-29 (alarm PR): 0 pages 26x (21 cleared within 5 min),
-      20 pages 12x, 40-60 page 6x (5 real slowdowns), 75+ flaps again. 0 turns
-      the gate off.
+      A minute breaches labs-jj-alb-latency-high when the labs web target group
+      served at least this many requests over 10s (TC(10:) on
+      TargetResponseTime). 1.5 means "2 or more": TC interpolates at the range
+      edge, so a true 2 can read ~1.85 and a true 1 ~0.7. Replayed with
+      tools/latency_alarm_replay.py.
 
   Elb5xxThreshold:
     Type: Number
@@ -570,25 +562,35 @@ Resources:
   # counts canopy-web, whose night p95 (~14s on 250-400 requests per 5 min)
   # flapped this 10x on 10-28/29 while labs served 0-10 requests at ~0.1s, and
   # whose fast traffic diluted labs' real 10-28 12:25-13:35Z slowdown so it
-  # never paged. Gated on request count: labs is sparse (median 15 per 5 min),
-  # and on a handful of requests p95 is just the slowest one.
+  # never paged.
+  # A COUNT of slow requests per minute, not a 5-minute p95 (2026-12-08). The p95
+  # rule paged 10 times for 4 slow spells in 30 days (11-19 four times): at
+  # Period 300 CloudWatch re-buckets every minute, so a spell scores 3 breaching
+  # periods on one evaluation and 2 on the next, and 3-of-5 flaps. M-of-N cannot
+  # fix that at Period > 60 (see tools/alarm_rule_replay.py). At Period 60 there
+  # is no bucket phase, and 5-of-20 holds the alarm through a spell. Replayed over
+  # the same 30 days (tools/latency_alarm_replay.py, calibrated by reproducing
+  # all 10 real pages of the old rule): one page per spell, 4-7 min earlier, plus
+  # one spell the p95 hid (11-16 10:05-10:25Z, ~19 requests of 15-39s on busy
+  # traffic). Neighbours 6-of-20 agree; 5-of-15 still flaps on 11-19.
+  # Still not one user's one slow page (#2768): a page needs 2+ slow requests in
+  # each of 5 separate minutes. Missing minutes (no requests) do not breach.
   TargetLatencyHighAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmName: labs-jj-alb-latency-high
       AlarmDescription: >-
-        Labs web p95 response time over 10s in 3 of 5 five-minute periods, counting
-        only periods with 40+ requests: on sparse traffic one slow page IS the p95,
-        so quieter periods are not judged (#2768). Labs' target group only; canopy-web
-        shares the ALB. FIRST, which route: aws cloudwatch get-metric-data --profile
-        labs-observe --region us-east-1 --start-time <page-30m>Z --end-time <page>Z
-        --metric-data-queries '[{"Id":"q","Period":300,"Expression":"SELECT
-        SUM(RequestLatency) FROM \"Labs/Requests\" GROUP BY route ORDER BY SUM() DESC
-        LIMIT 5"}]'. Never lower the 600s timeouts. Runbook:
-        docs/PERFORMANCE_RUNBOOK.md §3.
+        Labs web users are waiting: 2+ requests over 10s in a minute, in 5 of the
+        last 20 minutes. Labs' target group only; canopy-web shares the ALB. FIRST,
+        which route: aws cloudwatch get-metric-data --profile labs-observe --region
+        us-east-1 --start-time <page-30m>Z --end-time <page>Z --metric-data-queries
+        '[{"Id":"q","Period":300,"Expression":"SELECT SUM(RequestLatency) FROM
+        \"Labs/Requests\" GROUP BY route ORDER BY SUM() DESC LIMIT 5"}]'. Never lower
+        the 600s timeouts. Runbook: docs/PERFORMANCE_RUNBOOK.md §3.
       Metrics:
-        - Id: p95
-          ReturnData: false
+        - Id: slow
+          Label: labs web requests over 10s per minute
+          ReturnData: true
           MetricStat:
             Metric:
               Namespace: AWS/ApplicationELB
@@ -598,30 +600,12 @@ Resources:
                   Value: !Ref LoadBalancerDimension
                 - Name: TargetGroup
                   Value: !Ref TargetGroupDimension
-            Period: 300
-            Stat: p95
-        - Id: n
-          ReturnData: false
-          MetricStat:
-            Metric:
-              Namespace: AWS/ApplicationELB
-              MetricName: RequestCount
-              Dimensions:
-                - Name: LoadBalancer
-                  Value: !Ref LoadBalancerDimension
-                - Name: TargetGroup
-                  Value: !Ref TargetGroupDimension
-            Period: 300
-            Stat: Sum
-        - Id: gated
-          Label: labs web p95 (s), 0 when under LatencyMinRequests
-          Expression: !Sub 'IF(n >= ${LatencyMinRequests}, p95, 0)'
-          ReturnData: true
-      # 3-of-5, NOT 3-of-3: p95 oscillates, so 3-of-3 clears on one fast period.
-      EvaluationPeriods: 5
-      DatapointsToAlarm: 3
-      Threshold: !Ref LatencyP95Threshold
-      ComparisonOperator: GreaterThanThreshold
+            Period: 60
+            Stat: TC(10:)
+      EvaluationPeriods: 20
+      DatapointsToAlarm: 5
+      Threshold: !Ref LatencySlowPerMinute
+      ComparisonOperator: GreaterThanOrEqualToThreshold
       TreatMissingData: notBreaching
       AlarmActions: [!Ref AlertTopic]
       OKActions: [!Ref AlertTopic]

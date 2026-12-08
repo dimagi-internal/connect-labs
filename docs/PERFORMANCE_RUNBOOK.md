@@ -350,11 +350,18 @@ timed out: `ops_audit_events` with `source: "mcp"` over the window (`mcp:data_qu
 group of calls all near 15.1s is the keepalive ping, not how long the calls took (2026-12-02:
 `data_query` hit its 20s limit 13 times in 7 minutes and the ALB showed 15.1s for each).
 
-`labs-jj-alb-latency-high` reads the **labs web target group** only, and judges a 5-minute
-period only if it had **40+ requests** (`LatencyMinRequests`, #2768). Below that, p95 is the
-slowest one or two requests. The ALB-wide p95 also counts canopy-web, whose night-time p95
-runs ~14s on 250-400 requests per 5 minutes; that, not labs, is what flapped the alarm 10 times
-on 2026-10-28/29. So an ALB-wide p95 graph is not evidence about labs.
+`labs-jj-alb-latency-high` reads the **labs web target group** only and counts **requests over
+10s per minute** (`TC(10:)` on `TargetResponseTime`): it pages when 2+ of them land in each of 5
+of the last 20 minutes. Until 2026-12-08 it was a 5-minute p95 gated on 40+ requests (#2768),
+which flapped: CloudWatch re-buckets a 300s period every minute, so one slow spell scored 3
+breaching periods, then 2, then 3, and paged up to 4 times. A per-minute count has no bucket
+phase. Replay any change before shipping it:
+`python3 tools/latency_alarm_replay.py --days 30` (labs-observe, no SSO) reads every labs request
+from `/labs-jj/observe/alb-requests` and prints each rule's pages beside the real ones; check the
+live rule reproduces the real pages before believing a candidate. The ALB-wide p95 also counts
+canopy-web, whose night-time p95 runs ~14s on 250-400 requests per 5 minutes; that, not labs, is
+what flapped the alarm 10 times on 2026-10-28/29. So an ALB-wide p95 graph is not evidence about
+labs.
 
 **Primary source — app telemetry.** CloudWatch Logs Insights on
 `/ecs/labs-jj-web`:
