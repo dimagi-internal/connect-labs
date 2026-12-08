@@ -1056,8 +1056,7 @@ CELERY_BEAT_SCHEDULE = {
     # (99% discarded form_json) while the metadata endpoints cost ~560B/row —
     # see connect_labs/pulse/ingest.py. The FULL backfill remains a manual
     # one-shot (pulse_backfill_history) that must never stall the live tail;
-    # the nightly entry below is its bounded catch-up sibling, sized for the
-    # incremental case only — see pulse-backfill-catchup.
+    # history that is missing arrives through the nightly warehouse reconcile.
     # Every 15 min, not every 5. Timed inside the running worker rather than
     # inferred from task duration, because the first attempt at this note got it
     # wrong twice:
@@ -1134,8 +1133,8 @@ CELERY_BEAT_SCHEDULE = {
     },
     # The warehouse reconcile (connect_labs/warehouse/reconcile.py): the core's visits
     # brought into line with Connect -- review status changes applied, deleted visits
-    # removed. Two hours a night, resumable, oldest-reconciled first; done before the
-    # 01:30 catch-up walk and the 03:20 transforms that rebuild from it.
+    # removed. Two hours a night, resumable, by activity tier; done before the
+    # 03:20 transforms that rebuild from it.
     "warehouse-reconcile": {
         "task": "connect_labs.pulse.tasks.warehouse_reconcile",
         "schedule": crontab(hour=21, minute=30),
@@ -1161,17 +1160,18 @@ CELERY_BEAT_SCHEDULE = {
         "task": "connect_labs.marketplace.tasks.warm_network",
         "schedule": crontab(minute="*/10"),
     },
-    # Bounded nightly backfill catch-up. Selection is self-healing: it walks
-    # only cursors not provably complete -- opportunities that just appeared,
-    # and ones whose export previously 404d because the poller account lacked
-    # access. The night after an access grant, that partner's history arrives
-    # on its own; on a normal night this is ~a hundred cheap re-checks and an
-    # exit. Hard-bounded to an hour and finished before the 03:20 fold; the
-    # full-history walk stays a manual command.
-    "pulse-backfill-catchup": {
-        "task": "connect_labs.pulse.tasks.backfill_visits",
-        "schedule": crontab(hour=1, minute=30),
-        "kwargs": {"days": 3650, "max_seconds": 3600},
+    # The nightly history catch-up (`backfill_visits`) is retired: the warehouse
+    # reconcile walks every opportunity's export from its first visit and adds what is
+    # missing, so a new opportunity, or one whose export the poller has just been given
+    # access to, gets its whole history on its first reconcile. `pulse_backfill` stays as
+    # a manual command.
+    #
+    # Works (`completed_works`) are re-read the same way: later status, payment date and
+    # deletions only arrive on a re-read, and the whole stream is small (~87 MB).
+    "warehouse-reconcile-works": {
+        "task": "connect_labs.pulse.tasks.warehouse_reconcile_works",
+        "schedule": crontab(hour=0, minute=0),
+        "kwargs": {"max_seconds": 3600},
     },
 }
 

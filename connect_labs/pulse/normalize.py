@@ -522,7 +522,8 @@ def work_to_fields(record: dict, opportunity=None) -> dict | None:
         "org_slug": (getattr(opportunity, "org_slug", "") if opportunity is not None else "") or "",
         "worker_hash": (str(record.get("username") or "").strip())[:64],
         "payment_unit_id": record.get("payment_unit_id"),
-        "service_slug": service_slug_for(getattr(opportunity, "name", "") if opportunity is not None else ""),
+        # The opportunity's delivery type (``reclassify_opportunities``), as ``warehouse.attributes`` sets it.
+        "service_slug": _service_of(opportunity),
         "country": (getattr(opportunity, "country", "") if opportunity is not None else "") or "",
         "status": status[:32],
         "created_ts": created,
@@ -542,6 +543,12 @@ def decimal_or_none(raw):
         return Decimal(str(raw))
     except (InvalidOperation, TypeError, ValueError):
         return None
+
+
+def _service_of(opportunity) -> str:
+    if opportunity is None:
+        return service_slug_for("")
+    return (getattr(opportunity, "service_slug", "") or service_slug_for(getattr(opportunity, "name", "") or ""))[:48]
 
 
 def visit_to_event_fields(record: dict, opportunity=None) -> dict | None:
@@ -592,7 +599,8 @@ def visit_to_event_fields(record: dict, opportunity=None) -> dict | None:
         "flagged": _as_bool(record.get("flagged")),
         "flag_type": flag_type_for(record.get("flag_reason"))[:48],
         "review_status": (str(record.get("review_status") or "").strip() or "")[:24],
-        "service_slug": service_slug_for(getattr(opportunity, "name", "") if opportunity is not None else ""),
+        # The opportunity's delivery type (``reclassify_opportunities``), as ``warehouse.attributes`` sets it.
+        "service_slug": _service_of(opportunity),
         # Already an opaque hash upstream; truncated only to bound the column.
         "worker_hash": (str(record.get("username") or "").strip())[:64],
         # Only approved work actually pays out. Attributing the rate to

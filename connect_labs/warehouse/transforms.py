@@ -9,6 +9,8 @@ order, and each run's result is recorded under ``PulseScalar`` key
 
 Registered here:
 
+- ``row_attributes``: the program, partner, delivery type, country and payment value on each
+  visit and work, from the opportunity tables.
 - ``rollups``: hourly visit counts by opportunity and status, read by reports and the API.
 - ``grid``: the night map's ~1 km density cells, aggregated from every visit row.
   Replaces the old fold, which added visits to cells and then deleted the rows, so
@@ -107,6 +109,16 @@ def _run_all() -> dict:
             logger.exception("[warehouse] transform %s failed", t.name)
             out[t.name] = status().get(t.name)
     return out
+
+
+@transform("row_attributes", reads=["opportunities", "visits", "works"], order=1)
+def build_row_attributes() -> dict:
+    """Program, partner, delivery type, country and payment value on every visit and work,
+    from the opportunity tables (``warehouse/attributes.py``). First, because rollups sum the
+    payment value and the grid groups by program and delivery type."""
+    from connect_labs.warehouse import attributes
+
+    return attributes.apply()
 
 
 @transform("rollups", reads=["visits"], order=5)

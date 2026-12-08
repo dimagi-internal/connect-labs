@@ -362,13 +362,13 @@ class TestNightlyCatchup:
     command after every access grant" into "wait a night".
     """
 
-    def test_the_beat_entry_is_bounded(self):
+    def test_the_nightly_catch_up_is_retired(self):
+        """History that is missing now arrives through the nightly warehouse reconcile,
+        which walks each opportunity's export from its first visit."""
         from django.conf import settings
 
-        entry = settings.CELERY_BEAT_SCHEDULE["pulse-backfill-catchup"]
-        assert entry["task"] == "connect_labs.pulse.tasks.backfill_visits"
-        assert entry["kwargs"]["max_seconds"] <= 3600, "the catch-up must never become the full walk"
-        assert entry["kwargs"]["days"] >= 3650, "a shallow catch-up would cap real history"
+        assert "pulse-backfill-catchup" not in settings.CELERY_BEAT_SCHEDULE
+        assert "warehouse-reconcile" in settings.CELERY_BEAT_SCHEDULE
 
     def test_a_fruitless_pass_skips_the_rollup_rebuild(self, db, monkeypatch):
         """The common night: nothing new, so the 1.6M-row rollup rebuild must
