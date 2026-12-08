@@ -77,6 +77,8 @@ DEFINITION = {
         # The Drive folder the exports go in: the report's "Upload CSV" button points
         # here and "Sync" re-reads it.
         "uploadFolderUrl": "",
+        # The bot's name in Open Chat Studio, for the upload steps.
+        "botName": "",
         # OCS participant identifiers to leave out (test and demo accounts).
         "excludeParticipants": [],
         # Email domains whose participants are internal (staff testing the bot):
@@ -270,6 +272,9 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
   var noteState = React.useState("");
   var note = noteState[0], setNote = noteState[1];
   var UPLOAD_URL = text(config.uploadFolderUrl);
+  var stepsState = React.useState(false);
+  var showSteps = stepsState[0], setShowSteps = stepsState[1];
+  var BOT = text(config.botName) || "the survey bot";
   function copyLink() {
     var copy = actions && actions.copyText ? actions.copyText(UPLOAD_URL)
       : (navigator.clipboard ? navigator.clipboard.writeText(UPLOAD_URL) : Promise.reject(new Error("no clipboard")));
@@ -662,8 +667,25 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
           <button type="button" onClick={sync} disabled={note === "syncing"} className="inline-flex items-center gap-1 rounded border border-indigo-300 bg-white px-3 py-1.5 text-sm font-medium text-indigo-700 hover:bg-indigo-50 disabled:opacity-50">
             {note === "syncing" ? "Syncing…" : "Sync"}
           </button>
+          <button type="button" onClick={function () { setShowSteps(!showSteps); }} aria-expanded={showSteps} aria-label="How to upload a CSV" title="How to upload a CSV" className={"inline-flex h-7 w-7 items-center justify-center rounded-full border text-sm font-semibold italic " + (showSteps ? "border-indigo-600 bg-indigo-600 text-white" : "border-indigo-300 bg-white text-indigo-700 hover:bg-indigo-50")}>
+            i
+          </button>
           <span className="text-xs text-gray-500">Upload the bot's export to the Drive folder, then Sync to read the latest file.</span>
         </div>
+        {showSteps ? (
+          <div className="mt-3 rounded border border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-950">
+            <div className="font-semibold mb-1">How to upload the survey answers</div>
+            <ol className="list-decimal pl-5 space-y-1">
+              <li>In Open Chat Studio, open <span className="font-medium">Chatbots → {BOT} → Sessions</span> and click <span className="font-medium">Export</span>. This downloads a CSV of the bot's chats.</li>
+              <li>Click <span className="font-medium">Upload CSV</span> above. The Drive folder opens in a new tab (or its link is copied: paste it into a new tab).</li>
+              <li>In Drive, click <span className="font-medium">+ New → File upload</span> and choose the CSV. Upload it as it is: any file name, no edits to the columns.</li>
+              <li>Come back here and click <span className="font-medium">Sync</span>. Within a minute the new file shows in the list below the buttons.</li>
+            </ol>
+            <div className="mt-2 text-xs text-indigo-800">
+              Older exports can stay in the folder: the same chat in two exports is counted once, from the newest. The Participants export also works, but it keeps only each worker's latest answers. You need edit access to the folder to upload.
+            </div>
+          </div>
+        ) : null}
         {note === "copied" || note === "show" ? (
           <div className="mt-2 rounded border border-indigo-200 bg-indigo-50 p-2 text-xs text-indigo-900">
             {note === "copied" ? "Drive folder link copied. Paste it into a new browser tab to upload: " : "Open this Drive folder in a new browser tab to upload: "}

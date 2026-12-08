@@ -126,3 +126,5 @@ def test_upload_and_sync_buttons():
     assert "uploadFolderUrl" in DEFINITION["config"]
     assert "Upload CSV" in RENDER_CODE
     assert "actions.reload" in RENDER_CODE  # Labs re-reads Drive when its files changed
+    assert "botName" in DEFINITION["config"]
+    assert "How to upload the survey answers" in RENDER_CODE  # the (i) button's steps
