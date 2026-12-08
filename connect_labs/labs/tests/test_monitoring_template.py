@@ -199,25 +199,30 @@ def test_paging_alarm_description_names_its_first_step(template, alarm_name, des
     assert not missing, f"{alarm_name} points at runbook §{missing}, which has no '## N.' heading"
 
 
-def test_latency_alarm_is_labs_scoped_and_gated_on_request_count():
-    """#2768. The ALB-wide p95 counted canopy-web, whose ~14s night-time p95 flapped this
-    alarm 10 times in 38 minutes while labs served 0-10 requests at ~0.1s; and on labs' own
-    sparse traffic p95 is just the slowest request. So both inputs carry the labs target
-    group, and the alarm judges p95 only when the period had LatencyMinRequests requests."""
+def test_latency_alarm_counts_labs_slow_requests_per_minute():
+    """#2768: the ALB-wide p95 counted canopy-web, so the input carries the labs target
+    group. 2026-12-08: a 5-minute p95 re-bucketed every minute flapped 3-of-5 (10 pages for
+    4 spells in 30 days), so the alarm counts requests over 10s per MINUTE instead, where
+    there is no bucket phase, and holds through a spell with 5-of-20. A Period of 300 or a
+    return to p95 brings the flapping back; 1.5 is "2 or more" under TC's edge interpolation,
+    and 2 would miss a true 2 that reads 1.85."""
     doc = yaml.load(TEMPLATE_PATH.read_text(), Loader=_SubKeepingLoader)
     props = next(
         r["Properties"]
         for r in doc["Resources"].values()
         if r.get("Properties", {}).get("AlarmName") == "labs-jj-alb-latency-high"
     )
-    metrics = {m["Id"]: m for m in props["Metrics"]}
-    for metric_id, name in (("p95", "TargetResponseTime"), ("n", "RequestCount")):
-        stat = metrics[metric_id]["MetricStat"]
-        assert stat["Metric"]["MetricName"] == name
-        assert [d["Name"] for d in stat["Metric"]["Dimensions"]] == ["LoadBalancer", "TargetGroup"]
-    assert metrics["gated"]["Expression"] == "IF(n >= ${LatencyMinRequests}, p95, 0)"
-    assert [m["Id"] for m in props["Metrics"] if m.get("ReturnData")] == ["gated"]
-    assert doc["Parameters"]["LatencyMinRequests"]["Default"] > 0
+    (query,) = props["Metrics"]
+    stat = query["MetricStat"]
+    assert query["ReturnData"] is True
+    assert stat["Metric"]["MetricName"] == "TargetResponseTime"
+    assert [d["Name"] for d in stat["Metric"]["Dimensions"]] == ["LoadBalancer", "TargetGroup"]
+    assert stat["Stat"] == "TC(10:)"
+    assert stat["Period"] == 60
+    assert (props["DatapointsToAlarm"], props["EvaluationPeriods"]) == (5, 20)
+    assert props["ComparisonOperator"] == "GreaterThanOrEqualToThreshold"
+    assert props["TreatMissingData"] == "notBreaching"
+    assert 1 < doc["Parameters"]["LatencySlowPerMinute"]["Default"] < 2
 
 
 def test_canopy_web_p95_alarm_leaves_out_the_designed_long_polls():

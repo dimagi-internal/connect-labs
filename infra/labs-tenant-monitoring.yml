@@ -95,8 +95,8 @@ Parameters:
     Default: 40
     Description: >-
       The p95 alarm judges a 5-minute bucket only when it holds at least this
-      many non-long-poll requests (labs-monitoring.yml's LatencyMinRequests
-      shape): on a handful of requests p95 is just the slowest one. canopy-web
+      many non-long-poll requests (the gate labs' own latency alarm used until
+      2026-12-08): on a handful of requests p95 is just the slowest one. canopy-web
       serves ~100-600 per bucket, so this only skips near-empty buckets.
 
 Resources:
