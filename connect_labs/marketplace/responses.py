@@ -54,6 +54,8 @@ DETECTORS = {
         r"countr(y|ies) (of|do you)",
         r"which country",
         r"^pays",
+        # The French form: "Dans quels pays travaillez-vous actuellement ?"
+        r"^dans quels? pays",
     ],
     "website": [r"^website", r"website (link|details)", r"^site web"],
 }
