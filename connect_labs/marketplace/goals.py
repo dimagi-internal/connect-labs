@@ -45,6 +45,13 @@ The keys, all optional:
                      cites data; without it the split is shown with no verdict
     open_questions   questions the round must answer that its form cannot,
                      each {question, inputs}: what is needed from outside it
+    profile          who is applying, as shares of the applicants who answered a
+                     question, each {label, questions, answers}: `questions` are
+                     its ids, one per form; `answers` the options that count, read
+                     from the start of the answer, ignoring case and accents
+                     ("Yes, registered", "Oui enregistr"). No target: shown, not
+                     graded. One per organisation, from its latest submission,
+                     like the table of applicants
 
 Grading: a goal with a target is green once met, amber from `amber_from`% of
 it, red below. A goal with no target (which programs applicants want, where
@@ -77,6 +84,7 @@ KEYS = frozenset(
         "area_choice_questions",
         "area_choice_target",
         "open_questions",
+        "profile",
     }
 )
 
@@ -176,6 +184,27 @@ def normalise(raw: dict, questions: list[dict], priority_countries: list[str] | 
         open_questions.append({"question": str(item["question"]).strip(), "inputs": inputs})
     if open_questions:
         out["open_questions"] = open_questions
+
+    profile = []
+    for item in _list(raw, "profile"):
+        if not isinstance(item, dict) or not str(item.get("label") or "").strip():
+            raise ValidationError("Each profile figure needs a label.")
+        label = str(item["label"]).strip()
+        ids = [str(q) for q in _list(item, "questions", f"Profile {label!r} questions")]
+        missing = [q for q in ids if q not in asked]
+        if not ids or missing:
+            raise ValidationError(
+                f"Profile {label!r}: "
+                + (f"questions not on this round: {', '.join(missing)}" if missing else "needs its questions")
+            )
+        options = [str(a).strip() for a in _list(item, "answers", f"Profile {label!r} answers") if str(a).strip()]
+        if not options:
+            raise ValidationError(f"Profile {label!r} needs the answers that count.")
+        profile.append({"label": label, "questions": ids, "answers": options})
+    if len(profile) > 8:
+        raise ValidationError("At most 8 profile figures.")
+    if profile:
+        out["profile"] = profile
     return out
 
 
@@ -236,21 +265,24 @@ def _country_submissions(raw, priority: list[str]) -> dict:
     return out
 
 
-def _country_row(round_, goal: dict, amber_from: int) -> dict:
-    """Submissions per country against each country's target, and the days left."""
+def _country_row(round_, goal: dict, amber_from: int, applicants: list[dict]) -> dict:
+    """Applicants per country against each country's target, and the days left.
+
+    Counted from the round table's own rows, so the two agree: one per
+    organisation (a second submission from it is not counted again), in every
+    country it works in (`queries._countries_named`), which the table shows.
+    """
     import datetime
 
     from django.utils import timezone
 
-    from connect_labs.marketplace.queries import _countries_named
-
     countries = goal.get("countries") or list(round_.priority_countries or [])
-    counts = dict.fromkeys(countries, 0)
-    for response in round_.responses.select_related("llo_entity__marketplace_profile"):
-        profile = getattr(response.llo_entity, "marketplace_profile", None) if response.llo_entity_id else None
-        for country in set(_countries_named(profile, response)):
-            if country in counts:
-                counts[country] += 1
+    behind = {country: [] for country in countries}
+    for a in applicants:
+        for country in dict.fromkeys(a.get("countries") or []):
+            if country in behind:
+                behind[country].append(a)
+    counts = {country: len(rows) for country, rows in behind.items()}
     targets = goal.get("targets", {})
     rows = []
     for country in countries:
@@ -262,12 +294,13 @@ def _country_row(round_, goal: dict, amber_from: int) -> dict:
                 "target": target,
                 "status": grade(counts[country], target, amber_from),
                 "pct": _pct(counts[country], target),
+                "applicants": sorted(behind[country], key=lambda a: a["name"].lower()),
             }
         )
     met = sum(1 for r in rows if r["status"] == "green")
     by = datetime.date.fromisoformat(goal["by"]) if goal.get("by") else None
     days_left = (by - timezone.localdate()).days if by else None
-    question = f"Can we get {goal['target']} submissions from each of the {len(rows)} countries"
+    question = f"Can we get {goal['target']} applicants from each of the {len(rows)} countries"
     question += f" by {by.day} {by:%b}?" if by else "?"
     return {
         "key": "country_submissions",
@@ -352,7 +385,7 @@ def progress(round_, applicants: list[dict]) -> dict | None:
 
     # Submissions from each country by a date: the round's first goal.
     if goals.get("country_submissions"):
-        row = _country_row(round_, goals["country_submissions"], amber_from)
+        row = _country_row(round_, goals["country_submissions"], amber_from, applicants)
         out["rows"].append(row)
         out["tiles"].append(
             {"label": "Countries at target", "value": row["value"], "of": row["target"], "status": row["status"]}
@@ -524,7 +557,40 @@ def progress(round_, applicants: list[dict]) -> dict | None:
                 "inputs": item["inputs"],
             }
         )
+
+    if goals.get("profile"):
+        out["profile"] = [_profile_figure(item, applicants) for item in goals["profile"]]
     return out
+
+
+def _plain(text: str) -> str:
+    import unicodedata
+
+    decomposed = unicodedata.normalize("NFD", text)
+    return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold().strip()
+
+
+def _profile_figure(item: dict, applicants: list[dict]) -> dict:
+    """The share of applicants who answered the question with one of the answers that count.
+
+    One per organisation, from the submission its row in the table shows. Those
+    who left it blank are left out of the share, and said.
+    """
+    options = [_plain(a) for a in item["answers"]]
+    answered = matched = 0
+    for a in applicants:
+        text = _plain(_first_answer(a["response"], item["questions"]))
+        if not text:
+            continue
+        answered += 1
+        if any(text.startswith(o) for o in options):
+            matched += 1
+    return {
+        "label": item["label"],
+        "value": matched,
+        "answered": answered,
+        "pct": round(100 * matched / answered) if answered else None,
+    }
 
 
 def _home_country(applicant: dict) -> str:

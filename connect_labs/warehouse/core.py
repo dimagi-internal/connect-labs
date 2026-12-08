@@ -52,6 +52,7 @@ from django.conf import settings
 LOCK_ROLLUPS = 4210001
 LOCK_RECONCILE = 4210002
 LOCK_TRANSFORMS = 4210003
+LOCK_RECONCILE_WORKS = 4210004
 
 
 def lock_for_transaction(key: int) -> None:

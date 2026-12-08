@@ -20,6 +20,19 @@ order -- only indicators the registry says make sense per worker
 (``meta.flw_applicable`` not false). A worker with none has nothing to be coached on
 and is skipped rather than sent a conversation about nothing.
 
+A registry can instead say what the coach may DISCUSS, with ``meta.coach`` on its
+indicators (``coach_plan``): ``{"role": "topic", "order": 1}`` for a topic (in that
+priority order), ``{"part_of": "<topic id>"}`` for a figure discussed as part of
+another topic, ``{"role": "omit"}`` for one the coach never sees, and ``min_n`` for
+the fewest cases/visits before it is raised. Once any indicator declares ``coach``,
+every undeclared one is background: the briefing then carries a second section,
+
+    Context (do not discuss -- background only):
+    - <indicator label> — <figure>, band <band>
+
+which the coach may use to make sense of what the worker says but never raises. A
+worker with no topic left is skipped, whatever their context says.
+
 Pure functions: no I/O, so the composition is tested on its own.
 """
 
@@ -53,6 +66,16 @@ COACHABLE_BANDS = ("red", "yellow")
 SKIP_NOTHING_OFF_TARGET = "nothing off target"
 SKIP_NOT_GRADED = "not graded on this run"
 SKIP_NONE_CHOSEN = "none of the chosen metrics has a figure"
+SKIP_NOTHING_TO_DISCUSS = "nothing to discuss"
+
+#: The context section's header: what the coach may know but never raise.
+CONTEXT_HEADER = (
+    "Context (do not discuss -- background only: never raise, ask about or build a plan around these; "
+    "use them only to make sense of what the worker says):"
+)
+
+#: ``meta.coach.role`` values. ``part`` is implied by ``part_of``.
+COACH_ROLES = ("topic", "part", "context", "omit")
 
 
 def _is_num(v: Any) -> bool:
@@ -118,6 +141,161 @@ def chosen_topics(payload: dict, cells: dict, keys) -> list[dict]:
     return topics
 
 
+def coach_plan(measures: list[dict]) -> dict[str, dict] | None:
+    """What the registry lets the coach discuss: indicator id -> ``{role, order,
+    part_of, min_n}``, from each indicator's ``coach`` (``meta.coach``, served in
+    ``cMeasures``). None when no indicator declares one: the briefing is then the
+    worker's red and yellow indicators, as before. Once any does, an undeclared
+    indicator is ``context``, and a ``part_of`` naming no topic is ``context`` too."""
+    raw = {}
+    for m in measures or []:
+        ind = m.get("indicator") or m.get("id")
+        if ind and ind not in raw:
+            raw[ind] = m.get("coach") if isinstance(m.get("coach"), dict) else {}
+    if not any(raw.values()):
+        return None
+    plan: dict[str, dict] = {}
+    for ind, c in raw.items():
+        role = c.get("role") or ("part" if c.get("part_of") else "context")
+        plan[ind] = {
+            "role": role if role in COACH_ROLES else "context",
+            "order": float(c["order"]) if _is_num(c.get("order")) else None,
+            "part_of": c.get("part_of"),
+            "min_n": c.get("min_n") if _is_num(c.get("min_n")) else None,
+        }
+    for p in plan.values():
+        if p["role"] == "part" and (plan.get(p["part_of"]) or {}).get("role") != "topic":
+            p["role"] = "context"
+    return plan
+
+
+def _cases(cell: dict) -> float | None:
+    """How many cases (visits, mothers) a cell's figure stands on."""
+    if _is_num(cell.get("denominator")):
+        return cell["denominator"]
+    return cell["n"] if _is_num(cell.get("n")) else None
+
+
+def _has_figure(cell: dict | None) -> bool:
+    return bool(cell) and (_is_num(cell.get("value")) or _is_num(cell.get("numerator")))
+
+
+def briefing_plan(payload: dict, cells: dict, chosen=None) -> tuple[list[dict], list[dict]]:
+    """A worker's ``(topics, context)``.
+
+    With no ``coach`` declared in the registry (``coach_plan``), the topics are what
+    they always were -- ``chosen_topics`` when a person chose the metrics, else
+    ``coachable_topics`` -- and there is no context.
+
+    With one, only ``topic`` indicators are topics, in the registry's coach order: one
+    is raised when it, or a part of it, is red or yellow (or, when a person chose the
+    metrics, is among the chosen), on at least its ``min_n`` cases. A raised topic
+    carries its parts (``parts``) whatever their band, as one topic. Everything else
+    the worker has a figure for -- background indicators, topics not raised, figures on
+    too few cases -- is context, in registry order; ``omit`` indicators are left out."""
+    cells = cells or {}
+    measures = [m for m in payload.get("cMeasures") or [] if m.get("indicator") or m.get("id")]
+    plan = coach_plan(measures)
+    if plan is None:
+        if chosen:
+            return chosen_topics(payload, cells, chosen), []
+        return coachable_topics(payload, cells), []
+
+    by_id = {(m.get("indicator") or m.get("id")): m for m in measures}
+    order = _order(measures)
+    wanted = {str(k) for k in chosen or [] if k} if chosen else None
+    items: dict[str, dict] = {}
+    for ind, cell in cells.items():
+        meta = by_id.get(ind)
+        if meta is None or meta.get("flw_applicable") is False or not _has_figure(cell):
+            continue
+        if plan[ind]["role"] == "omit":
+            continue
+        t = _topic(ind, meta, cell)
+        t["band"] = t.get("band") or "none"
+        items[ind] = t
+
+    def enough(ind: str) -> bool:
+        need = plan[ind]["min_n"]
+        n = _cases(cells.get(ind) or {})
+        return not need or (n is not None and n >= need)
+
+    def raised(ind: str) -> bool:
+        if ind not in items or not enough(ind):
+            return False
+        return ind in wanted if wanted is not None else items[ind]["band"] in COACHABLE_BANDS
+
+    def reg(ind: str):
+        return order.get(ind, (float("inf"), 0))
+
+    leads = sorted(
+        (i for i, p in plan.items() if p["role"] == "topic"),
+        key=lambda i: (plan[i]["order"] if plan[i]["order"] is not None else float("inf"), reg(i)),
+    )
+    topics, used = [], set()
+    for ind in leads:
+        parts = sorted(
+            (k for k, p in plan.items() if p["role"] == "part" and p["part_of"] == ind and k in items and enough(k)),
+            key=reg,
+        )
+        if not (raised(ind) or any(raised(k) for k in parts)):
+            continue
+        own = ind in items and enough(ind)
+        if own:
+            topic = dict(items[ind])
+        else:
+            meta = by_id.get(ind) or {}
+            topic = {"key": ind, "label": meta.get("label") or meta.get("title") or ind, "band": "none"}
+        topic["order"] = plan[ind]["order"]
+        if parts:
+            topic["parts"] = [items[k] for k in parts]
+        topics.append(topic)
+        # A lead below its min_n heads the topic without its figure, and is kept out of
+        # context: listing it there too would tell the coach not to discuss its own topic.
+        used.update([ind, *parts])
+    context = [items[i] for i in sorted(items, key=reg) if i not in used]
+    return topics, context
+
+
+#: The briefing key of a worker's open Connect tasks (relearn): not an indicator.
+TASKS_TOPIC_KEY = "OPEN_CONNECT_TASKS"
+
+
+def tasks_topic(tasks: list[dict], *, label: str | None = None, order=None) -> dict | None:
+    """One topic for a worker's open Connect tasks (``connect_tasks.open_tasks``), or None
+    when there are none. Always raised (band red): an open task is something the worker
+    has been asked to do and has not done. ``order`` places it among the registry's
+    coach topics (``briefing_plan``); without one it goes last."""
+    if not tasks:
+        return None
+
+    def one(t: dict) -> str:
+        bits = [f"assigned {str(t['date_created'])[:10]}"] if t.get("date_created") else []
+        if t.get("due_date"):
+            bits.append(f"due {str(t['due_date'])[:10]}")
+        return str(t.get("task_type_name") or "task") + (f" ({', '.join(bits)})" if bits else "") + ", not completed"
+
+    return {
+        "key": TASKS_TOPIC_KEY,
+        "label": label or "Open relearn tasks",
+        "band": "red",
+        "figure": "; ".join(one(t) for t in tasks),
+        "order": float(order) if _is_num(order) else None,
+    }
+
+
+def with_tasks_topic(topics: list[dict], topic: dict | None) -> list[dict]:
+    """``topics`` with the open-tasks topic in its place: before the first topic with a
+    higher coach order, else last."""
+    if topic is None:
+        return list(topics)
+    order = topic.get("order")
+    at = len(topics)
+    if order is not None:
+        at = next((i for i, t in enumerate(topics) if _is_num(t.get("order")) and t["order"] > order), len(topics))
+    return [*topics[:at], topic, *topics[at:]]
+
+
 def _topic(ind: str, meta: dict, cell: dict) -> dict:
     unit = meta.get("unit") or ""
     value, n = cell.get("value"), cell.get("n")
@@ -157,25 +335,67 @@ def topic_figure(t: dict) -> str:
     return "figure not given"
 
 
-def render_briefing(*, programme: str, worker: str, topics: list[dict], note: str | None = None) -> str:
-    """The briefing text, in the shape the coaching bot parses."""
+def render_briefing(
+    *, programme: str, worker: str, topics: list[dict], note: str | None = None, context: list[dict] | None = None
+) -> str:
+    """The briefing text, in the shape the coaching bot parses. A topic's ``parts``
+    follow it, indented; ``context`` (``briefing_plan``) is its own section."""
     lines = [HEADER, f"Programme: {programme}", f"Worker: {worker}", "Topics, most important first:"]
     for i, t in enumerate(topics, 1):
         lines.append(f"{i}. {t['label']} [{t['key']}] — {topic_figure(t)}, band {t['band']}")
+        for p in t.get("parts") or []:
+            lines.append(f"   - part of this topic: {p['label']} [{p['key']}] — {topic_figure(p)}, band {p['band']}")
+    if context:
+        lines.append(CONTEXT_HEADER)
+        for c in context:
+            lines.append(f"- {c['label']} — {topic_figure(c)}, band {c['band']}")
     lines.append(FOOTER)
     if note and note.strip():
         lines += [NOTE_HEADER, note.strip()]
     return "\n".join(lines)
 
 
-def fit_briefing(*, programme: str, worker: str, topics: list[dict], note: str | None, limit: int) -> tuple[str, list]:
-    """``render_briefing`` within ``limit`` characters, dropping the least important
-    topics first (never the first). Returns the text and the topics it kept."""
-    kept = list(topics)
-    text = render_briefing(programme=programme, worker=worker, topics=kept, note=note)
-    while len(text) > limit and len(kept) > 1:
-        kept.pop()
-        text = render_briefing(programme=programme, worker=worker, topics=kept, note=note)
+def fit_briefing(
+    *,
+    programme: str,
+    worker: str,
+    topics: list[dict],
+    note: str | None,
+    limit: int,
+    context: list[dict] | None = None,
+) -> tuple[str, list]:
+    """``render_briefing`` within ``limit`` characters, dropping context first, then
+    the least important topics (never the first, never open tasks), then parts.
+    Returns the text and the topics it kept."""
+    kept, ctx = list(topics), list(context or [])
+
+    def render():
+        return render_briefing(programme=programme, worker=worker, topics=kept, note=note, context=ctx)
+
+    def drop_part() -> bool:
+        # Last resort: a topic's parts, from the last topic that has any.
+        for i in range(len(kept) - 1, -1, -1):
+            if kept[i].get("parts"):
+                kept[i] = {**kept[i], "parts": kept[i]["parts"][:-1]}
+                return True
+        return False
+
+    def droppable() -> int | None:
+        # The least important topic that may go: never the first, never open tasks.
+        for i in range(len(kept) - 1, 0, -1):
+            if kept[i].get("key") != TASKS_TOPIC_KEY:
+                return i
+        return None
+
+    text = render()
+    while len(text) > limit:
+        if ctx:
+            ctx.pop()
+        elif droppable() is not None:
+            kept.pop(droppable())
+        elif not drop_part():
+            break
+        text = render()
     return text, kept
 
 
@@ -228,6 +448,11 @@ BAND_WORDS = {"red": "off target", "yellow": "on watch", "green": "on target", "
 _TOPIC_LINE = re.compile(
     r"^\d+\.\s+(?P<label>.*?)\s+\[(?P<key>[^\]]+)\]\s+—\s+(?P<figure>.*),\s+band\s+(?P<band>\S+)\s*$"
 )
+#: A topic's part (indented under it) or a context line: ``- <label> [<KEY>]? — <figure>, band <band>``.
+_SUB_LINE = re.compile(
+    r"^-\s+(?:part of this topic:\s+)?(?P<label>.*?)(?:\s+\[(?P<key>[^\]]+)\])?\s+—\s+(?P<figure>.*),"
+    r"\s+band\s+(?P<band>\S+)\s*$"
+)
 _COUNT_FIGURE = re.compile(r"^(?P<num>\d+) of (?P<den>\d+)(?: \((?P<pct>\d+)%\))?$")
 _TOPICS_HEADER = "Topics, most important first:"
 
@@ -249,7 +474,7 @@ def topics_from_briefing(briefing: str) -> list[dict]:
             continue
         if not inside:
             continue
-        if line == FOOTER or line == NOTE_HEADER:
+        if line in (FOOTER, NOTE_HEADER, CONTEXT_HEADER):
             break
         m = _TOPIC_LINE.match(line)
         if not m:
@@ -269,8 +494,10 @@ def topics_from_briefing(briefing: str) -> list[dict]:
 def briefing_summary(briefing: str) -> dict:
     """A briefing as the person confirming it reads it: one line per topic, in plain
     words (no indicator ids, no band codes, no instructions to the bot), plus the
-    programme team's note. Display only -- the text sent to the bot is unchanged."""
-    topics, note, in_note = [], [], False
+    programme team's note. A topic's parts ride on it as ``parts``; the background the
+    coach may not raise is ``context``. Display only -- the text sent to the bot is
+    unchanged."""
+    topics, context, note, in_note, in_context = [], [], [], False, False
     for line in briefing.splitlines():
         if in_note:
             note.append(line)
@@ -278,13 +505,32 @@ def briefing_summary(briefing: str) -> dict:
         if line.strip() == NOTE_HEADER:
             in_note = True
             continue
+        if line.strip() == CONTEXT_HEADER:
+            in_context = True
+            continue
         m = _TOPIC_LINE.match(line.strip())
         if m:
             band = m["band"]
             topics.append(
                 {"label": m["label"], "figure": m["figure"], "band": band, "status": BAND_WORDS.get(band, band)}
             )
+            continue
+        sub = _SUB_LINE.match(line.strip())
+        if sub:
+            band = sub["band"]
+            entry = {
+                "label": sub["label"],
+                "figure": sub["figure"],
+                "band": band,
+                "status": BAND_WORDS.get(band, band),
+            }
+            if in_context:
+                context.append(entry)
+            elif topics:
+                topics[-1].setdefault("parts", []).append(entry)
     out: dict[str, Any] = {"topics": topics}
+    if context:
+        out["context"] = context
     if "\n".join(note).strip():
         out["note"] = "\n".join(note).strip()
     return out

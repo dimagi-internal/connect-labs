@@ -77,6 +77,12 @@ FEEDS = {
     "hq_store": "connect_labs.hqdata.pipeline_feed.StoreFeed",
     "connect_visits_feed": "connect_labs.labs.analysis.backends.sql.connect_feed.ConnectVisitsFeed",
 }
+#: Source type -> its change feed, for a source that has one only when it asks (``data_source.incremental``):
+#: CommCare HQ forms and cases, which are otherwise downloaded whole every hour.
+OPT_IN_FEEDS = {
+    "cchq_forms": "connect_labs.labs.analysis.backends.sql.cchq_feed.CchqFormsFeed",
+    "cchq_cases": "connect_labs.labs.analysis.backends.sql.cchq_feed.CchqCasesFeed",
+}
 
 VISITS, FLW, ENTITY = "visits", "flw", "entity"
 
@@ -91,28 +97,41 @@ def check_deadline(deadline: float | None) -> None:
         raise MaintenanceContinues()
 
 
+def _feed_path(data_source) -> str | None:
+    kind = getattr(data_source, "type", None)
+    if kind in FEEDS:
+        return FEEDS[kind]
+    if kind in OPT_IN_FEEDS and getattr(data_source, "incremental", False) is True:
+        return OPT_IN_FEEDS[kind]
+    return None
+
+
 def maintains_in_place(config) -> bool:
     """Whether this config's source is kept up to date in place rather than fetched whole."""
-    return config.data_source.type in FEEDS
+    return _feed_path(config.data_source) is not None
 
 
 def _feed_class(config):
-    module, _, name = FEEDS[config.data_source.type].rpartition(".")
+    module, _, name = _feed_path(config.data_source).rpartition(".")
     return getattr(importlib.import_module(module), name)
 
 
-def _feed(config, access_token: str | None):
+def _feed(config, access_token: str | None, cchq: dict | None = None):
     """``feed_for``, handing the token only to a feed that reads from outside labs; every other feed is
     built exactly as before (``feed_for(config)``)."""
     if getattr(_feed_class(config), "needs_token", False):
-        return feed_for(config, access_token)
+        return feed_for(config, access_token, cchq=cchq)
     return feed_for(config)
 
 
-def feed_for(config, access_token: str | None = None):
+def feed_for(config, access_token: str | None = None, cchq: dict | None = None):
     """The config's feed. A feed that reads from outside labs (Connect's export) declares
-    ``needs_token`` and is handed the reader's token; one over rows labs keeps takes none."""
+    ``needs_token`` and is handed the reader's token; one over rows labs keeps takes none. A feed over
+    CommCare HQ also declares ``needs_cchq`` and is handed the reader's CommCare access
+    (``{"request", "token"}``, as the whole fetch takes them)."""
     cls = _feed_class(config)
+    if getattr(cls, "needs_cchq", False):
+        return cls(config.data_source, access_token=access_token, cchq=cchq)
     if getattr(cls, "needs_token", False):
         return cls(config.data_source, access_token=access_token)
     return cls(config.data_source)
@@ -187,8 +206,31 @@ def _drop_slot(opportunity_id: int, slot_id: int) -> None:
     stages.delete()
 
 
+def drop_switched_off_feed(config, opportunity_id: int) -> bool:
+    """A ``cchq_forms`` / ``cchq_cases`` pipeline read whole whose slot a feed kept (``incremental`` was on and is
+    now off): drop that slot first. Its rows carry the feed's label and never expire, so the whole fetch would
+    otherwise be served them for ever. Only a feed makes a ``RawSlotState`` for these slots."""
+    if getattr(getattr(config, "data_source", None), "type", None) not in OPT_IN_FEEDS or maintains_in_place(config):
+        return False
+    slot_id = config.raw_slot_id
+    if not RawSlotState.objects.filter(opportunity_id=opportunity_id, slot_id=slot_id).exists():
+        return False
+    with slot_lock(opportunity_id, slot_id):
+        with transaction.atomic():
+            _drop_slot(opportunity_id, slot_id)
+    logger.info("[incremental] opp %s slot %s: incremental switched off, feed slot dropped", opportunity_id, slot_id)
+    return True
+
+
 def maintain(
-    config, opportunity_id: int, *, reset: bool = False, report=None, deadline=None, access_token: str | None = None
+    config,
+    opportunity_id: int,
+    *,
+    reset: bool = False,
+    report=None,
+    deadline=None,
+    access_token: str | None = None,
+    cchq: dict | None = None,
 ) -> dict:
     """Bring ``config``'s slot up to date with its source, then carry that through its stages.
 
@@ -202,19 +244,31 @@ def maintain(
             with transaction.atomic():
                 _drop_slot(opportunity_id, slot_id)
         state = slot_state(opportunity_id, slot_id)
-        read = _feed(config, access_token).catch_up(opportunity_id, slot_id, state, report=report, deadline=deadline)
+        read = _feed(config, access_token, cchq).catch_up(
+            opportunity_id, slot_id, state, report=report, deadline=deadline
+        )
         state.refresh_from_db()
         done = maintain_stages(config, opportunity_id, state, report=report, deadline=deadline)
     return {"read": read, **done}
 
 
-def maintain_raw(config, opportunity_id: int, *, report=None, deadline=None, access_token: str | None = None) -> int:
+def maintain_raw(
+    config,
+    opportunity_id: int,
+    *,
+    report=None,
+    deadline=None,
+    access_token: str | None = None,
+    cchq: dict | None = None,
+) -> int:
     """Bring just ``config``'s raw slot up to date (what the semantic layer reads: it computes from the slot
     itself, not from a stage). Returns the source rows read."""
     slot_id = config.raw_slot_id
     with slot_lock(opportunity_id, slot_id):
         state = slot_state(opportunity_id, slot_id)
-        return _feed(config, access_token).catch_up(opportunity_id, slot_id, state, report=report, deadline=deadline)
+        return _feed(config, access_token, cchq).catch_up(
+            opportunity_id, slot_id, state, report=report, deadline=deadline
+        )
 
 
 # -----------------------------------------------------------------------------

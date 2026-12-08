@@ -40,7 +40,7 @@ from django.conf import settings
 from django.http import HttpRequest
 from django.utils import timezone
 
-from connect_labs.labs.analysis.backends.sql.incremental import maintains_in_place
+from connect_labs.labs.analysis.backends.sql.incremental import drop_switched_off_feed, maintains_in_place
 from connect_labs.labs.analysis.config import USER_VISITS_SOURCE, AnalysisPipelineConfig, CacheStage
 from connect_labs.labs.analysis.models import EntityAnalysisResult, FLWAnalysisResult, VisitAnalysisResult
 
@@ -911,9 +911,18 @@ class AnalysisPipeline:
                     kept = deepcopy(config)
                     kept.filters = {}
                 yield (EVENT_STATUS, {"message": "Bringing the pipeline up to date with its data..."})
-                self.backend.maintain_in_place(kept, opp_id, reset=force_refresh, access_token=self.access_token)
+                self.backend.maintain_in_place(
+                    kept,
+                    opp_id,
+                    reset=force_refresh,
+                    access_token=self.access_token,
+                    # A CommCare HQ feed reads HQ as the whole fetch does: the session's token, else this one.
+                    cchq={"request": self.request, "token": self.cchq_access_token},
+                )
                 yield (EVENT_RESULT, _get_cached_for_stage(0) or self._empty_result(config, opp_id))
                 return
+            if drop_switched_off_feed(config, opp_id):
+                force_refresh = True
             if self._never_served_from_cache(config):
                 force_refresh = True
             if not force_refresh:

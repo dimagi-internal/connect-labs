@@ -1,8 +1,8 @@
 {% comment %}
 The top of a round's two tabs, Overview and Review: the same title,
-tags and tabs on both. The countries and the round's figures show on Overview
-only: Review is a working view, so its header is just the title, the tabs and
-the step bar (round_review.html). `tab` names the page.
+tags and tabs on both. The countries show on Overview only, and its figures
+are drawn below this by round.html: Review is a working view, so its header is
+just the title, the tabs and the step bar (round_review.html). `tab` names the page.
 {% endcomment %}
 <div class="flex items-center gap-2 flex-wrap mb-1.5">
   <span class="text-[10px] font-semibold tracking-wider px-1.5 py-0.5 rounded {% if round.solicitation_type == 'rfp' %}bg-red-50 text-red-800{% else %}bg-indigo-50 text-brand-indigo{% endif %}">{{ round.solicitation_type|upper }}</span>
@@ -29,30 +29,4 @@ the step bar (round_review.html). `tab` names the page.
     <a href="{% url 'marketplace:network' %}?round={{ round.slug|urlencode }}" target="_blank" rel="noopener" data-testid="round-map-link" class="pb-2 ml-auto text-gray-500 hover:text-brand-indigo"><i class="fa-solid fa-earth-africa mr-1"></i>Applicants on the map <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i></a>
   </div>
 
-  {% if tab == 'overview' %}
-  <div class="flex flex-wrap gap-x-7 gap-y-4 sm:gap-x-8 mt-4" data-testid="round-figures">
-    <div>
-      <div class="text-[22px] sm:text-[25px] font-semibold text-gray-900 tabular-nums">{{ round.organisations }}</div>
-      <div class="text-[11px] text-gray-400 tracking-wide">ORGANIZATIONS</div>
-      {% if round.applications != round.organisations %}
-        {% comment %}Only when the two differ: some organizations sent the form more than once.{% endcomment %}
-        <div class="text-[11px] text-gray-400 mt-0.5">from {{ round.applications }} submissions</div>
-      {% endif %}
-    </div>
-    {% for o in outcomes %}{% if o.key or o.count %}
-      <div title="{{ o.definition }}" data-testid="outcome-{{ o.key|default:'none' }}">
-        <div class="text-[22px] sm:text-[25px] font-semibold tabular-nums {% if o.key == 'pick' %}text-green-700{% elif not o.key %}text-gray-400{% else %}text-gray-900{% endif %}">{{ o.count }}</div>
-        <div class="text-[11px] text-gray-400 tracking-wide">{{ o.label|upper }}</div>
-      </div>
-    {% endif %}{% endfor %}
-    <div title="Applicants a person has reviewed; the rest have only the AI first pass, or nothing">
-      <div class="text-[22px] sm:text-[25px] font-semibold text-gray-900 tabular-nums">{{ reviewed.people }}<span class="text-gray-300 text-[16px]">/{{ applicants|length }}</span></div>
-      <div class="text-[11px] text-gray-400 tracking-wide">CHECKED BY A PERSON</div>
-    </div>
-    <div>
-      <div class="text-[22px] sm:text-[25px] font-semibold text-gray-900 tabular-nums">{{ country_count }}</div>
-      <div class="text-[11px] text-gray-400 tracking-wide">COUNTR{{ country_count|pluralize:"Y,IES" }}</div>
-    </div>
-  </div>
-  {% endif %}
 {% endif %}

@@ -27,7 +27,11 @@ QUESTIONS = [
     {"id": "rank_c", "text": "Which programs? [Program C]"},
     {"id": "rang_a", "text": "Quels programmes ? [Programme A]"},
     {"id": "areas", "text": "How did you choose the areas you work in?"},
+    {"id": "registered", "text": "Is your organization legally registered?"},
+    {"id": "enregistree", "text": "Votre organisation est-elle enregistrée ?"},
 ]
+
+PROFILE = [{"label": "legally registered", "questions": ["registered", "enregistree"], "answers": ["Yes", "Oui"]}]
 
 GOALS = {
     "submissions": 4,
@@ -185,6 +189,30 @@ class TestProgress:
         ]
         assert (row["value"], row["target"], row["status"], row["days_left"]) == (1, 2, "red", 5)
 
+    def test_country_goal_counts_each_organisation_once_in_every_country_the_table_shows(self, call):
+        alder = SolicitationResponse.objects.get(solicitation=call, llo_entity__slug="alder")
+        # Alder also works in Benin, and sent the form a second time.
+        alder.llo_entity.marketplace_profile.countries = ["Niger", "Benin"]
+        alder.llo_entity.marketplace_profile.save()
+        SolicitationResponse.objects.create(
+            solicitation=call,
+            llo_entity=alder.llo_entity,
+            org_name="Alder",
+            source_row=9,
+            match_state=SolicitationResponse.MATCH_EMAIL,
+            responses={},
+        )
+        call.goals = goals.normalise(
+            {**GOALS, "country_submissions": {"target": 2}}, QUESTIONS, call.priority_countries
+        )
+        call.save()
+        applicants = queries.round_applicants(call, {})
+        queries.review_status(call, applicants)
+        row = goals.progress(call, applicants)["rows"][0]
+        by_country = {c["country"]: [a["name"] for a in c["applicants"]] for c in row["countries"]}
+        assert by_country == {"Niger": ["Alder", "Birch"], "Benin": ["Alder", "Damson"]}
+        assert next(a for a in applicants if a["name"] == "Alder")["countries"] == ["Niger", "Benin"]
+
     def test_country_submissions_refuses_a_target_for_a_country_not_counted(self):
         with pytest.raises(ValidationError):
             goals.normalise({"country_submissions": {"target": 10, "targets": {"India": 30}}}, QUESTIONS, ["Niger"])
@@ -259,6 +287,38 @@ class TestProgress:
         assert rows["open"]["status"] == "input" and rows["open"]["inputs"] == ["Interviews"]
 
 
+class TestProfile:
+    def test_shares_of_those_who_answered_one_per_organisation_any_form(self, call):
+        answers = {"alder": {"registered": "Yes, registered"}, "birch": {"enregistree": "Oui enregistrée"}}
+        answers["cedar"] = {"registered": "Registration in progress"}
+        for response in SolicitationResponse.objects.filter(solicitation=call).select_related("llo_entity"):
+            response.responses = {**response.responses, **answers.get(response.llo_entity.slug, {})}
+            response.save()
+        call.goals = goals.normalise({**GOALS, "profile": PROFILE}, QUESTIONS)
+        call.save()
+        applicants = queries.round_applicants(call, {})
+        queries.review_status(call, applicants)
+        (figure,) = goals.progress(call, applicants)["profile"]
+        # Damson left it blank, so is not in the share.
+        assert figure == {"label": "legally registered", "value": 2, "answered": 3, "pct": 67}
+
+    def test_accents_and_case_do_not_matter(self):
+        assert goals._plain("  OUI Enregistrée") == "oui enregistree"
+
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            [{"questions": ["registered"], "answers": ["Yes"]}],
+            [{"label": "x", "questions": ["nowhere"], "answers": ["Yes"]}],
+            [{"label": "x", "questions": ["registered"], "answers": []}],
+            [{"label": "x", "questions": ["registered"], "answers": ["Yes"]}] * 9,
+        ],
+    )
+    def test_refuses_what_would_count_nobody(self, bad):
+        with pytest.raises(ValidationError):
+            goals.normalise({"profile": bad}, QUESTIONS)
+
+
 class TestThePage:
     def test_the_owner_sees_the_goals(self, client, call, member):
         client.force_login(member)
@@ -274,6 +334,24 @@ class TestThePage:
         html = client.get(reverse("marketplace:round", args=["goals-2026"])).content.decode()
         assert html.index('data-goal="country_submissions"') < html.index('data-goal="submissions"')
         assert 'data-testid="country-chips"' in html and "Countries at target" in html
+        assert 'data-testid="country-applicants"' in html and 'data-testid="applicant-countries"' in html
+
+    def test_the_profile_figures_show_in_the_first_card_not_the_goals(self, client, call, member):
+        call.goals = goals.normalise({**GOALS, "profile": PROFILE}, QUESTIONS)
+        call.save()
+        client.force_login(member)
+        html = client.get(reverse("marketplace:round", args=["goals-2026"])).content.decode()
+        assert 'data-testid="profile-figure"' in html and "legally registered" in html
+        assert html.index('data-testid="round-figures"') < html.index('data-testid="profile-figures"')
+        assert html.index('data-testid="profile-figures"') < html.index('data-testid="round-goals"')
+
+    def test_a_round_with_only_profile_figures_draws_no_goals_card(self, client, call, member):
+        call.goals = goals.normalise({"profile": PROFILE}, QUESTIONS)
+        call.save()
+        client.force_login(member)
+        html = client.get(reverse("marketplace:round", args=["goals-2026"])).content.decode()
+        assert 'data-testid="profile-figures"' in html
+        assert 'data-testid="round-goals"' not in html
 
     def test_nobody_else_does(self, client, call, outsider):
         client.force_login(outsider)

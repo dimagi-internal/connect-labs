@@ -366,19 +366,10 @@ def refresh_opportunity_countries() -> int:
             .update(country=country.upper())
         )
 
-    # Works denormalise country from their opportunity, so a newly-derived
-    # country has to be pushed onto rows already stored — otherwise money-by-
-    # country stays empty for all historical work.
-    backfilled = 0
-    for opp in PulseOpportunity.objects.exclude(country=""):
-        backfilled += (
-            PulseWork.objects.filter(opportunity_id=opp.opportunity_id)
-            .exclude(country=opp.country)
-            .update(country=opp.country)
-        )
-
-    if updated or backfilled:
-        logger.info("[pulse] set country on %s opportunities from visit GPS; backfilled %s works", updated, backfilled)
+    # Visits and works carry the opportunity's country; ``warehouse.attributes.apply`` sets it
+    # on them (run right after this in ``poll_slow_maintenance``).
+    if updated:
+        logger.info("[pulse] set country on %s opportunities from visit GPS", updated)
     return updated
 
 
@@ -428,33 +419,15 @@ def reclassify_opportunities() -> int:
 
 
 def resync_service_slugs() -> int:
-    """Push each opportunity's delivery type onto the rows that denormalise it.
+    """Set each visit's and work's derived attributes from its opportunity: program, partner,
+    delivery type, country and payment value. One place does it, ``warehouse.attributes.apply``;
+    this name is kept for its callers. Returns rows changed."""
+    from connect_labs.warehouse import attributes
 
-    ``service_slug`` is copied onto every event and work at ingest, so changing
-    how it is derived only affects rows written afterwards. Taking delivery type
-    from Connect instead of a name regex therefore fixed nothing on its own:
-    1,009,206 works already carried the regex's answer, and 186,632 of them --
-    Early Childhood Development, mostly -- stayed in the "Service delivery"
-    bucket on a funder's screen.
-
-    Same shape as the country backfill above, and for the same reason: a
-    derived value that lives on historical rows has to be pushed, not just
-    computed differently going forward.
-
-    Cheap to re-run: each update is scoped to rows that actually disagree, so a
-    steady state does nothing.
-    """
-    updated = 0
-    for opp in PulseOpportunity.objects.exclude(service_slug=""):
-        for model in (PulseWork, PulseEvent):
-            updated += (
-                model.objects.filter(opportunity_id=opp.opportunity_id)
-                .exclude(service_slug=opp.service_slug)
-                .update(service_slug=opp.service_slug)
-            )
-    if updated:
-        logger.info("[pulse] resynced service_slug on %s rows", updated)
-    return updated
+    out = attributes.apply()
+    if out["visits"] or out["works"]:
+        logger.info("[pulse] row attributes set on %s visits and %s works", out["visits"], out["works"])
+    return out["visits"] + out["works"]
 
 
 def sample_opportunity_countries(client, limit: int = 600, opp_ids=None) -> int:

@@ -8,49 +8,68 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('effectiveness', '0001_saved_scenario'),
+        ("effectiveness", "0001_saved_scenario"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='savedscenario',
-            name='derived_from',
-            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='derived', to='effectiveness.savedscenario'),
+            model_name="savedscenario",
+            name="derived_from",
+            field=models.ForeignKey(
+                blank=True,
+                null=True,
+                on_delete=django.db.models.deletion.SET_NULL,
+                related_name="derived",
+                to="effectiveness.savedscenario",
+            ),
         ),
         migrations.AddField(
-            model_name='savedscenario',
-            name='position',
+            model_name="savedscenario",
+            name="position",
             field=models.PositiveIntegerField(default=0),
         ),
         migrations.AddField(
-            model_name='savedscenario',
-            name='snapshot',
+            model_name="savedscenario",
+            name="snapshot",
             field=models.JSONField(blank=True, default=dict),
         ),
         migrations.CreateModel(
-            name='ScenarioGroup',
+            name="ScenarioGroup",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('name', models.CharField(max_length=200)),
-                ('question', models.TextField(blank=True)),
-                ('summary', models.TextField(blank=True)),
-                ('shared', models.BooleanField(default=False)),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
-                ('updated_at', models.DateTimeField(auto_now=True)),
-                ('owner', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='scenario_groups', to=settings.AUTH_USER_MODEL)),
+                ("id", models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name="ID")),
+                ("name", models.CharField(max_length=200)),
+                ("question", models.TextField(blank=True)),
+                ("summary", models.TextField(blank=True)),
+                ("shared", models.BooleanField(default=False)),
+                ("created_at", models.DateTimeField(auto_now_add=True)),
+                ("updated_at", models.DateTimeField(auto_now=True)),
+                (
+                    "owner",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="scenario_groups",
+                        to=settings.AUTH_USER_MODEL,
+                    ),
+                ),
             ],
             options={
-                'ordering': ['-updated_at'],
+                "ordering": ["-updated_at"],
             },
         ),
         migrations.AddField(
-            model_name='savedscenario',
-            name='group',
-            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='scenarios', to='effectiveness.scenariogroup'),
+            model_name="savedscenario",
+            name="group",
+            field=models.ForeignKey(
+                blank=True,
+                null=True,
+                on_delete=django.db.models.deletion.SET_NULL,
+                related_name="scenarios",
+                to="effectiveness.scenariogroup",
+            ),
         ),
         migrations.AddConstraint(
-            model_name='scenariogroup',
-            constraint=models.UniqueConstraint(fields=('owner', 'name'), name='effectiveness_group_owner_name'),
+            model_name="scenariogroup",
+            constraint=models.UniqueConstraint(fields=("owner", "name"), name="effectiveness_group_owner_name"),
         ),
     ]
