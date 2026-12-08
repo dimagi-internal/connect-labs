@@ -1120,6 +1120,12 @@ CELERY_BEAT_SCHEDULE = {
         "task": "connect_labs.pulse.tasks.import_partner_directory",
         "schedule": crontab(hour=4, minute=20),
     },
+    # Rounds still taking applications are re-read three more times a day, so the
+    # round page keeps up with a busy call: four reads a day with the full one above.
+    "marketplace-open-rounds": {
+        "task": "connect_labs.marketplace.tasks.refresh_open_rounds",
+        "schedule": crontab(hour="10,16,22", minute=20),
+    },
     "pulse-slow-maintenance": {
         "task": "connect_labs.pulse.tasks.poll_slow_maintenance",
         "schedule": crontab(minute=7),
