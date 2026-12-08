@@ -577,3 +577,78 @@ def test_the_visit_cache_treats_a_cchq_feed_as_maintained_but_not_as_the_visits_
     plain_mgr = SimpleNamespace(config=SimpleNamespace(data_source=DataSourceConfig(type="cchq_forms", form_name="X")))
     assert _is_feed(feed_mgr) and not _is_feed(plain_mgr)
     assert _feed_only([feed_mgr]) is False, "a CommCare feed says nothing about where Connect visits come from"
+
+
+@pytest.mark.django_db
+def test_a_changed_source_on_the_same_slot_starts_over(hq):
+    catch_up()
+    assert rows().count() == 7
+    hq.target = {"domain": "ccc-mbw", "xmlns": "http://other", "app_id": "app1"}
+    hq.hq.forms = {f["id"]: f for f in [form(i) for i in (30, 31)]}
+    calls = len(hq.hq.calls)
+    other = SimpleNamespace(
+        data_source=DataSourceConfig(
+            type="cchq_forms", form_name="Other Form", app_id_source="opportunity", incremental=True
+        ),
+        raw_slot_id=raw_cache_slot(FORMS_PIPELINE, "cchq_forms"),
+    )
+    catch_up(other)  # not due for a full check: the held target must not be reused
+    assert sorted(rows().values_list("visit_id", flat=True)) == ["f30", "f31"]
+    assert hq.hq.calls[calls:] == [("forms", None, "http://other", "app1", True)], "resolved again, read whole"
+
+
+@pytest.mark.django_db
+def test_whole_fetch_rows_found_after_the_first_read_start_the_slot_over(hq):
+    from connect_labs.labs.analysis.backends.sql.cchq_fetcher import normalize_cchq_form_to_visit_dict
+
+    catch_up()
+    now = timezone.now()
+    RawVisitCache.objects.bulk_create(
+        [raw_row(OPP, FORMS_PIPELINE, normalize_cchq_form_to_visit_dict(form(50), 0), 9, now, False, now)]
+    )
+    catch_up()
+    assert rows().count() == 7 and not rows().filter(visit_id="f50").exists()
+    assert not rows().exclude(visit_count=incremental.MAINTAINED_LABEL).exists()
+
+
+@pytest.mark.django_db
+def test_a_whole_fetch_landing_during_the_walk_is_not_marked_complete(hq, monkeypatch):
+    from connect_labs.labs.analysis.backends.sql.cchq_fetcher import normalize_cchq_form_to_visit_dict
+
+    real = cchq_feed._CchqFeed._walk
+
+    def walk_then_whole_fetch(self, *a, **k):
+        read = real(self, *a, **k)
+        now = timezone.now()
+        RawVisitCache.objects.filter(opportunity_id=OPP, pipeline_id=FORMS_PIPELINE).delete()
+        RawVisitCache.objects.bulk_create(
+            [raw_row(OPP, FORMS_PIPELINE, normalize_cchq_form_to_visit_dict(form(60), 0), 9, now, False, now)]
+        )
+        return read
+
+    monkeypatch.setattr(cchq_feed._CchqFeed, "_walk", walk_then_whole_fetch)
+    catch_up()
+    assert rows().count() == 0 and not state().source_cursor.get("full_checked_at"), "not saved as complete"
+    monkeypatch.setattr(cchq_feed._CchqFeed, "_walk", real)
+    catch_up()
+    assert rows().count() == 7 and state().source_cursor.get("full_checked_at"), "the next read starts over"
+
+
+@pytest.mark.django_db
+def test_cache_only_reads_miss_while_a_switched_off_feed_holds_the_slot(hq):
+    import inspect
+
+    from connect_labs.labs.analysis import pipeline
+
+    catch_up()
+    off = forms_config()
+    off.data_source.incremental = False
+    assert incremental.switched_off_feed_holds(off, OPP) is True
+    assert incremental.switched_off_feed_holds(forms_config(), OPP) is False
+    for name in ("read_cached", "get_cached_result_only"):
+        src = inspect.getsource(getattr(pipeline.AnalysisPipeline, name))
+        at = src.index("switched_off_feed_holds(config, opp_id)")
+        assert "return None" in src[at : at + 300], name
+        assert at < src.index("self.backend.get_cached_"), f"{name} checks before reading the cache"
+    incremental.drop_switched_off_feed(off, OPP)
+    assert incremental.switched_off_feed_holds(off, OPP) is False

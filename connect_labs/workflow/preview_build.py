@@ -271,14 +271,24 @@ def stamp_and_whether_complete(request, definition) -> tuple[str, bool]:
     return stamp, complete
 
 
-def _memo_value(value) -> tuple[str, list[int] | None] | None:
+def _memo_value(value) -> tuple[str, list[int] | None, list[int] | None] | None:
     if isinstance(value, dict) and value.get("stamp"):
-        slots = value.get("slots")
-        return value["stamp"], (None if slots is None else [int(x) for x in slots])
+        slots, feeds = value.get("slots"), value.get("feed_slots")
+        return (
+            value["stamp"],
+            None if slots is None else [int(x) for x in slots],
+            None if feeds is None else [int(x) for x in feeds],
+        )
     return None
 
 
 def stamp_slots_and_whether_complete(request, definition) -> tuple[str, list[int] | None, bool]:
+    """`stamp_sources` without the feed slots."""
+    stamp, slots, _feeds, complete = stamp_sources(request, definition)
+    return stamp, slots, complete
+
+
+def stamp_sources(request, definition) -> tuple[str, list[int] | None, list[int] | None, bool]:
     """`stamp_and_whether_complete`, plus the raw slots this report's build reads (`data_fingerprint`'s
     `slots`), read from the same pipeline records as the stamp so the two always agree. None means
     the whole opportunity: a builder whose reads are not all through its pipeline sources, a source
@@ -294,13 +304,13 @@ def stamp_slots_and_whether_complete(request, definition) -> tuple[str, list[int
     except Exception:  # noqa: BLE001 -- the cache is an optimisation here
         known = None
     if known:
-        return known[0], known[1], True
+        return known[0], known[1], known[2], True
     try:
         mine = _memo_value(cache.get(_reader_memo(memo_key, request)))
     except Exception:  # noqa: BLE001
         mine = None
     if mine:
-        return mine[0], mine[1], False
+        return mine[0], mine[1], mine[2], False
     by_pipeline: dict = {}
     try:
         versions = _source_versions(request, definition, slots=by_pipeline)
@@ -308,24 +318,31 @@ def stamp_slots_and_whether_complete(request, definition) -> tuple[str, list[int
         logger.warning(
             "preview: could not read the sources of definition %s", getattr(definition, "id", None), exc_info=True
         )
-        return base, None, False
+        return base, None, None, False
     stamp = _digest([base, versions])
     slots = None
     if _slot_scoped(definition) and by_pipeline and all(v is not None for v in by_pipeline.values()):
         slots = sorted({int(v) for v in by_pipeline.values()})
-    value = {"stamp": stamp, "slots": slots}
+    # The raw slots of this report's own pipelines that are known, whatever its builder: what
+    # `feed_needs_refresh` checks (a feed slot of another report would never be caught up by this fill).
+    feed_slots = sorted({int(v) for v in by_pipeline.values() if v is not None})
+    value = {"stamp": stamp, "slots": slots, "feed_slots": feed_slots}
     if any(v is None for v in versions.values()):
         # A source this reader cannot see (or one deleted): their stamp, remembered for them only.
         try:
-            cache.set(_reader_memo(memo_key, request), {"stamp": stamp, "slots": None}, DEFINITION_SECONDS)
+            cache.set(
+                _reader_memo(memo_key, request),
+                {"stamp": stamp, "slots": None, "feed_slots": feed_slots},
+                DEFINITION_SECONDS,
+            )
         except Exception:  # noqa: BLE001
             pass
-        return stamp, None, False
+        return stamp, None, feed_slots, False
     try:
         cache.set(memo_key, value, DEFINITION_SECONDS)
     except Exception:  # noqa: BLE001
         pass
-    return stamp, slots, True
+    return stamp, slots, feed_slots, True
 
 
 def forget_fingerprint(opportunity_ids, slots=None) -> None:

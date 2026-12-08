@@ -83,11 +83,16 @@ class Harness:
         monkeypatch.setattr(preview_build, "data_fingerprint", self._fingerprint)
         monkeypatch.setattr(preview_build, "_fresh_token", lambda uid: None)
         self.feed_stale = False
-        monkeypatch.setattr(preview_build, "feed_needs_refresh", lambda ids, slots=None: self.feed_stale)
+        self.refresh_slots = []
+        monkeypatch.setattr(preview_build, "feed_needs_refresh", self._feed_needs_refresh)
         self.sources = {"registry:26480": "r1", "pipeline:26664": "p1"}
         self.sources_error = None
         self.slot_map = {26664: 26664}
         monkeypatch.setattr(preview_build, "_source_versions", self._sources)
+
+    def _feed_needs_refresh(self, ids, slots=None):
+        self.refresh_slots.append(slots)
+        return self.feed_stale
 
     def _fingerprint(self, ids, slots=None):
         self.fingerprint_slots.append(slots)
@@ -757,6 +762,31 @@ def test_slots_are_given_only_for_a_report_whose_reads_all_go_through_its_source
     cache.clear()
     h.slot_map = {}
     assert preview_build.stamp_slots_and_whether_complete(reader, semantic)[1] is None, "no sources: whole opp"
+
+
+@pytest.mark.django_db
+def test_a_reports_own_feed_slots_are_known_whatever_its_builder(monkeypatch):
+    # The fingerprint stays whole-opportunity for a builder that may read anything, but the freshness of
+    # the feeds among its own pipelines is still checked (a CommCare feed never expires on its own).
+    h = Harness(monkeypatch)
+    h.slot_map = {26664: -1, 26665: 26665, 9: None}
+    reader = SimpleNamespace(user=SimpleNamespace(pk=7))
+    hook = SimpleNamespace(id=6, data={"config": {}})
+    stamp, slots, feeds, complete = preview_build.stamp_sources(reader, hook)
+    assert slots is None and feeds == [-1, 26665] and complete is True
+    assert preview_build.stamp_sources(reader, hook)[2] == [-1, 26665], "remembered with the stamp"
+    assert preview_build.stamp_slots_and_whether_complete(reader, hook) == (stamp, None, True)
+
+
+@pytest.mark.django_db
+def test_the_view_checks_the_reports_own_feed_slots_for_a_hook_report(monkeypatch):
+    h = Harness(monkeypatch)
+    h.slot_map = {26664: 26664}
+    h.get()
+    h.run_worker()
+    h.feed_stale = True
+    assert json.loads(h.get().content)["refreshing"] is True
+    assert h.refresh_slots[-1] == [26664], "a report whose builder is not slot-scoped still checks its own feeds"
 
 
 @pytest.mark.django_db

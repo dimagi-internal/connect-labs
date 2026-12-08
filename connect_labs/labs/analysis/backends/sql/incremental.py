@@ -206,15 +206,21 @@ def _drop_slot(opportunity_id: int, slot_id: int) -> None:
     stages.delete()
 
 
+def switched_off_feed_holds(config, opportunity_id: int) -> bool:
+    """A ``cchq_forms`` / ``cchq_cases`` pipeline read whole whose slot a feed still keeps (``incremental`` was
+    on and is now off). Only a feed makes a ``RawSlotState`` for these slots."""
+    if getattr(getattr(config, "data_source", None), "type", None) not in OPT_IN_FEEDS or maintains_in_place(config):
+        return False
+    return RawSlotState.objects.filter(opportunity_id=opportunity_id, slot_id=config.raw_slot_id).exists()
+
+
 def drop_switched_off_feed(config, opportunity_id: int) -> bool:
     """A ``cchq_forms`` / ``cchq_cases`` pipeline read whole whose slot a feed kept (``incremental`` was on and is
     now off): drop that slot first. Its rows carry the feed's label and never expire, so the whole fetch would
     otherwise be served them for ever. Only a feed makes a ``RawSlotState`` for these slots."""
-    if getattr(getattr(config, "data_source", None), "type", None) not in OPT_IN_FEEDS or maintains_in_place(config):
+    if not switched_off_feed_holds(config, opportunity_id):
         return False
     slot_id = config.raw_slot_id
-    if not RawSlotState.objects.filter(opportunity_id=opportunity_id, slot_id=slot_id).exists():
-        return False
     with slot_lock(opportunity_id, slot_id):
         with transaction.atomic():
             _drop_slot(opportunity_id, slot_id)

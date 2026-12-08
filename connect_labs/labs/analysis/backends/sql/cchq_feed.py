@@ -122,6 +122,19 @@ class _CchqFeed(MaintainedSlotFeed):
         """Bring the slot up to date with HQ: the delta, then the full check when it is due. Returns the rows read."""
         cursor = dict(state.source_cursor or {})
         now = timezone.now()
+        source = self._source_identity()
+        if cursor.get("source") not in (None, source):
+            # The pipeline now reads another source (forms to cases, another form): nothing held is its.
+            logger.info("[cchq feed] opp %s slot %s: source changed, starting over", opportunity_id, slot_id)
+            self._empty(opportunity_id, slot_id, state)
+            cursor = {}
+        elif cursor.get("full_checked_at") and self._foreign_rows(opportunity_id, slot_id):
+            # A whole fetch replaced the slot after the feed had filled it (one still finishing at the
+            # switch): its rows would be read beside the feed's, so start over.
+            logger.info("[cchq feed] opp %s slot %s: whole-fetch rows found, starting over", opportunity_id, slot_id)
+            self._empty(opportunity_id, slot_id, state)
+            cursor = {}
+        cursor["source"] = source
         full_due = _due(cursor.get("full_checked_at"), timedelta(hours=FULL_CHECK_HOURS), now)
         if self.request is None and not self.cchq_token:
             # Headless with no CommCare token: what the whole fetch did, serve a recent copy, else refuse.
@@ -161,7 +174,13 @@ class _CchqFeed(MaintainedSlotFeed):
                 )
                 self._empty(opportunity_id, slot_id, state)
                 stamp = now.isoformat()
-                self._write(opportunity_id, slot_id, state, [], {"full_checked_at": stamp, "caught_up_at": stamp})
+                self._write(
+                    opportunity_id,
+                    slot_id,
+                    state,
+                    [],
+                    {"source": source, "full_checked_at": stamp, "caught_up_at": stamp},
+                )
                 return 0
             if held != target and (held or cursor.get("full_checked_at")):
                 # Another domain, app or form: the rows held are not this source's any more.
@@ -173,7 +192,7 @@ class _CchqFeed(MaintainedSlotFeed):
                     target,
                 )
                 self._empty(opportunity_id, slot_id, state)
-                cursor = {}
+                cursor = {"source": source}
             cursor["target"] = target
 
         read = 0
@@ -185,6 +204,8 @@ class _CchqFeed(MaintainedSlotFeed):
             read += self._walk(
                 client, opportunity_id, slot_id, state, cursor, self._since(cursor), None, say, deadline
             )
+            if self._replaced_meanwhile(opportunity_id, slot_id, state):
+                return read
             cursor["full_checked_at"] = cursor["caught_up_at"] = now.isoformat()
             self._write(opportunity_id, slot_id, state, [], dict(cursor))
             logger.info("[cchq feed] opp %s slot %s: first catch-up read %s rows", opportunity_id, slot_id, read)
@@ -199,9 +220,38 @@ class _CchqFeed(MaintainedSlotFeed):
             logger.info("[cchq feed] opp %s slot %s: full check removed %s rows", opportunity_id, slot_id, removed)
         # Saved even when nothing changed: `updated_at` is when the slot was last caught up
         # (preview_build.feed_needs_refresh reads it).
+        if self._replaced_meanwhile(opportunity_id, slot_id, state):
+            return read
         cursor["caught_up_at"] = now.isoformat()
         self._write(opportunity_id, slot_id, state, [], dict(cursor))
         return read
+
+    def _source_identity(self) -> str:
+        """What this pipeline reads, as configured: a change to any of it makes the held rows another source's."""
+        ds = self.data_source
+        keys = ("type", "domain", "form_name", "app_id", "app_id_source", "xmlns", "case_type")
+        given = {k: getattr(ds, k, None) for k in keys}
+        return hashlib.sha256(json.dumps(given, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+    @staticmethod
+    def _foreign_rows(opportunity_id: int, slot_id: int) -> bool:
+        return (
+            RawVisitCache.objects.filter(opportunity_id=opportunity_id, pipeline_id=slot_id)
+            .exclude(visit_count=MAINTAINED_LABEL)
+            .exists()
+        )
+
+    def _replaced_meanwhile(self, opportunity_id: int, slot_id: int, state) -> bool:
+        """A whole fetch that finished during this walk (it does not take the slot lock) left its rows here and
+        reset the cursor in the database, which saving ours would undo: empty the slot instead, so the next
+        read starts over. True when it did."""
+        if not self._foreign_rows(opportunity_id, slot_id):
+            return False
+        logger.info(
+            "[cchq feed] opp %s slot %s: a whole fetch landed during the walk, starting over", opportunity_id, slot_id
+        )
+        self._empty(opportunity_id, slot_id, state)
+        return True
 
     @staticmethod
     def _since(cursor: dict) -> str | None:

@@ -40,7 +40,11 @@ from django.conf import settings
 from django.http import HttpRequest
 from django.utils import timezone
 
-from connect_labs.labs.analysis.backends.sql.incremental import drop_switched_off_feed, maintains_in_place
+from connect_labs.labs.analysis.backends.sql.incremental import (
+    drop_switched_off_feed,
+    maintains_in_place,
+    switched_off_feed_holds,
+)
 from connect_labs.labs.analysis.config import USER_VISITS_SOURCE, AnalysisPipelineConfig, CacheStage
 from connect_labs.labs.analysis.models import EntityAnalysisResult, FLWAnalysisResult, VisitAnalysisResult
 
@@ -529,6 +533,10 @@ class AnalysisPipeline:
         self._select_backend(config)
         if self._never_served_from_cache(config):
             return None
+        if switched_off_feed_holds(config, opp_id):
+            # `incremental` was switched off: what is cached is the feed's, kept for ever. Cold, so the fill
+            # behind this read drops the slot and fetches whole (drop_switched_off_feed).
+            return None
         expected = self._expected_count_for_cache(config, opp_id)
         tolerance = self.cache_tolerance_pct
         if config.terminal_stage == CacheStage.AGGREGATED:
@@ -702,6 +710,8 @@ class AnalysisPipeline:
             return None
         self._check_drive_access(config, opp_id)
         self._select_backend(config)
+        if switched_off_feed_holds(config, opp_id):
+            return None  # see read_cached
         terminal_stage = config.terminal_stage
         if terminal_stage == CacheStage.AGGREGATED:
             return self.backend.get_cached_flw_result(opp_id, config, 0)
