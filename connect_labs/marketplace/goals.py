@@ -29,7 +29,10 @@ The keys, all optional:
     programs         the programs the form asked applicants to rank, each
                      {key, label, questions}: `questions` are the ranking
                      question's ids, one per form (English, French...), whose
-                     answers read "1st choice", "1er choix" and so on
+                     answers read "1st choice", "1er choix" and so on.
+                     A program may add `countries`: its own priority countries,
+                     used for it in place of the round's (Kangaroo Care has its
+                     own list); names are resolved to ISO 3166's words
     focus            the program keys the round is funding, in the order shown
     starts           when the funded programs would start, as the form asked it
                      ("Q1 2027"); shown in the "where could they start" question
@@ -153,7 +156,11 @@ def normalise(raw: dict, questions: list[dict], priority_countries: list[str] | 
                 + (f"questions not on this round: {', '.join(missing)}" if missing else "needs its questions")
             )
         key = str(p["key"]).strip().lower()
-        programs.append({"key": key, "label": str(p.get("label") or key.upper()).strip(), "questions": ids})
+        program = {"key": key, "label": str(p.get("label") or key.upper()).strip(), "questions": ids}
+        own = _program_countries(p)
+        if own:
+            program["countries"] = own
+        programs.append(program)
     if len({p["key"] for p in programs}) != len(programs):
         raise ValidationError("Program keys must be different.")
     if programs:
@@ -206,6 +213,26 @@ def normalise(raw: dict, questions: list[dict], priority_countries: list[str] | 
     if profile:
         out["profile"] = profile
     return out
+
+
+def _program_countries(program: dict) -> list[str]:
+    """A program's own priority countries in ISO 3166's words; a name nothing resolves is refused.
+
+    Stored resolved, like the round's own priority countries, so "DRC" and
+    "Congo, Democratic Republic of the" are one country and match the country
+    an applicant is based in.
+    """
+    from connect_labs.marketplace import countries as country_names
+
+    names: list[str] = []
+    unresolved: list[str] = []
+    for raw in _list(program, "countries", f"Program {program['key']!r} countries"):
+        found, missed = country_names.parse_cell(str(raw))
+        unresolved.extend(missed)
+        names.extend(n for n in found if n not in names)
+    if unresolved:
+        raise ValidationError(f"Program {program['key']!r}: not countries: {', '.join(unresolved)}")
+    return names
 
 
 def _list(container: dict, key: str, name: str = "") -> list:
@@ -507,40 +534,7 @@ def progress(round_, applicants: list[dict]) -> dict | None:
 
     # Where each focus program could start: countries of the applicants ranking it first.
     if focus:
-        grid: dict[str, dict[str, int]] = {}
-        for a in applicants:
-            firsts_ = [k for k in focus if a["goal_ranks"].get(k) == 1]
-            if not firsts_:
-                continue
-            cell = grid.setdefault(a.get("home_country") or NOT_STATED, {})
-            for k in firsts_:
-                cell[k] = cell.get(k, 0) + 1
-        rank_of = {name: i for i, name in enumerate(priority)}
-        rows = [
-            {
-                "country": c,
-                "priority": c in rank_of,
-                "counts": [grid.get(c, {}).get(k, 0) for k in focus],
-                "total": sum(grid.get(c, {}).values()),
-            }
-            for c in set(grid) | set(priority)
-        ]
-        rows.sort(key=lambda r: (not r["priority"], r["country"] == NOT_STATED, -r["total"], r["country"]))
-        covered = [c for c in priority if grid.get(c)]
-        leaders = [r["country"] for r in sorted(rows, key=lambda r: -r["total"]) if r["total"]][:3]
-        out["rows"].append(
-            {
-                "key": "where",
-                "question": "Where could LLOs start each program"
-                + (f" in {goals['starts']}" if goals.get("starts") else "")
-                + "?",
-                "status": "none",
-                "summary": (", ".join(leaders) + " lead" if leaders else "No first choices yet")
-                + (f" · {len(covered)} of {len(priority)} priority countries covered" if priority else ""),
-                "labels": [labels[k] for k in focus],
-                "countries": rows,
-            }
-        )
+        out["rows"].append(_where_row(goals, applicants, priority, labels))
 
     for item in goals.get("open_questions", []):
         out["rows"].append(
@@ -556,6 +550,68 @@ def progress(round_, applicants: list[dict]) -> dict | None:
     if goals.get("profile"):
         out["profile"] = [_profile_figure(item, applicants) for item in goals["profile"]]
     return out
+
+
+def _where_row(goals: dict, applicants: list[dict], priority: list[str], labels: dict) -> dict:
+    """Where each focus program could start: the countries of the applicants ranking it first.
+
+    Each program is read against its own priority countries when it has them
+    (`programs[].countries`), else the round's. A country is listed even at
+    zero when it is a priority for any focus program; each cell says whether it
+    is a priority for that column's program.
+    """
+    focus = goals["focus"]
+    own = {p["key"]: p["countries"] for p in goals.get("programs", []) if p.get("countries")}
+    lists = {k: own.get(k, priority) for k in focus}
+    grid: dict[str, dict[str, int]] = {}
+    for a in applicants:
+        firsts_ = [k for k in focus if a["goal_ranks"].get(k) == 1]
+        if not firsts_:
+            continue
+        cell = grid.setdefault(a.get("home_country") or NOT_STATED, {})
+        for k in firsts_:
+            cell[k] = cell.get(k, 0) + 1
+    listed = list(dict.fromkeys(c for k in focus for c in lists[k]))
+    rows = []
+    for c in set(grid) | set(listed):
+        priority_for = [k for k in focus if c in lists[k]]
+        rows.append(
+            {
+                "country": c,
+                "priority": bool(priority_for),
+                # Named only when it is a priority for some focus programs and not others.
+                "priority_for": [labels[k] for k in priority_for] if len(priority_for) < len(focus) else [],
+                "counts": [grid.get(c, {}).get(k, 0) for k in focus],
+                "cells": [
+                    {"count": grid.get(c, {}).get(k, 0), "priority": c in lists[k] and bool(own.get(k))} for k in focus
+                ],
+                "total": sum(grid.get(c, {}).values()),
+            }
+        )
+    rows.sort(key=lambda r: (not r["priority"], r["country"] == NOT_STATED, -r["total"], r["country"]))
+    leaders = [r["country"] for r in sorted(rows, key=lambda r: -r["total"]) if r["total"]][:3]
+    summary = ", ".join(leaders) + " lead" if leaders else "No first choices yet"
+    if own:
+        summary += " · " + ", ".join(
+            f"{labels[k]} {sum(1 for c in lists[k] if grid.get(c, {}).get(k))} of {len(lists[k])}"
+            for k in focus
+            if lists[k]
+        )
+        summary += " priority countries covered"
+    elif priority:
+        covered = [c for c in priority if grid.get(c)]
+        summary += f" · {len(covered)} of {len(priority)} priority countries covered"
+    return {
+        "key": "where",
+        "question": "Where could LLOs start each program"
+        + (f" in {goals['starts']}" if goals.get("starts") else "")
+        + "?",
+        "status": "none",
+        "summary": summary,
+        "labels": [labels[k] for k in focus],
+        "own_lists": [labels[k] for k in focus if k in own],
+        "countries": rows,
+    }
 
 
 def _plain(text: str) -> str:
