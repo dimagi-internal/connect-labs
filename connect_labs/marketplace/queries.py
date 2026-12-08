@@ -21,7 +21,7 @@ import time
 from django.db.models import Count, Max, Prefetch, Q
 
 from connect_labs.labs.models import LabsOrg
-from connect_labs.marketplace import programs
+from connect_labs.marketplace import home_country, programs
 from connect_labs.marketplace.models import OrgProfile
 from connect_labs.solicitations.local_models import (
     ACCESS_OK,
@@ -823,6 +823,7 @@ def round_applicants(round_: Solicitation, first_service: dict):
     # question nobody has answered yet.
     seen: dict[int, dict] = {}
     out = []
+    phone_qids = home_country.phone_question_ids(round_.questions)
     for response in responses:
         org = response.llo_entity
         if org is not None and org.pk in seen:
@@ -843,8 +844,10 @@ def round_applicants(round_: Solicitation, first_service: dict):
             "org": org,
             "name": (org.name if org else response.org_name) or "(organization name not given)",
             "country": (profile.countries[0] if profile and profile.countries else response.country_as_submitted),
-            # Every country it works in: what the round table shows and the country goal counts.
+            # Every country it works in, and the one it is based in: the round
+            # table, the country goal and the country counts all use the latter.
             "countries": _countries_named(profile, response),
+            **_home(profile, response, phone_qids),
             "outcome": outcome,
             "started": started,
             "submissions": 1,
@@ -1001,8 +1004,8 @@ def round_mix(round_: Solicitation, applicants: list[dict]) -> dict:
                 or (a["started"] is not None and _as_date(a["started"]) < opened)
             ):
                 returning += 1
-        for country in _countries_named(profile, a["response"]) or ["Not stated"]:
-            countries[country] = countries.get(country, 0) + 1
+        country = a.get("home_country") or "Not stated"
+        countries[country] = countries.get(country, 0) + 1
 
     priority = list(round_.priority_countries or [])
     rank = {name: i for i, name in enumerate(priority)}
@@ -1023,6 +1026,20 @@ def round_mix(round_: Solicitation, applicants: list[dict]) -> dict:
         # Most applicants first; "Not stated" last whatever its size.
         "countries": rest,
     }
+
+
+def _home(profile, response, phone_qids: list[str]) -> dict:
+    """The country an applicant is based in, and how that was decided (`home_country`)."""
+    from connect_labs.solicitations.answers import answer_text
+
+    answers = response.responses or {}
+    named = _countries_named(profile, response)
+    # The first number that dials a country it works in: a head-office number
+    # abroad must not hide a local one given in the next question.
+    phones = [answer_text(answers.get(q)) for q in phone_qids]
+    phone = next((p for p in phones if home_country.dialled_country(p) in named), "")
+    country, basis = home_country.home_country(named, profile, phone)
+    return {"home_country": country, "home_basis": basis, "home_basis_text": home_country.BASIS_TEXT.get(basis, "")}
 
 
 def _countries_named(profile, response) -> list[str]:
@@ -1053,17 +1070,15 @@ def submission_trend(round_: Solicitation, buckets: int = 26) -> list[dict]:
     priority = set(round_.priority_countries or [])
     # (date, in a priority country). With no priorities nothing is, and the
     # chart stays the single series it always was.
+    phone_qids = home_country.phone_question_ids(round_.questions)
+
+    def based_in_priority(r) -> bool:
+        profile = getattr(r.llo_entity, "marketplace_profile", None) if r.llo_entity else None
+        return _home(profile, r, phone_qids)["home_country"] in priority
+
     arrivals = sorted(
-        (
-            _as_date(r.submission_date),
-            bool(priority)
-            and bool(
-                priority.intersection(
-                    _countries_named(getattr(r.llo_entity, "marketplace_profile", None) if r.llo_entity else None, r)
-                )
-            ),
-        )
-        for r in round_.responses.select_related("llo_entity")  # noqa: SIM118
+        (_as_date(r.submission_date), bool(priority) and based_in_priority(r))
+        for r in round_.responses.select_related("llo_entity", "llo_entity__marketplace_profile")  # noqa: SIM118
         if r.submission_date is not None
     )
     dates = [d for d, _ in arrivals]

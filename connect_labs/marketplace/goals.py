@@ -269,8 +269,8 @@ def _country_row(round_, goal: dict, amber_from: int, applicants: list[dict]) ->
     """Applicants per country against each country's target, and the days left.
 
     Counted from the round table's own rows, so the two agree: one per
-    organisation (a second submission from it is not counted again), in every
-    country it works in (`queries._countries_named`), which the table shows.
+    organisation (a second submission from it is not counted again), in the one
+    country it is based in (`home_country`), which the table shows.
     """
     import datetime
 
@@ -279,9 +279,8 @@ def _country_row(round_, goal: dict, amber_from: int, applicants: list[dict]) ->
     countries = goal.get("countries") or list(round_.priority_countries or [])
     behind = {country: [] for country in countries}
     for a in applicants:
-        for country in dict.fromkeys(a.get("countries") or []):
-            if country in behind:
-                behind[country].append(a)
+        if a.get("home_country") in behind:
+            behind[a["home_country"]].append(a)
     counts = {country: len(rows) for country, rows in behind.items()}
     targets = goal.get("targets", {})
     rows = []
@@ -354,7 +353,6 @@ def progress(round_, applicants: list[dict]) -> dict | None:
     organisation, with `review` already set by `queries.review_status`. None
     when the round set no goals.
     """
-    from connect_labs.marketplace.queries import _countries_named
 
     goals = round_.goals or {}
     if not goals:
@@ -395,9 +393,7 @@ def progress(round_, applicants: list[dict]) -> dict | None:
     if goals.get("submissions"):
         submitted = round_.responses.count()
         target = goals["submissions"]
-        from_priority = sum(
-            1 for a in applicants if any(c in priority for c in _countries_named(_profile(a), a["response"]))
-        )
+        from_priority = sum(1 for a in applicants if a.get("home_country") in priority)
         row = {
             "key": "submissions",
             "question": f"Can we get {target} submissions?",
@@ -516,10 +512,9 @@ def progress(round_, applicants: list[dict]) -> dict | None:
             firsts_ = [k for k in focus if a["goal_ranks"].get(k) == 1]
             if not firsts_:
                 continue
-            for country in _countries_named(_profile(a), a["response"]) or [NOT_STATED]:
-                cell = grid.setdefault(country, {})
-                for k in firsts_:
-                    cell[k] = cell.get(k, 0) + 1
+            cell = grid.setdefault(a.get("home_country") or NOT_STATED, {})
+            for k in firsts_:
+                cell[k] = cell.get(k, 0) + 1
         rank_of = {name: i for i, name in enumerate(priority)}
         rows = [
             {
@@ -594,16 +589,12 @@ def _profile_figure(item: dict, applicants: list[dict]) -> dict:
 
 
 def _home_country(applicant: dict) -> str:
-    """The one country an applicant counts under for a per-country cap.
+    """The one country an applicant counts under for a per-country cap: where it is based.
 
-    The directory's first country, else the first one its form answer resolves
-    to, in ISO 3166's words, so "DRC" and "Congo, Democratic Republic of the"
-    share one cap and "Nigeria, Ghana" is not a country of its own.
+    `queries.round_applicants` sets it (`marketplace.home_country`), in ISO
+    3166's words, so "DRC" and "Congo, Democratic Republic of the" share one cap.
     """
-    from connect_labs.marketplace.queries import _countries_named
-
-    named = _countries_named(_profile(applicant), applicant["response"])
-    return named[0] if named else NOT_STATED
+    return applicant.get("home_country") or NOT_STATED
 
 
 AREA_KINDS = (("data", "Cites data"), ("need", "Names a need"), ("other", "Other"))

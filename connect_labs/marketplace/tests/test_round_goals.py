@@ -189,7 +189,7 @@ class TestProgress:
         ]
         assert (row["value"], row["target"], row["status"], row["days_left"]) == (1, 2, "red", 5)
 
-    def test_country_goal_counts_each_organisation_once_in_every_country_the_table_shows(self, call):
+    def test_country_goal_counts_each_organisation_once_where_it_is_based(self, call):
         alder = SolicitationResponse.objects.get(solicitation=call, llo_entity__slug="alder")
         # Alder also works in Benin, and sent the form a second time.
         alder.llo_entity.marketplace_profile.countries = ["Niger", "Benin"]
@@ -210,8 +210,27 @@ class TestProgress:
         queries.review_status(call, applicants)
         row = goals.progress(call, applicants)["rows"][0]
         by_country = {c["country"]: [a["name"] for a in c["applicants"]] for c in row["countries"]}
-        assert by_country == {"Niger": ["Alder", "Birch"], "Benin": ["Alder", "Damson"]}
-        assert next(a for a in applicants if a["name"] == "Alder")["countries"] == ["Niger", "Benin"]
+        # Alder works in both but is counted once, in the first it named (marked unsure).
+        assert by_country == {"Niger": ["Alder", "Birch"], "Benin": ["Damson"]}
+        alder_row = next(a for a in applicants if a["name"] == "Alder")
+        assert alder_row["countries"] == ["Niger", "Benin"]
+        assert (alder_row["home_country"], alder_row["home_basis"]) == ("Niger", "unsure")
+
+    def test_home_country_reads_the_first_phone_that_dials_a_country_it_works_in(self, call):
+        call.questions = [
+            *call.questions,
+            {"id": "phone", "text": "Primary contact phone number"},
+            {"id": "whatsapp", "text": "WhatsApp number"},
+        ]
+        call.save()
+        alder = SolicitationResponse.objects.get(solicitation=call, llo_entity__slug="alder")
+        alder.llo_entity.marketplace_profile.countries = ["Benin", "Niger"]
+        alder.llo_entity.marketplace_profile.save()
+        # A Nigeria head-office number first, then a Niger one.
+        alder.responses = {**alder.responses, "phone": "+234 803 000 0000", "whatsapp": "+227 90 00 00 00"}
+        alder.save()
+        row = next(a for a in queries.round_applicants(call, {}) if a["name"] == "Alder")
+        assert (row["home_country"], row["home_basis"]) == ("Niger", "phone")
 
     def test_country_submissions_refuses_a_target_for_a_country_not_counted(self):
         with pytest.raises(ValidationError):

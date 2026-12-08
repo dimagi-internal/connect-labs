@@ -362,7 +362,7 @@ Marketplace (`connect_labs/mcp/tools/marketplace.py`):
 - `marketplace_round_version_delete`: delete an earlier version and every review on it.
 - `marketplace_round_summary_set`: set or clear `summary_url` (https only).
 - `marketplace_round_goals_set`: set or clear the round's goals (applicants wanted from
-  each country by a date, shown first: each organisation once, in every country it works in,
+  each country by a date, shown first: each organisation once, in the country it is based in (`home_country.py`),
   as the round's table of applicants shows; targets, the credible
   score or the review outcomes that count as credible, the programs it asked applicants
   to rank and which it funds, per-program and per-country targets, open questions, and
