@@ -482,7 +482,7 @@ def pipeline_create(
 ):
     scope = _record_scope(opportunity_id, program_id)
     _validate_pipeline_schema(schema)
-    is_drive = (schema.get("data_source") or {}).get("type") == "gdrive"
+    is_drive = (schema.get("data_source") or {}).get("type") in ("gdrive", "ocs_participants")
     if is_drive:
         # Refuse BEFORE writing anything: staff, shape and containment are all checked
         # by authorizing once against a placeholder id; the real stamp needs the new id.
@@ -660,7 +660,8 @@ def pipeline_preview(
         elif program_id is not None:
             raise MCPToolError(
                 "INVALID_SCHEMA",
-                f"pipeline {pipeline_id} is not a program-scoped Google Drive pipeline, so it has no "
+                f"pipeline {pipeline_id} is not a program-scoped (Google Drive or Open Chat Studio) pipeline, "
+                "so it has no "
                 "program-level data to preview; pass opportunity_id (and opportunity_ids) instead.",
             )
 

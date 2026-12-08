@@ -210,18 +210,19 @@ def in_project_scope(data_access) -> bool:
 
 
 def program_drive_scope(config) -> int | None:
-    """The program a pipeline config reads a PROGRAM-scoped Google Drive source for, else None.
+    """The program a pipeline config reads a PROGRAM-scoped stamped source for (a Google
+    Drive source stamped for a program, or an Open Chat Studio participants source), else None.
 
     Such a source covers the whole program, so it is read and aggregated ONCE, not
     once per opportunity of the workflow (that would multiply every count by the
     number of opportunities). See `pipeline_read_targets`.
     """
     data_source = getattr(config, "data_source", None)
-    if data_source is None or getattr(data_source, "type", None) != "gdrive":
+    if data_source is None or getattr(data_source, "type", None) not in ("gdrive", "ocs_participants"):
         return None
-    from connect_labs.labs.analysis.backends.sql.gdrive_fetcher import gdrive_program_id
+    from connect_labs.labs.analysis.backends.sql.gdrive_fetcher import stamped_program_id
 
-    return gdrive_program_id(data_source)
+    return stamped_program_id(data_source)
 
 
 def project_source_scope(config) -> int | None:
@@ -3560,7 +3561,12 @@ class PipelineDataAccess(BaseDataAccess):
             # template carried a live OCS key inline since 2026-06-30.)
             # Under an MCP call the server's key is never used: the pipeline reads
             # OCS as the caller (ocs_tokens.current_mcp_caller).
-            api_key=ocs_api_key_for(data_source_dict, mcp_caller=mcp_ocs_caller),
+            # An ocs_participants source reads with the login its stamp names, never a key.
+            api_key=(
+                ""
+                if data_source_dict.get("type") == "ocs_participants"
+                else ocs_api_key_for(data_source_dict, mcp_caller=mcp_ocs_caller)
+            ),
             ocs_team=data_source_dict.get("ocs_team", ""),
             session_detail=data_source_dict.get("session_detail", False),
             bearer_token=mcp_ocs_bearer,

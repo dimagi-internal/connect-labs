@@ -214,10 +214,22 @@ def program_cache_scope(program_id: int) -> int:
     return -int(program_id)
 
 
+def stamped_program_id(data_source) -> int | None:
+    """The program a stamped, program-scoped source names: a program Drive source or an
+    Open Chat Studio participants source (which is always a program's). A routing hint
+    only, as ``gdrive_program_id``: every read verifies the stamp for this program."""
+    program_id = gdrive_program_id(data_source)
+    if program_id is not None:
+        return program_id
+    from connect_labs.labs.analysis.backends.sql.ocs_participants import ocs_participants_program_id
+
+    return ocs_participants_program_id(data_source)
+
+
 def drive_cache_scope(data_source, opportunity_id):
     """The cache `opportunity_id` to read/write a source under: the program's key for a
-    program-scoped Drive source, else ``opportunity_id`` unchanged. Idempotent."""
-    program_id = gdrive_program_id(data_source)
+    program-scoped stamped source, else ``opportunity_id`` unchanged. Idempotent."""
+    program_id = stamped_program_id(data_source)
     return program_cache_scope(program_id) if program_id is not None else opportunity_id
 
 
@@ -270,6 +282,20 @@ def authorize_schema_drive_source(
     if not isinstance(schema, dict):
         return schema
     source = schema.get("data_source") or {}
+    if source.get("type") == "ocs_participants":
+        from connect_labs.labs.analysis.backends.sql.ocs_participants import (
+            authorize_schema_ocs_participants_source,
+        )
+
+        return authorize_schema_ocs_participants_source(
+            schema,
+            opportunity_id,
+            user,
+            previous_schema,
+            force,
+            pipeline_id=pipeline_id,
+            program_id=program_id,
+        )
     if source.get("type") != "gdrive":
         return schema
     # Shape first (raises ValueError): a malformed source is rejected, never stamped.

@@ -451,7 +451,9 @@ def flw_row_from_cache(row) -> FLWRow:
 # assigned_tasks pipeline with 0 rows; connect-labs#2810). The visit sources keep
 # treating a missing row set as a miss: their emptiness is checked against an
 # expected count, and zero visits there usually means a read that came back short.
-EMPTY_IS_AN_ANSWER_SOURCES = frozenset({"labs_audits", "connect_export", "cchq_cases", "ocs_sessions", "hq_store"})
+EMPTY_IS_AN_ANSWER_SOURCES = frozenset(
+    {"labs_audits", "connect_export", "cchq_cases", "ocs_sessions", "hq_store", "ocs_participants"}
+)
 
 
 def visit_rows_from_extraction(config, visit_data: list[dict], computed_field_names: list[str]) -> list[VisitRow]:
