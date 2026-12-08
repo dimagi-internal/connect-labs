@@ -179,9 +179,6 @@ RAW_SQL_FILES = {
     # slot (``incremental._scope``); the field extraction itself still comes from query_builder.
     "connect_labs/hqdata/pipeline_feed.py",
     "connect_labs/labs/analysis/backends/sql/incremental.py",
-    # Temporary: deletes old copies of contents, one slot at a time. It returns no visit data; its one
-    # whole-table read adds up sizes. Remove this line with the module.
-    "connect_labs/hqdata/drop_copies.py",
 }
 
 
