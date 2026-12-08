@@ -1033,8 +1033,12 @@ def _home(profile, response, phone_qids: list[str]) -> dict:
     from connect_labs.solicitations.answers import answer_text
 
     answers = response.responses or {}
-    phone = next((text for q in phone_qids if home_country.dialled_country(text := answer_text(answers.get(q)))), "")
-    country, basis = home_country.home_country(_countries_named(profile, response), profile, phone)
+    named = _countries_named(profile, response)
+    # The first number that dials a country it works in: a head-office number
+    # abroad must not hide a local one given in the next question.
+    phones = [answer_text(answers.get(q)) for q in phone_qids]
+    phone = next((p for p in phones if home_country.dialled_country(p) in named), "")
+    country, basis = home_country.home_country(named, profile, phone)
     return {"home_country": country, "home_basis": basis, "home_basis_text": home_country.BASIS_TEXT.get(basis, "")}
 
 

@@ -216,6 +216,22 @@ class TestProgress:
         assert alder_row["countries"] == ["Niger", "Benin"]
         assert (alder_row["home_country"], alder_row["home_basis"]) == ("Niger", "unsure")
 
+    def test_home_country_reads_the_first_phone_that_dials_a_country_it_works_in(self, call):
+        call.questions = [
+            *call.questions,
+            {"id": "phone", "text": "Primary contact phone number"},
+            {"id": "whatsapp", "text": "WhatsApp number"},
+        ]
+        call.save()
+        alder = SolicitationResponse.objects.get(solicitation=call, llo_entity__slug="alder")
+        alder.llo_entity.marketplace_profile.countries = ["Benin", "Niger"]
+        alder.llo_entity.marketplace_profile.save()
+        # A Nigeria head-office number first, then a Niger one.
+        alder.responses = {**alder.responses, "phone": "+234 803 000 0000", "whatsapp": "+227 90 00 00 00"}
+        alder.save()
+        row = next(a for a in queries.round_applicants(call, {}) if a["name"] == "Alder")
+        assert (row["home_country"], row["home_basis"]) == ("Niger", "phone")
+
     def test_country_submissions_refuses_a_target_for_a_country_not_counted(self):
         with pytest.raises(ValidationError):
             goals.normalise({"country_submissions": {"target": 10, "targets": {"India": 30}}}, QUESTIONS, ["Niger"])
