@@ -105,3 +105,24 @@ def test_invited_is_counted_from_connect_by_the_survey_rule():
     assert ELIGIBILITY_SCHEMA["terminal_stage"] == "aggregated"  # one row per worker per opportunity
     assert set(ELIGIBILITY_SCHEMA["filters"]["status"]) == {"approved", "rejected", "over_limit"}
     assert "connectInvited" in RENDER_CODE
+
+
+def test_the_export_schema_also_reads_the_bots_chat_export():
+    """The Chat export (one row per message, participant data as of that message)
+    keeps each session's answers; the message text and the name are left out."""
+    from connect_labs.workflow.templates.flw_nps_survey import CHAT_EXPORT_COLUMNS, EXPORT_SCHEMA
+
+    columns = EXPORT_SCHEMA["data_source"]["columns"]
+    for column in ("Session ID", "Participant Identifier", "Participant Data", "Message Date"):
+        assert column in CHAT_EXPORT_COLUMNS and column in columns
+    assert "Message Content" not in columns
+    assert "Participant Name" not in columns
+    assert "__chat" in RENDER_CODE  # collapsed to one row per session in the render
+
+
+def test_upload_and_sync_buttons():
+    from connect_labs.workflow.templates.flw_nps_survey import DEFINITION
+
+    assert "uploadFolderUrl" in DEFINITION["config"]
+    assert "Upload CSV" in RENDER_CODE
+    assert "actions.reload" in RENDER_CODE  # Labs re-reads Drive when its files changed

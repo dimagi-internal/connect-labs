@@ -74,6 +74,9 @@ DEFINITION = {
                 "file": "",
             }
         ],
+        # The Drive folder the exports go in: the report's "Upload CSV" button points
+        # here and "Sync" re-reads it.
+        "uploadFolderUrl": "",
         # OCS participant identifiers to leave out (test and demo accounts).
         "excludeParticipants": [],
         # Email domains whose participants are internal (staff testing the bot):
@@ -142,13 +145,30 @@ RESPONSES_SCHEMA = {
 #: `row` field takes the whole kept row (JSON) and the render unpacks it.
 #: `columns` drops the worker's name. Export each round before the next starts:
 #: participant data holds only the latest answers.
+#:
+#: The same folder may instead hold the bot's Chat export (Chatbots -> the bot ->
+#: Sessions -> Export): one row per MESSAGE, each carrying "Participant Data" as it
+#: stood at that message. That is better -- each session keeps its own answers, so
+#: a later round does not overwrite an earlier one, and it shows everyone the bot
+#: messaged, replied or not. The render collapses it to one row per session (the
+#: latest message's participant data). The message text and the participant's
+#: name are left out.
+CHAT_EXPORT_COLUMNS = [
+    "Session ID",
+    "Participant Identifier",
+    "Participant Data",
+    "Message Date",
+    "Message Type",
+    "Chatbot Name",
+    "Platform",
+]
 EXPORT_SCHEMA = {
     "data_source": {
         "type": "gdrive",
         "folder_id": "",  # set per instance; a Drive folder under the workflow-data root
         "file_pattern": "*.csv",
         "username_column": "identifier",
-        "columns": ["identifier"] + [f"data.{key}" for key in PARTICIPANT_DATA_KEYS],
+        "columns": ["identifier"] + [f"data.{key}" for key in PARTICIPANT_DATA_KEYS] + CHAT_EXPORT_COLUMNS,
     },
     "grouping_key": "username",
     "terminal_stage": "visit_level",
@@ -247,10 +267,75 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
 
   var selectedState = React.useState(0);
   var selected = selectedState[0], setSelected = selectedState[1];
+  var noteState = React.useState("");
+  var note = noteState[0], setNote = noteState[1];
+  var UPLOAD_URL = text(config.uploadFolderUrl);
+  function copyLink() {
+    var copy = actions && actions.copyText ? actions.copyText(UPLOAD_URL)
+      : (navigator.clipboard ? navigator.clipboard.writeText(UPLOAD_URL) : Promise.reject(new Error("no clipboard")));
+    return Promise.resolve(copy).then(
+      function () { setNote("copied"); },
+      function () { setNote("show"); }
+    );
+  }
+  function openUpload() {
+    // Labs pages may only open Labs addresses, so a Drive link is usually refused:
+    // then the link is copied, to paste into a new tab.
+    if (!UPLOAD_URL) { setNote("nourl"); return; }
+    var go = actions && actions.navigate ? actions.navigate(UPLOAD_URL, { newTab: true }) : Promise.reject(new Error("no navigate"));
+    Promise.resolve(go).then(function () { setNote(""); }, copyLink);
+  }
+  function sync() {
+    // Labs re-reads the Drive folder whenever its files have changed, so loading
+    // the page again picks up a newly uploaded export.
+    setNote("syncing");
+    if (actions && actions.reload) {
+      Promise.resolve(actions.reload()).catch(function () { setNote("syncfailed"); });
+    } else {
+      setNote("syncfailed");
+    }
+  }
 
   function rowsFor(alias) {
     var src = (view && view.pipelines && view.pipelines[alias]) || (pipelines && pipelines[alias]);
-    return ((src && src.rows) || []).map(fromExport);
+    var rows = ((src && src.rows) || []).map(fromExport);
+    // A Chat export has one row per message: keep one row per session, with the
+    // participant data of its latest message (the same message in two exports is
+    // the same message, so a newer export simply supersedes an older one).
+    var bySession = {}, order = [], out = [];
+    rows.forEach(function (r) {
+      if (!r.__chat) { out.push(r); return; }
+      var sid = r.session_id;
+      if (!sid) return;
+      var c = bySession[sid];
+      if (!c) { c = bySession[sid] = { first: r.message_date, last: "", data: {}, replied: false, row: r }; order.push(sid); }
+      if (r.message_date && (!c.first || r.message_date < c.first)) c.first = r.message_date;
+      if (r.message_type === "human") c.replied = true;
+      if (r.message_date >= c.last) { c.last = r.message_date; c.data = r.__data || {}; c.row = r; }
+    });
+    order.forEach(function (sid) {
+      var c = bySession[sid];
+      var row = Object.assign({}, c.data, {
+        id: sid, session_id: sid, participant: c.row.participant, platform: c.row.platform,
+        file_name: c.row.file_name, file_modified: c.row.file_modified,
+        created_at: c.first, updated_at: c.last, replied: c.replied, chat: true,
+      });
+      out.push(row);
+    });
+    return out;
+  }
+  // The files the report read, newest first (shown under the Upload / Sync buttons).
+  function filesRead() {
+    var seen = {};
+    surveys.forEach(function (s) {
+      var src = (view && view.pipelines && view.pipelines[s.alias]) || (pipelines && pipelines[s.alias]);
+      ((src && src.rows) || []).forEach(function (r) {
+        var n = r.file_name;
+        if (n && !seen[n]) seen[n] = text(r.file_modified);
+      });
+    });
+    return Object.keys(seen).map(function (n) { return { name: n, modified: seen[n] }; })
+      .sort(function (a, b) { return a.modified < b.modified ? 1 : -1; });
   }
   // A row of an OCS Participants export (read from Drive) carries the whole CSV
   // row in `row`, as JSON text: identifier plus data.<key> cells. Unpack it into
@@ -261,6 +346,18 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
       try { cells = JSON.parse(cells); } catch (e) { cells = null; }
     }
     if (!cells || typeof cells !== "object") return row;
+    if (cells["Session ID"] !== undefined && cells["Session ID"] !== null) {
+      var data = cells["Participant Data"];
+      if (typeof data === "string") {
+        try { data = JSON.parse(data); } catch (e) { data = {}; }
+      }
+      return {
+        __chat: true, __data: (data && typeof data === "object") ? data : {},
+        session_id: text(cells["Session ID"]), participant: text(cells["Participant Identifier"]),
+        message_date: text(cells["Message Date"]), message_type: text(cells["Message Type"]),
+        platform: text(cells["Platform"]), file_name: row.file_name, file_modified: row.file_modified,
+      };
+    }
     var out = Object.assign({}, row);
     Object.keys(cells).forEach(function (k) {
       var key = k.indexOf("data.") === 0 ? k.slice(5) : k;
@@ -343,6 +440,7 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
     var byWorker = {};
     var sessions = 0;
     var internal = new Set();
+    var messaged = new Set(), replied = new Set();
     rowsFor(s.alias).forEach(function (row) {
       var sid = text(row.session_id) || text(row.id);
       if (sid && seenSessions.has(sid)) return; // the same session read for several opportunities
@@ -351,9 +449,10 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
       if (!who || !inWindow(row, s)) return;
       if (isInternal(who)) { internal.add(who); return; }
       sessions++;
+      if (row.chat) { messaged.add(who); if (row.replied) replied.add(who); }
       byWorker[who] = byWorker[who] ? better(byWorker[who], row) : row;
     });
-    return { list: Object.keys(byWorker).map(function (k) { return byWorker[k]; }), sessions: sessions, internal: internal.size };
+    return { list: Object.keys(byWorker).map(function (k) { return byWorker[k]; }), sessions: sessions, internal: internal.size, messaged: messaged.size, replied: replied.size };
   }
 
   // ---- figures ---------------------------------------------------------------
@@ -439,6 +538,7 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
       languages: languages,
       reasons: words("q2"), valuable: words("q3"), improve: words("q4"),
       flags: flags,
+      messaged: got.messaged, replied: got.replied,
       invited: s.invited || (fromConnect && fromConnect.invited) || null,
       invitedFrom: s.invited ? "config" : (fromConnect && fromConnect.invited) ? "connect" : null,
       rate: (s.invited || (fromConnect && fromConnect.invited)) ? n / (s.invited || fromConnect.invited) : null,
@@ -551,8 +651,34 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
   var read = reading(cur);
   var s = cur.survey;
 
+  var files = filesRead();
   return (
     <div className="space-y-5">
+      <div className={card}>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={openUpload} className="inline-flex items-center gap-1 rounded bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700">
+            Upload CSV
+          </button>
+          <button type="button" onClick={sync} disabled={note === "syncing"} className="inline-flex items-center gap-1 rounded border border-indigo-300 bg-white px-3 py-1.5 text-sm font-medium text-indigo-700 hover:bg-indigo-50 disabled:opacity-50">
+            {note === "syncing" ? "Syncing…" : "Sync"}
+          </button>
+          <span className="text-xs text-gray-500">Upload the bot's export to the Drive folder, then Sync to read the latest file.</span>
+        </div>
+        {note === "copied" || note === "show" ? (
+          <div className="mt-2 rounded border border-indigo-200 bg-indigo-50 p-2 text-xs text-indigo-900">
+            {note === "copied" ? "Drive folder link copied. Paste it into a new browser tab to upload: " : "Open this Drive folder in a new browser tab to upload: "}
+            <span className="font-mono break-all select-all">{UPLOAD_URL}</span>
+          </div>
+        ) : null}
+        {note === "nourl" ? <div className="mt-2 text-xs text-amber-800">No upload folder is set (config.uploadFolderUrl).</div> : null}
+        {note === "syncfailed" ? <div className="mt-2 text-xs text-amber-800">Couldn't reload from here: reload the browser page to sync.</div> : null}
+        <div className="mt-2 text-xs text-gray-500">
+          {files.length
+            ? <span>Reading {files.length === 1 ? "1 file" : files.length + " files"}: {files.map(function (f) { return f.name + (f.modified ? " (uploaded " + f.modified.slice(0, 16).replace("T", " ") + " UTC)" : ""); }).join("; ")}. A new upload shows within a minute of Sync.</span>
+            : <span>No export read yet: upload one, then Sync.</span>}
+        </div>
+      </div>
+
       <div className={card}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -577,6 +703,7 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
               {" "}Counted from Connect today, not as of the survey date.
             </div>
           ) : cur.invitedFrom === "config" ? <div className="text-xs opacity-75 mt-1">Invited: entered for this round (surveys[].invited).</div> : null}
+          {cur.messaged ? <div className="text-xs opacity-75 mt-1">The bot messaged {cur.messaged} {cur.messaged === 1 ? "person" : "people"} in this round's export; {cur.replied} replied at least once.</div> : null}
           {cur.internal ? <div className="text-xs opacity-75 mt-1">{cur.internal} internal {cur.internal === 1 ? "account" : "accounts"} (dimagi.com, or listed in excludeParticipants) left out of every figure.</div> : null}
         </div>
       </div>
@@ -598,7 +725,7 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
         <div className={card}>
           <div className={muted}>Responses (Q1 answered)</div>
           <div className="text-3xl font-semibold text-gray-900">{cur.n}</div>
-          <div className={muted}>{cur.workers} workers started · {cur.sessions} sessions</div>
+          <div className={muted}>{cur.messaged ? cur.replied + " of " + cur.messaged + " messaged workers replied" : cur.workers + " workers started"} · {cur.sessions} sessions</div>
         </div>
         <div className={card}>
           <div className={muted}>Response rate</div>
@@ -682,7 +809,7 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
           <h2 className={h2}>Where workers are</h2>
           <table className="min-w-full">
             <tbody className="divide-y divide-gray-100">
-              {[["Completed", cur.status.interview_complete], ["Stopped early", cur.status.interview_partial], ["In progress", cur.status.interview_ongoing], ["Said LATER", cur.status.interview_later], ["Not started", cur.status.none]].map(function (e) {
+              {[["Completed", cur.status.interview_complete], ["Stopped early", cur.status.interview_partial], ["In progress", cur.status.interview_ongoing], ["Said LATER", cur.status.interview_later], [cur.messaged ? "Not started (messaged, no answers saved)" : "Not started", cur.status.none]].map(function (e) {
                 return <tr key={e[0]}><td className={td}>{e[0]}</td><td className={td + " text-right tabular-nums"}>{e[1]}</td></tr>;
               })}
             </tbody>
