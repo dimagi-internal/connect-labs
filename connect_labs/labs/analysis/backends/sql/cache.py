@@ -972,6 +972,12 @@ class SQLCacheManager:
         if not self.config_hash:
             return False
         min_count = int(expected_visit_count * tolerance_pct / 100) if tolerance_pct < 100 else expected_visit_count
+        if self.config is not None:
+            from connect_labs.labs.analysis.backends.sql.incremental import visits_stage_unfinished
+
+            # A maintained stage built a chunk at a time holds part of its rows until it finishes.
+            if visits_stage_unfinished(self.config, self.opportunity_id):
+                return False
         return ComputedVisitCache.objects.filter(
             opportunity_id=self.opportunity_id,
             pipeline_id=self.pipeline_id,

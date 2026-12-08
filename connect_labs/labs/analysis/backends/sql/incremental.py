@@ -317,6 +317,20 @@ def _stages(config, opportunity_id: int):
     )
 
 
+def visits_stage_unfinished(config, opportunity_id: int) -> bool:
+    """Whether a maintained config's visits stage is part way through a build from nothing.
+
+    A first build (or one after the config's slot changed) commits a chunk at a time, so until it
+    finishes its rows are a fraction of the source; a reader that does not hold the slot lock would
+    serve them as the whole (MBW opp 765, 8 Dec 2026: 20,000 then 140,000 of 198,472 visit cases read
+    as "ready"). Such a build has never recorded how far it has carried its slot (``changed_through``
+    is unset); an incremental catch-up on a finished stage has, and its rows stay whole meanwhile.
+    """
+    if config is None or _feed_path(getattr(config, "data_source", None)) is None:
+        return False
+    return _stages(config, opportunity_id).filter(stage=VISITS, changed_through__isnull=True).exists()
+
+
 def slot_rows_after(opportunity_id: int, slot_id: int, since: datetime | None) -> int:
     """Rows of a slot changed after ``since`` (all of them for None): what a stage behind the slot has to carry."""
     with connection.cursor() as cursor:

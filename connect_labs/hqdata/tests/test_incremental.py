@@ -217,6 +217,84 @@ def test_a_stopped_build_resumes_where_it_stopped(alice, project, monkeypatch):
     assert len(rows) == 6 and resumed.call_count == 1  # only the last chunk was left
 
 
+def _stop_on_call(n):
+    """execute_visit_extraction that fails on its ``n``-th call (a worker killed part way through a build)."""
+    from connect_labs.labs.analysis.backends.sql import query_builder
+
+    real = query_builder.execute_visit_extraction
+    calls = []
+
+    def stops(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == n:
+            raise RuntimeError("worker killed")
+        return real(*args, **kwargs)
+
+    return mock.patch.object(query_builder, "execute_visit_extraction", side_effect=stops)
+
+
+def _capture_configs(monkeypatch):
+    from connect_labs.hqdata import pipelines as hq_pipelines
+
+    seen = []
+    real = hq_pipelines.config_for
+
+    def capture(*args, **kwargs):
+        seen.append(real(*args, **kwargs))
+        return seen[-1]
+
+    monkeypatch.setattr(hq_pipelines, "config_for", capture)
+    return seen
+
+
+def test_a_visit_stage_part_way_through_its_first_build_is_not_served_until_it_finishes(alice, project, monkeypatch):
+    # MBW opp 765, 8 Dec 2026: a first build commits a chunk at a time, and the pipeline-query endpoint
+    # (which reads the stage without the slot lock) answered "ready" with 20,000 then 140,000 of 198,472.
+    from connect_labs.labs.analysis.backends.sql.cache import SQLCacheManager
+    from connect_labs.labs.analysis.backends.sql.models import ComputedVisitCache
+    from connect_labs.workflow.pipeline_query import cached_queryset
+
+    sync_like(project, *[form_row(project, f"f{i}", "ann", str(i)) for i in range(6)])
+    pipeline = per_visit(project, alice)
+    monkeypatch.setattr(incremental, "VISIT_CHUNK", 2)
+    configs = _capture_configs(monkeypatch)
+    with _stop_on_call(3):
+        with pytest.raises(Exception):
+            run_pipeline(alice, project, pipeline)
+    config, scope = configs[-1], project.scope_id
+    manager = SQLCacheManager(scope, config)
+    held = ComputedVisitCache.objects.filter(opportunity_id=scope, config_hash=manager.config_hash).count()
+    assert held == 4, "two chunks of two were kept"
+    assert incremental.visits_stage_unfinished(config, scope)
+    assert manager.has_valid_computed_visit_cache(0) is False
+    assert cached_queryset(config, scope) is None, "the endpoint warms instead of serving 4 of 6"
+
+    assert len(run_pipeline(alice, project, pipeline)["rows"]) == 6
+    assert not incremental.visits_stage_unfinished(config, scope)
+    assert manager.has_valid_computed_visit_cache(0) is True
+    assert cached_queryset(config, scope).count() == 6
+
+
+def test_a_finished_visit_stage_is_still_served_while_a_later_catch_up_is_part_way(alice, project, monkeypatch):
+    from connect_labs.labs.analysis.backends.sql.cache import SQLCacheManager
+    from connect_labs.workflow.pipeline_query import cached_queryset
+
+    sync_like(project, *[form_row(project, f"f{i}", "ann", str(i)) for i in range(4)])
+    pipeline = per_visit(project, alice)
+    monkeypatch.setattr(incremental, "VISIT_CHUNK", 2)
+    configs = _capture_configs(monkeypatch)
+    assert len(run_pipeline(alice, project, pipeline)["rows"]) == 4
+    sync_like(project, *[form_row(project, f"g{i}", "ann", str(i)) for i in range(4)])
+    with _stop_on_call(2):
+        with pytest.raises(Exception):
+            run_pipeline(alice, project, pipeline)
+    config, scope = configs[-1], project.scope_id
+    assert StageState.objects.get(stage="visits").cursor, "the catch-up stopped part way"
+    assert not incremental.visits_stage_unfinished(config, scope)
+    assert SQLCacheManager(scope, config).has_valid_computed_visit_cache(0) is True
+    assert cached_queryset(config, scope).count() >= 4, "every row it had stays served"
+
+
 def test_a_batch_committed_after_a_read_with_an_older_sync_stamp_is_not_skipped(alice, project):
     """A sync stamps every batch with the moment the RUN began, so ordering by that stamp would skip a
     batch that commits after a reader passed it. Change numbers follow commit order instead."""
