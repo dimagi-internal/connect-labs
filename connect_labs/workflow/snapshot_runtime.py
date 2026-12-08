@@ -253,18 +253,26 @@ def cache_state(opportunity_ids) -> dict[str, Any]:
     from connect_labs.labs.analysis.config import CONNECT_FEED_RAW_SLOT, USER_VISITS_RAW_SLOT
 
     requested = [int(o) for o in (opportunity_ids or [])]
+    now = dj_timezone.now()
     # The VISITS slot only. An opportunity also caches its other sources' rows --
     # CommCare HQ registration or checklist forms, each in its own slot -- and
     # counting those read an opportunity whose visits were cold as cached.
-    present = set(
-        RawVisitCache.objects.filter(
-            opportunity_id__in=requested,
+    #
+    # One EXISTS per opportunity, never a fetch of the matching rows. The question is
+    # "is there at least one", and the rows are every cached visit: reading them was
+    # ~228k rows a call (152k for MBW alone), run on every poll of a live preview while
+    # its fill wrote to the same table, and it paged labs-jj-alb-latency-high (#3523).
+    present = {
+        o
+        for o in set(requested)
+        if RawVisitCache.objects.filter(
+            opportunity_id=o,
             # The shared slot, or the change feed's own (connect_visits_feed), whose rows never expire.
             pipeline_id__in=[USER_VISITS_RAW_SLOT, CONNECT_FEED_RAW_SLOT],
             visit_count__gt=0,
-            expires_at__gt=dj_timezone.now(),
-        ).values_list("opportunity_id", flat=True)
-    )
+            expires_at__gt=now,
+        ).exists()
+    }
     with_data = [o for o in requested if o in present]
     missing = [o for o in requested if o not in present]
     cold = not with_data
