@@ -12,6 +12,8 @@ permissions:
 jobs:
   weekly-changelog:
     runs-on: ubuntu-latest
+    # Its Anthropic/Confluence/Slack secrets live in this main-only environment.
+    environment: docs-bot
     permissions:
       contents: read
       pull-requests: read
