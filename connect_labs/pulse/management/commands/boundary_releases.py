@@ -1,6 +1,6 @@
 """Report boundary layers with a newer release than Labs holds (normally monthly on beat).
 
-    python manage.py boundary_releases
+python manage.py boundary_releases
 """
 
 from __future__ import annotations

@@ -159,7 +159,9 @@ def fetch_features(ds: Dataset, fetch=_get) -> list[dict]:
             "resultOffset": offset,
             "resultRecordCount": PAGE,
         }
-        page = fetch(f"{ORG}/{ds.service}/FeatureServer/0/query?{urllib.parse.urlencode(params)}").get("features") or []
+        page = (
+            fetch(f"{ORG}/{ds.service}/FeatureServer/0/query?{urllib.parse.urlencode(params)}").get("features") or []
+        )
         features.extend(page)
         if len(page) < PAGE:
             return features
@@ -181,7 +183,11 @@ def build_rows(ds: Dataset, features: list[dict], version: str) -> list[AdminBou
     rows, seen = [], set()
     for feat in features:
         props = feat.get("properties") or {}
-        code, name, geom = props.get(ds.id_field), (props.get(ds.name_field) or "").strip(), _multi(feat.get("geometry"))
+        code, name, geom = (
+            props.get(ds.id_field),
+            (props.get(ds.name_field) or "").strip(),
+            _multi(feat.get("geometry")),
+        )
         if code in (None, "") or not name or geom is None:
             continue
         boundary_id = f"{ds.id_prefix}-{version}-{code}" if ds.id_has_version else f"{ds.id_prefix}-{code}"
