@@ -24,6 +24,7 @@ OPS_TOOLS = {
     "ops_store_copies": {"opportunity_id": -1_000_000_001, "slot_id": -5},
     "ops_user_lookup": {"usernames": ["someone"]},
     "ops_ai_review_tally": {"job_id": 1},
+    "ops_warehouse_status": {},
 }
 
 T0 = datetime(2026, 11, 20, 14, 0, tzinfo=UTC)
@@ -433,3 +434,41 @@ def test_ai_review_tally_returns_only_the_tally(staff):
 def test_ai_review_tally_of_an_unknown_job(staff):
     _, raw = staff
     assert _error(call_tool(raw, "ops_ai_review_tally", {"job_id": 987654}))["code"] == "NOT_FOUND"
+
+
+# --- ops_warehouse_status ---------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_warehouse_status_names_failures_and_staleness(staff):
+    from connect_labs.pulse.models import PulseScalar
+
+    _, raw = staff
+    now = timezone.now()
+    PulseScalar.objects.create(
+        key="warehouse_reconcile",
+        value={
+            "at": now.isoformat(),
+            "read": 10,
+            "failed": [],
+            "refused": [],
+            "no_access": [292],
+            "changed_opportunities": {"1": {}},
+        },
+    )
+    PulseScalar.objects.create(
+        key="warehouse_reconcile_works",
+        value={"at": (now - timedelta(days=3)).isoformat(), "failed": ["opp 9: boom"], "refused": []},
+    )
+    PulseScalar.objects.create(
+        key="warehouse_transforms",
+        value={"grid": {"ok": True, "started_at": now.isoformat(), "seconds": 2.0}},
+    )
+    out = _ok(call_tool(raw, "ops_warehouse_status", {}))
+    assert out["visit_reconcile"]["no_access_count"] == 1
+    assert "changed_opportunities" not in out["visit_reconcile"]
+    problems = " | ".join(out["problems"])
+    assert "works reconcile: 1 failed" in problems and "works reconcile: last run" in problems
+    assert "transform rollups: never built" in problems
+    assert "visit reconcile" not in problems, "a missing grant (no_access) is not a failure"
+    assert out["transforms"]["grid"]["ok"] is True

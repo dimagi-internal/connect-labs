@@ -266,6 +266,10 @@ jobs:
   pytest-shard:
     name: pytest (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
+    # A slice takes about 5 minutes. One that hangs used to hold its check for hours, until
+    # GitHub's 6-hour cap (connect-labs#3403); a hang now fails it within the half hour, and
+    # faulthandler (below) names the stuck test in the log first.
+    timeout-minutes: 30
     strategy:
       # Every slice reports its failures, not just the first slice to fail.
       fail-fast: false
@@ -352,7 +356,7 @@ jobs:
         # Postgres, so it wants every vCPU the runner reports.
         run: |
           .venv/bin/pytest connect_labs/ -n logical --shard=${{ matrix.shard }}/4 \
-            --shard-durations-out=shard-durations-${{ matrix.shard }}.json
+            --shard-durations-out=shard-durations-${{ matrix.shard }}.json -o faulthandler_timeout=300
 
       # What each file took, for the next shard_durations.json. Uploaded even
       # from a red slice (its passing files' times are as good as any), and

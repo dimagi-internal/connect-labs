@@ -12,6 +12,8 @@
 * ``ops_user_lookup``   -- a labs username's address (or an address's username), for the
   fix notice to the people an incident hit.
 * ``ops_ai_review_tally`` -- the AI-review tally on a labs-only audit-creation job.
+* ``ops_warehouse_status`` -- the warehouse's nightly jobs: last reconcile of visits and works,
+  last transforms, what is due, and whether anything failed or is stale.
 
 Every tool: Labs Admin tier, read-only at the database, bounded, audited, rate-limited
 (``access.py``). None returns an IP address, a user agent, a phone number, or a credential.
@@ -504,6 +506,101 @@ def ops_cache_stats(user, opportunity_id=None) -> dict[str, Any]:
                 ],
             }
     record_ops_read("ops_cache_stats", asked={"opportunity_id": opportunity_id})
+    return result
+
+
+# ---------------------------------------------------------------------------
+# ops_warehouse_status
+# ---------------------------------------------------------------------------
+
+#: A nightly job older than this is reported stale.
+WAREHOUSE_STALE_HOURS = 26
+#: Failure and refusal lists are cut to this many entries (the full count is kept).
+WAREHOUSE_LIST_MAX = 20
+
+
+def _trim(value: dict) -> dict:
+    out = dict(value or {})
+    for key in ("failed", "refused", "no_access"):
+        items = list(out.get(key) or [])
+        out[f"{key}_count"] = len(items)
+        out[key] = items[:WAREHOUSE_LIST_MAX]
+    return out
+
+
+@register(
+    name="ops_warehouse_status",
+    description=(
+        "Labs Admin (Dimagi staff) only. The warehouse's nightly jobs (connect_labs/warehouse): the last "
+        "visit reconcile (added/updated/deleted, refused, failed, no_access = opportunities the poller "
+        "cannot see), the last works reconcile, each transform's last build (ok, seconds, error), how many "
+        "opportunities are due tonight or never reconciled, and `problems`: anything failed, refused or "
+        "older than 26 hours. Empty `problems` means the warehouse is healthy."
+    ),
+    input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+)
+def ops_warehouse_status(user) -> dict[str, Any]:
+    from connect_labs.pulse import ingest
+    from connect_labs.pulse.models import PulseCursor, PulseScalar
+    from connect_labs.warehouse import reconcile, transforms
+
+    require_ops(user)
+    scalars = {
+        row.key: row.value
+        for row in PulseScalar.objects.filter(
+            key__in=[reconcile.STATUS_KEY, reconcile.WORKS_STATUS_KEY, transforms.STATUS_KEY]
+        )
+    }
+    visits = _trim(scalars.get(reconcile.STATUS_KEY))
+    works = _trim(scalars.get(reconcile.WORKS_STATUS_KEY))
+    visits.pop("changed_opportunities", None)
+    built = scalars.get(transforms.STATUS_KEY) or {}
+    now = timezone.now()
+    stale_before = now - timedelta(hours=WAREHOUSE_STALE_HOURS)
+    problems: list[str] = []
+
+    def _old(stamp) -> bool:
+        when = parse_datetime(stamp) if isinstance(stamp, str) else None
+        return when is None or when < stale_before
+
+    for label, summary in (("visit reconcile", visits), ("works reconcile", works)):
+        if not summary:
+            problems.append(f"{label}: never run")
+            continue
+        if _old(summary.get("at")):
+            problems.append(f"{label}: last run {summary.get('at')}")
+        if summary.get("failed_count"):
+            problems.append(f"{label}: {summary['failed_count']} failed")
+        if summary.get("refused_count"):
+            problems.append(f"{label}: {summary['refused_count']} refused")
+    transforms_out = {}
+    for name in sorted(transforms.REGISTRY):
+        entry = built.get(name) or {}
+        transforms_out[name] = {k: entry.get(k) for k in ("ok", "started_at", "seconds", "error", "result")}
+        if not entry:
+            problems.append(f"transform {name}: never built")
+        elif not entry.get("ok"):
+            problems.append(f"transform {name}: {entry.get('error')}")
+        elif _old(entry.get("started_at")):
+            problems.append(f"transform {name}: last built {entry.get('started_at')}")
+    never = {
+        endpoint: PulseCursor.objects.filter(endpoint=endpoint, reconciled_at__isnull=True)
+        .exclude(opportunity_id__in=reconcile._test_opportunities())
+        .count()
+        for endpoint in (ingest.VISITS_ENDPOINT, ingest.WORKS_ENDPOINT)
+    }
+    result = {
+        "problems": problems,
+        "visit_reconcile": visits,
+        "works_reconcile": works,
+        "transforms": transforms_out,
+        "due_tonight": {
+            "visits": reconcile.due_cursors(now).count(),
+            "works": reconcile.due_works_cursors(now).count(),
+        },
+        "never_reconciled": {"visits": never[ingest.VISITS_ENDPOINT], "works": never[ingest.WORKS_ENDPOINT]},
+    }
+    record_ops_read("ops_warehouse_status", asked={})
     return result
 
 
