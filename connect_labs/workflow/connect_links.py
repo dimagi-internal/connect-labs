@@ -165,12 +165,13 @@ def connect_worker_tasks(request):
 #: The Connect screens a follow-up study's monitor links to, by name: where work areas are uploaded
 #: and assigned (microplanning home: map, upload, assignment), each worker's work areas, and the
 #: visits as they come in. commcare-connect ``microplanning/urls.py`` ``microplanning_home`` and
-#: ``opportunity/urls.py`` ``worker_work_areas`` / ``user_visits_list``; Connect resolves the
+#: ``opportunity/urls.py`` ``worker_work_areas`` / ``worker_deliver``; Connect resolves the
 #: numeric opportunity id as well as its uuid (``opportunity_by_id``).
 OPPORTUNITY_PAGES = {
     "work_areas": "/a/{org}/microplanning/{opp}/",
     "worker_work_areas": "/a/{org}/opportunity/{opp}/workers/work-areas/",
-    "visits": "/a/{org}/opportunity/{opp}/user_visits/",
+    # user_visits/ answers 404 without a ?user=; the workers' Deliver tab lists every worker's visits.
+    "visits": "/a/{org}/opportunity/{opp}/workers/deliver/",
     "opportunity": "/a/{org}/opportunity/{opp}/",
 }
 
