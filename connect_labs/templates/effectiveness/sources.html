@@ -1,0 +1,66 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Sources · Connect Labs{% endblock %}
+{% block css %}{{ block.super }}<link rel="stylesheet" href="{% static 'effectiveness/market.css' %}">
+<style>
+  .mk .scrollx { overflow-x: auto; }
+  .mk table.st { border-collapse: collapse; width: 100%; font-size: 13px; }
+  .mk table.st th, .mk table.st td { padding: 8px 10px; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; }
+  .mk table.st thead th { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; white-space: nowrap; background: #f9fafb; }
+  .mk table.st td.v { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .mk table.st .lbl { font-weight: 600; }
+  .mk .tag { display: inline-block; font-size: 11.5px; padding: 1px 7px; border-radius: 999px; background: #f3f4f6; color: var(--muted); margin-left: 4px; }
+  .mk details.model { margin-top: 6px; }
+  .mk details.model > summary { cursor: pointer; font-weight: 600; font-size: 14px; padding: 6px 0; }
+  /* Phones: each input is a block of labelled lines. */
+  @media (max-width: 700px) {
+    .mk table.st thead { display: none; }
+    .mk table.st, .mk table.st tbody, .mk table.st tr { display: block; }
+    .mk table.st tr { padding: 8px 2px; border-bottom: 1px solid var(--rule); }
+    .mk table.st td { display: block; border: 0; padding: 2px 0; }
+    .mk table.st td.v { white-space: normal; }
+  }
+</style>
+{% endblock %}
+{% block content %}
+{% include "effectiveness/tabs.html" with active="sources" %}
+<div class="mk">
+  <h1>Sources</h1>
+  <p class="lede">Where every number comes from: the death-rate sources Labs can use for a place, and each model's inputs with the source its public Sheet gives. Built from what Labs runs, so it cannot go out of date.</p>
+
+  <div class="card">
+    <h2>Death-rate sources for a place</h2>
+    <p class="sub">The models' own figures are UN IGME. On Market size and the Workspace a scenario can choose another source or a blend; the scenario bar then counts it as a change.</p>
+    <div class="scrollx">
+    <table class="st" data-testid="source-families">
+      <thead><tr><th>Source</th><th>Release</th><th>What it is</th></tr></thead>
+      <tbody>
+      {% for f in families %}
+        <tr><td class="lbl">{{ f.label }}{% if f.beside %}<span class="tag">shown beside only</span>{% endif %}</td><td>{{ f.release }}</td><td>{{ f.what }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Each model's inputs</h2>
+    <p class="sub">The published value of every input and where it comes from, as the model's public Sheet says. CEA models has the full evidence for each.</p>
+    {% for m in models %}
+    <details class="model" {% if forloop.first %}open{% endif %} data-testid="model-sources">
+      <summary>{{ m.label }} ({{ m.inputs|length }} inputs){% if m.sheet %} · <a href="{{ m.sheet }}" target="_blank" rel="noopener">Public Sheet</a>{% endif %}</summary>
+      <div class="scrollx">
+      <table class="st">
+        <thead><tr><th>Input</th><th>Published value</th><th>Source</th></tr></thead>
+        <tbody>
+        {% for i in m.inputs %}
+          <tr><td class="lbl">{{ i.label }}</td><td class="v">{{ i.value }}</td><td>{{ i.where|default:"Not stated on the Sheet" }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+    </details>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

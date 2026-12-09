@@ -56,6 +56,8 @@
       <a href="{% url 'indicators:index' %}" {% if active == "indicators" %}class="on" aria-current="page"{% endif %}>Health indicators</a>
       <a href="{% url 'cea:investigations' %}" {% if active == "investigations" %}class="on" aria-current="page"{% endif %}>Investigation tracker</a>
       <a href="{% url 'cea:changes' %}" {% if active == "changes" %}class="on" aria-current="page"{% endif %}>Changes and feedback</a>
+      <a href="{% url 'cea:sources' %}" {% if active == "sources" %}class="on" aria-current="page"{% endif %}>Sources</a>
+      <a href="{% url 'cea:guide' %}" {% if active == "guide" %}class="on" aria-current="page"{% endif %}>Guide</a>
     </div></div>
   </div>
   {% comment %} Which model version this page reads (set by effectiveness.versions.ModelVersionMixin): a draft is said

@@ -22,6 +22,8 @@ One explorer, tabs on every page (``templates/effectiveness/tabs.html``):
   (``effectiveness.scenario_bar``).
 * ``changes/``: Changes and feedback, each model's published version and every point raised on the models, read live
   from the CEA Feedback log (``effectiveness.feedback_log``).
+* ``sources/`` and ``guide/``: where every number comes from, built from what Labs runs, and how to read the pages
+  (``views.about``, ``effectiveness.guide``).
 
 The old addresses of these pages redirect here (see ``pulse/urls.py`` and ``labs/indicators/urls.py``).
 """
@@ -60,6 +62,8 @@ urlpatterns = [
     path("versions/", views.VersionsView.as_view(), name="versions"),
     path("scenario-bar/", views.ScenarioBarView.as_view(), name="scenario_bar"),
     path("changes/", views.ChangesView.as_view(), name="changes"),
+    path("sources/", views.SourcesView.as_view(), name="sources"),
+    path("guide/", views.GuideView.as_view(), name="guide"),
     # Malaria PMC was retired on 13 Nov 2026: a saved link lands on Market size.
     path("targeting/", RedirectView.as_view(pattern_name="cea:market", permanent=False)),
     path("targeting/pmc/", RedirectView.as_view(pattern_name="cea:market", permanent=False)),

@@ -1,0 +1,45 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Guide · Connect Labs{% endblock %}
+{% block css %}{{ block.super }}<link rel="stylesheet" href="{% static 'effectiveness/market.css' %}">
+<style>
+  .mk ol.steps { margin: 0; padding-left: 20px; font-size: 14px; line-height: 1.5; }
+  .mk ol.steps li { margin: 0 0 8px; }
+  .mk ol.steps .d { color: var(--muted); }
+  .mk dl.words { display: grid; grid-template-columns: minmax(10em, 14em) 1fr; gap: 8px 16px; margin: 0; font-size: 14px; line-height: 1.5; }
+  .mk dl.words dt { font-weight: 600; }
+  .mk dl.words dd { margin: 0; }
+  @media (max-width: 700px) { .mk dl.words { grid-template-columns: 1fr; gap: 2px; } .mk dl.words dd { margin-bottom: 10px; } }
+</style>
+{% endblock %}
+{% block content %}
+{% include "effectiveness/tabs.html" with active="guide" %}
+<div class="mk">
+  <h1>Guide</h1>
+  <p class="lede">How to use the cost-effectiveness pages, how GiveWell thinks about cost-effectiveness, and what the words mean.</p>
+
+  <div class="card" data-testid="guide-steps">
+    <h2>The pages</h2>
+    <ol class="steps">
+      {% for t, d in steps %}<li><b>{{ t }}</b><div class="d">{{ d }}</div></li>{% endfor %}
+    </ol>
+  </div>
+
+  <div class="card">
+    <h2>How GiveWell thinks about cost-effectiveness</h2>
+    <p class="sub">GiveWell is an independent charity evaluator. These models follow its published methods.</p>
+    <dl class="words">
+      {% for t, d, url, label in concepts %}<dt>{{ t }}</dt><dd>{{ d }}{% if url %} <a href="{{ url }}" target="_blank" rel="noopener">{{ label }}</a>{% endif %}</dd>{% endfor %}
+    </dl>
+  </div>
+
+  {% for heading, list in words %}
+  <div class="card">
+    <h2>{{ heading }}</h2>
+    <dl class="words">
+      {% for t, d in list %}<dt>{{ t }}</dt><dd>{{ d }}</dd>{% endfor %}
+    </dl>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

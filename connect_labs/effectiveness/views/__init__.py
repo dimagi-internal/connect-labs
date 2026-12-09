@@ -1,5 +1,6 @@
 """The effectiveness pages' views: CEA models, Implementations, Market size and the workspace."""
 
+from connect_labs.effectiveness.views.about import GuideView, SourcesView
 from connect_labs.effectiveness.views.changes import ChangesView
 from connect_labs.effectiveness.views.countries import CountryView
 from connect_labs.effectiveness.views.groups import (
@@ -36,6 +37,7 @@ __all__ = [
     "GroupByCountryView",
     "GroupListView",
     "GroupView",
+    "GuideView",
     "ImplementationDataView",
     "ImplementationOppView",
     "ImplementationView",
@@ -51,6 +53,7 @@ __all__ = [
     "ScenarioDetailView",
     "ScenarioFreezeView",
     "ScenarioListView",
+    "SourcesView",
     "WorkspaceShapesView",
     "VersionsView",
     "WorkspaceView",
