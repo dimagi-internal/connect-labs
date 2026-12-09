@@ -102,7 +102,7 @@ test('a saved run draws the frozen monitor and reads nothing', () => {
   const M = load(log);
   const out = M.WorkflowUI({
     definition: { config: {} },
-    instance: { name: 'W3 D5', program_id: 10242 },
+    instance: { program_id: 10242, snapshot: { name: 'W3 D5' } },
     scope: {},
     view: {
       isCompleted: true,

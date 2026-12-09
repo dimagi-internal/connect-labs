@@ -57,6 +57,12 @@ function WorkflowUI({ definition, instance, scope, view }) {
   );
 
   var m = completed ? st.monitor : live.data;
+  // workflow_save_snapshot stores its snapshot_name on the snapshot.
+  var runName =
+    (instance && instance.snapshot && instance.snapshot.name) ||
+    (instance && instance.name) ||
+    '';
+  var rolling = m && m.rolling_batches ? m.rolling_batches : [];
 
   function pct(v) {
     if (v === null || v === undefined) return '—';
@@ -180,10 +186,8 @@ function WorkflowUI({ definition, instance, scope, view }) {
       >
         {completed ? (
           <span>
-            <b>
-              Saved run{instance && instance.name ? ': ' + instance.name : ''}.
-            </b>{' '}
-            The study exactly as it stood when this run was saved (
+            <b>Saved run{runName ? ': ' + runName : ''}.</b> The study exactly
+            as it stood when this run was saved (
             {when(st.frozen_at || view.asOf)}). It does not change.{' '}
             <a style={{ textDecoration: 'underline' }} href={urls.monitor}>
               Open the study now
@@ -203,9 +207,14 @@ function WorkflowUI({ definition, instance, scope, view }) {
           style={Object.assign({}, card, { fontSize: '0.85rem' })}
         >
           <b>Continuous monitoring.</b> A quarterly sample issued as monthly
-          batches. The groups below pool the rolling quarter: batch
-          {(m.rolling_batches || []).length === 1 ? ' ' : 'es '}
-          {(m.rolling_batches || []).join(', ') || 'none yet'}. Visits read from{' '}
+          batches.{' '}
+          {rolling.length
+            ? 'The groups below pool the rolling quarter: batch' +
+              (rolling.length === 1 ? ' ' : 'es ') +
+              rolling.join(', ') +
+              '.'
+            : 'No batch issued yet.'}{' '}
+          Visits read from{' '}
           {m.monitor_source === 'connect'
             ? 'Connect' +
               (m.connect && m.connect.survey_opportunity_id

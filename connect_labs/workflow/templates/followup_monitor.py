@@ -104,6 +104,8 @@ TEMPLATE = {
     "color": "indigo",
     "multi_opp": False,
     "supports_saved_runs": True,
+    # An instance carries no code of its own: a deploy reaches every monitor drawn from it.
+    "follow_template": True,
     "snapshot_schema": SNAPSHOT_SCHEMA,
     "definition": DEFINITION,
     "render_code": _RENDER,
