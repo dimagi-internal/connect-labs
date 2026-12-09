@@ -367,6 +367,42 @@ def test_an_old_feed_is_refreshed_behind_the_kept_answer(monkeypatch):
 
 
 @pytest.mark.django_db
+def test_polls_during_a_fill_never_take_the_fingerprint(monkeypatch):
+    """Live, 9 Dec 2026: the fingerprint reads every cached row of the opportunity, the rows the
+    fill is writing. Taken on every poll of a filling preview it ran 24-110 s and paged."""
+    from connect_labs.workflow.snapshot_runtime import SnapshotBuildError
+
+    h = Harness(monkeypatch)
+    h.get()
+    h.build_error = SnapshotBuildError("cache_miss", "no cached data")
+    h.run_worker()
+    assert h.get().status_code == 202
+    assert h.warm.delay.called, "the fill is under way"
+    taken = len(h.fingerprint_slots)
+    for _ in range(3):
+        poll = h.get()
+        assert poll.status_code == 202
+        assert json.loads(poll.content)["status"] == "warming"
+    assert len(h.fingerprint_slots) == taken, "no poll during the fill reads the cache for a fingerprint"
+
+
+@pytest.mark.django_db
+def test_polls_during_a_feed_refresh_show_the_kept_answer_without_a_fingerprint(monkeypatch):
+    h = Harness(monkeypatch)
+    h.get()
+    h.run_worker()
+    h.feed_stale = True
+    assert json.loads(h.get().content)["refreshing"] is True
+    taken = len(h.fingerprint_slots)
+    answer = h.get()
+    assert answer.status_code == 200
+    body = json.loads(answer.content)
+    assert body["refreshing"] is True and body["stale"] is True
+    assert body["snapshot"]["state"]["snapshot"]["meta"]["cases"] == 3
+    assert len(h.fingerprint_slots) == taken
+
+
+@pytest.mark.django_db
 def test_a_refresh_that_was_refused_is_not_said_to_be_running(monkeypatch):
     """A viewer with no CommCare HQ login: the fill is refused (409), so nothing is refreshing."""
     h = Harness(monkeypatch)
