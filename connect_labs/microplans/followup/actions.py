@@ -22,13 +22,14 @@ from datetime import datetime
 from connect_labs.microplans.followup import recurring as rec
 from connect_labs.microplans.followup import service
 
-ACTIONS = ("issue_batch", "assign", "draw_backchecks", "assign_backchecks")
+ACTIONS = ("issue_batch", "assign", "draw_backchecks", "assign_backchecks", "close_fieldwork")
 
 LABELS = {
     "issue_batch": "Issue the next batch",
     "assign": "Assign work areas to enumerators",
     "draw_backchecks": "Draw back checks",
     "assign_backchecks": "Assign back checks",
+    "close_fieldwork": "Close fieldwork",
 }
 
 
@@ -156,6 +157,14 @@ def preview(plan, action: str, args: dict | None = None, *, visits_loader=None) 
                     "connect_pages": connect_pages(block, "backcheck"),
                 }
             )
+        elif action == "close_fieldwork":
+            if (block.get("recurring") or {}).get("closed_at"):
+                raise ActionError("Fieldwork is already closed.")
+            pending = [b for b in service.batches(block) if not b.get("issued_at")]
+            out["summary"] = "Close fieldwork: the dataset becomes final and no more batches are issued" + (
+                f" ({len(pending)} batch(es) never issued)." if pending else "."
+            )
+            out["urls_after"] = "The final dataset and codebook download from the monitor."
     except service.FollowupFieldworkError as e:
         raise ActionError(str(e)) from e
     return out
@@ -184,6 +193,9 @@ def run(da, plan, action: str, args: dict | None = None, *, at: datetime | None 
                 plan, draw=args.get("draw"), backcheckers=_names(args.get("backcheckers"))
             )
             service.save_backcheck_assignment(da, plan, made, at=at)
+            shown["done"] = True
+        elif action == "close_fieldwork":
+            shown.update(service.close_fieldwork(da, plan, at=at))
             shown["done"] = True
     except service.FollowupFieldworkError as e:
         raise ActionError(str(e)) from e

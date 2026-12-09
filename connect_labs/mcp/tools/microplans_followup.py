@@ -839,7 +839,8 @@ def microplans_followup_set_connect(
         "or given `batch`'s households to `enumerators` by proximity, cut each one's route into days of at "
         "most 6, and flag days whose straight-line route is over 8 km (review) or 10 km, has a hop over "
         "1 km, or runs over 6 hours), draw_backchecks (a random share of completed interviews), "
-        "assign_backchecks (the latest or given `draw` to `backcheckers`, never to the original enumerator). "
+        "assign_backchecks (the latest or given `draw` to `backcheckers`, never to the original enumerator), "
+        "close_fieldwork (no more batches; the dataset is final). "
         "Without `run: true` it only PREVIEWS: the summary, the work plan's days with their distances and "
         "flags, and assignment_csv (work_area, username, day, order); show it to the person and run on their "
         "yes. Connect has no upload/assign API, so the work areas and the assignment are a hand-off: the "
@@ -851,7 +852,10 @@ def microplans_followup_set_connect(
         "properties": {
             "program_id": {"type": "integer"},
             "plan_id": {"type": "integer"},
-            "action": {"type": "string", "enum": ["issue_batch", "assign", "draw_backchecks", "assign_backchecks"]},
+            "action": {
+                "type": "string",
+                "enum": ["issue_batch", "assign", "draw_backchecks", "assign_backchecks", "close_fieldwork"],
+            },
             "batch": {"type": ["integer", "null"]},
             "draw": {"type": ["integer", "null"]},
             "enumerators": {"type": "array", "items": {"type": "string"}},
@@ -901,3 +905,43 @@ def microplans_followup_action(
             da.close()
     except (actions.ActionError, service.FollowupFieldworkError) as e:
         raise MCPToolError("FAILED_PRECONDITION", str(e))
+
+
+@register(
+    name="microplans_followup_dataset",
+    description=(
+        "A recurring follow-up study's final dataset and analysis: one cleaned row per issued household (group, "
+        "arm, batch, cluster, design and non-response-adjusted final weights, outcome, enumerator, date, interview "
+        "length, GPS offset, every answer, back-check result, quality flags), its codebook, and the analysis "
+        "(weighted shares by group with 95% CIs by linearisation over clusters and design effects; intervention "
+        "minus comparison ward with CIs and p-values; the list groups against what the programme recorded). "
+        "`closed` says whether fieldwork is closed (else it is interim). `include_csv` adds dataset_csv and "
+        "codebook_csv; the monitor page links the same CSVs."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "program_id": {"type": "integer"},
+            "plan_id": {"type": "integer"},
+            "include_csv": {"type": "boolean", "default": False},
+        },
+        "required": ["program_id", "plan_id"],
+        "additionalProperties": False,
+    },
+)
+def microplans_followup_dataset(user, *, program_id, plan_id, include_csv=False):
+    from connect_labs.microplans.followup import analysis, service
+
+    plan, block = _recurring_plan(user, program_id, plan_id)
+    loader = _visits_loader(user, program_id)
+    try:
+        result = service.recurring_monitor(plan, loader)
+        visits = service.study_visits(plan, loader)
+        data = service.final_dataset(block, visits, result.get("fieldwork"))
+    except service.FollowupFieldworkError as e:
+        raise MCPToolError("FAILED_PRECONDITION", str(e))
+    out = {"plan_id": int(plan_id), "analysis": result.get("analysis"), "rows": len(data["rows"])}
+    if include_csv:
+        out["dataset_csv"] = analysis.dataset_csv(data["rows"])
+        out["codebook_csv"] = analysis.codebook_csv(data["codebook"])
+    return out

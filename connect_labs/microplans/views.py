@@ -2109,6 +2109,36 @@ class ProgramFollowupMonitorDataView(_ProgramScopeMixin, LoginRequiredMixin, Vie
         return JsonResponse(content)
 
 
+class ProgramFollowupFinalDownloadView(_ProgramScopeMixin, LoginRequiredMixin, View):
+    """A recurring study's final dataset (``dataset``: one row per issued household, cleaned and
+    weighted) or its ``codebook``, as CSV (``followup/analysis.py``). Same access as the plan."""
+
+    def get(self, request, program_id, plan_id, which):
+        from connect_labs.microplans.core.data_access import ProgramPlanDataAccess
+        from connect_labs.microplans.followup import analysis, monitor_page, service
+
+        if which not in ("dataset", "codebook"):
+            raise Http404("Not found.")
+        da = ProgramPlanDataAccess(int(program_id), request=request)
+        try:
+            plan = da.get_plan(int(plan_id))
+        finally:
+            da.close()
+        if plan is None:
+            raise Http404("No such plan here.")
+        try:
+            block = service.recurring_block(plan)
+            visits = service.study_visits(plan, monitor_page.visits_loader_for(request=request))
+            result = service.recurring_monitor(plan, monitor_page.visits_loader_for(request=request))
+            data = service.final_dataset(block, visits, result.get("fieldwork"))
+        except service.FollowupFieldworkError as e:
+            return JsonResponse({"status": "error", "detail": str(e)}, status=400)
+        text = analysis.dataset_csv(data["rows"]) if which == "dataset" else analysis.codebook_csv(data["codebook"])
+        response = HttpResponse(text, content_type="text/csv")
+        response["Content-Disposition"] = f'attachment; filename="followup_plan{plan_id}_final_{which}.csv"'
+        return response
+
+
 class ProgramFollowupActionView(_ProgramScopeMixin, LoginRequiredMixin, View):
     """A follow-up study's fieldwork action (``followup/actions.py``): ``preview`` says what it would
     do and changes nothing; ``run`` does it. Body: ``{"action", "batch"?, "draw"?, "enumerators"?,
