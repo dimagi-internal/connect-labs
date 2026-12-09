@@ -459,8 +459,12 @@ def warm_visit_cache_in_background(
     only: int | None = None,
     user_id: int | None = None,
     claim: str | None = None,
+    then_build: dict | None = None,
 ) -> dict:
     """Fill a workflow's visit cache for whoever is waiting on it. Celery-side.
+
+    `then_build`: a live run's preview build (preview_build.py) to queue once this fill ends
+    cleanly, so the report is rebuilt over the new data whether or not anyone is still polling.
 
     Runs as the viewer who first found it cold. Every viewer's own gates ran in the
     request that polls, before any answer: this fills a cache and returns nothing to
@@ -524,6 +528,16 @@ def warm_visit_cache_in_background(
                     # five more "could not be loaded" answers, each Retry a fill of up to 17
                     # minutes that died on the same refusal.
                     outcome["code"] = "cchq_reconnect"
+            if then_build and not failed:
+                from connect_labs.workflow.preview_build import build_after_fill
+
+                try:
+                    # Inside the claim, so a poll sees this fill, then the build, never neither.
+                    build_after_fill(access_token, then_build)
+                except Exception:  # noqa: BLE001 -- the reader's next poll still builds, as before
+                    logger.warning(
+                        "could not queue the build after the fill of workflow %s", definition_id, exc_info=True
+                    )
             return {"failed": failed}
         except Exception as exc:  # noqa: BLE001 -- the reader is polling; it must hear what happened
             logger.warning("visit cache warm failed for workflow %s", definition_id, exc_info=True)
