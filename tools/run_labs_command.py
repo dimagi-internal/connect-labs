@@ -1,20 +1,26 @@
 #!/usr/bin/env python3
 """Run a manage.py command on labs prod and read its output, sealed to you.
 
-    .venv/bin/python tools/run_labs_command.py "backfill_flw_daily_summary_report --opp 123 --verify-only"
+    .venv/bin/python tools/run_labs_command.py [--pq] "backfill_flw_daily_summary_report --opp 123 --verify-only"
 
 `run-labs-command.yml` no longer prints a command's output into the Actions log
-(every repo reader can read that log for ~90 days). This makes a fresh X25519
-keypair, dispatches the workflow with the public half as `recipient`, waits,
-pulls the sealed envelope out of the run's log and opens it here. The private
-key only ever lives in this process. Needs `gh` authenticated and the repo's
-Python env (for `cryptography`).
+(every repo reader can read that log for ~90 days). This makes a fresh keypair,
+dispatches the workflow with the public half as `recipient`, waits, pulls the
+sealed envelope out of the run's log and opens it here. The private key only
+ever lives in this process. Needs `gh` authenticated and the repo's Python env
+(for `cryptography`).
+
+`--pq` (or SEALED_OUTPUT_PQ=1) makes the key X25519 + ML-KEM-768, so the envelope
+is sealed-output v2 and a recorded copy of this public log stays shut even to a
+future quantum computer. It needs the DEPLOYED labs image to have v2 (an older
+`run_sealed` refuses the longer key and prints no envelope), so it is opt-in
+until then; see utils/sealed_output.py.
 """
 
 from __future__ import annotations
 
-import base64
 import json
+import os
 import subprocess
 import sys
 import time
@@ -23,9 +29,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey  # noqa: E402
-
-from connect_labs.utils.sealed_output import read_envelope, unseal  # noqa: E402
+from connect_labs.utils.sealed_output import generate_keypair, read_envelope, unseal  # noqa: E402
 
 REPO = "dimagi-internal/connect-labs"
 WORKFLOW = "run-labs-command.yml"
@@ -36,11 +40,14 @@ def gh(*args: str) -> str:
 
 
 def main() -> int:
-    if len(sys.argv) != 2:
+    args = sys.argv[1:]
+    pq = os.environ.get("SEALED_OUTPUT_PQ") == "1"
+    if args and args[0] == "--pq":
+        pq, args = True, args[1:]
+    if len(args) != 1:
         print(__doc__, file=sys.stderr)
         return 1
-    sk = X25519PrivateKey.generate()
-    pub = base64.b64encode(sk.public_key().public_bytes_raw()).decode()
+    sk, pub = generate_keypair(pq=pq)
     since = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     me = gh("api", "user", "--jq", ".login").strip()
     gh(
@@ -52,7 +59,7 @@ def main() -> int:
         "--ref",
         "main",
         "-f",
-        f"command={sys.argv[1]}",
+        f"command={args[0]}",
         "-f",
         f"recipient={pub}",
     )
@@ -91,7 +98,8 @@ def main() -> int:
         except Exception:  # noqa: BLE001
             time.sleep(10)
     else:
-        print("no sealed output in the run log (did the task fail before run_sealed ran?)", file=sys.stderr)
+        hint = " With --pq: does the deployed labs image have sealed-output v2?" if pq else ""
+        print(f"no sealed output in the run log (did the task fail before run_sealed ran?){hint}", file=sys.stderr)
         return 2
     sys.stdout.write(unseal(blob, sk).decode(errors="replace"))
     return 0

@@ -1,10 +1,12 @@
 """Run another management command and print only its output SEALED to a key.
 
-    python manage.py run_sealed --recipient <b64 X25519 pubkey> -- shell -c "print(1)"
+    python manage.py run_sealed --recipient <b64 recipient key> -- shell -c "print(1)"
 
 The wrapped command's stdout and stderr (including a traceback if it raises) are
 captured in memory, then printed as a sealed envelope that only the holder of
-the recipient's private key can open (connect_labs/utils/sealed_output.py).
+the recipient's private key can open (connect_labs/utils/sealed_output.py). A
+recipient with an ML-KEM-768 half gets a post-quantum hybrid (v2) envelope; an
+X25519-only one gets v1.
 `run-labs-command.yml` uses this whenever a dispatcher passes `recipient`, so the
 plaintext reaches neither the Actions log nor CloudWatch. Log records emitted by
 Django's logging handlers still go to the container's stderr (CloudWatch, inside
@@ -31,7 +33,11 @@ class Command(BaseCommand):
     help = "Run a management command and print its output sealed to --recipient."
 
     def add_arguments(self, parser):
-        parser.add_argument("--recipient", required=True, help="base64 raw X25519 public key")
+        parser.add_argument(
+            "--recipient",
+            required=True,
+            help="base64 X25519 public key (v1, 44 chars) or X25519 || ML-KEM-768 public keys (v2, 1624 chars)",
+        )
         parser.add_argument("wrapped", nargs=argparse.REMAINDER, help="-- <command> [args...]")
 
     def handle(self, *args, recipient, wrapped, **options):

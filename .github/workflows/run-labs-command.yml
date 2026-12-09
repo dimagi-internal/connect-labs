@@ -12,10 +12,13 @@ name: Run Labs management command
 # reader of the repo for ~90 days, and a command run against prod's DB prints
 # whatever it reads (audit rows, FLW usernames, visit values, tracebacks echoing
 # them). So:
-#   * with `recipient` (a base64 raw X25519 public key the dispatcher made for this
-#     run and holds the private half of in memory -- hal's bin/hal-labs-prod-read
-#     does this), the command runs under `manage.py run_sealed` and only the sealed
-#     envelope is printed here; the plaintext is in neither this log nor CloudWatch.
+#   * with `recipient` (a public key the dispatcher made for this run and holds the
+#     private half of in memory -- tools/run_labs_command.py and hal's
+#     bin/hal-labs-prod-read do this), the command runs under `manage.py run_sealed`
+#     and only the sealed envelope is printed here; the plaintext is in neither this
+#     log nor CloudWatch. A 44-char X25519 key gets a v1 envelope; a 1624-char
+#     X25519 || ML-KEM-768 key gets v2, which a recorded log cannot be opened from
+#     even with a future quantum computer (utils/sealed_output.py).
 #   * without it, the command runs as before and this log carries only its exit
 #     code and the size of what it printed. Read the output itself in CloudWatch
 #     (the stream is named below) with AWS access, or re-run with a recipient.
@@ -38,7 +41,7 @@ on:
         type: string
         required: true
       recipient:
-        description: 'Optional base64 raw X25519 public key. When set, output is printed here only sealed to it (manage.py run_sealed). Without it, output is NOT printed here (CloudWatch only).'
+        description: 'Optional base64 recipient key: X25519 (44 chars, v1) or X25519||ML-KEM-768 (1624 chars, post-quantum v2). When set, output is printed here only sealed to it (manage.py run_sealed). Without it, output is NOT printed here (CloudWatch only).'
         type: string
         required: false
         default: ''
@@ -145,8 +148,8 @@ jobs:
           # With a recipient the command is wrapped in run_sealed, so the task's
           # own stdout -- and therefore CloudWatch and this log -- holds only
           # ciphertext.
-          if [ -n "$RECIPIENT" ] && ! printf '%s' "$RECIPIENT" | grep -Eq '^[A-Za-z0-9+/]{43}=$'; then
-            echo "::error::recipient must be a base64 raw X25519 public key (44 chars)"
+          if [ -n "$RECIPIENT" ] && ! printf '%s' "$RECIPIENT" | grep -Eq '^([A-Za-z0-9+/]{43}=|[A-Za-z0-9+/]{1622}==)$'; then
+            echo "::error::recipient must be base64 of an X25519 public key (44 chars) or of X25519 || ML-KEM-768 public keys (1624 chars)"
             exit 1
           fi
           OVERRIDES=$(python3 -c "

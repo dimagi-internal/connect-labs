@@ -95,7 +95,9 @@ def create(
     if scope not in ASKABLE_SCOPES:
         raise AgentRequestError("bad_scope", f"Ask for one of: {', '.join(ASKABLE_SCOPES)}.")
     try:
-        sealed_output.parse_recipient(recipient_key)
+        # X25519 only for now: ``AgentTokenRequest.recipient_key`` is 44 chars, and what is sealed
+        # here is a one-hour token kept in labs' DB, not output printed to a public log.
+        sealed_output.parse_recipient(recipient_key, allow_pq=False)
     except sealed_output.SealedOutputError as exc:
         raise AgentRequestError("bad_recipient_key", str(exc)) from exc
     now = timezone.now()
