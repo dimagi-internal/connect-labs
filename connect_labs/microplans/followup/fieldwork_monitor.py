@@ -24,7 +24,7 @@ Pure: everything comes in as plain rows; ``service.recurring_monitor`` calls ``f
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from statistics import median
 
 from connect_labs.microplans.followup import survey, workplan
@@ -47,10 +47,22 @@ def _dt(value) -> datetime | None:
     if not value:
         return None
     if isinstance(value, datetime):
-        return value
-    from django.utils.dateparse import parse_datetime
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    from django.utils.dateparse import parse_date, parse_datetime
 
-    return parse_datetime(str(value))
+    text = str(value)
+    parsed = parse_datetime(text)
+    if parsed is None:
+        try:
+            day = parse_date(text[:10])
+        except ValueError:
+            day = None
+        parsed = datetime(day.year, day.month, day.day) if day else None
+    if parsed is not None and parsed.tzinfo is None:
+        # Connect's visit_date comes without a zone and its form's timeStart with one: read a bare
+        # time as UTC so the two can be compared (found live on the RUTF study, 9 Dec).
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed
 
 
 def _minutes(v: dict) -> float | None:
