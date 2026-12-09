@@ -871,6 +871,9 @@ SCALE_VALIDATION_API_KEY = env("SCALE_VALIDATION_API_KEY", default="")
 DUPLICATE_DETECTION_MAX_IMAGES_PER_DAY = env.int("DUPLICATE_DETECTION_MAX_IMAGES_PER_DAY", default=40)
 
 # Chatbot Widget Settings
+# The CEA Feedback log Sheet, read live by Changes and feedback (connect_labs/effectiveness/feedback_log.py). The
+# labs service account needs Viewer on it; empty = the page says the log is not connected.
+CEA_FEEDBACK_LOG_SHEET = env("CEA_FEEDBACK_LOG_SHEET", default="")
 CHATBOT_ID = env("CHATBOT_ID", default="")
 CHATBOT_EMBED_KEY = env("CHATBOT_EMBED_KEY", default="")
 

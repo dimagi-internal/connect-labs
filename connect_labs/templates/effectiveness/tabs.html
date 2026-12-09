@@ -55,6 +55,7 @@
     <div class="ct-grp" role="group" aria-label="About the numbers"><span>About the numbers</span><div>
       <a href="{% url 'indicators:index' %}" {% if active == "indicators" %}class="on" aria-current="page"{% endif %}>Health indicators</a>
       <a href="{% url 'cea:investigations' %}" {% if active == "investigations" %}class="on" aria-current="page"{% endif %}>Investigation tracker</a>
+      <a href="{% url 'cea:changes' %}" {% if active == "changes" %}class="on" aria-current="page"{% endif %}>Changes and feedback</a>
     </div></div>
   </div>
   {% comment %} Which model version this page reads (set by effectiveness.versions.ModelVersionMixin): a draft is said
