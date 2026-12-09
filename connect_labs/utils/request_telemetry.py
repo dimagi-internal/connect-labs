@@ -799,6 +799,35 @@ def emit_handled_exception_metric(request, exc: BaseException) -> None:
         logger.debug("handled-exception metric failed", exc_info=True)
 
 
+# Empty AI audits, by skip reason
+# -------------------------------
+# `labs-jj-ai-review-empty-audit` counts runs that reviewed zero images, and the
+# CAUSE is the skip reason (no_reviewer_reading = a field-path misconfig,
+# image_download_failed = the blob fetch, image_empty). That breakdown was on the
+# job record and in the worker log only. For a real opportunity the job record is
+# on Connect, and the log needs `labs` SSO, so the 2026-12-09 11:52Z page could
+# name the jobs but not why they were empty. One count per reason, readable by
+# the observe role, answers it. `reason` is bounded by the code's SKIP_* constants.
+AI_REVIEW_NAMESPACE = "Labs/AIReview"
+EMPTY_AUDIT_SKIPS_METRIC = "EmptyAuditSkips"
+
+
+def emit_empty_audit_skip_metric(skip_reasons: dict[str, int]) -> None:
+    """One EMF line per skip reason of an audit run that reviewed nothing."""
+    if not ROUTE_METRICS_ENABLED:
+        return
+    try:
+        for reason, count in skip_reasons.items():
+            _emf(
+                AI_REVIEW_NAMESPACE,
+                {"reason": str(reason)[:64]},
+                {EMPTY_AUDIT_SKIPS_METRIC: int(count)},
+                {EMPTY_AUDIT_SKIPS_METRIC: "Count"},
+            )
+    except Exception:  # telemetry must never break the run it is measuring
+        logger.debug("empty-audit skip metric failed", exc_info=True)
+
+
 # Streams
 # -------
 STREAMS_NAMESPACE = "Labs/Streams"
