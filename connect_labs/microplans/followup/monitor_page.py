@@ -87,6 +87,7 @@ def monitor_context(program_id: int, plan, result: dict) -> dict:
         "monitor_errors": result.get("errors") or [],
         "connect": result.get("connect") or {},
         "cadence": result.get("cadence") or "month",
+        "analysis": result.get("analysis"),
         "fieldwork": _labelled(result.get("fieldwork")),
         "map_wards": {
             "type": "FeatureCollection",
@@ -107,6 +108,12 @@ def monitor_context(program_id: int, plan, result: dict) -> dict:
             "key": download("key"),
             "firm": download("firm"),
             "backcheck_key": download("backcheck_key"),
+            "final_dataset": reverse(
+                "microplans:program_followup_final_download", args=[program_id, plan_id, "dataset"]
+            ),
+            "final_codebook": reverse(
+                "microplans:program_followup_final_download", args=[program_id, plan_id, "codebook"]
+            ),
             "call": (
                 reverse("solicitations:public_detail", kwargs={"pk": result["firm"]["solicitation_id"]})
                 if result.get("firm")

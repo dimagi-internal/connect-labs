@@ -197,6 +197,12 @@ urlpatterns = [
         views.ProgramFollowupMonitorView.as_view(),
         name="program_followup_monitor",
     ),
+    # The final dataset and its codebook.
+    path(
+        "program/<int:program_id>/plan/<int:plan_id>/followup/final/<str:which>.csv",
+        views.ProgramFollowupFinalDownloadView.as_view(),
+        name="program_followup_final_download",
+    ),
     # Fieldwork actions on a follow-up study (issue, assign, draw and assign back checks).
     path(
         "program/<int:program_id>/plan/<int:plan_id>/followup/action/<str:step>/",

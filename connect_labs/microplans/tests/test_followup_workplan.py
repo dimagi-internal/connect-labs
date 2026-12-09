@@ -137,3 +137,43 @@ def test_the_monitor_checks_fieldwork_daily_by_enumerator_and_on_the_map(monkeyp
     assert careless["median_minutes"] < 20 and careless["flags"]
     assert fw["distance"]["planned"] and fw["distance"]["actual"]
     assert "enum_speed_outlier" in fw["quality"]
+
+
+def test_the_final_dataset_is_weighted_and_the_analysis_has_intervals(monkeypatch):
+    from connect_labs.microplans.followup import analysis
+
+    da, plan = _recurring_plan(monkeypatch)
+    actions.run(da, plan, "assign", {"enumerators": ["sim-enumerator-1", "sim-enumerator-2"]})
+    block = da.plans[plan.id].data["followup"]
+    visits = recurring.simulate_planned_visits(
+        service.issued_key_rows(block), service.batches(block), service.assignments(block), seed=3, completion=0.9
+    )
+    data = service.final_dataset(block, {"survey": visits, "backcheck": []})
+    rows = data["rows"]
+    assert len(rows) == len(service.issued_key_rows(block))
+    assert {c["variable"] for c in data["codebook"]} >= {"final_weight", "outcome", "received_rutf", "cluster"}
+    for g in ("treated", "intervention_area"):
+        issued_w = sum(r["design_weight"] for r in rows if r["group"] == g)
+        final_w = sum(r["final_weight"] for r in rows if r["group"] == g)
+        assert abs(issued_w - final_w) < 0.01 * issued_w  # non-response adjusted back to the group's total
+    assert all(r["final_weight"] == 0 for r in rows if r["outcome"] != "completed")
+    out = analysis.analyse(rows)
+    for e in out["estimates"]:
+        for i in e["indicators"]:
+            if i["share"] is not None:
+                assert i["low"] <= i["share"] <= i["high"]
+    assert out["programme_records"] and {r["group"] for r in out["programme_records"]} == {
+        "treated",
+        "screened_not_treated",
+    }
+    assert analysis.dataset_csv(rows).splitlines()[0].startswith("household_id,group,arm")
+
+
+def test_close_fieldwork_makes_it_final_and_stops_batches(monkeypatch):
+    da, plan = _recurring_plan(monkeypatch)
+    actions.run(da, plan, "close_fieldwork")
+    plan = da.plans[plan.id]
+    with pytest.raises(actions.ActionError):
+        actions.run(da, plan, "issue_batch")
+    with pytest.raises(actions.ActionError):
+        actions.preview(plan, "close_fieldwork")

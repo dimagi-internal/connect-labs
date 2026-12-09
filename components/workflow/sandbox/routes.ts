@@ -674,6 +674,7 @@ export const ROUTES: readonly Route[] = [
         assign: 'assign the batch’s work areas to enumerators',
         draw_backchecks: 'draw back checks from completed interviews',
         assign_backchecks: 'assign the back checks to the back-check team',
+        close_fieldwork: 'close fieldwork, making the dataset final',
       };
       return (
         labels[String(body.action)] || "change the follow-up study's fieldwork"

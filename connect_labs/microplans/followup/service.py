@@ -402,6 +402,7 @@ def recurring_monitor(plan, visits_loader=None) -> dict:
         cadence=cfg["cadence"],
     )
     result["cadence"] = cfg["cadence"]
+    result["analysis"] = final_analysis(block, visits, result["fieldwork"])
     result["source"] = visits["source"]
     result["errors"] = visits["errors"]
     result["connect"] = connect_config(block)
@@ -421,6 +422,68 @@ def recurring_monitor(plan, visits_loader=None) -> dict:
     return result
 
 
+def final_dataset(block: dict, visits: dict, fieldwork: dict | None = None) -> dict:
+    """The cleaned final dataset (``followup/analysis.py``) of a recurring study's issued households."""
+    from connect_labs.microplans.followup import analysis, fieldwork_monitor
+
+    if fieldwork is None:
+        fieldwork = {"enumerators": []}
+    flags = {
+        e["enumerator"]: True
+        for e in fieldwork.get("enumerators") or []
+        if e.get("backcheck_disagreement") is not None
+        and e["backcheck_disagreement"] > fieldwork_monitor.BACKCHECK_RED_FLAG
+    }
+    keys = {(int(b["quarter"]), int(b["batch"])) for b in issued_batches(block)}
+    return analysis.dataset(
+        block.get("key") or [], keys, visits["survey"], backcheck_rows(block), visits["backcheck"], flags
+    )
+
+
+def final_analysis(block: dict, visits: dict, fieldwork: dict) -> dict | None:
+    """The analysis of the final dataset, and how the dataset was cleaned. ``closed`` says whether
+    fieldwork is closed (until then it is an interim reading)."""
+    from collections import Counter
+
+    from connect_labs.microplans.followup import analysis
+
+    if not issued_batches(block):
+        return None
+    data = final_dataset(block, visits, fieldwork)
+    rows = data["rows"]
+    result = analysis.analyse(rows)
+    outcomes = Counter(r["outcome"] for r in rows)
+    result["cleaning"] = {
+        "households": len(rows),
+        "outcomes": dict(outcomes),
+        "flag_short": sum(1 for r in rows if r["flag_short"] == "yes"),
+        "flag_gps_far": sum(1 for r in rows if r["flag_gps_far"] == "yes"),
+        "flag_enumerator_backcheck": sum(1 for r in rows if r["flag_enumerator_backcheck"] == "yes"),
+        "backchecked": sum(1 for r in rows if r["backchecked"] == "yes"),
+        "backcheck_disagree": sum(1 for r in rows if r["backcheck_agrees"] == "no"),
+        "variables": len(data["codebook"]),
+    }
+    result["codebook"] = data["codebook"]
+    closed = (block.get("recurring") or {}).get("closed_at")
+    result["closed"] = bool(closed)
+    result["closed_at"] = closed
+    result["summary"] = (
+        "Final" if closed else "Interim"
+    ) + f": {result['interviewed']} of {result['issued']} issued households interviewed."
+    return result
+
+
+def close_fieldwork(da, plan, at: datetime | None = None) -> dict:
+    """Close the study's fieldwork: no more batches; the dataset is final from here."""
+    block = dict(recurring_block(plan))
+    block["recurring"] = dict(block["recurring"])
+    if block["recurring"].get("closed_at"):
+        raise FollowupFieldworkError("Fieldwork is already closed.")
+    block["recurring"]["closed_at"] = stamp_iso(at)
+    _save_followup(da, plan, block)
+    return {"closed_at": block["recurring"]["closed_at"]}
+
+
 def _save_followup(da, plan, block: dict):
     """Write the follow-up block back, with the plan's work areas = every issued household."""
     return da.update_followup(
@@ -436,6 +499,8 @@ def issue_next_batch(da, plan, at: datetime | None = None) -> dict | None:
     are all out (draw the next quarter). ``at`` dates the issue at a simulated moment."""
     block = dict(recurring_block(plan))
     block["recurring"] = dict(block["recurring"])
+    if block["recurring"].get("closed_at"):
+        raise FollowupFieldworkError("Fieldwork is closed: no more batches are issued.")
     all_batches = [dict(b) for b in batches(block)]
     pending = [b for b in all_batches if not b.get("issued_at")]
     if not pending:
