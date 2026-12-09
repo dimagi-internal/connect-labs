@@ -582,6 +582,13 @@ export const ROUTES: readonly Route[] = [
       `/microplans/${OPP}/boundaries/(areas|geometry|population_by_name)/`,
     ),
   },
+  // A follow-up study's monitor, as JSON (the followup_monitor workflow's live view).
+  // Bound to a program this workflow covers.
+  {
+    methods: GET,
+    gate: 'read',
+    path: p(`/microplans/program/${PROG}/plan/${ID}/followup/monitor/data/`),
+  },
   // Building footprints for an area drawn on a map: computed on the server from
   // public data (writes nothing of the viewer's), then polled -- only a poll this
   // host started. A few areas at a time; starts are budgeted by the host.

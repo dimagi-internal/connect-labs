@@ -95,6 +95,7 @@ ROUTES: tuple[Route, ...] = (
     ),
     Route(GET, r"^/microplans/boundaries/(viewport|countries)/$", "read"),
     Route(GET, r"^/microplans/(?<opp>\d+)/boundaries/(areas|geometry|population_by_name)/$", "read"),
+    Route(GET, r"^/microplans/program/(?<prog>\d+)/plan/(\d+)/followup/monitor/data/$", "read"),
     Route(POST, r"^/microplans/(?<opp>\d+)/preview_footprints/$", "read"),
     Route(GET, r"^/microplans/preview_status/(?<job>[A-Za-z0-9_.:-]+)/$", "read"),
     Route(GET, r"^/labs/workflow/api/available-pipelines/$", "read"),

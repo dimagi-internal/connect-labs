@@ -358,6 +358,63 @@ def test_responses_list_is_blind_and_links_to_review(client, world):
     assert "get_solicitation_data" not in body
 
 
+def _decided(world):
+    """A call with three scored responses, one awarded."""
+    from connect_labs.solicitations.tests.factories import make_review
+
+    firms = []
+    for slug, score in (("firm-a", 88), ("firm-b", 58), ("firm-c", 74)):
+        user = make_user(f"user-{slug}")
+        org = make_org(slug, name=f"{slug.title()} Ltd")
+        grant(user, org)
+        r = make_response(world["call"], user, llo_entity=org, status="under_review")
+        make_review(r, world["staff"], score=score, recommendation="approved" if score > 80 else "under_review")
+        firms.append(r)
+    awarded = firms[0]
+    awarded.status = "awarded"
+    awarded.awarded_at = timezone.now()
+    awarded.save()
+    return firms
+
+
+def test_after_an_award_every_applicant_stays_reviewable_by_name(client, world):
+    a, b, c = _decided(world)
+    login(client, world["owner"])
+    body = client.get(url("responses_list", pk=world["call"].public_id)).content.decode()
+    assert 'aria-label="Award decision"' in body and "Decision made" in body
+    assert "Blind scoring" not in body
+    # Every applicant named, linked to its page (answers and reviews), best score first.
+    for r in (a, b, c):
+        assert f'href="{url("response_detail", pk=r.pk)}"' in body
+    order = [body.index(f'data-response="{r.pk}"') for r in (a, c, b)]
+    assert order == sorted(order)
+    assert body.count("Not selected") >= 2
+    assert "2 other applicants not selected" in body and "3 of 3 scored" in body
+    # Scores and the award stay there; nothing about the decision is removed.
+    assert "88/100" in body and "58/100" in body and url("award", pk=a.pk) in body
+    # The response page still shows its review.
+    detail = client.get(url("response_detail", pk=b.pk)).content.decode()
+    assert "58/100" in detail
+
+
+def test_the_call_page_shows_its_managers_the_decision(client, world):
+    a, _b, _c = _decided(world)
+    login(client, world["owner"])
+    body = client.get(url("public_detail", pk=world["call"].public_id)).content.decode()
+    assert "Awarded to" in body and "Firm-A Ltd" in body
+    assert "All 3 applicants, their scores and reviews" in body
+    login(client, world["outsider"])
+    assert "All 3 applicants" not in client.get(url("public_detail", pk=world["call"].public_id)).content.decode()
+
+
+def test_before_an_award_the_list_stays_blind(client, world):
+    response = make_response(world["call"], world["applicant"], org_name="Firm Org")
+    login(client, world["owner"])
+    body = client.get(url("responses_list", pk=world["call"].public_id)).content.decode()
+    assert "Blind scoring" in body and 'aria-label="Award decision"' not in body
+    assert "Firm Org" not in body and f'href="{url("response_detail", pk=response.pk)}"' not in body
+
+
 def test_responses_list_puts_the_score_beside_the_applicant(client, world):
     # At the far right the sticky Actions column covered the Score column on narrower screens.
     make_response(world["call"], world["applicant"], org_name="Firm Org")

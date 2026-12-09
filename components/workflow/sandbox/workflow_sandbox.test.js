@@ -828,6 +828,7 @@ describe('routes cover what the seed templates fetch', () => {
     ['GET', '/labs/benchmarks/api/10/'],
     ['GET', '/labs/audit-reviews/api/42/world/?opportunity_id=10'],
     ['GET', '/microplans/boundaries/viewport/?bbox=1,2,3,4'],
+    ['GET', '/microplans/program/7/plan/13994/followup/monitor/data/'],
     ['GET', '/tasks/api/12/'],
     ['GET', '/tasks/12/ai/transcript/'],
     ['POST', '/labs/workflow/api/run/900/state/'],
@@ -846,6 +847,16 @@ describe('routes cover what the seed templates fetch', () => {
     ['POST', '/audit/api/55/delete/'],
   ])('%s %s', (method, url) => {
     expect(() => checkFetch(url, method, CTX)).not.toThrow();
+  });
+
+  it('the follow-up monitor read is bound to a program the workflow covers', () => {
+    expect(() =>
+      checkFetch(
+        '/microplans/program/99/plan/13994/followup/monitor/data/',
+        'GET',
+        CTX,
+      ),
+    ).toThrow(/does not cover/);
   });
 
   it('an opportunity named in a body is bound too', () => {

@@ -18,12 +18,12 @@ class FollowupFieldworkError(ValueError):
     """Fieldwork that cannot go ahead, with a reason the owner can act on."""
 
 
-# --- "as of": the study as it stood at a moment -----------------------------------------------
+# --- A dated simulation step: what had happened by a moment ------------------------------------
 #
-# A time-based simulation (ace-web docs/specs/2026-12-08-time-based-simulation-design.md) shows
-# the monitor and the plan page as they looked at earlier points. ``as_of`` hides everything
-# dated after it: visits, batch issues and back-check draws. Nothing is invented for the earlier
-# moment; the quarter's draw is not dated by ``as_of`` (it has one timestamp, when it was drawn).
+# A time-based simulation (ace-web docs/specs/2026-12-08-time-based-simulation-design.md) dates
+# its steps: a back-check draw made "at" a moment sees only the visits and batches done by then.
+# Earlier frames are NOT re-rendered from these filters: each frame is a saved run of the
+# ``followup_monitor`` workflow, frozen when the simulation reached it.
 
 
 def parse_as_of(value) -> datetime | None:
@@ -95,13 +95,6 @@ def block_as_of(block: dict, as_of: datetime | None) -> dict:
         ]
         out["recurring"] = recurring
     return out
-
-
-def plan_json_as_of(data: dict, as_of: datetime | None) -> dict:
-    """The plan page's JSON with its follow-up block as it stood at ``as_of``."""
-    if as_of is None or not isinstance(data, dict) or not isinstance(data.get("followup"), dict):
-        return data
-    return {**data, "followup": block_as_of(data["followup"], as_of), "as_of": as_of.isoformat()}
 
 
 def stamp_iso(at: datetime | None = None) -> str:
@@ -193,20 +186,19 @@ def firm_view(plan) -> dict:
     return survey.firm_progress(issued_firm_rows(block), visits)
 
 
-def owner_monitor(plan, visits_loader=None, as_of: datetime | None = None) -> dict:
+def owner_monitor(plan, visits_loader=None) -> dict:
     """The owner's monitor: the firm's visits joined to the key, per group. A recurring study adds
     the monthly batches, LQAS flags and back-check agreement (``recurring_monitor``), read from its
     Connect opportunities when they are set."""
     block = generated_block(plan)
     if is_recurring(block):
-        result = recurring_monitor(plan, visits_loader, as_of=as_of)
+        result = recurring_monitor(plan, visits_loader)
         # The per-group tables read the rolling quarter.
         result.update({k: result["rolling"][k] for k in ("groups", "total", "unmatched", "last_visit_at")})
         result["recurring"] = True
     else:
-        result = survey.monitor(block["key"], visits_as_of(plan_visits(plan.id), as_of))
+        result = survey.monitor(block["key"], plan_visits(plan.id))
         result["recurring"] = False
-    result["as_of"] = as_of.isoformat() if as_of else None
     award = awarded_firm(plan.id)
     if award:
         call, response = award
@@ -380,13 +372,11 @@ def study_visits(plan, visits_loader=None) -> dict:
     return out
 
 
-def recurring_monitor(plan, visits_loader=None, as_of: datetime | None = None) -> dict:
+def recurring_monitor(plan, visits_loader=None) -> dict:
     from connect_labs.microplans.followup import recurring as rec
 
-    block = block_as_of(recurring_block(plan), as_of)
+    block = recurring_block(plan)
     visits = study_visits(plan, visits_loader)
-    visits["survey"] = visits_as_of(visits["survey"], as_of)
-    visits["backcheck"] = visits_as_of(visits["backcheck"], as_of)
     result = rec.monitor(
         block.get("key") or [],
         batches(block),

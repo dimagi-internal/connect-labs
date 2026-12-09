@@ -29,10 +29,17 @@
                 </h1>
                 <p class="text-sm text-gray-600">Only members of {{ solicitation.owner_name|default:"the owning organisation" }} and platform support can see these.</p>
                 <div class="mt-3 flex flex-wrap items-center gap-2">
+                    {% if decision %}
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-green-50 text-green-800 border border-green-200" data-decided="1">
+                        <i class="fa-solid fa-trophy text-green-600"></i>
+                        Decision made — firms now shown by name
+                    </span>
+                    {% else %}
                     <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200">
                         <i class="fa-solid fa-user-secret text-slate-500"></i>
                         Blind scoring — firms shown by response ID, not name
                     </span>
+                    {% endif %}
                     {% if solicitation.criteria_locked %}
                     <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200">
                         <i class="fa-solid fa-lock text-indigo-500"></i>
@@ -318,6 +325,20 @@
         </script>
         {% endif %}
 
+        {% if decision %}
+        <!-- The award decision: who was selected, and every applicant still open to review. -->
+        <section aria-label="Award decision" class="bg-white rounded-lg shadow-sm p-5 mb-6 border border-green-200">
+            <h2 class="text-base font-semibold text-green-900"><i class="fa-solid fa-trophy text-green-600 mr-1"></i> Award decision</h2>
+            <p class="text-sm text-gray-700 mt-1">
+                {% for r in decision.awarded %}<a class="font-semibold underline" href="{% url 'solicitations:response_detail' pk=r.pk %}">{{ r.display_name|default:r.blind_label }}</a>{% if r.decision_score is not None %} ({{ r.decision_score }}/100){% endif %}{% if not forloop.last %}, {% endif %}{% empty %}The call is marked awarded, but no response is recorded as the award.{% endfor %}
+                {% if decision.awarded %}selected{% if decision.awarded_at %} on {{ decision.awarded_at|date:"j M Y" }}{% endif %}.{% endif %}
+                {{ decision.not_selected }} other applicant{{ decision.not_selected|pluralize }} not selected.
+                {{ decision.scored }} of {{ responses|length }} scored.
+            </p>
+            <p class="text-xs text-gray-500 mt-1">Every response below keeps its answers and its reviews: open one to read why it scored as it did.</p>
+        </section>
+        {% endif %}
+
         <!-- Responses Table -->
         <div class="bg-white rounded-lg shadow-sm overflow-x-auto">
             <table class="min-w-full divide-y divide-gray-200">
@@ -338,11 +359,16 @@
                     {% for response in responses %}
                         <tr class="hover:bg-gray-50 transition">
                             <td class="px-3 py-4 whitespace-nowrap">
+                                {% if decision %}
+                                <a href="{% url 'solicitations:response_detail' pk=response.pk %}" class="text-sm font-semibold text-gray-900 hover:underline" data-response="{{ response.pk }}">{{ response.display_name|default:response.blind_label }}</a>
+                                <div class="text-xs text-gray-400">Response #{{ response.pk }}</div>
+                                {% else %}
                                 <div class="inline-flex items-center gap-1.5 text-sm font-semibold text-gray-900">
                                     <i class="fa-solid fa-user-secret text-gray-400"></i>
                                     Response #{{ response.pk }}
                                 </div>
                                 <div class="text-xs text-gray-400">Identity hidden for scoring</div>
+                                {% endif %}
                             </td>
                             <td class="px-3 py-4 whitespace-nowrap text-sm text-gray-900">
                                 {% if response.latest_review and response.latest_review.score %}
@@ -370,6 +396,8 @@
                             <td class="px-3 py-4 whitespace-nowrap">
                                 {% if response.status == 'awarded' %}
                                     <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800"><i class="fa-solid fa-trophy text-green-500 mr-1"></i>Awarded</span>
+                                {% elif decision %}
+                                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-700">Not selected</span>
                                 {% elif response.status == 'under_review' %}
                                     <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-800">Under review</span>
                                 {% elif response.status == 'rejected' %}
@@ -416,6 +444,11 @@
                             </td>
                             <td class="sticky right-0 bg-white border-l border-gray-200 px-3 py-4 whitespace-nowrap text-right text-sm shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.08)]">
                                 <div class="flex flex-col items-end gap-1 sm:flex-row sm:items-center sm:justify-end sm:gap-3">
+                                    {% if decision %}
+                                        <a href="{% url 'solicitations:response_detail' pk=response.pk %}" class="text-indigo-600 hover:text-indigo-900 font-medium">
+                                            <i class="fa-solid fa-file-lines mr-1"></i> Response and reviews
+                                        </a>
+                                    {% endif %}
                                     {% if response.status == 'awarded' %}
                                         <a href="{% url 'solicitations:award' pk=response.pk %}" class="text-indigo-600 hover:text-indigo-900 font-medium">
                                             <i class="fa-solid fa-trophy mr-1"></i> Award details
