@@ -58,7 +58,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from _lib import local_seed  # noqa: E402
+from _lib import local_seed, sealing  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 AGENT_STORAGE_STATE = HERE / ".ace-storage-state.json"
@@ -76,11 +76,8 @@ out = replay["run"](mint=True, **__RUN_KWARGS__)
 session = out.pop("sophie_session")
 SEAL = __SEAL__
 if SEAL:
-    from cryptography.hazmat.primitives import hashes, serialization
-    from cryptography.hazmat.primitives.asymmetric import padding
-    key = serialization.load_pem_public_key(base64.b64decode(SEAL))
-    session = {"sealed": base64.b64encode(key.encrypt(json.dumps(session).encode(), padding.OAEP(
-        mgf=padding.MGF1(algorithm=hashes.SHA256()), algorithm=hashes.SHA256(), label=None))).decode()}
+    from connect_labs.utils.sealed_output import seal as _seal
+    session = {"sealed": base64.b64encode(_seal(json.dumps(session).encode(), SEAL)).decode()}
 out["sophie_session"] = session
 print("__MARK__" + json.dumps(out, default=str) + "__MARK__")
 """
@@ -127,40 +124,8 @@ def _aws_live() -> bool:
     return probe.returncode == 0
 
 
-def _seal_public_key() -> bytes:
-    SEAL_KEY.unlink(missing_ok=True)
-    subprocess.run(
-        ["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", str(SEAL_KEY)],
-        check=True,
-        capture_output=True,
-    )
-    os.chmod(SEAL_KEY, 0o600)
-    return subprocess.run(["openssl", "pkey", "-in", str(SEAL_KEY), "-pubout"], check=True, capture_output=True).stdout
-
-
 def _unseal(sealed: str) -> dict:
-    try:
-        opened = subprocess.run(
-            [
-                "openssl",
-                "pkeyutl",
-                "-decrypt",
-                "-inkey",
-                str(SEAL_KEY),
-                "-pkeyopt",
-                "rsa_padding_mode:oaep",
-                "-pkeyopt",
-                "rsa_oaep_md:sha256",
-                "-pkeyopt",
-                "rsa_mgf1_md:sha256",
-            ],
-            input=base64.b64decode(sealed),
-            check=True,
-            capture_output=True,
-        ).stdout
-    finally:
-        SEAL_KEY.unlink(missing_ok=True)
-    return json.loads(opened)
+    return sealing.open_sealed(SEAL_KEY, sealed)
 
 
 def seed_via_github(sheets: bool = False) -> dict:
@@ -171,7 +136,7 @@ def seed_via_github(sheets: bool = False) -> dict:
     if subprocess.run(["curl", "-sfI", probe], capture_output=True).returncode != 0:
         sys.exit(f"{REPLAY_PATH} is not on origin/main ({sha[:9]}); merge it before seeding over GitHub")
     load = FETCHED.replace("__REPO__", REPO).replace("__SHA__", sha).replace("__PATH__", REPLAY_PATH)
-    driver = _driver(load, seal=base64.b64encode(_seal_public_key()).decode(), sheets=sheets)
+    driver = _driver(load, seal=sealing.new_recipient(SEAL_KEY), sheets=sheets)
     packed = base64.b64encode(zlib.compress(driver.encode(), 9)).decode()
     command = f"shell -c \"exec(__import__('zlib').decompress(__import__('base64').b64decode('{packed}')).decode())\""
     if len(command) > 7000:
