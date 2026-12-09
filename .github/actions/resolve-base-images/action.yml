@@ -17,6 +17,15 @@ inputs:
   repository:
     description: ECR repository name.
     required: true
+  digest-source:
+    description: >-
+      Where base-latest / node-latest are resolved: `ecr` (the source of truth;
+      needs AWS credentials) or `ghcr` (the GHCR copies build-base / build-node
+      push in the same build, so the same digests; needs no AWS at all). Pull
+      request CI uses `ghcr` so it holds no AWS role. If the GHCR copy ever lags,
+      its digest differs from the deploy's ECR one and the deploy just builds.
+    required: false
+    default: ecr
 
 outputs:
   base_image:
@@ -80,6 +89,7 @@ runs:
       env:
         REGISTRY: ${{ inputs.registry }}
         REPO: ${{ inputs.repository }}
+        SOURCE: ${{ inputs.digest-source }}
       run: |
         set -euo pipefail
         # describe-images on one tag, not list-images over the whole repository:
@@ -92,9 +102,14 @@ runs:
         # while GHCR pulls are free. Same digest, so the deploy's
         # foundations check is unchanged. No copy yet -> ECR, as before.
         resolve() {  # <tag> <from-scratch fallback> <output prefix>
-          DIGEST=$(aws ecr describe-images --repository-name "$REPO" \
-                     --image-ids imageTag="$1" \
-                     --query 'imageDetails[0].imageDigest' --output text 2>/dev/null || true)
+          if [ "$SOURCE" = ghcr ]; then
+            DIGEST=$(docker buildx imagetools inspect "ghcr.io/dimagi-internal/connect-labs-${3}:$1" \
+                       --format '{{json .Manifest}}' 2>/dev/null | jq -r '.digest // empty' || true)
+          else
+            DIGEST=$(aws ecr describe-images --repository-name "$REPO" \
+                       --image-ids imageTag="$1" \
+                       --query 'imageDetails[0].imageDigest' --output text 2>/dev/null || true)
+          fi
           if [ -n "$DIGEST" ] && [ "$DIGEST" != "None" ]; then
             echo "$1 -> $DIGEST"
             MIRROR="ghcr.io/dimagi-internal/connect-labs-${3}@${DIGEST}"

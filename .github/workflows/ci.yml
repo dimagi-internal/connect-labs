@@ -170,16 +170,16 @@ jobs:
   # job runs on merge_group and the tree hit is guaranteed; the `:<sha>` tag
   # is pushed too in that case, for the same lookup by SHA.
   #
-  # Same-repo PRs only: the OIDC deploy role is not handed to a fork's code
-  # (and id-token is unavailable to fork PRs regardless).
+  # NO AWS. This job runs a pull request's own code -- its workflow file too --
+  # so it holds no AWS role: the image goes to GHCR (ghcr.io/dimagi-internal/
+  # connect-labs-ci), base/node are resolved from their GHCR copies, and the
+  # GitHub token is the only credential. The deploy role trusts main alone. The
+  # deploy copies an image from here into ECR only after the attestation below
+  # proves main's own tree built it (deploy-labs.yml). Before this, a PR run
+  # assumed the deploy role, which could run ECS tasks as the prod app.
   #
-  # And not for dependabot, for the same reason one step further on: a
-  # dependabot-triggered run reads the Dependabot secret store, where
-  # AWS_ROLE_ARN does not exist, so configure-aws-credentials fails with
-  # "Could not load credentials from any providers" before the job does
-  # anything. That red X appeared on every dependabot PR including a pandas
-  # patch bump, which is how seven of them sat open looking broken while their
-  # required checks were green all along.
+  # Same-repo PRs only (a fork's token cannot push packages), and not
+  # dependabot (its token is read-only too).
   #
   # Not a required check, on purpose: if this fails the PR still merges and the
   # deploy builds the image itself. The deploy also refuses to reuse an image
@@ -194,35 +194,27 @@ jobs:
        github.actor != 'dependabot[bot]')
     runs-on: ubuntu-latest
     permissions:
-      id-token: write
+      id-token: write # Sigstore signing for the attestation (no AWS role is assumed)
       contents: read
       actions: read # gh run list/watch in resolve-base-images
-      packages: read # the GHCR copies of base/node (resolve-base-images)
+      packages: write # push the image to ghcr.io/dimagi-internal/connect-labs-ci
       attestations: write # the provenance the deploy checks before reusing this image
     env:
-      AWS_REGION: us-east-1
-      ECR_REPOSITORY: labs-jj-commcare-connect
-      ECR_REGISTRY: 858923557655.dkr.ecr.us-east-1.amazonaws.com
+      CI_REGISTRY: ghcr.io/dimagi-internal
+      CI_REPOSITORY: connect-labs-ci
     steps:
       - name: Checkout Code Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c # v6.2.3
-        with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-          aws-region: ${{ env.AWS_REGION }}
-
-      - name: Login to Amazon ECR
-        uses: aws-actions/amazon-ecr-login@03f1aad4c6c7ffd436567f42f9384779290529bd # v2.1.7
-
+      # Also logs in to GHCR with this job's token, which the push below uses.
       - name: Resolve the base and node images
         id: bases
         uses: ./.github/actions/resolve-base-images
         with:
           github-token: ${{ github.token }}
-          registry: ${{ env.ECR_REGISTRY }}
-          repository: ${{ env.ECR_REPOSITORY }}
+          registry: ${{ env.CI_REGISTRY }}
+          repository: ${{ env.CI_REPOSITORY }}
+          digest-source: ghcr
 
       - name: Compute the tree hash this image will be addressed by
         id: tree
@@ -230,7 +222,7 @@ jobs:
           TREE=$(git rev-parse 'HEAD^{tree}')
           echo "tree=$TREE" >> "$GITHUB_OUTPUT"
           echo "HEAD $(git rev-parse HEAD) has tree $TREE"
-          IMG="${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}"
+          IMG="${{ env.CI_REGISTRY }}/${{ env.CI_REPOSITORY }}"
           TAGS="$IMG:tree-$TREE"
           # On a merge_group run the SHA is the one that lands on main; tag it too.
           if [ "${{ github.event_name }}" = merge_group ]; then
@@ -242,8 +234,8 @@ jobs:
         id: build
         uses: ./.github/actions/build-app-image
         with:
-          registry: ${{ env.ECR_REGISTRY }}
-          repository: ${{ env.ECR_REPOSITORY }}
+          registry: ${{ env.CI_REGISTRY }}
+          repository: ${{ env.CI_REPOSITORY }}
           tags: ${{ steps.tree.outputs.tags }}
           base_image: ${{ steps.bases.outputs.base_image }}
           node_image: ${{ steps.bases.outputs.node_image }}
@@ -261,7 +253,7 @@ jobs:
       - name: Attest which commit built this image
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-name: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}
+          subject-name: ${{ env.CI_REGISTRY }}/${{ env.CI_REPOSITORY }}
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: false
 
