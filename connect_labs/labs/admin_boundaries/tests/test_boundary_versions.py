@@ -239,6 +239,7 @@ def test_every_grid3_dataset_names_a_level_and_country():
         ("COD", 2),
         ("COD", 3),
         ("ZMB", 2),
+        ("BFA", 2),
     }
 
 
