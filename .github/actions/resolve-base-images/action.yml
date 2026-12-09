@@ -112,5 +112,5 @@ runs:
             echo "${3}_digest=none" >> "$GITHUB_OUTPUT"
           fi
         }
-        resolve base-latest python:3.13-slim-bookworm base
+        resolve base-latest python:3.13-slim-trixie base
         resolve node-latest node:24-bookworm node

@@ -9,11 +9,17 @@
 # Both stages start from the Docker Official Image copied into GHCR weekly by
 # mirror-ci-images.yml: public.ecr.aws rate-limits anonymous pulls from GitHub
 # runners (it failed Build Node Image all afternoon on 2026-10-23).
+#
+# Debian trixie, not bookworm: trixie ships OpenSSL 3.5, the first release that
+# negotiates the post-quantum hybrid key exchange X25519MLKEM768. Python's ssl
+# module links the system libssl, so the OS release decides it. (It also moves
+# GDAL 3.6 -> 3.10, GEOS 3.11 -> 3.13, PROJ 9.1 -> 9.6, all inside the versions
+# Django's GIS supports.)
 
 # ---------------------------------------------------------------------------
 # Stage 1: Build Python wheels
 # ---------------------------------------------------------------------------
-FROM ghcr.io/dimagi-internal/connect-labs-mirror-python:3.13-slim-bookworm AS build-python
+FROM ghcr.io/dimagi-internal/connect-labs-mirror-python:3.13-slim-trixie AS build-python
 
 RUN apt-get update \
   && apt-get install -y \
@@ -33,7 +39,7 @@ RUN pip wheel --no-cache-dir --wheel-dir /wheels -r /requirements/base.txt
 # ---------------------------------------------------------------------------
 # Stage 2: Final base image
 # ---------------------------------------------------------------------------
-FROM ghcr.io/dimagi-internal/connect-labs-mirror-python:3.13-slim-bookworm
+FROM ghcr.io/dimagi-internal/connect-labs-mirror-python:3.13-slim-trixie
 
 ENV PYTHONUNBUFFERED=1
 ENV DEBUG=0
