@@ -281,3 +281,24 @@ Resources:
       ClusterName: labs-jj-cluster
       ClusterSettings:
         - { Name: containerInsights, Value: disabled }
+
+# Exports so later stacks reference the core by import instead of pasting ids.
+Outputs:
+  LoadBalancerArn:
+    Value: !Ref LoadBalancer
+    Export: { Name: labs-jj-alb-arn }
+  HttpsListenerArn:
+    Value: !Ref HttpsListener
+    Export: { Name: labs-jj-https-listener-arn }
+  FargateSecurityGroupId:
+    Value: !Ref FargateSecurityGroup
+    Export: { Name: labs-jj-fargate-sg-id }
+  DatabaseEndpoint:
+    Value: !GetAtt Database.Endpoint.Address
+    Export: { Name: labs-jj-postgres-endpoint }
+  RedisEndpoint:
+    Value: !GetAtt Redis.RedisEndpoint.Address
+    Export: { Name: labs-jj-redis-endpoint }
+  ClusterName:
+    Value: !Ref Cluster
+    Export: { Name: labs-jj-cluster-name }
