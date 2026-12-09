@@ -198,6 +198,7 @@ jobs:
       contents: read
       actions: read # gh run list/watch in resolve-base-images
       packages: read # the GHCR copies of base/node (resolve-base-images)
+      attestations: write # the provenance the deploy checks before reusing this image
     env:
       AWS_REGION: us-east-1
       ECR_REPOSITORY: labs-jj-commcare-connect
@@ -238,6 +239,7 @@ jobs:
           { echo "tags<<EOF"; echo "$TAGS"; echo "EOF"; } >> "$GITHUB_OUTPUT"
 
       - name: Build and push the image for this tree
+        id: build
         uses: ./.github/actions/build-app-image
         with:
           registry: ${{ env.ECR_REGISTRY }}
@@ -248,6 +250,20 @@ jobs:
           base_digest: ${{ steps.bases.outputs.base_digest }}
           node_digest: ${{ steps.bases.outputs.node_digest }}
           app_release: ${{ github.sha }}
+
+      # A GitHub-signed statement of which commit built this digest. The image
+      # tags and labels are written by whatever code this run executes -- on a
+      # pull_request, the PR's own code, workflow file included -- so the deploy
+      # cannot trust them. The attestation's source commit is signed by GitHub
+      # from the run's OIDC claims, which that code cannot forge, and the
+      # deploy reuses an image only when that commit's tree IS main's tree:
+      # then the Dockerfile and this workflow that built it were main's too.
+      - name: Attest which commit built this image
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: false
 
   # THE SUITE, IN FOUR SLICES ON FOUR RUNNERS. One runner was the ceiling:
   # four shared vCPUs with Postgres in a container on the same box, running
