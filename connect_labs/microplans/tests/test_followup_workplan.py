@@ -177,3 +177,24 @@ def test_close_fieldwork_makes_it_final_and_stops_batches(monkeypatch):
         actions.run(da, plan, "issue_batch")
     with pytest.raises(actions.ActionError):
         actions.preview(plan, "close_fieldwork")
+
+
+def test_connect_times_with_and_without_a_zone_compare():
+    """Connect's visit_date has no zone and its form's timeStart has one (the live RUTF study's monitor
+    failed on it, 9 Dec): both are read as aware times."""
+    from connect_labs.microplans.followup import fieldwork_monitor as fm
+
+    v = {"started_at": "2026-12-05T09:00:00.000+01:00", "visited_at": "2026-12-05T08:30:00", "answers": {}}
+    assert fm._minutes(v) == 30.0
+    assert fm._dt("2026-12-05").tzinfo is not None
+    assert fm._dt("not a date") is None
+    fw = fm.fieldwork(
+        [{"id": "HH-1", "group": "treated", "lat": 12.0, "lon": 7.0, "quarter": 1, "batch": 1, "weight": 1}],
+        [{"number": 1, "quarter": 1, "batch": 1, "issued_at": "2026-12-01T00:00:00+00:00"}],
+        {},
+        [{"household_id": "HH-1", "enumerator": "u1", "lat": 12.0, "lon": 7.0, **v, "answers": {"reached": "yes"}}],
+        [],
+        [],
+        {},
+    )
+    assert fw["totals"]["completed"] == 1
