@@ -104,7 +104,6 @@ TEMPLATE = {
     "color": "indigo",
     "multi_opp": False,
     "supports_saved_runs": True,
-    "sandboxed": True,
     "snapshot_schema": SNAPSHOT_SCHEMA,
     "definition": DEFINITION,
     "render_code": _RENDER,

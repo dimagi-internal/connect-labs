@@ -101,6 +101,7 @@ SANDBOX_CHECKED = frozenset(
         "program_audit_creator",
         "r2_revisit_analysis",
         "rutf_ciff_kpis",
+        "followup_monitor",
         "sam_followup",
         "supply_stock_forecast",
         "supply_stock_review",
@@ -567,6 +568,8 @@ TEMPLATE_GROUP_OF: dict[str, str] = {
     # Beneficiary tracking: keyed on a child, not a worker.
     "kmc_longitudinal": "tracking",
     "sam_followup": "tracking",
+    # A follow-up study's monitor; its saved runs keep the study as it stood.
+    "followup_monitor": "tracking",
     # Outreach & demos.
     "ocs_outreach": "other",
     "interviews_reporting_v2": "other",
