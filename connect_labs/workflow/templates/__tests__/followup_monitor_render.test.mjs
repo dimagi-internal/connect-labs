@@ -330,6 +330,34 @@ test('a saved run draws the frozen monitor and reads nothing', () => {
   assert.deepStrictEqual(log, []);
 });
 
+test('a closed study shows the final dataset and its analysis as two sections', () => {
+  const log = [];
+  const M = load(log);
+  const analysis = JSON.parse(
+    readFileSync(join(HERE, 'fixtures', 'followup_analysis.json'), 'utf8'),
+  );
+  const out = M.WorkflowUI({
+    definition: { config: {} },
+    instance: { program_id: 10242, snapshot: { name: 'Step 19' } },
+    scope: {},
+    view: {
+      isCompleted: true,
+      state: {
+        plan_id: 14010,
+        monitor: Object.assign({}, MONITOR, { analysis }),
+      },
+    },
+  });
+  const t = text(out);
+  assert.ok(t.includes('The final dataset'));
+  assert.ok(t.includes('Analysis of the final dataset'));
+  assert.ok(t.includes('Estimates by group'));
+  assert.ok(t.includes("The programme's records against what households say"));
+  assert.ok(t.includes('Download the dataset (CSV)'));
+  // A difference on a handful of answers gets no row.
+  assert.ok(!t.includes('Recovered (of those treated)0%'));
+});
+
 test('a live run reads the monitor JSON for its plan', () => {
   const log = [];
   const M = load(log);

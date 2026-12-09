@@ -462,7 +462,11 @@ function WorkflowUI({ definition, instance, scope, view }) {
     var n = series.length;
     if (!n) return <div style={small}>No batch is issued yet.</div>;
     var cumulative = drill === 'completed';
+    // Nothing is known after the last day with fieldwork data: the line stops there.
+    var asOf = fw.as_of || '';
     var vals = series.map(function (r) {
+      var start = period === 'day' ? r.date : r.from;
+      if (asOf && start > asOf) return null;
       return cumulative ? r.cumulative_completed : drillCheck.get(r);
     });
     var plan = series.map(function (r) {
@@ -474,6 +478,8 @@ function WorkflowUI({ definition, instance, scope, view }) {
       if (v !== null && v !== undefined && v > max) max = v;
     });
     if (isShare) max = Math.max(max, 0.2);
+    // Whole-number axes: an even maximum, so the middle tick is a whole number too.
+    else max = Math.max(2, Math.ceil(max / 2) * 2);
     var step = (W - L - R) / Math.max(1, n);
     function x(i) {
       return L + step * i + step / 2;
@@ -1816,226 +1822,260 @@ function WorkflowUI({ definition, instance, scope, view }) {
     var c = a.cleaning || {};
     var oc = c.outcomes || {};
     return (
-      <section
-        aria-label="Final dataset and analysis"
-        style={Object.assign({}, card, {
-          border: a.closed ? '2px solid ' + INDIGO : '1px dashed #c7d2fe',
-        })}
-      >
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            justifyContent: 'space-between',
-            gap: '0.5rem',
-            alignItems: 'baseline',
-          }}
+      <div>
+        <section
+          aria-label="Final dataset"
+          style={Object.assign({}, card, {
+            border: a.closed ? '2px solid ' + INDIGO : '1px dashed #c7d2fe',
+          })}
+        >
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'space-between',
+              gap: '0.5rem',
+              alignItems: 'baseline',
+            }}
+          >
+            <h2 style={h2}>
+              {a.closed
+                ? 'The final dataset'
+                : 'The dataset so far (interim: fieldwork is open)'}
+            </h2>
+            <div>
+              {linkBtn(urls.final_dataset, 'Download the dataset (CSV)', true)}
+              {linkBtn(urls.final_codebook, 'Codebook (CSV)', false)}
+            </div>
+          </div>
+          <div style={Object.assign({}, small, { marginTop: '0.2rem' })}>
+            {a.summary}
+            {a.closed && a.closed_at
+              ? ' Fieldwork closed ' + when(a.closed_at) + '.'
+              : ''}
+          </div>
+
+          <div
+            style={{
+              marginTop: '0.6rem',
+              fontWeight: 700,
+              fontSize: '0.85rem',
+            }}
+          >
+            The dataset
+          </div>
+          <div style={{ fontSize: '0.8rem' }}>
+            {c.households} households, {c.variables} variables:{' '}
+            {oc.completed || 0} interviewed, {oc.not_home || 0} not home,{' '}
+            {oc.refused || 0} refused, {oc.not_found || 0} not found,{' '}
+            {oc.not_attempted || 0} never attempted. Weights: design weight from
+            the draw, adjusted for non-response within each group. Kept and
+            flagged: {c.flag_short || 0} interviews under 10 minutes,{' '}
+            {c.flag_gps_far || 0} finished over 15 m from the household,{' '}
+            {c.flag_enumerator_backcheck || 0} by an enumerator whose back
+            checks disagree on over 10%. {c.backchecked || 0} back-checked,{' '}
+            {c.backcheck_disagree || 0} of them disagreeing.
+          </div>
+        </section>
+        <section
+          aria-label="Analysis"
+          style={Object.assign({}, card, {
+            border: a.closed ? '2px solid ' + INDIGO : '1px dashed #c7d2fe',
+          })}
         >
           <h2 style={h2}>
             {a.closed
-              ? 'Final dataset and analysis'
+              ? 'Analysis of the final dataset'
               : 'Analysis so far (interim: fieldwork is open)'}
           </h2>
-          <div>
-            {linkBtn(urls.final_dataset, 'Download the dataset (CSV)', true)}
-            {linkBtn(urls.final_codebook, 'Codebook (CSV)', false)}
+          <div
+            style={{
+              marginTop: '0.4rem',
+              fontWeight: 700,
+              fontSize: '0.85rem',
+            }}
+          >
+            Estimates by group (weighted share, 95% interval)
           </div>
-        </div>
-        <div style={Object.assign({}, small, { marginTop: '0.2rem' })}>
-          {a.summary}
-          {a.closed && a.closed_at
-            ? ' Fieldwork closed ' + when(a.closed_at) + '.'
-            : ''}
-        </div>
-
-        <div
-          style={{ marginTop: '0.6rem', fontWeight: 700, fontSize: '0.85rem' }}
-        >
-          The dataset
-        </div>
-        <div style={{ fontSize: '0.8rem' }}>
-          {c.households} households, {c.variables} variables:{' '}
-          {oc.completed || 0} interviewed, {oc.not_home || 0} not home,{' '}
-          {oc.refused || 0} refused, {oc.not_found || 0} not found,{' '}
-          {oc.not_attempted || 0} never attempted. Weights: design weight from
-          the draw, adjusted for non-response within each group. Kept and
-          flagged: {c.flag_short || 0} interviews under 10 minutes,{' '}
-          {c.flag_gps_far || 0} finished over 15 m from the household,{' '}
-          {c.flag_enumerator_backcheck || 0} by an enumerator whose back checks
-          disagree on over 10%. {c.backchecked || 0} back-checked,{' '}
-          {c.backcheck_disagree || 0} of them disagreeing.
-        </div>
-
-        <div
-          style={{ marginTop: '0.7rem', fontWeight: 700, fontSize: '0.85rem' }}
-        >
-          Estimates by group (weighted share, 95% interval)
-        </div>
-        <div style={scroll}>
-          <table style={table}>
-            <thead>
-              <tr>
-                <th style={headFirst}></th>
-                {(a.estimates || []).map(function (e) {
-                  return (
-                    <th key={e.group} style={head}>
-                      {e.label}
-                      <div style={{ fontWeight: 400 }}>
-                        {e.interviewed +
-                          ' interviewed, response ' +
-                          pct(e.response_rate)}
-                      </div>
-                    </th>
-                  );
-                })}
-              </tr>
-            </thead>
-            <tbody>
-              {questions.map(function (q2) {
-                return (
-                  <tr key={q2}>
-                    <td style={first}>{labelOf(q2)}</td>
-                    {(a.estimates || []).map(function (e) {
-                      var x = ind(e, q2);
-                      return (
-                        <td
-                          key={e.group}
-                          style={Object.assign({}, cell, {
-                            color: x && x.n < 20 ? SUB : INK,
-                          })}
-                        >
-                          {ci(x)}
-                          <div style={{ fontSize: '0.68rem', color: SUB }}>
-                            {x
-                              ? 'n ' +
-                                x.n +
-                                (x.deff ? ', deff ' + num(x.deff, 1) : '')
-                              : ''}
-                          </div>
-                        </td>
-                      );
-                    })}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-
-        <div
-          style={{ marginTop: '0.7rem', fontWeight: 700, fontSize: '0.85rem' }}
-        >
-          Intervention ward vs comparison ward
-        </div>
-        <div style={scroll}>
-          <table style={table}>
-            <thead>
-              <tr>
-                <th style={headFirst}></th>
-                <th style={head}>Intervention</th>
-                <th style={head}>Comparison</th>
-                <th style={head}>Difference (95% interval)</th>
-                <th style={head}>p</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(a.comparison || []).map(function (r) {
-                var clear = r.low > 0 || r.high < 0;
-                return (
-                  <tr key={r.question}>
-                    <td style={first}>{r.label}</td>
-                    <td style={cell}>{pct(r.intervention)}</td>
-                    <td style={cell}>{pct(r.comparison)}</td>
-                    <td
-                      style={Object.assign({}, cell, {
-                        fontWeight: clear ? 700 : 400,
-                      })}
-                    >
-                      {pts(r.difference) +
-                        ' (' +
-                        pts(r.low) +
-                        ' to ' +
-                        pts(r.high) +
-                        ')'}
-                    </td>
-                    <td style={cell}>
-                      {r.p_value === null || r.p_value === undefined
-                        ? '—'
-                        : r.p_value < 0.001
-                          ? '<0.001'
-                          : num(r.p_value, 3)}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-
-        <div
-          style={{ marginTop: '0.7rem', fontWeight: 700, fontSize: '0.85rem' }}
-        >
-          The programme's records against what households say
-        </div>
-        <div style={scroll}>
-          <table style={table}>
-            <thead>
-              <tr>
-                <th style={headFirst}>Group</th>
-                <th style={headFirst}>Question</th>
-                <th style={head}>Record says</th>
-                <th style={head}>Answered</th>
-                <th style={head}>Household agrees (95% interval)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(a.programme_records || []).map(function (r, i) {
-                return (
-                  <tr key={i}>
-                    <td style={first}>{r.label}</td>
-                    <td style={first}>{r.question.replace('_', ' ')}</td>
-                    <td style={cell}>{r.record_says}</td>
-                    <td style={cell}>{r.answered}</td>
-                    <td style={cell}>
-                      {ci({
-                        share: r.share_matching,
-                        low: r.low,
-                        high: r.high,
-                      })}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-        <div style={Object.assign({}, small, { marginTop: '0.4rem' })}>
-          {a.method}
-        </div>
-        <details style={{ marginTop: '0.4rem', fontSize: '0.78rem' }}>
-          <summary style={{ cursor: 'pointer', color: '#3730a3' }}>
-            Codebook ({(a.codebook || []).length} variables)
-          </summary>
           <div style={scroll}>
             <table style={table}>
+              <thead>
+                <tr>
+                  <th style={headFirst}></th>
+                  {(a.estimates || []).map(function (e) {
+                    return (
+                      <th key={e.group} style={head}>
+                        {e.label}
+                        <div style={{ fontWeight: 400 }}>
+                          {e.interviewed +
+                            ' interviewed, response ' +
+                            pct(e.response_rate)}
+                        </div>
+                      </th>
+                    );
+                  })}
+                </tr>
+              </thead>
               <tbody>
-                {(a.codebook || []).map(function (v) {
+                {questions.map(function (q2) {
                   return (
-                    <tr key={v.variable}>
-                      <td style={first}>
-                        <code>{v.variable}</code>
-                      </td>
-                      <td style={first}>{v.label}</td>
-                      <td style={first}>{v.type}</td>
-                      <td style={first}>{v.values}</td>
+                    <tr key={q2}>
+                      <td style={first}>{labelOf(q2)}</td>
+                      {(a.estimates || []).map(function (e) {
+                        var x = ind(e, q2);
+                        return (
+                          <td
+                            key={e.group}
+                            style={Object.assign({}, cell, {
+                              color: x && x.n < 20 ? SUB : INK,
+                            })}
+                          >
+                            {ci(x)}
+                            <div style={{ fontSize: '0.68rem', color: SUB }}>
+                              {x
+                                ? 'n ' +
+                                  x.n +
+                                  (x.deff ? ', deff ' + num(x.deff, 1) : '')
+                                : ''}
+                            </div>
+                          </td>
+                        );
+                      })}
                     </tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
-        </details>
-      </section>
+
+          <div
+            style={{
+              marginTop: '0.7rem',
+              fontWeight: 700,
+              fontSize: '0.85rem',
+            }}
+          >
+            Intervention ward vs comparison ward
+          </div>
+          <div style={scroll}>
+            <table style={table}>
+              <thead>
+                <tr>
+                  <th style={headFirst}></th>
+                  <th style={head}>Intervention</th>
+                  <th style={head}>Comparison</th>
+                  <th style={head}>Difference (95% interval)</th>
+                  <th style={head}>p</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(a.comparison || [])
+                  .filter(function (r) {
+                    // A difference on a handful of answers is not worth a row.
+                    return r.n_intervention >= 5 && r.n_comparison >= 5;
+                  })
+                  .map(function (r) {
+                    var clear = r.low > 0 || r.high < 0;
+                    return (
+                      <tr key={r.question}>
+                        <td style={first}>{r.label}</td>
+                        <td style={cell}>{pct(r.intervention)}</td>
+                        <td style={cell}>{pct(r.comparison)}</td>
+                        <td
+                          style={Object.assign({}, cell, {
+                            fontWeight: clear ? 700 : 400,
+                          })}
+                        >
+                          {pts(r.difference) +
+                            ' (' +
+                            pts(r.low) +
+                            ' to ' +
+                            pts(r.high) +
+                            ')'}
+                        </td>
+                        <td style={cell}>
+                          {r.p_value === null || r.p_value === undefined
+                            ? '—'
+                            : r.p_value < 0.001
+                              ? '<0.001'
+                              : num(r.p_value, 3)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+              </tbody>
+            </table>
+          </div>
+
+          <div
+            style={{
+              marginTop: '0.7rem',
+              fontWeight: 700,
+              fontSize: '0.85rem',
+            }}
+          >
+            The programme's records against what households say
+          </div>
+          <div style={scroll}>
+            <table style={table}>
+              <thead>
+                <tr>
+                  <th style={headFirst}>Group</th>
+                  <th style={headFirst}>Question</th>
+                  <th style={head}>Record says</th>
+                  <th style={head}>Answered</th>
+                  <th style={head}>Household agrees (95% interval)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(a.programme_records || []).map(function (r, i) {
+                  return (
+                    <tr key={i}>
+                      <td style={first}>{r.label}</td>
+                      <td style={first}>{r.question.replace('_', ' ')}</td>
+                      <td style={cell}>{r.record_says}</td>
+                      <td style={cell}>{r.answered}</td>
+                      <td style={cell}>
+                        {ci({
+                          share: r.share_matching,
+                          low: r.low,
+                          high: r.high,
+                        })}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <div style={Object.assign({}, small, { marginTop: '0.4rem' })}>
+            {a.method}
+          </div>
+          <details style={{ marginTop: '0.4rem', fontSize: '0.78rem' }}>
+            <summary style={{ cursor: 'pointer', color: '#3730a3' }}>
+              Codebook ({(a.codebook || []).length} variables)
+            </summary>
+            <div style={scroll}>
+              <table style={table}>
+                <tbody>
+                  {(a.codebook || []).map(function (v) {
+                    return (
+                      <tr key={v.variable}>
+                        <td style={first}>
+                          <code>{v.variable}</code>
+                        </td>
+                        <td style={first}>{v.label}</td>
+                        <td style={first}>{v.type}</td>
+                        <td style={first}>{v.values}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        </section>
+      </div>
     );
   }
 }
