@@ -301,6 +301,19 @@ class AdminBoundary(models.Model):
         return queryset.filter(superseded_at__isnull=True).update(superseded_at=timezone.now())
 
     @classmethod
+    def clear_layer_for(cls, iso_code: str, admin_level: int, source: str, version: str = "") -> dict:
+        """Make way for a new release of ``(iso_code, admin_level, source)``; call inside the load's transaction.
+
+        A different (or unrecorded) release is kept as history (``retire``); the release already
+        current is removed, since the load replaces it in place."""
+        current = cls.objects.filter(iso_code=iso_code, admin_level=admin_level, source=source)
+        versions = set(current.values_list("version", flat=True).distinct())
+        if version and versions == {version}:
+            replaced, _ = current.delete()
+            return {"retired": 0, "replaced": replaced}
+        return {"retired": cls.retire(current), "replaced": 0}
+
+    @classmethod
     def replace_layer(cls, iso_code: str, admin_level: int, source: str, rows, version: str = "") -> dict:
         """Make ``rows`` the current ``(iso_code, admin_level, source)`` layer.
 
@@ -312,15 +325,9 @@ class AdminBoundary(models.Model):
             row.version = version or row.version or ""
             row.superseded_at = None
         with transaction.atomic():
-            current = cls.objects.filter(iso_code=iso_code, admin_level=admin_level, source=source)
-            versions = set(current.values_list("version", flat=True).distinct())
-            replaced = retired = 0
-            if version and versions == {version}:
-                replaced, _ = current.delete()
-            else:
-                retired = cls.retire(current)
+            out = cls.clear_layer_for(iso_code, admin_level, source, version)
             cls.all_versions.bulk_create(rows, batch_size=100)
-        return {"created": len(rows), "retired": retired, "replaced": replaced}
+        return {"created": len(rows), **out}
 
     @classmethod
     def get_countries_summary(cls):
