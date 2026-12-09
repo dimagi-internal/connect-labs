@@ -147,8 +147,10 @@ def layer_version(ds: Dataset, fetch=_get) -> str:
     return datetime.fromtimestamp(ms / 1000, tz=UTC).date().isoformat() if ms else ""
 
 
-def fetch_features(ds: Dataset, fetch=_get) -> list[dict]:
-    features, offset = [], 0
+def fetch_pages(ds: Dataset, fetch=_get):
+    """The layer's features a page at a time, so a large layer never sits in memory whole
+    (DRC's 9,720 health areas ran a 4 GB task out of memory when read in one go, 2026-12-09)."""
+    offset = 0
     while True:
         params = {
             "where": "1=1",
@@ -162,10 +164,14 @@ def fetch_features(ds: Dataset, fetch=_get) -> list[dict]:
         page = (
             fetch(f"{ORG}/{ds.service}/FeatureServer/0/query?{urllib.parse.urlencode(params)}").get("features") or []
         )
-        features.extend(page)
+        yield page
         if len(page) < PAGE:
-            return features
+            return
         offset += PAGE
+
+
+def fetch_features(ds: Dataset, fetch=_get) -> list[dict]:
+    return [f for page in fetch_pages(ds, fetch) for f in page]
 
 
 def _multi(geom: dict | None):
@@ -179,8 +185,8 @@ def _multi(geom: dict | None):
     return g if g.geom_type == "MultiPolygon" else None
 
 
-def build_rows(ds: Dataset, features: list[dict], version: str) -> list[AdminBoundary]:
-    rows, seen = [], set()
+def build_rows(ds: Dataset, features: list[dict], version: str, seen: set | None = None) -> list[AdminBoundary]:
+    rows, seen = [], (set() if seen is None else seen)
     for feat in features:
         props = feat.get("properties") or {}
         code, name, geom = (
@@ -223,9 +229,20 @@ def build_rows(ds: Dataset, features: list[dict], version: str) -> list[AdminBou
 
 
 def load(ds: Dataset, fetch=_get, dry_run: bool = False) -> dict:
+    """Make the latest release current, page by page in one transaction: readers keep the previous
+    layer until the whole new one is written, and memory holds one page at a time."""
+    from django.db import transaction
+
     version = layer_version(ds, fetch)
-    rows = build_rows(ds, fetch_features(ds, fetch), version)
-    out = {"dataset": ds.key, "iso": ds.iso, "level": ds.level, "version": version, "rows": len(rows)}
-    if not dry_run:
-        out.update(AdminBoundary.replace_layer(ds.iso, ds.level, AdminBoundary.Source.GRID3, rows, version=version))
+    out = {"dataset": ds.key, "iso": ds.iso, "level": ds.level, "version": version, "rows": 0}
+    seen: set = set()
+    with transaction.atomic():
+        if not dry_run:
+            out.update(AdminBoundary.clear_layer_for(ds.iso, ds.level, AdminBoundary.Source.GRID3, version))
+        for page in fetch_pages(ds, fetch):
+            rows = build_rows(ds, page, version, seen)
+            out["rows"] += len(rows)
+            if not dry_run:
+                AdminBoundary.all_versions.bulk_create(rows, batch_size=100)
+        out["created"] = 0 if dry_run else out["rows"]
     return out

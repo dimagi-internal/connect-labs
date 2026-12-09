@@ -274,3 +274,18 @@ def test_the_monthly_check_flags_a_newer_grid3_version_and_a_newer_cod_ab_releas
         }
     ]
     assert out["hdx"] == [{"dataset": "cod-ab-ner", "loaded": "2024-01-01", "newer": ["2026-12-08"]}]
+
+
+def test_a_grid3_layer_loads_page_by_page_and_dedupes_across_pages(monkeypatch):
+    monkeypatch.setattr(grid3, "PAGE", 2)
+    pages = [[_ward(1), _ward(2)], [_ward(2), _ward(3)], [_ward(4)]]
+
+    def fetch(url):
+        if "/query?" in url:
+            offset = int(url.split("resultOffset=")[1].split("&")[0])
+            return {"features": pages[offset // 2]}
+        return {}
+
+    out = grid3.load(grid3.DATASETS["nga-wards"], fetch=fetch)
+    assert out["rows"] == 4 and out["created"] == 4
+    assert AdminBoundary.objects.filter(source="grid3").count() == 4
