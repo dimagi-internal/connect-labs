@@ -45,6 +45,7 @@ doing if labs proves long-lived enough to justify the import work.
 | `labs-web-autoscaling.yml`   | `labs-jj-web` Application Auto Scaling target (min 2 / max 6) and its `-cpu60` / `-mem80` target-tracking policies, imported from the 2026-09-11 hand registration, all `Retain`                                                                                                                                                                                                                                                                     | The cluster, the `labs-jj-web` service, the ECS service-linked autoscaling role                                            |
 | `labs-synthetic-jobs.yml`    | `labs-synthetic-jobs` inline policy: `ecs:RunTask` from the worker family on the labs cluster, `ListTasks`/`StopTask`/`DescribeTasks`/`DescribeServices`/`DescribeTaskDefinition`, and `iam:PassRole` for the task + execution roles -- so each synthetic job runs on a standalone Fargate task a deploy does not stop (`labs/synthetic/ecs_runner.py`); the `labs-jj-synthetic-job-overran` and `-machine-died` alarms and their log metric filters | ECS task role, execution role, the cluster, the worker log group, the alert topic (`labs-jj-alert-topic-arn` export)       |
 | `labs-formplayer.yml`        | Connect Web's form engine: ECR repo `labs-jj-formplayer` (+ the deploy role's push grant), the `labs-formplayer` ECS service and task definition, its security groups (8080 from the labs task SG only), EFS for SQLite sandboxes, the `labs-jj.internal` Cloud Map name, and the one-off `labs-jj-formplayer-db-setup` task. Runbook: `formplayer/DEPLOY.md`                                                                                        | The cluster, VPC, subnets, `labs-jj-fargate-sg`, RDS, Redis, the execution role, the deploy role                           |
+| `labs-core.yml`              | The labs core, imported 2026-12-09: `labs-jj-alb` + its :80/:443 listeners (post-quantum TLS policy), `labs-jj-postgres` + subnet group, `labs-jj-redis` + subnet group, `labs-jj-cluster`, and the ALB / Fargate / RDS / Redis security groups, all `Retain`                                                                                                                                                                                        | VPC, subnets, route tables, target groups, the ECS services and task definitions                                           |
 
 ## Deploy
 
@@ -720,6 +721,52 @@ service/labs-jj-cluster/labs-jj-web` is the per-action record (cause, start and
   against a variable task count, not against 2. And target tracking scales on
   the service AVERAGE, so a single pinned task beside idle ones will not
   trigger it; it answers sustained tier-wide load, not one slow endpoint.
+
+## `labs-core.yml` — the load balancer, Postgres, Redis and cluster
+
+Stack `labs-jj-core`. Owns what every labs tenant (connect-labs, canopy-web,
+ace-web) runs on: `labs-jj-alb` and its :80 (redirect) and :443 listeners,
+`labs-jj-postgres` and its subnet group, `labs-jj-redis` and its subnet group,
+`labs-jj-cluster`, and the four security groups (`labs-jj-alb-sg`,
+`labs-jj-fargate-sg`, `labs-jj-rds-sg`, `labs-jj-redis-sg`). All of it was built
+by hand; every property was read back from the live objects on 2026-12-09.
+
+**Imported 2026-12-09.** The IMPORT change set showed twelve `Import` actions and
+no modifications or replacements; after executing it, `detect-stack-drift`
+reported `IN_SYNC` (0 drifted resources). Everything is `Retain`: deleting the
+stack leaves every resource running. To re-adopt from scratch, `--change-set-type
+IMPORT --resources-to-import` with `Id` (security groups), `LoadBalancerArn`,
+`ListenerArn`, `DBInstanceIdentifier`, `DBSubnetGroupName`, `ClusterName`
+(Redis and ECS) and `CacheSubnetGroupName`.
+
+**Hardening it records** (all applied by CLI on 2026-12-09, then imported):
+post-quantum TLS on :443 (`ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09`, hybrid
+X25519MLKEM768; classical clients still connect), ALB deletion protection and
+`drop_invalid_header_fields`, RDS deletion protection and snapshot tagging.
+`connect_labs/labs/tests/test_core_template.py` pins these, plus Retain everywhere.
+
+**Later changes** are ordinary change sets, by hand with an operator profile.
+Read the change set before executing: on `Database` and `Redis`, a property
+CloudFormation treats as create-only (`StorageEncrypted`, `DBName`,
+`AvailabilityZone`, `EngineVersion` downgrades, `TransitEncryptionEnabled` on
+the cache cluster, ...) shows as `Replacement: True`, and Retain would then
+leave the old one running beside an empty new one. Never execute a change set
+that replaces `Database` or `Redis`.
+
+**Known gaps, recorded not hidden** (each needs a window or a decision, not a
+template edit):
+
+- **Postgres is not encrypted at rest** (`StorageEncrypted: false`). RDS cannot
+  encrypt in place: snapshot → copy with a KMS key → restore as a new instance →
+  point the three apps at it → retire the old one. Downtime for every tenant for
+  the length of the final snapshot + restore.
+- **Redis has no at-rest or in-transit encryption and no AUTH**, and a standalone
+  node cannot gain them. Replace it with an encrypted replication group (TLS +
+  AUTH), move every client to `rediss://`, then retire this one. It is the
+  Celery broker: queued tasks on the old node are lost at the cutover.
+- **Everything sits in public subnets** and Fargate tasks get public IPs; the
+  security groups are what keep RDS, Redis and the tasks closed. Moving to
+  private subnets needs a NAT gateway (a running cost).
 
 ## `labs-web-autoscaling.yml` — the web tier's scaling
 
