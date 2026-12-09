@@ -60,6 +60,28 @@ def test_envelope_survives_actions_log_prefixes():
     assert so.unseal(so.read_envelope(log), sk) == payload
 
 
+def test_pq_recipient_gets_a_v2_envelope(capsys, monkeypatch):
+    sk, pub = so.generate_keypair()
+    out = io.StringIO()
+    monkeypatch.setattr(sys, "__stdout__", out)
+    call_command("run_sealed", "--recipient", pub, "--", "shell", "-c", "print('visit_value_SECRET')")
+    printed = out.getvalue() + capsys.readouterr().out
+    assert "visit_value_SECRET" not in printed
+    assert f"{so.BEGIN_MARKER} v2 " in printed
+    assert "visit_value_SECRET" in so.unseal(so.read_envelope(printed), sk).decode()
+
+
+def test_workflow_accepts_both_recipient_lengths():
+    import re
+    from pathlib import Path
+
+    wf = (Path(__file__).resolve().parents[3] / ".github/workflows/run-labs-command.yml").read_text()
+    pattern = re.search(r"grep -Eq '([^']+)'", wf).group(1)
+    for pq in (False, True):
+        assert re.fullmatch(pattern, so.generate_keypair(pq=pq)[1])
+    assert not re.fullmatch(pattern, "not-a-key")
+
+
 def test_bad_recipient_refused():
     with pytest.raises(CommandError):
         call_command("run_sealed", "--recipient", "not-a-key", "--", "check")
