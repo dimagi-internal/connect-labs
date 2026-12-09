@@ -6,9 +6,11 @@ are every boundary layer it published as of 2026-12-09. Its other layers (settle
 names and points, schools, health facilities, the COVID-era indicator layers) are not
 boundaries.
 
-Not loaded: Burkina Faso's ``BFA_Districts_Sanitaires_2022`` (health districts). They are a
-health tessellation that does not nest inside Burkina Faso's provinces or contain its
-communes, so as a level they would give the communes wrong parents.
+Burkina Faso's health districts (``BFA_Districts_Sanitaires_2022``, 70) are its level 2: Labs
+loads no administrative level 2 there, and 349 of the 351 COD-AB communes lie within one
+district (only Ouagadougou and Bobo-Dioulasso, each served by several districts, span more;
+measured 2026-12-09). An earlier note here said they did not nest. That came from
+geoBoundaries' Burkina Faso communes, whose names are attached to the wrong polygons.
 
 A release is identified by its version label where GRID3 gives one (``v4.0``), otherwise by
 the layer's last edit date on the service. ``load_grid3`` makes each layer current with
@@ -128,6 +130,17 @@ DATASETS = {
             "grid3-zmb-district",
             parent_names={"state": "PROVINCE"},
             parent_codes={"state": "PROV_CODE"},
+        ),
+        Dataset(
+            "bfa-health-districts",
+            "BFA",
+            2,
+            "BFA_Districts_Sanitaires_2022",
+            "2022",
+            "Numero_DS",
+            "Nom_DS",
+            "grid3-bfa-ds",
+            parent_names={"state": "Region"},
         ),
     )
 }
