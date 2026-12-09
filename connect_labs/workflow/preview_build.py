@@ -126,8 +126,8 @@ def data_fingerprint(opportunity_ids, slots=None) -> str:
     report on the same opportunity (MBW opp 765: the live report's hourly CommCare refetch) moved
     every report's key, and each kept answer went stale within the hour (read in code, 7 Dec 2026).
 
-    Remembered for FINGERPRINT_SECONDS: a page polls every few seconds, and the query
-    reads every row of the opportunity's slots (no index covers `expires_at`).
+    Remembered for FINGERPRINT_SECONDS: a page polls every few seconds. With `slots` it is a
+    few index lookups; without, an aggregate over every row of the opportunity's slots.
     """
     from django.core.cache import cache
 
@@ -142,17 +142,7 @@ def data_fingerprint(opportunity_ids, slots=None) -> str:
         known = None
     if known:
         return known
-    rows = RawVisitCache.objects.filter(opportunity_id__in=ids, expires_at__gt=timezone.now())
-    if slots is not None:
-        rows = rows.filter(pipeline_id__in=slots)
-    rows = (
-        rows.values("opportunity_id", "pipeline_id")
-        .annotate(n=Max("visit_count"), changed=Max("changed_at"))
-        .order_by("opportunity_id", "pipeline_id")
-    )
-    parts = [[r["opportunity_id"], r["pipeline_id"], r["n"], str(r["changed"])] for r in rows]
-    # A feed's slot (incremental.py) also moves when it only REMOVES rows (a deleted form, an archived one):
-    # then no row is newer, but its state's `changed_through` and `generation` move.
+    # A feed's slot (incremental.py) also moves its state with every removal, which leaves no row.
     states = RawSlotState.objects.filter(opportunity_id__in=ids)
     if slots is not None:
         states = states.filter(slot_id__in=slots)
@@ -162,6 +152,42 @@ def data_fingerprint(opportunity_ids, slots=None) -> str:
             "opportunity_id", "slot_id"
         )
     ]
+    if slots is not None:
+        # Two index lookups per slot, never an aggregate over its rows. The GROUP BY this replaces read
+        # every row of the opportunity's slots (~400k wide rows on MBW opp 765) and, per Labs'
+        # pg_stat_statements on 9 Dec 2026, took 18 s on average and up to 109 s, on a page's poll.
+        #  * the slot's highest row label, from the unique index (opportunity, pipeline, visit_count, id);
+        #  * its newest stamped row, from raw_visit_slot_changed (opportunity, pipeline, changed_at, id),
+        #    whose expiry stands for the slot's (a write gives all its rows one expiry, and every later
+        #    write's rows are newer): an expired slot drops out, as before.
+        # Every write stamps `changed_at`, a whole write labels all its rows with its count, and a
+        # writer's unfinished rows carry a negative label below every finished one, so these say what
+        # the aggregate said whenever a change lands.
+        now = timezone.now()
+        parts = []
+        for opportunity_id in ids:
+            for slot_id in slots:
+                slot_rows = RawVisitCache.objects.filter(opportunity_id=opportunity_id, pipeline_id=slot_id)
+                newest = (
+                    slot_rows.filter(changed_at__isnull=False)
+                    .order_by("-changed_at")
+                    .values_list("changed_at", "expires_at")
+                    .first()
+                )
+                if newest is None or newest[1] <= now:
+                    continue
+                label = slot_rows.order_by("-visit_count").values_list("visit_count", flat=True).first()
+                parts.append([opportunity_id, slot_id, label, str(newest[0])])
+    else:
+        # Every slot of the opportunities (a builder whose reads are not all through its sources): which
+        # slots exist is only known from the rows.
+        rows = (
+            RawVisitCache.objects.filter(opportunity_id__in=ids, expires_at__gt=timezone.now())
+            .values("opportunity_id", "pipeline_id")
+            .annotate(n=Max("visit_count"), changed=Max("changed_at"))
+            .order_by("opportunity_id", "pipeline_id")
+        )
+        parts = [[r["opportunity_id"], r["pipeline_id"], r["n"], str(r["changed"])] for r in rows]
     covered = [ids] if slots is None else [ids, slots]
     found = hashlib.sha256(json.dumps([*covered, parts, kept], default=str).encode()).hexdigest()[:16]
     try:
