@@ -39,6 +39,10 @@ env:
   ECR_REPOSITORY: labs-jj-formplayer
   ECR_REGISTRY: 858923557655.dkr.ecr.us-east-1.amazonaws.com
 
+# Read-only unless a job asks for more (each job that writes declares its own).
+permissions:
+  contents: read
+
 jobs:
   # Formplayer's own tests for what the patches change: labs auth (v1 and v2 signing), HQ host
   # routing, restore/submission over a bearer token, GPS, the Sentry scrubber, the per-HQ-server
@@ -84,7 +88,7 @@ jobs:
       AUTH_KEY: secretkey
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Apply the patches and run the labs test classes
         run: |
@@ -111,7 +115,7 @@ jobs:
 
       - name: Upload the test report
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: formplayer-test-report
           path: formplayer/.build/src/build/reports/tests/test/
@@ -126,7 +130,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Compute the image tag
         id: tag

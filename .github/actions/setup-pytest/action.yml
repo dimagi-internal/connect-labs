@@ -53,7 +53,7 @@ runs:
         echo "release=${ID}-${VERSION_ID}" >> "$GITHUB_OUTPUT"
 
     - name: Cache the geo packages
-      uses: actions/cache@v4
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: /tmp/geo-debs
         # Bump the version suffix to force a refetch; the runner image's own
@@ -170,7 +170,7 @@ runs:
 
     - name: Set up Python
       id: py
-      uses: actions/setup-python@v7
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
       with:
         python-version: '3.13'
         cache: pip
@@ -198,7 +198,7 @@ runs:
     # bump a cache key.
     - name: Cache the installed environment
       id: venv
-      uses: actions/cache@v6
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: .venv
         key: venv-${{ runner.os }}-py${{ steps.py.outputs.python-version }}-${{ hashFiles('requirements/base.txt', 'requirements/dev.txt') }}
@@ -265,7 +265,7 @@ runs:
     - name: Restore the test database dump
       id: db-template-cache
       if: steps.db-template-key.outputs.key != ''
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: |
           ${{ steps.db-template-key.outputs.dump }}

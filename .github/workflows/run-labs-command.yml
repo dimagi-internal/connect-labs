@@ -51,6 +51,10 @@ env:
   ECS_CLUSTER: labs-jj-cluster
   ECS_WEB_SERVICE: labs-jj-web
 
+# Read-only unless a job asks for more (each job that writes declares its own).
+permissions:
+  contents: read
+
 jobs:
   guard:
     name: Guard — branch must be main
