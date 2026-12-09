@@ -15,6 +15,8 @@
 * ``ops_warehouse_status`` -- the warehouse's nightly jobs: last reconcile of visits and works,
   last transforms, what is due, whether anything failed or is stale, and any admin-boundary
   layer with a newer release than Labs holds.
+* ``ops_explain_data_query`` -- the plan (EXPLAIN, no ANALYZE: nothing executes) of a Data
+  query, as ``labs_data_reader`` with ``data_query``'s own grants: why one timed out.
 
 Every tool: Labs Admin tier, read-only at the database, bounded, audited, rate-limited
 (``access.py``). None returns an IP address, a user agent, a phone number, or a credential.
@@ -898,3 +900,189 @@ def ops_ai_review_tally(user, job_id) -> dict[str, Any]:
         "updated_at": _iso(job["updated_at"]),
         "ai_review": tally,
     }
+
+
+# ---------------------------------------------------------------------------
+# ops_explain_data_query
+# ---------------------------------------------------------------------------
+
+#: How many opportunities one explain may name (a workflow over a program is ~12).
+EXPLAIN_MAX_OPPS = 50
+#: How long the SQL may be.
+EXPLAIN_SQL_CHARS = 20_000
+#: The table every Data query reads, and whose reads the summary lists.
+CACHE_TABLE = "labs_raw_visit_cache"
+#: The plan fields a node in the summary carries (no ANALYZE: estimates only).
+PLAN_NODE_FIELDS = (
+    "Node Type",
+    "Parent Relationship",
+    "Relation Name",
+    "Alias",
+    "Index Name",
+    "Index Cond",
+    "Recheck Cond",
+    "Filter",
+    "Join Filter",
+    "Hash Cond",
+    "CTE Name",
+    "Subplan Name",
+    "Plan Rows",
+    "Plan Width",
+    "Total Cost",
+)
+
+
+def _plan_nodes(node: dict, path: tuple = ()):
+    """Every node of a JSON plan, with the node types above it (outermost first)."""
+    yield node, path
+    for child in node.get("Plans") or []:
+        yield from _plan_nodes(child, path + (node,))
+
+
+def _node(node: dict) -> dict:
+    return {k: node[k] for k in PLAN_NODE_FIELDS if k in node}
+
+
+def _summarise_plan(plan: list) -> dict:
+    """What a slow-query diagnosis reads first: the cost, every read of the visit cache,
+    and the two shapes that have made Data queries slow -- a sequential scan of the cache,
+    and the cache read on the inner side of a nested loop (re-read once per outer row; the
+    2026-12-02 timeout, ``engine.visits_cte``)."""
+    if not plan:
+        return {}
+    root = plan[0].get("Plan") or {}
+    reads, seq_scans, inner_loops = [], [], []
+    for node, path in _plan_nodes(root):
+        if node.get("Relation Name") != CACHE_TABLE:
+            continue
+        reads.append(_node(node))
+        if node.get("Node Type") == "Seq Scan":
+            seq_scans.append(_node(node))
+        # Walk up: is this read under the inner side of a nested loop?
+        chain = path + (node,)
+        for i in range(len(chain) - 1, 0, -1):
+            parent, child = chain[i - 1], chain[i]
+            if parent.get("Node Type") == "Nested Loop" and child.get("Parent Relationship") == "Inner":
+                inner_loops.append({"loop": _node(parent), "inner_read": _node(node)})
+                break
+    return {
+        "total_cost": root.get("Total Cost"),
+        "estimated_rows": root.get("Plan Rows"),
+        "cache_reads": reads,
+        "cache_seq_scans": seq_scans,
+        "cache_reads_inside_nested_loop": inner_loops,
+    }
+
+
+def _cache_statistics(opportunity_ids: list[int]) -> dict[str, Any]:
+    """The planner's statistics for the visit cache: how stale, and whether it has heard
+    of these opportunities (one missing from the statistics is estimated at ~1 row)."""
+    out: dict[str, Any] = {}
+    with read_only() as cur:
+        cur.execute(
+            "SELECT c.reltuples::bigint, s.n_live_tup, s.n_mod_since_analyze, s.last_analyze, "
+            "s.last_autoanalyze FROM pg_class c LEFT JOIN pg_stat_user_tables s ON s.relid = c.oid "
+            "WHERE c.oid = to_regclass(%s)",
+            [f"public.{CACHE_TABLE}"],
+        )
+        row = cur.fetchone()
+        if row:
+            out.update(
+                reltuples=row[0],
+                n_live_tup=row[1],
+                n_mod_since_analyze=row[2],
+                last_analyze=_iso(row[3]),
+                last_autoanalyze=_iso(row[4]),
+            )
+        cur.execute(
+            "SELECT n_distinct, most_common_vals::text FROM pg_stats "
+            "WHERE schemaname = 'public' AND tablename = %s AND attname = 'opportunity_id'",
+            [CACHE_TABLE],
+        )
+        row = cur.fetchone()
+    # None for every opportunity: the column has no statistics at all (never analysed).
+    common = None
+    if row:
+        common = {int(v) for v in (row[1] or "{}").strip("{}").split(",") if v.strip().lstrip("-").isdigit()}
+    out["opportunity_id_n_distinct"] = row[0] if row else None
+    out["among_most_common_opportunities"] = {
+        str(o): (None if common is None else o in common) for o in opportunity_ids
+    }
+    return out
+
+
+@register(
+    name="ops_explain_data_query",
+    description=(
+        "Labs Admin (Dimagi staff) only. The query plan (EXPLAIN, FORMAT JSON, no ANALYZE) of a Data query "
+        "(data_query) over the given opportunities: the exact statement data_query would run -- labs' "
+        "`visits` relation, the same validator, run as labs_data_reader with the same row-level grants and "
+        "timeout. Without ANALYZE the statement is planned and never executed: no row is read or returned, "
+        "only the plan with the planner's estimates. Returns the plan, a summary (total cost, estimated "
+        "rows, every read of labs_raw_visit_cache, any sequential scan of it, any read of it on the inner "
+        "side of a nested loop) and the cache's planner statistics. For a data_query that timed out: a bad "
+        "plan shows here; a good plan means the time goes in reading rows (e.g. form_json detoast), which "
+        "no plan shows. The opportunities need not be ones you hold. The audit row keeps the SQL's sha256 "
+        "(as data_query's does), never the SQL."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "opportunity_ids": {
+                "type": "array",
+                "items": {"type": "integer"},
+                "minItems": 1,
+                "maxItems": EXPLAIN_MAX_OPPS,
+            },
+            "sql": {"type": "string", "minLength": 1, "maxLength": EXPLAIN_SQL_CHARS},
+            "max_rows": {"type": "integer", "minimum": 1},
+            "include_plan": {"type": "boolean", "default": True},
+        },
+        "required": ["opportunity_ids", "sql"],
+        "additionalProperties": False,
+    },
+)
+def ops_explain_data_query(user, opportunity_ids, sql, max_rows=None, include_plan=True) -> dict[str, Any]:
+    import hashlib
+
+    from connect_labs.labsdata import engine
+    from connect_labs.labsdata.scope import Opportunity
+
+    require_ops(user)
+    try:
+        ids = sorted({int(o) for o in opportunity_ids or []})
+    except (TypeError, ValueError) as e:
+        raise MCPToolError("INVALID_SCHEMA", "opportunity_ids must be integers.") from e
+    if not ids or len(ids) > EXPLAIN_MAX_OPPS:
+        raise MCPToolError("INVALID_SCHEMA", f"Give 1 to {EXPLAIN_MAX_OPPS} opportunity_ids.")
+    text = (sql or "").strip()
+    if not text or len(text) > EXPLAIN_SQL_CHARS:
+        raise MCPToolError("INVALID_SCHEMA", f"sql must be 1 to {EXPLAIN_SQL_CHARS} characters.")
+    # Names and LLOs only label rows; they do not change the plan, and nothing is read here.
+    opps = [Opportunity(id=i, name="", llo="") for i in ids]
+    try:
+        plan = engine.explain_query(opps, text, max_rows=max_rows)
+    except engine.QueryError as e:
+        raise MCPToolError("INVALID_SCHEMA", e.message, e.as_dict()) from e
+    try:
+        statistics = _cache_statistics(ids)
+    except (OperationalError, MCPToolError):
+        statistics = {"error": "the cache's statistics could not be read"}
+    record_ops_read(
+        "ops_explain_data_query",
+        asked={
+            "opportunity_ids": ids,
+            # Of the SQL as given, exactly as data_query hashes it, so the two audit rows match.
+            "sql_sha256": hashlib.sha256((sql or "").encode("utf-8")).hexdigest(),
+            "sql_length": len(sql or ""),
+        },
+    )
+    out: dict[str, Any] = {
+        "opportunity_ids": ids,
+        "summary": _summarise_plan(plan),
+        "cache_statistics": statistics,
+        "analyze": False,
+    }
+    if include_plan:
+        out["plan"] = plan
+    return out

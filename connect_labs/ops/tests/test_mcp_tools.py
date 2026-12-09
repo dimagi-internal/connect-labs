@@ -25,6 +25,7 @@ OPS_TOOLS = {
     "ops_user_lookup": {"usernames": ["someone"]},
     "ops_ai_review_tally": {"job_id": 1},
     "ops_warehouse_status": {},
+    "ops_explain_data_query": {"opportunity_ids": [901], "sql": "SELECT COUNT(*) FROM visits"},
 }
 
 T0 = datetime(2026, 11, 20, 14, 0, tzinfo=UTC)
@@ -472,3 +473,125 @@ def test_warehouse_status_names_failures_and_staleness(staff):
     assert "transform rollups: never built" in problems
     assert "visit reconcile" not in problems, "a missing grant (no_access) is not a failure"
     assert out["transforms"]["grid"]["ok"] is True
+
+
+# --- ops_explain_data_query ---------------------------------------------------------------
+
+
+def _relations(node):
+    yield node.get("Relation Name") or node.get("Function Name")
+    for child in node.get("Plans") or []:
+        yield from _relations(child)
+
+
+def _cached_visits(opp, n):
+    from connect_labs.labs.analysis.backends.sql.models import RawVisitCache
+    from connect_labs.labs.analysis.config import USER_VISITS_RAW_SLOT
+
+    RawVisitCache.objects.bulk_create(
+        RawVisitCache(
+            opportunity_id=opp,
+            pipeline_id=USER_VISITS_RAW_SLOT,
+            visit_count=n,
+            expires_at=timezone.now() + timedelta(hours=1),
+            visit_id=f"{opp}-{i}",
+            username="flw",
+            status="approved",
+            form_json={"form": {"x": i}},
+        )
+        for i in range(n)
+    )
+
+
+def test_explain_data_query_plans_the_data_query_statement_as_the_reader(staff):
+    """The plan is of data_query's own statement, made as labs_data_reader: its row-level policy
+    (its call to labsdata_granted()) is in the plan, and no row of the cache comes back."""
+    _, raw = staff
+    _cached_visits(901, 5)
+    out = _ok(
+        call_tool(
+            raw,
+            "ops_explain_data_query",
+            {"opportunity_ids": [901], "sql": "SELECT username, COUNT(*) FROM visits GROUP BY 1"},
+        )
+    )
+    assert out["analyze"] is False
+    relations = set(_relations(out["plan"][0]["Plan"]))
+    assert "labs_raw_visit_cache" in relations
+    assert "labsdata_granted" in relations, "planned as the reader role, under its row-level policy"
+    summary = out["summary"]
+    assert summary["total_cost"] > 0 and summary["cache_reads"]
+    assert all(r["Relation Name"] == "labs_raw_visit_cache" for r in summary["cache_reads"])
+    assert "flw" not in str(out), "no row content: the statement is planned, never executed"
+    assert out["cache_statistics"]["among_most_common_opportunities"].keys() == {"901"}
+
+
+def test_explain_data_query_without_the_plan(staff):
+    _, raw = staff
+    out = _ok(
+        call_tool(
+            raw,
+            "ops_explain_data_query",
+            {"opportunity_ids": [901, 902], "sql": "SELECT COUNT(*) FROM visits", "include_plan": False},
+        )
+    )
+    assert "plan" not in out and out["summary"]["cache_reads"]
+    assert out["opportunity_ids"] == [901, 902]
+
+
+def test_explain_data_query_refuses_what_data_query_refuses(staff):
+    _, raw = staff
+    err = _error(
+        call_tool(raw, "ops_explain_data_query", {"opportunity_ids": [901], "sql": "SELECT * FROM auth_user"})
+    )
+    assert err["code"] == "INVALID_SCHEMA"
+    err = _error(call_tool(raw, "ops_explain_data_query", {"opportunity_ids": [901], "sql": "DELETE FROM visits"}))
+    assert err["code"] == "INVALID_SCHEMA"
+
+
+def test_explain_data_query_audits_the_hash_never_the_sql(staff):
+    import hashlib
+
+    _, raw = staff
+    sql = "SELECT COUNT(*) FROM visits WHERE username = 'someone-named'"
+    _ok(call_tool(raw, "ops_explain_data_query", {"opportunity_ids": [901], "sql": sql}))
+    event = AuditEvent.objects.get(resource_type="ops:ops_explain_data_query")
+    asked = event.metadata["asked"]
+    assert asked["sql_sha256"] == hashlib.sha256(sql.encode("utf-8")).hexdigest()
+    assert asked["sql_length"] == len(sql) and asked["opportunity_ids"] == [901]
+    assert "someone-named" not in str(event.metadata)
+
+
+def test_the_summary_names_a_cache_read_inside_a_nested_loop():
+    """The 2026-12-02 shape: the cache re-read on the inner side of a nested loop, once per outer row."""
+    from connect_labs.ops.mcp_tools import _summarise_plan
+
+    cache = {"Node Type": "Seq Scan", "Relation Name": "labs_raw_visit_cache", "Plan Rows": 1}
+    plan = [
+        {
+            "Plan": {
+                "Node Type": "Aggregate",
+                "Total Cost": 10.0,
+                "Plan Rows": 1,
+                "Plans": [
+                    {
+                        "Node Type": "Nested Loop",
+                        "Parent Relationship": "Outer",
+                        "Plans": [
+                            {"Node Type": "Index Scan", "Parent Relationship": "Outer", "Relation Name": "other"},
+                            {
+                                "Node Type": "Materialize",
+                                "Parent Relationship": "Inner",
+                                "Plans": [{**cache, "Parent Relationship": "Outer"}],
+                            },
+                        ],
+                    }
+                ],
+            }
+        }
+    ]
+    summary = _summarise_plan(plan)
+    assert summary["total_cost"] == 10.0
+    assert len(summary["cache_reads"]) == 1 and len(summary["cache_seq_scans"]) == 1
+    assert summary["cache_reads_inside_nested_loop"][0]["loop"]["Node Type"] == "Nested Loop"
+    assert _summarise_plan([]) == {}

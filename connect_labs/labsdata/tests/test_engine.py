@@ -256,3 +256,20 @@ def test_the_generation_is_computed_once_for_an_opportunity_the_planner_has_not_
     reads = [n for n in _plan_nodes(plan[0]["Plan"]) if n.get("Relation Name") == "labs_raw_visit_cache"]
     assert len(reads) == 2, reads  # the generation, and the visits
     assert [n["Actual Loops"] for n in reads] == [1, 1]
+
+
+def test_explain_plans_the_statement_run_query_runs(cache):
+    """``explain_query`` and ``run_query`` share ``compose_query``: the plan is of the real
+    statement, as the reader role (its row-level policy calls labsdata_granted())."""
+    plan = engine.explain_query([HELD], "SELECT COUNT(*) FROM visits")
+    nodes = list(_plan_nodes(plan[0]["Plan"]))
+    assert "labs_raw_visit_cache" in {n.get("Relation Name") for n in nodes}
+    assert "labsdata_granted" in {n.get("Function Name") for n in nodes}
+    composed = engine.compose_query([HELD], "SELECT COUNT(*) FROM visits", max_rows=5)
+    assert composed.grants == [(HELD.id, USER_VISITS_RAW_SLOT)]
+    assert composed.cap == 5 and "LIMIT 6" in composed.user_sql
+
+
+def test_explain_refuses_what_run_query_refuses(cache):
+    with pytest.raises(QueryError):
+        engine.explain_query([HELD], "SELECT * FROM labs_raw_visit_cache")
