@@ -12,6 +12,7 @@ success in the logs:
   per-agent log lines that carry no session or blob id to join against.
 """
 
+import json
 import logging
 
 import pytest
@@ -228,6 +229,48 @@ def test_partial_misconfiguration_warns_without_claiming_the_run_was_empty(patch
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
     warnings = [r.message for r in caplog.records if r.levelno == logging.WARNING]
     assert any("form/expected_weight" in m and "had no value" in m for m in warnings), warnings
+
+
+@pytest.fixture
+def emf_lines(caplog):
+    """EMF lines on the extra-metrics logger (which does not propagate in production)."""
+    lg = logging.getLogger("connect_labs.telemetry.metrics")
+    previous = lg.level
+    lg.addHandler(caplog.handler)
+    lg.setLevel(logging.INFO)
+
+    def lines():
+        return [json.loads(r.message) for r in caplog.records if r.name == "connect_labs.telemetry.metrics.extra"]
+
+    yield lines
+    lg.removeHandler(caplog.handler)
+    lg.setLevel(previous)
+
+
+def test_empty_run_counts_its_skip_reasons_as_a_metric(patched_registry, emf_lines):
+    # labs-jj-ai-review-empty-audit pages on the count; the cause is the reason, and
+    # for a real opportunity that was readable only from Connect's job record or SSO logs.
+    data_access = _FakeDataAccess(_session([_image_with_other_field("b1"), _image_with_other_field("b2")]))
+
+    _run(data_access, _misconfigured_reviewers())
+
+    lines = emf_lines()
+    assert len(lines) == 1, lines
+    line = lines[0]
+    directive = line["_aws"]["CloudWatchMetrics"][0]
+    assert directive["Namespace"] == "Labs/AIReview"
+    assert directive["Dimensions"] == [["reason"]]
+    assert line["reason"] == tasks.SKIP_NO_REVIEWER_READING
+    assert line["EmptyAuditSkips"] == 2
+
+
+def test_partial_run_emits_no_empty_audit_metric(patched_registry, emf_lines):
+    good = _image("b1", related_fields=[{"path": "form/expected_weight", "value": "1535"}])
+    data_access = _FakeDataAccess(_session([good, _image_with_other_field("b2")]))
+
+    _run(data_access, _misconfigured_reviewers())
+
+    assert not [ln for ln in emf_lines() if ln.get("EmptyAuditSkips") is not None]
 
 
 def test_skip_reasons_separate_configuration_from_download_failure(patched_registry):

@@ -35,6 +35,7 @@ from connect_labs.labs.ai_review_agents.base import (
 from connect_labs.utils.celery import set_task_progress
 from connect_labs.utils.progress_relays import _RELAYS as AUDIT_PROGRESS_RELAYS  # noqa: F401  (back-compat alias)
 from connect_labs.utils.progress_relays import get_relay
+from connect_labs.utils.request_telemetry import emit_empty_audit_skip_metric
 
 logger = logging.getLogger(__name__)
 
@@ -1107,6 +1108,9 @@ def _run_ai_review_on_sessions(
     # with the exact field paths involved instead of being left to be discovered
     # by a human opening the audit and finding it blank.
     if total_reviewed == 0 and total_skipped > 0:
+        # The same breakdown as a metric (Labs/AIReview EmptyAuditSkips by reason),
+        # so whoever the alarm pages can read the cause without SSO or the job record.
+        emit_empty_audit_skip_metric(skip_reason_counts)
         logger.error(
             f"{tag} NO IMAGES REVIEWED: all {total_skipped} image(s) were skipped "
             f"({_breakdown(skip_reason_counts)}). This audit will be empty."

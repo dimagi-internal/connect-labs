@@ -613,9 +613,20 @@ means "probably not #1361".
 These say a background job failed. The site is usually fine.
 
 - **`labs-jj-ai-review-empty-audit`**: `Labs/AIReview` `EmptyAudit` (Sum, `--period 300`) says
-  how many runs and when. The skip breakdown is on the job record,
-  `result.ai_review.skip_reasons`: `no_reviewer_reading` is a field-path misconfig,
-  `image_download_failed` a blob fetch (`synth-*` blobs go through the synthetic image server).
+  how many runs and when. **Why, with no SSO and no job record:** `EmptyAuditSkips` by `reason`
+  counts the skipped images of each empty run (`no_reviewer_reading` is a field-path misconfig,
+  `image_download_failed` a blob fetch -- `synth-*` blobs go through the synthetic image server --
+  `image_empty` a photo field with no file):
+
+  ```bash
+  aws cloudwatch get-metric-data --profile labs-observe --region us-east-1 \
+    --start-time <page-1h>Z --end-time <page>Z --metric-data-queries \
+    '[{"Id":"q","Period":300,"Expression":"SELECT SUM(EmptyAuditSkips) FROM \"Labs/AIReview\" GROUP BY reason"}]'
+  ```
+
+  Which run and opportunity: `ops_audit_events` with `resource_type=AuditCreationJob` over the
+  window. The same breakdown is on the job record (`result.ai_review.skip_reasons`), which
+  `ops_ai_review_tally` reads only for a labs-only opportunity; a real one's is on Connect.
 - **`labs-jj-ai-classifier-saturation`**: `Labs/AIReview` `ClassifierTimeout` (Sum,
   `--period 300`) says burst or sustained. Then `python3 tools/classifier_outcomes.py`
   (`labs` SSO) counts runs in flight: two or more overlapping is #1231; one run means the gateway
