@@ -13,9 +13,13 @@ from decimal import Decimal
 import pytest
 from django.urls import reverse
 
-from connect_labs.effectiveness import baseline, engine
+from connect_labs.effectiveness import baseline, engine, place_risk
 from connect_labs.effectiveness import implementation as cea
 from connect_labs.effectiveness import places, result
+
+#: The agreed rule (owner, 9 Dec 2026): Nigeria is the model's own 18%, so a place in it is 18% x its newborn
+#: mortality / Nigeria's UN figure (39.0): the reference 13% is scaled by is 0.13 x 39.0 / 0.18.
+NGA_REF = place_risk.reference("kc", "NGA")
 from connect_labs.effectiveness.tests.helpers import value as _value
 from connect_labs.labs.indicators.models import IndicatorValue
 from connect_labs.pulse import costs
@@ -139,20 +143,21 @@ class TestBaseline:
 
     def test_kc_risk_is_scaled_to_the_areas_newborn_mortality(self, nigeria):
         # Owner decision 2026-12-02: a delivered Kangaroo Care opportunity is valued at the newborn mortality of the
-        # places it worked in, as Market size sizes one (``place_risk``): the model's 13% x local NMR / 28.4.
+        # places it worked in, as Market size sizes one (``place_risk``): the model's 13% x local NMR / Nigeria's
+        # reference (NGA_REF).
         v = baseline.Baselines([nigeria["kano"], nigeria["lagos"]])
         kano = v.for_area("kc", "NGA", nigeria["kano"])["post_ref"]
-        assert kano.value == pytest.approx(0.13 * 40 / 28.4)
+        assert kano.value == pytest.approx(0.13 * 40 / NGA_REF)
         assert kano.level == "state or province"
         assert kano.measured_at == "Kano"
-        assert kano.country_value == pytest.approx(0.13 * 30 / 28.4)
+        assert kano.country_value == pytest.approx(0.13 * 30 / NGA_REF)
         # Lagos has no newborn mortality of its own: the country's, scaled by its under-five mortality (50 / 100).
         lagos = v.for_area("kc", "NGA", nigeria["lagos"])["post_ref"]
-        assert lagos.value == pytest.approx(0.13 * 15 / 28.4)
+        assert lagos.value == pytest.approx(0.13 * 15 / NGA_REF)
 
     def test_kc_at_country_figures_takes_the_countrys_newborn_mortality(self, nigeria):
         v = baseline.Baselines([], countries=["NGA"]).for_area("kc", "NGA", None)["post_ref"]
-        assert v.value == pytest.approx(0.13 * 30 / 28.4)
+        assert v.value == pytest.approx(0.13 * 30 / NGA_REF)
         assert v.level == "country"
 
     def test_kc_with_no_newborn_mortality_keeps_the_models_own_risk(self):
@@ -288,13 +293,14 @@ class TestEndToEnd:
         places.refresh({4: "NGA"})
         row = next(r for r in cea.ranking()["rows"] if r["id"] == 4)
         flat = result.model_country_result("kc", "NGA")
-        # Kano's newborn mortality (40) is above the model's reference (28.4): worth more than at the flat 13%.
-        assert row["model_x"] == pytest.approx(flat["x"] * 40 / 28.4, rel=0.02)
+        # Kano's newborn mortality (40) is above Nigeria's reference (NGA_REF, about 28.2): worth more than at the
+        # flat 13%.
+        assert row["model_x"] == pytest.approx(flat["x"] * 40 / NGA_REF, rel=0.02)
         assert row["baseline_level"] == "state or province · 1 of 1"
         client.force_login(django_user_model.objects.create_user(username="k", email="k@x.org", password="x"))
         data = client.get(reverse("cea:implementation_opp", args=[4]) + "?format=json").json()
         post_ref = data["result"]["areas"][0]["inputs"]["post_ref"]
-        assert post_ref["value"] == pytest.approx(0.13 * 40 / 28.4)
+        assert post_ref["value"] == pytest.approx(0.13 * 40 / NGA_REF)
         assert post_ref["measured_at"] == "Kano"
 
     def test_kangaroo_care_with_no_gps_takes_its_countrys_newborn_mortality(self, nigeria):
@@ -303,7 +309,7 @@ class TestEndToEnd:
             _work(5, 60.0, f"baby-{i}")
         row = next(r for r in cea.ranking()["rows"] if r["id"] == 5)
         flat = result.model_country_result("kc", "NGA")
-        assert row["model_x"] == pytest.approx(flat["x"] * 30 / 28.4, rel=0.02)
+        assert row["model_x"] == pytest.approx(flat["x"] * 30 / NGA_REF, rel=0.02)
         assert row["baseline_level"] == "country"
 
 

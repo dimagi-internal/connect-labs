@@ -334,14 +334,15 @@ class Baselines:
         default = engine.defaults(model)[risk.input]
         national = self.newborn_mortality(iso3, None) if boundary is not None else nmr
         local = boundary is not None and nmr.kind in ("own", "ratio")
+        ref = place_risk.reference(model, iso3)
         return Value(
             risk.input,
-            place_risk.scaled(model, default, nmr.value),
+            place_risk.scaled(model, default, nmr.value, iso3),
             LEVEL_NAMES.get(boundary.admin_level, f"ADM{boundary.admin_level}") if local else "country",
             boundary.name if local else country_name,
             f"newborn mortality {nmr.value:.1f} per 1,000",
-            f"the model's {default:.3g} x the {risk.label} here / {risk.reference} ({nmr.how})",
-            place_risk.scaled(model, default, national.value) if national else None,
+            f"the model's {default:.3g} x the {risk.label} here / {ref:.1f} ({nmr.how})",
+            place_risk.scaled(model, default, national.value, iso3) if national else None,
         )
 
     def births_check(self, iso3: str) -> dict | None:

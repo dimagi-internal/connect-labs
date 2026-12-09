@@ -611,7 +611,8 @@ _PLAN_PROPERTIES = {
             "With `model`: kc's baseline risk is one number for the world in the model itself, but cost-"
             "effectiveness is proportional to it, so by default it is scaled to each place's newborn "
             "mortality "
-            "(a Labs reading, calibrated on the model's own Nigeria, Liberia and Uganda scenarios). False "
+            "(the agreed rule: the published model's own figure for Nigeria, Liberia and Uganda, 4 x newborn "
+            "mortality elsewhere). False "
             "gives the model's flat figures."
         ),
     },
@@ -1176,7 +1177,8 @@ def _market_size_by_model(
             " from its own counts (`sized_nationally`, its rows `sized_at: country`); every requested country left "
             "out is in `not_sized` with why. Kangaroo Care's risk is scaled to each place's newborn mortality "
             "by "
-            "Labs (the model itself holds one figure for the world): `market.place_risk` says whether, and "
+            "the agreed rule (the model's own figure where it sets the country, otherwise 4 x newborn mortality): "
+            "`market.place_risk` says whether, and "
             "`place_risk: false` gives the model's flat figures. Cost per place is the model's, not measured. "
             "`delivery` (on the market, its rows and the plan): FLWs, LLOs and people over years by the Workforce "
             "estimates tab of Shayoni's Input sheet, at this scenario's reach; FLWs and LLOs rounded up per place. "

@@ -54,10 +54,14 @@ averted per small baby is `post_ref x effect x validity`, so the multiple is pro
 risk of an enrolled small baby without the programme. The published model holds that at one number (13%, "not scaled by
 place", SM, 30 Oct 2026), so every country came back at $60 and 10.3x and the model could not say where it is worth more.
 Its own scenarios say it varies: 18% "like Nigeria", 15.2% "like Liberia", 9.6% "like Uganda", which are 4.62, 4.62 and
-4.51 times each country's national neonatal mortality (39.0, 32.9, 21.3 per 1,000). So **a labelled Labs reading, on by
-default and switchable off (`place_risk=0`)**: the risk is scaled by the place's neonatal mortality from the point where it
-is the model's 13% (28.4 per 1,000, `place_risk.PLACE_RISK`; `test_market` pins the three anchors to 3%). Nothing else about
-the model changes, and a risk you set yourself is scaled to the place, not replaced by it. **Implementations value delivered
+4.51 times each country's national neonatal mortality (39.0, 32.9, 21.3 per 1,000). So **the agreed rule (owner decision,
+2026-12-09), on by default and switchable off (`place_risk=0`)**: where the published model sets a country (those three),
+its own figure is the country's risk; everywhere else the risk is 4 times the place's neonatal mortality (per 1,000, so
+`0.13 x NMR / 32.5`, `place_risk.PLACE_RISK`). A place inside a country the model sets is that figure x its neonatal
+mortality / the country's, on the same source (`place_risk.reference`, `sources.kc_reference`), so the country stays at the
+model's figure on any source. `test_market` pins the three countries and the 4 x rule. Nothing else about the model changes,
+and a risk you set yourself is moved as the model's 13% would be, not replaced by the place's. (Until 9 Dec 2026 Labs
+scaled every place from 28.4 per 1,000, its own calibration on the three scenarios, about 4.6 times NMR: 14% above the rule.) **Implementations value delivered
 KC the same way** (owner decision, 2026-12-02): `Baselines.for_area` returns the area's scaled `post_ref`, so each opportunity
 is valued at the newborn mortality of the places its visits fell in, or of its country when it has no placed visits, and the
 model's flat 13% only where Labs holds no newborn mortality at all.

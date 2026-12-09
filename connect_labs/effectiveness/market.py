@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from connect_labs.effectiveness import engine, explore, groups, mortality, reliability, result
 from connect_labs.effectiveness.observed import blend
 from connect_labs.effectiveness.place_risk import PLACE_RISK, PlaceRisk  # noqa: F401  (re-exported)
+from connect_labs.effectiveness.place_risk import reference as risk_reference
 from connect_labs.effectiveness.scenario import CAPS, KNOB_DEFAULT, PlanLimits
 
 #: A place whose figure is more than this many times its country's, either way, is flagged: such a gap is as often a
@@ -144,7 +145,7 @@ def size(
         if risk is not None:
             local = (p.get("measures") or {}).get(risk.measure)
             country = (p.get("measures") or {}).get(f"{risk.measure}_country")
-            reference = risk.reference
+            reference = risk_reference(model, p["iso3"])  # the country's own figure where the model sets one
             moved = risk_source(p) if (risk_source is not None and local) else None
             if moved:
                 local, country, reference = (

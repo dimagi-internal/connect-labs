@@ -163,17 +163,14 @@ class TestLatest:
         assert notes["nmr"]["release"] == notes["imr"]["release"] == "IHME GBD 2023"
         assert got["multiple"] == pytest.approx(x_at("mbw", "NGA", **GBD_PAIR))  # review (MBW 1.0): 26.2x -> 18.8x
 
-    def test_kc_risk_follows_the_source_with_its_reference_rederived(self, sized):
-        # defect (d) for KC, and rule 3: GBD's NMR is never divided by IGME's 28.4
-        ref, _ = sources.kc_reference("gbd")
-        anchors = [18.0 / 28.47, 15.2 / 31.057, 9.6 / 20.109]
-        assert ref == pytest.approx(13 / (sum(anchors) / 3))
-        assert sources.kc_reference("igme")[0] == 28.4
+    def test_kc_risk_follows_the_source_and_keeps_the_models_own_figure_where_it_sets_the_country(self, sized):
+        # the agreed rule (owner, 9 Dec 2026): 4 x NMR on any source; Nigeria is the model's own 18% on any source,
+        # its reference re-derived on the source's own NMR, so one family's NMR is never set against another's
+        assert sources.kc_reference("gbd")[0] == sources.kc_reference("igme")[0] == pytest.approx(32.5)
+        assert sources.kc_reference("gbd", "NGA")[0] == pytest.approx(0.13 * 28.47 / 0.18)
         un, gbd = rows(sized({}), "kc")["NGA"], rows(sized({"sources": "gbd"}), "kc")["NGA"]
-        assert un["risk"] == pytest.approx(0.13 * 39.0 / 28.4)  # 17.9%
-        # matched: 13% x 28.47 / 24.39 = 15.2%; the review's 13.0% is GBD's NMR over IGME's 28.4 (unmatched)
-        assert gbd["risk"] == pytest.approx(0.13 * 28.47 / ref, rel=1e-3)
-        assert gbd["risk"] == pytest.approx(0.1518, abs=0.0005)
+        assert un["risk"] == pytest.approx(0.18)
+        assert gbd["risk"] == pytest.approx(0.18, rel=1e-3)
 
     def test_a_source_with_no_figure_keeps_the_un_estimate_and_says_so(self, sized):
         got = sized({"sources": "givewell"})
@@ -221,7 +218,7 @@ class TestConservative:
 
     def test_kc_takes_the_lower_risk(self, sized):
         got = rows(sized({"baseline_method": "conservative"}), "kc")["NGA"]
-        assert got["risk"] == pytest.approx(min(0.13 * 39.0 / 28.4, 0.13 * 28.47 / sources.kc_reference("gbd")[0]))
+        assert got["risk"] == pytest.approx(0.18)  # the model's own figure for Nigeria on either source
 
 
 class TestProjected:

@@ -172,10 +172,11 @@ def evaluate(
         if kc is not None and risk.input in a["inputs"]:
             # the place's newborn mortality on the chosen family, over that family's own reference (rule 3); the
             # area's own NMR is what its post_ref was scaled from (place_risk: default x NMR / reference)
-            local_nmr = a["inputs"][risk.input].value * risk.reference / engine.defaults(model)[risk.input]
+            ref = place_risk.reference(model, iso3)  # what the area's post_ref was scaled with (baseline)
+            local_nmr = a["inputs"][risk.input].value * ref / engine.defaults(model)[risk.input]
             got = sources.kc_risk(base, iso3, place_name=a.get("adm1") or a.get("name"), local_nmr=local_nmr)
             if got is not None:
-                overrides[risk.input] = overrides[risk.input] * got["factor"] * risk.reference / got["reference"]
+                overrides[risk.input] = overrides[risk.input] * got["factor"] * ref / got["reference"]
                 notes.append({"kind": "source", "input": risk.input, "value": overrides[risk.input], "how": got["how"],
                               "source": got["family"], "reference": got["reference"],
                               "area": bool(got.get("area"))})  # fmt: skip

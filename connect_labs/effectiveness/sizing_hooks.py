@@ -15,7 +15,7 @@ The listed inputs themselves are ``choices``; the figures behind a baseline meth
 
 from __future__ import annotations
 
-from connect_labs.effectiveness import choices, engine, ranges, result, sources
+from connect_labs.effectiveness import choices, engine, place_risk, ranges, result, sources
 
 #: Above this many places, a place's spread is worked out at its country's figures rather than its own (a territory
 #: grain can hold hundreds of places, and the spread is a reading aid, not a result).
@@ -112,7 +112,7 @@ def _kc_risk_at(r: dict, fig: dict, trust: float, post_ref: float) -> float:
     country = note["raw_country"] if note else r["measure_country"]
     own = sources._figure("igme", "kc", r["iso3"])
     factor = fig["values"]["nmr"] / own["values"]["nmr"] if own else 1.0
-    ref = sources.kc_reference(fig["source"])[0]
+    ref = sources.kc_reference(fig["source"], r["iso3"])[0]
     believed = market._pull(local * factor, (country * factor) if country else ref, trust)
     return post_ref * believed / ref
 
@@ -308,7 +308,8 @@ def baseline_inputs(model: str, r: dict, after: dict, user: dict, base: dict) ->
                     "how": (
                         (
                             f"13% x place newborn mortality {r.get('measure') or 0:.1f} / reference "
-                            f"{(n or {}).get('reference', 28.4):.1f}" + (f"; {n['how']}" if n else "")
+                            f"{(n or {}).get('reference', place_risk.reference('kc', r.get('iso3'))):.1f}"
+                            + (f"; {n['how']}" if n else "")
                         )
                         if scaled
                         else "the model's 13% (risk by place off)"
@@ -395,7 +396,7 @@ def country_rows(model: str, base: dict, overrides: dict | None = None) -> list[
             if nmr is None:
                 continue
             got = sources.kc_risk(base, iso3)
-            factor, ref = (got["factor"], got["reference"]) if got else (1.0, 28.4)
+            factor, ref = (got["factor"], got["reference"]) if got else (1.0, place_risk.reference("kc", iso3))
             risk = own["post_ref"] * nmr["values"]["nmr"] * factor / ref
             inputs = {**own, **overrides, "post_ref": overrides.get("post_ref", risk)}
             notes = [{"kind": "source", "input": "nmr", **_brief(got)}] if got else []
@@ -404,7 +405,7 @@ def country_rows(model: str, base: dict, overrides: dict | None = None) -> list[
             figs = sources.spread(model, iso3)
             spread = []
             for f in figs:
-                r_f = own["post_ref"] * f["values"]["nmr"] / sources.kc_reference(f["source"])[0]
+                r_f = own["post_ref"] * f["values"]["nmr"] / sources.kc_reference(f["source"], iso3)[0]
                 x, _ = _x_and_d(model, {**own, **overrides, "post_ref": r_f})
                 spread.append({**_spread_entry(f), "multiple": x, "risk": r_f})
         else:
