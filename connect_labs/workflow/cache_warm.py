@@ -59,6 +59,14 @@ RUNNING_SECONDS = 3 * 60
 HEARTBEAT_SECONDS = 30
 OUTCOME_SECONDS = 10 * 60
 RETRY_AFTER_MS = 5000
+# A started fill leaves a mark that only its own `finish` removes. A later claim that finds the
+# mark still there knows that fill died part way (a deploy, a worker killed for memory) and never
+# said so. Without this the next poll queued the same fill again, silently, from the start: seen
+# live on 8 Dec 2026, a 30-minute load that began again at "first load" with no error.
+LIVE_SECONDS = 6 * 60 * 60
+# How many such deaths in LOST_WINDOW_SECONDS are retried before readers are told instead.
+MAX_LOST_RUNS = 2
+LOST_WINDOW_SECONDS = 60 * 60
 
 
 class WarmSlot:
@@ -70,6 +78,8 @@ class WarmSlot:
         self.key = key
         self.outcome_key = key + ":outcome"
         self.cold_key = key + ":cold"
+        self.live_key = key + ":live"
+        self.lost_key = key + ":lost"
         self.token = token
 
     def claim(self, **details: Any) -> str | None:
@@ -83,8 +93,35 @@ class WarmSlot:
         )
         if not taken:
             return None
+        refusal = self._after_lost_runs()
+        if refusal is not None:
+            cache.delete(self.key)
+            cache.set(self.outcome_key, {"error": refusal, "code": "fill_lost"}, OUTCOME_SECONDS)
+            return None
         self.token = token
         return token
+
+    def _after_lost_runs(self) -> str | None:
+        """Count a fill that started and never finished; past MAX_LOST_RUNS, why not to start another."""
+        previous = cache.get(self.live_key)
+        if not (isinstance(previous, dict) and previous.get("running")):
+            return None
+        cache.delete(self.live_key)
+        cache.add(self.lost_key, 0, LOST_WINDOW_SECONDS)
+        try:
+            lost = cache.incr(self.lost_key)
+        except ValueError:  # the count lapsed between the two calls
+            cache.set(self.lost_key, 1, LOST_WINDOW_SECONDS)
+            lost = 1
+        logger.warning("warm fill %s stopped without finishing (%s in the last hour)", self.key, lost)
+        if lost <= MAX_LOST_RUNS:
+            return None
+        # Kept marked as lost, so every claim in the window is refused until the count lapses.
+        cache.set(self.live_key, previous, LIVE_SECONDS)
+        return (
+            f"The background load stopped {lost} times without finishing (the worker was restarted or ran "
+            "out of memory). It is not started again for up to an hour. Reload then, or tell the Labs team."
+        )
 
     def queue_once(self, enqueue: Callable[[str], Any], **details: Any) -> None:
         """Have `enqueue(token)` queue the fill, if no fill is under way yet.
@@ -161,6 +198,8 @@ class WarmSlot:
         claim lapses by itself: that is the point.
         """
         self._write({})
+        if not self.superseded():
+            cache.set(self.live_key, {"token": self.token, "running": True}, LIVE_SECONDS)
         stop = threading.Event()
 
         def beat():
@@ -191,6 +230,7 @@ class WarmSlot:
             return
         cache.set(self.outcome_key, {"error": error[:500] if error else None, **details}, OUTCOME_SECONDS)
         cache.delete(self.key)
+        cache.delete_many([self.live_key, self.lost_key])
 
     def outcome(self) -> dict[str, Any] | None:
         """How the last fill ended, if it ended recently. Leaves it in place."""

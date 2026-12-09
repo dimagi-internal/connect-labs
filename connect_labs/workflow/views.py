@@ -2897,8 +2897,10 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
             if can_fill and not fill.state() and preview_build.feed_needs_refresh(opportunity_ids, feed_slots):
                 try:
                     preview_build.forget_fingerprint(opportunity_ids, slots)
-                    _warm_in_background(request, data_access, definition, opportunity_ids)
-                    kept = {**kept, "refreshing": True}
+                    queued = _warm_in_background(request, data_access, definition, opportunity_ids)
+                    # A refusal (no HQ login, 409) queues nothing: the answer is not refreshing.
+                    if queued.status_code == 202:
+                        kept = {**kept, "refreshing": True}
                 except Exception:  # noqa: BLE001 -- the kept figures are still the answer
                     logger.warning("could not queue the feed refresh for run %s", run.id, exc_info=True)
             return answer(kept)
