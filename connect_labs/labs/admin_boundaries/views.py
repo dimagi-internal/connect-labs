@@ -859,13 +859,12 @@ class BoundaryMapAPIView(AdminRequiredMixin, View):
 
         # Fetch actual geometries from database
         boundary_ids = list(boundary_visits.keys())
-        if show_all_levels:
-            boundaries = AdminBoundary.objects.filter(boundary_id__in=boundary_ids)
-        else:
-            boundaries = AdminBoundary.objects.filter(
-                boundary_id__in=boundary_ids,
-                admin_level__in=selected_levels,
-            )
+        # Enrichment stored these ids earlier; resolve each to its current row, else the release it came from.
+        boundaries = [
+            b
+            for b in AdminBoundary.lookup(boundary_ids).values()
+            if show_all_levels or b.admin_level in selected_levels
+        ]
 
         # Build GeoJSON features
         features = []

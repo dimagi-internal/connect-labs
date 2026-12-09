@@ -24,6 +24,21 @@ from:
 
 In the microplans UI these are shown collectively as "Enriched Boundaries"
 (vs Overture); see ``microplans.core.admin_boundaries.SOURCE_LABELS``.
+
+Versions and history
+--------------------
+Boundaries change: GRID3 republishes Nigeria's wards (v1.0 -> v4.0), OCHA re-releases a
+country's COD-AB. A reload never deletes the layer it replaces. ``AdminBoundary.replace_layer``
+marks the old rows ``superseded_at`` (and records each row's dataset ``version``), so what a
+microplan, campaign or indicator was built on can still be read, and ``as_of(when)`` answers
+"which boundaries did Labs hold at that moment".
+
+* ``AdminBoundary.objects`` is the CURRENT layer only: every map, picker, count and spatial
+  search reads the latest boundaries without knowing history exists.
+* ``AdminBoundary.all_versions`` is every row, current and superseded. Use it to resolve a
+  ``boundary_id`` stored by something made earlier (``lookup``), or for ``as_of``.
+* A foreign key (``IndicatorValue.boundary``) resolves through ``all_versions`` too, so a value
+  computed on an old boundary still reaches it.
 """
 
 from __future__ import annotations
@@ -31,7 +46,15 @@ from __future__ import annotations
 from typing import Any
 
 from django.contrib.gis.db import models as gis_models
-from django.db import models
+from django.db import models, transaction
+from django.utils import timezone
+
+
+class CurrentBoundaryManager(gis_models.Manager):
+    """The current layer: rows no newer load has superseded."""
+
+    def get_queryset(self):
+        return super().get_queryset().filter(superseded_at__isnull=True)
 
 
 class AdminBoundarySourceConfig:
@@ -210,17 +233,31 @@ class AdminBoundary(models.Model):
     # "parent_codes": {...}, "parent_names": {...}}). Source-specific, kept verbatim.
     extra = models.JSONField(default=dict, blank=True, help_text="Provider + denormalized hierarchy metadata")
 
+    # History: the dataset release this row came from, and when a newer load replaced it.
+    version = models.CharField(
+        max_length=64, blank=True, help_text="Source dataset release (e.g. 'v4.0', a COD-AB date); blank if unrecorded"
+    )
+    superseded_at = models.DateTimeField(
+        null=True, blank=True, db_index=True, help_text="When a newer load replaced this row; null = current"
+    )
+
+    objects = CurrentBoundaryManager()
+    all_versions = gis_models.Manager()
+
     class Meta:
         db_table = "labs_admin_boundary"
+        base_manager_name = "all_versions"
         indexes = [
             models.Index(fields=["iso_code", "admin_level"]),
             models.Index(fields=["source", "iso_code"]),
         ]
         constraints = [
-            # boundary_id need only be unique per source (matches migration 0002).
+            # boundary_id is unique per source among CURRENT rows. A superseded release may
+            # reuse an id (COD-AB p-codes carry over between releases).
             models.UniqueConstraint(
                 fields=["source", "boundary_id"],
-                name="labs_admin_boundary_source_boundary_id_uniq",
+                condition=models.Q(superseded_at__isnull=True),
+                name="labs_admin_boundary_current_source_boundary_id_uniq",
             ),
         ]
         verbose_name = "Admin boundary"
@@ -229,6 +266,61 @@ class AdminBoundary(models.Model):
 
     def __str__(self):
         return f"{self.iso_code} ADM{self.admin_level}: {self.name}"
+
+    # -- history -------------------------------------------------------------------------------
+
+    @classmethod
+    def as_of(cls, when):
+        """The boundaries Labs held at ``when``: loaded by then and not yet superseded."""
+        return cls.all_versions.filter(downloaded_at__lte=when).filter(
+            models.Q(superseded_at__isnull=True) | models.Q(superseded_at__gt=when)
+        )
+
+    @classmethod
+    def lookup(cls, boundary_ids, source: str | None = None) -> dict:
+        """``{boundary_id: row}`` for ids stored by something made earlier.
+
+        The current row wins; an id no current row carries resolves to its most recently
+        superseded row, so a microplan built on an older release still finds its areas."""
+        ids = [str(b) for b in boundary_ids if b]
+        qs = cls.all_versions.filter(boundary_id__in=ids)
+        if source:
+            qs = qs.filter(source=source)
+        out: dict = {}
+        for row in qs.order_by(models.F("superseded_at").desc(nulls_first=True), "-id"):
+            out.setdefault(row.boundary_id, row)
+        return out
+
+    @classmethod
+    def lookup_one(cls, boundary_id, source: str | None = None):
+        return cls.lookup([boundary_id], source=source).get(str(boundary_id)) if boundary_id else None
+
+    @classmethod
+    def retire(cls, queryset) -> int:
+        """Mark a queryset's current rows superseded (never deleted). Returns rows retired."""
+        return queryset.filter(superseded_at__isnull=True).update(superseded_at=timezone.now())
+
+    @classmethod
+    def replace_layer(cls, iso_code: str, admin_level: int, source: str, rows, version: str = "") -> dict:
+        """Make ``rows`` the current ``(iso_code, admin_level, source)`` layer.
+
+        A different (or unrecorded) release keeps the old layer as history (``retire``). A reload
+        of the release already current replaces it in place, so re-running a loader does not
+        stack identical copies. Returns ``{"created", "retired", "replaced"}``."""
+        rows = list(rows)
+        for row in rows:
+            row.version = version or row.version or ""
+            row.superseded_at = None
+        with transaction.atomic():
+            current = cls.objects.filter(iso_code=iso_code, admin_level=admin_level, source=source)
+            versions = set(current.values_list("version", flat=True).distinct())
+            replaced = retired = 0
+            if version and versions == {version}:
+                replaced, _ = current.delete()
+            else:
+                retired = cls.retire(current)
+            cls.all_versions.bulk_create(rows, batch_size=100)
+        return {"created": len(rows), "retired": retired, "replaced": replaced}
 
     @classmethod
     def get_countries_summary(cls):

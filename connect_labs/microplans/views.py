@@ -1516,7 +1516,7 @@ class ProgramGroupPageView(_LabsContextSyncMixin, LoginRequiredMixin, TemplateVi
                 def _resolve_boundary(bid):
                     from connect_labs.labs.admin_boundaries.models import AdminBoundary
 
-                    b = AdminBoundary.objects.filter(boundary_id=bid).first()
+                    b = AdminBoundary.lookup_one(bid)
                     return json.loads(b.geometry.geojson) if (b and b.geometry) else None
 
                 def _ward_density(pl, arm):

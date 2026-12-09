@@ -593,3 +593,14 @@ def warehouse_reconcile_works(max_seconds: int = 3600) -> dict:
 
     with get_client(timeout=300.0) as client:
         return reconcile.run_works(client, max_seconds=max_seconds)
+
+
+@celery_app.task(name="connect_labs.pulse.tasks.boundary_releases")
+def boundary_releases() -> dict:
+    """Monthly: which boundary layers have a newer release (connect_labs/labs/admin_boundaries/releases.py)."""
+    from connect_labs.labs.admin_boundaries import releases
+    from connect_labs.pulse.models import PulseScalar
+
+    result = releases.check()
+    PulseScalar.objects.update_or_create(key=releases.STATUS_KEY, defaults={"value": result})
+    return result
