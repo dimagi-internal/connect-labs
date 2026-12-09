@@ -64,7 +64,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "oes-demo"))
 sys.path.insert(0, str(HERE.parent))
 import ensure_demo as oes  # noqa: E402
-from _lib import local_seed  # noqa: E402
+from _lib import local_seed, sealing  # noqa: E402
 
 PROGRAM_ID = 10672
 AS_OF_DATE = "2026-08-20"
@@ -183,12 +183,9 @@ _session = {"key": store.session_key, "expires": int(_time.time() + _hours * 360
 SEAL = __SEAL__
 if _session and SEAL:
     # The GitHub route's log is public: the session leaves sealed to a key
-    # that exists only on the machine that asked for it.
-    from cryptography.hazmat.primitives import hashes, serialization
-    from cryptography.hazmat.primitives.asymmetric import padding
-    _pub = serialization.load_pem_public_key(base64.b64decode(SEAL))
-    _session = {"sealed": base64.b64encode(_pub.encrypt(json.dumps(_session).encode(), padding.OAEP(
-        mgf=padding.MGF1(algorithm=hashes.SHA256()), algorithm=hashes.SHA256(), label=None))).decode()}
+    # that exists only on the machine that asked for it (sealed-output v2).
+    from connect_labs.utils.sealed_output import seal as _seal
+    _session = {"sealed": base64.b64encode(_seal(json.dumps(_session).encode(), SEAL)).decode()}
 print("__MARK__" + json.dumps({
     "sophie_session": _session,
     "program_id": PID,
@@ -273,14 +270,14 @@ def reset_and_seed_via_github(filename: str) -> dict:
 
     For when the local AWS SSO session has expired (renewing it needs a person).
     That workflow assumes its role through GitHub OIDC. Its log is PUBLIC, so
-    Sophie's session is minted SEALED: a throwaway RSA key pair is made here, the
-    task encrypts the session to the public half, and only this machine can open
-    it (``_unseal``). Nothing usable is printed.
+    Sophie's session is minted SEALED: a throwaway X25519 + ML-KEM-768 key pair
+    is made here, the task seals the session to the public half (sealed-output
+    v2), and only this machine can open it (``_unseal``). Nothing usable is printed.
     """
     sha = subprocess.run(
         ["git", "rev-parse", "origin/main"], cwd=HERE, capture_output=True, text=True, check=True
     ).stdout.strip()
-    seal = base64.b64encode(_seal_public_key()).decode()
+    seal = sealing.new_recipient(SEAL_KEY)
     driver = _driver(filename, modules=FETCHED_MODULES.replace("__SHA__", sha), mint=True, seal=seal)
     packed = base64.b64encode(zlib.compress(driver.encode(), 9)).decode()
     command = (
@@ -343,44 +340,11 @@ def reset_and_seed_via_github(filename: str) -> dict:
     return _parse_result(log.stdout + log.stderr, f"run {run_id}")
 
 
-SEAL_KEY = HERE / ".seal-key.pem"
-
-
-def _seal_public_key() -> bytes:
-    """A fresh RSA key pair (gitignored private half); returns the public PEM."""
-    SEAL_KEY.unlink(missing_ok=True)
-    subprocess.run(
-        ["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", str(SEAL_KEY)],
-        check=True,
-        capture_output=True,
-    )
-    os.chmod(SEAL_KEY, 0o600)
-    return subprocess.run(["openssl", "pkey", "-in", str(SEAL_KEY), "-pubout"], check=True, capture_output=True).stdout
+SEAL_KEY = HERE / ".seal-key.pem"  # gitignored; holds the one-run hybrid private key
 
 
 def _unseal(sealed: str) -> dict:
-    try:
-        opened = subprocess.run(
-            [
-                "openssl",
-                "pkeyutl",
-                "-decrypt",
-                "-inkey",
-                str(SEAL_KEY),
-                "-pkeyopt",
-                "rsa_padding_mode:oaep",
-                "-pkeyopt",
-                "rsa_oaep_md:sha256",
-                "-pkeyopt",
-                "rsa_mgf1_md:sha256",
-            ],
-            input=base64.b64decode(sealed),
-            check=True,
-            capture_output=True,
-        ).stdout
-    finally:
-        SEAL_KEY.unlink(missing_ok=True)
-    return json.loads(opened)
+    return sealing.open_sealed(SEAL_KEY, sealed)
 
 
 def reset_and_seed(filename: str) -> dict:
