@@ -387,16 +387,29 @@ def pipeline_grants(opps: list[Opportunity], relations) -> list[tuple[int, int]]
     return [(o.id, rel.pipeline_id) for rel in relations for o in opps]
 
 
-def run_query(
-    opps: list[Opportunity], sql: str, max_rows: int | None = None, relations=(), *, field_opps=None
-) -> QueryResult:
-    """Validate ``sql`` and run it over ``opps`` (already authorised by ``scope.resolve``),
-    with ``relations`` -- a workflow's pipelines (``pipelines.workflow_selection``) -- beside
-    ``visits``.
+@dataclass
+class ComposedQuery:
+    """The one statement a Data query runs: labs' CTEs, then the caller's validated SQL."""
 
-    Fetches one row past the cap, as Scout does, so a result that fills the cap
+    final_sql: str
+    params: list
+    grants: list[tuple[int, int]]
+    user_sql: str
+    cap: int
+    cap_source: str
+
+
+def compose_query(
+    opps: list[Opportunity], sql: str, max_rows: int | None = None, relations=(), *, field_opps=None
+) -> ComposedQuery:
+    """Validate ``sql`` and build the statement that runs it over ``opps`` (already
+    authorised by ``scope.resolve``), with ``relations`` -- a workflow's pipelines
+    (``pipelines.workflow_selection``) -- beside ``visits``. ``run_query`` runs it and
+    ``explain_query`` plans it: one builder, so what is explained is what runs.
+
+    The LIMIT is one row past the cap, as Scout does, so a result that fills the cap
     exactly is not reported as cut off and one that overflows always is. ``max_rows``
-    None is the default cap; ``row_cap`` says which cap applied.
+    None is the default cap; ``cap_source`` says which cap applied.
     """
     relations = list(relations or [])
     if max_rows is None:
@@ -419,7 +432,6 @@ def run_query(
     except Exception as e:  # noqa: BLE001 -- sqlglot can parse what it cannot render
         raise QueryError("invalid_sql", "Could not parse that as PostgreSQL. Simplify the query and retry.") from e
 
-    started = time.monotonic()
     cte_sql, params = visits_cte(opps)
     if relations:
         # ``field_opps``: whose stored rows decide the pipeline columns, when that is not
@@ -433,19 +445,49 @@ def run_query(
     # The user's SQL carries no parameters; double its % so the driver does not read
     # LIKE '%term%' as a placeholder.
     final_sql = f"WITH {cte_sql}\nSELECT * FROM (\n{user_sql.replace('%', '%%')}\n) AS explorer_result"
+    return ComposedQuery(
+        final_sql=final_sql,
+        params=params,
+        grants=visit_grants(opps) + pipeline_grants(opps, relations),
+        user_sql=user_sql,
+        cap=cap,
+        cap_source=source,
+    )
 
-    columns, types, rows = _execute_typed(final_sql, params, visit_grants(opps) + pipeline_grants(opps, relations))
-    truncated = len(rows) > cap
+
+def run_query(
+    opps: list[Opportunity], sql: str, max_rows: int | None = None, relations=(), *, field_opps=None
+) -> QueryResult:
+    """Validate ``sql`` and run it over ``opps`` (``compose_query``)."""
+    started = time.monotonic()
+    q = compose_query(opps, sql, max_rows, relations, field_opps=field_opps)
+    columns, types, rows = _execute_typed(q.final_sql, q.params, q.grants)
+    truncated = len(rows) > q.cap
     return QueryResult(
         columns=columns,
         column_types=types,
-        row_cap={"limit": cap, "source": source},
-        rows=rows[:cap],
-        row_count=min(len(rows), cap),
+        row_cap={"limit": q.cap, "source": q.cap_source},
+        rows=rows[: q.cap],
+        row_count=min(len(rows), q.cap),
         truncated=truncated,
-        sql_executed=user_sql,
+        sql_executed=q.user_sql,
         elapsed_ms=int((time.monotonic() - started) * 1000),
     )
+
+
+def explain_query(opps: list[Opportunity], sql: str, max_rows: int | None = None, relations=()) -> list:
+    """The planner's plan (``EXPLAIN (FORMAT JSON)``, no ANALYZE) for the statement
+    ``run_query`` would run: same CTEs, same reader login, same row-level grants, same
+    timeout. Without ANALYZE Postgres plans the statement and never executes it, so no
+    row is read or returned -- only the plan, with the planner's estimates.
+
+    This is how anyone without a database shell sees whether a slow Data query plans a
+    scan it should not, or plans well and spends its time reading rows (e.g. detoasting
+    ``form_json``), which no plan can show."""
+    q = compose_query(opps, sql, max_rows, relations)
+    _columns, _types, rows = _execute_typed(f"EXPLAIN (FORMAT JSON) {q.final_sql}", q.params, q.grants)
+    plan = rows[0][0] if rows and rows[0] else []
+    return json.loads(plan) if isinstance(plan, str) else plan
 
 
 #: The role every Data statement runs as (created by labs migration 0039).

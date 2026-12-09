@@ -350,6 +350,15 @@ timed out: `ops_audit_events` with `source: "mcp"` over the window (`mcp:data_qu
 group of calls all near 15.1s is the keepalive ping, not how long the calls took (2026-12-02:
 `data_query` hit its 20s limit 13 times in 7 minutes and the ALB showed 15.1s for each).
 
+**Why a `data_query` timed out:** `ops_explain_data_query` (opportunity ids + the SQL) plans the
+exact statement `data_query` runs, as `labs_data_reader` under its grants, with EXPLAIN and no
+ANALYZE, so nothing executes and no row comes back. Its `summary` names any sequential scan of
+`labs_raw_visit_cache` and any read of it inside a nested loop (the 2026-12-02 shape), and
+`cache_statistics` says whether the planner has heard of the opportunities. A plan with neither
+means the time goes in reading rows (e.g. `form_json` detoast), which no plan can show. The audit
+trail keeps only the SQL's sha256, so the SQL comes from whoever ran it; the explain's own audit
+row carries the same hash for the same text.
+
 `labs-jj-alb-latency-high` reads the **labs web target group** only and counts **requests over
 10s per minute** (`TC(10:)` on `TargetResponseTime`): it pages when 2+ of them land in each of 5
 of the last 20 minutes. Until 2026-12-08 it was a 5-minute p95 gated on 40+ requests (#2768),
