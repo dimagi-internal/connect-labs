@@ -20,7 +20,8 @@
         "mbw.ebf: closest GBD measure (direction only; different construct)"
       ],
       "pulled": "2026-12-02",
-      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding.."
+      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding..",
+      "added_prioritization_2027": "16 countries added 2026-12-09 for the Connect Country Prioritization (2027) sheet (Matt Theis): DZA,CPV,DJI,EGY,LBY,MUS,MAR,SYC,TUN,AFG,NPL,HTI,BGD,YEM,MMR,PNG. Same tool and arguments as above with locations=[those 16 ISO3], language='en', fmt='csv'; same columns and the same rounding as the existing rows; every country returned (no refusals). The file now has 63 countries. by_age returned Late Neonatal and 1-5 months for them too; only 1-5 months is kept, as before."
     },
     "non_exclusive_breastfeeding_exposure_2023.csv": {
       "tool": "get_risk_exposure",
@@ -37,12 +38,13 @@
       "units": "proportion (0-1)",
       "uncertainty": "95% UI kept for male; female mean kept as a check",
       "sex": "GBD publishes this series by sex only (no both-sexes estimate), so male and female are kept. Male and female means differ by at most 1.3e-7 in every row.",
-      "coverage": "41 of 45 countries. Ethiopia, Kenya, Nigeria and South Africa return no national rows for this slice (tool: 'location-coverage gap in this dataset ... NOT absence from GBD 2023'); retried as a 4-country call, still empty. India and Pakistan (added to the other files 2026-12-02) also return no rows for this slice (tool: '2 of the 2 requested locations returned no rows ... location-coverage gap'), so they are absent here too.",
+      "coverage": "41 of 45 countries. Ethiopia, Kenya, Nigeria and South Africa return no national rows for this slice (tool: 'location-coverage gap in this dataset ... NOT absence from GBD 2023'); retried as a 4-country call, still empty. India and Pakistan (added to the other files 2026-12-02) also return no rows for this slice (tool: '2 of the 2 requested locations returned no rows ... location-coverage gap'), so they are absent here too. 2026-12-09: the 16 prioritization countries all returned rows, so 57 of 63 are covered; the same six are still missing for 2023.",
       "not_the_ebf_indicator": "The three categories are a partial set (the exclusive-breastfeeding category is not published). The tool states series must never be summed; 1 - (None + Partial + Predominant) would be our own calculation, not a GBD estimate, and was not done. These are GBD model outputs, not the DHS/MICS EBF survey indicator.",
       "informs": [
         "mbw.ebf: cross-check of breastfeeding pattern by country (not a substitute)"
       ],
-      "pulled": "2026-12-02"
+      "pulled": "2026-12-02",
+      "added_prioritization_2027": "16 countries added 2026-12-09 for the Connect Country Prioritization (2027) sheet (Matt Theis): DZA,CPV,DJI,EGY,LBY,MUS,MAR,SYC,TUN,AFG,NPL,HTI,BGD,YEM,MMR,PNG. Same tool and arguments as above with locations=[those 16 ISO3], language='en', fmt='csv'; same columns and the same rounding as the existing rows; every country returned (no refusals).  This file now has 57 countries. Retried for Ethiopia, Kenya, Nigeria, South Africa, India and Pakistan on 2026-12-09 (one 6-country call, then each country singly): still no 2023 rows. Tool, batch call: '6 of the 6 requested locations returned no rows for this slice and are omitted ... Most often a location-coverage gap in this dataset ... NOT absence from GBD 2023.' Tool, single calls: 'No rows at year 2023 for this location and age band. The latest available here is 2022 — this is a COVERAGE limit for this slice, not absence from GBD 2023.' Their 2022 figures are in non_exclusive_breastfeeding_exposure_2022.csv."
     },
     "suboptimal_breastfeeding_paf_2023.csv": {
       "tool": "get_risk_attributable_burden",
@@ -71,7 +73,8 @@
         "mbw.post_share / mbw.neo_share: plausibility check on the size of the breastfeeding-attributable share"
       ],
       "pulled": "2026-12-02",
-      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding.."
+      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding..",
+      "added_prioritization_2027": "16 countries added 2026-12-09 for the Connect Country Prioritization (2027) sheet (Matt Theis): DZA,CPV,DJI,EGY,LBY,MUS,MAR,SYC,TUN,AFG,NPL,HTI,BGD,YEM,MMR,PNG. Same tool and arguments as above with locations=[those 16 ISO3], language='en', fmt='csv'; same columns and the same rounding as the existing rows; every country returned (no refusals). The file now has 63 countries."
     },
     "diarrhea_lri_share_postneonatal_2023.csv": {
       "tool": "get_cause_burden",
@@ -100,7 +103,32 @@
         "mbw.post_share"
       ],
       "pulled": "2026-12-02",
-      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding.."
+      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding..",
+      "added_prioritization_2027": "16 countries added 2026-12-09 for the Connect Country Prioritization (2027) sheet (Matt Theis): DZA,CPV,DJI,EGY,LBY,MUS,MAR,SYC,TUN,AFG,NPL,HTI,BGD,YEM,MMR,PNG. Same tool and arguments as above with locations=[those 16 ISO3], language='en', fmt='csv'; same columns and the same rounding as the existing rows; every country returned (no refusals). The file now has 63 countries."
+    },
+    "non_exclusive_breastfeeding_exposure_2022.csv": {
+      "tool": "get_risk_exposure",
+      "args": {
+        "risk_name": "Suboptimal breastfeeding",
+        "series": "Non-Exclusive",
+        "age_group": "1-5 months",
+        "year": 2022,
+        "locations": "the 63 countries of the Connect Country Prioritization (2027) sheet (README country list), as ISO3",
+        "fmt": "csv",
+        "language": "en"
+      },
+      "measure": "Same as non_exclusive_breastfeeding_exposure_2023.csv (series 247 None, 248 Partial, 249 Predominant), for 2022",
+      "units": "proportion (0-1)",
+      "uncertainty": "95% UI kept for male and female",
+      "why": "2022 is the latest year GBD publishes this slice for Ethiopia, Kenya, Nigeria, South Africa, India and Pakistan (no 2023 rows); pulled for all 63 so one year covers every country.",
+      "sex": "By sex only (no both-sexes estimate); male and female kept.",
+      "not_the_ebf_indicator": "The three categories are a partial set (the exclusive-breastfeeding category is not published). The tool states series must never be summed; 1 - (None + Partial + Predominant) would be our own calculation, not a GBD estimate, and was not done. These are GBD model outputs, not the DHS/MICS EBF survey indicator.",
+      "informs": [
+        "mbw.ebf: cross-check only",
+        "Connect Country Prioritization (2027) sheet: IHME comparison for the sheet's UN/UNICEF source (DHS/MICS exclusive breastfeeding): no GBD equivalent, see not_available"
+      ],
+      "rows": 189,
+      "pulled": "2026-12-09"
     }
   },
   "not_available": [
@@ -143,6 +171,11 @@
         "age_group": "under_1"
       },
       "result": "Custom age interval path carries no intervals (not published)."
+    },
+    {
+      "wanted": "Exclusive breastfeeding as the DHS/MICS indicator (share of infants under 6 months exclusively breastfed), for the 2027 prioritization sheet",
+      "checked": "2026-12-09: get_risk_exposure catalog (no Exclusive series under Suboptimal / Non-exclusive breastfeeding); get_covariate catalog (27 covariates, no breastfeeding); lookup_term('exclusive breastfeeding') (no match; suggests Suboptimal / Discontinued / Non-exclusive breastfeeding); define_term (not in the glossary).",
+      "result": "Nothing closer than the SEV and the three non-exclusive categories already here. The exclusive share would be 1 - (None + Partial + Predominant), our own calculation, which the tool says not to make and which was not done."
     }
   ]
 }
