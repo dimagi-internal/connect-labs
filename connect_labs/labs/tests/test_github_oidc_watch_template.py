@@ -44,11 +44,11 @@ def test_unexpected_subject_compares_against_the_parameter():
     assert detail["userIdentity"]["userName"] == [{"anything-but": "ExpectedSubjects"}]
 
 
-def test_expected_subjects_are_main_and_connect_labs_pr_ci_only():
+def test_expected_subjects_are_main_only():
     subjects = _doc()["Parameters"]["ExpectedSubjects"]["Default"].split(",")
     for s in subjects:
-        assert s.endswith(":ref:refs/heads/main") or s == "repo:dimagi-internal/connect-labs:pull_request", s
-    assert len(subjects) == 4
+        assert s.endswith(":ref:refs/heads/main"), s
+    assert len(subjects) == 3
 
 
 def test_topic_policy_keeps_owner_access_and_scopes_eventbridge_to_these_rules():
