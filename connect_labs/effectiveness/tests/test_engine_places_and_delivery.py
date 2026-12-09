@@ -13,17 +13,17 @@ from decimal import Decimal
 import pytest
 from django.urls import reverse
 
-from connect_labs.effectiveness import baseline, engine, place_risk
+from connect_labs.effectiveness import baseline, engine
 from connect_labs.effectiveness import implementation as cea
-from connect_labs.effectiveness import places, result
-
-#: The agreed rule (owner, 9 Dec 2026): Nigeria is the model's own 18%, so a place in it is 18% x its newborn
-#: mortality / Nigeria's UN figure (39.0): the reference 13% is scaled by is 0.13 x 39.0 / 0.18.
-NGA_REF = place_risk.reference("kc", "NGA")
+from connect_labs.effectiveness import place_risk, places, result
 from connect_labs.effectiveness.tests.helpers import value as _value
 from connect_labs.labs.indicators.models import IndicatorValue
 from connect_labs.pulse import costs
 from connect_labs.pulse.models import PulseEvent, PulseOpportunity, PulseWork
+
+#: The agreed rule (owner, 9 Dec 2026): Nigeria is the model's own 18%, so a place in it is 18% x its newborn
+#: mortality / Nigeria's UN figure (39.0): the reference 13% is scaled by is 0.13 x 39.0 / 0.18.
+NGA_REF = place_risk.reference("kc", "NGA")
 
 SUMMARY = json.loads((cea.DATA).read_text(encoding="utf-8"))
 
