@@ -1,10 +1,17 @@
 function WorkflowUI({ definition, instance, scope, view }) {
-  // ══ A follow-up study's monitor (workflow/templates/followup_monitor.py) ══
+  // ══ A follow-up study's fieldwork monitor (workflow/templates/followup_monitor.py) ══
   //
-  // Live (in-progress run): reads followup/monitor/data/ as the viewer, the same
-  // content the monitor page shows. Completed: reads view.state.monitor, frozen
-  // by the template's build_snapshot hook, and never re-reads, so a saved run is
-  // the study exactly as it stood when the run was completed.
+  // Laid out like the rooftop Verified Monitoring dashboard (verified_monitoring_render.js):
+  // a trend hero across the top whose points pick the moment the page shows, a period
+  // switch (day / week, the rounds of a short study), a map, then one block of drillable
+  // checks, an enumerator scorecard whose cells turn rose past their threshold, and the
+  // back checks. What is new for fieldwork: the map colours every household by where it
+  // stands (to go, visited, not reached, back-checked) per enumerator, the walk each
+  // enumerator was planned and actually made per day is checked for distance, and the
+  // study's fieldwork actions (issue, assign, back checks) sit on the page.
+  //
+  // Live (in-progress run): reads followup/monitor/data/ as the viewer. Completed: reads
+  // view.state.monitor, frozen by the template's build_snapshot, and never re-reads.
   // ES5 dialect (Babel transpiles JSX only). Inline styles: no purged classes.
   var cfg = (definition && definition.config) || {};
   var st = (view && view.state) || {};
@@ -21,20 +28,40 @@ function WorkflowUI({ definition, instance, scope, view }) {
     loading: !completed,
     data: null,
     error: null,
+    n: 0,
   });
   var live = liveState[0];
   var setLive = liveState[1];
+  var periodState = React.useState('day');
+  var period = periodState[0];
+  var setPeriod = periodState[1];
+  var selState = React.useState(null); // selected date (day view) or week number
+  var sel = selState[0];
+  var setSel = selState[1];
+  var enumState = React.useState(''); // enumerator filter for the map + distance panel
+  var selEnum = enumState[0];
+  var setSelEnum = enumState[1];
+  var drillState = React.useState('completed'); // which check's trend the hero shows
+  var drill = drillState[0];
+  var setDrill = drillState[1];
+  var actState = React.useState({
+    busy: false,
+    preview: null,
+    result: null,
+    error: null,
+  });
+  var act = actState[0];
+  var setAct = actState[1];
+
+  var base =
+    programId && planId
+      ? '/microplans/program/' + programId + '/plan/' + planId + '/followup/'
+      : null;
 
   React.useEffect(
     function () {
-      if (completed || !programId || !planId) return;
-      var url =
-        '/microplans/program/' +
-        programId +
-        '/plan/' +
-        planId +
-        '/followup/monitor/data/';
-      fetch(url, { credentials: 'same-origin' })
+      if (completed || !base) return;
+      fetch(base + 'monitor/data/', { credentials: 'same-origin' })
         .then(function (r) {
           if (!r.ok)
             throw new Error(
@@ -43,30 +70,61 @@ function WorkflowUI({ definition, instance, scope, view }) {
           return r.json();
         })
         .then(function (d) {
-          setLive({ loading: false, data: d, error: null });
+          setLive({ loading: false, data: d, error: null, n: live.n });
         })
         .catch(function (e) {
           setLive({
             loading: false,
             data: null,
             error: String(e.message || e),
+            n: live.n,
           });
         });
     },
-    [completed, programId, planId],
+    [completed, base, live.n],
   );
 
   var m = completed ? st.monitor : live.data;
-  // workflow_save_snapshot stores its snapshot_name on the snapshot.
   var runName =
     (instance && instance.snapshot && instance.snapshot.name) ||
     (instance && instance.name) ||
     '';
-  var rolling = m && m.rolling_batches ? m.rolling_batches : [];
+
+  // ---- palette (the rooftop dashboard's) ----
+  var INDIGO = '#4f46e5';
+  var AMBER = '#d97706';
+  var INK = '#111827';
+  var SUB = '#6b7280';
+  var ROSE_BG = '#ffe4e6';
+  var ROSE = '#9f1239';
+  var STATUS = {
+    to_go: { color: '#cbd5e1', label: 'To go' },
+    visited: { color: '#16a34a', label: 'Interviewed' },
+    not_reached: {
+      color: '#f97316',
+      label: 'Not reached (not home, refused, not found)',
+    },
+    back_check_due: { color: '#a78bfa', label: 'Interviewed, back check due' },
+    back_checked: { color: '#6d28d9', label: 'Interviewed and back-checked' },
+  };
+  var ENUM_COLORS = [
+    '#2563eb',
+    '#db2777',
+    '#059669',
+    '#d97706',
+    '#7c3aed',
+    '#0891b2',
+    '#65a30d',
+    '#dc2626',
+  ];
 
   function pct(v) {
     if (v === null || v === undefined) return '—';
     return Math.round(Number(v) * 100) + '%';
+  }
+  function num(v, d) {
+    if (v === null || v === undefined) return '—';
+    return Number(v).toFixed(d || 0);
   }
   function width(v) {
     if (v === null || v === undefined) return 0;
@@ -82,6 +140,25 @@ function WorkflowUI({ definition, instance, scope, view }) {
     var d = new Date(iso);
     return d.toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
   }
+  function dayLabel(iso) {
+    if (!iso) return '';
+    var d = new Date(iso + 'T12:00:00Z');
+    var mon = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ][d.getUTCMonth()];
+    return d.getUTCDate() + ' ' + mon;
+  }
 
   var card = {
     background: '#fff',
@@ -91,28 +168,37 @@ function WorkflowUI({ definition, instance, scope, view }) {
     marginTop: '0.75rem',
     minWidth: 0,
   };
-  var small = { fontSize: '0.75rem', color: '#6b7280' };
-  var bar = {
-    height: '0.45rem',
-    background: '#eef2ff',
-    borderRadius: '999px',
-    overflow: 'hidden',
-    marginTop: '0.2rem',
-  };
+  var small = { fontSize: '0.75rem', color: SUB };
+  var h2 = { fontWeight: 700, fontSize: '1rem', color: INK, margin: 0 };
   var table = { width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' };
   var cell = {
-    padding: '0.35rem 0.2rem',
+    padding: '0.35rem 0.3rem',
     borderBottom: '1px solid #f3f4f6',
     textAlign: 'right',
     overflowWrap: 'anywhere',
   };
   var first = Object.assign({}, cell, { textAlign: 'left' });
+  var head = Object.assign({}, cell, {
+    color: SUB,
+    fontWeight: 600,
+    fontSize: '0.72rem',
+  });
+  var headFirst = Object.assign({}, head, { textAlign: 'left' });
+  var scroll = { overflowX: 'auto', maxWidth: '100%' };
+  var wrap = {
+    maxWidth: '76rem',
+    margin: '0 auto',
+    padding: '1rem 0.75rem 3rem',
+  };
   var flagStyle = {
     pass: { background: '#dcfce7', color: '#166534' },
     fail: { background: '#fee2e2', color: '#991b1b' },
     too_few: { background: '#f3f4f6', color: '#6b7280' },
+    ok: { background: '#dcfce7', color: '#166534' },
+    review: { background: '#fef3c7', color: '#92400e' },
+    flag: { background: '#fee2e2', color: '#991b1b' },
   };
-  function flag(status, text) {
+  function chip(status, text) {
     return (
       <span
         style={Object.assign(
@@ -122,6 +208,7 @@ function WorkflowUI({ definition, instance, scope, view }) {
             fontWeight: 600,
             borderRadius: '0.35rem',
             padding: '0.05rem 0.4rem',
+            whiteSpace: 'nowrap',
           },
           flagStyle[status] || flagStyle.too_few,
         )}
@@ -130,12 +217,27 @@ function WorkflowUI({ definition, instance, scope, view }) {
       </span>
     );
   }
-
-  var wrap = {
-    maxWidth: '72rem',
-    margin: '0 auto',
-    padding: '1rem 0.75rem 3rem',
-  };
+  function linkBtn(href, text, primary) {
+    return (
+      <a
+        href={href}
+        style={{
+          display: 'inline-block',
+          padding: '0.35rem 0.7rem',
+          borderRadius: '0.5rem',
+          fontSize: '0.8rem',
+          fontWeight: 600,
+          textDecoration: 'none',
+          background: primary ? INDIGO : '#eef2ff',
+          color: primary ? '#fff' : '#3730a3',
+          marginRight: '0.4rem',
+          marginTop: '0.3rem',
+        }}
+      >
+        {text}
+      </a>
+    );
+  }
 
   if (!planId) {
     return (
@@ -159,388 +261,1537 @@ function WorkflowUI({ definition, instance, scope, view }) {
     );
   }
 
-  var mon = m.monitor || {};
-  var total = mon.total || {};
   var urls = m.urls || {};
+  var fw = m.fieldwork || null;
   var bc = m.backchecks || {};
-  var enumerators = bc.enumerators || [];
-  var qs = (enumerators[0] && enumerators[0].questions) || [];
+  var bcEnumerators = bc.enumerators || [];
+  var qs = (bcEnumerators[0] && bcEnumerators[0].questions) || [];
+  var periodWord =
+    (fw && fw.period_label) || (m.cadence === 'week' ? 'Week' : 'Month');
+  var pages = m.connect_pages || {};
 
-  return (
-    <div style={wrap} data-followup-monitor={completed ? 'saved' : 'live'}>
+  // ── header ────────────────────────────────────────────────────────────────
+  var header = (
+    <div>
       <div style={small}>
         <a style={{ textDecoration: 'underline' }} href={urls.review}>
           ← {(m.plan && m.plan.name) || 'Plan ' + planId}
         </a>
       </div>
-      <h1 style={{ fontSize: '1.25rem', fontWeight: 700, color: '#3b0764' }}>
-        Follow-up survey: fieldwork by group
-      </h1>
-      <section
-        aria-label="Run"
-        style={Object.assign({}, card, {
-          background: completed ? '#eef2ff' : '#f9fafb',
-          border: '1px solid ' + (completed ? '#c7d2fe' : '#e5e7eb'),
-          fontSize: '0.85rem',
-        })}
+      <h1
+        style={{
+          fontSize: '1.3rem',
+          fontWeight: 800,
+          color: '#3b0764',
+          margin: '0.25rem 0 0',
+        }}
       >
+        Follow-up survey: fieldwork monitor
+      </h1>
+      <div style={Object.assign({}, small, { marginTop: '0.2rem' })}>
         {completed ? (
           <span>
-            <b>Saved run{runName ? ': ' + runName : ''}.</b> The study exactly
-            as it stood when this run was saved (
-            {when(st.frozen_at || view.asOf)}). It does not change.{' '}
+            <b>Saved run{runName ? ': ' + runName : ''}</b>, the study as it
+            stood when saved ({when(st.frozen_at || (view && view.asOf))}). It
+            does not change.{' '}
             <a style={{ textDecoration: 'underline' }} href={urls.monitor}>
               Open the study now
             </a>
-            .
           </span>
         ) : (
           <span>
-            <b>Live.</b> Save this run to keep the study as it stands now.
+            <b>Live.</b> Save a run to keep the study as it stands now.
           </span>
         )}
+        {fw && fw.as_of ? ' Fieldwork data to ' + dayLabel(fw.as_of) + '.' : ''}
+        {' Visits read from ' +
+          (m.monitor_source === 'connect' ? 'Connect.' : 'Labs.')}
+      </div>
+    </div>
+  );
+
+  // ── where the work is done: Connect's management pages ────────────────────
+  var connectBox =
+    (pages.survey && pages.survey.length) ||
+    (pages.backcheck && pages.backcheck.length) ? (
+      <section
+        aria-label="Manage in Connect"
+        style={Object.assign({}, card, {
+          background: '#f5f3ff',
+          border: '1px solid #ddd6fe',
+        })}
+      >
+        <h2 style={h2}>Manage the work in Connect</h2>
+        <div style={small}>
+          Work areas are uploaded and assigned to workers in Connect. These open
+          its pages for this study's opportunities.
+        </div>
+        <div>
+          {(pages.survey || []).map(function (p, i) {
+            return (
+              <span key={'s' + i}>{linkBtn(p.url, p.label, i === 0)}</span>
+            );
+          })}
+        </div>
+        <div>
+          {(pages.backcheck || []).map(function (p, i) {
+            return <span key={'b' + i}>{linkBtn(p.url, p.label, false)}</span>;
+          })}
+        </div>
       </section>
+    ) : null;
 
-      {m.recurring ? (
-        <section
-          aria-label="Continuous monitoring"
-          style={Object.assign({}, card, { fontSize: '0.85rem' })}
-        >
-          <b>Continuous monitoring.</b> A quarterly sample issued as monthly
-          batches.{' '}
-          {rolling.length
-            ? 'The groups below pool the rolling quarter: batch' +
-              (rolling.length === 1 ? ' ' : 'es ') +
-              rolling.join(', ') +
-              '.'
-            : 'No batch issued yet.'}{' '}
-          Visits read from{' '}
-          {m.monitor_source === 'connect'
-            ? 'Connect' +
-              (m.connect && m.connect.survey_opportunity_id
-                ? ': survey opportunity ' + m.connect.survey_opportunity_id
-                : '') +
-              (m.connect && m.connect.backcheck_opportunity_id
-                ? ', back-check opportunity ' +
-                  m.connect.backcheck_opportunity_id
-                : '')
-            : 'labs (no Connect opportunity set yet)'}
-          .
-        </section>
-      ) : null}
+  if (!fw) {
+    return (
+      <div style={wrap}>
+        {header}
+        {connectBox}
+        <div style={card}>
+          This study is not run as continuous monitoring, so it has no fieldwork
+          checks.
+        </div>
+      </div>
+    );
+  }
 
-      <section aria-label="Overall progress" style={card}>
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            justifyContent: 'space-between',
-            gap: '0.5rem',
-          }}
-        >
-          <div>
-            <div
-              style={Object.assign({}, small, { textTransform: 'uppercase' })}
-            >
-              Households visited
-            </div>
-            <div style={{ fontSize: '1.5rem', fontWeight: 700 }}>
-              {total.visited}{' '}
-              <span
-                style={{ fontSize: '1rem', fontWeight: 400, color: '#6b7280' }}
+  var daily = fw.daily || [];
+  var weekly = fw.weekly || [];
+  var series = period === 'day' ? daily : weekly;
+  var selIndex = -1;
+  for (var si = 0; si < series.length; si++) {
+    var key = period === 'day' ? series[si].date : series[si].week;
+    if (key === sel) selIndex = si;
+  }
+  if (selIndex < 0) {
+    // Default to the last period with any fieldwork.
+    for (var sj = series.length - 1; sj >= 0; sj--) {
+      if (series[sj].attempted) {
+        selIndex = sj;
+        break;
+      }
+    }
+    if (selIndex < 0) selIndex = series.length - 1;
+  }
+  var cur = series[selIndex] || {};
+  var curTo = period === 'day' ? cur.date : cur.to;
+
+  // ── the checks a day (or week) is read on; each has a trend ──────────────
+  var CHECKS = [
+    {
+      key: 'completed',
+      label: 'Interviews completed',
+      get: function (r) {
+        return r.completed;
+      },
+      fmt: function (v) {
+        return num(v);
+      },
+      note: 'Against the work plan: ',
+    },
+    {
+      key: 'response_rate',
+      label: 'Household response',
+      get: function (r) {
+        return r.response_rate;
+      },
+      fmt: pct,
+      note: "Completed ÷ attempted (DHS's household response rate).",
+    },
+    {
+      key: 'refused',
+      label: 'Refusals',
+      get: function (r) {
+        return r.refused;
+      },
+      fmt: function (v) {
+        return num(v);
+      },
+      note: 'Households that refused. Not home and not found are counted apart.',
+    },
+    {
+      key: 'median_minutes',
+      label: 'Median interview',
+      get: function (r) {
+        return r.median_minutes;
+      },
+      fmt: function (v) {
+        return v === null || v === undefined ? '—' : num(v) + ' min';
+      },
+      note: 'Form opened to form finished, completed interviews.',
+    },
+    {
+      key: 'short_share',
+      label: 'Interviews under 10 min',
+      get: function (r) {
+        return r.short_share;
+      },
+      fmt: pct,
+      note: 'Speeding: "extremely short surveys might be an indication that the surveyor fabricated the data" (J-PAL).',
+    },
+    {
+      key: 'gps_away_share',
+      label: 'GPS over 15 m from the household',
+      get: function (r) {
+        return r.gps_away_share;
+      },
+      fmt: pct,
+      note: "The rooftop dashboard's 15 m check; no published survey threshold exists.",
+    },
+    {
+      key: 'dont_know_share',
+      label: '"Don\'t know" answers',
+      get: function (r) {
+        return r.dont_know_share;
+      },
+      fmt: pct,
+      note: 'Share of asked questions answered "don\'t know".',
+    },
+  ];
+  var drillCheck = CHECKS[0];
+  for (var ci = 0; ci < CHECKS.length; ci++)
+    if (CHECKS[ci].key === drill) drillCheck = CHECKS[ci];
+
+  // ── hero: the trend across the study, clickable ───────────────────────────
+  function trendChart() {
+    var W = 900;
+    var H = 230;
+    var L = 44;
+    var R = 12;
+    var T = 18;
+    var B = 34;
+    var n = series.length;
+    if (!n) return <div style={small}>No batch is issued yet.</div>;
+    var cumulative = drill === 'completed';
+    var vals = series.map(function (r) {
+      return cumulative ? r.cumulative_completed : drillCheck.get(r);
+    });
+    var plan = series.map(function (r) {
+      return r.cumulative_planned;
+    });
+    var isShare = /share|rate/.test(drill);
+    var max = 1;
+    vals.concat(cumulative ? plan : []).forEach(function (v) {
+      if (v !== null && v !== undefined && v > max) max = v;
+    });
+    if (isShare) max = Math.max(max, 0.2);
+    var step = (W - L - R) / Math.max(1, n);
+    function x(i) {
+      return L + step * i + step / 2;
+    }
+    function y(v) {
+      return T + (H - T - B) * (1 - v / max);
+    }
+    function line(arr) {
+      var d = '';
+      arr.forEach(function (v, i) {
+        if (v === null || v === undefined) return;
+        d += (d ? ' L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1);
+      });
+      return d;
+    }
+    var ticks = [0, 0.5, 1].map(function (f) {
+      return f * max;
+    });
+    return (
+      <svg
+        viewBox={'0 0 ' + W + ' ' + H}
+        style={{ width: '100%', height: 'auto', display: 'block' }}
+        role="img"
+        aria-label={drillCheck.label + ' by ' + period}
+      >
+        {ticks.map(function (t, i) {
+          return (
+            <g key={'t' + i}>
+              <line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="#eef2f7" />
+              <text
+                x={L - 6}
+                y={y(t) + 4}
+                fontSize="11"
+                textAnchor="end"
+                fill={SUB}
               >
-                of {total.assigned}
-              </span>{' '}
-              <span style={{ fontSize: '1rem', color: '#4f46e5' }}>
-                {pct(total.completion)}
-              </span>
-            </div>
-          </div>
-          <div style={{ fontSize: '0.85rem', color: '#4b5563', minWidth: 0 }}>
-            {mon.firm ? (
-              <span>
-                Survey firm: <b>{mon.firm.name}</b>
-                {mon.firm.demonstration_award ? ' (demonstration award)' : ''}
-                {urls.call ? (
-                  <span>
-                    {' · '}
-                    <a style={{ textDecoration: 'underline' }} href={urls.call}>
-                      the call
-                    </a>
-                  </span>
-                ) : null}
-              </span>
-            ) : (
-              'No firm awarded yet.'
-            )}
-            {mon.last_visit_at ? (
-              <div style={small}>
-                Last visit {String(mon.last_visit_at).slice(0, 10)}
-              </div>
-            ) : null}
-          </div>
-        </div>
-        <div style={bar}>
-          <span
-            style={{
-              display: 'block',
-              height: '100%',
-              background: '#4f46e5',
-              width: width(total.completion) + '%',
-            }}
+                {isShare ? Math.round(t * 100) + '%' : Math.round(t)}
+              </text>
+            </g>
+          );
+        })}
+        {series.map(function (r, i) {
+          var on = i === selIndex;
+          return (
+            <g
+              key={'c' + i}
+              style={{ cursor: 'pointer' }}
+              onClick={function () {
+                setSel(period === 'day' ? r.date : r.week);
+              }}
+            >
+              <rect
+                x={x(i) - step / 2}
+                y={T}
+                width={step}
+                height={H - T - B}
+                fill={on ? '#eef2ff' : 'transparent'}
+              />
+              {!cumulative && vals[i] !== null && vals[i] !== undefined ? (
+                <rect
+                  x={x(i) - Math.min(14, step / 3)}
+                  y={y(vals[i])}
+                  width={Math.min(28, (2 * step) / 3)}
+                  height={Math.max(0, H - B - y(vals[i]))}
+                  fill={on ? INDIGO : '#a5b4fc'}
+                  rx="2"
+                />
+              ) : null}
+              {period === 'day' ? (
+                <text
+                  x={x(i)}
+                  y={H - B + 14}
+                  fontSize="10"
+                  textAnchor="middle"
+                  fill={on ? INK : SUB}
+                >
+                  {n > 16 && i % 2 ? '' : dayLabel(r.date)}
+                </text>
+              ) : (
+                <text
+                  x={x(i)}
+                  y={H - B + 14}
+                  fontSize="11"
+                  textAnchor="middle"
+                  fill={on ? INK : SUB}
+                >
+                  {'Week ' + r.week}
+                </text>
+              )}
+              {period === 'day' && r.weekday === 'Sun' ? (
+                <text
+                  x={x(i)}
+                  y={H - B + 26}
+                  fontSize="9"
+                  textAnchor="middle"
+                  fill="#9ca3af"
+                >
+                  rest
+                </text>
+              ) : null}
+            </g>
+          );
+        })}
+        {cumulative ? (
+          <path
+            d={line(plan)}
+            fill="none"
+            stroke="#94a3b8"
+            strokeWidth="2"
+            strokeDasharray="5 4"
           />
-        </div>
-      </section>
+        ) : null}
+        {cumulative ? (
+          <path d={line(vals)} fill="none" stroke={INDIGO} strokeWidth="3" />
+        ) : null}
+        {cumulative
+          ? vals.map(function (v, i) {
+              return v === null || v === undefined ? null : (
+                <circle
+                  key={'p' + i}
+                  cx={x(i)}
+                  cy={y(v)}
+                  r={i === selIndex ? 5 : 3}
+                  fill={INDIGO}
+                />
+              );
+            })
+          : null}
+      </svg>
+    );
+  }
 
+  function spark(check) {
+    var arr = daily.map(check.get);
+    var mx = 0;
+    arr.forEach(function (v) {
+      if (v !== null && v !== undefined && v > mx) mx = v;
+    });
+    if (!mx) mx = 1;
+    var w = 120;
+    var h = 26;
+    var d = '';
+    arr.forEach(function (v, i) {
+      if (v === null || v === undefined) return;
+      var px = (w * i) / Math.max(1, arr.length - 1);
+      var py = h - 2 - ((h - 4) * v) / mx;
+      d += (d ? ' L' : 'M') + px.toFixed(1) + ' ' + py.toFixed(1);
+    });
+    return (
+      <svg
+        viewBox={'0 0 ' + w + ' ' + h}
+        style={{ width: '100%', height: '26px', display: 'block' }}
+        aria-hidden="true"
+      >
+        <path d={d} fill="none" stroke={INDIGO} strokeWidth="1.5" />
+      </svg>
+    );
+  }
+
+  var hero = (
+    <section aria-label="Trend" style={card}>
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          alignItems: 'baseline',
+          gap: '0.5rem',
+        }}
+      >
+        <h2 style={h2}>
+          {drill === 'completed'
+            ? 'Interviews completed against the work plan'
+            : drillCheck.label}
+          <span style={Object.assign({}, small, { fontWeight: 400 })}>
+            {drill === 'completed'
+              ? '  (solid: done to date; dashed: planned to date)'
+              : '  by ' + period}
+          </span>
+        </h2>
+        <div role="tablist" aria-label="Period">
+          {['day', 'week'].map(function (p) {
+            var on = period === p;
+            return (
+              <button
+                key={p}
+                role="tab"
+                aria-selected={on}
+                onClick={function () {
+                  setPeriod(p);
+                  setSel(null);
+                }}
+                style={{
+                  border: '1px solid ' + (on ? INDIGO : '#e5e7eb'),
+                  background: on ? INDIGO : '#fff',
+                  color: on ? '#fff' : INK,
+                  borderRadius: '0.5rem',
+                  padding: '0.25rem 0.7rem',
+                  marginLeft: '0.3rem',
+                  fontSize: '0.8rem',
+                  fontWeight: 600,
+                }}
+              >
+                {p === 'day' ? 'Daily' : 'Weekly'}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      {trendChart()}
+      <div style={small}>Click a {period} to read the page as of then.</div>
+    </section>
+  );
+
+  // ── the checks for the selected period, each opening its trend ────────────
+  var checks = (
+    <section aria-label="Checks" style={card}>
+      <h2 style={h2}>
+        {period === 'day'
+          ? dayLabel(cur.date) + ' (' + (cur.weekday || '') + ')'
+          : 'Week ' +
+            cur.week +
+            ': ' +
+            dayLabel(cur.from) +
+            ' to ' +
+            dayLabel(cur.to)}
+      </h2>
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(14rem, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fill, minmax(10.5rem, 1fr))',
+          gap: '0.5rem',
+          marginTop: '0.5rem',
+        }}
+      >
+        {CHECKS.map(function (c) {
+          var on = c.key === drill;
+          var v = c.get(cur);
+          return (
+            <button
+              key={c.key}
+              onClick={function () {
+                setDrill(c.key);
+              }}
+              aria-pressed={on}
+              style={{
+                textAlign: 'left',
+                border: '1px solid ' + (on ? INDIGO : '#e5e7eb'),
+                background: on ? '#eef2ff' : '#fff',
+                borderRadius: '0.6rem',
+                padding: '0.5rem',
+                cursor: 'pointer',
+              }}
+            >
+              <div style={small}>{c.label}</div>
+              <div style={{ fontSize: '1.2rem', fontWeight: 800, color: INK }}>
+                {c.fmt(v)}
+                {c.key === 'completed' ? (
+                  <span style={Object.assign({}, small, { fontWeight: 400 })}>
+                    {' of ' + (cur.planned || 0) + ' planned'}
+                  </span>
+                ) : null}
+              </div>
+              {spark(c)}
+            </button>
+          );
+        })}
+      </div>
+      <div style={Object.assign({}, small, { marginTop: '0.4rem' })}>
+        {drillCheck.key === 'completed'
+          ? 'Done to date: ' +
+            (cur.cumulative_completed || 0) +
+            ' of ' +
+            (cur.cumulative_planned || 0) +
+            ' planned to date. Not home ' +
+            (cur.not_home || 0) +
+            ', refused ' +
+            (cur.refused || 0) +
+            ', not found ' +
+            (cur.not_found || 0) +
+            '.'
+          : drillCheck.note}
+      </div>
+    </section>
+  );
+
+  // ── map: every household, by where it stands ─────────────────────────────
+  var points = (fw.map && fw.map.points) || [];
+  var enumNames = (fw.enumerators || []).map(function (e) {
+    return e.enumerator;
+  });
+  function enumColor(name) {
+    var i = enumNames.indexOf(name);
+    return ENUM_COLORS[(i < 0 ? 0 : i) % ENUM_COLORS.length];
+  }
+  // A household's standing as of the selected moment: visits after it don't count yet.
+  function statusAt(p) {
+    if (!curTo || !p.visited || p.visited <= curTo) return p.status;
+    return 'to_go';
+  }
+  function mapSvg() {
+    var wards = (m.map_wards && m.map_wards.features) || [];
+    var minX = 999;
+    var maxX = -999;
+    var minY = 999;
+    var maxY = -999;
+    function grow(lon, lat) {
+      if (lon < minX) minX = lon;
+      if (lon > maxX) maxX = lon;
+      if (lat < minY) minY = lat;
+      if (lat > maxY) maxY = lat;
+    }
+    points.forEach(function (p) {
+      grow(p.lon, p.lat);
+    });
+    if (!points.length) {
+      wards.forEach(function (f) {
+        (f.geometry.type === 'Polygon'
+          ? [f.geometry.coordinates]
+          : f.geometry.coordinates
+        ).forEach(function (poly) {
+          poly[0].forEach(function (c) {
+            grow(c[0], c[1]);
+          });
+        });
+      });
+    }
+    if (minX > maxX) return <div style={small}>Nothing to map yet.</div>;
+    var padX = (maxX - minX) * 0.06 + 0.002;
+    var padY = (maxY - minY) * 0.06 + 0.002;
+    minX -= padX;
+    maxX += padX;
+    minY -= padY;
+    maxY += padY;
+    var W = 900;
+    var k = Math.cos(((minY + maxY) / 2) * (Math.PI / 180));
+    var H = Math.max(
+      260,
+      Math.min(620, (W * (maxY - minY)) / ((maxX - minX) * k)),
+    );
+    function px(lon) {
+      return ((lon - minX) / (maxX - minX)) * W;
+    }
+    function py(lat) {
+      return H - ((lat - minY) / (maxY - minY)) * H;
+    }
+    function ring(r) {
+      return (
+        r
+          .map(function (c, i) {
+            return (
+              (i ? 'L' : 'M') + px(c[0]).toFixed(1) + ' ' + py(c[1]).toFixed(1)
+            );
+          })
+          .join(' ') + ' Z'
+      );
+    }
+    var routes = ((fw.distance && fw.distance.planned) || []).filter(
+      function (d) {
+        return (
+          selEnum && d.enumerator === selEnum && (!curTo || d.date <= curTo)
+        );
+      },
+    );
+    return (
+      <svg
+        viewBox={'0 0 ' + W + ' ' + H}
+        style={{
+          width: '100%',
+          height: 'auto',
+          display: 'block',
+          background: '#f8fafc',
+          borderRadius: '0.5rem',
+        }}
+        role="img"
+        aria-label="Households by status"
+      >
+        {wards.map(function (f, i) {
+          var polys =
+            f.geometry.type === 'Polygon'
+              ? [f.geometry.coordinates]
+              : f.geometry.coordinates;
+          var inter = f.properties.arm === 'intervention';
+          return (
+            <g key={'w' + i}>
+              {polys.map(function (poly, j) {
+                return (
+                  <path
+                    key={j}
+                    d={poly.map(ring).join(' ')}
+                    fill={
+                      inter ? 'rgba(79,70,229,0.07)' : 'rgba(217,119,6,0.07)'
+                    }
+                    stroke={inter ? INDIGO : AMBER}
+                    strokeWidth="1.5"
+                  />
+                );
+              })}
+            </g>
+          );
+        })}
+        {routes.map(function (d, i) {
+          var path = d.path || [];
+          return (
+            <polyline
+              key={'r' + i}
+              points={path
+                .map(function (c) {
+                  return px(c[0]).toFixed(1) + ',' + py(c[1]).toFixed(1);
+                })
+                .join(' ')}
+              fill="none"
+              stroke={enumColor(d.enumerator)}
+              strokeWidth="1.6"
+              strokeOpacity="0.8"
+            />
+          );
+        })}
+        {points.map(function (p) {
+          var stNow = statusAt(p);
+          var dim = selEnum && p.enumerator !== selEnum;
+          return (
+            <circle
+              key={p.id}
+              cx={px(p.lon)}
+              cy={py(p.lat)}
+              r={dim ? 2.5 : 4.2}
+              fill={STATUS[stNow] ? STATUS[stNow].color : '#cbd5e1'}
+              stroke={selEnum && !dim ? enumColor(p.enumerator) : '#ffffff'}
+              strokeWidth={selEnum && !dim ? 1.6 : 0.8}
+              opacity={dim ? 0.35 : 1}
+            >
+              <title>
+                {p.id +
+                  ' · ' +
+                  (STATUS[stNow] || {}).label +
+                  (p.enumerator ? ' · ' + p.enumerator : '') +
+                  (p.planned ? ' · planned ' + dayLabel(p.planned) : '')}
+              </title>
+            </circle>
+          );
+        })}
+        {wards.map(function (f, i) {
+          var c =
+            f.geometry.type === 'Polygon'
+              ? f.geometry.coordinates[0][0]
+              : f.geometry.coordinates[0][0][0];
+          return (
+            <text
+              key={'l' + i}
+              x={Math.max(4, Math.min(W - 120, px(c[0])))}
+              y={Math.max(14, Math.min(H - 4, py(c[1])))}
+              fontSize="12"
+              fontWeight="700"
+              fill={f.properties.arm === 'intervention' ? INDIGO : AMBER}
+            >
+              {f.properties.ward +
+                (f.properties.arm === 'intervention'
+                  ? ' (intervention)'
+                  : ' (comparison)')}
+            </text>
+          );
+        })}
+      </svg>
+    );
+  }
+  var counts = {};
+  points.forEach(function (p) {
+    var k2 = statusAt(p);
+    counts[k2] = (counts[k2] || 0) + 1;
+  });
+  var mapBlock = (
+    <section aria-label="Map" style={card}>
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          alignItems: 'baseline',
+          gap: '0.5rem',
+        }}
+      >
+        <h2 style={h2}>
+          Where the work stands{curTo ? ', ' + dayLabel(curTo) : ''}
+        </h2>
+        <label style={small}>
+          Enumerator{' '}
+          <select
+            value={selEnum}
+            onChange={function (e) {
+              setSelEnum(e.target.value);
+            }}
+            style={{
+              fontSize: '0.8rem',
+              border: '1px solid #e5e7eb',
+              borderRadius: '0.4rem',
+              padding: '0.15rem 0.3rem',
+            }}
+          >
+            <option value="">Everyone</option>
+            {enumNames.map(function (n2) {
+              return (
+                <option key={n2} value={n2}>
+                  {n2}
+                </option>
+              );
+            })}
+          </select>
+        </label>
+      </div>
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
           gap: '0.75rem',
+          margin: '0.4rem 0',
+          fontSize: '0.78rem',
+        }}
+      >
+        {Object.keys(STATUS).map(function (k3) {
+          return (
+            <span key={k3} style={{ whiteSpace: 'nowrap' }}>
+              <span
+                style={{
+                  display: 'inline-block',
+                  width: '0.7rem',
+                  height: '0.7rem',
+                  borderRadius: '999px',
+                  background: STATUS[k3].color,
+                  marginRight: '0.3rem',
+                  verticalAlign: 'middle',
+                }}
+              />
+              {STATUS[k3].label} <b>{counts[k3] || 0}</b>
+            </span>
+          );
+        })}
+      </div>
+      {mapSvg()}
+      <div style={small}>
+        {selEnum
+          ? 'Lines: ' +
+            selEnum +
+            "'s planned route for each field day to date. "
+          : 'Pick an enumerator to see their households and planned routes. '}
+        Intervention ward outlined in indigo, comparison ward in amber.
+      </div>
+    </section>
+  );
+
+  // ── fieldwork actions (live runs only) ───────────────────────────────────
+  var ACTIONS = [
+    { key: 'issue_batch', label: 'Issue the next batch' },
+    { key: 'assign', label: 'Assign work areas' },
+    { key: 'draw_backchecks', label: 'Draw back checks' },
+    { key: 'assign_backchecks', label: 'Assign back checks' },
+  ];
+  function post(step, body) {
+    return fetch(base + 'action/' + step + '/', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }).then(function (r) {
+      return r.json().then(function (d) {
+        if (!r.ok)
+          throw new Error(
+            d.error || 'The action could not run (' + r.status + ').',
+          );
+        return d;
+      });
+    });
+  }
+  function previewAction(key) {
+    setAct({ busy: true, preview: null, result: null, error: null });
+    post('preview', { action: key })
+      .then(function (d) {
+        setAct({ busy: false, preview: d, result: null, error: null });
+      })
+      .catch(function (e) {
+        setAct({
+          busy: false,
+          preview: null,
+          result: null,
+          error: String(e.message || e),
+        });
+      });
+  }
+  function runAction() {
+    var p = act.preview;
+    setAct({ busy: true, preview: p, result: null, error: null });
+    post('run', {
+      action: p.action,
+      batch: p.batch,
+      draw: p.draw,
+      enumerators: p.enumerators,
+      backcheckers: p.backcheckers,
+    })
+      .then(function (d) {
+        setAct({ busy: false, preview: null, result: d, error: null });
+        setLive({ loading: true, data: live.data, error: null, n: live.n + 1 });
+      })
+      .catch(function (e) {
+        setAct({
+          busy: false,
+          preview: p,
+          result: null,
+          error: String(e.message || e),
+        });
+      });
+  }
+  var pv = act.preview;
+  var actionsBlock = completed ? null : (
+    <section aria-label="Fieldwork actions" style={card}>
+      <h2 style={h2}>Fieldwork actions</h2>
+      <div style={small}>
+        Labs issues batches, makes the work plan and draws back checks.
+        Uploading work areas and assigning them to workers happens in Connect:
+        each action prepares the file and links to the page.
+      </div>
+      <div style={{ marginTop: '0.4rem' }}>
+        {ACTIONS.map(function (a) {
+          return (
+            <button
+              key={a.key}
+              disabled={act.busy}
+              onClick={function () {
+                previewAction(a.key);
+              }}
+              style={{
+                border: '1px solid #c7d2fe',
+                background: '#eef2ff',
+                color: '#3730a3',
+                borderRadius: '0.5rem',
+                padding: '0.35rem 0.7rem',
+                marginRight: '0.4rem',
+                marginTop: '0.3rem',
+                fontSize: '0.8rem',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              {a.label}
+            </button>
+          );
+        })}
+      </div>
+      {act.error ? (
+        <div style={{ marginTop: '0.5rem', color: ROSE, fontSize: '0.85rem' }}>
+          {act.error}
+        </div>
+      ) : null}
+      {pv ? (
+        <div
+          style={{
+            marginTop: '0.6rem',
+            border: '1px solid #e5e7eb',
+            borderRadius: '0.6rem',
+            padding: '0.6rem',
+          }}
+        >
+          <div style={{ fontWeight: 700 }}>{pv.label}</div>
+          <div style={{ fontSize: '0.85rem', marginTop: '0.2rem' }}>
+            {pv.summary}
+          </div>
+          {pv.days && pv.days.length ? (
+            <div style={scroll}>
+              <table style={Object.assign({}, table, { marginTop: '0.4rem' })}>
+                <thead>
+                  <tr>
+                    <th style={headFirst}>Who</th>
+                    <th style={head}>Day</th>
+                    <th style={head}>Households</th>
+                    <th style={head}>Route km</th>
+                    <th style={head}>Longest hop km</th>
+                    <th style={head}>Hours</th>
+                    <th style={head}>Check</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pv.days.map(function (d, i) {
+                    return (
+                      <tr key={i}>
+                        <td style={first}>{d.enumerator}</td>
+                        <td style={cell}>{d.day}</td>
+                        <td style={cell}>{(d.households || []).length}</td>
+                        <td style={cell}>{num(d.route_km, 1)}</td>
+                        <td style={cell}>{num(d.max_hop_km, 2)}</td>
+                        <td style={cell}>{num(d.hours, 1)}</td>
+                        <td style={cell}>
+                          {chip(
+                            d.status,
+                            d.status === 'ok'
+                              ? 'OK'
+                              : d.status === 'review'
+                                ? 'Review'
+                                : 'Flag',
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+          {pv.assignment_csv ? (
+            <a
+              download={
+                'assignment-' +
+                pv.action +
+                '-' +
+                (pv.batch || pv.draw || '') +
+                '.csv'
+              }
+              href={
+                'data:text/csv;charset=utf-8,' +
+                encodeURIComponent(pv.assignment_csv)
+              }
+              style={{
+                display: 'inline-block',
+                marginTop: '0.4rem',
+                fontSize: '0.8rem',
+                textDecoration: 'underline',
+              }}
+            >
+              Download the assignment (work area, username, day, order)
+            </a>
+          ) : null}
+          {pv.handoff ? (
+            <div style={Object.assign({}, small, { marginTop: '0.3rem' })}>
+              In Connect: {pv.handoff}
+            </div>
+          ) : null}
+          <div>
+            {(pv.connect_pages || []).slice(0, 1).map(function (p, i) {
+              return <span key={i}>{linkBtn(p.url, p.label, false)}</span>;
+            })}
+          </div>
+          <div style={{ marginTop: '0.5rem' }}>
+            <button
+              disabled={act.busy}
+              onClick={runAction}
+              style={{
+                border: 0,
+                background: INDIGO,
+                color: '#fff',
+                borderRadius: '0.5rem',
+                padding: '0.4rem 0.9rem',
+                fontWeight: 700,
+                fontSize: '0.85rem',
+                cursor: 'pointer',
+              }}
+            >
+              {act.busy ? 'Working…' : pv.label}
+            </button>
+            <button
+              onClick={function () {
+                setAct({
+                  busy: false,
+                  preview: null,
+                  result: null,
+                  error: null,
+                });
+              }}
+              style={{
+                border: 0,
+                background: 'transparent',
+                color: SUB,
+                marginLeft: '0.5rem',
+                fontSize: '0.85rem',
+              }}
+            >
+              Not now
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {act.result ? (
+        <div
+          style={{ marginTop: '0.5rem', fontSize: '0.85rem', color: '#166534' }}
+        >
+          Done: {act.result.summary}
+        </div>
+      ) : null}
+    </section>
+  );
+
+  // ── response by group, and differential non-response ─────────────────────
+  var att = fw.attrition || {};
+  var groupsBlock = (
+    <section aria-label="Response by group" style={card}>
+      <h2 style={h2}>Response by group</h2>
+      <div style={scroll}>
+        <table style={table}>
+          <thead>
+            <tr>
+              <th style={headFirst}>Group</th>
+              <th style={head}>Assigned</th>
+              <th style={head}>To go</th>
+              <th style={head}>Attempted</th>
+              <th style={head}>Completed</th>
+              <th style={head}>Not home</th>
+              <th style={head}>Refused</th>
+              <th style={head}>Not found</th>
+              <th style={head}>Response</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(fw.groups || []).map(function (g) {
+              return (
+                <tr key={g.group}>
+                  <td style={first}>{g.label}</td>
+                  <td style={cell}>{g.assigned}</td>
+                  <td style={cell}>{g.to_go}</td>
+                  <td style={cell}>{g.attempted}</td>
+                  <td style={cell}>{g.completed}</td>
+                  <td style={cell}>{g.not_home}</td>
+                  <td style={cell}>{g.refused}</td>
+                  <td style={cell}>{g.not_found}</td>
+                  <td style={cell}>{pct(g.response_rate)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div style={{ marginTop: '0.4rem', fontSize: '0.82rem' }}>
+        {(att.pairs || []).map(function (p, i) {
+          return (
+            <div key={i}>
+              {p.label}:{' '}
+              {p.points === null || p.points === undefined
+                ? '—'
+                : (p.points > 0 ? '+' : '') + p.points + ' points'}{' '}
+              {p.points === null || p.points === undefined
+                ? null
+                : p.flag
+                  ? chip('flag', 'Differential non-response')
+                  : chip('ok', 'Within ' + att.review_over_points + ' points')}
+            </div>
+          );
+        })}
+        <div style={small}>{att.source}</div>
+      </div>
+    </section>
+  );
+
+  // ── enumerator scorecard (rose = past its threshold) ──────────────────────
+  function rose(on) {
+    return on ? { background: ROSE_BG, color: ROSE, fontWeight: 700 } : {};
+  }
+  var enumBlock = (
+    <section aria-label="Enumerators" style={card}>
+      <h2 style={h2}>Enumerators</h2>
+      <div style={small}>
+        Each enumerator against the others (IPA's 1.5 × IQR rule) and the
+        study's thresholds. Click a row to show their households and routes on
+        the map.
+      </div>
+      <div style={scroll}>
+        <table style={table}>
+          <thead>
+            <tr>
+              <th style={headFirst}>Enumerator</th>
+              <th style={head}>Attempted</th>
+              <th style={head}>Per day</th>
+              <th style={head}>Median min</th>
+              <th style={head}>Under 10 min</th>
+              <th style={head}>GPS over 15 m</th>
+              <th style={head}>Don't know</th>
+              <th style={head}>Non-response</th>
+              <th style={head}>Back-check disagree</th>
+              <th style={headFirst}>Flags</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(fw.enumerators || []).map(function (e) {
+              var on = selEnum === e.enumerator;
+              return (
+                <tr
+                  key={e.enumerator}
+                  style={{
+                    cursor: 'pointer',
+                    background: on ? '#eef2ff' : undefined,
+                  }}
+                  onClick={function () {
+                    setSelEnum(on ? '' : e.enumerator);
+                  }}
+                >
+                  <td style={first}>
+                    <span
+                      style={{
+                        display: 'inline-block',
+                        width: '0.6rem',
+                        height: '0.6rem',
+                        borderRadius: '999px',
+                        background: enumColor(e.enumerator),
+                        marginRight: '0.3rem',
+                      }}
+                    />
+                    {e.enumerator}
+                  </td>
+                  <td style={cell}>{e.attempted}</td>
+                  <td style={cell}>{num(e.per_day, 1)}</td>
+                  <td
+                    style={Object.assign(
+                      {},
+                      cell,
+                      rose(e.flags.join(' ').indexOf('short') >= 0),
+                    )}
+                  >
+                    {num(e.median_minutes, 0)}
+                  </td>
+                  <td
+                    style={Object.assign({}, cell, rose(e.short_share > 0.2))}
+                  >
+                    {pct(e.short_share)}
+                  </td>
+                  <td
+                    style={Object.assign(
+                      {},
+                      cell,
+                      rose(e.gps_away_share > 0.2),
+                    )}
+                  >
+                    {pct(e.gps_away_share)}
+                  </td>
+                  <td
+                    style={Object.assign(
+                      {},
+                      cell,
+                      rose(e.flags.join(' ').indexOf("don't know") >= 0),
+                    )}
+                  >
+                    {pct(e.dont_know_share)}
+                  </td>
+                  <td
+                    style={Object.assign(
+                      {},
+                      cell,
+                      rose(e.flags.join(' ').indexOf('non-response') >= 0),
+                    )}
+                  >
+                    {pct(e.nonresponse_share)}
+                  </td>
+                  <td
+                    style={Object.assign(
+                      {},
+                      cell,
+                      rose(e.backcheck_disagreement > 0.1),
+                    )}
+                  >
+                    {e.backcheck_n
+                      ? pct(e.backcheck_disagreement) + ' of ' + e.backcheck_n
+                      : '—'}
+                  </td>
+                  <td style={Object.assign({}, first, { fontSize: '0.72rem' })}>
+                    {e.flags.length ? e.flags.join('; ') : chip('ok', 'None')}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+
+  // ── distance QA: planned and walked, per enumerator per day ──────────────
+  var dist = fw.distance || {};
+  var actualBy = {};
+  (dist.actual || []).forEach(function (d) {
+    actualBy[d.enumerator + '|' + d.date] = d;
+  });
+  var distRows = (dist.planned || []).filter(function (d) {
+    return (
+      (!selEnum || d.enumerator === selEnum) && (!curTo || d.date <= curTo)
+    );
+  });
+  var th = dist.thresholds || {};
+  var distanceBlock = (
+    <section aria-label="Distances" style={card}>
+      <h2 style={h2}>Walking distance per enumerator per day</h2>
+      <div style={small}>
+        Planned: the work plan's route through the day's households. Walked: the
+        same measure through the day's GPS points, in visit order. Review over{' '}
+        {th.route_km_review} km, flag over {th.route_km_flag} km, a single walk
+        over {th.hop_km_flag} km, or a day over {th.hours_flag} hours (walking
+        at {th.speed_kmh} km/h plus {th.interview_min + th.overhead_min} minutes
+        a household). Straight lines, so the real walk is longer. {dist.source}
+      </div>
+      <div style={scroll}>
+        <table style={table}>
+          <thead>
+            <tr>
+              <th style={headFirst}>Enumerator</th>
+              <th style={headFirst}>Day</th>
+              <th style={head}>Households</th>
+              <th style={head}>Planned km</th>
+              <th style={head}>Walked km</th>
+              <th style={head}>Longest walk km</th>
+              <th style={head}>Hours</th>
+              <th style={head}>Check</th>
+            </tr>
+          </thead>
+          <tbody>
+            {distRows.map(function (d, i) {
+              var a = actualBy[d.enumerator + '|' + d.date];
+              var status = a && a.status === 'flag' ? 'flag' : d.status;
+              return (
+                <tr key={i}>
+                  <td style={first}>{d.enumerator}</td>
+                  <td style={first}>{dayLabel(d.date)}</td>
+                  <td style={cell}>
+                    {(d.households || []).length +
+                      (a ? ' (' + a.visits + ' visited)' : '')}
+                  </td>
+                  <td style={cell}>{num(d.route_km, 1)}</td>
+                  <td
+                    style={Object.assign(
+                      {},
+                      cell,
+                      rose(a && a.status === 'flag'),
+                    )}
+                  >
+                    {a ? num(a.route_km, 1) : '—'}
+                  </td>
+                  <td style={cell}>
+                    {num(Math.max(d.max_hop_km || 0, a ? a.max_hop_km : 0), 2)}
+                  </td>
+                  <td style={cell}>{num(d.hours, 1)}</td>
+                  <td style={cell}>
+                    {chip(
+                      status,
+                      status === 'ok'
+                        ? 'OK'
+                        : status === 'review'
+                          ? 'Review'
+                          : 'Flag',
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div style={small}>
+        {dist.planned_flagged || 0} planned day(s) flagged;{' '}
+        {dist.actual_flagged || 0} walked day(s) flagged.
+      </div>
+    </section>
+  );
+
+  // ── the rooftop dashboard's quality screens, on this study ───────────────
+  var q = fw.quality || {};
+  var qKeys = Object.keys(q);
+  var qualityBlock = qKeys.length ? (
+    <section aria-label="Quality screens" style={card}>
+      <h2 style={h2}>Quality screens</h2>
+      <div style={small}>
+        The same algorithms as the rooftop verified-monitoring dashboard
+        (survey_quality).
+      </div>
+      <div style={scroll}>
+        <table style={table}>
+          <tbody>
+            {qKeys.map(function (k4) {
+              var r = q[k4];
+              return (
+                <tr key={k4}>
+                  <td style={first}>{r.label}</td>
+                  <td style={cell}>
+                    {r.unit === 'pct' ? num(r.value, 0) + '%' : num(r.value, 0)}
+                  </td>
+                  <td style={cell}>
+                    {r.passed === null || r.passed === undefined
+                      ? ''
+                      : r.passed
+                        ? chip('pass', 'Pass')
+                        : chip('fail', 'Check')}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  ) : null;
+
+  // ── LQAS by period and back checks by enumerator (the study's own) ────────
+  var months = m.months || [];
+  var lqasBlock = months.length ? (
+    <section aria-label="LQAS" style={card}>
+      <h2 style={h2}>{periodWord}ly pass/fail on the list groups (LQAS)</h2>
+      <div style={scroll}>
+        <table style={table}>
+          <thead>
+            <tr>
+              <th style={headFirst}>{periodWord}</th>
+              <th style={headFirst}>Group</th>
+              <th style={head}>Answered</th>
+              <th style={head}>Yes</th>
+              <th style={head}>Rule</th>
+              <th style={head}>Result</th>
+            </tr>
+          </thead>
+          <tbody>
+            {months.map(function (mo) {
+              return (mo.lqas || []).map(function (f, i) {
+                return (
+                  <tr key={mo.number + '-' + i}>
+                    <td style={first}>
+                      {i === 0 ? periodWord + ' ' + mo.number : ''}
+                    </td>
+                    <td style={first}>{f.indicator}</td>
+                    <td style={cell}>{f.n}</td>
+                    <td style={cell}>{f.yes}</td>
+                    <td style={cell}>
+                      {f.decision_rule === null || f.decision_rule === undefined
+                        ? '—'
+                        : f.decision_rule + '+'}
+                    </td>
+                    <td style={cell}>
+                      {chip(
+                        f.status,
+                        f.status === 'too_few'
+                          ? 'Too few'
+                          : f.status === 'pass'
+                            ? 'Pass'
+                            : 'Fail',
+                      )}
+                    </td>
+                  </tr>
+                );
+              });
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  ) : null;
+
+  var backcheckBlock = (
+    <section aria-label="Back checks" style={card}>
+      <h2 style={h2}>Back checks</h2>
+      <div style={small}>
+        {(fw.backchecks && fw.backchecks.drawn) || 0} drawn (
+        {pct(fw.backchecks && fw.backchecks.share_drawn)} of completed
+        interviews; the guidance is 10 to 20%),{' '}
+        {(fw.backchecks && fw.backchecks.revisited) || 0} re-visited. Questions
+        whose answers should not change; over 10% disagreement is J-PAL's red
+        flag.
+      </div>
+      <div style={scroll}>
+        <table style={table}>
+          <thead>
+            <tr>
+              <th style={headFirst}>Enumerator checked</th>
+              <th style={head}>Drawn</th>
+              <th style={head}>Re-visited</th>
+              {qs.map(function (qq) {
+                return (
+                  <th key={qq.question} style={head}>
+                    {qq.label}
+                  </th>
+                );
+              })}
+              <th style={head}>Agreement</th>
+            </tr>
+          </thead>
+          <tbody>
+            {bcEnumerators.map(function (e) {
+              return (
+                <tr key={e.enumerator}>
+                  <td style={first}>{e.enumerator || '—'}</td>
+                  <td style={cell}>{e.drawn}</td>
+                  <td style={cell}>{e.revisited}</td>
+                  {(e.questions || []).map(function (qq) {
+                    return (
+                      <td key={qq.question} style={cell}>
+                        {qq.n ? qq.agree + '/' + qq.n : '—'}
+                      </td>
+                    );
+                  })}
+                  <td style={Object.assign({}, cell, rose(e.flag))}>
+                    {pct(e.overall && e.overall.share)}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+
+  // ── estimates by group (the rolling round) ───────────────────────────────
+  var estimatesBlock = (
+    <section aria-label="Estimates" style={card}>
+      <h2 style={h2}>Answers by group so far</h2>
+      <div style={small}>
+        Design-weighted shares over the households interviewed. Under 20
+        answers, a share is shown but not a finding.
+      </div>
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fill, minmax(15rem, 1fr))',
+          gap: '0.6rem',
+          marginTop: '0.4rem',
         }}
       >
         {(m.groups || []).map(function (g) {
           return (
-            <section
+            <div
               key={g.group}
-              aria-label={g.label}
-              data-group={g.group}
-              style={card}
+              style={{
+                border: '1px solid #f1f5f9',
+                borderRadius: '0.6rem',
+                padding: '0.5rem',
+              }}
             >
-              <h2 style={{ fontWeight: 600 }}>{g.label}</h2>
-              <div style={small}>{g.blurb}</div>
-              <div style={{ fontSize: '0.85rem', marginTop: '0.55rem' }}>
-                Visited{' '}
-                <span style={small}>
-                  {g.visited} of {g.assigned}
-                </span>{' '}
-                <b style={{ float: 'right' }}>{pct(g.completion)}</b>
-                <div style={bar}>
-                  <span
-                    style={{
-                      display: 'block',
-                      height: '100%',
-                      background: '#4f46e5',
-                      width: width(g.completion) + '%',
-                    }}
-                  />
-                </div>
+              <div style={{ fontWeight: 700, fontSize: '0.85rem' }}>
+                {g.label}
               </div>
               {(g.headline || []).map(function (h) {
                 return (
                   <div
                     key={h.question}
-                    style={{
-                      fontSize: '0.85rem',
-                      marginTop: '0.55rem',
-                      color: h.few ? '#9ca3af' : undefined,
-                    }}
+                    style={{ marginTop: '0.25rem', fontSize: '0.78rem' }}
                   >
-                    {h.label}{' '}
-                    <span style={small}>
-                      n={h.n}
-                      {h.few ? ', few answers' : ''}
-                    </span>{' '}
-                    <b style={{ float: 'right' }}>{pct(h.share)}</b>
-                    <div style={bar}>
-                      <span
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                      }}
+                    >
+                      <span>{h.label}</span>
+                      <span style={{ color: h.few ? SUB : INK }}>
+                        {pct(h.share)}
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        height: '0.35rem',
+                        background: '#eef2ff',
+                        borderRadius: '999px',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <div
                         style={{
-                          display: 'block',
-                          height: '100%',
-                          background: h.few ? '#d1d5db' : '#0d9488',
                           width: width(h.share) + '%',
+                          height: '100%',
+                          background: h.few ? '#c7d2fe' : INDIGO,
                         }}
                       />
                     </div>
                   </div>
                 );
               })}
-            </section>
+            </div>
           );
         })}
       </div>
-
       {(m.reach || []).length ? (
-        <section aria-label="Programme reach" style={card}>
-          <h2 style={{ fontWeight: 600 }}>
-            Programme reach: intervention vs comparison ward
-          </h2>
-          <div style={{ overflowX: 'auto' }}>
-            <table style={table}>
-              <thead>
-                <tr>
-                  <th style={first}>Answer</th>
-                  <th style={cell}>Interv.</th>
-                  <th style={cell}>Comp.</th>
-                  <th style={cell}>Diff.</th>
-                </tr>
-              </thead>
-              <tbody>
-                {m.reach.map(function (r) {
-                  return (
-                    <tr
-                      key={r.label}
-                      style={{ color: r.few ? '#9ca3af' : undefined }}
-                    >
-                      <td style={first}>{r.label}</td>
-                      <td style={cell}>{pct(r.intervention)}</td>
-                      <td style={cell}>{pct(r.comparison)}</td>
-                      <td style={cell}>{pts(r.diff)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
+        <div style={{ marginTop: '0.5rem', fontSize: '0.8rem' }}>
+          <b>Intervention vs comparison ward:</b>{' '}
+          {m.reach
+            .map(function (r) {
+              return (
+                r.label +
+                ' ' +
+                pct(r.intervention) +
+                ' vs ' +
+                pct(r.comparison) +
+                ' (' +
+                pts(r.diff) +
+                ')'
+              );
+            })
+            .join('; ')}
+        </div>
       ) : null}
+    </section>
+  );
 
-      {m.recurring ? (
-        <section aria-label="Monthly LQAS flags" style={card}>
-          <h2 style={{ fontWeight: 600 }}>
-            Monthly alarms (LQAS) on the list groups
-          </h2>
-          <div style={{ overflowX: 'auto' }}>
-            <table style={table}>
-              <thead>
-                <tr>
-                  <th style={first}>Batch</th>
-                  <th style={cell}>Visited</th>
-                  <th style={first}>Indicator</th>
-                  <th style={cell}>Yes / n</th>
-                  <th style={cell}>Rule</th>
-                  <th style={cell}>Flag</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(m.months || []).length === 0 ? (
-                  <tr>
-                    <td style={first} colSpan={6}>
-                      No batch issued yet.
-                    </td>
-                  </tr>
-                ) : null}
-                {(m.months || []).map(function (mo) {
-                  return (mo.lqas || []).map(function (f, i) {
-                    return (
-                      <tr
-                        key={mo.number + '-' + f.group}
-                        data-batch={mo.number}
-                        data-group={f.group}
-                      >
-                        <td style={first}>{i === 0 ? mo.number : ''}</td>
-                        <td style={cell}>
-                          {i === 0 ? mo.visited + '/' + mo.assigned : ''}
-                        </td>
-                        <td style={first}>
-                          {(f.group === 'treated'
-                            ? 'Treated'
-                            : 'Screened, not treated') +
-                            ': ' +
-                            f.indicator}
-                        </td>
-                        <td style={cell}>
-                          {f.yes} / {f.n}
-                        </td>
-                        <td style={cell}>
-                          {f.decision_rule === null ||
-                          f.decision_rule === undefined
-                            ? '—'
-                            : '≥' + f.decision_rule}
-                        </td>
-                        <td style={cell}>
-                          {flag(
-                            f.status,
-                            f.status === 'too_few' ? 'too few' : f.status,
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  });
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      ) : null}
+  var analysisBlock = m.analysis ? FollowupAnalysis(m.analysis) : null;
 
-      {m.recurring ? (
-        <section aria-label="Back checks" style={card}>
-          <h2 style={{ fontWeight: 600 }}>Back checks by enumerator</h2>
-          <div style={small}>
-            {bc.drawn || 0} drawn, {bc.revisited || 0} re-visited. More than 15%
-            disagreement is flagged for a supervisor visit.
-          </div>
-          <div style={{ overflowX: 'auto' }}>
-            <table style={table}>
-              <thead>
-                <tr>
-                  <th style={first}>Enumerator</th>
-                  <th style={cell}>Re-visited</th>
-                  {qs.map(function (q) {
-                    return (
-                      <th key={q.question || q.label} style={cell}>
-                        {q.label}
-                      </th>
-                    );
-                  })}
-                  <th style={cell}>Overall</th>
-                </tr>
-              </thead>
-              <tbody>
-                {enumerators.length === 0 ? (
-                  <tr>
-                    <td style={first} colSpan={3 + qs.length}>
-                      No back checks drawn yet.
-                    </td>
-                  </tr>
-                ) : null}
-                {enumerators.map(function (e) {
-                  return (
-                    <tr
-                      key={e.enumerator || 'unknown'}
-                      data-enumerator={e.enumerator}
-                      style={{ color: e.flag ? '#b91c1c' : undefined }}
-                    >
-                      <td style={first}>
-                        {e.enumerator || '(unknown)'}{' '}
-                        {e.flag ? flag('fail', 'flag') : null}
-                      </td>
-                      <td style={cell}>
-                        {e.revisited} / {e.drawn}
-                      </td>
-                      {(e.questions || []).map(function (q) {
-                        return (
-                          <td key={q.question || q.label} style={cell}>
-                            {pct(q.share)} <span style={small}>n={q.n}</span>
-                          </td>
-                        );
-                      })}
-                      <td style={cell}>
-                        <b>{pct(e.overall && e.overall.share)}</b>{' '}
-                        <span style={small}>n={e.overall && e.overall.n}</span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      ) : null}
-
-      <section style={Object.assign({}, card, small)}>
-        Shares are weighted by each household's design weight and count the
-        households asked the question. A share from fewer than 20 answers is
-        greyed.{' '}
-        <a style={{ textDecoration: 'underline' }} href={urls.monitor}>
-          Monitor page
-        </a>
-        {' · '}
-        <a style={{ textDecoration: 'underline' }} href={urls.review}>
-          Study plan
-        </a>
-      </section>
+  return (
+    <div style={wrap} data-followup-monitor={completed ? 'saved' : 'live'}>
+      {header}
+      {connectBox}
+      {hero}
+      {checks}
+      {mapBlock}
+      {actionsBlock}
+      {groupsBlock}
+      {enumBlock}
+      {distanceBlock}
+      {backcheckBlock}
+      {qualityBlock}
+      {lqasBlock}
+      {estimatesBlock}
+      {analysisBlock}
     </div>
   );
+
+  // The final dataset and its analysis, once fieldwork is closed (monitor.analysis).
+  function FollowupAnalysis(a) {
+    return (
+      <section aria-label="Final dataset and analysis" style={card}>
+        <h2 style={h2}>Final dataset and analysis</h2>
+        <div style={small}>{a.summary || ''}</div>
+      </section>
+    );
+  }
 }

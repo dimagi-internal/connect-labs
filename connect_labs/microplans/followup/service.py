@@ -388,6 +388,20 @@ def recurring_monitor(plan, visits_loader=None) -> dict:
         backcheck_rows(block),
         visits["backcheck"],
     )
+    from connect_labs.microplans.followup import fieldwork_monitor
+
+    cfg = rec.recurring_config(block["recurring"].get("config"))
+    result["fieldwork"] = fieldwork_monitor.fieldwork(
+        block.get("key") or [],
+        batches(block),
+        assignments(block),
+        visits["survey"],
+        backcheck_rows(block),
+        visits["backcheck"],
+        result["backchecks"],
+        cadence=cfg["cadence"],
+    )
+    result["cadence"] = cfg["cadence"]
     result["source"] = visits["source"]
     result["errors"] = visits["errors"]
     result["connect"] = connect_config(block)
