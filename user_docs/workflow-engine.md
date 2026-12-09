@@ -126,6 +126,10 @@ If the data is already cached, the report appears straight away. If it is not �
 
 You do not need to stay on the page while data loads. If you navigate away and come back, the report will be ready if loading has finished, or will show the same progress strip if it has not. A cold open still takes as long as the download itself; the progress strip just makes that visible.
 
+#### Live preview refreshes
+
+When a live report preview is loading visit data for the first time — or refreshing it — the page stays responsive while it waits. Progress checks run in the background without blocking you or slowing Labs for other users. If you already have figures on screen when a refresh starts, they remain visible and are marked **refreshing** until the new data is ready. Nothing changes in what the report ultimately shows.
+
 ### Run failure reasons
 
 If a scheduled or unattended run fails, the run now records the reason for the failure alongside the failed status. Previously, a failure was logged with no error message, making it impossible to diagnose the problem without accessing production logs. You can now see what went wrong directly on the run record, which makes it easier to decide whether to retry, adjust settings, or contact support.
@@ -206,10 +210,4 @@ Pipelines that are not period-scoped, or that produce one row per form submissio
     The project overview is the first workflow available over a CommCare project. The ability to create your own runs, save snapshots, and build custom dashboards over a project will come later.
 
 !!! warning "If you saved a CommCare project page or pipeline before this note appeared"
-    A recent update changed how pages store their pipeline connections. Any page or pipeline saved over a CommCare project before this change was released will need to be **saved again** to continue working correctly. Open the page or pipeline in the editor and save it — no other changes are needed. Pages and pipelines created after this point are not affected.
-
-### Embedded workflows
-
-Certain workflows and pages can be shown inside another system's interface — for example, inside Connect — without the person needing to sign in to Labs separately. The embedded view displays exactly the same report the person would see if they opened Labs directly, but without the Labs menus or navigation chrome.
-
-What you see is determined entirely by your own account — the embedding system
+    A recent update changed how pages store their pipeline connections. Any page or pipeline saved over a CommCare project before this change was released will need to be **saved again** to continue working correctly. Open the page or pipeline in the editor and save it — no other changes are needed. Pages and pip
