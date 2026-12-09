@@ -16,7 +16,8 @@
         "mbw.nmr"
       ],
       "pulled": "2026-12-02",
-      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding.."
+      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding..",
+      "added_prioritization_2027": "16 countries added 2026-12-09 for the Connect Country Prioritization (2027) sheet (Matt Theis): DZA,CPV,DJI,EGY,LBY,MUS,MAR,SYC,TUN,AFG,NPL,HTI,BGD,YEM,MMR,PNG. Same tool and arguments as above with locations=[those 16 ISO3], language='en', fmt='csv'; same columns and the same rounding as the existing rows; every country returned (no refusals). The file now has 63 countries."
     },
     "nmr_2018.csv": {
       "tool": "get_mortality_probability",
@@ -36,7 +37,8 @@
         "mbw.nmr: trend check"
       ],
       "pulled": "2026-12-02",
-      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding.."
+      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding..",
+      "added_prioritization_2027": "16 countries added 2026-12-09 for the Connect Country Prioritization (2027) sheet (Matt Theis): DZA,CPV,DJI,EGY,LBY,MUS,MAR,SYC,TUN,AFG,NPL,HTI,BGD,YEM,MMR,PNG. Same tool and arguments as above with locations=[those 16 ISO3], language='en', fmt='csv'; same columns and the same rounding as the existing rows; every country returned (no refusals). The file now has 63 countries."
     },
     "live_births_2023.csv": {
       "tool": "get_population",
@@ -55,7 +57,8 @@
         "mbw: births per place (pairs reachable)"
       ],
       "pulled": "2026-12-02",
-      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding.."
+      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding..",
+      "added_prioritization_2027": "16 countries added 2026-12-09 for the Connect Country Prioritization (2027) sheet (Matt Theis): DZA,CPV,DJI,EGY,LBY,MUS,MAR,SYC,TUN,AFG,NPL,HTI,BGD,YEM,MMR,PNG. Same tool and arguments as above with locations=[those 16 ISO3], language='en', fmt='csv'; same columns and the same rounding as the existing rows; every country returned (no refusals). The file now has 63 countries."
     },
     "imr_2023.csv": {
       "tool": "get_mortality_probability",
@@ -75,7 +78,48 @@
         "mbw.imr (imr minus nmr = post-neonatal deaths)"
       ],
       "pulled": "2026-12-02",
-      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding.."
+      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding..",
+      "added_prioritization_2027": "16 countries added 2026-12-09 for the Connect Country Prioritization (2027) sheet (Matt Theis): DZA,CPV,DJI,EGY,LBY,MUS,MAR,SYC,TUN,AFG,NPL,HTI,BGD,YEM,MMR,PNG. Same tool and arguments as above with locations=[those 16 ISO3], language='en', fmt='csv'; same columns and the same rounding as the existing rows; every country returned (no refusals). The file now has 63 countries."
+    },
+    "u5mr_2023.csv": {
+      "tool": "get_mortality_probability",
+      "args": {
+        "measure": "5q0",
+        "year": 2023,
+        "locations": "the 63 countries of the Connect Country Prioritization (2027) sheet (README country list), as ISO3",
+        "fmt": "csv",
+        "language": "en"
+      },
+      "measure": "Probability of death before age 5 (5q0, under-five mortality), all causes, national, both sexes",
+      "units": "deaths per 1,000 live births (u5mr = per_1000_combined; lower/upper = GBD's probability bounds x 1,000)",
+      "uncertainty": "95% UI kept (the standard 5q0 path publishes intervals, unlike the custom-interval path used for nmr/imr)",
+      "columns": "location_name,location_id,year,u5mr,u5mr_lower,u5mr_upper,iso3; same value columns as subnational/shared/u5mr_2023.csv",
+      "columns_dropped": "male and female columns",
+      "informs": [
+        "Connect Country Prioritization (2027) sheet: IHME comparison for the sheet's UN/UNICEF source (UN IGME U5MR)"
+      ],
+      "rows": 63,
+      "pulled": "2026-12-09"
+    },
+    "population_2023.csv": {
+      "tool": "get_population",
+      "args": {
+        "measure": "population",
+        "age_group": "all_ages",
+        "year": 2023,
+        "locations": "the 63 countries of the Connect Country Prioritization (2027) sheet (README country list), as ISO3",
+        "fmt": "csv",
+        "language": "en"
+      },
+      "measure": "Total population, all ages, both sexes, 2023",
+      "units": "people",
+      "uncertainty": "95% UI kept",
+      "columns_dropped": "male and female columns",
+      "informs": [
+        "Connect Country Prioritization (2027) sheet: IHME comparison for the sheet's UN/UNICEF source (UN WPP population)"
+      ],
+      "rows": 63,
+      "pulled": "2026-12-09"
     }
   }
 }
