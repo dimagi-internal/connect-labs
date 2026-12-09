@@ -2857,7 +2857,15 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
     stamp, slots, feed_slots, stamp_complete = preview_build.stamp_sources(request, definition)
     if refresh:
         preview_build.forget_fingerprint(opportunity_ids, slots)
-    fingerprint = preview_build.data_fingerprint(opportunity_ids, slots)
+    # While this report's fill runs, the poll is answered from the fill alone (below), and the data
+    # fingerprint is never taken. It reads every cached row of the opportunity, the rows the fill is
+    # writing: mid-fill it took 24-110 s a poll, recomputed by every poll as its 30 s memo lapsed, and
+    # paged labs-jj-alb-latency-high on 9 Dec 2026 (MBW opp 765, three fills, ~970 polls in 45 min).
+    # A fingerprint taken mid-fill is stale by the next write anyway, and the older answer shown while
+    # waiting is found by run prefix, not fingerprint.
+    fill = visit_warm_slot(run.definition_id)
+    filling = None if refresh else fill.state()
+    fingerprint = None if filling else preview_build.data_fingerprint(opportunity_ids, slots)
     scope_opportunity = getattr(data_access, "opportunity_id", None)
     scope_program = getattr(data_access, "program_id", None)
     scope = (
@@ -2880,18 +2888,18 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
     # while the current one builds.
     run_prefix = result_key + ":"
     answer_prefix = f"{run_prefix}{stamp}:"
-    result_key = answer_prefix + fingerprint
+    # None while filling: no answer is looked up or kept under it, as the fill returns first.
+    result_key = None if fingerprint is None else answer_prefix + fingerprint
 
     def answer(body, **extra):
         if share:
             body = _reader_view(request, data_access, body)
         return JsonResponse({**body, **extra})
 
-    fill = visit_warm_slot(run.definition_id)
     owner = _warm_owner(definition, opportunity_ids)
     can_fill = _warm_cache_on_read(definition) and owner is not None
 
-    if not refresh:
+    if not refresh and not filling:
         kept = preview_build.load(result_key)
         if kept is not None:
             if can_fill and not fill.state() and preview_build.feed_needs_refresh(opportunity_ids, feed_slots):
@@ -2917,7 +2925,9 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
             return answer(older, stale=True, refreshing=True)
         return warming_response(request, state, message)
 
-    filling = fill.state()
+    # Seen above, or started since: either way the poll waits on it. Never re-read a fill seen above as
+    # over, or a fill that ended meanwhile would carry on below with no fingerprint.
+    filling = filling or fill.state()
     if filling:
         return waiting(filling, COLD_CACHE_MESSAGE)
 
