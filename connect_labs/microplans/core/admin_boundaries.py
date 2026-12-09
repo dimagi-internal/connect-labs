@@ -1019,7 +1019,8 @@ def adjacent_boundaries(boundary_id: str, *, limit: int = 10) -> dict:
     """
     from connect_labs.labs.admin_boundaries.models import AdminBoundary
 
-    ref = AdminBoundary.objects.filter(boundary_id=boundary_id).first() if boundary_id else None
+    # A stored id may be from an earlier release: lookup_one finds it among superseded rows too.
+    ref = AdminBoundary.lookup_one(boundary_id)
     if ref is None or ref.geometry is None:
         return {"supported": False, "reference": None, "candidates": [], "truncated": False}
 

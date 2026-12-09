@@ -10,9 +10,18 @@ Niger is the first: ``load_hdx_cod NER cod-ab-ner`` gives 8 regions, 67 departme
 geoBoundaries layer labs held merged Tahoua with Agadez and Zinder with Diffa (6 regions). Somalia's
 (``load_hdx_cod SOM cod-ab-som``) has 18 regions and 91 districts and no level 3.
 
+Each load is a release: rows carry ``version`` (the dataset's last-modified date on HDX), and the
+layer they replace is kept as history (``AdminBoundary.replace_layer``). ``--only-level`` reads
+named levels only (each linked to the level above when that is loaded too), and
+``--supersede-source`` retires another source's layer at those levels, so a country keeps one
+layer per level. Uganda (2026-12-09): ``load_hdx_cod UGA cod-ab-uga --only-level 3 4
+--supersede-source geoboundaries`` replaced geoBoundaries' 137 counties (2020) with COD-AB's 203
+and added its 1,520 sub-counties.
+
 Usage:
     python manage.py load_hdx_cod NER cod-ab-ner
     python manage.py load_hdx_cod NER cod-ab-ner --dry-run
+    python manage.py load_hdx_cod UGA cod-ab-uga --only-level 3 4 --supersede-source geoboundaries
 """
 
 from __future__ import annotations
@@ -29,7 +38,7 @@ from django.core.management.base import BaseCommand, CommandError
 from connect_labs.labs.admin_boundaries.models import AdminBoundary
 
 HDX_API = "https://data.humdata.org/api/3/action/package_show"
-LEVELS = (1, 2, 3)
+LEVELS = (1, 2, 3, 4)
 PROVIDER = "OCHA / national statistics office (COD-AB)"
 
 
@@ -50,9 +59,7 @@ def _multi(geometry: dict) -> MultiPolygon | None:
     return geom if isinstance(geom, MultiPolygon) else None
 
 
-def build_rows(
-    zip_bytes: bytes, iso3: str, source_url: str, dataset: str, only_level: int | None = None
-) -> list[AdminBoundary]:
+def build_rows(zip_bytes: bytes, iso3: str, source_url: str, dataset: str, only_level=None) -> list[AdminBoundary]:
     """``AdminBoundary`` rows (unsaved) for levels 1 to 3 of a COD-AB zip.
 
     With ``only_level`` just that level is read, with no parent link: it is for a country
@@ -71,17 +78,17 @@ def build_rows(
     with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
         names = set(zf.namelist())
         if only_level is not None:
-            member = next(
-                (
-                    n
-                    for n in (f"{prefix}_admin{only_level}.geojson", f"{prefix}_admin{only_level}_em.geojson")
-                    if n in names
-                ),
-                None,
-            )
-            if member is None:
-                raise CommandError(f"{prefix}_admin{only_level}.geojson is not in the zip")
-            return _level_rows(zf, member, only_level, iso3, source_url, dataset, linked=False)
+            only = sorted({only_level} if isinstance(only_level, int) else set(only_level))
+            for level in only:
+                member = next(
+                    (n for n in (f"{prefix}_admin{level}.geojson", f"{prefix}_admin{level}_em.geojson") if n in names),
+                    None,
+                )
+                if member is None:
+                    raise CommandError(f"{prefix}_admin{level}.geojson is not in the zip")
+                # Linked to the level above only when that level is loaded in the same run.
+                rows.extend(_level_rows(zf, member, level, iso3, source_url, dataset, linked=(level - 1) in only))
+            return rows
         present = [level for level in LEVELS if f"{prefix}_admin{level}.geojson" in names]
         if 1 not in present:
             raise CommandError(f"{prefix}_admin1.geojson is not in the zip")
@@ -106,6 +113,8 @@ def _level_rows(zf, name, level, iso3, source_url, dataset, linked=True) -> list
             parents["state"] = props.get("adm1_name") or ""
         if level >= 3:
             parents["lga"] = props.get("adm2_name") or ""
+        if level >= 4:
+            parents["county"] = props.get("adm3_name") or ""
         rows.append(
             AdminBoundary(
                 iso_code=iso3,
@@ -139,8 +148,13 @@ class Command(BaseCommand):
         parser.add_argument(
             "--only-level",
             type=int,
+            nargs="+",
             choices=LEVELS,
-            help="Load just this level, unlinked (then run link_level3_parents); other sources keep the levels above",
+            help="Load just these levels (the shallowest unlinked: run link_level3_parents)",
+        )
+        parser.add_argument(
+            "--supersede-source",
+            help="Retire this source's current layer at the loaded levels (kept as history), e.g. geoboundaries",
         )
 
     def handle(self, *args, **opts):
@@ -155,20 +169,17 @@ class Command(BaseCommand):
         self.stdout.write(f"{iso3} {package.get('title', dataset)}: {counts}")
         if opts["dry_run"]:
             return
-        made = updated = 0
-        for row in rows:
-            _, created = AdminBoundary.objects.update_or_create(
-                source=row.source,
-                boundary_id=row.boundary_id,
-                defaults={
-                    "iso_code": row.iso_code,
-                    "admin_level": row.admin_level,
-                    "name": row.name,
-                    "geometry": row.geometry,
-                    "source_url": row.source_url,
-                    "parent_boundary_id": row.parent_boundary_id,
-                    "extra": row.extra,
-                },
+        version = str(package.get("last_modified") or package.get("metadata_modified") or "")[:10]
+        for level in sorted({r.admin_level for r in rows}):
+            layer = [r for r in rows if r.admin_level == level]
+            out = AdminBoundary.replace_layer(iso3, level, AdminBoundary.Source.HDX, layer, version=version)
+            retired_other = 0
+            if opts.get("supersede_source"):
+                retired_other = AdminBoundary.retire(
+                    AdminBoundary.objects.filter(iso_code=iso3, admin_level=level, source=opts["supersede_source"])
+                )
+            self.stdout.write(
+                f"ADM{level}: {out['created']} loaded (release {version}), {out['retired']} earlier hdx rows kept "
+                f"as history, {out['replaced']} same-release rows replaced, {retired_other} "
+                f"{opts.get('supersede_source') or 'other-source'} rows retired"
             )
-            made, updated = made + created, updated + (not created)
-        self.stdout.write(f"created {made}, updated {updated}")

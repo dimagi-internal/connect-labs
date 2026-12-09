@@ -13,7 +13,8 @@
   fix notice to the people an incident hit.
 * ``ops_ai_review_tally`` -- the AI-review tally on a labs-only audit-creation job.
 * ``ops_warehouse_status`` -- the warehouse's nightly jobs: last reconcile of visits and works,
-  last transforms, what is due, and whether anything failed or is stale.
+  last transforms, what is due, whether anything failed or is stale, and any admin-boundary
+  layer with a newer release than Labs holds.
 
 Every tool: Labs Admin tier, read-only at the database, bounded, audited, rate-limited
 (``access.py``). None returns an IP address, a user agent, a phone number, or a credential.
@@ -540,6 +541,7 @@ def _trim(value: dict) -> dict:
     input_schema={"type": "object", "properties": {}, "additionalProperties": False},
 )
 def ops_warehouse_status(user) -> dict[str, Any]:
+    from connect_labs.labs.admin_boundaries import releases
     from connect_labs.pulse import ingest
     from connect_labs.pulse.models import PulseCursor, PulseScalar
     from connect_labs.warehouse import reconcile, transforms
@@ -548,7 +550,7 @@ def ops_warehouse_status(user) -> dict[str, Any]:
     scalars = {
         row.key: row.value
         for row in PulseScalar.objects.filter(
-            key__in=[reconcile.STATUS_KEY, reconcile.WORKS_STATUS_KEY, transforms.STATUS_KEY]
+            key__in=[reconcile.STATUS_KEY, reconcile.WORKS_STATUS_KEY, transforms.STATUS_KEY, releases.STATUS_KEY]
         )
     }
     visits = _trim(scalars.get(reconcile.STATUS_KEY))
@@ -589,8 +591,16 @@ def ops_warehouse_status(user) -> dict[str, Any]:
         .count()
         for endpoint in (ingest.VISITS_ENDPOINT, ingest.WORKS_ENDPOINT)
     }
+    boundaries = scalars.get(releases.STATUS_KEY) or {}
+    newer = [*(boundaries.get("grid3") or []), *(boundaries.get("hdx") or [])]
+    for item in newer:
+        if item.get("newer"):
+            problems.append(
+                f"boundaries: {item['dataset']} has a newer release {item['newer']} (loaded {item.get('loaded')})"
+            )
     result = {
         "problems": problems,
+        "boundary_releases": boundaries,
         "visit_reconcile": visits,
         "works_reconcile": works,
         "transforms": transforms_out,

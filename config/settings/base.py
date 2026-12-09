@@ -1178,6 +1178,12 @@ CELERY_BEAT_SCHEDULE = {
     #
     # Works (`completed_works`) are re-read the same way: later status, payment date and
     # deletions only arrive on a re-read, and the whole stream is small (~87 MB).
+    # Boundaries stay current: GRID3 and COD-AB checked monthly for a newer release than Labs
+    # holds (connect_labs/labs/admin_boundaries/releases.py); ops_warehouse_status reports it.
+    "boundary-releases": {
+        "task": "connect_labs.pulse.tasks.boundary_releases",
+        "schedule": crontab(day_of_month=1, hour=5, minute=0),
+    },
     "warehouse-reconcile-works": {
         "task": "connect_labs.pulse.tasks.warehouse_reconcile_works",
         "schedule": crontab(hour=0, minute=0),

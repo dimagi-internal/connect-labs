@@ -23,7 +23,7 @@ def _ward_areas(boundary_ids, arm: str) -> list[dict]:
 
     out = []
     for bid in boundary_ids or []:
-        boundary = AdminBoundary.objects.filter(boundary_id=str(bid).strip()).first()
+        boundary = AdminBoundary.lookup_one(str(bid).strip())
         if boundary is None or boundary.geometry is None:
             raise MCPToolError("NOT_FOUND", f"No admin boundary {bid!r}")
         area = {
