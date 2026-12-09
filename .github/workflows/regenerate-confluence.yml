@@ -12,6 +12,8 @@ permissions:
 jobs:
   regenerate:
     runs-on: ubuntu-latest
+    # Its Anthropic/Confluence/Slack secrets live in this main-only environment.
+    environment: docs-bot
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
