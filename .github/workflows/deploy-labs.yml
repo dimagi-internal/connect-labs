@@ -198,7 +198,15 @@ jobs:
           DIGEST=$(aws ecr describe-images --repository-name "$REPO" --image-ids imageTag="${{ github.sha }}" \
                      --query 'imageDetails[0].imageDigest' --output text 2>/dev/null || true)
           if [ -n "$DIGEST" ] && [ "$DIGEST" != None ]; then
-            SOURCE="$REGISTRY/$REPO"
+            # An earlier deploy of THIS commit built or copied it. Only main's
+            # roles write to ECR and `:<sha>` is an immutable tag, so it is
+            # main's own image of this exact commit: reuse it as it is. (It
+            # carries no ci.yml attestation when the deploy built it, and
+            # rebuilding would push a second digest under an immutable tag.)
+            echo "ECR already holds :${{ github.sha }} = $DIGEST (an earlier deploy of this commit) — reusing it."
+            echo "image=$REGISTRY/$REPO@$DIGEST" >> "$GITHUB_OUTPUT"
+            echo "reuse=true" >> "$GITHUB_OUTPUT"
+            exit 0
           else
             for TAG in "tree-$TREE" "${{ github.sha }}"; do  # the sha: a merge-queue build
               DIGEST=$(docker buildx imagetools inspect "$CI_IMAGE:$TAG" --format '{{json .Manifest}}' \
