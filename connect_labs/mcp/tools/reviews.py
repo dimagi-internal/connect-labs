@@ -448,6 +448,9 @@ def solicitation_ai_review_run(
     try:
         call = ai_review.find_call(user, solicitation_id=solicitation_id, slug=slug)
         return ai_review.run(user, call, response_ids=response_ids, demonstration=demonstration, replace=replace)
+    except ai_review.MembershipUnknown as e:
+        # We could not ask Connect who manages the call: say so, and that a retry may work (#3583).
+        raise MCPToolError("UPSTREAM_ERROR", str(e), {"retryable": True, "cause": "connect_org_list"}) from e
     except ai_review.NoSuchCall as e:
         raise MCPToolError("NOT_FOUND", str(e)) from e
     except ValueError as e:

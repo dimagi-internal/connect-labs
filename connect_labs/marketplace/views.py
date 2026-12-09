@@ -763,6 +763,10 @@ def call_review_run(request, pk):
     if not call.evaluation_criteria:
         messages.error(request, "This call has no evaluation criteria to score against yet.")
     else:
+        from connect_labs.labs.integrations.connect.oauth import warm_user_organization_data
+
+        # The task checks access on the worker with no session: give it the org data cached (#3583).
+        warm_user_organization_data(request.user)
         run_ai_review.delay(request.user.pk, call.pk, demonstration=True, replace=request.POST.get("replace") == "1")
         messages.success(
             request,

@@ -82,6 +82,31 @@ class NoSuchCall(Exception):
     """No call by that id or slug that the caller may review (or none at all: the two look the same)."""
 
 
+class MembershipUnknown(Exception):
+    """Whether the caller manages the call could not be established: Connect's org list did not answer.
+
+    Not a refusal to report as "no such call" (connect-labs#3583): it is retryable.
+    """
+
+    MESSAGE = (
+        "Could not confirm that you manage this call: Connect's organisation list "
+        "(/export/opp_org_program_list/) did not answer in time (a timeout, or Connect unavailable). "
+        "Nothing was reviewed. Try again in a minute."
+    )
+
+    def __init__(self, message: str = ""):
+        super().__init__(message or self.MESSAGE)
+
+
+def _refuse(user, call, key):
+    """NOT_FOUND for a caller who does not manage the call; retryable when we could not ask Connect."""
+    from connect_labs.solicitations import access
+
+    if call is not None and access.manager_unconfirmed(user, call):
+        raise MembershipUnknown()
+    raise NoSuchCall(f"No call {key!r} that you can review.")
+
+
 def model_name() -> str:
     return getattr(settings, "SOLICITATION_AI_REVIEW_MODEL", "") or DEFAULT_MODEL
 
@@ -140,7 +165,7 @@ def find_call(user, solicitation_id=None, slug: str = ""):
 
         call = Solicitation.objects.select_related("owner_org").filter(slug=slug).first()
     if call is None or not access.can_open_review(user, call):
-        raise NoSuchCall(f"No call {solicitation_id or slug!r} that you can review.")
+        _refuse(user, call, solicitation_id or slug)
     return call
 
 
@@ -175,7 +200,7 @@ def run(user, call, response_ids=None, demonstration: bool = False, replace: boo
     from connect_labs.solicitations.local_models import REVIEW_AI, SolicitationReview
 
     if not access.can_open_review(user, call):
-        raise NoSuchCall(f"No call {call.pk} that you can review.")
+        _refuse(user, call, call.pk)
     if not call.evaluation_criteria:
         raise ValueError("This call has no evaluation criteria to score against.")
     responses = call.responses.exclude(status="draft").order_by("pk")

@@ -330,6 +330,33 @@ def can_open_review(subject, solicitation) -> bool:
     return can_manage(subject, solicitation)
 
 
+def manager_unconfirmed(subject, solicitation) -> bool:
+    """Whether "may not manage this call" might be wrong because Connect could not be asked.
+
+    Membership of an organisation Connect knows is read from Connect's org list
+    (`/export/opp_org_program_list/`). Where that fetch fails (a timeout on the worker,
+    with no session to read it from), `is_member` fails closed and says no -- which is
+    right for access, and wrong to report as "no such call". This says when a refusal
+    may be that: True if the owner is a Connect-known organisation and the caller's
+    Connect organisations cannot be read, or can be read now and include it (the
+    earlier answer was the failure). Never grants anything: callers report a retryable
+    error instead of NOT_FOUND, and still refuse.
+    """
+    from connect_labs.supply_chain.identity import caller_org_ids
+
+    caller = caller_for(subject)
+    org = solicitation.owner_org if getattr(solicitation, "owner_org_id", None) else None
+    if org is None or not caller.is_authenticated or caller.is_operator:
+        return False
+    if org.slug == runner.DIMAGI_ORG_SLUG or org.labs_only or org.connect_organization_id is None:
+        return False
+    try:
+        ids = caller_org_ids(caller)
+    except Exception:  # noqa: BLE001 -- could not ask: that is the case this names
+        return True
+    return ids is None or org.connect_organization_id in ids
+
+
 def reviewable_call(subject, slug: str):
     """The call or directory round with this slug, if `subject` may open its review; else None.
 
