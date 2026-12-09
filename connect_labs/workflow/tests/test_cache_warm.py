@@ -114,6 +114,61 @@ class TestSlot:
         assert spy.touch.call_count > 2, "the walk has nothing to tick from; the thread must"
         assert slot.state() is None, "a beat after the release must not take the claim back"
 
+    def _die_running(self, key="k"):
+        """A fill claims, starts, then its process dies: no finish, and its claim lapses.
+        Returns whether the claim was granted."""
+        slot = WarmSlot(key)
+        if slot.claim() is None:
+            return False
+        with patch.object(slot, "finish"):
+            with slot.running():
+                pass
+        cache.delete(key)
+        return True
+
+    def test_a_fill_that_died_part_way_is_retried_then_reported(self):
+        """Seen live 8 Dec 2026: a load that died part way began again from the start, with no
+        error, and the reader waited on it a second time. Now it is retried MAX_LOST_RUNS times,
+        then the reader hears why instead of waiting on another start."""
+        assert self._die_running()
+        for _ in range(cache_warm.MAX_LOST_RUNS):
+            assert self._die_running(), "a death or two (a deploy) is retried"
+        slot = WarmSlot("k")
+        assert slot.claim() is None
+        assert slot.state() is None, "no claim may stand for a fill that is not coming"
+        outcome = slot.take_outcome()
+        assert outcome["code"] == "fill_lost" and "stopped" in outcome["error"]
+        assert WarmSlot("k").claim() is None, "refused for the rest of the window"
+        cache.delete("k:lost")
+        assert WarmSlot("k").claim() is not None, "tried again once the window passes"
+
+    def test_a_fill_that_finishes_clears_the_count(self):
+        assert self._die_running() and self._die_running()
+        slot = WarmSlot("k")
+        slot.claim()
+        with slot.running():
+            pass
+        assert cache.get("k:lost") is None and cache.get("k:live") is None
+        for _ in range(cache_warm.MAX_LOST_RUNS + 1):
+            assert self._die_running()
+
+    def test_a_claim_that_lapsed_in_the_queue_is_not_a_lost_fill(self):
+        """A busy queue lets a claim lapse before its task starts; that is not a death."""
+        for _ in range(cache_warm.MAX_LOST_RUNS + 2):
+            assert WarmSlot("k").claim() is not None
+            cache.delete("k")
+        assert cache.get("k:lost") is None
+
+    def test_a_superseded_fill_leaves_the_newer_ones_mark(self):
+        late = WarmSlot("k")
+        late.claim()
+        cache.delete("k")
+        newer = WarmSlot("k")
+        newer.claim()
+        with newer.running():
+            late.finish("stale")
+            assert cache.get("k:live")["token"] == newer.token
+
     def test_taking_a_failure_spends_it(self):
         slot = WarmSlot("k")
         slot.finish("no export")

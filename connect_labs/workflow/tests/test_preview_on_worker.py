@@ -83,6 +83,7 @@ class Harness:
         monkeypatch.setattr(preview_build, "data_fingerprint", self._fingerprint)
         monkeypatch.setattr(preview_build, "_fresh_token", lambda uid: None)
         self.feed_stale = False
+        self.probe = None
         self.refresh_slots = []
         monkeypatch.setattr(preview_build, "feed_needs_refresh", self._feed_needs_refresh)
         self.sources = {"registry:26480": "r1", "pipeline:26664": "p1"}
@@ -122,7 +123,7 @@ class Harness:
         with (
             patch("connect_labs.workflow.tasks.build_preview_snapshot") as task,
             patch("connect_labs.workflow.tasks.warm_visit_cache") as warm,
-            patch.object(views, "probe_cchq_access", lambda *a, **k: None),
+            patch.object(views, "probe_cchq_access", lambda *a, **k: self.probe),
         ):
             task.delay.side_effect = lambda token, **kw: self.queued.append((token, kw))
             self.warm = warm
@@ -363,6 +364,20 @@ def test_an_old_feed_is_refreshed_behind_the_kept_answer(monkeypatch):
     assert answer.status_code == 200
     assert json.loads(answer.content)["refreshing"] is True
     assert h.warm.delay.called, "the fill (which catches the feed up) is queued in the background"
+
+
+@pytest.mark.django_db
+def test_a_refresh_that_was_refused_is_not_said_to_be_running(monkeypatch):
+    """A viewer with no CommCare HQ login: the fill is refused (409), so nothing is refreshing."""
+    h = Harness(monkeypatch)
+    h.get()
+    h.run_worker()
+    h.feed_stale = True
+    h.probe = SimpleNamespace(details={"cchq_auth_required": True, "domain": "d"}, error="no login", status=409)
+    answer = h.get()
+    assert answer.status_code == 200
+    assert "refreshing" not in json.loads(answer.content)
+    assert not h.warm.delay.called
 
 
 @pytest.mark.django_db
