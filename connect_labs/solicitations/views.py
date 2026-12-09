@@ -1672,6 +1672,15 @@ class AwardView(SignedInPage):
         return redirect("solicitations:award", pk=response.pk)
 
 
+# The blind form's recommendation, read from an outcome when a review it starts from set only that.
+_RECOMMENDATION_FOR_OUTCOME = {
+    "pick": "approved",
+    "backup": "approved",
+    "waitlist": "under_review",
+    "pass": "rejected",
+}
+
+
 class ReviewView(SignedInPage):
     """Score a response: by number, with no name, email or organisation shown.
 
@@ -1774,7 +1783,12 @@ class ReviewView(SignedInPage):
                     # Adding to a review keeps it whole: the scores and outcome
                     # start as its, and everything written here is an addition.
                     initial.update({"claims_json": "[]", "ask_next": "", "flags": [], "notes": ""})
-            ctx["form"] = ReviewForm(evaluation_criteria=eval_criteria, initial=initial, for_round=is_round)
+            if not is_round and not initial.get("recommendation") and initial.get("outcome"):
+                # An AI review of an owned call records an outcome; the blind form also asks for a recommendation.
+                initial["recommendation"] = _RECOMMENDATION_FOR_OUTCOME.get(initial["outcome"], "under_review")
+            ctx["form"] = ReviewForm(
+                evaluation_criteria=eval_criteria, initial=initial, for_round=is_round, with_basis=not is_round
+            )
         if is_round:
             ctx.update(_round_reading_context(solicitation, response))
             ctx["evidence"] = {"legend": evidence.legend(eval_criteria)}
@@ -1796,7 +1810,9 @@ class ReviewView(SignedInPage):
     def post(self, request, *args, **kwargs):
         da, response = self._load(kwargs["pk"])
         is_round = access.is_directory_round(response.solicitation)
-        form = ReviewForm(response.solicitation.evaluation_criteria or [], request.POST, for_round=is_round)
+        form = ReviewForm(
+            response.solicitation.evaluation_criteria or [], request.POST, for_round=is_round, with_basis=not is_round
+        )
         if form.is_valid():
             data = {
                 "notes": form.cleaned_data["notes"],
@@ -1818,6 +1834,10 @@ class ReviewView(SignedInPage):
                     data["stance"] = ""
             else:
                 data["recommendation"] = form.cleaned_data["recommendation"]
+                # Agreeing with or overriding the AI: recorded as this person's own review, based on it.
+                data["outcome"] = form.cleaned_data.get("outcome") or ""
+                data["based_on"] = form.cleaned_data.get("based_on")
+                data["stance"] = (form.cleaned_data.get("stance") or "") if data["based_on"] else ""
             try:
                 da.create_review(response.pk, data)
             except ValidationError as e:

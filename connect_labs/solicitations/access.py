@@ -315,6 +315,33 @@ def can_review(subject, response, *, demonstration: bool = False) -> bool:
     return allowed and not _is_own_side(subject, response)
 
 
+def can_open_review(subject, solicitation) -> bool:
+    """Open a call's Review tab (criteria -> AI review -> AI analysis -> human review).
+
+    One review experience for both kinds of call: a directory round's, for whoever
+    may read its responses (`can_read_round_responses`), and an owned call's, for
+    whoever manages it (`can_manage`: the owning organisation's members and platform
+    support). Never anyone else -- an owned call's responses are confidential to its
+    owner, and a signed-in user who does not manage the call gets a 404, as if the
+    page did not exist.
+    """
+    if is_directory_round(solicitation):
+        return can_read_round_responses(subject, solicitation)
+    return can_manage(subject, solicitation)
+
+
+def reviewable_call(subject, slug: str):
+    """The call or directory round with this slug, if `subject` may open its review; else None.
+
+    None both when there is no such call and when the caller may not review it, so
+    a caller cannot tell an owned call they do not manage from one that does not exist.
+    """
+    from connect_labs.solicitations.local_models import Solicitation
+
+    call = Solicitation.objects.select_related("owner_org").filter(slug=slug).first() if slug else None
+    return call if call is not None and can_open_review(subject, call) else None
+
+
 def can_set_round_criteria(subject, solicitation) -> bool:
     """Write a directory round's evaluation criteria: whoever reviews it."""
     return can_read_round_responses(subject, solicitation)

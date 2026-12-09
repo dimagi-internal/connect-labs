@@ -21,7 +21,7 @@ it stands. Rows keep the round's order (the shortlist first).
     <div class="text-[11px] text-gray-400 tracking-wide">SAME OUTCOME AS THE AI</div>
   </div>
   {% if reviewed.next_pk %}
-    <a href="{% url 'solicitations:response_detail' reviewed.next_pk %}" class="ml-auto inline-flex items-center px-3.5 py-2 bg-indigo-600 text-white text-[13px] font-medium rounded-lg hover:bg-indigo-700" data-testid="next-to-check">
+    <a href="{{ next_href }}" class="ml-auto inline-flex items-center px-3.5 py-2 bg-indigo-600 text-white text-[13px] font-medium rounded-lg hover:bg-indigo-700" data-testid="next-to-check">
       {% if reviewed.people %}Next to check{% else %}Start reviewing{% endif %} <i class="fa-solid fa-arrow-right ml-2 text-[11px]"></i>
     </a>
   {% endif %}
@@ -35,21 +35,27 @@ it stands. Rows keep the round's order (the shortlist first).
   <div class="overflow-x-auto">
   <table class="min-w-full divide-y divide-gray-200" data-testid="human-review">
     <thead class="bg-gray-50"><tr>
-      <th class="px-4 sm:px-5 py-2.5 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Organization</th>
+      <th class="px-4 sm:px-5 py-2.5 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider">{% if blind %}Response{% else %}Organization{% endif %}</th>
       <th class="px-3 py-2.5 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider">AI review</th>
       <th class="px-4 sm:px-5 py-2.5 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider">People</th>
     </tr></thead>
     <tbody class="divide-y divide-gray-100">
       {% for row in human_rows %}
-        <tr class="hover:bg-gray-50 cursor-pointer" data-href="{% url 'solicitations:response_detail' row.applicant.response.pk %}" data-checked="{% if row.people %}yes{% else %}no{% endif %}">
+        <tr class="hover:bg-gray-50 cursor-pointer" data-href="{{ row.applicant.href }}" data-checked="{% if row.people %}yes{% else %}no{% endif %}">
           <td class="px-4 sm:px-5 py-2.5 align-top">
-            <a href="{% url 'solicitations:response_detail' row.applicant.response.pk %}" class="text-[13.5px] font-medium {% if row.applicant.org %}text-brand-deep-purple{% else %}text-gray-500 italic{% endif %} hover:text-brand-indigo">{{ row.applicant.name }}</a>
+            <a href="{{ row.applicant.href }}" class="text-[13.5px] font-medium {% if row.applicant.org %}text-brand-deep-purple{% else %}text-gray-500 italic{% endif %} hover:text-brand-indigo">{{ row.applicant.name }}</a>
           </td>
           <td class="px-3 py-2.5 align-top whitespace-nowrap">
             {% if row.ai %}
               {% if row.ai.outcome %}<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold {{ row.ai.chip }}">{{ row.ai.label }}</span>{% endif %}
               {% if row.ai.score %}<span class="text-[11.5px] text-gray-500 tabular-nums ml-1">{{ row.ai.score }}</span>{% endif %}
               {% if row.ai.version %}<span class="text-[11px] {% if row.ai.stale %}text-amber-800{% else %}text-gray-400{% endif %} ml-1" title="{% if row.ai.stale %}Scored on an earlier version of the criteria{% else %}Scored on the current criteria{% endif %}">{{ row.ai.version }}</span>{% endif %}
+              {% if row.can_review %}
+                <div class="flex flex-wrap gap-1.5 mt-1.5" data-testid="respond-to-ai">
+                  <a href="{{ row.agree_url }}" class="inline-flex items-center px-2 py-0.5 border border-green-300 text-green-800 text-[11.5px] font-medium rounded hover:bg-green-50" data-testid="agree-with-ai"><i class="fa-solid fa-check mr-1"></i> Agree</a>
+                  <a href="{{ row.override_url }}" class="inline-flex items-center px-2 py-0.5 border border-red-200 text-red-700 text-[11.5px] font-medium rounded hover:bg-red-50" data-testid="override-ai" title="Your own review, with your outcome and the reason you differ from the AI"><i class="fa-solid fa-xmark mr-1"></i> Override</a>
+                </div>
+              {% endif %}
             {% else %}
               <span class="text-[11.5px] text-gray-300">no AI review</span>
             {% endif %}
@@ -68,10 +74,10 @@ it stands. Rows keep the round's order (the shortlist first).
           </td>
         </tr>
       {% empty %}
-        <tr><td colspan="3" class="px-4 sm:px-5 py-12 text-center text-sm text-gray-500">No applications recorded for this round.</td></tr>
+        <tr><td colspan="3" class="px-4 sm:px-5 py-12 text-center text-sm text-gray-500">No applications recorded for this {% if review_urls.is_round %}round{% else %}call{% endif %}.</td></tr>
       {% endfor %}
     </tbody>
   </table>
   </div>
 </div>
-<div class="text-[11.5px] text-gray-400 mt-3 px-1">Checking happens on each response: the answers beside the AI's review, with I agree, Add to it, Copy and edit as mine, or I disagree. When the criteria change, people's reviews stay as they were and show the version they were made on.</div>
+<div class="text-[11.5px] text-gray-400 mt-3 px-1">Checking happens on each response{% if blind %}, scored blind until the call is decided: Agree saves the AI's review as yours; Override starts from it and asks for your outcome and why you differ{% else %}: the answers beside the AI's review, with I agree, Add to it, Copy and edit as mine, or I disagree{% endif %}. When the criteria change, people's reviews stay as they were and show the version they were made on.</div>

@@ -1,5 +1,7 @@
 from django.urls import path
 
+from connect_labs.marketplace import views as review_views
+
 from . import geography_views, views
 
 app_name = "solicitations"
@@ -17,6 +19,11 @@ urlpatterns = [
     path("create/", views.SolicitationCreateView.as_view(), name="create"),
     path("<int:pk>/edit/", views.SolicitationEditView.as_view(), name="edit"),
     path("<int:pk>/responses/", views.ResponsesListView.as_view(), name="responses_list"),
+    # The call's Review tab: the marketplace round's steps (criteria -> AI review -> AI analysis ->
+    # human review), for the call's managers only; 404 to everyone else (marketplace/views.call_review).
+    path("<int:pk>/review/", review_views.call_review, name="review_tab"),
+    path("<int:pk>/review/<slug:step>/", review_views.call_review, name="review_step"),
+    path("<int:pk>/review-summary/", review_views.call_review_summary, name="review_summary"),
     # A round's messages to its applicants (the outbox, communications/).
     path("<int:pk>/contact/", views.contact_applicants, name="contact_applicants"),
     # Responding (login).
