@@ -20,7 +20,7 @@ Analysis), and every version so far.
   {% if not is_current %}
     <div class="text-[12.5px] text-amber-800 bg-amber-50 px-4 sm:px-5 py-2" data-testid="earlier-version">
       An earlier version. The round now uses version {{ round.rubric_version|slice:"1:" }}.
-      <a href="{% url 'marketplace:round_review_step' round.slug 'criteria' %}" class="text-brand-indigo hover:text-brand-deep-purple ml-1">See the current criteria →</a>
+      <a href="{{ review_urls.criteria }}" class="text-brand-indigo hover:text-brand-deep-purple ml-1">See the current criteria →</a>
     </div>
   {% endif %}
   {% if shown_criteria %}

@@ -285,6 +285,42 @@ firm's behalf).
   as `amended`) and **I disagree** (`stance=disagrees`). The AI's per-criterion
   suggestions stay hidden until the reviewer has scored that criterion.
 
+## Owned calls get the same Review tab
+
+There is one review experience. A call made in labs and owned by an
+organisation (`source` other than `directory`) opens the same four steps at
+`/solicitations/<id>/review/<step>/` (a bare `/solicitations/<id>/review/` opens
+the step with something to do; `/solicitations/<id>/review-summary/` links its
+summary report). The same view builds them (`marketplace/views.review_page`,
+reached through `views.call_review`), with the same templates: every link the
+templates follow comes from `views._review_urls`, so a directory round's pages
+stay under `/labs/marketplace/rounds/<slug>/` and an owned call's under its call.
+
+- **Who sees it**: `access.can_open_review` -- for an owned call, `can_manage`
+  (members of the owning organisation, and platform support). Everyone else,
+  signed in or not, gets a 404 on every step and on the summary link, as for a call
+  that does not exist. The marketplace's round URLs and `marketplace_rounds_list`
+  still read directory rounds only, so an owned call never appears there.
+  Tests: `marketplace/tests/test_owned_call_review.py`.
+- **Blind until decided**: before the call has an award, every step names
+  applicants `Response #<id>` and a row opens the blind scoring form, as the
+  call's responses page does (`views._is_blind`). Drafts are never counted.
+- **Criteria** are the call's own (set on the call, never versioned), so every
+  standing AI review counts as on the current criteria.
+- **AI review**: "Run the AI review" asks the assistant (`views.CALL_AI_REVIEW_ASK`).
+  The review tools take an owned call's `slug` (now returned by `get_solicitation`,
+  with its `review_url`) for its managers only, and say NOT_FOUND to anyone else:
+  `marketplace_round_responses` (submitted responses only), `marketplace_round_scores`,
+  `marketplace_round_versions`, `marketplace_round_summary_set` and
+  `marketplace_reviews_write` (the batch of `kind: ai` reviews). `create_review
+  kind=ai` per response works as before.
+- **Human review** shows each response's AI outcome and score with **Agree** and
+  **Override**. Both open the call's blind review form started from the AI's
+  review (`?from=<ai review>&stance=agrees|disagrees`) and save the person's own
+  review (`kind: human`, `based_on` the AI's, with the stance); the AI's review is
+  unchanged. Overriding needs a reason: the form, and `create_review` for an owned
+  call, refuse a `disagrees` review with no notes, concerns or claims.
+
 ## The Review tab, and how to change it
 
 The tab is built to be iterated on. Its steps are declared once, in

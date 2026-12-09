@@ -389,6 +389,15 @@ class Solicitation(models.Model):
             "criteria_locked_at": _iso(self.criteria_locked_at),
         }
 
+    @property
+    def review_path(self) -> str:
+        """Where this call's Review tab is: a directory round's under the marketplace, an owned call's under it."""
+        from django.urls import reverse
+
+        if self.source == SOURCE_DIRECTORY:
+            return reverse("marketplace:round_review", args=[self.slug])
+        return reverse("solicitations:review_tab", args=[self.public_id])
+
     def to_record_dict(self) -> dict:
         """Flat dict in the shape the MCP tools always returned (envelope + data)."""
         owner_slug = self.owner_org.slug if self.owner_org_id else ""
@@ -403,6 +412,10 @@ class Solicitation(models.Model):
             "owner_org": owner_slug,
             "owner_org_name": self.owner_name,
             "legacy_record_id": self.legacy_record_id,
+            # What the review tools (`marketplace_round_scores`, `marketplace_reviews_write`, ...)
+            # take to reach this call's Review tab, which only its managers may open.
+            "slug": self.slug,
+            "review_url": self.review_path,
         }
 
     @property

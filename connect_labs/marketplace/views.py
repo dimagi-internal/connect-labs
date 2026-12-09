@@ -404,8 +404,26 @@ OBSERVE_ASK = (
 )
 
 
+# An owned call's AI review: the same run, named as a call. The assistant reaches the
+# call by its slug through the same tools (`marketplace_round_responses`,
+# `marketplace_reviews_write`), which let only the call's managers in.
+CALL_AI_REVIEW_ASK = (
+    "Run the AI review of this call on its evaluation criteria: score every submitted response, calibrate across "
+    "the pool, and write the AI reviews and the summary report, for me to confirm."
+)
+
+
 def _ai_review_button(round_):
     """The label, hint and words for the round page's AI-review button."""
+    if round_.evaluation_criteria and not access.is_directory_round(round_):
+        return {
+            "ai_review_label": "Start AI review",
+            "ai_review_hint": (
+                "Asks the assistant to score every submitted response on this call's criteria and write an AI "
+                "review of each here. Earlier AI reviews are replaced; people's reviews stay."
+            ),
+            "ai_review_ask": CALL_AI_REVIEW_ASK,
+        }
     if round_.evaluation_criteria:
         return {
             "ai_review_label": "Start AI review",
@@ -478,6 +496,7 @@ def round_detail(request, slug):
             "unresolved_count": sum(1 for a in applicants if a["outcome"] == "unresolved"),
             "mix": mix,
             "reviewed": reviewed,
+            "review_urls": _review_urls(round_),
             **_ai_review_button(round_),
             # The header both of the round's pages share.
             "outcomes": _outcome_figures(
@@ -617,40 +636,152 @@ def round_scores(request, slug):
     figures; the query string (`version`, `compare`) carries over.
     """
     step = "ai-analysis" if "compare" in request.GET else "ai-review"
-    return redirect(_review_url(slug, step, request.GET), permanent=True)
+    round_ = get_object_or_404(Solicitation.objects.directory_rounds(), slug=slug)
+    return redirect(_review_url(round_, step, request.GET), permanent=True)
 
 
 # The only query parameters a Review step reads; a redirect carries these and nothing else.
 _REVIEW_PARAMS = ("version", "compare")
 
 
-def _review_url(slug: str, step: str, params) -> str:
+def _step_url(round_, step: str) -> str:
+    """A Review step's address: a directory round's under the marketplace, an owned call's under its call."""
+    if access.is_directory_round(round_):
+        return reverse("marketplace:round_review_step", args=[round_.slug, step])
+    return reverse("solicitations:review_step", args=[round_.public_id, step])
+
+
+def _review_url(round_, step: str, params) -> str:
     """A Review step's address, keeping only the `version` and `compare` a step reads."""
     from urllib.parse import urlencode
 
-    url = reverse("marketplace:round_review_step", args=[slug, step])
+    url = _step_url(round_, step)
     kept = {key: params[key] for key in _REVIEW_PARAMS if key in params}
     return f"{url}?{urlencode(kept)}" if kept else url
+
+
+def _review_urls(round_) -> dict:
+    """Every address the Review tab's templates link to, for either kind of call.
+
+    A directory round's Overview is its marketplace page; an owned call's is its
+    responses page. Only a directory round has a network map, criteria versions to
+    delete, and an organisation page per applicant.
+    """
+    from connect_labs.marketplace import review_steps
+
+    is_round = access.is_directory_round(round_)
+    urls = {step.key.replace("-", "_"): _step_url(round_, step.key) for step in review_steps.STEPS}
+    if is_round:
+        urls.update(
+            {
+                "is_round": True,
+                "overview": reverse("marketplace:round", args=[round_.slug]),
+                "review": reverse("marketplace:round_review", args=[round_.slug]),
+                "summary": reverse("marketplace:round_summary", args=[round_.slug]),
+                "map": f"{reverse('marketplace:network')}?round={round_.slug}",
+            }
+        )
+    else:
+        urls.update(
+            {
+                "is_round": False,
+                "overview": reverse("solicitations:responses_list", args=[round_.public_id]),
+                "review": reverse("solicitations:review_tab", args=[round_.public_id]),
+                "summary": reverse("solicitations:review_summary", args=[round_.public_id]),
+                "map": "",
+            }
+        )
+    return urls
+
+
+def _is_blind(round_) -> bool:
+    """An owned call is scored blind until it is decided: its pages name applicants by number.
+
+    The same rule as the call's responses page (`solicitations.views.award_decision`).
+    A directory round is never blind: it was decided outside labs.
+    """
+    if access.is_directory_round(round_):
+        return False
+    return round_.status != "awarded" and not round_.responses.filter(status="awarded").exists()
+
+
+def _applicant_hrefs(round_, applicants, blind: bool) -> None:
+    """Where each applicant's row opens: its response, or (blind) the blind scoring form."""
+    for a in applicants:
+        response = a["response"]
+        if blind:
+            a["name"] = response.blind_label or f"Response #{response.pk}"
+            a["org"] = None
+            a["country"] = ""
+            a["href"] = reverse("solicitations:review", args=[response.pk])
+        else:
+            a["href"] = reverse("solicitations:response_detail", args=[response.pk])
 
 
 @login_required
 @MARKETPLACE_CHROME
 def round_review(request, slug, step=""):
-    """A round's Review tab: one step of criteria -> AI review -> AI analysis -> human review.
-
-    The steps, their order, templates and status lines live in
-    `marketplace/review_steps.py`; this view builds the one context every step
-    reads, then draws the shown step's partial under the step bar.
-    """
-    from connect_labs.marketplace import review_steps
-
+    """A directory round's Review tab: one step of criteria -> AI review -> AI analysis -> human review."""
     round_ = get_object_or_404(queries.rounds_with_counts().select_related("owner_org"), slug=slug)
     # The review is the submissions read and judged: the owner's only. To
     # anyone else these pages do not exist, as a submission does not.
     if not access.can_read_round_responses(request, round_):
         raise Http404("No such round")
+    return review_page(request, round_, step)
+
+
+@login_required
+@MARKETPLACE_CHROME
+def call_review(request, pk, step=""):
+    """An owned call's Review tab: the same steps, figures and templates as a directory round's.
+
+    Confidential to the call's managers (`access.can_open_review`): anyone else,
+    signed in or not, gets a 404, exactly as for a call that does not exist.
+    """
+    from connect_labs.solicitations.data_access import SolicitationsDataAccess
+
+    call = SolicitationsDataAccess(request=request).get_solicitation_by_id(pk)
+    if call is None or not access.can_open_review(request, call):
+        raise Http404("No such call")
+    if access.is_directory_round(call):
+        return redirect(
+            _review_url(call, step, request.GET) if step else reverse("marketplace:round_review", args=[call.slug])
+        )
+    return review_page(request, call, step)
+
+
+@login_required
+@require_POST
+def call_review_summary(request, pk):
+    """Link an owned call to its written summary: the round's summary link, for a call's managers."""
+    from django.core.exceptions import ValidationError
+
+    from connect_labs.solicitations.data_access import SolicitationsDataAccess
+
+    da = SolicitationsDataAccess(request=request)
+    call = da.get_solicitation_by_id(pk)
+    if call is None or access.is_directory_round(call) or not access.can_open_review(request, call):
+        raise Http404("No such call")
+    try:
+        da.set_round_summary(call.slug, request.POST.get("summary_url", ""))
+    except ValidationError:
+        messages.error(request, "That is not an https link. Paste the summary's full address.")
+    return redirect(_review_url(call, "ai-review", {}))
+
+
+def review_page(request, round_, step=""):
+    """The Review tab of a directory round or an owned call; the caller has already been let in.
+
+    The steps, their order, templates and status lines live in
+    `marketplace/review_steps.py`; this builds the one context every step
+    reads, then draws the shown step's partial under the step bar.
+    """
+    from connect_labs.marketplace import review_steps
+
     if step and step not in review_steps.BY_KEY:
         raise Http404("No such step")
+    slug = round_.slug
+    is_round = access.is_directory_round(round_)
 
     history = queries.version_history(round_)
     names = [v["version"] for v in history]
@@ -667,6 +798,8 @@ def round_review(request, slug, step=""):
         _, reviewed, header_summary, _ = queries.scores_at(round_, shown, first_service)
     else:
         reviewed, header_summary = step_reviewed, summary
+    blind = _is_blind(round_)
+    _applicant_hrefs(round_, applicants, blind)
     progress = queries.review_progress(round_, applicants)
     progress["next_version"] = max([queries.version_number(n) for n in names] + [0]) + 1
 
@@ -677,7 +810,7 @@ def round_review(request, slug, step=""):
         "history": history,
     }
     if not step:
-        return redirect(_review_url(slug, review_steps.default_step(ctx).key, request.GET))
+        return redirect(_review_url(round_, review_steps.default_step(ctx).key, request.GET))
     current = review_steps.BY_KEY[step]
 
     compare_with = None
@@ -694,6 +827,7 @@ def round_review(request, slug, step=""):
         first, second = sorted([compare_with, shown], key=names.index)
         # The AI's scores alone, as the step reads them: a person's review must not stand in for them.
         comparison = queries.compare_at(round_, first, second, first_service, kind)
+        _applicant_hrefs(round_, [m["applicant"] for m in comparison["moved"]], blind)
         for move in comparison["moved"]:
             move["from_style"], move["to_style"] = (
                 _outcome_chip(move["from_key"]),
@@ -768,15 +902,28 @@ def round_review(request, slug, step=""):
             "shade_scale": {str(score): list(shade) for score, shade in _SHADES.items()},
             "set_by_people": sum(1 for a in applicants if a["review"]["by_person"] and a["review"]["outcome"]),
             "can_edit": access.can_set_round_criteria(request, round_),
+            # The summary link is the round's owner's to set, and an owned call's managers'.
+            "can_link_summary": access.can_set_round_criteria(request, round_) or not is_round,
+            "review_urls": _review_urls(round_),
+            "is_round": is_round,
+            "blind": blind,
+            "next_href": next((a["href"] for a in applicants if a["response"].pk == reviewed["next_pk"]), ""),
             **_ai_review_button(round_),
             "revise_ask": REVISE_ASK,
         }
     )
     if current.key == "human-review":
         rows, counts = queries.human_review_rows(round_, applicants)
+        caller = access.caller_for(request)
         for row in rows:
+            # Agree with the AI, or override it with a reason: each saved as the person's own
+            # review (kind human), based on the AI's, which stays as it was.
+            row["can_review"] = access.can_review(caller, row["applicant"]["response"])
+            review_url = reverse("solicitations:review", args=[row["applicant"]["response"].pk])
             if row["ai"]:
                 row["ai"]["chip"] = _outcome_chip(row["ai"]["outcome"])
+                row["agree_url"] = f"{review_url}?from={row['ai']['id']}&stance=agrees"
+                row["override_url"] = f"{review_url}?from={row['ai']['id']}&stance=disagrees"
             for person in row["people"]:
                 person["chip"] = _outcome_chip(person["outcome"])
         ctx.update({"human_rows": rows, "human_counts": counts})
@@ -787,10 +934,18 @@ def round_review(request, slug, step=""):
     ctx["canopy_panel"] = canopy_panel.panel(
         request,
         reads=canopy_panel.NO_VISIT_DATA,  # the org directory
-        resource=f"labs-marketplace://rounds/{round_.slug}/review/{current.key}",
+        resource=(
+            f"labs-marketplace://rounds/{slug}/review/{current.key}"
+            if is_round
+            else f"labs-solicitations://calls/{round_.public_id}/review/{current.key}"
+        ),
         backing_tool="marketplace_round_scores",
-        visible_ids=[a["org"].slug for a in applicants if a.get("org")],
-        filters={"round": round_.slug},
+        visible_ids=(
+            [a["org"].slug for a in applicants if a.get("org")]
+            if is_round
+            else [str(a["response"].pk) for a in applicants]
+        ),
+        filters={"round": slug},
         path=request.path,
     )
     return render(request, "marketplace/round_review.html", ctx)

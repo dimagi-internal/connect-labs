@@ -51,6 +51,11 @@
             <div class="flex flex-wrap items-center gap-2">
                 {% include "solicitations/_type_badge.html" %}
                 {% include "solicitations/_status_chip.html" %}
+                {% comment %}The call's Review tab: criteria, the AI review, then people checking it (managers only).{% endcomment %}
+                <a href="{% url 'solicitations:review_tab' solicitation.public_id %}" data-testid="review-tab-link"
+                   class="inline-flex items-center px-3.5 py-2 bg-indigo-600 text-white text-[13px] font-medium rounded-lg hover:bg-indigo-700">
+                    <i class="fa-solid fa-list-check mr-2 text-[12px]"></i> Review: AI, then people
+                </a>
             </div>
         </div>
     </div>

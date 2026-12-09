@@ -292,7 +292,9 @@ MAX_RESPONSES = 200
         "summarise a round, compare applicants and recommend a shortlist; pair it "
         "with `marketplace_orgs_get` on the matched slugs for each organisation's "
         "history (what it applied to before, what it delivered). Only the round's "
-        "owner (Dimagi) and platform support may read it. The contact person's "
+        "owner (Dimagi) and platform support may read it. An owned call's `slug` "
+        "(get_solicitation) works too, for the call's managers only: its submitted "
+        "responses, in the same shape, for its AI review. The contact person's "
         "name, email, phone and signature are left out unless `include_contacts` "
         "is true — ask for them only when you are going to write to them. A call returns "
         "at most 200 submissions; when `next_offset` is not null, call again with "
@@ -328,12 +330,9 @@ def marketplace_round_responses(
     user, slug: str, include_contacts: bool = False, offset: int = 0, limit: int = MAX_RESPONSES
 ) -> dict[str, Any]:
     from connect_labs.solicitations import access
-    from connect_labs.solicitations.local_models import Solicitation
 
-    round_ = Solicitation.objects.directory_rounds().select_related("owner_org").filter(slug=slug).first()
-    if round_ is None:
-        raise MCPToolError("NOT_FOUND", f"No marketplace round with slug {slug!r}.")
-    if not access.can_read_round_responses(user, round_):
+    round_ = _reviewable(user, slug)
+    if not access.can_open_review(user, round_):
         raise MCPToolError(
             "PERMISSION_DENIED",
             f"Only members of the organisation that ran {slug!r} "
@@ -344,7 +343,12 @@ def marketplace_round_responses(
     personal = set() if include_contacts else personal_question_ids(questions, round_.column_map)
     shown = [q for q in questions if q["id"] not in personal]
 
-    rows = round_.responses.select_related("llo_entity").order_by("source_form", "source_row")
+    # An owned call holds respondents' unsent drafts: never read by anyone but the respondent.
+    rows = (
+        round_.responses.exclude(status="draft")
+        .select_related("llo_entity")
+        .order_by("source_form", "source_row", "pk")
+    )
     total = rows.count()
     offset = max(int(offset or 0), 0)
     limit = min(max(int(limit or MAX_RESPONSES), 1), MAX_RESPONSES)
@@ -406,14 +410,31 @@ def marketplace_round_responses(
     }
 
 
-def _round_or_refuse(user, slug: str):
+def _reviewable(user, slug: str):
+    """A directory round by slug, or an owned call its caller manages; NOT_FOUND otherwise.
+
+    An owned call goes through the same review tools as a round (one review
+    experience), but its responses are confidential to its managers: to anyone
+    else it is NOT_FOUND, exactly as a slug that names nothing, so these tools
+    never confirm that someone else's call exists. A directory round keeps its
+    PERMISSION_DENIED for a non-member, as before.
+    """
     from connect_labs.solicitations import access
     from connect_labs.solicitations.local_models import Solicitation
 
-    round_ = Solicitation.objects.directory_rounds().select_related("owner_org").filter(slug=slug).first()
+    round_ = Solicitation.objects.select_related("owner_org").filter(slug=slug).first() if slug else None
+    if round_ is not None and not access.is_directory_round(round_) and not access.can_open_review(user, round_):
+        round_ = None
     if round_ is None:
         raise MCPToolError("NOT_FOUND", f"No marketplace round with slug {slug!r}.")
-    if not access.can_read_round_responses(user, round_):
+    return round_
+
+
+def _round_or_refuse(user, slug: str):
+    from connect_labs.solicitations import access
+
+    round_ = _reviewable(user, slug)
+    if not access.can_open_review(user, round_):
         raise MCPToolError(
             "PERMISSION_DENIED",
             f"Only members of the organisation that ran {slug!r} ({round_.owner_name or 'its owner'}) may read it.",
@@ -451,8 +472,9 @@ def _applicant_row(a) -> dict:
         "criterion's weight, mean and shortlist gap in both. `reviews: \"ai\"` reads the AI's reviews "
         "alone, as the Review tab's AI Review and AI Analysis steps do: use it to judge the criteria "
         "(e.g. before writing AI Observations). Also returns the shown version's outcome rules and "
-        "AI Observations. The same figures as the round's Review tab in labs. Only the round's owner "
-        "may read it. Read-only."
+        "AI Observations. The same figures as the round's Review tab in labs. Also takes an owned "
+        "call's `slug` (get_solicitation), for the call's managers only: its Review tab is the same. "
+        "Only the round's owner may read it. Read-only."
     ),
     input_schema={
         "type": "object",
