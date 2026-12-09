@@ -124,6 +124,7 @@ jobs:
       # around it read that as "no base build running" — silently.
       actions: read
       packages: read # the GHCR copies of base/node (resolve-base-images)
+      attestations: read # gh attestation verify on a prebuilt image
 
     steps:
       - name: Checkout code
@@ -163,15 +164,27 @@ jobs:
       # requirements or frontend change merged carries the OLD foundations, and
       # no diff of paths can see that race. Anything short of a full match
       # falls through to a normal build.
-      - name: Reuse the image CI built for this tree, if its foundations match
+      # PROVENANCE FIRST. Anyone who can push a branch can open a PR, and a
+      # PR's build-image job pushes to this repository with whatever tags and
+      # labels its own code chooses -- including `tree-<main's tree>` and
+      # matching digest labels. So a tag or label proves nothing. What does:
+      # the GitHub-signed attestation ci.yml makes for the digest it pushed,
+      # whose source commit comes from the run's OIDC claims. We reuse only a
+      # digest attested by ci.yml in this repo from a commit whose tree IS
+      # main's tree, so the Dockerfile and workflow that built it were main's.
+      # Everything is then read by DIGEST, never by tag, so the tag cannot be
+      # moved between the check and the use. Any failure here means build.
+      - name: Reuse the image CI built for this tree, if its provenance and foundations match
         id: prebuilt
         env:
           REPO: ${{ env.ECR_REPOSITORY }}
           REGISTRY: ${{ env.ECR_REGISTRY }}
           WANT_BASE: ${{ steps.bases.outputs.base_digest }}
           WANT_NODE: ${{ steps.bases.outputs.node_digest }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          build() { echo "$1 — building here."; echo "reuse=false" >> "$GITHUB_OUTPUT"; exit 0; }
           TREE=$(git rev-parse 'HEAD^{tree}')
           echo "main @ ${{ github.sha }} has tree $TREE"
           TAG=""
@@ -181,13 +194,24 @@ jobs:
               TAG="$CANDIDATE"; break
             fi
           done
-          if [ -z "$TAG" ]; then
-            echo "No prebuilt image for tree $TREE or sha ${{ github.sha }} — building here."
-            echo "reuse=false" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          IMAGE="$REGISTRY/$REPO:$TAG"
-          echo "Candidate: $IMAGE"
+          [ -n "$TAG" ] || build "No prebuilt image for tree $TREE or sha ${{ github.sha }}"
+          DIGEST=$(aws ecr describe-images --repository-name "$REPO" --image-ids imageTag="$TAG" \
+                     --query 'imageDetails[0].imageDigest' --output text 2>/dev/null) || build "Cannot read :$TAG"
+          IMAGE="$REGISTRY/$REPO@$DIGEST"
+          echo "Candidate: :$TAG = $IMAGE"
+
+          VERIFIED=$(gh attestation verify "oci://$IMAGE" --repo "$GITHUB_REPOSITORY" \
+                       --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci.yml" \
+                       --format json 2>/dev/null) || build "No valid ci.yml attestation for $DIGEST"
+          MATCH=""
+          for SRC in $(printf '%s' "$VERIFIED" | jq -r '.[].verificationResult.signature.certificate.sourceRepositoryDigest' | sort -u); do
+            SRC_TREE=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$SRC" -q .tree.sha 2>/dev/null || echo "?")
+            echo "attested source commit $SRC has tree $SRC_TREE"
+            if [ "$SRC_TREE" = "$TREE" ]; then MATCH="$SRC"; break; fi
+          done
+          [ -n "$MATCH" ] || build "No attestation of $DIGEST comes from a commit with main's tree"
+          echo "Provenance: built by ci.yml from $MATCH, whose tree is main's."
+
           CONFIG=$(docker buildx imagetools inspect "$IMAGE" --format '{{json .Image}}' 2>/dev/null || echo '{}')
           read -r HAVE_BASE HAVE_NODE < <(printf '%s' "$CONFIG" | python3 -c '
           import json, sys
@@ -197,14 +221,16 @@ jobs:
           labels = cfg.get("Labels") or {}
           print(labels.get("labs.base_digest", "?"), labels.get("labs.node_digest", "?"))
           ')
+          # The labels are trustworthy now (main's own code wrote them); they
+          # answer the separate question of whether the foundations are stale.
           echo "prebuilt image records base=$HAVE_BASE node=$HAVE_NODE; current base=$WANT_BASE node=$WANT_NODE"
           if [ "$HAVE_BASE" = "$WANT_BASE" ] && [ "$HAVE_NODE" = "$WANT_NODE" ] \
              && [ "$WANT_BASE" != "none" ] && [ "$WANT_NODE" != "none" ]; then
             echo "Foundations match — reusing the CI-built image, skipping the build."
+            echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
             echo "reuse=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Foundations differ or are unrecorded — building here."
-            echo "reuse=false" >> "$GITHUB_OUTPUT"
+            build "Foundations differ or are unrecorded"
           fi
 
       - name: Build and push Docker image
@@ -232,14 +258,14 @@ jobs:
         if: steps.prebuilt.outputs.reuse == 'true'
         env:
           REPO: ${{ env.ECR_REPOSITORY }}
-          SRC_TAG: ${{ steps.prebuilt.outputs.tag }}
+          # The digest the provenance check verified -- never the tag, which
+          # anyone with a PR could have moved since.
+          SRC_DIGEST: ${{ steps.prebuilt.outputs.digest }}
         run: |
           set -euo pipefail
-          SRC_DIGEST=$(aws ecr describe-images --repository-name "$REPO" --image-ids imageTag="$SRC_TAG" \
-                         --query 'imageDetails[0].imageDigest' --output text)
-          MANIFEST=$(aws ecr batch-get-image --repository-name "$REPO" --image-ids imageTag="$SRC_TAG" \
+          MANIFEST=$(aws ecr batch-get-image --repository-name "$REPO" --image-ids imageDigest="$SRC_DIGEST" \
                        --query 'images[0].imageManifest' --output text)
-          MEDIA_TYPE=$(aws ecr batch-get-image --repository-name "$REPO" --image-ids imageTag="$SRC_TAG" \
+          MEDIA_TYPE=$(aws ecr batch-get-image --repository-name "$REPO" --image-ids imageDigest="$SRC_DIGEST" \
                          --query 'images[0].imageManifestMediaType' --output text)
           for TAG in "${{ github.sha }}" latest; do
             HAVE=$(aws ecr describe-images --repository-name "$REPO" --image-ids imageTag="$TAG" \
