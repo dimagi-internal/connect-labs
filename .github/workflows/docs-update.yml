@@ -18,6 +18,10 @@ permissions:
 jobs:
   update-docs:
     runs-on: ubuntu-latest
+    # DOCS_BOT_DEPLOY_KEY bypasses main's ruleset, so it lives in this
+    # environment, which only `main` may deploy to: a workflow on any other
+    # branch cannot read it.
+    environment: docs-bot
     permissions:
       # The commit/push goes through DOCS_BOT_DEPLOY_KEY (a ruleset-bypass deploy
       # key set on the checkout below), NOT GITHUB_TOKEN — so the token needs only
