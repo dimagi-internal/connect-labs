@@ -1351,8 +1351,10 @@ def warm_visit_cache(
     only: int | None = None,
     user_id: int | None = None,
     claim: str | None = None,
+    then_build: dict | None = None,
 ) -> dict:
     """Fill a workflow's visit cache for a reader polling on a 202 (cache_warm.py).
+    With `then_build`, the preview build to queue once it has filled (preview_build.build_after_fill).
 
     Not retried and not redelivered: a worker lost mid-walk loses its claim within
     minutes, and the reader's next poll queues a new one.
@@ -1367,6 +1369,7 @@ def warm_visit_cache(
         only=only,
         user_id=user_id,
         claim=claim,
+        then_build=then_build,
     )
 
 

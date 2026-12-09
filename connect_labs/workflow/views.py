@@ -2898,6 +2898,42 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
 
     owner = _warm_owner(definition, opportunity_ids)
     can_fill = _warm_cache_on_read(definition) and owner is not None
+    connect_token = (request.session.get("labs_oauth", {}) or {}).get("access_token")
+
+    def build_kwargs():
+        """The build this poll would queue: queued now, or after a fill (`then_build`), so a fill
+        started here rebuilds the report even if nobody is still on the page."""
+        labels = {}
+        try:
+            from connect_labs.workflow.snapshot_builders import opportunity_labels
+
+            labels = opportunity_labels(opportunity_ids, request=request)
+        except Exception:  # noqa: BLE001 -- a name is a label, never a reason to fail
+            logger.warning("could not read opportunity names for run %s", run.id, exc_info=True)
+        return {
+            "run_id": int(run.id),
+            "scope": scope,
+            "build_key": build_key,
+            "result_key": result_key,
+            "user_id": _viewer_pk(request),
+            "labels": labels,
+            "answer_prefix": answer_prefix,
+            "opportunity_ids": [int(o) for o in opportunity_ids],
+            **({"slots": slots} if slots is not None else {}),
+            **({"shared_prefix": shared_base} if share else {}),
+        }
+
+    # Where this reader may fill on read, a build that finds its cache missing queues the fill itself.
+    heal = (
+        {
+            "definition_id": int(definition.id),
+            "owner_opportunity_id": int(owner),
+            "scope": _warm_scope(data_access, owner),
+            "user_id": _viewer_pk(request),
+        }
+        if can_fill
+        else None
+    )
 
     if not refresh and not filling:
         kept = preview_build.load(result_key)
@@ -2905,7 +2941,9 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
             if can_fill and not fill.state() and preview_build.feed_needs_refresh(opportunity_ids, feed_slots):
                 try:
                     preview_build.forget_fingerprint(opportunity_ids, slots)
-                    queued = _warm_in_background(request, data_access, definition, opportunity_ids)
+                    queued = _warm_in_background(
+                        request, data_access, definition, opportunity_ids, then_build=build_kwargs()
+                    )
                     # A refusal (no HQ login, 409) queues nothing: the answer is not refreshing.
                     if queued.status_code == 202:
                         kept = {**kept, "refreshing": True}
@@ -2951,7 +2989,9 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
                     )
                 if done is None:
                     preview_build.forget_fingerprint(opportunity_ids, slots)
-                    warming = _warm_in_background(request, data_access, definition, opportunity_ids)
+                    warming = _warm_in_background(
+                        request, data_access, definition, opportunity_ids, then_build=build_kwargs()
+                    )
                     if older is not None and warming.status_code == 202:
                         return answer(older, stale=True, refreshing=True)
                     return warming
@@ -2965,29 +3005,9 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
                 {"error": f"The report could not be built: {finished['error']}", "code": "build_failed"}, status=502
             )
 
-    connect_token = (request.session.get("labs_oauth", {}) or {}).get("access_token")
-    labels = {}
-    try:
-        from connect_labs.workflow.snapshot_builders import opportunity_labels
-
-        labels = opportunity_labels(opportunity_ids, request=request)
-    except Exception:  # noqa: BLE001 -- a name is a label, never a reason to fail
-        logger.warning("could not read opportunity names for run %s", run.id, exc_info=True)
+    kwargs = build_kwargs()
     building.queue_once(
-        lambda claim: build_preview_snapshot.delay(
-            connect_token,
-            run_id=int(run.id),
-            scope=scope,
-            build_key=build_key,
-            result_key=result_key,
-            user_id=_viewer_pk(request),
-            claim=claim,
-            labels=labels,
-            answer_prefix=answer_prefix,
-            opportunity_ids=[int(o) for o in opportunity_ids],
-            **({"slots": slots} if slots is not None else {}),
-            **({"shared_prefix": shared_base} if share else {}),
-        ),
+        lambda claim: build_preview_snapshot.delay(connect_token, **kwargs, heal=heal, claim=claim),
         run_id=run.id,
     )
     return waiting(building.state(), PREVIEW_BUILDING_MESSAGE)
@@ -4623,7 +4643,16 @@ def _warm_owner(definition, opportunity_ids) -> int | None:
 COLD_CACHE_MESSAGE = "Loading visit data. The first load can take several minutes on a large opportunity."
 
 
-def _warm_in_background(request, data_access, definition, opportunity_ids, only=None) -> JsonResponse:
+def _warm_scope(data_access, owner) -> dict:
+    """The scope a fill reads under: the reader's program, else the opportunity."""
+    scope_opportunity = getattr(data_access, "opportunity_id", None)
+    scope_program = getattr(data_access, "program_id", None)
+    if scope_program and not scope_opportunity:
+        return {"program_id": scope_program}
+    return {"opportunity_id": int(scope_opportunity or owner)}
+
+
+def _warm_in_background(request, data_access, definition, opportunity_ids, only=None, then_build=None) -> JsonResponse:
     """Have this workflow's visit cache filled off the request -- or, with `only`, that
     ONE opportunity's -- and answer the 202 the reader polls on (cache_warm.py). The
     first reader to find it cold queues the fill; the rest watch the same one.
@@ -4641,18 +4670,17 @@ def _warm_in_background(request, data_access, definition, opportunity_ids, only=
             if refused.details.get("cchq_auth_required"):
                 return _cchq_reconnect_response(refused.details.get("domain"))
             return JsonResponse({"error": refused.error}, status=refused.status)
-    scope_opportunity = getattr(data_access, "opportunity_id", None)
-    scope_program = getattr(data_access, "program_id", None)
-    scope = {"program_id": scope_program} if scope_program and not scope_opportunity else {}
     slot.queue_once(
         lambda claim: warm_visit_cache.delay(
             connect_token,
             definition_id=int(definition.id),
             owner_opportunity_id=int(owner),
-            scope=scope or {"opportunity_id": int(scope_opportunity or owner)},
+            scope=_warm_scope(data_access, owner),
             only=int(only) if only is not None else None,
             user_id=getattr(request.user, "pk", None),
             claim=claim,
+            # A whole-workflow fill only: the build reads every opportunity it fills.
+            **({"then_build": then_build} if then_build and only is None else {}),
         )
     )
     return warming_response(request, slot.state(), COLD_CACHE_MESSAGE)

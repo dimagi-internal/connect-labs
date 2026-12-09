@@ -130,10 +130,29 @@ class Harness:
             return views.preview_snapshot_api.__wrapped__.__wrapped__(request, run_id=1)
 
     def run_worker(self):
-        """Run the newest queued build as the worker would."""
+        """Run the newest queued build as the worker would. A fill it queues lands in `self.fills`."""
         token, kwargs = self.queued[-1]
         self.monkeypatch.setattr("connect_labs.workflow.data_access.WorkflowDataAccess", self.dao())
-        return preview_build.build_and_keep(token, **kwargs)
+        if not hasattr(self, "fills"):
+            self.fills = []
+        with patch("connect_labs.workflow.tasks.warm_visit_cache") as warm:
+            warm.delay.side_effect = lambda token, **kw: self.fills.append((token, kw))
+            return preview_build.build_and_keep(token, **kwargs)
+
+    def run_fill(self, failed=()):
+        """Run the newest fill as the worker would: `failed` opportunities left uncached."""
+        from connect_labs.workflow import visit_cache
+
+        token, kwargs = self.fills[-1]
+        report = {"failed": list(failed), "opportunities": [{"error": "boom"}] if failed else []}
+        with (
+            patch.object(visit_cache, "ensure_visit_cache", lambda *a, **k: report),
+            patch.object(visit_cache, "WorkflowDataAccess", self.dao(), create=True),
+            patch("connect_labs.workflow.data_access.WorkflowDataAccess", self.dao()),
+            patch("connect_labs.workflow.tasks.build_preview_snapshot") as task,
+        ):
+            task.delay.side_effect = lambda token, **kw: self.queued.append((token, kw))
+            return visit_cache.warm_visit_cache_in_background(token, **kwargs)
 
 
 @pytest.mark.django_db
@@ -250,7 +269,8 @@ def test_a_build_over_a_missing_cache_fills_it(monkeypatch):
     h.run_worker()
     answer = h.get()
     assert answer.status_code == 202
-    assert h.warm.delay.called, "the fill is queued, as a request-side build would have asked"
+    assert len(h.fills) == 1, "the fill is queued, by the worker itself now"
+    assert not h.warm.delay.called, "the poll finds it under way and queues no second one"
 
 
 @pytest.mark.django_db
@@ -376,8 +396,8 @@ def test_polls_during_a_fill_never_take_the_fingerprint(monkeypatch):
     h.get()
     h.build_error = SnapshotBuildError("cache_miss", "no cached data")
     h.run_worker()
+    assert h.fills, "the fill is under way (queued by the worker)"
     assert h.get().status_code == 202
-    assert h.warm.delay.called, "the fill is under way"
     taken = len(h.fingerprint_slots)
     for _ in range(3):
         poll = h.get()
@@ -964,3 +984,149 @@ def test_a_slots_fingerprint_is_a_few_lookups_not_an_aggregate_over_its_rows():
     sql = [q["sql"].upper() for q in seen.captured_queries if "LABS_RAW_VISIT_CACHE" in q["sql"].upper()]
     assert len(sql) == 6, "two per slot"
     assert all("GROUP BY" not in q and "MAX(" not in q and "LIMIT 1" in q for q in sql)
+
+
+# --- A build that finds its cache missing fills it and builds again, with nobody polling ---------------
+# Live, workflow 31300 (MBW, opp 765), 9 Dec 2026: a build missed `flw_limits` at 15:53:31 and nothing
+# ran until someone opened the run at 17:46, because each next step waited for a reader's poll.
+
+
+@pytest.mark.django_db
+def test_a_build_that_misses_its_cache_queues_the_fill_itself(monkeypatch):
+    from connect_labs.workflow.snapshot_runtime import SnapshotBuildError
+
+    h = Harness(monkeypatch)
+    h.get()
+    h.build_error = SnapshotBuildError("cache_miss", "no cached data for pipeline flw_limits")
+    done = h.run_worker()
+    assert done["code"] == "cache_miss" and done["fill_queued"] is True
+    assert len(h.fills) == 1, "the fill is queued by the worker, not by a later poll"
+    _, fill = h.fills[0]
+    assert fill["definition_id"] == 5 and fill["owner_opportunity_id"] == 10042
+    assert fill["then_build"]["run_id"] == 1 and "claim" not in fill["then_build"]
+    assert "heal" not in fill["then_build"]
+
+
+@pytest.mark.django_db
+def test_the_fill_then_builds_and_the_report_is_current_with_nobody_polling(monkeypatch):
+    from connect_labs.workflow.snapshot_runtime import SnapshotBuildError
+
+    h = Harness(monkeypatch)
+    h.get()
+    h.build_error = SnapshotBuildError("cache_miss", "no cached data")
+    h.run_worker()
+    h.build_error = None
+    before = len(h.queued)
+    h.run_fill()
+    assert len(h.queued) == before + 1, "the fill queues the build when it ends cleanly"
+    _, rebuilt = h.queued[-1]
+    assert "heal" not in rebuilt, "the build after a fill never fills again: no loop"
+    assert h.run_worker()["status"] == "stored"
+    answer = h.get()
+    assert answer.status_code == 200 and not json.loads(answer.content).get("stale")
+
+
+@pytest.mark.django_db
+def test_a_build_after_a_fill_that_still_misses_does_not_loop(monkeypatch):
+    from connect_labs.workflow.snapshot_runtime import SnapshotBuildError
+
+    h = Harness(monkeypatch)
+    h.get()
+    h.build_error = SnapshotBuildError("cache_miss", "no cached data")
+    h.run_worker()
+    h.run_fill()
+    fills = len(h.fills)
+    done = h.run_worker()
+    assert done["code"] == "cache_miss" and "fill_queued" not in done
+    assert len(h.fills) == fills, "one fill per miss, never a chain"
+
+
+@pytest.mark.django_db
+def test_a_fill_that_fails_does_not_build(monkeypatch):
+    from connect_labs.workflow.snapshot_runtime import SnapshotBuildError
+
+    h = Harness(monkeypatch)
+    h.get()
+    h.build_error = SnapshotBuildError("cache_miss", "no cached data")
+    h.run_worker()
+    before = len(h.queued)
+    h.run_fill(failed=[10042])
+    assert len(h.queued) == before, "the reader hears the fill's error; no build over a broken cache"
+
+
+@pytest.mark.django_db
+def test_a_fill_already_running_is_not_doubled(monkeypatch):
+    from connect_labs.workflow.snapshot_runtime import SnapshotBuildError
+    from connect_labs.workflow.visit_cache import visit_warm_slot
+
+    h = Harness(monkeypatch)
+    h.get()
+    visit_warm_slot(5).claim()
+    h.build_error = SnapshotBuildError("cache_miss", "no cached data")
+    done = h.run_worker()
+    assert done["fill_queued"] is False and h.fills == []
+
+
+@pytest.mark.django_db
+def test_a_build_that_fails_otherwise_queues_no_fill(monkeypatch):
+    from connect_labs.workflow.snapshot_runtime import SnapshotBuildError
+
+    h = Harness(monkeypatch)
+    h.get()
+    h.build_error = SnapshotBuildError("no_opportunity", "nothing to snapshot")
+    done = h.run_worker()
+    assert "fill_queued" not in done and getattr(h, "fills", []) == []
+
+
+@pytest.mark.django_db
+def test_without_fill_on_read_the_build_queues_no_fill(monkeypatch):
+    from connect_labs.workflow.snapshot_runtime import SnapshotBuildError
+
+    h = Harness(monkeypatch)
+    monkeypatch.setattr(views, "_warm_cache_on_read", lambda d: False)
+    h.get()
+    assert h.queued[-1][1]["heal"] is None
+    h.build_error = SnapshotBuildError("cache_miss", "no cached data")
+    done = h.run_worker()
+    assert "fill_queued" not in done and h.fills == []
+
+
+@pytest.mark.django_db
+def test_the_feed_refresh_rebuilds_with_nobody_polling(monkeypatch):
+    h = Harness(monkeypatch)
+    h.get()
+    h.run_worker()
+    h.feed_stale = True
+    h.get()
+    kwargs = h.warm.delay.call_args.kwargs
+    assert kwargs["then_build"]["run_id"] == 1, "the feed catch-up carries the build to follow it"
+    h.fills = [("tok", kwargs)]
+    h.fingerprint = "f2"  # the catch-up brought new visits
+    before = len(h.queued)
+    h.run_fill()
+    assert len(h.queued) == before + 1
+    assert h.run_worker()["status"] == "stored"
+
+
+@pytest.mark.django_db
+def test_a_feed_refresh_that_brought_nothing_new_builds_nothing(monkeypatch):
+    h = Harness(monkeypatch)
+    h.get()
+    h.run_worker()
+    h.feed_stale = True
+    h.get()
+    h.fills = [("tok", h.warm.delay.call_args.kwargs)]
+    before = len(h.queued)
+    h.run_fill()
+    assert len(h.queued) == before, "the answer over the same data is already kept"
+
+
+@pytest.mark.django_db
+def test_a_build_after_a_fill_never_carries_heal_even_if_handed_one():
+    queued = []
+    with patch("connect_labs.workflow.tasks.build_preview_snapshot") as task:
+        task.delay.side_effect = lambda token, **kw: queued.append(kw)
+        assert preview_build.build_after_fill(
+            "tok", {"run_id": 1, "build_key": "k:build:worker", "heal": {"definition_id": 5}, "claim": "old"}
+        )
+    assert "heal" not in queued[0] and queued[0]["claim"] != "old"
