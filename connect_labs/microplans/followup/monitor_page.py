@@ -40,6 +40,23 @@ def _reach(by_group: dict) -> list[dict]:
     return out
 
 
+def _labelled(fieldwork: dict | None) -> dict | None:
+    if not fieldwork:
+        return fieldwork
+    for g in fieldwork.get("groups") or []:
+        g["label"] = GROUP_LABELS.get(g["group"], (g["group"], ""))[0]
+    return fieldwork
+
+
+def _connect_pages(followup: dict) -> dict:
+    from connect_labs.microplans.followup import actions
+
+    return {
+        "survey": actions.connect_pages(followup, "survey"),
+        "backcheck": actions.connect_pages(followup, "backcheck"),
+    }
+
+
 def monitor_context(program_id: int, plan, result: dict) -> dict:
     """The monitor's content for ``plan`` from ``service.owner_monitor``'s ``result``. JSON-safe."""
     from django.urls import reverse
@@ -69,6 +86,21 @@ def monitor_context(program_id: int, plan, result: dict) -> dict:
         "monitor_source": result.get("source") or "labs",
         "monitor_errors": result.get("errors") or [],
         "connect": result.get("connect") or {},
+        "cadence": result.get("cadence") or "month",
+        "fieldwork": _labelled(result.get("fieldwork")),
+        "map_wards": {
+            "type": "FeatureCollection",
+            "features": [
+                {
+                    "type": "Feature",
+                    "geometry": a.get("geometry"),
+                    "properties": {"ward": a.get("name") or "", "arm": a.get("arm") or ""},
+                }
+                for a in (plan.data or {}).get("input_areas") or []
+                if a.get("geometry")
+            ],
+        },
+        "connect_pages": _connect_pages(followup),
         "urls": {
             "monitor": reverse("microplans:program_followup_monitor", args=[program_id, plan_id]),
             "review": reverse("microplans:program_review", args=[program_id, plan_id]),

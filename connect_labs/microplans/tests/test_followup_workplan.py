@@ -115,3 +115,25 @@ def test_the_action_tool_previews_then_runs_and_the_simulator_walks_the_plan(rec
 
     v = FollowupVisit.objects.filter(plan_id=plan.id).first()
     assert v.started_at is not None and v.enumerator.startswith("enumerator-")
+
+
+def test_the_monitor_checks_fieldwork_daily_by_enumerator_and_on_the_map(monkeypatch):
+    from connect_labs.microplans.followup import fieldwork_monitor
+
+    da, plan = _recurring_plan(monkeypatch)
+    actions.run(da, plan, "assign", {"enumerators": ["sim-enumerator-1", "sim-enumerator-2", recurring.SIM_CARELESS]})
+    block = da.plans[plan.id].data["followup"]
+    visits = recurring.simulate_planned_visits(
+        service.issued_key_rows(block), service.batches(block), service.assignments(block), seed=2, completion=1.0
+    )
+    fw = fieldwork_monitor.fieldwork(
+        block["key"], service.batches(block), service.assignments(block), visits, [], [], {}, cadence="week"
+    )
+    assert fw["period_label"] == "Week" and fw["daily"]
+    assert fw["daily"][-1]["cumulative_completed"] == fw["totals"]["completed"]
+    assert fw["daily"][-1]["cumulative_planned"] == fw["totals"]["assigned"]
+    assert {p["status"] for p in fw["map"]["points"]} <= {"to_go", "visited", "not_reached"}
+    careless = next(e for e in fw["enumerators"] if e["enumerator"] == recurring.SIM_CARELESS)
+    assert careless["median_minutes"] < 20 and careless["flags"]
+    assert fw["distance"]["planned"] and fw["distance"]["actual"]
+    assert "enum_speed_outlier" in fw["quality"]
