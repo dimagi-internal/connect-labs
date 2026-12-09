@@ -127,11 +127,14 @@ def _require_source_access(user, opportunity_id: int) -> None:
                 "type": ["object", "null"],
                 "description": (
                     "Labs-only synthetic programmes, recurring studies: date a simulation. drawn_at = when "
-                    "the quarter is drawn, first_batch_issued_at = when batch 1 is issued (YYYY-MM-DD or ISO)."
+                    "the quarter is drawn, first_batch_issued_at = when batch 1 is issued (YYYY-MM-DD or ISO). "
+                    "hold_first_batch: true leaves batch 1 unissued, so a simulation issues it itself at its "
+                    "own frame (microplans_followup_issue_batch `at`) and earlier frames show none issued."
                 ),
                 "properties": {
                     "drawn_at": {"type": "string"},
                     "first_batch_issued_at": {"type": "string"},
+                    "hold_first_batch": {"type": "boolean"},
                 },
                 "additionalProperties": False,
             },
@@ -204,6 +207,16 @@ def microplans_followup_create(
                 for k in ("drawn_at", "first_batch_issued_at")
             }
             block["recurring"]["simulated_dates"] = {k: v.isoformat() for k, v in dates.items() if v}
+            if simulated_dates.get("hold_first_batch"):
+                from connect_labs.labs.synthetic.local_records_backend import is_labs_only_program_id
+
+                if not is_labs_only_program_id(int(program_id)):
+                    raise MCPToolError(
+                        "FAILED_PRECONDITION", "hold_first_batch is for a labs-only synthetic programme only."
+                    )
+                if simulated_dates.get("first_batch_issued_at"):
+                    raise MCPToolError("INVALID_SCHEMA", "Give first_batch_issued_at or hold_first_batch, not both.")
+                block["recurring"]["simulated_dates"]["hold_first_batch"] = True
     elif simulated_dates:
         raise MCPToolError("INVALID_SCHEMA", "simulated_dates is for a recurring study (give `recurring`).")
     if survey_opportunity_id or backcheck_opportunity_id:

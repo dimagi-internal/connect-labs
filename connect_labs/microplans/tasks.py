@@ -960,7 +960,10 @@ def _generate_followup_quarter(
     # simulated_dates) places the draw and the first batch's issue at simulated moments.
     simulated = recurring.pop("simulated_dates", None) or {}
     drawn_at = str(simulated.get("drawn_at") or now)
-    first_issue = str(simulated.get("first_batch_issued_at") or drawn_at)
+    # hold_first_batch: the simulation issues batch 1 itself, at its own frame.
+    first_issue = (
+        None if simulated.get("hold_first_batch") else str(simulated.get("first_batch_issued_at") or drawn_at)
+    )
     quarters.append({"quarter": quarter, "drawn_at": drawn_at, "summary": drawn["summary"], "notes": drawn["notes"]})
     for b in range(1, cfg["batches"] + 1):
         all_batches.append(

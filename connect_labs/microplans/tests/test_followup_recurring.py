@@ -601,6 +601,18 @@ def test_simulated_dates_stamp_the_quarter_and_the_first_issue(monkeypatch):
     assert "simulated_dates" not in rec_block
 
 
+@pytest.mark.django_db
+def test_a_simulation_can_hold_batch_one_and_issue_it_at_its_own_frame(monkeypatch):
+    da, plan = _recurring_plan(
+        monkeypatch, simulated_dates={"drawn_at": "2026-11-06T09:00:00+00:00", "hold_first_batch": True}
+    )
+    assert all(b["issued_at"] is None for b in plan.data["followup"]["recurring"]["batches"])
+    assert service.owner_monitor(plan)["total"]["assigned"] == 0
+    issued = service.issue_next_batch(da, plan, at=service.parse_as_of("2026-11-20T09:00:00+00:00"))
+    assert issued["number"] == 1 and issued["issued_at"].startswith("2026-11-20")
+    assert service.owner_monitor(da.plans[plan.id])["total"]["assigned"] > 0
+
+
 def test_the_monitor_has_no_as_of_any_more(monkeypatch):
     # Earlier moments are saved runs of the followup_monitor workflow, never a date filter.
     import inspect
