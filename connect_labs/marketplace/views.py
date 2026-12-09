@@ -404,25 +404,18 @@ OBSERVE_ASK = (
 )
 
 
-# An owned call's AI review: the same run, named as a call. The assistant reaches the
-# call by its slug through the same tools (`marketplace_round_responses`,
-# `marketplace_reviews_write`), which let only the call's managers in.
-CALL_AI_REVIEW_ASK = (
-    "Run the AI review of this call on its evaluation criteria: score every submitted response, calibrate across "
-    "the pool, and write the AI reviews and the summary report, for me to confirm."
-)
-
-
 def _ai_review_button(round_):
     """The label, hint and words for the round page's AI-review button."""
-    if round_.evaluation_criteria and not access.is_directory_round(round_):
+    if not access.is_directory_round(round_):
+        # An owned call's button runs the Labs AI review itself (`solicitations/ai_review.py`), not the assistant.
         return {
             "ai_review_label": "Start AI review",
             "ai_review_hint": (
-                "Asks the assistant to score every submitted response on this call's criteria and write an AI "
-                "review of each here. Earlier AI reviews are replaced; people's reviews stay."
+                "Runs the Labs AI review: labs' model scores every submitted response on this call's criteria "
+                "and saves an AI review of each. Responses it has already reviewed are left as they are; "
+                "people's reviews always stay."
             ),
-            "ai_review_ask": CALL_AI_REVIEW_ASK,
+            "ai_review_ask": "",
         }
     if round_.evaluation_criteria:
         return {
@@ -685,7 +678,8 @@ def _review_urls(round_) -> dict:
         urls.update(
             {
                 "is_round": False,
-                "overview": reverse("solicitations:responses_list", args=[round_.public_id]),
+                # The call as applicants see it: the responses page it used to open on is retired.
+                "overview": reverse("solicitations:public_detail", args=[round_.public_id]) + "?view=public",
                 "review": reverse("solicitations:review_tab", args=[round_.public_id]),
                 "summary": reverse("solicitations:review_summary", args=[round_.public_id]),
                 "map": "",
@@ -694,28 +688,10 @@ def _review_urls(round_) -> dict:
     return urls
 
 
-def _is_blind(round_) -> bool:
-    """An owned call is scored blind until it is decided: its pages name applicants by number.
-
-    The same rule as the call's responses page (`solicitations.views.award_decision`).
-    A directory round is never blind: it was decided outside labs.
-    """
-    if access.is_directory_round(round_):
-        return False
-    return round_.status != "awarded" and not round_.responses.filter(status="awarded").exists()
-
-
-def _applicant_hrefs(round_, applicants, blind: bool) -> None:
-    """Where each applicant's row opens: its response, or (blind) the blind scoring form."""
+def _applicant_hrefs(round_, applicants) -> None:
+    """Where each applicant's row opens: the response with its reviews, in this Review tab's terms."""
     for a in applicants:
-        response = a["response"]
-        if blind:
-            a["name"] = response.blind_label or f"Response #{response.pk}"
-            a["org"] = None
-            a["country"] = ""
-            a["href"] = reverse("solicitations:review", args=[response.pk])
-        else:
-            a["href"] = reverse("solicitations:response_detail", args=[response.pk])
+        a["href"] = a["response"].review_page_path
 
 
 @login_required
@@ -769,6 +745,33 @@ def call_review_summary(request, pk):
     return redirect(_review_url(call, "ai-review", {}))
 
 
+@login_required
+@require_POST
+def call_review_run(request, pk):
+    """Queue the Labs AI review of an owned call's submitted responses, as the person who pressed the button.
+
+    The same code path as the `solicitation_ai_review_run` MCP tool (`solicitations/ai_review.py`).
+    Responses that already have an AI review are skipped unless the form asks to redo them; a
+    simulated call's synthetic responses are reviewed as demonstrations, as `access.can_demonstrate` allows.
+    """
+    from connect_labs.solicitations.data_access import SolicitationsDataAccess
+    from connect_labs.solicitations.tasks import run_ai_review
+
+    call = SolicitationsDataAccess(request=request).get_solicitation_by_id(pk)
+    if call is None or access.is_directory_round(call) or not access.can_open_review(request, call):
+        raise Http404("No such call")
+    if not call.evaluation_criteria:
+        messages.error(request, "This call has no evaluation criteria to score against yet.")
+    else:
+        run_ai_review.delay(request.user.pk, call.pk, demonstration=True, replace=request.POST.get("replace") == "1")
+        messages.success(
+            request,
+            "The Labs AI review has started. Each response's AI review appears here as it is saved: "
+            "reload in a minute.",
+        )
+    return redirect(_review_url(call, "ai-review", {}))
+
+
 def review_page(request, round_, step=""):
     """The Review tab of a directory round or an owned call; the caller has already been let in.
 
@@ -798,8 +801,7 @@ def review_page(request, round_, step=""):
         _, reviewed, header_summary, _ = queries.scores_at(round_, shown, first_service)
     else:
         reviewed, header_summary = step_reviewed, summary
-    blind = _is_blind(round_)
-    _applicant_hrefs(round_, applicants, blind)
+    _applicant_hrefs(round_, applicants)
     progress = queries.review_progress(round_, applicants)
     progress["next_version"] = max([queries.version_number(n) for n in names] + [0]) + 1
 
@@ -827,7 +829,7 @@ def review_page(request, round_, step=""):
         first, second = sorted([compare_with, shown], key=names.index)
         # The AI's scores alone, as the step reads them: a person's review must not stand in for them.
         comparison = queries.compare_at(round_, first, second, first_service, kind)
-        _applicant_hrefs(round_, [m["applicant"] for m in comparison["moved"]], blind)
+        _applicant_hrefs(round_, [m["applicant"] for m in comparison["moved"]])
         for move in comparison["moved"]:
             move["from_style"], move["to_style"] = (
                 _outcome_chip(move["from_key"]),
@@ -906,7 +908,12 @@ def review_page(request, round_, step=""):
             "can_link_summary": access.can_set_round_criteria(request, round_) or not is_round,
             "review_urls": _review_urls(round_),
             "is_round": is_round,
-            "blind": blind,
+            # The Labs AI review runs from the AI Review step on an owned call (`call_review_run`).
+            "ai_review_run_url": "" if is_round else reverse("solicitations:review_run", args=[round_.public_id]),
+            "just_created": request.GET.get("created") == "1" and not is_round,
+            "public_url": (
+                "" if is_round else reverse("solicitations:public_detail", args=[round_.public_id]) + "?view=public"
+            ),
             "next_href": next((a["href"] for a in applicants if a["response"].pk == reviewed["next_pk"]), ""),
             **_ai_review_button(round_),
             "revise_ask": REVISE_ASK,
@@ -919,7 +926,7 @@ def review_page(request, round_, step=""):
             # Agree with the AI, or override it with a reason: each saved as the person's own
             # review (kind human), based on the AI's, which stays as it was.
             row["can_review"] = access.can_review(caller, row["applicant"]["response"])
-            review_url = reverse("solicitations:review", args=[row["applicant"]["response"].pk])
+            review_url = row["applicant"]["response"].review_form_path
             if row["ai"]:
                 row["ai"]["chip"] = _outcome_chip(row["ai"]["outcome"])
                 row["agree_url"] = f"{review_url}?from={row['ai']['id']}&stance=agrees"

@@ -515,11 +515,10 @@ class ReviewForm(forms.Form):
         widget=forms.NumberInput(attrs={"placeholder": "e.g. 500000", "class": _INPUT_CLASSES}),
     )
 
-    def __init__(self, evaluation_criteria=None, *args, for_round=False, with_basis=False, **kwargs):
+    def __init__(self, evaluation_criteria=None, *args, for_round=False, **kwargs):
         super().__init__(*args, **kwargs)
         self.evaluation_criteria = evaluation_criteria or []
         self.for_round = for_round
-        self.with_basis = with_basis
         for criterion in self.evaluation_criteria:
             field_name = f"criteria_score_{criterion['id']}"
             self.fields[field_name] = forms.IntegerField(
@@ -531,8 +530,6 @@ class ReviewForm(forms.Form):
             )
         if for_round:
             self._round_fields()
-        elif with_basis:
-            self._basis_fields()
 
     def _round_fields(self):
         """A marketplace round is decided outside labs: an outcome, not a recommendation or an award.
@@ -577,33 +574,11 @@ class ReviewForm(forms.Form):
             widget=forms.Select(attrs={"class": _SELECT_CLASSES}),
         )
 
-    def _basis_fields(self):
-        """An owned call's review may start from another (usually the AI's): agree with it, or override it.
-
-        The review stays blind and keeps its recommendation; it also records the
-        outcome the Review tab counts, which review it started from, and the stance.
-        """
-        self.fields["outcome"] = forms.ChoiceField(
-            label="Outcome",
-            choices=[("", "Choose…"), *OUTCOMES],
-            required=False,
-            widget=forms.Select(attrs={"class": _SELECT_CLASSES}),
-        )
-        self.fields["based_on"] = forms.IntegerField(required=False, widget=forms.HiddenInput())
-        self.fields["stance"] = forms.ChoiceField(
-            label="Compared with the review you started from",
-            choices=[("", "—"), ("agrees", "Agrees"), ("disagrees", "Overrides it"), ("amended", "Amended it")],
-            required=False,
-            widget=forms.Select(attrs={"class": _SELECT_CLASSES}),
-        )
-        self.fields["notes"].label = "Review notes (your reason, when you override)"
-
     def clean(self):
         cleaned = super().clean()
-        if (self.for_round or self.with_basis) and cleaned.get("stance") == "disagrees" and cleaned.get("based_on"):
+        if self.for_round and cleaned.get("stance") == "disagrees" and cleaned.get("based_on"):
             reasons = [str(cleaned.get("notes") or "").strip()]
-            if self.for_round:
-                reasons += [str(c.get("text") or "") for c in cleaned.get("claims_json") or []]
+            reasons += [str(c.get("text") or "") for c in cleaned.get("claims_json") or []]
             if not any(r.strip() for r in reasons):
                 self.add_error(
                     "notes", "Say why you disagree with the review you started from: it is kept with your review."

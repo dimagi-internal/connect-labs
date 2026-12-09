@@ -107,27 +107,11 @@ class TestTheOwnerGetsTheRoundReview:
         statuses = {s["key"]: s["status"] for s in ctx["steps"]}
         assert statuses["ai-review"] == "1 of 1 scored" and statuses["criteria"] == "2 criteria"
 
-    def test_blind_until_decided(self, client, world):
+    def test_applicants_are_named_and_rows_open_the_response_in_the_review_tab(self, client, world):
         body = _login(client, world["owner"]).get(_step(world["call"], "ai-review")).content.decode()
-        assert "Firmly Surveys" not in body and f"Response #{world['submitted'].pk}" in body
-        # A row opens the blind scoring form, not the named response.
-        assert reverse("solicitations:review", args=[world["submitted"].pk]) in body
-        assert f'"{reverse("solicitations:response_detail", args=[world["submitted"].pk])}"' not in body
-        assert "Drafty Unsent" not in body
-
-    def test_named_once_decided(self, client, world):
-        world["submitted"].status = "awarded"
-        world["submitted"].save()
-        body = _login(client, world["owner"]).get(_step(world["call"], "human-review")).content.decode()
-        assert "Firmly Surveys" in body
-
-    def test_the_responses_page_links_to_review(self, client, world):
-        body = (
-            _login(client, world["owner"])
-            .get(reverse("solicitations:responses_list", args=[world["call"].public_id]))
-            .content.decode()
-        )
-        assert 'data-testid="review-tab-link"' in body and _step(world["call"]) in body
+        assert "Firmly Surveys" in body and "Drafty Unsent" not in body
+        page = reverse("solicitations:review_response", args=[world["call"].public_id, world["submitted"].pk])
+        assert world["submitted"].review_page_path == page and page in body
 
 
 class TestConfidentiality:
@@ -176,12 +160,12 @@ class TestHumanReviewAgreesOrOverrides:
         assert row["ai"]["id"] == world["ai"].pk and row["can_review"]
         body = page.content.decode()
         assert 'data-testid="agree-with-ai"' in body and 'data-testid="override-ai"' in body
-        assert f"?from={world['ai'].pk}&amp;stance=agrees" in body
+        assert f"{world['submitted'].review_form_path}?from={world['ai'].pk}&amp;stance=agrees" in body
         assert f"?from={world['ai'].pk}&amp;stance=disagrees" in body
 
     def test_agreeing_records_a_human_review_based_on_the_ai(self, client, world):
         _login(client, world["owner"])
-        url = reverse("solicitations:review", args=[world["submitted"].pk])
+        url = world["submitted"].review_form_path
         form = client.get(url, {"from": world["ai"].pk, "stance": "agrees"}).context["form"]
         data = {k: v for k, v in form.initial.items() if v not in (None, "", [])}
         assert client.post(url, data).status_code == 302
@@ -199,10 +183,8 @@ class TestHumanReviewAgreesOrOverrides:
 
     def test_overriding_needs_a_reason(self, client, world):
         _login(client, world["owner"])
-        url = reverse("solicitations:review", args=[world["submitted"].pk])
+        url = world["submitted"].review_form_path
         base = {
-            "score": 40,
-            "recommendation": "rejected",
             "outcome": "pass",
             "based_on": world["ai"].pk,
             "stance": "disagrees",

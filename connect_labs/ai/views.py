@@ -132,13 +132,12 @@ class AIStreamView(LoginRequiredMixin, View):
             "pipeline",
             "solicitations",
             "fund_report",
-            "solicitation_review",
             "application_coach",
         ):
             return JsonResponse(
                 {
                     "error": "Invalid agent type. Must be one of: workflow, pipeline,"
-                    " solicitations, fund_report, solicitation_review, application_coach"
+                    " solicitations, fund_report, application_coach"
                 },
                 status=400,
             )
@@ -268,19 +267,6 @@ class AIStreamView(LoginRequiredMixin, View):
                     )
                     full_prompt = prompt
 
-                elif agent_type == "solicitation_review":
-                    from connect_labs.ai.agents.solicitation_review_agent import (
-                        SolicitationReviewAgentDeps,
-                        create_solicitation_review_agent_with_model,
-                    )
-
-                    agent = create_solicitation_review_agent_with_model(model)
-                    deps = SolicitationReviewAgentDeps(
-                        user_deps=user_deps,
-                        access_token=access_token,
-                    )
-                    full_prompt = prompt
-
                 elif agent_type == "application_coach":
                     from connect_labs.ai.agents.application_coach_agent import (
                         ApplicationCoachAgentDeps,
@@ -356,7 +342,7 @@ class AIStreamView(LoginRequiredMixin, View):
                             "pipeline_schema_updates": deps.pending_pipeline_schema_updates,
                             "pipeline_schema_changed": deps.pipeline_schema_changed,
                         }
-                    elif agent_type in ("solicitations", "fund_report", "solicitation_review", "application_coach"):
+                    elif agent_type in ("solicitations", "fund_report", "application_coach"):
                         completion_data = {
                             "message": final_text,
                         }

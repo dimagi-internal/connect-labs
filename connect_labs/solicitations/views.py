@@ -133,7 +133,19 @@ def _round_reading_context(solicitation, response) -> dict:
     queries.review_status(solicitation, applicants)  # the round page's order
     order = [a["response"].pk for a in applicants]
     at = order.index(response.pk) if response.pk in order else None
+    by_pk = {a["response"].pk: a["response"] for a in applicants}
+    previous_pk = order[at - 1] if at else None
+    next_pk = order[at + 1] if at is not None and at + 1 < len(order) else None
+    is_owned = solicitation.source != SOURCE_DIRECTORY
     return {
+        # Where the page's links go: a directory round's under the marketplace, an owned call's in its Review tab.
+        "back_url": (
+            reverse("solicitations:review_step", args=[solicitation.public_id, "human-review"])
+            if is_owned
+            else reverse("marketplace:round", args=[solicitation.slug])
+        ),
+        "previous_url": by_pk[previous_pk].review_page_path if previous_pk else "",
+        "next_url": by_pk[next_pk].review_page_path if next_pk else "",
         "answer_blocks": blocks,
         # Flat, in the form's order: what a review's claims are numbered against.
         "answers": answer_rows(blocks),
@@ -173,6 +185,33 @@ def _response_or_404(da, pk):
     response = da.get_response_by_id(pk)
     if response is None:
         raise Http404("Response not found")
+    return response
+
+
+def _reviews_in_round_view(da, response) -> bool:
+    """Whether this reader reads (and reviews) this response in its call's Review tab.
+
+    Every manager of an owned call does -- the basic owner pages are retired -- except
+    the person who submitted it, who reads it as their own response.
+    """
+    solicitation = response.solicitation
+    return (
+        not access.is_directory_round(solicitation)
+        and da.can_manage(solicitation)
+        and not access.is_respondent(da.caller, response)
+    )
+
+
+def _with_query(url: str, request) -> str:
+    query = request.META.get("QUERY_STRING", "")
+    return f"{url}?{query}" if query else url
+
+
+def _in_round_view_or_404(da, kwargs):
+    """The response at /solicitations/<id>/review/response/<response_pk>/..., for the call's managers only."""
+    response = _response_or_404(da, kwargs["response_pk"])
+    if response.solicitation.public_id != kwargs["pk"] or not _reviews_in_round_view(da, response):
+        raise Http404("Not found")
     return response
 
 
@@ -683,10 +722,14 @@ class PublicSolicitationDetailView(SolicitationsPage):
         # A past call (a marketplace directory round) has its own read-only page;
         # its id here leads there. Only when no call answers to this id at all.
         pk = kwargs["pk"]
-        if by_public_id(Solicitation.objects.calls(), pk) is None:
+        call = by_public_id(Solicitation.objects.calls(), pk)
+        if call is None:
             past = self.da().get_past_call(pk)
             if past is not None:
                 return redirect("solicitations:past_detail", slug=past.slug)
+        elif request.GET.get("view") != "public" and self.da().can_manage(call):
+            # The call's managers work in its Review tab; `?view=public` shows them the page applicants see.
+            return redirect(_with_query(reverse("solicitations:review_tab", args=[call.public_id]), request))
         return super().get(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
@@ -1021,8 +1064,8 @@ class SolicitationCreateView(SignedInPage):
         except ValidationError as e:
             _attach_errors(form, e)
             return self._rerender(form, **kwargs)
-        responses_url = reverse("solicitations:responses_list", kwargs={"pk": created.public_id})
-        return redirect(f"{responses_url}?created=1")
+        review_url = reverse("solicitations:review_tab", kwargs={"pk": created.public_id})
+        return redirect(f"{review_url}?created=1")
 
     def _rerender(self, form, **kwargs):
         ctx = self.get_context_data(**kwargs)
@@ -1145,38 +1188,11 @@ def award_decision(solicitation, responses) -> dict | None:
 
 
 class ResponsesListView(SignedInPage):
-    """The owner's inbox for one call. Responses are shown by number, not name: scoring is blind."""
+    """The old responses page: retired. Its managers land on the call's Review tab."""
 
-    template_name = "solicitations/responses_list.html"
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        da = self.da()
-        solicitation = _managed_solicitation(da, kwargs["pk"])
-        responses = [r for r in da.get_responses_for_solicitation(solicitation.public_id) if r.status != "draft"]
-        for r in responses:
-            reviews = da.get_reviews_for_response(r.pk)
-            r.latest_review = reviews[-1] if reviews else None
-            r.can_review = access.can_review(da.caller, r)
-        decision = award_decision(solicitation, responses)
-        if decision:
-            # Once a firm is selected, the applicants stay reviewable: every response, named, best
-            # score first, each with its own page (answers and every review), so the decision can be
-            # read and checked later. Scoring was blind; the decision is not.
-            responses = decision["ranked"]
-        ctx.update(
-            {
-                "solicitation": solicitation,
-                "responses": responses,
-                "decision": decision,
-                "has_awarded": bool(decision),
-                "just_created": self.request.GET.get("created") == "1",
-                "share_url": self.request.build_absolute_uri(
-                    reverse("solicitations:public_detail", kwargs={"pk": solicitation.public_id})
-                ),
-            }
-        )
-        return ctx
+    def get(self, request, *args, **kwargs):
+        solicitation = _managed_solicitation(self.da(), kwargs["pk"])
+        return redirect(_with_query(reverse("solicitations:review_tab", args=[solicitation.public_id]), request))
 
 
 class DeleteReviewView(SignedInPage):
@@ -1190,6 +1206,9 @@ class DeleteReviewView(SignedInPage):
         except (SolicitationReview.DoesNotExist, PermissionDenied) as e:
             raise Http404("Review not found") from e
         messages.success(request, "Your review was deleted.")
+        response = self.da().get_response_by_id(response_id)
+        if response is not None and _reviews_in_round_view(self.da(), response):
+            return redirect(response.review_page_path)
         return redirect("solicitations:response_detail", pk=response_id)
 
 
@@ -1377,12 +1396,21 @@ class ResponseDetailView(SignedInPage):
 
     def get(self, request, *args, **kwargs):
         self._is_round = False
+        da = self.da()
+        if "response_pk" in kwargs:
+            # The response in its owned call's Review tab: the call's managers only.
+            self._response = _in_round_view_or_404(da, kwargs)
+        else:
+            self._response = _response_or_404(da, kwargs["pk"])
+            if _reviews_in_round_view(da, self._response):
+                # The basic owner page is retired: a manager reads it in the call's Review tab.
+                return redirect(_with_query(self._response.review_page_path, request))
         return super().get(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         da = self.da()
-        response = _response_or_404(da, kwargs["pk"])
+        response = self._response
         solicitation = response.solicitation
         reviews = da.get_reviews_for_response(response.pk)
         criteria_by_id = {c.get("id"): c for c in (solicitation.evaluation_criteria or [])}
@@ -1409,11 +1437,20 @@ class ResponseDetailView(SignedInPage):
         # A round's response is read as a reviewer reads it only by those who
         # review the round; the organisation that applied reads its own as any
         # response, without the round's ordering of every applicant.
-        is_round = access.is_directory_round(solicitation) and access.can_read_round_responses(da.caller, solicitation)
+        is_round = (
+            access.is_directory_round(solicitation) and access.can_read_round_responses(da.caller, solicitation)
+        ) or _reviews_in_round_view(da, response)
         self._is_round = is_round
         my_review = next((r for r in reviews if r.kind != REVIEW_AI and r.reviewer_id == da.caller.user_pk), None)
         if is_round:
             ctx.update(_round_reading_context(solicitation, response))
+            ctx.update(
+                {
+                    "is_owned_call": not access.is_directory_round(solicitation),
+                    "review_form_url": response.review_form_path,
+                    "can_award": access.can_award(da.caller, response),
+                }
+            )
             ctx["followups"] = followup_responses.blocks_for(response)
             ctx["evidence"] = {
                 "legend": evidence.legend(solicitation.evaluation_criteria),
@@ -1672,42 +1709,42 @@ class AwardView(SignedInPage):
         return redirect("solicitations:award", pk=response.pk)
 
 
-# The blind form's recommendation, read from an outcome when a review it starts from set only that.
-_RECOMMENDATION_FOR_OUTCOME = {
-    "pick": "approved",
-    "backup": "approved",
-    "waitlist": "under_review",
-    "pass": "rejected",
-}
-
-
 class ReviewView(SignedInPage):
-    """Score a response: by number, with no name, email or organisation shown.
+    """Write your review of a response, beside its answers, in its call's Review tab.
 
-    Three ways in. Plain, it is your own review, written blind: an AI review's
-    per-criterion scores stay hidden until you enter yours, so they cannot
-    anchor you. `?from=<review>` starts your review as a copy of another one --
-    usually the AI's -- to edit as your own. `?from=<review>&stance=agrees` is
-    the same copy, already marked as agreeing, for when you only want to say it
-    is right. Whichever way, the review you started from is unchanged.
+    Three ways in. Plain, it is your own review: an AI review's per-criterion
+    scores stay hidden until you enter yours, so they cannot anchor you.
+    `?from=<review>` starts your review as a copy of another one -- usually the
+    AI's -- to edit as your own; `&stance=agrees` marks it as agreeing,
+    `&stance=disagrees` as overriding it (which needs your reason), `&stance=adds`
+    keeps it whole and adds to it. Whichever way, the review you started from is
+    unchanged, and yours is saved as your own (kind human).
+
+    A directory round's form stays at /solicitations/response/<pk>/review/; an owned
+    call's is at /solicitations/<id>/review/response/<pk>/review/, and the old address
+    sends its managers there (the basic blind form is retired).
     """
 
-    template_name = "solicitations/review_form.html"
+    template_name = "solicitations/round_review_form.html"
 
-    def get_template_names(self):
-        if getattr(self, "_is_round", False):
-            return ["solicitations/round_review_form.html"]
-        return [self.template_name]
+    def get(self, request, *args, **kwargs):
+        if "response_pk" not in kwargs:
+            response = _response_or_404(self.da(), kwargs["pk"])
+            if _reviews_in_round_view(self.da(), response):
+                return redirect(_with_query(response.review_form_path, request))
+        return super().get(request, *args, **kwargs)
 
-    def _load(self, pk):
+    def _load(self, kwargs):
         da = self.da()
-        response = _response_or_404(da, pk)
+        if "response_pk" in kwargs:
+            response = _in_round_view_or_404(da, kwargs)
+        else:
+            response = _response_or_404(da, kwargs["pk"])
         access.require(
             access.can_review(da.caller, response),
             "Only the organisation that owns this call (or platform support) can review it, "
             "and never a response from your own side.",
         )
-        self._is_round = access.is_directory_round(response.solicitation)
         return da, response
 
     def _source(self, da, response, key):
@@ -1717,9 +1754,8 @@ class ReviewView(SignedInPage):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        da, response = self._load(kwargs["pk"])
+        da, response = self._load(kwargs)
         solicitation = response.solicitation
-        is_round = access.is_directory_round(solicitation)
         eval_criteria = solicitation.evaluation_criteria or []
         criteria_by_question = {}
         for criterion in eval_criteria:
@@ -1741,12 +1777,13 @@ class ReviewView(SignedInPage):
             }
         else:
             hidden = response.ai_proposed_scores
-        questions = past_calls.form_questions(solicitation, response) if is_round else solicitation.questions or []
+        questions = past_calls.form_questions(solicitation, response)
         ctx.update(
             {
                 "response": response,
                 "solicitation": solicitation,
-                "is_round": is_round,
+                "is_round": True,
+                "response_url": response.review_page_path,
                 "blind_label": response.blind_label,
                 "ai_proposed_scores": hidden,
                 "source": source,
@@ -1783,36 +1820,27 @@ class ReviewView(SignedInPage):
                     # Adding to a review keeps it whole: the scores and outcome
                     # start as its, and everything written here is an addition.
                     initial.update({"claims_json": "[]", "ask_next": "", "flags": [], "notes": ""})
-            if not is_round and not initial.get("recommendation") and initial.get("outcome"):
-                # An AI review of an owned call records an outcome; the blind form also asks for a recommendation.
-                initial["recommendation"] = _RECOMMENDATION_FOR_OUTCOME.get(initial["outcome"], "under_review")
-            ctx["form"] = ReviewForm(
-                evaluation_criteria=eval_criteria, initial=initial, for_round=is_round, with_basis=not is_round
-            )
-        if is_round:
-            ctx.update(_round_reading_context(solicitation, response))
-            ctx["evidence"] = {"legend": evidence.legend(eval_criteria)}
-            ctx["flag_definitions"] = list(vocabulary.FLAGS.items())
-            # What an addition is added to: shown read-only beside each criterion.
-            form = ctx["form"]
-            base = source if source is not None else (existing.based_on if existing and existing.based_on_id else None)
-            if base is not None and (form["stance"].value() or "") == "adds":
-                inherited = [{**c, "id": f"base-{c.get('id')}"} for c in evidence.claims_of(base)]
-                ctx["adds_to"] = base
-                ctx["evidence"]["base_claims"] = inherited
-                ctx["unlinked_criteria"] = [
-                    {**c, "base_claims": [x for x in inherited if x["about"] == f"criterion:{c.get('id')}"]}
-                    for c in ctx["unlinked_criteria"]
-                ]
-                ctx["base_other_claims"] = [x for x in inherited if not x["about"].startswith("criterion:")]
+            ctx["form"] = ReviewForm(evaluation_criteria=eval_criteria, initial=initial, for_round=True)
+        ctx.update(_round_reading_context(solicitation, response))
+        ctx["evidence"] = {"legend": evidence.legend(eval_criteria)}
+        ctx["flag_definitions"] = list(vocabulary.FLAGS.items())
+        # What an addition is added to: shown read-only beside each criterion.
+        form = ctx["form"]
+        base = source if source is not None else (existing.based_on if existing and existing.based_on_id else None)
+        if base is not None and (form["stance"].value() or "") == "adds":
+            inherited = [{**c, "id": f"base-{c.get('id')}"} for c in evidence.claims_of(base)]
+            ctx["adds_to"] = base
+            ctx["evidence"]["base_claims"] = inherited
+            ctx["unlinked_criteria"] = [
+                {**c, "base_claims": [x for x in inherited if x["about"] == f"criterion:{c.get('id')}"]}
+                for c in ctx["unlinked_criteria"]
+            ]
+            ctx["base_other_claims"] = [x for x in inherited if not x["about"].startswith("criterion:")]
         return ctx
 
     def post(self, request, *args, **kwargs):
-        da, response = self._load(kwargs["pk"])
-        is_round = access.is_directory_round(response.solicitation)
-        form = ReviewForm(
-            response.solicitation.evaluation_criteria or [], request.POST, for_round=is_round, with_basis=not is_round
-        )
+        da, response = self._load(kwargs)
+        form = ReviewForm(response.solicitation.evaluation_criteria or [], request.POST, for_round=True)
         if form.is_valid():
             data = {
                 "notes": form.cleaned_data["notes"],
@@ -1822,30 +1850,21 @@ class ReviewView(SignedInPage):
             }
             if "score" in form.fields:
                 data["score"] = form.cleaned_data["score"]
-            if is_round:
-                for name in ("outcome", "ask_next", "flags", "stance"):
-                    data[name] = form.cleaned_data[name]
-                claims = form.cleaned_data["claims_json"]
-                data["claims"] = claims
-                if not claims:
-                    data.update({"strengths": "", "concerns": "", "criteria_notes": {}})
-                data["based_on"] = form.cleaned_data["based_on"]
-                if not data["based_on"]:
-                    data["stance"] = ""
-            else:
-                data["recommendation"] = form.cleaned_data["recommendation"]
-                # Agreeing with or overriding the AI: recorded as this person's own review, based on it.
-                data["outcome"] = form.cleaned_data.get("outcome") or ""
-                data["based_on"] = form.cleaned_data.get("based_on")
-                data["stance"] = (form.cleaned_data.get("stance") or "") if data["based_on"] else ""
+            for name in ("outcome", "ask_next", "flags", "stance"):
+                data[name] = form.cleaned_data[name]
+            claims = form.cleaned_data["claims_json"]
+            data["claims"] = claims
+            if not claims:
+                data.update({"strengths": "", "concerns": "", "criteria_notes": {}})
+            data["based_on"] = form.cleaned_data["based_on"]
+            if not data["based_on"]:
+                data["stance"] = ""
             try:
                 da.create_review(response.pk, data)
             except ValidationError as e:
                 form.add_error(None, e.messages)
                 return self.render_to_response(self.get_context_data(form=form, **kwargs))
-            if is_round:
-                return redirect("solicitations:response_detail", pk=response.pk)
-            return redirect("solicitations:responses_list", pk=response.solicitation.public_id)
+            return redirect(response.review_page_path)
         ctx = self.get_context_data(form=form, **kwargs)
         return self.render_to_response(ctx)
 

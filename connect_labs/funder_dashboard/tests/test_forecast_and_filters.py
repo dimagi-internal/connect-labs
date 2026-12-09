@@ -95,17 +95,6 @@ class TestFundReportAgent:
         assert deps.fund_description == "Supporting KMC across West Africa"
 
 
-class TestSolicitationReviewAgent:
-    """Test the solicitation review AI agent (Feature #5)."""
-
-    def test_agent_instructions_mention_comparative(self):
-        """The review agent instructions should mention comparative analysis."""
-        from connect_labs.ai.agents.solicitation_review_agent import INSTRUCTIONS
-
-        assert "compar" in INSTRUCTIONS.lower()
-        assert "shortlist" in INSTRUCTIONS.lower()
-
-
 class TestApplicationCoachAgent:
     """Test the application coach AI agent (Feature #6)."""
 
@@ -144,7 +133,7 @@ class TestApplicationCoachAgent:
 class TestAIStreamViewAgentTypes:
     """Test that AIStreamView accepts the new agent types."""
 
-    @pytest.mark.parametrize("agent_type", ["fund_report", "solicitation_review", "application_coach"])
+    @pytest.mark.parametrize("agent_type", ["fund_report", "application_coach"])
     def test_post_accepts_the_new_agent_types(self, agent_type, rf):
         """The previous version asserted `hasattr(view, "post")` — true of every
         Django view, and it would still pass if the agent type were dropped from
@@ -199,7 +188,6 @@ class TestAIStreamViewAgentTypes:
     "module,factory",
     [
         ("fund_report_agent", "create_fund_report_agent_with_model"),
-        ("solicitation_review_agent", "create_solicitation_review_agent_with_model"),
         ("application_coach_agent", "create_application_coach_agent_with_model"),
     ],
 )

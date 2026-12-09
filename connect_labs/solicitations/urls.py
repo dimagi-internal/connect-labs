@@ -24,6 +24,15 @@ urlpatterns = [
     path("<int:pk>/review/", review_views.call_review, name="review_tab"),
     path("<int:pk>/review/<slug:step>/", review_views.call_review, name="review_step"),
     path("<int:pk>/review-summary/", review_views.call_review_summary, name="review_summary"),
+    # The Labs AI review of every submitted response, queued by the AI Review step's button (managers only).
+    path("<int:pk>/review-run/", review_views.call_review_run, name="review_run"),
+    # A response in the call's Review tab, and a reviewer's own review of it (managers only).
+    path("<int:pk>/review/response/<int:response_pk>/", views.ResponseDetailView.as_view(), name="review_response"),
+    path(
+        "<int:pk>/review/response/<int:response_pk>/review/",
+        views.ReviewView.as_view(),
+        name="review_response_form",
+    ),
     # A round's messages to its applicants (the outbox, communications/).
     path("<int:pk>/contact/", views.contact_applicants, name="contact_applicants"),
     # Responding (login).
