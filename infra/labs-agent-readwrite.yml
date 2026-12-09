@@ -24,14 +24,20 @@ AWSTemplateFormatVersion: '2010-09-09'
 # Its read-only sibling is `labs-read` = labs-jj-observe-readonly
 # (labs-observe-readonly.yml): AWS ReadOnlyAccess without secret values.
 #
-# Who. canopy-web vends it only on a person's passkey-approved grant (or to an
-# agent listed as standing). Trust names canopy-web's task role, its sealed role
-# key (`canopy-sealed-labs-readwrite`, canopy-sealed-keys.yml: the key an
-# approver's browser opens, so canopy-web never holds a usable one) and Identity
-# Center users, and every assume must set a SourceIdentity starting `canopy-`
-# (canopy-web sets `canopy-agent-<slug>`; it is sticky, so CloudTrail names the
-# agent on every call made with these keys). The cloud runners' box brokers are
-# NOT trusted: they cannot verify which agent is asking. Sessions last 1 hour.
+# Who. An agent gets it only through a person's passkey-approved SEALED grant.
+# Trust names the role's sealed key (`canopy-sealed-labs-readwrite`,
+# canopy-sealed-keys.yml: the key an approver's browser opens on a passkey
+# touch, so canopy-web carries it but cannot use it) and Identity Center
+# administrators, and every assume must set a SourceIdentity starting `canopy-`
+# (`canopy-agent-<slug>`; it is sticky, so CloudTrail names the agent on every
+# call made with these keys). canopy-web's own task role is NOT trusted, so code
+# running inside canopy-web cannot reach this role; nor are the cloud runners'
+# box brokers (they cannot verify which agent is asking). Sessions last 1 hour.
+#
+# The canopy runner fleet is out of reach (ReadWriteFleetDenyPolicy): the boxes
+# hold agents' vault keys, so no shell on them, no change to their groups,
+# roles, stacks, KMS keys or boot secrets. A person changes those with their own
+# Identity Center session.
 #
 # The labs-jj-agent-pgclient task (a psql box with no secrets and no task role)
 # stays as a convenience for querying agent-made database copies.
@@ -68,7 +74,9 @@ Parameters:
   BrokerRoleName:
     Type: String
     Default: canopy-web-task-role
-    Description: canopy-web's ECS task role, which vends this role to agents.
+    Description: >-
+      canopy-web's ECS task role. Not trusted here; named so an agent cannot
+      change it (NoChangingAccessRoles).
 
   AllowSsoUsers:
     Type: String
@@ -77,6 +85,15 @@ Parameters:
     Description: >-
       'true' lets an IAM Identity Center role chain into this role (with a
       canopy- SourceIdentity), so a person can test it.
+
+  SsoRoleNamePattern:
+    Type: String
+    Default: AWSReservedSSO_AdministratorAccess_*
+    Description: >-
+      Which Identity Center roles may chain into this role (with a canopy-
+      SourceIdentity) when AllowSsoUsers is 'true'. Only the administrator
+      permission set by default: a PowerUserAccess user also holds
+      sts:AssumeRole, and must not reach admin this way.
 
 Conditions:
   TrustSso: !Equals [!Ref AllowSsoUsers, 'true']
@@ -409,6 +426,155 @@ Resources:
               - cloudformation:ExecuteChangeSet
             Resource: !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/labs-jj-cost-guardrails/*'
 
+  # The canopy runner fleet (canopy-web runner/ec2): its boxes hold agents'
+  # vault keys, and a box's KMS ECDH key (alias/canopy-runner-ecdh/*) derives
+  # only for that box's instance role. A shell on a box, a launch under its
+  # role, a change to its group, stack or boot secrets, or a grant on its key
+  # would hand those vault keys to whoever holds this role. None of it is
+  # needed to debug or deploy labs, and in CloudTrail only people (Identity
+  # Center) have done it. Its own policy, for the managed-policy size limit;
+  # named labs-jj-agent-*, so NoChangingAccessRoles protects it.
+  ReadWriteFleetDenyPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub '${RoleName}-fleet-deny'
+      Description: >-
+        Fleet backstop for labs-jj-agent-readwrite: no shell on, launch as,
+        or change to the canopy runner fleet, its roles, stacks, KMS keys or
+        boot secrets.
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          # SSM and EC2 Instance Connect into a runner box, and every change to
+          # one (user data on a stopped warm-pool member, its instance profile,
+          # its volumes, its tags, which the conditions below read).
+          - Sid: NoShellOrChangeOnRunnerBoxesByName
+            Effect: Deny
+            Action:
+              - ssm:SendCommand
+              - ssm:StartSession
+              - ssm:ResumeSession
+              - ec2-instance-connect:SendSSHPublicKey
+              - ec2-instance-connect:SendSerialConsoleSSHPublicKey
+              - ec2:ModifyInstanceAttribute
+              - ec2:ModifyInstanceMetadataOptions
+              - ec2:StartInstances
+              - ec2:StopInstances
+              - ec2:RebootInstances
+              - ec2:TerminateInstances
+              - ec2:AssociateIamInstanceProfile
+              - ec2:ReplaceIamInstanceProfileAssociation
+              - ec2:DisassociateIamInstanceProfile
+              - ec2:AttachVolume
+              - ec2:DetachVolume
+              - ec2:CreateImage
+              - ec2:CreateSnapshots
+              - ec2:CreateTags
+              - ec2:DeleteTags
+            Resource: !Sub 'arn:${AWS::Partition}:ec2:*:${AWS::AccountId}:instance/*'
+            Condition:
+              StringLike:
+                aws:ResourceTag/Name: [canopy-fleet-*, canopy-cloud-runner*]
+          - Sid: NoShellOrChangeOnRunnerBoxesByGroup
+            Effect: Deny
+            Action:
+              - ssm:SendCommand
+              - ssm:StartSession
+              - ssm:ResumeSession
+              - ec2-instance-connect:SendSSHPublicKey
+              - ec2-instance-connect:SendSerialConsoleSSHPublicKey
+              - ec2:ModifyInstanceAttribute
+              - ec2:ModifyInstanceMetadataOptions
+              - ec2:StartInstances
+              - ec2:StopInstances
+              - ec2:RebootInstances
+              - ec2:TerminateInstances
+              - ec2:AssociateIamInstanceProfile
+              - ec2:ReplaceIamInstanceProfileAssociation
+              - ec2:DisassociateIamInstanceProfile
+              - ec2:AttachVolume
+              - ec2:DetachVolume
+              - ec2:CreateImage
+              - ec2:CreateSnapshots
+              - ec2:CreateTags
+              - ec2:DeleteTags
+            Resource: !Sub 'arn:${AWS::Partition}:ec2:*:${AWS::AccountId}:instance/*'
+            Condition:
+              StringLike:
+                aws:ResourceTag/aws:autoscaling:groupName: canopy-fleet-*
+          # The fleet groups: size, launch template version, lifecycle hooks,
+          # warm pool, instance refresh. canopy-web sizes them with its own
+          # policy (fleet.cfn.yaml ScalerPolicy), never through this role.
+          - Sid: NoChangingFleetGroups
+            Effect: Deny
+            Action: autoscaling:*
+            Resource: !Sub 'arn:${AWS::Partition}:autoscaling:*:${AWS::AccountId}:autoScalingGroup:*:autoScalingGroupName/canopy-fleet-*'
+          # Launching anything as a runner (a box, a template version an
+          # unprotected group could pick up, a new instance profile) needs
+          # PassRole on its role; changing the role would let anyone assume it.
+          - Sid: NoPassingOrChangingRunnerRoles
+            Effect: Deny
+            NotAction:
+              - iam:Get*
+              - iam:List*
+              - iam:GenerateServiceLastAccessedDetails
+              - iam:Simulate*
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/canopy-fleet-*'
+              - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/canopy-cloud-runner*'
+          # The stacks that define the boxes and their KMS keys. Deny on the
+          # stack, so a change set or a stack with a service role cannot do
+          # what the denies above refuse.
+          - Sid: NoChangingFleetStacks
+            Effect: Deny
+            NotAction:
+              - cloudformation:Describe*
+              - cloudformation:Get*
+              - cloudformation:List*
+              - cloudformation:DetectStackDrift
+              - cloudformation:DetectStackResourceDrift
+              - cloudformation:ValidateTemplate
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:cloudformation:*:${AWS::AccountId}:stack/canopy-fleet-*/*'
+              - !Sub 'arn:${AWS::Partition}:cloudformation:*:${AWS::AccountId}:stack/canopy-cloud-runner*/*'
+              - !Sub 'arn:${AWS::Partition}:cloudformation:*:${AWS::AccountId}:stack/*-ecdh/*'
+              - !Sub 'arn:${AWS::Partition}:cloudformation:*:${AWS::AccountId}:stack/*ecdh-kms*/*'
+          # A runner's ECDH key: no grant, no key policy, no use, no
+          # disabling or deletion. Keys are matched by their alias; the alias
+          # itself cannot be created, moved or removed.
+          - Sid: NoTouchingRunnerEcdhKeys
+            Effect: Deny
+            Action: kms:*
+            Resource: '*'
+            Condition:
+              ForAnyValue:StringLike:
+                kms:ResourceAliases: alias/canopy-runner-ecdh/*
+          - Sid: NoMovingRunnerEcdhAliases
+            Effect: Deny
+            Action: kms:*
+            Resource: !Sub 'arn:${AWS::Partition}:kms:*:${AWS::AccountId}:alias/canopy-runner-ecdh/*'
+          # The boxes' boot secrets: the first-boot seed (the code a new box
+          # runs) and the keyring password. Neither read nor written here.
+          - Sid: NoRunnerSecrets
+            Effect: Deny
+            Action:
+              - secretsmanager:GetSecretValue
+              - secretsmanager:CreateSecret
+              - secretsmanager:PutSecretValue
+              - secretsmanager:UpdateSecret
+              - secretsmanager:UpdateSecretVersionStage
+              - secretsmanager:DeleteSecret
+              - secretsmanager:RestoreSecret
+              - secretsmanager:RotateSecret
+              - secretsmanager:CancelRotateSecret
+              - secretsmanager:PutResourcePolicy
+              - secretsmanager:DeleteResourcePolicy
+              - secretsmanager:ReplicateSecretToRegions
+              - secretsmanager:RemoveRegionsFromReplication
+              - secretsmanager:TagResource
+              - secretsmanager:UntagResource
+            Resource: !Sub 'arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:canopy/cloud-runner/*'
+
   ReadWriteRole:
     Type: AWS::IAM::Role
     Properties:
@@ -423,6 +589,7 @@ Resources:
         - !Sub 'arn:${AWS::Partition}:iam::aws:policy/AdministratorAccess'
         - !Ref ReadWriteDenyPolicy
         - !Ref ReadWriteCostDenyPolicy
+        - !Ref ReadWriteFleetDenyPolicy
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement:
@@ -431,7 +598,7 @@ Resources:
           # SourceIdentity condition on TagSession refuses every tagged assume
           # (canopy-web always tags: agent, caller). The session still cannot
           # exist without a canopy- SourceIdentity: AssumeRole carries that test.
-          - Sid: CanopyWebAndPeopleWithASourceIdentity
+          - Sid: SealedKeyAndPeopleWithASourceIdentity
             Effect: Allow
             Principal:
               AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root'
@@ -441,11 +608,10 @@ Resources:
             Condition:
               ArnLike:
                 aws:PrincipalArn:
-                  - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${BrokerRoleName}'
                   - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:user/canopy-sealed/canopy-sealed-labs-readwrite'
                   - !If
                     - TrustSso
-                    - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-reserved/sso.amazonaws.com/*'
+                    - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-reserved/sso.amazonaws.com/${SsoRoleNamePattern}'
                     - !Ref AWS::NoValue
               StringLike:
                 sts:SourceIdentity: canopy-*
@@ -457,11 +623,10 @@ Resources:
             Condition:
               ArnLike:
                 aws:PrincipalArn:
-                  - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${BrokerRoleName}'
                   - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:user/canopy-sealed/canopy-sealed-labs-readwrite'
                   - !If
                     - TrustSso
-                    - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-reserved/sso.amazonaws.com/*'
+                    - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-reserved/sso.amazonaws.com/${SsoRoleNamePattern}'
                     - !Ref AWS::NoValue
       Tags:
         - { Key: purpose, Value: labs-agent-readwrite }

@@ -7,7 +7,9 @@ user would turn a key canopy-web carries into one it could misuse:
 - each user may assume exactly its one role, and only with a `canopy-agent-*` SourceIdentity;
 - no access key is made in the stack (an output would hold the secret);
 - each role's trust names its own user, in both the assume and the tag statements;
-- labs-readwrite cannot change or re-key the users.
+- labs-readwrite cannot change or re-key the users;
+- the write roles do not trust canopy-web's own task role, and labs-readwrite cannot reach the
+  canopy runner fleet.
 """
 
 from pathlib import Path
@@ -86,3 +88,53 @@ def test_readwrite_cannot_change_the_sealed_users():
     access = next(s for s in deny["Statement"] if s["Sid"] == "NoChangingAccessRoles")
     assert "arn:${AWS::Partition}:iam::${AWS::AccountId}:user/canopy-sealed/*" in access["Resource"]
     assert "iam:Get*" in access["NotAction"]
+
+
+SSO_ROLES = "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-reserved/sso.amazonaws.com"
+
+
+def _trust(template):
+    role = next(
+        r
+        for r in _doc(template)["Resources"].values()
+        if r["Type"] == "AWS::IAM::Role"
+        and r["Properties"]["AssumeRolePolicyDocument"]["Statement"][0]["Principal"].get("AWS")
+    )
+    return role["Properties"]["AssumeRolePolicyDocument"]["Statement"]
+
+
+def test_write_roles_do_not_trust_canopy_web_itself():
+    """labs-readwrite and labs-config reach an agent only through a passkey-approved sealed grant:
+    canopy-web's own task role is not trusted, and only Identity Center administrators may chain in."""
+    for template in ("labs-agent-readwrite.yml", "labs-agent-config.yml"):
+        for s in _trust(template):
+            principals = list(_flat(s["Condition"]["ArnLike"]["aws:PrincipalArn"]))
+            assert not any("BrokerRoleName" in p or "canopy-web-task-role" in p for p in principals), template
+            sso = [p for p in principals if "sso.amazonaws.com" in p]
+            assert sso == [f"{SSO_ROLES}/${{SsoRoleNamePattern}}"]
+        params = _doc(template)["Parameters"]
+        assert params["SsoRoleNamePattern"]["Default"] == "AWSReservedSSO_AdministratorAccess_*"
+
+
+def test_readwrite_cannot_reach_the_runner_fleet():
+    resources = _doc("labs-agent-readwrite.yml")["Resources"]
+    assert "ReadWriteFleetDenyPolicy" in resources["ReadWriteRole"]["Properties"]["ManagedPolicyArns"]
+    statements = {
+        s["Sid"]: s for s in resources["ReadWriteFleetDenyPolicy"]["Properties"]["PolicyDocument"]["Statement"]
+    }
+    assert all(s["Effect"] == "Deny" for s in statements.values())
+    for sid in ("NoShellOrChangeOnRunnerBoxesByName", "NoShellOrChangeOnRunnerBoxesByGroup"):
+        assert {"ssm:SendCommand", "ssm:StartSession", "ec2:ModifyInstanceAttribute"} <= set(statements[sid]["Action"])
+    assert statements["NoShellOrChangeOnRunnerBoxesByName"]["Condition"]["StringLike"]["aws:ResourceTag/Name"] == [
+        "canopy-fleet-*",
+        "canopy-cloud-runner*",
+    ]
+    assert "iam:PassRole" not in statements["NoPassingOrChangingRunnerRoles"]["NotAction"]
+    assert statements["NoTouchingRunnerEcdhKeys"]["Action"] == "kms:*"
+    assert statements["NoTouchingRunnerEcdhKeys"]["Condition"] == {
+        "ForAnyValue:StringLike": {"kms:ResourceAliases": "alias/canopy-runner-ecdh/*"}
+    }
+    assert {"secretsmanager:PutSecretValue", "secretsmanager:GetSecretValue"} <= set(
+        statements["NoRunnerSecrets"]["Action"]
+    )
+    assert statements["NoRunnerSecrets"]["Resource"].endswith(":secret:canopy/cloud-runner/*")
