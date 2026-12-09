@@ -161,6 +161,9 @@ def record_visits(*, program_id: int, plan, firm: str, visits: list[dict], synth
             if not isinstance(when, datetime):
                 refused.append({"household_id": hid, "reason": "visited_at must be an ISO date-time"})
                 continue
+            started = visit.get("started_at")
+            if isinstance(started, str):
+                started = parse_datetime(started)
             FollowupVisit.objects.update_or_create(
                 plan_id=int(plan.id),
                 household_id=hid,
@@ -171,6 +174,7 @@ def record_visits(*, program_id: int, plan, firm: str, visits: list[dict], synth
                     "lat": visit.get("lat"),
                     "lon": visit.get("lon"),
                     "visited_at": when,
+                    "started_at": started if isinstance(started, datetime) else None,
                     "answers": answers,
                     "synthetic": bool(synthetic),
                 },
@@ -476,6 +480,115 @@ def draw_backchecks(
         block["recurring"]["backcheck_draws"] = draws
         _save_followup(da, plan, block)
     return {"draw": draw if rows else None, "rows": rows, "source": visits["source"], "errors": visits["errors"]}
+
+
+def enumerator_names(prefix: str, n: int) -> list[str]:
+    """Placeholder names for a team of ``n`` (``enumerator-1`` …) until real usernames are given."""
+    return [f"{prefix}-{i}" for i in range(1, int(n) + 1)]
+
+
+def assignments(block: dict) -> dict:
+    """The work plans made so far: ``{"<batch number>": {...}}``."""
+    return dict((block.get("recurring") or {}).get("assignments") or {})
+
+
+def backcheck_assignments(block: dict) -> dict:
+    """The back-check work plans made so far: ``{"<draw>": {...}}``."""
+    return dict((block.get("recurring") or {}).get("backcheck_assignments") or {})
+
+
+def plan_assignment(plan, *, batch: int | None = None, enumerators: list[str] | None = None) -> dict:
+    """The work plan for an issued batch, WITHOUT saving it: territories, days and distance flags.
+
+    ``batch`` defaults to the latest issued batch; ``enumerators`` to the study's team size as
+    placeholder names. Returns ``{batch, enumerators, plan, connect_rows}``: ``connect_rows`` is the
+    work-area-to-username assignment a person uploads or enters in Connect."""
+    from connect_labs.microplans.followup import recurring as rec
+    from connect_labs.microplans.followup import workplan
+
+    block = recurring_block(plan)
+    issued = issued_batches(block)
+    if not issued:
+        raise FollowupFieldworkError("No batch is issued yet: issue a batch before assigning it.")
+    chosen = find_batch(block, int(batch)) if batch is not None else issued[-1]
+    if not chosen.get("issued_at"):
+        raise FollowupFieldworkError(f"Batch {chosen['number']} is not issued yet.")
+    cfg = rec.recurring_config(block["recurring"].get("config"))
+    names = [str(e).strip() for e in (enumerators or []) if str(e).strip()] or enumerator_names(
+        "enumerator", cfg["enumerators"]
+    )
+    rows = batch_key_rows(block, chosen)
+    made = workplan.plan_batch([{"id": r["id"], "lat": r["lat"], "lon": r["lon"]} for r in rows], names)
+    connect_rows = [
+        {"work_area": a["household_id"], "username": a["enumerator"], "day": a["day"], "order": a["order"]}
+        for a in made["assignments"]
+    ]
+    return {"batch": int(chosen["number"]), "enumerators": names, "plan": made, "connect_rows": connect_rows}
+
+
+def save_assignment(da, plan, assignment: dict, at: datetime | None = None) -> dict:
+    """Keep a work plan made by ``plan_assignment`` on the study (replacing that batch's earlier one)."""
+    block = dict(recurring_block(plan))
+    block["recurring"] = dict(block["recurring"])
+    kept = assignments(block)
+    kept[str(int(assignment["batch"]))] = {
+        "batch": int(assignment["batch"]),
+        "assigned_at": stamp_iso(at),
+        "enumerators": list(assignment["enumerators"]),
+        "plan": assignment["plan"],
+    }
+    block["recurring"]["assignments"] = kept
+    _save_followup(da, plan, block)
+    return kept[str(int(assignment["batch"]))]
+
+
+def plan_backcheck_assignment(plan, *, draw: int | None = None, backcheckers: list[str] | None = None) -> dict:
+    """The back-check team's work plan for a draw (default: the latest), never giving a back check to
+    the enumerator whose interview it checks. Not saved."""
+    from connect_labs.microplans.followup import recurring as rec
+    from connect_labs.microplans.followup import workplan
+
+    block = recurring_block(plan)
+    rows = backcheck_rows(block)
+    if not rows:
+        raise FollowupFieldworkError("No back checks are drawn yet.")
+    draw = int(draw) if draw is not None else max(int(r.get("draw") or 0) for r in rows)
+    rows = [r for r in rows if int(r.get("draw") or 0) == draw]
+    if not rows:
+        raise FollowupFieldworkError(f"Draw {draw} has no back checks.")
+    cfg = rec.recurring_config(block["recurring"].get("config"))
+    names = [str(e).strip() for e in (backcheckers or []) if str(e).strip()] or enumerator_names(
+        "backchecker", cfg["backcheckers"]
+    )
+    made = workplan.assign_backchecks(
+        [{"id": r["id"], "lat": r["lat"], "lon": r["lon"], "enumerator": r.get("enumerator") or ""} for r in rows],
+        names,
+    )
+    connect_rows = [
+        {"work_area": a["household_id"], "username": a["enumerator"], "day": a["day"], "order": a["order"]}
+        for a in made["assignments"]
+    ]
+    return {"draw": draw, "backcheckers": names, "plan": made, "connect_rows": connect_rows}
+
+
+def save_backcheck_assignment(da, plan, assignment: dict, at: datetime | None = None) -> dict:
+    block = dict(recurring_block(plan))
+    block["recurring"] = dict(block["recurring"])
+    kept = backcheck_assignments(block)
+    kept[str(int(assignment["draw"]))] = {
+        "draw": int(assignment["draw"]),
+        "assigned_at": stamp_iso(at),
+        "backcheckers": list(assignment["backcheckers"]),
+        "plan": assignment["plan"],
+    }
+    block["recurring"]["backcheck_assignments"] = kept
+    _save_followup(da, plan, block)
+    return kept[str(int(assignment["draw"]))]
+
+
+def assignment_csv(connect_rows: list[dict]) -> str:
+    """The assignment as a CSV a person can follow in Connect: work area, username, day, order."""
+    return _csv_text(["work_area", "username", "day", "order"], connect_rows)
 
 
 def set_connect(da, plan, *, survey_opportunity_id=None, backcheck_opportunity_id=None):

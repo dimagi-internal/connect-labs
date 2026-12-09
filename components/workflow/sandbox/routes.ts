@@ -589,6 +589,12 @@ export const ROUTES: readonly Route[] = [
     gate: 'read',
     path: p(`/microplans/program/${PROG}/plan/${ID}/followup/monitor/data/`),
   },
+  // What one of the study's fieldwork actions would do (changes nothing).
+  {
+    methods: POST,
+    gate: 'read',
+    path: p(`/microplans/program/${PROG}/plan/${ID}/followup/action/preview/`),
+  },
   // Building footprints for an area drawn on a map: computed on the server from
   // public data (writes nothing of the viewer's), then polled -- only a poll this
   // host started. A few areas at a time; starts are budgeted by the host.
@@ -654,6 +660,26 @@ export const ROUTES: readonly Route[] = [
   },
 
   // --- Effect: past this run; the host asks first --------------------------------
+  // A follow-up study's fieldwork action (issue a batch, assign work areas, draw or
+  // assign back checks): asked every time, naming the action.
+  {
+    methods: POST,
+    gate: 'effect',
+    path: p(`/microplans/program/${PROG}/plan/${ID}/followup/action/run/`),
+    label: "change the follow-up study's fieldwork",
+    perRecord: true,
+    describe: (body) => {
+      const labels: Record<string, string> = {
+        issue_batch: 'issue the next batch of households',
+        assign: 'assign the batch’s work areas to enumerators',
+        draw_backchecks: 'draw back checks from completed interviews',
+        assign_backchecks: 'assign the back checks to the back-check team',
+      };
+      return (
+        labels[String(body.action)] || "change the follow-up study's fieldwork"
+      );
+    },
+  },
   {
     methods: POST,
     gate: 'effect',

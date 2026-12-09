@@ -97,8 +97,9 @@ def _require_source_access(user, opportunity_id: int) -> None:
                 "description": "Run the study as continuous monitoring: a quarterly frame issued as monthly "
                 "batches (batch 1 is issued at once; microplans_followup_issue_batch issues the next). Keys "
                 "(defaults): batches (3), treated_n (105), not_treated_n (60), target_clusters (32) and "
-                "primary_per_psu (8) per ward, exclude_quarters (2), backcheck_share (0.10). Pass {} for the "
-                "defaults.",
+                "primary_per_psu (8) per ward, exclude_quarters (2), backcheck_share (0.10), enumerators (6) and "
+                "backcheckers (2) the work plan deals households to, cadence ('month'; 'week' for a short first "
+                "test whose batches are weekly). Pass {} for the defaults.",
                 "additionalProperties": False,
                 "properties": {
                     "batches": {"type": "integer"},
@@ -108,6 +109,9 @@ def _require_source_access(user, opportunity_id: int) -> None:
                     "primary_per_psu": {"type": "integer"},
                     "exclude_quarters": {"type": "integer"},
                     "backcheck_share": {"type": "number"},
+                    "enumerators": {"type": "integer"},
+                    "backcheckers": {"type": "integer"},
+                    "cadence": {"type": "string", "enum": ["month", "week"]},
                 },
             },
             "from_plan_id": {
@@ -335,7 +339,11 @@ def _followup_plan(user, program_id, plan_id):
         "over the last `days`, and each back check is visited one to three days after its own draw. "
         "`until` (YYYY-MM-DD = end of that day, or ISO) keeps only the visits made by then, so a "
         "simulation can step time forward: call again with a later `until` (same seed, start_date and "
-        "days) and the earlier visits are the same, with the later ones added."
+        "days) and the earlier visits are the same, with the later ones added. A recurring study whose "
+        "batches have work plans (microplans_followup_assign) is walked AS PLANNED instead: each "
+        "enumerator visits their day's households in route order from 07:30, about one in twelve slips a "
+        "day, and each visit records when the interview started and ended; back checks with a plan are "
+        "visited by their assigned back-checker."
     ),
     input_schema={
         "type": "object",
@@ -402,7 +410,13 @@ def microplans_followup_simulate_visits(
         except service.FollowupFieldworkError as e:
             raise MCPToolError("INVALID_SCHEMA", str(e))
     rows = service.issued_key_rows(block)
-    if recurring:
+    planned = recurring and bool(service.assignments(block))
+    if planned:
+        # Batches with a work plan are walked as planned, day by day; any without one are not visited.
+        visits = rec.simulate_planned_visits(
+            rows, service.batches(block), service.assignments(block), seed=int(seed), completion=float(completion)
+        )
+    elif recurring:
         visits = rec.simulate_survey_visits(rows, seed=int(seed), completion=float(completion), days=days, start=start)
     else:
         visits = survey.simulate_visits(rows, seed=int(seed), completion=float(completion), days=days, start=start)
@@ -414,13 +428,18 @@ def microplans_followup_simulate_visits(
     backchecks = None
     if recurring and service.backcheck_rows(block):
         by_id = rec.latest_visits(visits)
-        bc_visits = rec.simulate_backcheck_visits(
-            service.backcheck_rows(block),
-            by_id,
-            seed=int(seed) + 1,
-            start=datetime.now(timezone.utc) - timedelta(days=3),
-            after_draw=dated_sim,
-        )
+        if service.backcheck_assignments(block):
+            bc_visits = rec.simulate_planned_backchecks(
+                service.backcheck_rows(block), by_id, service.backcheck_assignments(block), seed=int(seed) + 1
+            )
+        else:
+            bc_visits = rec.simulate_backcheck_visits(
+                service.backcheck_rows(block),
+                by_id,
+                seed=int(seed) + 1,
+                start=datetime.now(timezone.utc) - timedelta(days=3),
+                after_draw=dated_sim,
+            )
         bc_visits = service.visits_as_of(bc_visits, cutoff)
         backchecks = service.record_backcheck_visits(
             program_id=int(program_id), plan=plan, firm="simulated-backcheck-team", visits=bc_visits, synthetic=True
@@ -810,3 +829,75 @@ def microplans_followup_set_connect(
     finally:
         da.close()
     return {"plan_id": int(plan_id), "connect": connect}
+
+
+@register(
+    name="microplans_followup_action",
+    description=(
+        "Run one of a recurring follow-up study's fieldwork actions, the same ones the monitor workflow's "
+        "buttons run: issue_batch (the next batch's households become work areas), assign (deal the latest "
+        "or given `batch`'s households to `enumerators` by proximity, cut each one's route into days of at "
+        "most 6, and flag days whose straight-line route is over 8 km (review) or 10 km, has a hop over "
+        "1 km, or runs over 6 hours), draw_backchecks (a random share of completed interviews), "
+        "assign_backchecks (the latest or given `draw` to `backcheckers`, never to the original enumerator). "
+        "Without `run: true` it only PREVIEWS: the summary, the work plan's days with their distances and "
+        "flags, and assignment_csv (work_area, username, day, order); show it to the person and run on their "
+        "yes. Connect has no upload/assign API, so the work areas and the assignment are a hand-off: the "
+        "answer names the Connect pages (connect_pages, Labs links that redirect there) where a person "
+        "uploads and assigns them. `at` dates the action (labs-only synthetic programmes only)."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "program_id": {"type": "integer"},
+            "plan_id": {"type": "integer"},
+            "action": {"type": "string", "enum": ["issue_batch", "assign", "draw_backchecks", "assign_backchecks"]},
+            "batch": {"type": ["integer", "null"]},
+            "draw": {"type": ["integer", "null"]},
+            "enumerators": {"type": "array", "items": {"type": "string"}},
+            "backcheckers": {"type": "array", "items": {"type": "string"}},
+            "run": {"type": "boolean", "default": False},
+            "at": {"type": ["string", "null"], "description": "Simulated moment, YYYY-MM-DD or ISO date-time"},
+        },
+        "required": ["program_id", "plan_id", "action"],
+        "additionalProperties": False,
+    },
+    is_write=True,
+)
+def microplans_followup_action(
+    user,
+    *,
+    program_id,
+    plan_id,
+    action,
+    batch=None,
+    draw=None,
+    enumerators=None,
+    backcheckers=None,
+    run=False,
+    at=None,
+):
+    from connect_labs.microplans.followup import actions, service
+
+    plan, _block = _recurring_plan(user, program_id, plan_id)
+    args = {"batch": batch, "draw": draw, "enumerators": enumerators, "backcheckers": backcheckers}
+    loader = _visits_loader(user, program_id)
+    try:
+        if not run:
+            return {
+                "plan_id": int(plan_id),
+                "preview": True,
+                **actions.preview(plan, action, args, visits_loader=loader),
+            }
+        when = _simulated_at(program_id, at)
+        da = _data_access(user, program_id)
+        try:
+            return {
+                "plan_id": int(plan_id),
+                "preview": False,
+                **actions.run(da, plan, action, args, at=when, visits_loader=loader),
+            }
+        finally:
+            da.close()
+    except (actions.ActionError, service.FollowupFieldworkError) as e:
+        raise MCPToolError("FAILED_PRECONDITION", str(e))

@@ -2109,6 +2109,42 @@ class ProgramFollowupMonitorDataView(_ProgramScopeMixin, LoginRequiredMixin, Vie
         return JsonResponse(content)
 
 
+class ProgramFollowupActionView(_ProgramScopeMixin, LoginRequiredMixin, View):
+    """A follow-up study's fieldwork action (``followup/actions.py``): ``preview`` says what it would
+    do and changes nothing; ``run`` does it. Body: ``{"action", "batch"?, "draw"?, "enumerators"?,
+    "backcheckers"?}``. The monitor workflow's buttons call these through the sandbox, which asks
+    the person before a ``run``."""
+
+    def post(self, request, program_id, plan_id, step):
+        from connect_labs.microplans.core.data_access import ProgramPlanDataAccess
+        from connect_labs.microplans.followup import actions, monitor_page, service
+
+        if step not in ("preview", "run"):
+            raise Http404("Unknown step")
+        try:
+            payload = json.loads(request.body or "{}")
+            payload = payload if isinstance(payload, dict) else {}
+        except json.JSONDecodeError as e:
+            return JsonResponse({"error": f"Invalid request: {e}"}, status=400)
+        da = ProgramPlanDataAccess(int(program_id), request=request)
+        try:
+            plan = da.get_plan(int(plan_id))
+            if plan is None:
+                raise Http404("No such plan here.")
+            loader = monitor_page.visits_loader_for(request=request)
+            action = str(payload.get("action") or "")
+            try:
+                if step == "preview":
+                    result = actions.preview(plan, action, payload, visits_loader=loader)
+                else:
+                    result = actions.run(da, plan, action, payload, visits_loader=loader)
+            except (actions.ActionError, service.FollowupFieldworkError) as e:
+                return JsonResponse({"error": str(e)}, status=400)
+        finally:
+            da.close()
+        return JsonResponse(result)
+
+
 class ProgramPlanRegroupView(_ProgramScopeMixin, LoginRequiredMixin, View):
     """Phase-1 op: re-apply the grouping strategy to a plan's cells (Celery-offloaded).
 
