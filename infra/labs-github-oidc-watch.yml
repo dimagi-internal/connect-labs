@@ -6,8 +6,8 @@ AWSTemplateFormatVersion: '2010-09-09'
 # Why this exists. On 2026-12-05 attackers holding two stolen HashiCorp bot
 # accounts pushed branches carrying NEW workflow files; those workflows used
 # the repo's OIDC trust to mint cloud credentials and print them to the job
-# log. The defence is the roles' trust policies (main only, plus connect-labs'
-# pull_request CI), narrowed on 2026-12-09 in canopy-web
+# log. The defence is the roles' trust policies (main only),
+# narrowed in canopy-web
 # deploy/aws/deploy_roles.py. This stack is the alarm for when that defence is
 # tested: a branch, tag, environment or other repo asking for a role, whether
 # STS lets it in (a trust policy was widened again) or refuses it (someone is
@@ -42,7 +42,7 @@ Parameters:
   ExpectedSubjects:
     Type: CommaDelimitedList
     Default: >-
-      repo:dimagi-internal/connect-labs:ref:refs/heads/main,repo:dimagi-internal/connect-labs:pull_request,repo:dimagi-internal/ace-web:ref:refs/heads/main,repo:dimagi-internal@272902307/canopy-web@1193139337:ref:refs/heads/main
+      repo:dimagi-internal/connect-labs:ref:refs/heads/main,repo:dimagi-internal/ace-web:ref:refs/heads/main,repo:dimagi-internal@272902307/canopy-web@1193139337:ref:refs/heads/main
     Description: >-
       Every GitHub OIDC subject a labs role trusts today: the union of the
       trust policies in canopy-web deploy/aws/deploy_roles.py. Keep in step
@@ -80,7 +80,7 @@ Resources:
               ip: $.detail.sourceIPAddress
               time: $.detail.eventTime
             InputTemplate: >-
-              "UNEXPECTED GitHub OIDC subject <subject> asked for <role> at <time> from <ip> (error: <error>). Only main (and connect-labs pull_request CI) should. Check the workflow run and the role's trust now; see infra/labs-github-oidc-watch.yml."
+              "UNEXPECTED GitHub OIDC subject <subject> asked for <role> at <time> from <ip> (error: <error>). Only main should. Check the workflow run and the role's trust now; see infra/labs-github-oidc-watch.yml."
 
   RefusedAssumptionRule:
     Type: AWS::Events::Rule
