@@ -197,6 +197,12 @@ urlpatterns = [
         views.ProgramFollowupMonitorView.as_view(),
         name="program_followup_monitor",
     ),
+    # The same content as JSON, for the followup_monitor workflow page.
+    path(
+        "program/<int:program_id>/plan/<int:plan_id>/followup/monitor/data/",
+        views.ProgramFollowupMonitorDataView.as_view(),
+        name="program_followup_monitor_data",
+    ),
     # A recurring study's monthly batch / back-check draw: the blinded list and the Connect import.
     path(
         "program/<int:program_id>/plan/<int:plan_id>/followup/<str:kind>/<int:number>/<str:which>.csv",

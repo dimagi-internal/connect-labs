@@ -87,6 +87,13 @@
             <a href="{% url 'solicitations:responses_list' pk=solicitation.public_id %}" class="button button-sm primary-dark"><i class="fa-solid fa-inbox mr-1"></i> Responses</a>
             <a href="{% url 'solicitations:edit' pk=solicitation.public_id %}" class="button button-sm outline-style"><i class="fa-solid fa-pen mr-1"></i> Edit</a>
         </div>
+        {% if decision %}
+        <p class="mt-3 text-sm text-gray-700" aria-label="Award decision">
+            <i class="fa-solid fa-trophy text-green-600 mr-1"></i>
+            Awarded to {% for r in decision.awarded %}<a class="font-semibold underline" href="{% url 'solicitations:response_detail' pk=r.pk %}">{{ r.display_name|default:r.blind_label }}</a>{% if not forloop.last %}, {% endif %}{% empty %}(no response recorded){% endfor %}{% if decision.awarded_at %} on {{ decision.awarded_at|date:"j M Y" }}{% endif %}.
+            <a class="underline" href="{% url 'solicitations:responses_list' pk=solicitation.public_id %}">All {{ decision.ranked|length }} applicants, their scores and reviews</a>
+        </p>
+        {% endif %}
         {% endif %}
     </div>
 

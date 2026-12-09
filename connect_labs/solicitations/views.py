@@ -709,6 +709,7 @@ class PublicSolicitationDetailView(SolicitationsPage):
                 "sections": sections,
                 "show_section_nav": len(sections) >= 3 or length > LONG_CALL_CHARS,
                 "can_manage": da.can_manage(solicitation),
+                "decision": self._decision(da, solicitation),
                 "is_demo": demo.is_demo_org(solicitation.owner_org),
                 "limits_map": (
                     _area_picker(self.request, "limits", limits=solicitation.service_area_limits)
@@ -718,6 +719,17 @@ class PublicSolicitationDetailView(SolicitationsPage):
             }
         )
         return ctx
+
+    @staticmethod
+    def _decision(da, solicitation):
+        """The award decision, for the call's managers only (the responses are theirs to see)."""
+        if not da.can_manage(solicitation):
+            return None
+        responses = [r for r in da.get_responses_for_solicitation(solicitation.public_id) if r.status != "draft"]
+        for r in responses:
+            reviews = da.get_reviews_for_response(r.pk)
+            r.latest_review = reviews[-1] if reviews else None
+        return award_decision(solicitation, responses)
 
 
 class OrgSolicitationsView(SolicitationsPage):
@@ -1101,6 +1113,37 @@ class SolicitationEditView(SignedInPage):
         return self.render_to_response(ctx)
 
 
+def award_decision(solicitation, responses) -> dict | None:
+    """The award decision on a call, or None before one is made.
+
+    ``responses`` are the submitted responses, each with ``latest_review`` set. Returns the awarded
+    responses, when, and every response ranked by its latest score (awarded first on a tie, then
+    the unscored), each marked ``decision``: ``awarded`` or ``not_selected``."""
+    awarded = [r for r in responses if r.status == "awarded"]
+    if not awarded and solicitation.status != "awarded":
+        return None
+
+    def score(r):
+        review = getattr(r, "latest_review", None)
+        return review.score if review is not None and review.score is not None else None
+
+    for r in responses:
+        r.decision = "awarded" if r.status == "awarded" else "not_selected"
+        r.decision_score = score(r)
+    ranked = sorted(
+        responses,
+        key=lambda r: (r.decision_score is None, -(r.decision_score or 0), r.decision != "awarded", r.pk),
+    )
+    dates = [r.awarded_at for r in awarded if r.awarded_at]
+    return {
+        "awarded": awarded,
+        "awarded_at": max(dates) if dates else None,
+        "ranked": ranked,
+        "not_selected": len(responses) - len(awarded),
+        "scored": sum(1 for r in responses if r.decision_score is not None),
+    }
+
+
 class ResponsesListView(SignedInPage):
     """The owner's inbox for one call. Responses are shown by number, not name: scoring is blind."""
 
@@ -1115,11 +1158,18 @@ class ResponsesListView(SignedInPage):
             reviews = da.get_reviews_for_response(r.pk)
             r.latest_review = reviews[-1] if reviews else None
             r.can_review = access.can_review(da.caller, r)
+        decision = award_decision(solicitation, responses)
+        if decision:
+            # Once a firm is selected, the applicants stay reviewable: every response, named, best
+            # score first, each with its own page (answers and every review), so the decision can be
+            # read and checked later. Scoring was blind; the decision is not.
+            responses = decision["ranked"]
         ctx.update(
             {
                 "solicitation": solicitation,
                 "responses": responses,
-                "has_awarded": solicitation.status == "awarded" or any(r.status == "awarded" for r in responses),
+                "decision": decision,
+                "has_awarded": bool(decision),
                 "just_created": self.request.GET.get("created") == "1",
                 "share_url": self.request.build_absolute_uri(
                     reverse("solicitations:public_detail", kwargs={"pk": solicitation.public_id})

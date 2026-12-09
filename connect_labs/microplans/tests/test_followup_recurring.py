@@ -587,7 +587,7 @@ def test_as_of_parses_a_day_as_its_end_and_refuses_junk():
 
 
 @pytest.mark.django_db
-def test_an_earlier_as_of_hides_later_visits_batches_and_back_check_draws(monkeypatch):
+def test_simulated_dates_stamp_the_quarter_and_the_first_issue(monkeypatch):
     da, plan = _recurring_plan(
         monkeypatch,
         simulated_dates={
@@ -599,31 +599,14 @@ def test_an_earlier_as_of_hides_later_visits_batches_and_back_check_draws(monkey
     assert rec_block["quarters"][0]["drawn_at"] == "2026-11-02T09:00:00+00:00"
     assert rec_block["batches"][0]["issued_at"] == "2026-11-15T09:00:00+00:00"
     assert "simulated_dates" not in rec_block
-    before_issue = service.owner_monitor(plan, as_of=service.parse_as_of("2026-11-10"))
-    assert before_issue["months"] == [] and before_issue["total"]["assigned"] == 0
 
-    start = datetime(2026, 11, 16, tzinfo=timezone.utc)
-    visits = _dated_survey(plan, start, days=14)
-    service.draw_backchecks(da, da.plans[plan.id], at=service.parse_as_of("2026-11-20"))
-    service.issue_next_batch(da, da.plans[plan.id], at=service.parse_as_of("2026-11-25"))
-    plan = da.plans[plan.id]
 
-    early = service.parse_as_of("2026-11-19")
-    expected = sum(1 for v in visits if v["visited_at"] <= early.isoformat())
-    result = service.owner_monitor(plan, as_of=early)
-    assert result["as_of"] == early.isoformat()
-    assert result["total"]["visited"] == expected < len(visits)
-    assert result["batches"][1]["issued_at"] is None  # batch 2 was issued on the 25th
-    assert [m["number"] for m in result["months"]] == [1]
-    assert result["backchecks"]["drawn"] == 0  # the draw was on the 20th
+def test_the_monitor_has_no_as_of_any_more(monkeypatch):
+    # Earlier moments are saved runs of the followup_monitor workflow, never a date filter.
+    import inspect
 
-    later = service.owner_monitor(plan, as_of=service.parse_as_of("2026-11-21"))
-    assert later["backchecks"]["drawn"] >= 1
-    assert later["total"]["visited"] > result["total"]["visited"]
-
-    today = service.owner_monitor(plan)
-    assert today["total"]["visited"] == len({v["household_id"] for v in visits})
-    assert [m["number"] for m in today["months"]] == [1, 2]
+    assert "as_of" not in inspect.signature(service.owner_monitor).parameters
+    assert not hasattr(service, "plan_json_as_of")
 
 
 @pytest.mark.django_db
@@ -639,28 +622,6 @@ def test_a_draw_at_a_simulated_moment_sees_only_the_visits_done_by_then(monkeypa
     }
     assert {r["household_id"] for r in drawn["rows"]} <= done_by_then
     assert all(r["drawn_at"] == at.isoformat() for r in drawn["rows"])
-
-
-def test_plan_json_as_of_hides_later_issues_and_draws():
-    data = {
-        "followup": {
-            "recurring": {
-                "batches": [
-                    {"number": 1, "issued_at": "2026-11-02T09:00:00+00:00"},
-                    {"number": 2, "issued_at": "2026-12-01T09:00:00+00:00"},
-                ],
-                "backcheck_draws": [{"draw": 1, "drawn_at": "2026-12-02T09:00:00+00:00"}],
-            },
-            "backcheck_key": [{"id": "BC-0001", "drawn_at": "2026-12-02T09:00:00+00:00"}],
-        }
-    }
-    out = service.plan_json_as_of(data, service.parse_as_of("2026-11-20"))
-    batches = out["followup"]["recurring"]["batches"]
-    assert [b["issued_at"] is not None for b in batches] == [True, False]
-    assert out["followup"]["recurring"]["backcheck_draws"] == []
-    assert out["followup"]["backcheck_key"] == []
-    assert data["followup"]["recurring"]["batches"][1]["issued_at"]  # the stored plan is untouched
-    assert service.plan_json_as_of(data, None) is data
 
 
 def test_dated_back_check_visits_come_after_their_own_draw():
@@ -682,18 +643,70 @@ def test_dated_back_check_visits_come_after_their_own_draw():
 
 
 @pytest.mark.django_db
-def test_the_monitor_and_plan_pages_take_as_of(client, django_user_model, monkeypatch, fake_da):  # noqa: F811
+def test_the_monitor_data_is_the_pages_content_as_json(client, django_user_model, monkeypatch, fake_da):  # noqa: F811
     _login(client, django_user_model)
     da, plan = _recurring_plan(monkeypatch)
     fake_da.plans[plan.id] = plan
     _dated_survey(plan, datetime(2026, 11, 16, tzinfo=timezone.utc), days=14)
-    url = reverse("microplans:program_followup_monitor", args=[10242, plan.id])
-    html = client.get(url + "?as_of=2026-11-18").content.decode()
-    assert "As of 18 Nov 2026" in html
-    assert client.get(url + "?as_of=nonsense").status_code == 400
-    plan_json = client.get(reverse("microplans:program_plan", args=[10242, plan.id]) + "?as_of=2000-01-01")
-    assert plan_json.status_code == 200
-    assert all(b["issued_at"] is None for b in plan_json.json()["followup"]["recurring"]["batches"])
+    service.draw_backchecks(da, plan)
+    data = client.get(reverse("microplans:program_followup_monitor_data", args=[10242, plan.id]))
+    assert data.status_code == 200
+    body = data.json()
+    assert body["plan"]["id"] == plan.id and body["recurring"] is True
+    assert {g["group"] for g in body["groups"]} >= {"treated", "screened_not_treated"}
+    assert body["months"][0]["number"] == 1 and body["backchecks"]["drawn"] >= 1
+    assert body["urls"]["monitor"] == reverse("microplans:program_followup_monitor", args=[10242, plan.id])
+    html = client.get(reverse("microplans:program_followup_monitor", args=[10242, plan.id])).content.decode()
+    assert f"{body['monitor']['total']['visited']} <span" in html  # the page draws the same numbers
+    # ?as_of= is gone: it is ignored, never a filter.
+    later = client.get(
+        reverse("microplans:program_followup_monitor_data", args=[10242, plan.id]) + "?as_of=2000-01-01"
+    )
+    assert later.json()["monitor"]["total"] == body["monitor"]["total"]
+
+
+@pytest.mark.django_db
+def test_simulated_visits_step_forward_with_until(recurring_tools):
+    user, plan = recurring_tools["user"], recurring_tools["plan"]
+    args = {"program_id": 10242, "plan_id": plan.id, "start_date": "2026-11-16", "days": 14, "completion": 1.0}
+    first = _call(user, "microplans_followup_simulate_visits", {**args, "until": "2026-11-19"})["structuredContent"]
+    early = {(v["household_id"], v["visited_at"]) for v in service.plan_visits(plan.id)}
+    assert early and all(when[:10] <= "2026-11-19" for _hh, when in early)
+    second = _call(user, "microplans_followup_simulate_visits", {**args, "until": "2026-11-26"})["structuredContent"]
+    later = {(v["household_id"], v["visited_at"]) for v in service.plan_visits(plan.id)}
+    assert second["recorded"] > first["recorded"]
+    assert early < later  # stepping time forward only adds visits; the earlier ones are the same
+    refused = _call(
+        user, "microplans_followup_simulate_visits", {"program_id": 10242, "plan_id": plan.id, "until": "2026-11-19"}
+    )
+    assert refused.get("isError")
+
+
+@pytest.mark.django_db
+def test_a_followup_monitor_saved_run_freezes_the_monitor(monkeypatch, fake_da):  # noqa: F811
+    from connect_labs.workflow.templates import TEMPLATES, build_snapshot_for_template
+
+    template = TEMPLATES["followup_monitor"]
+    assert template["supports_saved_runs"] and callable(template["build_snapshot"])
+    da, plan = _recurring_plan(monkeypatch)
+    fake_da.plans[plan.id] = plan
+    _dated_survey(plan, datetime(2026, 11, 16, tzinfo=timezone.utc), days=4)
+    snap = build_snapshot_for_template(
+        "followup_monitor",
+        pipelines={},
+        state={"plan_id": plan.id, "note": "W2 D5"},
+        opportunity_id=None,
+        program_id=10242,
+    )
+    frozen = snap["state"]["monitor"]
+    assert snap["state"]["plan_id"] == plan.id and snap["state"]["note"] == "W2 D5"
+    assert frozen["monitor"]["total"]["visited"] > 0 and frozen["months"][0]["number"] == 1
+    json.dumps(snap)  # stored as a labs record: plain JSON
+    visited_then = frozen["monitor"]["total"]["visited"]
+    _dated_survey(plan, datetime(2026, 11, 20, tzinfo=timezone.utc), days=10, seed=9)  # time moves on
+    assert snap["state"]["monitor"]["monitor"]["total"]["visited"] == visited_then
+    with pytest.raises(ValueError):
+        build_snapshot_for_template("followup_monitor", pipelines={}, state={}, opportunity_id=None, program_id=10242)
 
 
 @pytest.mark.django_db

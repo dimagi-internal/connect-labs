@@ -10,7 +10,6 @@ from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.core.exceptions import BadRequest
 from django.http import Http404, HttpResponse, JsonResponse
 from django.utils.decorators import method_decorator
 from django.views import View
@@ -1625,19 +1624,6 @@ class ProgramReviewView(_LabsContextSyncMixin, LoginRequiredMixin, TemplateView)
         context["plan_id"] = plan_id
         context["mapbox_token"] = settings.MAPBOX_TOKEN or ""
         context["plan_url"] = reverse("microplans:program_plan", args=[program_id, plan_id])
-        as_of = (self.request.GET.get("as_of") or "").strip()
-        if as_of:
-            # The plan as it stood then (a time-based simulation's earlier frame): the page's JSON
-            # read hides later batch issues and back-check draws.
-            from urllib.parse import quote
-
-            from connect_labs.microplans.followup import service as followup_service
-
-            try:
-                context["as_of"] = followup_service.parse_as_of(as_of)
-            except followup_service.FollowupFieldworkError as e:
-                raise BadRequest(str(e))
-            context["plan_url"] += f"?as_of={quote(as_of)}"
         context["edit_url"] = reverse("microplans:program_plan_edit", args=[program_id, plan_id])
         context["area_targets_url"] = reverse("microplans:program_plan_area_targets", args=[program_id, plan_id])
         context["csv_url"] = reverse("microplans:program_plan_csv", args=[program_id, plan_id])
@@ -1685,13 +1671,7 @@ class ProgramPlanView(_ProgramScopeMixin, LoginRequiredMixin, View):
         # raising AttributeError → 500.
         if plan is None:
             return JsonResponse({"status": "error", "detail": "Plan not found."}, status=404)
-        from connect_labs.microplans.followup import service as followup_service
-
-        try:
-            as_of = followup_service.parse_as_of(request.GET.get("as_of"))
-        except followup_service.FollowupFieldworkError as e:
-            return JsonResponse({"status": "error", "detail": str(e)}, status=400)
-        return JsonResponse(followup_service.plan_json_as_of(serialization.plan_to_json(plan), as_of))
+        return JsonResponse(serialization.plan_to_json(plan))
 
     def delete(self, request, program_id, plan_id):
         """Hard-delete a draft plan. Archive (a status transition) is the normal
@@ -2081,102 +2061,52 @@ class ProgramFollowupMonitorView(_ProgramScopeMixin, LoginRequiredMixin, Templat
 
     The key never leaves labs; this page is for whoever can open the plan (the study's owner),
     never the firm. Per group: households assigned and visited, and the headline answers as
-    design-weighted shares."""
+    design-weighted shares. The content comes from ``followup.monitor_page.monitor_context``,
+    which the JSON read below and the ``followup_monitor`` workflow's saved runs share."""
 
     template_name = "microplans/followup_monitor.html"
     sync_labs_context = True
 
-    GROUP_LABELS = {
-        "treated": ("Treated", "Children the programme referred for treatment"),
-        "screened_not_treated": ("Screened, not treated", "Screened children with no treatment indicated"),
-        "intervention_area": ("Intervention ward", "Rooftop sample where the programme worked"),
-        "comparison_area": ("Comparison ward", "Rooftop sample in a bordering ward"),
-    }
-
     def get_context_data(self, **kwargs):
-        from django.urls import reverse
-
-        from connect_labs.microplans.core.data_access import ProgramPlanDataAccess
-        from connect_labs.microplans.followup import service
-
         ctx = super().get_context_data(**kwargs)
-        program_id, plan_id = int(kwargs["program_id"]), int(kwargs["plan_id"])
-        da = ProgramPlanDataAccess(program_id, request=self.request)
-        plan = da.get_plan(plan_id)
-        request, refresh = self.request, self.request.GET.get("refresh") == "1"
-
-        def visits_loader(opportunity_id):
-            from connect_labs.microplans.tasks import load_opportunity_visits
-
-            token = (request.session.get("labs_oauth") or {}).get("access_token")
-            if not token:
-                raise ValueError("sign in to Connect again")
-            return load_opportunity_visits(int(opportunity_id), token, request.user, force_refresh=refresh)
-
-        try:
-            as_of = service.parse_as_of(request.GET.get("as_of"))
-        except service.FollowupFieldworkError as e:
-            # A typo must never silently show today's state as an earlier one.
-            raise BadRequest(str(e))
-        try:
-            result = service.owner_monitor(plan, visits_loader, as_of=as_of)
-        except service.FollowupFieldworkError:
-            raise Http404("No generated follow-up study here.")
-        ctx["as_of"] = as_of
-        ctx["as_of_param"] = request.GET.get("as_of") or ""
-        by_group = {g["group"]: g for g in result["groups"]}
-        groups = []
-        for group in result["groups"]:
-            label, blurb = self.GROUP_LABELS.get(group["group"], (group["group"], ""))
-            groups.append({**group, "label": label, "blurb": blurb})
-        # Programme reach, like with like: the two rooftop samples, same method in both wards.
-        reach = []
-        inter, comp = by_group.get("intervention_area"), by_group.get("comparison_area")
-        if inter and comp:
-            for a, b in zip(inter["headline"], comp["headline"]):
-                if a["question"] == "reached":
-                    continue
-                diff = None if a["share"] is None or b["share"] is None else a["share"] - b["share"]
-                reach.append(
-                    {
-                        "label": a["label"],
-                        "intervention": a["share"],
-                        "comparison": b["share"],
-                        "diff": diff,
-                        "few": a["few"] or b["few"],
-                    }
-                )
-        followup = (plan.data or {}).get("followup") or {}
-        wards = (followup.get("summary") or {}).get("wards") or []
+        plan, content = _followup_monitor_content(self.request, kwargs)
+        ctx.update(content)
+        ctx["plan"] = plan
         ctx.update(
             {
-                "plan": plan,
-                "program_id": program_id,
-                "monitor": result,
-                "groups": groups,
-                "reach": reach,
-                "wards": wards,
-                "review_url": reverse("microplans:program_review", args=[program_id, plan_id]),
-                "key_url": reverse("microplans:program_followup_download", args=[program_id, plan_id, "key"]),
-                "firm_url": reverse("microplans:program_followup_download", args=[program_id, plan_id, "firm"]),
-                "backcheck_key_url": reverse(
-                    "microplans:program_followup_download", args=[program_id, plan_id, "backcheck_key"]
-                ),
-                "recurring": bool(result.get("recurring")),
-                "months": result.get("months") or [],
-                "backchecks": result.get("backchecks") or {},
-                "rolling_batches": (result.get("rolling") or {}).get("batches") or [],
-                "monitor_source": result.get("source") or "labs",
-                "monitor_errors": result.get("errors") or [],
-                "connect": result.get("connect") or {},
-                "call_url": (
-                    reverse("solicitations:public_detail", kwargs={"pk": result["firm"]["solicitation_id"]})
-                    if result.get("firm")
-                    else ""
-                ),
+                "review_url": content["urls"]["review"],
+                "key_url": content["urls"]["key"],
+                "firm_url": content["urls"]["firm"],
+                "backcheck_key_url": content["urls"]["backcheck_key"],
+                "call_url": content["urls"]["call"],
             }
         )
         return ctx
+
+
+def _followup_monitor_content(request, kwargs):
+    from connect_labs.microplans.core.data_access import ProgramPlanDataAccess
+    from connect_labs.microplans.followup import monitor_page, service
+
+    program_id, plan_id = int(kwargs["program_id"]), int(kwargs["plan_id"])
+    da = ProgramPlanDataAccess(program_id, request=request)
+    plan = da.get_plan(plan_id)
+    if plan is None:
+        raise Http404("No such plan here.")
+    loader = monitor_page.visits_loader_for(request=request, refresh=request.GET.get("refresh") == "1")
+    try:
+        result = service.owner_monitor(plan, loader)
+    except service.FollowupFieldworkError:
+        raise Http404("No generated follow-up study here.")
+    return plan, monitor_page.monitor_context(program_id, plan, result)
+
+
+class ProgramFollowupMonitorDataView(_ProgramScopeMixin, LoginRequiredMixin, View):
+    """The follow-up monitor as JSON: what the page shows, for a workflow page to draw live."""
+
+    def get(self, request, program_id, plan_id):
+        _plan, content = _followup_monitor_content(request, {"program_id": program_id, "plan_id": plan_id})
+        return JsonResponse(content)
 
 
 class ProgramPlanRegroupView(_ProgramScopeMixin, LoginRequiredMixin, View):

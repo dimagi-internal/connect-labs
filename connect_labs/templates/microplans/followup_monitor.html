@@ -31,12 +31,6 @@
 <div class="fm-wrap">
   <nav class="text-xs text-gray-500 mb-2"><a class="underline" href="{{ review_url }}">← {{ plan.name }}</a></nav>
   <h1 class="text-xl font-bold text-brand-deep-purple">Follow-up survey: fieldwork by group</h1>
-  {% if as_of %}
-  <p class="fm-card mt-2 text-sm" style="background:#fffbeb;border-color:#f59e0b" data-as-of="{{ as_of|date:'c' }}">
-    <b>As of {{ as_of|date:"j M Y, H:i" }} UTC.</b> Visits, batch issues and back-check draws dated later are hidden.
-    <a class="underline" href="?">Show today</a>
-  </p>
-  {% endif %}
   <p class="text-sm text-gray-600 mt-1">
     The firm's visits joined to the study's key. Only people who can open this plan see this page; the firm sees its list of ids and points, never the groups.
   </p>
@@ -46,7 +40,7 @@
     <b>Continuous monitoring.</b> A quarterly sample issued as monthly batches.
     The groups below pool the rolling quarter: batch{{ rolling_batches|pluralize:"es" }} {{ rolling_batches|join:", " }}.
     Visits read from
-    {% if monitor_source == "connect" %}Connect{% if connect.survey_opportunity_id %}: survey opportunity {{ connect.survey_opportunity_id }}{% endif %}{% if connect.backcheck_opportunity_id %}, back-check opportunity {{ connect.backcheck_opportunity_id }}{% endif %} (<a class="underline" href="?refresh=1{% if as_of_param %}&amp;as_of={{ as_of_param|urlencode }}{% endif %}">refresh from Connect</a>){% else %}labs (no Connect opportunity set yet){% endif %}.
+    {% if monitor_source == "connect" %}Connect{% if connect.survey_opportunity_id %}: survey opportunity {{ connect.survey_opportunity_id }}{% endif %}{% if connect.backcheck_opportunity_id %}, back-check opportunity {{ connect.backcheck_opportunity_id }}{% endif %} (<a class="underline" href="?refresh=1">refresh from Connect</a>){% else %}labs (no Connect opportunity set yet){% endif %}.
     {% for e in monitor_errors %}<div class="text-red-700 text-xs mt-1">{{ e }}</div>{% endfor %}
   </section>
   {% endif %}
