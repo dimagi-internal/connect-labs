@@ -35,7 +35,7 @@ it stands. Rows keep the round's order (the shortlist first).
   <div class="overflow-x-auto">
   <table class="min-w-full divide-y divide-gray-200" data-testid="human-review">
     <thead class="bg-gray-50"><tr>
-      <th class="px-4 sm:px-5 py-2.5 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider">{% if blind %}Response{% else %}Organization{% endif %}</th>
+      <th class="px-4 sm:px-5 py-2.5 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Organization</th>
       <th class="px-3 py-2.5 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider">AI review</th>
       <th class="px-4 sm:px-5 py-2.5 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider">People</th>
     </tr></thead>
@@ -80,4 +80,4 @@ it stands. Rows keep the round's order (the shortlist first).
   </table>
   </div>
 </div>
-<div class="text-[11.5px] text-gray-400 mt-3 px-1">Checking happens on each response{% if blind %}, scored blind until the call is decided: Agree saves the AI's review as yours; Override starts from it and asks for your outcome and why you differ{% else %}: the answers beside the AI's review, with I agree, Add to it, Copy and edit as mine, or I disagree{% endif %}. When the criteria change, people's reviews stay as they were and show the version they were made on.</div>
+<div class="text-[11.5px] text-gray-400 mt-3 px-1">Checking happens on each response: the answers beside the AI's review, with I agree, Add to it, Copy and edit as mine, or I disagree. Agree and Override here are the same, without opening the response first. When the criteria change, people's reviews stay as they were and show the version they were made on.</div>

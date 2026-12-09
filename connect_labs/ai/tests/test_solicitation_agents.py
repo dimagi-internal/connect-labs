@@ -33,28 +33,6 @@ def world():
     return {"org": org, "owner": owner, "call": call, "outsider": make_user("outsider")}
 
 
-def test_review_agent_reads_responses_for_the_owner_only(world):
-    from connect_labs.ai.agents.solicitation_review_agent import (
-        SolicitationReviewAgentDeps,
-        create_solicitation_review_agent_with_model,
-    )
-
-    agent = create_solicitation_review_agent_with_model("test")
-    fetch = _tool(agent, "get_solicitation_data")
-
-    owner_text = _run(
-        fetch(_ctx(SolicitationReviewAgentDeps(UserDependencies(user=world["owner"]))), world["call"].pk)
-    )
-    assert "Firm Ltd" in owner_text
-    assert "Ten years" in owner_text
-
-    outsider_text = _run(
-        fetch(_ctx(SolicitationReviewAgentDeps(UserDependencies(user=world["outsider"]))), world["call"].pk)
-    )
-    assert "Firm Ltd" not in outsider_text
-    assert "Only the organisation" in outsider_text
-
-
 def test_solicitation_agent_creates_for_named_org_and_refuses_others(world):
     from connect_labs.ai.agents.solicitation_agent import SolicitationAgentDeps, create_solicitation_agent_with_model
 

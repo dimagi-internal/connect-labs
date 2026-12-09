@@ -389,3 +389,66 @@ def delete_review(user, review_id: int) -> dict:
     except (PermissionDenied, SolicitationReview.DoesNotExist) as e:
         raise _errors(e) from e
     return {"deleted": review_id, "response_id": response_id}
+
+
+@register(
+    name="solicitation_ai_review_run",
+    description=(
+        "Run the Labs AI review on a call: labs' own model scores each submitted response against the call's "
+        "evaluation criteria (1-10 each, with a reason), and records an outcome (pick/backup/waitlist/pass), "
+        "strengths, concerns, flags and what to ask next, saved as an AI review (kind 'ai', provenance "
+        "{model, skill: 'labs-ai-review'}) by you. The same run as the Review tab's 'Run the AI review' button. "
+        "Name the call by `solicitation_id` or `slug`. Only the call's managers (members of its owning "
+        "organisation, and platform support) -- or a directory round's owner -- may run it; anyone else gets "
+        "NOT_FOUND. Runs once per response: a response that already has an AI review is skipped unless "
+        "`replace` is true (then the earlier AI review is kept as history). `response_ids` limits it to those "
+        "responses. `demonstration` marks each review a demonstration wherever that is allowed (a synthetic "
+        "response its owner entered on an unlisted call you manage), which is how a simulated call is "
+        "reviewed by the identity that entered its responses. Returns per response what was reviewed, "
+        "skipped or failed. Runs as a background job: poll `job_status` with the returned job_id."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "solicitation_id": {"type": "integer", "description": "The call's id (as in /solicitations/<id>/)."},
+            "slug": {"type": "string", "description": "Or the call's slug (get_solicitation returns it)."},
+            "response_ids": {
+                "type": "array",
+                "items": {"type": "integer"},
+                "description": "Only these submitted responses. Default: every submitted response.",
+            },
+            "demonstration": {
+                "type": "boolean",
+                "default": False,
+                "description": "Mark the reviews as demonstrations where allowed (synthetic responses).",
+            },
+            "replace": {
+                "type": "boolean",
+                "default": False,
+                "description": "Redo responses that already have an AI review (default: skip them).",
+            },
+        },
+        "additionalProperties": False,
+    },
+    is_write=True,
+    long_running=True,
+)
+def solicitation_ai_review_run(
+    user,
+    solicitation_id: int | None = None,
+    slug: str = "",
+    response_ids: list | None = None,
+    demonstration: bool = False,
+    replace: bool = False,
+) -> dict:
+    from connect_labs.solicitations import ai_review
+
+    if not solicitation_id and not slug:
+        raise MCPToolError("INVALID_SCHEMA", "Name the call: `solicitation_id` or `slug`.")
+    try:
+        call = ai_review.find_call(user, solicitation_id=solicitation_id, slug=slug)
+        return ai_review.run(user, call, response_ids=response_ids, demonstration=demonstration, replace=replace)
+    except ai_review.NoSuchCall as e:
+        raise MCPToolError("NOT_FOUND", str(e)) from e
+    except ValueError as e:
+        raise MCPToolError("BAD_REQUEST", str(e)) from e

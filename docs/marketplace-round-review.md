@@ -302,24 +302,54 @@ stay under `/labs/marketplace/rounds/<slug>/` and an owned call's under its call
   that does not exist. The marketplace's round URLs and `marketplace_rounds_list`
   still read directory rounds only, so an owned call never appears there.
   Tests: `marketplace/tests/test_owned_call_review.py`.
-- **Blind until decided**: before the call has an award, every step names
-  applicants `Response #<id>` and a row opens the blind scoring form, as the
-  call's responses page does (`views._is_blind`). Drafts are never counted.
+- **The basic owner pages are retired** (owner decision, 2026-12-09): a manager of an
+  owned call who opens one is sent (302) to its place in the Review tab.
+
+  | Old address | A manager lands on |
+  |---|---|
+  | `/solicitations/<id>/` (the call page) | `/solicitations/<id>/review/` (`?view=public` still shows the applicants' page) |
+  | `/solicitations/<id>/responses/` | `/solicitations/<id>/review/` |
+  | `/solicitations/response/<rid>/` | `/solicitations/<id>/review/response/<rid>/` |
+  | `/solicitations/response/<rid>/review/` (query kept) | `/solicitations/<id>/review/response/<rid>/review/` |
+  | the "AI Comparative Review" stream (`ai_stream` agent `solicitation_review`) | removed; the AI Review step's Labs AI review |
+
+  The response page is the round's reading (`round_response.html`: answers beside
+  the reviews, I agree / Add to it / Copy and edit / I disagree, previous/next, and
+  Award); the form is the round's (`round_review_form.html`). Applicants keep the
+  public call page, responding, and their own response (`response_detail.html`); a
+  manager who submitted a response reads it as theirs. Applicants are named, as on a
+  round: the blind numbering went with the basic pages. Tests:
+  `marketplace/tests/test_owned_call_redirects.py`.
+- Drafts are never counted.
 - **Criteria** are the call's own (set on the call, never versioned), so every
-  standing AI review counts as on the current criteria.
-- **AI review**: "Run the AI review" asks the assistant (`views.CALL_AI_REVIEW_ASK`).
-  The review tools take an owned call's `slug` (now returned by `get_solicitation`,
-  with its `review_url`) for its managers only, and say NOT_FOUND to anyone else:
-  `marketplace_round_responses` (submitted responses only), `marketplace_round_scores`,
-  `marketplace_round_versions`, `marketplace_round_summary_set` and
-  `marketplace_reviews_write` (the batch of `kind: ai` reviews). `create_review
-  kind=ai` per response works as before.
+  standing AI review counts as on the current criteria. The Criteria step links to
+  the call's edit page.
+- **The Labs AI review** (`solicitations/ai_review.py`): labs' own model (pydantic-ai,
+  configured as `marketplace/area_choice.py`; `SOLICITATION_AI_REVIEW_MODEL` overrides)
+  scores each submitted response on every criterion (1-10 with a reason) and gives an
+  outcome, strengths, concerns, flags and what to ask next, saved through
+  `create_review(kind="ai")` with `provenance = {model, skill: "labs-ai-review"}`.
+  Once per response: one with an AI review is skipped unless `replace` (an earlier
+  AI review by someone else is then kept as history). `demonstration` marks reviews
+  of synthetic responses as demonstrations where `access.can_demonstrate` allows.
+  Run it with the MCP tool `solicitation_ai_review_run` (`solicitation_id` or `slug`,
+  `response_ids`, `demonstration`, `replace`; a background job, poll `job_status`),
+  or the AI Review step's **Run the AI review** button (`/solicitations/<id>/review-run/`,
+  Celery `solicitations.tasks.run_ai_review`, as the person who pressed it, with
+  `demonstration` on). Managers only; NOT_FOUND / 404 to anyone else. Tests:
+  `marketplace/tests/test_labs_ai_review.py`. A directory round's button still asks
+  the assistant, whose calibrated, evidence-cited run writes through
+  `marketplace_reviews_write`.
+- The review tools take an owned call's `slug` (returned by `get_solicitation`, with
+  its `review_url`) for its managers only, and say NOT_FOUND to anyone else:
+  `marketplace_round_responses`, `marketplace_round_scores`, `marketplace_round_versions`,
+  `marketplace_round_summary_set` and `marketplace_reviews_write`.
 - **Human review** shows each response's AI outcome and score with **Agree** and
-  **Override**. Both open the call's blind review form started from the AI's
-  review (`?from=<ai review>&stance=agrees|disagrees`) and save the person's own
-  review (`kind: human`, `based_on` the AI's, with the stance); the AI's review is
-  unchanged. Overriding needs a reason: the form, and `create_review` for an owned
-  call, refuse a `disagrees` review with no notes, concerns or claims.
+  **Override**, which open the response's review form started from the AI's review
+  (`?from=<ai review>&stance=agrees|disagrees`) and save the person's own review
+  (`kind: human`, `based_on` the AI's); the AI's review is unchanged. Overriding
+  needs a reason: the form, and `create_review` for an owned call, refuse a
+  `disagrees` review with no notes, concerns or claims.
 
 ## The Review tab, and how to change it
 

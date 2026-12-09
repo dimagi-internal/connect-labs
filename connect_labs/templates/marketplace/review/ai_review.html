@@ -23,7 +23,18 @@ AI review. The figures follow the filters (round_review.html's script).
             <i class="fa-regular fa-file-lines mr-2 text-[12px]"></i> Read the summary report
           </a>
         {% endif %}
-        {% if canopy_panel and round.evaluation_criteria %}
+        {% if ai_review_run_url and round.evaluation_criteria %}
+          {% comment %}An owned call: the button runs the Labs AI review itself (solicitations/ai_review.py).{% endcomment %}
+          <form method="post" action="{{ ai_review_run_url }}" class="inline-flex items-center gap-2" data-testid="run-labs-ai-review">
+            {% csrf_token %}
+            {% if progress.ai_on_current %}
+              <label class="text-[12px] text-gray-500 inline-flex items-center gap-1" title="Score again the responses that already have an AI review"><input type="checkbox" name="replace" value="1"> redo reviewed</label>
+            {% endif %}
+            <button type="submit" class="inline-flex items-center px-3.5 py-2 bg-indigo-600 text-white text-[13px] font-medium rounded-lg hover:bg-indigo-700" title="{{ ai_review_hint }}">
+              <i class="fa-solid fa-wand-magic-sparkles mr-2 text-[11px]"></i>{% if progress.ai_on_current %}Run the AI review again{% else %}Run the AI review{% endif %}
+            </button>
+          </form>
+        {% elif canopy_panel and round.evaluation_criteria %}
           <button type="button" id="round-ai-review" class="hidden inline-flex items-center px-3.5 py-2 bg-indigo-600 text-white text-[13px] font-medium rounded-lg hover:bg-indigo-700"
                   data-testid="start-ai-review" data-ask="{{ ai_review_ask }}" title="{{ ai_review_hint }}">
             <i class="fa-solid fa-wand-magic-sparkles mr-2 text-[11px]"></i>{% if progress.ai_on_current %}Run the AI review again{% else %}Run the AI review{% endif %}

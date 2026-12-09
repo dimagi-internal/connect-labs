@@ -574,6 +574,28 @@ class SolicitationResponse(models.Model):
         return self.status == "awarded"
 
     @property
+    def review_page_path(self) -> str:
+        """Where a reviewer reads this response with its reviews: its place in the call's Review tab.
+
+        A directory round's response keeps its own address; an owned call's sits under the call's
+        Review tab (`/solicitations/<id>/review/response/<pk>/`), for the call's managers.
+        """
+        from django.urls import reverse
+
+        if self.solicitation.source == SOURCE_DIRECTORY:
+            return reverse("solicitations:response_detail", args=[self.pk])
+        return reverse("solicitations:review_response", args=[self.solicitation.public_id, self.pk])
+
+    @property
+    def review_form_path(self) -> str:
+        """Where a reviewer writes their own review of it (add ?from=<review>&stance=... to start from one)."""
+        from django.urls import reverse
+
+        if self.solicitation.source == SOURCE_DIRECTORY:
+            return reverse("solicitations:review", args=[self.pk])
+        return reverse("solicitations:review_response_form", args=[self.solicitation.public_id, self.pk])
+
+    @property
     def blind_label(self) -> str:
         """Identity-free label used everywhere scoring happens."""
         return f"Response #{self.pk}"

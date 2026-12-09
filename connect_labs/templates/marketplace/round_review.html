@@ -29,6 +29,11 @@ and flag word comes from solicitations/vocabulary.py, with its definition.
   <div class="bg-white border border-brand-border-light rounded-lg px-4 sm:px-6 py-5 mb-4.5">
     {% include "marketplace/_round_header.html" with tab="review" %}
     {% include "marketplace/review/_steps.html" %}
+    {% if just_created %}
+      <div class="text-[13px] text-green-900 bg-green-50 border border-green-200 rounded-lg px-3 py-2 mt-3" data-testid="call-created">
+        Call created. Share <a href="{{ public_url }}" class="underline">its page</a> with the organisations you want to hear from; their responses are reviewed here.
+      </div>
+    {% endif %}
     {% if messages %}{% for message in messages %}<div class="text-[12px] {% if message.tags == 'error' %}text-red-800{% else %}text-green-800{% endif %} mt-2">{{ message }}</div>{% endfor %}{% endif %}
   </div>
 
