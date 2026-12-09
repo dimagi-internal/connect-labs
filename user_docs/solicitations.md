@@ -16,6 +16,7 @@ Every call belongs to an **organisation** — the one that posted it. That organ
 | **An organisation's calls** | `/solicitations/o/<organisation>/` | Anyone. The organisation's open calls and its past ones (Dimagi's page also lists the past marketplace calls). The marketplace page for an organisation links here when it has listed calls. |
 | **Manage calls** | `/solicitations/o/<organisation>/manage/` | Members of that organisation, and platform support. Every call the organisation owns, including drafts and unlisted calls, with how many responses each has, and a **New call** button. |
 | **Responses, scoring and award** | from the Manage page | Members of the owning organisation, and platform support. Never someone scoring or awarding a response from their own organisation — except on a demonstration award (see below). |
+| **Review (AI, then people)** | `/solicitations/<id>/review/` — linked from the responses page | Members of the owning organisation, and platform support only. To anyone else, every page under this address is "not found". |
 | **Your response** | linked from the call | The person who submitted it. |
 
 **Solicitations** is in the left-hand menu for everyone — it appears as **Marketplace** in the far-left rail, with no separate Solicitations megaphone icon. The menu items you see depend on whether you are signed in:
@@ -158,6 +159,4 @@ A call that is not started from a micro-plan has a **Where the work happens** se
 
 To choose an area, pick the country, then click the area on the map, or search for it by name in the map's panel. Clicking picks the smallest area under your pointer (usually a ward). To take the larger area around it, use **Select parent** in the panel's **Inspect** tab.
 
-The **Pick by** buttons let you select all areas at a given administrative level at once — for example, all districts in a state. Only levels that actually cover the country are offered: if a country's data includes only regions and districts, you will see only those two levels as options. Levels that exist in the underlying data but cover only a scattered handful of locations are not shown, so every offered level gives you a complete, usable picture of the country.
-
-The call's page shows these areas on a map,
+The **Pick by** buttons let you select all areas at a given administrative level at once — for example, all districts in a state. Only levels that actually cover the country are offered: if a country's data includes only regions and districts, you will see
