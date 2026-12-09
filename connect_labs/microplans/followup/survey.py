@@ -31,6 +31,12 @@ YES, NO, DONT_KNOW = "yes", "no", "dont_know"
 QUESTIONS = (
     {"id": "reached", "text": "Household found and agreed to the interview", "options": (YES, NO)},
     {
+        "id": "not_reached",
+        "text": "Why the interview did not happen",
+        "options": ("not_home", "refused", "not_found"),
+        "when": ("reached", NO),
+    },
+    {
         "id": "child_under5",
         "text": "A child under five lives here",
         "options": (YES, NO),
@@ -293,6 +299,9 @@ def simulate_answers(group: str, rng: random.Random) -> dict:
 
     answers["reached"] = coin("reached")
     if answers["reached"] != YES:
+        # DHS's non-response categories: nobody competent at home, refused, dwelling not found.
+        roll = rng.random()
+        answers["not_reached"] = "not_home" if roll < 0.6 else ("refused" if roll < 0.9 else "not_found")
         return answers
     answers["child_under5"] = coin("child_under5")
     if answers["child_under5"] != YES:

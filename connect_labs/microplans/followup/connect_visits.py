@@ -18,6 +18,7 @@ from __future__ import annotations
 
 SURVEY_FIELDS = {
     "reached": "reached",
+    "not_reached": "not_reached",
     "child_under5": "child_under5",
     "child_screened": "screened",
     "referred": "referred",
@@ -57,6 +58,18 @@ def _work_area_slug(visit: dict) -> str:
     return ""
 
 
+def _location(visit: dict, meta: dict) -> tuple:
+    """The visit's GPS point (lat, lon) from Connect's ``location`` or the form's meta, if any."""
+    raw = visit.get("location") or meta.get("location") or ""
+    if isinstance(raw, dict):
+        raw = raw.get("#text") or ""
+    parts = str(raw).split()
+    try:
+        return float(parts[0]), float(parts[1])
+    except (IndexError, ValueError):
+        return None, None
+
+
 def normalise(visits: list[dict], fields: dict) -> list[dict]:
     """Connect visit rows as ``{household_id, enumerator, visited_at, answers}``; rows with no
     household id (neither the form field nor a work area) are left out."""
@@ -76,11 +89,16 @@ def normalise(visits: list[dict], fields: dict) -> list[dict]:
                 answers["satisfaction"] = str(int(float(answers["satisfaction"])))
             except ValueError:
                 answers.pop("satisfaction")
+        meta = form.get("meta") if isinstance(form.get("meta"), dict) else {}
         out.append(
             {
                 "household_id": hid.upper(),
                 "enumerator": str(visit.get("username") or ""),
                 "visited_at": str(visit.get("visit_date") or ""),
+                # When the form was opened: interview length is visited_at - started_at.
+                "started_at": str(meta.get("timeStart") or "") or None,
+                "lat": _location(visit, meta)[0],
+                "lon": _location(visit, meta)[1],
                 "answers": answers,
             }
         )

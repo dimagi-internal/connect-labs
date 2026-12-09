@@ -197,6 +197,12 @@ urlpatterns = [
         views.ProgramFollowupMonitorView.as_view(),
         name="program_followup_monitor",
     ),
+    # Fieldwork actions on a follow-up study (issue, assign, draw and assign back checks).
+    path(
+        "program/<int:program_id>/plan/<int:plan_id>/followup/action/<str:step>/",
+        views.ProgramFollowupActionView.as_view(),
+        name="program_followup_action",
+    ),
     # The same content as JSON, for the followup_monitor workflow page.
     path(
         "program/<int:program_id>/plan/<int:plan_id>/followup/monitor/data/",

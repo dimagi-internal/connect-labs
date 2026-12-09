@@ -160,3 +160,49 @@ def connect_worker_tasks(request):
     return HttpResponseRedirect(
         worker_tasks_url(opportunity_id, slug, worker_connect_user_id(opportunity_id, username))
     )
+
+
+#: The Connect screens a follow-up study's monitor links to, by name: where work areas are uploaded
+#: and assigned (microplanning home: map, upload, assignment), each worker's work areas, and the
+#: visits as they come in. commcare-connect ``microplanning/urls.py`` ``microplanning_home`` and
+#: ``opportunity/urls.py`` ``worker_work_areas`` / ``user_visits_list``; Connect resolves the
+#: numeric opportunity id as well as its uuid (``opportunity_by_id``).
+OPPORTUNITY_PAGES = {
+    "work_areas": "/a/{org}/microplanning/{opp}/",
+    "worker_work_areas": "/a/{org}/opportunity/{opp}/workers/work-areas/",
+    "visits": "/a/{org}/opportunity/{opp}/user_visits/",
+    "opportunity": "/a/{org}/opportunity/{opp}/",
+}
+
+
+def opportunity_page_url(opportunity_id: int, org_slug: str, page: str) -> str:
+    return _connect_base() + OPPORTUNITY_PAGES[page].format(org=org_slug, opp=int(opportunity_id))
+
+
+@login_required
+@require_GET
+def connect_opportunity_page(request):
+    """Send the person to one of an opportunity's management pages in Connect
+    (``?opportunity_id=<id>&page=work_areas|worker_work_areas|visits|opportunity``), through the
+    organization they reach it by. Same access rule as ``connect_worker_tasks``."""
+    from connect_labs.workers.access import _token, accessible_opportunity_ids
+
+    try:
+        opportunity_id = int(request.GET.get("opportunity_id") or "")
+    except ValueError as e:
+        raise Http404("opportunity_id is required") from e
+    page = (request.GET.get("page") or "opportunity").strip()
+    if page not in OPPORTUNITY_PAGES:
+        raise Http404("Unknown page")
+    allowed, _known = accessible_opportunity_ids(request.user, [opportunity_id], request=request)
+    if opportunity_id not in allowed:
+        raise Http404("Not found")
+    from connect_labs.labs.context import get_org_data
+
+    slug = viewer_org_slug(get_org_data(request), opportunity_id)
+    if not slug:
+        token = _token(request.user, request)
+        slug = opportunity_org_slug(opportunity_id, token) if token else None
+    if not slug:
+        raise Http404("Could not find this opportunity in Connect")
+    return HttpResponseRedirect(opportunity_page_url(opportunity_id, slug, page))
