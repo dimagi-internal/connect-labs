@@ -1,0 +1,283 @@
+AWSTemplateFormatVersion: '2010-09-09'
+
+# The labs core: the load balancer and its two listeners, the shared Postgres and
+# Redis, the ECS cluster, and the four security groups that fence them. Every
+# labs tenant (connect-labs, canopy-web, ace-web) runs on these.
+#
+# Why this exists. All of it was built by hand (click-ops / ad-hoc CLI) and lived
+# nowhere but the account: a setting changed by hand left no record, and the
+# security posture could not be reviewed or rebuilt. On 2026-12-09 the listener
+# moved to the post-quantum TLS policy and deletion protection, invalid-header
+# dropping and snapshot tagging were switched on, all by CLI; this stack makes
+# those the recorded state.
+#
+# Adopted by IMPORT, not create: every value below was read back from the live
+# objects on 2026-12-09, so the import changes nothing. Change a value here, not
+# with the CLI -- a hand edit is drift this stack will revert on its next update.
+# See infra/README.md § labs-core for the import and update commands.
+#
+# DeletionPolicy/UpdateReplacePolicy Retain on everything: CloudFormation needs it
+# for an import, and deleting this stack must never delete the database, the
+# cache or the load balancer.
+#
+# Deliberately NOT here (yet): the VPC, subnets, route tables and internet
+# gateway (referenced by id); the target groups and the connect-labs web/worker
+# services (their task definitions are registered by the deploy workflow).
+#
+# Known gaps this stack records rather than hides, each needing a window or a
+# decision (infra/README.md § labs-core):
+#   - Postgres StorageEncrypted: false. RDS cannot encrypt in place; it takes a
+#     snapshot -> encrypted copy -> restore -> cutover, with downtime.
+#   - Redis has no at-rest or in-transit encryption and no AUTH; neither can be
+#     switched on for this standalone node, so it needs a replacement + cutover.
+#   - Everything sits in public subnets (tasks get public IPs); the security
+#     groups below are what keep RDS/Redis/tasks unreachable from outside.
+
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Default: vpc-024df4c7bcc30cb01
+  SubnetA:
+    Type: AWS::EC2::Subnet::Id
+    Default: subnet-06646effb09be2f42
+  SubnetB:
+    Type: AWS::EC2::Subnet::Id
+    Default: subnet-08a18eb47b48aff54
+  CertificateArn:
+    Type: String
+    Default: arn:aws:acm:us-east-1:858923557655:certificate/37982ef3-8af8-437b-a225-85d885cfec19
+  WebTargetGroupArn:
+    Type: String
+    Default: arn:aws:elasticloadbalancing:us-east-1:858923557655:targetgroup/labs-jj-target-group/d844a0f01a3b9e70
+
+Resources:
+  # --- security groups ------------------------------------------------------
+
+  AlbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      GroupName: labs-jj-alb-sg
+      GroupDescription: Security group for labs ALB
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0 }
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0 }
+      SecurityGroupEgress:
+        - { IpProtocol: '-1', CidrIp: 0.0.0.0/0 }
+
+  FargateSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      GroupName: labs-jj-fargate-sg
+      GroupDescription: Security group for Fargate tasks
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - {
+            IpProtocol: tcp,
+            FromPort: 8000,
+            ToPort: 8000,
+            SourceSecurityGroupId: !Ref AlbSecurityGroup,
+          }
+        - {
+            IpProtocol: tcp,
+            FromPort: 3000,
+            ToPort: 3000,
+            SourceSecurityGroupId: !Ref AlbSecurityGroup,
+          }
+      SecurityGroupEgress:
+        - { IpProtocol: '-1', CidrIp: 0.0.0.0/0 }
+
+  DatabaseSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      GroupName: labs-jj-rds-sg
+      GroupDescription: Security group for RDS PostgreSQL
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - {
+            IpProtocol: tcp,
+            FromPort: 5432,
+            ToPort: 5432,
+            SourceSecurityGroupId: !Ref FargateSecurityGroup,
+          }
+      SecurityGroupEgress:
+        - { IpProtocol: '-1', CidrIp: 0.0.0.0/0 }
+
+  RedisSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      GroupName: labs-jj-redis-sg
+      GroupDescription: Security group for ElastiCache Redis
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - {
+            IpProtocol: tcp,
+            FromPort: 6379,
+            ToPort: 6379,
+            SourceSecurityGroupId: !Ref FargateSecurityGroup,
+          }
+      SecurityGroupEgress:
+        - { IpProtocol: '-1', CidrIp: 0.0.0.0/0 }
+
+  # --- load balancer --------------------------------------------------------
+
+  LoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Name: labs-jj-alb
+      Type: application
+      Scheme: internet-facing
+      IpAddressType: ipv4
+      Subnets: [!Ref SubnetA, !Ref SubnetB]
+      SecurityGroups: [!Ref AlbSecurityGroup]
+      LoadBalancerAttributes:
+        - { Key: deletion_protection.enabled, Value: 'true' }
+        - {
+            Key: routing.http.drop_invalid_header_fields.enabled,
+            Value: 'true',
+          }
+        - { Key: routing.http.desync_mitigation_mode, Value: defensive }
+        - { Key: routing.http2.enabled, Value: 'true' }
+        - { Key: idle_timeout.timeout_seconds, Value: '600' }
+        - { Key: client_keep_alive.seconds, Value: '3600' }
+        - { Key: access_logs.s3.enabled, Value: 'true' }
+        - { Key: access_logs.s3.bucket, Value: labs-jj-alb-access-logs }
+        - { Key: access_logs.s3.prefix, Value: alb }
+
+  HttpListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancer
+      Port: 80
+      Protocol: HTTP
+      DefaultActions:
+        - Type: redirect
+          RedirectConfig:
+            Protocol: HTTPS
+            Port: '443'
+            Host: '#{host}'
+            Path: '/#{path}'
+            Query: '#{query}'
+            StatusCode: HTTP_301
+
+  HttpsListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancer
+      Port: 443
+      Protocol: HTTPS
+      # Hybrid X25519MLKEM768 key exchange (post-quantum), TLS 1.3 + 1.2.
+      # Classical-only clients still negotiate. Switched 2026-12-09 (was
+      # ELBSecurityPolicy-TLS13-1-2-Res-2021-06).
+      SslPolicy: ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09
+      Certificates:
+        - CertificateArn: !Ref CertificateArn
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref WebTargetGroupArn
+
+  # --- Postgres -------------------------------------------------------------
+
+  DatabaseSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      DBSubnetGroupName: labs-jj-db-subnet
+      DBSubnetGroupDescription: Subnet group for labs RDS
+      SubnetIds: [!Ref SubnetA, !Ref SubnetB]
+
+  Database:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      DBInstanceIdentifier: labs-jj-postgres
+      Engine: postgres
+      EngineVersion: '18'
+      DBInstanceClass: db.m6g.large
+      DBName: commcare_connect
+      MasterUsername: connectadmin
+      Port: '5432'
+      AllocatedStorage: '100'
+      MaxAllocatedStorage: 500
+      StorageType: gp3
+      # Known gap: false. Changing it here would REPLACE the instance -- see the
+      # header and infra/README.md § labs-core for the encryption cutover.
+      StorageEncrypted: false
+      AvailabilityZone: us-east-1a
+      MultiAZ: false
+      PubliclyAccessible: false
+      DBSubnetGroupName: !Ref DatabaseSubnetGroup
+      VPCSecurityGroups: [!Ref DatabaseSecurityGroup]
+      DBParameterGroupName: default.postgres18
+      OptionGroupName: default:postgres-18
+      CACertificateIdentifier: rds-ca-rsa2048-g1
+      DeletionProtection: true
+      CopyTagsToSnapshot: true
+      BackupRetentionPeriod: 7
+      PreferredBackupWindow: '09:39-10:09'
+      PreferredMaintenanceWindow: 'mon:04:57-mon:05:27'
+      AutoMinorVersionUpgrade: true
+      MonitoringInterval: 0
+      EnablePerformanceInsights: false
+
+  # --- Redis ----------------------------------------------------------------
+
+  RedisSubnetGroup:
+    Type: AWS::ElastiCache::SubnetGroup
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      CacheSubnetGroupName: labs-jj-redis-subnet
+      Description: Subnet group for labs Redis
+      SubnetIds: [!Ref SubnetA, !Ref SubnetB]
+
+  Redis:
+    Type: AWS::ElastiCache::CacheCluster
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      ClusterName: labs-jj-redis
+      Engine: redis
+      EngineVersion: '7.0'
+      CacheNodeType: cache.t3.small
+      NumCacheNodes: 1
+      Port: 6379
+      CacheSubnetGroupName: !Ref RedisSubnetGroup
+      VpcSecurityGroupIds: [!Ref RedisSecurityGroup]
+      CacheParameterGroupName: default.redis7
+      PreferredAvailabilityZone: us-east-1b
+      PreferredMaintenanceWindow: 'sat:06:30-sat:07:30'
+      SnapshotWindow: '08:00-09:00'
+      SnapshotRetentionLimit: 0
+      AutoMinorVersionUpgrade: true
+      NetworkType: ipv4
+      IpDiscovery: ipv4
+      # Known gap: false, and not settable on this standalone node -- see header.
+      TransitEncryptionEnabled: false
+
+  # --- ECS ------------------------------------------------------------------
+
+  Cluster:
+    Type: AWS::ECS::Cluster
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      ClusterName: labs-jj-cluster
+      ClusterSettings:
+        - { Name: containerInsights, Value: disabled }
