@@ -1,0 +1,151 @@
+AWSTemplateFormatVersion: '2010-09-09'
+
+# Pages the labs alert topic when a GitHub Actions workflow tries to become an
+# AWS role from anywhere other than the places our deploys run.
+#
+# Why this exists. On 2026-12-05 attackers holding two stolen HashiCorp bot
+# accounts pushed branches carrying NEW workflow files; those workflows used
+# the repo's OIDC trust to mint cloud credentials and print them to the job
+# log. The defence is the roles' trust policies (main only, plus connect-labs'
+# pull_request CI), narrowed on 2026-12-09 in canopy-web
+# deploy/aws/deploy_roles.py. This stack is the alarm for when that defence is
+# tested: a branch, tag, environment or other repo asking for a role, whether
+# STS lets it in (a trust policy was widened again) or refuses it (someone is
+# probing). Both are things a person should look at the same day.
+#
+# How. Every AssumeRoleWithWebIdentity is in CloudTrail (trail
+# labs-jj-management), and EventBridge sees it. It is a READ-ONLY management
+# event, which EventBridge drops unless the rule's state is
+# ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS. A rule left at plain ENABLED
+# deploys cleanly and never fires.
+#
+# Two rules, because a refused call may not carry the subject:
+#   UnexpectedSubject   the token's subject (`sub`, CloudTrail's
+#                       userIdentity.userName) is not one of ExpectedSubjects
+#   RefusedAssumption   STS answered with any error at all
+#
+# Changing who may deploy means changing ExpectedSubjects in the same change
+# as the role trust, or this pages on every run (which is the point).
+#
+# References, does not own: the alert topic (imported from
+# labs-monitoring.yml's labs-jj-alert-topic-arn export), the trail, the roles.
+# It DOES own the topic's access policy, because EventBridge can publish to a
+# topic only through that policy and labs-monitoring.yml does not declare one;
+# OwnerFullAccess below is the default statement SNS gives every topic, kept so
+# nothing that publishes today loses access.
+Description: >-
+  Labs GitHub OIDC watch: page the labs alert topic when a GitHub Actions
+  token asks for an AWS role from an unexpected subject, or is refused.
+  See infra/README.md.
+
+Parameters:
+  ExpectedSubjects:
+    Type: CommaDelimitedList
+    Default: >-
+      repo:dimagi-internal/connect-labs:ref:refs/heads/main,repo:dimagi-internal/connect-labs:pull_request,repo:dimagi-internal/ace-web:ref:refs/heads/main,repo:dimagi-internal@272902307/canopy-web@1193139337:ref:refs/heads/main
+    Description: >-
+      Every GitHub OIDC subject a labs role trusts today: the union of the
+      trust policies in canopy-web deploy/aws/deploy_roles.py. Keep in step
+      with them.
+
+Resources:
+  UnexpectedSubjectRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: labs-jj-github-oidc-unexpected-subject
+      Description: >-
+        A GitHub Actions token asked for an AWS role from a subject outside
+        ExpectedSubjects (a branch, tag, environment or other repo).
+      # Required: AssumeRoleWithWebIdentity is a read-only event.
+      State: ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS
+      EventPattern:
+        source: [aws.sts]
+        detail-type: [AWS API Call via CloudTrail]
+        detail:
+          eventSource: [sts.amazonaws.com]
+          eventName: [AssumeRoleWithWebIdentity]
+          userIdentity:
+            identityProvider:
+              - suffix: token.actions.githubusercontent.com
+            userName:
+              - anything-but: !Ref ExpectedSubjects
+      Targets:
+        - Id: alert-topic
+          Arn: !ImportValue labs-jj-alert-topic-arn
+          InputTransformer:
+            InputPathsMap:
+              subject: $.detail.userIdentity.userName
+              role: $.detail.requestParameters.roleArn
+              error: $.detail.errorCode
+              ip: $.detail.sourceIPAddress
+              time: $.detail.eventTime
+            InputTemplate: >-
+              "UNEXPECTED GitHub OIDC subject <subject> asked for <role> at <time> from <ip> (error: <error>). Only main (and connect-labs pull_request CI) should. Check the workflow run and the role's trust now; see infra/labs-github-oidc-watch.yml."
+
+  RefusedAssumptionRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: labs-jj-github-oidc-refused
+      Description: >-
+        STS refused a GitHub Actions token's AssumeRoleWithWebIdentity.
+      State: ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS
+      EventPattern:
+        source: [aws.sts]
+        detail-type: [AWS API Call via CloudTrail]
+        detail:
+          eventSource: [sts.amazonaws.com]
+          eventName: [AssumeRoleWithWebIdentity]
+          errorCode:
+            - exists: true
+          requestParameters:
+            roleArn:
+              - prefix: !Sub 'arn:aws:iam::${AWS::AccountId}:role/github-actions-'
+      Targets:
+        - Id: alert-topic
+          Arn: !ImportValue labs-jj-alert-topic-arn
+          InputTransformer:
+            InputPathsMap:
+              subject: $.detail.userIdentity.userName
+              role: $.detail.requestParameters.roleArn
+              error: $.detail.errorCode
+              ip: $.detail.sourceIPAddress
+              time: $.detail.eventTime
+            InputTemplate: >-
+              "REFUSED GitHub OIDC assumption of <role> at <time> from <ip>: <error> (subject: <subject>). Something tried to deploy from somewhere the trust does not allow; see infra/labs-github-oidc-watch.yml."
+
+  AlertTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics:
+        - !ImportValue labs-jj-alert-topic-arn
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: OwnerFullAccess
+            Effect: Allow
+            Principal:
+              AWS: '*'
+            Action:
+              - sns:GetTopicAttributes
+              - sns:SetTopicAttributes
+              - sns:AddPermission
+              - sns:RemovePermission
+              - sns:DeleteTopic
+              - sns:Subscribe
+              - sns:ListSubscriptionsByTopic
+              - sns:Publish
+            Resource: !ImportValue labs-jj-alert-topic-arn
+            Condition:
+              StringEquals:
+                'AWS:SourceOwner': !Ref AWS::AccountId
+          - Sid: GitHubOidcWatchRulesPublish
+            Effect: Allow
+            Principal:
+              Service: events.amazonaws.com
+            Action: sns:Publish
+            Resource: !ImportValue labs-jj-alert-topic-arn
+            Condition:
+              ArnEquals:
+                'aws:SourceArn':
+                  - !GetAtt UnexpectedSubjectRule.Arn
+                  - !GetAtt RefusedAssumptionRule.Arn
