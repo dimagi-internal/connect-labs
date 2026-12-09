@@ -911,3 +911,56 @@ def test_another_reports_write_on_the_same_opportunity_keeps_the_kept_answer_liv
 
 
 _real_fingerprint = preview_build.data_fingerprint
+
+
+@pytest.mark.django_db
+def test_a_slots_fingerprint_moves_with_a_new_label_and_ignores_a_writers_unfinished_rows():
+    from connect_labs.labs.analysis.backends.sql.models import RawVisitCache
+
+    real = preview_build.data_fingerprint
+    now = timezone.now()
+    later = now + timedelta(hours=1)
+    done = [_raw(765, 26665, str(i), now, later) for i in range(3)]
+    first = real([765], [26665])
+
+    RawVisitCache.objects.filter(pk__in=[r.pk for r in done]).update(visit_count=7)
+    preview_build.forget_fingerprint([765], [26665])
+    relabelled = real([765], [26665])
+    assert relabelled != first, "a whole write that relabels the slot is new data"
+
+    # A streaming writer's rows: a negative label until it finishes. Its newer stamp moves the
+    # fingerprint (as the aggregate did); its label never stands for the slot's.
+    pending = _raw(765, 26665, "9", now + timedelta(seconds=4), later)
+    RawVisitCache.objects.filter(pk=pending.pk).update(visit_count=-12345)
+    preview_build.forget_fingerprint([765], [26665])
+    assert real([765], [26665]) != relabelled
+    RawVisitCache.objects.filter(pk=pending.pk).delete()
+    preview_build.forget_fingerprint([765], [26665])
+    assert real([765], [26665]) == relabelled, "the same finished rows are the same fingerprint again"
+
+    # A writer that died left its rows behind (older than the finished ones): the finished label still
+    # stands for the slot, so a later relabel is still seen.
+    dead = _raw(765, 26665, "8", now - timedelta(minutes=5), later)
+    RawVisitCache.objects.filter(pk=dead.pk).update(visit_count=-777)
+    preview_build.forget_fingerprint([765], [26665])
+    with_dead = real([765], [26665])
+    RawVisitCache.objects.filter(pk__in=[r.pk for r in done]).update(visit_count=9)
+    preview_build.forget_fingerprint([765], [26665])
+    assert real([765], [26665]) != with_dead, "a relabel is seen past a dead writer's rows"
+
+
+@pytest.mark.django_db
+def test_a_slots_fingerprint_is_a_few_lookups_not_an_aggregate_over_its_rows():
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    now = timezone.now()
+    for slot in (-1, 26665, 26666):
+        for i in range(5):
+            _raw(765, slot, f"{slot}-{i}", now, now + timedelta(hours=1))
+    preview_build.forget_fingerprint([765], [-1, 26665, 26666])
+    with CaptureQueriesContext(connection) as seen:
+        preview_build.data_fingerprint([765], [-1, 26665, 26666])
+    sql = [q["sql"].upper() for q in seen.captured_queries if "LABS_RAW_VISIT_CACHE" in q["sql"].upper()]
+    assert len(sql) == 6, "two per slot"
+    assert all("GROUP BY" not in q and "MAX(" not in q and "LIMIT 1" in q for q in sql)
