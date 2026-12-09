@@ -191,18 +191,24 @@ jobs:
           build() { echo "$1 — building here."; echo "reuse=false" >> "$GITHUB_OUTPUT"; exit 0; }
           TREE=$(git rev-parse 'HEAD^{tree}')
           echo "main @ ${{ github.sha }} has tree $TREE"
-          TAG=""
-          for CANDIDATE in "tree-$TREE" "${{ github.sha }}"; do
-            if aws ecr describe-images --repository-name "$REPO" \
-                 --image-ids imageTag="$CANDIDATE" >/dev/null 2>&1; then
-              TAG="$CANDIDATE"; break
-            fi
-          done
-          [ -n "$TAG" ] || build "No prebuilt image for tree $TREE or sha ${{ github.sha }}"
-          DIGEST=$(aws ecr describe-images --repository-name "$REPO" --image-ids imageTag="$TAG" \
-                     --query 'imageDetails[0].imageDigest' --output text 2>/dev/null) || build "Cannot read :$TAG"
-          IMAGE="$REGISTRY/$REPO@$DIGEST"
-          echo "Candidate: :$TAG = $IMAGE"
+          # PR CI pushes `:tree-<tree>` to GHCR (it holds no AWS role); an ECR
+          # `:<sha>` is a re-run of this very commit's deploy.
+          CI_IMAGE="ghcr.io/dimagi-internal/connect-labs-ci"
+          SOURCE=""; DIGEST=""
+          DIGEST=$(aws ecr describe-images --repository-name "$REPO" --image-ids imageTag="${{ github.sha }}" \
+                     --query 'imageDetails[0].imageDigest' --output text 2>/dev/null || true)
+          if [ -n "$DIGEST" ] && [ "$DIGEST" != None ]; then
+            SOURCE="$REGISTRY/$REPO"
+          else
+            for TAG in "tree-$TREE" "${{ github.sha }}"; do  # the sha: a merge-queue build
+              DIGEST=$(docker buildx imagetools inspect "$CI_IMAGE:$TAG" --format '{{json .Manifest}}' \
+                         2>/dev/null | jq -r '.digest // empty' || true)
+              if [ -n "$DIGEST" ]; then SOURCE="$CI_IMAGE"; break; fi
+            done
+          fi
+          [ -n "$SOURCE" ] || build "No prebuilt image for tree $TREE or sha ${{ github.sha }}"
+          IMAGE="$SOURCE@$DIGEST"
+          echo "Candidate: $IMAGE"
 
           VERIFIED=$(gh attestation verify "oci://$IMAGE" --repo "$GITHUB_REPOSITORY" \
                        --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci.yml" \
@@ -231,7 +237,7 @@ jobs:
           if [ "$HAVE_BASE" = "$WANT_BASE" ] && [ "$HAVE_NODE" = "$WANT_NODE" ] \
              && [ "$WANT_BASE" != "none" ] && [ "$WANT_NODE" != "none" ]; then
             echo "Foundations match — reusing the CI-built image, skipping the build."
-            echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+            echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
             echo "reuse=true" >> "$GITHUB_OUTPUT"
           else
             build "Foundations differ or are unrecorded"
@@ -256,31 +262,23 @@ jobs:
       # the reused manifest ourselves. `:<sha>` is LOAD-BEARING: the task
       # definitions below pin the image to it, so a reused `:tree-…` image
       # without it would register a task definition pointing at nothing.
-      # `:latest` keeps meaning "the most recently deployed image". A manifest
-      # re-put under a new tag is a metadata write — no pull, no push of layers.
+      # `:latest` keeps meaning "the most recently deployed image". From GHCR it
+      # copies the app layers ECR lacks; the base/node layers are already here.
       - name: Tag the reused image as :<sha> and :latest
         if: steps.prebuilt.outputs.reuse == 'true'
         env:
           REPO: ${{ env.ECR_REPOSITORY }}
-          # The digest the provenance check verified -- never the tag, which
-          # anyone with a PR could have moved since.
-          SRC_DIGEST: ${{ steps.prebuilt.outputs.digest }}
+          REGISTRY: ${{ env.ECR_REGISTRY }}
+          # The image by the digest the provenance check verified -- never a tag,
+          # which anyone with a PR could have moved since.
+          SRC: ${{ steps.prebuilt.outputs.image }}
         run: |
           set -euo pipefail
-          MANIFEST=$(aws ecr batch-get-image --repository-name "$REPO" --image-ids imageDigest="$SRC_DIGEST" \
-                       --query 'images[0].imageManifest' --output text)
-          MEDIA_TYPE=$(aws ecr batch-get-image --repository-name "$REPO" --image-ids imageDigest="$SRC_DIGEST" \
-                         --query 'images[0].imageManifestMediaType' --output text)
-          for TAG in "${{ github.sha }}" latest; do
-            HAVE=$(aws ecr describe-images --repository-name "$REPO" --image-ids imageTag="$TAG" \
-                     --query 'imageDetails[0].imageDigest' --output text 2>/dev/null || echo none)
-            if [ "$HAVE" = "$SRC_DIGEST" ]; then
-              echo ":$TAG already points at $SRC_DIGEST"; continue
-            fi
-            aws ecr put-image --repository-name "$REPO" --image-tag "$TAG" \
-              --image-manifest "$MANIFEST" --image-manifest-media-type "$MEDIA_TYPE" --output text >/dev/null
-            echo ":$TAG -> $SRC_DIGEST"
-          done
+          # Same registry or GHCR, one copy: the manifest and any blob ECR lacks
+          # (from GHCR: the app layers; the base/node layers are already here).
+          docker buildx imagetools create \
+            --tag "$REGISTRY/$REPO:${{ github.sha }}" --tag "$REGISTRY/$REPO:latest" "$SRC"
+          echo ":${{ github.sha }} and :latest -> $SRC"
           # The pinned tag must resolve before the task definitions are registered.
           aws ecr describe-images --repository-name "$REPO" --image-ids imageTag=${{ github.sha }} \
             --query 'imageDetails[0].imageDigest' --output text
