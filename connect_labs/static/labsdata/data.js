@@ -2862,7 +2862,8 @@
   // (labsdata/page_holds.py), so reportSelection takes a click's DOM event, which no
   // page action holds -- an action that names other sources shows them in a tab.
 
-  const MAX_SQL = 20000;
+  // labsdata/limits.py MAX_SQL_CHARS (tests/test_sql_length_limit.py keeps them equal).
+  const MAX_SQL = 100000;
 
   function checkSql(sql) {
     if (typeof sql !== 'string' || !sql.trim())

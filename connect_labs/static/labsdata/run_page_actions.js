@@ -19,7 +19,8 @@
   }
   if (!cfg.dataPageUrl) return;
 
-  const MAX_SQL = 20000;
+  // labsdata/limits.py MAX_SQL_CHARS (tests/test_sql_length_limit.py keeps them equal).
+  const MAX_SQL = 100000;
 
   function checkSql(sql) {
     if (typeof sql !== 'string' || !sql.trim())
@@ -34,7 +35,7 @@
     if (value === undefined || value === null) return null;
     if (typeof value !== 'object' || Array.isArray(value))
       throw new Error('display must be an object (as data_query takes it)');
-    if (JSON.stringify(value).length > MAX_SQL)
+    if (JSON.stringify(value).length > 20000)
       throw new Error('display is too large');
     return value;
   }

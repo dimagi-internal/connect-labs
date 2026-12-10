@@ -166,3 +166,26 @@ def test_a_card_link_highlights_save_with_its_display(client, owner, monkeypatch
     assert bad.context["open_intent"]["display"] is None
     # Nothing is saved by opening the page.
     assert not SavedQuery.objects.exists()
+
+
+def _long_select(length):
+    """One valid-looking SELECT of exactly ``length`` characters (a long comparison query)."""
+    head, tail = "SELECT llo, COUNT(*) AS n FROM visits WHERE llo NOT IN ('", "') GROUP BY llo"
+    return head + "x" * (length - len(head) - len(tail)) + tail
+
+
+def test_a_long_comparison_query_is_saved_whole(owner, connect):
+    # 20,000 characters used to be the cap, so an agent saved a cut-down version of a
+    # multi-opportunity comparison it had just run. The whole query must keep.
+    sql = _long_select(45_000)
+    res = _save(_client(owner), sql=sql)
+    assert res.status_code == 200, res.content
+    assert SavedQuery.objects.get().sql == sql
+
+
+def test_a_query_over_the_limit_is_refused_not_cut(owner, connect):
+    from connect_labs.labsdata import limits
+
+    res = _save(_client(owner), sql=_long_select(limits.MAX_SQL_CHARS + 1))
+    assert res.status_code == 400 and res.json()["error"] == "sql_required"
+    assert not SavedQuery.objects.exists()
