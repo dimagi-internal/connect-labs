@@ -13,8 +13,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
-from django.http import JsonResponse
 from django.core.cache import cache
+from django.http import JsonResponse
 from django.test import RequestFactory
 from django.utils import timezone
 
