@@ -104,7 +104,7 @@ def main() -> None:
         "dah_from_other",
     ]
     with open(out, "w", newline="") as fh:
-        writer = csv.writer(fh)
+        writer = csv.writer(fh, lineterminator="\n")
         writer.writerow(
             [
                 "iso3",
