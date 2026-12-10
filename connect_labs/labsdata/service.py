@@ -343,6 +343,40 @@ def _pipeline_relations(selection, withheld: bool) -> dict:
     return out
 
 
+def _stale_relations_read(sql: str, selection) -> dict | None:
+    """The pipeline relations ``sql`` names that have no current rows on some opportunity
+    of the space, and a note saying so -- else None. Such an opportunity is not an error:
+    the relation's ``expires_at`` filter leaves it out, so the answer silently covers fewer
+    opportunities than the space holds (a wrong answer, not a failure)."""
+    named = [
+        rel
+        for rel in (getattr(selection, "relations", None) or [])
+        if re.search(rf"(?<![\w.]){re.escape(rel.name)}(?!\w)", sql or "", re.IGNORECASE)
+    ]
+    if not named:
+        return None
+    status = engine.pipeline_status(selection.opportunities, named)
+    stale = {name: sorted(o for o, n in counts.items() if not n) for name, counts in status.items()}
+    stale = {name: opps for name, opps in stale.items() if opps}
+    if not stale:
+        return None
+    reasons = pipelines.stale_reasons(stale, named)
+    total = len(selection.opportunities)
+    parts = []
+    for name, opps in stale.items():
+        states = sorted({r["state"] for r in reasons.get(name, {}).values()}) or ["no current rows"]
+        parts.append(
+            f"{name} has no current rows on {len(opps)} of {total} opportunities {opps} ({', '.join(states)})"
+        )
+    note = (
+        "INCOMPLETE: "
+        + "; ".join(parts)
+        + ". Those opportunities are left out of this result, so it is not an answer for the whole space. "
+        + pipelines.REBUILD
+    )
+    return {"stale": stale, "note": note}
+
+
 def _refill_pipelines(caller: Caller, selection) -> dict | None:
     """With ``load_missing`` on a workflow: rebuild the pipelines' stored output on every
     opportunity of ``selection`` (the space's ``Selection``) that has none current (a few per
@@ -447,12 +481,19 @@ def query(
         "open_on_page": open_on_page_url(space, sql, max_rows=max_rows),
         **({"space_id": space.id} if space.saved else {}),
     }
+    # A pipeline relation keeps only current rows (an hour after the pipeline ran), so an
+    # opportunity whose rows expired simply drops out: never let that pass as a whole answer.
+    stale_note = _stale_relations_read(sql, selection)
+    if stale_note:
+        out["stale_pipelines"] = stale_note["stale"]
+        out["notes"] = [stale_note["note"], *out.get("notes", [])]
     # A query that used more than half its limit is one more field away from timing out:
     # say why now, while it still runs (query_advice reads the SQL, never the data).
     if result.elapsed_ms * 2 >= space.statement_timeout_ms:
         slow = query_advice.advise(sql, opportunity_count=len(opps))
         if slow:
             out["notes"] = [
+                *out.get("notes", []),
                 f"This query took {result.elapsed_ms / 1000:.1f}s of its {space.statement_timeout_ms // 1000}s "
                 "limit. Rewrite it before building on it:",
                 *slow,

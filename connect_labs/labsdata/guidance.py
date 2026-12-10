@@ -213,8 +213,13 @@ To check a workflow (a report, dashboard or audit) against the raw data:
 """
 
 SQL_NOTES = """\
-PostgreSQL. One SELECT; you may use WITH, JOIN, UNION, window functions and jsonb functions. The only
-relation is `visits`. Read form fields with form_json #>> '{form,group,question}' (text) and cast as needed:
+PostgreSQL. One SELECT; you may use WITH, JOIN, UNION, window functions and jsonb functions. The
+relations are `visits`, and in a space with a workflow, one `p_<alias>` per pipeline (data_describe's
+`pipelines` lists them with their columns). A `p_` relation is the pipeline's fields already flattened
+into columns: start from it rather than unpacking form_json again. Its rows last about an hour after
+the pipeline ran; an opportunity with none is left out of the result, and the result's
+`stale_pipelines` / notes say which (rebuild with data_describe load_missing).
+Read form fields with form_json #>> '{form,group,question}' (text) and cast as needed:
 (form_json #>> '{form,child_weight}')::numeric. Repeat groups: CROSS JOIN LATERAL
 jsonb_array_elements(form_json #> '{form,repeat_group}') AS item, then item ->> 'question'.
 Results are capped (`max_rows`) and queries time out after 20s unless the space's managers allowed longer

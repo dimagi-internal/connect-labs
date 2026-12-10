@@ -152,3 +152,39 @@ def test_describe_with_load_missing_rebuilds_through_the_selection():
     refill.assert_called_once()
     assert refill.call_args.args[1] is selection and refill.call_args.args[2] == [1]
     assert out["pipelines_rebuilt"]["rebuilt"] == [1]
+
+
+def test_a_query_over_an_expired_pipeline_says_it_is_incomplete():
+    """data_query over ``p_<alias>`` drops an opportunity whose rows expired (the
+    ``expires_at`` filter): the result must say so, never pass as the whole space."""
+    from connect_labs.labsdata import service
+
+    now = timezone.now()
+    _rows(1, "current", now + timedelta(hours=1))
+    _rows(2, "current", now - timedelta(hours=2))  # expired two hours ago
+    selection = SimpleNamespace(opportunities=[SimpleNamespace(id=1), SimpleNamespace(id=2)], relations=[REL])
+    with mock.patch.object(service.engine, "pipeline_status", return_value={"p_children": {1: 3, 2: 0}}) as status:
+        out = service._stale_relations_read("SELECT flw, COUNT(*) FROM P_Children GROUP BY 1", selection)
+    assert status.call_args.args[1] == [REL]
+    assert out["stale"] == {"p_children": [2]}
+    assert out["note"].startswith("INCOMPLETE") and "1 of 2" in out["note"] and "expired" in out["note"]
+    assert "load_missing" in out["note"]
+
+
+def test_a_query_not_reading_a_pipeline_checks_nothing():
+    from connect_labs.labsdata import service
+
+    selection = SimpleNamespace(opportunities=[SimpleNamespace(id=1)], relations=[REL])
+    with mock.patch.object(service.engine, "pipeline_status") as status:
+        # a column or alias merely containing the name is not the relation
+        assert service._stale_relations_read("SELECT v.p_children_x FROM visits v", selection) is None
+        assert service._stale_relations_read("SELECT 1 FROM visits", selection) is None
+    status.assert_not_called()
+
+
+def test_current_rows_everywhere_add_no_note():
+    from connect_labs.labsdata import service
+
+    selection = SimpleNamespace(opportunities=[SimpleNamespace(id=1)], relations=[REL])
+    with mock.patch.object(service.engine, "pipeline_status", return_value={"p_children": {1: 5}}):
+        assert service._stale_relations_read("SELECT * FROM p_children", selection) is None
