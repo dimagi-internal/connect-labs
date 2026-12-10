@@ -63,22 +63,14 @@ def main() -> None:
         gbd_names = {row["iso3"]: row["location_name"] for row in csv.DictReader(fh)}
     iso3 = sorted(gbd_names)
     total_col = f"dah_{yy}"
-    sums: dict[tuple[str, int], dict[str, float]] = defaultdict(
-        lambda: defaultdict(float)
-    )
-    counts: dict[tuple[str, int], dict[str, int]] = defaultdict(
-        lambda: defaultdict(int)
-    )
+    sums: dict[tuple[str, int], dict[str, float]] = defaultdict(lambda: defaultdict(float))
+    counts: dict[tuple[str, int], dict[str, int]] = defaultdict(lambda: defaultdict(int))
     names: dict[str, str] = {}
     with open(src, newline="") as fh:
         for row in csv.DictReader(fh):
             iso = row["recipient_isocode"]
             year = int(row["year"])
-            if (
-                iso not in iso3
-                or not first <= year <= last
-                or row["elim_ch"].strip() != "0"
-            ):
+            if iso not in iso3 or not first <= year <= last or row["elim_ch"].strip() != "0":
                 continue
             key = (iso, year)
             names[iso] = row["recipient_country"]
