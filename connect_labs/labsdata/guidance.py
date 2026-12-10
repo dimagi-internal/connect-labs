@@ -245,9 +245,11 @@ SQL_NOTES = """\
 PostgreSQL. One SELECT; you may use WITH, JOIN, UNION, window functions and jsonb functions. The
 relations are `visits`, and in a space with a workflow, one `p_<alias>` per pipeline (data_describe's
 `pipelines` lists them with their columns). A `p_` relation is the pipeline's fields already flattened
-into columns: start from it rather than unpacking form_json again. Its rows last about an hour after
-the pipeline ran; an opportunity with none is left out of the result, and the result's
-`stale_pipelines` / notes say which (rebuild with data_describe load_missing).
+into columns: start from it rather than unpacking form_json again. In a saved data space, reading it
+keeps it (and the space's visits and kept tables) loaded for the working day, rebuilt in the background
+when the visits move; elsewhere its rows last about an hour after the pipeline ran. An opportunity with
+none is left out of the result, and the result's `stale_pipelines` / notes say which (rebuild with
+data_describe load_missing: the rest are queued, `refresh_queued`).
 Start from the governed measures when the workflow has them (`semantic` in data_describe):
 - `sem_indicators`: one row per (grain row, indicator). Grains: programme, llo, opportunity, flw (a worker on
   one opportunity), worker (a person across opportunities), month (cohort month). Columns: grain, llo,

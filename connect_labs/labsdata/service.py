@@ -278,6 +278,13 @@ def describe(
 
         worker_names.refresh(_token(caller), [o.id for o in opps])
     rebuilt = _refill_pipelines(caller, selection) if load_missing and not withheld else None
+    _mark_held(caller, space)
+    if rebuilt and rebuilt.get("pending") and space.saved:
+        # The rest are rebuilt in the background, as this person (upkeep): no need to call again.
+        from . import upkeep
+
+        upkeep.request(space.id)
+        rebuilt = {**rebuilt, "refresh_queued": True}
     described = (
         fields.search_fields(fields.describe_fields(opps), field_search)
         if include_fields
@@ -410,6 +417,18 @@ def _stale_relations_read(sql: str, selection) -> dict | None:
         + pipelines.REBUILD
     )
     return {"stale": stale, "note": note}
+
+
+def _mark_held(caller: Caller, space: OpenSpace) -> None:
+    """A read of a saved space: keep it ready for the working day, as this person
+    (``spaces.mark_held``, ``upkeep``). Never fails the read."""
+    if not space.saved:
+        return
+    user = caller.user or getattr(getattr(caller, "request", None), "user", None)
+    try:
+        spaces.mark_held(space, user)
+    except Exception:  # noqa: BLE001 -- bookkeeping; the answer matters more
+        logger.warning("could not mark space %s held", space.id, exc_info=True)
 
 
 def _refill_pipelines(caller: Caller, selection) -> dict | None:
@@ -559,6 +578,7 @@ def query(
             metadata={**meta, "relations": [n for n in semantic.names if n in result.sql_executed]},
             user=caller.user,
         )
+    _mark_held(caller, space)
     freshness = fields.cached_at(opps)
     out = {
         **result.as_dict(),

@@ -69,6 +69,14 @@ class DataSpace(models.Model):
     #: Never read raw: ``spaces.open`` clamps it to ``limits.MAX_STATEMENT_TIMEOUT_MS``.
     #: Managers set it (``spaces.set_statement_timeout``); no agent tool or page action can.
     statement_timeout_ms = models.PositiveIntegerField(null=True, blank=True)
+    #: Someone is working in the space: until then, labs keeps its visits and pipeline output
+    #: (``p_*``) loaded and its kept tables built, in the background (``upkeep``), as
+    #: ``held_by`` -- the last person whose read marked it (``spaces.mark_held``). A pointer
+    #: and a time; never data.
+    held_until = models.DateTimeField(null=True, blank=True, db_index=True)
+    held_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
 
     class Meta:
         ordering = ["name"]

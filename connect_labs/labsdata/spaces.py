@@ -53,6 +53,7 @@ reachable by an agent: no ``data_*`` tool and no page action names one
 
 from __future__ import annotations
 
+import datetime as dt
 from dataclasses import dataclass, field
 
 from django.contrib.auth import get_user_model
@@ -1011,3 +1012,48 @@ def delete_kept_table(opened: OpenSpace, item: KeptTable) -> None:
     if not may_change_kept_table(opened, item):
         raise NotManager()
     item.delete()
+
+
+# --- held spaces: someone is working in it (labsdata/upkeep.py) ---------------------------
+
+#: How long a read keeps a space held: a working day.
+HOLD = dt.timedelta(hours=12)
+#: A read re-marks a space at most this often (one UPDATE an hour, not one per query).
+HOLD_REMARK = dt.timedelta(hours=1)
+
+
+def mark_held(opened: OpenSpace, user) -> bool:
+    """Someone read the space: keep its visits, pipelines and kept tables up in the background
+    until ``HOLD`` from now, as ``user`` (``upkeep``). Writes only when the stored mark is
+    more than ``HOLD_REMARK`` old. True when it wrote."""
+    from django.db.models import Q
+
+    if not opened.saved or getattr(user, "pk", None) is None or not getattr(user, "is_active", False):
+        return False
+    until = timezone.now() + HOLD
+    return bool(
+        DataSpace.objects.filter(pk=opened.id, archived_at__isnull=True)
+        .filter(Q(held_until__isnull=True) | Q(held_until__lt=until - HOLD_REMARK))
+        .update(held_until=until, held_by=user)
+    )
+
+
+def held_space_ids() -> list[int]:
+    """The saved spaces someone is working in now (``mark_held``)."""
+    return list(
+        DataSpace.objects.filter(held_until__gt=timezone.now(), archived_at__isnull=True)
+        .order_by("held_until")
+        .values_list("pk", flat=True)
+    )
+
+
+def holder(space_id: int):
+    """``(person, held_until)`` for a held space, else None."""
+    space = (
+        DataSpace.objects.filter(pk=space_id, held_until__gt=timezone.now(), archived_at__isnull=True)
+        .select_related("held_by")
+        .first()
+    )
+    if space is None or space.held_by is None:
+        return None
+    return space.held_by, space.held_until
