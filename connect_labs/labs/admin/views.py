@@ -2,6 +2,7 @@
 Views for Labs Admin
 """
 
+import hashlib
 import json
 import logging
 from collections.abc import Generator
@@ -16,6 +17,8 @@ from django.views import View
 from django.views.generic import TemplateView
 from django_tables2 import SingleTableView
 
+from connect_labs.audit_trail.models import Action
+from connect_labs.audit_trail.service import record
 from connect_labs.labs.admin.analysis_config import VISIT_INSPECTOR_CONFIG
 from connect_labs.labs.admin.data_access import RecordExplorerDataAccess
 from connect_labs.labs.admin.forms import RecordEditForm, RecordFilterForm, RecordUploadForm, VisitInspectorFilterForm
@@ -32,7 +35,7 @@ from connect_labs.labs.admin.opportunity_tracker import (
     status_for,
     top_level_metrics,
 )
-from connect_labs.labs.admin.sql_validator import build_safe_query
+from connect_labs.labs.admin.sql_validator import run_where
 from connect_labs.labs.admin.tables import LabsRecordTable
 from connect_labs.labs.admin.utils import (
     export_records_to_json,
@@ -46,6 +49,7 @@ from connect_labs.labs.analysis.pipeline import AnalysisPipeline
 from connect_labs.labs.analysis.sse_streaming import AnalysisPipelineSSEMixin, BaseSSEStreamView, send_sse_event
 from connect_labs.labs.chrome import NOT_USED, page_chrome
 from connect_labs.labs.view_mixins import AdminRequiredMixin
+from connect_labs.labsdata.engine import QueryError
 
 logger = logging.getLogger(__name__)
 
@@ -570,47 +574,27 @@ class VisitInspectorQueryView(AdminRequiredMixin, View):
             return JsonResponse({"success": False, "errors": ["No opportunity selected"]}, status=400)
 
         try:
-            # Build safe query
-            query, params = build_safe_query(opportunity_id, where_clause, limit=1000)
-
-            # Execute query in read-only transaction
-            # This provides an additional safety layer - even if validation is bypassed,
-            # PostgreSQL will reject any write operations (INSERT, UPDATE, DELETE, etc.)
-            with transaction.atomic():
-                with connection.cursor() as cursor:
-                    # Set transaction to read-only mode
-                    cursor.execute("SET TRANSACTION READ ONLY")
-
-                    # Execute the user's query
-                    cursor.execute(query, params)
-                    columns = [col[0] for col in cursor.description]
-                    rows = cursor.fetchall()
-
-            # Convert to list of dicts
-            results = []
-            for row in rows:
-                row_dict = {}
-                for col, val in zip(columns, row):
-                    # Convert date/datetime to string for JSON serialization
-                    if hasattr(val, "isoformat"):
-                        row_dict[col] = val.isoformat()
-                    else:
-                        row_dict[col] = val
-                results.append(row_dict)
-
-            logger.info(f"[VisitInspector] Query returned {len(results)} results")
-
-            return JsonResponse(
-                {
-                    "success": True,
-                    "count": len(results),
-                    "results": results,
-                }
-            )
-
-        except Exception as e:
-            logger.error(f"[VisitInspector] Query failed: {e}")
-            return JsonResponse({"success": False, "errors": [f"Query failed: {str(e)}"]}, status=500)
+            # Through labs' one sandbox (labsdata/engine): the opportunity's current visits
+            # only, as labs_data_reader under its row-level grants, read-only, time-boxed.
+            rows = run_where(opportunity_id, where_clause, limit=1000)
+        except QueryError as e:
+            return JsonResponse({"success": False, "errors": [e.message]}, status=400)
+        except ValueError as e:
+            return JsonResponse({"success": False, "errors": [str(e)]}, status=400)
+        # Audited like a Data query: the clause's hash, never the clause (it can hold a name).
+        record(
+            Action.LIST,
+            resource_type="labs_visit_inspector",
+            opportunity_id=int(opportunity_id),
+            record_count=len(rows),
+            metadata={
+                "where_sha256": hashlib.sha256(where_clause.encode("utf-8")).hexdigest(),
+                "where_length": len(where_clause),
+            },
+            user=request.user,
+        )
+        logger.info(f"[VisitInspector] Query returned {len(rows)} results")
+        return JsonResponse({"success": True, "count": len(rows), "results": rows})
 
 
 class VisitViewView(AdminRequiredMixin, TemplateView):
