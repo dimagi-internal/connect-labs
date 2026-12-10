@@ -497,8 +497,9 @@ class AgentTokenRequest(models.Model):
     requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
     #: Why, in the agent's words. A claim, shown as one.
     reason = models.CharField(max_length=200)
-    #: Base64 X25519 || ML-KEM-768 public keys (1624 chars): the token is sealed to it, post-quantum
-    #: (``utils.sealed_output`` v2). Rows from before 2026-12-10 hold a 44-char X25519-only key.
+    #: The agent's base64 recipient key; the token is sealed to it (``utils.sealed_output``). Today an
+    #: RSA-4096 SPKI (736 chars, v3). Sized for the longest registered format, X25519 || ML-KEM-768
+    #: (1624 chars, v2), so re-enabling v2 needs no migration. Older rows hold a 44- or 1624-char key.
     recipient_key = models.CharField(max_length=1624)
     #: The access level asked for: ``full`` or ``no-uservisit-data``.
     scope = models.CharField(max_length=20, choices=token_scopes.SCOPE_CHOICES, default=token_scopes.NO_USERVISIT_DATA)

@@ -10,11 +10,11 @@ sealed envelope out of the run's log and opens it here. The private key only
 ever lives in this process. Needs `gh` authenticated and the repo's Python env
 (for `cryptography`).
 
-The key is always X25519 + ML-KEM-768, so the envelope is sealed-output v2 and a
-recorded copy of this public log stays shut even to a future quantum computer.
-There is no classical (X25519-only, v1) fallback: the workflow and `run_sealed`
-refuse a v1 key (labs prod has sealed v2 since 2026-12-09); see
-utils/sealed_output.py.
+The key is a fresh RSA-4096 keypair made in memory for this run
+(`generate_keypair()`, sealed-output v3: RSA-OAEP-4096 wrapping a ChaCha20-Poly1305
+key). Whatever version utils/sealed_output.py's SEAL_VERSION names is what this
+asks for; the workflow and `run_sealed` refuse any key the sealing policy does not
+allow (older X25519 and X25519+ML-KEM-768 ones included).
 """
 
 from __future__ import annotations

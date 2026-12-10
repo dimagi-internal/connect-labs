@@ -79,8 +79,10 @@ When the person asks you to get short-lived access for something your own labs t
 `--temporary` returns the token to `127.0.0.1`, so it only works when the person's browser and
 the agent share a machine. From anywhere else use `request_agent_token.py`: the agent asks with
 its own labs token, the person approves on a labs page with their passkey (through canopy, like
-any full-access token), and the token comes back sealed to a key only the agent holds: a hybrid
-X25519 + ML-KEM-768 key (post-quantum; labs refuses an X25519-only one). With `--prove-runner` the helper also
+any full-access token), and the token comes back sealed to a key only the agent holds: a fresh
+RSA-4096 key (sealed-output v3; labs refuses its older X25519 and X25519 + ML-KEM-768 keys). The
+private half waits between `ask` and `collect` in a 0600 state file (PKCS#8 PEM) that is deleted
+once the request is answered. With `--prove-runner` the helper also
 signs the request with the runner's device key, so the person's page names the runner (opt-in).
 
     python request_agent_token.py ask https://labs.connect.dimagi.com --reason "read how the CHC reports compute coverage"
@@ -96,7 +98,7 @@ expired or replaced. Keep the reason to 200 characters. If you must ask again, r
 same session: it replaces your last unanswered request and the old link leads to the new one, so it
 does not matter which link the person opens. Asking a different person, pass `--replaces none`. The token is the PERSON's, lasts one hour and shows on their MCP access page. The agent's
 own labs token (`LABS_MCP_TOKEN` or `--token-file`) signs both calls; the script needs the
-`cryptography` package, 47 or newer (ML-KEM-768); it runs standalone, outside the repo's venv. Same rules as above: keep the token out of your output, delete the file
+`cryptography` package (any recent version; RSA only); it runs standalone, outside the repo's venv. Same rules as above: keep the token out of your output, delete the file
 when the job is done, and say what you read with it.
 
 ## Anti-patterns
