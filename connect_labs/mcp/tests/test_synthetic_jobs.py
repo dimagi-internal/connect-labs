@@ -178,8 +178,13 @@ def test_clone_opp_checks_access_then_queues_one_job(user, queued, monkeypatch):
     # A first build: a new programme, whose definition the job saves for regenerating.
     assert call["kwargs"]["program_id"] is None
     assert call["kwargs"]["restricted"] is True
-    # The owner can follow it; nobody else can.
+    # The owner can follow it; someone without access to its sources cannot (#3476).
     other = User.objects.create(username="other", email="other@dimagi.com")
+
+    def deny(u, opp):
+        raise MCPToolError("PERMISSION_DENIED", "no")
+
+    monkeypatch.setattr(synthetic, "_require_opportunity_access", deny)
     with pytest.raises(MCPToolError):
         get_tool("synthetic_job_status").handler(user=other, task_id=out["task_id"])
 

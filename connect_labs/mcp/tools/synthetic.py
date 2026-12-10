@@ -179,6 +179,48 @@ def _production_grants_access(user, opportunity_id: int) -> bool:
     return granted
 
 
+def _labs_only_access(user, opportunity_id: int) -> bool:
+    """True if ``opportunity_id`` is a labs-only opp the user may use; False if it is not labs-only.
+
+    Raises PERMISSION_DENIED for a labs-only opp outside the user's ``allowed_domains``: that row
+    is the whole security boundary for the local-backend namespace, so no other path may grant it.
+    """
+    opp = SyntheticOpportunity.objects.filter(opportunity_id=opportunity_id, labs_only=True).first()
+    if opp is None:
+        return False
+    if opp.is_accessible_to(user):
+        return True
+    raise MCPToolError(
+        "PERMISSION_DENIED",
+        f"labs-only opportunity_id {opportunity_id} is not permitted for your account "
+        f"(scoped by allowed_domains).",
+    )
+
+
+def _require_session_opportunity_access(user, opportunity_id: int, session_opp_ids: set[int]) -> None:
+    """The web pages' check: ``_require_opportunity_access`` against the SESSION's org data.
+
+    Every other labs page authorizes against ``get_org_data(request)`` -- the org/program/opportunity
+    list the OAuth callback stored in the session -- and the clone form already listed its choices
+    from it. Asking production for the whole list again cost a page ~7 s for one click
+    (connect-labs#3481). Production still enforces access on every export call the job makes with
+    the person's own token. Internal only: no tool schema can reach it, so the MCP tools keep their
+    own fresh check.
+
+    Unlike the MCP path this never asks production about an opportunity outside the list: the page
+    only offers what the list holds, so anything else is refused here, without an outbound call.
+    """
+    if _labs_only_access(user, opportunity_id):
+        return
+    if int(opportunity_id) in session_opp_ids:
+        return
+    raise MCPToolError(
+        "PERMISSION_DENIED",
+        f"You do not have access to opportunity {opportunity_id} in Connect. If you were given it "
+        "since you signed in, sign out of labs and back in to refresh your opportunities.",
+    )
+
+
 def _require_opportunity_access(user, opportunity_id: int) -> None:
     """Raise PERMISSION_DENIED if the user has no access to ``opportunity_id``.
 
@@ -199,15 +241,8 @@ def _require_opportunity_access(user, opportunity_id: int) -> None:
     # security boundary for the local-backend namespace; the `view_synthetic_opps`
     # UI toggle is deliberately NOT sufficient on its own — otherwise any opted-in
     # user could reach another tenant's labs-only opp regardless of allowed_domains.
-    opp = SyntheticOpportunity.objects.filter(opportunity_id=opportunity_id, labs_only=True).first()
-    if opp is not None:
-        if opp.is_accessible_to(user):
-            return
-        raise MCPToolError(
-            "PERMISSION_DENIED",
-            f"labs-only opportunity_id {opportunity_id} is not permitted for your account "
-            f"(scoped by allowed_domains).",
-        )
+    if _labs_only_access(user, opportunity_id):
+        return
 
     # Path 2 — a real Connect opp the caller is a member of. (An id without a
     # registered labs-only row is not a labs-only opp, so it must clear real
@@ -1756,7 +1791,7 @@ def synthetic_profile_opp(
     name="synthetic_profile_status",
     description=(
         "Older name for synthetic_job_status, which follows any synthetic background job (prefer it). "
-        "Only the account that queued the job can read it. Returns "
+        "Readable by the same accounts as synthetic_job_status. Returns "
         "state (PENDING | PROGRESS | SUCCESS | FAILURE), the last progress message, and "
         "on success the job's result."
     ),
@@ -1769,14 +1804,18 @@ def synthetic_profile_opp(
     is_write=False,
 )
 def synthetic_profile_status(user, *, task_id: str) -> dict[str, Any]:
+    return _job_status(user, task_id)
+
+
+def _job_status(user, task_id: str, *, session_opp_ids: set[int] | None = None) -> dict[str, Any]:
     from celery.result import AsyncResult
 
     from config import celery_app
 
-    # Only the caller who queued the job may read it. An unknown id and somebody
-    # else's id get the same answer, so a guessed id reveals nothing, not even that
-    # the job exists.
-    if not _job_readable_by(user, task_id):
+    # Only those who may follow the job read it (``_job_readable_by``). An unknown id and
+    # somebody else's unreadable id get the same answer, so a guessed id reveals nothing,
+    # not even that the job exists.
+    if not _job_readable_by(user, task_id, session_opp_ids=session_opp_ids):
         raise MCPToolError("NOT_FOUND", f"No synthetic job {task_id!r} you can follow.")
     res = AsyncResult(task_id, app=celery_app)
     out: dict[str, Any] = {"task_id": task_id, "state": res.state}
@@ -2416,6 +2455,50 @@ def synthetic_clone_opp(
     template: str | None = None,
     definition_yaml: str | None = None,
 ) -> dict[str, Any]:
+    definition = _clone_definition(
+        source_opportunity_ids=source_opportunity_ids,
+        program_name=program_name,
+        case_timelines=case_timelines,
+        template=template,
+        definition_yaml=definition_yaml,
+    )
+    return _queue_programme_generation(user, definition=definition, program_id=None, kind="clone_opp")
+
+
+def clone_opp_from_page(
+    user,
+    *,
+    session_opp_ids: set[int],
+    source_opportunity_ids: list[int] | None = None,
+    program_name: str | None = None,
+    case_timelines: bool = True,
+    template: str | None = None,
+) -> dict[str, Any]:
+    """The clone form's ``synthetic_clone_opp``: the same job, authorized from the session's org data.
+
+    Not a tool. ``session_opp_ids`` comes from ``registry.accessible_opp_ids(request)``, which only
+    a signed-in web request has; see ``_require_session_opportunity_access`` (connect-labs#3481).
+    """
+    definition = _clone_definition(
+        source_opportunity_ids=source_opportunity_ids,
+        program_name=program_name,
+        case_timelines=case_timelines,
+        template=template,
+        definition_yaml=None,
+    )
+    return _queue_programme_generation(
+        user, definition=definition, program_id=None, kind="clone_opp", session_opp_ids=session_opp_ids
+    )
+
+
+def _clone_definition(
+    *,
+    source_opportunity_ids: list[int] | None,
+    program_name: str | None,
+    case_timelines: bool,
+    template: str | None,
+    definition_yaml: str | None,
+) -> dict:
     from connect_labs.labs.synthetic import definitions
 
     if template and definition_yaml:
@@ -2446,18 +2529,28 @@ def synthetic_clone_opp(
         definitions.spec_from_definition(definition)
     except ValueError as exc:
         raise MCPToolError("INVALID_SCHEMA", str(exc))
-    return _queue_programme_generation(user, definition=definition, program_id=None, kind="clone_opp")
+    return definition
 
 
-def _queue_programme_generation(user, *, definition: dict, program_id: int | None, kind: str) -> dict[str, Any]:
-    """Queue the one generation job (first build or regeneration), as `user`, after checking access."""
+def _queue_programme_generation(
+    user, *, definition: dict, program_id: int | None, kind: str, session_opp_ids: set[int] | None = None
+) -> dict[str, Any]:
+    """Queue the one generation job (first build or regeneration), as `user`, after checking access.
+
+    ``session_opp_ids`` is given only by a web page (the session's org data); a tool call leaves
+    it None and every source is checked against production (``_require_opportunity_access``).
+    """
     from connect_labs.labs.synthetic.tasks import run_synthetic_programme_generate
 
+    from .. import profile_limits
     from ..visit_access import caller_restricted
 
     opp_ids = [int(x) for x in definition["opportunity_ids"]]
     for opp_id in opp_ids:
-        _require_opportunity_access(user, opp_id)
+        if session_opp_ids is None:
+            _require_opportunity_access(user, opp_id)
+        else:
+            _require_session_opportunity_access(user, opp_id, session_opp_ids)
     try:
         token = require_connect_token(user)
     except MCPToolError:
@@ -2467,6 +2560,10 @@ def _queue_programme_generation(user, *, definition: dict, program_id: int | Non
     if running:
         return {**running, "poll_with": "synthetic_job_status"}
     task_id = _new_profile_task_id(user, kind=kind, opportunity_ids=opp_ids, args=limit_args)
+    # Whoever can use the sources (or the program) follows the job too, not only its starter
+    # (connect-labs#3476).
+    _set_job_sources(task_id, opp_ids)
+    profile_limits.share(user, task_id, kind=kind, opportunity_ids=opp_ids)
     if program_id is not None:
         _set_job_program(task_id, program_id)
     run_synthetic_programme_generate.apply_async(
@@ -2525,6 +2622,22 @@ def _queue_programme_generation(user, *, definition: dict, program_id: int | Non
 def synthetic_programme_regenerate(
     user, *, program_id: int, definition_yaml: str | None = None, template: str | None = None
 ) -> dict[str, Any]:
+    return _regenerate_programme(user, program_id=program_id, definition_yaml=definition_yaml, template=template)
+
+
+def regenerate_programme_from_page(user, *, program_id: int, session_opp_ids: set[int]) -> dict[str, Any]:
+    """The Regenerate button: the same job, its sources authorized from the session's org data."""
+    return _regenerate_programme(user, program_id=program_id, session_opp_ids=session_opp_ids)
+
+
+def _regenerate_programme(
+    user,
+    *,
+    program_id: int,
+    definition_yaml: str | None = None,
+    template: str | None = None,
+    session_opp_ids: set[int] | None = None,
+) -> dict[str, Any]:
     from connect_labs.labs.access.scopes import Caller
     from connect_labs.labs.synthetic import definitions
     from connect_labs.scope_config import service
@@ -2554,33 +2667,74 @@ def synthetic_programme_regenerate(
             f"Program {program_id} has no synthetic definition, so there is nothing to regenerate it from. "
             "Pass template (e.g. 'kmc') or definition_yaml to give it one.",
         )
-    return _queue_programme_generation(user, definition=definition, program_id=program_id, kind="regenerate")
+    return _queue_programme_generation(
+        user, definition=definition, program_id=program_id, kind="regenerate", session_opp_ids=session_opp_ids
+    )
 
 
 _JOB_PROGRAM_KEY = "synthetic:job-program:{task_id}"
 
 
+_JOB_SOURCES_KEY = "synthetic:job-sources:{task_id}"
+
+
 def _set_job_program(task_id: str, program_id: int) -> None:
-    """A regeneration's program, so the program's members can follow the job, not only its starter."""
+    """The program a generation job builds or regenerates, so the program's members can follow it.
+
+    A regeneration knows it when queued; a first build records it when it has made the program.
+    """
     from django.core.cache import cache
 
     cache.set(_JOB_PROGRAM_KEY.format(task_id=task_id), int(program_id), _PROFILE_OWNER_TTL_SECONDS)
 
 
-def _job_readable_by(user, task_id: str) -> bool:
-    """Its starter, or (for a regeneration) anyone who may use the program it regenerates."""
+def _set_job_sources(task_id: str, opportunity_ids: list[int]) -> None:
+    """The real opportunities a generation job measures, so whoever can use them can follow it."""
+    from django.core.cache import cache
+
+    cache.set(_JOB_SOURCES_KEY.format(task_id=task_id), [int(o) for o in opportunity_ids], _PROFILE_OWNER_TTL_SECONDS)
+
+
+def _job_readable_by(user, task_id: str, *, session_opp_ids: set[int] | None = None) -> bool:
+    """Who may follow a job (its state, progress and error -- connect-labs#3476):
+
+    * its starter;
+    * anyone who may use the program it builds or regenerates;
+    * for a clone or regeneration, anyone who may use EVERY source opportunity it measures. The
+      job only says how its work on those opportunities is going, which such a person may read
+      anyway.
+
+    A profiling job records no sources, so it stays its starter's alone: its result is a manifest
+    built from a real opportunity. ``session_opp_ids`` is the web pages' way to check the sources
+    (the session's org data, no outbound call); a tool call leaves it None and asks production.
+    """
     if _profile_task_owned_by(user, task_id):
         return True
     from django.core.cache import cache
 
     program_id = cache.get(_JOB_PROGRAM_KEY.format(task_id=task_id))
-    if program_id is None:
-        return False
-    from connect_labs.labs.access.scopes import Caller
-    from connect_labs.scope_config import service
-    from connect_labs.scope_config.scopes import Scope
+    if program_id is not None:
+        from connect_labs.labs.access.scopes import Caller
+        from connect_labs.scope_config import service
+        from connect_labs.scope_config.scopes import Scope
 
-    return service.refusal(Caller(user=user), Scope.of("program", program_id)) is None
+        if service.refusal(Caller(user=user), Scope.of("program", program_id)) is None:
+            return True
+
+    sources = cache.get(_JOB_SOURCES_KEY.format(task_id=task_id))
+    if not sources or not getattr(user, "is_authenticated", False):
+        return False
+    try:
+        for opp_id in sources:
+            if session_opp_ids is None:
+                _require_opportunity_access(user, opp_id)
+            else:
+                _require_session_opportunity_access(user, opp_id, session_opp_ids)
+    except MCPToolError as error:
+        if error.code == "PERMISSION_DENIED":
+            return False
+        raise
+    return True
 
 
 @register(
@@ -2588,8 +2742,9 @@ def _job_readable_by(user, task_id: str) -> bool:
     description=(
         "Follow a synthetic background job: synthetic_clone_opp, a profile, or a generation that returned "
         "a task_id. Says in plain words where it is ('Step 1 of 2: measuring...'), and when it is done, "
-        "returns its result (for a clone: the new opportunity ids and how to open them). Only the "
-        "account that started the job can read it."
+        "returns its result (for a clone: the new opportunity ids and how to open them), or why it "
+        "failed. Readable by the account that started it, and for a clone or regeneration by anyone "
+        "who can access all of its source opportunities or the program it builds."
     ),
     input_schema={
         "type": "object",
@@ -2600,6 +2755,14 @@ def _job_readable_by(user, task_id: str) -> bool:
     is_write=False,
 )
 def synthetic_job_status(user, *, task_id: str) -> dict[str, Any]:
-    out = synthetic_profile_status(user, task_id=task_id)
+    return _with_status_words(_job_status(user, task_id))
+
+
+def job_status_from_page(user, *, task_id: str, session_opp_ids: set[int]) -> dict[str, Any]:
+    """``synthetic_job_status`` for the status page: its sources checked against the session's org data."""
+    return _with_status_words(_job_status(user, task_id, session_opp_ids=session_opp_ids))
+
+
+def _with_status_words(out: dict[str, Any]) -> dict[str, Any]:
     out["status"] = out.get("message") or _STATE_WORDS.get(out["state"], out["state"])
     return out

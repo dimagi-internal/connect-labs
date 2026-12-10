@@ -463,6 +463,12 @@ def _generate_programme(self, *, definition, program_id, oauth_token, user_id, r
         # A first build keeps what it was built from; a regeneration was built FROM the stored one.
         definition=None if regenerate else definition,
     )
+    task_id = getattr(self.request, "id", None)
+    if task_id and spec.program_id is not None:
+        # Whoever may use the new program can now follow the job that made it (connect-labs#3476).
+        from connect_labs.mcp.tools.synthetic import _set_job_program
+
+        _set_job_program(task_id, spec.program_id)
     if not user.view_synthetic_opps:
         user.view_synthetic_opps = True
         user.save(update_fields=["view_synthetic_opps"])

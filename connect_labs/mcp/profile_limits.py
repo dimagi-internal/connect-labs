@@ -107,5 +107,54 @@ def recent_jobs(user) -> list[dict]:
     return sorted(rows, key=lambda r: r["started"], reverse=True)
 
 
+#: Recent clone and regeneration jobs, everyone's: the jobs page shows each to whoever may
+#: follow it (``tools.synthetic._job_readable_by``), not only its starter (connect-labs#3476).
+_SHARED_KEY = "synth:jobs:shared"
+
+
+def share(user, task_id: str, *, kind: str, opportunity_ids: list[int]) -> None:
+    """Record a generation job where others who may follow it can find it.
+
+    A read-modify-write of one cache entry: two jobs queued in the same instant can drop one
+    from this list (never from its starter's own record, nor from the access check). Low volume
+    makes that rare, and the job stays readable by its status page either way.
+    """
+    now = time.time()
+    rows = [r for r in cache.get(_SHARED_KEY) or [] if now - r.get("at", 0) <= _MAX_AGE_SECONDS]
+    rows.append(
+        {
+            "task_id": task_id,
+            "kind": kind,
+            "opportunity_ids": [int(o) for o in opportunity_ids],
+            "at": now,
+            "starter_id": getattr(user, "pk", None),
+            "starter": getattr(user, "email", "") or getattr(user, "username", ""),
+        }
+    )
+    cache.set(_SHARED_KEY, rows, _MAX_AGE_SECONDS)
+
+
+def shared_jobs(user, *, readable) -> list[dict]:
+    """Recent generation jobs someone ELSE started that ``readable(task_id)`` lets this person follow."""
+    now = time.time()
+    rows = []
+    for job in cache.get(_SHARED_KEY) or []:
+        if now - job.get("at", 0) > _MAX_AGE_SECONDS or job.get("starter_id") == getattr(user, "pk", None):
+            continue
+        if not readable(job["task_id"]):
+            continue
+        rows.append(
+            {
+                "task_id": job["task_id"],
+                "kind": job.get("kind", ""),
+                "opportunity_ids": job.get("opportunity_ids") or [],
+                "started": datetime.fromtimestamp(job.get("at", now), UTC),
+                "state": _state(job["task_id"]),
+                "started_by": job.get("starter", ""),
+            }
+        )
+    return rows
+
+
 def is_live(state: str) -> bool:
     return state in _LIVE_STATES
