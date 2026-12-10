@@ -227,6 +227,9 @@ def test_nothing_in_a_space_is_rows(people):
         # the grants of every source opportunity (row-level security), deleted with the space
         # (test_kept_tables). Running a query still keeps nothing (below).
         "kept_tables",
+        # Who is working in it and until when (labsdata/upkeep.py): a pointer and a time.
+        "held_until",
+        "held_by",
     }
     assert not {"rows", "columns", "result", "row_count"} & {f.name for f in SavedQuery._meta.get_fields()}
     from connect_labs.labsdata.models import SpaceArtifact

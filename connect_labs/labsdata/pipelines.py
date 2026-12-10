@@ -207,8 +207,11 @@ def workflow_selection(
 #: Why a pipeline relation has no current rows on an opportunity, and what rebuilds it.
 REBUILD = (
     "A pipeline's stored output lasts about an hour after the pipeline runs (it runs when the workflow's live "
-    "page loads, or here): call data_describe again with this workflow and load_missing: true to rebuild it, a "
-    "few opportunities per call. A saved run's page shows its saved snapshot and does not rebuild it."
+    "page loads, or here); in a saved data space someone is reading, labs keeps it for the working day and "
+    "rebuilds it in the background when the visits move. To rebuild it now: data_describe with this workflow "
+    "and load_missing: true -- a few opportunities in the call, and in a saved space the rest in the background "
+    "(`refresh_queued`; query again in a few minutes). A saved run's page shows its saved snapshot and does not "
+    "rebuild it."
 )
 
 

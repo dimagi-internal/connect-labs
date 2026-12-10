@@ -84,15 +84,16 @@ is never cut off silently.
   `built_at`, and the result says so.
 
 **Rebuilding.**
-- *On demand:* the page's Rebuild button, or `data_table(rebuild=true)`. Either queues a build as
-  the person asking.
+- *On demand:* the page's Rebuild button queues a build as the person asking. (As built, agents
+  get no rebuild: `data:read` tools stay read-only, and the background covers the need.)
 - *In the background:* the space-upkeep task (below) rebuilds stale tables in dependency order, as
-  the person who last built each one. That person must still be able to open the space; if they
-  cannot, the table stays stale with that reason, and any member can rebuild it as themselves.
+  the person holding the space. That person must still be able to open the space; if they
+  cannot, upkeep stops and any member can rebuild a table as themselves. Only the topmost stale
+  table is queued; the tables reading it follow its build. A failed table waits for a person.
 
 **Agents.**
-- `data_table(space_id, name, rebuild)` reads a table's definition, freshness and status, never its
-  rows (rows come from `data_query`), and can queue a rebuild.
+- `data_table(space_id, table)` reads a table's definition, freshness and status, never its
+  rows (rows come from `data_query`).
 - Saving goes through the page's Save dialog, as saved queries do:
   `page_proposeSave {kind: "table", name, sql}` fills it and a person clicks Save. No tool saves a
   table directly, because a table persists data and a person should agree to that.
@@ -116,24 +117,30 @@ stored output for longer instead, and sharing the upkeep task with kept tables. 
   `space_upkeep` task holds and refreshes a space's pipelines and then rebuilds its stale kept
   tables, and stale notes have the same shape in both cases.
 
-**How.**
-- Reading a saved workflow space's `p_*` relations (`data_query`, `data_describe`, the page) marks
-  the space as held: `DataSpace.held_until = now + 12h`, and `held_by` is the reader. The write
-  happens only when the stored mark is more than an hour old.
+**How.** (As built in PR 3. Two changes from the first draft, marked *changed*.)
+- *Changed:* any read of a saved space (`data_query`, `data_describe`, the page), not only of `p_*`,
+  marks the space as held, because kept tables and visits benefit too:
+  `DataSpace.held_until = now + 12h`, and `held_by` is the reader. The write happens only when the
+  stored mark is more than an hour old.
 - `space_upkeep`, run by celery beat every 10 minutes, handles each space still held:
-  1. Loads visits that are missing or incomplete, as `held_by` (`service.warm`). The served raw
-     generation is held until `held_until`, so the hourly cleanup no longer empties `visits`
-     mid-analysis.
+  1. *Changed:* loads each opportunity's visits as every labs page does, as `held_by`: a cache hit
+     while current, a refresh once the hour is up. The raw generation is NOT held for 12 hours,
+     because that would freeze the day's data, and outside a workflow run labs has no cheap live
+     visit count to tell when visits moved. A refresh that wrote a new generation means the visits
+     moved, and that is the trigger for step 3.
   2. Holds every current `p_*` row until `held_until`.
-  3. Rebuilds stale or missing pipeline output (`pipelines.refill`, as `held_by`) within a
-     per-run budget of 4 minutes, starting with the opportunities that have no rows. Visits that
-     moved on count as stale.
+  3. Rebuilds pipeline output (`pipelines.refill`, as `held_by`) within a per-run budget of 4
+     minutes: first what the last run left, then opportunities whose visits moved, then those with
+     no rows. What is left is carried to the next run. Rows of an opportunity whose visits moved
+     but were not rebuilt are not held, so they expire and the query says INCOMPLETE rather than
+     serving an answer from older visits.
   4. Rebuilds stale kept tables in dependency order.
 - `data_describe(load_missing)` on a saved workflow space still refills a few opportunities in the
   call. It now also queues `space_upkeep` for the rest and says so (`refresh_queued`), so the agent
   does not have to keep calling.
-- A `p_*` relation served from a generation older than the loaded visits gets the same kind of
-  note as an expired one: `INCOMPLETE` for missing opportunities, `STALE` for older generations.
+- Not built: a per-query `STALE` note for a `p_*` row built from older visits. Comparing the
+  computed rows' `visit_count` to the visits' generation is wrong for pipelines that read another
+  source (CommCare HQ), so upkeep relies on step 3 not holding such rows instead.
 
 ## Security invariants kept
 

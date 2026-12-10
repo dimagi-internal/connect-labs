@@ -1059,6 +1059,13 @@ CELERY_BEAT_SCHEDULE = {
         "task": "connect_labs.labsdata.tasks.sweep_space_exports",
         "schedule": crontab(minute=23),
     },
+    # Data spaces someone is working in (labsdata/upkeep.py): keep their visits and pipeline
+    # output (p_*) loaded and their kept tables built, as the person, for the working day.
+    # Each held space is its own task; a space nobody read for 12 hours costs nothing.
+    "space-upkeep": {
+        "task": "connect_labs.labsdata.tasks.space_upkeep",
+        "schedule": crontab(minute="*/10"),
+    },
     # NO prior-audit reconciliation entry, deliberately. It used to live here,
     # running daily under a named person's stored Connect token. The projection
     # is now populated just-in-time by the request that needs it -- authorised by
