@@ -2052,6 +2052,129 @@
     }
   }
 
+  // ---- kept tables: a query's rows the space keeps, read as t_<name> ------------
+  // Built on the worker as the person who saved (or rebuilt) it; readable only by a query
+  // that holds every opportunity it was built from. The page lists what each one is and
+  // whether its sources moved on since; it never shows a table's rows except by running a
+  // query over it, as the person.
+  let keptTables = [];
+  let keptPoll = null;
+
+  function keptLine(t) {
+    if (t.status === 'failed')
+      return `Build failed: ${t.error || 'see the space'}`;
+    if (t.status === 'queued' || t.status === 'building')
+      return t.built_at
+        ? `Rebuilding… (${t.row_count} rows kept)`
+        : 'Building…';
+    const when = (t.built_at || '').slice(0, 16).replace('T', ' ');
+    return `${(t.row_count || 0).toLocaleString()} rows · built ${when}`;
+  }
+
+  function keptRow(t) {
+    const buttons = [
+      el(
+        'button',
+        {
+          type: 'button',
+          class: 'ex-btn ghost',
+          title: 'Build it again from its sources now',
+          onclick: () => rebuildKeptTable(t),
+        },
+        'Rebuild',
+      ),
+    ];
+    if (t.can_change)
+      buttons.push(
+        el(
+          'button',
+          {
+            class: 'del',
+            title: 'Delete this table and its rows',
+            onclick: () => deleteKeptTable(t),
+          },
+          '✕',
+        ),
+      );
+    return el(
+      'div',
+      { class: 'ex-saved-row', 'data-table-id': t.id },
+      el(
+        'button',
+        {
+          class: 'open',
+          title: t.sql || '',
+          onclick: () =>
+            openQueryTab({
+              kind: 'query',
+              title: t.name,
+              sql: `SELECT * FROM ${t.name} LIMIT 500`,
+            }),
+        },
+        t.name,
+        el('small', {}, ` · ${keptLine(t)}`),
+        t.stale
+          ? el(
+              'small',
+              {
+                class: 'ex-warn',
+                title: (t.stale_reasons || []).join('\n'),
+              },
+              ' · stale',
+            )
+          : '',
+      ),
+      ...buttons,
+    );
+  }
+
+  async function loadKeptTables() {
+    const box = $('ex-kept-tables');
+    if (!space || !box) return;
+    clearTimeout(keptPoll);
+    try {
+      const data = await getJson(spaceApi(space.id, 'tables/'));
+      keptTables = data.tables || [];
+      box.replaceChildren();
+      if (!keptTables.length)
+        box.append(
+          emptyLine(
+            'None yet. Keep a query’s rows as a table (Save, then Keep as a table) and later queries read it by name.',
+          ),
+        );
+      keptTables.forEach((t) => box.append(keptRow(t)));
+      // A build runs on the worker: look again until none is pending.
+      if (
+        keptTables.some((t) => t.status === 'queued' || t.status === 'building')
+      )
+        keptPoll = setTimeout(loadKeptTables, 5000);
+    } catch (e) {
+      box.replaceChildren(emptyLine(e.message || 'Could not load the tables.'));
+    }
+  }
+
+  async function rebuildKeptTable(t) {
+    try {
+      await post(spaceApi(space.id, `tables/${t.id}/rebuild/`), {});
+    } finally {
+      loadKeptTables();
+    }
+  }
+
+  async function deleteKeptTable(t) {
+    if (
+      !window.confirm(
+        `Delete the table “${t.name}” and its rows? Queries that read it will stop working.`,
+      )
+    )
+      return;
+    try {
+      await post(spaceApi(space.id, `tables/${t.id}/delete/`), {});
+    } finally {
+      loadKeptTables();
+    }
+  }
+
   // ---- saved conversations: pointers to canopy chat sessions -------------------
   // A pointer is canopy's session id, a label the person typed, who saved it and when --
   // never the conversation's words (a private one is sealed to its people; labs is not one
@@ -2673,15 +2796,50 @@
     : '';
   function saveDialogFor(kind) {
     const artifact = kind === 'artifact';
+    const table = kind === 'table';
     if ($('ex-save-title'))
       $('ex-save-title').textContent = artifact
         ? 'Save artifact'
-        : 'Save query';
+        : table
+          ? 'Keep as a table'
+          : 'Save query';
     if ($('ex-save-hint'))
       $('ex-save-hint').textContent = artifact
         ? 'The artifact is saved, never its rows: opening it runs its queries again, as whoever opens it, and draws it in the sandbox.'
-        : SAVE_QUERY_HINT;
-    $('ex-save-target').disabled = artifact;
+        : table
+          ? 'Its rows are kept in this space as a table: later queries here read it by name (SELECT … FROM t_name). Labs builds it as you, rebuilds it when its sources move on, and only people who hold every source can read it. Names: t_ then lower case, digits and _.'
+          : SAVE_QUERY_HINT;
+    $('ex-save-target').disabled = artifact || table;
+    // "Keep as a table" is offered for a query on a space's page.
+    const opt = $('ex-save-table-opt');
+    if (opt) opt.hidden = artifact || !space;
+    if ($('ex-save-as-table')) $('ex-save-as-table').checked = table;
+  }
+
+  // The dialog for a kept table: the space is the only place it can go.
+  function openTableSaveDialog({ name = '', sql }) {
+    if (!space) return null;
+    pendingSave = { kind: 'table', sql };
+    renderSaveTargets();
+    $('ex-save-target').value = String(space.id);
+    saveDialogFor('table');
+    $('ex-save-name').value = name;
+    $('ex-save-sql').textContent = sql;
+    $('ex-save-error').hidden = true;
+    $('ex-save-dialog').hidden = false;
+    $('ex-save-name').focus();
+    return space;
+  }
+
+  // The person ticks "Keep as a table" on a query's dialog, or unticks it.
+  function toggleSaveAsTable() {
+    if (!pendingSave || pendingSave.kind === 'artifact' || !space) return;
+    if ($('ex-save-as-table').checked) {
+      pendingSave.kind = 'table';
+      $('ex-save-target').value = String(space.id);
+      showNewSpaceName();
+    } else delete pendingSave.kind;
+    saveDialogFor(pendingSave.kind || 'query');
   }
 
   // The same dialog for an artifact: its code and named queries, kept in THIS space (an
@@ -2721,12 +2879,31 @@
       $('ex-save-error').textContent =
         pendingSave.kind === 'artifact'
           ? 'Give the artifact a name.'
-          : 'Give the query a name.';
+          : pendingSave.kind === 'table'
+            ? 'Give the table a name: t_ then lower case, digits and _.'
+            : 'Give the query a name.';
       $('ex-save-error').hidden = false;
       return;
     }
     const target = $('ex-save-target').value;
     $('ex-save-confirm').disabled = true;
+    if (pendingSave.kind === 'table') {
+      try {
+        await post(spaceApi(space.id, 'tables/'), {
+          name,
+          sql: pendingSave.sql,
+        });
+        closeSaveDialog();
+        loadKeptTables();
+      } catch (e) {
+        $('ex-save-error').textContent =
+          e.message || 'Could not keep the table.';
+        $('ex-save-error').hidden = false;
+      } finally {
+        $('ex-save-confirm').disabled = false;
+      }
+      return;
+    }
     if (pendingSave.kind === 'artifact') {
       try {
         const { code, queries } = pendingSave;
@@ -2812,6 +2989,7 @@
   on('ex-save-confirm', 'click', confirmSave);
   on('ex-save-cancel', 'click', closeSaveDialog);
   on('ex-save-target', 'change', showNewSpaceName);
+  on('ex-save-as-table', 'change', toggleSaveAsTable);
   on('ex-save-name', 'keydown', (e) => {
     if (e.key === 'Enter') confirmSave();
     if (e.key === 'Escape') closeSaveDialog();
@@ -2888,6 +3066,7 @@
   loadSaved();
   loadSpaceItems();
   loadSpaceArtifacts();
+  loadKeptTables();
   loadConversations();
   // A card's Save: highlight Save and, once the spaces are known, open the dialog on
   // the space matching the card's selection (or My queries). Nothing saves by itself.
@@ -3244,8 +3423,27 @@
         code,
         queries,
       } = {}) => {
-        if (kind !== 'query' && kind !== 'artifact')
-          throw new Error('kind must be "query" or "artifact"');
+        if (!['query', 'artifact', 'table'].includes(kind))
+          throw new Error('kind must be "query", "artifact" or "table"');
+        if (kind === 'table') {
+          if (!space)
+            throw new Error(
+              'A kept table lives in a data space, and this page has none open: the person can save this selection as a space first.',
+            );
+          if (typeof name !== 'string' || !/^t_[a-z0-9_]{1,40}$/.test(name))
+            throw new Error(
+              'name a table t_ then lower case letters, digits and _ (at most 40), e.g. t_households',
+            );
+          checkSql(sql);
+          openTableSaveDialog({ name, sql });
+          return {
+            ok: true,
+            proposed: true,
+            saved: false,
+            target: `space ${space.id}`,
+            note: 'Nothing is kept until the person clicks Save; then labs builds it (data_table says its status).',
+          };
+        }
         if (kind === 'artifact') {
           const artifact = checkArtifact({ name, code, queries });
           if (!space)
@@ -3284,17 +3482,18 @@
       },
       {
         description:
-          'Fill the Data page’s Save dialog for the person to keep a query (in this space, by default) or, with kind ' +
-          '"artifact", an artifact in this space (its name, code and queries, as page_showArtifactDraft takes them). Nothing ' +
-          'is saved until they click Save; they can rename it. The query or artifact is kept, never its rows.',
+          'Fill the Data page’s Save dialog for the person to keep a query (in this space, by default); with kind ' +
+          '"artifact", an artifact in this space (its name, code and queries, as page_showArtifactDraft takes them); or, ' +
+          'with kind "table", a kept table in this space (name t_<name>, sql): its rows are kept and later queries read it ' +
+          'by name. Nothing is saved until they click Save; they can rename it. A query or artifact is kept, never its rows.',
         parameters: {
           type: 'object',
           properties: {
             kind: {
               type: 'string',
-              enum: ['query', 'artifact'],
+              enum: ['query', 'artifact', 'table'],
               description:
-                'What to save: a query (the default) or an artifact.',
+                'What to save: a query (the default), an artifact, or a kept table.',
             },
             name: {
               type: 'string',

@@ -46,6 +46,18 @@ urlpatterns = [
         views.SpaceArtifactDeleteView.as_view(),
         name="space_artifact_delete",
     ),
+    # Kept tables: a query's rows kept in the space, readable as t_<name> by later queries.
+    path("api/spaces/<int:space_id>/tables/", views.SpaceTablesView.as_view(), name="space_tables"),
+    path(
+        "api/spaces/<int:space_id>/tables/<int:pk>/rebuild/",
+        views.SpaceTableRebuildView.as_view(),
+        name="space_table_rebuild",
+    ),
+    path(
+        "api/spaces/<int:space_id>/tables/<int:pk>/delete/",
+        views.SpaceTableDeleteView.as_view(),
+        name="space_table_delete",
+    ),
     # Saved conversations: pointers to canopy chat sessions (never a transcript).
     path(
         "api/spaces/<int:space_id>/conversations/", views.SpaceConversationsView.as_view(), name="space_conversations"

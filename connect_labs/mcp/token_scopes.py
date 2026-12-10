@@ -184,6 +184,9 @@ NO_USERVISIT_DATA_TOOLS: frozenset[str] = frozenset(
         "data_artifact",
         # A data space saved query's SQL, selection and display (through spaces.open): no rows.
         "data_saved_query",
+        # A data space kept table's SQL, columns, counts and freshness (through spaces.open):
+        # no rows. Reading its rows is data_query, which this endpoint does not offer.
+        "data_table",
         # A data space's dictionary (paths, kinds, settings) and its exports' status and
         # checks (counts and column names): structure only, through spaces.open.
         "data_dictionary",
