@@ -23,6 +23,8 @@ When you choose your sources, the page gives you these tables to query:
 
 The left rail lists each table and its columns (click a name to put it into the editor), along with the form fields of the chosen opportunities, how often each is filled in, and the values each categorical field takes.
 
+**Who a worker is.** `visits.username` is the worker's Connect username, an opaque id. `visits.flw_name` beside it is their display name, as Connect's worker list for the opportunity shows it, so you can read the data and match it to the rest of Connect (`SELECT username, flw_name, COUNT(*) FROM visits GROUP BY 1, 2`). Labs fetches the names when you open the page, as you, and refreshes them twice a day. It's empty when Connect has no name for the worker.
+
 ---
 
 ## How to use it
@@ -223,6 +225,7 @@ When an export includes a case field, the zip gains **`cases.csv`**: one row per
 | A `p_` table is empty, or says its data has expired | A pipeline's stored rows last about an hour after the pipeline last ran, and it runs when the workflow's live page loads. Open the workflow's run page, then come back, or ask the assistant to rebuild it. |
 | A pipeline you expected isn't a table | It isn't built from Connect visits (see [Which pipelines become tables](#which-pipelines-become-tables)). It's listed, but not queryable here. |
 | A workflow isn't offered under **Use a workflow…** | It has no runs yet, or it covers an opportunity you don't hold. |
+| `flw_name` is empty for a worker | Connect has no display name for them, or labs couldn't read the opportunity's worker list as you. Reopen the page to try again. |
 | A space a teammate mentions isn't in your switcher | You're missing at least one of its sources, or its managers set it to **Only managers**. A space you can't open isn't shown at all. |
 | "Failed to load pipeline" on a workflow's edit page | On a programme-owned workflow, the edit page's pipeline tab looks every pipeline up under the workflow's first opportunity. That fails for pipelines that belong to another opportunity. Open the pipeline directly instead, at `/labs/workflow/pipeline/<id>/edit/?opportunity_id=<the pipeline's opportunity>`, or use the Data page. |
 | `/labs/workflow/pipelines/` is empty | That list shows the pipelines of the opportunity or programme currently selected in your Labs context. A programme-owned workflow's pipelines usually belong to individual opportunities, so switch your context to one of those opportunities. |
