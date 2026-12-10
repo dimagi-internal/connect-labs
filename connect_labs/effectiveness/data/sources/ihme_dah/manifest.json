@@ -1,0 +1,125 @@
+{
+  "source": "IHME Development Assistance for Health (DAH) Database, downloaded from GHDx (ghdx.healthdata.org) with ACE's IHME account ace@dimagi-ai.com. Not served by the IHME GBD MCP (its covariate catalogue has no DAH or financing series; checked 2026-12-10).",
+  "requested_by": "Matt Theis, 2026-12-10, for the Connect Country Prioritization (2027) sheet",
+  "use": "dah_by_country_2019_2023.csv is the file to use. dah_by_country_2018_2022_release2024.csv is the release named in the request, kept for traceability; it stops at 2022.",
+  "releases": {
+    "2026-09": {
+      "record": "https://ghdx.healthdata.org/record/ihme-data/dah-1990-2026-202609",
+      "title": "Development Assistance for Health Database 1990-2026, September 2026",
+      "released": "2026-09-24 (IHME data publication date); data file dated 2026-09-18",
+      "citation": "Institute for Health Metrics and Evaluation (IHME). Development Assistance for Health Database 1990-2026, September 2026. Seattle, United States of America: Institute for Health Metrics and Evaluation (IHME), 2026.",
+      "download": {
+        "file": "IHME_DAH_DATABASE_1990_2026_Y2026M09D18.ZIP",
+        "sha256": "417763c21121439325d634a5424dd55e2b4550e807b0c2e977292191cfe681cd",
+        "data_file": "IHME_DAH_DATABASE_1990_2026_Y2026M09D18.CSV",
+        "data_sha256": "c47382f783429bac11e8be753a09175d657e11a6d017720127c3bbe02ba0fc17",
+        "codebook": "IHME_DAH_DATABASE_1990_2026_CB_Y2026M09D18.CSV",
+        "user_guide": "IHME_DAH_DATABASE_1990_2026_USER_GUIDE_Y2026M09D25.PDF"
+      },
+      "units": "thousands of constant 2023 US$ (columns *_dah_23)",
+      "country_years": "Country-level recipients run to 2023. The file has 2024 and 2025 rows, but only for QZA (unallocated/unspecified): the user guide says 'regional- and country-level recipient data are not available after 2023'. So there are no country-level 2024-2026 estimates in this or any newer release on GHDx as of 2026-12-10.",
+      "preliminary": "No preliminary rows in 2019-2023 for these countries (preliminary_rows = 0 throughout)."
+    },
+    "2024-05": {
+      "record": "https://ghdx.healthdata.org/record/ihme-data/development-assistance-health-database-1990-2023",
+      "title": "Development Assistance for Health Database 1990-2023",
+      "released": "2024-05-13 (IHME data publication date; info sheet says 2024-05-14); data file dated 2024-05-01",
+      "citation": "Institute for Health Metrics and Evaluation (IHME). Development Assistance for Health Database 1990-2023. Seattle, United States of America: Institute for Health Metrics and Evaluation (IHME), 2024.",
+      "download": {
+        "file": "IHME_DAH_DATABASE_1990_2023.zip",
+        "sha256": "cef35ead0612cc9a499a8fc4b00796b08f28da32c63dda169bcdda7194df8590",
+        "data_file": "IHME_DAH_DATABASE_1990_2023_Y2023M05D01.CSV",
+        "data_sha256": "144eab898cf384a66184b49f8137c27dc2d53cdff27ef0681b0e46f5944a910c",
+        "codebook": "IHME_DAH_DATABASE_1990_2023_CODEBOOK_Y2024M05D01.CSV",
+        "user_guide": "IHME_DAH_DATABASE_1990_2023_USER_GUIDE_Y2024M05D01.PDF"
+      },
+      "units": "thousands of constant 2022 US$ (columns *_dah_22)",
+      "country_years": "Country-level recipients run to 2022 only; its 2023 rows are QZA (unallocated) only. The user guide: 'recipient data are not available after 2022'.",
+      "dashes": "3,188 of the 41,009 contributing rows (2018-2022, these countries) carry '-' in dah_22, read as 0."
+    }
+  },
+  "other_releases_seen": "GHDx also lists 1990-2025 (2025-07-15), 1990-2025 (2025-11-14) and 1990-2026 (2026-06-11). The September 2026 release supersedes them; not downloaded.",
+  "releases_differ": "For the same country-years the 2026 release gives about 39% more DAH than the 2024 release (median ratio of dah_total, 2019-2022). Global totals agree (2021, elim_ch == 0: 81.3 bn constant-2023 US$ vs 84.0 bn constant-2022 US$), so the difference is in allocation: in 2021 the 2024 release left 16.1 bn unallocated (QZA) and the 2026 release 1.3 bn; these 63 countries go from 30.1 bn to 42.9 bn. The largest shifts are GAVI, US NGO and Gates Foundation channel money now attributed to named countries (Kenya 2021, in US$ thousands: GAVI 253,661 vs 39,954; US NGOs 249,829 vs 52,606; Gates Foundation channel 76,071 vs 0). Do not mix years across the two files.",
+  "pulled": "2026-12-10",
+  "files": {
+    "dah_by_country_2019_2023.csv": {
+      "release": "2026-09",
+      "years": "2019-2023",
+      "countries": "the 63 ISO3 codes in ../ihme_gbd2023 (45 CEA sub-Saharan countries + IND, PAK + the 16 added 2026-12-09), read from ../ihme_gbd2023/shared/population_2023.csv",
+      "rows": "63 countries x 5 years = 315",
+      "columns": {
+        "iso3": "recipient_isocode",
+        "recipient_country": "IHME's recipient_country (GBD location name where the country has no rows)",
+        "year": "disbursement year",
+        "dah_total": "dah_<yy> (all health focus areas)",
+        "dah_rmnch": "rmh_dah_<yy> + nch_dah_<yy> (our sum; the database has no single RMNCH column)",
+        "dah_rmh": "rmh_dah_<yy>: Reproductive and Maternal Health, all program areas",
+        "dah_rmh_fp": "rmh_fp_dah_<yy>: RMH - Family planning",
+        "dah_rmh_mh": "rmh_mh_dah_<yy>: RMH - Other maternal health (the maternal-health program area)",
+        "dah_rmh_other": "rmh_other_dah_<yy>: RMH - Other",
+        "dah_rmh_hss_other": "rmh_hss_other_dah_<yy>: RMH - Other health system strengthening",
+        "dah_rmh_hss_hrh": "rmh_hss_hrh_dah_<yy>: RMH - Human resources",
+        "dah_rmh_hss_me": "rmh_hss_me_dah_<yy>: RMH - Monitoring & evaluation",
+        "dah_nch": "nch_dah_<yy>: Newborn and Child Health, all program areas (the database's newborn-and-child total)",
+        "dah_nch_cnn": "nch_cnn_dah_<yy>: NCH - Nutrition",
+        "dah_nch_cnv": "nch_cnv_dah_<yy>: NCH - Vaccines",
+        "dah_nch_other": "nch_other_dah_<yy>: NCH - Other",
+        "dah_nch_hss_other": "nch_hss_other_dah_<yy>: NCH - Other health system strengthening",
+        "dah_nch_hss_hrh": "nch_hss_hrh_dah_<yy>: NCH - Human resources",
+        "dah_nch_hss_me": "nch_hss_me_dah_<yy>: NCH - Monitoring & evaluation",
+        "dah_from_gates": "source in {'Gates Foundation' (2026 release), 'BMGF' (2024 release)}",
+        "dah_from_usa": "source == 'United_States' (US public funds, national treasury)",
+        "dah_from_other": "every other source value, including Private_other, Unallocable, Other, Debt_repayments, Corporate_donations and all other governments",
+        "source_rows": "number of database rows summed (0 = no rows; values blank)",
+        "preliminary_rows": "how many of those rows have prelim_est == 1"
+      },
+      "units": "thousands of constant 2023 US$, disbursements",
+      "filters": [
+        "Kept rows with elim_ch == 0 (the user guide's rule: elim_ch == 1 marks transfers between tracked channels that are counted elsewhere).",
+        "Kept rows whose recipient_isocode is one of the 63 countries and whose year is in range. Regional, global and unallocated recipients (e.g. QZA, WLD) are excluded.",
+        "Summed dah_<yy> and the area columns over all sources and channels per country-year. '-' (a nonzero value under $500, published rounded to 0) is read as 0, as in IHME's example code.",
+        "Source split: dah_from_gates + dah_from_usa + dah_from_other == dah_total exactly (checked).",
+        "Values are sums of IHME's published values, which are integers in thousands; nothing is rounded further. Program-area columns can differ from their health-focus-area total by up to a few tens of thousands because IHME rounds each column on each row (max gap: RMH 29, NCH 33 in the 2026 file; RMH 11, NCH 17 in the 2024 file).",
+        "No negative country-year values occur in either file.",
+        "Built by build_extract.py in this folder."
+      ],
+      "missing": {
+        "SYC": "Seychelles: no rows in any year of either extract. The database has no SYC rows after 2013; DAH covers low- and middle-income countries (user guide). Read as missing / out of scope, not zero.",
+        "MUS 2019": "Mauritius 2019: no rows in either release, while 2018 and 2020 have rows. No disbursement was tracked to Mauritius that year; read as zero tracked DAH, with the caveat that the database cannot distinguish 'none tracked' from 'zero'.",
+        "how shown": "Country-years with no rows are kept in the CSV with blank value columns and source_rows = 0, so a missing value is never mistaken for 0."
+      },
+      "informs": [
+        "Connect Country Prioritization (2027) sheet: donor-funding context per country"
+      ]
+    },
+    "dah_by_country_2018_2022_release2024.csv": {
+      "release": "2024-05",
+      "years": "2018-2022 (latest five years with country-level recipients in this release)",
+      "countries": "the 63 ISO3 codes in ../ihme_gbd2023 (45 CEA sub-Saharan countries + IND, PAK + the 16 added 2026-12-09), read from ../ihme_gbd2023/shared/population_2023.csv",
+      "rows": "63 countries x 5 years = 315",
+      "columns": "same as dah_by_country_2019_2023.csv; codes end in _dah_22",
+      "units": "thousands of constant 2022 US$, disbursements",
+      "filters": [
+        "Kept rows with elim_ch == 0 (the user guide's rule: elim_ch == 1 marks transfers between tracked channels that are counted elsewhere).",
+        "Kept rows whose recipient_isocode is one of the 63 countries and whose year is in range. Regional, global and unallocated recipients (e.g. QZA, WLD) are excluded.",
+        "Summed dah_<yy> and the area columns over all sources and channels per country-year. '-' (a nonzero value under $500, published rounded to 0) is read as 0, as in IHME's example code.",
+        "Source split: dah_from_gates + dah_from_usa + dah_from_other == dah_total exactly (checked).",
+        "Values are sums of IHME's published values, which are integers in thousands; nothing is rounded further. Program-area columns can differ from their health-focus-area total by up to a few tens of thousands because IHME rounds each column on each row (max gap: RMH 29, NCH 33 in the 2026 file; RMH 11, NCH 17 in the 2024 file).",
+        "No negative country-year values occur in either file.",
+        "Built by build_extract.py in this folder."
+      ],
+      "missing": {
+        "SYC": "Seychelles: no rows in any year of either extract. The database has no SYC rows after 2013; DAH covers low- and middle-income countries (user guide). Read as missing / out of scope, not zero.",
+        "MUS 2019": "Mauritius 2019: no rows in either release, while 2018 and 2020 have rows. No disbursement was tracked to Mauritius that year; read as zero tracked DAH, with the caveat that the database cannot distinguish 'none tracked' from 'zero'.",
+        "how shown": "Country-years with no rows are kept in the CSV with blank value columns and source_rows = 0, so a missing value is never mistaken for 0."
+      },
+      "informs": [
+        "traceability to the release named in the request; prefer dah_by_country_2019_2023.csv"
+      ]
+    },
+    "build_extract.py": {
+      "what": "rebuilds either CSV from the release's data file: python build_extract.py <data.CSV> <yy> <first> <last> <out.csv>"
+    }
+  },
+  "licence": "IHME's GHDx terms: data are free for non-commercial users under the IHME FREE-OF-CHARGE NON-COMMERCIAL USER AGREEMENT; commercial use needs IHME's agreement (https://www.healthdata.org/data-tools-practices/data-practices/terms-and-conditions). The download was made with ACE's IHME account (ace@dimagi-ai.com), registered as a for-profit technology organisation with purposes 'Strategy, decision-making' and 'Grant writing'. QUESTION TO FLAG: Dimagi is a for-profit B Corp; whether internal strategy use (country prioritization) falls under the non-commercial agreement is not settled by the terms page. The same question already applies to the GBD extracts in ../ihme_gbd2023. Confirm with IHME before any external publication of these figures."
+}
