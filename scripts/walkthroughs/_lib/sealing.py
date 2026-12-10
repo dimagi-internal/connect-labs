@@ -29,7 +29,7 @@ from connect_labs.utils.sealed_output import HybridPrivateKey, generate_keypair,
 def new_recipient(key_file: Path) -> str:
     """A fresh hybrid keypair: the private half to `key_file` (0600), the recipient returned."""
     key_file.unlink(missing_ok=True)
-    sk, recipient = generate_keypair(pq=True)
+    sk, recipient = generate_keypair()
     fd = os.open(key_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as fh:
         fh.write(sk.private_bytes_raw())

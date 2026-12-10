@@ -1,14 +1,36 @@
-"""sealed_output v2: hybrid X25519 + ML-KEM-768, with v1 still accepted."""
+"""sealed_output: seals hybrid X25519 + ML-KEM-768 (v2) only; still opens old v1 blobs."""
 
 import base64
+import os
+import zlib
 
 import pytest
 from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from connect_labs.utils import sealed_output as so
 
 HDR = 1 + so.X25519_LEN + so.MLKEM_CT_LEN
+
+
+def _classic_recipient(sk: X25519PrivateKey) -> str:
+    return base64.b64encode(sk.public_key().public_bytes_raw()).decode()
+
+
+def _old_v1_blob(plaintext: bytes, rpk_sk: X25519PrivateKey) -> bytes:
+    """A v1 envelope sealed exactly as before v2 existed (independent re-implementation):
+    the module no longer seals v1, but what was sealed before must still open."""
+    rpk = rpk_sk.public_key().public_bytes_raw()
+    esk = X25519PrivateKey.generate()
+    epk = esk.public_key().public_bytes_raw()
+    key = HKDF(algorithm=hashes.SHA256(), length=32, salt=epk + rpk, info=b"connect-labs sealed-output v1").derive(
+        esk.exchange(rpk_sk.public_key())
+    )
+    nonce = os.urandom(12)
+    return b"\x01" + epk + nonce + ChaCha20Poly1305(key).encrypt(nonce, zlib.compress(plaintext), b"\x01")
 
 
 def test_v2_round_trip_and_layout():
@@ -29,39 +51,22 @@ def test_hybrid_private_key_serialises():
     assert so.unseal(so.seal(b"x", pub), again) == b"x"
 
 
-def test_classic_recipient_falls_back_to_v1():
-    sk, pub = so.generate_keypair(pq=False)
-    assert len(pub) == 44
-    blob = so.seal(b"row", pub)
-    assert blob[0] == so.V1
-    assert so.unseal(blob, sk) == b"row"
+def test_a_classic_recipient_is_never_sealed_to():
+    classic = _classic_recipient(X25519PrivateKey.generate())
+    with pytest.raises(so.SealedOutputError, match="post-quantum only"):
+        so.seal(b"row", classic)
+    with pytest.raises(so.SealedOutputError, match="post-quantum only"):
+        so.parse_recipient(classic)
 
 
 def test_v1_blob_from_the_old_format_still_opens():
-    """A v1 envelope sealed exactly as before v2 existed (independent re-implementation)."""
-    import os
-    import zlib
-
-    from cryptography.hazmat.primitives import hashes
-    from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
-    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-
     sk = X25519PrivateKey.generate()
-    rpk = sk.public_key().public_bytes_raw()
-    esk = X25519PrivateKey.generate()
-    epk = esk.public_key().public_bytes_raw()
-    key = HKDF(algorithm=hashes.SHA256(), length=32, salt=epk + rpk, info=b"connect-labs sealed-output v1").derive(
-        esk.exchange(sk.public_key())
-    )
-    nonce = os.urandom(12)
-    blob = b"\x01" + epk + nonce + ChaCha20Poly1305(key).encrypt(nonce, zlib.compress(b"old"), b"\x01")
-    assert so.unseal(blob, sk) == b"old"
+    assert so.unseal(_old_v1_blob(b"old", sk), sk) == b"old"
 
 
 def test_hybrid_key_also_opens_v1_sealed_to_its_x25519_half():
     sk, _ = so.generate_keypair()
-    classic = base64.b64encode(sk.x25519.public_key().public_bytes_raw()).decode()
-    assert so.unseal(so.seal(b"y", classic), sk) == b"y"
+    assert so.unseal(_old_v1_blob(b"y", sk.x25519), sk) == b"y"
 
 
 @pytest.mark.parametrize(
@@ -121,11 +126,12 @@ def test_truncated_v2_blob_is_refused():
 
 def test_recipient_parsing():
     _, v2 = so.generate_keypair()
-    _, v1 = so.generate_keypair(pq=False)
-    assert so.parse_recipient(v1).version == so.V1
+    v1 = _classic_recipient(X25519PrivateKey.generate())
     assert so.parse_recipient(v2).version == so.V2
+    assert so.parse_recipient(v2, require_pq=False).version == so.V2
     with pytest.raises(so.SealedOutputError):
-        so.parse_recipient(v2, allow_pq=False)
+        so.parse_recipient(v1)
+    assert so.parse_recipient(v1, require_pq=False).version == so.V1
     for bad in ("", "not-a-key", v2[:-4] + "====", v1 + v1):
         with pytest.raises(so.SealedOutputError):
-            so.parse_recipient(bad)
+            so.parse_recipient(bad, require_pq=False)

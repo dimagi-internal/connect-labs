@@ -6,7 +6,8 @@ agent running somewhere else, such as a cloud runner, has no such address, so it
 not be given one. This is the same grant for that agent, with the same bar: the person's
 passkey, through canopy.
 
-1. The agent makes a fresh X25519 keypair, keeps the private half in memory, and asks
+1. The agent makes a fresh hybrid X25519 + ML-KEM-768 keypair (post-quantum; a classical
+   X25519-only key is refused), keeps the private half in memory, and asks
    with its OWN labs token (``create``): a reason, the access level and the public key.
 2. It gives the person the approval link. The person opens it signed in to labs as
    themselves and reads who asked and what they would get. Approving sends them to
@@ -95,9 +96,9 @@ def create(
     if scope not in ASKABLE_SCOPES:
         raise AgentRequestError("bad_scope", f"Ask for one of: {', '.join(ASKABLE_SCOPES)}.")
     try:
-        # X25519 only for now: ``AgentTokenRequest.recipient_key`` is 44 chars, and what is sealed
-        # here is a one-hour token kept in labs' DB, not output printed to a public log.
-        sealed_output.parse_recipient(recipient_key, allow_pq=False)
+        # Post-quantum only: the token is sealed to a hybrid X25519 + ML-KEM-768 key (v2). A
+        # classical X25519-only key is refused, like every other sealing in labs.
+        sealed_output.parse_recipient(recipient_key, require_pq=True)
     except sealed_output.SealedOutputError as exc:
         raise AgentRequestError("bad_recipient_key", str(exc)) from exc
     now = timezone.now()
@@ -189,7 +190,14 @@ def deliver(ref: str, person, full_access) -> AgentTokenRequest:
         _, raw = MCPAccessToken.create_token(
             person, name=name, scope=req.scope, temporary=True, full_access=full_access
         )
-        sealed = sealed_output.seal(raw.encode("utf-8"), req.recipient_key)
+        try:
+            sealed = sealed_output.seal(raw.encode("utf-8"), req.recipient_key)
+        except sealed_output.SealedOutputError as exc:
+            # A request left from before sealing went post-quantum only carries a classical key.
+            # Raising inside the transaction drops the token just minted.
+            raise AgentRequestError(
+                "expired", "This request was made with a key labs no longer seals to. Ask the agent to ask again."
+            ) from exc
         req.sealed_token = base64.b64encode(sealed).decode("ascii")
         req.status = AgentTokenRequest.APPROVED
         req.approved_by = person

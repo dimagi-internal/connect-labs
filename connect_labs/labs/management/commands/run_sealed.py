@@ -4,9 +4,11 @@
 
 The wrapped command's stdout and stderr (including a traceback if it raises) are
 captured in memory, then printed as a sealed envelope that only the holder of
-the recipient's private key can open (connect_labs/utils/sealed_output.py). A
-recipient with an ML-KEM-768 half gets a post-quantum hybrid (v2) envelope; an
-X25519-only one gets v1.
+the recipient's private key can open (connect_labs/utils/sealed_output.py). The
+recipient must be a post-quantum hybrid X25519 + ML-KEM-768 key, and the envelope
+is v2. An X25519-only (v1) recipient is refused before anything runs: the envelope
+lands in a PUBLIC Actions log, where a recording made today could be opened by a
+future quantum computer if it were sealed classically.
 `run-labs-command.yml` uses this whenever a dispatcher passes `recipient`, so the
 plaintext reaches neither the Actions log nor CloudWatch. Log records emitted by
 Django's logging handlers still go to the container's stderr (CloudWatch, inside
@@ -36,13 +38,13 @@ class Command(BaseCommand):
         parser.add_argument(
             "--recipient",
             required=True,
-            help="base64 X25519 public key (v1, 44 chars) or X25519 || ML-KEM-768 public keys (v2, 1624 chars)",
+            help="base64 X25519 || ML-KEM-768 public keys (1624 chars). An X25519-only (44-char) key is refused.",
         )
         parser.add_argument("wrapped", nargs=argparse.REMAINDER, help="-- <command> [args...]")
 
     def handle(self, *args, recipient, wrapped, **options):
         try:
-            parse_recipient(recipient)
+            parse_recipient(recipient, require_pq=True)
         except SealedOutputError as exc:
             raise CommandError(str(exc)) from exc
         if wrapped and wrapped[0] == "--":

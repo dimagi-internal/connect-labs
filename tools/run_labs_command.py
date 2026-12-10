@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run a manage.py command on labs prod and read its output, sealed to you.
 
-    .venv/bin/python tools/run_labs_command.py [--classic] "backfill_flw_daily_summary_report --opp 123 --verify-only"
+    .venv/bin/python tools/run_labs_command.py "backfill_flw_daily_summary_report --opp 123 --verify-only"
 
 `run-labs-command.yml` no longer prints a command's output into the Actions log
 (every repo reader can read that log for ~90 days). This makes a fresh keypair,
@@ -10,17 +10,16 @@ sealed envelope out of the run's log and opens it here. The private key only
 ever lives in this process. Needs `gh` authenticated and the repo's Python env
 (for `cryptography`).
 
-The key is X25519 + ML-KEM-768 by default, so the envelope is sealed-output v2
-and a recorded copy of this public log stays shut even to a future quantum
-computer (labs prod has run v2 since 2026-12-09). `--classic` (or
-SEALED_OUTPUT_PQ=0) falls back to an X25519-only v1 key, for an image older than
-v2, whose `run_sealed` refuses the longer key; see utils/sealed_output.py.
+The key is always X25519 + ML-KEM-768, so the envelope is sealed-output v2 and a
+recorded copy of this public log stays shut even to a future quantum computer.
+There is no classical (X25519-only, v1) fallback: the workflow and `run_sealed`
+refuse a v1 key (labs prod has sealed v2 since 2026-12-09); see
+utils/sealed_output.py.
 """
 
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import sys
 import time
@@ -41,13 +40,10 @@ def gh(*args: str) -> str:
 
 def main() -> int:
     args = sys.argv[1:]
-    pq = os.environ.get("SEALED_OUTPUT_PQ") != "0"
-    if args and args[0] in ("--pq", "--classic"):
-        pq, args = args[0] == "--pq", args[1:]
-    if len(args) != 1:
+    if len(args) != 1 or args[0].startswith("--"):
         print(__doc__, file=sys.stderr)
         return 1
-    sk, pub = generate_keypair(pq=pq)
+    sk, pub = generate_keypair()
     since = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     me = gh("api", "user", "--jq", ".login").strip()
     gh(
@@ -98,8 +94,7 @@ def main() -> int:
         except Exception:  # noqa: BLE001
             time.sleep(10)
     else:
-        hint = " (v2 key: if the deployed image predates sealed-output v2, retry with --classic)" if pq else ""
-        print(f"no sealed output in the run log (did the task fail before run_sealed ran?){hint}", file=sys.stderr)
+        print("no sealed output in the run log (did the task fail before run_sealed ran?)", file=sys.stderr)
         return 2
     sys.stdout.write(unseal(blob, sk).decode(errors="replace"))
     return 0
