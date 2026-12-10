@@ -189,6 +189,90 @@ class SpaceArtifact(models.Model):
         return out
 
 
+class KeptTable(models.Model):
+    """A query's result KEPT in a data space as a named table (``t_<name>``) that later queries
+    in the space read as a relation (``kept.py``; the design:
+    docs/superpowers/specs/2026-12-10-kept-tables-and-held-pipelines.md).
+
+    Unlike a saved query, this stores ROWS -- in ``labsdata_kept_row`` (made by migration, not a
+    Django model: it is read only as the reader role, under row-level security that shows a
+    table's rows only to a statement granted every one of its source opportunities, and is
+    deleted with its table by the database's ``ON DELETE CASCADE``). It belongs to the space and
+    inherits its rules: listed, saved, rebuilt and deleted only through ``spaces.open``, deleted
+    when the space is archived or deleted.
+
+    ``sources`` is the freshness the rows were built from (``kept.snapshot``): per opportunity the
+    visit generation ``visits`` served, per pipeline relation it named the configuration and
+    generation, per kept table it named that table's ``built_at``. A query over a table whose
+    sources have moved on says so (``kept.stale_reasons``)."""
+
+    QUEUED = "queued"
+    BUILDING = "building"
+    READY = "ready"
+    FAILED = "failed"
+    STATUSES = [(QUEUED, "Queued"), (BUILDING, "Building"), (READY, "Ready"), (FAILED, "Failed")]
+
+    space = models.ForeignKey(DataSpace, on_delete=models.CASCADE, related_name="kept_tables")
+    #: ``t_`` + lower-case letters, digits and _ (``kept.NAME``): a relation name needing no quotes.
+    name = models.CharField(max_length=64)
+    sql = models.TextField()
+    saved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    status = models.CharField(max_length=10, choices=STATUSES, default=QUEUED)
+    #: Why the last build failed, in labs' own words (never SQL text or a value).
+    error = models.CharField(max_length=300, blank=True, default="")
+    #: Who asked for the build that is queued or running: it runs as them (``kept.run_build``).
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    requested_at = models.DateTimeField(null=True, blank=True)
+    #: The kept tables this one's SQL names, so a build runs after theirs and never in a cycle.
+    reads = models.JSONField(default=list, blank=True)
+    # --- the rows that are stored (the last build that succeeded) ---
+    #: ``[[name, type], ...]`` in the result's order; types are ``engine.COLUMN_TYPES``.
+    columns = models.JSONField(default=list, blank=True)
+    #: The space's opportunities when the rows were built: what reading them needs granted.
+    opportunity_ids = models.JSONField(default=list, blank=True)
+    sources = models.JSONField(default=dict, blank=True)
+    built_at = models.DateTimeField(null=True, blank=True)
+    built_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    row_count = models.PositiveIntegerField(default=0)
+    size_bytes = models.BigIntegerField(default=0)
+    build_ms = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [models.UniqueConstraint(fields=["space", "name"], name="labsdata_kept_table_name")]
+
+    def __str__(self) -> str:
+        return self.name
+
+    @property
+    def has_rows(self) -> bool:
+        return self.built_at is not None
+
+
+class KeptRow(models.Model):
+    """One row of a kept table: a JSON array, one element per column (``KeptTable.columns``).
+
+    Never read through this model by labs code: a query reads it as ``labs_data_reader`` under
+    row-level security (migration 0012), and ``kept._write_rows`` writes it with SQL. It is a
+    model so the table is Django's (test flushes, ``sqlflush``). ``DO_NOTHING`` with no Django
+    constraint because the DATABASE deletes a table's rows (``ON DELETE CASCADE``, made by the
+    migration), so deleting a table never loads its rows into Python."""
+
+    table = models.ForeignKey(KeptTable, on_delete=models.DO_NOTHING, db_constraint=False, related_name="+")
+    ord = models.IntegerField()
+    data = models.JSONField()
+
+    class Meta:
+        db_table = "labsdata_kept_row"
+        indexes = [models.Index(fields=["table", "ord"], name="labsdata_kept_row_table")]
+
+
 class SpaceConversation(models.Model):
     """A POINTER to a canopy chat session, kept in a data space ("Saved conversations").
 

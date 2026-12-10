@@ -68,7 +68,7 @@ def connect(monkeypatch):
     ran = []
     TIMEOUTS.clear()
 
-    def run_query(opps, sql, max_rows=None, relations=None, statement_timeout_ms=None):
+    def run_query(opps, sql, max_rows=None, relations=None, statement_timeout_ms=None, **_):
         ran.append(sorted(o.id for o in opps))
         TIMEOUTS.append(statement_timeout_ms)
         return engine.QueryResult(["n"], [[3]], 1, False, sql, 1)
@@ -223,6 +223,10 @@ def test_nothing_in_a_space_is_rows(people):
         # The one place rows are kept: a DE-IDENTIFIED file, built from the dictionary, held
         # until a manager signs it off and deleted when it expires (test_exports).
         "exports",
+        # Kept tables: rows a member chose to keep (a person clicked Save), readable only under
+        # the grants of every source opportunity (row-level security), deleted with the space
+        # (test_kept_tables). Running a query still keeps nothing (below).
+        "kept_tables",
     }
     assert not {"rows", "columns", "result", "row_count"} & {f.name for f in SavedQuery._meta.get_fields()}
     from connect_labs.labsdata.models import SpaceArtifact
@@ -797,7 +801,7 @@ SLOW_SQL = (
 def test_a_timeout_names_what_in_the_sql_made_it_slow(people, monkeypatch):
     from connect_labs.mcp.tools import labsdata as tools
 
-    def timed_out(opps, sql, max_rows=None, relations=None, statement_timeout_ms=None):
+    def timed_out(opps, sql, max_rows=None, relations=None, statement_timeout_ms=None, **_):
         raise engine.QueryError("timeout", "The query ran past 20s. Filter by date or opportunity, or aggregate.")
 
     monkeypatch.setattr(engine, "run_query", timed_out)
@@ -815,7 +819,7 @@ def test_a_timeout_names_what_in_the_sql_made_it_slow(people, monkeypatch):
 def test_a_timeout_whose_sql_shows_nothing_keeps_the_plain_message(people, monkeypatch):
     from connect_labs.mcp.tools import labsdata as tools
 
-    def timed_out(opps, sql, max_rows=None, relations=None, statement_timeout_ms=None):
+    def timed_out(opps, sql, max_rows=None, relations=None, statement_timeout_ms=None, **_):
         raise engine.QueryError("timeout", "The query ran past 20s.")
 
     monkeypatch.setattr(engine, "run_query", timed_out)
@@ -829,7 +833,7 @@ def test_a_timeout_whose_sql_shows_nothing_keeps_the_plain_message(people, monke
 def test_a_query_that_used_most_of_its_limit_comes_back_with_notes(people, monkeypatch):
     from connect_labs.mcp.tools import labsdata as tools
 
-    def slow(opps, sql, max_rows=None, relations=None, statement_timeout_ms=None):
+    def slow(opps, sql, max_rows=None, relations=None, statement_timeout_ms=None, **_):
         return engine.QueryResult(["n"], [[3]], 1, False, sql, 15_000)
 
     monkeypatch.setattr(engine, "run_query", slow)

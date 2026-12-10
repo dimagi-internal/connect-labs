@@ -48,3 +48,31 @@ def applied_statement_timeout_ms(stored: int | None) -> int:
     if not value or value <= 0:
         return DEFAULT_STATEMENT_TIMEOUT_MS
     return max(MIN_STATEMENT_TIMEOUT_MS, min(value, MAX_STATEMENT_TIMEOUT_MS))
+
+
+# --- kept tables (``kept.py``; docs/superpowers/specs/2026-12-10-kept-tables-and-held-pipelines.md) ---
+# A kept table is a query's result stored in a data space. These bound what one space can
+# keep on the shared database; a build past any of them fails and says which, it is never
+# cut off. Stated to the agent (``guidance``) and on the page.
+
+#: The most rows one kept table holds.
+MAX_TABLE_ROWS = 100_000
+#: The most stored JSON one kept table holds, in bytes.
+MAX_TABLE_BYTES = 50 * 1024 * 1024
+#: The most kept tables one space holds.
+MAX_SPACE_TABLES = 25
+#: The most rows all of one space's kept tables hold together.
+MAX_SPACE_ROWS = 500_000
+#: The most stored JSON all of one space's kept tables hold together, in bytes.
+MAX_SPACE_BYTES = 250 * 1024 * 1024
+
+
+def kept_caps() -> dict:
+    """The caps, as the agent and the page are told them."""
+    return {
+        "rows_per_table": MAX_TABLE_ROWS,
+        "mb_per_table": MAX_TABLE_BYTES // (1024 * 1024),
+        "tables_per_space": MAX_SPACE_TABLES,
+        "rows_per_space": MAX_SPACE_ROWS,
+        "mb_per_space": MAX_SPACE_BYTES // (1024 * 1024),
+    }

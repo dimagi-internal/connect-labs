@@ -24,3 +24,10 @@ def scan_dictionary(dictionary_id: int) -> None:
     from .dictionary import run_scan
 
     run_scan(dictionary_id)
+
+
+@celery_app.task(acks_late=True)
+def build_kept_table(table_id: int) -> None:
+    from .kept import run_build
+
+    run_build(table_id)

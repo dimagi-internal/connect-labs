@@ -62,7 +62,7 @@ from connect_labs.labs.access import scopes
 from connect_labs.labs.access.scopes import Caller
 
 from . import limits, scope
-from .models import DataSpace, SavedQuery, SpaceArtifact, SpaceConversation
+from .models import DataSpace, KeptTable, SavedQuery, SpaceArtifact, SpaceConversation
 
 #: The ScopeError codes that mean "not yours" (or not a well-formed space): all not_found.
 _NOT_YOURS = {"not_held", "no_opportunities", "bad_opportunity_ids", "bad_program_ids", "bad_scope"}
@@ -776,11 +776,12 @@ def admin_add_manager(admin, space_id, person) -> tuple[list[int], list[str], li
 
 
 def archive(opened: OpenSpace) -> DataSpace:
-    """Managers only."""
+    """Managers only. Its kept tables -- the only rows a space stores -- are deleted with it."""
     require_manager(opened)
     space = opened.space
     space.archived_at = timezone.now()
     space.save(update_fields=["archived_at", "updated_at"])
+    KeptTable.objects.filter(space=space).delete()
     return space
 
 
@@ -934,3 +935,79 @@ def reads(space_id) -> list[int] | None:
         return None
     ids = DataSpace.objects.filter(pk=pk, archived_at__isnull=True).values_list("opportunity_ids", flat=True).first()
     return sorted(int(i) for i in ids) if ids else None
+
+
+# --- kept tables: query results stored in a space (models.KeptTable) -------------------------
+# The one thing a space keeps that is rows. Each function takes an already-opened space (both
+# rules passed), so a table is listed, saved, rebuilt and deleted only by someone who may open
+# the space now. Building one (running its SQL) is ``kept``'s, which opens the space again as
+# the person, on the worker; this module runs nothing.
+
+
+def kept_tables(opened: OpenSpace):
+    """The saved space's kept tables (none for a generated space: it has nowhere to keep them)."""
+    if not opened.saved:
+        return KeptTable.objects.none()
+    return KeptTable.objects.select_related("saved_by", "built_by").filter(space=opened.space)
+
+
+def kept_table_item(opened: OpenSpace, key) -> KeptTable | None:
+    """A kept table of the space by id or by name."""
+    rows = kept_tables(opened)
+    if isinstance(key, int) or (isinstance(key, str) and key.isdigit()):
+        return rows.filter(pk=int(key)).first()
+    return rows.filter(name=str(key or "")).first()
+
+
+def may_change_kept_table(opened: OpenSpace, item: KeptTable) -> bool:
+    """A manager may replace or delete any table; a member one they saved."""
+    if opened.is_manager:
+        return True
+    return opened.viewer_id is not None and item.saved_by_id == opened.viewer_id
+
+
+def save_kept_table(opened: OpenSpace, user, name: str, sql: str, reads: list[str]) -> KeptTable:
+    """Keep (or redefine) a table in an open saved space and mark it for building as ``user``.
+    Redefining someone else's table needs a manager (``NotManager``). The caller has checked
+    the name, the SQL and the caps (``kept.request_save``)."""
+    if not opened.saved:
+        raise SpaceNotFound()
+    item = kept_tables(opened).filter(name=name).first()
+    now = timezone.now()
+    if item is None:
+        return KeptTable.objects.create(
+            space=opened.space,
+            name=name,
+            sql=sql,
+            reads=reads,
+            saved_by=user,
+            status=KeptTable.QUEUED,
+            requested_by=user,
+            requested_at=now,
+        )
+    if not may_change_kept_table(opened, item):
+        raise NotManager()
+    item.sql, item.reads, item.saved_by = sql, reads, user
+    item.status, item.error, item.requested_by, item.requested_at = KeptTable.QUEUED, "", user, now
+    item.save(
+        update_fields=["sql", "reads", "saved_by", "status", "error", "requested_by", "requested_at", "updated_at"]
+    )
+    return item
+
+
+def request_kept_rebuild(opened: OpenSpace, user, item: KeptTable) -> KeptTable:
+    """Mark a table of the space for building again, as ``user``: any member may (it changes
+    no definition, and runs as them)."""
+    if item.space_id != opened.id:
+        raise SpaceNotFound()
+    item.status, item.requested_by, item.requested_at = KeptTable.QUEUED, user, timezone.now()
+    item.save(update_fields=["status", "requested_by", "requested_at", "updated_at"])
+    return item
+
+
+def delete_kept_table(opened: OpenSpace, item: KeptTable) -> None:
+    """Delete a table and its rows (the database cascades them): a manager, or the member who
+    saved it (``NotManager`` otherwise)."""
+    if not may_change_kept_table(opened, item):
+        raise NotManager()
+    item.delete()

@@ -112,9 +112,11 @@ def run(
     search_path: str,
     *,
     readonly: bool = True,
+    kept_grants=(),
 ):
-    """Run ``final_sql`` as the reader login over exactly ``grants``; ``read(cursor)``
-    executes it and returns what the caller wants from the cursor.
+    """Run ``final_sql`` as the reader login over exactly ``grants`` (and the kept tables
+    ``kept_grants``); ``read(cursor)`` executes it and returns what the caller wants from the
+    cursor.
 
     ``readonly=False`` is for work that makes a TEMPORARY table (Postgres refuses any
     CREATE in a read-only transaction): the reader's grants are still all it can read, and
@@ -124,6 +126,7 @@ def run(
     with closing(_app_connection()) as app:
         with app.cursor() as cur:
             cur.execute("DELETE FROM public.labsdata_scope_grant WHERE expires_at < now()")
+            cur.execute("DELETE FROM public.labsdata_kept_grant WHERE expires_at < now()")
             if grants:
                 values = ", ".join(["(%s, %s, %s, now() + make_interval(secs => %s))"] * len(grants))
                 ttl = statement_timeout_ms / 1000 + GRANT_MARGIN_S
@@ -131,6 +134,13 @@ def run(
                     "INSERT INTO public.labsdata_scope_grant (opportunity_id, pipeline_id, token, expires_at) "
                     f"VALUES {values}",
                     [v for opp, pipeline in grants for v in (opp, pipeline, token, ttl)],
+                )
+            if kept_grants:
+                values = ", ".join(["(%s, %s, now() + make_interval(secs => %s))"] * len(kept_grants))
+                ttl = statement_timeout_ms / 1000 + GRANT_MARGIN_S
+                cur.execute(
+                    f"INSERT INTO public.labsdata_kept_grant (table_id, token, expires_at) VALUES {values}",
+                    [v for table_id in kept_grants for v in (table_id, token, ttl)],
                 )
         try:
             with closing(_connect_reader(token)) as reader:
@@ -145,3 +155,4 @@ def run(
         finally:
             with app.cursor() as cur:
                 cur.execute("DELETE FROM public.labsdata_scope_grant WHERE token = %s", [token])
+                cur.execute("DELETE FROM public.labsdata_kept_grant WHERE token = %s", [token])
