@@ -518,6 +518,24 @@ canopy-web task held 57–63, of which 36 had ended on its PAT `last_used_at` st
 Only when `commcare_connect` holds the climb does the labs request-path triage below
 apply.
 
+**A spike that is already over: the holders are gone, so ask who was ASKING.**
+`db_connection_holders` and `ops_db_connections` read the database now, and a short spike
+has drained before a turn reads the page. First re-read the metric at `--period 60`: the
+`--period 300` query above averages a 2-minute spike down to nothing. If it rose and fell
+within minutes (a leak climbs and doesn't dip), look at the requests in those minutes:
+- ALB log, by route: Logs Insights on `/labs-jj/observe/alb-requests` with
+  `stats count(*) as n, sum(target_s) as busy_s, max(target_s) as max_s by target_group, route, target_status | sort n desc`.
+  Many slow requests on one route is the pile-up. Field names are `route`, `target_s`,
+  `target_status` and `elb_status`; there is no `request_url`.
+- Who: `ops_audit_events` with `group_by: ["minute", "source", "username"]`, then
+  `["path", "status_code"]` for the user whose events jumped. Audit rows are not requests
+  (#2769), so take the request count from the ALB log.
+
+On 2026-12-10 the page read 154 for two minutes. The ALB log showed 296 `GET
+/labs/workflow/api/run/{id}/` 404s at 6.4 s each, and the audit trail put them on one
+user's run pages: render code was probing consecutive run ids, and each miss ran
+`get_run`'s per-opportunity fallback (#2769).
+
 **`labs-jj-rds-free-storage-low`:** read the allocation and autoscaling ceiling, then the rate:
 
 ```bash
