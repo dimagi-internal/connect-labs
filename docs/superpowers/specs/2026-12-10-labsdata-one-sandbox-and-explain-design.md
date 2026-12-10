@@ -53,20 +53,28 @@ rollback.
 - Data query / explorer_query / validate / explain: already.
 - Admin WHERE: `build_safe_query` becomes `engine.run_where(...)` over `visits` with the
   opportunity's grant. Same result columns.
-- Semantic runtime: `evaluate` / `evaluate_with_cases` run their statements through a new
-  `engine.run_statements(...)` that takes the grants Layer 1 needs (each opportunity's raw slot,
-  plus the slots of extra-field and lookup pipelines). Two differences from a Data query, both
-  forced by what the runtime does and both stated in code:
+- Semantic runtime (built in PR 3): `evaluate` / `evaluate_with_cases` run through
+  `engine.run_sandboxed(work, grants, timeout_ms, search_path=, readonly=, local=)`, the one
+  entry `_execute_typed` now also goes through. The grants are each opportunity's raw slot plus
+  every lookup pipeline's slot (`runtime._sandbox_grants`). Differences from a Data query, all
+  forced by what the runtime does and all stated in code:
   - `search_path` is `public` (the compiler and query builder emit bare `labs_raw_visit_cache`);
     the role's grants, not the path, are the boundary there, as they are for a reader login.
-  - `evaluate_with_cases` and `materialize_visits` create TEMPORARY tables. A temp table is
-    allowed for the reader (Postgres grants TEMP to PUBLIC); whether `transaction_read_only`
-    permits it is checked against the real server before relying on it. `materialize_visits`
-    hands a table name to later calls on the same connection, so it stays on the app connection
-    under `SET LOCAL ROLE` + grants inside the caller's transaction (it is the history rebuild,
-    run by the worker over registries already validated).
-  - Timeout: the space limit does not apply (there is no space); the runtime gets its own cap,
-    `limits.SEMANTIC_STATEMENT_TIMEOUT_MS`, set above the slowest measured week (66 s, 2026-10-04).
+  - TEMPORARY tables: Postgres refuses any CREATE in a read-only transaction (checked on 17.5),
+    so `evaluate_with_cases` runs read-write (`readonly=False`, on the reader login too). The
+    role holds no write privilege on a real table; the temp table dies with the rollback.
+  - `materialize_visits` keeps its table across calls on one connection (the history rebuild),
+    so it is made as the reader under `SET LOCAL ROLE` on the app connection, the grants are
+    deleted and the role reset before the block ends, and the table is owned by the reader.
+    Later evaluations over it run `local=True` (same connection, as the reader, no grants).
+    This is the one place the `SET ROLE` path runs where the reader login is required: its SQL
+    is the compiled registry, never free text.
+  - Not granted yet, so run on the app role, time-boxed and rolled back, and logged: a source
+    kept outside the caches (a CommCare project's stored rows, `incremental.source_rows_cte`),
+    a pipeline with joins, and a Layer 1 a caller hands in as SQL (tests' fixture tables).
+  - A caller that passes its own non-default `connection` keeps running there.
+  - Timeout: no space, so `limits.SEMANTIC_STATEMENT_TIMEOUT_MS` (300 s), above the slowest
+    measured week (66 s, 2026-10-04).
 
 Behaviour check: run the full suite, and for each surface diff what it accepted before and after
 on its existing tests (the validator tests are the corpus).
