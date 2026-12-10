@@ -116,10 +116,12 @@ ERROR_GUIDE: dict[str, tuple[str, bool, str]] = {
 
 
 class QueryError(Exception):
-    def __init__(self, code: str, message: str):
+    def __init__(self, code: str, message: str, hints: list[str] | None = None):
         super().__init__(message)
         self.code = code
         self.message = message
+        #: How to rewrite the query (``query_advice``), on a timeout whose SQL shows why.
+        self.hints = list(hints or [])
 
     def as_dict(self) -> dict:
         category, retryable, action = ERROR_GUIDE.get(self.code, ("sql", False, "fix_query"))
@@ -129,6 +131,7 @@ class QueryError(Exception):
             "category": category,
             "retryable": retryable,
             "recovery_action": action,
+            **({"hints": self.hints} if self.hints else {}),
         }
 
 
