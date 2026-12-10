@@ -656,6 +656,7 @@ def explain(
             statement_timeout_ms=space.statement_timeout_ms,
             # The sem_* relations plan like any other (data_query's own statement).
             **({"semantic": semantic} if semantic is not None else {}),
+            kept=_kept(space),
         )
     except engine.QueryError as e:
         record(

@@ -244,3 +244,12 @@ def test_a_build_is_audited_with_a_hash_never_the_sql(people, cache):
     assert sorted(e.opportunity_id for e in events) == [O1.id, O2.id]
     for e in events:
         assert "flw1" not in str(e.metadata) and e.metadata["sql_sha256"]
+
+
+def test_data_explain_plans_a_query_over_a_kept_table(people, cache):
+    opened = _space(people)
+    _keep(opened, people["alice"], "t_base", "SELECT visit_id FROM visits")
+    out = service.explain(
+        _caller(people["alice"]), spaces.open(_caller(people["alice"]), opened.id), "SELECT COUNT(*) FROM t_base"
+    )
+    assert out
