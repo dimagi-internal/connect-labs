@@ -100,3 +100,46 @@ def test_the_firm_list_carries_nothing_that_tells_the_groups_apart():
         "intervention_area": 1,
         "comparison_area": 1,
     }
+
+
+def test_area_sample_check_states_a_comparison_shortfall_and_why():
+    """A comparison arm either reaches its planned rooftops or the plan says how short and why."""
+    from connect_labs.microplans.followup.frame import area_sample_check
+
+    stats = [
+        {"arm": "intervention", "psus_selected": 12, "psus_target": 12, "primaries": 96, "primaries_target": 96},
+        {
+            "arm": "comparison",
+            "psus_selected": 9,
+            "psus_target": 12,
+            "primaries": 72,
+            "primaries_target": 96,
+            "shortfall": {
+                "reason": "density_mismatch",
+                "psus": 9,
+                "psus_target": 12,
+                "primaries": 72,
+                "primaries_target": 96,
+                "clusters_formed": 30,
+                "clusters_in_density_range": 9,
+            },
+        },
+    ]
+    wards = [{"name": "Mairi", "arm": "intervention"}, {"name": "Dalori", "arm": "comparison"}]
+    rows = {r["arm"]: r for r in area_sample_check(stats, wards)}
+    assert rows["intervention"]["note"] is None
+    assert (rows["intervention"]["planned"], rows["intervention"]["drawn"]) == (96, 96)
+    note = rows["comparison"]["note"]
+    assert (rows["comparison"]["planned"], rows["comparison"]["drawn"]) == (96, 72)
+    assert "72 of 96 planned households drawn in Dalori" in note
+    assert "only 9 of its 30 settlement clusters" in note
+    assert "Add a bordering" in note
+
+
+def test_area_sample_check_is_quiet_when_every_arm_reaches_its_plan():
+    from connect_labs.microplans.followup.frame import area_sample_check
+
+    stats = [
+        {"arm": a, "primaries": 96, "primaries_target": 96, "shortfall": None} for a in ("intervention", "comparison")
+    ]
+    assert all(r["note"] is None for r in area_sample_check(stats, []))

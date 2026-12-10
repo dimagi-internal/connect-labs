@@ -497,3 +497,71 @@ def test_generate_frame_single_arm_unchanged_selection():
     bld = pd.DataFrame({"lon": [13.1, 13.1], "lat": [11.8, 11.8], "cluster": ["A", "B"]})
     out = attach_candidate_density(pf, bld)
     assert "density" in out.columns and list(out["cluster"]) == ["A", "B"]
+
+
+def _dalori_shaped_frames():
+    """The RUTF follow-up's shape (Mairi intervention, Dalori comparison): the comparison ward has
+    plenty of candidate clusters inside the intervention's density range, but fewer than the
+    intervention in its densest bands, where the shared allocation puts most of the draw."""
+    iv = _cand_frame(np.linspace(2000, 9000, 36), prefix="M")  # spread evenly across the range
+    # Dalori: mostly thin settlements, few dense ones, all inside Mairi's range.
+    ct_d = list(np.linspace(2000, 4500, 22)) + [7000, 8500]
+    ct = _cand_frame(ct_d, prefix="D")
+    return iv, ct
+
+
+def test_matched_selector_comparison_reaches_its_target_when_it_has_the_clusters():
+    """A comparison arm short of candidates in one density band moves the clusters it is short to
+    its nearest band with spare candidates, instead of dropping them (Dalori drew 9 PSUs of 12)."""
+    from connect_labs.microplans.sampling.sample import select_psus_matched
+
+    iv, ct = _dalori_shaped_frames()
+    for seed in range(5):
+        res = select_psus_matched({"intervention": iv, "comparison": ct}, n_take=12, seed=seed, size_balance_bands=3)
+        assert len(res["selected"]["intervention"]) == 12
+        assert len(res["selected"]["comparison"]) == 12, res["common_bands"]
+        assert res["shortfall"] == {}
+        assert res["selected"]["comparison"]["cluster"].is_unique
+        p = res["selected"]["comparison"]["P_psu"].to_numpy()
+        assert ((p > 0) & (p <= 1)).all()
+        # every band still takes the shared target where the comparison has the clusters for it
+        for band in res["common_bands"]:
+            assert band["takes"]["intervention"] == band["take"]
+
+
+def test_matched_selector_states_a_shortfall_it_cannot_fill():
+    """When the comparison ward has fewer clusters inside the intervention's density range than
+    the plan asks for, the arm is short and the result says by how much and why."""
+    from connect_labs.microplans.sampling.sample import select_psus_matched
+
+    iv = _cand_frame(np.linspace(2000, 9000, 36), prefix="M")
+    ct = _cand_frame([2500, 3000, 5000, 6000, 8000, 20000, 21000, 22000], prefix="D")  # 5 in range
+    res = select_psus_matched({"intervention": iv, "comparison": ct}, n_take=12, seed=1)
+    assert len(res["selected"]["comparison"]) == 5
+    assert res["shortfall"]["comparison"] == {"target": 12, "selected": 5, "in_support": 5, "out_of_support": 3}
+    assert "intervention" not in res["shortfall"]
+
+
+def test_fill_band_takes_moves_a_deficit_to_the_nearest_spare_band():
+    from connect_labs.microplans.sampling.sample import _fill_band_takes
+
+    assert _fill_band_takes([2, 2, 4, 4], [5, 5, 5, 5]) == [2, 2, 4, 4]
+    # band 3 has 1 of 4: its 3 go to band 2 first (nearest, 1 spare), then band 1
+    takes = _fill_band_takes([2, 2, 4, 4], [5, 5, 5, 1])
+    assert takes == [2, 4, 5, 1]
+    assert _fill_band_takes([3, 3], [1, 1]) == [1, 1]  # nothing spare: short
+
+
+def test_sample_size_check_names_the_reason():
+    from connect_labs.microplans.sampling.frame import FrameConfig, sample_size_check
+
+    cfg = FrameConfig(target_clusters=12, primary_per_psu=8)
+    ok = sample_size_check({"psus_selected": 12, "primaries": 96, "clusters_formed": 30}, cfg, None)
+    assert ok == {"psus_target": 12, "primaries_target": 96, "shortfall": None}
+    few = sample_size_check({"psus_selected": 9, "primaries": 72, "clusters_formed": 9}, cfg, None)
+    assert few["shortfall"]["reason"] == "too_few_clusters"
+    dens = sample_size_check({"psus_selected": 9, "primaries": 72, "clusters_formed": 30}, cfg, {"in_support": 9})
+    assert dens["shortfall"]["reason"] == "density_mismatch"
+    assert dens["shortfall"]["clusters_in_density_range"] == 9
+    small = sample_size_check({"psus_selected": 12, "primaries": 90, "clusters_formed": 30}, cfg, None)
+    assert small["shortfall"]["reason"] == "small_clusters"
