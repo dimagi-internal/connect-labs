@@ -425,14 +425,44 @@ def _refill_pipelines(caller: Caller, selection) -> dict | None:
     return pipelines.refill(caller, selection, stale)
 
 
-def validate_selected(sql: str, space: OpenSpace) -> dict:
-    """``validate`` over a space: a workflow's pipelines are tables too."""
+def _kept(space: OpenSpace, *, exclude: str | None = None) -> list:
+    """The space's kept tables as relations (``kept.relations``); none for a generated space."""
+    from . import kept
+
+    return kept.relations(space, exclude=exclude) if space.saved else []
+
+
+def _refuse_unbuilt_tables(sql: str, space: OpenSpace) -> None:
+    """A query naming one of the space's kept tables that has no rows yet gets told so, not
+    "table not allowed"."""
+    if not space.saved:
+        return
+    from . import kept
+
+    names = kept.named_relations(sql)
+    waiting = sorted(t.name for t in spaces.kept_tables(space) if t.name in names and not t.has_rows)
+    if waiting:
+        raise engine.QueryError(
+            "table_not_ready",
+            f"{', '.join(waiting)} has no rows yet (its first build is queued, running or failed: data_table says "
+            "which). Query it once it is ready.",
+        )
+
+
+def validate_selected(
+    sql: str, space: OpenSpace, *, exclude_kept: str | None = None, as_of: str | None = None
+) -> dict:
+    """``validate`` over a space: a workflow's pipelines and the space's kept tables are tables
+    too (``exclude_kept``: all but the one being saved, which may not read itself)."""
     selection = _held(space).selection
+    _refuse_unbuilt_tables(sql, space)
     return engine.validate_query(
         sql,
         relations=selection.relations,
         field_opps=selection.opportunities,
         semantic=getattr(selection, "semantic", None),
+        as_of=as_of,
+        kept=_kept(space, exclude=exclude_kept),
     )
 
 
@@ -466,7 +496,7 @@ def query(
     if not agent_sees_sensitive_rows(for_agent, opps):
         # Still tell the agent whether its SQL would run: that is what it needs to hand
         # the query to the person, and it reads no data.
-        engine.validate_query(sql, relations=selection.relations, field_opps=opps, semantic=semantic, as_of=as_of)
+        validate_selected(sql, space, as_of=as_of)
         raise SensitiveDataRefused()
     # Never the SQL itself: the audit log carries no PHI content (docs/AUDIT_LOGGING.md),
     # and a query can hold a name or an answer as a literal. The hash still ties an
@@ -483,6 +513,7 @@ def query(
         "statement_timeout_ms": space.statement_timeout_ms,
     }
     try:
+        _refuse_unbuilt_tables(sql, space)
         result = engine.run_query(
             opps,
             sql,
@@ -491,6 +522,7 @@ def query(
             statement_timeout_ms=space.statement_timeout_ms,
             # as_of grades only the semantic relations, so it travels with them.
             **({"semantic": semantic, "as_of": as_of} if semantic is not None else {}),
+            kept=_kept(space),
         )
     except engine.QueryError as e:
         record(
@@ -546,6 +578,17 @@ def query(
     if stale_note:
         out["stale_pipelines"] = stale_note["stale"]
         out["notes"] = [stale_note["note"], *out.get("notes", [])]
+    # A kept table is the answer as of its build: say which, and say STALE when its sources
+    # have moved on since (never a silent stale answer, as for the pipelines above).
+    if space.saved:
+        from . import kept
+
+        kept_note = kept.query_notes(space, sql)
+        if kept_note:
+            out["kept_tables"] = kept_note["tables"]
+            if kept_note["note"]:
+                out["stale_tables"] = kept_note["stale"]
+                out["notes"] = [kept_note["note"], *out.get("notes", [])]
     # A query that used more than half its limit is one more field away from timing out:
     # say why now, while it still runs (query_advice reads the SQL, never the data).
     if result.elapsed_ms * 2 >= space.statement_timeout_ms:
