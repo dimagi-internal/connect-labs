@@ -270,6 +270,7 @@ def describe(
     """
     selection = _held(space).selection
     opps = selection.opportunities
+    _rebuild_expired(caller, space)
     withheld = not agent_sees_sensitive_rows(for_agent, opps)
     loaded = warm(caller, opps) if load_missing and not withheld else []
     if not withheld:
@@ -431,6 +432,20 @@ def _mark_held(caller: Caller, space: OpenSpace) -> None:
         logger.warning("could not mark space %s held", space.id, exc_info=True)
 
 
+def _rebuild_expired(caller: Caller, space: OpenSpace) -> None:
+    """Opening a saved space: its saved tables whose rows outlived their source data are
+    rebuilt, as this person (``kept.rebuild_expired``). Never fails the read."""
+    if not getattr(space, "saved", False):
+        return
+    from . import kept
+
+    user = caller.user or getattr(getattr(caller, "request", None), "user", None)
+    try:
+        kept.rebuild_expired(space, user)
+    except Exception:  # noqa: BLE001 -- bookkeeping; the answer matters more
+        logger.warning("could not rebuild the expired tables of space %s", space.id, exc_info=True)
+
+
 def _refill_pipelines(caller: Caller, selection) -> dict | None:
     """With ``load_missing`` on a workflow: rebuild the pipelines' stored output on every
     opportunity of ``selection`` (the space's ``Selection``) that has none current (a few per
@@ -445,21 +460,29 @@ def _refill_pipelines(caller: Caller, selection) -> dict | None:
 
 
 def _kept(space: OpenSpace, *, exclude: str | None = None) -> list:
-    """The space's kept tables as relations (``kept.relations``); none for a generated space."""
+    """The space's saved dataspace tables as relations (``kept.relations``); none for a generated space."""
     from . import kept
 
     return kept.relations(space, exclude=exclude) if space.saved else []
 
 
 def _refuse_unbuilt_tables(sql: str, space: OpenSpace) -> None:
-    """A query naming one of the space's kept tables that has no rows yet gets told so, not
+    """A query naming one of the space's saved dataspace tables that has no rows yet gets told so, not
     "table not allowed"."""
     if not space.saved:
         return
     from . import kept
 
     names = kept.named_relations(sql)
-    waiting = sorted(t.name for t in spaces.kept_tables(space) if t.name in names and not t.has_rows)
+    named = [t for t in spaces.kept_tables(space) if t.name in names and not t.has_rows]
+    expired = sorted(t.name for t in named if t.expired)
+    waiting = sorted(t.name for t in named if not t.expired)
+    if expired:
+        raise engine.QueryError(
+            "table_expired",
+            f"{', '.join(expired)} expired with the source data it was built from (a saved dataspace table never "
+            "outlives its sources), and is being rebuilt now. Query it again once data_table says it is ready.",
+        )
     if waiting:
         raise engine.QueryError(
             "table_not_ready",
@@ -471,7 +494,7 @@ def _refuse_unbuilt_tables(sql: str, space: OpenSpace) -> None:
 def validate_selected(
     sql: str, space: OpenSpace, *, exclude_kept: str | None = None, as_of: str | None = None
 ) -> dict:
-    """``validate`` over a space: a workflow's pipelines and the space's kept tables are tables
+    """``validate`` over a space: a workflow's pipelines and the space's saved dataspace tables are tables
     too (``exclude_kept``: all but the one being saved, which may not read itself)."""
     selection = _held(space).selection
     _refuse_unbuilt_tables(sql, space)
@@ -512,6 +535,7 @@ def query(
     selection = _held(space).selection
     opps = selection.opportunities
     semantic = getattr(selection, "semantic", None)
+    _rebuild_expired(caller, space)
     if not agent_sees_sensitive_rows(for_agent, opps):
         # Still tell the agent whether its SQL would run: that is what it needs to hand
         # the query to the person, and it reads no data.
@@ -598,7 +622,7 @@ def query(
     if stale_note:
         out["stale_pipelines"] = stale_note["stale"]
         out["notes"] = [stale_note["note"], *out.get("notes", [])]
-    # A kept table is the answer as of its build: say which, and say STALE when its sources
+    # A saved dataspace table is the answer as of its build: say which, and say STALE when its sources
     # have moved on since (never a silent stale answer, as for the pipelines above).
     if space.saved:
         from . import kept

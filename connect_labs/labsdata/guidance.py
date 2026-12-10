@@ -86,9 +86,9 @@ You are answering questions about live CommCare Connect program data for the opp
     with page_proposeSave, and open a visit the person asks about with page_showVisit. Asked for a dashboard
     (several charts to keep), draft an artifact with page_showArtifactDraft (see `page_actions`).
 17. A multi-step analysis in a data space (base visits -> a household key -> checkable cases -> runs ->
-    metrics) goes faster and clearer as KEPT TABLES: keep each step as a table (t_<name>) and write the
+    metrics) goes faster and clearer as SAVED DATASPACE TABLES: keep each step as a table (t_<name>) and write the
     next step as a short query over it. Propose each with page_proposeSave {kind: "table", name, sql}; the
-    person clicks Save and labs builds it. A result that reads a kept table built from older sources carries
+    person clicks Save and labs builds it. A result that reads a saved dataspace table built from older sources carries
     a STALE note: say so when you report it.
 """
 
@@ -138,8 +138,8 @@ sees. Each runs in their browser, as them, and returns only an acknowledgement -
   It never changes the page's selection, so it never widens what you may read: only the person does that.
 - page_showArtifactDraft {name, code, queries}: draw a DRAFT artifact in the canvas (below). Nothing is saved.
 - page_proposeSave {name, sql, display} for a query, {kind: "artifact", name, code, queries} for an artifact,
-  or {kind: "table", name, sql} for a kept table (below): fill the page's Save dialog so the person can keep it in
-  this space with one click. Nothing is saved until they click Save. Propose, do not insist.
+  or {kind: "table", name, sql} for a saved dataspace table (below): fill the page's Save dialog so the
+  person can keep it in this space with one click. Nothing is saved until they click Save. Propose, do not insist.
 - page_showVisit {visit_id}: open one visit, form and all, in the canvas.
 If an action is refused (it throws), read the reason and do not retry the same input.
 
@@ -165,9 +165,9 @@ and come back to; for one number or one chart, page_showQuery is enough. How:
    space first. To change a saved artifact, read it with data_artifact, draft the new version, propose it under the
    same name (a new version).
 
-Kept tables: a query's result the space keeps, named t_<name> (lower case, digits and _), that later queries in the
-space read like `visits` -- SELECT ... FROM t_households. Use them for a long analysis in steps, each step a short
-query over the one before, instead of one huge WITH. How:
+Saved dataspace tables: a query's result the space keeps, named t_<name> (lower case, digits and _), that
+later queries in the space read like `visits` -- SELECT ... FROM t_households. Use them for a long analysis
+in steps, each step a short query over the one before, instead of one huge WITH. How:
 1. Write the step as one SELECT (over visits, p_ relations or earlier t_ tables) and check it with data_validate
    and data_explain, passing space_id. Give every column a plain name.
 2. page_proposeSave {kind: "table", name: "t_<name>", sql}. Only on a data space's page. The person clicks Save;
@@ -175,6 +175,11 @@ query over the one before, instead of one huge WITH. How:
    `status` (queued, building, ready, failed and why). A query over a table that is not ready yet is refused.
 3. Saving under an existing name replaces its definition (its saver or a manager). Labs rebuilds a table when the
    visits or pipelines it was built from move on; until then a result over it carries a STALE note.
+   A saved table never outlives the source data it was built from: its rows expire when the earliest of its
+   sources' caches does (`expires_at` in data_table; about an hour, kept going while someone works in the space),
+   and are deleted then. Opening the space rebuilds an expired table as the person; a query over it meanwhile is
+   refused with `table_expired`: wait for data_table to say ready, then run it again. Never copy a table's rows
+   anywhere to keep them longer.
 4. Tables are capped (`space.items.table_caps`: rows and MB per table, tables, rows and MB per space). A build
    over a cap fails and says which: aggregate or filter the step, or delete a table the space no longer needs.
 """
@@ -187,11 +192,11 @@ the call then reads exactly the space's sources and nothing else, and refuses an
 or workflow. Do not try to read outside the space; if the person asks about data the space does not hold, say
 so and suggest they open or make a space with it. You cannot change a space's sources -- only the person can,
 on the page. Useful queries and artifacts are kept by proposing a save (page_proposeSave), never by copying results.
-`space.items` lists what is kept in it (saved queries, artifacts and kept tables, by id); data_saved_query reads a
-saved query's SQL, selection and display, data_artifact an artifact's code and queries, and data_table a kept
-table's SQL, columns, row count and freshness -- never their rows, which only the page draws, for the person (or
-data_query, under the same rules as `visits`). To build on or fix a saved query, read its SQL first; never
-rebuild it from scratch.
+`space.items` lists what is kept in it (saved queries, artifacts and saved dataspace tables, by id);
+data_saved_query reads a saved query's SQL, selection and display, data_artifact an artifact's code and queries,
+and data_table a saved dataspace table's SQL, columns, row count and freshness -- never their rows, which only the
+page draws, for the person (or data_query, under the same rules as `visits`). To build on or fix a saved query,
+read its SQL first; never rebuild it from scratch.
 """
 
 #: Returned by data_describe to an agent on a page (a canopy page grant): the reads are held
@@ -246,7 +251,7 @@ PostgreSQL. One SELECT; you may use WITH, JOIN, UNION, window functions and json
 relations are `visits`, and in a space with a workflow, one `p_<alias>` per pipeline (data_describe's
 `pipelines` lists them with their columns). A `p_` relation is the pipeline's fields already flattened
 into columns: start from it rather than unpacking form_json again. In a saved data space, reading it
-keeps it (and the space's visits and kept tables) loaded for the working day, rebuilt in the background
+keeps it (and the space's visits and saved dataspace tables) loaded for the working day, rebuilt in the background
 when the visits move; elsewhere its rows last about an hour after the pipeline ran. An opportunity with
 none is left out of the result, and the result's `stale_pipelines` / notes say which (rebuild with
 data_describe load_missing: the rest are queued, `refresh_queued`).
@@ -265,7 +270,7 @@ They are computed live (no expiry) as of today, or as of data_query's `as_of` (a
 gives that run's figures). Each query naming them computes the registry over the whole space, so read what
 you need from them in ONE query (a WITH step over sem_baby), not several. Bands (red, insufficient, not
 credible, not in app) come only from workflow_run_indicators: never infer one from `value`.
-In a data space, its kept tables are relations too (t_<name>; data_describe's `space.items.tables` lists
+In a data space, its saved dataspace tables are relations too (t_<name>; data_describe's `space.items.tables` lists
 them with their columns): read them like `visits`. A result over one built from older sources has a
 `stale_tables` entry and a STALE note.
 Read form fields with form_json #>> '{form,group,question}' (text) and cast as needed:

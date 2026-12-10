@@ -937,7 +937,7 @@ class SpaceArtifactDeleteView(_JsonView):
 
 
 class SpaceTablesView(_JsonView):
-    """GET: the space's kept tables -- definition, columns, row count, when each was built and
+    """GET: the space's saved dataspace tables -- definition, columns, row count, when each was built and
     from what, whether its sources moved on since -- and the caps. Never a row.
     POST ``{name, sql}``: keep the query as the table ``name`` (``t_...``) and queue its build,
     as the person (the page's Save dialog: an agent proposes, a person clicks Save). Saving an
@@ -945,6 +945,10 @@ class SpaceTablesView(_JsonView):
 
     def read(self, request):
         opened = spaces.open(_caller(request), self.kwargs["space_id"], allow_changed=True)
+        # Opening the space's page: tables that outlived their source data are rebuilt, as this person.
+        # (Not while its workflow moved: a build opens the space as it is saved, and would fail.)
+        if not opened.changed:
+            kept.rebuild_expired(opened, request.user)
         return {"space_id": opened.id, "tables": kept.describe(opened), "caps": limits.kept_caps()}
 
     def handle(self, request, body):
@@ -970,7 +974,7 @@ class SpaceTableRebuildView(_JsonView):
 
 
 class SpaceTableDeleteView(_JsonView):
-    """POST: delete a kept table and its rows: its saver or a manager."""
+    """POST: delete a saved dataspace table and its rows: its saver or a manager."""
 
     def handle(self, request, body):
         from connect_labs.audit_trail.models import Action

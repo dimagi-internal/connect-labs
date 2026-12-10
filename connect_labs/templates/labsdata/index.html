@@ -169,10 +169,10 @@
       {% endif %}
 
       {% if space %}
-      {# Kept tables: a query's rows kept in this space, read by later queries as t_<name>. #}
+      {# Saved dataspace tables (KeptTable): a query's rows kept in this space, read by later queries as t_<name>. #}
       {# Readable only by someone holding every source it was built from. data.js fills it. #}
       <div class="ex-card" id="ex-kept-tables-card">
-        <div class="px-3 pt-3 pb-2"><span class="ex-label">Kept tables</span> <span class="ex-muted text-xs">read by name in a query</span></div>
+        <div class="px-3 pt-3 pb-2"><span class="ex-label">Saved Dataspace Tables</span> <span class="ex-muted text-xs">read by name in a query; they expire with their source data</span></div>
         <div id="ex-kept-tables" class="ex-saved"><p class="px-3 pb-3 text-sm ex-muted">—</p></div>
       </div>
       {% endif %}
@@ -294,7 +294,7 @@
       <h2 class="text-lg font-semibold text-stone-900" id="ex-save-title">Save query</h2>
       <label class="text-sm text-stone-600">Name <input id="ex-save-name" class="ex-search mt-1" maxlength="200" autocomplete="off"></label>
       <label class="text-sm text-stone-600">Save to <select id="ex-save-target" class="ex-search mt-1"></select></label>
-      <label class="text-sm text-stone-600" id="ex-save-table-opt" hidden><input type="checkbox" id="ex-save-as-table"> Keep its rows as a table later queries read</label>
+      <label class="text-sm text-stone-600" id="ex-save-table-opt" hidden><input type="checkbox" id="ex-save-as-table"> Save as a dataspace table that later queries read</label>
       {# "A new space from this selection": the space is made, then the query saved in it -- both the person's clicks. #}
       <label class="text-sm text-stone-600" id="ex-save-space" hidden>Name the new space <input id="ex-save-space-name" class="ex-search mt-1" maxlength="200" autocomplete="off" placeholder="e.g. KMC programme"><small class="block ex-muted mt-1">Everyone who holds every one of these sources will see it and what is saved in it.</small></label>
       <p class="text-xs ex-muted" id="ex-save-hint">The query is saved, never its rows: opening it runs it again, as whoever opens it.</p>

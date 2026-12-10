@@ -36,9 +36,12 @@ def build_kept_table(table_id: int) -> None:
 
 @celery_app.task
 def space_upkeep() -> int:
-    """Beat: queue one upkeep per held data space."""
+    """Beat: delete the rows of saved tables past their sources' expiry, then queue one upkeep
+    per held data space."""
+    from .kept import purge_expired
     from .upkeep import run_all
 
+    purge_expired()
     return len(run_all())
 
 

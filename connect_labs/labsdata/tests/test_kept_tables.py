@@ -18,6 +18,7 @@ from datetime import date, timedelta
 import pytest
 from django.contrib.auth import get_user_model
 from django.db import connection
+from django.test import Client
 from django.utils import timezone
 
 from connect_labs.labs.access import scopes
@@ -329,3 +330,124 @@ def test_the_agent_reads_a_tables_definition_and_freshness_never_its_rows(people
         tools.data_table(people["bob"], space_id=opened.id, table="t_nope")
     items = tools._space_items(spaces.open(_caller(people["bob"]), opened.id))
     assert [t["name"] for t in items["tables"]] == ["t_base"] and items["table_caps"] == limits.kept_caps()
+
+
+# --- saved dataspace tables never outlive the source data they were built from ---------------
+# (``kept.source_expiry``, ``purge_expired``, ``rebuild_expired``): a build stamps the earliest
+# expiry of what it read; past it the rows are not readable and a query says ``table_expired``; the
+# purge deletes the rows and keeps the definition; opening the space (describe, query, the page's
+# list) rebuilds an expired table as the person opening it, and the tables reading it follow.
+
+
+def _rows_stored(table_id: int) -> int:
+    with connection.cursor() as c:
+        c.execute("SELECT COUNT(*) FROM public.labsdata_kept_row WHERE table_id = %s", [table_id])
+        return c.fetchone()[0]
+
+
+def _expire_sources():
+    """The visit cache's hour is up (what happens to every source an hour after it loads)."""
+    RawVisitCache.objects.update(expires_at=timezone.now() - timedelta(minutes=1))
+
+
+def _expire(*items):
+    """Rows built long enough ago, and past their sources' expiry."""
+    KeptTable.objects.filter(pk__in=[i.pk for i in items]).update(
+        expires_at=timezone.now() - timedelta(minutes=1), built_at=timezone.now() - timedelta(hours=2)
+    )
+
+
+def test_a_build_expires_with_the_earliest_of_its_sources(people, cache):
+    soonest = timezone.now() + timedelta(minutes=20)
+    RawVisitCache.objects.filter(opportunity_id=O2.id).update(expires_at=soonest)
+    opened = _space(people)
+    base = _keep(opened, people["alice"], "t_base", "SELECT visit_id, opportunity_id FROM visits")
+    assert base.status == KeptTable.READY, base.error
+    assert base.expires_at == soonest
+    # A table over another never outlives it.
+    KeptTable.objects.filter(pk=base.pk).update(expires_at=timezone.now() + timedelta(minutes=5))
+    per_opp = _keep(
+        opened, people["alice"], "t_per_opp", "SELECT opportunity_id, COUNT(*) AS n FROM t_base GROUP BY 1"
+    )
+    base.refresh_from_db()
+    assert per_opp.expires_at == base.expires_at
+    assert kept.as_dict(opened, per_opp)["expires_at"] == base.expires_at.isoformat()
+
+
+def test_past_its_expiry_a_table_is_not_read_and_a_query_says_so(people, cache):
+    opened = _space(people)
+    base = _keep(opened, people["alice"], "t_base", "SELECT visit_id FROM visits")
+    _expire(base)
+    base.refresh_from_db()
+    assert base.expired and not base.has_rows
+    assert kept.relations(opened) == []
+    with pytest.raises(engine.QueryError) as e:
+        # A query does not wait for the rebuild it starts: it is told, in words.
+        service.query(_caller(people["bob"]), spaces.open(_caller(people["bob"]), opened.id), "SELECT * FROM t_base")
+    assert e.value.code == "table_expired" and "never outlives its sources" in e.value.message
+
+
+def test_the_purge_deletes_the_rows_and_keeps_the_definition(people, cache):
+    opened = _space(people)
+    base = _keep(opened, people["alice"], "t_base", "SELECT visit_id FROM visits")
+    live = _keep(opened, people["alice"], "t_live", "SELECT COUNT(*) AS n FROM visits")
+    assert _rows_stored(base.pk) == 13
+    _expire(base)
+    assert kept.purge_expired() == [base.pk]
+    base.refresh_from_db()
+    assert _rows_stored(base.pk) == 0 and base.row_count == 0 and base.size_bytes == 0
+    assert base.status == KeptTable.EXPIRED and base.sql == "SELECT visit_id FROM visits"
+    # A table still inside its sources' life is untouched.
+    assert _rows_stored(live.pk) == 1
+    assert kept.purge_expired() == []
+
+
+def test_a_table_built_before_this_rule_counts_as_expired(people, cache):
+    opened = _space(people)
+    base = _keep(opened, people["alice"], "t_base", "SELECT visit_id FROM visits")
+    KeptTable.objects.filter(pk=base.pk).update(expires_at=None)
+    assert kept.purge_expired() == [base.pk] and _rows_stored(base.pk) == 0
+
+
+def test_opening_the_space_rebuilds_an_expired_table_as_the_person_and_what_reads_it_follows(people, cache):
+    opened = _space(people)
+    base = _keep(opened, people["alice"], "t_base", "SELECT visit_id, opportunity_id FROM visits")
+    per_opp = _keep(
+        opened, people["alice"], "t_per_opp", "SELECT opportunity_id, COUNT(*) AS n FROM t_base GROUP BY 1"
+    )
+    _expire(base, per_opp)
+    # bob opens the space (data_describe): the rows go, and the root table is queued as him.
+    service.describe(_caller(people["bob"]), spaces.open(_caller(people["bob"]), opened.id), include_fields=False)
+    base.refresh_from_db()
+    per_opp.refresh_from_db()
+    assert _rows_stored(base.pk) == 0 and _rows_stored(per_opp.pk) == 0
+    assert base.status == KeptTable.QUEUED and base.requested_by == people["bob"]
+    assert per_opp.status == KeptTable.EXPIRED  # waits for the table it reads
+    # The visits were loaded again (a fresh hour) and the worker builds it: the table reading it follows.
+    RawVisitCache.objects.update(expires_at=timezone.now() + timedelta(hours=1))
+    kept.run_build(base.pk)
+    per_opp.refresh_from_db()
+    assert per_opp.status == KeptTable.QUEUED and per_opp.requested_by == people["bob"]
+    kept.run_build(per_opp.pk)
+    out = _q(opened, people["bob"], "SELECT SUM(n) AS n FROM t_per_opp")
+    assert out["rows"] == [[13]]
+
+
+def test_opening_does_not_loop_on_a_table_its_sources_were_already_ending_for(people, cache):
+    opened = _space(people)
+    _expire_sources()
+    base = _keep(opened, people["alice"], "t_base", "SELECT visit_id FROM visits")
+    assert base.expired  # built from visits already past their hour
+    assert kept.rebuild_expired(spaces.open(_caller(people["bob"]), opened.id), people["bob"]) == []
+
+
+def test_the_page_lists_tables_after_rebuilding_expired_ones(people, cache):
+    opened = _space(people)
+    base = _keep(opened, people["alice"], "t_base", "SELECT visit_id FROM visits")
+    _expire(base)
+    client = Client()
+    client.force_login(people["alice"])
+    resp = client.get(f"/labs/data/api/spaces/{opened.id}/tables/")
+    assert resp.status_code == 200, resp.content[:300]
+    row = resp.json()["tables"][0]
+    assert row["name"] == "t_base" and row["expired"] is True and row["status"] == KeptTable.QUEUED

@@ -860,7 +860,7 @@ describe('page actions (the agent switching the canvas)', () => {
     });
     expect(ack).toMatchObject({ ok: true, proposed: true, saved: false });
     expect(document.getElementById('ex-save-title').textContent).toBe(
-      'Keep as a table',
+      'Save as a dataspace table',
     );
     expect(document.getElementById('ex-save-target').disabled).toBe(true);
     expect(posts.filter((p) => p.url.endsWith('/tables/'))).toHaveLength(0);
