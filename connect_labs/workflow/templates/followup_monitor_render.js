@@ -323,8 +323,8 @@ function WorkflowUI({ definition, instance, scope, view }) {
       >
         <h2 style={h2}>Manage the work in Connect</h2>
         <div style={small}>
-          Work areas are uploaded and assigned to workers in Connect. These open
-          its pages for this study's opportunities.
+          The fieldwork actions upload and assign work areas in Connect as you.
+          These open its pages for this study's opportunities.
         </div>
         <div>
           {(pages.survey || []).map(function (p, i) {
@@ -1097,9 +1097,10 @@ function WorkflowUI({ definition, instance, scope, view }) {
     <section aria-label="Fieldwork actions" style={card}>
       <h2 style={h2}>Fieldwork actions</h2>
       <div style={small}>
-        Labs issues batches, makes the work plan and draws back checks.
-        Uploading work areas and assigning them to workers happens in Connect:
-        each action prepares the file and links to the page.
+        Labs issues batches, makes the work plan and draws back checks, then
+        uploads the work areas to Connect and assigns them to workers as you.
+        When it cannot, the preview says why, and the action prepares the file
+        and links to the page in Connect.
       </div>
       <div style={{ marginTop: '0.4rem' }}>
         {ACTIONS.map(function (a) {
