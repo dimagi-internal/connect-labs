@@ -5,7 +5,8 @@ Connect's HTTP layer is a fake (``httpx.MockTransport``) that keeps work areas t
 
 * issuing a batch uploads its work areas to the survey opportunity, only the slugs Connect lacks,
   in chunks Connect accepts, and reads them back; a refusal keeps the batch issued and falls back
-  to the hand-off with the reason; a dated simulation or a labs-only programme never reaches Connect;
+  to the hand-off with the reason; a dated simulation or a labs-only opportunity never reaches
+  Connect (a labs-only programme pointed at a real opportunity does);
 * assigning resolves usernames from audit entries, then the caller's ``access_ids`` (kept on the
   study per opportunity and reused), PATCHes in chunks and confirms each slug's username; a missing
   access id falls back naming the usernames; a 404 says the acting user must be a PM-org admin;
@@ -184,14 +185,29 @@ def test_no_connect_sign_in_falls_back(monkeypatch, connect):
     assert done["handoff"] and connect.calls == []
 
 
-def test_a_dated_simulation_or_a_labs_only_programme_never_reaches_connect(monkeypatch, connect):
+def test_a_dated_simulation_or_a_labs_only_opportunity_never_reaches_connect(monkeypatch, connect):
     da, plan = _study(monkeypatch)
     at = datetime(2026, 3, 2, 9, tzinfo=timezone.utc)
     done = actions.run(da, plan, "issue_batch", {}, at=at, connect=_as_me())
     assert "dated simulation" in done["connect_upload"]["skipped"]
-    done = actions.run(da, plan, "issue_batch", {}, connect=actions.ConnectAccess(token=lambda: TOKEN, labs_only=True))
-    assert "labs-only programme" in done["connect_upload"]["skipped"]
+    monkeypatch.setattr(
+        "connect_labs.labs.synthetic.local_records_backend.is_labs_only_opportunity_id", lambda opp: True
+    )
+    done = actions.run(da, plan, "issue_batch", {}, connect=_as_me())
+    assert f"Opportunity {OPP} is labs-only" in done["connect_upload"]["skipped"]
     assert connect.calls == []
+
+
+def test_a_study_in_a_labs_only_programme_still_acts_on_its_real_connect_opportunity(monkeypatch, connect):
+    """The RUTF study lives in synthetic programme 10242 but points at real opportunity 2554: the
+    gate is the target opportunity, so its batches go to Connect (live preview on 10 Dec said
+    'A labs-only programme: nothing is sent to Connect')."""
+    monkeypatch.setattr(
+        "connect_labs.labs.synthetic.local_records_backend.is_labs_only_program_id", lambda program: True
+    )
+    da, plan = _study(monkeypatch)
+    done = actions.run(da, plan, "issue_batch", {}, connect=_as_me())
+    assert done["connect_upload"]["sent"] > 0 and "skipped" not in done["connect_upload"]
 
 
 def test_a_back_check_draw_uploads_to_the_back_check_opportunity(monkeypatch, connect):
@@ -385,6 +401,6 @@ def test_the_action_tool_takes_access_ids_and_keeps_them(recurring_tools):  # no
     assert shown["structuredContent"]["connect_path"]["path"] == "handoff"
     done = _call(user, "microplans_followup_action", {**args, "access_ids": {"ada": 7}, "run": True})
     result = done["structuredContent"]["connect_assignment"]
-    # Program 10242 is a labs-only synthetic programme: nothing goes to Connect, the mapping is kept.
-    assert result["assigned_in_connect"] is False and "labs-only programme" in result["reason"]
+    # No Connect token for this user in the test: nothing goes to Connect, the mapping is kept.
+    assert result["assigned_in_connect"] is False and "No Connect sign-in" in result["reason"]
     assert service.connect_access_ids(da.plans[plan.id].data["followup"], OPP) == {"ada": 7}

@@ -143,7 +143,6 @@ def visits_loader_for(*, request=None, access_token=None, user=None, refresh=Fal
 
 def connect_access_for(request, program_id: int):
     """How a fieldwork action acts in Connect as the viewer: their web session's Connect token."""
-    from connect_labs.labs.synthetic.local_records_backend import is_labs_only_program_id
     from connect_labs.microplans.followup.actions import ConnectAccess
 
     def token():
@@ -152,4 +151,4 @@ def connect_access_for(request, program_id: int):
             raise ValueError("sign in to Connect again")
         return value
 
-    return ConnectAccess(token=token, labs_only=is_labs_only_program_id(int(program_id)))
+    return ConnectAccess(token=token)
