@@ -183,7 +183,7 @@ _session = {"key": store.session_key, "expires": int(_time.time() + _hours * 360
 SEAL = __SEAL__
 if _session and SEAL:
     # The GitHub route's log is public: the session leaves sealed to a key
-    # that exists only on the machine that asked for it (sealed-output v2).
+    # that exists only on the machine that asked for it (sealed-output v3).
     from connect_labs.utils.sealed_output import seal as _seal
     _session = {"sealed": base64.b64encode(_seal(json.dumps(_session).encode(), SEAL)).decode()}
 print("__MARK__" + json.dumps({
@@ -270,9 +270,9 @@ def reset_and_seed_via_github(filename: str) -> dict:
 
     For when the local AWS SSO session has expired (renewing it needs a person).
     That workflow assumes its role through GitHub OIDC. Its log is PUBLIC, so
-    Sophie's session is minted SEALED: a throwaway X25519 + ML-KEM-768 key pair
-    is made here, the task seals the session to the public half (sealed-output
-    v2), and only this machine can open it (``_unseal``). Nothing usable is printed.
+    Sophie's session is minted SEALED: a throwaway RSA-4096 key pair is made
+    here, the task seals the session to the public half (sealed-output v3),
+    and only this machine can open it (``_unseal``). Nothing usable is printed.
     """
     sha = subprocess.run(
         ["git", "rev-parse", "origin/main"], cwd=HERE, capture_output=True, text=True, check=True
@@ -340,7 +340,7 @@ def reset_and_seed_via_github(filename: str) -> dict:
     return _parse_result(log.stdout + log.stderr, f"run {run_id}")
 
 
-SEAL_KEY = HERE / ".seal-key.pem"  # gitignored; holds the one-run hybrid private key
+SEAL_KEY = HERE / ".seal-key.pem"  # gitignored; holds the one-run RSA-4096 private key (PEM)
 
 
 def _unseal(sealed: str) -> dict:

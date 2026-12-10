@@ -25,9 +25,12 @@ no-user-visit (it never sees a real visit row); `--level full` asks for everythi
 do. The person's passkey, through canopy, is needed for either. The token lasts one hour. Never
 print the token; delete the file when the job is done.
 
-The key is a hybrid X25519 + ML-KEM-768 pair (sealed-output v2, post-quantum): labs refuses a
-classical X25519-only key. This script stands alone (no repo checkout needed), so it carries its
-own copy of the v2 open; it needs the `cryptography` package, 47 or newer (ML-KEM-768).
+The key is a fresh RSA-4096 pair (sealed-output v3: RSA-OAEP-4096/SHA-256 wrapping a
+ChaCha20-Poly1305 key); labs refuses a key of any version its sealing policy does not allow. The
+private half waits between `ask` and `collect` in the 0600 state file as PKCS#8 PEM, and the file
+is deleted once the request is answered. This script stands alone (no repo checkout needed), so it
+carries its own copy of the v3 open; it needs only the `cryptography` package. It still opens v2/v1
+from a state file an older copy of it wrote (v2 then needs cryptography 47+, for ML-KEM-768).
 """
 
 from __future__ import annotations
@@ -47,21 +50,20 @@ import urllib.request
 import zlib
 from pathlib import Path
 
-from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-try:
-    from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey
-except ImportError:  # pragma: no cover - an old cryptography
-    sys.exit("This needs cryptography 47 or newer (ML-KEM-768): pip install -U cryptography")
-
-# Must match connect_labs/utils/sealed_output.py (v2; the server refuses a v1 key).
-V1, V2 = 1, 2
+# Must match connect_labs/utils/sealed_output.py (labs seals v3; v1/v2 only opened here).
+V1, V2, V3 = 1, 2, 3
 INFO_V1 = b"connect-labs sealed-output v1"
 INFO_V2 = b"connect-labs sealed-output v2 X25519+ML-KEM-768 HKDF-SHA256 ChaCha20-Poly1305"
-X25519_LEN, MLKEM_SEED_LEN, MLKEM_CT_LEN, NONCE_LEN = 32, 64, 1088, 12
+INFO_V3 = b"connect-labs sealed-output v3 RSA-OAEP-4096-SHA256 ChaCha20-Poly1305"
+X25519_LEN, MLKEM_SEED_LEN, MLKEM_CT_LEN, NONCE_LEN, TAG_LEN = 32, 64, 1088, 12, 16
+RSA_BITS, RSA_E, FP_LEN = 4096, 65537, 32
+V3_HEADER_LEN = 1 + FP_LEN + RSA_BITS // 8
 STATE_DIR = Path(os.environ.get("LABS_AGENT_REQUEST_DIR", Path.home() / ".labs-agent-request"))
 POLL_SECONDS = 3
 REASON_MAX = 200  # connect_labs/mcp/agent_requests.py refuses a longer one
@@ -128,17 +130,40 @@ def _write_private(path: Path, text: str) -> None:
 
 
 def _new_key() -> tuple[bytes, str]:
-    """A fresh hybrid key: (private = x25519(32) || ML-KEM-768 seed(64), recipient b64)."""
-    x_sk, pq_sk = X25519PrivateKey.generate(), MLKEM768PrivateKey.generate()
-    recipient = x_sk.public_key().public_bytes_raw() + pq_sk.public_key().public_bytes_raw()
-    return x_sk.private_bytes_raw() + pq_sk.private_bytes_raw(), base64.b64encode(recipient).decode()
+    """A fresh RSA-4096 key: (private as PKCS#8 PEM, recipient = b64 of the DER SPKI)."""
+    sk = rsa.generate_private_key(public_exponent=RSA_E, key_size=RSA_BITS)
+    pem = sk.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    spki = sk.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+    return pem, base64.b64encode(spki).decode()
+
+
+def _open_v3(blob: bytes, pem: bytes) -> bytes:
+    sk = serialization.load_pem_private_key(pem, password=None)
+    if not isinstance(sk, rsa.RSAPrivateKey) or sk.key_size != RSA_BITS:
+        raise ValueError("a v3 blob needs the RSA-4096 private key")
+    if len(blob) < V3_HEADER_LEN + NONCE_LEN + TAG_LEN:
+        raise ValueError("sealed output is truncated")
+    header = blob[:V3_HEADER_LEN]
+    spki = sk.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+    if header[1 : 1 + FP_LEN] != hashlib.sha256(spki).digest():
+        raise ValueError("sealed to a different key")
+    oaep = padding.OAEP(mgf=padding.MGF1(algorithm=hashes.SHA256()), algorithm=hashes.SHA256(), label=INFO_V3)
+    data_key = sk.decrypt(header[1 + FP_LEN :], oaep)
+    nonce, ct = blob[V3_HEADER_LEN : V3_HEADER_LEN + NONCE_LEN], blob[V3_HEADER_LEN + NONCE_LEN :]
+    return ChaCha20Poly1305(data_key).decrypt(nonce, ct, header)
 
 
 def _unseal(blob: bytes, private: bytes) -> bytes:
-    """Open a sealed-output blob: v2 with the hybrid key; v1 only from a 32-byte key saved by an
-    older copy of this script (labs no longer seals v1)."""
-    if not blob or blob[0] not in (V1, V2):
+    """Open a sealed-output blob. ``private`` is the PEM this script saves (v3), or the raw bytes an
+    older copy saved: 96 hybrid bytes (v2) or 32 X25519 bytes (v1). Labs seals only v3 now."""
+    if not blob or blob[0] not in (V1, V2, V3):
         raise ValueError("unknown sealed-output version")
+    if blob[0] == V3:
+        if not private.startswith(b"-----BEGIN"):
+            raise ValueError("a v3 blob needs the RSA-4096 private key")
+        return zlib.decompress(_open_v3(blob, private))
+    if private.startswith(b"-----BEGIN"):
+        raise ValueError(f"a v{blob[0]} blob needs the X25519 key an older copy of this script saved")
     x_sk = X25519PrivateKey.from_private_bytes(private[:X25519_LEN])
     rpk_x = x_sk.public_key().public_bytes_raw()
     if blob[0] == V1:
@@ -148,9 +173,13 @@ def _unseal(blob: bytes, private: bytes) -> bytes:
         return zlib.decompress(ChaCha20Poly1305(key).decrypt(nonce, ct, bytes([V1])))
     if len(private) != X25519_LEN + MLKEM_SEED_LEN:
         raise ValueError("a v2 (X25519+ML-KEM-768) blob needs the hybrid private key")
+    try:
+        from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey
+    except ImportError:  # pragma: no cover - an old cryptography
+        raise ValueError("opening a v2 blob needs cryptography 47 or newer (ML-KEM-768)") from None
     pq_sk = MLKEM768PrivateKey.from_seed_bytes(private[X25519_LEN:])
     hdr_len = 1 + X25519_LEN + MLKEM_CT_LEN
-    if len(blob) < hdr_len + NONCE_LEN + 16:
+    if len(blob) < hdr_len + NONCE_LEN + TAG_LEN:
         raise ValueError("sealed output is truncated")
     header, epk, mlkem_ct = blob[:hdr_len], blob[1 : 1 + X25519_LEN], blob[1 + X25519_LEN : hdr_len]
     nonce, ct = blob[hdr_len : hdr_len + NONCE_LEN], blob[hdr_len + NONCE_LEN :]
@@ -183,7 +212,7 @@ def ask(args) -> int:
     reason = " ".join(args.reason.split())
     if not 0 < len(reason) <= REASON_MAX:
         sys.exit(f"The reason is {len(reason)} characters; write 1 to {REASON_MAX}. Nothing was sent.")
-    private_bytes, public = _new_key()
+    private_pem, public = _new_key()
     base = args.labs_base_url.rstrip("/")
     asked = {"reason": reason, "recipient_key": public, "scope": LEVELS[args.level]}
     replaces = _last_ref(base) if args.replaces is None else args.replaces
@@ -203,7 +232,7 @@ def ask(args) -> int:
         json.dumps(
             {
                 "base": base,
-                "private_key": base64.b64encode(private_bytes).decode(),
+                "private_key_pem": private_pem.decode(),
                 "session": os.environ.get("CLAUDE_CODE_SESSION_ID", ""),
             }
         ),
@@ -217,7 +246,10 @@ def collect(args) -> int:
     if not state_path.exists():
         sys.exit(f"No saved request {args.ref!r} on this computer: ask again.")
     state = json.loads(state_path.read_text())
-    private = base64.b64decode(state["private_key"])
+    # A state file from an older copy of this script holds raw key bytes under "private_key".
+    private = (
+        state["private_key_pem"].encode() if "private_key_pem" in state else base64.b64decode(state["private_key"])
+    )
     token = _own_token(args.token_file)
     deadline = time.monotonic() + max(args.wait, 0)
     while True:

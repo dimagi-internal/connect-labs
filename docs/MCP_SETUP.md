@@ -107,7 +107,7 @@ An agent that is not on your computer (a cloud runner, a remote box) cannot rece
 `.claude/skills/labs-token-setup/request_agent_token.py`), you open the link it gives you
 (`/labs/mcp/agent-requests/<ref>/`) signed in as yourself, and you approve with your passkey in
 canopy. The token is then minted for your account, lasts one hour, and is returned sealed to a key
-only the agent holds (hybrid X25519 + ML-KEM-768, post-quantum; an X25519-only key is refused). It is no-user-visit unless the agent asks for full access, and the passkey is
+only the agent holds (RSA-4096, sealed-output v3; older X25519 and X25519 + ML-KEM-768 keys are refused). It is no-user-visit unless the agent asks for full access, and the passkey is
 needed for either level. It shows on your MCP access page, where you can revoke it. If the agent asks
 you again before you answer, the earlier link leads to the newer request.
 
