@@ -74,6 +74,8 @@ function mount({
   holdLoad = false,
   // The space's artifacts (GET artifacts/), and whether a draft's data is all synthetic.
   artifacts = [],
+  // The space's kept tables (GET tables/).
+  tables = [],
   draftGenerated = true,
   // The workflow sandbox host (static/js/space-artifact.tsx), or none (switched off).
   sandbox = { src: '/labs/sandbox/render/', origin: 'https://labs.example' },
@@ -102,7 +104,7 @@ function mount({
     <div id="ex-sources-card"></div><button id="ex-sources-save" hidden>Save</button>
     <button id="ex-sources-cancel" hidden>Cancel</button>
     <div id="ex-cache"></div><div id="ex-tables"></div><span id="ex-tables-hint"></span>
-    <div id="ex-space-items"></div><div id="ex-artifacts"></div><div id="ex-saved-card"${space ? ' hidden' : ''}><div id="ex-saved"></div></div>
+    <div id="ex-space-items"></div><div id="ex-artifacts"></div><div id="ex-kept-tables"></div><div id="ex-saved-card"${space ? ' hidden' : ''}><div id="ex-saved"></div></div>
     <div id="ex-conversations-card"><div id="ex-conversations"></div>
       <input id="ex-conversation-label"><button id="ex-conversation-save" disabled>Save this conversation</button>
       <p id="ex-conversation-hint"></p><div id="ex-conversation-error" hidden></div></div>
@@ -121,6 +123,7 @@ function mount({
       <div id="ex-result"></div>
     </div></div>
     <div id="ex-save-dialog" hidden><h2 id="ex-save-title">Save query</h2><p id="ex-save-hint">The query is saved.</p><input id="ex-save-name"><select id="ex-save-target"></select>
+      <label id="ex-save-table-opt" hidden><input type="checkbox" id="ex-save-as-table"></label>
       <label id="ex-save-space" hidden><input id="ex-save-space-name"></label>
       <pre id="ex-save-sql"></pre><div id="ex-save-error" hidden></div>
       <button id="ex-save-cancel">Cancel</button><button id="ex-save-confirm">Save</button></div>
@@ -157,6 +160,7 @@ function mount({
       if (url === '/sp/42/conversations/')
         return ok({ space_id: 42, conversations });
       if (url === '/sp/42/artifacts/') return ok({ space_id: 42, artifacts });
+      if (url === '/sp/42/tables/') return ok({ space_id: 42, tables });
       return ok({ saved: saved || [] });
     }
     posts.push({ url, body: JSON.parse(init.body) });
@@ -840,6 +844,75 @@ describe('page actions (the agent switching the canvas)', () => {
     expect(document.getElementById('ex-save-name').value).toBe('Weekly visits');
     expect(document.getElementById('ex-save-target').value).toBe('42');
     expect(posts.filter((p) => p.url.endsWith('/items/'))).toHaveLength(0);
+  });
+
+  it('proposeSave a table fills the dialog to keep it in this space and keeps nothing', async () => {
+    const { window, document, posts } = mount({ space: SPACE });
+    await settle();
+    const a = window.LABSDATA_ACTIONS;
+    await expect(
+      a.proposeSave({ kind: 'table', name: 'Households', sql: 'SELECT 1' }),
+    ).rejects.toThrow(/t_/);
+    const ack = await a.proposeSave({
+      kind: 'table',
+      name: 't_households',
+      sql: 'SELECT 3',
+    });
+    expect(ack).toMatchObject({ ok: true, proposed: true, saved: false });
+    expect(document.getElementById('ex-save-title').textContent).toBe(
+      'Keep as a table',
+    );
+    expect(document.getElementById('ex-save-target').disabled).toBe(true);
+    expect(posts.filter((p) => p.url.endsWith('/tables/'))).toHaveLength(0);
+    // The person's click keeps it: the page's own POST, in this space.
+    document.getElementById('ex-save-confirm').click();
+    await settle();
+    const kept = posts.filter((p) => p.url === '/sp/42/tables/');
+    expect(kept).toEqual([
+      {
+        url: '/sp/42/tables/',
+        body: { name: 't_households', sql: 'SELECT 3' },
+      },
+    ]);
+  });
+
+  it('a table is kept only on a space page', async () => {
+    const { window } = mount({});
+    await settle();
+    await expect(
+      window.LABSDATA_ACTIONS.proposeSave({
+        kind: 'table',
+        name: 't_x',
+        sql: 'SELECT 1',
+      }),
+    ).rejects.toThrow(/data space/);
+  });
+
+  it('lists kept tables with their freshness, and a member rebuilds but cannot delete another’s', async () => {
+    const tables = [
+      {
+        id: 5,
+        name: 't_base',
+        status: 'ready',
+        row_count: 1200,
+        built_at: '2026-12-10T09:00:00',
+        stale: true,
+        stale_reasons: ['visits reloaded'],
+        can_change: false,
+        sql: 'SELECT 1',
+      },
+    ];
+    const { document, posts } = mount({ space: MEMBER_SPACE, tables });
+    await settle();
+    const row = document.querySelector('[data-table-id="5"]');
+    expect(row.textContent).toContain('t_base');
+    expect(row.textContent).toContain('stale');
+    expect(row.querySelector('.del')).toBeNull();
+    [...row.querySelectorAll('button')]
+      .find((b) => b.textContent === 'Rebuild')
+      .click();
+    await settle();
+    expect(posts.map((p) => p.url)).toContain('/sp/42/tables/5/rebuild/');
   });
 
   it('openItem opens a space query in a tab; showVisit opens a visit over the space', async () => {

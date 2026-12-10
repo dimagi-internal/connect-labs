@@ -69,6 +69,8 @@ MANAGEMENT = {
     "delete_item": "may_delete",
     "delete_artifact": "may_delete_artifact",
     "delete_conversation": "may_delete_conversation",
+    # A kept table: its saver or a manager (redefining one checks the same in save_kept_table).
+    "delete_kept_table": "may_change_kept_table",
     "admin_add_manager": "is_dimagi_staff",
 }
 #: Words a tool or page action that changed sources, audience or managers would carry.

@@ -20,7 +20,7 @@ from django.views.generic import TemplateView
 from connect_labs.labs.access.scopes import Caller
 from connect_labs.labs.chrome import NOT_USED, STARTED_FROM, PageChrome
 
-from . import display, limits, page_holds, scope, service, spaces
+from . import display, kept, limits, page_holds, scope, service, spaces
 from .engine import QueryError
 from .scope import ScopeError
 from .validator import DEFAULT_MAX_ROWS, HARD_MAX_ROWS
@@ -364,6 +364,8 @@ class _JsonView(LoginRequiredMixin, View):
         except QueryError as e:
             return JsonResponse(e.as_dict(), status=400)
         except service.ArtifactError as e:
+            return JsonResponse({"error": e.code, "message": e.message}, status=400)
+        except kept.KeptError as e:
             return JsonResponse({"error": e.code, "message": e.message}, status=400)
         except _Invalid as e:
             return JsonResponse({"error": e.code, "message": e.message}, status=e.status)
@@ -932,6 +934,57 @@ class SpaceArtifactDeleteView(_JsonView):
         metadata = {"space_id": opened.id, "versions_deleted": deleted}
         _audit_space(Action.DELETE, opened, "labsdata_space_artifact", artifact.pk, request.user, metadata)
         return {"deleted": deleted}
+
+
+class SpaceTablesView(_JsonView):
+    """GET: the space's kept tables -- definition, columns, row count, when each was built and
+    from what, whether its sources moved on since -- and the caps. Never a row.
+    POST ``{name, sql}``: keep the query as the table ``name`` (``t_...``) and queue its build,
+    as the person (the page's Save dialog: an agent proposes, a person clicks Save). Saving an
+    existing name redefines it: its saver or a manager (``spaces.may_change_kept_table``)."""
+
+    def read(self, request):
+        opened = spaces.open(_caller(request), self.kwargs["space_id"], allow_changed=True)
+        return {"space_id": opened.id, "tables": kept.describe(opened), "caps": limits.kept_caps()}
+
+    def handle(self, request, body):
+        from connect_labs.audit_trail.models import Action
+
+        opened = spaces.open(_caller(request), self.kwargs["space_id"])
+        item = kept.request_save(opened, request.user, (body.get("name") or "").strip(), body.get("sql"))
+        metadata = {"space_id": opened.id, "sql_length": len(item.sql), "queued": True}
+        _audit_space(Action.CREATE, opened, kept.RESOURCE_TYPE, item.pk, request.user, metadata)
+        return {"table": kept.as_dict(opened, item)}
+
+
+class SpaceTableRebuildView(_JsonView):
+    """POST: build the table again from its sources now, on the worker, as the person. Any
+    member may ask; asking while a build is queued or running does nothing."""
+
+    def handle(self, request, body):
+        opened = spaces.open(_caller(request), self.kwargs["space_id"])
+        item = spaces.kept_table_item(opened, self.kwargs.get("pk"))
+        if item is None:
+            raise _Invalid("not_found", "There is no such table in this space.", status=404)
+        return {"table": kept.as_dict(opened, kept.request_rebuild(opened, request.user, item))}
+
+
+class SpaceTableDeleteView(_JsonView):
+    """POST: delete a kept table and its rows: its saver or a manager."""
+
+    def handle(self, request, body):
+        from connect_labs.audit_trail.models import Action
+
+        opened = spaces.open(_caller(request), self.kwargs["space_id"], allow_changed=True)
+        item = spaces.kept_table_item(opened, self.kwargs.get("pk"))
+        if item is None:
+            raise _Invalid("not_found", "There is no such table in this space.", status=404)
+        pk, rows = item.pk, item.row_count
+        spaces.delete_kept_table(opened, item)
+        _audit_space(
+            Action.DELETE, opened, kept.RESOURCE_TYPE, pk, request.user, {"space_id": opened.id, "rows": rows}
+        )
+        return {"deleted": 1}
 
 
 class SpaceConversationsView(_JsonView):

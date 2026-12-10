@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from connect_labs.labs.access.scopes import Caller
 from connect_labs.labsdata import display as result_display
-from connect_labs.labsdata import guidance, page_holds, service, spaces
+from connect_labs.labsdata import guidance, kept, limits, page_holds, service, spaces
 from connect_labs.labsdata.engine import MAX_VISITS_PER_READ, QueryError
 from connect_labs.labsdata.scope import ScopeError
 from connect_labs.labsdata.validator import DEFAULT_MAX_ROWS, HARD_MAX_ROWS
@@ -241,6 +241,20 @@ def _space_items(opened) -> dict:
             {"id": a.pk, "name": a.name, "version": a.version, "queries": [q.get("name") for q in a.queries or []]}
             for a in latest(spaces.artifacts(opened))
         ],
+        # Kept tables: query them by name (t_...) with data_query; data_table reads one.
+        "tables": [
+            {
+                "id": t["id"],
+                "name": t["name"],
+                "status": t["status"],
+                "columns": t["columns"],
+                "row_count": t["row_count"],
+                "built_at": t["built_at"],
+                "stale": t["stale"],
+            }
+            for t in kept.describe(opened)
+        ],
+        "table_caps": limits.kept_caps(),
     }
 
 
@@ -779,6 +793,38 @@ def data_saved_query(user, space_id, query_id):
         ],
         "space_id": opened.id,
     }
+
+
+@register(
+    name="data_table",
+    description=(
+        "Read one kept table of a data space: its SQL, columns, row count, when it was built and from what "
+        "(visit loads, pipeline versions, the kept tables it reads), whether its sources moved on since "
+        "(`stale`, `stale_reasons`) and its build status. A kept table is a query's result the space keeps, "
+        "named t_<name>; later queries in the space read it like `visits` (SELECT ... FROM t_base). Definitions "
+        "and counts only: never rows -- query it with data_query. Labs rebuilds a table in the background when "
+        "its sources move on; a person can also click Rebuild on the Data page. To keep a "
+        'NEW table or change one\'s SQL, propose it with page_proposeSave {kind: "table", name, sql}: a person '
+        "clicks Save. data_describe with `space_id` lists tables under `space.items.tables`."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "space_id": {**_SPACE["space_id"], "description": "The data space the table is kept in."},
+            "table": {"type": ["string", "integer"], "description": "The table's name (t_...) or id."},
+        },
+        "required": ["space_id", "table"],
+        "additionalProperties": False,
+    },
+)
+def data_table(user, space_id, table):
+    opened = _space(_caller(user), space_id)
+    item = spaces.kept_table_item(opened, table)
+    if item is None:
+        raise MCPToolError(
+            "NOT_FOUND", f"Data space {opened.id} has no kept table {table}.", {"reason": "no_such_table"}
+        )
+    return {**kept.as_dict(opened, item), "space_id": opened.id, "caps": limits.kept_caps()}
 
 
 # --- a data space's dictionary and de-identified exports (labsdata/dictionary.py, exports.py) ---

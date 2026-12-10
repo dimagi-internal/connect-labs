@@ -253,3 +253,79 @@ def test_data_explain_plans_a_query_over_a_kept_table(people, cache):
         _caller(people["alice"]), spaces.open(_caller(people["alice"]), opened.id), "SELECT COUNT(*) FROM t_base"
     )
     assert out
+
+
+# --- the page's API and the agent's tool -------------------------------------------------
+
+
+def _client(user):
+    from django.test import Client
+
+    c = Client()
+    c.force_login(user)
+    return c
+
+
+def _post(client, url, body=None):
+    import json
+
+    return client.post(url, json.dumps(body or {}), content_type="application/json")
+
+
+def test_the_page_keeps_lists_rebuilds_and_deletes_a_table_as_the_person(people, cache):
+    opened = _space(people)
+    alice, bob = _client(people["alice"]), _client(people["bob"])
+    res = _post(
+        bob, f"/labs/data/api/spaces/{opened.id}/tables/", {"name": "t_base", "sql": "SELECT visit_id FROM visits"}
+    )
+    assert res.status_code == 200, res.content
+    table = res.json()["table"]
+    assert table["status"] == KeptTable.QUEUED and table["saved_by"] == "kept-bob"
+    # A name it refuses says why.
+    bad = _post(bob, f"/labs/data/api/spaces/{opened.id}/tables/", {"name": "Base", "sql": "SELECT 1"})
+    assert bad.status_code == 400 and bad.json()["error"] == "bad_name"
+    kept.run_build(table["id"])
+    listed = alice.get(f"/labs/data/api/spaces/{opened.id}/tables/").json()
+    assert [t["name"] for t in listed["tables"]] == ["t_base"] and listed["tables"][0]["row_count"] == 13
+    assert listed["caps"] == limits.kept_caps()
+    assert "rows" not in listed["tables"][0]
+    # Anyone in the space may rebuild; only its saver or a manager may delete.
+    assert _post(alice, f"/labs/data/api/spaces/{opened.id}/tables/{table['id']}/rebuild/").status_code == 200
+    assert KeptTable.objects.get(pk=table["id"]).status == KeptTable.QUEUED
+    other = DataSpace.objects.create(name="Two", opportunity_ids=[O1.id], created_by=people["alice"])
+    other.managers.add(people["alice"])
+    carol_t = kept.request_save(
+        spaces.open(_caller(people["alice"]), other.pk), people["alice"], "t_mine", "SELECT 1 AS n"
+    )
+    assert (
+        _post(_client(people["carol"]), f"/labs/data/api/spaces/{other.pk}/tables/{carol_t.pk}/delete/").status_code
+        == 403
+    )
+    assert _post(alice, f"/labs/data/api/spaces/{opened.id}/tables/{table['id']}/delete/").json() == {"deleted": 1}
+    assert not KeptTable.objects.filter(pk=table["id"]).exists()
+
+
+def test_someone_outside_the_space_cannot_reach_its_tables(people, cache):
+    opened = _space(people, opps=(O1, O3))
+    _keep(opened, people["alice"], "t_base", "SELECT visit_id FROM visits")
+    # bob does not hold O3: the space does not open for him, so neither do its tables.
+    res = _client(people["bob"]).get(f"/labs/data/api/spaces/{opened.id}/tables/")
+    assert res.status_code in (403, 404)
+
+
+def test_the_agent_reads_a_tables_definition_and_freshness_never_its_rows(people, cache, monkeypatch):
+    from connect_labs.mcp.tool_registry import MCPToolError
+    from connect_labs.mcp.tools import labsdata as tools
+
+    monkeypatch.setattr(tools, "_caller", _caller)
+    opened = _space(people)
+    _keep(opened, people["alice"], "t_base", "SELECT visit_id, username FROM visits")
+    out = tools.data_table(people["bob"], space_id=opened.id, table="t_base")
+    assert out["name"] == "t_base" and out["row_count"] == 13 and out["status"] == KeptTable.READY
+    assert [c["name"] for c in out["columns"]] == ["visit_id", "username"]
+    assert out["stale"] is False and out["caps"] == limits.kept_caps()
+    assert not {"rows", "sample_rows"} & set(out)
+    with pytest.raises(MCPToolError):
+        tools.data_table(people["bob"], space_id=opened.id, table="t_nope")
+    items = tools._space_items(spaces.open(_caller(people["bob"]), opened.id))
+    assert [t["name"] for t in items["tables"]] == ["t_base"] and items["table_caps"] == limits.kept_caps()
