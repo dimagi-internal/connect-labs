@@ -146,6 +146,7 @@ def test_bad_plan_shapes_raise_the_verdict():
                         "Node Type": "Seq Scan",
                         "Relation Name": "labs_raw_visit_cache",
                         "Parent Relationship": "Inner",
+                        "Total Cost": 250_000,
                     },
                 ],
             }
@@ -156,3 +157,51 @@ def test_bad_plan_shapes_raise_the_verdict():
     )
     assert out["estimate"]["verdict"] == explain.CLOSE
     assert len(out["plan"]["warnings"]) == 2
+
+
+def _loop(outer):
+    return [
+        {
+            "Plan": {
+                "Node Type": "Aggregate",
+                "Total Cost": 103,
+                "Plan Rows": 1,
+                "Plans": [
+                    {
+                        "Node Type": "Nested Loop",
+                        "Parent Relationship": "Outer",
+                        "Plans": [
+                            outer,
+                            {
+                                "Node Type": "Index Scan",
+                                "Relation Name": "labs_raw_visit_cache",
+                                "Parent Relationship": "Inner",
+                            },
+                        ],
+                    }
+                ],
+            }
+        }
+    ]
+
+
+def test_the_loop_visits_is_built_from_is_not_a_warning():
+    """Prod's plan for SELECT COUNT(*) FROM visits (2026-12-10): the cache read once per
+    opportunity, looped over the explorer_generations CTE. It must read as `fits`."""
+    plan = _loop({"Node Type": "CTE Scan", "CTE Name": "explorer_generations", "Parent Relationship": "Outer"})
+    assert explain.summarise_plan(plan)["cache_reads_inside_nested_loop"] == []
+    out = explain.explain(
+        "SELECT COUNT(*) FROM visits", plan, visits_in_scope=536, statement_timeout_ms=20_000, opportunity_count=1
+    )
+    assert out["estimate"]["verdict"] == explain.FITS
+    assert "warnings" not in out["plan"] or not out["plan"]["warnings"]
+
+
+def test_a_loop_over_the_analysts_own_rows_still_warns():
+    plan = _loop({"Node Type": "CTE Scan", "CTE Name": "visits", "Parent Relationship": "Outer"})
+    assert len(explain.summarise_plan(plan)["cache_reads_inside_nested_loop"]) == 1
+
+
+def test_a_cheap_seq_scan_is_a_small_table_not_a_warning():
+    plan = [{"Plan": {"Node Type": "Seq Scan", "Relation Name": "labs_raw_visit_cache", "Total Cost": 33}}]
+    assert explain.summarise_plan(plan)["cache_seq_scans"] == []

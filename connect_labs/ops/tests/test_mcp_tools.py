@@ -566,7 +566,7 @@ def test_the_summary_names_a_cache_read_inside_a_nested_loop():
     """The 2026-12-02 shape: the cache re-read on the inner side of a nested loop, once per outer row."""
     from connect_labs.ops.mcp_tools import _summarise_plan
 
-    cache = {"Node Type": "Seq Scan", "Relation Name": "labs_raw_visit_cache", "Plan Rows": 1}
+    cache = {"Node Type": "Seq Scan", "Relation Name": "labs_raw_visit_cache", "Plan Rows": 1, "Total Cost": 250_000}
     plan = [
         {
             "Plan": {
