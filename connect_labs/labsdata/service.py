@@ -31,7 +31,7 @@ from connect_labs.audit_trail.service import record
 from connect_labs.labs.access.scopes import Caller
 from connect_labs.labs.synthetic.provenance import all_generated
 
-from . import engine, fields, guidance, limits, pipelines, query_advice, scope, spaces
+from . import engine, fields, guidance, limits, pipelines, query_advice, scope, semantic_relations, spaces
 from .spaces import OpenSpace
 from .validator import DEFAULT_MAX_ROWS, HARD_MAX_ROWS
 
@@ -39,6 +39,8 @@ logger = logging.getLogger(__name__)
 
 RESOURCE_TYPE = "explorer_query"
 VISITS_RESOURCE_TYPE = "labsdata_visits"
+#: A query that read the semantic relations (``sem_*``): recorded beside its explorer_query.
+SEMANTIC_RESOURCE_TYPE = "labsdata_semantic"
 
 
 def _held(space) -> OpenSpace:
@@ -282,6 +284,7 @@ def describe(
         else {"fields": [], "sampled_visits": None}
     )
     status = fields.cache_status(opps)
+    registries = related_registries(caller, opps) if include_registries else []
     if withheld:
         described["fields"] = [_structure_only(f) for f in described["fields"]]
         status = [
@@ -304,12 +307,39 @@ def describe(
         "fields": described["fields"],
         "sampled_visits": None if withheld else described["sampled_visits"],
         "field_search": field_search,
-        "registries": related_registries(caller, opps) if include_registries else [],
+        "registries": registries,
+        **_semantic_entry(selection, registries),
         "answering_rules": guidance.AGENT_RULES if withheld else guidance.ANSWERING_RULES,
         "verifying_a_workflow": guidance.VERIFYING_A_WORKFLOW,
         "sql_notes": guidance.SQL_NOTES,
         "max_rows": {"default": DEFAULT_MAX_ROWS, "max": HARD_MAX_ROWS},
     }
+
+
+def _semantic_entry(selection, registries: list[dict]) -> dict:
+    """``semantic``: the governed measures as relations (``semantic_relations.describe``), or --
+    when a registry covers these opportunities but the space has none -- how to get them.
+    Structure and definitions only: no values."""
+    sem = getattr(selection, "semantic", None)
+    if sem is not None:
+        return {"semantic": semantic_relations.describe(sem)}
+    not_offered = getattr(selection, "not_offered", None) or []
+    why = next((n["reason"] for n in not_offered if n.get("semantic_registry")), None)
+    if why:
+        return {"semantic": {"relations": {}, "note": why}}
+    if registries:
+        return {
+            "semantic": {
+                "relations": {},
+                "note": (
+                    "A semantic registry covers these opportunities (`registries`), but its sem_* relations "
+                    "need a workflow graded by it: the registry names its pipelines by alias, and only a "
+                    "workflow says which pipelines those are. Choose that workflow as the space's source "
+                    "(data_describe / data_query `workflow`) to query its indicators and properties by name."
+                ),
+            }
+        }
+    return {}
 
 
 def _pipeline_relations(selection, withheld: bool) -> dict:
@@ -398,7 +428,12 @@ def _refill_pipelines(caller: Caller, selection) -> dict | None:
 def validate_selected(sql: str, space: OpenSpace) -> dict:
     """``validate`` over a space: a workflow's pipelines are tables too."""
     selection = _held(space).selection
-    return engine.validate_query(sql, relations=selection.relations, field_opps=selection.opportunities)
+    return engine.validate_query(
+        sql,
+        relations=selection.relations,
+        field_opps=selection.opportunities,
+        semantic=getattr(selection, "semantic", None),
+    )
 
 
 def validate(sql: str) -> dict:
@@ -417,17 +452,21 @@ def query(
     *,
     for_agent: bool = False,
     shaped: bool = True,
+    as_of: str | None = None,
 ) -> dict:
     """Run SQL. ``for_agent`` (a canopy call) gets production rows only when cleared
     (``agent_sees_sensitive_rows``), and its result is shaped for a model's context --
     unless ``shaped`` is False: the caller keeps the whole result and shapes what it
-    hands the model itself (the MCP tool, which keeps the rows as a result to read back)."""
+    hands the model itself (the MCP tool, which keeps the rows as a result to read back).
+    ``as_of`` (YYYY-MM-DD) is the date the semantic relations (``sem_*``) are graded as of;
+    None is today."""
     selection = _held(space).selection
     opps = selection.opportunities
+    semantic = getattr(selection, "semantic", None)
     if not agent_sees_sensitive_rows(for_agent, opps):
         # Still tell the agent whether its SQL would run: that is what it needs to hand
         # the query to the person, and it reads no data.
-        engine.validate_query(sql, relations=selection.relations, field_opps=opps)
+        engine.validate_query(sql, relations=selection.relations, field_opps=opps, semantic=semantic, as_of=as_of)
         raise SensitiveDataRefused()
     # Never the SQL itself: the audit log carries no PHI content (docs/AUDIT_LOGGING.md),
     # and a query can hold a name or an answer as a literal. The hash still ties an
@@ -450,6 +489,8 @@ def query(
             max_rows=max_rows,
             relations=selection.relations,
             statement_timeout_ms=space.statement_timeout_ms,
+            # as_of grades only the semantic relations, so it travels with them.
+            **({"semantic": semantic, "as_of": as_of} if semantic is not None else {}),
         )
     except engine.QueryError as e:
         record(
@@ -474,6 +515,18 @@ def query(
             metadata=meta,
             user=caller.user,
         )
+    read_semantic = semantic_relations.named_in(result.sql_executed, semantic)
+    if read_semantic:
+        # One event per query that read the governed measures, so their use is countable
+        # (ops_audit_events group_by resource_type) beside the explorer_query events.
+        record(
+            Action.LIST,
+            resource_type=SEMANTIC_RESOURCE_TYPE,
+            opportunity_id=opps[0].id,
+            record_count=result.row_count,
+            metadata={**meta, "relations": [n for n in semantic.names if n in result.sql_executed]},
+            user=caller.user,
+        )
     freshness = fields.cached_at(opps)
     out = {
         **result.as_dict(),
@@ -485,6 +538,7 @@ def query(
         "drill": drillable(sql),
         "open_on_page": open_on_page_url(space, sql, max_rows=max_rows),
         **({"space_id": space.id} if space.saved else {}),
+        **({"semantic_as_of": as_of or "today"} if read_semantic else {}),
     }
     # A pipeline relation keeps only current rows (an hour after the pipeline ran), so an
     # opportunity whose rows expired simply drops out: never let that pass as a whole answer.
@@ -550,12 +604,15 @@ def explain(
         **({"space_id": space.id} if space.saved else {}),
     }
     try:
+        semantic = getattr(selection, "semantic", None)
         plan = engine.explain_query(
             opps,
             sql,
             max_rows=max_rows,
             relations=selection.relations,
             statement_timeout_ms=space.statement_timeout_ms,
+            # The sem_* relations plan like any other (data_query's own statement).
+            **({"semantic": semantic} if semantic is not None else {}),
         )
     except engine.QueryError as e:
         record(

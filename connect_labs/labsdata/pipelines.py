@@ -30,7 +30,7 @@ from dataclasses import dataclass
 
 from connect_labs.labs.access.scopes import Caller
 
-from . import scope
+from . import scope, semantic_relations
 from .workflow_context import read_pipeline, read_workflow
 
 #: Where each terminal stage's rows are stored, the base columns they carry, and
@@ -129,6 +129,9 @@ class WorkflowSelection:
     relations: list[PipelineRelation]
     #: Pipelines the workflow reads that get no relation, each with why.
     not_offered: list[dict]
+    #: The workflow's semantic registry as ``sem_*`` relations (``semantic_relations``), when
+    #: it is graded by one and they can be served.
+    semantic: object | None = None
 
 
 def workflow_selection(
@@ -147,10 +150,14 @@ def workflow_selection(
     relations: list[PipelineRelation] = []
     not_offered: list[dict] = []
     taken: set[str] = {"visits"}
+    #: alias -> (entry, config) of every pipeline read, for the semantic binding.
+    read: dict[str, tuple[dict, object]] = {}
     for source in definition.pipeline_sources or []:
         if not isinstance(source, dict) or source.get("pipeline_id") is None:
             continue
         entry, config = read_pipeline(source, token, owner)
+        if entry.get("alias"):
+            read[entry["alias"]] = (entry, config)
         label = {"alias": entry.get("alias"), "pipeline_id": entry["pipeline_id"], "name": entry.get("name", "")}
         if config is None:
             not_offered.append({**label, "reason": entry.get("error") or "not readable"})
@@ -179,6 +186,11 @@ def workflow_selection(
                 field_names=tuple(f.name for f in config.fields) + tuple(h.name for h in config.histograms),
             )
         )
+    semantic = None
+    try:
+        semantic = semantic_relations.bind(definition, token, owner, read)
+    except semantic_relations.NotOffered as e:
+        not_offered.append({"semantic_registry": True, "reason": f"semantic relations not offered: {e}"})
     return WorkflowSelection(
         workflow={
             "id": definition.id,
@@ -188,6 +200,7 @@ def workflow_selection(
         opportunities=opps,
         relations=relations,
         not_offered=not_offered,
+        semantic=semantic,
     )
 
 

@@ -190,6 +190,8 @@ class Selection:
     workflow: dict | None = None
     relations: list = field(default_factory=list)
     not_offered: list[dict] = field(default_factory=list)
+    #: The workflow's semantic registry as ``sem_*`` relations (``semantic_relations``), or None.
+    semantic: object | None = None
 
     @property
     def ids(self) -> list[int]:
@@ -211,6 +213,7 @@ class Selection:
                 for r in self.relations
             ],
             "pipelines_not_offered": self.not_offered,
+            **({"semantic_relations": list(self.semantic.names)} if self.semantic is not None else {}),
         }
 
 
@@ -244,6 +247,7 @@ def _resolve(caller: Caller, opportunity_ids=None, *, program_ids=None, workflow
             workflow=chosen.workflow,
             relations=chosen.relations,
             not_offered=chosen.not_offered,
+            semantic=chosen.semantic,
         )
     opps, programs = scope.expand(caller, opportunity_ids or [], program_ids or [])
     return Selection(opportunities=opps, programs=programs)
