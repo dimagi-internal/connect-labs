@@ -5,10 +5,10 @@ import json
 import zipfile
 
 import pytest
-from django.core.management.base import CommandError
 
-from connect_labs.labs.admin_boundaries.management.commands import load_hdx_cod as cmd
+from connect_labs.labs.admin_boundaries import loads as cmd
 from connect_labs.labs.admin_boundaries.models import AdminBoundary
+from connect_labs.labs.data_loads import DataLoadError
 from connect_labs.microplans.core.admin_boundaries import DEFAULT_COUNTRY_SOURCE_ORDER, BoundaryResolver
 
 SQUARE = {"type": "Polygon", "coordinates": [[[8, 13], [9, 13], [9, 14], [8, 14], [8, 13]]]}
@@ -76,12 +76,12 @@ def test_a_set_that_stops_at_level_two_loads_its_two_levels():
 
 
 def test_a_zip_without_level_one_is_refused():
-    with pytest.raises(CommandError, match="ner_admin1.geojson"):
+    with pytest.raises(DataLoadError, match="ner_admin1.geojson"):
         cmd.build_rows(_zip(admin2=[], admin3=[]), "NER", "u", "d")
 
 
 def test_a_deeper_level_after_a_missing_one_is_refused():
-    with pytest.raises(CommandError, match="ner_admin2.geojson"):
+    with pytest.raises(DataLoadError, match="ner_admin2.geojson"):
         cmd.build_rows(_zip(admin1=[], admin3=[]), "NER", "u", "d")
 
 
@@ -93,9 +93,9 @@ def test_only_hdx_hosted_geojson_zip_is_followed():
         ]
     }
     assert cmd.zip_url(good) == "https://data.humdata.org/b.zip"
-    with pytest.raises(CommandError):
+    with pytest.raises(DataLoadError):
         cmd.zip_url({"resources": [{"name": "a.geojson.zip", "url": "https://evil.example.org/a.zip"}]})
-    with pytest.raises(CommandError):
+    with pytest.raises(DataLoadError):
         cmd.zip_url({"resources": []})
 
 
@@ -176,5 +176,5 @@ def test_only_level_falls_back_to_the_edge_matched_file():
     )
     rows = cmd.build_rows(em, "NER", "https://data.humdata.org/x.zip", "cod-ab-ner", only_level=3)
     assert [r.boundary_id for r in rows] == ["hdx-NE0050101"]
-    with pytest.raises(CommandError):
+    with pytest.raises(DataLoadError):
         cmd.build_rows(em, "NER", "https://data.humdata.org/x.zip", "cod-ab-ner", only_level=2)

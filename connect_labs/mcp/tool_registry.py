@@ -35,6 +35,13 @@ class Tool:
     #: skips them. Only for a scope a caller may legitimately name without access to it,
     #: e.g. the home of a template its owners shared publicly. Say why where it is set.
     scope_gated_in_handler: tuple[str, ...] = ()
+    #: ``precheck(user, arguments)``, run in the request after every central gate and before
+    #: the handler -- or, for a long-running tool, before its job is queued. It raises
+    #: MCPToolError to refuse the call. A long-running handler runs on the worker, so without
+    #: one a call it would refuse is queued, audited as accepted and fails later; with one the
+    #: caller is told at once and the audit row says so. The handler still checks for itself
+    #: when it runs (a permission can change while a job waits).
+    precheck: Callable[[Any, dict], None] | None = None
 
 
 JOB_RUNNERS = ("worker", "standalone")
@@ -66,6 +73,7 @@ def register(
     long_running: bool = False,
     job_runner: str = "worker",
     scope_gated_in_handler: tuple[str, ...] = (),
+    precheck: Callable[[Any, dict], None] | None = None,
 ) -> Callable[[Callable], Callable]:
     """Decorator that registers a tool handler.
 
@@ -118,6 +126,7 @@ def register(
             long_running=long_running,
             job_runner=job_runner,
             scope_gated_in_handler=tuple(scope_gated_in_handler),
+            precheck=precheck,
         )
         return fn
 
