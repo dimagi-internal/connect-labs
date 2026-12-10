@@ -159,8 +159,10 @@ the call then reads exactly the space's sources and nothing else, and refuses an
 or workflow. Do not try to read outside the space; if the person asks about data the space does not hold, say
 so and suggest they open or make a space with it. You cannot change a space's sources -- only the person can,
 on the page. Useful queries and artifacts are kept by proposing a save (page_proposeSave), never by copying results.
-`space.items` lists what is kept in it (saved queries and artifacts, by id); data_artifact reads an artifact's
-code and queries -- never its rows, which only the page draws, for the person.
+`space.items` lists what is kept in it (saved queries and artifacts, by id); data_saved_query reads a saved
+query's SQL, selection and display, and data_artifact an artifact's code and queries -- never their rows, which
+only the page draws, for the person. To build on or fix a saved query, read its SQL first; never rebuild it from
+scratch.
 """
 
 #: Returned by data_describe to an agent on a page (a canopy page grant): the reads are held
