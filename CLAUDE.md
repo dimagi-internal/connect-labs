@@ -431,8 +431,9 @@ user, audit rows attribute to them):
   asks with its own token instead (`mcp/agent_requests.py`, `request_agent_token.py`): the
   person opens `/labs/mcp/agent-requests/<ref>/` and approves with their PASSKEY through canopy
   (the same `full_access` sign-off, action key `labs.mcp_token.agent`, at either level), labs
-  mints their one-hour token and returns it SEALED to the agent's X25519 key
-  (`utils/sealed_output`), keeping only ciphertext, once. The request may carry
+  mints their one-hour token and returns it SEALED to the agent's hybrid X25519 + ML-KEM-768
+  key (`utils/sealed_output` v2), keeping only ciphertext, once. All sealing is post-quantum
+  only: `seal`/`parse_recipient` refuse an X25519-only (v1) key; `unseal` still reads v1. The request may carry
   `X-Canopy-Runner-Proof` (`canopy vault runner-proof`): labs asks canopy which approved runner
   signed it (`mcp/runner_check.py`, `canopy_sdk.runner_attestations`) and shows that to the
   person; no proof is "Not verified" (allowed for now), a proof canopy refuses is refused.

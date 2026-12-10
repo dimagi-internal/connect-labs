@@ -13,17 +13,19 @@ by classical means. The repo is public, so anyone can record these logs today
 and keep them ("harvest now, decrypt later"); X25519 alone falls to a large
 enough quantum computer. v2 adds ML-KEM-768 (FIPS 203) beside it.
 
-Which version is sealed follows from the RECIPIENT, so nothing changes for a
-requester until it asks for v2:
+Sealing is v2 ONLY (since 2026-12-10): `parse_recipient` and `seal` refuse an
+X25519-only (v1) recipient, so nothing here seals to a classical key any more.
+`unseal` still opens v1 blobs, so material sealed before then stays readable.
 
-    v1 recipient = b64(x25519_pub(32))                        44 chars
+    v1 recipient = b64(x25519_pub(32))                        44 chars  (refused)
     v2 recipient = b64(x25519_pub(32) || mlkem768_pub(1184))  1624 chars
 
     v1 blob = 0x01 || epk(32) || nonce(12) || ciphertext
     v2 blob = 0x02 || epk(32) || mlkem_ct(1088) || nonce(12) || ciphertext
 
-v1: X25519 ECDH with a fresh ephemeral key -> HKDF-SHA256(salt=epk||rpk) ->
-ChaCha20-Poly1305 over zlib(plaintext), AAD = the version byte.
+v1 (opened, never sealed): X25519 ECDH with a fresh ephemeral key ->
+HKDF-SHA256(salt=epk||rpk) -> ChaCha20-Poly1305 over zlib(plaintext), AAD = the
+version byte.
 
 v2 (hybrid KEM, secure while EITHER half holds):
     ss_x  = X25519(esk, rpk_x)            ss_pq, mlkem_ct = ML-KEM-768.Encaps(rpk_pq)
@@ -114,20 +116,27 @@ class HybridPrivateKey:
         )
 
 
-def generate_keypair(*, pq: bool = True) -> tuple[HybridPrivateKey | X25519PrivateKey, str]:
-    """A fresh keypair for one run: ``(private, recipient_b64)``. Hybrid (v2) unless ``pq=False``."""
-    if pq:
-        sk = HybridPrivateKey(X25519PrivateKey.generate(), MLKEM768PrivateKey.generate())
-        return sk, sk.recipient()
-    sk = X25519PrivateKey.generate()
-    return sk, base64.b64encode(sk.public_key().public_bytes_raw()).decode()
+def generate_keypair() -> tuple[HybridPrivateKey, str]:
+    """A fresh hybrid (v2) keypair for one run: ``(private, recipient_b64)``."""
+    sk = HybridPrivateKey(X25519PrivateKey.generate(), MLKEM768PrivateKey.generate())
+    return sk, sk.recipient()
 
 
-def parse_recipient(recipient_b64: str, *, allow_pq: bool = True) -> Recipient:
+CLASSIC_REFUSED = (
+    "an X25519-only (v1, 44-char) recipient is refused: sealing is post-quantum only. "
+    "Send an X25519 || ML-KEM-768 recipient (1624 chars; sealed_output.generate_keypair())"
+)
+
+
+def parse_recipient(recipient_b64: str, *, require_pq: bool = True) -> Recipient:
+    """Parse a recipient key. A classical (v1) one is refused unless ``require_pq=False``,
+    which only reading or testing old material has a use for: ``seal`` never passes it."""
     recipient_b64 = recipient_b64 or ""
     if _V1_RECIPIENT_RE.match(recipient_b64):
+        if require_pq:
+            raise SealedOutputError(CLASSIC_REFUSED)
         return Recipient(X25519PublicKey.from_public_bytes(base64.b64decode(recipient_b64)))
-    if allow_pq and _V2_RECIPIENT_RE.match(recipient_b64):
+    if _V2_RECIPIENT_RE.match(recipient_b64):
         raw = base64.b64decode(recipient_b64)
         try:
             return Recipient(
@@ -136,12 +145,7 @@ def parse_recipient(recipient_b64: str, *, allow_pq: bool = True) -> Recipient:
             )
         except ValueError as exc:
             raise SealedOutputError(f"not a valid X25519+ML-KEM-768 recipient: {exc}") from exc
-    if allow_pq:
-        raise SealedOutputError(
-            "recipient must be base64 of a raw X25519 public key (44 chars) "
-            "or of X25519 || ML-KEM-768 public keys (1624 chars)"
-        )
-    raise SealedOutputError("recipient must be a base64 raw X25519 public key (44 chars)")
+    raise SealedOutputError("recipient must be base64 of X25519 || ML-KEM-768 public keys (1624 chars)")
 
 
 def _key_v1(shared: bytes, epk: bytes, rpk: bytes) -> bytes:
@@ -155,17 +159,14 @@ def _key_v2(ss_x: bytes, ss_pq: bytes, epk: bytes, mlkem_ct: bytes, rpk_x: bytes
 
 
 def seal(plaintext: bytes, recipient_b64: str) -> bytes:
-    """Seal to the recipient: v2 when it carries an ML-KEM key, v1 when it is X25519 only."""
-    recipient = parse_recipient(recipient_b64)
+    """Seal to a hybrid (v2) recipient. A classical (v1) recipient raises SealedOutputError."""
+    recipient = parse_recipient(recipient_b64, require_pq=True)
     rpk_x = recipient.x25519.public_bytes_raw()
     esk = X25519PrivateKey.generate()
     epk = esk.public_key().public_bytes_raw()
     ss_x = esk.exchange(recipient.x25519)
     nonce = os.urandom(NONCE_LEN)
     body = zlib.compress(plaintext, 9)
-    if recipient.mlkem is None:
-        ct = ChaCha20Poly1305(_key_v1(ss_x, epk, rpk_x)).encrypt(nonce, body, bytes([V1]))
-        return bytes([V1]) + epk + nonce + ct
     ss_pq, mlkem_ct = recipient.mlkem.encapsulate()
     key = _key_v2(ss_x, ss_pq, epk, mlkem_ct, rpk_x, recipient.mlkem.public_bytes_raw())
     header = bytes([V2]) + epk + mlkem_ct
