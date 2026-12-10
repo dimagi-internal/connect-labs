@@ -49,11 +49,15 @@ class ActionError(ValueError):
 @dataclass
 class ConnectAccess:
     """How an action reaches Connect as the person acting: ``token()`` returns their Connect OAuth
-    token (or raises, which is reported as the reason nothing was sent); ``labs_only`` says the
-    programme is a labs-only synthetic one, which never writes to Connect."""
+    token (or raises, which is reported as the reason nothing was sent).
+
+    Whether to write is decided by the study's TARGET opportunity, not by the programme that holds
+    the study: a study kept in a labs-only synthetic programme can point at a real Connect
+    opportunity (``microplans_followup_set_connect``; the RUTF study, programme 10242 -> opportunity
+    2554), and then it acts in Connect. A labs-only opportunity and a dated simulation (``at``)
+    never do."""
 
     token: Callable[[], str] | None = None
-    labs_only: bool = False
 
 
 def connect_pages(block: dict, which: str) -> list[dict]:
@@ -129,8 +133,6 @@ def _gate(block: dict, which: str, *, at: datetime | None, connect: ConnectAcces
         return None, None, f"No {team} Connect opportunity is set on this study (microplans_followup_set_connect)."
     if at is not None:
         return opp, None, "A dated simulation (`at`) is labs-only: nothing is sent to Connect."
-    if connect is not None and connect.labs_only:
-        return opp, None, "A labs-only programme: nothing is sent to Connect."
     from connect_labs.labs.synthetic.local_records_backend import is_labs_only_opportunity_id
 
     if is_labs_only_opportunity_id(int(opp)):
