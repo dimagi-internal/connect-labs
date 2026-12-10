@@ -314,7 +314,12 @@ QUERY = dict(
 QUERY_SELECTION = (
     " Instead of `opportunity_ids` you may pass `program_ids` (every opportunity of each program the person "
     "holds) or a `workflow` -- then its pipelines are relations too, `p_<alias>`: the stored rows the workflow "
-    "draws, one per visit, worker or case, each pipeline field a typed column (data_describe lists them)."
+    "draws, one per visit, worker or case, each pipeline field a typed column (data_describe lists them). "
+    "A workflow graded by a semantic registry also brings its governed measures: `sem_<entity>` (e.g. "
+    "sem_baby: one row per entity, every registry property a column) and `sem_indicators` (every indicator "
+    "by name and grain: WHERE indicator = 'C09' AND grain = 'opportunity'), the numbers workflow_run_indicators "
+    "reports -- start from them rather than rebuilding a measure from form_json; `as_of` grades them as of a "
+    "date (a saved run's period end)."
 )
 
 
@@ -344,7 +349,18 @@ QUERY_KEPT_SCHEMA = {
         **_SPACE,
         "sql": {
             "type": "string",
-            "description": "One SELECT. The relations are `visits` and, with a workflow, its pipelines `p_<alias>`.",
+            "description": (
+                "One SELECT. The relations are `visits` and, with a workflow, its pipelines `p_<alias>` and, "
+                "when it is graded by a semantic registry, `sem_<entity>` and `sem_indicators`."
+            ),
+        },
+        "as_of": {
+            "type": "string",
+            "format": "date",
+            "description": (
+                "YYYY-MM-DD: the date the sem_* relations are graded as of (default today). Pass a saved run's "
+                "period end to get the figures that run reports."
+            ),
         },
         "display": result_display.SCHEMA,
         "keep_result": {
@@ -370,6 +386,7 @@ def query(
     workflow=None,
     display=None,
     space_id=None,
+    as_of=None,
 ):
     agent = _from_canopy()
     caller = _caller(user)
@@ -382,7 +399,9 @@ def query(
     except result_display.DisplayError as e:
         raise MCPToolError("INVALID_SCHEMA", str(e), {"reason": "bad_display"}) from e
     try:
-        out = service.query(caller, space, sql, max_rows=_max_rows(max_rows), for_agent=agent, shaped=False)
+        out = service.query(
+            caller, space, sql, max_rows=_max_rows(max_rows), for_agent=agent, shaped=False, as_of=as_of
+        )
     except ScopeError as e:
         raise _scope_error(e) from e
     except service.SensitiveDataRefused as e:

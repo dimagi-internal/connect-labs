@@ -699,6 +699,47 @@ def _indicator_index(record) -> list[dict]:
     return rows
 
 
+#: explain's scopes, as sem_indicators names its grains.
+_GRAIN_OF_SCOPE = {"programme": "programme", "llo": "llo", "opportunity": "opportunity", "flw": "flw"}
+
+
+def in_data_query(record, asked: list[str], scope: str) -> dict:
+    """Where the explained numbers can be READ: SQL that runs as-is in data_query, in a data
+    space whose workflow is graded by this registry (data_describe lists its sem_* relations).
+    The compiled chain beside it is for reading how; its Layer 1 is the pipeline's, which only
+    a workflow binds -- so this, not that, is what to run."""
+    from connect_labs.labsdata.semantic_relations import INDICATORS, relation_name
+    from connect_labs.semantic.model import resolve_model
+
+    wanted = {str(a).lower() for a in asked or []}
+    ids = []
+    for m in record.indicators_doc.get("measures") or []:
+        ind = (m.get("meta") or {}).get("indicator")
+        if ind and (str(ind).lower() in wanted or str(m.get("name", "")).lower() in wanted):
+            ids.append(str(ind))
+    try:
+        entity = relation_name(resolve_model(record.properties_doc, record.indicators_doc).entity_name)
+    except Exception:  # noqa: BLE001 -- a model we cannot read names no entity relation
+        entity = None
+    grain = _GRAIN_OF_SCOPE.get(scope, "programme")
+    quoted = ", ".join("'" + i.replace("'", "''") + "'" for i in ids) or "''"
+    return {
+        "sql": (
+            "SELECT grain, llo, opportunity_id, username, indicator, title, unit, value, numerator, denominator, "
+            f"n_cases FROM {INDICATORS} WHERE indicator IN ({quoted}) AND grain = '{grain}' "
+            "ORDER BY indicator, llo, opportunity_id, username"
+        ),
+        "relation": INDICATORS,
+        **({"properties_relation": entity} if entity else {}),
+        "where": (
+            "data_query in a data space whose workflow is graded by this registry (data_describe lists its "
+            f"`semantic` relations): runs as-is. Every property the chain names is a column of {entity}, one "
+            "row per entity. Pass data_query `as_of` = a saved run's period end to get that run's figures; "
+            "bands come only from workflow_run_indicators."
+        ),
+    }
+
+
 @register(
     name="semantic_registry_explain",
     description=(
@@ -708,7 +749,9 @@ def _indicator_index(record) -> list[dict]:
         "the per-entity aggregates and (when the registry declares a reading series) the "
         "series window derivations it touches, and the constants used. The full compiled "
         "statement for the scope comes back ONCE, beside the indicators (Layer 1, the "
-        "pipeline rows, is a named placeholder -- read that schema with pipeline_get). Pass "
+        "pipeline rows, is a named placeholder -- read that schema with pipeline_get). To RUN "
+        "it, use `in_data_query`: a SELECT over the sem_indicators relation that runs as-is in "
+        "data_query in a space whose workflow is graded by this registry. Pass "
         "an indicator id (mortality, pct_impossible_weight_changes, Q02), a measure name "
         "(q02), or several. This is how a second engine reproduces a number instead of "
         "trusting its label. Omit `indicators` "
@@ -801,6 +844,7 @@ def semantic_registry_explain(
             "version": record.version,
             "scope": scope,
             "indicators": out,
+            "in_data_query": in_data_query(record, indicators, scope),
             "compiled_sql": compiled_sql,
             "layer1": layer1,
         }
