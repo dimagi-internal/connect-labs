@@ -62,7 +62,14 @@ def _dao(state, config, snapshot_inputs=None):
         def close(self):
             pass
 
+        def complete_run(self, run_id, snapshot, run=None):
+            COMPLETED.append((run_id, snapshot))
+            return SimpleNamespace(status="completed", completed_at="2026-12-10T00:00:00", snapshot=snapshot)
+
     return _DAO
+
+
+COMPLETED = []
 
 
 class Harness:
@@ -128,6 +135,23 @@ class Harness:
             task.delay.side_effect = lambda token, **kw: self.queued.append((token, kw))
             self.warm = warm
             return views.preview_snapshot_api.__wrapped__.__wrapped__(request, run_id=1)
+
+    def save(self, user=7):
+        """Press "Save this week" (complete_run_api). Returns the response; saves land in COMPLETED."""
+        self.monkeypatch.setattr(views, "WorkflowDataAccess", self.dao())
+        self.after_save = []
+        request = RequestFactory().post("/", headers={"x-labs-sandbox-for": "5"})
+        request.user = SimpleNamespace(is_authenticated=True, pk=user)
+        request.session = {"labs_oauth": {"access_token": "tok"}}
+        with (
+            patch("connect_labs.workflow.tasks.build_preview_snapshot") as task,
+            patch("connect_labs.workflow.tasks.warm_visit_cache") as warm,
+            patch.object(views, "probe_cchq_access", lambda *a, **k: self.probe),
+            patch.object(views, "_after_save", lambda da, run, key: self.after_save.append((run.id, key))),
+        ):
+            task.delay.side_effect = lambda token, **kw: self.queued.append((token, kw))
+            self.warm = warm
+            return views.complete_run_api.__wrapped__.__wrapped__(request, run_id=1)
 
     def run_worker(self):
         """Run the newest queued build as the worker would. A fill it queues lands in `self.fills`."""
@@ -1130,3 +1154,107 @@ def test_a_build_after_a_fill_never_carries_heal_even_if_handed_one():
             "tok", {"run_id": 1, "build_key": "k:build:worker", "heal": {"definition_id": 5}, "claim": "old"}
         )
     assert "heal" not in queued[0] and queued[0]["claim"] != "old"
+
+
+# --- "Save this week" saves the kept answer, never builds in the request -------------------------------
+# Live, 9 Dec 2026 (MBW, opp 765): the save rebuilt the report inside the request (8-10 min), past the
+# gateway's limit, and failed with an HTML page, while the same figures were already kept for the page.
+
+
+@pytest.mark.django_db
+def test_save_stores_the_kept_answer_without_building(monkeypatch):
+    COMPLETED.clear()
+    h = Harness(monkeypatch)
+    h.get()
+    h.run_worker()
+    builds = h.builds
+    response = h.save()
+    assert response.status_code == 200
+    body = json.loads(response.content)
+    assert body["saved_from"] == "kept_preview" and body["status"] == "completed"
+    assert h.builds == builds, "nothing is built in the request"
+    ((run_id, snapshot),) = COMPLETED
+    assert run_id == 1 and snapshot == json.loads(h.get().content)["snapshot"], "the saved figures are the page's"
+    assert h.after_save == [(1, None)], "the follow-ups (benchmarks, audit sync, hand-down) are queued"
+
+
+@pytest.mark.django_db
+def test_save_with_nothing_built_yet_says_so_and_starts_the_build(monkeypatch):
+    COMPLETED.clear()
+    h = Harness(monkeypatch)
+    response = h.save()
+    assert response.status_code == 409
+    assert json.loads(response.content)["code"] == "preview_updating"
+    assert h.builds == 0 and COMPLETED == []
+    assert len(h.queued) == 1, "the build the save needs is queued, as a page poll would"
+
+
+@pytest.mark.django_db
+def test_save_while_new_data_is_being_built_waits_for_it(monkeypatch):
+    COMPLETED.clear()
+    h = Harness(monkeypatch)
+    h.get()
+    h.run_worker()
+    h.fingerprint = "f2"  # newer data arrived: the kept answer is the older one
+    response = h.save()
+    assert response.status_code == 409 and COMPLETED == []
+    assert h.builds == 1
+
+
+@pytest.mark.django_db
+def test_save_after_a_failed_refresh_does_not_store_the_older_figures(monkeypatch):
+    from connect_labs.workflow.snapshot_runtime import SnapshotBuildError
+
+    COMPLETED.clear()
+    h = Harness(monkeypatch)
+    h.get()
+    h.run_worker()
+    h.fingerprint = "f2"
+    h.get()
+    h.build_error = SnapshotBuildError("no_opportunity", "db went away")
+    h.run_worker()
+    response = h.save()
+    assert response.status_code == 502 and COMPLETED == []
+    assert "db went away" in json.loads(response.content)["error"], "the failure is said, not 'try again'"
+
+
+@pytest.mark.django_db
+def test_save_after_a_failed_first_build_says_the_failure(monkeypatch):
+    COMPLETED.clear()
+    h = Harness(monkeypatch)
+    h.get()
+    h.build_error = RuntimeError("db went away")
+    with pytest.raises(RuntimeError):
+        h.run_worker()
+    response = h.save()
+    assert response.status_code == 502 and COMPLETED == []
+    assert "db went away" in json.loads(response.content)["error"]
+
+
+@pytest.mark.django_db
+def test_save_of_a_shared_answer_carries_the_readers_labels(monkeypatch):
+    COMPLETED.clear()
+    h = SharedHarness(monkeypatch)
+    h.get()
+    h.run_worker()
+    assert h.save().status_code == 200
+    ((_, snapshot),) = COMPLETED
+    assert snapshot == json.loads(h.get().content)["snapshot"]
+
+
+@pytest.mark.django_db
+def test_a_report_not_built_on_a_worker_saves_as_before(monkeypatch):
+    COMPLETED.clear()
+    h = Harness(monkeypatch, config={})
+
+    def built(*a, **k):
+        h.builds += 1
+        contract = {"recovered_template_key": None, "source": "definition", "template_key": None}
+        return {"payload": json.loads(json.dumps(BUILT)), "contract": contract, "definition": SimpleNamespace()}
+
+    monkeypatch.setattr("connect_labs.workflow.snapshot_runtime.build_snapshot_for_run", built)
+    response = h.save()
+    assert response.status_code == 200
+    assert "saved_from" not in json.loads(response.content)
+    assert h.builds == 1, "built in the request, as before"
+    assert len(COMPLETED) == 1

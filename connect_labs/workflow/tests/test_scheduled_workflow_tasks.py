@@ -358,3 +358,79 @@ def test_ticker_skips_an_unschedulable_row_and_still_dispatches_the_rest():
     # it stays visible as overdue rather than quietly advancing forever.
     broken.refresh_from_db()
     assert broken.next_run_at < now
+
+
+# --- After the Monday save: open the new week's run (week_runs.py) ------------------------------------
+
+
+def _run_opening(sched, result, opened):
+    calls = []
+
+    def fake_open(definition, **kw):
+        calls.append(kw)
+        if isinstance(opened, Exception):
+            raise opened
+        return opened
+
+    with mock.patch("connect_labs.workflow.week_runs.open_current_weeks", side_effect=fake_open):
+        sched = _run_with_result(sched, result)
+    return sched, calls
+
+
+@pytest.mark.django_db
+def test_a_clean_save_then_opens_the_new_week_as_the_owner():
+    sched, calls = _run_opening(_make_schedule(), {"ran": True}, [{"action": "opened", "run_id": 7}])
+    assert sched.last_status == WorkflowSchedule.STATUS_OK and sched.last_error == ""
+    assert len(calls) == 1
+    assert calls[0]["access_token"] == "tok" and calls[0]["owner"] == sched.owner
+    assert 1237 in calls[0]["opportunity_ids"]
+
+
+@pytest.mark.django_db
+def test_a_failed_save_opens_nothing():
+    sched, calls = _run_opening(_make_schedule(), {"status": "failed", "errors": ["boom"]}, [])
+    assert sched.last_status == WorkflowSchedule.STATUS_FAILED and calls == []
+
+
+@pytest.mark.django_db
+def test_a_week_that_could_not_be_opened_is_noted_but_the_save_stays_ok():
+    sched, _ = _run_opening(
+        _make_schedule(), {"ran": True}, [{"action": "failed", "definition_id": 50, "error": "api down"}]
+    )
+    assert sched.last_status == WorkflowSchedule.STATUS_OK
+    assert "could not open this week's run of workflow 50" in sched.last_error
+
+
+@pytest.mark.django_db
+def test_opening_that_raises_never_fails_the_schedule():
+    sched, _ = _run_opening(_make_schedule(), {"ran": True}, RuntimeError("down"))
+    assert sched.last_status == WorkflowSchedule.STATUS_OK
+
+
+@pytest.mark.django_db
+def test_a_programme_save_opens_the_week_in_every_opportunity_of_the_run_it_saved():
+    """A programme report is program-scoped and its own opportunity list may be empty: the opportunities
+    come from the run just saved, as its hand-down's do."""
+    from types import SimpleNamespace
+
+    sched = _make_schedule(opportunity_id=None, program_id=60)
+    saved = SimpleNamespace(snapshot={"state": {"snapshot": {"byOpp": [{"opp": 765}, {"opp": "766"}]}}})
+    calls = []
+    with (
+        mock.patch("connect_labs.workflow.tasks.get_valid_access_token", return_value="tok"),
+        mock.patch("connect_labs.workflow.tasks.WorkflowDataAccess") as DA,
+        mock.patch(
+            "connect_labs.workflow.tasks.run_default_for_definition",
+            return_value={"runs": [{"run_id": 31186, "action": "created"}]},
+        ),
+        mock.patch(
+            "connect_labs.workflow.week_runs.open_current_weeks", side_effect=lambda d, **kw: calls.append(kw) or []
+        ),
+    ):
+        DA.return_value.get_definition.return_value = SimpleNamespace(id=26677, opportunity_ids=[])
+        DA.return_value.get_run.return_value = saved
+        from connect_labs.workflow.tasks import run_scheduled_workflow
+
+        run_scheduled_workflow(sched.id)
+    DA.return_value.get_run.assert_called_once_with(31186)
+    assert calls[0]["opportunity_ids"] == [765, 766]
