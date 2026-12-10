@@ -448,7 +448,7 @@ class KeptRelation:
     #: ``((name, type), ...)``, ``type`` one of ``COLUMN_TYPES``.
     columns: tuple
     #: The opportunities its rows were built from: a statement reads them only when it was
-    #: granted every one (the database's rule, migration labsdata 0011).
+    #: granted every one (the database's rule, migration labsdata 0012).
     opportunity_ids: tuple
 
 

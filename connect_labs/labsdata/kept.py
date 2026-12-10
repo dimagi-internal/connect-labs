@@ -13,7 +13,7 @@ The design: docs/superpowers/specs/2026-12-10-kept-tables-and-held-pipelines.md.
   build replaces them; a failed build says why and keeps them, marked so.
 * **Reading** (``relations``) is the engine's ``KeptRelation``: only a saved space's own
   tables, only in a query over that space, and the database shows a table's rows only to a
-  statement granted every opportunity it was built from (migration labsdata 0011).
+  statement granted every opportunity it was built from (migration labsdata 0012).
 * **Freshness** (``snapshot`` / ``stale_reasons``): what a table was built from is stamped on
   it -- each opportunity's visit generation, each pipeline relation's configuration and
   generation, each kept table's ``built_at`` -- and a query over a table whose sources have

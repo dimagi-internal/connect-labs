@@ -259,7 +259,7 @@ class KeptRow(models.Model):
     """One row of a kept table: a JSON array, one element per column (``KeptTable.columns``).
 
     Never read through this model by labs code: a query reads it as ``labs_data_reader`` under
-    row-level security (migration 0011), and ``kept._write_rows`` writes it with SQL. It is a
+    row-level security (migration 0012), and ``kept._write_rows`` writes it with SQL. It is a
     model so the table is Django's (test flushes, ``sqlflush``). ``DO_NOTHING`` with no Django
     constraint because the DATABASE deletes a table's rows (``ON DELETE CASCADE``, made by the
     migration), so deleting a table never loads its rows into Python."""

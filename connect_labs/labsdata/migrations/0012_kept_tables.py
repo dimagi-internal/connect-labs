@@ -81,7 +81,7 @@ DROP TABLE IF EXISTS labsdata_kept_grant;
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("labsdata", "0010_dataspace_statement_timeout_ms"),
+        ("labsdata", "0011_workername"),
         # labsdata_granted() and the reader role.
         ("labs", "0040_labs_data_reader_login"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
