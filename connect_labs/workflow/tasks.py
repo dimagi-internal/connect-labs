@@ -979,10 +979,17 @@ def _saved_opportunities(definition, sched, result, data_access) -> list[int]:
     newest = next((r for r in reversed(runs) if isinstance(r, dict) and r.get("run_id")), None)
     if newest is not None and data_access is not None:
         from connect_labs.workflow.hand_down import _state_payload
+        from connect_labs.workflow.templates import resolve_snapshot_contract
 
         try:
+            # The same state key its hand-down reads (hand_down.run_hand_down).
+            try:
+                contract = resolve_snapshot_contract(definition)
+                state_key = ((contract.get("snapshot_inputs") or {}).get("state_key")) or "snapshot"
+            except Exception:  # noqa: BLE001 -- the default key, as the builder's own
+                state_key = "snapshot"
             saved = data_access.get_run(int(newest["run_id"]))
-            for row in (_state_payload(saved, "snapshot").get("byOpp") or []) if saved is not None else []:
+            for row in (_state_payload(saved, state_key).get("byOpp") or []) if saved is not None else []:
                 opp = row.get("opp") if isinstance(row, dict) else None
                 if opp not in (None, "") and int(opp) not in opps:
                     opps.append(int(opp))
@@ -1002,9 +1009,9 @@ def _open_current_weeks(definition, token, sched, *, result=None, data_access=No
         if opened:
             logger.info("Scheduled workflow %s opened this week's runs: %s", sched.pk, opened)
         return opened
-    except Exception:  # noqa: BLE001 -- the save stands; the first reader opens the week by hand
+    except Exception as e:  # noqa: BLE001 -- the save stands; the first reader opens the week by hand
         logger.warning("Scheduled workflow %s could not open this week's runs", sched.pk, exc_info=True)
-        return []
+        return [{"action": "failed", "definition_id": int(getattr(definition, "id", 0) or 0), "error": str(e)[:200]}]
 
 
 @celery_app.task

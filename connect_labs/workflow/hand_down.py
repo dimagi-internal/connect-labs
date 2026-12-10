@@ -439,7 +439,11 @@ def write_slice(
         return {"action": "unchanged", "run_id": None}
 
     if any((r.state or {}).get("adopted") for r in prior):
-        # The week's own run took an earlier hand-down (week_runs): it is final, like a manual save.
+        # The week's own run took an earlier hand-down (week_runs): it is final, like a manual save. An
+        # older hand-down left beside it (its delete failed then) goes now.
+        for old in prior:
+            if not (old.state or {}).get("adopted"):
+                _discard(wda, old.id)
         return {"action": "unchanged", "run_id": None}
     opp = int(opportunity_id)
     adopt = stuck[0] if stuck else _open_run_to_adopt(wda, definition, end)
@@ -448,8 +452,10 @@ def write_slice(
         # weeks that are all up to date computes no case list at all.
         cases = cases()
     sliced = slice_for_opportunity(payload, opp, source=source, cases=cases)
+    out = None
     if adopt is not None:
         out = _adopt(wda, definition, adopt, sliced, source=source, end=end, state_key=state_key, ledger=ledger)
+    if out is not None:
         # An older hand-down of this week (written before the week's run was opened) goes, as on the
         # create path below: the week keeps one completed run.
         for old in prior:
@@ -495,12 +501,19 @@ def _open_run_to_adopt(wda, definition, end: str):
     return runs[0] if runs else None
 
 
-def _adopt(wda, definition, run, sliced: dict, *, source: dict, end: str, state_key: str, ledger: Ledger) -> dict:
+def _adopt(
+    wda, definition, run, sliced: dict, *, source: dict, end: str, state_key: str, ledger: Ledger
+) -> dict | None:
     """Complete the week's open `run` with its slice. Stamped so the next hand-down of this week finds
     it (`hand_down_key`) and leaves it (`adopted`): it is never deleted or replaced, since what was
     made from it while open (photo audits, tasks) stays with it."""
     from connect_labs.workflow.snapshot_builders import wrap_for_runner
 
+    # Read again just before writing: a person may have completed the run since it was found. Their
+    # save stands; the week then gets its hand-down as any other report's does (None -> create path).
+    run = wda.get_run(int(run.id))
+    if run is None or getattr(run, "is_completed", False):
+        return None
     stamped = wda.update_run_state(
         run.id,
         {

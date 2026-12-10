@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from django.http import JsonResponse
 from django.core.cache import cache
 from django.test import RequestFactory
 from django.utils import timezone
@@ -1258,3 +1259,33 @@ def test_a_report_not_built_on_a_worker_saves_as_before(monkeypatch):
     assert "saved_from" not in json.loads(response.content)
     assert h.builds == 1, "built in the request, as before"
     assert len(COMPLETED) == 1
+
+
+@pytest.mark.django_db
+def test_save_while_the_feed_catches_up_waits_for_the_newer_figures(monkeypatch):
+    """CodeRabbit on #3586: a kept answer marked `refreshing` is about to be replaced."""
+    COMPLETED.clear()
+    h = Harness(monkeypatch)
+    h.get()
+    h.run_worker()
+    monkeypatch.setattr(
+        views,
+        "_preview_on_worker",
+        lambda *a: JsonResponse({"snapshot": {"x": 1}, "refreshing": True, "cache": {}}, status=200),
+    )
+    response = h.save()
+    assert response.status_code == 409 and COMPLETED == []
+
+
+@pytest.mark.django_db
+def test_save_from_the_kept_answer_hands_down_with_the_recovered_template(monkeypatch):
+    COMPLETED.clear()
+    h = Harness(monkeypatch)
+    h.get()
+    h.run_worker()
+    monkeypatch.setattr(
+        "connect_labs.workflow.templates.resolve_snapshot_contract",
+        lambda d: {"template_key": "kmc_programme_metrics"},
+    )
+    assert h.save().status_code == 200
+    assert h.after_save == [(1, "kmc_programme_metrics")]
