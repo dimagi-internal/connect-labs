@@ -279,7 +279,7 @@ def describe(
         worker_names.refresh(_token(caller), [o.id for o in opps])
     rebuilt = _refill_pipelines(caller, selection) if load_missing and not withheld else None
     _mark_held(caller, space)
-    if rebuilt and rebuilt.get("pending") and space.saved:
+    if rebuilt and rebuilt.get("pending") and getattr(space, "saved", False):
         # The rest are rebuilt in the background, as this person (upkeep): no need to call again.
         from . import upkeep
 
@@ -422,7 +422,7 @@ def _stale_relations_read(sql: str, selection) -> dict | None:
 def _mark_held(caller: Caller, space: OpenSpace) -> None:
     """A read of a saved space: keep it ready for the working day, as this person
     (``spaces.mark_held``, ``upkeep``). Never fails the read."""
-    if not space.saved:
+    if not getattr(space, "saved", False):
         return
     user = caller.user or getattr(getattr(caller, "request", None), "user", None)
     try:
