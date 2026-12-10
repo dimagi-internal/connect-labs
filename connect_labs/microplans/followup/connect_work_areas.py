@@ -225,6 +225,52 @@ def _area_summary(row: dict) -> dict:
     }
 
 
+def _point(value) -> tuple[float, float] | None:
+    """``(lon, lat)`` from a centroid as Connect returns it (GeoJSON ``{"coordinates": [lon, lat]}``)
+    or as the work-area items carry it (``"lon lat"``)."""
+    try:
+        if isinstance(value, dict):
+            lon, lat = value.get("coordinates")[:2]
+        elif isinstance(value, str):
+            lon, lat = value.replace("POINT", "").strip(" ()").split()[:2]
+        else:
+            return None
+        return float(lon), float(lat)
+    except (TypeError, ValueError, IndexError, AttributeError):
+        return None
+
+
+SAME_PLACE_DEG = 2e-5  # ~2 m: Connect stores the point it was sent, so ours read back within rounding
+
+
+def foreign_slugs(expected: dict[str, str], connect_rows) -> list[str]:
+    """Slugs Connect already holds whose centroid is NOT the household ``expected`` gives for it.
+
+    Household ids are numbered per study (``HH-0001`` …), so a second study pointed at the same
+    opportunity reuses the first one's slugs. A slug match alone would then treat another study's
+    household as ours: skip its upload and assign the wrong place to a worker."""
+    out = []
+    for row in connect_rows:
+        slug = str(row.get("slug"))
+        if slug not in expected:
+            continue
+        ours, theirs = _point(expected[slug]), _point(row.get("centroid"))
+        if ours is None or theirs is None:
+            continue
+        if abs(ours[0] - theirs[0]) > SAME_PLACE_DEG or abs(ours[1] - theirs[1]) > SAME_PLACE_DEG:
+            out.append(slug)
+    return sorted(out)
+
+
+def collision_message(opportunity_id, slugs: list[str]) -> str:
+    shown = ", ".join(slugs[:10]) + (f" and {len(slugs) - 10} more" if len(slugs) > 10 else "")
+    return (
+        f"Opportunity {opportunity_id} already has work areas {shown} at other places: another study (or an "
+        "earlier upload) on this opportunity uses the same household ids. Nothing was sent; give this study "
+        "its own Connect opportunity."
+    )
+
+
 def upload(access_token: str, opportunity_id, items: list[dict]) -> dict:
     """Send the work areas Connect does not have yet, then read back what it holds for them.
 
@@ -232,7 +278,11 @@ def upload(access_token: str, opportunity_id, items: list[dict]) -> dict:
     double-uploads. Returns ``{opportunity_id, sent, already_in_connect, result, work_areas}``;
     raises ``ConnectWorkAreaError``."""
     wanted = [str(i["slug"]) for i in items]
-    have = {str(w.get("slug")) for w in list_work_areas(access_token, opportunity_id)}
+    existing = list_work_areas(access_token, opportunity_id)
+    clash = foreign_slugs({str(i["slug"]): i.get("centroid") for i in items}, existing)
+    if clash:
+        raise ConnectWorkAreaError(collision_message(opportunity_id, clash))
+    have = {str(w.get("slug")) for w in existing}
     to_send = [i for i in items if str(i["slug"]) not in have]
     result = bulk_create(access_token, opportunity_id, to_send) if to_send else []
     after = {str(w.get("slug")): w for w in list_work_areas(access_token, opportunity_id)}
@@ -246,13 +296,16 @@ def upload(access_token: str, opportunity_id, items: list[dict]) -> dict:
     }
 
 
-def plan_assignment(access_token: str, opportunity_id, rows: list[dict], supplied: dict[str, int]) -> dict:
+def plan_assignment(
+    access_token: str, opportunity_id, rows: list[dict], supplied: dict[str, int], expected: dict | None = None
+) -> dict:
     """Resolve an assignment (``[{work_area, username}]``) to Connect ids, reading only.
 
     Usernames resolve from Connect's audit entries first, then ``supplied`` (the caller's
     mapping, and the one kept on the study); slugs from ``work_areas/``. Returns ``{items,
     missing_usernames, missing_slugs, sources, audit_error}``: ``items`` is the bulk update when
-    nothing is missing."""
+    nothing is missing. ``expected`` (slug -> the centroid this study uploaded) refuses a slug that
+    Connect holds at another place (``foreign_slugs``), so a reused id never assigns the wrong place."""
     audit_error = None
     try:
         audit = access_ids_from_audit(access_token, opportunity_id)
@@ -271,7 +324,14 @@ def plan_assignment(access_token: str, opportunity_id, rows: list[dict], supplie
             sources["supplied"] += 1
         else:
             missing_users.append(username)
-    by_slug = {str(w.get("slug")): w for w in list_work_areas(access_token, opportunity_id)}
+    existing = list_work_areas(access_token, opportunity_id)
+    if expected:
+        clash = foreign_slugs(
+            expected, [w for w in existing if str(w.get("slug")) in {str(r["work_area"]) for r in rows}]
+        )
+        if clash:
+            raise ConnectWorkAreaError(collision_message(opportunity_id, clash))
+    by_slug = {str(w.get("slug")): w for w in existing}
     missing_slugs = sorted({str(r["work_area"]) for r in rows if str(r["work_area"]) not in by_slug})
     items = []
     if not missing_users and not missing_slugs:

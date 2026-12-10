@@ -47,8 +47,19 @@ class FakeConnect:
         self.workers = dict(workers or {101: "ada", 102: "bo"})
         self._next = 1
 
-    def add_area(self, slug, username=None):
-        self.areas[slug] = {"id": self._next, "slug": slug, "status": "NOT_STARTED", "username": username}
+    def add_area(self, slug, username=None, centroid=None):
+        """``centroid`` is "lon lat" (as sent); Connect reads it back as GeoJSON."""
+        point = None
+        if centroid:
+            lon, lat = (float(v) for v in centroid.split())
+            point = {"type": "Point", "coordinates": [lon, lat]}
+        self.areas[slug] = {
+            "id": self._next,
+            "slug": slug,
+            "status": "NOT_STARTED",
+            "username": username,
+            "centroid": point,
+        }
         self._next += 1
 
     def handler(self, request: httpx.Request) -> httpx.Response:
@@ -69,7 +80,7 @@ class FakeConnect:
             assert len(body) <= cwa.CREATE_MAX
             for item in body:
                 assert item["slug"] not in self.areas, "a slug Connect already has was sent again"
-                self.add_area(item["slug"])
+                self.add_area(item["slug"], centroid=item.get("centroid"))
             return httpx.Response(201, json={"created": len(body)})
         if request.method == "PATCH" and tail == "work_areas/bulk_update/":
             assert len(body) <= cwa.UPDATE_MAX
@@ -404,3 +415,59 @@ def test_the_action_tool_takes_access_ids_and_keeps_them(recurring_tools):  # no
     # No Connect token for this user in the test: nothing goes to Connect, the mapping is kept.
     assert result["assigned_in_connect"] is False and "No Connect sign-in" in result["reason"]
     assert service.connect_access_ids(da.plans[plan.id].data["followup"], OPP) == {"ada": 7}
+
+
+# --- a second study on the same opportunity reuses household ids --------------------------------
+
+
+def _elsewhere(connect, slug):
+    """``slug`` already in Connect, but at another household (another study's HH-0001)."""
+    connect.add_area(slug, centroid="13.1000 11.8000")
+
+
+def test_an_upload_refuses_a_slug_connect_holds_at_another_place(monkeypatch, connect):
+    """Live, 2026-12-10: a second study on opportunity 2554 restarted at HH-0001, which the first
+    study had already uploaded; a slug-only check would skip the upload and later assign the first
+    study's household."""
+    da, plan = _study(monkeypatch)
+    _elsewhere(connect, _batch_slugs(plan, 2)[0])
+
+    shown = actions.preview(plan, "issue_batch", {}, connect=_as_me())
+    assert shown["connect_path"]["path"] == "handoff"
+    assert "at other places" in shown["connect_path"]["reason"]
+
+    done = actions.run(da, plan, "issue_batch", {}, connect=_as_me())
+    up = done["connect_upload"]
+    assert up["sent"] == 0 and "own Connect opportunity" in up["error"]
+    assert not [c for c in connect.writes() if c[1] == "work_areas/bulk_create/"]
+    assert done["handoff"]
+
+
+def test_a_slug_at_the_same_place_is_ours_and_not_sent_again(monkeypatch, connect):
+    da, plan = _study(monkeypatch)
+    items, _ = service.connect_items(
+        plan, service.batch_key_rows(plan.data["followup"], service.find_batch(plan.data["followup"], 2))
+    )
+    first = items[0]
+    connect.add_area(first["slug"], centroid=first["centroid"])
+
+    done = actions.run(da, plan, "issue_batch", {}, connect=_as_me())
+    up = done["connect_upload"]
+    assert up["already_in_connect"] == 1 and up["sent"] == len(items) - 1 and "error" not in up
+
+
+def test_assign_refuses_a_slug_connect_holds_at_another_place(monkeypatch, connect):
+    da, plan = _study(monkeypatch)
+    slugs = _batch_slugs(plan, 1)
+    _elsewhere(connect, slugs[0])
+    for slug in slugs[1:]:
+        connect.add_area(slug)
+    connect.audit = [{"username": "ada", "opportunity_access": 101}, {"username": "bo", "opportunity_access": 102}]
+
+    done = actions.run(da, plan, "assign", {"batch": 1, "enumerators": ["ada", "bo"]}, connect=_as_me())
+
+    result = done["connect_assignment"]
+    assert result["assigned_in_connect"] is False and "at other places" in result["reason"]
+    assert slugs[0] in result["reason"]
+    assert not [c for c in connect.writes() if c[1] == "work_areas/bulk_update/"]
+    assert done["handoff"]
