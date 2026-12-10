@@ -12,8 +12,11 @@ stops the upkeep rather than widening it:
    or that has no current rows, within a budget; what the budget did not reach is carried to
    the next run, first. Everything else is HELD until ``held_until`` -- the rows the dashboard
    draws stay readable all day instead of expiring an hour after the page last ran.
-3. Kept tables: each one whose sources moved on is rebuilt (``kept.request_rebuild``); the
-   tables reading it follow (``kept._rebuild_dependents``).
+3. Saved dataspace tables (kept tables): each one whose sources moved on is rebuilt
+   (``kept.request_rebuild``), and each one whose rows expired with their sources is rebuilt
+   (``kept.rebuild_expired``); the tables reading it follow (``kept._rebuild_dependents``).
+   Beat also deletes the rows of every expired table (``kept.purge_expired``): no table
+   outlives the source data it was built from.
 
 Why hold the pipelines' own stored output rather than copy them into kept tables:
 docs/superpowers/specs/2026-12-10-kept-tables-and-held-pipelines.md section 3.
@@ -121,7 +124,7 @@ def _run(space_id: int) -> dict:
             "held_rows": _hold_pipelines(held_ids, selection.relations, minutes),
         }
 
-    report["tables"] = _rebuild_stale_tables(opened, user)
+    report["tables"] = _rebuild_stale_tables(opened, user) + kept.rebuild_expired(opened, user)
     logger.info(
         "upkeep: space %s visits_moved=%s pipelines=%s tables=%s",
         space_id,

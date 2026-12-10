@@ -26,6 +26,7 @@ from __future__ import annotations
 
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 from .validator import DEFAULT_MAX_ROWS
 
@@ -218,7 +219,16 @@ class KeptTable(models.Model):
     BUILDING = "building"
     READY = "ready"
     FAILED = "failed"
-    STATUSES = [(QUEUED, "Queued"), (BUILDING, "Building"), (READY, "Ready"), (FAILED, "Failed")]
+    #: Its rows outlived the source data they were built from and were deleted; the definition
+    #: stays, and opening the space rebuilds it (``kept.rebuild_expired``).
+    EXPIRED = "expired"
+    STATUSES = [
+        (QUEUED, "Queued"),
+        (BUILDING, "Building"),
+        (READY, "Ready"),
+        (FAILED, "Failed"),
+        (EXPIRED, "Expired"),
+    ]
 
     space = models.ForeignKey(DataSpace, on_delete=models.CASCADE, related_name="kept_tables")
     #: ``t_`` + lower-case letters, digits and _ (``kept.NAME``): a relation name needing no quotes.
@@ -250,6 +260,11 @@ class KeptTable(models.Model):
     row_count = models.PositiveIntegerField(default=0)
     size_bytes = models.BigIntegerField(default=0)
     build_ms = models.PositiveIntegerField(default=0)
+    #: When the rows stop being readable: the earliest expiry of the source data they were built
+    #: from (the visit cache, the ``p_*`` rows and the kept tables it read; ``kept.source_expiry``).
+    #: A saved table never outlives its sources -- labs keeps no rows longer than the caches it
+    #: copied them from. Null with rows (built before this rule) counts as expired.
+    expires_at = models.DateTimeField(null=True, blank=True, db_index=True)
 
     class Meta:
         ordering = ["name"]
@@ -260,7 +275,13 @@ class KeptTable(models.Model):
 
     @property
     def has_rows(self) -> bool:
-        return self.built_at is not None
+        """Rows a query may read now: built, and not past the expiry of their sources."""
+        return self.built_at is not None and self.expires_at is not None and self.expires_at > timezone.now()
+
+    @property
+    def expired(self) -> bool:
+        """Built once, but its rows outlived their sources (or were already deleted for it)."""
+        return self.built_at is not None and not self.has_rows
 
 
 class KeptRow(models.Model):

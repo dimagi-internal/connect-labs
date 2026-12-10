@@ -2052,7 +2052,7 @@
     }
   }
 
-  // ---- kept tables: a query's rows the space keeps, read as t_<name> ------------
+  // ---- saved dataspace tables: a query's rows the space keeps, read as t_<name> ------------
   // Built on the worker as the person who saved (or rebuilt) it; readable only by a query
   // that holds every opportunity it was built from. The page lists what each one is and
   // whether its sources moved on since; it never shows a table's rows except by running a
@@ -2063,12 +2063,17 @@
   function keptLine(t) {
     if (t.status === 'failed')
       return `Build failed: ${t.error || 'see the space'}`;
+    if ((t.status === 'queued' || t.status === 'building') && t.expired)
+      return 'Expired with its source data · rebuilding…';
     if (t.status === 'queued' || t.status === 'building')
       return t.built_at
         ? `Rebuilding… (${t.row_count} rows kept)`
         : 'Building…';
+    if (t.expired)
+      return 'Expired with its source data · rebuilt when the space is opened';
     const when = (t.built_at || '').slice(0, 16).replace('T', ' ');
-    return `${(t.row_count || 0).toLocaleString()} rows · built ${when}`;
+    const until = (t.expires_at || '').slice(11, 16);
+    return `${(t.row_count || 0).toLocaleString()} rows · built ${when}${until ? ` · expires ${until}` : ''}`;
   }
 
   function keptRow(t) {
@@ -2139,7 +2144,7 @@
       if (!keptTables.length)
         box.append(
           emptyLine(
-            'None yet. Keep a query’s rows as a table (Save, then Keep as a table) and later queries read it by name.',
+            'None yet. Save a query as a dataspace table (Save, then “Save as a dataspace table”) and later queries read it by name.',
           ),
         );
       keptTables.forEach((t) => box.append(keptRow(t)));
@@ -2801,13 +2806,13 @@
       $('ex-save-title').textContent = artifact
         ? 'Save artifact'
         : table
-          ? 'Keep as a table'
+          ? 'Save as a dataspace table'
           : 'Save query';
     if ($('ex-save-hint'))
       $('ex-save-hint').textContent = artifact
         ? 'The artifact is saved, never its rows: opening it runs its queries again, as whoever opens it, and draws it in the sandbox.'
         : table
-          ? 'Its rows are kept in this space as a table: later queries here read it by name (SELECT … FROM t_name). Labs builds it as you, rebuilds it when its sources move on, and only people who hold every source can read it. Names: t_ then lower case, digits and _.'
+          ? 'Its rows are saved in this space as a table: later queries here read it by name (SELECT … FROM t_name). Labs builds it as you, rebuilds it when its sources move on, and only people who hold every source can read it. The rows last only as long as the source data they were built from (about an hour, kept going while someone works in the space); opening the space rebuilds an expired one. Names: t_ then lower case, digits and _.'
           : SAVE_QUERY_HINT;
     $('ex-save-target').disabled = artifact || table;
     // "Keep as a table" is offered for a query on a space's page.
@@ -2816,7 +2821,7 @@
     if ($('ex-save-as-table')) $('ex-save-as-table').checked = table;
   }
 
-  // The dialog for a kept table: the space is the only place it can go.
+  // The dialog for a saved dataspace table: the space is the only place it can go.
   function openTableSaveDialog({ name = '', sql }) {
     if (!space) return null;
     pendingSave = { kind: 'table', sql };
@@ -2897,7 +2902,7 @@
         loadKeptTables();
       } catch (e) {
         $('ex-save-error').textContent =
-          e.message || 'Could not keep the table.';
+          e.message || 'Could not save the table.';
         $('ex-save-error').hidden = false;
       } finally {
         $('ex-save-confirm').disabled = false;
@@ -3428,7 +3433,7 @@
         if (kind === 'table') {
           if (!space)
             throw new Error(
-              'A kept table lives in a data space, and this page has none open: the person can save this selection as a space first.',
+              'A saved dataspace table lives in a data space, and this page has none open: the person can save this selection as a space first.',
             );
           if (typeof name !== 'string' || !/^t_[a-z0-9_]{1,40}$/.test(name))
             throw new Error(
@@ -3484,7 +3489,7 @@
         description:
           'Fill the Data page’s Save dialog for the person to keep a query (in this space, by default); with kind ' +
           '"artifact", an artifact in this space (its name, code and queries, as page_showArtifactDraft takes them); or, ' +
-          'with kind "table", a kept table in this space (name t_<name>, sql): its rows are kept and later queries read it ' +
+          'with kind "table", a saved dataspace table in this space (name t_<name>, sql): its rows are kept and later queries read it ' +
           'by name. Nothing is saved until they click Save; they can rename it. A query or artifact is kept, never its rows.',
         parameters: {
           type: 'object',
@@ -3493,7 +3498,7 @@
               type: 'string',
               enum: ['query', 'artifact', 'table'],
               description:
-                'What to save: a query (the default), an artifact, or a kept table.',
+                'What to save: a query (the default), an artifact, or a saved dataspace table.',
             },
             name: {
               type: 'string',

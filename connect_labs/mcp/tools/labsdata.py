@@ -241,7 +241,7 @@ def _space_items(opened) -> dict:
             {"id": a.pk, "name": a.name, "version": a.version, "queries": [q.get("name") for q in a.queries or []]}
             for a in latest(spaces.artifacts(opened))
         ],
-        # Kept tables: query them by name (t_...) with data_query; data_table reads one.
+        # Saved dataspace tables: query them by name (t_...) with data_query; data_table reads one.
         "tables": [
             {
                 "id": t["id"],
@@ -798,9 +798,11 @@ def data_saved_query(user, space_id, query_id):
 @register(
     name="data_table",
     description=(
-        "Read one kept table of a data space: its SQL, columns, row count, when it was built and from what "
-        "(visit loads, pipeline versions, the kept tables it reads), whether its sources moved on since "
-        "(`stale`, `stale_reasons`) and its build status. A kept table is a query's result the space keeps, "
+        "Read one saved dataspace table of a data space: its SQL, columns, row count, when it was built and from what "
+        "(visit loads, pipeline versions, the saved dataspace tables it reads), whether its sources moved on since "
+        "(`stale`, `stale_reasons`), its build status and when its rows expire (`expires_at`: never later than "
+        "the source data it was built from; opening the space rebuilds an expired one). A saved dataspace table "
+        "is a query's result the space keeps, "
         "named t_<name>; later queries in the space read it like `visits` (SELECT ... FROM t_base). Definitions "
         "and counts only: never rows -- query it with data_query. Labs rebuilds a table in the background when "
         "its sources move on; a person can also click Rebuild on the Data page. To keep a "
@@ -822,7 +824,7 @@ def data_table(user, space_id, table):
     item = spaces.kept_table_item(opened, table)
     if item is None:
         raise MCPToolError(
-            "NOT_FOUND", f"Data space {opened.id} has no kept table {table}.", {"reason": "no_such_table"}
+            "NOT_FOUND", f"Data space {opened.id} has no saved dataspace table {table}.", {"reason": "no_such_table"}
         )
     return {**kept.as_dict(opened, item), "space_id": opened.id, "caps": limits.kept_caps()}
 

@@ -1,4 +1,4 @@
-"""Kept tables: a query's result stored in a data space, that later queries read as a relation.
+"""Saved dataspace tables: a query's result stored in a data space, that later queries read as a relation.
 
 The design: docs/superpowers/specs/2026-12-10-kept-tables-and-held-pipelines.md. In short:
 
@@ -14,9 +14,15 @@ The design: docs/superpowers/specs/2026-12-10-kept-tables-and-held-pipelines.md.
 * **Reading** (``relations``) is the engine's ``KeptRelation``: only a saved space's own
   tables, only in a query over that space, and the database shows a table's rows only to a
   statement granted every opportunity it was built from (migration labsdata 0012).
+* **Expiry** (``source_expiry`` / ``purge_expired`` / ``rebuild_expired``): a table's rows never
+  outlive the source data they were built from. A build stamps ``expires_at`` with the earliest
+  expiry of the visit cache, the ``p_*`` rows and the tables it read; past it the rows are not
+  readable, the next purge deletes them (the definition stays), and the next time someone opens
+  the space they are rebuilt as that person. Labs keeps no rows longer than the caches it copied
+  them from; permanent storage is a later, deliberate decision.
 * **Freshness** (``snapshot`` / ``stale_reasons``): what a table was built from is stamped on
   it -- each opportunity's visit generation, each pipeline relation's configuration and
-  generation, each kept table's ``built_at`` -- and a query over a table whose sources have
+  generation, each saved dataspace table's ``built_at`` -- and a query over a table whose sources have
   moved on says so in its notes. Never a silent stale answer.
 
 Nothing here logs SQL text or values: the audit trail gets ids, counts and a hash.
@@ -32,7 +38,7 @@ import re
 import time
 
 from django.db import connection, transaction
-from django.db.models import Max
+from django.db.models import Max, Min, Q
 from django.utils import timezone
 
 from connect_labs.audit_trail.models import Action, Outcome
@@ -46,13 +52,16 @@ from .models import KeptTable
 logger = logging.getLogger(__name__)
 
 RESOURCE_TYPE = "labsdata_kept_table"
-#: A kept table's name: ``t_`` and at most 40 lower-case letters, digits and _. Never ``visits``
+#: A saved dataspace table's name: ``t_`` and at most 40 lower-case letters, digits and _. Never ``visits``
 #: or ``p_*`` (the space's other relations), and needs no quoting.
 NAME = re.compile(r"t_[a-z0-9_]{1,40}")
 #: A build still marked building after this died with its worker; asking again restarts it.
 BUILD_STUCK = dt.timedelta(minutes=30)
 #: Rows written per INSERT.
 WRITE_BATCH = 1000
+#: A table rebuilt this recently is not rebuilt again automatically when it is already expired
+#: (its sources were themselves at their end when it ran): no rebuild loop on every open.
+AUTO_REBUILD_GAP = dt.timedelta(minutes=10)
 
 
 class KeptError(Exception):
@@ -70,7 +79,7 @@ class KeptError(Exception):
 def name_problem(name) -> str | None:
     if not isinstance(name, str) or not NAME.fullmatch(name):
         return (
-            "A kept table's name is t_ followed by lower-case letters, digits and _ "
+            "A saved dataspace table's name is t_ followed by lower-case letters, digits and _ "
             "(at most 40), for example t_kmc_gps."
         )
     return None
@@ -94,7 +103,7 @@ def named_relations(sql: str) -> set[str]:
 
 
 def relations(opened: spaces.OpenSpace, *, exclude: str | None = None) -> list[engine.KeptRelation]:
-    """The space's kept tables that hold rows, as relations its queries may name."""
+    """The space's saved dataspace tables that hold rows, as relations its queries may name."""
     return [
         engine.KeptRelation(
             name=t.name,
@@ -173,6 +182,104 @@ def snapshot(opened: spaces.OpenSpace, sql: str, upstream: list[KeptTable]) -> d
     }
 
 
+def source_expiry(opened: spaces.OpenSpace, sql: str, upstream: list[KeptTable]) -> dt.datetime:
+    """The earliest expiry of the source data a build over ``opened`` reads: each opportunity's
+    served visit cache, each ``p_*`` relation ``sql`` names (its current rows) and each saved dataspace table
+    it reads. The table's rows expire then too. With no source found, the visit cache's own
+    lifetime from now."""
+    from connect_labs.labs.analysis.backends.sql.cache import DEFAULT_TTL_HOURS
+    from connect_labs.labs.analysis.backends.sql.models import RawVisitCache
+    from connect_labs.labs.analysis.config import USER_VISITS_RAW_SLOT
+
+    from .pipelines import _cache_model
+
+    now = timezone.now()
+    ids = sorted({int(o) for o in opened.selection.ids})
+    found: list[dt.datetime] = []
+    served = Q()
+    for oid, gen in _visit_generations(ids).items():
+        served |= Q(opportunity_id=int(oid), visit_count=gen["visit_count"])
+    if served:
+        at = (
+            RawVisitCache.objects.filter(served, pipeline_id=USER_VISITS_RAW_SLOT)
+            .aggregate(at=Min("expires_at"))
+            .get("at")
+        )
+        if at:
+            found.append(at)
+    names = named_relations(sql)
+    for rel in opened.selection.relations:
+        if rel.name not in names:
+            continue
+        at = (
+            _cache_model(rel.stage)
+            .objects.filter(
+                pipeline_id=rel.pipeline_id,
+                config_hash=rel.config_hash,
+                opportunity_id__in=ids,
+                expires_at__gt=now,
+            )
+            .aggregate(at=Min("expires_at"))
+            .get("at")
+        )
+        if at:
+            found.append(at)
+    found.extend(t.expires_at for t in upstream if t.expires_at)
+    return min(found) if found else now + dt.timedelta(hours=DEFAULT_TTL_HOURS)
+
+
+def purge_expired(space_id: int | None = None) -> list[int]:
+    """Delete the rows of every table (of ``space_id``, or all) past its expiry; keep the
+    definition, marked ``expired`` when it was ready. The ids purged. A table being written by a
+    build right now is skipped (the build sets a new expiry)."""
+    now = timezone.now()
+    candidates = KeptTable.objects.filter(built_at__isnull=False).filter(
+        Q(expires_at__isnull=True) | Q(expires_at__lte=now)
+    )
+    candidates = candidates.filter(Q(size_bytes__gt=0) | Q(row_count__gt=0) | Q(status=KeptTable.READY))
+    if space_id is not None:
+        candidates = candidates.filter(space_id=space_id)
+    purged = []
+    for pk in list(candidates.values_list("pk", flat=True)):
+        with transaction.atomic():
+            t = KeptTable.objects.select_for_update(skip_locked=True).filter(pk=pk).first()
+            if t is None or t.built_at is None or t.has_rows:
+                continue
+            with connection.cursor() as c:
+                c.execute("DELETE FROM public.labsdata_kept_row WHERE table_id = %s", [pk])
+            t.row_count, t.size_bytes = 0, 0
+            if t.status == KeptTable.READY:
+                t.status = KeptTable.EXPIRED
+            t.save(update_fields=["row_count", "size_bytes", "status", "updated_at"])
+            purged.append(pk)
+    if purged:
+        logger.info("kept: purged the rows of %s expired table(s): %s", len(purged), purged)
+    return purged
+
+
+def rebuild_expired(opened: spaces.OpenSpace, user) -> list[int]:
+    """Someone opened the space: delete its expired rows, and queue a rebuild, as ``user``, of
+    each expired table whose upstream tables are readable. The tables reading it follow its
+    build (``_rebuild_dependents``). Failed tables still wait for a person. The ids queued."""
+    if not opened.saved or getattr(user, "pk", None) is None or not getattr(user, "is_active", False):
+        return []
+    purge_expired(opened.id)
+    tables = list(spaces.kept_tables(opened))
+    not_readable = {t.name for t in tables if not t.has_rows}
+    recent = timezone.now() - AUTO_REBUILD_GAP
+    queued = []
+    for t in tables:
+        if not t.expired or t.status not in (KeptTable.READY, KeptTable.EXPIRED):
+            continue
+        if t.built_at and t.built_at > recent:
+            continue
+        if any(name in not_readable for name in t.reads or []):
+            continue
+        request_rebuild(opened, user, t)
+        queued.append(t.pk)
+    return queued
+
+
 def stale_reasons(opened: spaces.OpenSpace, item: KeptTable, *, _seen=None, _visits=None) -> list[str]:
     """Why ``item``'s rows are older than its sources now, in plain words; [] when they are not.
 
@@ -224,7 +331,7 @@ def stale_reasons(opened: spaces.OpenSpace, item: KeptTable, *, _seen=None, _vis
 
 
 def describe(opened: spaces.OpenSpace) -> list[dict]:
-    """Every kept table of the space for a person or an agent: definition, columns, freshness,
+    """Every saved dataspace table of the space for a person or an agent: definition, columns, freshness,
     status. Never a row."""
     return [as_dict(opened, t) for t in spaces.kept_tables(opened)]
 
@@ -240,6 +347,9 @@ def as_dict(opened: spaces.OpenSpace, t: KeptTable, *, sql: bool = True) -> dict
         "row_count": t.row_count,
         "size_mb": round(t.size_bytes / (1024 * 1024), 2),
         "built_at": t.built_at.isoformat() if t.built_at else None,
+        # When its rows stop being readable: the earliest expiry of the data it was built from.
+        "expires_at": t.expires_at.isoformat() if t.expires_at else None,
+        "expired": t.expired,
         "built_by": getattr(t.built_by, "username", None),
         "saved_by": getattr(t.saved_by, "username", None),
         "reads": list(t.reads or []),
@@ -254,7 +364,7 @@ def as_dict(opened: spaces.OpenSpace, t: KeptTable, *, sql: bool = True) -> dict
 
 
 def query_notes(opened: spaces.OpenSpace, sql: str) -> dict | None:
-    """For a query over ``opened``: the kept tables it read, each as of when, and a STALE note
+    """For a query over ``opened``: the saved dataspace tables it read, each as of when, and a STALE note
     for any whose sources have moved on -- else None."""
     names = named_relations(sql)
     read = [t for t in spaces.kept_tables(opened) if t.name in names and t.has_rows]
@@ -302,7 +412,9 @@ def request_save(opened: spaces.OpenSpace, user, name, sql) -> KeptTable:
     from . import service
 
     if not opened.saved:
-        raise KeptError("not_a_space", "Kept tables live in a data space: save the selection as a space first.")
+        raise KeptError(
+            "not_a_space", "Saved dataspace tables live in a data space: save the selection as a space first."
+        )
     problem = name_problem(name)
     if problem:
         raise KeptError("bad_name", problem)
@@ -319,7 +431,9 @@ def request_save(opened: spaces.OpenSpace, user, name, sql) -> KeptTable:
     table_names = {t.name for t in existing}
     reads = sorted(named_relations(sql) & (table_names - {name}))
     if name in named_relations(sql) or _cycle(opened, name, reads):
-        raise KeptError("reads_itself", f"{name} would read itself (directly or through other kept tables).")
+        raise KeptError(
+            "reads_itself", f"{name} would read itself (directly or through other saved dataspace tables)."
+        )
     try:
         service.validate_selected(sql, opened, exclude_kept=name)
     except engine.QueryError as e:
@@ -390,6 +504,7 @@ def run_build(table_id: int) -> dict | None:
         return None
     upstream = [k for k in relations(opened, exclude=item.name) if k.name in set(item.reads or [])]
     sources = snapshot(opened, item.sql, upstream_items)
+    expires_at = source_expiry(opened, item.sql, upstream_items)
     started = time.monotonic()
     try:
         result = engine.run_query(
@@ -407,7 +522,8 @@ def run_build(table_id: int) -> dict | None:
         _fail(
             table_id,
             "too_many_rows",
-            f"it returns more than {limits.MAX_TABLE_ROWS:,} rows, the most a kept table holds: aggregate or filter.",
+            f"it returns more than {limits.MAX_TABLE_ROWS:,} rows, the most a saved dataspace table holds: "
+            "aggregate or filter.",
             user=user,
             opp_ids=[o.id for o in opps],
         )
@@ -432,6 +548,7 @@ def run_build(table_id: int) -> dict | None:
         current.opportunity_ids = sorted(o.id for o in opps)
         current.sources = sources
         current.built_at = timezone.now()
+        current.expires_at = expires_at
         current.built_by = user
         current.row_count = result.row_count
         current.size_bytes = size
@@ -515,6 +632,8 @@ def _write_rows(table_id: int, encoded: list[str]) -> None:
 def _rebuild_dependents(opened: spaces.OpenSpace, user, built: KeptTable) -> None:
     """Queue the tables that read ``built`` (they are now older than it), as the same person."""
     for t in spaces.kept_tables(opened):
-        if built.name in (t.reads or []) and t.has_rows and t.status == KeptTable.READY:
+        if built.name not in (t.reads or []):
+            continue
+        if (t.has_rows and t.status == KeptTable.READY) or (t.expired and t.status == KeptTable.EXPIRED):
             spaces.request_kept_rebuild(opened, user, t)
             _enqueue(t.pk)

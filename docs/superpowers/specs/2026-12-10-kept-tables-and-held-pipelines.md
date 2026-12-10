@@ -80,8 +80,27 @@ is never cut off silently.
   - its last build failed.
 - `data_describe` lists every kept table with its columns, freshness, row count, caps and any
   stale reasons.
-- When the visits are no longer loaded, a table is not called stale. It is the copy as of
-  `built_at`, and the result says so.
+- ~~When the visits are no longer loaded, a table is not called stale. It is the copy as of
+  `built_at`, and the result says so.~~ Superseded the same day (Jonathan, 2026-12-10): see
+  "Expiry" below.
+
+**Expiry: a table never outlives its source data** (decided by Jonathan, 2026-12-10, superseding
+the "copy as of built_at" rule above). Labs keeps no rows longer than the caches they were copied
+from. Permanent storage may come later as a deliberate choice; for now the data is too dynamic.
+In the UI these are called **Saved Dataspace Tables**; the code keeps the `KeptTable` name.
+- A build stamps `expires_at`: the earliest expiry of the served visit cache of every opportunity,
+  of the current rows of each `p_*` relation it names, and of each table it reads (`kept.source_expiry`).
+  That is about an hour, since the visit cache lives an hour. While someone works in the space, upkeep
+  reloads the visits and rebuilds the table, so it keeps going. When nobody does, it lapses with the
+  cache.
+- Past `expires_at` the rows are not a relation, and a query naming the table is refused with
+  `table_expired`. Every beat (10 min) `kept.purge_expired` deletes the rows and keeps the
+  definition (status `expired`). Tables built before this rule have no expiry and count as expired.
+- Opening the space (`data_describe`, `data_query`, the page's table list) runs
+  `kept.rebuild_expired` as the person opening it. It purges the space's expired rows, then queues a
+  rebuild of each expired table whose upstream tables are readable. The tables reading it follow its
+  build. Failed tables still wait for a person. A table built within the last 10 minutes from sources
+  already at their end is not rebuilt again, so a space can't loop.
 
 **Rebuilding.**
 - *On demand:* the page's Rebuild button queues a build as the person asking. (As built, agents
