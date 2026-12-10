@@ -553,7 +553,15 @@ def visit_grants(opps: list[Opportunity]) -> list[tuple[int, int]]:
     return [(o.id, USER_VISITS_RAW_SLOT) for o in opps]
 
 
-def _lock(cursor, grants: list[tuple[int, int]], statement_timeout_ms: int | None = None) -> None:
+def _lock(
+    cursor,
+    grants: list[tuple[int, int]],
+    statement_timeout_ms: int | None = None,
+    *,
+    search_path: str = EMPTY_SEARCH_PATH,
+    readonly: bool = True,
+    timeout_ms: int | None = None,
+) -> None:
     """Grant exactly these cache rows, then become the reader role: from here on the
     database, not only the validator, decides what the statement can read."""
     token = secrets.token_hex(32)
@@ -566,9 +574,11 @@ def _lock(cursor, grants: list[tuple[int, int]], statement_timeout_ms: int | Non
         )
     cursor.execute("SELECT set_config('labsdata.token', %s, true)", [token])
     cursor.execute(f"SET LOCAL ROLE {READER_ROLE}")
-    cursor.execute("SET LOCAL transaction_read_only = on")
-    cursor.execute(f"SET LOCAL statement_timeout = {_timeout_ms(statement_timeout_ms)}")
-    cursor.execute(f"SET LOCAL search_path = {EMPTY_SEARCH_PATH}")
+    if readonly:
+        cursor.execute("SET LOCAL transaction_read_only = on")
+    applied = int(timeout_ms) if timeout_ms is not None else _timeout_ms(statement_timeout_ms)
+    cursor.execute(f"SET LOCAL statement_timeout = {applied}")
+    cursor.execute(f"SET LOCAL search_path = {search_path}")
 
 
 def _execute(final_sql: str, params: list, grants: list[tuple[int, int]]) -> tuple[list[str], list[list]]:
@@ -596,13 +606,45 @@ def _execute_typed(
 ) -> tuple[list[str], list[str], list[list]]:
     """``_execute``, and each column's type (``COLUMN_TYPES``) from the cursor, under
     ``statement_timeout_ms`` (None: the default; ``_timeout_ms``)."""
-    timeout = _timeout_ms(statement_timeout_ms)
-    if reader_login.configured():
+    return run_sandboxed(lambda cursor: _read(cursor, final_sql, params), grants, _timeout_ms(statement_timeout_ms))
+
+
+def run_sandboxed(
+    work,
+    grants: list[tuple[int, int]],
+    timeout_ms: int,
+    *,
+    search_path: str = EMPTY_SEARCH_PATH,
+    readonly: bool = True,
+    local: bool = False,
+):
+    """``work(cursor)`` -- one statement or several -- in the sandbox every Data query runs in,
+    and its return value. The ONE way labs runs SQL a person, an agent or an editable
+    registry wrote:
+
+    - as ``labs_data_reader`` (its login where ``LABSDATA_READER_PASSWORD`` is set; else
+      ``SET LOCAL ROLE`` from the app's login), which may read the caches and nothing else;
+    - over exactly ``grants`` -- ``(opportunity_id, cache slot)`` pairs -- by row-level
+      security;
+    - read-only unless ``readonly`` is False (work that makes a TEMPORARY table: Postgres
+      refuses any CREATE in a read-only transaction; the role still writes no real table);
+    - under ``timeout_ms``, with ``search_path`` (empty for validated SQL, so a relation the
+      validator missed fails to resolve; ``public`` for SQL labs' own builders emit with bare
+      table names, where the role's grants are the boundary);
+    - rolled back.
+
+    ``local`` runs on the app's own connection under SET LOCAL ROLE even where the reader
+    login is configured: for work over a temporary table that already lives on that
+    connection (``semantic.runtime.materialize_visits``). Errors are ``QueryError``s.
+    """
+    if reader_login.configured() and not local:
         try:
-            return reader_login.run(final_sql, params, grants, _read, timeout, EMPTY_SEARCH_PATH)
+            return reader_login.run(
+                "", [], grants, lambda cursor, _sql, _params: work(cursor), timeout_ms, search_path, readonly=readonly
+            )
         except psycopg2.Error as e:
-            raise _classify(e, timeout) from e
-    if reader_login.required():
+            raise _classify(e, timeout_ms) from e
+    if reader_login.required() and not local:
         # Fail closed: where the login is the boundary, never fall back to SET ROLE.
         logger.error("labsdata: LABSDATA_READER_PASSWORD is not set; refusing to run")
         raise QueryError("query_failed", "The Data page is not available right now.")
@@ -610,18 +652,18 @@ def _execute_typed(
         with transaction.atomic():
             with connection.cursor() as cursor:
                 try:
-                    _lock(cursor, grants, timeout)
+                    _lock(cursor, grants, search_path=search_path, readonly=readonly, timeout_ms=timeout_ms)
                 except DatabaseError as e:
                     # Fail closed: without the role and its grants there is no boundary.
                     logger.error("labsdata: could not lock the session; refusing to run", exc_info=e)
                     raise QueryError("query_failed", "The Data page is not available right now.") from e
-                columns, types, rows = _read(cursor, final_sql, params)
+                out = work(cursor)
             # Nothing to keep, and rolling back is what undoes the SET LOCALs when this
             # runs inside an outer transaction.
             transaction.set_rollback(True)
     except DatabaseError as e:
-        raise _classify(e, timeout) from e
-    return columns, types, rows
+        raise _classify(e, timeout_ms) from e
+    return out
 
 
 #: Postgres type OIDs of json and jsonb.

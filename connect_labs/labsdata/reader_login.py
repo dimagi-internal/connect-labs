@@ -104,10 +104,22 @@ def _connect_reader(token: str):
 
 
 def run(
-    final_sql: str, params: list, grants: list[tuple[int, int]], read, statement_timeout_ms: int, search_path: str
+    final_sql: str,
+    params: list,
+    grants: list[tuple[int, int]],
+    read,
+    statement_timeout_ms: int,
+    search_path: str,
+    *,
+    readonly: bool = True,
 ):
     """Run ``final_sql`` as the reader login over exactly ``grants``; ``read(cursor)``
-    executes it and returns what the caller wants from the cursor."""
+    executes it and returns what the caller wants from the cursor.
+
+    ``readonly=False`` is for work that makes a TEMPORARY table (Postgres refuses any
+    CREATE in a read-only transaction): the reader's grants are still all it can read, and
+    it holds no write privilege on any real table; the temporary table dies with the
+    rollback and the connection."""
     token = secrets.token_hex(32)
     with closing(_app_connection()) as app:
         with app.cursor() as cur:
@@ -122,7 +134,7 @@ def run(
                 )
         try:
             with closing(_connect_reader(token)) as reader:
-                reader.set_session(readonly=True)
+                reader.set_session(readonly=readonly)
                 with reader.cursor() as cur:
                     cur.execute(f"SET LOCAL statement_timeout = {int(statement_timeout_ms)}")
                     cur.execute(f"SET LOCAL search_path = {search_path}")

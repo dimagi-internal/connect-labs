@@ -421,6 +421,93 @@ def _rows_from_cursor(cursor) -> list[dict[str, Any]]:
     return [dict(zip(columns, row)) for row in cursor.fetchall()]
 
 
+# ── Where the compiled SQL runs ──────────────────────────────────────────────
+#
+# A registry is editable data, and its fragments are spliced into the statement: the
+# grammar (compiler.py) is what stands between an author and the database. It used to
+# be the ONLY thing -- the statement ran on the app's own connection, as the app's role,
+# with no time limit. Now it runs in labs' one sandbox (`labsdata.engine.run_sandboxed`),
+# the same one every Data query runs in: as `labs_data_reader`, over row-level grants for
+# exactly the cache slots Layer 1 reads, under a time limit, rolled back.
+#
+# Two things differ from a Data query, both forced by what the runtime is:
+# - search_path is `public`: the compiler and the query builder name tables bare. The
+#   role's grants, not the path, are the boundary for SQL labs' own builders emit.
+# - `evaluate_with_cases` (and `materialize_visits`) make a TEMPORARY table, which
+#   Postgres refuses in a read-only transaction, so those run read-write. The role holds
+#   no write privilege on any real table; the temporary table dies with the rollback.
+#
+# A source the reader is not granted yet -- a CommCare project's stored rows
+# (`incremental.source_rows_cte` reads the hqdata store) -- and a Layer 1 a caller hands
+# in as SQL (tests) still run on the app's role, under the same time limit, rolled back;
+# `_sandbox_grants` returns None for such a source and it is logged.
+
+_MATERIALIZED = re.compile(r"SELECT \* FROM (semantic_visits_[0-9a-f]{12})\Z")
+
+
+def _timeout_ms() -> int:
+    from connect_labs.labsdata import limits
+
+    return limits.SEMANTIC_STATEMENT_TIMEOUT_MS
+
+
+def _sandbox_grants(pipeline_schema, opportunity_ids, extra_fields) -> list[tuple[int, int]] | None:
+    """The `(opportunity, cache slot)` pairs Layer 1 reads: the pipeline's raw slot and each
+    lookup pipeline's, on every opportunity. None when a source reads beyond the raw visit
+    cache (the reader role is granted the caches only)."""
+    from connect_labs.labs.analysis.backends.sql.incremental import maintains_in_place
+    from connect_labs.semantic.layer1 import LOOKUPS_KEY
+
+    configs = [pipeline_schema, *((extra_fields or {}).get(LOOKUPS_KEY) or {}).values()]
+    slots = set()
+    for config in configs:
+        slot = getattr(config, "raw_slot_id", None)
+        if config is None or slot is None or getattr(config, "joins", None) or maintains_in_place(config):
+            return None
+        slots.add(int(slot))
+    return [(int(o), slot) for o in opportunity_ids for slot in sorted(slots)]
+
+
+def _run(work, *, grants, visit_sql: str | None, readonly: bool, connection):
+    """Run ``work(cursor)`` where the compiled SQL belongs (see above) and return its result."""
+    from django.db import connection as django_connection
+
+    from connect_labs.labsdata import engine
+
+    if connection is not None and connection is not django_connection:
+        # A caller that hands its own connection runs there (it owns that boundary).
+        with connection.cursor() as cursor:
+            return work(cursor)
+    materialized = bool(visit_sql and _MATERIALIZED.match(visit_sql.strip()))
+    if visit_sql and not materialized:
+        # Layer 1 handed in as SQL by code (tests' fixture tables), not built from the
+        # registry and the cache: it reads what that code chose, which the reader is not
+        # granted. Production passes only a `materialize_visits` table.
+        grants = None
+    if grants is None:
+        from django.db import transaction
+
+        logger.info("[semantic] a source outside the reader's grants: running on the app role, time-boxed")
+        with transaction.atomic(), django_connection.cursor() as cursor:
+            cursor.execute(f"SET LOCAL statement_timeout = {_timeout_ms()}")
+            out = work(cursor)
+            transaction.set_rollback(True)
+            return out
+    try:
+        # A materialised Layer 1 lives on the app's connection, owned by the reader that
+        # made it (`materialize_visits`): read it there, as the reader, with no grant needed.
+        return engine.run_sandboxed(
+            work,
+            [] if materialized else grants,
+            _timeout_ms(),
+            search_path="public",
+            readonly=readonly,
+            local=materialized,
+        )
+    except engine.QueryError as exc:
+        raise SemanticRuntimeError(f"semantic query failed: {exc.message}") from exc
+
+
 def _registry_and_visit_sql(
     pipeline_schema,
     opportunity_ids,
@@ -529,6 +616,7 @@ def evaluate(
     The registry is ``registry_documents`` (a record's two documents) or the on-disk
     ``registry_name``; one of them is required -- there is no default registry here.
     """
+    visit_sql_in = visit_sql
     props_doc, registry, visit_sql = _registry_and_visit_sql(
         pipeline_schema,
         opportunity_ids,
@@ -570,11 +658,6 @@ def evaluate(
     except Exception as exc:
         raise SemanticRuntimeError(f"compilation failed ({type(exc).__name__}): {exc}") from exc
 
-    if connection is None:
-        from django.db import connection as django_connection
-
-        connection = django_connection
-
     logger.info(
         "[semantic] evaluating registry=%s series=%s scopes=%s opps=%d",
         registry_name or "(documents)",
@@ -582,10 +665,22 @@ def evaluate(
         scopes or [scope],
         len(opportunity_ids),
     )
+
+    def work(cursor):
+        cursor.execute(sql)
+        return _rows_from_cursor(cursor)
+
     try:
-        with connection.cursor() as cursor:
-            cursor.execute(sql)
-            return _rows_from_cursor(cursor)
+        return _run(
+            work,
+            grants=_sandbox_grants(pipeline_schema, opportunity_ids, extra_fields),
+            visit_sql=visit_sql_in,
+            readonly=True,
+            connection=connection,
+        )
+    except SemanticRuntimeError:
+        logger.debug("[semantic] failing SQL:\n%s", sql)
+        raise
     except Exception as exc:
         # The compiled statement is long and the useful part is which column or
         # relation was missing, not the whole CTE chain. Log the SQL at debug and
@@ -641,6 +736,7 @@ def evaluate_with_cases(
     chain is materialised into a temporary table once and both answers read it, so
     the case list costs a scan of a few thousand rows, not a second extraction.
     """
+    visit_sql_in = visit_sql
     props_doc, registry, visit_sql = _registry_and_visit_sql(
         pipeline_schema,
         opportunity_ids,
@@ -667,35 +763,43 @@ def evaluate_with_cases(
     except Exception as exc:
         raise SemanticRuntimeError(f"compilation failed ({type(exc).__name__}): {exc}") from exc
 
-    if connection is None:
-        from django.db import connection as django_connection
-
-        connection = django_connection
-
     logger.info(
         "[semantic] evaluating with cases registry=%s scopes=%s opps=%d",
         registry_name or "(documents)",
         scopes,
         len(opportunity_ids),
     )
-    try:
-        with connection.cursor() as cursor:
-            cursor.execute(f"CREATE TEMPORARY TABLE {table} AS\n{props_sql}")
+
+    def work(cursor):
+        cursor.execute(f"CREATE TEMPORARY TABLE {table} AS\n{props_sql}")
+        try:
+            cursor.execute(rollup_sql)
+            rows = _rows_from_cursor(cursor)
+            cases: list[dict[str, Any]] = []
+            if case_opportunity_ids != []:
+                cursor.execute(cases_sql)
+                cases = [{k: _plain(v) for k, v in r.items()} for r in _rows_from_cursor(cursor)]
+        finally:
+            # Never let the cleanup mask the real failure: inside an aborted
+            # transaction this DROP fails too, and the temp table dies with the
+            # rollback regardless.
             try:
-                cursor.execute(rollup_sql)
-                rows = _rows_from_cursor(cursor)
-                cases: list[dict[str, Any]] = []
-                if case_opportunity_ids != []:
-                    cursor.execute(cases_sql)
-                    cases = [{k: _plain(v) for k, v in r.items()} for r in _rows_from_cursor(cursor)]
-            finally:
-                # Never let the cleanup mask the real failure: inside an aborted
-                # transaction this DROP fails too, and the temp table dies with the
-                # session regardless.
-                try:
-                    cursor.execute(f"DROP TABLE IF EXISTS {table}")
-                except Exception:  # noqa: BLE001
-                    logger.debug("[semantic] could not drop %s", table, exc_info=True)
+                cursor.execute(f"DROP TABLE IF EXISTS {table}")
+            except Exception:  # noqa: BLE001
+                logger.debug("[semantic] could not drop %s", table, exc_info=True)
+        return rows, cases
+
+    try:
+        rows, cases = _run(
+            work,
+            grants=_sandbox_grants(pipeline_schema, opportunity_ids, extra_fields),
+            visit_sql=visit_sql_in,
+            readonly=False,  # the temporary table
+            connection=connection,
+        )
+    except SemanticRuntimeError:
+        logger.debug("[semantic] failing SQL:\n%s\n%s\n%s", props_sql, rollup_sql, cases_sql)
+        raise
     except Exception as exc:
         logger.debug("[semantic] failing SQL:\n%s\n%s\n%s", props_sql, rollup_sql, cases_sql)
         raise SemanticRuntimeError(f"semantic query failed: {exc}") from exc
@@ -734,17 +838,46 @@ def materialize_visits(
         series=None,
         visit_filter=None,
     )
-    if connection is None:
-        from django.db import connection as django_connection
-
-        connection = django_connection
     table = f"semantic_visits_{uuid.uuid4().hex[:12]}"
+    from django.db import connection as django_connection
+
+    own = connection is None or connection is django_connection
+    grants = _sandbox_grants(pipeline_schema, opportunity_ids, extra_fields) if own else None
+    connection = connection or django_connection
     try:
-        with connection.cursor() as cursor:
-            cursor.execute(f"CREATE TEMPORARY TABLE {table} AS\n{visit_sql}")
+        if grants is None:
+            with connection.cursor() as cursor:
+                cursor.execute(f"SET statement_timeout = {_timeout_ms()}")
+                try:
+                    cursor.execute(f"CREATE TEMPORARY TABLE {table} AS\n{visit_sql}")
+                finally:
+                    cursor.execute("RESET statement_timeout")
+        else:
+            _materialize_as_reader(connection, table, visit_sql, grants)
     except Exception as exc:
         raise SemanticRuntimeError(f"layer 1 materialisation failed: {exc}") from exc
     return table
+
+
+def _materialize_as_reader(connection, table: str, visit_sql: str, grants) -> None:
+    """``CREATE TEMPORARY TABLE <table> AS <visit_sql>`` as ``labs_data_reader``, over
+    ``grants``, time-boxed -- and KEPT: unlike every other sandboxed statement this one
+    commits, because a batch reads the table on this connection for many dates. Only the
+    temporary table survives (owned by the reader, so later reads run as the reader with no
+    grant at all); the grants are deleted before the commit and the role is reset."""
+    from django.db import transaction
+
+    from connect_labs.labsdata import engine
+
+    with transaction.atomic(), connection.cursor() as cursor:
+        engine._lock(cursor, grants, search_path="public", readonly=False, timeout_ms=_timeout_ms())
+        cursor.execute(f"CREATE TEMPORARY TABLE {table} AS\n{visit_sql}")
+        cursor.execute("RESET ROLE")
+        cursor.execute("DELETE FROM public.labsdata_scope_grant WHERE token = current_setting('labsdata.token', true)")
+        # Inside a request's transaction this block is a savepoint, and releasing one does not
+        # undo SET LOCAL: put back what the rest of that transaction runs with.
+        cursor.execute("RESET statement_timeout")
+        cursor.execute("RESET search_path")
 
 
 def materialized_exists(table: str, connection=None) -> bool:

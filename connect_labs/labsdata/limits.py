@@ -28,6 +28,10 @@ DEFAULT_STATEMENT_TIMEOUT_MS = 20_000
 #: never trusted from the database. Raising it needs sign-off from whoever owns database
 #: performance (docs/PERFORMANCE_RUNBOOK.md): these statements run on the shared database.
 MAX_STATEMENT_TIMEOUT_MS = 120_000
+#: A semantic registry's evaluation (``semantic/runtime.py``), which has no space: one pass
+#: grades every scope of a programme, and the slowest measured week of the KMC cohort took
+#: 66 s (2026-10-04) and grows with it. This bounds a runaway, not a normal evaluation.
+SEMANTIC_STATEMENT_TIMEOUT_MS = 300_000
 #: The least a space may be set to: anything lower is the default, not a tighter limit.
 MIN_STATEMENT_TIMEOUT_MS = DEFAULT_STATEMENT_TIMEOUT_MS
 
