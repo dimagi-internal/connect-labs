@@ -367,7 +367,12 @@ breaching periods, then 2, then 3, and paged up to 4 times. A per-minute count h
 phase. Replay any change before shipping it:
 `python3 tools/latency_alarm_replay.py --days 30` (labs-observe, no SSO) reads every labs request
 from `/labs-jj/observe/alb-requests` and prints each rule's pages beside the real ones; check the
-live rule reproduces the real pages before believing a candidate. The ALB-wide p95 also counts
+live rule reproduces the real pages before believing a candidate. **Did agents page it?** Add
+`--exclude-route /mcp/`: every rule is replayed again without MCP calls. `TargetResponseTime` can't
+be filtered by route, and a `data_query` running past 15s reads as a ~15.1s request (its
+keepalive), so a page that disappears without `/mcp/` was agents' tool calls, not web users
+waiting. Over 11-28..12-10, the 12-02 and 12-10 episodes (5 pages) went away like this, and the
+other three stayed. The ALB-wide p95 also counts
 canopy-web, whose night-time p95 runs ~14s on 250-400 requests per 5 minutes; that, not labs, is
 what flapped the alarm 10 times on 2026-10-28/29. So an ALB-wide p95 graph is not evidence about
 labs.
