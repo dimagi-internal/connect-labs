@@ -24,8 +24,12 @@ AWSTemplateFormatVersion: '2010-09-09'
 #
 # Who. labs-read is FENCED on canopy-web (2026-11-24): Ada and Hal hold it
 # standing for devops, any other agent needs a passkey-approved grant. So the
-# trust names canopy-web's task role and SSO users only; the cloud runners'
-# box brokers are no longer trusted (they cannot tell which agent asks).
+# trust names canopy-web's task role, the sealed labs-read user and SSO users,
+# plus the runner fleet's role (2026-12-10): on a fleet machine each agent's
+# turns run as a user of their own, and the machine's root broker hands this
+# role only to Ada's or Hal's, with Jonathan's signature over the fleet's key
+# (canopy-web runner/ec2/aws_broker.py). The single cloud runners' boxes stay
+# untrusted.
 #
 # canopy calls this role `labs-read` (`canopy aws profile --role labs-read`;
 # `labs-observe` is the old name, still accepted). The IAM name stays
@@ -78,11 +82,12 @@ Parameters:
 
   FleetRoleNamePattern:
     Type: String
-    Default: ''
+    Default: canopy-fleet-dimagi-fleet-1
     Description: >-
-      Role-name pattern of runner-fleet members' instance roles (e.g.
-      canopy-fleet-*). Empty (the default since 2026-11-24), for the same
-      reason as RunnerRoleNamePattern.
+      Role-name pattern of runner-fleet members' instance roles. The fleet's
+      machines run each agent's turns as its own user and their broker gives
+      this role only to the agents it lists, with a person's signature over
+      the fleet's key. Empty = do not trust the fleet.
 
   BrokerRoleName:
     Type: String
