@@ -67,7 +67,12 @@ VISIT_COLUMNS: list[tuple[str, str, str]] = [
     ("llo", "text", "The organization (LLO) that runs the opportunity"),
     ("visit_id", "text", "Connect visit id"),
     ("visit_date", "date", "Date of the visit"),
-    ("username", "text", "The frontline worker's (FLW) username"),
+    ("username", "text", "The frontline worker's (FLW) Connect username (their Connect / PersonalID id)"),
+    (
+        "flw_name",
+        "text",
+        "The worker's display name in Connect, from the opportunity's worker list (NULL when Connect has none)",
+    ),
     ("status", "text", "Visit review status: approved, rejected, pending, over_limit, ..."),
     ("deliver_unit", "text", "The deliver unit (the Connect form) the visit counts toward"),
     ("entity_id", "text", "The beneficiary / case the visit is about"),
@@ -89,9 +94,16 @@ VISIT_COLUMNS: list[tuple[str, str, str]] = [
     ("form_json", "jsonb", "The full submitted CommCare form. Read fields with form_json #>> '{form,...}'"),
 ]
 
-#: The cache columns behind ``visits``, in VISIT_COLUMNS order (the first three come
-#: from the opportunity list, not the cache).
-_CACHE_COLUMNS = [name for name, _t, _m in VISIT_COLUMNS if name not in {"opportunity_id", "opportunity_name", "llo"}]
+#: The columns of ``visits`` that do not come from the visit cache: the first three from the
+#: opportunity list, ``flw_name`` from the workers' names (``worker_names``).
+_NOT_CACHED = {"opportunity_id", "opportunity_name", "llo", "flw_name"}
+#: The cache columns behind ``visits``, in VISIT_COLUMNS order.
+_CACHE_COLUMNS = [name for name, _t, _m in VISIT_COLUMNS if name not in _NOT_CACHED]
+#: ``visits``' select list, in VISIT_COLUMNS order.
+_VISITS_SELECT = ", ".join(
+    {"opportunity_name": "o.opportunity_name", "llo": "o.llo", "flw_name": "w.flw_name"}.get(name, f"r.{name}")
+    for name, _t, _m in VISIT_COLUMNS
+)
 
 
 #: How an agent should react to each kind of failure (Scout's typed outcomes,
@@ -208,9 +220,16 @@ def visits_cte(opps: list[Opportunity]) -> tuple[str, list]:
     for o in opps:
         params += [o.id, o.name, o.llo]
     ids = [o.id for o in opps]
-    columns = ", ".join(f"r.{c}" for c in _CACHE_COLUMNS)
+    # The workers' names of these opportunities only, as one JSON parameter: the reader role
+    # reads no table of names. Built by the app before the statement is locked down.
+    from . import worker_names
+
+    names = json.dumps([{"username": u, "flw_name": n} for u, n in worker_names.names_for(ids).items()])
     sql = f"""
 explorer_opportunities (opportunity_id, opportunity_name, llo) AS (VALUES {values}),
+explorer_workers AS (
+    SELECT * FROM pg_catalog.jsonb_to_recordset(%s::jsonb) AS w(username text, flw_name text)
+),
 explorer_generations AS MATERIALIZED (
     SELECT opportunity_id, MAX(visit_count) AS visit_count
     FROM public.labs_raw_visit_cache
@@ -218,13 +237,14 @@ explorer_generations AS MATERIALIZED (
     GROUP BY opportunity_id
 ),
 visits AS (
-    SELECT r.opportunity_id, o.opportunity_name, o.llo, {columns}
+    SELECT {_VISITS_SELECT}
     FROM public.labs_raw_visit_cache r
     JOIN explorer_generations g ON g.opportunity_id = r.opportunity_id AND g.visit_count = r.visit_count
     JOIN explorer_opportunities o ON o.opportunity_id = r.opportunity_id
+    LEFT JOIN explorer_workers w ON w.username = r.username
     WHERE r.pipeline_id = %s
 )"""
-    params += [USER_VISITS_RAW_SLOT, ids, USER_VISITS_RAW_SLOT]
+    params += [names, USER_VISITS_RAW_SLOT, ids, USER_VISITS_RAW_SLOT]
     return sql, params
 
 

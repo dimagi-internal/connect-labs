@@ -491,3 +491,28 @@ class SpaceExport(models.Model):
 
     def __str__(self) -> str:
         return f"export {self.pk} of space {self.space_id}"
+
+
+class WorkerName(models.Model):
+    """A frontline worker's display name on one opportunity, so ``visits.flw_name`` can show
+    who ``username`` (the Connect/PersonalID username) is.
+
+    Copied from Connect's ``user_data`` export, read AS THE PERSON who opened the space
+    (``worker_names.refresh``), so a name is only ever learned through a token that could
+    see it. Read only by ``worker_names.names_for``, which hands the engine the names of a
+    space's own opportunities; the reader role never reads this table.
+    """
+
+    opportunity_id = models.IntegerField()
+    username = models.CharField(max_length=150)
+    name = models.CharField(max_length=255)
+    fetched_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["opportunity_id", "username"], name="uniq_labsdata_worker_name"),
+        ]
+        indexes = [models.Index(fields=["opportunity_id", "fetched_at"], name="labsdata_wname_opp_fetched")]
+
+    def __str__(self) -> str:
+        return f"{self.username} @ opp {self.opportunity_id}"

@@ -65,7 +65,7 @@ SMALL_GROUP = 5
 PASS, WARN, FAIL = "pass", "warn", "fail"
 
 #: Columns whose values identify someone, learned (in memory) to scan the output for.
-_NAME_COLUMNS = ("entity_name", "username")
+_NAME_COLUMNS = ("entity_name", "username", "flw_name")
 _ID_COLUMNS = ("entity_id", "visit_id", "user_visit_id", "username")
 _NAME_SEGMENTS = frozenset({"name", "names", "surname", "guardian"})
 

@@ -270,6 +270,11 @@ def describe(
     opps = selection.opportunities
     withheld = not agent_sees_sensitive_rows(for_agent, opps)
     loaded = warm(caller, opps) if load_missing and not withheld else []
+    if not withheld:
+        # ``visits.flw_name``: the workers' names, fetched as the caller when missing or stale.
+        from . import worker_names
+
+        worker_names.refresh(_token(caller), [o.id for o in opps])
     rebuilt = _refill_pipelines(caller, selection) if load_missing and not withheld else None
     described = (
         fields.search_fields(fields.describe_fields(opps), field_search)
