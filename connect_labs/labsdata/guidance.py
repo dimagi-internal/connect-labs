@@ -221,4 +221,24 @@ Results are capped (`max_rows`) and queries time out after 20s unless the space'
 (at most 120s; a timeout error names the limit that applied): aggregate rather than pulling raw rows.
 Math includes sin, cos, tan, asin, acos, atan, atan2, radians, degrees, pi, sqrt, power, exp, ln: write
 haversine distance directly.
+
+Speed. form_json is each visit's whole form, stored compressed; every reference to it unpacks it again,
+for every visit. One field over 48k forms takes ~0.4s; twelve separate form_json #>> reads take ~4s.
+For any query reading more than three fields, or any multi-step analysis:
+1. Filter first: WHERE opportunity_id IN (...) for the opportunities the question is about, and any
+   date or form filter you can, in the first step. Forms you leave out are never unpacked.
+2. Unpack each form once, in one step ending in OFFSET 0 (it stops Postgres re-unpacking per field):
+   WITH raw AS (SELECT visit_id, opportunity_id, username, visit_date, form_json -> 'form' AS f
+                FROM visits WHERE opportunity_id IN (...) OFFSET 0)
+   then read fields from f: f #>> '{group,question}'. Twelve fields this way take ~0.5s.
+3. Need the fields in several later steps? Flatten them once and reuse the flat step:
+   flat AS MATERIALIZED (SELECT visit_id, f #>> '{a}' AS a, f #>> '{b}' AS b FROM raw).
+   Never MATERIALIZE whole forms (form_json, or form_json -> 'form'), and never read `visits` or `raw`
+   from two places: both copy or re-read every form, and run slower than the plain query.
+4. Never compare points pairwise (generate_series over arrays, self-joins on coordinates): visits at
+   one facility make it quadratic. Bin to a grid (ROUND(lat / 0.001), ROUND(lon / 0.0015)) and count per
+   cell.
+5. Before joining a relation to itself, check its key is unique: COUNT(*) vs COUNT(DISTINCT key).
+A timeout error, or a result that used more than half its limit, carries `hints` / `notes` naming
+which of these the query broke.
 """

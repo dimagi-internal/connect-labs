@@ -31,7 +31,7 @@ from connect_labs.audit_trail.service import record
 from connect_labs.labs.access.scopes import Caller
 from connect_labs.labs.synthetic.provenance import all_generated
 
-from . import engine, fields, guidance, pipelines, scope, spaces
+from . import engine, fields, guidance, pipelines, query_advice, scope, spaces
 from .spaces import OpenSpace
 from .validator import DEFAULT_MAX_ROWS, HARD_MAX_ROWS
 
@@ -421,6 +421,10 @@ def query(
             metadata={**meta, "error": e.code},
             user=caller.user,
         )
+        if e.code == "timeout":
+            hints = query_advice.advise(sql, opportunity_count=len(opps))
+            if hints:
+                raise engine.QueryError(e.code, f"{e.message} Why it is slow: {' '.join(hints)}", hints) from e
         raise
     for o in opps:
         record(
@@ -443,6 +447,16 @@ def query(
         "open_on_page": open_on_page_url(space, sql, max_rows=max_rows),
         **({"space_id": space.id} if space.saved else {}),
     }
+    # A query that used more than half its limit is one more field away from timing out:
+    # say why now, while it still runs (query_advice reads the SQL, never the data).
+    if result.elapsed_ms * 2 >= space.statement_timeout_ms:
+        slow = query_advice.advise(sql, opportunity_count=len(opps))
+        if slow:
+            out["notes"] = [
+                f"This query took {result.elapsed_ms / 1000:.1f}s of its {space.statement_timeout_ms // 1000}s "
+                "limit. Rewrite it before building on it:",
+                *slow,
+            ]
     return shape_for_agent(out) if (for_agent and shaped) else out
 
 

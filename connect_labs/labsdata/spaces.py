@@ -658,7 +658,7 @@ def set_statement_timeout(opened: OpenSpace, seconds) -> tuple[int | None, int |
         value = None
     else:
         whole_number = (isinstance(seconds, int) and not isinstance(seconds, bool)) or (
-            isinstance(seconds, str) and seconds.strip().isdigit()
+            isinstance(seconds, str) and seconds.strip().isascii() and seconds.strip().isdigit()
         )
         if not whole_number:
             raise BadTimeout()

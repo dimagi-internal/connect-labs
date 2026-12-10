@@ -766,7 +766,7 @@ def test_a_stored_limit_above_the_cap_is_clamped_when_the_space_is_opened(people
     assert TIMEOUTS == [120_000]
 
 
-@pytest.mark.parametrize("seconds", [121, 10, 0, -5, "abc", 45.5, True, [60]])
+@pytest.mark.parametrize("seconds", [121, 10, 0, -5, "abc", 45.5, True, [60], "²", "\u0666\u0660"])
 def test_a_limit_outside_the_range_is_refused(people, seconds):
     sid = _program_space(people)
     bad = _post(_client(people["alice"]), f"/labs/data/api/spaces/{sid}/timeout/", {"seconds": seconds})
@@ -784,3 +784,64 @@ def test_only_a_manager_sets_the_limit(people):
         _post(_client(people["carol"]), f"/labs/data/api/spaces/{sid}/timeout/", {"seconds": 120}).status_code == 404
     )
     assert DataSpace.objects.get(pk=sid).statement_timeout_ms is None
+
+
+# --- why a query is slow (labsdata/query_advice.py), on the paths the agent reads -----
+
+SLOW_SQL = (
+    "SELECT username, COUNT(form_json #>> '{form,a}'), COUNT(form_json #>> '{form,b}'), "
+    "COUNT(form_json #>> '{form,c}'), COUNT(form_json #>> '{form,d}') FROM visits GROUP BY 1"
+)
+
+
+def test_a_timeout_names_what_in_the_sql_made_it_slow(people, monkeypatch):
+    from connect_labs.mcp.tools import labsdata as tools
+
+    def timed_out(opps, sql, max_rows=None, relations=None, statement_timeout_ms=None):
+        raise engine.QueryError("timeout", "The query ran past 20s. Filter by date or opportunity, or aggregate.")
+
+    monkeypatch.setattr(engine, "run_query", timed_out)
+    sid = _program_space(people)
+    with pytest.raises(Exception) as e:
+        tools.query(people["bob"], space_id=sid, sql=SLOW_SQL)
+    data = getattr(e.value, "details", None) or {}
+    assert data.get("error") == "timeout"
+    hints = data.get("hints") or []
+    assert any("reads form_json 4 times" in h for h in hints), data
+    assert any("never filters on opportunity_id" in h for h in hints), data
+    assert "Why it is slow:" in data["message"] and "OFFSET 0" in data["message"]
+
+
+def test_a_timeout_whose_sql_shows_nothing_keeps_the_plain_message(people, monkeypatch):
+    from connect_labs.mcp.tools import labsdata as tools
+
+    def timed_out(opps, sql, max_rows=None, relations=None, statement_timeout_ms=None):
+        raise engine.QueryError("timeout", "The query ran past 20s.")
+
+    monkeypatch.setattr(engine, "run_query", timed_out)
+    sid = _program_space(people)
+    with pytest.raises(Exception) as e:
+        tools.query(people["bob"], space_id=sid, sql="SELECT COUNT(*) FROM visits WHERE opportunity_id = 1")
+    data = getattr(e.value, "details", None) or {}
+    assert data.get("message") == "The query ran past 20s." and "hints" not in data
+
+
+def test_a_query_that_used_most_of_its_limit_comes_back_with_notes(people, monkeypatch):
+    from connect_labs.mcp.tools import labsdata as tools
+
+    def slow(opps, sql, max_rows=None, relations=None, statement_timeout_ms=None):
+        return engine.QueryResult(["n"], [[3]], 1, False, sql, 15_000)
+
+    monkeypatch.setattr(engine, "run_query", slow)
+    sid = _program_space(people)
+    out = tools.query(people["bob"], space_id=sid, sql=SLOW_SQL)
+    notes = " ".join(out.get("notes") or [])
+    assert "took 15.0s of its 20s limit" in notes and "OFFSET 0" in notes
+
+
+def test_a_fast_query_gets_no_speed_notes(people, monkeypatch):
+    from connect_labs.mcp.tools import labsdata as tools
+
+    sid = _program_space(people)
+    out = tools.query(people["bob"], space_id=sid, sql=SLOW_SQL)
+    assert not any("limit" in n for n in out.get("notes") or [])

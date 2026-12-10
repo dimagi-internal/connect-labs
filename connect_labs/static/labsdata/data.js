@@ -2357,9 +2357,21 @@
     if ($('ex-timeout')) {
       show('ex-timeout', manager);
       show('ex-timeout-text', !manager);
-      $('ex-timeout').value = space.statement_timeout_custom
+      const chosen = space.statement_timeout_custom
         ? String(space.statement_timeout_s)
         : '';
+      // The API takes any whole second from 20 to the cap; show a stored value the
+      // list does not offer (e.g. 45) instead of falling back to the first option.
+      if (
+        chosen &&
+        ![...$('ex-timeout').options].some((o) => o.value === chosen)
+      ) {
+        const extra = document.createElement('option');
+        extra.value = chosen;
+        extra.textContent = `${chosen} seconds`;
+        $('ex-timeout').append(extra);
+      }
+      $('ex-timeout').value = chosen;
       $('ex-timeout-text').textContent =
         `${space.statement_timeout_s || 20} seconds` +
         (space.statement_timeout_custom ? '' : ' (default)');
@@ -2424,7 +2436,13 @@
     }
   }
 
+  // One change at a time: a second pick while the first is saving would let the
+  // replies land out of order and show a limit that is not the stored one.
+  let timeoutSaving = false;
   async function manageSetTimeout(value) {
+    if (timeoutSaving) return;
+    timeoutSaving = true;
+    $('ex-timeout').disabled = true;
     try {
       manageDone(
         await post(spaceApi(space.id, 'timeout/'), {
@@ -2434,6 +2452,9 @@
     } catch (e) {
       accessError(e);
       renderAccess();
+    } finally {
+      timeoutSaving = false;
+      $('ex-timeout').disabled = false;
     }
   }
 
