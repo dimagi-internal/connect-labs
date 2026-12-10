@@ -262,6 +262,10 @@ MIDDLEWARE = [
     # the labs auth and context middlewares, which each settings module inserts right
     # after the guard above: it replaces what they settled, for that request only.
     "connect_labs.embed.middleware.EmbedSessionMiddleware",
+    # One user's sandboxed render code, across every frame and tab, has at most
+    # LABS_SANDBOX_USER_IN_FLIGHT requests in flight (#2769). After the request's user
+    # is final (auth, labs session, embed above), before any view holds a DB connection.
+    "connect_labs.utils.sandbox_inflight.SandboxInFlightLimitMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "connect_labs.utils.middleware.NoIndexMiddleware",
@@ -878,6 +882,12 @@ CHATBOT_EMBED_KEY = env("CHATBOT_EMBED_KEY", default="")
 MCP_WRITE_RATE_LIMIT = env("MCP_WRITE_RATE_LIMIT", default="30/m")
 # The ops_* reads of production's own statistics and audit trail (connect_labs/ops).
 MCP_OPS_RATE_LIMIT = env("MCP_OPS_RATE_LIMIT", default="120/h")
+
+# Sandboxed render code: requests in flight at once per USER, across all their open
+# frames and tabs (connect_labs/utils/sandbox_inflight.py). Equal to one frame's own
+# budget (RATE.workflow.inFlight in components/workflow/sandbox/protocol.ts), so a single
+# frame never reaches it. 0 turns it off.
+LABS_SANDBOX_USER_IN_FLIGHT = env.int("LABS_SANDBOX_USER_IN_FLIGHT", default=24)
 
 # Canopy agent panel (the chat overlay on marketplace pages)
 # ------------------------------------------------------------------------------
