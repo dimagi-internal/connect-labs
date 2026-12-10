@@ -130,6 +130,7 @@ SCOPE_TOOLS: dict[str, frozenset[str]] = {
             "data_describe",
             "data_validate",
             "data_query",
+            "data_explain",
             "data_visits",
             "data_workflow_context",
             "data_artifact",

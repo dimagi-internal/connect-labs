@@ -434,6 +434,15 @@ class QueryView(_JsonView):
         )
 
 
+class ExplainView(_JsonView):
+    """What a query would read and whether it fits the time limit, without running it."""
+
+    def handle(self, request, body):
+        return service.explain(
+            _caller(request), _space(request, body), body.get("sql") or "", int(body.get("max_rows") or 500)
+        )
+
+
 class DrillView(_JsonView):
     """The rows behind one cell of a result: their SQL, and how many there are."""
 

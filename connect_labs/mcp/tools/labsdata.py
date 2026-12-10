@@ -557,6 +557,45 @@ for _name, _spec, _fn in (
 
 
 @register(
+    name="data_explain",
+    description=(
+        "Cost BEFORE running: plan a data_query statement without running it (EXPLAIN, no ANALYZE -- nothing "
+        "is executed, no row is read), over the same selection, relations (visits, a workflow's p_<alias>, "
+        "and any other relation the space has), reader role, grants and time limit as data_query. Returns "
+        "`relations` (what the SQL names) and `tables_read` (the labs tables the plan reads), `plan` "
+        "(total_cost, estimated_rows, and `warnings` for the shapes that make Data queries slow), `estimate` "
+        "(visits_in_scope, form_unpacks_per_visit, a rough `seconds`, the space's `time_limit_seconds`, and "
+        "`verdict`: fits | close | over), and `hints` -- the rewrite -- when the verdict is not fits. Call it "
+        "before running anything over many opportunities or that reads form_json more than a few times; when "
+        "the verdict is `over`, rewrite per the hints and explain again instead of running. An agent calling "
+        "through canopy that Labs has not cleared for sensitive data gets the verdict, relations, warnings "
+        "and hints on PRODUCTION opportunities, never counts or seconds. Audit-logged (the SQL's hash, never "
+        "the SQL)."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            **_SELECTION,
+            **_SPACE,
+            "sql": {"type": "string", "description": "The SELECT you would pass to data_query."},
+            "max_rows": {"type": "integer", "minimum": 1, "maximum": HARD_MAX_ROWS},
+        },
+        "required": ["sql"],
+        "additionalProperties": False,
+    },
+)
+def explain(user, sql, opportunity_ids=None, program_ids=None, workflow=None, space_id=None, max_rows=None):
+    caller = _caller(user)
+    space = _space(caller, space_id, opportunity_ids, program_ids, workflow)
+    try:
+        return service.explain(caller, space, sql, max_rows=_max_rows(max_rows), for_agent=_from_canopy())
+    except ScopeError as e:
+        raise _scope_error(e) from e
+    except QueryError as e:
+        raise _query_error(e) from e
+
+
+@register(
     name="data_visits",
     description=(
         "Read whole visits by id: every column of `visits` and the full submitted form (form_json), from the "

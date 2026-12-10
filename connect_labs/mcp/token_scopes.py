@@ -299,6 +299,7 @@ GENERATED_ONLY_TOOLS: frozenset[str] = frozenset(
         "explorer_query",
         "data_describe",
         "data_query",
+        "data_explain",
         "data_visits",
         "synthetic_local_record_dump",
         "synthetic_reload_fixtures",
@@ -335,6 +336,7 @@ USERVISIT_DATA_TOOLS: frozenset[str] = frozenset(
         "explorer_query",
         "data_describe",
         "data_query",
+        "data_explain",
         "data_visits",
         "get_sample_ids",
         # A page's workflow sources: their runs' snapshot summaries can carry indicator

@@ -175,6 +175,7 @@ RESOLVERS: dict[str, Resolver] = {
     "explorer_query": _data_selection,
     "data_describe": _data_selection,
     "data_query": _data_selection,
+    "data_explain": _data_selection,
     "data_visits": _data_selection,
     "synthetic_local_record_dump": _opportunity_id,
     "synthetic_reload_fixtures": _opportunity_id,
