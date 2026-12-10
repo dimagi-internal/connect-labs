@@ -316,6 +316,18 @@ def connect_csv(plan, rows: list[dict]) -> tuple[str, list[str]]:
     return _csv_text(CSV_HEADERS.values(), csv_rows), missing
 
 
+def connect_items(plan, rows: list[dict]) -> tuple[list[dict], list[str]]:
+    """The same work areas as ``connect_csv``, as items for Connect's JSON work-area create
+    (``followup/connect_work_areas.py``), and the labels they are missing (LGA/State)."""
+    from connect_labs.microplans.core import plan as plan_lib
+    from connect_labs.microplans.core.workarea import to_api_items
+
+    lga, state = plan_lib.derive_lga_state(plan.data or {})
+    items = to_api_items(plan_lib.to_workarea_payloads(work_areas_for(rows), lga=lga, state=state))
+    missing = [k for k, v in (("LGA", lga), ("State", state)) if not v]
+    return items, missing
+
+
 def backcheck_rows(block: dict, draw: int | None = None) -> list[dict]:
     rows = list(block.get("backcheck_key") or [])
     if draw is not None:
@@ -581,7 +593,8 @@ def plan_assignment(plan, *, batch: int | None = None, enumerators: list[str] | 
 
     ``batch`` defaults to the latest issued batch; ``enumerators`` to the study's team size as
     placeholder names. Returns ``{batch, enumerators, plan, connect_rows}``: ``connect_rows`` is the
-    work-area-to-username assignment a person uploads or enters in Connect."""
+    work-area-to-username assignment, made in Connect through its API (``actions.run``) or by a
+    person from ``assignment_csv``."""
     from connect_labs.microplans.followup import recurring as rec
     from connect_labs.microplans.followup import workplan
 
@@ -605,8 +618,39 @@ def plan_assignment(plan, *, batch: int | None = None, enumerators: list[str] | 
     return {"batch": int(chosen["number"]), "enumerators": names, "plan": made, "connect_rows": connect_rows}
 
 
-def save_assignment(da, plan, assignment: dict, at: datetime | None = None) -> dict:
-    """Keep a work plan made by ``plan_assignment`` on the study (replacing that batch's earlier one)."""
+def connect_access_ids(block: dict, opportunity_id) -> dict:
+    """The username -> Connect OpportunityAccess id mapping kept for one opportunity (given to an
+    action's ``access_ids`` before, and reused): ``{username: access_id}``."""
+    if not opportunity_id:
+        return {}
+    kept = ((block.get("recurring") or {}).get("connect_access_ids") or {}).get(str(int(opportunity_id))) or {}
+    return {str(k): int(v) for k, v in kept.items()}
+
+
+def _keep_connect(block: dict, opportunity_id, access_ids: dict | None):
+    """Merge a supplied username -> access id mapping into the block, per opportunity."""
+    if not opportunity_id or not access_ids:
+        return
+    every = dict(block["recurring"].get("connect_access_ids") or {})
+    key = str(int(opportunity_id))
+    every[key] = {**(every.get(key) or {}), **{str(k): int(v) for k, v in access_ids.items()}}
+    block["recurring"]["connect_access_ids"] = every
+
+
+def save_assignment(
+    da,
+    plan,
+    assignment: dict,
+    at: datetime | None = None,
+    *,
+    connect: dict | None = None,
+    opportunity_id=None,
+    access_ids: dict | None = None,
+) -> dict:
+    """Keep a work plan made by ``plan_assignment`` on the study (replacing that batch's earlier one).
+
+    ``connect`` is what happened in Connect (``connect_assignment``), kept with it; ``access_ids``
+    (username -> Connect access id) are kept for ``opportunity_id`` so later assignments reuse them."""
     block = dict(recurring_block(plan))
     block["recurring"] = dict(block["recurring"])
     kept = assignments(block)
@@ -615,8 +659,10 @@ def save_assignment(da, plan, assignment: dict, at: datetime | None = None) -> d
         "assigned_at": stamp_iso(at),
         "enumerators": list(assignment["enumerators"]),
         "plan": assignment["plan"],
+        **({"connect": connect} if connect else {}),
     }
     block["recurring"]["assignments"] = kept
+    _keep_connect(block, opportunity_id, access_ids)
     _save_followup(da, plan, block)
     return kept[str(int(assignment["batch"]))]
 
@@ -650,7 +696,16 @@ def plan_backcheck_assignment(plan, *, draw: int | None = None, backcheckers: li
     return {"draw": draw, "backcheckers": names, "plan": made, "connect_rows": connect_rows}
 
 
-def save_backcheck_assignment(da, plan, assignment: dict, at: datetime | None = None) -> dict:
+def save_backcheck_assignment(
+    da,
+    plan,
+    assignment: dict,
+    at: datetime | None = None,
+    *,
+    connect: dict | None = None,
+    opportunity_id=None,
+    access_ids: dict | None = None,
+) -> dict:
     block = dict(recurring_block(plan))
     block["recurring"] = dict(block["recurring"])
     kept = backcheck_assignments(block)
@@ -659,8 +714,10 @@ def save_backcheck_assignment(da, plan, assignment: dict, at: datetime | None = 
         "assigned_at": stamp_iso(at),
         "backcheckers": list(assignment["backcheckers"]),
         "plan": assignment["plan"],
+        **({"connect": connect} if connect else {}),
     }
     block["recurring"]["backcheck_assignments"] = kept
+    _keep_connect(block, opportunity_id, access_ids)
     _save_followup(da, plan, block)
     return kept[str(int(assignment["draw"]))]
 

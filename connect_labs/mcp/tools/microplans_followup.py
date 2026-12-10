@@ -842,10 +842,23 @@ def microplans_followup_set_connect(
         "assign_backchecks (the latest or given `draw` to `backcheckers`, never to the original enumerator), "
         "close_fieldwork (no more batches; the dataset is final). "
         "Without `run: true` it only PREVIEWS: the summary, the work plan's days with their distances and "
-        "flags, and assignment_csv (work_area, username, day, order); show it to the person and run on their "
-        "yes. Connect has no upload/assign API, so the work areas and the assignment are a hand-off: the "
-        "answer names the Connect pages (connect_pages, Labs links that redirect there) where a person "
-        "uploads and assigns them. `at` dates the action (labs-only synthetic programmes only)."
+        "flags, assignment_csv (work_area, username, day, order) and connect_path (path: connect or handoff, "
+        "with the reason): which way run would go, read from Connect without writing to it. Show it to the "
+        "person and run on their yes. When the study's Connect opportunity is set (microplans_followup_set_"
+        "connect), run acts in Connect as you through its work-area API: issue_batch / draw_backchecks upload "
+        "the new work areas (only slugs Connect lacks) and return connect_upload {opportunity_id, sent, "
+        "already_in_connect, result, work_areas: [{slug, id, status, username}], error?, skipped?}; assign / "
+        "assign_backchecks resolve each username's Connect access id (Connect's audit entries first, then "
+        "access_ids, which is kept on the study per opportunity and reused) and each slug's work-area id, "
+        "assign them and read them back: connect_assignment {assigned_in_connect, assigned, work_areas: "
+        "[{slug, username}]} or, when anything is missing, assigned_in_connect: false with the reason (e.g. "
+        "the usernames with no access id). Assigning needs an ADMIN of the program-manager organisation, not "
+        "only the holding one. Whenever Connect is not used (no opportunity set, a labs-only programme, a "
+        "dated `at` simulation, no sign-in, a refusal) the answer is the hand-off: the files and the Connect "
+        "pages (connect_pages, Labs links that redirect there) where a person uploads and assigns them. "
+        "access_ids: [{username, access_id}] or {username: access_id} (Connect OpportunityAccess ids; ACE "
+        "reads them with ace-connect connect_list_microplanning_assignees). `at` dates the action (labs-only "
+        "synthetic programmes only; never sent to Connect)."
     ),
     input_schema={
         "type": "object",
@@ -860,6 +873,19 @@ def microplans_followup_set_connect(
             "draw": {"type": ["integer", "null"]},
             "enumerators": {"type": "array", "items": {"type": "string"}},
             "backcheckers": {"type": "array", "items": {"type": "string"}},
+            "access_ids": {
+                "type": ["array", "object", "null"],
+                "description": (
+                    "Connect OpportunityAccess id per username, for assigning in Connect: "
+                    "[{username, access_id}] or {username: access_id}. Kept on the study per opportunity."
+                ),
+                "items": {
+                    "type": "object",
+                    "properties": {"username": {"type": "string"}, "access_id": {"type": "integer"}},
+                    "required": ["username", "access_id"],
+                },
+                "additionalProperties": {"type": "integer"},
+            },
             "run": {"type": "boolean", "default": False},
             "at": {"type": ["string", "null"], "description": "Simulated moment, YYYY-MM-DD or ISO date-time"},
         },
@@ -878,28 +904,39 @@ def microplans_followup_action(
     draw=None,
     enumerators=None,
     backcheckers=None,
+    access_ids=None,
     run=False,
     at=None,
 ):
+    from connect_labs.labs.synthetic.local_records_backend import is_labs_only_program_id
     from connect_labs.microplans.followup import actions, service
 
     plan, _block = _recurring_plan(user, program_id, plan_id)
-    args = {"batch": batch, "draw": draw, "enumerators": enumerators, "backcheckers": backcheckers}
+    args = {
+        "batch": batch,
+        "draw": draw,
+        "enumerators": enumerators,
+        "backcheckers": backcheckers,
+        "access_ids": access_ids,
+    }
     loader = _visits_loader(user, program_id)
+    when = _simulated_at(program_id, at)
+    connect = actions.ConnectAccess(
+        token=lambda: require_connect_token(user), labs_only=is_labs_only_program_id(int(program_id))
+    )
     try:
         if not run:
             return {
                 "plan_id": int(plan_id),
                 "preview": True,
-                **actions.preview(plan, action, args, visits_loader=loader),
+                **actions.preview(plan, action, args, visits_loader=loader, at=when, connect=connect),
             }
-        when = _simulated_at(program_id, at)
         da = _data_access(user, program_id)
         try:
             return {
                 "plan_id": int(plan_id),
                 "preview": False,
-                **actions.run(da, plan, action, args, at=when, visits_loader=loader),
+                **actions.run(da, plan, action, args, at=when, visits_loader=loader, connect=connect),
             }
         finally:
             da.close()

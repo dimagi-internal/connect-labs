@@ -2141,9 +2141,10 @@ class ProgramFollowupFinalDownloadView(_ProgramScopeMixin, LoginRequiredMixin, V
 
 class ProgramFollowupActionView(_ProgramScopeMixin, LoginRequiredMixin, View):
     """A follow-up study's fieldwork action (``followup/actions.py``): ``preview`` says what it would
-    do and changes nothing; ``run`` does it. Body: ``{"action", "batch"?, "draw"?, "enumerators"?,
-    "backcheckers"?}``. The monitor workflow's buttons call these through the sandbox, which asks
-    the person before a ``run``."""
+    do and changes nothing; ``run`` does it, in Connect as the viewer when the study's opportunity is
+    set. Body: ``{"action", "batch"?, "draw"?, "enumerators"?, "backcheckers"?, "access_ids"?}``.
+    The monitor workflow's buttons call these through the sandbox, which asks the person before a
+    ``run``."""
 
     def post(self, request, program_id, plan_id, step):
         from connect_labs.microplans.core.data_access import ProgramPlanDataAccess
@@ -2163,11 +2164,12 @@ class ProgramFollowupActionView(_ProgramScopeMixin, LoginRequiredMixin, View):
                 raise Http404("No such plan here.")
             loader = monitor_page.visits_loader_for(request=request)
             action = str(payload.get("action") or "")
+            connect = monitor_page.connect_access_for(request, int(program_id))
             try:
                 if step == "preview":
-                    result = actions.preview(plan, action, payload, visits_loader=loader)
+                    result = actions.preview(plan, action, payload, visits_loader=loader, connect=connect)
                 else:
-                    result = actions.run(da, plan, action, payload, visits_loader=loader)
+                    result = actions.run(da, plan, action, payload, visits_loader=loader, connect=connect)
             except (actions.ActionError, service.FollowupFieldworkError) as e:
                 return JsonResponse({"error": str(e)}, status=400)
         finally:

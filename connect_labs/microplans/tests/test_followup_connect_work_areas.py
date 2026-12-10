@@ -1,0 +1,390 @@
+"""A follow-up study's work areas uploaded and assigned in Connect through its token API.
+
+Connect's HTTP layer is a fake (``httpx.MockTransport``) that keeps work areas the way Connect's
+``work_areas/``, ``bulk_create/``, ``bulk_update/`` and ``audit_report_entries/`` do. The rules:
+
+* issuing a batch uploads its work areas to the survey opportunity, only the slugs Connect lacks,
+  in chunks Connect accepts, and reads them back; a refusal keeps the batch issued and falls back
+  to the hand-off with the reason; a dated simulation or a labs-only programme never reaches Connect;
+* assigning resolves usernames from audit entries, then the caller's ``access_ids`` (kept on the
+  study per opportunity and reused), PATCHes in chunks and confirms each slug's username; a missing
+  access id falls back naming the usernames; a 404 says the acting user must be a PM-org admin;
+* preview says which path run would take and writes nothing to Connect.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+
+import httpx
+import pytest
+
+from connect_labs.labs.integrations.connect import export_client
+from connect_labs.labs.integrations.connect.export_client import ExportAPIClient
+from connect_labs.microplans.followup import actions
+from connect_labs.microplans.followup import connect_work_areas as cwa
+from connect_labs.microplans.followup import service
+from connect_labs.microplans.tests.test_followup_recurring import (  # noqa: F401
+    _call,
+    _recurring_plan,
+    recurring_tools,
+)
+
+OPP = 555
+TOKEN = "tok-123"
+
+
+class FakeConnect:
+    """Connect's work-area export API for one opportunity."""
+
+    def __init__(self, workers=None):
+        self.areas: dict[str, dict] = {}
+        self.audit: list[dict] = []
+        self.calls: list[tuple[str, str, object]] = []
+        self.fail: dict[tuple[str, str], tuple[int, object]] = {}
+        self.workers = dict(workers or {101: "ada", 102: "bo"})
+        self._next = 1
+
+    def add_area(self, slug, username=None):
+        self.areas[slug] = {"id": self._next, "slug": slug, "status": "NOT_STARTED", "username": username}
+        self._next += 1
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        assert request.headers["Authorization"] == f"Bearer {TOKEN}"
+        prefix = f"/export/opportunity/{OPP}/"
+        assert request.url.path.startswith(prefix), request.url.path
+        tail = request.url.path[len(prefix) :]
+        body = json.loads(request.content) if request.content else None
+        self.calls.append((request.method, tail, body))
+        if (request.method, tail) in self.fail:
+            status, payload = self.fail[(request.method, tail)]
+            return httpx.Response(status, json=payload)
+        if request.method == "GET" and tail == "work_areas/":
+            return httpx.Response(200, json={"next": None, "results": list(self.areas.values())})
+        if request.method == "GET" and tail == "audit_report_entries/":
+            return httpx.Response(200, json={"next": None, "results": self.audit})
+        if request.method == "POST" and tail == "work_areas/bulk_create/":
+            assert len(body) <= cwa.CREATE_MAX
+            for item in body:
+                assert item["slug"] not in self.areas, "a slug Connect already has was sent again"
+                self.add_area(item["slug"])
+            return httpx.Response(201, json={"created": len(body)})
+        if request.method == "PATCH" and tail == "work_areas/bulk_update/":
+            assert len(body) <= cwa.UPDATE_MAX
+            by_id = {a["id"]: a for a in self.areas.values()}
+            for item in body:
+                by_id[item["id"]]["username"] = self.workers.get(item["opportunity_access"])
+                by_id[item["id"]]["status"] = "NOT_VISITED"
+            return httpx.Response(200, json=[{"id": i["id"]} for i in body])
+        return httpx.Response(404, json={"detail": "Not found."})
+
+    def writes(self):
+        return [c for c in self.calls if c[0] != "GET"]
+
+
+@pytest.fixture
+def connect(monkeypatch):
+    fake = FakeConnect()
+
+    def client(access_token):
+        c = ExportAPIClient(base_url="https://connect.test", access_token=access_token)
+        c.http_client.close()
+        c.http_client = httpx.Client(
+            transport=httpx.MockTransport(fake.handler),
+            headers={"Authorization": f"Bearer {access_token}", "Accept": export_client.VERSION_HEADER},
+        )
+        return c
+
+    monkeypatch.setattr(cwa, "_client", client)
+    monkeypatch.setattr(export_client, "_record_export_audit", lambda *a, **k: None)
+    return fake
+
+
+def _study(monkeypatch, opportunity=OPP):
+    da, plan = _recurring_plan(monkeypatch)
+    service.set_connect(da, plan, survey_opportunity_id=opportunity, backcheck_opportunity_id=opportunity)
+    return da, da.plans[plan.id]
+
+
+def _as_me():
+    return actions.ConnectAccess(token=lambda: TOKEN)
+
+
+def _batch_slugs(plan, number):
+    block = plan.data["followup"]
+    return [r["id"] for r in service.batch_key_rows(block, service.find_batch(block, number))]
+
+
+def _upload_batch_1(connect, plan):
+    for slug in _batch_slugs(plan, 1):
+        connect.add_area(slug)
+
+
+# --- issue_batch -> upload ----------------------------------------------------------------------
+
+
+def test_issuing_a_batch_uploads_only_the_missing_work_areas_in_chunks(monkeypatch, connect):
+    da, plan = _study(monkeypatch)
+    monkeypatch.setattr(cwa, "CREATE_MAX", 3)
+    slugs = _batch_slugs(plan, 2)
+    connect.add_area(slugs[0])  # already in Connect: never sent again
+
+    done = actions.run(da, plan, "issue_batch", {}, connect=_as_me())
+
+    up = done["connect_upload"]
+    assert done["batch"] == 2 and service.find_batch(da.plans[plan.id].data["followup"], 2)["issued_at"]
+    assert up["opportunity_id"] == OPP and up["sent"] == len(slugs) - 1 and up["already_in_connect"] == 1
+    assert "error" not in up and done["handoff"] is None
+    assert [w["slug"] for w in up["work_areas"]] == slugs and all(w["id"] for w in up["work_areas"])
+    posts = [c for c in connect.writes() if c[1] == "work_areas/bulk_create/"]
+    assert len(posts) == -(-(len(slugs) - 1) // 3) and all(len(p[2]) <= 3 for p in posts)
+    item = posts[0][2][0]
+    assert set(item) == {
+        "slug",
+        "ward",
+        "centroid",
+        "boundary",
+        "building_count",
+        "expected_visit_count",
+        "target_population",
+        "lga",
+        "state",
+        "work_area_group_name",
+        "implementation_area_name",
+    }
+    assert item["lga"] == "Maiduguri" and item["state"] == "Borno"
+    assert item["boundary"].startswith("POLYGON") and len(item["centroid"].split(" ")) == 2
+
+
+def test_a_refused_upload_keeps_the_batch_issued_and_falls_back_with_the_reason(monkeypatch, connect):
+    da, plan = _study(monkeypatch)
+    connect.fail[("POST", "work_areas/bulk_create/")] = (
+        404,
+        {"detail": "Microplanning flag is not enabled for this opportunity."},
+    )
+
+    done = actions.run(da, plan, "issue_batch", {}, connect=_as_me())
+
+    assert done["done"] is True and service.find_batch(da.plans[plan.id].data["followup"], 2)["issued_at"]
+    up = done["connect_upload"]
+    assert "Microplanning is not turned on" in up["error"] and up["sent"] == 0
+    assert done["handoff"] and done["connect_pages"]
+    assert "hand-off" in done["summary"]
+
+
+def test_no_connect_sign_in_falls_back(monkeypatch, connect):
+    da, plan = _study(monkeypatch)
+
+    def no_token():
+        raise RuntimeError("Connect sign-in expired")
+
+    done = actions.run(da, plan, "issue_batch", {}, connect=actions.ConnectAccess(token=no_token))
+    assert "Connect sign-in expired" in done["connect_upload"]["skipped"]
+    assert done["handoff"] and connect.calls == []
+
+
+def test_a_dated_simulation_or_a_labs_only_programme_never_reaches_connect(monkeypatch, connect):
+    da, plan = _study(monkeypatch)
+    at = datetime(2026, 3, 2, 9, tzinfo=timezone.utc)
+    done = actions.run(da, plan, "issue_batch", {}, at=at, connect=_as_me())
+    assert "dated simulation" in done["connect_upload"]["skipped"]
+    done = actions.run(da, plan, "issue_batch", {}, connect=actions.ConnectAccess(token=lambda: TOKEN, labs_only=True))
+    assert "labs-only programme" in done["connect_upload"]["skipped"]
+    assert connect.calls == []
+
+
+def test_a_back_check_draw_uploads_to_the_back_check_opportunity(monkeypatch, connect):
+    da, plan = _study(monkeypatch)
+    hid = _batch_slugs(plan, 1)[0]
+
+    def loader(opp):
+        form = {"household_id": hid, "reached": "yes", "child_under5": "yes", "child_screened": "yes"}
+        return [{"username": "enum-a", "visit_date": "2027-01-10", "form_json": {"form": form}}]
+
+    done = actions.run(da, plan, "draw_backchecks", {}, visits_loader=loader, connect=_as_me())
+
+    up = done["connect_upload"]
+    assert done["drawn"] == 1 and up["sent"] == 1 and up["opportunity_id"] == OPP
+    assert up["work_areas"][0]["slug"].startswith("BC-") and done["handoff"] is None
+    (post,) = (c for c in connect.writes() if c[1] == "work_areas/bulk_create/")
+    assert post[2][0]["slug"] == up["work_areas"][0]["slug"] and post[2][0]["ward"]
+
+
+# --- assign -> bulk_update ----------------------------------------------------------------------
+
+
+def test_assign_resolves_access_ids_from_audit_entries(monkeypatch, connect):
+    da, plan = _study(monkeypatch)
+    monkeypatch.setattr(cwa, "UPDATE_MAX", 2)
+    _upload_batch_1(connect, plan)
+    connect.audit = [
+        {"username": "ada", "opportunity_access": 101},
+        {"username": "bo", "opportunity_access": 102},
+    ]
+
+    done = actions.run(da, plan, "assign", {"batch": 1, "enumerators": ["ada", "bo"]}, connect=_as_me())
+
+    result = done["connect_assignment"]
+    assert result["assigned_in_connect"] is True and result["assigned"] == len(_batch_slugs(plan, 1))
+    assert result["access_id_sources"] == {"audit_entries": 2, "supplied": 0}
+    assert {w["username"] for w in result["work_areas"]} == {"ada", "bo"}
+    assert {w["slug"] for w in result["work_areas"]} == set(_batch_slugs(plan, 1))
+    patches = [c for c in connect.writes() if c[1] == "work_areas/bulk_update/"]
+    assert patches and all(len(p[2]) <= 2 for p in patches)
+    assert done["handoff"] is None
+    kept = service.assignments(da.plans[plan.id].data["followup"])["1"]
+    assert kept["connect"]["assigned_in_connect"] is True
+
+
+def test_a_supplied_mapping_assigns_and_is_kept_for_next_time(monkeypatch, connect):
+    da, plan = _study(monkeypatch)
+    _upload_batch_1(connect, plan)
+    args = {"batch": 1, "enumerators": ["ada", "bo"]}
+
+    done = actions.run(
+        da,
+        plan,
+        "assign",
+        {**args, "access_ids": [{"username": "ada", "access_id": 101}, {"username": "bo", "access_id": 102}]},
+        connect=_as_me(),
+    )
+    assert done["connect_assignment"]["assigned_in_connect"] is True
+    assert done["connect_assignment"]["access_id_sources"] == {"audit_entries": 0, "supplied": 2}
+    block = da.plans[plan.id].data["followup"]
+    assert service.connect_access_ids(block, OPP) == {"ada": 101, "bo": 102}
+
+    # Reassign the other way round with no mapping given: the kept one is used.
+    for area in connect.areas.values():
+        area["username"] = None
+    again = actions.run(da, plan, "assign", {"batch": 1, "enumerators": ["bo", "ada"]}, connect=_as_me())
+    assert again["connect_assignment"]["assigned_in_connect"] is True
+    assert again["connect_assignment"]["access_id_sources"]["supplied"] == 2
+
+    # The {username: id} form is accepted too.
+    assert actions.access_ids({"ada": "101"}) == {"ada": 101}
+
+
+def test_a_partial_mapping_falls_back_naming_the_missing_usernames(monkeypatch, connect):
+    da, plan = _study(monkeypatch)
+    _upload_batch_1(connect, plan)
+    done = actions.run(
+        da,
+        plan,
+        "assign",
+        {"batch": 1, "enumerators": ["ada", "bo", "cy"], "access_ids": {"ada": 101}},
+        connect=_as_me(),
+    )
+    result = done["connect_assignment"]
+    assert result["assigned_in_connect"] is False
+    assert "no access id for usernames bo, cy" in result["reason"]
+    assert "connect_list_microplanning_assignees" in result["reason"]
+    assert connect.writes() == []
+    assert done["handoff"] and done["assignment_csv"] and done["connect_pages"]
+    # The partial mapping is still kept for next time.
+    assert service.connect_access_ids(da.plans[plan.id].data["followup"], OPP) == {"ada": 101}
+
+
+def test_work_areas_not_yet_in_connect_fall_back(monkeypatch, connect):
+    da, plan = _study(monkeypatch)
+    done = actions.run(
+        da, plan, "assign", {"batch": 1, "enumerators": ["ada"], "access_ids": {"ada": 101}}, connect=_as_me()
+    )
+    assert done["connect_assignment"]["assigned_in_connect"] is False
+    assert f"not in opportunity {OPP} yet" in done["connect_assignment"]["reason"]
+
+
+def test_a_404_from_bulk_update_says_a_program_manager_admin_is_needed(monkeypatch, connect):
+    da, plan = _study(monkeypatch)
+    _upload_batch_1(connect, plan)
+    connect.fail[("PATCH", "work_areas/bulk_update/")] = (404, {"detail": "Not found."})
+    done = actions.run(
+        da,
+        plan,
+        "assign",
+        {"batch": 1, "enumerators": ["ada", "bo"], "access_ids": {"ada": 101, "bo": 102}},
+        connect=_as_me(),
+    )
+    result = done["connect_assignment"]
+    assert result["assigned_in_connect"] is False
+    assert (
+        "program-manager organisation" in result["reason"]
+        and "not only of the organisation holding" in result["reason"]
+    )
+    assert done["handoff"]
+
+
+def test_back_checks_are_assigned_on_the_back_check_opportunity(monkeypatch, connect):
+    da, plan = _study(monkeypatch)
+    block = plan.data["followup"]
+    rows = [
+        {"id": "BC-0001", "household_id": _batch_slugs(plan, 1)[0], "lat": 12.0, "lon": 7.0, "draw": 1, "batch": 1},
+        {
+            "id": "BC-0002",
+            "household_id": _batch_slugs(plan, 1)[1],
+            "lat": 12.001,
+            "lon": 7.001,
+            "draw": 1,
+            "batch": 1,
+        },
+    ]
+    block["backcheck_key"] = rows
+    connect.add_area("BC-0001")
+    connect.add_area("BC-0002")
+    done = actions.run(
+        da,
+        plan,
+        "assign_backchecks",
+        {"backcheckers": ["ada", "bo"], "access_ids": {"ada": 101, "bo": 102}},
+        connect=_as_me(),
+    )
+    assert done["connect_assignment"]["assigned_in_connect"] is True
+    assert {w["slug"] for w in done["connect_assignment"]["work_areas"]} == {"BC-0001", "BC-0002"}
+
+
+# --- preview --------------------------------------------------------------------------------------
+
+
+def test_preview_says_which_path_run_takes_and_writes_nothing(monkeypatch, connect):
+    da, plan = _study(monkeypatch)
+    _upload_batch_1(connect, plan)
+    connect.audit = [{"username": "ada", "opportunity_access": 101}]
+
+    shown = actions.preview(plan, "assign", {"batch": 1, "enumerators": ["ada", "bo"]}, connect=_as_me())
+    assert shown["connect_path"]["path"] == "handoff" and "bo" in shown["connect_path"]["reason"]
+
+    shown = actions.preview(
+        plan, "assign", {"batch": 1, "enumerators": ["ada", "bo"], "access_ids": {"bo": 102}}, connect=_as_me()
+    )
+    assert shown["connect_path"]["path"] == "connect" and shown["handoff"] is None
+
+    shown = actions.preview(plan, "issue_batch", {}, connect=_as_me())
+    assert shown["connect_path"]["path"] == "connect"
+    assert shown["connect_path"]["would_send"] == len(_batch_slugs(plan, 2))
+
+    assert connect.writes() == []
+    assert not service.connect_access_ids(da.plans[plan.id].data["followup"], OPP)
+
+
+def test_preview_without_an_opportunity_is_the_hand_off(monkeypatch):
+    _da, plan = _recurring_plan(monkeypatch)
+    shown = actions.preview(plan, "assign", {"enumerators": ["ada"]}, connect=_as_me())
+    assert shown["connect_path"]["path"] == "handoff"
+    assert "No survey Connect opportunity" in shown["connect_path"]["reason"]
+
+
+# --- the MCP tool ---------------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_the_action_tool_takes_access_ids_and_keeps_them(recurring_tools):  # noqa: F811
+    user, plan, da = recurring_tools["user"], recurring_tools["plan"], recurring_tools["da"]
+    service.set_connect(da, plan, survey_opportunity_id=OPP)
+    args = {"program_id": 10242, "plan_id": plan.id, "action": "assign", "enumerators": ["ada"]}
+    shown = _call(user, "microplans_followup_action", {**args, "access_ids": [{"username": "ada", "access_id": 7}]})
+    assert shown["structuredContent"]["connect_path"]["path"] == "handoff"
+    done = _call(user, "microplans_followup_action", {**args, "access_ids": {"ada": 7}, "run": True})
+    result = done["structuredContent"]["connect_assignment"]
+    # Program 10242 is a labs-only synthetic programme: nothing goes to Connect, the mapping is kept.
+    assert result["assigned_in_connect"] is False and "labs-only programme" in result["reason"]
+    assert service.connect_access_ids(da.plans[plan.id].data["followup"], OPP) == {"ada": 7}

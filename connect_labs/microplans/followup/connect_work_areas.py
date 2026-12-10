@@ -1,0 +1,313 @@
+"""A follow-up study's work areas in Connect: uploaded and assigned through Connect's export API,
+as the person acting (their Connect OAuth token, the same one labs reads ``/export/...`` with).
+
+Checked against ``dimagi/commcare-connect`` (``data_export/urls.py``,
+``data_export/views/microplanning.py``, ``data_export/serializer.py``), all under
+``/export/opportunity/<opportunity id>/``:
+
+* ``GET work_areas/`` (``Accept: application/json; version=2.0``, scope ``export``; paginated like
+  every v2 export): ``{id, slug, ward, status, building_count, expected_visit_count, case_id,
+  case_properties, work_area_group, work_area_group_name, username, centroid, boundary}``.
+* ``POST work_areas/bulk_create/`` (scope ``write``, an admin of the opportunity): a JSON list of at
+  most 500 ``{slug, ward, centroid, boundary, building_count, expected_visit_count,
+  target_population, lga, state, work_area_group_name, implementation_area_name}``. Connect turns
+  each item into a row of its CSV importer, so the values follow ``CONNECT_IMPORT_CONTRACT.md``.
+  201 = the importer's result; 400 = ``{"errors": [...]}`` (or ``{"error"}``); 404 = not an
+  admin, or Microplanning is not turned on for the opportunity.
+* ``PATCH work_areas/bulk_update/`` (scope ``write``): a JSON list of at most 100
+  ``{"id": <work area id>, "opportunity_access": <OpportunityAccess id or null>}``; assigns and
+  syncs the HQ work-area cases. Assigning answers 404 unless the caller is an ADMIN of a managing
+  organisation OTHER than the holding one (the program's organisation, a supervising one or the
+  funder; ``user_is_opportunity_pm``). 400 = work areas that cannot be assigned (excluded or
+  inaccessible); 502 = CommCare HQ sync failed and nothing was kept.
+* ``GET audit_report_entries/`` carries ``username`` + ``opportunity_access``, but only for
+  workers with an audit entry. The full username -> access id list is only on Connect's
+  session-authenticated microplanning page, which a token cannot read: ACE reads it there
+  (ace-connect ``connect_list_microplanning_assignees``) and passes it in (``access_ids``).
+"""
+
+from __future__ import annotations
+
+import logging
+
+import httpx
+from django.conf import settings
+
+from connect_labs.labs.integrations.connect.export_client import ExportAPIClient, ExportAPIError
+
+logger = logging.getLogger(__name__)
+
+CREATE_MAX = 500  # Connect's CSV_IMPORT_MAX_ROWS
+UPDATE_MAX = 100  # Connect's BULK_MAX_ITEMS
+TIMEOUT = 120.0
+
+PM_ORG_404 = (
+    "Connect answered 404 to the assignment of opportunity {opp}: assigning work areas needs an ADMIN of "
+    "the program-manager organisation (the program's organisation, a supervising organisation or the "
+    "funder), not only of the organisation holding the opportunity. Sign in to Labs as such an admin, or "
+    "assign in Connect."
+)
+
+
+class ConnectWorkAreaError(Exception):
+    """Connect refused or failed a work-area call. ``str()`` is safe to show."""
+
+    def __init__(self, message: str, status_code: int | None = None):
+        self.status_code = status_code
+        super().__init__(message)
+
+
+def _client(access_token: str) -> ExportAPIClient:
+    return ExportAPIClient(base_url=settings.CONNECT_PRODUCTION_URL, access_token=access_token, timeout=TIMEOUT)
+
+
+def _path(opportunity_id, tail: str) -> str:
+    return f"/export/opportunity/{int(opportunity_id)}/{tail}"
+
+
+def _chunks(items: list, size: int):
+    for start in range(0, len(items), size):
+        yield items[start : start + size]
+
+
+def _read(access_token: str, opportunity_id, tail: str, what: str) -> list[dict]:
+    with _client(access_token) as client:
+        try:
+            return client.fetch_all(_path(opportunity_id, tail))
+        except ExportAPIError as e:
+            cause = e.__cause__
+            status = cause.response.status_code if isinstance(cause, httpx.HTTPStatusError) else None
+            if status == 404:
+                message = (
+                    f"Connect would not list opportunity {opportunity_id}'s {what} (HTTP 404): the signed-in "
+                    "person is not a member of its organisation or program, or it does not exist."
+                )
+            elif status in (401, 403):
+                message = (
+                    f"Connect refused to list opportunity {opportunity_id}'s {what} (HTTP {status}): "
+                    "sign in to Labs again."
+                )
+            elif status:
+                message = f"Connect would not list opportunity {opportunity_id}'s {what} (HTTP {status})."
+            else:
+                message = f"Connect could not be reached to list opportunity {opportunity_id}'s {what}."
+            raise ConnectWorkAreaError(message, status) from e
+
+
+def list_work_areas(access_token: str, opportunity_id) -> list[dict]:
+    """Every work area of the opportunity, read from Connect now (every page)."""
+    return _read(access_token, opportunity_id, "work_areas/", "work areas")
+
+
+def access_ids_from_audit(access_token: str, opportunity_id) -> dict[str, int]:
+    """``{username: OpportunityAccess id}`` for the workers with an audit entry on the opportunity."""
+    out: dict[str, int] = {}
+    for row in _read(access_token, opportunity_id, "audit_report_entries/", "audit entries"):
+        username, access = row.get("username"), row.get("opportunity_access")
+        if username and access not in (None, ""):
+            try:
+                out[str(username)] = int(access)
+            except (TypeError, ValueError):
+                continue
+    return out
+
+
+def _refusal(response: httpx.Response) -> str:
+    """Connect's own reason, flattened to one line."""
+    try:
+        body = response.json()
+    except ValueError:
+        return (response.text or "")[:300]
+    if isinstance(body, dict):
+        if isinstance(body.get("errors"), list):
+            return "; ".join(str(e) for e in body["errors"])[:600]
+        for key in ("error", "detail"):
+            if isinstance(body.get(key), str):
+                return body[key]
+        return "; ".join(f"{k}: {v}" for k, v in body.items())[:600]
+    if isinstance(body, list):
+        return "; ".join(str(e) for e in body if e)[:600]
+    return str(body)[:300]
+
+
+def _write(access_token: str, method: str, opportunity_id, tail: str, body: list[dict]) -> httpx.Response:
+    with _client(access_token) as client:
+        try:
+            return client.http_client.request(
+                method,
+                f"{client.base_url}{_path(opportunity_id, tail)}",
+                json=body,
+                headers={"Accept": "application/json", "Content-Type": "application/json"},
+            )
+        except httpx.HTTPError as e:
+            raise ConnectWorkAreaError(f"Connect could not be reached; nothing was written ({e}).") from e
+
+
+def _scope_refusal(status: int) -> str:
+    return (
+        f"Connect refused the write (HTTP {status}): the Labs sign-in does not carry Connect's write scope. "
+        "Sign out of Labs and sign in again, then retry."
+    )
+
+
+def bulk_create(access_token: str, opportunity_id, items: list[dict]) -> list[dict]:
+    """Create work areas in Connect, in chunks of at most 500. Returns Connect's result per chunk."""
+    results, done = [], 0
+    for chunk in _chunks(list(items), CREATE_MAX):
+        response = _write(access_token, "POST", opportunity_id, "work_areas/bulk_create/", chunk)
+        status = response.status_code
+        if status in (200, 201):
+            try:
+                results.append(response.json())
+            except ValueError:
+                results.append({})
+            done += len(chunk)
+            continue
+        reason = _refusal(response)
+        if status in (401, 403):
+            message = _scope_refusal(status)
+        elif status == 404 and "flag" in reason.lower():
+            message = f"Microplanning is not turned on for opportunity {opportunity_id} in Connect ({reason})."
+        elif status == 404:
+            message = (
+                f"Connect answered 404 to the upload to opportunity {opportunity_id}: the signed-in person "
+                "must be an admin of an organisation that manages it (or it does not exist)."
+            )
+        else:
+            message = f"Connect refused the work areas (HTTP {status})" + (f": {reason}" if reason else ".")
+        if done:
+            message += f" The first {done} work area(s) were created before this."
+        logger.warning("Connect work-area create %s for opp %s: %s", status, opportunity_id, reason[:300])
+        raise ConnectWorkAreaError(message, status)
+    return results
+
+
+def bulk_update(access_token: str, opportunity_id, items: list[dict]) -> list:
+    """Assign (``{"id", "opportunity_access"}``) work areas in Connect, in chunks of at most 100."""
+    results, done = [], 0
+    for chunk in _chunks(list(items), UPDATE_MAX):
+        response = _write(access_token, "PATCH", opportunity_id, "work_areas/bulk_update/", chunk)
+        status = response.status_code
+        if status == 200:
+            try:
+                results.append(response.json())
+            except ValueError:
+                results.append(None)
+            done += len(chunk)
+            continue
+        reason = _refusal(response)
+        if status in (401, 403):
+            message = _scope_refusal(status)
+        elif status == 404 and "flag" in reason.lower():
+            message = f"Microplanning is not turned on for opportunity {opportunity_id} in Connect ({reason})."
+        elif status == 404:
+            message = PM_ORG_404.format(opp=opportunity_id)
+        elif status == 502:
+            message = f"Connect could not sync the assignment to CommCare HQ, so it kept none of this chunk: {reason}"
+        else:
+            message = f"Connect refused the assignment (HTTP {status})" + (f": {reason}" if reason else ".")
+        if done:
+            message += f" The first {done} work area(s) were assigned before this."
+        logger.warning("Connect work-area assign %s for opp %s: %s", status, opportunity_id, reason[:300])
+        raise ConnectWorkAreaError(message, status)
+    return results
+
+
+# --- what the actions do with them --------------------------------------------------------------
+
+
+def _area_summary(row: dict) -> dict:
+    return {
+        "slug": row.get("slug"),
+        "id": row.get("id"),
+        "status": row.get("status"),
+        "username": row.get("username") or None,
+    }
+
+
+def upload(access_token: str, opportunity_id, items: list[dict]) -> dict:
+    """Send the work areas Connect does not have yet, then read back what it holds for them.
+
+    Reads ``work_areas/`` first and sends only the slugs that are missing, so a repeat never
+    double-uploads. Returns ``{opportunity_id, sent, already_in_connect, result, work_areas}``;
+    raises ``ConnectWorkAreaError``."""
+    wanted = [str(i["slug"]) for i in items]
+    have = {str(w.get("slug")) for w in list_work_areas(access_token, opportunity_id)}
+    to_send = [i for i in items if str(i["slug"]) not in have]
+    result = bulk_create(access_token, opportunity_id, to_send) if to_send else []
+    after = {str(w.get("slug")): w for w in list_work_areas(access_token, opportunity_id)}
+    return {
+        "opportunity_id": int(opportunity_id),
+        "sent": len(to_send),
+        "already_in_connect": len(items) - len(to_send),
+        "result": result,
+        "work_areas": [_area_summary(after[s]) for s in wanted if s in after],
+        "not_in_connect": [s for s in wanted if s not in after],
+    }
+
+
+def plan_assignment(access_token: str, opportunity_id, rows: list[dict], supplied: dict[str, int]) -> dict:
+    """Resolve an assignment (``[{work_area, username}]``) to Connect ids, reading only.
+
+    Usernames resolve from Connect's audit entries first, then ``supplied`` (the caller's
+    mapping, and the one kept on the study); slugs from ``work_areas/``. Returns ``{items,
+    missing_usernames, missing_slugs, sources, audit_error}``: ``items`` is the bulk update when
+    nothing is missing."""
+    audit_error = None
+    try:
+        audit = access_ids_from_audit(access_token, opportunity_id)
+    except ConnectWorkAreaError as e:
+        audit, audit_error = {}, str(e)
+    folded_audit = {k.casefold(): v for k, v in audit.items()}
+    folded_supplied = {str(k).casefold(): int(v) for k, v in (supplied or {}).items()}
+    ids, sources, missing_users = {}, {"audit_entries": 0, "supplied": 0}, []
+    for username in sorted({str(r["username"]) for r in rows}):
+        key = username.casefold()
+        if key in folded_audit:
+            ids[username] = folded_audit[key]
+            sources["audit_entries"] += 1
+        elif key in folded_supplied:
+            ids[username] = folded_supplied[key]
+            sources["supplied"] += 1
+        else:
+            missing_users.append(username)
+    by_slug = {str(w.get("slug")): w for w in list_work_areas(access_token, opportunity_id)}
+    missing_slugs = sorted({str(r["work_area"]) for r in rows if str(r["work_area"]) not in by_slug})
+    items = []
+    if not missing_users and not missing_slugs:
+        items = [
+            {"id": by_slug[str(r["work_area"])]["id"], "opportunity_access": ids[str(r["username"])]} for r in rows
+        ]
+    return {
+        "items": items,
+        "missing_usernames": missing_users,
+        "missing_slugs": missing_slugs,
+        "sources": sources,
+        "audit_error": audit_error,
+    }
+
+
+def assign(access_token: str, opportunity_id, rows: list[dict], items: list[dict]) -> dict:
+    """PATCH the assignment, then read ``work_areas/`` back and confirm each slug's username."""
+    bulk_update(access_token, opportunity_id, items)
+    after = {str(w.get("slug")): w for w in list_work_areas(access_token, opportunity_id)}
+    areas, wrong = [], []
+    for r in rows:
+        row = after.get(str(r["work_area"])) or {}
+        got = row.get("username") or None
+        areas.append({"slug": str(r["work_area"]), "username": got})
+        if str(got or "").casefold() != str(r["username"]).casefold():
+            wrong.append({"slug": str(r["work_area"]), "expected": r["username"], "in_connect": got})
+    out = {
+        "assigned_in_connect": not wrong,
+        "opportunity_id": int(opportunity_id),
+        "assigned": len(rows) - len(wrong),
+        "work_areas": areas,
+    }
+    if wrong:
+        out["not_confirmed"] = wrong
+        out["reason"] = (
+            f"Connect accepted the assignment but {len(wrong)} work area(s) read back with another username "
+            "(or none); check them in Connect."
+        )
+    return out

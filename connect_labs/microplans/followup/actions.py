@@ -2,23 +2,30 @@
 
 One code path for every door: the monitor workflow's buttons (``followup/action/`` views, through
 the workflow sandbox, which asks the person before a ``run``) and the MCP tools. Each action is two
-calls, like a workflow action: ``preview`` says exactly what would happen and changes nothing;
-``run`` does it.
+calls, like a workflow action: ``preview`` says exactly what would happen and changes nothing (it may
+READ Connect to say so); ``run`` does it.
 
-What is automatic and what is a hand-off. Labs keeps the study: issuing a batch, the work plan
-(which enumerator visits which household on which day, with its distance checks) and the back-check
-draw are all done here. Connect has no API to upload work areas or assign them to workers (its
-microplanning views are session-authenticated web pages), so for those two steps an action PREPARES
-the exact files (``work_areas_csv`` for Connect's upload; ``assignment_csv``, one row per work area
-and username) and names the Connect page where a person uploads and assigns them
-(``connect_pages``). ACE does the same two steps through Connect's web views itself
-(ace ``playbook/integrations/connect-api.md`` § Work areas).
+Labs keeps the study: issuing a batch, the work plan (which enumerator visits which household on
+which day, with its distance checks) and the back-check draw are all done here. Connect holds the
+work areas the field team sees, and has a token API for them (``followup/connect_work_areas.py``):
+when the study's Connect opportunity is set, ``run`` uploads an issued batch's (or a back-check
+draw's) work areas to it and assigns them to the workers' usernames, as the person acting (their
+Connect token). Assigning needs each username's Connect access id: Connect's audit entries give it
+for workers who have one, and the caller supplies the rest (``access_ids``; ACE reads them with
+ace-connect ``connect_list_microplanning_assignees``), kept on the study per opportunity for next
+time. When Connect cannot be used (no opportunity set, a labs-only or dated simulation, no sign-in,
+a refusal, a username with no access id), the action falls back to the hand-off it always had: the
+exact files (``work_areas_csv`` for Connect's upload; ``assignment_csv``, one row per work area and
+username) and the Connect pages where a person does it (``connect_pages``), and it says why.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
 
+from connect_labs.microplans.followup import connect_work_areas as cwa
 from connect_labs.microplans.followup import recurring as rec
 from connect_labs.microplans.followup import service
 
@@ -32,9 +39,21 @@ LABELS = {
     "close_fieldwork": "Close fieldwork",
 }
 
+ASSIGNEES_HINT = "pass access_ids (ACE: connect_list_microplanning_assignees) or assign in Connect"
+
 
 class ActionError(ValueError):
     pass
+
+
+@dataclass
+class ConnectAccess:
+    """How an action reaches Connect as the person acting: ``token()`` returns their Connect OAuth
+    token (or raises, which is reported as the reason nothing was sent); ``labs_only`` says the
+    programme is a labs-only synthetic one, which never writes to Connect."""
+
+    token: Callable[[], str] | None = None
+    labs_only: bool = False
 
 
 def connect_pages(block: dict, which: str) -> list[dict]:
@@ -62,16 +81,209 @@ def _names(raw) -> list[str] | None:
     return names or None
 
 
+def access_ids(raw) -> dict[str, int]:
+    """A caller's username -> Connect access id mapping: ``[{username, access_id}]`` or ``{username: id}``."""
+    if raw in (None, "", [], {}):
+        return {}
+    pairs = []
+    if isinstance(raw, dict):
+        pairs = list(raw.items())
+    elif isinstance(raw, list):
+        for item in raw:
+            if not isinstance(item, dict) or "username" not in item or "access_id" not in item:
+                raise ActionError("access_ids items are {username, access_id}.")
+            pairs.append((item["username"], item["access_id"]))
+    else:
+        raise ActionError("access_ids is a list of {username, access_id} or a {username: access_id} object.")
+    out = {}
+    for username, access in pairs:
+        try:
+            out[str(username).strip()] = int(access)
+        except (TypeError, ValueError):
+            raise ActionError(f"access_ids: {access!r} for {username!r} is not an access id.")
+    return {k: v for k, v in out.items() if k}
+
+
 def _summary_days(plan: dict) -> list[dict]:
     return [{k: d[k] for k in d if k != "path"} for d in plan["days"]]
 
 
-def preview(plan, action: str, args: dict | None = None, *, visits_loader=None) -> dict:
-    """What ``action`` would do now. Changes nothing."""
+def _listed(names, limit=10) -> str:
+    names = list(names)
+    return ", ".join(names[:limit]) + (f" and {len(names) - limit} more" if len(names) > limit else "")
+
+
+# --- whether, and as whom, an action reaches Connect -----------------------------------------------
+
+
+def _opportunity(block: dict, which: str):
+    connect = service.connect_config(block)
+    return connect["backcheck_opportunity_id" if which == "backcheck" else "survey_opportunity_id"]
+
+
+def _gate(block: dict, which: str, *, at: datetime | None, connect: ConnectAccess | None):
+    """``(opportunity_id, token, reason)``: a token when the action may act in Connect, else the reason."""
+    opp = _opportunity(block, which)
+    team = "back-check" if which == "backcheck" else "survey"
+    if not opp:
+        return None, None, f"No {team} Connect opportunity is set on this study (microplans_followup_set_connect)."
+    if at is not None:
+        return opp, None, "A dated simulation (`at`) is labs-only: nothing is sent to Connect."
+    if connect is not None and connect.labs_only:
+        return opp, None, "A labs-only programme: nothing is sent to Connect."
+    from connect_labs.labs.synthetic.local_records_backend import is_labs_only_opportunity_id
+
+    if is_labs_only_opportunity_id(int(opp)):
+        return opp, None, f"Opportunity {opp} is labs-only: nothing is sent to Connect."
+    if connect is None or connect.token is None:
+        return opp, None, "No Connect sign-in to act with here."
+    try:
+        token = connect.token()
+    except Exception as e:  # noqa: BLE001 -- any failure to get a token is a reason to hand off
+        return opp, None, f"No Connect sign-in to act with: {e}"
+    if not token:
+        return opp, None, "No Connect sign-in to act with: sign in to Connect again."
+    return opp, token, None
+
+
+def _upload_items(plan, rows: list[dict]):
+    items, missing = service.connect_items(plan, rows)
+    if missing:
+        return items, f"The work areas have no {' or '.join(missing)} (Connect requires both)."
+    return items, None
+
+
+def _upload(plan, block, which, rows, *, at, connect) -> dict:
+    """Upload ``rows``' work areas to the study's ``which`` opportunity, or say why not."""
+    opp, token, reason = _gate(block, which, at=at, connect=connect)
+    if reason:
+        return {"opportunity_id": opp, "skipped": reason}
+    items, reason = _upload_items(plan, rows)
+    if reason:
+        return {"opportunity_id": opp, "sent": 0, "error": reason}
+    try:
+        return cwa.upload(token, opp, items)
+    except cwa.ConnectWorkAreaError as e:
+        return {"opportunity_id": int(opp), "sent": 0, "result": None, "work_areas": [], "error": str(e)}
+
+
+def _upload_preview(plan, block, which, rows, *, at, connect) -> dict:
+    opp, token, reason = _gate(block, which, at=at, connect=connect)
+    if reason:
+        return {"path": "handoff", "opportunity_id": opp, "reason": reason}
+    if rows is None:
+        return {
+            "path": "connect",
+            "opportunity_id": opp,
+            "detail": f"run uploads the draw's new work areas to opportunity {opp} in Connect, as you.",
+        }
+    items, reason = _upload_items(plan, rows)
+    if reason:
+        return {"path": "handoff", "opportunity_id": opp, "reason": reason}
+    try:
+        have = {str(w.get("slug")) for w in cwa.list_work_areas(token, opp)}
+    except cwa.ConnectWorkAreaError as e:
+        return {"path": "handoff", "opportunity_id": opp, "reason": str(e)}
+    new = [i for i in items if str(i["slug"]) not in have]
+    return {
+        "path": "connect",
+        "opportunity_id": opp,
+        "would_send": len(new),
+        "already_in_connect": len(items) - len(new),
+        "detail": f"run uploads {len(new)} work area(s) to opportunity {opp} in Connect, as you.",
+    }
+
+
+def _resolve(block, which, rows, supplied, *, at, connect) -> dict:
+    """Whether an assignment can be made in Connect: ``{opportunity_id, token, items, reason, sources}``."""
+    opp, token, reason = _gate(block, which, at=at, connect=connect)
+    out = {"opportunity_id": opp, "token": token, "items": [], "reason": None, "sources": None}
+    if reason:
+        out["reason"] = f"Connect assignment skipped: {reason}"
+        return out
+    known = {**service.connect_access_ids(block, opp), **(supplied or {})}
+    try:
+        resolved = cwa.plan_assignment(token, opp, rows, known)
+    except cwa.ConnectWorkAreaError as e:
+        out["reason"] = f"Connect assignment skipped: {e}"
+        return out
+    out["sources"] = resolved["sources"]
+    problems = []
+    if resolved["missing_usernames"]:
+        problems.append(
+            f"no access id for usernames {_listed(resolved['missing_usernames'])} — {ASSIGNEES_HINT}"
+            + (f" (audit entries unreadable: {resolved['audit_error']})" if resolved["audit_error"] else "")
+        )
+    if resolved["missing_slugs"]:
+        problems.append(
+            f"work areas {_listed(resolved['missing_slugs'])} are not in opportunity {opp} yet "
+            "(issue_batch uploads a batch; or upload them in Connect)"
+        )
+    if problems:
+        out["reason"] = "Connect assignment skipped: " + "; ".join(problems) + "."
+    else:
+        out["items"] = resolved["items"]
+    return out
+
+
+def _assign_in_connect(block, which, rows, supplied, *, at, connect) -> dict:
+    resolved = _resolve(block, which, rows, supplied, at=at, connect=connect)
+    if resolved["reason"]:
+        return {
+            "assigned_in_connect": False,
+            "opportunity_id": resolved["opportunity_id"],
+            "reason": resolved["reason"],
+        }
+    try:
+        out = cwa.assign(resolved["token"], resolved["opportunity_id"], rows, resolved["items"])
+    except cwa.ConnectWorkAreaError as e:
+        return {
+            "assigned_in_connect": False,
+            "opportunity_id": resolved["opportunity_id"],
+            "reason": f"Connect assignment failed: {e}",
+        }
+    out["access_id_sources"] = resolved["sources"]
+    return out
+
+
+def _assign_preview(block, which, rows, supplied, *, at, connect) -> dict:
+    resolved = _resolve(block, which, rows, supplied, at=at, connect=connect)
+    if resolved["reason"]:
+        return {"path": "handoff", "opportunity_id": resolved["opportunity_id"], "reason": resolved["reason"]}
+    opp = resolved["opportunity_id"]
+    return {
+        "path": "connect",
+        "opportunity_id": opp,
+        "access_id_sources": resolved["sources"],
+        "detail": f"run assigns {len(rows)} work area(s) to their usernames in opportunity {opp} in Connect, as you.",
+    }
+
+
+def _kept(result: dict) -> dict:
+    """What a saved work plan keeps of the Connect assignment."""
+    return {k: result[k] for k in ("assigned_in_connect", "opportunity_id", "assigned", "reason") if k in result}
+
+
+# --- the actions --------------------------------------------------------------------------------------
+
+
+def preview(
+    plan,
+    action: str,
+    args: dict | None = None,
+    *,
+    visits_loader=None,
+    at: datetime | None = None,
+    connect: ConnectAccess | None = None,
+    check_connect: bool = True,
+) -> dict:
+    """What ``action`` would do now, including whether ``run`` would act in Connect (``connect_path``:
+    ``path`` = ``connect`` or ``handoff``, with the reason). Writes nothing anywhere."""
     args = args or {}
     if action not in ACTIONS:
         raise ActionError(f"Unknown action {action!r}; one of {', '.join(ACTIONS)}.")
     block = service.recurring_block(plan)
+    supplied = access_ids(args.get("access_ids"))
     out = {"action": action, "label": LABELS[action], "handoff": None}
     try:
         if action == "issue_batch":
@@ -84,12 +296,14 @@ def preview(plan, action: str, args: dict | None = None, *, visits_loader=None) 
                 rows = service.batch_key_rows(block, b)
                 out["batch"] = int(b["number"])
                 out["households"] = len(rows)
-                out["summary"] = (
-                    f"Issue batch {b['number']}: {len(rows)} households become work areas, "
-                    "ready to upload to Connect."
-                )
+                out["summary"] = f"Issue batch {b['number']}: {len(rows)} households become work areas."
                 out["handoff"] = "Upload the batch's work areas in Connect (file on the batch's download)."
                 out["connect_pages"] = connect_pages(block, "survey")
+                if check_connect:
+                    out["connect_path"] = _upload_preview(plan, block, "survey", rows, at=at, connect=connect)
+                    if out["connect_path"]["path"] == "connect":
+                        out["handoff"] = None
+                        out["summary"] += " " + out["connect_path"]["detail"]
         elif action == "assign":
             made = service.plan_assignment(plan, batch=args.get("batch"), enumerators=_names(args.get("enumerators")))
             p = made["plan"]
@@ -113,6 +327,11 @@ def preview(plan, action: str, args: dict | None = None, *, visits_loader=None) 
                     "connect_pages": connect_pages(block, "survey"),
                 }
             )
+            if check_connect:
+                out["connect_path"] = _assign_preview(
+                    block, "survey", made["connect_rows"], supplied, at=at, connect=connect
+                )
+                _note_path(out)
         elif action == "draw_backchecks":
             share = rec.recurring_config(block["recurring"].get("config"))["backcheck_share"]
             visits = service.study_visits(plan, visits_loader)
@@ -134,6 +353,11 @@ def preview(plan, action: str, args: dict | None = None, *, visits_loader=None) 
                     "connect_pages": connect_pages(block, "backcheck"),
                 }
             )
+            if check_connect:
+                out["connect_path"] = _upload_preview(plan, block, "backcheck", None, at=at, connect=connect)
+                if out["connect_path"]["path"] == "connect":
+                    out["handoff"] = None
+                    out["summary"] += " " + out["connect_path"]["detail"]
         elif action == "assign_backchecks":
             made = service.plan_backcheck_assignment(
                 plan, draw=args.get("draw"), backcheckers=_names(args.get("backcheckers"))
@@ -157,6 +381,11 @@ def preview(plan, action: str, args: dict | None = None, *, visits_loader=None) 
                     "connect_pages": connect_pages(block, "backcheck"),
                 }
             )
+            if check_connect:
+                out["connect_path"] = _assign_preview(
+                    block, "backcheck", made["connect_rows"], supplied, at=at, connect=connect
+                )
+                _note_path(out)
         elif action == "close_fieldwork":
             if (block.get("recurring") or {}).get("closed_at"):
                 raise ActionError("Fieldwork is already closed.")
@@ -170,29 +399,82 @@ def preview(plan, action: str, args: dict | None = None, *, visits_loader=None) 
     return out
 
 
-def run(da, plan, action: str, args: dict | None = None, *, at: datetime | None = None, visits_loader=None) -> dict:
-    """Do ``action``. ``at`` dates it (a labs-only simulation; the MCP tool checks that)."""
+def _note_path(out: dict):
+    """An assignment preview's summary and hand-off, by the path run would take."""
+    path = out["connect_path"]
+    if path["path"] == "connect":
+        out["handoff"] = None
+        out["summary"] += " " + path["detail"]
+    else:
+        out["summary"] += " " + path["reason"]
+
+
+def run(
+    da,
+    plan,
+    action: str,
+    args: dict | None = None,
+    *,
+    at: datetime | None = None,
+    visits_loader=None,
+    connect: ConnectAccess | None = None,
+) -> dict:
+    """Do ``action``. ``at`` dates it (a labs-only simulation; the MCP tool checks that) and never
+    reaches Connect. ``connect`` is how the action acts in Connect as the person; without it the
+    work areas and the assignment are the hand-off."""
     args = args or {}
-    shown = preview(plan, action, args, visits_loader=visits_loader)
+    shown = preview(plan, action, args, visits_loader=visits_loader, at=at, connect=connect, check_connect=False)
+    supplied = access_ids(args.get("access_ids"))
+    block = service.recurring_block(plan)
     try:
         if action == "issue_batch":
             issued = service.issue_next_batch(da, plan, at=at)
             shown["done"] = bool(issued)
             shown["batch"] = int(issued["number"]) if issued else None
+            if issued:
+                rows = service.batch_key_rows(block, issued)
+                shown["connect_upload"] = _upload(plan, block, "survey", rows, at=at, connect=connect)
+                _after_upload(shown)
         elif action == "assign":
             made = service.plan_assignment(plan, batch=args.get("batch"), enumerators=_names(args.get("enumerators")))
-            service.save_assignment(da, plan, made, at=at)
+            result = _assign_in_connect(block, "survey", made["connect_rows"], supplied, at=at, connect=connect)
+            service.save_assignment(
+                da,
+                plan,
+                made,
+                at=at,
+                connect=_kept(result),
+                opportunity_id=_opportunity(block, "survey"),
+                access_ids=supplied,
+            )
+            shown["connect_assignment"] = result
+            _after_assignment(shown)
             shown["done"] = True
         elif action == "draw_backchecks":
             drawn = service.draw_backchecks(da, plan, visits_loader=visits_loader, at=at)
             shown["done"] = bool(drawn["rows"])
             shown["draw"] = drawn["draw"]
             shown["drawn"] = len(drawn["rows"])
+            if drawn["rows"]:
+                rows = service.backcheck_work_rows(block, drawn["rows"])
+                shown["connect_upload"] = _upload(plan, block, "backcheck", rows, at=at, connect=connect)
+                _after_upload(shown)
         elif action == "assign_backchecks":
             made = service.plan_backcheck_assignment(
                 plan, draw=args.get("draw"), backcheckers=_names(args.get("backcheckers"))
             )
-            service.save_backcheck_assignment(da, plan, made, at=at)
+            result = _assign_in_connect(block, "backcheck", made["connect_rows"], supplied, at=at, connect=connect)
+            service.save_backcheck_assignment(
+                da,
+                plan,
+                made,
+                at=at,
+                connect=_kept(result),
+                opportunity_id=_opportunity(block, "backcheck"),
+                access_ids=supplied,
+            )
+            shown["connect_assignment"] = result
+            _after_assignment(shown)
             shown["done"] = True
         elif action == "close_fieldwork":
             shown.update(service.close_fieldwork(da, plan, at=at))
@@ -200,3 +482,28 @@ def run(da, plan, action: str, args: dict | None = None, *, at: datetime | None 
     except service.FollowupFieldworkError as e:
         raise ActionError(str(e)) from e
     return shown
+
+
+def _after_upload(shown: dict):
+    up = shown["connect_upload"]
+    if "skipped" in up:
+        shown["summary"] += f" Not uploaded to Connect: {up['skipped']}"
+    elif up.get("error"):
+        shown["summary"] += f" Upload to Connect failed, so it is a hand-off: {up['error']}"
+    else:
+        shown["handoff"] = None
+        shown["summary"] += (
+            f" Uploaded to opportunity {up['opportunity_id']} in Connect: {up['sent']} sent, "
+            f"{up['already_in_connect']} already there."
+        )
+        if up.get("not_in_connect"):
+            shown["summary"] += f" Not found in Connect afterwards: {_listed(up['not_in_connect'])}."
+
+
+def _after_assignment(shown: dict):
+    result = shown["connect_assignment"]
+    if result["assigned_in_connect"]:
+        shown["handoff"] = None
+        shown["summary"] += f" Assigned in Connect (opportunity {result['opportunity_id']}): {result['assigned']}."
+    else:
+        shown["summary"] += " " + result["reason"]
