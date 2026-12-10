@@ -39,6 +39,7 @@ urlpatterns = [
         views.round_version_delete,
         name="round_version_delete",
     ),
+    path("screen/<int:pk>/decide/", views.screen_decide, name="screen_decide"),
     path("unmatched/", views.unmatched, name="unmatched"),
     path("org/<slug:slug>/", views.organisation, name="organisation"),
 ]

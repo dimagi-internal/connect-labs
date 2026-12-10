@@ -768,7 +768,12 @@ def marketplace_round_priorities_set(user, slug: str, countries: list) -> dict[s
         "([{question, inputs}] -- what the form cannot answer), profile ([{label, questions, answers}], "
         "at most 8 -- 'who is applying' shares shown ungraded, e.g. {label: 'legally registered', "
         "questions: [en id, fr id], answers: ['Yes', 'Oui']}: the share of organisations whose answer "
-        "starts with one of `answers`, ignoring case and accents, of those who answered). "
+        "starts with one of `answers`, ignoring case and accents, of those who answered), "
+        "screen ({answers: [[en id, fr id], ...] the open questions read, registration: [en id, fr id], "
+        "org_type: [en id, fr id], min_words: 8, min_answers: 3} -- turns on the Screen: each applicant "
+        "passes, fails, or waits for a person on three checks (a real organisation, answers of its own, "
+        "the right type); each country row then splits its applicants by it, while the country target "
+        "still counts them all; decide the uncertain ones with `marketplace_round_screen_decide`). "
         "Question ids come from `marketplace_rounds_list` with `slug`. Only members of the "
         "organisation that ran the round may set them. Get the requester's approval first."
     ),
@@ -798,6 +803,48 @@ def marketplace_round_goals_set(user, slug: str, goals: dict) -> dict[str, Any]:
     except ValidationError as e:
         raise MCPToolError("BAD_REQUEST", "; ".join(e.messages)) from e
     return {"slug": round_.slug, "goals": round_.goals}
+
+
+@register(
+    name="marketplace_round_screen_decide",
+    description=(
+        "Pass or fail one applicant's Screen on a marketplace round that uses it (goals.screen): a "
+        "person's decision, which outranks the checks, most often for an applicant the checks left to a "
+        "person. `response_id` is the submission's id (`marketplace_round_responses`); `why` is "
+        "required and shown on the round page with who decided. result 'clear' removes this submission's "
+        "decision only: the checks count again once none of the organisation's submissions has one (the "
+        "latest decision on any of them counts). Only those who review the round may decide. Get the requester's "
+        "approval first."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "response_id": {"type": "integer", "description": "The submission's id."},
+            "result": {"type": "string", "enum": ["pass", "fail", "clear"]},
+            "why": {"type": "string", "description": "Why; required unless clearing."},
+        },
+        "required": ["response_id", "result"],
+        "additionalProperties": False,
+    },
+    is_write=True,
+)
+def marketplace_round_screen_decide(user, response_id: int, result: str, why: str = "") -> dict[str, Any]:
+    from django.core.exceptions import PermissionDenied
+
+    from connect_labs.solicitations.data_access import SolicitationsDataAccess
+    from connect_labs.solicitations.local_models import SolicitationResponse
+
+    try:
+        decision = SolicitationsDataAccess(user=user).decide_screen(response_id, result, why)
+    except SolicitationResponse.DoesNotExist as e:
+        raise MCPToolError("NOT_FOUND", str(e)) from e
+    except PermissionDenied as e:
+        raise MCPToolError("PERMISSION_DENIED", str(e)) from e
+    except ValueError as e:
+        raise MCPToolError("BAD_REQUEST", str(e)) from e
+    if decision is None:
+        return {"response_id": response_id, "result": "cleared"}
+    return {"response_id": response_id, "result": decision.result, "why": decision.why}
 
 
 @register(

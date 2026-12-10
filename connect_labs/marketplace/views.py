@@ -34,7 +34,7 @@ from django.views.decorators.http import require_POST
 from connect_labs.labs import canopy_panel
 from connect_labs.labs.chrome import page_chrome
 from connect_labs.labs.models import LabsOrg
-from connect_labs.marketplace import followup, followup_responses, goals, programs, queries
+from connect_labs.marketplace import followup, followup_responses, goals, programs, queries, screen
 from connect_labs.solicitations import access, past_calls, vocabulary
 from connect_labs.solicitations.answers import answer_blocks
 from connect_labs.solicitations.local_models import Solicitation, SolicitationResponse
@@ -436,6 +436,13 @@ def _ai_review_button(round_):
     }
 
 
+def _screen_rows(rows: list[dict], result: str) -> list[dict]:
+    """The table's rows with this Screen result only; all of them when none is chosen."""
+    if not result:
+        return rows
+    return [a for a in rows if (a.get("screen") or {}).get("result") == result]
+
+
 @login_required
 @MARKETPLACE_CHROME
 def round_detail(request, slug):
@@ -460,6 +467,10 @@ def round_detail(request, slug):
         followup_responses.attach(round_, applicants)
     # After review_status: a goal reads each applicant's latest review score.
     round_goals = goals.progress(round_, applicants) if can_read else None
+    if round_goals is not None:
+        round_goals["can_decide_screen"] = access.can_set_round_criteria(request, round_)
+    screen_on = any("screen" in a for a in applicants)
+    screen_filter = request.GET.get("screen", "") if screen_on else ""
     return render(
         request,
         "marketplace/round.html",
@@ -468,11 +479,17 @@ def round_detail(request, slug):
             "goals": round_goals,
             "can_read": can_read,
             "applicants": applicants,
-            "table_rows": followup.filter_rows(applicants, form_filter, french_filter) if followup_on else applicants,
+            "table_rows": _screen_rows(
+                followup.filter_rows(applicants, form_filter, french_filter) if followup_on else applicants,
+                screen_filter,
+            ),
+            "screen_on": screen_on,
+            "screen_filter": screen_filter,
+            "screen_counts": screen.counts(applicants) if screen_on else {},
             "followup_on": followup_on,
             "received_on": received_on,
             "followups_not_linked": followup_responses.not_linked(round_) if received_on else [],
-            "table_cols": 4 + (4 if followup_on else 0) + (1 if received_on else 0),
+            "table_cols": 4 + (4 if followup_on else 0) + (1 if received_on else 0) + (1 if screen_on else 0),
             "followup_forms": followup.form_counts(applicants) if followup_on else [],
             "form_filter": form_filter,
             "french_filter": french_filter,
@@ -592,6 +609,28 @@ def round_summary(request, slug):
     except ValidationError:
         messages.error(request, "That is not an https link. Paste the summary's full address.")
     return redirect(back)
+
+
+@login_required
+@require_POST
+def screen_decide(request, pk):
+    """A person passes or fails one applicant's Screen, by hand: what `marketplace_round_screen_decide` does."""
+    from django.core.exceptions import PermissionDenied
+
+    from connect_labs.solicitations.data_access import SolicitationsDataAccess
+
+    response = SolicitationResponse.objects.filter(pk=pk).select_related("solicitation").first()
+    if response is None:
+        raise Http404("No such submission")
+    try:
+        SolicitationsDataAccess(request=request).decide_screen(
+            pk, request.POST.get("result", ""), request.POST.get("why", "")
+        )
+    except (SolicitationResponse.DoesNotExist, PermissionDenied) as e:
+        raise Http404("No such submission") from e
+    except ValueError as e:
+        messages.error(request, str(e))
+    return redirect(reverse("marketplace:round", args=[response.solicitation.slug]))
 
 
 @login_required

@@ -35,8 +35,14 @@ compiled stylesheet unless some template already used it.
         {% if row.key == 'country_submissions' %}
           <div class="flex flex-wrap gap-1.5 mt-1" data-testid="country-chips">
             {% for c in row.countries %}
-              <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums {% if c.status == 'green' %}bg-green-100 text-green-800{% elif c.status == 'amber' %}bg-amber-100 text-amber-800{% else %}bg-red-100 text-red-800{% endif %}" title="{{ c.value }} of {{ c.target }} submissions">{{ c.country|truncatechars:18 }} {{ c.value }}/{{ c.target }}</span>
+              <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums {% if c.status == 'green' %}bg-green-100 text-green-800{% elif c.status == 'amber' %}bg-amber-100 text-amber-800{% else %}bg-red-100 text-red-800{% endif %}" title="{{ c.value }} of {{ c.target }} applicants{% if c.screen %}: {{ c.screen.pass }} pass the Screen, {{ c.screen.person }} for a person, {{ c.screen.fail }} fail{% endif %}">{{ c.country|truncatechars:18 }} {{ c.value }}/{{ c.target }}</span>
             {% endfor %}
+          </div>
+        {% elif row.key == 'screen' %}
+          <div class="h-1.5 rounded bg-gray-100 overflow-hidden mt-1.5 flex" data-testid="screen-bar" title="Pass {{ row.pass }} · A person decides {{ row.person }} · Fail {{ row.fail }}">
+            <div class="h-full" style="width: {{ row.pass_pct|unlocalize }}%; background: #16a34a"></div>
+            <div class="h-full" style="width: {{ row.person_pct|unlocalize }}%; background: #d97706"></div>
+            <div class="h-full" style="width: {{ row.fail_pct|unlocalize }}%; background: #dc2626"></div>
           </div>
         {% elif row.key == 'submissions' %}
           <div class="h-1.5 rounded bg-gray-100 overflow-hidden mt-1.5"><div class="h-full" style="width: {{ row.pct }}%; background: {% if row.status == 'green' %}#16a34a{% elif row.status == 'amber' %}#d97706{% else %}#dc2626{% endif %}"></div></div>
@@ -65,6 +71,7 @@ compiled stylesheet unless some template already used it.
       </div>
       <span class="text-[12px] text-gray-500 tabular-nums text-right whitespace-nowrap">
         {% if row.key == 'country_submissions' %}{{ row.value }} of {{ row.target }} countries{% if row.days_left is not None %} · {% if row.days_left > 1 %}{{ row.days_left }} days left{% elif row.days_left == 1 %}1 day left{% elif row.days_left == 0 %}due today{% else %}deadline passed{% endif %}{% endif %}
+        {% elif row.key == 'screen' %}{{ row.pass }} pass · {{ row.person }} for a person · {{ row.fail }} fail
         {% elif row.key == 'submissions' %}{{ row.value }} of {{ row.target }}
         {% elif row.key == 'credible' %}{{ row.value }} of {{ row.target }} · {{ row.checked }} checked
         {% elif row.key == 'per_program' %}{{ row.counted }} of {{ row.of }} counted
@@ -76,7 +83,7 @@ compiled stylesheet unless some template already used it.
 
     <div class="pl-1 sm:pl-[100px] pr-1 pb-3.5 text-[12.5px] text-gray-600">
       {% if row.key == 'country_submissions' %}
-        <p class="mb-2">Organizations based in each country{% if row.own_targets %}, with its own target for {% for c, t in row.own_targets %}{{ c }} ({{ t }}){% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}{% if row.by %}, by {{ row.by|date:"j M Y" }}{% endif %}. An organization counts once, in the country it is based in, as in the table of applicants below. Behind first; open a country for who is counted.</p>
+        <p class="mb-2">Organizations based in each country{% if row.own_targets %}, with its own target for {% for c, t in row.own_targets %}{{ c }} ({{ t }}){% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}{% if row.by %}, by {{ row.by|date:"j M Y" }}{% endif %}. An organization counts once, in the country it is based in, as in the table of applicants below.{% if row.screened %} Every applicant counts towards the target; the split beside it says how many pass the Screen (green), wait for a person (amber) or fail (red).{% endif %} Behind first; open a country for who is counted.</p>
         <table class="min-w-full text-[12.5px]" data-testid="country-table">
           {% for c in row.countries %}
           <tr class="border-t border-gray-100">
@@ -86,7 +93,7 @@ compiled stylesheet unless some template already used it.
                 <summary class="cursor-pointer">{{ c.country }}</summary>
                 <ul class="mt-1 mb-1 space-y-0.5">
                   {% for a in c.applicants %}
-                  <li><a href="{% url 'solicitations:response_detail' a.response.pk %}" class="text-brand-deep-purple hover:text-brand-indigo">{{ a.name }}</a></li>
+                  <li><a href="{% url 'solicitations:response_detail' a.response.pk %}" class="text-brand-deep-purple hover:text-brand-indigo">{{ a.name }}</a>{% if a.screen %} <span class="text-[11px] {% if a.screen.result == 'pass' %}text-green-700{% elif a.screen.result == 'fail' %}text-red-700{% else %}text-amber-700{% endif %}" title="{% for ch in a.screen.checks %}{{ ch.label }}: {{ ch.why }}{% if not forloop.last %}. {% endif %}{% endfor %}">{{ a.screen.label|lower }}</span>{% endif %}</li>
                   {% endfor %}
                 </ul>
               </details>
@@ -94,9 +101,45 @@ compiled stylesheet unless some template already used it.
             </td>
             <td class="py-1 pr-3 w-1/2 align-top"><div class="mt-1.5 h-1.5 rounded bg-gray-100 overflow-hidden"><div class="h-full" style="width: {{ c.pct }}%; background: {% if c.status == 'green' %}#16a34a{% elif c.status == 'amber' %}#d97706{% else %}#dc2626{% endif %}"></div></div></td>
             <td class="py-1 text-right tabular-nums whitespace-nowrap align-top">{{ c.value }} of {{ c.target }}</td>
+            {% if c.screen %}
+            <td class="py-1 pl-3 text-right tabular-nums whitespace-nowrap align-top text-[11.5px]" data-testid="country-screen" title="Of {{ c.value }}: {{ c.screen.pass }} pass the Screen, {{ c.screen.person }} for a person to decide, {{ c.screen.fail }} fail">
+              <span class="text-green-700">{{ c.screen.pass }} pass</span> · <span class="text-amber-700">{{ c.screen.person }} person</span> · <span class="text-red-700">{{ c.screen.fail }} fail</span>
+            </td>
+            {% endif %}
           </tr>
           {% endfor %}
         </table>
+
+      {% elif row.key == 'screen' %}
+        <p class="mb-2">The Screen asks three things of every applicant, and it must pass all three: is it a real organization (in the directory, and registered, registering, under a fiscal sponsor, with a website, or already delivering on Connect), did it answer the form with something of its own, and is it the kind of organization that delivers in communities (not a business, facility or government body). It does not judge quality: the review does that. When the data cannot decide, a person does{% if row.decided %}; {{ row.decided }} decided so far{% endif %}.</p>
+        <p class="mb-2">Not passing, by check: {% for ch in row.checks %}{{ ch.label|lower }} {{ ch.not_passing }}{% if not forloop.last %} · {% endif %}{% endfor %}.</p>
+        {% if row.applicants %}
+        <div class="max-h-80 overflow-y-auto">
+        <table class="min-w-full text-[12.5px]" data-testid="screen-table">
+          <thead><tr class="text-left text-[11px] text-gray-400 uppercase tracking-wider"><th class="py-1 pr-3 font-semibold">Organization</th><th class="py-1 pr-3 font-semibold">Screen</th><th class="py-1 font-semibold">Why</th></tr></thead>
+          <tbody class="divide-y divide-gray-100">
+            {% for a in row.applicants %}
+            <tr>
+              <td class="py-1 pr-3 align-top"><a href="{% url 'solicitations:response_detail' a.response.pk %}" class="text-brand-deep-purple hover:text-brand-indigo">{{ a.name }}</a></td>
+              <td class="py-1 pr-3 align-top whitespace-nowrap {% if a.screen.result == 'fail' %}text-red-700{% else %}text-amber-700{% endif %}">{{ a.screen.label }}</td>
+              <td class="py-1 align-top text-gray-500">
+                {% if a.screen.decided_by_person %}<div class="text-gray-700">Decided by {{ a.screen.decided_by|default:"a person" }}: {{ a.screen.decision_why }}</div>{% endif %}
+                {% for ch in a.screen.checks %}{% if ch.result != 'pass' %}<div>{{ ch.label }}: {{ ch.why }}</div>{% endif %}{% endfor %}
+                {% if goals.can_decide_screen %}
+                <form method="post" action="{% url 'marketplace:screen_decide' a.response.pk %}" class="flex flex-wrap items-center gap-1.5 mt-1" data-testid="screen-decide">
+                  {% csrf_token %}
+                  <input type="text" name="why" required maxlength="500" placeholder="Why" class="border border-gray-300 rounded px-2 py-0.5 text-[12px] w-56">
+                  <button name="result" value="pass" class="px-2 py-0.5 rounded bg-green-100 text-green-800 text-[11.5px] font-semibold hover:bg-green-200">Pass</button>
+                  <button name="result" value="fail" class="px-2 py-0.5 rounded bg-red-100 text-red-800 text-[11.5px] font-semibold hover:bg-red-200">Fail</button>
+                </form>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        </div>
+        {% endif %}
 
       {% elif row.key == 'submissions' %}
         <p>{{ row.value }} submission{{ row.value|pluralize }} from {{ row.organisations }} organization{{ row.organisations|pluralize }}{% if row.from_priority is not None %}, {{ row.from_priority }} of them working in a priority country{% endif %}.{% if row.deadline %} The deadline is {{ row.deadline|date:"j M Y" }}.{% endif %} The chart above shows when they arrived.</p>

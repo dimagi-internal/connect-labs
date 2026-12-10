@@ -55,6 +55,13 @@ The keys, all optional:
                      ("Yes, registered", "Oui enregistr"). No target: shown, not
                      graded. One per organisation, from its latest submission,
                      like the table of applicants
+    screen           turns on the Screen (`marketplace.screen`): pass, fail, or
+                     a person decides, on three checks (a real organisation,
+                     answers of its own, the right type). {answers: [[en id,
+                     fr id], ...] the open questions read, registration and
+                     org_type: [en id, fr id], min_words (8), min_answers (3)}.
+                     Each country row then splits its applicants by the
+                     Screen; the target still counts every applicant
 
 Grading: a goal with a target is green once met, amber from `amber_from`% of
 it, red below. A goal with no target (which programs applicants want, where
@@ -88,6 +95,7 @@ KEYS = frozenset(
         "area_choice_target",
         "open_questions",
         "profile",
+        "screen",
     }
 )
 
@@ -212,6 +220,11 @@ def normalise(raw: dict, questions: list[dict], priority_countries: list[str] | 
         raise ValidationError("At most 8 profile figures.")
     if profile:
         out["profile"] = profile
+
+    if raw.get("screen") is not None:
+        from connect_labs.marketplace import screen
+
+        out["screen"] = screen.normalise(raw["screen"], asked)
     return out
 
 
@@ -310,6 +323,7 @@ def _country_row(round_, goal: dict, amber_from: int, applicants: list[dict]) ->
             behind[a["home_country"]].append(a)
     counts = {country: len(rows) for country, rows in behind.items()}
     targets = goal.get("targets", {})
+    screened = bool((round_.goals or {}).get("screen"))
     rows = []
     for country in countries:
         target = targets.get(country, goal["target"])
@@ -321,6 +335,8 @@ def _country_row(round_, goal: dict, amber_from: int, applicants: list[dict]) ->
                 "status": grade(counts[country], target, amber_from),
                 "pct": _pct(counts[country], target),
                 "applicants": sorted(behind[country], key=lambda a: a["name"].lower()),
+                # Who among them passes the Screen; the target counts them all.
+                "screen": _screen_split(behind[country]) if screened else None,
             }
         )
     met = sum(1 for r in rows if r["status"] == "green")
@@ -338,6 +354,49 @@ def _country_row(round_, goal: dict, amber_from: int, applicants: list[dict]) ->
         "days_left": days_left,
         "countries": sorted(rows, key=lambda r: (r["status"] == "green", r["value"] / r["target"])),
         "own_targets": sorted(targets.items()),
+        "screened": screened,
+    }
+
+
+def _screen_split(applicants: list[dict]) -> dict:
+    """Pass, a person decides, fail: counts, and each as a share of a bar."""
+    from connect_labs.marketplace import screen
+
+    counts = screen.counts(applicants)
+    total = len(applicants)
+    return {
+        "pass": counts[screen.PASS],
+        "person": counts[screen.PERSON],
+        "fail": counts[screen.FAIL],
+        "pass_pct": _share(counts[screen.PASS], total),
+        "person_pct": _share(counts[screen.PERSON], total),
+        "fail_pct": _share(counts[screen.FAIL], total),
+    }
+
+
+def _screen_row(applicants: list[dict]) -> dict:
+    """Every applicant through the Screen, ungraded: who could be worked with at all."""
+    from connect_labs.marketplace import screen
+
+    split = _screen_split(applicants)
+    failing = {key: 0 for key, _ in screen.CHECKS}
+    for a in applicants:
+        for check in a["screen"]["checks"]:
+            if check["result"] != screen.PASS:
+                failing[check["key"]] += 1
+    order = {screen.PERSON: 0, screen.FAIL: 1, screen.PASS: 2}
+    return {
+        "key": "screen",
+        "question": "Which applicants pass the Screen?",
+        "status": "none",
+        "summary": f"{split['pass']} pass · {split['person']} for a person · {split['fail']} fail",
+        **split,
+        "decided": sum(1 for a in applicants if a["screen"].get("decided_by_person")),
+        "checks": [{"key": k, "label": label, "not_passing": failing[k]} for k, label in screen.CHECKS],
+        "applicants": sorted(
+            (a for a in applicants if a["screen"]["result"] != screen.PASS),
+            key=lambda a: (order[a["screen"]["result"]], a["name"].lower()),
+        ),
     }
 
 
@@ -391,6 +450,10 @@ def progress(round_, applicants: list[dict]) -> dict | None:
     labels = {p["key"]: p["label"] for p in programs}
     focus = goals.get("focus", [])
     priority = list(round_.priority_countries or [])
+    if goals.get("screen") and not any("screen" in a for a in applicants):
+        from connect_labs.marketplace import screen
+
+        screen.attach(round_, applicants)
 
     for a in applicants:
         a["goal_ranks"] = ranks(a["response"], programs) if programs else {}
@@ -415,6 +478,10 @@ def progress(round_, applicants: list[dict]) -> dict | None:
         out["tiles"].append(
             {"label": "Countries at target", "value": row["value"], "of": row["target"], "status": row["status"]}
         )
+
+    # The Screen: pass, fail, or a person decides. No target: it says who could be worked with at all.
+    if goals.get("screen"):
+        out["rows"].append(_screen_row(applicants))
 
     # Submissions: every one, not organisations, because that is what the target counts.
     if goals.get("submissions"):
