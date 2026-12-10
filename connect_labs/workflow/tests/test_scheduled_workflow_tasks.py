@@ -405,6 +405,7 @@ def test_a_week_that_could_not_be_opened_is_noted_but_the_save_stays_ok():
 def test_opening_that_raises_never_fails_the_schedule():
     sched, _ = _run_opening(_make_schedule(), {"ran": True}, RuntimeError("down"))
     assert sched.last_status == WorkflowSchedule.STATUS_OK
+    assert "could not open this week's run" in sched.last_error, "said on the schedule, not only logged"
 
 
 @pytest.mark.django_db
@@ -434,3 +435,30 @@ def test_a_programme_save_opens_the_week_in_every_opportunity_of_the_run_it_save
         run_scheduled_workflow(sched.id)
     DA.return_value.get_run.assert_called_once_with(31186)
     assert calls[0]["opportunity_ids"] == [765, 766]
+
+
+@pytest.mark.django_db
+def test_the_saved_opportunities_are_read_under_the_reports_own_state_key():
+    from types import SimpleNamespace
+
+    sched = _make_schedule(opportunity_id=None, program_id=60)
+    saved = SimpleNamespace(snapshot={"state": {"metrics": {"byOpp": [{"opp": 765}]}}})
+    calls = []
+    with (
+        mock.patch("connect_labs.workflow.tasks.get_valid_access_token", return_value="tok"),
+        mock.patch("connect_labs.workflow.tasks.WorkflowDataAccess") as DA,
+        mock.patch("connect_labs.workflow.tasks.run_default_for_definition", return_value={"runs": [{"run_id": 5}]}),
+        mock.patch(
+            "connect_labs.workflow.templates.resolve_snapshot_contract",
+            return_value={"snapshot_inputs": {"state_key": "metrics"}},
+        ),
+        mock.patch(
+            "connect_labs.workflow.week_runs.open_current_weeks", side_effect=lambda d, **kw: calls.append(kw) or []
+        ),
+    ):
+        DA.return_value.get_definition.return_value = SimpleNamespace(id=26677, opportunity_ids=[])
+        DA.return_value.get_run.return_value = saved
+        from connect_labs.workflow.tasks import run_scheduled_workflow
+
+        run_scheduled_workflow(sched.id)
+    assert calls[0]["opportunity_ids"] == [765]

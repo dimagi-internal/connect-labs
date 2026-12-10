@@ -18,6 +18,9 @@ class WDA(FakeWDA):
         self.fail_complete = fail_complete
         self.created = []
 
+    def get_run(self, run_id):
+        return next((r for r in self.runs if r.id == run_id), None)
+
     def update_run_state(self, run_id, new_state, run=None):
         target = next(r for r in self.runs if r.id == run_id)
         target.state = {**(target.state or {}), **new_state}
@@ -297,3 +300,41 @@ def test_prebuild_asks_the_preview_path_as_the_owner():
     ):
         assert week_runs.prebuild(SimpleNamespace(id=7), MINE, owner=SimpleNamespace(pk=1), access_token="tok") == 202
     assert seen == {"user": 1, "token": "tok", "scope": {"opportunity_id": MINE}, "refresh": None}
+
+
+def test_a_run_completed_by_a_person_meanwhile_is_left_alone_and_the_week_handed_down_as_before():
+    """CodeRabbit on #3586: the run is read again just before it is adopted."""
+
+    class Racing(WDA):
+        def get_run(self, run_id):
+            run = super().get_run(run_id)
+            run.status = "completed"  # completed by a person since it was found
+            return run
+
+    wda = Racing(runs=[_open()])
+    out = _write(wda, _source_run())
+    assert out["action"] == "created" and len(wda.runs) == 2
+    assert "adopted" not in wda.runs[0].state
+
+
+def test_an_older_hand_down_left_beside_an_adopted_week_goes_on_the_next_hand_down():
+    wda = WDA(runs=[_open(run_id=1)])
+    _write(wda, _source_run(run_id=9))
+    leftover = FakeRun(
+        id=2,
+        definition_id=50,
+        data={"definition_id": 50},
+        period_start="2026-09-07",
+        period_end="2026-09-13",
+        status="completed",
+        snapshot={},
+        completed_at="x",
+        state={
+            "generated_by": hd.GENERATED_BY,
+            "handed_down_from": {"workflow_id": 19778, "run_id": 8, "as_of": "2026-09-13"},
+            "hand_down_key": "50|2026-09-13",
+        },
+    )
+    wda.runs.append(leftover)
+    assert _write(wda, _source_run(run_id=10))["action"] == "unchanged"
+    assert wda.deleted == [2] and [r.id for r in wda.runs] == [1]

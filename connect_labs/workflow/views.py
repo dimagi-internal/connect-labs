@@ -3877,6 +3877,8 @@ def _kept_answer_to_save(request, data_access, run):
         response.status_code == 200
         and isinstance(body.get("snapshot"), dict)
         and not body.get("stale")
+        # A feed catch-up under way: the kept answer is about to be replaced by a newer one.
+        and not body.get("refreshing")
         and not (body.get("cache") or {}).get("cold_cache")
         and not (body.get("cache") or {}).get("partial_cache")
     )
@@ -3890,11 +3892,19 @@ def _kept_answer_to_save(request, data_access, run):
 
 def _complete_from_kept(data_access, run, kept: dict) -> JsonResponse:
     """Complete `run` with the kept answer's payload, then the same follow-ups as a built save."""
+    from connect_labs.workflow.templates import resolve_snapshot_contract
+
     definition = kept["definition"]
     completed_run = data_access.complete_run(run.id, kept["payload"], run=run)
     if completed_run is None:
         return JsonResponse({"error": "Failed to persist completion — run stays in_progress"}, status=500)
-    _after_save(data_access, run, getattr(definition, "template_type", None))
+    # The key a built save would pass: a template recovered by name counts (resolve_snapshot_contract).
+    try:
+        template_key = resolve_snapshot_contract(definition).get("template_key")
+    except Exception:  # noqa: BLE001 -- the run is saved; fall back to the stored type
+        logger.warning("could not resolve the snapshot contract of workflow %s", run.definition_id, exc_info=True)
+        template_key = None
+    _after_save(data_access, run, template_key or getattr(definition, "template_type", None))
     return JsonResponse(
         {
             "success": True,
