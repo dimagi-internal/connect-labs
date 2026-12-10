@@ -427,18 +427,34 @@ def write_slice(
     ledger = ledger or Ledger()
     start, end = _period(source_run)
     source = {"workflow_id": int(source_workflow_id), "run_id": int(source_run.id), "as_of": end}
-    prior = [r for r in ledger.prior(wda, definition.id, end) if (r.state or {}).get("handed_down_from")]
+    found = [r for r in ledger.prior(wda, definition.id, end) if (r.state or {}).get("handed_down_from")]
+    # An open run stamped for adoption whose completion failed is not a hand-down yet: it is adopted
+    # again below, never skipped as "unchanged" (and, stamped `generated_by`, never found as the
+    # week's own open run either).
+    stuck = [r for r in found if (r.state or {}).get("adopted") and not getattr(r, "is_completed", True)]
+    prior = [r for r in found if r not in stuck]
     if any(
         int(((r.state or {}).get("handed_down_from") or {}).get("run_id") or 0) == int(source_run.id) for r in prior
     ):
         return {"action": "unchanged", "run_id": None}
 
+    if any((r.state or {}).get("adopted") for r in prior):
+        # The week's own run took an earlier hand-down (week_runs): it is final, like a manual save.
+        return {"action": "unchanged", "run_id": None}
     opp = int(opportunity_id)
+    adopt = stuck[0] if stuck else _open_run_to_adopt(wda, definition, end)
     if callable(cases):
         # Resolved only now, past the "already holds this run" check: a walk over
         # weeks that are all up to date computes no case list at all.
         cases = cases()
     sliced = slice_for_opportunity(payload, opp, source=source, cases=cases)
+    if adopt is not None:
+        out = _adopt(wda, definition, adopt, sliced, source=source, end=end, state_key=state_key, ledger=ledger)
+        # An older hand-down of this week (written before the week's run was opened) goes, as on the
+        # create path below: the week keeps one completed run.
+        for old in prior:
+            _discard(wda, old.id)
+        return out
     run = wda.create_run(
         definition_id=definition.id,
         opportunity_id=opp,
@@ -461,6 +477,48 @@ def write_slice(
         _discard(wda, old.id)
     ledger.replaced(definition.id, end, completed)
     return {"action": "replaced" if prior else "created", "run_id": run.id}
+
+
+def _open_run_to_adopt(wda, definition, end: str):
+    """The report's own open run of this week, for a report that keeps one (`config.open_week_runs`):
+    the hand-down completes it rather than writing a second run of the same week beside it. Only an
+    open run nobody's machine wrote; None for every other report, which is handed down as before."""
+    from connect_labs.workflow.week_runs import open_runs_for_week, opens_week_runs
+
+    if not opens_week_runs(definition):
+        return None
+    try:
+        runs = [r for r in open_runs_for_week(wda, definition.id, end) if not (r.state or {}).get("generated_by")]
+    except Exception:  # noqa: BLE001 -- unreadable: hand down as before, never lose the week
+        logger.warning("hand-down could not list the open runs of workflow %s", definition.id, exc_info=True)
+        return None
+    return runs[0] if runs else None
+
+
+def _adopt(wda, definition, run, sliced: dict, *, source: dict, end: str, state_key: str, ledger: Ledger) -> dict:
+    """Complete the week's open `run` with its slice. Stamped so the next hand-down of this week finds
+    it (`hand_down_key`) and leaves it (`adopted`): it is never deleted or replaced, since what was
+    made from it while open (photo audits, tasks) stays with it."""
+    from connect_labs.workflow.snapshot_builders import wrap_for_runner
+
+    stamped = wda.update_run_state(
+        run.id,
+        {
+            # `generated_by` too, so a history hand-down (Ledger, prefetch) finds this week as held.
+            "generated_by": GENERATED_BY,
+            "handed_down_from": source,
+            "hand_down_key": hand_down_key(definition.id, end),
+            "adopted": True,
+        },
+        run=run,
+    )
+    if stamped is None:
+        raise HandDownError(f"run {run.id} could not be stamped")
+    completed = wda.complete_run(run.id, wrap_for_runner(sliced, state_key), run=stamped)
+    if completed is None:
+        raise HandDownError(f"run {run.id} could not be completed")
+    ledger.replaced(definition.id, end, completed)
+    return {"action": "adopted", "run_id": int(run.id)}
 
 
 def _discard(wda, run_id: int) -> None:
@@ -680,7 +738,16 @@ def run_hand_down(
             },
         )
 
-    report = {"runs": 0, "created": 0, "replaced": 0, "unchanged": 0, "skipped": 0, "failed": 0, "errors": []}
+    report = {
+        "runs": 0,
+        "created": 0,
+        "replaced": 0,
+        "adopted": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "failed": 0,
+        "errors": [],
+    }
     targets = Receivers(wda_for, int(workflow_id))
     # A history walk reads each report's existing hand-downs once; a single run
     # looks its one week up by key.

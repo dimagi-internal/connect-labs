@@ -944,6 +944,12 @@ def run_scheduled_workflow(schedule_id: int) -> dict:
                 # 5 opportunities" is a success still worth acting on, and last_error is
                 # the only field the admin surfaces it through.
                 sched.last_error = "; ".join(errors)[:2000]
+        if sched.last_status == WorkflowSchedule.STATUS_OK:
+            opened = _open_current_weeks(definition, token, sched, result=result, data_access=da)
+            failed = [o for o in opened if o.get("action") == "failed"]
+            if failed:
+                note = "; ".join(f"could not open this week's run of workflow {o['definition_id']}" for o in failed)
+                sched.last_error = "; ".join(x for x in (sched.last_error, note) if x)[:2000]
         logger.info("Scheduled workflow %s finished: %s", schedule_id, result)
     except Exception as e:  # noqa: BLE001
         logger.exception("Scheduled workflow %s failed", schedule_id)
@@ -959,6 +965,46 @@ def run_scheduled_workflow(schedule_id: int) -> dict:
         sched.save(update_fields=["last_status", "last_error", "last_run_at"])
 
     return {"status": sched.last_status, "schedule_id": schedule_id}
+
+
+def _saved_opportunities(definition, sched, result, data_access) -> list[int]:
+    """The opportunities a schedule's save reaches: the definition's own list and scope, and -- for a
+    programme report, whose own list may be empty -- the opportunities in the run it just saved, which
+    is what its hand-down goes by (`hand_down.hand_down_run` reads the run's `byOpp`)."""
+    listed = getattr(definition, "opportunity_ids", None)
+    opps = [int(o) for o in listed if o] if isinstance(listed, (list, tuple)) else []
+    if sched.opportunity_id and int(sched.opportunity_id) not in opps:
+        opps.append(int(sched.opportunity_id))
+    runs = (result.get("runs") if isinstance(result, dict) else None) or []
+    newest = next((r for r in reversed(runs) if isinstance(r, dict) and r.get("run_id")), None)
+    if newest is not None and data_access is not None:
+        from connect_labs.workflow.hand_down import _state_payload
+
+        try:
+            saved = data_access.get_run(int(newest["run_id"]))
+            for row in (_state_payload(saved, "snapshot").get("byOpp") or []) if saved is not None else []:
+                opp = row.get("opp") if isinstance(row, dict) else None
+                if opp not in (None, "") and int(opp) not in opps:
+                    opps.append(int(opp))
+        except Exception:  # noqa: BLE001 -- fall back to the definition's own list
+            logger.warning("schedule %s could not read the run it saved", sched.pk, exc_info=True)
+    return opps
+
+
+def _open_current_weeks(definition, token, sched, *, result=None, data_access=None) -> list[dict]:
+    """After a clean save: the current week's open run of each opted-in report the save reaches
+    (week_runs.py), opened and building. Its own failures are reported, never the save's."""
+    from connect_labs.workflow.week_runs import open_current_weeks
+
+    try:
+        opportunity_ids = _saved_opportunities(definition, sched, result, data_access)
+        opened = open_current_weeks(definition, access_token=token, owner=sched.owner, opportunity_ids=opportunity_ids)
+        if opened:
+            logger.info("Scheduled workflow %s opened this week's runs: %s", sched.pk, opened)
+        return opened
+    except Exception:  # noqa: BLE001 -- the save stands; the first reader opens the week by hand
+        logger.warning("Scheduled workflow %s could not open this week's runs", sched.pk, exc_info=True)
+        return []
 
 
 @celery_app.task

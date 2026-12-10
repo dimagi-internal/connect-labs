@@ -3837,6 +3837,90 @@ def run_history_api(request, definition_id):
         return JsonResponse({"error": "An internal error occurred"}, status=500)
 
 
+#: Said when "Save" finds a worker-built report still updating: nothing is built in the request.
+SAVE_WHILE_UPDATING = (
+    "The report is still updating with the newest data. Its figures are being built now: "
+    "try Save again in a few minutes."
+)
+
+
+def _kept_answer_to_save(request, data_access, run):
+    """For a report built on a worker (`config.preview_on_worker`), the answer the page shows, to save
+    as it is: the payload of the kept, current preview. A JsonResponse (409) while it is not current
+    yet, with the build it needs already queued by the same preview path the page polls. None for any
+    other report, which saves by building in the request, as before.
+
+    Before this, "Save" rebuilt the whole report inside the request: 8-10 min on MBW (opp 765), past
+    the gateway's limit, so the save failed with an HTML error page (live, 9 Dec 2026), while the
+    same figures were already built and kept for the page."""
+    from connect_labs.workflow import preview_build
+
+    definition = data_access.get_definition(run.definition_id)
+    if definition is None or not preview_build.on_worker(definition):
+        return None
+    response = _preview_on_worker(request, data_access, run)
+    if response is None:
+        return None
+    try:
+        body = json.loads(response.content)
+    except (TypeError, ValueError):
+        body = {}
+    if response.status_code not in (200, 202):
+        # A failed build, a failed fill, a CommCare reconnect: said as the page says it, never as "try again".
+        return response
+    if body.get("refresh_error"):
+        return JsonResponse(
+            {"error": f"The latest update of the report failed, so it was not saved: {body['refresh_error']}"},
+            status=502,
+        )
+    current = (
+        response.status_code == 200
+        and isinstance(body.get("snapshot"), dict)
+        and not body.get("stale")
+        and not (body.get("cache") or {}).get("cold_cache")
+        and not (body.get("cache") or {}).get("partial_cache")
+    )
+    if current:
+        return {"payload": body["snapshot"], "definition": definition}
+    return JsonResponse(
+        {"error": SAVE_WHILE_UPDATING, "code": "preview_updating", "status": body.get("status")},
+        status=409,
+    )
+
+
+def _complete_from_kept(data_access, run, kept: dict) -> JsonResponse:
+    """Complete `run` with the kept answer's payload, then the same follow-ups as a built save."""
+    definition = kept["definition"]
+    completed_run = data_access.complete_run(run.id, kept["payload"], run=run)
+    if completed_run is None:
+        return JsonResponse({"error": "Failed to persist completion — run stays in_progress"}, status=500)
+    _after_save(data_access, run, getattr(definition, "template_type", None))
+    return JsonResponse(
+        {
+            "success": True,
+            "status": completed_run.status,
+            "completed_at": completed_run.completed_at,
+            "snapshot": completed_run.snapshot,
+            "saved_from": "kept_preview",
+        }
+    )
+
+
+def _after_save(data_access, run, template_key) -> None:
+    """What every save queues, off the request: benchmarks republish, audit-review sync, hand-down."""
+    from connect_labs.benchmarks.tasks import queue_auto_publish
+
+    queue_auto_publish(data_access, workflow_id=run.definition_id, run_id=run.id)
+    from connect_labs.audit_reviews.tasks import queue_sync_after_save
+
+    # ...and brings any audit reviews that follow it up to date (audit_reviews/tasks.py).
+    queue_sync_after_save(data_access, workflow_id=run.definition_id)
+    # ...and hands each opportunity its own slice (workflow/hand_down.py).
+    from connect_labs.workflow.hand_down import queue_hand_down
+
+    queue_hand_down(data_access, workflow_id=run.definition_id, run_id=run.id, template_type=template_key)
+
+
 @login_required
 @require_POST
 def complete_run_api(request, run_id):
@@ -3868,6 +3952,12 @@ def complete_run_api(request, run_id):
                 {"error": "Run is already completed; start a new run to redo this work."},
                 status=409,
             )
+
+        kept = _kept_answer_to_save(request, data_access, run)
+        if isinstance(kept, JsonResponse):
+            return kept
+        if kept is not None:
+            return _complete_from_kept(data_access, run, kept)
 
         # ONE build step, shared with the MCP tool and the live preview. This view
         # and workflow_save_snapshot each carried their own copy of it, and the two
@@ -3914,24 +4004,9 @@ def complete_run_api(request, run_id):
                 status=500,
             )
 
-        # A cohort that follows this workflow republishes from the run just saved,
-        # off the request thread (benchmarks/auto_publish.py).
-        from connect_labs.benchmarks.tasks import queue_auto_publish
-
-        queue_auto_publish(data_access, workflow_id=run.definition_id, run_id=run_id)
-        from connect_labs.audit_reviews.tasks import queue_sync_after_save
-
-        # ...and brings any audit reviews that follow it up to date (audit_reviews/tasks.py).
-        queue_sync_after_save(data_access, workflow_id=run.definition_id)
-        # ...and hands each opportunity its own slice (workflow/hand_down.py).
-        from connect_labs.workflow.hand_down import queue_hand_down
-
-        queue_hand_down(
-            data_access,
-            workflow_id=run.definition_id,
-            run_id=run_id,
-            template_type=contract.get("template_key") or getattr(definition, "template_type", None),
-        )
+        # A cohort that follows this workflow republishes from the run just saved, and the rest
+        # (benchmarks/auto_publish.py, audit_reviews/tasks.py, workflow/hand_down.py), off the request.
+        _after_save(data_access, run, contract.get("template_key") or getattr(definition, "template_type", None))
 
         return JsonResponse(
             {
