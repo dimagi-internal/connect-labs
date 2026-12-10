@@ -27,6 +27,14 @@ from . import query_advice
 
 #: The labs table every Data query reads through ``visits``.
 VISIT_CACHE = "labs_raw_visit_cache"
+#: The CTEs ``engine.compose_query`` builds ``visits`` from, a row per opportunity or worker.
+#: A cache read looped over one of them is how ``visits`` itself is made -- one index read per
+#: opportunity -- not the per-row re-read the nested-loop warning is about.
+#: A sequential scan the planner prices below this is of a small table, where it is the right
+#: plan (a fresh test cache; a cache with one small opportunity). Prod's raw cache is millions of
+#: rows: a scan of it is priced in the hundreds of thousands.
+SEQ_SCAN_COST_WORTH_A_WARNING = 10_000
+SCOPE_CTES = frozenset({"explorer_generations", "explorer_opportunities", "explorer_workers"})
 #: Every labs cache a relation can read (``visits``, and a workflow's ``p_*`` relations).
 CACHE_TABLES = frozenset(
     {VISIT_CACHE, "labs_computed_visit_cache", "labs_computed_flw_cache", "labs_computed_entity_cache"}
@@ -85,13 +93,14 @@ def summarise_plan(plan: list, table: str = VISIT_CACHE) -> dict:
         if node.get("Relation Name") != table:
             continue
         reads.append(plan_node(node))
-        if node.get("Node Type") == "Seq Scan":
+        if node.get("Node Type") == "Seq Scan" and (node.get("Total Cost") or 0) >= SEQ_SCAN_COST_WORTH_A_WARNING:
             seq_scans.append(plan_node(node))
         chain = path + (node,)
         for i in range(len(chain) - 1, 0, -1):
             parent, child = chain[i - 1], chain[i]
             if parent.get("Node Type") == "Nested Loop" and child.get("Parent Relationship") == "Inner":
-                inner_loops.append({"loop": plan_node(parent), "inner_read": plan_node(node)})
+                if not _loops_over_scope(parent):
+                    inner_loops.append({"loop": plan_node(parent), "inner_read": plan_node(node)})
                 break
     return {
         "total_cost": root.get("Total Cost"),
@@ -100,6 +109,19 @@ def summarise_plan(plan: list, table: str = VISIT_CACHE) -> dict:
         "cache_seq_scans": seq_scans,
         "cache_reads_inside_nested_loop": inner_loops,
     }
+
+
+def _loops_over_scope(loop: dict) -> bool:
+    """True when the loop's outer side reads nothing but the scope CTEs (``SCOPE_CTES``)."""
+    outer = [c for c in loop.get("Plans") or [] if c.get("Parent Relationship") == "Outer"]
+    if not outer:
+        return False
+    for node, _path in plan_nodes(outer[0]):
+        if node.get("Relation Name"):
+            return False
+        if node.get("Node Type") == "CTE Scan" and node.get("CTE Name") not in SCOPE_CTES:
+            return False
+    return True
 
 
 def tables_read(plan: list) -> list[str]:
