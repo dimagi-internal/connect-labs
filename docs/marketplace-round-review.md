@@ -434,6 +434,19 @@ Marketplace (`connect_labs/mcp/tools/marketplace.py`):
   to rank and which it funds, per-program and per-country targets, open questions, and
   `profile`: "who is applying" shares such as legally registered, shown ungraded), which the round page grades red/amber/green
   (`marketplace/goals.py` defines every key). `marketplace_rounds_list` returns them.
+- `marketplace_round_goals_set` with `screen`: turns on **the Screen** (`marketplace/screen.py`),
+  a pass/fail that sits apart from the AI's quality scores. Every applicant must pass three
+  checks: a real organisation (in the directory, and registered, registering, under a fiscal
+  sponsor, with a website, or already delivering on Connect), answers of its own (8+ words on
+  `min_answers` of the open questions named, not blank, copied or repeated), and the right type
+  (not a business, facility or government body). When the data cannot decide, "a person
+  decides". An organisation that applied twice is screened on its best submission. The round
+  table gets a Screen column and filter, a Screen goal row lists who did not pass and why, and
+  each country row of the country goal splits its applicants pass / person / fail while the
+  target still counts every applicant.
+- `marketplace_round_screen_decide`: pass or fail one submission's Screen by hand, with a reason
+  (`ScreenDecision`; also a form on the Screen goal row). It outranks the checks; `clear`
+  removes it.
 - `marketplace_round_followups_set`: name where the round's follow-up forms are (forms
   sent only to those who already applied: sheet, tab, the program each is about or the
   column that says so, and the questions about where and why). The daily import reads

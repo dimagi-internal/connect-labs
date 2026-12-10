@@ -204,6 +204,18 @@
       </div>
       {% endif %}
 
+      {% if screen_on %}
+      {# The Screen (marketplace/screen.py): filters are plain links, so a view can be shared. #}
+      <div class="px-4 sm:px-5 py-3 border-b border-brand-border-light bg-gray-50 flex flex-wrap items-center gap-2" data-testid="screen-filters">
+        <span class="text-[11px] font-semibold text-gray-500 uppercase tracking-wider mr-1">Screen</span>
+        <a href="?" class="px-2.5 py-1 rounded-full text-[12px] border {% if not screen_filter %}bg-indigo-600 text-white border-indigo-600{% else %}bg-white text-gray-700 border-gray-300 hover:bg-gray-100{% endif %}">All <span class="tabular-nums opacity-75">{{ applicants|length }}</span></a>
+        <a href="?screen=pass" data-testid="screen-filter-pass" class="px-2.5 py-1 rounded-full text-[12px] border {% if screen_filter == 'pass' %}bg-indigo-600 text-white border-indigo-600{% else %}bg-white text-gray-700 border-gray-300 hover:bg-gray-100{% endif %}">Pass <span class="tabular-nums opacity-75">{{ screen_counts.pass }}</span></a>
+        <a href="?screen=person" data-testid="screen-filter-person" class="px-2.5 py-1 rounded-full text-[12px] border {% if screen_filter == 'person' %}bg-indigo-600 text-white border-indigo-600{% else %}bg-white text-gray-700 border-gray-300 hover:bg-gray-100{% endif %}">A person decides <span class="tabular-nums opacity-75">{{ screen_counts.person }}</span></a>
+        <a href="?screen=fail" data-testid="screen-filter-fail" class="px-2.5 py-1 rounded-full text-[12px] border {% if screen_filter == 'fail' %}bg-indigo-600 text-white border-indigo-600{% else %}bg-white text-gray-700 border-gray-300 hover:bg-gray-100{% endif %}">Fail <span class="tabular-nums opacity-75">{{ screen_counts.fail }}</span></a>
+        {% if screen_filter %}<span class="text-[12px] text-gray-500 ml-auto">{{ table_rows|length }} of {{ applicants|length }} shown</span>{% endif %}
+      </div>
+      {% endif %}
+
       {# Organization and outcome are the row; country returns at sm. #}
       <div class="overflow-x-auto">
       <table class="sortable min-w-full divide-y divide-gray-200" data-testid="applicants">
@@ -211,6 +223,9 @@
           <tr>
             <th data-sort="text" class="px-4 sm:px-5 py-2.5 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Organization</th>
             <th data-sort="text" class="hidden sm:table-cell px-4 sm:px-5 py-2.5 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Country</th>
+            {% if screen_on %}
+            <th data-sort="text" class="px-4 sm:px-5 py-2.5 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider" title="Pass, fail, or a person decides: a real organization, answers of its own, the right type. A person's decision outranks the checks.">Screen</th>
+            {% endif %}
             <th data-sort="text" class="px-4 sm:px-5 py-2.5 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider" title="The latest person's review, else the AI's. Sorts recommended first.">Recommendation</th>
             {% if followup_on %}
             <th data-sort="text" class="px-4 sm:px-5 py-2.5 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider" title="The program follow-up form this applicant should get, by the decision tree.">Follow-up form</th>
@@ -248,6 +263,12 @@
                 </div>
               </td>
               <td class="hidden sm:table-cell px-4 sm:px-5 py-3 text-[12.5px] text-gray-600" data-testid="applicant-countries"{% if a.home_basis_text %} title="Based in {{ a.home_country }}: {{ a.home_basis_text }}{% if a.countries|length > 1 %}. Works in {{ a.countries|join:", " }}{% endif %}"{% endif %}>{% if a.home_country %}{{ a.home_country }}{% if a.home_basis == "unsure" %} <span class="text-gray-400" data-testid="home-unsure">(unsure)</span>{% endif %}{% else %}{{ a.country|default:"—"|truncatechars:30 }}{% endif %}</td>
+              {% if screen_on %}
+              <td class="px-4 sm:px-5 py-3 whitespace-nowrap text-[12px]" data-sort-value="{% if a.screen.result == 'pass' %}0{% elif a.screen.result == 'person' %}1{% else %}2{% endif %}" data-testid="applicant-screen" title="{% if a.screen.decided_by_person %}Decided by {{ a.screen.decided_by|default:'a person' }}: {{ a.screen.decision_why }}. {% endif %}{% for ch in a.screen.checks %}{{ ch.label }}: {{ ch.why }}{% if not forloop.last %}. {% endif %}{% endfor %}">
+                {% if a.screen.result == 'pass' %}<span class="text-green-700 font-medium">✓ Pass</span>{% elif a.screen.result == 'fail' %}<span class="text-red-700 font-medium">✗ Fail</span>{% else %}<span class="text-amber-700 font-medium">A person decides</span>{% endif %}
+                {% if a.screen.decided_by_person %}<i class="fa-solid fa-user-check text-[10px] text-gray-500 ml-1"></i>{% endif %}
+              </td>
+              {% endif %}
               <td class="px-4 sm:px-5 py-3 whitespace-nowrap" data-sort-value="{{ a.review.sort }}">
                 {% if a.review.outcome %}
                   <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold

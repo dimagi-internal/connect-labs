@@ -403,6 +403,44 @@ class SolicitationsDataAccess:
         round_.save(update_fields=["goals"])
         return round_
 
+    def decide_screen(self, response_id: int, result: str, why: str):
+        """A person's word on a directory round submission's Screen (`marketplace.screen`).
+
+        It outranks the checks. `result` is "pass" or "fail", `why` is required;
+        "clear" removes the decision so the checks count again. Only those who
+        review the round may decide.
+        """
+        from connect_labs.solicitations.local_models import ScreenDecision
+
+        response = (
+            SolicitationResponse.objects.filter(
+                pk=response_id, solicitation__in=Solicitation.objects.directory_rounds()
+            )
+            .select_related("solicitation", "solicitation__owner_org")
+            .first()
+        )
+        if response is None:
+            raise SolicitationResponse.DoesNotExist(f"No marketplace round submission {response_id}")
+        access.require(
+            access.can_set_round_criteria(self.caller, response.solicitation),
+            "Only those who review this round may decide its Screen.",
+        )
+        if not (response.solicitation.goals or {}).get("screen"):
+            raise ValueError("This round does not use the Screen.")
+        if result == "clear":
+            ScreenDecision.objects.filter(response=response).delete()
+            return None
+        if result not in ("pass", "fail"):
+            raise ValueError("result must be pass, fail or clear.")
+        why = (why or "").strip()
+        if not why:
+            raise ValueError("Say why.")
+        decision, _ = ScreenDecision.objects.update_or_create(
+            response=response,
+            defaults={"result": result, "why": why[:500], "decided_by": self.user, "decided_at": timezone.now()},
+        )
+        return decision
+
     def set_round_followup_forms(self, slug: str, forms: list) -> Solicitation:
         """Name where a directory round's follow-up forms are, or clear them with an empty list.
 

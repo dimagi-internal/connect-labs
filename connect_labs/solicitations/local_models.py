@@ -915,6 +915,25 @@ class AreaChoiceLabel(models.Model):
     labelled_at = models.DateTimeField(default=timezone.now)
 
 
+class ScreenDecision(models.Model):
+    """A person's word on one submission's Screen, which outranks the checks.
+
+    The Screen (`marketplace.screen`) passes, fails, or leaves a submission to a
+    person when its data cannot decide. Whoever decides says why; the latest
+    decision on any of an organisation's submissions is the one that counts.
+    """
+
+    RESULTS = [("pass", "Pass"), ("fail", "Fail")]
+
+    response = models.OneToOneField(SolicitationResponse, on_delete=models.CASCADE, related_name="screen_decision")
+    result = models.CharField(max_length=8, choices=RESULTS)
+    why = models.CharField(max_length=500)
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    decided_at = models.DateTimeField(default=timezone.now)
+
+
 class SolicitationFollowup(models.Model):
     """One answer to a round's follow-up form, sent only to those who applied.
 
