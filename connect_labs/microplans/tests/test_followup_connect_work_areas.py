@@ -181,6 +181,7 @@ def test_a_refused_upload_keeps_the_batch_issued_and_falls_back_with_the_reason(
     assert done["done"] is True and service.find_batch(da.plans[plan.id].data["followup"], 2)["issued_at"]
     up = done["connect_upload"]
     assert "Microplanning is not turned on" in up["error"] and up["sent"] == 0
+    assert "not for the organization" in up["error"]
     assert done["handoff"] and done["connect_pages"]
     assert "hand-off" in done["summary"]
 
