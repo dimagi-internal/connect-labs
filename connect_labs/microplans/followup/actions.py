@@ -183,9 +183,13 @@ def _upload_preview(plan, block, which, rows, *, at, connect) -> dict:
     if reason:
         return {"path": "handoff", "opportunity_id": opp, "reason": reason}
     try:
-        have = {str(w.get("slug")) for w in cwa.list_work_areas(token, opp)}
+        existing = cwa.list_work_areas(token, opp)
     except cwa.ConnectWorkAreaError as e:
         return {"path": "handoff", "opportunity_id": opp, "reason": str(e)}
+    clash = cwa.foreign_slugs({str(i["slug"]): i.get("centroid") for i in items}, existing)
+    if clash:
+        return {"path": "handoff", "opportunity_id": opp, "reason": cwa.collision_message(opp, clash)}
+    have = {str(w.get("slug")) for w in existing}
     new = [i for i in items if str(i["slug"]) not in have]
     return {
         "path": "connect",
@@ -196,7 +200,18 @@ def _upload_preview(plan, block, which, rows, *, at, connect) -> dict:
     }
 
 
-def _resolve(block, which, rows, supplied, *, at, connect) -> dict:
+def _expected_points(plan, block, which) -> dict[str, str]:
+    """Slug -> the centroid this study uploads for it (the same items ``issue_batch`` sends)."""
+    if which == "backcheck":
+        rows = service.backcheck_work_rows(block, service.backcheck_rows(block))
+    else:
+        rows = list(block.get("key") or [])
+    rows = [r for r in rows if r.get("cell")]  # a row without its grid cell has no place to compare
+    items, _missing = service.connect_items(plan, rows) if rows else ([], [])
+    return {str(i["slug"]): i.get("centroid") for i in items}
+
+
+def _resolve(block, which, rows, supplied, *, at, connect, expected=None) -> dict:
     """Whether an assignment can be made in Connect: ``{opportunity_id, token, items, reason, sources}``."""
     opp, token, reason = _gate(block, which, at=at, connect=connect)
     out = {"opportunity_id": opp, "token": token, "items": [], "reason": None, "sources": None}
@@ -205,7 +220,7 @@ def _resolve(block, which, rows, supplied, *, at, connect) -> dict:
         return out
     known = {**service.connect_access_ids(block, opp), **(supplied or {})}
     try:
-        resolved = cwa.plan_assignment(token, opp, rows, known)
+        resolved = cwa.plan_assignment(token, opp, rows, known, expected)
     except cwa.ConnectWorkAreaError as e:
         out["reason"] = f"Connect assignment skipped: {e}"
         return out
@@ -228,8 +243,8 @@ def _resolve(block, which, rows, supplied, *, at, connect) -> dict:
     return out
 
 
-def _assign_in_connect(block, which, rows, supplied, *, at, connect) -> dict:
-    resolved = _resolve(block, which, rows, supplied, at=at, connect=connect)
+def _assign_in_connect(block, which, rows, supplied, *, at, connect, expected=None) -> dict:
+    resolved = _resolve(block, which, rows, supplied, at=at, connect=connect, expected=expected)
     if resolved["reason"]:
         return {
             "assigned_in_connect": False,
@@ -248,8 +263,8 @@ def _assign_in_connect(block, which, rows, supplied, *, at, connect) -> dict:
     return out
 
 
-def _assign_preview(block, which, rows, supplied, *, at, connect) -> dict:
-    resolved = _resolve(block, which, rows, supplied, at=at, connect=connect)
+def _assign_preview(block, which, rows, supplied, *, at, connect, expected=None) -> dict:
+    resolved = _resolve(block, which, rows, supplied, at=at, connect=connect, expected=expected)
     if resolved["reason"]:
         return {"path": "handoff", "opportunity_id": resolved["opportunity_id"], "reason": resolved["reason"]}
     opp = resolved["opportunity_id"]
@@ -331,7 +346,13 @@ def preview(
             )
             if check_connect:
                 out["connect_path"] = _assign_preview(
-                    block, "survey", made["connect_rows"], supplied, at=at, connect=connect
+                    block,
+                    "survey",
+                    made["connect_rows"],
+                    supplied,
+                    at=at,
+                    connect=connect,
+                    expected=_expected_points(plan, block, "survey"),
                 )
                 _note_path(out)
         elif action == "draw_backchecks":
@@ -385,7 +406,13 @@ def preview(
             )
             if check_connect:
                 out["connect_path"] = _assign_preview(
-                    block, "backcheck", made["connect_rows"], supplied, at=at, connect=connect
+                    block,
+                    "backcheck",
+                    made["connect_rows"],
+                    supplied,
+                    at=at,
+                    connect=connect,
+                    expected=_expected_points(plan, block, "backcheck"),
                 )
                 _note_path(out)
         elif action == "close_fieldwork":
@@ -439,7 +466,15 @@ def run(
                 _after_upload(shown)
         elif action == "assign":
             made = service.plan_assignment(plan, batch=args.get("batch"), enumerators=_names(args.get("enumerators")))
-            result = _assign_in_connect(block, "survey", made["connect_rows"], supplied, at=at, connect=connect)
+            result = _assign_in_connect(
+                block,
+                "survey",
+                made["connect_rows"],
+                supplied,
+                at=at,
+                connect=connect,
+                expected=_expected_points(plan, block, "survey"),
+            )
             service.save_assignment(
                 da,
                 plan,
@@ -465,7 +500,15 @@ def run(
             made = service.plan_backcheck_assignment(
                 plan, draw=args.get("draw"), backcheckers=_names(args.get("backcheckers"))
             )
-            result = _assign_in_connect(block, "backcheck", made["connect_rows"], supplied, at=at, connect=connect)
+            result = _assign_in_connect(
+                block,
+                "backcheck",
+                made["connect_rows"],
+                supplied,
+                at=at,
+                connect=connect,
+                expected=_expected_points(plan, block, "backcheck"),
+            )
             service.save_backcheck_assignment(
                 da,
                 plan,
