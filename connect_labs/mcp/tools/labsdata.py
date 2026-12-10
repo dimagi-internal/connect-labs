@@ -683,6 +683,42 @@ def data_artifact(user, space_id, artifact_id):
     }
 
 
+@register(
+    name="data_saved_query",
+    description=(
+        "Read one saved query kept in a data space: its SQL, what it reads (`selection`), max_rows, its "
+        "`display` (column labels, formats, chart), who saved it, and its versions. Definitions only: never "
+        "rows -- to see its results, run its `sql` with data_query and the same `space_id`. data_describe with "
+        "`space_id` lists a space's saved queries under `space.items.queries`. Read a saved query here before "
+        "rewriting it; to change one, propose the new version under the same name with page_proposeSave."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "space_id": {**_SPACE["space_id"], "description": "The data space the query is kept in."},
+            "query_id": {"type": "integer", "description": "The saved query (or one version's) id."},
+        },
+        "required": ["space_id", "query_id"],
+        "additionalProperties": False,
+    },
+)
+def data_saved_query(user, space_id, query_id):
+    opened = _space(_caller(user), space_id)
+    saved = spaces.query_item(opened, query_id)
+    if saved is None:
+        raise MCPToolError(
+            "NOT_FOUND", f"Data space {opened.id} has no saved query {query_id}.", {"reason": "no_such_query"}
+        )
+    versions = spaces.queries(opened).filter(name=saved.name).order_by("-version")
+    return {
+        **saved.as_dict(),
+        "versions": [
+            {"id": v.pk, "version": v.version, "saved_by": getattr(v.owner, "username", "") or ""} for v in versions
+        ],
+        "space_id": opened.id,
+    }
+
+
 # --- a data space's dictionary and de-identified exports (labsdata/dictionary.py, exports.py) ---
 
 

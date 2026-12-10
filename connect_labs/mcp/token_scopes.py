@@ -182,6 +182,8 @@ NO_USERVISIT_DATA_TOOLS: frozenset[str] = frozenset(
         "data_workflow_context",
         # A data space artifact's code and its queries' SQL (through spaces.open): no rows.
         "data_artifact",
+        # A data space saved query's SQL, selection and display (through spaces.open): no rows.
+        "data_saved_query",
         # A data space's dictionary (paths, kinds, settings) and its exports' status and
         # checks (counts and column names): structure only, through spaces.open.
         "data_dictionary",

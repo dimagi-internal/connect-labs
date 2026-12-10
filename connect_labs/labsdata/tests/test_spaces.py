@@ -266,6 +266,44 @@ def test_the_data_tools_hold_an_agent_to_the_space(people, connect):
     assert tools.validate(people["bob"], "SELECT 1", space_id=sid) == {"valid": True}
 
 
+def test_the_agent_reads_a_saved_querys_sql_through_its_space_and_runs_nothing(people, connect):
+    """An agent asked to build on a saved query reads its SQL -- it must not rebuild it."""
+    from connect_labs.mcp.tools import labsdata as tools
+
+    sid = _program_space(people)
+    alice, bob = _client(people["alice"]), _client(people["bob"])
+    first = _post(alice, f"/labs/data/api/spaces/{sid}/items/", {"name": "Weekly", "sql": "SELECT 1 AS n FROM visits"})
+    second = _post(bob, f"/labs/data/api/spaces/{sid}/items/", {"name": "Weekly", "sql": "SELECT 2 AS n FROM visits"})
+    v1, v2 = first.json()["saved"]["id"], second.json()["saved"]["id"]
+    listed = tools.describe(people["bob"], space_id=sid)["space"]["items"]["queries"]
+    assert listed == [{"id": v2, "name": "Weekly", "version": 2}]
+    ran = list(connect)
+    out = tools.data_saved_query(people["bob"], space_id=sid, query_id=v2)
+    assert connect == ran  # reading a saved query runs nothing
+    assert (out["name"], out["sql"], out["version"], out["space_id"]) == (
+        "Weekly",
+        "SELECT 2 AS n FROM visits",
+        2,
+        sid,
+    )
+    assert [(v["id"], v["version"], v["saved_by"]) for v in out["versions"]] == [
+        (v2, 2, "space-bob"),
+        (v1, 1, "space-alice"),
+    ]
+    assert "rows" not in out
+    # An older version reads too.
+    assert tools.data_saved_query(people["bob"], space_id=sid, query_id=v1)["sql"] == "SELECT 1 AS n FROM visits"
+    # Someone who cannot open the space, an unknown id, and a personal query are all not found.
+    with pytest.raises(MCPToolError) as hidden:
+        tools.data_saved_query(people["carol"], space_id=sid, query_id=v2)
+    assert hidden.value.code == "NOT_FOUND"
+    personal = _post(alice, "/labs/data/api/saved/", {"name": "Mine", "sql": "SELECT 3", "opportunity_ids": [O3.id]})
+    for pk in (v2 + 999, personal.json()["saved"]["id"]):
+        with pytest.raises(MCPToolError) as missing:
+            tools.data_saved_query(people["alice"], space_id=sid, query_id=pk)
+        assert missing.value.code == "NOT_FOUND"
+
+
 def test_a_restricted_caller_is_checked_on_the_spaces_opportunities(people):
     from connect_labs.mcp import visit_access
 
