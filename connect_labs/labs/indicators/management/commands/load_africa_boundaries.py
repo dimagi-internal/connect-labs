@@ -1,8 +1,7 @@
 """Load ADM0 + ADM1 boundaries for every African country from geoBoundaries.
 
-ADM1 is where subnational under-5 mortality lives, so that is as deep as the
-targeting analysis goes. Deeper levels would inherit the same rate downward and
-add no information about need.
+A thin wrapper over ``indicators.loads.load_africa_boundaries`` (why ADM1, and where ADM2),
+which the ``data_load_run`` MCP tool also runs.
 
     python manage.py load_africa_boundaries
     python manage.py load_africa_boundaries --iso NGA,KEN --clear
@@ -15,37 +14,11 @@ same way, from the same source, only when named.
 
 from __future__ import annotations
 
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 
-from connect_labs.labs.admin_boundaries.services import GeoBoundariesLoader
-from connect_labs.labs.indicators import boundaries
-from connect_labs.labs.indicators.africa import BEYOND_AFRICA, ISO_CODES, name_for
-
-LEVELS = [0, 1]
-
-#: Countries where IGME publishes subnational child mortality at ADM2. Loading
-#: ADM2 everywhere would treble the boundary table for data we cannot use; these
-#: are the ones where a deeper boundary is actually backed by a deeper estimate.
-ADM2_COUNTRIES = [
-    "AGO",
-    "BEN",
-    "CMR",
-    "ETH",
-    "GIN",
-    "LBR",
-    "MDG",
-    "MLI",
-    "MRT",
-    "MWI",
-    "NAM",
-    "RWA",
-    "SEN",
-    "SLE",
-    "TZA",
-    "UGA",
-    "ZMB",
-    "ZWE",
-]
+from connect_labs.labs.data_loads import DataLoadError
+from connect_labs.labs.data_loads.registry import recording
+from connect_labs.labs.indicators import loads
 
 
 class Command(BaseCommand):
@@ -69,67 +42,14 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **opts):
-        # The targeting page caches its answers per version of the data; this
-        # command may rewrite rows in place, so it starts a new version.
-        from connect_labs.labs.indicators import response_cache
-
+        params = {
+            "iso_codes": [c.strip().upper() for c in (opts.get("iso") or "").split(",") if c.strip()] or None,
+            "clear": bool(opts["clear"]),
+            "adm2": bool(opts.get("adm2")),
+            "missing_only": bool(opts["missing_only"]),
+        }
         try:
-            return self._handle(*args, **opts)
-        finally:
-            response_cache.invalidate()
-
-    def _handle(self, *args, **opts):
-        codes = (
-            [c.strip().upper() for c in opts["iso"].split(",") if c.strip()] if opts.get("iso") else list(ISO_CODES)
-        )
-
-        if opts["missing_only"]:
-            have = set(
-                boundaries.owned()
-                .filter(admin_level=1, iso_code__in=codes)
-                .values_list("iso_code", flat=True)
-                .distinct()
-            )
-            skipped = [c for c in codes if c in have]
-            codes = [c for c in codes if c not in have]
-            if skipped:
-                self.stdout.write(f"Skipping {len(skipped)} country(ies) already loaded")
-
-        loader = GeoBoundariesLoader()
-        ok, failed = 0, []
-
-        for i, iso in enumerate(codes, 1):
-            label = f"[{i}/{len(codes)}] {iso} {name_for(iso)}"
-            levels = list(LEVELS)
-            if opts.get("adm2") and iso in ADM2_COUNTRIES:
-                levels.append(2)
-            try:
-                result = loader.load_country(iso, levels=levels, clear=opts["clear"])
-                total = getattr(result, "total_loaded", 0)
-                if total:
-                    ok += 1
-                    self.stdout.write(self.style.SUCCESS(f"{label}: {total} boundaries"))
-                else:
-                    failed.append(iso)
-                    self.stdout.write(self.style.WARNING(f"{label}: nothing loaded"))
-            except Exception as exc:  # noqa: BLE001 — one country must not stop the sweep
-                failed.append(iso)
-                self.stdout.write(self.style.ERROR(f"{label}: {exc}"))
-
-        self.stdout.write("")
-        self.stdout.write(self.style.SUCCESS(f"Loaded {ok} country(ies)"))
-        if failed:
-            self.stdout.write(self.style.WARNING(f"No data for: {', '.join(failed)}"))
-
-        counts = boundaries.owned().filter(iso_code__in=ISO_CODES, admin_level__in=LEVELS)
-        self.stdout.write(
-            f"Africa now holds {counts.filter(admin_level=0).count()} ADM0 "
-            f"and {counts.filter(admin_level=1).count()} ADM1 boundaries"
-        )
-        beyond = [c for c in codes if c in BEYOND_AFRICA]
-        if beyond:
-            extra = boundaries.owned().filter(iso_code__in=beyond, admin_level__in=LEVELS)
-            self.stdout.write(
-                f"Beyond Africa ({', '.join(beyond)}): {extra.filter(admin_level=0).count()} ADM0 "
-                f"and {extra.filter(admin_level=1).count()} ADM1 boundaries"
-            )
+            with recording("load_africa_boundaries", params):
+                loads.load_africa_boundaries(**params, log=self.stdout.write)
+        except DataLoadError as e:
+            raise CommandError(str(e)) from e

@@ -846,6 +846,15 @@ def _run_registry_tool_inner(
         audit(user, spec.name, arguments, success=False, error_code="PERMISSION_DENIED", is_write=spec.is_write)
         raise ToolError(denied)
 
+    precheck = getattr(spec, "precheck", None)
+    if precheck is not None:
+        # The tool's own refusal, in the request: before a write is counted or a job queued.
+        try:
+            precheck(user, {k: v for k, v in arguments.items() if k != "wait"})
+        except MCPToolError as e:
+            audit(user, spec.name, arguments, success=False, error_code=e.code, is_write=spec.is_write)
+            raise _tool_error(e) from e
+
     if spec.is_write:
         try:
             enforce_write_limit(user)

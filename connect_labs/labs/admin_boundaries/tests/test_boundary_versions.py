@@ -12,7 +12,7 @@ from django.contrib.gis.geos import MultiPolygon, Polygon
 from django.utils import timezone
 
 from connect_labs.labs.admin_boundaries import grid3
-from connect_labs.labs.admin_boundaries.management.commands import load_hdx_cod as cmd
+from connect_labs.labs.admin_boundaries import loads as cmd
 from connect_labs.labs.admin_boundaries.models import AdminBoundary
 
 pytestmark = pytest.mark.django_db

@@ -6,10 +6,10 @@ table in BOOTSTRAP.md is rendered from them (``markdown_table``) and a test fail
 bootstrap kept its own list of seven stages while ``load_indicators`` ran seventeen, so a "rebuild everything"
 quietly left out every stage added after the list was written.
 
-Adding a source or a stage: add its ``Stage`` here (after what it ``needs``), write ``_stage_<name>`` on the
-``load_indicators`` command, and the tests in ``tests/test_stages.py`` say what is still missing (the method, the
-BOOTSTRAP table, a source no stage writes). Every stage is idempotent: values upsert on
-``(indicator, boundary, year, source)``, so re-running one repairs rather than duplicates.
+Adding a source or a stage: add its ``Stage`` here (after what it ``needs``), write ``_stage_<name>`` on
+``loads.IndicatorLoad`` (what the ``load_indicators`` command runs), and the tests in ``tests/test_stages.py``
+say what is still missing (the method, the BOOTSTRAP table, a source no stage writes). Every stage is idempotent:
+values upsert on ``(indicator, boundary, year, source)``, so re-running one repairs rather than duplicates.
 """
 
 from __future__ import annotations
