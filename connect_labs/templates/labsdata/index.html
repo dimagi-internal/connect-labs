@@ -198,6 +198,17 @@
           </select>
           <p id="ex-audience-text" class="text-sm text-stone-700"></p>
           <p class="text-xs ex-muted">Only people who hold every source can ever open it; this can narrow that, never widen it.</p>
+          {# How long each query here may run (labsdata/limits.py). Managers only; no page action reaches it. #}
+          <label class="ex-label block mt-1" for="ex-timeout">Query time limit</label>
+          <select id="ex-timeout" class="ex-search" hidden>
+            <option value="">20 seconds (default)</option>
+            <option value="30">30 seconds</option>
+            <option value="60">60 seconds</option>
+            <option value="90">90 seconds</option>
+            <option value="120">120 seconds</option>
+          </select>
+          <p id="ex-timeout-text" class="text-sm text-stone-700"></p>
+          <p class="text-xs ex-muted">For long analyses over raw forms. Longer queries load the shared database; raise it only when a query needs it.</p>
           <div class="ex-label mt-1">Managers</div>
           <div id="ex-managers" class="flex flex-col gap-1 text-sm"></div>
           <div id="ex-manager-add" class="flex gap-2" hidden>

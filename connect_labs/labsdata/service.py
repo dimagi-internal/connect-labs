@@ -401,9 +401,17 @@ def query(
         **({"workflow_id": selection.workflow["id"]} if selection.workflow else {}),
         **({"program_ids": [p["id"] for p in selection.programs]} if selection.programs else {}),
         **({"space_id": space.id} if space.saved else {}),
+        # The limit the statement ran under (the space's, clamped; else the default).
+        "statement_timeout_ms": space.statement_timeout_ms,
     }
     try:
-        result = engine.run_query(opps, sql, max_rows=max_rows, relations=selection.relations)
+        result = engine.run_query(
+            opps,
+            sql,
+            max_rows=max_rows,
+            relations=selection.relations,
+            statement_timeout_ms=space.statement_timeout_ms,
+        )
     except engine.QueryError as e:
         record(
             Action.LIST,

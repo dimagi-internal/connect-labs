@@ -29,7 +29,7 @@ arguments. So this reads the code itself (the shape of supply_chain's
 
 5. **Who can open a space, and who changes it** (the ACL). ``open`` and ``openable`` ask
    the audience only after the data rule. Every management write in ``spaces.py`` (sources,
-   audience, managers, archive, deleting an item) checks the role itself; every route that
+   audience, query time limit, managers, archive, deleting an item) checks the role itself; every route that
    makes one goes through it; and no ``data_*`` tool and no page action names any of them --
    an agent acts as the visitor and can never change sources, audience or managers.
 
@@ -62,6 +62,7 @@ GATES = {"open", "from_request", "admin_add_manager"}
 MANAGEMENT = {
     "update_sources": "require_manager",
     "set_audience": "require_manager",
+    "set_statement_timeout": "require_manager",
     "add_manager": "require_manager",
     "remove_manager": "require_manager",
     "archive": "require_manager",
@@ -71,7 +72,7 @@ MANAGEMENT = {
     "admin_add_manager": "is_dimagi_staff",
 }
 #: Words a tool or page action that changed sources, audience or managers would carry.
-MANAGEMENT_WORDS = ("source", "audience", "manager", "archive")
+MANAGEMENT_WORDS = ("source", "audience", "manager", "archive", "timeout")
 DATA_JS = LABS / "static" / "labsdata" / "data.js"
 TOOLS = LABS / "mcp" / "tools" / "labsdata.py"
 
@@ -291,8 +292,38 @@ def test_every_management_route_calls_the_manager_check():
             continue
         assert _spaces_calls(classes[view]) & set(MANAGEMENT), f"{p.pattern} ({view}) makes no spaces management write"
         checked += 1
-    assert checked >= 6, "fewer management routes than expected; did the check stop finding them?"
+    assert checked >= 7, "fewer management routes than expected; did the check stop finding them?"
     assert get_resolver()  # the urlconf loads
+
+
+def test_no_agent_reachable_door_can_set_a_spaces_time_limit():
+    """A space's query time limit (``DataSpace.statement_timeout_ms``) is written only by
+    ``spaces.set_statement_timeout`` (a manager's, checked there), reached only from the
+    manager's own JSON view. No ``data_*`` tool, page action or other module of the read
+    path names the field as a write or calls the setter: a longer limit costs the shared
+    database, and an agent acts as the visitor."""
+    for path in (*READ_PATH, LABS / "mcp" / "tools" / "labsdata.py"):
+        tree = _tree(path)
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Assign | ast.AugAssign | ast.AnnAssign):
+                targets = n.targets if isinstance(n, ast.Assign) else [n.target]
+                for t in targets:
+                    assert not (
+                        isinstance(t, ast.Attribute) and t.attr == "statement_timeout_ms"
+                    ), f"{path.name}:{n.lineno} writes statement_timeout_ms; only spaces.set_statement_timeout may"
+            if isinstance(n, ast.keyword) and n.arg == "update_fields":
+                assert "statement_timeout_ms" not in ast.unparse(n.value), f"{path.name}:{n.lineno} saves the limit"
+    callers = [p.name for p in DOORS if "set_statement_timeout" in _spaces_calls(_tree(p))]
+    assert callers == ["views.py"], f"set_statement_timeout is reached from {callers}"
+    views_tree = _tree(LABSDATA / "views.py")
+    holders = [
+        c.name
+        for c in ast.walk(views_tree)
+        if isinstance(c, ast.ClassDef) and "set_statement_timeout" in _spaces_calls(c)
+    ]
+    assert holders == ["SpaceTimeoutView"]
+    assert "set_statement_timeout" not in TOOLS.read_text()
+    assert "timeout/" not in TOOLS.read_text()
 
 
 def test_saved_conversations_go_through_the_gate_and_no_agent_surface_saves_one():
@@ -334,7 +365,7 @@ def test_no_agent_surface_can_change_sources_audience_or_managers():
     calls = _spaces_calls(_tree(TOOLS))
     assert not calls & (set(MANAGEMENT) | {"require_manager", "save"}), f"data_* tools call {calls & set(MANAGEMENT)}"
     tools_src = TOOLS.read_text()
-    for url in ("/sources/", "/audience/", "/managers/", "/archive/"):
+    for url in ("/sources/", "/audience/", "/timeout/", "/managers/", "/archive/"):
         assert url not in tools_src
 
     js = DATA_JS.read_text()
@@ -347,6 +378,7 @@ def test_no_agent_surface_can_change_sources_audience_or_managers():
     for forbidden in (
         "'sources/'",
         "'audience/'",
+        "'timeout/'",
         "'managers/'",
         "admin/managers/",
         "'archive/'",

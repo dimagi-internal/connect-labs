@@ -44,6 +44,10 @@ HOLDS = {
 }
 
 
+#: The ``statement_timeout_ms`` each faked ``engine.run_query`` was given, in order.
+TIMEOUTS: list = []
+
+
 @pytest.fixture
 def people():
     User = get_user_model()
@@ -62,9 +66,11 @@ def connect(monkeypatch):
     monkeypatch.setattr(canopy_panel, "panel", lambda *a, **k: None)
     monkeypatch.setattr(service, "validate_selected", lambda sql, selection: {"valid": True})
     ran = []
+    TIMEOUTS.clear()
 
-    def run_query(opps, sql, max_rows=None, relations=None):
+    def run_query(opps, sql, max_rows=None, relations=None, statement_timeout_ms=None):
         ran.append(sorted(o.id for o in opps))
+        TIMEOUTS.append(statement_timeout_ms)
         return engine.QueryResult(["n"], [[3]], 1, False, sql, 1)
 
     monkeypatch.setattr(engine, "run_query", run_query)
@@ -204,6 +210,8 @@ def test_nothing_in_a_space_is_rows(people):
         "updated_at",
         "archived_at",
         "audience",
+        # How long each query may run (a number of ms; labsdata/limits.py).
+        "statement_timeout_ms",
         "managers",
         "queries",
         # Pointers to canopy conversations: never a transcript (test_no_transcript_is_ever_stored).
@@ -669,3 +677,72 @@ def test_saving_and_deleting_a_conversation_is_audited_without_its_words(people,
     # One event per opportunity the space reads, for the save and for the delete.
     assert sorted(kw["opportunity_id"] for _, kw in mine) == sorted([O1.id, O2.id] * 2)
     assert all(kw["metadata"] == {"space_id": sid, "session_id": SESSION} for _, kw in mine)
+
+
+# --- a space's query time limit (DataSpace.statement_timeout_ms, labsdata/limits.py) ----
+
+
+def test_a_space_with_no_limit_runs_its_queries_under_the_default(people):
+    from connect_labs.mcp.tools import labsdata as tools
+
+    sid = _program_space(people)
+    assert DataSpace.objects.get(pk=sid).statement_timeout_ms is None
+    tools.query(people["bob"], space_id=sid, sql="SELECT 1 AS n FROM visits")
+    assert TIMEOUTS == [20_000]
+    # An unsaved (generated) space has no limit of its own either.
+    tools.query(people["bob"], opportunity_ids=[O1.id], sql="SELECT 1 AS n FROM visits")
+    assert TIMEOUTS == [20_000, 20_000]
+
+
+def test_a_manager_raises_the_limit_and_every_query_in_the_space_runs_under_it(people):
+    from connect_labs.audit_trail.models import AuditEvent
+    from connect_labs.mcp.tools import labsdata as tools
+
+    sid = _program_space(people)
+    res = _post(_client(people["alice"]), f"/labs/data/api/spaces/{sid}/timeout/", {"seconds": 60})
+    assert res.status_code == 200, res.content
+    assert (res.json()["space"]["statement_timeout_s"], res.json()["space"]["statement_timeout_custom"]) == (60, True)
+    assert DataSpace.objects.get(pk=sid).statement_timeout_ms == 60_000
+    tools.query(people["bob"], space_id=sid, sql="SELECT 1 AS n FROM visits")
+    assert TIMEOUTS == [60_000]
+    # The query event's meta carries the limit that applied (and still no SQL).
+    event = AuditEvent.objects.filter(resource_type=service.RESOURCE_TYPE).latest("pk")
+    assert event.metadata["statement_timeout_ms"] == 60_000 and "sql" not in event.metadata
+    change = AuditEvent.objects.filter(resource_type="labsdata_space", action="update").latest("pk").metadata
+    assert (change["field"], change["before"], change["after"]) == ("statement_timeout_ms", None, 60_000)
+    # Back to the default.
+    _post(_client(people["alice"]), f"/labs/data/api/spaces/{sid}/timeout/", {"seconds": None})
+    assert DataSpace.objects.get(pk=sid).statement_timeout_ms is None
+
+
+def test_a_stored_limit_above_the_cap_is_clamped_when_the_space_is_opened(people):
+    from connect_labs.labsdata import limits
+    from connect_labs.mcp.tools import labsdata as tools
+
+    sid = _program_space(people)
+    DataSpace.objects.filter(pk=sid).update(statement_timeout_ms=10 * 60 * 1000)
+    opened = spaces.open(scopes.Caller(user=people["bob"]), sid)
+    assert opened.statement_timeout_ms == limits.MAX_STATEMENT_TIMEOUT_MS == 120_000
+    assert opened.as_dict()["statement_timeout_s"] == 120
+    tools.query(people["bob"], space_id=sid, sql="SELECT 1 AS n FROM visits")
+    assert TIMEOUTS == [120_000]
+
+
+@pytest.mark.parametrize("seconds", [121, 10, 0, -5, "abc", 45.5, True, [60]])
+def test_a_limit_outside_the_range_is_refused(people, seconds):
+    sid = _program_space(people)
+    bad = _post(_client(people["alice"]), f"/labs/data/api/spaces/{sid}/timeout/", {"seconds": seconds})
+    assert bad.status_code == 400 and bad.json()["error"] == "bad_timeout", bad.content
+    assert DataSpace.objects.get(pk=sid).statement_timeout_ms is None
+
+
+def test_only_a_manager_sets_the_limit(people):
+    sid = _program_space(people)
+    # Bob opens the space (he holds every source) but does not manage it.
+    res = _post(_client(people["bob"]), f"/labs/data/api/spaces/{sid}/timeout/", {"seconds": 120})
+    assert res.status_code == 403 and res.json()["error"] == "not_manager"
+    # Carol cannot open it at all.
+    assert (
+        _post(_client(people["carol"]), f"/labs/data/api/spaces/{sid}/timeout/", {"seconds": 120}).status_code == 404
+    )
+    assert DataSpace.objects.get(pk=sid).statement_timeout_ms is None

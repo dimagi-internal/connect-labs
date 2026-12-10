@@ -65,6 +65,10 @@ class DataSpace(models.Model):
     #: Who may change the sources, audience and managers and archive the space. A role, not
     #: a grant: ``spaces.open`` holds a manager to the data rule like anyone else.
     managers = models.ManyToManyField(settings.AUTH_USER_MODEL, blank=True, related_name="managed_data_spaces")
+    #: How long one statement in this space may run, in ms; null is the default (20 s).
+    #: Never read raw: ``spaces.open`` clamps it to ``limits.MAX_STATEMENT_TIMEOUT_MS``.
+    #: Managers set it (``spaces.set_statement_timeout``); no agent tool or page action can.
+    statement_timeout_ms = models.PositiveIntegerField(null=True, blank=True)
 
     class Meta:
         ordering = ["name"]
