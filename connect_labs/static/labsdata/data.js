@@ -2354,6 +2354,16 @@
     $('ex-audience').value = space.audience;
     $('ex-audience-text').textContent =
       AUDIENCE_TEXT[space.audience] || space.audience;
+    if ($('ex-timeout')) {
+      show('ex-timeout', manager);
+      show('ex-timeout-text', !manager);
+      $('ex-timeout').value = space.statement_timeout_custom
+        ? String(space.statement_timeout_s)
+        : '';
+      $('ex-timeout-text').textContent =
+        `${space.statement_timeout_s || 20} seconds` +
+        (space.statement_timeout_custom ? '' : ' (default)');
+    }
     const box = $('ex-managers');
     box.replaceChildren(
       ...(space.managers || []).map((m) =>
@@ -2408,6 +2418,19 @@
     }
     try {
       manageDone(await post(spaceApi(space.id, 'audience/'), { audience }));
+    } catch (e) {
+      accessError(e);
+      renderAccess();
+    }
+  }
+
+  async function manageSetTimeout(value) {
+    try {
+      manageDone(
+        await post(spaceApi(space.id, 'timeout/'), {
+          seconds: value ? Number(value) : null,
+        }),
+      );
     } catch (e) {
       accessError(e);
       renderAccess();
@@ -2713,6 +2736,7 @@
   on('ex-sources-cancel', 'click', cancelEditingSources);
   on('ex-sources-save', 'click', saveSources);
   on('ex-audience', 'change', (e) => manageSetAudience(e.target.value));
+  on('ex-timeout', 'change', (e) => manageSetTimeout(e.target.value));
   on('ex-manager-add-btn', 'click', manageAddManager);
   on('ex-manager-person', 'keydown', (e) => {
     if (e.key === 'Enter') manageAddManager();

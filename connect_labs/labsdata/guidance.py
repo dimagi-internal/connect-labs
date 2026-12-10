@@ -215,5 +215,8 @@ PostgreSQL. One SELECT; you may use WITH, JOIN, UNION, window functions and json
 relation is `visits`. Read form fields with form_json #>> '{form,group,question}' (text) and cast as needed:
 (form_json #>> '{form,child_weight}')::numeric. Repeat groups: CROSS JOIN LATERAL
 jsonb_array_elements(form_json #> '{form,repeat_group}') AS item, then item ->> 'question'.
-Results are capped (`max_rows`) and queries time out after 20s: aggregate rather than pulling raw rows.
+Results are capped (`max_rows`) and queries time out after 20s unless the space's managers allowed longer
+(at most 120s; a timeout error names the limit that applied): aggregate rather than pulling raw rows.
+Math includes sin, cos, tan, asin, acos, atan, atan2, radians, degrees, pi, sqrt, power, exp, ln: write
+haversine distance directly.
 """

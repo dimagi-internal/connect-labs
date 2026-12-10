@@ -177,11 +177,75 @@ def test_without_the_reader_role_nothing_runs(cache, monkeypatch):
     assert e.value.code == "query_failed"
 
 
-def test_timeout(cache, monkeypatch):
-    monkeypatch.setattr(engine, "STATEMENT_TIMEOUT_MS", 50)
+SLOW = "SELECT COUNT(*) FROM visits, generate_series(1, 50000000)"
+
+
+def test_timeout(cache):
+    # The space's limit, as service passes it (spaces.OpenSpace.statement_timeout_ms).
     with pytest.raises(QueryError) as e:
-        run_query([HELD], "SELECT COUNT(*) FROM visits, generate_series(1, 50000000)")
+        run_query([HELD], SLOW, statement_timeout_ms=50)
     assert e.value.code == "timeout"
+    assert "ran past 0.05s" in e.value.message
+
+
+def test_the_timeout_message_names_the_limit_that_applied():
+    class Cancelled(Exception):
+        pgcode = "57014"  # query_canceled: what statement_timeout raises
+
+    cancelled = Cancelled()
+    assert "ran past 20s" in engine._classify(cancelled).message
+    assert "ran past 60s" in engine._classify(cancelled, 60_000).message
+    # Never a limit past the cap, whatever the caller passed.
+    assert "ran past 120s" in engine._classify(cancelled, 10**7).message
+
+
+def _show_timeout(monkeypatch):
+    """Make the engine's read report the session's statement_timeout from inside the
+    locked session (after _lock / the reader login's SET LOCALs), instead of the query."""
+
+    def read(cursor, final_sql, params):
+        cursor.execute("SHOW statement_timeout")
+        return ["statement_timeout"], ["text"], [[cursor.fetchone()[0]]]
+
+    monkeypatch.setattr(engine, "_read", read)
+
+
+@pytest.mark.parametrize(
+    "stored,shown",
+    [(None, "20s"), (60_000, "1min"), (90_000, "90s"), (10**7, "2min")],
+)
+def test_the_applied_timeout_is_the_spaces_the_default_or_the_cap(cache, monkeypatch, stored, shown):
+    _show_timeout(monkeypatch)
+    assert _scalar_with(monkeypatch, stored) == shown
+
+
+def _scalar_with(monkeypatch, statement_timeout_ms):
+    return run_query([HELD], "SELECT 1 FROM visits", statement_timeout_ms=statement_timeout_ms).rows[0][0]
+
+
+def test_a_space_limit_lets_a_query_run_past_the_default(cache, monkeypatch):
+    """The SET ROLE path. Scaled down so CI stays fast: a default of 100 ms and a statement
+    that takes ~400 ms -- refused under the default, finished under a space's 5 s."""
+    monkeypatch.setattr(engine, "STATEMENT_TIMEOUT_MS", 100)
+    original = engine._read
+
+    def slow_read(cursor, final_sql, params):
+        cursor.execute("SELECT pg_sleep(0.4)")
+        return original(cursor, final_sql, params)
+
+    monkeypatch.setattr(engine, "_read", slow_read)
+    with pytest.raises(QueryError) as e:
+        run_query([HELD], "SELECT COUNT(*) FROM visits")
+    assert e.value.code == "timeout" and "ran past 0.1s" in e.value.message
+    assert run_query([HELD], "SELECT COUNT(*) FROM visits", statement_timeout_ms=5_000).rows == [[9]]
+
+
+def test_trig_functions_run(cache):
+    row = run_query([HELD], "SELECT sin(1), cos(1), asin(0.5), atan2(1, 1), radians(180), pi() FROM visits LIMIT 1")
+    import math
+
+    expected = [math.sin(1), math.cos(1), math.asin(0.5), math.atan2(1, 1), math.radians(180), math.pi]
+    assert row.rows[0] == pytest.approx(expected)
 
 
 def test_bad_sql_is_reported_not_raised_raw(cache):

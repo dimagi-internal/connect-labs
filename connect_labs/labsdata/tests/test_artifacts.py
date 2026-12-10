@@ -225,7 +225,7 @@ def test_a_draft_runs_as_the_person_and_saves_nothing(people, connect):
 def test_a_query_that_fails_to_run_says_so_and_the_others_still_run(people, monkeypatch):
     sid = _program_space(people)
 
-    def run_query(opps, sql, max_rows=None, relations=None):
+    def run_query(opps, sql, max_rows=None, relations=None, **_):
         if "bad" in sql:
             raise engine.QueryError("invalid_sql", "column bad does not exist")
         return engine.QueryResult(["n"], [[3]], 1, False, sql, 1)

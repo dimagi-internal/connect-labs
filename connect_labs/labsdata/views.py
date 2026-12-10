@@ -347,7 +347,13 @@ class _JsonView(LoginRequiredMixin, View):
             return JsonResponse({"error": e.code, "message": e.message}, status=403)
         except spaces.LastManager as e:
             return JsonResponse({"error": e.code, "message": e.message}, status=409)
-        except (spaces.NotEligible, spaces.BadAudience, spaces.NotThisSpace, spaces.BadConversation) as e:
+        except (
+            spaces.NotEligible,
+            spaces.BadAudience,
+            spaces.BadTimeout,
+            spaces.NotThisSpace,
+            spaces.BadConversation,
+        ) as e:
             return JsonResponse({"error": e.code, "message": e.message}, status=400)
         except spaces.AlreadySaved as e:
             return JsonResponse({"error": e.code, "message": e.message}, status=409)
@@ -984,6 +990,21 @@ class SpaceAudienceView(_JsonView):
         opened = spaces.open(_caller(request), self.kwargs["space_id"], allow_changed=True)
         before, after = spaces.set_audience(opened, body.get("audience"))
         metadata = {"field": "audience", "before": before, "after": after}
+        _audit_space(Action.UPDATE, opened, "labsdata_space", opened.id, request.user, metadata)
+        return {"space": opened.as_dict()}
+
+
+class SpaceTimeoutView(_JsonView):
+    """POST ``{seconds}``: how long each query in the space may run, from the default to
+    the cap (``labsdata/limits.py``); ``null`` goes back to the default. A manager's own
+    click: a longer limit costs the shared database, so no agent can set it."""
+
+    def handle(self, request, body):
+        from connect_labs.audit_trail.models import Action
+
+        opened = spaces.open(_caller(request), self.kwargs["space_id"], allow_changed=True)
+        before, after = spaces.set_statement_timeout(opened, body.get("seconds"))
+        metadata = {"field": "statement_timeout_ms", "before": before, "after": after}
         _audit_space(Action.UPDATE, opened, "labsdata_space", opened.id, request.user, metadata)
         return {"space": opened.as_dict()}
 

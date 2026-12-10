@@ -47,14 +47,16 @@ from django.utils import timezone
 
 from connect_labs.labs.analysis.config import USER_VISITS_RAW_SLOT
 
-from . import reader_login
+from . import limits, reader_login
 from .scope import Opportunity
 from .sql_validator import SQLValidationError
 from .validator import DEFAULT_MAX_ROWS, HARD_MAX_ROWS, ExplorerValidator
 
 logger = logging.getLogger(__name__)
 
-STATEMENT_TIMEOUT_MS = 20_000
+#: The limit a statement runs under when its space sets none (``limits``). A space's own
+#: limit arrives as ``statement_timeout_ms`` (``spaces.OpenSpace.statement_timeout_ms``).
+STATEMENT_TIMEOUT_MS = limits.DEFAULT_STATEMENT_TIMEOUT_MS
 # Never created: an empty search path that is still a legal setting.
 EMPTY_SEARCH_PATH = "labs_explorer_no_tables"
 
@@ -233,13 +235,26 @@ def _jsonable(value):
     return value
 
 
-def _classify(exc: DatabaseError | psycopg2.Error) -> QueryError:
+def _timeout_ms(statement_timeout_ms: int | None) -> int:
+    """The limit a statement runs under: the default when none is given, never past the
+    cap (``spaces`` clamps already; this is the engine not trusting its caller)."""
+    if statement_timeout_ms is None:
+        return int(STATEMENT_TIMEOUT_MS)
+    return max(1, min(int(statement_timeout_ms), limits.MAX_STATEMENT_TIMEOUT_MS))
+
+
+def _seconds(ms: int) -> str:
+    return f"{ms // 1000}s" if ms >= 1000 and ms % 1000 == 0 else f"{ms / 1000:g}s"
+
+
+def _classify(exc: DatabaseError | psycopg2.Error, statement_timeout_ms: int | None = None) -> QueryError:
     cause = exc.__cause__ or exc
     code = getattr(cause, "pgcode", None) or ""
     if code == "57014":
+        applied = _timeout_ms(statement_timeout_ms)
         return QueryError(
             "timeout",
-            f"The query ran past {STATEMENT_TIMEOUT_MS // 1000}s. Filter by date or opportunity, or aggregate.",
+            f"The query ran past {_seconds(applied)}. Filter by date or opportunity, or aggregate.",
         )
     if code == "25006":
         return QueryError("read_only", "The explorer is read-only.")
@@ -456,12 +471,19 @@ def compose_query(
 
 
 def run_query(
-    opps: list[Opportunity], sql: str, max_rows: int | None = None, relations=(), *, field_opps=None
+    opps: list[Opportunity],
+    sql: str,
+    max_rows: int | None = None,
+    relations=(),
+    *,
+    field_opps=None,
+    statement_timeout_ms: int | None = None,
 ) -> QueryResult:
-    """Validate ``sql`` and run it over ``opps`` (``compose_query``)."""
+    """Validate ``sql`` and run it over ``opps`` (``compose_query``), under the space's
+    ``statement_timeout_ms`` (None: the default)."""
     started = time.monotonic()
     q = compose_query(opps, sql, max_rows, relations, field_opps=field_opps)
-    columns, types, rows = _execute_typed(q.final_sql, q.params, q.grants)
+    columns, types, rows = _execute_typed(q.final_sql, q.params, q.grants, statement_timeout_ms)
     truncated = len(rows) > q.cap
     return QueryResult(
         columns=columns,
@@ -475,7 +497,14 @@ def run_query(
     )
 
 
-def explain_query(opps: list[Opportunity], sql: str, max_rows: int | None = None, relations=()) -> list:
+def explain_query(
+    opps: list[Opportunity],
+    sql: str,
+    max_rows: int | None = None,
+    relations=(),
+    *,
+    statement_timeout_ms: int | None = None,
+) -> list:
     """The planner's plan (``EXPLAIN (FORMAT JSON)``, no ANALYZE) for the statement
     ``run_query`` would run: same CTEs, same reader login, same row-level grants, same
     timeout. Without ANALYZE Postgres plans the statement and never executes it, so no
@@ -485,7 +514,9 @@ def explain_query(opps: list[Opportunity], sql: str, max_rows: int | None = None
     scan it should not, or plans well and spends its time reading rows (e.g. detoasting
     ``form_json``), which no plan can show."""
     q = compose_query(opps, sql, max_rows, relations)
-    _columns, _types, rows = _execute_typed(f"EXPLAIN (FORMAT JSON) {q.final_sql}", q.params, q.grants)
+    _columns, _types, rows = _execute_typed(
+        f"EXPLAIN (FORMAT JSON) {q.final_sql}", q.params, q.grants, statement_timeout_ms
+    )
     plan = rows[0][0] if rows and rows[0] else []
     return json.loads(plan) if isinstance(plan, str) else plan
 
@@ -499,7 +530,7 @@ def visit_grants(opps: list[Opportunity]) -> list[tuple[int, int]]:
     return [(o.id, USER_VISITS_RAW_SLOT) for o in opps]
 
 
-def _lock(cursor, grants: list[tuple[int, int]]) -> None:
+def _lock(cursor, grants: list[tuple[int, int]], statement_timeout_ms: int | None = None) -> None:
     """Grant exactly these cache rows, then become the reader role: from here on the
     database, not only the validator, decides what the statement can read."""
     token = secrets.token_hex(32)
@@ -513,7 +544,7 @@ def _lock(cursor, grants: list[tuple[int, int]]) -> None:
     cursor.execute("SELECT set_config('labsdata.token', %s, true)", [token])
     cursor.execute(f"SET LOCAL ROLE {READER_ROLE}")
     cursor.execute("SET LOCAL transaction_read_only = on")
-    cursor.execute(f"SET LOCAL statement_timeout = {int(STATEMENT_TIMEOUT_MS)}")
+    cursor.execute(f"SET LOCAL statement_timeout = {_timeout_ms(statement_timeout_ms)}")
     cursor.execute(f"SET LOCAL search_path = {EMPTY_SEARCH_PATH}")
 
 
@@ -538,14 +569,16 @@ def _read(cursor, final_sql: str, params: list) -> tuple[list[str], list[str], l
 
 
 def _execute_typed(
-    final_sql: str, params: list, grants: list[tuple[int, int]]
+    final_sql: str, params: list, grants: list[tuple[int, int]], statement_timeout_ms: int | None = None
 ) -> tuple[list[str], list[str], list[list]]:
-    """``_execute``, and each column's type (``COLUMN_TYPES``) from the cursor."""
+    """``_execute``, and each column's type (``COLUMN_TYPES``) from the cursor, under
+    ``statement_timeout_ms`` (None: the default; ``_timeout_ms``)."""
+    timeout = _timeout_ms(statement_timeout_ms)
     if reader_login.configured():
         try:
-            return reader_login.run(final_sql, params, grants, _read, STATEMENT_TIMEOUT_MS, EMPTY_SEARCH_PATH)
+            return reader_login.run(final_sql, params, grants, _read, timeout, EMPTY_SEARCH_PATH)
         except psycopg2.Error as e:
-            raise _classify(e) from e
+            raise _classify(e, timeout) from e
     if reader_login.required():
         # Fail closed: where the login is the boundary, never fall back to SET ROLE.
         logger.error("labsdata: LABSDATA_READER_PASSWORD is not set; refusing to run")
@@ -554,7 +587,7 @@ def _execute_typed(
         with transaction.atomic():
             with connection.cursor() as cursor:
                 try:
-                    _lock(cursor, grants)
+                    _lock(cursor, grants, timeout)
                 except DatabaseError as e:
                     # Fail closed: without the role and its grants there is no boundary.
                     logger.error("labsdata: could not lock the session; refusing to run", exc_info=e)
@@ -564,7 +597,7 @@ def _execute_typed(
             # runs inside an outer transaction.
             transaction.set_rollback(True)
     except DatabaseError as e:
-        raise _classify(e) from e
+        raise _classify(e, timeout) from e
     return columns, types, rows
 
 

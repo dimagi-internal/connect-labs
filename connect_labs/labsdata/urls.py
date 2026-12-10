@@ -15,6 +15,7 @@ urlpatterns = [
     path("api/spaces/<int:space_id>/sources/", views.SpaceSourcesView.as_view(), name="space_sources"),
     path("api/spaces/<int:space_id>/archive/", views.SpaceArchiveView.as_view(), name="space_archive"),
     path("api/spaces/<int:space_id>/audience/", views.SpaceAudienceView.as_view(), name="space_audience"),
+    path("api/spaces/<int:space_id>/timeout/", views.SpaceTimeoutView.as_view(), name="space_timeout"),
     path("api/spaces/<int:space_id>/managers/", views.SpaceManagersView.as_view(), name="space_managers"),
     path(
         "api/spaces/<int:space_id>/managers/<int:user_id>/remove/",

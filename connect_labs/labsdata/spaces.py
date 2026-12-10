@@ -61,7 +61,7 @@ from django.utils import timezone
 from connect_labs.labs.access import scopes
 from connect_labs.labs.access.scopes import Caller
 
-from . import scope
+from . import limits, scope
 from .models import DataSpace, SavedQuery, SpaceArtifact, SpaceConversation
 
 #: The ScopeError codes that mean "not yours" (or not a well-formed space): all not_found.
@@ -106,6 +106,21 @@ class BadAudience(Exception):
     @property
     def message(self) -> str:
         return "The audience must be one of: " + ", ".join(sorted(AUDIENCES)) + "."
+
+
+class BadTimeout(Exception):
+    code = "bad_timeout"
+
+    def __init__(self):
+        super().__init__(self.message)
+
+    @property
+    def message(self) -> str:
+        low = limits.MIN_STATEMENT_TIMEOUT_MS // 1000
+        high = limits.MAX_STATEMENT_TIMEOUT_MS // 1000
+        return (
+            f"The query time limit must be a whole number of seconds from {low} to {high}, or empty for the default."
+        )
 
 
 class NotThisSpace(Exception):
@@ -264,6 +279,12 @@ class OpenSpace:
         return self.space.pk is not None
 
     @property
+    def statement_timeout_ms(self) -> int:
+        """How long each statement over this space may run: the stored value clamped to
+        ``limits.MAX_STATEMENT_TIMEOUT_MS`` here, on every open, never trusted raw."""
+        return limits.applied_statement_timeout_ms(self.space.statement_timeout_ms)
+
+    @property
     def id(self) -> int | None:
         return self.space.pk
 
@@ -298,6 +319,10 @@ class OpenSpace:
             "new_in_programs": self.new_in_programs,
             "changed": self.changed,
             "audience": s.audience,
+            # The limit that applies (clamped), and whether the space set its own.
+            "statement_timeout_s": self.statement_timeout_ms // 1000,
+            "statement_timeout_custom": s.statement_timeout_ms is not None,
+            "statement_timeout_max_s": limits.MAX_STATEMENT_TIMEOUT_MS // 1000,
             "managers": _managers(s) if self.saved else [],
             "is_manager": self.is_manager,
             "created_by": getattr(s.created_by, "username", None),
@@ -621,6 +646,32 @@ def set_audience(opened: OpenSpace, audience) -> tuple[str, str]:
     space.audience = audience
     space.save(update_fields=["audience", "updated_at"])
     return before, audience
+
+
+def set_statement_timeout(opened: OpenSpace, seconds) -> tuple[int | None, int | None]:
+    """Managers only: how long each query in the space may run, in whole seconds, from the
+    default to the cap (``limits``); empty or None goes back to the default. Stored in ms;
+    ``(before, after)`` in ms (None: the default). No agent tool or page action reaches this
+    (``tests/test_spaces_gate.py``): a longer limit costs the shared database."""
+    require_manager(opened)
+    if seconds in (None, ""):
+        value = None
+    else:
+        whole_number = (isinstance(seconds, int) and not isinstance(seconds, bool)) or (
+            isinstance(seconds, str) and seconds.strip().isdigit()
+        )
+        if not whole_number:
+            raise BadTimeout()
+        value = int(seconds) * 1000
+        if not limits.MIN_STATEMENT_TIMEOUT_MS <= value <= limits.MAX_STATEMENT_TIMEOUT_MS:
+            raise BadTimeout()
+        if value == limits.DEFAULT_STATEMENT_TIMEOUT_MS:
+            value = None
+    space = opened.space
+    before = space.statement_timeout_ms
+    space.statement_timeout_ms = value
+    space.save(update_fields=["statement_timeout_ms", "updated_at"])
+    return before, value
 
 
 def _names(space: DataSpace) -> list[str]:
