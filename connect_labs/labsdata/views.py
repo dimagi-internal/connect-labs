@@ -20,7 +20,7 @@ from django.views.generic import TemplateView
 from connect_labs.labs.access.scopes import Caller
 from connect_labs.labs.chrome import NOT_USED, STARTED_FROM, PageChrome
 
-from . import display, page_holds, scope, service, spaces
+from . import display, limits, page_holds, scope, service, spaces
 from .engine import QueryError
 from .scope import ScopeError
 from .validator import DEFAULT_MAX_ROWS, HARD_MAX_ROWS
@@ -170,7 +170,7 @@ def _space_to_save_in(caller: Caller, request, asked: dict) -> str | None:
         return 2 if {int(o) for o in s["opportunity_ids"]} == opps else None
 
     found = [(rank(s), s["id"]) for g in spaces.openable(caller) for s in g["spaces"]]
-    sql = request.GET["sql"][:20000]
+    sql = request.GET["sql"][: limits.MAX_SQL_CHARS]
     for _, sid in sorted(f for f in found if f[0] is not None):
         try:
             opened = spaces.open(caller, sid)
@@ -237,7 +237,7 @@ class DataView(LoginRequiredMixin, TemplateView):
                 "space": opened.space if opened is not None else None,
                 # A link from the agent's result View opens the page on its query; it is
                 # put in the editor, never run on load.
-                "example_sql": (self.request.GET.get("sql") or "")[:20000] or EXAMPLE_SQL,
+                "example_sql": (self.request.GET.get("sql") or "")[: limits.MAX_SQL_CHARS] or EXAMPLE_SQL,
                 "default_max_rows": _max_rows(self.request),
                 "hard_max_rows": HARD_MAX_ROWS,
                 # A card's "Download CSV" opens the page on its query to run it again here,
@@ -541,8 +541,11 @@ def _query_fields(body: dict) -> tuple[str, str, dict | None, int]:
     sql = str(body.get("sql") or "")
     if not name:
         raise _Invalid("name_required", "Give the query a name.")
-    if not sql.strip() or len(sql) > 20000:
-        raise _Invalid("sql_required", "There is no query to save (or it is longer than 20,000 characters).")
+    if not sql.strip() or len(sql) > limits.MAX_SQL_CHARS:
+        raise _Invalid(
+            "sql_required",
+            f"There is no query to save (or it is longer than {limits.MAX_SQL_CHARS:,} characters).",
+        )
     try:
         shown = display.validate(body.get("display"))
     except display.DisplayError as e:

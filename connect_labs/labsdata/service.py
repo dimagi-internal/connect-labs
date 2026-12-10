@@ -31,7 +31,7 @@ from connect_labs.audit_trail.service import record
 from connect_labs.labs.access.scopes import Caller
 from connect_labs.labs.synthetic.provenance import all_generated
 
-from . import engine, fields, guidance, pipelines, query_advice, scope, spaces
+from . import engine, fields, guidance, limits, pipelines, query_advice, scope, spaces
 from .spaces import OpenSpace
 from .validator import DEFAULT_MAX_ROWS, HARD_MAX_ROWS
 
@@ -632,8 +632,10 @@ def _artifact_query(space: OpenSpace, q) -> dict:
             "A query's name is how the code reads it (pipelines.<name>): letters, digits and _, "
             "not starting with a digit, at most 64.",
         )
-    if not isinstance(sql, str) or not sql.strip() or len(sql) > 20000:
-        raise ArtifactError("bad_queries", f"Query {name} needs one SELECT (at most 20,000 characters).")
+    if not isinstance(sql, str) or not sql.strip() or len(sql) > limits.MAX_SQL_CHARS:
+        raise ArtifactError(
+            "bad_queries", f"Query {name} needs one SELECT (at most {limits.MAX_SQL_CHARS:,} characters)."
+        )
     try:
         max_rows = max(1, min(int(q.get("max_rows") or DEFAULT_MAX_ROWS), HARD_MAX_ROWS))
     except (TypeError, ValueError):

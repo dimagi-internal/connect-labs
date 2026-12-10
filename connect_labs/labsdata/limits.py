@@ -13,6 +13,15 @@ can change it.
 
 from __future__ import annotations
 
+#: The longest query labs will run, save, keep in an artifact or hand to the page. One
+#: number for every door (``service``, ``views``, and ``MAX_SQL`` in
+#: ``static/labsdata/data.js`` + ``run_page_actions.js``, pinned equal by
+#: ``tests/test_sql_length_limit.py``). It was 20,000, which a multi-opportunity comparison
+#: passes: the agent could RUN such a query (``data_query`` has no length cap) but not
+#: save or propose it, so it saved a cut-down one. SQL is stored in a TextField and the
+#: statement timeout, not the text, is what bounds its cost.
+MAX_SQL_CHARS = 100_000
+
 #: Every statement, unless its space allows longer.
 DEFAULT_STATEMENT_TIMEOUT_MS = 20_000
 #: The most any space may allow. A stored value above it is clamped here, on every open,
