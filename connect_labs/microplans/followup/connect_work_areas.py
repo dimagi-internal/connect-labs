@@ -49,6 +49,15 @@ PM_ORG_404 = (
 )
 
 
+# Connect's token views check the `microplanning` flag against the opportunity and its program only
+# (commcare-connect flags/models.py Flag.is_active: request.org is unset outside the web middleware),
+# so a flag switched on for the ORGANIZATION lets the web pages work but 404s every API write.
+FLAG_HINT = (
+    "Connect's API honours the flag only when it is on for the opportunity or its program, not for the "
+    "organization; ask a Connect admin to add this opportunity (or its program) to the microplanning flag."
+)
+
+
 class ConnectWorkAreaError(Exception):
     """Connect refused or failed a work-area call. ``str()`` is safe to show."""
 
@@ -167,7 +176,10 @@ def bulk_create(access_token: str, opportunity_id, items: list[dict]) -> list[di
         if status in (401, 403):
             message = _scope_refusal(status)
         elif status == 404 and "flag" in reason.lower():
-            message = f"Microplanning is not turned on for opportunity {opportunity_id} in Connect ({reason})."
+            message = (
+                f"Microplanning is not turned on for opportunity {opportunity_id} in Connect's API ({reason}). "
+                f"{FLAG_HINT}"
+            )
         elif status == 404:
             message = (
                 f"Connect answered 404 to the upload to opportunity {opportunity_id}: the signed-in person "
@@ -199,7 +211,10 @@ def bulk_update(access_token: str, opportunity_id, items: list[dict]) -> list:
         if status in (401, 403):
             message = _scope_refusal(status)
         elif status == 404 and "flag" in reason.lower():
-            message = f"Microplanning is not turned on for opportunity {opportunity_id} in Connect ({reason})."
+            message = (
+                f"Microplanning is not turned on for opportunity {opportunity_id} in Connect's API ({reason}). "
+                f"{FLAG_HINT}"
+            )
         elif status == 404:
             message = PM_ORG_404.format(opp=opportunity_id)
         elif status == 502:
