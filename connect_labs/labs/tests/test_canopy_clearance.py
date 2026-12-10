@@ -183,8 +183,16 @@ def test_every_delegated_tool_that_reads_visits_is_judged_or_returns_no_rows():
 
     # Labs data judges itself (labsdata/service.py, `agent_sees_sensitive_rows`): through
     # canopy it returns production rows only to an agent labs has cleared for sensitive data, and
-    # otherwise structure only, running queries only on generated opps.
-    returns_no_rows = {"explorer_describe", "explorer_query", "data_describe", "data_query", "data_visits"}
+    # otherwise structure only, running queries only on generated opps. data_explain runs
+    # nothing and gives an uncleared agent no counts (labsdata/explain.py:structure_only).
+    returns_no_rows = {
+        "explorer_describe",
+        "explorer_query",
+        "data_describe",
+        "data_query",
+        "data_explain",
+        "data_visits",
+    }
     reachable = set().union(*canopy.SCOPE_TOOLS.values())
     unjudged = (reachable & USERVISIT_DATA_TOOLS) - set(DELEGATED_READS) - returns_no_rows
     assert not unjudged, sorted(unjudged)

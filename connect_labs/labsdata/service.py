@@ -501,6 +501,85 @@ def query(
     return shape_for_agent(out) if (for_agent and shaped) else out
 
 
+def _visits_in_scope(opps) -> int:
+    """How many visits ``visits`` holds for ``opps``: each opportunity's served generation's
+    own count (its ``visit_count`` label, as ``engine.visits_cte`` picks it). No row is read."""
+    from django.db.models import Max
+
+    from connect_labs.labs.analysis.backends.sql.models import RawVisitCache
+    from connect_labs.labs.analysis.config import USER_VISITS_RAW_SLOT
+
+    rows = (
+        RawVisitCache.objects.filter(
+            opportunity_id__in=[o.id for o in opps], pipeline_id=USER_VISITS_RAW_SLOT, visit_count__gt=0
+        )
+        .values("opportunity_id")
+        .annotate(n=Max("visit_count"))
+    )
+    return sum(r["n"] for r in rows)
+
+
+def explain(
+    caller: Caller,
+    space: OpenSpace,
+    sql: str,
+    max_rows: int | None = None,
+    *,
+    for_agent: bool = False,
+) -> dict:
+    """What ``query`` would read and whether it fits the space's time limit, without running
+    it (``explain``): the statement ``query`` would run, planned with EXPLAIN (no ANALYZE) as
+    the reader, over the same grants. An agent not cleared for production rows gets the
+    verdict and the plan's shape, never counts (``explain.structure_only``)."""
+    from . import explain as explaining
+
+    selection = _held(space).selection
+    opps = selection.opportunities
+    text = sql or ""
+    meta = {
+        "opportunity_ids": [o.id for o in opps],
+        "sql_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        "sql_length": len(text),
+        "explain": True,
+        **({"workflow_id": selection.workflow["id"]} if selection.workflow else {}),
+        **({"space_id": space.id} if space.saved else {}),
+    }
+    try:
+        plan = engine.explain_query(
+            opps,
+            sql,
+            max_rows=max_rows,
+            relations=selection.relations,
+            statement_timeout_ms=space.statement_timeout_ms,
+        )
+    except engine.QueryError as e:
+        record(
+            Action.LIST,
+            resource_type=RESOURCE_TYPE,
+            opportunity_id=opps[0].id,
+            outcome=Outcome.FAILURE,
+            metadata={**meta, "error": e.code},
+            user=caller.user,
+        )
+        raise
+    record(Action.LIST, resource_type=RESOURCE_TYPE, opportunity_id=opps[0].id, metadata=meta, user=caller.user)
+    out = explaining.explain(
+        sql,
+        plan,
+        visits_in_scope=_visits_in_scope(opps),
+        statement_timeout_ms=space.statement_timeout_ms,
+        opportunity_count=len(opps),
+    )
+    if not agent_sees_sensitive_rows(for_agent, opps):
+        out = explaining.structure_only(out)
+    return {
+        **out,
+        "opportunity_ids": [o.id for o in opps],
+        "analyze": False,
+        **({"space_id": space.id} if space.saved else {}),
+    }
+
+
 def drillable(sql: str) -> dict:
     """Which result columns can be clicked through to the rows behind them, or why none can."""
     from . import drill

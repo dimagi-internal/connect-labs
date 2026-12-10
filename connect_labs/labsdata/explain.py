@@ -1,0 +1,234 @@
+"""Cost before running: what a Data query will read and whether it fits its time limit.
+
+``engine.explain_query`` plans the exact statement ``engine.run_query`` would run (same
+relations, same reader role and row-level grants, same timeout) with ``EXPLAIN`` and no
+ANALYZE, so nothing is executed and no row is read. This module reads that plan, and the
+SQL itself, into what an agent or a person needs before pressing Run:
+
+- which relations the SQL names and which labs tables the plan reads;
+- the plan shapes that have made Data queries slow -- a sequential scan of a cache, and a
+  cache read on the inner side of a nested loop (re-read once per outer row; the
+  2026-12-02 timeout, ``engine.visits_cte``);
+- a rough time estimate and a verdict against the space's limit.
+
+The planner's cost cannot see where Data queries actually spend their time: unpacking
+``form_json`` (each visit's whole form, stored compressed out of line). So the estimate
+counts form unpacks from the SQL (``query_advice``) and multiplies by the visits in scope,
+at the per-unpack cost measured there. It is a heuristic and says so; the verdict errs
+toward "close" rather than "fits".
+"""
+
+from __future__ import annotations
+
+import sqlglot
+from sqlglot import exp
+
+from . import query_advice
+
+#: The labs table every Data query reads through ``visits``.
+VISIT_CACHE = "labs_raw_visit_cache"
+#: Every labs cache a relation can read (``visits``, and a workflow's ``p_*`` relations).
+CACHE_TABLES = frozenset(
+    {VISIT_CACHE, "labs_computed_visit_cache", "labs_computed_flw_cache", "labs_computed_entity_cache"}
+)
+
+#: The plan fields a node in a summary carries (no ANALYZE: estimates only).
+PLAN_NODE_FIELDS = (
+    "Node Type",
+    "Parent Relationship",
+    "Relation Name",
+    "Alias",
+    "Index Name",
+    "Index Cond",
+    "Recheck Cond",
+    "Filter",
+    "Join Filter",
+    "Hash Cond",
+    "CTE Name",
+    "Subplan Name",
+    "Plan Rows",
+    "Plan Width",
+    "Total Cost",
+)
+
+#: Seconds to unpack one visit's form once, and to read one visit row without its form.
+#: From ``query_advice``'s measurements (48,000 visits, ~19 KB forms: one field 0.43 s,
+#: twelve separate reads 4.3 s, a count with no form read well under a second).
+SECONDS_PER_FORM_UNPACK = 9e-6
+SECONDS_PER_VISIT_ROW = 1e-6
+#: Below this share of the limit a query "fits"; up to the limit it is "close".
+FITS_SHARE = 0.5
+
+FITS, CLOSE, OVER = "fits", "close", "over"
+
+
+def plan_nodes(node: dict, path: tuple = ()):
+    """Every node of a JSON plan, with the nodes above it (outermost first)."""
+    yield node, path
+    for child in node.get("Plans") or []:
+        yield from plan_nodes(child, path + (node,))
+
+
+def plan_node(node: dict) -> dict:
+    return {k: node[k] for k in PLAN_NODE_FIELDS if k in node}
+
+
+def summarise_plan(plan: list, table: str = VISIT_CACHE) -> dict:
+    """What a slow-query diagnosis reads first: the cost, every read of ``table``, and the
+    two shapes that have made Data queries slow -- a sequential scan of it, and a read of it
+    on the inner side of a nested loop."""
+    if not plan:
+        return {}
+    root = plan[0].get("Plan") or {}
+    reads, seq_scans, inner_loops = [], [], []
+    for node, path in plan_nodes(root):
+        if node.get("Relation Name") != table:
+            continue
+        reads.append(plan_node(node))
+        if node.get("Node Type") == "Seq Scan":
+            seq_scans.append(plan_node(node))
+        chain = path + (node,)
+        for i in range(len(chain) - 1, 0, -1):
+            parent, child = chain[i - 1], chain[i]
+            if parent.get("Node Type") == "Nested Loop" and child.get("Parent Relationship") == "Inner":
+                inner_loops.append({"loop": plan_node(parent), "inner_read": plan_node(node)})
+                break
+    return {
+        "total_cost": root.get("Total Cost"),
+        "estimated_rows": root.get("Plan Rows"),
+        "cache_reads": reads,
+        "cache_seq_scans": seq_scans,
+        "cache_reads_inside_nested_loop": inner_loops,
+    }
+
+
+def tables_read(plan: list) -> list[str]:
+    """Every table the plan reads, in first-read order (labs caches and anything a later
+    relation -- a kept table, a semantic relation -- is built on)."""
+    if not plan:
+        return []
+    seen: list[str] = []
+    for node, _path in plan_nodes(plan[0].get("Plan") or {}):
+        name = node.get("Relation Name")
+        if name and name not in seen and not name.startswith("labsdata_scope"):
+            seen.append(name)
+    return seen
+
+
+def relations_named(sql: str) -> list[str]:
+    """The relations ``sql`` reads by name (``visits``, ``p_<alias>``, ...), not its own CTEs."""
+    try:
+        tree = sqlglot.parse_one(sql, read="postgres")
+    except Exception:  # noqa: BLE001 -- the validator, not this, reports unparseable SQL
+        return []
+    if tree is None:
+        return []
+    ctes = {c.alias_or_name for c in tree.find_all(exp.CTE)}
+    return sorted(
+        {t.name for t in tree.find_all(exp.Table) if isinstance(t.this, exp.Identifier) and t.name not in ctes}
+    )
+
+
+def form_unpacks(sql: str) -> int:
+    """How many times each visit's form is unpacked: 0 when the SQL never names form_json,
+    once per pass over ``visits`` when it unpacks in one step (the ``OFFSET 0`` pattern),
+    else once per reference."""
+    try:
+        tree = sqlglot.parse_one(sql, read="postgres")
+    except Exception:  # noqa: BLE001
+        return 0
+    if tree is None:
+        return 0
+    refs = sum(1 for c in tree.find_all(exp.Column) if c.name == "form_json")
+    if not refs:
+        return 0
+    if query_advice._reads_forms_once(tree):
+        # Once per pass over `visits` (a second pass unpacks every form again).
+        return max(1, query_advice._references(tree, "visits"))
+    # Every reference unpacks the form again, for every visit it is evaluated on.
+    return refs
+
+
+def verdict(seconds: float, limit_seconds: float, risky_shape: bool) -> str:
+    if seconds > limit_seconds:
+        return OVER
+    if risky_shape or seconds > limit_seconds * FITS_SHARE:
+        return CLOSE
+    return FITS
+
+
+def explain(
+    sql: str,
+    plan: list,
+    *,
+    visits_in_scope: int,
+    statement_timeout_ms: int,
+    opportunity_count: int,
+) -> dict:
+    """The plan and the SQL read into relations, plan shapes, an estimate and a verdict.
+
+    ``visits_in_scope`` is how many visits ``visits`` holds for the selection (the cache's
+    own counts). The estimate is only as good as the per-unpack constant; the verdict is
+    raised to ``close`` by any plan shape that has made a Data query slow, and by pairwise
+    or self-join patterns, which grow with the square of the data."""
+    summary = summarise_plan(plan)
+    unpacks = form_unpacks(sql)
+    seconds = visits_in_scope * (unpacks * SECONDS_PER_FORM_UNPACK + SECONDS_PER_VISIT_ROW)
+    limit = statement_timeout_ms / 1000
+    hints = query_advice.advise(sql, opportunity_count=opportunity_count)
+    shape_warnings = []
+    if summary.get("cache_seq_scans"):
+        shape_warnings.append(
+            "The plan scans the whole visit cache instead of using the opportunity index. Filter on "
+            "opportunity_id in the first step."
+        )
+    if summary.get("cache_reads_inside_nested_loop"):
+        shape_warnings.append(
+            "The plan reads the visit cache inside a nested loop: once per row of the other side. Read "
+            "`visits` once into a step (WITH raw AS (... OFFSET 0)) and join to that."
+        )
+    quadratic = any("pairwise" in h or "joined to itself" in h for h in hints)
+    risky = bool(shape_warnings) or quadratic
+    out = {
+        "relations": relations_named(sql),
+        "tables_read": tables_read(plan),
+        "plan": {
+            "total_cost": summary.get("total_cost"),
+            "estimated_rows": summary.get("estimated_rows"),
+            "visit_cache_reads": len(summary.get("cache_reads") or []),
+            "warnings": shape_warnings,
+        },
+        "estimate": {
+            "visits_in_scope": visits_in_scope,
+            "form_unpacks_per_visit": unpacks,
+            "seconds": round(seconds, 1),
+            "time_limit_seconds": round(limit, 1),
+            "verdict": verdict(seconds, limit, risky),
+            "basis": (
+                "Rough: visits in scope x times each form is unpacked x the measured unpack cost. The planner "
+                "cannot see form unpacking, where Data queries spend their time; a pairwise or self-join "
+                "pattern or a bad plan shape raises the verdict to at least `close`."
+            ),
+        },
+    }
+    if out["estimate"]["verdict"] != FITS and hints:
+        out["hints"] = hints
+    return out
+
+
+def structure_only(out: dict) -> dict:
+    """``explain``'s result for an agent not cleared for production rows: the verdict, the
+    relations, the plan's shape warnings and the hints -- no counts, no estimated rows, no
+    seconds (each, with the others, gives the size of the data away)."""
+    return {
+        "relations": out["relations"],
+        "tables_read": out["tables_read"],
+        "plan": {"warnings": out["plan"]["warnings"]},
+        "estimate": {
+            "verdict": out["estimate"]["verdict"],
+            "time_limit_seconds": out["estimate"]["time_limit_seconds"],
+            "basis": out["estimate"]["basis"],
+        },
+        **({"hints": out["hints"]} if out.get("hints") else {}),
+        "withheld": "counts, estimated rows and seconds (production data, not cleared for this agent)",
+    }

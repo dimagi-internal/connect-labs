@@ -116,6 +116,7 @@ urlpatterns = [
     # The plain page's selection, as the person changes it: what its agent may read.
     path("api/page-holds/", views.PageHoldsView.as_view(), name="page_holds"),
     path("api/query/", views.QueryView.as_view(), name="query"),
+    path("api/explain/", views.ExplainView.as_view(), name="explain"),
     # A draft artifact's named queries, run as the person for the page's sandboxed frame.
     path("api/artifact-draft/run/", views.ArtifactDraftRunView.as_view(), name="artifact_draft_run"),
     path("api/visits/", views.VisitsView.as_view(), name="visits"),

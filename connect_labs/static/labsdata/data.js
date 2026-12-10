@@ -1443,6 +1443,72 @@
     }
   }
 
+  // What a query would read and whether it fits the time limit, without running it
+  // (labsdata/explain.py). Shown where a result goes; nothing is run, so the last result
+  // is left as it was for the CSV button.
+  const VERDICT_TEXT = {
+    fits: 'Should fit the time limit.',
+    close:
+      'Close to the time limit — consider the rewrite below before running.',
+    over: 'Likely to time out — rewrite it before running.',
+  };
+  function renderExplain(out) {
+    const est = out.estimate || {};
+    const lines = [
+      el(
+        'p',
+        { class: 'text-sm' },
+        el('b', {}, VERDICT_TEXT[est.verdict] || ''),
+      ),
+    ];
+    if (est.seconds !== undefined) {
+      lines.push(
+        el(
+          'p',
+          { class: 'text-sm ex-muted' },
+          `About ${est.seconds}s of ${est.time_limit_seconds}s: ${Number(
+            est.visits_in_scope || 0,
+          ).toLocaleString()} visits, each form unpacked ${
+            est.form_unpacks_per_visit
+          } time(s). Reads ${(out.relations || []).join(', ') || '—'}.`,
+        ),
+      );
+    }
+    ((out.plan && out.plan.warnings) || [])
+      .concat(out.hints || [])
+      .forEach((h) => lines.push(el('div', { class: 'ex-warn' }, h)));
+    lines.push(el('p', { class: 'text-xs ex-muted' }, est.basis || ''));
+    $('ex-result').replaceChildren(
+      el('div', { class: 'flex flex-col gap-2 p-3' }, lines),
+    );
+  }
+  async function estimate() {
+    if (!hasSelection()) return run();
+    $('ex-explain').disabled = true;
+    $('ex-result').replaceChildren(
+      el('p', { class: 'text-sm ex-muted' }, 'Estimating…'),
+    );
+    try {
+      renderExplain(
+        await post(cfg.explainUrl, {
+          ...selectionBody(),
+          sql: $('ex-sql').value,
+          max_rows: Number($('ex-max').value) || 500,
+        }),
+      );
+    } catch (e) {
+      $('ex-result').replaceChildren(
+        el(
+          'div',
+          { class: 'ex-error' },
+          e.message || 'Could not estimate the query.',
+        ),
+      );
+    } finally {
+      $('ex-explain').disabled = false;
+    }
+  }
+
   // A cell as Excel and Sheets will read it (OWASP CSV injection, as Scout's
   // frontend/src/lib/csv.ts): form answers are typed by field workers, and a text cell
   // starting with = + - @, a tab or a CR -- or their fullwidth forms, which some CJK
@@ -2786,6 +2852,7 @@
   });
   $('ex-wf-btn').addEventListener('click', showWorkflows);
   $('ex-run').addEventListener('click', () => run());
+  if ($('ex-explain')) $('ex-explain').addEventListener('click', estimate);
   $('ex-csv').addEventListener('click', csv);
   $('ex-sql').addEventListener('keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {

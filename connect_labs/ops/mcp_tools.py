@@ -34,6 +34,8 @@ from django.db.models.functions import TruncHour, TruncMinute
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
+# The plan summary is labsdata's own (``labsdata/explain.py``): data_explain reads the same.
+from connect_labs.labsdata.explain import summarise_plan as _summarise_plan
 from connect_labs.mcp.tool_registry import MCPToolError, register
 from connect_labs.utils.dimagi_user import is_dimagi_email
 from connect_labs.utils.request_telemetry import normalize_sql
@@ -912,66 +914,6 @@ EXPLAIN_MAX_OPPS = 50
 EXPLAIN_SQL_CHARS = 20_000
 #: The table every Data query reads, and whose reads the summary lists.
 CACHE_TABLE = "labs_raw_visit_cache"
-#: The plan fields a node in the summary carries (no ANALYZE: estimates only).
-PLAN_NODE_FIELDS = (
-    "Node Type",
-    "Parent Relationship",
-    "Relation Name",
-    "Alias",
-    "Index Name",
-    "Index Cond",
-    "Recheck Cond",
-    "Filter",
-    "Join Filter",
-    "Hash Cond",
-    "CTE Name",
-    "Subplan Name",
-    "Plan Rows",
-    "Plan Width",
-    "Total Cost",
-)
-
-
-def _plan_nodes(node: dict, path: tuple = ()):
-    """Every node of a JSON plan, with the node types above it (outermost first)."""
-    yield node, path
-    for child in node.get("Plans") or []:
-        yield from _plan_nodes(child, path + (node,))
-
-
-def _node(node: dict) -> dict:
-    return {k: node[k] for k in PLAN_NODE_FIELDS if k in node}
-
-
-def _summarise_plan(plan: list) -> dict:
-    """What a slow-query diagnosis reads first: the cost, every read of the visit cache,
-    and the two shapes that have made Data queries slow -- a sequential scan of the cache,
-    and the cache read on the inner side of a nested loop (re-read once per outer row; the
-    2026-12-02 timeout, ``engine.visits_cte``)."""
-    if not plan:
-        return {}
-    root = plan[0].get("Plan") or {}
-    reads, seq_scans, inner_loops = [], [], []
-    for node, path in _plan_nodes(root):
-        if node.get("Relation Name") != CACHE_TABLE:
-            continue
-        reads.append(_node(node))
-        if node.get("Node Type") == "Seq Scan":
-            seq_scans.append(_node(node))
-        # Walk up: is this read under the inner side of a nested loop?
-        chain = path + (node,)
-        for i in range(len(chain) - 1, 0, -1):
-            parent, child = chain[i - 1], chain[i]
-            if parent.get("Node Type") == "Nested Loop" and child.get("Parent Relationship") == "Inner":
-                inner_loops.append({"loop": _node(parent), "inner_read": _node(node)})
-                break
-    return {
-        "total_cost": root.get("Total Cost"),
-        "estimated_rows": root.get("Plan Rows"),
-        "cache_reads": reads,
-        "cache_seq_scans": seq_scans,
-        "cache_reads_inside_nested_loop": inner_loops,
-    }
 
 
 def _cache_statistics(opportunity_ids: list[int]) -> dict[str, Any]:

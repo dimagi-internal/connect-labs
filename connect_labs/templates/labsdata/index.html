@@ -266,6 +266,7 @@
             <textarea id="ex-sql" class="ex-editor" spellcheck="false">{{ example_sql }}</textarea>
             <div class="ex-bar">
               <button class="ex-btn" id="ex-run">Run ⌘↵</button>
+              <button class="ex-btn ghost" id="ex-explain" title="Estimate what this query reads and whether it fits the time limit, without running it">Estimate</button>
               <label>max rows <input id="ex-max" type="number" min="1" max="{{ hard_max_rows }}" value="{{ default_max_rows }}" class="ex-search" style="width: 80px"></label>
               <span class="ex-muted" id="ex-tables-hint">Query <code>visits</code>.</span>
               <span class="flex-1"></span>
@@ -307,6 +308,7 @@
       workflowsUrl: "{% url 'labsdata:workflows' %}",
       drillUrl: "{% url 'labsdata:drill' %}",
       queryUrl: "{% url 'labsdata:query' %}",
+      explainUrl: "{% url 'labsdata:explain' %}",
       // A draft artifact's queries, run as the person; its code never leaves this page but
       // for the sandbox's frame.
       artifactDraftUrl: "{% url 'labsdata:artifact_draft_run' %}",
