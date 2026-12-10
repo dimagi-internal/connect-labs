@@ -811,8 +811,9 @@ def marketplace_round_goals_set(user, slug: str, goals: dict) -> dict[str, Any]:
         "Pass or fail one applicant's Screen on a marketplace round that uses it (goals.screen): a "
         "person's decision, which outranks the checks, most often for an applicant the checks left to a "
         "person. `response_id` is the submission's id (`marketplace_round_responses`); `why` is "
-        "required and shown on the round page with who decided. result 'clear' removes the decision so "
-        "the checks count again. Only those who review the round may decide. Get the requester's "
+        "required and shown on the round page with who decided. result 'clear' removes this submission's "
+        "decision only: the checks count again once none of the organisation's submissions has one (the "
+        "latest decision on any of them counts). Only those who review the round may decide. Get the requester's "
         "approval first."
     ),
     input_schema={

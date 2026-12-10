@@ -406,9 +406,11 @@ class SolicitationsDataAccess:
     def decide_screen(self, response_id: int, result: str, why: str):
         """A person's word on a directory round submission's Screen (`marketplace.screen`).
 
-        It outranks the checks. `result` is "pass" or "fail", `why` is required;
-        "clear" removes the decision so the checks count again. Only those who
-        review the round may decide.
+        It outranks the checks. `result` is "pass" or "fail", `why` is required.
+        "clear" removes this submission's decision; the organisation's checks
+        count again only when none of its other submissions has a decision
+        (the latest one on any of them counts). Only those who review the
+        round may decide.
         """
         from connect_labs.solicitations.local_models import ScreenDecision
 

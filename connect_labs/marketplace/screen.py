@@ -74,6 +74,15 @@ _BUSINESS = re.compile(
 _NOT_A_BUSINESS = re.compile(
     r"foundation|fondation|initiative|\bngo\b|\bong\b|association|asbl|non-profit|social enterprise|charity"
 )
+# The form's own descriptions that name no type; they pass (decided 2026-12-09).
+_DESCRIPTIONS = re.compile(r"women-led|founder|less than 10|dirigee par des femmes|fondat|moins de 10")
+# A type the Screen exists to keep out, said in the answer rather than the name.
+_DISALLOWED_TYPES = re.compile(
+    r"private company|\bbusiness\b|for-profit|\bbut lucratif|entreprise privee|hospital|hopital|clinic|"
+    r"clinique|\bgovernment\b|\bgouvernement\b|ministry|ministere"
+)
+# Only the answer that says it works through a sponsor; "no ... fiscal sponsor" is not one.
+_SPONSORED = re.compile(r"through a (fiscal )?sponsor|par l'intermediaire d'un parrain")
 _GOVERNMENT = re.compile(r"\b(ministry|ministere|government|gouvernement)\b")
 _WEBSITE = re.compile(r"[a-z0-9-]+\.[a-z]{2,}")
 
@@ -150,7 +159,7 @@ def check_real(response, settings: dict, *, delivered: bool = False, website: st
         return FAIL, "says it is not registered, has no fiscal sponsor and gave no website"
     if reg.startswith(("yes", "oui")):
         return PASS, "registered"
-    if "fiscal" in reg:
+    if _SPONSORED.search(reg):
         return PASS, "works through a fiscal sponsor"
     if "progress" in reg or "en cours" in reg:
         return PASS, "registration in progress"
@@ -201,10 +210,20 @@ def check_type(response, settings: dict, name: str) -> tuple[str, str]:
                 "its name reads as a business or facility, though it describes itself as a community organisation",
             )
         return FAIL, "its name reads as a business, and it chose no organisation type"
-    if _COMMUNITY_TYPES.search(said):
+    community = _COMMUNITY_TYPES.search(said)
+    if _DISALLOWED_TYPES.search(said):
+        if community:
+            return (
+                PERSON,
+                "describes itself both as a community organisation and as a business, facility or government",
+            )
+        return FAIL, "describes itself as a business, facility or government body"
+    if community:
         return PASS, "a community organisation (NGO, CBO, non-profit, social or faith-based)"
-    if said:
+    if _DESCRIPTIONS.search(said):
         return PASS, "described itself without a type (women-led, founder-led or small)"
+    if said:
+        return PERSON, f"described itself in its own words ({said[:40]})"
     if not settings.get("org_type"):
         return PASS, "nothing in its name says otherwise"
     return PERSON, "chose no organisation type"
