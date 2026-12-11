@@ -216,7 +216,61 @@
       .filter(Boolean),
   );
 
+  // ---- what differs from the published model: each input the person changed, theirs beside the model's, with a
+  // button back to the model's own (the low/high buttons' data-set, so one handler sets both)
+  function drawDiffs() {
+    var keys = Object.keys(overrides).filter(function (k) {
+      return byKey[k];
+    });
+    var box = $('diffs');
+    box.hidden = !keys.length;
+    if (!keys.length) {
+      put(box, []);
+      return;
+    }
+    put(box, [
+      h('h3', { text: 'What differs from the published model' }),
+      h('div', { class: 'scroll' }, [
+        h('table', {}, [
+          h('thead', {}, [
+            h('tr', {}, [
+              h('th', { text: 'Input' }),
+              h('th', { class: 'n', text: 'Yours' }),
+              h('th', { class: 'n', text: 'Published' }),
+              h('th', { text: '' }),
+            ]),
+          ]),
+          h(
+            'tbody',
+            {},
+            keys.map(function (k) {
+              var i = byKey[k];
+              return h('tr', {}, [
+                h('td', { text: i.label }),
+                h('td', {
+                  class: 'n yours',
+                  text: fmt(overrides[k], i.format),
+                }),
+                h('td', { class: 'n', text: fmt(i.value, i.format) }),
+                h('td', {}, [
+                  h('button', {
+                    type: 'button',
+                    class: 'btn',
+                    data: { set: k, v: String(i.value) },
+                    text: 'Use published',
+                  }),
+                ]),
+              ]);
+            }),
+          ),
+        ]),
+      ]),
+      h('p', { class: 'note', text: D.scenario_note }),
+    ]);
+  }
+
   function syncRows() {
+    drawDiffs();
     D.inputs.forEach(function (i) {
       var row = document.querySelector('[data-row="' + i.key + '"]');
       if (!row) return;
@@ -325,6 +379,20 @@
     var pill = $('h-pill');
     pill.textContent = x.clears_bar ? 'Clears the bar' : 'Below the bar';
     pill.className = 'pill ' + (x.clears_bar ? 'ok' : 'lo');
+    var P = D.published,
+      was = $('h-was');
+    was.hidden = !P || Math.abs(P.multiple - x.multiple) < 1e-9;
+    if (!was.hidden)
+      was.textContent =
+        'Published model: ' +
+        mult(P.multiple) +
+        'x, $' +
+        P.price_per_person.toFixed(2) +
+        ' per ' +
+        M.unit +
+        ', ' +
+        P.deaths_per_100k.toFixed(1) +
+        ' deaths averted per 100,000.';
     // the stated range (ranges.py): the same rule as Market size and the workspace, at the model's own inputs
     var R = D.range;
     if (R) {
