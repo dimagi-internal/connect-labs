@@ -32,7 +32,7 @@
 {% include "effectiveness/tabs.html" with active="groups" %}
 <div class="mk">
   <h1>Scenario groups</h1>
-  <p class="lede">A group is one question and the scenarios tried against it. Open one to compare its scenarios side by side, or open any scenario in the Workspace to change it. The most recently changed group is first.</p>
+  <p class="lede">A group is one question and the scenarios tried against it. Open one to compare its scenarios side by side, or open any scenario on Market size to change it. The most recently changed group is first.</p>
   {% if groups %}
   <div class="card glist">
   <table class="gl" data-testid="groups-table">
@@ -53,7 +53,7 @@
   <p class="gfoot">Each figure is the scenario's saved one, or today's where it has already been worked out. Hover over a count for the scenarios in the group.</p>
   </div>
   {% else %}
-  <div class="card"><p class="muted" style="margin:0">No groups yet. Save a scenario into a group from the Workspace or with the agent tools.</p></div>
+  <div class="card"><p class="muted" style="margin:0">No groups yet. Save a scenario into a group from Market size or with the agent tools.</p></div>
   {% endif %}
 </div>
 {% endblock %}

@@ -1,15 +1,18 @@
 """The Market size page and its API: the cost of reaching everyone in chosen places, and where it is worth it.
 
-The choices are a ``Scenario`` (``effectiveness.scenario``) and the answer is ``effectiveness.sizing``; the page
-and the workspace page draw the same payload.
+The choices are a ``Scenario`` (``effectiveness.scenario``) and the answer is ``effectiveness.sizing``. The page
+draws it as a map (outlines from ``cea:workspace_shapes``) with the numbers beside it; it took in the Workspace page,
+whose address now opens this one.
 """
 
 from __future__ import annotations
 
 import csv
 
+from django.conf import settings
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render
+from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.views import View
 
@@ -34,15 +37,17 @@ def _band(row: dict, what: str, digits: int) -> list:
 
 @CONTEXT_NOT_USED
 class MarketSizeView(ScenarioPageGate, View):
-    """The page: choose places and models, change inputs, read the market. The numbers come from the API below."""
+    """The page: choose places and models, change inputs, read the market on a map and in tables. The numbers come
+    from the API below."""
 
     def get(self, request):
         scenario, loaded, error = scenario_or_default(request)
+        data = {**page_data(request, scenario, loaded, error), "shapes_url": reverse("cea:workspace_shapes")}
         panel = agent_panel(request, "labs-cea://market", "cea_market_size", {"scenario": request.GET.get("scenario")})
         return render(
             request,
             "effectiveness/market.html",
-            {"data": page_data(request, scenario, loaded, error), "canopy_panel": panel},
+            {"data": data, "mapbox_token": getattr(settings, "MAPBOX_TOKEN", "") or "", "canopy_panel": panel},
         )
 
 

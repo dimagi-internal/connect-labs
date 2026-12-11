@@ -53,12 +53,16 @@ MARKETPLACE_MENU = Menu(
         Group(
             "Cost-Effectiveness",
             (
-                # What the indicators say, then the models, then the models applied to what was delivered, then
-                # the models applied to a market that has not been served yet (Jonathan, 2026-11-12).
-                Item("Health indicators", "indicators:index"),
+                # The same order as the CEA tabs (effectiveness/tabs.html, 2026-12-11): the model (a country's
+                # result, then the full model), where to work, what was delivered, then the baseline's indicators.
+                Item("Results by country", "cea:results", owns=("/labs/cea/results/",)),
                 Item("CEA models", "cea:models", owns=("/labs/cea/models/",)),
-                Item("Implementations", "cea:implementation", owns=("/labs/cea/implementation/",)),
                 Item("Market size", "cea:market", owns=("/labs/cea/market/",)),
+                Item("Implementations", "cea:implementation", owns=("/labs/cea/implementation/",)),
+                Item("Health indicators", "indicators:index"),
+                Item("Scenario groups", "cea:groups", owns=("/labs/cea/groups/", "/labs/cea/scenarios/")),
+                Item("Investigation tracker", "cea:investigations", owns=("/labs/cea/investigations/",)),
+                Item("Model versions", "cea:versions", owns=("/labs/cea/versions/",)),
             ),
         ),
         Group(

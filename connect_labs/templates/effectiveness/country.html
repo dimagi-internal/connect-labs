@@ -32,7 +32,7 @@
     {% if reg.places %}<p class="facts" data-testid="country-places">Places: <span class="area-chips" data-places="{{ reg.places_json }}">{{ reg.places.text }}</span></p>{% endif %}
     {% if reg.error %}<p class="lo">{{ reg.error }}</p>{% endif %}
     {% if reg.programmes %}
-    <p class="facts">Mortality baseline: {{ reg.baseline }}{% if reg.choices_used %} · Inputs changed: {{ reg.choices_used|join:"; " }}{% endif %} · {{ reg.model_version.label }}{% if reg.model_version.commit %} (connect-cea-models @ {{ reg.model_version.commit|slice:":7" }}){% endif %}{% if reg.open_path %} · <a href="{{ reg.open_path }}">Open the scenario in the Workspace &rarr;</a>{% endif %}</p>
+    <p class="facts">Mortality baseline: {{ reg.baseline }}{% if reg.choices_used %} · Inputs changed: {{ reg.choices_used|join:"; " }}{% endif %} · {{ reg.model_version.label }}{% if reg.model_version.commit %} (connect-cea-models @ {{ reg.model_version.commit|slice:":7" }}){% endif %}{% if reg.open_path %} · <a href="{{ reg.open_path }}">Open the scenario on Market size &rarr;</a>{% endif %}</p>
     {% if reg.not_sized %}<p class="lo" data-testid="country-not-sized">Not sized in this scenario: {{ reg.not_sized.reason }}.</p>{% endif %}
 
     {% if reg.row_notes %}<p class="facts" data-testid="country-row-notes"><b>{{ reg.country }}</b><sup class="fn">{{ reg.row_notes|join:"," }}</sup>: {{ reg.row_note_shorts|join:"; " }}.</p>{% endif %}

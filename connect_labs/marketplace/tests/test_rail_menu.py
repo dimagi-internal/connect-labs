@@ -36,10 +36,14 @@ def test_headings_are_the_agreed_ones():
     assert "Supply" not in labels and "Funds and portfolio" not in labels
     cost_eff = next(g for g in menu["groups"] if g["label"] == "Cost-Effectiveness")
     assert [i["label"] for i in cost_eff["items"]] == [
-        "Health indicators",
+        "Results by country",
         "CEA models",
-        "Implementations",
         "Market size",
+        "Implementations",
+        "Health indicators",
+        "Scenario groups",
+        "Investigation tracker",
+        "Model versions",
     ]
     assert labels[-1] == "Supplier marketplace"
 
@@ -56,6 +60,9 @@ def test_headings_are_the_agreed_ones():
         ("pulse:network", "Network growth"),
         ("pulse:where", "Where we work"),
         ("cea:models", "CEA models"),
+        ("cea:results", "Results by country"),
+        ("cea:groups", "Scenario groups"),
+        ("cea:versions", "Model versions"),
         ("cea:implementation", "Implementations"),
         ("pulse:costs", "Cost data"),
         ("supply_chain:market", "Supplier marketplace"),

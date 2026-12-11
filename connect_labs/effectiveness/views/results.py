@@ -1,7 +1,7 @@
 """Results by country: one programme in one country, the answer first and then what it rests on.
 
 A reading page beside CEA models (the full explorer, unchanged). Pick a programme and a country (or the model's
-typical inputs, or one of its own scenarios); the page shows the published model's answer there, the inputs that
+typical inputs, or one of its own cases); the page shows the published model's answer there, the inputs that
 move it most with where each comes from, and the whole working. Any input can be changed in place: the page then
 shows the scenario beside the published figure. Every number is the same engine's (``explore``), through the same
 run endpoint as CEA models (``cea:models_run``), so the two pages cannot disagree.
@@ -45,7 +45,7 @@ def kc_places() -> list[dict]:
         value = place_risk.scaled("kc", default, nmr, iso3)
         name = p.get("name") or iso3
         if iso3 in own_figures:
-            how = f"The published model's own figure for {name} (its scenarios)"
+            how = f"The published model's own figure for {name} (one of its own cases)"
         else:
             how = f"{place_risk.KC_RISK_MULTIPLE:g} x newborn mortality {nmr:.1f} per 1,000 ({fig.get('release')})"
         head = explore.run("kc", {risk.input: value})["headline"]

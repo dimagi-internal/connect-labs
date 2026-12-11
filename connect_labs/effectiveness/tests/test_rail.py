@@ -64,7 +64,7 @@ class TestThePagesCarryIt:
         return body, json.loads(re.search(r'id="scenario-data"[^>]*>(.*?)</script>', body, re.S).group(1))
 
     def test_both_scenario_pages_embed_the_description_and_the_rail(self, client_in):
-        for name in ("cea:workspace", "cea:market"):
+        for name in ("cea:market",):
             body, data = self._data(client_in, name, models="mbw", **{"mbw_trials": "home"})
             assert data["rail"] == describe.rail()
             eff = next(a for a in data["description"]["areas"] if a["key"] == "effectiveness")

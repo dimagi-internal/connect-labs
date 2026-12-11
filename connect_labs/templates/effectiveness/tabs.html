@@ -1,11 +1,17 @@
-{% comment %} The tabs on every page of the cost-effectiveness explorer. `active` is "indicators", "results", "models",
-   "implementation", "market", "workspace", "groups" or "investigations". Health indicators = what the baseline says about a place. CEA models = run a Connect
-   model, change its inputs, test sensitivity. Implementations = what delivered opportunities achieved, at what they
-   cost. Market size = what it would cost to reach everyone in chosen places, and where the models say it is worth it.
+{% comment %} The tabs on every page of the cost-effectiveness explorer, in four groups (owner, 2026-12-11). `active` is
+   "results", "models", "market", "implementation", "indicators", "groups", "investigations" or "versions".
+   The model: Results by country = one programme's answer for one place, with the inputs it rests on; CEA models = run
+   a model, change its inputs, test sensitivity. Where to work: Market size = what it would cost to reach everyone in
+   chosen places, on a map, and where the models say it is worth it (it took in the Workspace). What was delivered:
+   Implementations = what delivered opportunities achieved, at what they cost. About the numbers: Health indicators =
+   what the baseline says about a place; Scenario groups; Investigation tracker; Model versions.
 {% endcomment %}
 <style>
   .ceatabs { max-width:1280px; margin:0 auto; padding:14px 16px 0; font-family:inherit; }
-  .ceatabs .ct-row { display:flex; flex-wrap:wrap; gap:6px; }
+  .ceatabs .ct-row { display:flex; flex-wrap:wrap; gap:8px 18px; align-items:flex-end; }
+  .ceatabs .ct-grp { display:flex; flex-direction:column; gap:3px; }
+  .ceatabs .ct-grp > span { font-size:11px; font-weight:600; letter-spacing:.03em; text-transform:uppercase; color:#6b7280; }
+  .ceatabs .ct-grp > div { display:flex; flex-wrap:wrap; gap:6px; }
   .ceatabs a { display:block; text-decoration:none; padding:8px 14px; border:1px solid #e5e7eb; border-radius:8px; background:#fff; color:#1f2433; font-size:14px; font-weight:600; }
   .ceatabs a.on { border-color:#4338ca; background:#eef2ff; color:#3730a3; }
   .ceatabs .ct-ver { margin:10px 0 0; padding:8px 12px; border-radius:8px; font-size:13px; background:#f9fafb; border:1px solid #e5e7eb; color:#1f2433; }
@@ -14,6 +20,8 @@
   /* A phone: one row that scrolls sideways (the current tab is scrolled into view below), not five rows of tabs. */
   @media (max-width: 700px) {
     .ceatabs { padding:10px 12px 0; }
+    .ceatabs .ct-grp > div { flex-wrap:nowrap; }
+    .ceatabs .ct-grp { flex:none; }
     .ceatabs .ct-row { flex-wrap:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch; scrollbar-width:none; padding-right:28px;
       -webkit-mask-image:linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image:linear-gradient(to right, #000 calc(100% - 28px), transparent); }
     .ceatabs .ct-row::-webkit-scrollbar { display:none; }
@@ -28,14 +36,22 @@
 </style>
 <nav class="ceatabs" aria-label="Cost-effectiveness" data-testid="cea-tabs">
   <div class="ct-row">
-    <a href="{% url 'indicators:index' %}" {% if active == "indicators" %}class="on" aria-current="page"{% endif %}>Health indicators</a>
-    <a href="{% url 'cea:results' %}" {% if active == "results" %}class="on" aria-current="page"{% endif %}>Results by country</a>
-    <a href="{% url 'cea:models' %}" {% if active == "models" %}class="on" aria-current="page"{% endif %}>CEA models</a>
-    <a href="{% url 'cea:implementation' %}" {% if active == "implementation" %}class="on" aria-current="page"{% endif %}>Implementations</a>
-    <a href="{% url 'cea:market' %}" {% if active == "market" %}class="on" aria-current="page"{% endif %}>Market size</a>
-    <a href="{% url 'cea:workspace' %}" {% if active == "workspace" %}class="on" aria-current="page"{% endif %}>Workspace (preview)</a>
-    <a href="{% url 'cea:groups' %}" {% if active == "groups" %}class="on" aria-current="page"{% endif %}>Scenario groups</a>
-    <a href="{% url 'cea:investigations' %}" {% if active == "investigations" %}class="on" aria-current="page"{% endif %}>Investigation tracker</a>
+    <div class="ct-grp" role="group" aria-label="The model"><span>The model</span><div>
+      <a href="{% url 'cea:results' %}" {% if active == "results" %}class="on" aria-current="page"{% endif %}>Results by country</a>
+      <a href="{% url 'cea:models' %}" {% if active == "models" %}class="on" aria-current="page"{% endif %}>CEA models</a>
+    </div></div>
+    <div class="ct-grp" role="group" aria-label="Where to work"><span>Where to work</span><div>
+      <a href="{% url 'cea:market' %}" {% if active == "market" %}class="on" aria-current="page"{% endif %}>Market size</a>
+    </div></div>
+    <div class="ct-grp" role="group" aria-label="What was delivered"><span>What was delivered</span><div>
+      <a href="{% url 'cea:implementation' %}" {% if active == "implementation" %}class="on" aria-current="page"{% endif %}>Implementations</a>
+    </div></div>
+    <div class="ct-grp" role="group" aria-label="About the numbers"><span>About the numbers</span><div>
+      <a href="{% url 'indicators:index' %}" {% if active == "indicators" %}class="on" aria-current="page"{% endif %}>Health indicators</a>
+      <a href="{% url 'cea:groups' %}" {% if active == "groups" %}class="on" aria-current="page"{% endif %}>Scenario groups</a>
+      <a href="{% url 'cea:investigations' %}" {% if active == "investigations" %}class="on" aria-current="page"{% endif %}>Investigation tracker</a>
+      <a href="{% url 'cea:versions' %}" {% if active == "versions" %}class="on" aria-current="page"{% endif %}>Model versions</a>
+    </div></div>
   </div>
   {% comment %} Which model version this page reads (set by effectiveness.versions.ModelVersionMixin): a draft is said
      loudly, live only when there are drafts to review. {% endcomment %}
