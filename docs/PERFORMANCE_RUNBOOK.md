@@ -372,7 +372,11 @@ live rule reproduces the real pages before believing a candidate. **Did agents p
 be filtered by route, and a `data_query` running past 15s reads as a ~15.1s request (its
 keepalive), so a page that disappears without `/mcp/` was agents' tool calls, not web users
 waiting. Over 11-28..12-10, the 12-02 and 12-10 episodes (5 pages) went away like this, and the
-other three stayed. The ALB-wide p95 also counts
+other three stayed. Since #3588 the alarm does this itself: it subtracts `SlowToolCalls`
+(Labs/Requests, no dimensions; one per MCP tool call over 10s, stamped when the ALB saw its first
+byte), so `--exclude-route /mcp/` is the replay of the live rule. A page that still names `mcp:*`
+routes in the ranking means the two counts disagreed in some minute; compare `SlowToolCalls` with
+the ALB's `TC(10:)` per minute. The ALB-wide p95 also counts
 canopy-web, whose night-time p95 runs ~14s on 250-400 requests per 5 minutes; that, not labs, is
 what flapped the alarm 10 times on 2026-10-28/29. So an ALB-wide p95 graph is not evidence about
 labs.

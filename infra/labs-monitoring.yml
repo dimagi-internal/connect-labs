@@ -575,13 +575,17 @@ Resources:
   # traffic). Neighbours 6-of-20 agree; 5-of-15 still flaps on 11-19.
   # Still not one user's one slow page (#2768): a page needs 2+ slow requests in
   # each of 5 separate minutes. Missing minutes (no requests) do not breach.
+  # Agents' MCP tool calls are subtracted (#3588): 2 of 5 episodes 11-28..12-10
+  # were tool calls alone, and 5-of-20 re-fired on one. FILL, because metric math
+  # drops a minute where either input is missing, which would mute the alarm.
   TargetLatencyHighAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmName: labs-jj-alb-latency-high
       AlarmDescription: >-
         Labs web users are waiting: 2+ requests over 10s in a minute, in 5 of the
-        last 20 minutes. Labs' target group only; canopy-web shares the ALB. FIRST,
+        last 20 minutes, agents' MCP tool calls (SlowToolCalls) subtracted. Labs'
+        target group only; canopy-web shares the ALB. FIRST,
         which route: aws cloudwatch get-metric-data --profile labs-observe --region
         us-east-1 --start-time <page-30m>Z --end-time <page>Z --metric-data-queries
         '[{"Id":"q","Period":300,"Expression":"SELECT SUM(RequestLatency) FROM
@@ -589,8 +593,7 @@ Resources:
         the 600s timeouts. Runbook: docs/PERFORMANCE_RUNBOOK.md §3.
       Metrics:
         - Id: slow
-          Label: labs web requests over 10s per minute
-          ReturnData: true
+          ReturnData: false
           MetricStat:
             Metric:
               Namespace: AWS/ApplicationELB
@@ -602,6 +605,18 @@ Resources:
                   Value: !Ref TargetGroupDimension
             Period: 60
             Stat: TC(10:)
+        - Id: agent
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: Labs/Requests
+              MetricName: SlowToolCalls
+            Period: 60
+            Stat: Sum
+        - Id: web
+          Label: labs web requests over 10s per minute
+          Expression: slow - FILL(agent, 0)
+          ReturnData: true
       EvaluationPeriods: 20
       DatapointsToAlarm: 5
       Threshold: !Ref LatencySlowPerMinute
