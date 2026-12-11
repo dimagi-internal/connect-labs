@@ -82,6 +82,11 @@
   .cem .gridsel label select { display:block; width:100%; margin-top:3px; }
   .cem .cell-ok { background:#dcfce7; } .cem .cell-lo { background:#fee2e2; }
   .cem .foot { font-size:12px; color:var(--muted); margin-top:6px; }
+  .cem .was { font-size:12.5px; color:var(--muted); margin-top:6px; font-variant-numeric:tabular-nums; }
+  .cem .diffs { margin-top:12px; padding-top:10px; border-top:1px solid var(--rule); }
+  .cem .diffs h3 { font-size:13px; font-weight:600; margin:0 0 4px; }
+  .cem .diffs td.yours { font-weight:600; }
+  .cem .diffs .note { font-size:12px; color:var(--muted); margin:6px 0 0; }
   @media (max-width: 700px) { .cem { padding:14px 12px 48px; } .cem h1 { font-size:21px; } .cem .big { font-size:34px; } }
 </style>
 {% endblock %}
@@ -109,6 +114,8 @@
           <span>Bar: <b id="h-bar">–</b>x</span>
           <span id="h-range" class="muted"></span>
         </div>
+        <div class="was" id="h-was" data-testid="published-headline" hidden></div>
+        <div class="diffs" id="diffs" data-testid="model-differences" hidden></div>
         <div class="sens" id="overall"></div>
         <p class="foot" id="source-note"></p>
       </div>
