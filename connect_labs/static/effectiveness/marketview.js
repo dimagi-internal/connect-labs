@@ -302,7 +302,7 @@
             label +
               ": baseline risk is scaled to each place's " +
               data.place_risk[m.model].label +
-              ' (a Labs reading; the model itself uses one figure everywhere).' +
+              " (the published model's own figure where it sets the country, otherwise 4 times newborn mortality)." +
               (without
                 ? ' ' +
                   without +

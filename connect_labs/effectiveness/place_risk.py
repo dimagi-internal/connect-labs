@@ -5,6 +5,11 @@ model, but cost-effectiveness is proportional to it, so the same programme is wo
 likelier to die. Market size and the Workspace size a market with it, and the delivered-opportunity ranking
 (Implementations) values each delivery with it, at the newborn mortality of the places its visits fell in (owner
 decision, 2026-12-02).
+
+The rule (owner decision, 2026-12-09): where the published model sets a country's own risk (its scenarios for
+Nigeria, Liberia and Uganda), that figure is the country's; everywhere else the risk is 4 times the place's
+newborn mortality (per 1,000 live births, so 4 x 30 = 12%). A place inside a country the model sets is scaled from
+the country's own figure by its newborn mortality over the country's.
 """
 
 from __future__ import annotations
@@ -18,22 +23,48 @@ class PlaceRisk:
 
     input: str
     measure: str
-    #: The value of ``measure`` at which the model's own input is right (it is that input's published value).
+    #: The value of ``measure`` at which the model's own input is right (it is that input's published value), for
+    #: a country the model does not set: the risk at a place is the model's input x the place's measure / this.
     reference: float
     label: str
 
 
-#: Kangaroo Care's ``post_ref`` (the 28-day death risk of an enrolled small baby, 13%) scales with a place's neonatal
-#: mortality (per 1,000 live births). ``reference`` is the mortality at which 13% holds: the model's own scenarios
-#: put a small baby's risk at 18% for Nigeria (national mortality 39.0), 15.2% for Liberia (32.9) and 9.6% for Uganda
-#: (21.3), 4.62, 4.62 and 4.51 times it, so 13% sits at 13 / 4.58 = 28.4. ``test_market`` pins the three anchors.
-PLACE_RISK = {"kc": PlaceRisk("post_ref", "nmr", 28.4, "newborn mortality")}
+#: The agreed rule's multiple: a small baby's risk is this many times the place's newborn mortality.
+KC_RISK_MULTIPLE = 4.0
+
+#: Kangaroo Care's ``post_ref`` (13%) at 4 times the newborn mortality holds where the mortality is 13 / 4 x 10 =
+#: 32.5 per 1,000, so ``0.13 x NMR / 32.5`` is ``4 x NMR / 1,000`` everywhere the model sets no figure.
+PLACE_RISK = {"kc": PlaceRisk("post_ref", "nmr", 0.13 * 1000 / KC_RISK_MULTIPLE, "newborn mortality")}
+
+#: The countries whose risk the published model sets itself, from its scenarios: 18% "approximately like Nigeria",
+#: 15.2% "approximately like Liberia", 9.6% for Uganda (babies under 2,000 g after going home, Nsubuga 2024).
+MODEL_SETS = {"kc": {"NGA": 0.18, "LBR": 0.152, "UGA": 0.096}}
 
 
-def scaled(model: str, default: float, measure_value: float | None) -> float | None:
-    """The model's risk input at a place whose ``PLACE_RISK`` measure is ``measure_value``; None when there is no
-    figure (the caller then keeps the model's own risk)."""
+def reference(model: str, iso3: str | None = None, family: str = "igme") -> float | None:
+    """The measure at which the model's own input holds, at a place in ``iso3``. For a country the model sets, it
+    is the country's newborn mortality on ``family`` (the models' own UN IGME figure by default) x the model's
+    input / the country's figure, so the country comes out at its own figure on any source and its places keep
+    their pattern; elsewhere it is ``PLACE_RISK``'s. None for a model with no place risk."""
     risk = PLACE_RISK.get(model)
-    if risk is None or not measure_value:
+    if risk is None:
         return None
-    return default * measure_value / risk.reference
+    own = MODEL_SETS.get(model, {}).get(iso3 or "")
+    if own is None:
+        return risk.reference
+    from connect_labs.effectiveness import engine, sources
+
+    fig = sources._figure(family, model, iso3)
+    national = (fig or {}).get("values", {}).get(risk.measure)
+    if not national:
+        return risk.reference
+    return engine.defaults(model)[risk.input] * national / own
+
+
+def scaled(model: str, default: float, measure_value: float | None, iso3: str | None = None) -> float | None:
+    """The model's risk input at a place in ``iso3`` whose ``PLACE_RISK`` measure is ``measure_value``; None when
+    there is no figure (the caller then keeps the model's own risk)."""
+    ref = reference(model, iso3)
+    if ref is None or not measure_value:
+        return None
+    return default * measure_value / ref
