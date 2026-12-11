@@ -34,8 +34,10 @@ MAX_STATEMENT_TIMEOUT_MS = 120_000
 #: MBW (registry 26480, opp 765) runs far longer: its evaluation statement averaged ~437 s,
 #: max ~654 s, in pg stats before this limit existed, and at 300 s every MBW preview build
 #: and weekly save failed with "canceling statement due to statement timeout" (2026-12-11).
-#: 900 s clears that with headroom; a web-request build is still bounded by gunicorn's 600 s.
-SEMANTIC_STATEMENT_TIMEOUT_MS = 900_000
+#: 840 s clears that with headroom and stays under the worker preview task's 900 s soft limit
+#: (workflow/tasks.py ``build_preview_snapshot``), so a slow build ends with this clear error
+#: rather than a killed task. A web-request build is still bounded by gunicorn's 600 s.
+SEMANTIC_STATEMENT_TIMEOUT_MS = 840_000
 #: The least a space may be set to: anything lower is the default, not a tighter limit.
 MIN_STATEMENT_TIMEOUT_MS = DEFAULT_STATEMENT_TIMEOUT_MS
 
