@@ -80,3 +80,22 @@ def test_unknown_case_is_refused():
 )
 def test_rutf_demo_photos_resolve_to_their_stock_files(blob, filename):
     assert SyntheticImageServer._stock_filename(blob) == filename
+
+
+def test_visit_date_moves_the_timestamps_with_it():
+    visits = [
+        {
+            "id": 1,
+            "entity_id": "c",
+            "visit_date": "2026-11-12",
+            "date_created": "2026-11-12T13:00:00",
+            "review_created_on": "2026-11-12T14:30:00+00:00",
+            "form_json": {},
+        }
+    ]
+    apply_visit_patches(visits, [{"visit_id": 1, "visit_date": "2026-11-19"}], is_photo=lambda b: True)
+    assert visits[0]["visit_date"] == "2026-11-19"
+    assert visits[0]["date_created"] == "2026-11-19T13:00:00"
+    assert visits[0]["review_created_on"] == "2026-11-19T14:30:00+00:00"
+    with pytest.raises(VisitPatchError):
+        apply_visit_patches(visits, [{"visit_id": 1, "visit_date": "19 Nov"}], is_photo=lambda b: True)

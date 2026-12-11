@@ -1127,7 +1127,7 @@ def synthetic_set_allowed_domains(user, *, opportunity_id: int, allowed_domains:
         "next to its question), and rename cases. For named demo cases (a child whose numbers "
         "and photos tell one story) without regenerating the programme. visits: "
         "[{visit_id, fields?: {'form.a.b': value}, photos?: [{blob_id: 'synth-<corpus>-NNN', "
-        "question: 'form.a.photo'}], entity_name?}] (photos replaces that visit's images). "
+        "question: 'form.a.photo'}], entity_name?, visit_date?}] (photos replaces that visit's images). "
         "entity_names: {entity_id: name} renames a case on all its visits. All or nothing: an "
         "unknown visit or case, a path outside form_json, or a blob that is not a stock photo "
         "refuses the call. Rewrites the opportunity's user_visits.json and reloads its caches. "
@@ -1155,6 +1155,7 @@ def synthetic_set_allowed_domains(user, *, opportunity_id: int, allowed_domains:
                             },
                         },
                         "entity_name": {"type": "string"},
+                        "visit_date": {"type": "string", "description": "YYYY-MM-DD; timestamps move with it."},
                     },
                     "required": ["visit_id"],
                     "additionalProperties": False,
