@@ -2,10 +2,23 @@
    "implementation", "market", "workspace", "groups" or "investigations". Health indicators = what the baseline says about a place. CEA models = run a Connect
    model, change its inputs, test sensitivity. Implementations = what delivered opportunities achieved, at what they
    cost. Market size = what it would cost to reach everyone in chosen places, and where the models say it is worth it.
+   The tabs sit in three groups (owner, 2026-12-09): the model, planning with it, and where its numbers come from. On a
+   page that runs the models the scenario bar sits under them (effectiveness/scenario_bar.py): it says when the link
+   changes anything from the published model, and follows the page as it rewrites its own link.
 {% endcomment %}
 <style>
   .ceatabs { max-width:1280px; margin:0 auto; padding:14px 16px 0; font-family:inherit; }
-  .ceatabs .ct-row { display:flex; flex-wrap:wrap; gap:6px; }
+  .ceatabs .ct-row { display:flex; flex-wrap:wrap; gap:6px 18px; align-items:flex-end; }
+  .ceatabs .ct-grp { display:flex; flex-direction:column; gap:3px; }
+  .ceatabs .ct-grp > span { font-size:11px; font-weight:600; letter-spacing:.03em; text-transform:uppercase; color:#6b7280; }
+  .ceatabs .ct-grp > div { display:flex; flex-wrap:wrap; gap:6px; }
+  .ceatabs .ct-scen { margin:10px 0 0; padding:10px 12px; border-radius:8px; font-size:13px; line-height:1.45; background:#eef2ff; border:1px solid #c7d2fe; color:#1f2433; }
+  .ceatabs .ct-scen .tag { display:inline-block; margin-right:8px; padding:1px 8px; border-radius:999px; background:#4338ca; color:#fff; font-size:11.5px; font-weight:600; }
+  .ceatabs .ct-scen p { margin:4px 0 0; }
+  .ceatabs .ct-scen .note { color:#4b5563; }
+  .ceatabs .ct-scen ul { margin:4px 0 0; padding-left:18px; }
+  .ceatabs .ct-scen summary { cursor:pointer; color:#3730a3; font-weight:600; margin-top:4px; }
+  .ceatabs .ct-scen a.back { display:inline-block; margin-top:6px; padding:4px 10px; border:1px solid #4338ca; border-radius:6px; background:#fff; color:#3730a3; font-size:13px; font-weight:600; text-decoration:none; }
   .ceatabs a { display:block; text-decoration:none; padding:8px 14px; border:1px solid #e5e7eb; border-radius:8px; background:#fff; color:#1f2433; font-size:14px; font-weight:600; }
   .ceatabs a.on { border-color:#4338ca; background:#eef2ff; color:#3730a3; }
   .ceatabs .ct-ver { margin:10px 0 0; padding:8px 12px; border-radius:8px; font-size:13px; background:#f9fafb; border:1px solid #e5e7eb; color:#1f2433; }
@@ -14,6 +27,8 @@
   /* A phone: one row that scrolls sideways (the current tab is scrolled into view below), not five rows of tabs. */
   @media (max-width: 700px) {
     .ceatabs { padding:10px 12px 0; }
+    .ceatabs .ct-row, .ceatabs .ct-grp > div { flex-wrap:nowrap; }
+    .ceatabs .ct-grp { flex:none; }
     .ceatabs .ct-row { flex-wrap:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch; scrollbar-width:none; padding-right:28px;
       -webkit-mask-image:linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image:linear-gradient(to right, #000 calc(100% - 28px), transparent); }
     .ceatabs .ct-row::-webkit-scrollbar { display:none; }
@@ -28,13 +43,20 @@
 </style>
 <nav class="ceatabs" aria-label="Cost-effectiveness" data-testid="cea-tabs">
   <div class="ct-row">
-    <a href="{% url 'indicators:index' %}" {% if active == "indicators" %}class="on" aria-current="page"{% endif %}>Health indicators</a>
-    <a href="{% url 'cea:models' %}" {% if active == "models" %}class="on" aria-current="page"{% endif %}>CEA models</a>
-    <a href="{% url 'cea:implementation' %}" {% if active == "implementation" %}class="on" aria-current="page"{% endif %}>Implementations</a>
-    <a href="{% url 'cea:market' %}" {% if active == "market" %}class="on" aria-current="page"{% endif %}>Market size</a>
-    <a href="{% url 'cea:workspace' %}" {% if active == "workspace" %}class="on" aria-current="page"{% endif %}>Workspace (preview)</a>
-    <a href="{% url 'cea:groups' %}" {% if active == "groups" %}class="on" aria-current="page"{% endif %}>Scenario groups</a>
-    <a href="{% url 'cea:investigations' %}" {% if active == "investigations" %}class="on" aria-current="page"{% endif %}>Investigation tracker</a>
+    <div class="ct-grp" role="group" aria-label="The model"><span>The model</span><div>
+      <a href="{% url 'cea:models' %}" {% if active == "models" %}class="on" aria-current="page"{% endif %}>CEA models</a>
+      <a href="{% url 'cea:implementation' %}" {% if active == "implementation" %}class="on" aria-current="page"{% endif %}>Implementations</a>
+    </div></div>
+    <div class="ct-grp" role="group" aria-label="Planning"><span>Planning</span><div>
+      <a href="{% url 'cea:market' %}" {% if active == "market" %}class="on" aria-current="page"{% endif %}>Market size</a>
+      <a href="{% url 'cea:workspace' %}" {% if active == "workspace" %}class="on" aria-current="page"{% endif %}>Workspace (preview)</a>
+      <a href="{% url 'cea:groups' %}" {% if active == "groups" %}class="on" aria-current="page"{% endif %}>Scenario groups</a>
+    </div></div>
+    <div class="ct-grp" role="group" aria-label="About the numbers"><span>About the numbers</span><div>
+      <a href="{% url 'indicators:index' %}" {% if active == "indicators" %}class="on" aria-current="page"{% endif %}>Health indicators</a>
+      <a href="{% url 'cea:investigations' %}" {% if active == "investigations" %}class="on" aria-current="page"{% endif %}>Investigation tracker</a>
+      <a href="{% url 'cea:changes' %}" {% if active == "changes" %}class="on" aria-current="page"{% endif %}>Changes and feedback</a>
+    </div></div>
   </div>
   {% comment %} Which model version this page reads (set by effectiveness.versions.ModelVersionMixin): a draft is said
      loudly, live only when there are drafts to review. {% endcomment %}
@@ -45,6 +67,9 @@
     <p class="ct-ver" data-testid="cea-model-version">Live models (connect-cea-models @ {{ v.commit|slice:":7" }}). <a href="{% url 'cea:versions' %}">Draft versions to review</a></p>
     {% endif %}
   {% endif %}{% endwith %}
+  {% if active == "models" or active == "market" or active == "workspace" or active == "implementation" %}
+  <div class="ct-scen" id="cea-scenbar" data-testid="cea-scenario-bar" data-page="{{ active }}" data-url="{% url 'cea:scenario_bar' %}" role="status" hidden></div>
+  {% endif %}
 </nav>
 <script>
   // Phones: keep the current tab in view in the one-row tab strip, and mark each wide table's scroll box (.mk .scroll)
@@ -74,5 +99,56 @@
       if (mk && window.MutationObserver) new MutationObserver(later).observe(mk, { childList: true, subtree: true });
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+  })();
+  // The scenario bar: asks Labs what the page's link changes from the published model, on load and whenever the page
+  // rewrites its link (every page keeps its state in the link through history.replaceState). Text only, no HTML.
+  (function () {
+    var box = document.getElementById('cea-scenbar');
+    if (!box || !window.fetch) return;
+    var last = null, seq = 0, timer = null;
+    function el(tag, attrs, kids) {
+      var n = document.createElement(tag);
+      Object.keys(attrs || {}).forEach(function (k) { if (k === 'text') n.textContent = attrs[k]; else n.setAttribute(k, attrs[k]); });
+      (kids || []).forEach(function (c) { if (c) n.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+      return n;
+    }
+    function draw(b) {
+      box.textContent = '';
+      box.hidden = !(b && b.on);
+      if (box.hidden) return;
+      var areas = b.areas.map(function (a) { return a.title + ' ' + a.count; }).join(', ');
+      box.appendChild(el('div', {}, [
+        el('span', { class: 'tag', text: 'Your scenario' }),
+        el('b', { text: b.changed + (b.changed === 1 ? ' change' : ' changes') + ' from the published model (' + areas + ').' }),
+        ' Every figure on this page uses your numbers.',
+      ]));
+      box.appendChild(el('p', { class: 'note', text: b.note }));
+      box.appendChild(el('details', {}, [
+        el('summary', { text: 'What differs from the published model' }),
+        el('ul', {}, b.items.map(function (t) { return el('li', { text: t }); })),
+      ]));
+      box.appendChild(el('a', { class: 'back', href: location.pathname + (b.published ? '?' + b.published : ''), text: 'Back to the published model' }));
+    }
+    function ask() {
+      var q = location.search.replace(/^\?/, '');
+      if (q === last) return;
+      last = q;
+      var mine = ++seq;
+      fetch(box.dataset.url + '?page=' + encodeURIComponent(box.dataset.page) + (q ? '&' + q : ''), { credentials: 'same-origin' })
+        .then(function (r) { return r.ok ? r.json() : { on: false }; })
+        .then(function (b) { if (mine === seq) draw(b); })
+        .catch(function () { /* the bar is a guide; a page works without it */ });
+    }
+    ['pushState', 'replaceState'].forEach(function (name) {
+      var orig = history[name];
+      history[name] = function () {
+        var out = orig.apply(this, arguments);
+        clearTimeout(timer);
+        timer = setTimeout(ask, 400);
+        return out;
+      };
+    });
+    window.addEventListener('popstate', ask);
+    ask();
   })();
 </script>

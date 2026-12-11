@@ -18,6 +18,10 @@ One explorer, tabs on every page (``templates/effectiveness/tabs.html``):
   ``?group=<id>`` for each scenario of a group): every model input, where it came from and what Labs did to it
   (``effectiveness.register``).
 * ``workspace/``: the same scenario on a map, a preview of one layout for every page (``effectiveness.scenario``).
+* ``scenario-bar/``: what the scenario bar above every model page says for that page's link
+  (``effectiveness.scenario_bar``).
+* ``changes/``: Changes and feedback, each model's published version and every point raised on the models, read live
+  from the CEA Feedback log (``effectiveness.feedback_log``).
 
 The old addresses of these pages redirect here (see ``pulse/urls.py`` and ``labs/indicators/urls.py``).
 """
@@ -54,6 +58,8 @@ urlpatterns = [
     path("scenarios/<int:pk>/", views.ScenarioDetailView.as_view(), name="scenario"),
     path("scenarios/<int:pk>/freeze/", views.ScenarioFreezeView.as_view(), name="scenario_freeze"),
     path("versions/", views.VersionsView.as_view(), name="versions"),
+    path("scenario-bar/", views.ScenarioBarView.as_view(), name="scenario_bar"),
+    path("changes/", views.ChangesView.as_view(), name="changes"),
     # Malaria PMC was retired on 13 Nov 2026: a saved link lands on Market size.
     path("targeting/", RedirectView.as_view(pattern_name="cea:market", permanent=False)),
     path("targeting/pmc/", RedirectView.as_view(pattern_name="cea:market", permanent=False)),
