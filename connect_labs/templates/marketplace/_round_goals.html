@@ -34,13 +34,13 @@ compiled stylesheet unless some template already used it.
         <div class="text-[13.5px] text-gray-900">{{ row.question }}</div>
         {% if row.key == 'country_submissions' %}
           {% if row.screened %}
-          {# One card per country, tinted by its progress to the target (the main measure); the Screen split in words under it. #}
+          {# One card per country: its applicants against target in a small coloured pill (the main measure), the Screen split in words under it. #}
           <div class="flex flex-wrap gap-2 mt-1.5" data-testid="country-chips">
             {% for c in row.countries %}
-              <div class="rounded-lg px-2.5 py-1.5 text-[11.5px] border {% if c.status == 'green' %}bg-green-50 border-green-300 text-green-800{% elif c.status == 'amber' %}bg-amber-50 border-amber-300 text-amber-800{% else %}bg-red-50 border-red-300 text-red-800{% endif %}" style="min-width: 140px" data-testid="country-card" title="{{ c.country }}: {{ c.value }} of {{ c.target }} applicants; {{ c.screen.pass }} pass the Screen, {{ c.screen.person }} for review, {{ c.screen.fail }} fail">
-                <div class="flex items-baseline justify-between gap-2">
-                  <span>{{ c.country|truncatechars:18 }}</span>
-                  <span class="tabular-nums"><span class="text-[16px] font-semibold">{{ c.value }}</span> / {{ c.target }}</span>
+              <div class="border border-gray-200 rounded-lg px-2.5 py-1.5 text-[11.5px] bg-white" style="min-width: 150px" data-testid="country-card" title="{{ c.country }}: {{ c.value }} of {{ c.target }} applicants; {{ c.screen.pass }} pass the Screen, {{ c.screen.person }} for review, {{ c.screen.fail }} fail">
+                <div class="flex items-center justify-between gap-2 mb-0.5">
+                  <span class="text-gray-800">{{ c.country|truncatechars:18 }}</span>
+                  <span class="px-1.5 rounded-full text-[11px] font-semibold tabular-nums {% if c.status == 'green' %}bg-green-100 text-green-800{% elif c.status == 'amber' %}bg-amber-100 text-amber-800{% else %}bg-red-100 text-red-800{% endif %}">{{ c.value }}/{{ c.target }}</span>
                 </div>
                 <div class="text-gray-500 tabular-nums" data-testid="chip-screen">{{ c.screen.pass }} pass · {{ c.screen.person }} review · {{ c.screen.fail }} fail</div>
               </div>
