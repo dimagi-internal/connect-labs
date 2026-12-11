@@ -7,6 +7,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { checkFetch, cleanHeaders, ROUTES } from './routes';
 import {
+  checkDriveFolder,
   checkNavigate,
   createDispatcher,
   createSandboxHost,
@@ -1861,5 +1862,84 @@ describe('proxyFetch reads an answer with a cap', () => {
     await expect(readCapped(declared, 1000)).rejects.toThrow(/too large/);
     const ok = await readCapped(new Response('hello'), 1000);
     expect(new TextDecoder().decode(ok)).toBe('hello');
+  });
+});
+
+describe('a workflow may open a Google Drive folder, in a new tab only', () => {
+  const FOLDER = 'https://drive.google.com/drive/folders/1OP_26cjsHpKlK8wkPhd';
+
+  it('accepts a Drive folder address, as parsed', () => {
+    expect(checkDriveFolder(FOLDER)).toBe(FOLDER);
+    expect(checkDriveFolder(`${FOLDER}?usp=sharing`)).toBe(
+      `${FOLDER}?usp=sharing`,
+    );
+    expect(
+      checkDriveFolder(
+        'https://drive.google.com/drive/u/1/folders/1OP_26cjsHpKlK8wkPhd/',
+      ),
+    ).toBe('https://drive.google.com/drive/u/1/folders/1OP_26cjsHpKlK8wkPhd/');
+  });
+
+  for (const url of [
+    'http://drive.google.com/drive/folders/1OP_26cjsHpKlK8wkPhd',
+    'https://drive.google.com.evil.com/drive/folders/1OP_26cjsHpKlK8wkPhd',
+    'https://user@drive.google.com/drive/folders/1OP_26cjsHpKlK8wkPhd',
+    'https://drive.google.com:8443/drive/folders/1OP_26cjsHpKlK8wkPhd',
+    'https://docs.google.com/drive/folders/1OP_26cjsHpKlK8wkPhd',
+    'https://drive.google.com/file/d/1OP_26cjsHpKlK8wkPhd/view',
+    'https://drive.google.com/drive/folders/1OP_26cjsHpKlK8wkPhd/../../x',
+    'https://drive.google.com/drive/folders/short',
+    'https://drive.google.com/drive/folders/1OP_26cjsHpKlK8wkPhd?next=https://evil.com',
+    'https://drive.google.com/drive/folders/1OP_26cjsHpKlK8wkPhd#x',
+    'https://www.google.com/url?q=https://evil.com',
+    '/labs/p/org/acme/',
+    'javascript:alert(1)',
+    42,
+  ]) {
+    it(`refuses ${JSON.stringify(url)}`, () => {
+      expect(checkDriveFolder(url)).toBeNull();
+    });
+  }
+
+  function host(h) {
+    return createDispatcher(h, {
+      labsOrigin: LABS,
+      hasActivation: () => true,
+      mode: 'workflow',
+      routeContext: CTX,
+      workflow: workflowHandlers(),
+    });
+  }
+
+  it('a workflow opens it in a new tab', async () => {
+    const h = pageHandlers();
+    const out = await host(h)({
+      id: 1,
+      method: 'navigate',
+      params: { url: FOLDER, newTab: true },
+    });
+    expect(out.error).toBeUndefined();
+    expect(h.navigate).toHaveBeenCalledWith(FOLDER, true);
+  });
+
+  it('never in the same tab', async () => {
+    const h = pageHandlers();
+    const out = await host(h)({
+      id: 1,
+      method: 'navigate',
+      params: { url: FOLDER },
+    });
+    expect(out.error).toMatch(/only labs pages/);
+    expect(h.navigate).not.toHaveBeenCalled();
+  });
+
+  it('a page with only the page methods cannot', async () => {
+    const h = pageHandlers();
+    const out = await createDispatcher(h, {
+      labsOrigin: LABS,
+      hasActivation: () => true,
+    })({ id: 1, method: 'navigate', params: { url: FOLDER, newTab: true } });
+    expect(out.error).toMatch(/only labs pages/);
+    expect(h.navigate).not.toHaveBeenCalled();
   });
 });
