@@ -615,7 +615,7 @@ from. (A local labs at `http://localhost:8000` is added as another site URL by h
 never leaves labs' server:
 
 ```bash
-openssl genpkey -algorithm ed25519 -out canopy-signing.pem
+python manage.py canopy_signing_key --out canopy-signing.pem   # RSA-4096 (PS256); prints the public half
 ```
 
 **Give canopy the JWKS URL, not the key.** Labs publishes the public half at
@@ -660,6 +660,39 @@ the saved default agent's.
 The panel does not render at all unless the signing key, `CANOPY_BASE_URL` and
 `CANOPY_APP_NAME` are all set. That is deliberate: a launcher that opens onto an error the
 page cannot explain is worse than no launcher.
+
+## Rotating the signing key
+
+The crypto policy moves `CANOPY_SIGNING_KEY` from Ed25519 to RSA-4096 (`PS256`). The algorithm
+follows the key, so the move is a key swap; canopy reads labs' keys from `/labs/canopy/jwks/`, so
+nothing changes in canopy. The fleet's order is canopy-web `docs/runbooks/jws-signing-keys.md`.
+
+1. **Deploy code that verifies PS256**: labs on `dimagi-canopy` 0.42.0 or later, and canopy-web
+   too. Nothing changes on the wire yet.
+2. **New key in, old public key kept.**
+   ```bash
+   python manage.py canopy_signing_key --out /tmp/labs-canopy.pem      # prints the NEW public PEM + kid
+   AWS_PROFILE=labs aws secretsmanager get-secret-value --secret-id labs-jj-canopy-signing-key \
+       --query SecretString --output text | sed 's/\\n/\n/g' | openssl pkey -pubout   # the OLD public PEM
+   ```
+   Add the old public PEM as `CANOPY_RETIRED_PUBLIC_KEYS` (one line, newlines written `\n`; a
+   public key is not a secret) to the `environment` of both `deploy/task-definitions/web.json` and
+   `worker.json` (the worker signs contact updates and leases too), and merge that. Then put the new
+   key in the secret:
+   ```bash
+   AWS_PROFILE=labs aws secretsmanager put-secret-value --secret-id labs-jj-canopy-signing-key \
+       --secret-string file:///tmp/labs-canopy.pem && rm /tmp/labs-canopy.pem
+   ```
+3. **Deploy.** Check `/labs/canopy/jwks/` lists an `RSA` key with `alg: PS256` first and the old
+   `OKP` key after it, and open the panel once.
+4. **After the window** (an hour is plenty: canopy caches a site's keys for ten minutes and an
+   assertion lives a minute): remove `CANOPY_RETIRED_PUBLIC_KEYS` from both task definitions. Once
+   canopy-web's own keys are RSA too (its runbook, step 3), also add
+   `CANOPY_ACCEPTED_JWS_ALGORITHMS=PS256` there, so labs accepts nothing else from canopy. Not
+   before: labs would refuse canopy's EdDSA client assertion and every grant. Deploy.
+
+Undo before step 4: put the old private key back in the secret and deploy; its public half is
+still published.
 
 ## Letting canopy act as the visitor (off by default)
 

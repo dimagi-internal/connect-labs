@@ -23,8 +23,9 @@ from dataclasses import dataclass
 
 import httpx
 import jwt
+from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
-from jwt.algorithms import OKPAlgorithm
+from jwt.algorithms import OKPAlgorithm, RSAAlgorithm
 
 JWT_BEARER = "urn:ietf:params:oauth:grant-type:jwt-bearer"
 #: Labs accepts up to five minutes; a statement is used the moment it is made.
@@ -54,15 +55,21 @@ class Embedder:
     def __init__(self, *, client_id: str, private_key_pem: str, labs_url: str):
         self.client_id = client_id
         self.labs_url = labs_url.rstrip("/")
-        # Ed25519: small, fast, and labs' recommended algorithm (EdDSA).
+        # The algorithm follows the key: RSA-4096 signs PS256 (what a new key should be),
+        # Ed25519 signs EdDSA.
         self.key = load_pem_private_key(private_key_pem.encode(), password=None)
-        self.public_jwk = OKPAlgorithm.to_jwk(self.key.public_key(), as_dict=True)
+        if isinstance(self.key, rsa.RSAPrivateKey):
+            self.alg = "PS256"
+            self.public_jwk = RSAAlgorithm.to_jwk(self.key.public_key(), as_dict=True)
+        else:
+            self.alg = "EdDSA"
+            self.public_jwk = OKPAlgorithm.to_jwk(self.key.public_key(), as_dict=True)
         # The key id is the key's RFC 7638 thumbprint: stable, and changes with the key.
         self.kid = thumbprint(self.public_jwk)
 
     def jwks(self) -> dict:
         """What to publish at the JWKS URL registered with labs. Public members only."""
-        return {"keys": [{**self.public_jwk, "kid": self.kid, "alg": "EdDSA", "use": "sig"}]}
+        return {"keys": [{**self.public_jwk, "kid": self.kid, "alg": self.alg, "use": "sig"}]}
 
     def frame_address(self, kind: str, resource_id) -> str:
         return f"{self.labs_url}/embed/c/{self.client_id}/{kind}/{resource_id}/"
@@ -79,7 +86,7 @@ class Embedder:
             "jti": str(uuid.uuid4()),  # labs accepts each statement once
             "resource": self.frame_address(kind, resource_id),  # what to show
         }
-        return jwt.encode(claims, self.key, algorithm="EdDSA", headers={"kid": self.kid})
+        return jwt.encode(claims, self.key, algorithm=self.alg, headers={"kid": self.kid})
 
     def embed(self, username: str, kind: str, resource_id, *, client: httpx.Client | None = None) -> Embed:
         """Exchange a fresh statement for a one-time token. Call per page load; never cache."""
@@ -102,7 +109,8 @@ class Embedder:
 
 def thumbprint(jwk: dict) -> str:
     """RFC 7638: SHA-256 over the key's required members, in order, base64url."""
-    required = {k: jwk[k] for k in ("crv", "kty", "x")}
+    members = ("e", "kty", "n") if jwk.get("kty") == "RSA" else ("crv", "kty", "x")
+    required = {k: jwk[k] for k in members}
     digest = hashlib.sha256(json.dumps(required, separators=(",", ":"), sort_keys=True).encode()).digest()
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
 
