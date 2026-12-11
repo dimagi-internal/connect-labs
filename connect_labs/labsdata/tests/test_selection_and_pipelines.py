@@ -210,7 +210,7 @@ def _read_pipeline(source, token, owner):
     return {**entry, "visits_source": pid != 2}, config
 
 
-def _choose(opportunity_ids, held):
+def _choose(opportunity_ids, held, added=None):
     sources = [
         {"pipeline_id": 1, "alias": "flw summary"},
         {"pipeline_id": 2, "alias": "cases"},
@@ -226,7 +226,7 @@ def _choose(opportunity_ids, held):
         mock.patch.object(scope, "directory", return_value=_directory()),
         mock.patch("connect_labs.labs.analysis.utils.get_config_hash", return_value="h"),
     ):
-        return pipelines.workflow_selection(scopes.Caller(access_token="t"), 12, opportunity_id=901)
+        return pipelines.workflow_selection(scopes.Caller(access_token="t"), 12, opportunity_id=901, pipelines=added)
 
 
 def test_a_workflow_brings_its_opportunities_and_its_visit_pipelines():
@@ -296,6 +296,71 @@ def test_a_registry_ref_is_normalised_and_bad_ones_refused():
             spaces._registry_ref(bad)
 
 
+def test_a_space_adds_a_pipeline_beside_the_workflows_own_under_its_alias():
+    """A registry reads its pipelines by alias; a space may add the one its workflow lacks.
+    It is read and offered exactly as the workflow's own, and reaches the registry binding."""
+    added = [{"pipeline_id": 19776, "alias": "children", "home_scope": {"public": True}}]
+    with mock.patch.object(pipelines.semantic_relations, "bind", return_value=None) as bind:
+        chosen = _choose([901], {901}, added=added)
+    assert [(r.name, r.pipeline_id) for r in chosen.relations] == [("p_flw_summary", 1), ("p_children", 19776)]
+    assert "children" in bind.call_args.args[3]
+    # Carried on the selection, so a refill runs it where it lives with the workflow's own.
+    assert chosen.workflow["added_pipelines"] == added
+
+
+def test_an_added_pipeline_may_not_take_an_alias_the_workflow_uses():
+    with pytest.raises(ScopeError) as e:
+        _choose([901], {901}, added=[{"pipeline_id": 50, "alias": "cases"}])
+    assert "already has a pipeline with the alias 'cases'" in e.value.message
+
+
+def test_a_space_saves_its_added_pipelines_and_refuses_one_that_gives_nothing():
+    def selection(not_offered):
+        return pipelines.WorkflowSelection(
+            workflow={"id": 12, "name": "", "scope": {}},
+            opportunities=[],
+            relations=[],
+            not_offered=not_offered,
+            semantic=None,
+        )
+
+    workflow = {
+        "id": 12,
+        "opportunity_id": 901,
+        "pipelines": [{"pipeline_id": "19776", "alias": "Children", "home_scope": {"public": True}, "name": "KMC"}],
+    }
+    with mock.patch.object(pipelines, "workflow_selection", return_value=selection([])) as pick:
+        made = spaces.generate(scopes.Caller(access_token="t"), workflow=workflow)
+    ref = [{"pipeline_id": 19776, "alias": "children", "home_scope": {"public": True}, "name": "KMC"}]
+    assert pick.call_args.kwargs["pipelines"] == ref
+    assert made.space.workflow == {"id": 12, "opportunity_id": 901, "pipelines": ref}
+    unreadable = [{"alias": "children", "pipeline_id": 19776, "reason": "pipeline not readable by this person"}]
+    with (
+        mock.patch.object(pipelines, "workflow_selection", return_value=selection(unreadable)),
+        pytest.raises(ScopeError) as e,
+    ):
+        spaces.generate(scopes.Caller(access_token="t"), workflow=workflow)
+    assert e.value.message == ("Pipeline #19776 cannot be added as 'children': pipeline not readable by this person")
+
+
+def test_an_added_pipeline_ref_is_normalised_and_bad_ones_refused():
+    assert spaces._pipeline_refs(None) == []
+    assert spaces._pipeline_refs([{"pipeline_id": "7", "alias": " Kids ", "home_scope": {"program_id": "3"}}]) == [
+        {"pipeline_id": 7, "alias": "kids", "home_scope": {"program_id": 3}}
+    ]
+    for bad in (
+        {"pipeline_id": 7, "alias": "kids"},
+        [{"alias": "kids"}],
+        [{"pipeline_id": 7, "alias": "1kids"}],
+        [{"pipeline_id": 7, "alias": "my kids"}],
+        [{"pipeline_id": 7, "alias": "a"}, {"pipeline_id": 8, "alias": "a"}],
+        [{"pipeline_id": 7, "alias": "a", "home_scope": {"program_id": 1, "opportunity_id": 2}}],
+        [{"pipeline_id": i, "alias": f"a{i}"} for i in range(spaces.MAX_ADDED_PIPELINES + 1)],
+    ):
+        with pytest.raises(ScopeError):
+            spaces._pipeline_refs(bad)
+
+
 def test_a_workflow_is_chosen_instead_of_opportunities_not_beside_them():
     with pytest.raises(ScopeError) as e:
         spaces.generate(scopes.Caller(access_token="t"), [901], workflow={"id": 12, "opportunity_id": 901})
@@ -327,3 +392,30 @@ def test_the_restricted_gate_resolves_programs_and_workflows_not_only_opportunit
         assert resolve(None, {"opportunity_ids": [10001], "workflow": "6"}) is None
     for name in ("data_describe", "explorer_describe", "explorer_query"):
         assert visit_access.RESOLVERS[name] is resolve
+
+
+def test_the_pipelines_to_add_are_shared_ones_then_the_workflows_opportunities_own():
+    from connect_labs.labsdata import service
+
+    def record(i, name):
+        return SimpleNamespace(id=i, name=name, description="")
+
+    access = mock.MagicMock()
+    access.list_shared_pipelines.return_value = [record(19776, "KMC children")]
+    access.list_definitions.return_value = [record(19776, "KMC children"), record(11, "kmc base")]
+    definition = SimpleNamespace(pipeline_sources=[{"pipeline_id": 11, "alias": "kmc_base"}])
+    held = [SimpleNamespace(id=901, name="Opp 901")]
+    with (
+        mock.patch.object(
+            spaces, "workflow_held", return_value=(definition, "t", {"opportunity_id": 901}, [901], held)
+        ),
+        mock.patch("connect_labs.workflow.data_access.PipelineDataAccess", return_value=access),
+    ):
+        listed = service.addable_pipelines(scopes.Caller(access_token="t"), {"id": 12, "opportunity_id": 901})
+    by_id = {p["id"]: p for p in listed["pipelines"]}
+    # A shared one is read where anyone signed in can; one of an opportunity, in that opportunity.
+    assert by_id[19776]["pipeline"] == {"pipeline_id": 19776, "name": "KMC children", "home_scope": {"public": True}}
+    assert by_id[11]["pipeline"]["home_scope"] == {"opportunity_id": 901}
+    assert by_id[11]["in_workflow"] and not by_id[19776]["in_workflow"]
+    access.list_definitions.assert_called_once_with(opportunity_id=901)
+    access.close.assert_called_once()

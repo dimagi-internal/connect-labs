@@ -94,11 +94,13 @@
   function selectionBody() {
     if (inSpace()) return { space_id: space.id };
     if (state.workflow) {
-      const { id, opportunity_id, program_id, registry } = state.workflow;
+      const { id, opportunity_id, program_id, registry, pipelines } =
+        state.workflow;
       return {
         workflow: {
           ...(opportunity_id ? { id, opportunity_id } : { id, program_id }),
           ...(registry ? { registry } : {}),
+          ...(pipelines && pipelines.length ? { pipelines } : {}),
         },
       };
     }
@@ -306,6 +308,27 @@
           'wf',
         ),
       );
+      // Pipelines the space adds to the workflow's own, each under its alias.
+      (w.pipelines || []).forEach((p) =>
+        box.append(
+          chip(
+            `Pipeline: ${p.name || '#' + p.pipeline_id}`,
+            `as ${p.alias}`,
+            locked
+              ? null
+              : (e) => {
+                  state.workflow = {
+                    ...state.workflow,
+                    pipelines: (state.workflow.pipelines || []).filter(
+                      (x) => x.alias !== p.alias,
+                    ),
+                  };
+                  changed(e);
+                },
+            'wf',
+          ),
+        ),
+      );
       // A semantic registry read with the workflow's pipelines (its sem_* relations).
       const r = w.registry;
       if (r)
@@ -366,15 +389,15 @@
     show('ex-space-more', isManager() && !state.editingSources);
     show('ex-sources-save', !!space && state.editingSources);
     show('ex-sources-cancel', !!space && state.editingSources);
-    // With a workflow the box adds a semantic registry (a workflow brings its own
-    // opportunities, so programs and opportunities are not offered beside it).
+    // With a workflow the box adds pipelines and a semantic registry (a workflow brings
+    // its own opportunities, so programs and opportunities are not offered beside it).
     const hasRegistry = !!(state.workflow && state.workflow.registry);
-    $('ex-add').disabled = hasRegistry;
+    $('ex-add').disabled = false;
     $('ex-add').placeholder = !state.workflow
       ? 'add a program or opportunity…'
       : hasRegistry
-        ? 'remove the registry to choose another'
-        : 'add a semantic registry…';
+        ? 'add a pipeline…'
+        : 'add a pipeline or semantic registry…';
     $('ex-wf-btn').hidden = !!state.workflow || locked;
     $('ex-wf-hint').textContent =
       state.workflow || locked
@@ -398,16 +421,114 @@
     }
   }
 
-  // With a workflow chosen, the box offers registries to read with its pipelines.
+  // Pipelines the person can read to add to the workflow (GET pipelines), per workflow.
+  let pipelineList = null;
+  let pipelineError = '';
+  let pipelineFor = '';
+  function workflowKey(w) {
+    return `${w.id}:${w.opportunity_id || ''}:${w.program_id || ''}`;
+  }
+  async function loadPipelines(w) {
+    if (!cfg.pipelinesUrl) return;
+    const key = workflowKey(w);
+    if (pipelineFor === key && (pipelineList || pipelineError)) return;
+    pipelineFor = key;
+    pipelineList = null;
+    pipelineError = '';
+    const params = new URLSearchParams({ workflow_id: w.id });
+    if (w.opportunity_id) params.set('opportunity_id', w.opportunity_id);
+    else if (w.program_id) params.set('program_id', w.program_id);
+    try {
+      pipelineList =
+        (await getJson(`${cfg.pipelinesUrl}?${params}`)).pipelines || [];
+    } catch (e) {
+      pipelineError = e.message || 'Could not list pipelines.';
+    }
+  }
+
+  // An alias suggestion from a pipeline's name: lower-case letters, digits and _.
+  function aliasFrom(name) {
+    const a = (name || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9_]+/g, '_')
+      .replace(/^[^a-z]+|_+$/g, '');
+    return a.slice(0, 60) || 'pipeline';
+  }
+
+  // Add a pipeline under the alias the person types: a semantic registry reads its
+  // pipelines by alias (the KMC registries read `children` and `visits`).
+  function addPipeline(p, e) {
+    const alias = (
+      window.prompt(
+        `Add “${p.name}” as which alias? A semantic registry finds its pipelines by alias ` +
+          '(the KMC registries read “children”, and “visits” for weight).',
+        aliasFrom(p.name),
+      ) || ''
+    )
+      .trim()
+      .toLowerCase();
+    if (!alias) return;
+    const others = (state.workflow.pipelines || []).filter(
+      (x) => x.alias !== alias,
+    );
+    state.workflow = {
+      ...state.workflow,
+      pipelines: [...others, { ...p.pipeline, alias }],
+    };
+    closePicker();
+    changed(e);
+  }
+
+  // With a workflow chosen, the box offers pipelines to add to it and registries to
+  // read with its pipelines.
   function renderRegistryPicker(box, q) {
-    if (!registryList && !registryError) {
+    const w = state.workflow;
+    const pipelinesPending =
+      cfg.pipelinesUrl &&
+      (pipelineFor !== workflowKey(w) || (!pipelineList && !pipelineError));
+    if ((!registryList && !registryError) || pipelinesPending) {
       box.append(
-        el('p', { class: 'px-3 py-2 text-sm ex-muted' }, 'Finding registries…'),
+        el(
+          'p',
+          { class: 'px-3 py-2 text-sm ex-muted' },
+          'Finding pipelines and registries…',
+        ),
       );
       box.hidden = false;
-      loadRegistries().then(() => {
+      Promise.all([loadRegistries(), loadPipelines(w)]).then(() => {
         if (document.activeElement === $('ex-add')) renderPicker();
       });
+      return;
+    }
+    const hit = (text) => !q || text.toLowerCase().includes(q);
+    if (pipelineError)
+      box.append(el('div', { class: 'ex-error' }, pipelineError));
+    const added = new Set((w.pipelines || []).map((p) => p.pipeline_id));
+    (pipelineList || [])
+      .filter((p) => !p.in_workflow && !added.has(p.id))
+      .filter((p) => hit(`${p.name} ${p.id} ${p.where}`))
+      .slice(0, 40)
+      .forEach((p) =>
+        box.append(
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'ex-option',
+              onclick: (e) => addPipeline(p, e),
+            },
+            el('span', { class: 'kind' }, 'Pipeline'),
+            p.name,
+            el('small', {}, `#${p.id} · ${p.where}`),
+          ),
+        ),
+      );
+    if (w.registry) {
+      if (!box.childNodes.length)
+        box.append(
+          el('p', { class: 'px-3 py-2 text-sm ex-muted' }, 'No match.'),
+        );
+      box.hidden = false;
       return;
     }
     if (registryError) {
@@ -415,7 +536,6 @@
       box.hidden = false;
       return;
     }
-    const hit = (text) => !q || text.toLowerCase().includes(q);
     registryList
       .filter((r) => hit(`${r.name} ${r.id}`))
       .slice(0, 60)

@@ -141,6 +141,7 @@ function mount({
     spacePageUrl: '/labs/data/space/0/',
     spaceApiUrl: '/sp/0/',
     registriesUrl: '/r/',
+    pipelinesUrl: '/pl/',
     artifactDraftUrl: '/draft',
     sandbox,
     csrf: 't',
@@ -169,6 +170,29 @@ function mount({
                 name: 'KMC working copy',
                 public: true,
               },
+            },
+          ],
+        });
+      if (url.startsWith('/pl/?'))
+        return ok({
+          pipelines: [
+            {
+              id: 19776,
+              name: 'KMC children',
+              where: 'shared',
+              in_workflow: false,
+              pipeline: {
+                pipeline_id: 19776,
+                name: 'KMC children',
+                home_scope: { public: true },
+              },
+            },
+            {
+              id: 11,
+              name: 'kmc base',
+              where: 'Opp',
+              in_workflow: true,
+              pipeline: { pipeline_id: 11, name: 'kmc base' },
             },
           ],
         });
@@ -717,7 +741,7 @@ describe('a workflow space: Update sources adds a semantic registry', () => {
     await settle();
     const add = document.getElementById('ex-add');
     expect(add.disabled).toBe(false);
-    expect(add.placeholder).toBe('add a semantic registry…');
+    expect(add.placeholder).toBe('add a pipeline or semantic registry…');
     add.dispatchEvent(new window.Event('focus'));
     add.focus();
     await settle();
@@ -730,7 +754,8 @@ describe('a workflow space: Update sources adds a semantic registry', () => {
     expect(document.getElementById('ex-chips').textContent).toContain(
       'Registry: KMC working copy',
     );
-    expect(add.disabled).toBe(true);
+    expect(add.disabled).toBe(false);
+    expect(add.placeholder).toBe('add a pipeline…');
     window.confirm = () => true;
     window.location.reload = () => {};
     document.getElementById('ex-sources-save').click();
@@ -749,6 +774,50 @@ describe('a workflow space: Update sources adds a semantic registry', () => {
         },
       },
     });
+  });
+
+  it('adds a pipeline the workflow lacks under the alias typed, and saves it', async () => {
+    const { window, document, posts, gets } = mount({ space: WF_SPACE });
+    await settle();
+    document.getElementById('ex-sources-edit').click();
+    await settle();
+    const add = document.getElementById('ex-add');
+    add.dispatchEvent(new window.Event('focus'));
+    add.focus();
+    await settle();
+    expect(gets).toContain('/pl/?workflow_id=5&opportunity_id=7');
+    const options = [
+      ...document.querySelectorAll('#ex-add-results .ex-option'),
+    ].map((b) => b.textContent);
+    // A pipeline the workflow already reads is not offered again.
+    expect(options.some((t) => t.includes('kmc base'))).toBe(false);
+    const option = [
+      ...document.querySelectorAll('#ex-add-results .ex-option'),
+    ].find((b) => b.textContent.includes('KMC children'));
+    expect(option).toBeTruthy();
+    window.prompt = () => 'Children';
+    option.click();
+    await settle();
+    expect(document.getElementById('ex-chips').textContent).toContain(
+      'Pipeline: KMC children',
+    );
+    expect(document.getElementById('ex-chips').textContent).toContain(
+      'as children',
+    );
+    window.confirm = () => true;
+    window.location.reload = () => {};
+    document.getElementById('ex-sources-save').click();
+    await settle();
+    const changed = posts.filter((p) => p.url === '/sp/42/sources/');
+    expect(changed).toHaveLength(1);
+    expect(changed[0].body.workflow.pipelines).toEqual([
+      {
+        pipeline_id: 19776,
+        name: 'KMC children',
+        home_scope: { public: true },
+        alias: 'children',
+      },
+    ]);
   });
 });
 

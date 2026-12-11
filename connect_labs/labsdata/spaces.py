@@ -54,6 +54,7 @@ reachable by an agent: no ``data_*`` tool and no page action names one
 from __future__ import annotations
 
 import datetime as dt
+import re
 from dataclasses import dataclass, field
 
 from django.contrib.auth import get_user_model
@@ -241,6 +242,7 @@ def _resolve(caller: Caller, opportunity_ids=None, *, program_ids=None, workflow
                 opportunity_id=workflow.get("opportunity_id"),
                 program_id=workflow.get("program_id"),
                 registry=_registry_ref(workflow.get("registry")),
+                pipelines=_pipeline_refs(workflow.get("pipelines")),
             )
         except (KeyError, TypeError, ValueError) as e:
             raise scope.ScopeError("bad_scope", "workflow needs an id and its opportunity_id or program_id") from e
@@ -476,7 +478,85 @@ def _workflow_ref(workflow) -> dict:
     registry = _registry_ref(workflow.get("registry"))
     if registry:
         out["registry"] = registry
+    added = _pipeline_refs(workflow.get("pipelines"))
+    if added:
+        out["pipelines"] = added
     return out
+
+
+#: Pipelines a space may add to its workflow's own.
+MAX_ADDED_PIPELINES = 10
+_ALIAS = re.compile(r"^[a-z][a-z0-9_]{0,59}$")
+
+
+def _pipeline_refs(pipelines) -> list[dict]:
+    """Pipelines a space adds to its workflow's own, normalised: ``[{pipeline_id, alias,
+    home_scope?, name?}]``.
+
+    A semantic registry names its pipelines by alias, and a workflow may not carry the one a
+    registry reads (a working copy made for another workflow). Adding the pipeline here, under
+    that alias, lets the space read the registry without editing a workflow its readers share.
+    Each is read exactly as the workflow's own pipelines are -- as the person, where it lives,
+    over the workflow's opportunities, only if computed from Connect visits
+    (``pipelines.workflow_selection``) -- so it reaches nothing ``visits`` does not.
+    ``home_scope`` is ``{public: true}`` or one scope key; ``name`` only labels the page."""
+    if not pipelines:
+        return []
+    if not isinstance(pipelines, list) or len(pipelines) > MAX_ADDED_PIPELINES:
+        raise scope.ScopeError("bad_scope", f"a space adds at most {MAX_ADDED_PIPELINES} pipelines, as a list")
+    out: list[dict] = []
+    for p in pipelines:
+        try:
+            ref: dict = {"pipeline_id": int(p["pipeline_id"]), "alias": str(p["alias"]).strip().lower()}
+            raw = p.get("home_scope") or {}
+            if raw.get("public") is True:
+                ref["home_scope"] = {"public": True}
+            else:
+                home = {k: int(raw[k]) for k in _REGISTRY_SCOPE_KEYS if raw.get(k) not in (None, "")}
+                if len(home) > 1:
+                    raise ValueError("one home scope")
+                if home:
+                    ref["home_scope"] = home
+        except (KeyError, TypeError, ValueError, AttributeError) as e:
+            raise scope.ScopeError(
+                "bad_scope", "an added pipeline is {pipeline_id, alias, home_scope: public | one scope}"
+            ) from e
+        if not _ALIAS.match(ref["alias"]):
+            raise scope.ScopeError(
+                "bad_scope",
+                f"pipeline alias {ref['alias']!r}: start with a letter; lower-case letters, digits and _ only",
+            )
+        if any(o["alias"] == ref["alias"] for o in out):
+            raise scope.ScopeError("bad_scope", f"two added pipelines share the alias {ref['alias']!r}")
+        if isinstance(p.get("name"), str) and p["name"].strip():
+            ref["name"] = p["name"].strip()[:200]
+        out.append(ref)
+    return out
+
+
+def workflow_held(caller: Caller, workflow, *, limit: int):
+    """A workflow read as the caller, and its first ``limit`` opportunities, every one held
+    (or ScopeError): ``(definition, token, owner, opportunity_ids, held)``. For listing what
+    could be added to it; the space itself is still resolved by ``_resolve``."""
+    from .workflow_context import read_workflow
+
+    ref = _workflow_ref(workflow)
+    definition, token, owner, opp_ids = read_workflow(
+        caller, ref["id"], opportunity_id=ref.get("opportunity_id"), program_id=ref.get("program_id")
+    )
+    held = scope.resolve(caller, opp_ids[:limit]) if opp_ids else []
+    return definition, token, owner, opp_ids, held
+
+
+def _pipeline_refusal(selection: Selection, added: list[dict]) -> scope.ScopeError | None:
+    """Why a pipeline a space added gives it nothing (unreadable, not from visits), or None."""
+    aliases = {p["alias"] for p in added}
+    for n in selection.not_offered:
+        if not n.get("semantic_registry") and n.get("alias") in aliases:
+            return scope.ScopeError(
+                "bad_scope", f"Pipeline #{n.get('pipeline_id')} cannot be added as {n['alias']!r}: {n['reason']}"
+            )
+    return None
 
 
 #: Keys a space's registry may carry: the ``registry_source`` a workflow binds, plus its name.
@@ -529,8 +609,13 @@ def generate(caller: Caller, opportunity_ids=None, *, program_ids=None, workflow
     selection = _resolve(caller, opportunity_ids, program_ids=program_ids, workflow=workflow)
     if selection.workflow:
         ref = _workflow_ref(workflow)
-        # A registry the person chose must bind, or the space would be saved naming
-        # measures it cannot serve; say why instead.
+        # A pipeline or registry the person chose must be served, or the space would be
+        # saved naming tables it cannot give; say why instead. Pipelines first: a registry
+        # that reads an added pipeline fails because of it.
+        if ref.get("pipelines"):
+            refused = _pipeline_refusal(selection, ref["pipelines"])
+            if refused is not None:
+                raise refused
         if ref.get("registry"):
             refused = _registry_refusal(selection, ref["registry"])
             if refused is not None:
