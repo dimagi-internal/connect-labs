@@ -239,6 +239,43 @@ def test_bind_uses_the_pipelines_already_read():
     assert sem.pipeline_config is configs["children"][1]
 
 
+def test_a_registry_the_space_chose_binds_to_the_workflows_pipelines():
+    """A space may name a registry its workflow is not graded by (a working copy): it is
+    resolved in place of the workflow's, over the same pipelines, under the same checks."""
+    from connect_labs.semantic import workflow_binding
+
+    real = workflow_binding.resolve_registry_for
+    asked = []
+
+    def resolve(definition, **kwargs):
+        asked.append(dict(definition.registry_source))
+        return real(SimpleNamespace(registry_source={}), **kwargs)  # the on-disk docs stand in
+
+    configs = {"children": ({"visits_source": True}, _config(ENTITY_SCHEMA, ENTITY_PIPELINE))}
+    registry = {"registry_id": 28030, "public": True}
+    with (
+        mock.patch("connect_labs.workflow.run_grading.is_semantic_report", return_value=False),
+        mock.patch.object(workflow_binding, "resolve_registry_for", side_effect=resolve),
+    ):
+        sem = semantic_relations.bind(_definition(), "token", {"opportunity_id": OPP}, configs, registry=registry)
+    assert asked == [registry]
+    assert sem.names == ("sem_baby", "sem_indicators")
+    assert sem.registry["registry_id"] == 28030
+    # The pipeline checks still hold for a chosen registry.
+    hq = _config({**ENTITY_SCHEMA, "data_source": {"type": "cchq_forms"}}, ENTITY_PIPELINE)
+    with (
+        mock.patch.object(workflow_binding, "resolve_registry_for", side_effect=resolve),
+        pytest.raises(semantic_relations.NotOffered, match="another source"),
+    ):
+        semantic_relations.bind(
+            _definition(),
+            "token",
+            {"opportunity_id": OPP},
+            {"children": ({"visits_source": True}, hq)},
+            registry=registry,
+        )
+
+
 def test_a_pipeline_over_another_source_is_not_offered():
     hq = _config({**ENTITY_SCHEMA, "data_source": {"type": "cchq_forms"}}, ENTITY_PIPELINE)
     with pytest.raises(semantic_relations.NotOffered, match="another source"):

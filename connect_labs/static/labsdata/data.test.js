@@ -140,6 +140,7 @@ function mount({
     spacesUrl: '/sp/',
     spacePageUrl: '/labs/data/space/0/',
     spaceApiUrl: '/sp/0/',
+    registriesUrl: '/r/',
     artifactDraftUrl: '/draft',
     sandbox,
     csrf: 't',
@@ -156,6 +157,21 @@ function mount({
     if (!init || !init.body) {
       gets.push(url);
       if (url === '/sp/') return ok({ groups });
+      if (url === '/r/')
+        return ok({
+          registries: [
+            {
+              id: 28030,
+              name: 'KMC working copy',
+              is_shared: true,
+              registry: {
+                registry_id: 28030,
+                name: 'KMC working copy',
+                public: true,
+              },
+            },
+          ],
+        });
       if (url === '/sp/42/items/') return ok({ space_id: 42, items });
       if (url === '/sp/42/conversations/')
         return ok({ space_id: 42, conversations });
@@ -679,6 +695,59 @@ describe('a data space page', () => {
       confirm: true,
       opportunity_ids: [7],
       program_ids: [],
+    });
+  });
+});
+
+describe('a workflow space: Update sources adds a semantic registry', () => {
+  const WF_SPACE = {
+    ...SPACE,
+    sources: {
+      programs: [],
+      opportunities: [{ id: 7, name: 'Opp', llo: 'LLO', program_id: null }],
+      workflow: { id: 5, opportunity_id: 7, name: 'KC Pulse' },
+    },
+    workflow: { id: 5, opportunity_id: 7 },
+  };
+
+  it('the box is typeable with a workflow, offers registries, and saves the one chosen', async () => {
+    const { window, document, posts } = mount({ space: WF_SPACE });
+    await settle();
+    document.getElementById('ex-sources-edit').click();
+    await settle();
+    const add = document.getElementById('ex-add');
+    expect(add.disabled).toBe(false);
+    expect(add.placeholder).toBe('add a semantic registry…');
+    add.dispatchEvent(new window.Event('focus'));
+    add.focus();
+    await settle();
+    const option = [
+      ...document.querySelectorAll('#ex-add-results .ex-option'),
+    ].find((b) => b.textContent.includes('KMC working copy'));
+    expect(option).toBeTruthy();
+    option.click();
+    await settle();
+    expect(document.getElementById('ex-chips').textContent).toContain(
+      'Registry: KMC working copy',
+    );
+    expect(add.disabled).toBe(true);
+    window.confirm = () => true;
+    window.location.reload = () => {};
+    document.getElementById('ex-sources-save').click();
+    await settle();
+    const changed = posts.filter((p) => p.url === '/sp/42/sources/');
+    expect(changed).toHaveLength(1);
+    expect(changed[0].body).toEqual({
+      confirm: true,
+      workflow: {
+        id: 5,
+        opportunity_id: 7,
+        registry: {
+          registry_id: 28030,
+          name: 'KMC working copy',
+          public: true,
+        },
+      },
     });
   });
 });

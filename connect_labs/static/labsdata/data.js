@@ -94,9 +94,12 @@
   function selectionBody() {
     if (inSpace()) return { space_id: space.id };
     if (state.workflow) {
-      const { id, opportunity_id, program_id } = state.workflow;
+      const { id, opportunity_id, program_id, registry } = state.workflow;
       return {
-        workflow: opportunity_id ? { id, opportunity_id } : { id, program_id },
+        workflow: {
+          ...(opportunity_id ? { id, opportunity_id } : { id, program_id }),
+          ...(registry ? { registry } : {}),
+        },
       };
     }
     return { opportunity_ids: state.opps, program_ids: state.programs };
@@ -303,6 +306,22 @@
           'wf',
         ),
       );
+      // A semantic registry read with the workflow's pipelines (its sem_* relations).
+      const r = w.registry;
+      if (r)
+        box.append(
+          chip(
+            `Registry: ${r.name || '#' + r.registry_id}`,
+            `#${r.registry_id}`,
+            locked
+              ? null
+              : (e) => {
+                  state.workflow = { ...state.workflow, registry: null };
+                  changed(e);
+                },
+            'wf',
+          ),
+        );
     }
     state.programs.forEach((pid) => {
       const p = programById.get(pid);
@@ -347,10 +366,15 @@
     show('ex-space-more', isManager() && !state.editingSources);
     show('ex-sources-save', !!space && state.editingSources);
     show('ex-sources-cancel', !!space && state.editingSources);
-    $('ex-add').disabled = !!state.workflow;
-    $('ex-add').placeholder = state.workflow
-      ? 'a workflow brings its own opportunities'
-      : 'add a program or opportunity…';
+    // With a workflow the box adds a semantic registry (a workflow brings its own
+    // opportunities, so programs and opportunities are not offered beside it).
+    const hasRegistry = !!(state.workflow && state.workflow.registry);
+    $('ex-add').disabled = hasRegistry;
+    $('ex-add').placeholder = !state.workflow
+      ? 'add a program or opportunity…'
+      : hasRegistry
+        ? 'remove the registry to choose another'
+        : 'add a semantic registry…';
     $('ex-wf-btn').hidden = !!state.workflow || locked;
     $('ex-wf-hint').textContent =
       state.workflow || locked
@@ -361,10 +385,72 @@
     $('ex-wf-btn').disabled = !hasSelection();
   }
 
+  // Semantic registries the person can read (GET registries), loaded once on first use.
+  let registryList = null;
+  let registryError = '';
+  async function loadRegistries() {
+    if (registryList || !cfg.registriesUrl) return;
+    try {
+      registryList = (await getJson(cfg.registriesUrl)).registries || [];
+      registryError = '';
+    } catch (e) {
+      registryError = e.message || 'Could not list registries.';
+    }
+  }
+
+  // With a workflow chosen, the box offers registries to read with its pipelines.
+  function renderRegistryPicker(box, q) {
+    if (!registryList && !registryError) {
+      box.append(
+        el('p', { class: 'px-3 py-2 text-sm ex-muted' }, 'Finding registries…'),
+      );
+      box.hidden = false;
+      loadRegistries().then(() => {
+        if (document.activeElement === $('ex-add')) renderPicker();
+      });
+      return;
+    }
+    if (registryError) {
+      box.append(el('div', { class: 'ex-error' }, registryError));
+      box.hidden = false;
+      return;
+    }
+    const hit = (text) => !q || text.toLowerCase().includes(q);
+    registryList
+      .filter((r) => hit(`${r.name} ${r.id}`))
+      .slice(0, 60)
+      .forEach((r) =>
+        box.append(
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'ex-option',
+              onclick: (e) => {
+                state.workflow = { ...state.workflow, registry: r.registry };
+                closePicker();
+                changed(e);
+              },
+            },
+            el('span', { class: 'kind' }, 'Registry'),
+            r.name || `Registry ${r.id}`,
+            el('small', {}, `#${r.id}${r.is_shared ? ' · shared' : ''}`),
+          ),
+        ),
+      );
+    if (!box.childNodes.length)
+      box.append(el('p', { class: 'px-3 py-2 text-sm ex-muted' }, 'No match.'));
+    box.hidden = false;
+  }
+
   function renderPicker() {
     const box = $('ex-add-results');
     const q = $('ex-add').value.trim().toLowerCase();
     box.replaceChildren();
+    if (state.workflow) {
+      renderRegistryPicker(box, q);
+      return;
+    }
     const hit = (text) => !q || text.toLowerCase().includes(q);
     const programs = options.programs
       .filter((p) => !state.programs.includes(p.id) && hit(`${p.name} ${p.id}`))

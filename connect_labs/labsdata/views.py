@@ -469,6 +469,13 @@ class WorkflowsView(_JsonView):
         return service.workflows(caller, space)
 
 
+class RegistriesView(_JsonView):
+    """Semantic registries the person can read, to add to a workflow source (Update sources)."""
+
+    def read(self, request):
+        return service.registries(_caller(request))
+
+
 class VisitsView(_JsonView):
     def handle(self, request, body):
         return service.visits(_caller(request), _space(request, body), body.get("visit_ids") or [])

@@ -135,9 +135,17 @@ class WorkflowSelection:
 
 
 def workflow_selection(
-    caller: Caller, definition_id: int, *, opportunity_id: int | None = None, program_id: int | None = None
+    caller: Caller,
+    definition_id: int,
+    *,
+    opportunity_id: int | None = None,
+    program_id: int | None = None,
+    registry: dict | None = None,
 ) -> WorkflowSelection:
-    """The workflow, its opportunities (all held, or ScopeError) and its pipelines' relations."""
+    """The workflow, its opportunities (all held, or ScopeError) and its pipelines' relations.
+
+    ``registry``: a semantic registry the space chose (``registry_source`` shape) to bind to
+    the workflow's pipelines instead of the one the workflow grades from."""
     from connect_labs.labs.analysis.utils import get_config_hash
 
     definition, token, owner, opp_ids = read_workflow(
@@ -188,7 +196,7 @@ def workflow_selection(
         )
     semantic = None
     try:
-        semantic = semantic_relations.bind(definition, token, owner, read)
+        semantic = semantic_relations.bind(definition, token, owner, read, registry=registry)
     except semantic_relations.NotOffered as e:
         not_offered.append({"semantic_registry": True, "reason": f"semantic relations not offered: {e}"})
     return WorkflowSelection(

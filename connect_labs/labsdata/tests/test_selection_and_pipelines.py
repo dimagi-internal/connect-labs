@@ -246,6 +246,56 @@ def test_a_workflow_spanning_an_opportunity_the_person_does_not_hold_is_refused_
     assert e.value.code == "not_held"
 
 
+def test_a_workflow_source_carries_the_registry_the_space_chose():
+    sem = object()
+    chosen = pipelines.WorkflowSelection(
+        workflow={"id": 12, "name": "KC Pulse", "scope": {"opportunity_id": 901}},
+        opportunities=[],
+        relations=[],
+        not_offered=[],
+        semantic=sem,
+    )
+    workflow = {"id": 12, "opportunity_id": 901, "registry": {"registry_id": "28030", "public": True, "name": "KMC"}}
+    with mock.patch.object(pipelines, "workflow_selection", return_value=chosen) as pick:
+        made = spaces.generate(scopes.Caller(access_token="t"), workflow=workflow)
+    assert pick.call_args.kwargs["registry"] == {"registry_id": 28030, "public": True, "name": "KMC"}
+    # Saved with the space, so every open binds the same registry.
+    assert made.space.workflow == {
+        "id": 12,
+        "opportunity_id": 901,
+        "registry": {"registry_id": 28030, "public": True, "name": "KMC"},
+    }
+
+
+def test_a_registry_that_will_not_bind_is_refused_with_why():
+    chosen = pipelines.WorkflowSelection(
+        workflow={"id": 12, "name": "", "scope": {}},
+        opportunities=[],
+        relations=[],
+        not_offered=[{"semantic_registry": True, "reason": "semantic relations not offered: no entity pipeline"}],
+        semantic=None,
+    )
+    workflow = {"id": 12, "opportunity_id": 901, "registry": {"registry_id": 28030}}
+    with mock.patch.object(pipelines, "workflow_selection", return_value=chosen), pytest.raises(ScopeError) as e:
+        spaces.generate(scopes.Caller(access_token="t"), workflow=workflow)
+    assert e.value.code == "bad_scope"
+    assert "28030" in e.value.message and "no entity pipeline" in e.value.message
+
+
+def test_a_registry_ref_is_normalised_and_bad_ones_refused():
+    assert spaces._registry_ref(None) is None
+    assert spaces._registry_ref({}) is None
+    assert spaces._registry_ref({"registry_id": 5, "program_id": "7"}) == {"registry_id": 5, "program_id": 7}
+    for bad in (
+        {"registry_id": "x"},
+        {"public": True},
+        "28030",
+        {"registry_id": 5, "program_id": 1, "opportunity_id": 2},
+    ):
+        with pytest.raises(ScopeError):
+            spaces._registry_ref(bad)
+
+
 def test_a_workflow_is_chosen_instead_of_opportunities_not_beside_them():
     with pytest.raises(ScopeError) as e:
         spaces.generate(scopes.Caller(access_token="t"), [901], workflow={"id": 12, "opportunity_id": 901})

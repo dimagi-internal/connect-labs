@@ -147,6 +147,35 @@ def warm(caller: Caller, opps: list[scope.Opportunity]) -> list[dict]:
     return report
 
 
+def registries(caller: Caller) -> dict:
+    """Semantic registries the person can read, to choose one for a workflow source.
+
+    Each with the ``registry`` ref a space stores (``spaces._registry_ref``): a shared one as
+    ``public`` (readable by anyone signed in), else by id, read in the workflow's scope. A
+    list only: choosing one is checked when the space is generated (it must bind)."""
+    token = _token(caller)
+    if not token:
+        return {"registries": []}
+    from connect_labs.workflow.data_access import SemanticRegistryDataAccess
+
+    access = SemanticRegistryDataAccess(access_token=token)
+    try:
+        records = access.list_registries(include_shared=True)
+    finally:
+        access.close()
+    out = [
+        {
+            "id": r.id,
+            "name": r.name,
+            "description": (r.description or "")[:200],
+            "is_shared": bool(r.is_shared),
+            "registry": {"registry_id": r.id, "name": r.name, **({"public": True} if r.is_shared else {})},
+        }
+        for r in records
+    ]
+    return {"registries": sorted(out, key=lambda r: (r["name"] or "").lower())}
+
+
 def related_registries(caller: Caller, opps: list[scope.Opportunity]) -> list[dict]:
     """Semantic registries whose deployment names one of these opportunities."""
     token = _token(caller)
