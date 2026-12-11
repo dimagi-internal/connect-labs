@@ -5855,7 +5855,9 @@ def update_pipeline_schema_api(request, definition_id):
 
         data_access = PipelineDataAccess(request=request)
 
-        if isinstance(schema, dict) and (schema.get("data_source") or {}).get("type") == "gdrive":
+        source_type = (schema.get("data_source") or {}).get("type") if isinstance(schema, dict) else None
+        if source_type in ("gdrive", "ocs_participants"):
+            is_ocs = source_type == "ocs_participants"
             from connect_labs.labs.analysis.backends.sql.gdrive_fetcher import (
                 GDriveSourceError,
                 authorize_schema_drive_source,
@@ -5869,7 +5871,14 @@ def update_pipeline_schema_api(request, definition_id):
             if not opportunity_id and not program_id:
                 data_access.close()
                 return JsonResponse(
-                    {"error": "A Google Drive source needs an opportunity or program context"}, status=400
+                    {
+                        "error": (
+                            "An Open Chat Studio participants source needs a program context"
+                            if is_ocs
+                            else "A Google Drive source needs an opportunity or program context"
+                        )
+                    },
+                    status=400,
                 )
             stored = data_access.get_definition(definition_id)
             try:
@@ -5885,22 +5894,31 @@ def update_pipeline_schema_api(request, definition_id):
                 )
             except GDriveSourceError:
                 # Fixed messages: exception text is not echoed to the browser.
-                logger.info("Refused Drive source for pipeline %s", definition_id, exc_info=True)
+                logger.info("Refused stamped source for pipeline %s", definition_id, exc_info=True)
                 data_access.close()
                 return JsonResponse(
                     {
                         "error": (
-                            "This Google Drive source cannot be authorized: only Dimagi staff can set one, "
+                            "This Open Chat Studio source cannot be authorized: only Dimagi staff with a "
+                            "connected Open Chat Studio login can set one, on a program-owned pipeline."
+                            if is_ocs
+                            else "This Google Drive source cannot be authorized: only Dimagi staff can set one, "
                             "and it must be inside the shared workflow-data folder."
                         )
                     },
                     status=403,
                 )
             except ValueError:
-                logger.info("Invalid Drive source for pipeline %s", definition_id, exc_info=True)
+                logger.info("Invalid stamped source for pipeline %s", definition_id, exc_info=True)
                 data_access.close()
                 return JsonResponse(
-                    {"error": "Invalid Google Drive data_source: set exactly one of file_id or folder_id."},
+                    {
+                        "error": (
+                            "Invalid Open Chat Studio data_source: set experiment_id to the chatbot's public id."
+                            if is_ocs
+                            else "Invalid Google Drive data_source: set exactly one of file_id or folder_id."
+                        )
+                    },
                     status=400,
                 )
 
