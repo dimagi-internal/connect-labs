@@ -240,6 +240,7 @@ def _resolve(caller: Caller, opportunity_ids=None, *, program_ids=None, workflow
                 int(workflow["id"]),
                 opportunity_id=workflow.get("opportunity_id"),
                 program_id=workflow.get("program_id"),
+                registry=_registry_ref(workflow.get("registry")),
             )
         except (KeyError, TypeError, ValueError) as e:
             raise scope.ScopeError("bad_scope", "workflow needs an id and its opportunity_id or program_id") from e
@@ -472,7 +473,53 @@ def _workflow_ref(workflow) -> dict:
                 out[key] = int(workflow[key])
     except (KeyError, TypeError, ValueError) as e:
         raise scope.ScopeError("bad_scope", "workflow needs an id and its opportunity_id or program_id") from e
+    registry = _registry_ref(workflow.get("registry"))
+    if registry:
+        out["registry"] = registry
     return out
+
+
+#: Keys a space's registry may carry: the ``registry_source`` a workflow binds, plus its name.
+_REGISTRY_SCOPE_KEYS = ("organization_id", "program_id", "opportunity_id")
+
+
+def _registry_ref(registry) -> dict | None:
+    """A semantic registry a workflow source is read with, normalised, or None.
+
+    ``{registry_id, public: true}`` for a shared registry, else ``{registry_id}`` with at most
+    one home scope key; ``name`` is a label for the page, never used to read. The registry
+    names its pipelines by alias, so it rides on a workflow -- whose pipelines those are --
+    and reaches nothing the workflow's own pipelines do not (``semantic_relations.bind``)."""
+    if not registry:
+        return None
+    if not isinstance(registry, dict):
+        raise scope.ScopeError("bad_scope", "a registry is {registry_id, public | its home scope}")
+    try:
+        out: dict = {"registry_id": int(registry["registry_id"])}
+        if registry.get("public") is True:
+            out["public"] = True
+        else:
+            home = {k: int(registry[k]) for k in _REGISTRY_SCOPE_KEYS if registry.get(k) not in (None, "")}
+            if len(home) > 1:
+                raise ValueError("one home scope")
+            out.update(home)
+    except (KeyError, TypeError, ValueError) as e:
+        raise scope.ScopeError("bad_scope", "a registry is {registry_id, public | one home scope}") from e
+    if isinstance(registry.get("name"), str) and registry["name"].strip():
+        out["name"] = registry["name"].strip()[:200]
+    return out
+
+
+def _registry_refusal(selection: Selection, registry: dict) -> scope.ScopeError | None:
+    """Why a registry a space asked for did not bind to its workflow, or None if it did."""
+    if selection.semantic is not None:
+        return None
+    why = next((n["reason"] for n in selection.not_offered if n.get("semantic_registry")), None)
+    return scope.ScopeError(
+        "bad_scope",
+        f"Registry {registry['registry_id']} cannot be read with this workflow: "
+        + (why or "its workflow could not be bound to it"),
+    )
 
 
 def generate(caller: Caller, opportunity_ids=None, *, program_ids=None, workflow=None) -> OpenSpace:
@@ -482,6 +529,12 @@ def generate(caller: Caller, opportunity_ids=None, *, program_ids=None, workflow
     selection = _resolve(caller, opportunity_ids, program_ids=program_ids, workflow=workflow)
     if selection.workflow:
         ref = _workflow_ref(workflow)
+        # A registry the person chose must bind, or the space would be saved naming
+        # measures it cannot serve; say why instead.
+        if ref.get("registry"):
+            refused = _registry_refusal(selection, ref["registry"])
+            if refused is not None:
+                raise refused
         sources = {"opportunity_ids": sorted(selection.ids), "program_ids": [], "workflow": ref}
         requested = {"opportunity_ids": [], "program_ids": [], "workflow": ref}
     else:

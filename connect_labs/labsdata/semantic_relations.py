@@ -115,8 +115,21 @@ def relation_name(entity: str) -> str:
     return f"{name}_cases" if name == INDICATORS else name
 
 
-def bind(definition, token: str | None, owner: dict, configs: dict[str, tuple[dict, Any]]) -> SemanticRelations | None:
+def bind(
+    definition,
+    token: str | None,
+    owner: dict,
+    configs: dict[str, tuple[dict, Any]],
+    *,
+    registry: dict | None = None,
+) -> SemanticRelations | None:
     """The workflow's registry bound to its pipelines, or None when it is not graded by one.
+
+    ``registry`` is a data space's own choice of registry (a ``registry_source``:
+    ``{registry_id, public | <home scope key>}``), bound to this workflow's pipelines in place
+    of the one the workflow grades from -- so a space can query a registry (a working copy,
+    say) its workflow is not bound to. The registry still names its pipelines by alias and
+    the workflow still says which pipelines those are; every check below applies unchanged.
 
     ``configs`` is alias -> (entry, config) for the pipelines ``workflow_selection`` already
     read as the person (``read_pipeline``), so nothing is read twice and nothing they could
@@ -130,7 +143,12 @@ def bind(definition, token: str | None, owner: dict, configs: dict[str, tuple[di
     from connect_labs.workflow.data_access import SemanticRegistryDataAccess
     from connect_labs.workflow.run_grading import is_semantic_report
 
-    if not is_semantic_report(definition):
+    if registry:
+        # The space names the registry: whether the workflow is an indicator report is moot.
+        from types import SimpleNamespace
+
+        definition = SimpleNamespace(id=getattr(definition, "id", None), registry_source=dict(registry))
+    elif not is_semantic_report(definition):
         return None
     try:
         props_doc, indicators_doc, llo_map, settings, _deployment, _source = resolve_registry_for(
