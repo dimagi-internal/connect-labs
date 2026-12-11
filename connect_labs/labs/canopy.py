@@ -32,6 +32,8 @@ anything that needs the app registry at import time.
 
 from __future__ import annotations
 
+import logging
+
 from django.conf import settings
 
 from connect_labs.labs import canopy_settings
@@ -425,6 +427,25 @@ def page_grant_seconds() -> int:
     return min(PAGE_GRANT_SECONDS, int(contract.ACCESS_TOKEN_MAX_LIFETIME))
 
 
+def retired_public_keys() -> tuple[str, ...]:
+    """The retired public halves in ``CANOPY_RETIRED_PUBLIC_KEYS`` (pipe-separated PEMs),
+    keeping only the ones that load. Skipping, not raising: a malformed retired key must
+    never take the LIVE key out of the JWKS, which would refuse every assertion."""
+    from cryptography.hazmat.primitives import serialization
+
+    out = []
+    for pem in (p.strip() for p in (getattr(settings, "CANOPY_RETIRED_PUBLIC_KEYS", "") or "").split("|")):
+        if not pem:
+            continue
+        try:
+            serialization.load_pem_public_key(pem.encode())
+        except Exception:  # noqa: BLE001 - see docstring
+            logging.getLogger(__name__).warning("a CANOPY_RETIRED_PUBLIC_KEYS entry is not a public PEM")
+            continue
+        out.append(pem)
+    return tuple(out)
+
+
 def host_settings() -> dict:
     """``CANOPY_HOST`` as the SDK reads it, from labs' settings as they are NOW.
 
@@ -447,6 +468,10 @@ def host_settings() -> dict:
     agents = canopy_settings.current()  # Labs Admin › Canopy agents
     config = {
         "SIGNING_KEY": getattr(settings, "CANOPY_SIGNING_KEY", ""),
+        # Keys a rotation retired: still published and verifying until the window closes.
+        "RETIRED_KEYS": retired_public_keys(),
+        # What labs accepts on what canopy signs; None = the SDK's whole contract.
+        "ACCEPTED_ALGORITHMS": list(getattr(settings, "CANOPY_ACCEPTED_JWS_ALGORITHMS", None) or []) or None,
         "CANOPY_BASE_URL": base,
         "APP_NAME": getattr(settings, "CANOPY_APP_NAME", ""),
         "AGENT_SLUG": agents.default_agent,

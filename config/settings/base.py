@@ -907,9 +907,21 @@ LABS_SANDBOX_USER_IN_FLIGHT = env.int("LABS_SANDBOX_USER_IN_FLIGHT", default=24)
 # from the page, so it should not render at all.
 CANOPY_BASE_URL = env("CANOPY_BASE_URL", default="")
 CANOPY_APP_NAME = env("CANOPY_APP_NAME", default="connect-labs")
-# PEM, Ed25519. Newlines survive an env var as literal "\n", which is how a
-# task definition and a .env can both carry one.
+# PEM. RSA-4096 (signs PS256) is what the crypto policy asks for; a legacy Ed25519
+# / P-256 key still works (EdDSA / ES256). `manage.py canopy_signing_key` makes one;
+# docs/canopy-agent-panel.md § Rotating the signing key is the order. Newlines
+# survive an env var as literal "\n", which is how a task definition and a .env can
+# both carry one.
 CANOPY_SIGNING_KEY = env("CANOPY_SIGNING_KEY", default="").replace("\\n", "\n")
+# Public halves of signing keys a rotation retired, pipe-separated PEMs: still
+# published at /labs/canopy/jwks/ (and still verifying labs' own ID-JAGs) while
+# canopy's caches and in-flight assertions age out. Not secret.
+CANOPY_RETIRED_PUBLIC_KEYS = env("CANOPY_RETIRED_PUBLIC_KEYS", default="").replace("\\n", "\n")
+# The JWS algorithms labs accepts on what canopy signs (its client assertion, DPoP
+# proofs, statements, replies) and on its own ID-JAGs: comma-separated, a subset of
+# the canopy SDK's contract.GRANT_ALGORITHMS. Empty = all of them. Narrowed to
+# "PS256" once canopy and labs have both moved to RSA keys.
+CANOPY_ACCEPTED_JWS_ALGORITHMS = env.list("CANOPY_ACCEPTED_JWS_ALGORITHMS", default=[])
 # What the canopy SDK (`canopy_sdk.django`) reads. Not a second copy of the
 # values above: a callable the SDK resolves on every read, so it sees them (and
 # LABS_PUBLIC_URL, which later settings modules override, and the saved agent
