@@ -120,6 +120,11 @@ describe('navigate', () => {
     '/labs/workflow/12/run/?TEMPLATE=x',
     // Pulse's displays may be opened; its API never.
     '/labs/pulse/api/summary/',
+    // connect-web's picker and inbox may be opened; nothing else there.
+    '/connect-web/api/messages/',
+    '/connect-web/workers/release/',
+    '/connect-web/opportunities/12/claim/',
+    '/connect-web/workers/?next=%2Fconnect-web%2Finbox%2F',
   ];
   for (const url of refused) {
     it(`refuses ${JSON.stringify(url)}`, () => {
@@ -142,6 +147,12 @@ describe('navigate', () => {
     );
     expect(checkNavigate('/labs/pulse/v/nightmap/', LABS)).toBe(
       `${LABS}/labs/pulse/v/nightmap/`,
+    );
+    expect(checkNavigate('/connect-web/workers/?step=1', LABS)).toBe(
+      `${LABS}/connect-web/workers/?step=1`,
+    );
+    expect(checkNavigate('/connect-web/inbox/', LABS, 'page')).toBe(
+      `${LABS}/connect-web/inbox/`,
     );
   });
 
