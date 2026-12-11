@@ -294,6 +294,8 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
   var noteState = React.useState("");
   var note = noteState[0], setNote = noteState[1];
   var UPLOAD_URL = text(config.uploadFolderUrl);
+  // Rows of a live Open Chat Studio source (`ocs_participants`) carry this file name.
+  var LIVE_FILE = "ocs-participants-live";
   var stepsState = React.useState(false);
   var showSteps = stepsState[0], setShowSteps = stepsState[1];
   var BOT = text(config.botName) || "the survey bot";
@@ -411,8 +413,28 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
       if (out[key] === undefined || out[key] === null || out[key] === "") out[key] = cells[k];
     });
     if (!out.participant) out.participant = cells.identifier;
-    if (!out.created_at) out.created_at = out.interview_start_time;
+    if (!out.created_at) out.created_at = isoDate(out.interview_start_time);
     return out;
+  }
+
+  // The bot writes interview_start_time itself: usually ISO, sometimes as text
+  // ("Thursday, 10 December 2026 16:49:45 UTC"). A round's date window needs ISO, so
+  // text is read as UTC; anything unreadable is kept as it is (no window applies).
+  var MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+  function isoDate(v) {
+    var t = text(v);
+    if (!t || /^\d{4}-\d{2}-\d{2}/.test(t)) return t;
+    function month(name) { return name.length >= 3 ? MONTHS.indexOf(name.slice(0, 3).toLowerCase()) + 1 : 0; }
+    function pad(n) { return (n < 10 ? "0" : "") + n; }
+    var d = 0, mo = 0, y = 0;
+    var a = t.match(/(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]+),?\s+(\d{4})/);
+    var b = t.match(/([A-Za-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})/);
+    if (a && month(a[2])) { d = +a[1]; mo = month(a[2]); y = +a[3]; }
+    else if (b && month(b[1])) { d = +b[2]; mo = month(b[1]); y = +b[3]; }
+    if (!mo || d < 1 || d > 31) return t;
+    var tm = t.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?/i);
+    var h = tm ? +tm[1] % (tm[4] ? 12 : 24) + (tm[4] && tm[4].toLowerCase() === "pm" ? 12 : 0) : 0;
+    return y + "-" + pad(mo) + "-" + pad(d) + (tm ? "T" + pad(h) + ":" + tm[2] + ":" + (tm[3] || "00") + "Z" : "");
   }
 
   // ---- parsing the bot's saved answers -------------------------------------
@@ -486,6 +508,7 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
     var sessions = 0;
     var internal = new Set();
     var messaged = new Set(), replied = new Set();
+    var live = false;
     rowsFor(s).forEach(function (row) {
       // The same session can be read more than once (once per opportunity): it is
       // counted once, and the copies are resolved by better() below, not read order.
@@ -496,9 +519,10 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
       if (!sid || !seenSessions.has(sid)) sessions++;
       if (sid) seenSessions.add(sid);
       if (row.chat) { messaged.add(who); if (row.replied) replied.add(who); }
+      if (text(row.file_name) === LIVE_FILE) live = true;
       byWorker[who] = byWorker[who] ? better(byWorker[who], row) : row;
     });
-    return { list: Object.keys(byWorker).map(function (k) { return byWorker[k]; }), sessions: sessions, internal: internal.size, messaged: messaged.size, replied: replied.size };
+    return { list: Object.keys(byWorker).map(function (k) { return byWorker[k]; }), sessions: sessions, internal: internal.size, messaged: messaged.size, replied: replied.size, live: live };
   }
 
   // ---- figures ---------------------------------------------------------------
@@ -586,7 +610,7 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
       languages: languages,
       reasons: words("q2"), valuable: words("q3"), improve: words("q4"),
       flags: flags,
-      messaged: got.messaged, replied: got.replied,
+      messaged: got.messaged, replied: got.replied, live: got.live,
       error: error,
       fromConnect: fromConnect,
       invited: s.invited || (fromConnect && fromConnect.invited) || null,
@@ -707,22 +731,31 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
   var s = cur.survey;
 
   var files = filesRead();
+  var liveRead = files.filter(function (f) { return f.name === LIVE_FILE; })[0];
+  files = files.filter(function (f) { return f.name !== LIVE_FILE; });
+  var liveOnly = !!liveRead && !files.length;
   return (
     <div className="space-y-5">
       <div className={card}>
         <div className="flex flex-wrap items-center gap-2">
+          {liveOnly ? null : (
           <button type="button" onClick={openUpload} className="inline-flex items-center gap-1 rounded bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700">
             Upload CSV
           </button>
+          )}
           <button type="button" onClick={sync} disabled={note === "syncing"} className="inline-flex items-center gap-1 rounded border border-indigo-300 bg-white px-3 py-1.5 text-sm font-medium text-indigo-700 hover:bg-indigo-50 disabled:opacity-50">
             {note === "syncing" ? "Syncing…" : "Sync"}
           </button>
+          {liveOnly ? null : (
           <button type="button" onClick={function () { setShowSteps(!showSteps); }} aria-expanded={showSteps} aria-label="How to upload a CSV" title="How to upload a CSV" className={"inline-flex h-7 w-7 items-center justify-center rounded-full border text-sm font-semibold italic " + (showSteps ? "border-indigo-600 bg-indigo-600 text-white" : "border-indigo-300 bg-white text-indigo-700 hover:bg-indigo-50")}>
             i
           </button>
-          <span className="text-xs text-gray-500">Upload the bot's export to the Drive folder, then Sync to read the latest file.</span>
+          )}
+          {liveOnly
+            ? <span className="text-xs text-gray-500">Answers are read live from Open Chat Studio: no export or upload needed.</span>
+            : <span className="text-xs text-gray-500">Upload the bot's export to the Drive folder, then Sync to read the latest file.</span>}
         </div>
-        {showSteps ? (
+        {showSteps && !liveOnly ? (
           <div className="mt-3 rounded border border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-950">
             <div className="font-semibold mb-1">How to upload the survey answers</div>
             <ol className="list-decimal pl-5 space-y-1">
@@ -745,9 +778,12 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
         {note === "nourl" ? <div className="mt-2 text-xs text-amber-800">No upload folder is set (config.uploadFolderUrl).</div> : null}
         {note === "syncfailed" ? <div className="mt-2 text-xs text-amber-800">Couldn't reload from here: reload the browser page to sync.</div> : null}
         <div className="mt-2 text-xs text-gray-500">
+          {liveRead
+            ? <div>Read live from Open Chat Studio{liveRead.modified ? " at " + liveRead.modified.slice(0, 16).replace("T", " ") + " UTC" : ""}. Labs keeps a read for up to an hour, so the newest answers can take that long to show. Open Chat Studio keeps only each worker's latest answers.</div>
+            : null}
           {files.length
             ? <span>Reading {files.length === 1 ? "1 file" : files.length + " files"}: {files.map(function (f) { return f.name + (f.modified ? " (uploaded " + f.modified.slice(0, 16).replace("T", " ") + " UTC)" : ""); }).join("; ")}. A new upload shows within a minute of Sync.</span>
-            : <span>No export read yet: upload one, then Sync.</span>}
+            : liveRead ? null : <span>No export read yet: upload one, then Sync.</span>}
         </div>
       </div>
 
@@ -807,7 +843,7 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
         <div className={card}>
           <div className={muted}>Responses (Q1 answered)</div>
           <div className="text-3xl font-semibold text-gray-900">{cur.n}</div>
-          <div className={muted}>{cur.messaged ? cur.replied + " of " + cur.messaged + " messaged workers replied" : cur.workers + " workers started"} · {cur.sessions} sessions</div>
+          <div className={muted}>{cur.messaged ? cur.replied + " of " + cur.messaged + " messaged workers replied · " + cur.sessions + " sessions" : cur.live ? cur.workers + " workers the bot has saved data for" : cur.workers + " workers started · " + cur.sessions + " sessions"}</div>
         </div>
         <div className={card}>
           <div className={muted}>Response rate</div>
