@@ -1,0 +1,36 @@
+{
+  "corpus": "rutf-scale",
+  "manifest_version": 1,
+  "description": "A child on a hanging/flat scale, drawn (not photographed). The display shows exactly the weight the form records.",
+  "folder": "stock-images/rutf-scale",
+  "measurement": {
+    "what": "child weight",
+    "unit": "kg",
+    "eligibility_field_match": "weight",
+    "note": "Named demo cases only (synthetic_visits_patch); never drawn by the cohort generator. The blob number IS the reading: weight in tenths of a kilogram (e.g. 072 = 7.2 kg)."
+  },
+  "reviewers": {},
+  "ground_truth": {
+    "kind": "none",
+    "why": "Drawn images: the value is the blob number by construction, so there is nothing to confirm. No reviewer compares against this corpus."
+  },
+  "pools": {
+    "good": {
+      "count": 0,
+      "blob_pattern": "synth-rutf-scale-<NNN>",
+      "meaning": "weight in tenths of a kilogram (e.g. 072 = 7.2 kg)"
+    },
+    "bad": {
+      "count": 0
+    }
+  },
+  "trajectories": {
+    "count": 0,
+    "note": "Cross-sectional; demo cases are authored visit by visit."
+  },
+  "images": {},
+  "provenance": {
+    "source": "ACE repo scripts/edesia-demo/make-rutf-photos.ts",
+    "note": "Files rutf-*_NNN.jpg in the stock folder's <corpus>/ subfolder."
+  }
+}

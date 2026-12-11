@@ -271,6 +271,35 @@ class DriveClient:
             raise DriveAPIError(f"create_folder({name}, parent={parent_id}) failed: {e}") from e
         return resp.json()["id"]
 
+    def update_file(self, file_id: str, content: bytes) -> None:
+        """Replace the bytes of an existing file IN PLACE (same id, same name, same folder).
+
+        For hand-edits to a fixture: a second ``upload_file`` would leave two files of one
+        name in the folder, and ``list_folder`` keeps whichever it lists last. The stored
+        size is checked afterwards, as ``upload_file`` does.
+        """
+        try:
+            resp = httpx.patch(
+                f"https://www.googleapis.com/upload/drive/v3/files/{file_id}",
+                headers={**self._headers(), "Content-Type": "application/json"},
+                params={"uploadType": "media", **_SHARED_DRIVES},
+                content=content,
+                timeout=self._timeout,
+            )
+            resp.raise_for_status()
+            meta = httpx.get(
+                f"{DRIVE_API}/files/{file_id}",
+                headers=self._headers(),
+                params={"fields": "size", **_SHARED_DRIVES},
+                timeout=self._timeout,
+            )
+            meta.raise_for_status()
+        except httpx.HTTPError as e:
+            raise DriveAPIError(f"update_file({file_id}) failed: {e}") from e
+        stored = int(meta.json().get("size", 0))
+        if stored != len(content):
+            raise DriveAPIError(f"update_file({file_id}) stored {stored} bytes, sent {len(content)}")
+
     def upload_file(self, folder_id: str, filename: str, content: bytes) -> str:
         """Upload `content` as `filename` into `folder_id`; return the new file ID."""
         metadata = {"name": filename, "parents": [folder_id]}

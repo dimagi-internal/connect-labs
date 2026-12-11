@@ -1196,3 +1196,44 @@ def test_set_allowed_domains_404s_on_missing_row(user):
             user=user, opportunity_id=LABS_ONLY_OPP_ID_FLOOR + 999_999, allowed_domains=["@x.org"]
         )
     assert exc.value.code == "NOT_FOUND"
+
+
+@pytest.mark.django_db
+def test_synthetic_visits_patch_rewrites_the_fixture_in_place(user, monkeypatch):
+    import json
+
+    from connect_labs.mcp.tools import synthetic as syn
+
+    opp_id = LABS_ONLY_OPP_ID_FLOOR + 77
+    SyntheticOpportunity.objects.create(opportunity_id=opp_id, gdrive_folder_id="f1", enabled=True, labs_only=True)
+    monkeypatch.setattr(syn, "_require_labs_only_target", lambda user, opportunity_id: None)
+    stored = {"bytes": json.dumps([{"id": 5, "entity_id": "c", "entity_name": "B", "images": [], "form_json": {}}])}
+
+    class FakeDrive:
+        def list_folder(self, folder_id):
+            assert folder_id == "f1"
+            return {"user_visits.json": "file-uv"}
+
+        def download_file(self, file_id):
+            return stored["bytes"].encode()
+
+        def update_file(self, file_id, content):
+            assert file_id == "file-uv"
+            stored["bytes"] = content.decode()
+
+    monkeypatch.setattr(syn, "DriveClient", FakeDrive)
+    invalidated = []
+    monkeypatch.setattr(syn, "invalidate_synthetic_caches", lambda opp: invalidated.append(opp))
+    out = get_tool("synthetic_visits_patch").handler(
+        user=user,
+        opportunity_id=opp_id,
+        visits=[{"visit_id": 5, "photos": [{"blob_id": "synth-rutf-scale-072", "question": "form.w.photo"}]}],
+        entity_names={"c": "Amina"},
+    )
+    visit = json.loads(stored["bytes"])[0]
+    assert visit["images"] == [{"blob_id": "synth-rutf-scale-072", "name": "synth-rutf-scale-072.jpg"}]
+    assert visit["entity_name"] == "Amina"
+    assert out["photos_set"] == 1 and invalidated == [opp_id]
+
+    with pytest.raises(MCPToolError):
+        get_tool("synthetic_visits_patch").handler(user=user, opportunity_id=opp_id, visits=[{"visit_id": 404}])

@@ -1120,6 +1120,86 @@ def synthetic_set_allowed_domains(user, *, opportunity_id: int, allowed_domains:
 
 
 @register(
+    name="synthetic_visits_patch",
+    description=(
+        "Hand-edit chosen visits of a labs-only synthetic opportunity, in place: set form values, "
+        "attach synthetic stock photos to form questions (so audit and case cards show the photo "
+        "next to its question), and rename cases. For named demo cases (a child whose numbers "
+        "and photos tell one story) without regenerating the programme. visits: "
+        "[{visit_id, fields?: {'form.a.b': value}, photos?: [{blob_id: 'synth-<corpus>-NNN', "
+        "question: 'form.a.photo'}], entity_name?}] (photos replaces that visit's images). "
+        "entity_names: {entity_id: name} renames a case on all its visits. All or nothing: an "
+        "unknown visit or case, a path outside form_json, or a blob that is not a stock photo "
+        "refuses the call. Rewrites the opportunity's user_visits.json and reloads its caches. "
+        "A regeneration replaces the file and drops these edits."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "opportunity_id": {"type": "integer"},
+            "visits": {
+                "type": "array",
+                "maxItems": 500,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "visit_id": {"type": ["string", "integer"]},
+                        "fields": {"type": "object"},
+                        "photos": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {"blob_id": {"type": "string"}, "question": {"type": "string"}},
+                                "required": ["blob_id", "question"],
+                                "additionalProperties": False,
+                            },
+                        },
+                        "entity_name": {"type": "string"},
+                    },
+                    "required": ["visit_id"],
+                    "additionalProperties": False,
+                },
+            },
+            "entity_names": {"type": "object", "additionalProperties": {"type": "string"}},
+        },
+        "required": ["opportunity_id"],
+        "additionalProperties": False,
+    },
+    is_write=True,
+)
+def synthetic_visits_patch(
+    user, *, opportunity_id: int, visits: list[dict] | None = None, entity_names: dict | None = None
+) -> dict[str, Any]:
+    import json
+
+    from connect_labs.labs.synthetic.image_server import SyntheticImageServer
+    from connect_labs.labs.synthetic.visit_patch import VisitPatchError, apply_visit_patches
+
+    _require_labs_only_target(user, opportunity_id)
+    try:
+        row = SyntheticOpportunity.objects.get(opportunity_id=opportunity_id)
+    except SyntheticOpportunity.DoesNotExist:
+        raise MCPToolError("NOT_FOUND", f"No synthetic entry for opportunity_id={opportunity_id}")
+    if not (visits or entity_names):
+        raise MCPToolError("INVALID_ARGUMENT", "Nothing to change: pass visits and/or entity_names.")
+    drive = DriveClient()
+    file_id = drive.list_folder(row.gdrive_folder_id).get("user_visits.json")
+    if not file_id:
+        raise MCPToolError("NOT_FOUND", f"Opportunity {opportunity_id}'s fixture folder has no user_visits.json")
+    data = json.loads(drive.download_file(file_id))
+    try:
+        outcome = apply_visit_patches(
+            data, visits or [], entity_names=entity_names, is_photo=SyntheticImageServer.is_synthetic_blob
+        )
+    except VisitPatchError as exc:
+        raise MCPToolError("INVALID_ARGUMENT", str(exc))
+    drive.update_file(file_id, json.dumps(data).encode())
+    invalidate_synthetic_caches(opportunity_id)
+    logger.info("synthetic_visits_patch opp=%s by=%s %s", opportunity_id, getattr(user, "email", ""), outcome)
+    return {"opportunity_id": opportunity_id, **outcome, "visit_count": len(data)}
+
+
+@register(
     name="synthetic_clone_to_labs_only",
     description=(
         "Clone an existing SyntheticOpportunity (real-backed or labs-only) into a "
