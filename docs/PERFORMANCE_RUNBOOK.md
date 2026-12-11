@@ -377,6 +377,19 @@ canopy-web, whose night-time p95 runs ~14s on 250-400 requests per 5 minutes; th
 what flapped the alarm 10 times on 2026-10-28/29. So an ALB-wide p95 graph is not evidence about
 labs.
 
+**Second, did a deploy finish just before the slow minutes?** Run the §5 `describe-services`
+events and look for `deployment completed` up to ~10 minutes before the first breaching minute.
+`labs-jj-deploy-in-progress` mutes the CPU alarms during a rollout, not this one, so a page shortly
+after a deploy is expected and needs no request-path hunt. The tell is in
+`/labs-jj/observe/alb-requests`: the slow requests all sit on the new task IPs (`target`), in the first
+minutes after they registered, and the same route was fast before the rollout and again a few
+minutes after it. Users really did wait, so it is a real page. The fix is fewer back-to-back
+deploys while people are working, or warming the new tasks, not a code path. 2026-12-11 10:59Z:
+deploys finished at 10:22, 10:40 and 10:50Z, and `/labs/workflow/api/{id}/pipeline-query/`
+(max ~2s all morning) took 30-93s seven times between 10:42 and 10:49 on the two new tasks,
+under three web users' workflow traffic. After the 10:50 deploy, 1,768 calls in 10 minutes
+peaked at 5s.
+
 **Primary source — app telemetry.** CloudWatch Logs Insights on
 `/ecs/labs-jj-web`:
 
