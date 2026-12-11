@@ -7,7 +7,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 beforeEach(() => {
-  page = { pathname: '/labs/cea/workspace/', search: '' };
+  page = { pathname: '/labs/cea/market/', search: '' };
   globalThis.window = globalThis;
   window.location = {
     get href() {
@@ -106,7 +106,7 @@ describe('what the agent sees', () => {
     );
     const lend = host.widget.provideContext.mock.calls[0][0];
     expect(lend()).toMatchObject({
-      page: 'workspace',
+      page: 'market',
       settings: { models: 'kc' },
     });
     vi.advanceTimersByTime(500);

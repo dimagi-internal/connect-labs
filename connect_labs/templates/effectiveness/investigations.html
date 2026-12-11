@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% block title %}CEA investigation tracker · Connect Labs{% endblock %}
+{% block title %}Investigation tracker · Connect Labs{% endblock %}
 
 {% block css %}
 {{ block.super }}
@@ -25,7 +25,7 @@
 {% block content %}
 {% if signed_in %}{% include "effectiveness/tabs.html" with active="investigations" %}{% endif %}
 <div class="cit" data-testid="cea-investigations">
-  <h1>CEA investigation tracker</h1>
+  <h1>Investigation tracker</h1>
   <p class="lede">The interventions Dimagi is investigating for Connect, and how far each cost-effectiveness analysis has got.
     Multiples are of GiveWell's benchmark (its funding bar is {{ data.bar|floatformat:0 }}x) unless a row says otherwise.
     Updated {{ data.updated }}.</p>
@@ -50,7 +50,7 @@
             {% if e.range %}
               <span class="num"><b>{{ e.range.base|floatformat:1 }}x</b> base, {{ e.range.low|floatformat:1 }}x to {{ e.range.high|floatformat:1 }}x</span>
               <br><span class="pill ok">Computed live by Labs</span>
-              <br><span class="foot">Range across the model's current inputs and its {{ e.range.scenarios }} own scenarios (connect-cea-models {{ e.range.source_commit }}).</span>
+              <br><span class="foot">Range across the model's current inputs and its {{ e.range.scenarios }} own cases (connect-cea-models {{ e.range.source_commit }}).</span>
               {% if signed_in %}<br><a href="{% url 'cea:models' %}?models={{ e.labs_model }}">Open in CEA models</a> · <a href="{% url 'cea:market' %}">Market size</a>
               {% else %}<br><span class="foot"><a href="{% url 'cea:models' %}?models={{ e.labs_model }}">Open the model in Labs</a> (sign-in needed)</span>{% endif %}
             {% elif e.published %}

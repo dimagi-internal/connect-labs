@@ -73,7 +73,7 @@ def _owner_label(record: SavedScenario) -> str:
 
 
 def _brief(record: SavedScenario) -> dict:
-    return {"id": record.pk, "name": record.name, "open_path": f"{reverse('cea:workspace')}?scenario={record.pk}"}
+    return {"id": record.pk, "name": record.name, "open_path": f"{reverse('cea:market')}?scenario={record.pk}"}
 
 
 def group_view(record: SavedScenario, viewer) -> dict | None:
@@ -126,7 +126,7 @@ def as_dict(record: SavedScenario, viewer) -> dict:
         "owner": _owner_label(record),
         "created_at": record.created_at.isoformat(),
         # Opens it on the workspace by id: follows the record, where ``params`` is the link as it was saved.
-        "open_path": f"{reverse('cea:workspace')}?scenario={record.pk}",
+        "open_path": f"{reverse('cea:market')}?scenario={record.pk}",
         "updated_at": record.updated_at.isoformat(),
         "models_changed": changed,
         # Submitted to a funder: the numbers as frozen, and today's beside them when the models have moved.

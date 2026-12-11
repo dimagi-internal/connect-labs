@@ -826,8 +826,8 @@
                 'pill ' + cls,
                 r.status === 'modelled'
                   ? r.clears_bar
-                    ? 'Clears bar'
-                    : 'Below bar'
+                    ? 'Clears the bar'
+                    : 'Below the bar'
                   : v,
               ),
             );

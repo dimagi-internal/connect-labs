@@ -16,7 +16,7 @@
 </style>
 {% endblock %}
 {% block content %}
-{% include "effectiveness/tabs.html" with active="groups" %}
+{% include "effectiveness/tabs.html" with active="versions" %}
 <div class="mk ver">
   <h1>Model versions</h1>
   <p class="lede">Live is what Labs serves. A draft is the models from another connect-cea-models branch or commit, shown only when asked for, so its numbers can be checked before it replaces live.</p>
@@ -84,7 +84,7 @@
         <tr><td><a href="{{ s.open_path }}">{{ s.name }}</a></td><td colspan="4" class="still">No headline number moves by more than half a percent.</td></tr>
         {% endif %}
       {% empty %}
-        <tr><td colspan="5" class="still">No saved scenarios to compare. Save one on Market size or the Workspace first.</td></tr>
+        <tr><td colspan="5" class="still">No saved scenarios to compare. Save one on Market size first.</td></tr>
       {% endfor %}
       </tbody>
     </table>

@@ -67,7 +67,7 @@ is valued at the newborn mortality of the places its visits fell in, or of its c
 model's flat 13% only where Labs holds no newborn mortality at all.
 
 **Implementations under the scenario's inputs** (owner, 2026-12-02). The ranking, its page, `cea_opportunities` and each
-opportunity's page take every input Market size and the Workspace take, section by section, in the link or the tool's
+opportunity's page take every input Market size takes, section by section, in the link or the tool's
 arguments. They act per area of a delivery exactly as on a market's place (`result.evaluate`: `choices.place_adjuster`
 moves a place's mortality inputs to the chosen baseline method keeping the area's pattern, `sources.kc_risk` puts
 Kangaroo Care's risk on that method's newborn mortality and reference, `choices.effect_factor` and `model_overrides`
@@ -216,7 +216,7 @@ belong to. It has a `question` (what we are trying to think about), a living `su
 decided, what is open: written to be read cold by whoever continues) and its scenarios in order (`SavedScenario.group`,
 `position`). A scenario can also say which one it was `derived_from`, so the group reads as a trail of single changes.
 
-* **Navigate.** A saved scenario opened on the Workspace or Market size shows a header above its numbers: its group, "scenario
+* **Navigate.** A saved scenario opened on Market size shows a header above its numbers: its group, "scenario
   2 of 6" with the ones either side, its note, what it sets (only what differs from the model as published), and a link to compare
   them. `groups/` lists the groups; `groups/<id>/` is the comparison page.
 * **Compare.** `compare.py` (pure) sets the scenarios side by side: what each sets, what each gave (`compare.RESULTS`: deaths
@@ -239,7 +239,7 @@ decided, what is open: written to be read cold by whoever continues) and its sce
   shows no figures there, with a note saying why. Each scenario is sized once for both this and the comparison (cached
   together).
 * **Managing them on the pages.** The owner of a group can move a scenario earlier or later, remove it from the group, or
-  delete it from the group page, and delete the group. In the Workspace, a saved scenario of yours has a Group selector
+  delete it from the group page, and delete the group. On Market size, a saved scenario of yours has a Group selector
   (move into a group, a new one, or out) and a Delete button. Over HTTP a scenario's `PATCH` takes `group` (an id, or null
   to take it out; left out, it stays), and `DELETE` removes it.
 
@@ -279,7 +279,7 @@ six such answers, so it is as fast as the cache is warm. `changeScenario` (the a
 
 ### The canopy agent on these pages
 
-The group page, the Workspace and Market size carry the canopy panel (when an agent is ticked under Labs Admin › Canopy
+The group page and Market size carry the canopy panel (when an agent is ticked under Labs Admin › Canopy
 agents). It can do what a person can, and it does it **in the person's own tab, through the same functions the buttons
 call**, so there is one way to do each thing:
 
@@ -338,15 +338,17 @@ The boundary test keeps the layers apart, the core pure, and says which modules 
 
 ## The pages
 
-The Cost-Effectiveness menu group, and the same four tabs on each page:
+The Cost-Effectiveness menu group, and the same tabs on each page, in four groups: The model (Results by country, CEA
+models), Where to work (Market size), What was delivered (Implementations), About the numbers (Health indicators,
+Scenario groups, Investigation tracker, Model versions). `/labs/cea/` opens Results by country.
 
 | Page | URL | What it does |
 |---|---|---|
+| **Results by country** | `/labs/cea/results/` | One programme's answer for one place (a country, the model's typical inputs, or one of the model's own cases), the inputs that move it most with where each comes from, every input and the full working. Any input can be changed; the change is kept in the link. |
 | **Health indicators** | `/labs/indicators/` | The baseline's explorer: map, tiles and table of an indicator over places. |
 | **CEA models** | `/labs/cea/models/` | Pick a model and change any input in one table, grouped as baseline, counterfactual, effectiveness, cost, then other assumptions. Each input has a switch for whether it is in the sensitivity; the page shows the spread of everything switched on together, and each group's. |
 | **Implementations** | `/labs/cea/implementation/` | Every delivered opportunity, priced at what it cost, with a server-side what-if, filters and a By programme table; each opportunity has a page that links to CEA models set to it. |
-| **Market size** | `/labs/cea/market/` | People in chosen places (default: everywhere with data) times each chosen model's cost per person per year, with the part where the model clears the bar. |
-| **Workspace** (preview) | `/labs/cea/workspace/` | The same scenario around a map: lenses (Market, Worth it) paint the countries, a click opens a country's card, and the scenario panel (places, programmes, three dials, the bar, every assumption) is one component shared with Market size. A candidate layout for every page, kept beside the others to compare. |
+| **Market size** | `/labs/cea/market/` | People in chosen places (default: everywhere with data) times each chosen model's cost per person per year, with the part where the model clears the bar, around a map: lenses (Market, Worth it, Plan) paint the places and a click opens a place's card. It took in the Workspace page (11 Dec 2026); `/labs/cea/workspace/` opens it, at territories when the link names no grain or saved scenario. |
 
 Cost data and Donor reports are Pulse pages under Network. Malaria PMC was retired on 13 Nov 2026.
 
@@ -498,7 +500,7 @@ wait for a deploy.
 **The Models page reads a scenario link** (owner, 2026-12-04). `explore.link_state` reads the scenario pages' spelling
 (`models=<model>`, the first one named; `i.<model>.<input>`; the listed inputs', baseline method's and range's keys)
 and still opens the old `model=`/`i_<input>`; `explore.link_query` writes it, the one place a link to the page is built
-(`views.models.link` makes it a URL for the opportunity page and `cea_model_run`; `models.js` and the Workspace's place
+(`views.models.link` makes it a URL for the opportunity page and `cea_model_run`; `models.js` and Market size's place
 detail write the same keys, the latter carrying the scenario's `value_keys`). The explorer runs under the link's
 values (`explore.inputs_under`: the listed inputs' model values beneath the ones typed in, and delivery confidence on the
 headline, its sensitivity and its grid), so a scenario, an opportunity or an agent's answer opens there as it is.

@@ -334,7 +334,7 @@
           ? null
           : h('p', {
               class: 'muted',
-              text: 'Shown here at each model’s own inputs, read-only: a scenario sets them on Market size, the Workspace and Implementations.',
+              text: 'Shown here at each model’s own inputs, read-only: a scenario sets them on Market size and Implementations.',
             }),
       ];
       // each CEA section in order, with its listed inputs (the baseline method under Baseline, the range under Other)

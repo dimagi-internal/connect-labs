@@ -268,11 +268,11 @@ def _params(got):
 
 
 @pytest.mark.django_db
-def test_a_target_returns_the_plan_and_links_to_the_workspace_where_it_is_shown(fake_people):
+def test_a_target_returns_the_plan_and_links_to_market_size_where_it_is_shown(fake_people):
     got = cea.cea_market_size(None, indicator="u5mr", model="kc", target=100_000, dials={"reach": 60})
     plan = got["plan"]
     assert plan["target"] == 100_000 and plan["feasible"] and plan["totals"]["people"] == pytest.approx(100_000)
-    assert got["dials"]["reach"] == 60.0 and got["explorer_path"].startswith("/labs/cea/workspace/?")
+    assert got["dials"]["reach"] == 60.0 and got["explorer_path"].startswith("/labs/cea/market/?")
     assert got["market"]["place_risk"]["applies"] is True
 
 
@@ -347,7 +347,7 @@ class TestSavedScenarios:
             "chc_reach": "50",
             "i.chc.cost": "3",
         }
-        assert got["open_path"] == f"/labs/cea/workspace/?scenario={got['id']}"
+        assert got["open_path"] == f"/labs/cea/market/?scenario={got['id']}"
 
     def test_a_plan_is_saved_whole_grain_target_limits_ceilings_price_basis_and_trust(self, ann):
         got = cea.cea_scenario_save(

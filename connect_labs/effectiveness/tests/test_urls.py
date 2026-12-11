@@ -23,7 +23,7 @@ def test_the_explorer_has_one_address_space():
 @pytest.mark.parametrize(
     "old, new",
     [
-        ("/labs/cea/", "/labs/cea/models/"),
+        ("/labs/cea/", "/labs/cea/results/"),
         ("/labs/cea/targeting/", "/labs/cea/market/"),
         ("/labs/cea/targeting/pmc/", "/labs/cea/market/"),
         ("/labs/pulse/cea/", "/labs/cea/implementation/"),

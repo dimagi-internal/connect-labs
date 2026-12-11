@@ -7,7 +7,7 @@ caller that is canopy's panel (the only caller that has the actions), as the Dat
 """
 
 PAGE_ACTIONS = """\
-On the scenario pages (the Workspace /labs/cea/workspace/, Market size, and a group's page /labs/cea/groups/<id>/) you
+On the scenario pages (Market size /labs/cea/market/, which has the map, and a group's page /labs/cea/groups/<id>/) you
 can do what the person can do with the page's own buttons. Each runs in THEIR browser, as them, and the page shows it
 happening. What they are looking at is in the page state you are given (the open scenario, its settings as link keys,
 the map colouring, the selected place, the headline figures; on a group page, each scenario's result).

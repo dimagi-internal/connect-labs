@@ -1,6 +1,6 @@
 /* Results by country (views/results.py): one programme in one place, the answer first, then what it rests on.
  *
- * A place is the model's typical inputs (''), one of its own scenarios ('s<n>') or a country (its ISO3). The page
+ * A place is the model's typical inputs (''), one of its own cases ('s<n>') or a country (its ISO3). The page
  * runs the model through the same endpoint as CEA models, at the place's inputs with the person's own changes on
  * top, and always says what the published figure for that place is. Everything is built with textContent. */
 (function () {
@@ -103,7 +103,7 @@
     opts.push(
       h(
         'optgroup',
-        { label: "The model's own scenarios" },
+        { label: "The model's own cases" },
         D.scenarios.map(function (s, n) {
           return h('option', { value: 's' + n, text: s.name });
         }),
@@ -231,9 +231,7 @@
       P = published.headline;
     $('x').textContent = mult(H.multiple) + 'x';
     var ok = H.multiple >= D.bar;
-    $('clears').textContent = ok
-      ? 'Clears the ' + mult(D.bar) + 'x bar'
-      : 'Below the ' + mult(D.bar) + 'x bar';
+    $('clears').textContent = ok ? 'Clears the bar' : 'Below the bar';
     $('clears').className = 'pill ' + (ok ? 'ok' : 'lo');
     $('unit').textContent = M.unit;
     $('price').textContent = money(H.price_per_person);
@@ -243,7 +241,7 @@
         : H.deaths_per_100k.toLocaleString(undefined, {
             maximumFractionDigits: H.deaths_per_100k >= 100 ? 0 : 1,
           });
-    $('barx').textContent = mult(D.bar);
+    $('barx').textContent = String(+Number(D.bar).toFixed(1));
     var where;
     if (!place)
       where = [
@@ -251,10 +249,7 @@
         "This is the model's own set of inputs, mostly the middle value of each input across countries. It is not a real place: pick a country above for its own figure.",
       ];
     else if (place.charAt(0) === 's')
-      where = [
-        h('b', { text: "The model's own scenario: " }),
-        placeName() + '.',
-      ];
+      where = [h('b', { text: "The model's own case: " }), placeName() + '.'];
     else
       where = [
         h('b', { text: placeName() + '. ' }),
@@ -305,7 +300,12 @@
         '), middle value ' +
         mult(median(xs)) +
         'x. ',
-      clear + ' of ' + D.places.length + ' clear the ' + mult(D.bar) + 'x bar.',
+      clear +
+        ' of ' +
+        D.places.length +
+        ' clear the bar (' +
+        String(+Number(D.bar).toFixed(1)) +
+        'x).',
     ];
     if (byIso[place]) {
       var rank = D.places.indexOf(byIso[place]) + 1;
@@ -323,7 +323,7 @@
   }
   function sourceOf(i) {
     if (place && place.charAt(0) === 's' && i.key in placeInputs())
-      return 'Set by this scenario.';
+      return 'Set by this case.';
     var s = byIso[place] && (byIso[place].input_sources || {})[i.key];
     if (s)
       return (
