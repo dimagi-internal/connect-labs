@@ -115,6 +115,21 @@ def relation_name(entity: str) -> str:
     return f"{name}_cases" if name == INDICATORS else name
 
 
+def _missing_pipeline(alias: str, configs: dict[str, tuple[dict, Any]]) -> str:
+    """Why the registry's entity pipeline ``alias`` is not usable: absent, or present but unreadable.
+
+    The two need different fixes (add the pipeline to the workflow under that alias, versus
+    get access to it), so the message says which, and what the workflow does have."""
+    if alias in configs:
+        why = configs[alias][0].get("error") or "this person cannot read it"
+        return f"the workflow's entity pipeline {alias!r} cannot be read: {why}"
+    have = ", ".join(repr(a) for a in sorted(configs)) or "none"
+    return (
+        f"the workflow has no pipeline with the alias {alias!r}, which the registry reads its "
+        f"entities from (the workflow's pipeline aliases: {have})"
+    )
+
+
 def bind(
     definition,
     token: str | None,
@@ -178,7 +193,7 @@ def bind(
         raise NotOffered("the registry names no entity pipeline (properties_doc.pipelines.entity)")
     entity_config = usable(model.entity_pipeline, "entity")
     if entity_config is None:
-        raise NotOffered(f"the workflow has no readable entity pipeline {model.entity_pipeline!r}")
+        raise NotOffered(_missing_pipeline(model.entity_pipeline, configs))
     extra: dict[str, Any] = {}
     for column, alias in model.extra_fields.items():
         config = usable(alias, "extra-field")

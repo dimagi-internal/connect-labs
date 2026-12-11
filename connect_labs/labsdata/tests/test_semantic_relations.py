@@ -276,6 +276,19 @@ def test_a_registry_the_space_chose_binds_to_the_workflows_pipelines():
         )
 
 
+def test_a_missing_entity_pipeline_says_whether_it_is_absent_or_unreadable():
+    """Absent and unreadable need different fixes, so the refusal names which, with the aliases
+    the workflow does have."""
+    with pytest.raises(semantic_relations.NotOffered, match=r"alias 'children'.*aliases: none"):
+        _bind({})
+    visits = _config(VISIT_SCHEMA, VISIT_PIPELINE)
+    with pytest.raises(semantic_relations.NotOffered, match=r"no pipeline with the alias 'children'.*'visits'"):
+        _bind({"visits": ({"visits_source": True}, visits)})
+    unreadable = {"error": "pipeline not readable by this person where it lives (its home_scope)"}
+    with pytest.raises(semantic_relations.NotOffered, match=r"'children' cannot be read: pipeline not readable"):
+        _bind({"children": (unreadable, None)})
+
+
 def test_a_pipeline_over_another_source_is_not_offered():
     hq = _config({**ENTITY_SCHEMA, "data_source": {"type": "cchq_forms"}}, ENTITY_PIPELINE)
     with pytest.raises(semantic_relations.NotOffered, match="another source"):
@@ -283,11 +296,6 @@ def test_a_pipeline_over_another_source_is_not_offered():
     # Even when the entry claims visits, the slot decides: only the visits slot is granted.
     with pytest.raises(semantic_relations.NotOffered, match="another source"):
         _bind({"children": ({"visits_source": True}, hq)})
-
-
-def test_no_entity_pipeline_is_not_offered():
-    with pytest.raises(semantic_relations.NotOffered, match="entity pipeline"):
-        _bind({})
 
 
 def test_the_entity_relation_name_never_shadows_the_indicators():
