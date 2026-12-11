@@ -276,6 +276,23 @@ def _assign_preview(block, which, rows, supplied, *, at, connect, expected=None)
     }
 
 
+def _issued_batch(block: dict, number) -> dict | None:
+    """The study's batch ``number`` when it is already issued, else None. ``issue_batch`` with an
+    issued ``batch`` issues nothing and re-sends that batch's work areas Connect lacks; with no
+    ``batch``, or the next unissued one (the monitor's Run button sends the previewed number), it
+    issues the next batch as before."""
+    if number is None:
+        return None
+    try:
+        number = int(number)
+    except (TypeError, ValueError):
+        raise ActionError(f"batch: {number!r} is not a batch number.")
+    found = next((b for b in service.batches(block) if int(b["number"]) == number), None)
+    if found is None:
+        raise ActionError(f"This study has no batch {number}.")
+    return found if found.get("issued_at") else None
+
+
 def _kept(result: dict) -> dict:
     """What a saved work plan keeps of the Connect assignment."""
     return {k: result[k] for k in ("assigned_in_connect", "opportunity_id", "assigned", "reason") if k in result}
@@ -303,7 +320,23 @@ def preview(
     supplied = access_ids(args.get("access_ids"))
     out = {"action": action, "label": LABELS[action], "handoff": None}
     try:
-        if action == "issue_batch":
+        if action == "issue_batch" and (b := _issued_batch(block, args.get("batch"))):
+            rows = service.batch_key_rows(block, b)
+            out["batch"] = int(b["number"])
+            out["households"] = len(rows)
+            out["resend"] = True
+            out["summary"] = (
+                f"Batch {b['number']} is already issued: nothing is issued again, and its {len(rows)} work areas "
+                "go to Connect (only the ones Connect lacks)."
+            )
+            out["handoff"] = "Upload the batch's work areas in Connect (file on the batch's download)."
+            out["connect_pages"] = connect_pages(block, "survey")
+            if check_connect:
+                out["connect_path"] = _upload_preview(plan, block, "survey", rows, at=at, connect=connect)
+                if out["connect_path"]["path"] == "connect":
+                    out["handoff"] = None
+                    out["summary"] += " " + out["connect_path"]["detail"]
+        elif action == "issue_batch":
             pending = [b for b in service.batches(block) if not b.get("issued_at")]
             if not pending:
                 out["summary"] = "Every batch of this round is issued: the next one draws a new round."
@@ -456,7 +489,14 @@ def run(
     supplied = access_ids(args.get("access_ids"))
     block = service.recurring_block(plan)
     try:
-        if action == "issue_batch":
+        if action == "issue_batch" and (b := _issued_batch(block, args.get("batch"))):
+            # Re-send an issued batch whose work areas never reached Connect: issued in a dated
+            # simulation, before the study had an opportunity, or refused (e.g. the flag 404).
+            rows = service.batch_key_rows(block, b)
+            shown["connect_upload"] = _upload(plan, block, "survey", rows, at=at, connect=connect)
+            shown["done"] = True
+            _after_upload(shown)
+        elif action == "issue_batch":
             issued = service.issue_next_batch(da, plan, at=at)
             shown["done"] = bool(issued)
             shown["batch"] = int(issued["number"]) if issued else None

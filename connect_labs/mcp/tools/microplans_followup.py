@@ -835,7 +835,9 @@ def microplans_followup_set_connect(
     name="microplans_followup_action",
     description=(
         "Run one of a recurring follow-up study's fieldwork actions, the same ones the monitor workflow's "
-        "buttons run: issue_batch (the next batch's households become work areas), assign (deal the latest "
+        "buttons run: issue_batch (the next batch's households become work areas; with `batch` = an "
+        "already-issued batch it issues nothing and re-sends that batch's work areas Connect lacks, e.g. "
+        "after a refusal or a simulation), assign (deal the latest "
         "or given `batch`'s households to `enumerators` by proximity, cut each one's route into days of at "
         "most 6, and flag days whose straight-line route is over 8 km (review) or 10 km, has a hop over "
         "1 km, or runs over 6 hours), draw_backchecks (a random share of completed interviews), "
