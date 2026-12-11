@@ -141,11 +141,16 @@ def workflow_selection(
     opportunity_id: int | None = None,
     program_id: int | None = None,
     registry: dict | None = None,
+    pipelines: list[dict] | None = None,
 ) -> WorkflowSelection:
     """The workflow, its opportunities (all held, or ScopeError) and its pipelines' relations.
 
     ``registry``: a semantic registry the space chose (``registry_source`` shape) to bind to
-    the workflow's pipelines instead of the one the workflow grades from."""
+    the workflow's pipelines instead of the one the workflow grades from.
+
+    ``pipelines``: pipeline sources the space adds to the workflow's own
+    (``spaces._pipeline_refs``), under aliases the workflow does not use. Each is read and
+    offered exactly as the workflow's own are -- the steps above apply to it unchanged."""
     from connect_labs.labs.analysis.utils import get_config_hash
 
     definition, token, owner, opp_ids = read_workflow(
@@ -160,7 +165,15 @@ def workflow_selection(
     taken: set[str] = {"visits"}
     #: alias -> (entry, config) of every pipeline read, for the semantic binding.
     read: dict[str, tuple[dict, object]] = {}
-    for source in definition.pipeline_sources or []:
+    own = [s for s in definition.pipeline_sources or [] if isinstance(s, dict)]
+    added = [dict(p) for p in pipelines or []]
+    own_aliases = {s.get("alias") for s in own if s.get("alias")}
+    for p in added:
+        if p.get("alias") in own_aliases:
+            raise scope.ScopeError(
+                "bad_scope", f"the workflow already has a pipeline with the alias {p['alias']!r}; choose another"
+            )
+    for source in own + added:
         if not isinstance(source, dict) or source.get("pipeline_id") is None:
             continue
         entry, config = read_pipeline(source, token, owner)
@@ -204,6 +217,8 @@ def workflow_selection(
             "id": definition.id,
             "name": definition.name,
             "scope": {k: v for k, v in owner.items()},
+            # Read beside the workflow's own wherever its pipelines are run (``refill``).
+            **({"added_pipelines": added} if added else {}),
         },
         opportunities=opps,
         relations=relations,
@@ -311,7 +326,9 @@ def refill(caller: Caller, selection, opp_ids: list[int], *, budget_seconds: flo
             program_id=(selection.workflow.get("scope") or {}).get("program_id"),
         )
         sources = getattr(definition, "pipeline_sources", None) or (definition.data or {}).get("pipeline_sources")
-        _manager, fetch_raw, run_pipeline = _default_slot(token, owner, sources or [])
+        # A space's added pipelines are read where they live, like the workflow's own.
+        sources = list(sources or []) + list(selection.workflow.get("added_pipelines") or [])
+        _manager, fetch_raw, run_pipeline = _default_slot(token, owner, sources)
     except Exception as e:  # noqa: BLE001 -- a report, never a failed describe
         logging.getLogger(__name__).warning("pipeline refill could not start", exc_info=True)
         return {**report, "failed": [{"opportunity_ids": list(opp_ids), "error": str(e)[:200]}]}

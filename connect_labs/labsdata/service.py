@@ -176,6 +176,56 @@ def registries(caller: Caller) -> dict:
     return {"registries": sorted(out, key=lambda r: (r["name"] or "").lower())}
 
 
+#: Opportunities of a workflow whose own pipelines are listed to add (one Connect call each).
+PIPELINE_LIST_OPPORTUNITIES = 25
+
+
+def addable_pipelines(caller: Caller, workflow: dict) -> dict:
+    """Pipelines the person can read, to add to a workflow source under an alias (Update sources).
+
+    Shared pipelines, then those of the workflow's own opportunities -- each read as the person,
+    with the ``home_scope`` a space stores to read it where it lives. A list only: adding one is
+    checked when the space is generated (it must be readable and computed from visits)."""
+    from connect_labs.workflow.data_access import PipelineDataAccess
+
+    definition, token, owner, opp_ids, held = spaces.workflow_held(caller, workflow, limit=PIPELINE_LIST_OPPORTUNITIES)
+    own = {
+        int(s["pipeline_id"])
+        for s in getattr(definition, "pipeline_sources", None) or []
+        if isinstance(s, dict) and s.get("pipeline_id") is not None
+    }
+    found: dict[int, dict] = {}
+
+    def add(record, home: dict, where: str):
+        if record.id in found:
+            return
+        found[record.id] = {
+            "id": record.id,
+            "name": record.name or f"Pipeline {record.id}",
+            "description": (record.description or "")[:200],
+            "where": where,
+            "in_workflow": record.id in own,
+            "pipeline": {"pipeline_id": record.id, "name": record.name or "", "home_scope": home},
+        }
+
+    access = PipelineDataAccess(access_token=token, **owner)
+    try:
+        for r in access.list_shared_pipelines():
+            add(r, {"public": True}, "shared")
+        for o in held:
+            try:
+                for r in access.list_definitions(opportunity_id=o.id):
+                    add(r, {"opportunity_id": o.id}, o.name)
+            except Exception:  # noqa: BLE001 -- one opportunity must not cost the list
+                logger.info("labsdata: pipelines of opp %s not listed", o.id, exc_info=True)
+    finally:
+        access.close()
+    return {
+        "pipelines": sorted(found.values(), key=lambda p: (p["name"] or "").lower()),
+        "opportunities_not_listed": max(0, len(opp_ids) - PIPELINE_LIST_OPPORTUNITIES),
+    }
+
+
 def related_registries(caller: Caller, opps: list[scope.Opportunity]) -> list[dict]:
     """Semantic registries whose deployment names one of these opportunities."""
     token = _token(caller)

@@ -476,6 +476,21 @@ class RegistriesView(_JsonView):
         return service.registries(_caller(request))
 
 
+class AddablePipelinesView(_JsonView):
+    """Pipelines the person can read, to add to a workflow source under an alias (Update sources).
+
+    ``?workflow_id=&opportunity_id=|program_id=`` -- the workflow, in the scope the page read it."""
+
+    def read(self, request):
+        q = request.GET
+        workflow = {
+            "id": q.get("workflow_id"),
+            "opportunity_id": q.get("opportunity_id") or None,
+            "program_id": q.get("program_id") or None,
+        }
+        return service.addable_pipelines(_caller(request), workflow)
+
+
 class VisitsView(_JsonView):
     def handle(self, request, body):
         return service.visits(_caller(request), _space(request, body), body.get("visit_ids") or [])
