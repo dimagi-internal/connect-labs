@@ -41,6 +41,9 @@ def test_headings_are_the_agreed_ones():
         "Market size",
         "Implementations",
         "Health indicators",
+        "Scenario groups",
+        "Investigation tracker",
+        "Model versions",
     ]
     assert labels[-1] == "Supplier marketplace"
 
@@ -58,6 +61,8 @@ def test_headings_are_the_agreed_ones():
         ("pulse:where", "Where we work"),
         ("cea:models", "CEA models"),
         ("cea:results", "Results by country"),
+        ("cea:groups", "Scenario groups"),
+        ("cea:versions", "Model versions"),
         ("cea:implementation", "Implementations"),
         ("pulse:costs", "Cost data"),
         ("supply_chain:market", "Supplier marketplace"),
