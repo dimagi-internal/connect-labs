@@ -1,0 +1,511 @@
+/* Results by country (views/results.py): one programme in one place, the answer first, then what it rests on.
+ *
+ * A place is the model's typical inputs (''), one of its own scenarios ('s<n>') or a country (its ISO3). The page
+ * runs the model through the same endpoint as CEA models, at the place's inputs with the person's own changes on
+ * top, and always says what the published figure for that place is. Everything is built with textContent. */
+(function () {
+  'use strict';
+  var U = window.EffUI;
+  var h = U.h,
+    put = U.put,
+    fmt = U.fmt;
+  // one decimal at every size here (14.3x, not 14x): this page is read for a single country's figure
+  function mult(v) {
+    return v == null ? 'n/a' : v.toFixed(1);
+  }
+  var D = JSON.parse(document.getElementById('results-data').textContent);
+  var M = D.models[D.model];
+  var $ = function (id) {
+    return document.getElementById(id);
+  };
+  var byKey = {};
+  D.inputs.forEach(function (i) {
+    byKey[i.key] = i;
+  });
+  var byIso = {};
+  D.places.forEach(function (p) {
+    byIso[p.iso3] = p;
+  });
+
+  // ---- state: the place, and the person's own changes (read from the link, so a link can be shared)
+  var params = new URLSearchParams(location.search);
+  var place = params.get('place') || D.place || '';
+  if (place && !byIso[place] && !/^s\d+$/.test(place)) place = '';
+  if (/^s\d+$/.test(place) && !D.scenarios[+place.slice(1)]) place = '';
+  var mine = {};
+  params.forEach(function (v, k) {
+    if (k.indexOf('i_') === 0 && byKey[k.slice(2)] && v !== '' && !isNaN(+v))
+      mine[k.slice(2)] = +v;
+  });
+  var published = null; // the published run at the place: {headline, chain}
+  var current = null; // the run with the person's changes
+
+  function placeInputs() {
+    if (!place) return {};
+    if (place.charAt(0) === 's') return D.scenarios[+place.slice(1)].sets || {};
+    return (byIso[place] || {}).inputs || {};
+  }
+  function placeName() {
+    if (!place) return 'Typical country';
+    if (place.charAt(0) === 's') return D.scenarios[+place.slice(1)].name;
+    return byIso[place].name;
+  }
+  function baseValue(k) {
+    var p = placeInputs();
+    return k in p ? p[k] : byKey[k].value;
+  }
+  function valueOf(k) {
+    return k in mine ? mine[k] : baseValue(k);
+  }
+  function changed() {
+    return Object.keys(mine).length > 0;
+  }
+
+  // ---- pickers
+  put(
+    $('progs'),
+    Object.keys(D.models).map(function (k) {
+      return h(
+        'a',
+        {
+          class: k === D.model ? 'on' : null,
+          href:
+            '?model=' +
+            encodeURIComponent(k) +
+            (place && place.charAt(0) !== 's'
+              ? '&place=' + encodeURIComponent(place)
+              : ''),
+        },
+        [D.models[k].label],
+      );
+    }),
+  );
+  var opts = [
+    h('option', {
+      value: '',
+      text: "Typical country (the model's own inputs)",
+    }),
+  ];
+  var countries = D.places.slice().sort(function (a, b) {
+    return a.name.localeCompare(b.name);
+  });
+  if (countries.length)
+    opts.push(
+      h(
+        'optgroup',
+        { label: 'Countries (' + countries.length + ')' },
+        countries.map(function (p) {
+          return h('option', { value: p.iso3, text: p.name });
+        }),
+      ),
+    );
+  if (D.scenarios.length)
+    opts.push(
+      h(
+        'optgroup',
+        { label: "The model's own scenarios" },
+        D.scenarios.map(function (s, n) {
+          return h('option', { value: 's' + n, text: s.name });
+        }),
+      ),
+    );
+  put($('place'), opts);
+  $('place').value = place;
+  $('place').addEventListener('change', function (e) {
+    place = e.target.value;
+    mine = {};
+    load();
+  });
+
+  // ---- numbers in the boxes: a share is typed as a percentage
+  function isPct(i) {
+    return String(i.format || '').indexOf('%') >= 0;
+  }
+  function boxText(i, v) {
+    if (v == null || isNaN(v)) return '';
+    if (isPct(i))
+      return String(+(v * 100).toFixed(Math.max(U.dec(i.format), 1)));
+    return String(+Number(v).toPrecision(6));
+  }
+  function unitText(i) {
+    if (isPct(i)) return '%';
+    return i.unit && i.unit !== 'share' && i.unit !== 'switch' ? i.unit : '';
+  }
+
+  // ---- running the model
+  function query(over) {
+    var q = new URLSearchParams({ model: D.model });
+    Object.keys(over).forEach(function (k) {
+      q.set('i_' + k, over[k]);
+    });
+    return q;
+  }
+  function runAt(over) {
+    return fetch(D.run_url + '?' + query(over).toString(), {
+      credentials: 'same-origin',
+    }).then(function (r) {
+      return r.json().then(function (j) {
+        if (!r.ok) throw new Error(j.error || 'That did not run.');
+        return j.run;
+      });
+    });
+  }
+  function writeUrl() {
+    var q = new URLSearchParams({ model: D.model });
+    if (place) q.set('place', place);
+    Object.keys(mine).forEach(function (k) {
+      q.set('i_' + k, mine[k]);
+    });
+    try {
+      history.replaceState(null, '', location.pathname + '?' + q.toString());
+    } catch (e) {
+      /* a sandboxed frame: the link just does not update */
+    }
+  }
+  var seq = 0;
+  function load() {
+    var mineSeq = ++seq;
+    var base = placeInputs();
+    var pub = place ? runAt(base) : Promise.resolve(D.published);
+    pub
+      .then(function (p) {
+        if (mineSeq !== seq) return;
+        published = p;
+        return changed() ? runAt(Object.assign({}, base, mine)) : p;
+      })
+      .then(function (c) {
+        if (mineSeq !== seq || !c) return;
+        current = c;
+        draw();
+      })
+      .catch(function (err) {
+        put($('where'), [
+          h('span', { css: { color: '#b91c1c' }, text: err.message }),
+        ]);
+      });
+    writeUrl();
+  }
+  var timer = null;
+  function rerun() {
+    clearTimeout(timer);
+    timer = setTimeout(function () {
+      var mineSeq = ++seq;
+      (changed()
+        ? runAt(Object.assign({}, placeInputs(), mine))
+        : Promise.resolve(published)
+      ).then(function (c) {
+        if (mineSeq !== seq) return;
+        current = c;
+        draw();
+      });
+      writeUrl();
+    }, 250);
+  }
+
+  // ---- drawing
+  function money(v) {
+    return v == null ? 'n/a' : '$' + Number(v).toFixed(2);
+  }
+  function median(xs) {
+    var s = xs.slice().sort(function (a, b) {
+      return a - b;
+    });
+    var n = s.length;
+    return n ? (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2) : null;
+  }
+  function drawAnswer() {
+    var H = current.headline,
+      P = published.headline;
+    $('x').textContent = mult(H.multiple) + 'x';
+    var ok = H.multiple >= D.bar;
+    $('clears').textContent = ok
+      ? 'Clears the ' + mult(D.bar) + 'x bar'
+      : 'Below the ' + mult(D.bar) + 'x bar';
+    $('clears').className = 'pill ' + (ok ? 'ok' : 'lo');
+    $('unit').textContent = M.unit;
+    $('price').textContent = money(H.price_per_person);
+    $('deaths').textContent =
+      H.deaths_per_100k == null
+        ? 'n/a'
+        : H.deaths_per_100k.toLocaleString(undefined, {
+            maximumFractionDigits: H.deaths_per_100k >= 100 ? 0 : 1,
+          });
+    $('barx').textContent = mult(D.bar);
+    var where;
+    if (!place)
+      where = [
+        h('b', { text: 'Typical country. ' }),
+        "This is the model's own set of inputs, mostly the middle value of each input across countries. It is not a real place: pick a country above for its own figure.",
+      ];
+    else if (place.charAt(0) === 's')
+      where = [
+        h('b', { text: "The model's own scenario: " }),
+        placeName() + '.',
+      ];
+    else
+      where = [
+        h('b', { text: placeName() + '. ' }),
+        "The published model at this country's own figures.",
+      ];
+    if (changed())
+      where.push(h('span', { class: 'muted', text: ' With your changes.' }));
+    put($('where'), where);
+    var was = $('was');
+    was.hidden = !changed();
+    if (changed())
+      was.textContent =
+        'Published figure for ' +
+        placeName().replace(/^Typical country$/, 'the typical country') +
+        ': ' +
+        mult(P.multiple) +
+        'x, ' +
+        money(P.price_per_person) +
+        ' per ' +
+        M.unit +
+        '.';
+    drawSpread();
+  }
+  function drawSpread() {
+    var box = $('spread');
+    if (!D.places.length) {
+      put(box, []);
+      return;
+    }
+    var xs = D.places.map(function (p) {
+      return p.x;
+    });
+    var lo = D.places[D.places.length - 1],
+      hi = D.places[0];
+    var clear = xs.filter(function (x) {
+      return x >= D.bar;
+    }).length;
+    var kids = [
+      h('b', { text: 'Across ' + D.places.length + ' countries' }),
+      ' (published model at each country’s own figures): from ' +
+        mult(lo.x) +
+        'x (' +
+        lo.name +
+        ') to ' +
+        mult(hi.x) +
+        'x (' +
+        hi.name +
+        '), middle value ' +
+        mult(median(xs)) +
+        'x. ',
+      clear + ' of ' + D.places.length + ' clear the ' + mult(D.bar) + 'x bar.',
+    ];
+    if (byIso[place]) {
+      var rank = D.places.indexOf(byIso[place]) + 1;
+      kids.push(
+        ' ' +
+          placeName() +
+          ' is number ' +
+          rank +
+          ' of ' +
+          D.places.length +
+          '.',
+      );
+    }
+    put(box, kids);
+  }
+  function sourceOf(i) {
+    if (place && place.charAt(0) === 's' && i.key in placeInputs())
+      return 'Set by this scenario.';
+    var s = byIso[place] && (byIso[place].input_sources || {})[i.key];
+    if (s)
+      return (
+        s.source +
+        (s.year && String(s.source).indexOf(String(s.year)) < 0
+          ? ', ' + s.year
+          : '') +
+        '.'
+      );
+    return i.where || '';
+  }
+  function inputRow(i) {
+    var v = valueOf(i.key),
+      base = baseValue(i.key);
+    var cell;
+    if (i.editable) {
+      var box = h('input', {
+        class: 'v' + (i.key in mine ? ' changed' : ''),
+        type: 'text',
+        inputmode: 'decimal',
+        value: boxText(i, v),
+        'aria-label': i.label,
+        data: { key: i.key },
+      });
+      box.addEventListener('change', function (e) {
+        var raw = String(e.target.value).replace(/[%,$\s]/g, '');
+        var n = parseFloat(raw);
+        if (raw === '' || isNaN(n)) {
+          delete mine[i.key];
+        } else {
+          if (isPct(i)) n = n / 100;
+          if (Math.abs(n - base) <= Math.abs(base) * 1e-9 + 1e-12)
+            delete mine[i.key];
+          else mine[i.key] = n;
+        }
+        rerun();
+      });
+      cell = [box, h('span', { class: 'unit', text: unitText(i) })];
+    } else {
+      cell = [h('b', { text: fmt(v, i.format) })];
+    }
+    var notes = [];
+    if (i.key in mine) notes.push('published: ' + fmt(base, i.format));
+    if (Math.abs(base - i.value) > Math.abs(i.value) * 1e-9 + 1e-12)
+      notes.push('typical: ' + fmt(i.value, i.format));
+    if (notes.length)
+      cell.push(h('span', { class: 'pub', text: notes.join(' · ') }));
+    return h('tr', {}, [
+      h('td', {}, [
+        h('div', { class: 'what', text: i.label }),
+        i.meaning ? h('div', { class: 'means', text: i.meaning }) : null,
+      ]),
+      h('td', { class: 'n' }, cell),
+      h('td', { class: 'src', text: sourceOf(i) }),
+    ]);
+  }
+  function head() {
+    return h('thead', {}, [
+      h('tr', {}, [
+        h('th', { text: 'Input' }),
+        h('th', { class: 'n', text: 'Value' }),
+        h('th', { text: 'Where it comes from' }),
+      ]),
+    ]);
+  }
+  function drawInputs() {
+    put($('top'), [
+      head(),
+      h(
+        'tbody',
+        {},
+        D.top
+          .filter(function (k) {
+            return byKey[k];
+          })
+          .map(function (k) {
+            return inputRow(byKey[k]);
+          }),
+      ),
+    ]);
+    var rows = [];
+    D.blocks.forEach(function (b) {
+      var these = D.inputs.filter(function (i) {
+        return i.group === b.key;
+      });
+      if (!these.length) return;
+      rows.push(
+        h('tr', { class: 'step' }, [
+          h('td', {
+            colspan: '3',
+            text: b.title + (b.hint ? ': ' + b.hint.toLowerCase() : ''),
+          }),
+        ]),
+      );
+      these.forEach(function (i) {
+        rows.push(inputRow(i));
+      });
+    });
+    var placed = {};
+    D.blocks.forEach(function (b) {
+      placed[b.key] = true;
+    });
+    var rest = D.inputs.filter(function (i) {
+      return !placed[i.group];
+    });
+    if (rest.length) {
+      rows.push(
+        h('tr', { class: 'step' }, [
+          h('td', { colspan: '3', text: 'Other inputs' }),
+        ]),
+      );
+      rest.forEach(function (i) {
+        rows.push(inputRow(i));
+      });
+    }
+    put($('all'), [head(), h('tbody', {}, rows)]);
+  }
+  function drawChain() {
+    var pub = {};
+    (published.chain || []).forEach(function (r) {
+      pub[r.key] = r.value;
+    });
+    var rows = [],
+      step = null;
+    current.chain.forEach(function (r) {
+      if (r.step !== step) {
+        step = r.step;
+        rows.push(
+          h('tr', { class: 'step' }, [
+            h('td', { colspan: changed() ? '3' : '2', text: step }),
+          ]),
+        );
+      }
+      var cells = [
+        h('td', { text: r.label }),
+        h('td', { class: 'n', text: fmt(r.value, r.format) }),
+      ];
+      if (changed())
+        cells.push(
+          h('td', { class: 'n muted', text: fmt(pub[r.key], r.format) }),
+        );
+      rows.push(h('tr', {}, cells));
+    });
+    var th = [
+      h('th', { text: 'Step' }),
+      h('th', { class: 'n', text: changed() ? 'Yours' : 'Value' }),
+    ];
+    if (changed()) th.push(h('th', { class: 'n', text: 'Published' }));
+    put($('chain'), [h('thead', {}, [h('tr', {}, th)]), h('tbody', {}, rows)]);
+  }
+  function drawBar() {
+    var bar = $('mine-bar');
+    bar.hidden = !changed();
+    if (!changed()) return;
+    var n = Object.keys(mine).length;
+    var back = h('button', {
+      type: 'button',
+      class: 'btn',
+      text: 'Back to published',
+    });
+    back.addEventListener('click', function () {
+      mine = {};
+      rerun();
+    });
+    put(bar, [
+      h('b', {
+        text:
+          'Your numbers: ' +
+          n +
+          (n === 1 ? ' input changed.' : ' inputs changed.'),
+      }),
+      D.scenario_note,
+      back,
+    ]);
+  }
+  function drawFoot() {
+    var q = new URLSearchParams({ models: D.model });
+    Object.keys(Object.assign({}, placeInputs(), mine)).forEach(function (k) {
+      q.set('i.' + D.model + '.' + k, valueOf(k));
+    });
+    put($('foot'), [
+      M.label +
+        ' model, version ' +
+        (D.version || 'as published') +
+        '. Same calculations as ',
+      h('a', { href: D.explorer_url + '?' + q.toString(), text: 'CEA models' }),
+      ' (the full explorer, with these numbers loaded).',
+    ]);
+  }
+  function draw() {
+    drawBar();
+    drawAnswer();
+    drawInputs();
+    drawChain();
+    drawFoot();
+  }
+  load();
+})();

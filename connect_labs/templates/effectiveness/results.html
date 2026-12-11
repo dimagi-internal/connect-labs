@@ -1,0 +1,118 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Results by country · Connect Labs{% endblock %}
+
+{% block css %}
+{{ block.super }}
+<style>
+  .rbc { --ink:#1f2433; --muted:#6b7280; --rule:#e5e7eb; --good:#15803d; --low:#b91c1c; --acc:#4338ca; --tint:#eef2ff;
+         color:var(--ink); max-width:1100px; margin:0 auto; padding:18px 16px 64px; font-variant-numeric:tabular-nums; }
+  .rbc h1 { font-size:24px; font-weight:600; margin:0; }
+  .rbc h2 { font-size:16px; font-weight:600; margin:0 0 4px; }
+  .rbc .lede { color:var(--muted); font-size:14px; line-height:1.5; margin:6px 0 16px; max-width:760px; }
+  .rbc .card { background:#fff; border-radius:10px; box-shadow:0 1px 2px rgba(0,0,0,.05); padding:18px; margin-bottom:16px; }
+  .rbc .pick { display:flex; flex-wrap:wrap; gap:12px 20px; align-items:end; }
+  .rbc .pick label { font-size:12px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.03em; }
+  .rbc .progs { display:flex; flex-wrap:wrap; gap:6px; margin-top:4px; }
+  .rbc .progs a { text-decoration:none; padding:8px 14px; border:1px solid var(--rule); border-radius:8px; color:var(--ink); font-size:14px; font-weight:600; background:#fff; }
+  .rbc .progs a.on { border-color:var(--acc); background:var(--tint); color:#3730a3; }
+  .rbc select { display:block; margin-top:4px; min-width:280px; max-width:100%; padding:8px 10px; font-size:14px; border:1px solid var(--rule); border-radius:8px; background:#fff; }
+  .rbc .bar { background:var(--tint); border:1px solid #c7d2fe; color:#3730a3; border-radius:10px; padding:10px 14px; margin-bottom:16px; font-size:13.5px; display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; }
+  .rbc .bar button { margin-left:auto; }
+  .rbc .btn { font:inherit; font-size:13px; font-weight:600; padding:6px 12px; border:1px solid var(--rule); border-radius:8px; background:#fff; color:var(--ink); cursor:pointer; }
+  .rbc .answer { display:flex; flex-wrap:wrap; gap:6px 18px; align-items:baseline; }
+  .rbc .big { font-size:46px; font-weight:700; line-height:1; }
+  .rbc .of { font-size:14px; }
+  .rbc .pill { font-size:12.5px; font-weight:600; padding:3px 10px; border-radius:999px; }
+  .rbc .pill.ok { background:#dcfce7; color:var(--good); } .rbc .pill.lo { background:#fee2e2; color:var(--low); }
+  .rbc .where { font-size:14px; margin:10px 0 0; }
+  .rbc .facts { display:flex; flex-wrap:wrap; gap:6px 24px; font-size:14px; margin-top:12px; }
+  .rbc .muted { color:var(--muted); }
+  .rbc .was { font-size:13px; color:var(--muted); margin-top:8px; }
+  .rbc .spread { margin-top:14px; padding-top:12px; border-top:1px solid var(--rule); font-size:13.5px; line-height:1.5; }
+  .rbc table { width:100%; border-collapse:collapse; font-size:14px; }
+  .rbc th { text-align:left; font-size:12px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.03em; padding:8px 10px; border-bottom:1px solid var(--rule); }
+  .rbc td { padding:10px; border-bottom:1px solid #f1f2f4; vertical-align:top; }
+  .rbc td.n, .rbc th.n { text-align:right; white-space:nowrap; }
+  .rbc .what { font-weight:600; }
+  .rbc .means { font-size:12.5px; color:var(--muted); margin-top:3px; line-height:1.45; }
+  .rbc .src { font-size:12.5px; color:var(--muted); line-height:1.45; }
+  .rbc input.v { width:96px; text-align:right; font:inherit; padding:5px 8px; border:1px solid #c7d2fe; border-radius:6px; background:#f8faff; }
+  .rbc input.v.changed { border-color:var(--acc); background:var(--tint); font-weight:600; }
+  .rbc .unit { font-size:12px; color:var(--muted); margin-left:4px; }
+  .rbc .pub { display:block; font-size:12px; color:var(--muted); margin-top:3px; }
+  .rbc .step td { background:#f9fafb; font-weight:600; font-size:13px; }
+  .rbc details > summary { cursor:pointer; font-size:16px; font-weight:600; }
+  .rbc details[open] > summary { margin-bottom:10px; }
+  .rbc .scroll { overflow-x:auto; }
+  .rbc .foot { font-size:12.5px; color:var(--muted); margin-top:10px; line-height:1.5; }
+  .rbc a { color:var(--acc); }
+  .rbc, .rbc .card, .rbc .scroll { min-width:0; max-width:100%; box-sizing:border-box; }
+  .rbc { overflow-wrap:anywhere; }
+  @media (max-width: 700px) {
+    .rbc { padding:14px 12px 48px; width:100%; } .rbc .big { font-size:38px; } .rbc select { min-width:0; width:100%; }
+    .rbc .card { padding:14px; }
+    .rbc .bar button { margin-left:0; }
+    .rbc .progs a { padding:7px 10px; font-size:13px; }
+    /* the inputs tables stack on a phone: the input, then its value, then where it comes from */
+    .rbc #top thead, .rbc #all thead { display:none; }
+    .rbc #top tr, .rbc #all tr { display:block; padding:10px 0; border-bottom:1px solid #f1f2f4; }
+    .rbc #top td, .rbc #all td { display:block; border:0; padding:3px 0; text-align:left; }
+    .rbc #top td.n, .rbc #all td.n { text-align:left; white-space:normal; }
+    .rbc #all tr.step { padding:0; }
+    .rbc #all tr.step td { padding:8px; }
+    .rbc input.v { width:110px; text-align:left; }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+{% include "effectiveness/tabs.html" with active="results" %}
+<div class="rbc">
+  <h1>Results by country</h1>
+  <p class="lede">Pick a programme and a country. You get the published model's answer there, the inputs it rests on and where each comes from, and the full working. You can change any input to see what happens.</p>
+
+  <div class="card pick">
+    <div><label>Programme</label><div class="progs" id="progs"></div></div>
+    <div><label for="place">Country</label><select id="place" data-testid="results-place"></select></div>
+  </div>
+
+  <div class="bar" id="mine-bar" data-testid="results-scenario-bar" hidden></div>
+
+  <div class="card" data-testid="results-answer">
+    <div class="answer">
+      <div class="big" id="x">…</div>
+      <div class="of">times GiveWell's benchmark</div>
+      <span class="pill" id="clears"></span>
+    </div>
+    <p class="where" id="where"></p>
+    <div class="facts">
+      <span>Cost per <span id="unit"></span>: <b id="price">…</b></span>
+      <span>Deaths averted per 100,000 reached: <b id="deaths">…</b></span>
+      <span>GiveWell's bar: <b id="barx">…</b>x</span>
+    </div>
+    <div class="was" id="was" hidden></div>
+    <div class="spread" id="spread"></div>
+  </div>
+
+  <div class="card" data-testid="results-rests-on">
+    <h2>What this rests on</h2>
+    <p class="muted" style="font-size:13px;margin:0 0 8px">The inputs that move the answer most. Change a value to see its effect.</p>
+    <div class="scroll"><table id="top"></table></div>
+  </div>
+
+  <div class="card">
+    <details id="all-box"><summary>All inputs</summary><div class="scroll"><table id="all"></table></div></details>
+  </div>
+
+  <div class="card">
+    <details id="chain-box"><summary>How the answer is worked out</summary><div class="scroll"><table id="chain"></table></div></details>
+  </div>
+
+  <p class="foot" id="foot"></p>
+</div>
+
+{{ data|json_script:"results-data" }}
+<script src="{% static 'effectiveness/ui.js' %}"></script>
+<script src="{% static 'effectiveness/results.js' %}"></script>
+{% endblock %}

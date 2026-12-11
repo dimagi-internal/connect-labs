@@ -33,6 +33,7 @@ urlpatterns = [
     path("", RedirectView.as_view(pattern_name="cea:models", query_string=True, permanent=False), name="index"),
     path("models/", views.ModelExplorerView.as_view(), name="models"),
     path("models/api/run/", views.ModelRunView.as_view(), name="models_run"),
+    path("results/", views.ResultsView.as_view(), name="results"),
     path("implementation/", views.ImplementationView.as_view(), name="implementation"),
     path("implementation/api/view/", views.ImplementationDataView.as_view(), name="implementation_view"),
     path("implementation/opp/<int:opp_id>/", views.ImplementationOppView.as_view(), name="implementation_opp"),
