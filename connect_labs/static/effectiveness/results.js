@@ -133,8 +133,13 @@
   }
 
   // ---- running the model
+  // a draft model version, when the page was opened on one, rides along on every link and run
+  function withVersion(q) {
+    if (D.model_version) q.set('model_version', D.model_version);
+    return q;
+  }
   function query(over) {
-    var q = new URLSearchParams({ model: D.model });
+    var q = withVersion(new URLSearchParams({ model: D.model }));
     Object.keys(over).forEach(function (k) {
       q.set('i_' + k, over[k]);
     });
@@ -151,7 +156,7 @@
     });
   }
   function writeUrl() {
-    var q = new URLSearchParams({ model: D.model });
+    var q = withVersion(new URLSearchParams({ model: D.model }));
     if (place) q.set('place', place);
     Object.keys(mine).forEach(function (k) {
       q.set('i_' + k, mine[k]);
@@ -163,7 +168,14 @@
     }
   }
   var seq = 0;
+  var timer = null;
+  function showError(err) {
+    put($('where'), [
+      h('span', { css: { color: '#b91c1c' }, text: err.message }),
+    ]);
+  }
   function load() {
+    clearTimeout(timer);
     var mineSeq = ++seq;
     var base = placeInputs();
     var pub = place ? runAt(base) : Promise.resolve(D.published);
@@ -179,13 +191,10 @@
         draw();
       })
       .catch(function (err) {
-        put($('where'), [
-          h('span', { css: { color: '#b91c1c' }, text: err.message }),
-        ]);
+        if (mineSeq === seq) showError(err);
       });
     writeUrl();
   }
-  var timer = null;
   function rerun() {
     clearTimeout(timer);
     timer = setTimeout(function () {
@@ -193,11 +202,15 @@
       (changed()
         ? runAt(Object.assign({}, placeInputs(), mine))
         : Promise.resolve(published)
-      ).then(function (c) {
-        if (mineSeq !== seq) return;
-        current = c;
-        draw();
-      });
+      )
+        .then(function (c) {
+          if (mineSeq !== seq) return;
+          current = c;
+          draw();
+        })
+        .catch(function (err) {
+          if (mineSeq === seq) showError(err);
+        });
       writeUrl();
     }, 250);
   }
@@ -487,7 +500,7 @@
     ]);
   }
   function drawFoot() {
-    var q = new URLSearchParams({ models: D.model });
+    var q = withVersion(new URLSearchParams({ models: D.model }));
     Object.keys(Object.assign({}, placeInputs(), mine)).forEach(function (k) {
       q.set('i.' + D.model + '.' + k, valueOf(k));
     });

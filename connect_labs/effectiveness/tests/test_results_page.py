@@ -41,6 +41,10 @@ class TestResultsPage:
     def test_an_unknown_programme_falls_back_to_chc(self, client_in):
         assert _data(client_in.get(reverse("cea:results"), {"model": "nope"}).content.decode())["model"] == "chc"
 
+    def test_live_models_pass_no_version_and_an_unknown_one_is_refused(self, client_in):
+        assert _data(client_in.get(reverse("cea:results")).content.decode())["model_version"] == ""
+        assert client_in.get(reverse("cea:results"), {"model_version": "no-such-draft"}).status_code == 400
+
     @pytest.mark.parametrize("model", engine.MODELS)
     def test_a_country_run_through_the_shared_endpoint_gives_the_listed_figure(self, client_in, model):
         d = _data(client_in.get(reverse("cea:results"), {"model": model}).content.decode())

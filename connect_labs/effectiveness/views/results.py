@@ -86,6 +86,7 @@ class ResultsView(LoginRequiredMixin, ModelVersionMixin, View):
             "places": kc_places() if model == "kc" else explore.places(model),
             "bar": valuation.bar(),
             "version": engine.spec(model).get("version"),
+            "model_version": "" if engine.describe()["live"] else engine.describe()["name"],
             "place": request.GET.get("place", ""),
             "run_url": reverse("cea:models_run"),
             "explorer_url": reverse("cea:models"),
