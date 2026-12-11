@@ -472,3 +472,58 @@ def test_assign_refuses_a_slug_connect_holds_at_another_place(monkeypatch, conne
     assert slugs[0] in result["reason"]
     assert not [c for c in connect.writes() if c[1] == "work_areas/bulk_update/"]
     assert done["handoff"]
+
+
+# --- issue_batch with an issued `batch`: re-send, never re-issue ----------------------------------
+
+
+def test_an_issued_batch_is_re_sent_without_issuing_anything(monkeypatch, connect):
+    """Batch 1 is issued at creation but never reached Connect (a simulation, or a refusal such as the
+    flag 404 on 10 Dec): issue_batch with batch=1 sends only its missing work areas and issues nothing."""
+    da, plan = _study(monkeypatch)
+    slugs = _batch_slugs(plan, 1)
+    connect.add_area(slugs[0])
+    before = [b.get("issued_at") for b in service.batches(da.plans[plan.id].data["followup"])]
+
+    shown = actions.preview(plan, "issue_batch", {"batch": 1}, connect=_as_me())
+    assert shown["resend"] is True and shown["batch"] == 1 and connect.writes() == []
+    assert shown["connect_path"] == {
+        "path": "connect",
+        "opportunity_id": OPP,
+        "would_send": len(slugs) - 1,
+        "already_in_connect": 1,
+        "detail": f"run uploads {len(slugs) - 1} work area(s) to opportunity {OPP} in Connect, as you.",
+    }
+
+    done = actions.run(da, plan, "issue_batch", {"batch": 1}, connect=_as_me())
+
+    assert done["batch"] == 1 and done["connect_upload"]["sent"] == len(slugs) - 1
+    assert sorted(connect.areas) == sorted(slugs)
+    after = [b.get("issued_at") for b in service.batches(da.plans[plan.id].data["followup"])]
+    assert after == before, "re-sending must not issue a batch"
+
+
+def test_the_previewed_next_batch_number_still_issues_it(monkeypatch, connect):
+    """The monitor's Run button sends back the previewed batch number for issue_batch."""
+    da, plan = _study(monkeypatch)
+    shown = actions.preview(plan, "issue_batch", {}, connect=_as_me())
+    done = actions.run(da, plan, "issue_batch", {"batch": shown["batch"]}, connect=_as_me())
+    assert done["batch"] == shown["batch"] == 2
+    assert service.find_batch(da.plans[plan.id].data["followup"], 2)["issued_at"]
+    assert "resend" not in done
+
+
+def test_re_sending_names_the_flag_when_connect_refuses(monkeypatch, connect):
+    da, plan = _study(monkeypatch)
+    connect.fail[("POST", "work_areas/bulk_create/")] = (
+        404,
+        {"detail": "Microplanning flag is not enabled for this opportunity."},
+    )
+    done = actions.run(da, plan, "issue_batch", {"batch": 1}, connect=_as_me())
+    assert "microplanning flag" in done["connect_upload"]["error"] and done["handoff"]
+
+
+def test_an_unknown_batch_is_refused(monkeypatch, connect):
+    da, plan = _study(monkeypatch)
+    with pytest.raises(actions.ActionError, match="no batch 99"):
+        actions.preview(plan, "issue_batch", {"batch": 99}, connect=_as_me())
