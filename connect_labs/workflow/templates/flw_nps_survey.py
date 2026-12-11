@@ -595,6 +595,83 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
         .sort(function (x, y) { return x.text.localeCompare(y.text); });
     }
     var flags = list.filter(function (r) { return answered(r.flag); }).map(function (r) { return text(r.flag); });
+
+    function bucket(a) { return a >= 9 ? "promoter" : a >= 7 ? "passive" : "detractor"; }
+    // When the responses came: one per worker (the response kept above), by the
+    // day it started (a chat's first message, or the bot's interview_start_time).
+    var byDay = {}, noDate = 0;
+    scored.forEach(function (r) {
+      var day = text(r.created_at).slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) { noDate++; return; }
+      byDay[day] = (byDay[day] || 0) + 1;
+    });
+    var days = [];
+    var known = Object.keys(byDay).sort();
+    if (known.length) {
+      var t = Date.parse(known[0] + "T00:00:00Z"), last = Date.parse(known[known.length - 1] + "T00:00:00Z");
+      for (; t <= last && days.length < 400; t += 86400000) {
+        var key = new Date(t).toISOString().slice(0, 10);
+        days.push({ day: key, n: byDay[key] || 0 });
+      }
+    }
+    // The full 0–10 spread behind the NPS.
+    var scores = [];
+    for (var sc = 0; sc <= 10; sc++) scores.push(0);
+    scored.forEach(function (r) { scores[scale(r.q1, 0, 10)]++; });
+    // CSAT by NPS group.
+    var csatBy = {};
+    ["promoter", "passive", "detractor"].forEach(function (k) { csatBy[k] = { n: 0, sum: 0, sat: 0 }; });
+    list.forEach(function (r) {
+      var a = scale(r.q1, 0, 10), c = scale(r.q8, 1, 5);
+      if (a === null || c === null) return;
+      var g = csatBy[bucket(a)];
+      g.n++; g.sum += c; if (c >= 4) g.sat++;
+    });
+    // How each rated answer moves with Q1 (Pearson r).
+    function pearson(get) {
+      var xs = [], ys = [];
+      list.forEach(function (r) {
+        var a = scale(r.q1, 0, 10), b = get(r);
+        if (a === null || b === null || b === undefined) return;
+        xs.push(b); ys.push(a);
+      });
+      var m = xs.length;
+      if (m < 2) return { n: m, r: null };
+      var mx = xs.reduce(function (u, v) { return u + v; }, 0) / m, my = ys.reduce(function (u, v) { return u + v; }, 0) / m;
+      var sxy = 0, sxx = 0, syy = 0;
+      for (var i = 0; i < m; i++) { sxy += (xs[i] - mx) * (ys[i] - my); sxx += Math.pow(xs[i] - mx, 2); syy += Math.pow(ys[i] - my, 2); }
+      return { n: m, r: sxx && syy ? sxy / Math.sqrt(sxx * syy) : null };
+    }
+    var corr = [
+      ["Q5 · Getting paid on time", pearson(function (r) { return scale(r.q5, 1, 5); })],
+      ["Q6 · Pay vs other local work", pearson(function (r) { var o = payComparison(r.q6); return o ? PAY_OPTIONS.indexOf(o) + 1 : null; })],
+      ["Q7 · Clarity of the LLO's instructions", pearson(function (r) { return scale(r.q7, 1, 5); })],
+      ["Q8 · Satisfaction (CSAT)", pearson(function (r) { return scale(r.q8, 1, 5); })],
+    ];
+    // NPS and CSAT by the language the worker chose.
+    var byLang = {};
+    scored.forEach(function (r) {
+      var l = text(r.preferred_language).toLowerCase() || "not chosen";
+      var g = byLang[l] || (byLang[l] = { n: 0, p: 0, pa: 0, d: 0, cn: 0, csum: 0, sat: 0 });
+      var a = scale(r.q1, 0, 10), c = scale(r.q8, 1, 5);
+      g.n++; if (a >= 9) g.p++; else if (a >= 7) g.pa++; else g.d++;
+      if (c !== null) { g.cn++; g.csum += c; if (c >= 4) g.sat++; }
+    });
+    var langs = Object.keys(byLang).sort().map(function (k) {
+      var g = byLang[k];
+      return { label: k, n: g.n, p: g.p, pa: g.pa, d: g.d, nps: Math.round(((g.p - g.d) / g.n) * 100), csat: { total: g.cn, mean: g.cn ? g.csum / g.cn : null, sat: g.sat } };
+    });
+    // Who leaves the open questions (Q2–Q4) blank, and how much they write.
+    var blanks = {};
+    ["promoter", "passive", "detractor"].forEach(function (k) { blanks[k] = { n: 0, blank: { q2: 0, q3: 0, q4: 0 }, words: { q2: 0, q3: 0, q4: 0 } }; });
+    scored.forEach(function (r) {
+      var g = blanks[bucket(scale(r.q1, 0, 10))];
+      g.n++;
+      ["q2", "q3", "q4"].forEach(function (q) {
+        if (!answered(r[q])) { g.blank[q]++; return; }
+        g.words[q] += english(r[q]).split(/\s+/).filter(Boolean).length;
+      });
+    });
     return {
       survey: s,
       internal: got.internal,
@@ -610,6 +687,7 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
       languages: languages,
       reasons: words("q2"), valuable: words("q3"), improve: words("q4"),
       flags: flags,
+      days: days, noDate: noDate, scores: scores, csatBy: csatBy, corr: corr, langs: langs, blanks: blanks,
       messaged: got.messaged, replied: got.replied, live: got.live,
       error: error,
       fromConnect: fromConnect,
@@ -685,6 +763,85 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
     if (d.skipped) bits.push(d.skipped + " skipped");
     if (d.unclear) bits.push(d.unclear + " unclear");
     return bits.length ? <p className={muted + " mt-1"}>{bits.join(", ")}</p> : null;
+  }
+  function shortDay(d) {
+    var dt = new Date(d + "T00:00:00Z");
+    return dt.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+  }
+  function longDay(d) {
+    var dt = new Date(d + "T00:00:00Z");
+    return dt.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  }
+  // Responses per day: one bar a day, no gaps skipped, hover for the count.
+  function Timeline(props) {
+    var r = props.r;
+    var hoverState = React.useState(-1);
+    var hover = hoverState[0], setHover = hoverState[1];
+    var tableState = React.useState(false);
+    var asTable = tableState[0], setAsTable = tableState[1];
+    var days = r.days;
+    var dated = days.reduce(function (u, d) { return u + d.n; }, 0);
+    if (r.n < MIN_GROUP) return <p className={muted}>{r.n} responses — fewer than {MIN_GROUP}, so not shown by day.</p>;
+    if (!days.length) return <p className={muted}>None of the responses has a date the report can read.</p>;
+    var max = Math.max.apply(null, days.map(function (d) { return d.n; }));
+    var peak = days.filter(function (d) { return d.n === max; })[0];
+    var sorted = days.map(function (d) { return d.n; }).sort(function (a, b) { return b - a; });
+    var busiest3 = sorted.slice(0, 3).reduce(function (u, v) { return u + v; }, 0);
+    var h = hover >= 0 ? days[hover] : null;
+    return (
+      <div>
+        <p className="text-sm text-gray-800 mb-1">
+          <span className="font-medium">{shortDay(days[0].day)} – {longDay(days[days.length - 1].day)}</span> ({days.length} {days.length === 1 ? "day" : "days"}).
+          {" "}Busiest day: <span className="font-medium">{longDay(peak.day)}</span>, {peak.n} responses ({pct(peak.n / dated)}).
+          {days.length > 3 ? " The 3 busiest days hold " + pct(busiest3 / dated) + " of responses." : ""}
+        </p>
+        <div className="flex items-center justify-between">
+          <div className={muted + " h-4"}>{h ? longDay(h.day) + ": " + h.n + (h.n === 1 ? " response" : " responses") : "Hover a bar for its count."}</div>
+          <button type="button" onClick={function () { setAsTable(!asTable); }} className="text-xs text-indigo-700 hover:underline">{asTable ? "Show chart" : "Show as table"}</button>
+        </div>
+        {asTable ? (
+          <div className="max-h-64 overflow-y-auto mt-2">
+            <table className="min-w-full">
+              <thead><tr><th className={th}>Day</th><th className={th + " text-right"}>Responses</th><th className={th + " text-right"}>Share</th></tr></thead>
+              <tbody className="divide-y divide-gray-100">
+                {days.map(function (d) { return <tr key={d.day}><td className={td}>{longDay(d.day)}</td><td className={td + " text-right tabular-nums"}>{d.n}</td><td className={td + " text-right tabular-nums"}>{pct(d.n / dated)}</td></tr>; })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="mt-2">
+            <div className="flex">
+              <div className="w-8 shrink-0 flex flex-col justify-between text-right pr-1 text-[10px] text-gray-400 tabular-nums" style={{ height: 160 }}><span>{max}</span><span>0</span></div>
+              <div className="flex-1 flex items-end border-b border-gray-300" style={{ height: 160, gap: 2 }} onMouseLeave={function () { setHover(-1); }}>
+                {days.map(function (d, i) {
+                  return (
+                    <div key={d.day} className="flex-1 h-full flex items-end cursor-default" onMouseEnter={function () { setHover(i); }} title={longDay(d.day) + ": " + d.n}>
+                      <div className={"w-full " + (hover === i ? "bg-indigo-700" : "bg-indigo-500")} style={{ height: d.n ? Math.max(2, Math.round((d.n / max) * 100)) + "%" : 0, borderRadius: "4px 4px 0 0" }}></div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="flex justify-between pl-8 mt-1 text-[10px] text-gray-400">
+              <span>{shortDay(days[0].day)}</span>
+              {days.length > 2 ? <span>{shortDay(days[Math.floor((days.length - 1) / 2)].day)}</span> : null}
+              {days.length > 1 ? <span>{shortDay(days[days.length - 1].day)}</span> : null}
+            </div>
+          </div>
+        )}
+        <p className={muted + " mt-2"}>Each worker's kept response, by the day it started{r.live ? " (the bot's saved start time)" : " (the chat's first message)"}, in UTC.{r.noDate ? " " + r.noDate + " without a readable date are left out of the chart." : ""}</p>
+      </div>
+    );
+  }
+  // A group's NPS cell: the score from minToReport answers, counts below it.
+  function npsCell(g) {
+    if (g.n < MIN_GROUP) return "fewer than " + MIN_GROUP;
+    var c = g.p + " / " + g.pa + " / " + g.d;
+    return g.n >= MIN_REPORT ? signed(g.nps) + " (" + c + ")" : c + " (not scored)";
+  }
+  function csatCell(c) {
+    if (c.total < MIN_GROUP) return c.total ? "fewer than " + MIN_GROUP : "—";
+    return (c.total >= MIN_REPORT ? one(c.mean) + " · " : "") + c.sat + " of " + c.total + " satisfied";
   }
   function Words(props) {
     var items = props.items;
@@ -858,11 +1015,34 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
       </div>
 
       <div className={card}>
+        <h2 className={h2}>When responses came in</h2>
+        <Timeline r={cur} />
+      </div>
+
+      <div className={card}>
         <h2 className={h2}>Q1 · How likely to recommend Connect (0–10)</h2>
         {cur.n >= MIN_GROUP ? (
           <div>
             <p className="text-sm text-gray-800 mb-3 font-medium">{countsLine(cur)}{st === "score" ? "" : " (not a reportable score below " + MIN_REPORT + ")"}</p>
             <Bars total={cur.n} entries={[["Promoters (9–10)", cur.p], ["Passives (7–8)", cur.pa], ["Detractors (0–6)", cur.d]]} />
+            <table className="min-w-full mt-4">
+              <thead><tr><th className={th}>Group</th><th className={th + " text-right"}>Count</th><th className={th + " text-right"}>%</th></tr></thead>
+              <tbody className="divide-y divide-gray-100">
+                {[["Promoters (9–10)", cur.p], ["Passives (7–8)", cur.pa], ["Detractors (0–6)", cur.d]].map(function (e) {
+                  return <tr key={e[0]}><td className={td}>{e[0]}</td><td className={td + " text-right tabular-nums"}>{e[1]}</td><td className={td + " text-right tabular-nums"}>{(e[1] / cur.n * 100).toFixed(1)}%</td></tr>;
+                })}
+              </tbody>
+            </table>
+            <h3 className="text-sm font-semibold text-gray-900 mt-4 mb-1">Full score distribution</h3>
+            <div className="overflow-x-auto">
+              <table className="min-w-full border border-gray-200">
+                <tbody>
+                  <tr className="bg-gray-50"><th className={th}>Score</th>{cur.scores.map(function (c, i) { return <th key={i} className={th + " text-right"}>{i}</th>; })}</tr>
+                  <tr className="border-t border-gray-200"><td className={td + " font-medium"}>Count</td>{cur.scores.map(function (c, i) { return <td key={i} className={td + " text-right tabular-nums"}>{c}</td>; })}</tr>
+                  <tr className="border-t border-gray-200"><td className={td + " font-medium"}>%</td>{cur.scores.map(function (c, i) { return <td key={i} className={td + " text-right tabular-nums text-gray-600"}>{Math.round(c / cur.n * 100)}%</td>; })}</tr>
+                </tbody>
+              </table>
+            </div>
           </div>
         ) : <p className={muted}>{cur.n} responses so far — fewer than {MIN_GROUP}, so nothing is broken down yet.</p>}
         {read ? (
@@ -912,6 +1092,25 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
               </tbody>
             </table>
             <p className={muted + " mt-2"}>If promoters are nearly all satisfied and detractors nearly all not, NPS and CSAT are moving together: after two rounds, consider dropping CSAT.</p>
+            <h3 className="text-sm font-semibold text-gray-900 mt-4 mb-1">Mean CSAT by NPS group</h3>
+            <table className="min-w-full">
+              <thead><tr><th className={th}>NPS group</th><th className={th + " text-right"}>Mean CSAT</th><th className={th + " text-right"}>Satisfied (4–5)</th><th className={th + " text-right"}>n</th></tr></thead>
+              <tbody className="divide-y divide-gray-100">
+                {[["promoter", "Promoters (9–10)"], ["passive", "Passives (7–8)"], ["detractor", "Detractors (0–6)"]].map(function (e) {
+                  var g = cur.csatBy[e[0]];
+                  var shown = g.n >= MIN_GROUP;
+                  return (
+                    <tr key={e[0]}>
+                      <td className={td}>{e[1]}</td>
+                      <td className={td + " text-right tabular-nums"}>{g.n >= MIN_REPORT ? (g.sum / g.n).toFixed(2) : "—"}</td>
+                      <td className={td + " text-right tabular-nums"}>{shown ? g.sat + " (" + pct(g.sat / g.n) + ")" : "—"}</td>
+                      <td className={td + " text-right tabular-nums"}>{shown ? g.n : "fewer than " + MIN_GROUP}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <p className={muted + " mt-1"}>A mean needs {MIN_REPORT} answers in the group; below that only the counts are shown, and no group under {MIN_GROUP}.</p>
           </div>
         ) : <p className={muted}>{cur.crossN} workers answered both — fewer than {MIN_GROUP}.</p>}
       </div>
@@ -920,6 +1119,67 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
         <Words title="Q2 · Main reason for the score" items={cur.reasons} />
         <Words title="Q3 · Most valuable about Connect" items={cur.valuable} />
         <Words title="Q4 · One thing to improve" items={cur.improve} />
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className={card}>
+          <h2 className={h2}>What moves with the NPS score</h2>
+          <table className="min-w-full">
+            <thead><tr><th className={th}>Question</th><th className={th + " text-right"}>n</th><th className={th + " text-right"}>Correlation with Q1 (r)</th></tr></thead>
+            <tbody className="divide-y divide-gray-100">
+              {cur.corr.map(function (e) {
+                var c = e[1];
+                return <tr key={e[0]}><td className={td}>{e[0]}</td><td className={td + " text-right tabular-nums"}>{c.n}</td><td className={td + " text-right tabular-nums"}>{c.n >= MIN_REPORT && c.r !== null ? (c.r > 0 ? "+" : "") + c.r.toFixed(2) : "—"}</td></tr>;
+              })}
+            </tbody>
+          </table>
+          <p className={muted + " mt-2"}>Pearson r between the answer and the 0–10 score, for workers who gave both (Q6 read as 1 much lower – 5 much higher). Near 0 means no link; around ±0.3 or more is worth a look. Shown from {MIN_REPORT} answers. Most scores sit at 9–10, which keeps r small.</p>
+        </div>
+        <div className={card}>
+          <h2 className={h2}>By language</h2>
+          <table className="min-w-full">
+            <thead><tr><th className={th}>Language</th><th className={th + " text-right"}>n</th><th className={th}>NPS (P / Pa / D)</th><th className={th}>CSAT</th></tr></thead>
+            <tbody className="divide-y divide-gray-100">
+              {cur.langs.map(function (g) {
+                return <tr key={g.label}><td className={td + " capitalize"}>{g.label}</td><td className={td + " text-right tabular-nums"}>{g.n >= MIN_GROUP ? g.n : "—"}</td><td className={td}>{npsCell(g)}</td><td className={td}>{g.n >= MIN_GROUP ? csatCell(g.csat) : "—"}</td></tr>;
+              })}
+            </tbody>
+          </table>
+          <p className={muted + " mt-2"}>Workers who answered Q1, by the language they chose with the bot.</p>
+        </div>
+      </div>
+
+      <div className={card}>
+        <h2 className={h2}>Who leaves the open questions blank</h2>
+        <table className="min-w-full">
+          <thead>
+            <tr>
+              <th className={th}>NPS group</th><th className={th + " text-right"}>n</th><th className={th + " text-right"}>Blank (Q2–Q4)</th>
+              <th className={th + " text-right"}>Q2 blank</th><th className={th + " text-right"}>Q3 blank</th><th className={th + " text-right"}>Q4 blank</th>
+              <th className={th + " text-right"}>Words per answer (Q2 / Q3 / Q4)</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-gray-100">
+            {[["promoter", "Promoters"], ["passive", "Passives"], ["detractor", "Detractors"]].map(function (e) {
+              var g = cur.blanks[e[0]];
+              if (g.n < MIN_GROUP) return <tr key={e[0]}><td className={td}>{e[1]}</td><td className={td + " text-right"} colSpan={6}>fewer than {MIN_GROUP}</td></tr>;
+              var all3 = g.blank.q2 + g.blank.q3 + g.blank.q4;
+              var avg = function (q) { var a = g.n - g.blank[q]; return a ? (g.words[q] / a).toFixed(1) : "—"; };
+              return (
+                <tr key={e[0]}>
+                  <td className={td}>{e[1]}</td>
+                  <td className={td + " text-right tabular-nums"}>{g.n}</td>
+                  <td className={td + " text-right tabular-nums"}>{(all3 / (3 * g.n) * 100).toFixed(1)}%</td>
+                  <td className={td + " text-right tabular-nums"}>{pct(g.blank.q2 / g.n)}</td>
+                  <td className={td + " text-right tabular-nums"}>{pct(g.blank.q3 / g.n)}</td>
+                  <td className={td + " text-right tabular-nums"}>{pct(g.blank.q4 / g.n)}</td>
+                  <td className={td + " text-right tabular-nums"}>{avg("q2")} / {avg("q3")} / {avg("q4")}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        <p className={muted + " mt-2"}>Blank means empty or skipped. Words are counted in the English text (the bot's translation where there is one). If one group skips more, the quotes above under-represent it.</p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
