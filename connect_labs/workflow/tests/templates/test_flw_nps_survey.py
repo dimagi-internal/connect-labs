@@ -181,3 +181,20 @@ def test_a_text_start_time_is_read_as_a_date():
         "not a date",
     ]
     assert "isoDate(out.interview_start_time)" in RENDER_CODE
+
+
+def test_timeline_and_analysis_tables():
+    """Responses by day, the full 0–10 spread, CSAT by NPS group, what moves with the
+    score, a language split and blank rates, each held to the same group-size rules."""
+    for title in (
+        "When responses came in",
+        "Full score distribution",
+        "Mean CSAT by NPS group",
+        "What moves with the NPS score",
+        "By language",
+        "Who leaves the open questions blank",
+    ):
+        assert title in RENDER_CODE
+    assert "function Timeline(" in RENDER_CODE and "Show as table" in RENDER_CODE
+    assert "function pearson(" in RENDER_CODE
+    assert "g.n >= MIN_REPORT" in RENDER_CODE and "g.n < MIN_GROUP" in RENDER_CODE
