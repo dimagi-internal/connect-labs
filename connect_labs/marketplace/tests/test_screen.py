@@ -262,7 +262,7 @@ class TestThePage:
         html = client.get(reverse("marketplace:round", args=["screen-2026"])).content.decode()
         assert 'data-goal="screen"' in html and 'data-testid="country-screen"' in html
         # The split shows on the country chips, without opening the goal.
-        assert "Niger 3/3<span" in html and "✓1 ?1 ✗1" in html
+        assert 'data-testid="country-card"' in html and "1 pass · 1 person · 1 fail" in html
         assert 'data-testid="applicant-screen"' in html and 'data-testid="screen-filters"' in html
         assert 'data-testid="screen-decide"' in html
 

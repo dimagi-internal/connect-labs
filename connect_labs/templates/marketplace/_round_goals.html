@@ -33,12 +33,37 @@ compiled stylesheet unless some template already used it.
       <div class="min-w-0">
         <div class="text-[13.5px] text-gray-900">{{ row.question }}</div>
         {% if row.key == 'country_submissions' %}
-          <div class="flex flex-wrap gap-1.5 mt-1" data-testid="country-chips">
+          {% if row.screened %}
+          {# One card per country: applicants against target (the colour), then the Screen split as a bar and in words. #}
+          <div class="flex flex-wrap gap-2 mt-1.5" data-testid="country-chips">
             {% for c in row.countries %}
-              <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums {% if c.status == 'green' %}bg-green-100 text-green-800{% elif c.status == 'amber' %}bg-amber-100 text-amber-800{% else %}bg-red-100 text-red-800{% endif %}" title="{{ c.value }} of {{ c.target }} applicants{% if c.screen %}: {{ c.screen.pass }} pass the Screen, {{ c.screen.person }} for a person, {{ c.screen.fail }} fail{% endif %}">{{ c.country|truncatechars:18 }} {{ c.value }}/{{ c.target }}{% if c.screen %}<span class="font-normal" data-testid="chip-screen"> · ✓{{ c.screen.pass }} ?{{ c.screen.person }} ✗{{ c.screen.fail }}</span>{% endif %}</span>
+              <div class="border border-gray-200 rounded-lg px-2.5 py-1.5 text-[11.5px] bg-white" style="min-width: 150px" data-testid="country-card" title="{{ c.country }}: {{ c.value }} of {{ c.target }} applicants; {{ c.screen.pass }} pass the Screen, {{ c.screen.person }} for a person to decide, {{ c.screen.fail }} fail">
+                <div class="flex items-center justify-between gap-2 mb-1">
+                  <span class="text-gray-800">{{ c.country|truncatechars:18 }}</span>
+                  <span class="px-1.5 rounded-full text-[11px] font-semibold tabular-nums {% if c.status == 'green' %}bg-green-100 text-green-800{% elif c.status == 'amber' %}bg-amber-100 text-amber-800{% else %}bg-red-100 text-red-800{% endif %}">{{ c.value }}/{{ c.target }}</span>
+                </div>
+                <div class="h-1.5 rounded bg-gray-100 overflow-hidden flex">
+                  <div class="h-full" style="width: {{ c.screen.pass_pct|unlocalize }}%; background: #16a34a"></div>
+                  <div class="h-full" style="width: {{ c.screen.person_pct|unlocalize }}%; background: #d97706"></div>
+                  <div class="h-full" style="width: {{ c.screen.fail_pct|unlocalize }}%; background: #dc2626"></div>
+                </div>
+                <div class="text-gray-500 tabular-nums mt-1" data-testid="chip-screen">{{ c.screen.pass }} pass · {{ c.screen.person }} person · {{ c.screen.fail }} fail</div>
+              </div>
             {% endfor %}
           </div>
-          {% if row.screened %}<div class="text-[11px] text-gray-400 mt-1">Screen: ✓ pass · ? a person decides · ✗ fail. The target counts every applicant.</div>{% endif %}
+          <div class="flex flex-wrap gap-x-3 text-[11px] text-gray-500 mt-1.5">
+            <span><span class="inline-block w-2 h-2 rounded-sm align-middle mr-1" style="background: #16a34a"></span>Pass</span>
+            <span><span class="inline-block w-2 h-2 rounded-sm align-middle mr-1" style="background: #d97706"></span>A person decides</span>
+            <span><span class="inline-block w-2 h-2 rounded-sm align-middle mr-1" style="background: #dc2626"></span>Fail</span>
+            <span class="text-gray-400">The target counts every applicant</span>
+          </div>
+          {% else %}
+          <div class="flex flex-wrap gap-1.5 mt-1" data-testid="country-chips">
+            {% for c in row.countries %}
+              <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums {% if c.status == 'green' %}bg-green-100 text-green-800{% elif c.status == 'amber' %}bg-amber-100 text-amber-800{% else %}bg-red-100 text-red-800{% endif %}" title="{{ c.value }} of {{ c.target }} applicants">{{ c.country|truncatechars:18 }} {{ c.value }}/{{ c.target }}</span>
+            {% endfor %}
+          </div>
+          {% endif %}
         {% elif row.key == 'screen' %}
           <div class="h-1.5 rounded bg-gray-100 overflow-hidden mt-1.5 flex" data-testid="screen-bar" title="Pass {{ row.pass }} · A person decides {{ row.person }} · Fail {{ row.fail }}">
             <div class="h-full" style="width: {{ row.pass_pct|unlocalize }}%; background: #16a34a"></div>
