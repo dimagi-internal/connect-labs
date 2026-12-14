@@ -227,16 +227,17 @@ PLACE_RISK_KEY = "place_risk"
 PLACE_RISK = Choice(
     "kc_place_risk",
     "Kangaroo Care risk by place",
-    "Scale KC's 13% baseline risk by each place's newborn mortality (a Labs reading) or use the model's one "
+    "KC's baseline risk by place: the published model's own figure where it sets the country (Nigeria 18%, "
+    "Liberia 15.2%, Uganda 9.6%), otherwise 4 times the place's newborn mortality; or the model's one 13% "
     "figure everywhere. The scenario's place_risk switch.",
     (
-        Option("on", "Scaled to the place (Labs)"),
+        Option("on", "The model's own figure, otherwise 4 x newborn mortality"),
         Option("off", "The model's 13% everywhere"),
     ),
     "on",
     ("kc",),
-    "Labs (calibrated on the model's own Nigeria, Liberia and Uganda scenarios)",
-    "Shayoni, 30 Oct 2026: KC is not scaled by place in the model. Labs' default stays on until the spec settles.",
+    "The model's own country scenarios (Nigeria, Liberia, Uganda); 4 x newborn mortality elsewhere",
+    "Owner, 9 Dec 2026: the model's own figure where it sets the country, otherwise 4 x newborn mortality.",
     section="baseline",
 )
 

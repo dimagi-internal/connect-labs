@@ -30,7 +30,6 @@ KEEP = {"model_version"}
 PAGES = {
     "models": describe.MARKET,
     "market": describe.MARKET,
-    "workspace": describe.MARKET,
     "implementation": describe.IMPLEMENTATION,
 }
 

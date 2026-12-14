@@ -26,6 +26,7 @@ from __future__ import annotations
 
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 from .validator import DEFAULT_MAX_ROWS
 
@@ -65,6 +66,18 @@ class DataSpace(models.Model):
     #: Who may change the sources, audience and managers and archive the space. A role, not
     #: a grant: ``spaces.open`` holds a manager to the data rule like anyone else.
     managers = models.ManyToManyField(settings.AUTH_USER_MODEL, blank=True, related_name="managed_data_spaces")
+    #: How long one statement in this space may run, in ms; null is the default (20 s).
+    #: Never read raw: ``spaces.open`` clamps it to ``limits.MAX_STATEMENT_TIMEOUT_MS``.
+    #: Managers set it (``spaces.set_statement_timeout``); no agent tool or page action can.
+    statement_timeout_ms = models.PositiveIntegerField(null=True, blank=True)
+    #: Someone is working in the space: until then, labs keeps its visits and pipeline output
+    #: (``p_*``) loaded and its kept tables built, in the background (``upkeep``), as
+    #: ``held_by`` -- the last person whose read marked it (``spaces.mark_held``). A pointer
+    #: and a time; never data.
+    held_until = models.DateTimeField(null=True, blank=True, db_index=True)
+    held_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
 
     class Meta:
         ordering = ["name"]
@@ -183,6 +196,110 @@ class SpaceArtifact(models.Model):
         if code:
             out["code"] = self.code
         return out
+
+
+class KeptTable(models.Model):
+    """A query's result KEPT in a data space as a named table (``t_<name>``) that later queries
+    in the space read as a relation (``kept.py``; the design:
+    docs/superpowers/specs/2026-12-10-kept-tables-and-held-pipelines.md).
+
+    Unlike a saved query, this stores ROWS -- in ``labsdata_kept_row`` (made by migration, not a
+    Django model: it is read only as the reader role, under row-level security that shows a
+    table's rows only to a statement granted every one of its source opportunities, and is
+    deleted with its table by the database's ``ON DELETE CASCADE``). It belongs to the space and
+    inherits its rules: listed, saved, rebuilt and deleted only through ``spaces.open``, deleted
+    when the space is archived or deleted.
+
+    ``sources`` is the freshness the rows were built from (``kept.snapshot``): per opportunity the
+    visit generation ``visits`` served, per pipeline relation it named the configuration and
+    generation, per kept table it named that table's ``built_at``. A query over a table whose
+    sources have moved on says so (``kept.stale_reasons``)."""
+
+    QUEUED = "queued"
+    BUILDING = "building"
+    READY = "ready"
+    FAILED = "failed"
+    #: Its rows outlived the source data they were built from and were deleted; the definition
+    #: stays, and opening the space rebuilds it (``kept.rebuild_expired``).
+    EXPIRED = "expired"
+    STATUSES = [
+        (QUEUED, "Queued"),
+        (BUILDING, "Building"),
+        (READY, "Ready"),
+        (FAILED, "Failed"),
+        (EXPIRED, "Expired"),
+    ]
+
+    space = models.ForeignKey(DataSpace, on_delete=models.CASCADE, related_name="kept_tables")
+    #: ``t_`` + lower-case letters, digits and _ (``kept.NAME``): a relation name needing no quotes.
+    name = models.CharField(max_length=64)
+    sql = models.TextField()
+    saved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    status = models.CharField(max_length=10, choices=STATUSES, default=QUEUED)
+    #: Why the last build failed, in labs' own words (never SQL text or a value).
+    error = models.CharField(max_length=300, blank=True, default="")
+    #: Who asked for the build that is queued or running: it runs as them (``kept.run_build``).
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    requested_at = models.DateTimeField(null=True, blank=True)
+    #: The kept tables this one's SQL names, so a build runs after theirs and never in a cycle.
+    reads = models.JSONField(default=list, blank=True)
+    # --- the rows that are stored (the last build that succeeded) ---
+    #: ``[[name, type], ...]`` in the result's order; types are ``engine.COLUMN_TYPES``.
+    columns = models.JSONField(default=list, blank=True)
+    #: The space's opportunities when the rows were built: what reading them needs granted.
+    opportunity_ids = models.JSONField(default=list, blank=True)
+    sources = models.JSONField(default=dict, blank=True)
+    built_at = models.DateTimeField(null=True, blank=True)
+    built_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    row_count = models.PositiveIntegerField(default=0)
+    size_bytes = models.BigIntegerField(default=0)
+    build_ms = models.PositiveIntegerField(default=0)
+    #: When the rows stop being readable: the earliest expiry of the source data they were built
+    #: from (the visit cache, the ``p_*`` rows and the kept tables it read; ``kept.source_expiry``).
+    #: A saved table never outlives its sources -- labs keeps no rows longer than the caches it
+    #: copied them from. Null with rows (built before this rule) counts as expired.
+    expires_at = models.DateTimeField(null=True, blank=True, db_index=True)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [models.UniqueConstraint(fields=["space", "name"], name="labsdata_kept_table_name")]
+
+    def __str__(self) -> str:
+        return self.name
+
+    @property
+    def has_rows(self) -> bool:
+        """Rows a query may read now: built, and not past the expiry of their sources."""
+        return self.built_at is not None and self.expires_at is not None and self.expires_at > timezone.now()
+
+    @property
+    def expired(self) -> bool:
+        """Built once, but its rows outlived their sources (or were already deleted for it)."""
+        return self.built_at is not None and not self.has_rows
+
+
+class KeptRow(models.Model):
+    """One row of a kept table: a JSON array, one element per column (``KeptTable.columns``).
+
+    Never read through this model by labs code: a query reads it as ``labs_data_reader`` under
+    row-level security (migration 0012), and ``kept._write_rows`` writes it with SQL. It is a
+    model so the table is Django's (test flushes, ``sqlflush``). ``DO_NOTHING`` with no Django
+    constraint because the DATABASE deletes a table's rows (``ON DELETE CASCADE``, made by the
+    migration), so deleting a table never loads its rows into Python."""
+
+    table = models.ForeignKey(KeptTable, on_delete=models.DO_NOTHING, db_constraint=False, related_name="+")
+    ord = models.IntegerField()
+    data = models.JSONField()
+
+    class Meta:
+        db_table = "labsdata_kept_row"
+        indexes = [models.Index(fields=["table", "ord"], name="labsdata_kept_row_table")]
 
 
 class SpaceConversation(models.Model):
@@ -487,3 +604,28 @@ class SpaceExport(models.Model):
 
     def __str__(self) -> str:
         return f"export {self.pk} of space {self.space_id}"
+
+
+class WorkerName(models.Model):
+    """A frontline worker's display name on one opportunity, so ``visits.flw_name`` can show
+    who ``username`` (the Connect/PersonalID username) is.
+
+    Copied from Connect's ``user_data`` export, read AS THE PERSON who opened the space
+    (``worker_names.refresh``), so a name is only ever learned through a token that could
+    see it. Read only by ``worker_names.names_for``, which hands the engine the names of a
+    space's own opportunities; the reader role never reads this table.
+    """
+
+    opportunity_id = models.IntegerField()
+    username = models.CharField(max_length=150)
+    name = models.CharField(max_length=255)
+    fetched_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["opportunity_id", "username"], name="uniq_labsdata_worker_name"),
+        ]
+        indexes = [models.Index(fields=["opportunity_id", "fetched_at"], name="labsdata_wname_opp_fetched")]
+
+    def __str__(self) -> str:
+        return f"{self.username} @ opp {self.opportunity_id}"

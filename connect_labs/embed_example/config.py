@@ -1,6 +1,6 @@
 """The example system's own settings, read in one place.
 
-* ``EMBED_EXAMPLE_PRIVATE_KEY`` -- its Ed25519 private key (PEM), a secret. Unset: the
+* ``EMBED_EXAMPLE_PRIVATE_KEY`` -- its private key (PEM; RSA-4096 signs PS256, Ed25519 EdDSA), a secret. Unset: the
   example says it is not configured and does nothing else.
 * ``EMBED_EXAMPLE_CLIENT_ID`` -- the client id labs registered it under.
 * ``EMBED_EXAMPLE_LABS_URL`` -- the labs it embeds (default ``LABS_PUBLIC_URL``).

@@ -55,6 +55,20 @@ CADENCE_DAYS = {"hot": 1, "warm": 1, "cold": 7, "dormant": 30}
 MASS_DELETE_FLOOR = 100
 
 
+def _test_opportunities():
+    """Test opportunities are left out of the warehouse, as of every Pulse figure."""
+    from connect_labs.pulse.models import PulseOpportunity
+
+    return PulseOpportunity.objects.filter(is_test=True).values("opportunity_id")
+
+
+def _no_access(exc) -> bool:
+    """Connect's export answers 404 for an opportunity the poller account cannot see. That is a
+    missing grant, not a failure: it is listed apart and retried each night in case access arrives."""
+    response = getattr(exc, "response", None)
+    return getattr(response, "status_code", None) == 404
+
+
 class ReconcileRefused(RuntimeError):
     """A page would delete most of the core's rows in its range; nothing was deleted."""
 
@@ -243,7 +257,16 @@ def _run(client, *, max_seconds, opportunity_ids, page_pause) -> dict:
         )
     else:
         qs = due_cursors()
-    summary = {"added": 0, "updated": 0, "deleted": 0, "read": 0, "finished": 0, "refused": [], "failed": []}
+    summary = {
+        "added": 0,
+        "updated": 0,
+        "deleted": 0,
+        "read": 0,
+        "finished": 0,
+        "refused": [],
+        "failed": [],
+        "no_access": [],
+    }
     per_opp = {}
     for cursor in qs:
         if deadline is not None and time.monotonic() >= deadline:
@@ -255,6 +278,9 @@ def _run(client, *, max_seconds, opportunity_ids, page_pause) -> dict:
             logger.warning("[warehouse] reconcile refused: %s", exc)
             continue
         except Exception as exc:  # noqa: BLE001 -- one opportunity's failure must not stop the rest
+            if _no_access(exc):
+                summary["no_access"].append(cursor.opportunity_id)
+                continue
             summary["failed"].append(f"opp {cursor.opportunity_id}: {type(exc).__name__}: {exc}"[:300])
             logger.warning("[warehouse] reconcile failed for opp %s: %s", cursor.opportunity_id, exc)
             continue
@@ -370,7 +396,7 @@ def run_works(client, *, max_seconds: int | None = None, opportunity_ids=None) -
             qs = PulseCursor.objects.filter(endpoint=ingest.WORKS_ENDPOINT, opportunity_id__in=opportunity_ids)
         else:
             qs = due_works_cursors()
-        summary = {"read": 0, "deleted": 0, "finished": 0, "refused": [], "failed": []}
+        summary = {"read": 0, "deleted": 0, "finished": 0, "refused": [], "failed": [], "no_access": []}
         for cursor in qs:
             if max_seconds and time.monotonic() - started >= max_seconds:
                 break
@@ -380,6 +406,9 @@ def run_works(client, *, max_seconds: int | None = None, opportunity_ids=None) -
                 summary["refused"].append(str(exc))
                 continue
             except Exception as exc:  # noqa: BLE001 -- one opportunity's failure must not stop the rest
+                if _no_access(exc):
+                    summary["no_access"].append(cursor.opportunity_id)
+                    continue
                 summary["failed"].append(f"opp {cursor.opportunity_id}: {type(exc).__name__}: {exc}"[:300])
                 logger.warning("[warehouse] works reconcile failed for opp %s: %s", cursor.opportunity_id, exc)
                 continue

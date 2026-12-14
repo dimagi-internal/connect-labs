@@ -306,10 +306,11 @@ def test_the_call_page_shows_where_the_work_happens(client, world):
 def test_the_owner_sees_where_a_respondent_would_work(client, world):
     response = respond(world, within_kano(world), [GWALE])
     login(client, world["owner"])
-    page = client.get(reverse("solicitations:response_detail", kwargs={"pk": response.pk})).content.decode()
-    assert "Where they would work" in page and "sap-config-response" in page
-    listing = client.get(reverse("solicitations:responses_list", kwargs={"pk": response.solicitation.public_id}))
-    assert "Gwale (Level 3)" in listing.content.decode()
+    # The owner reads it in the call's Review tab, where the old owner page now leads.
+    page = client.get(reverse("solicitations:response_detail", kwargs={"pk": response.pk}), follow=True)
+    assert page.redirect_chain[-1][0] == response.review_page_path
+    body = page.content.decode()
+    assert "Where they would work" in body and "sap-config-response" in body
 
 
 def test_boundary_search_and_geometry_need_only_a_login(client, world, monkeypatch):

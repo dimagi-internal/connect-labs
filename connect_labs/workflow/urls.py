@@ -10,6 +10,7 @@ urlpatterns = [
     # A worker's Tasks in Connect, through a Labs address a workflow page may open
     # (connect_links.py; protocol.ts WORKFLOW_NAVIGATE_PREFIXES).
     path("connect/worker-tasks/", connect_links.connect_worker_tasks, name="connect_worker_tasks"),
+    path("connect/opportunity-page/", connect_links.connect_opportunity_page, name="connect_opportunity_page"),
     # Opportunity summary (all objects for current opportunity)
     path("summary/", views.OpportunitySummaryView.as_view(), name="summary"),
     # Pipeline list

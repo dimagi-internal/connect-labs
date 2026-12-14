@@ -2898,6 +2898,42 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
 
     owner = _warm_owner(definition, opportunity_ids)
     can_fill = _warm_cache_on_read(definition) and owner is not None
+    connect_token = (request.session.get("labs_oauth", {}) or {}).get("access_token")
+
+    def build_kwargs():
+        """The build this poll would queue: queued now, or after a fill (`then_build`), so a fill
+        started here rebuilds the report even if nobody is still on the page."""
+        labels = {}
+        try:
+            from connect_labs.workflow.snapshot_builders import opportunity_labels
+
+            labels = opportunity_labels(opportunity_ids, request=request)
+        except Exception:  # noqa: BLE001 -- a name is a label, never a reason to fail
+            logger.warning("could not read opportunity names for run %s", run.id, exc_info=True)
+        return {
+            "run_id": int(run.id),
+            "scope": scope,
+            "build_key": build_key,
+            "result_key": result_key,
+            "user_id": _viewer_pk(request),
+            "labels": labels,
+            "answer_prefix": answer_prefix,
+            "opportunity_ids": [int(o) for o in opportunity_ids],
+            **({"slots": slots} if slots is not None else {}),
+            **({"shared_prefix": shared_base} if share else {}),
+        }
+
+    # Where this reader may fill on read, a build that finds its cache missing queues the fill itself.
+    heal = (
+        {
+            "definition_id": int(definition.id),
+            "owner_opportunity_id": int(owner),
+            "scope": _warm_scope(data_access, owner),
+            "user_id": _viewer_pk(request),
+        }
+        if can_fill
+        else None
+    )
 
     if not refresh and not filling:
         kept = preview_build.load(result_key)
@@ -2905,7 +2941,9 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
             if can_fill and not fill.state() and preview_build.feed_needs_refresh(opportunity_ids, feed_slots):
                 try:
                     preview_build.forget_fingerprint(opportunity_ids, slots)
-                    queued = _warm_in_background(request, data_access, definition, opportunity_ids)
+                    queued = _warm_in_background(
+                        request, data_access, definition, opportunity_ids, then_build=build_kwargs()
+                    )
                     # A refusal (no HQ login, 409) queues nothing: the answer is not refreshing.
                     if queued.status_code == 202:
                         kept = {**kept, "refreshing": True}
@@ -2951,7 +2989,9 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
                     )
                 if done is None:
                     preview_build.forget_fingerprint(opportunity_ids, slots)
-                    warming = _warm_in_background(request, data_access, definition, opportunity_ids)
+                    warming = _warm_in_background(
+                        request, data_access, definition, opportunity_ids, then_build=build_kwargs()
+                    )
                     if older is not None and warming.status_code == 202:
                         return answer(older, stale=True, refreshing=True)
                     return warming
@@ -2965,29 +3005,9 @@ def _preview_on_worker(request, data_access, run) -> JsonResponse | None:
                 {"error": f"The report could not be built: {finished['error']}", "code": "build_failed"}, status=502
             )
 
-    connect_token = (request.session.get("labs_oauth", {}) or {}).get("access_token")
-    labels = {}
-    try:
-        from connect_labs.workflow.snapshot_builders import opportunity_labels
-
-        labels = opportunity_labels(opportunity_ids, request=request)
-    except Exception:  # noqa: BLE001 -- a name is a label, never a reason to fail
-        logger.warning("could not read opportunity names for run %s", run.id, exc_info=True)
+    kwargs = build_kwargs()
     building.queue_once(
-        lambda claim: build_preview_snapshot.delay(
-            connect_token,
-            run_id=int(run.id),
-            scope=scope,
-            build_key=build_key,
-            result_key=result_key,
-            user_id=_viewer_pk(request),
-            claim=claim,
-            labels=labels,
-            answer_prefix=answer_prefix,
-            opportunity_ids=[int(o) for o in opportunity_ids],
-            **({"slots": slots} if slots is not None else {}),
-            **({"shared_prefix": shared_base} if share else {}),
-        ),
+        lambda claim: build_preview_snapshot.delay(connect_token, **kwargs, heal=heal, claim=claim),
         run_id=run.id,
     )
     return waiting(building.state(), PREVIEW_BUILDING_MESSAGE)
@@ -3817,6 +3837,100 @@ def run_history_api(request, definition_id):
         return JsonResponse({"error": "An internal error occurred"}, status=500)
 
 
+#: Said when "Save" finds a worker-built report still updating: nothing is built in the request.
+SAVE_WHILE_UPDATING = (
+    "The report is still updating with the newest data. Its figures are being built now: "
+    "try Save again in a few minutes."
+)
+
+
+def _kept_answer_to_save(request, data_access, run):
+    """For a report built on a worker (`config.preview_on_worker`), the answer the page shows, to save
+    as it is: the payload of the kept, current preview. A JsonResponse (409) while it is not current
+    yet, with the build it needs already queued by the same preview path the page polls. None for any
+    other report, which saves by building in the request, as before.
+
+    Before this, "Save" rebuilt the whole report inside the request: 8-10 min on MBW (opp 765), past
+    the gateway's limit, so the save failed with an HTML error page (live, 9 Dec 2026), while the
+    same figures were already built and kept for the page."""
+    from connect_labs.workflow import preview_build
+
+    definition = data_access.get_definition(run.definition_id)
+    if definition is None or not preview_build.on_worker(definition):
+        return None
+    response = _preview_on_worker(request, data_access, run)
+    if response is None:
+        return None
+    try:
+        body = json.loads(response.content)
+    except (TypeError, ValueError):
+        body = {}
+    if response.status_code not in (200, 202):
+        # A failed build, a failed fill, a CommCare reconnect: said as the page says it, never as "try again".
+        return response
+    if body.get("refresh_error"):
+        return JsonResponse(
+            {"error": f"The latest update of the report failed, so it was not saved: {body['refresh_error']}"},
+            status=502,
+        )
+    current = (
+        response.status_code == 200
+        and isinstance(body.get("snapshot"), dict)
+        and not body.get("stale")
+        # A feed catch-up under way: the kept answer is about to be replaced by a newer one.
+        and not body.get("refreshing")
+        and not (body.get("cache") or {}).get("cold_cache")
+        and not (body.get("cache") or {}).get("partial_cache")
+    )
+    if current:
+        return {"payload": body["snapshot"], "definition": definition}
+    return JsonResponse(
+        {"error": SAVE_WHILE_UPDATING, "code": "preview_updating", "status": body.get("status")},
+        status=409,
+    )
+
+
+def _complete_from_kept(data_access, run, kept: dict) -> JsonResponse:
+    """Complete `run` with the kept answer's payload, then the same follow-ups as a built save."""
+    from connect_labs.workflow.templates import resolve_snapshot_contract
+
+    definition = kept["definition"]
+    completed_run = data_access.complete_run(run.id, kept["payload"], run=run)
+    if completed_run is None:
+        return JsonResponse({"error": "Failed to persist completion — run stays in_progress"}, status=500)
+    # The key a built save would pass: a template recovered by name counts (resolve_snapshot_contract).
+    try:
+        template_key = resolve_snapshot_contract(definition).get("template_key")
+    except Exception:  # noqa: BLE001 -- the run is saved; fall back to the stored type
+        logger.warning("could not resolve the snapshot contract of workflow %s", run.definition_id, exc_info=True)
+        template_key = None
+    _after_save(data_access, run, template_key or getattr(definition, "template_type", None))
+    return JsonResponse(
+        {
+            "success": True,
+            "status": completed_run.status,
+            "completed_at": completed_run.completed_at,
+            "snapshot": completed_run.snapshot,
+            "saved_from": "kept_preview",
+        }
+    )
+
+
+def _after_save(data_access, run, template_key) -> None:
+    """What every save queues, off the request: benchmarks republish, audit-review sync, hand-down."""
+    from connect_labs.benchmarks.tasks import queue_auto_publish
+
+    queue_auto_publish(data_access, workflow_id=run.definition_id, run_id=run.id)
+    from connect_labs.audit_reviews.tasks import queue_sync_after_save
+
+    # ...and brings any audit reviews that follow it up to date (audit_reviews/tasks.py).
+    queue_sync_after_save(data_access, workflow_id=run.definition_id)
+    # ...and hands each opportunity its own slice (workflow/hand_down.py).
+    from connect_labs.workflow.hand_down import queue_hand_down
+
+    queue_hand_down(data_access, workflow_id=run.definition_id, run_id=run.id, template_type=template_key)
+
+
 @login_required
 @require_POST
 def complete_run_api(request, run_id):
@@ -3848,6 +3962,12 @@ def complete_run_api(request, run_id):
                 {"error": "Run is already completed; start a new run to redo this work."},
                 status=409,
             )
+
+        kept = _kept_answer_to_save(request, data_access, run)
+        if isinstance(kept, JsonResponse):
+            return kept
+        if kept is not None:
+            return _complete_from_kept(data_access, run, kept)
 
         # ONE build step, shared with the MCP tool and the live preview. This view
         # and workflow_save_snapshot each carried their own copy of it, and the two
@@ -3894,24 +4014,9 @@ def complete_run_api(request, run_id):
                 status=500,
             )
 
-        # A cohort that follows this workflow republishes from the run just saved,
-        # off the request thread (benchmarks/auto_publish.py).
-        from connect_labs.benchmarks.tasks import queue_auto_publish
-
-        queue_auto_publish(data_access, workflow_id=run.definition_id, run_id=run_id)
-        from connect_labs.audit_reviews.tasks import queue_sync_after_save
-
-        # ...and brings any audit reviews that follow it up to date (audit_reviews/tasks.py).
-        queue_sync_after_save(data_access, workflow_id=run.definition_id)
-        # ...and hands each opportunity its own slice (workflow/hand_down.py).
-        from connect_labs.workflow.hand_down import queue_hand_down
-
-        queue_hand_down(
-            data_access,
-            workflow_id=run.definition_id,
-            run_id=run_id,
-            template_type=contract.get("template_key") or getattr(definition, "template_type", None),
-        )
+        # A cohort that follows this workflow republishes from the run just saved, and the rest
+        # (benchmarks/auto_publish.py, audit_reviews/tasks.py, workflow/hand_down.py), off the request.
+        _after_save(data_access, run, contract.get("template_key") or getattr(definition, "template_type", None))
 
         return JsonResponse(
             {
@@ -4623,7 +4728,16 @@ def _warm_owner(definition, opportunity_ids) -> int | None:
 COLD_CACHE_MESSAGE = "Loading visit data. The first load can take several minutes on a large opportunity."
 
 
-def _warm_in_background(request, data_access, definition, opportunity_ids, only=None) -> JsonResponse:
+def _warm_scope(data_access, owner) -> dict:
+    """The scope a fill reads under: the reader's program, else the opportunity."""
+    scope_opportunity = getattr(data_access, "opportunity_id", None)
+    scope_program = getattr(data_access, "program_id", None)
+    if scope_program and not scope_opportunity:
+        return {"program_id": scope_program}
+    return {"opportunity_id": int(scope_opportunity or owner)}
+
+
+def _warm_in_background(request, data_access, definition, opportunity_ids, only=None, then_build=None) -> JsonResponse:
     """Have this workflow's visit cache filled off the request -- or, with `only`, that
     ONE opportunity's -- and answer the 202 the reader polls on (cache_warm.py). The
     first reader to find it cold queues the fill; the rest watch the same one.
@@ -4641,18 +4755,17 @@ def _warm_in_background(request, data_access, definition, opportunity_ids, only=
             if refused.details.get("cchq_auth_required"):
                 return _cchq_reconnect_response(refused.details.get("domain"))
             return JsonResponse({"error": refused.error}, status=refused.status)
-    scope_opportunity = getattr(data_access, "opportunity_id", None)
-    scope_program = getattr(data_access, "program_id", None)
-    scope = {"program_id": scope_program} if scope_program and not scope_opportunity else {}
     slot.queue_once(
         lambda claim: warm_visit_cache.delay(
             connect_token,
             definition_id=int(definition.id),
             owner_opportunity_id=int(owner),
-            scope=scope or {"opportunity_id": int(scope_opportunity or owner)},
+            scope=_warm_scope(data_access, owner),
             only=int(only) if only is not None else None,
             user_id=getattr(request.user, "pk", None),
             claim=claim,
+            # A whole-workflow fill only: the build reads every opportunity it fills.
+            **({"then_build": then_build} if then_build and only is None else {}),
         )
     )
     return warming_response(request, slot.state(), COLD_CACHE_MESSAGE)
@@ -5742,7 +5855,9 @@ def update_pipeline_schema_api(request, definition_id):
 
         data_access = PipelineDataAccess(request=request)
 
-        if isinstance(schema, dict) and (schema.get("data_source") or {}).get("type") == "gdrive":
+        source_type = (schema.get("data_source") or {}).get("type") if isinstance(schema, dict) else None
+        if source_type in ("gdrive", "ocs_participants"):
+            is_ocs = source_type == "ocs_participants"
             from connect_labs.labs.analysis.backends.sql.gdrive_fetcher import (
                 GDriveSourceError,
                 authorize_schema_drive_source,
@@ -5756,7 +5871,14 @@ def update_pipeline_schema_api(request, definition_id):
             if not opportunity_id and not program_id:
                 data_access.close()
                 return JsonResponse(
-                    {"error": "A Google Drive source needs an opportunity or program context"}, status=400
+                    {
+                        "error": (
+                            "An Open Chat Studio participants source needs a program context"
+                            if is_ocs
+                            else "A Google Drive source needs an opportunity or program context"
+                        )
+                    },
+                    status=400,
                 )
             stored = data_access.get_definition(definition_id)
             try:
@@ -5772,22 +5894,31 @@ def update_pipeline_schema_api(request, definition_id):
                 )
             except GDriveSourceError:
                 # Fixed messages: exception text is not echoed to the browser.
-                logger.info("Refused Drive source for pipeline %s", definition_id, exc_info=True)
+                logger.info("Refused stamped source for pipeline %s", definition_id, exc_info=True)
                 data_access.close()
                 return JsonResponse(
                     {
                         "error": (
-                            "This Google Drive source cannot be authorized: only Dimagi staff can set one, "
+                            "This Open Chat Studio source cannot be authorized: only Dimagi staff with a "
+                            "connected Open Chat Studio login can set one, on a program-owned pipeline."
+                            if is_ocs
+                            else "This Google Drive source cannot be authorized: only Dimagi staff can set one, "
                             "and it must be inside the shared workflow-data folder."
                         )
                     },
                     status=403,
                 )
             except ValueError:
-                logger.info("Invalid Drive source for pipeline %s", definition_id, exc_info=True)
+                logger.info("Invalid stamped source for pipeline %s", definition_id, exc_info=True)
                 data_access.close()
                 return JsonResponse(
-                    {"error": "Invalid Google Drive data_source: set exactly one of file_id or folder_id."},
+                    {
+                        "error": (
+                            "Invalid Open Chat Studio data_source: set experiment_id to the chatbot's public id."
+                            if is_ocs
+                            else "Invalid Google Drive data_source: set exactly one of file_id or folder_id."
+                        )
+                    },
                     status=400,
                 )
 

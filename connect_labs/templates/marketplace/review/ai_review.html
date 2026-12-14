@@ -23,7 +23,18 @@ AI review. The figures follow the filters (round_review.html's script).
             <i class="fa-regular fa-file-lines mr-2 text-[12px]"></i> Read the summary report
           </a>
         {% endif %}
-        {% if canopy_panel and round.evaluation_criteria %}
+        {% if ai_review_run_url and round.evaluation_criteria %}
+          {% comment %}An owned call: the button runs the Labs AI review itself (solicitations/ai_review.py).{% endcomment %}
+          <form method="post" action="{{ ai_review_run_url }}" class="inline-flex items-center gap-2" data-testid="run-labs-ai-review">
+            {% csrf_token %}
+            {% if progress.ai_on_current %}
+              <label class="text-[12px] text-gray-500 inline-flex items-center gap-1" title="Score again the responses that already have an AI review"><input type="checkbox" name="replace" value="1"> redo reviewed</label>
+            {% endif %}
+            <button type="submit" class="inline-flex items-center px-3.5 py-2 bg-indigo-600 text-white text-[13px] font-medium rounded-lg hover:bg-indigo-700" title="{{ ai_review_hint }}">
+              <i class="fa-solid fa-wand-magic-sparkles mr-2 text-[11px]"></i>{% if progress.ai_on_current %}Run the AI review again{% else %}Run the AI review{% endif %}
+            </button>
+          </form>
+        {% elif canopy_panel and round.evaluation_criteria %}
           <button type="button" id="round-ai-review" class="hidden inline-flex items-center px-3.5 py-2 bg-indigo-600 text-white text-[13px] font-medium rounded-lg hover:bg-indigo-700"
                   data-testid="start-ai-review" data-ask="{{ ai_review_ask }}" title="{{ ai_review_hint }}">
             <i class="fa-solid fa-wand-magic-sparkles mr-2 text-[11px]"></i>{% if progress.ai_on_current %}Run the AI review again{% else %}Run the AI review{% endif %}
@@ -34,13 +45,13 @@ AI review. The figures follow the filters (round_review.html's script).
     {% if not is_current %}
       <div class="text-[12.5px] text-amber-800 bg-amber-50 rounded-lg px-3 py-2 mt-2" data-testid="earlier-version">
         An earlier version of the criteria. These are the reviews scored on version {{ shown_version|slice:"1:" }}; the round now uses version {{ round.rubric_version|slice:"1:" }}.
-        <a href="{% url 'marketplace:round_review_step' round.slug 'ai-review' %}" class="text-brand-indigo hover:text-brand-deep-purple ml-1">See the current scores →</a>
+        <a href="{{ review_urls.ai_review }}" class="text-brand-indigo hover:text-brand-deep-purple ml-1">See the current scores →</a>
       </div>
     {% endif %}
-    {% if can_edit %}
+    {% if can_link_summary %}
       <details class="mt-3 text-[12px]">
         <summary class="cursor-pointer text-gray-500 hover:text-brand-indigo">{% if round.summary_url %}Change the summary link{% else %}Link the round's summary report{% endif %}</summary>
-        <form method="post" action="{% url 'marketplace:round_summary' round.slug %}" class="flex flex-wrap items-center gap-2 mt-1.5">
+        <form method="post" action="{{ review_urls.summary }}" class="flex flex-wrap items-center gap-2 mt-1.5">
           {% csrf_token %}
           <input type="hidden" name="next" value="{{ request.path }}">
           <input type="url" name="summary_url" value="{{ round.summary_url }}" placeholder="https://docs.google.com/…" class="border border-brand-border-light rounded-lg px-3 py-1.5 text-[13px] text-gray-800" style="width: 22rem; max-width: 100%">
@@ -120,7 +131,7 @@ AI review. The figures follow the filters (round_review.html's script).
       <tbody class="divide-y divide-gray-100">
         {% for a in applicants %}
           <tr class="hover:bg-gray-50 transition cursor-pointer"
-              data-href="{% url 'solicitations:response_detail' a.response.pk %}"
+              data-href="{{ a.href }}"
               data-name="{{ a.name|lower }}"
               data-outcome="{{ a.review.outcome }}"
               data-review="{% if a.review.by_person %}person{% elif a.review.has_ai %}ai{% else %}none{% endif %}"
@@ -129,7 +140,7 @@ AI review. The figures follow the filters (round_review.html's script).
               data-total="{{ a.review.score|default_if_none:'' }}"
               data-scores="{% for cell in a.cells %}{{ cell.score|default_if_none:'' }}{% if not forloop.last %}|{% endif %}{% endfor %}">
             <td class="px-4 sm:px-5 py-2.5" data-sort-value="{{ a.name|lower }}">
-              <a href="{% url 'solicitations:response_detail' a.response.pk %}" class="text-[13.5px] font-medium {% if a.org %}text-brand-deep-purple{% else %}text-gray-500 italic{% endif %} hover:text-brand-indigo">{{ a.name }}</a>
+              <a href="{{ a.href }}" class="text-[13.5px] font-medium {% if a.org %}text-brand-deep-purple{% else %}text-gray-500 italic{% endif %} hover:text-brand-indigo">{{ a.name }}</a>
               {% if a.review.by_person %}
                 <span class="text-[11px] text-gray-500 ml-1" title="Reviewed by {{ a.review.people }} {{ a.review.people|pluralize:'person,people' }}"><i class="fa-solid fa-user-check"></i></span>
               {% elif a.review.has_ai %}

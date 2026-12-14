@@ -108,11 +108,17 @@ def test_platform_support_reads_it(round_):
     assert _call(make_user("support", staff=True))["total"] == 2
 
 
-def test_an_owned_call_is_not_a_round(round_):
-    Solicitation.objects.create(slug="owned-call", source="labs", owner_org=dimagi_org(), title="Owned")
+def test_an_owned_call_is_read_by_its_managers_and_missing_to_everyone_else(round_):
+    # One review experience: an owned call reads through the round tools, but only by its
+    # managers; to anyone else it is NOT_FOUND, as if it did not exist.
+    other = make_org("someone-else", name="Someone Else")
+    Solicitation.objects.create(slug="owned-call", source="labs", owner_org=other, title="Owned")
     with pytest.raises(MCPToolError) as err:
         tools.marketplace_round_responses(make_user("d", email="d@dimagi.com"), slug="owned-call")
     assert err.value.code == "NOT_FOUND"
+    Solicitation.objects.create(slug="dimagi-call", source="labs", owner_org=dimagi_org(), title="Ours")
+    out = tools.marketplace_round_responses(make_user("d2", email="d2@dimagi.com"), slug="dimagi-call")
+    assert out["round"]["slug"] == "dimagi-call" and out["total"] == 0
 
 
 def test_a_round_larger_than_one_page_is_read_by_paging(round_, monkeypatch):

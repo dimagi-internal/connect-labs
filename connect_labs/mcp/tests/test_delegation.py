@@ -238,7 +238,7 @@ def test_metadata_advertises_the_grant_only_when_it_is_on(settings, canopy_agent
     on = oauth.authorization_server_metadata()
     assert on["grant_types_supported"] == ["authorization_code", "refresh_token", contract.JWT_BEARER_GRANT]
     assert on["token_endpoint_auth_methods_supported"] == ["none", "private_key_jwt"]
-    assert set(on["dpop_signing_alg_values_supported"]) == {"EdDSA", "ES256"}
+    assert set(on["dpop_signing_alg_values_supported"]) == set(contract.GRANT_ALGORITHMS)
     assert on["scopes_supported"] == [
         "mcp",
         "mcp:no-uservisit-data",
@@ -256,7 +256,7 @@ def test_metadata_advertises_the_grant_only_when_it_is_on(settings, canopy_agent
     ]
     assert on["token_endpoint"] == TOKEN_ENDPOINT
     prm = oauth.protected_resource_metadata()
-    assert prm["dpop_signing_alg_values_supported"] == ["EdDSA", "ES256"]
+    assert prm["dpop_signing_alg_values_supported"] == list(contract.GRANT_ALGORITHMS)
     # The sign-in scope only: this list is what an interactive client registers for.
     assert prm["scopes_supported"] == ["mcp"]
     assert prm["resource"] == RESOURCE

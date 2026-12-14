@@ -3,12 +3,13 @@
 One explorer, tabs on every page (``templates/effectiveness/tabs.html``):
 
 * Health indicators: the baseline explorer, ``/labs/indicators/``.
+* ``results/``: one programme's answer for one place, with the inputs it rests on. The landing page.
 * ``models/``: run any Connect model, change its inputs, see its chain and its sensitivity
-  (``effectiveness.explore``). The landing page.
+  (``effectiveness.explore``).
 * ``implementation/``: what delivered opportunities achieved, priced at what they cost
   (``effectiveness.implementation``).
-* ``market/``: what it would cost to reach everyone in chosen places, and where the models say it is worth it
-  (``scenarios.market``).
+* ``market/``: what it would cost to reach everyone in chosen places, on a map, and where the models say it is worth
+  it (``scenarios.market``).
 * ``scenarios/``: save, list and delete scenarios (``effectiveness.saved``); ``?scenario=<id>`` opens one on a page.
 * ``investigations/``: the investigation tracker, every intervention in tiers with its range
   (``effectiveness.investigations``). Public: readable without signing in.
@@ -17,7 +18,8 @@ One explorer, tabs on every page (``templates/effectiveness/tabs.html``):
 * ``countries/<ISO3>/``: one country's input register under a scenario (``?scenario=<id>``, a scenario's link, or
   ``?group=<id>`` for each scenario of a group): every model input, where it came from and what Labs did to it
   (``effectiveness.register``).
-* ``workspace/``: the same scenario on a map, a preview of one layout for every page (``effectiveness.scenario``).
+* ``workspace/``: the old Workspace address; opens Market size, which took in its map. ``workspace/shapes/`` serves
+  the map's outlines.
 * ``scenario-bar/``: what the scenario bar above every model page says for that page's link
   (``effectiveness.scenario_bar``).
 * ``changes/``: Changes and feedback, each model's published version and every point raised on the models, read live
@@ -36,9 +38,10 @@ from connect_labs.effectiveness import views
 app_name = "cea"
 
 urlpatterns = [
-    path("", RedirectView.as_view(pattern_name="cea:models", query_string=True, permanent=False), name="index"),
+    path("", RedirectView.as_view(pattern_name="cea:results", query_string=True, permanent=False), name="index"),
     path("models/", views.ModelExplorerView.as_view(), name="models"),
     path("models/api/run/", views.ModelRunView.as_view(), name="models_run"),
+    path("results/", views.ResultsView.as_view(), name="results"),
     path("implementation/", views.ImplementationView.as_view(), name="implementation"),
     path("implementation/api/view/", views.ImplementationDataView.as_view(), name="implementation_view"),
     path("implementation/opp/<int:opp_id>/", views.ImplementationOppView.as_view(), name="implementation_opp"),

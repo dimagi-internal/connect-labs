@@ -20,11 +20,13 @@ AWSTemplateFormatVersion: '2010-09-09'
 # the app at the next deploy. Wiring a secret into the app is a reviewed PR to
 # those files; deleting one is a person's act.
 #
-# Who. Trust names only canopy-web's task role (which vends the role) and
-# Identity Center users, and every assume must set a SourceIdentity starting
-# `canopy-` (canopy-web sets `canopy-agent-<slug>`; CloudTrail names the agent
-# on every call). canopy-web's task role must also be allowed to assume it
-# (canopy-web deploy/aws/canopy-web-task-role.cfn.yaml, VendLabsConfig).
+# Who. Trust names only the role's sealed key (`canopy-sealed-labs-config`,
+# canopy-sealed-keys.yml: the key an approver's browser opens on a passkey
+# touch, so canopy-web carries it but cannot use it) and Identity Center
+# administrators, and every assume must set a SourceIdentity starting
+# `canopy-` (`canopy-agent-<slug>`; CloudTrail names the agent on every call).
+# canopy-web's own task role is NOT trusted: an agent gets this role only
+# through a passkey-approved sealed grant (canopy-web docs/runbooks/aws-sealed-keys.md).
 #
 #   aws cloudformation deploy --profile labs --region us-east-1 \
 #     --stack-name labs-jj-agent-config \
@@ -57,11 +59,6 @@ Parameters:
     Default: labs-jj-ecs-task-execution-role
     Description: The labs ECS task execution role, which reads secrets at task start.
 
-  BrokerRoleName:
-    Type: String
-    Default: canopy-web-task-role
-    Description: canopy-web's ECS task role, which vends this role to agents.
-
   AllowSsoUsers:
     Type: String
     AllowedValues: ['true', 'false']
@@ -69,6 +66,15 @@ Parameters:
     Description: >-
       'true' lets an IAM Identity Center role chain into this role (with a
       canopy- SourceIdentity), so a person can test it.
+
+  SsoRoleNamePattern:
+    Type: String
+    Default: AWSReservedSSO_AdministratorAccess_*
+    Description: >-
+      Which Identity Center roles may chain into this role (with a canopy-
+      SourceIdentity) when AllowSsoUsers is 'true'. Only the administrator
+      permission set by default: a PowerUserAccess user also holds
+      sts:AssumeRole, and must not reach admin this way.
 
 Conditions:
   TrustSso: !Equals [!Ref AllowSsoUsers, 'true']
@@ -165,7 +171,7 @@ Resources:
           # SourceIdentity condition on TagSession refuses every tagged assume
           # (canopy-web always tags: agent, caller). The session still cannot
           # exist without a canopy- SourceIdentity: AssumeRole carries that test.
-          - Sid: CanopyWebAndPeopleWithASourceIdentity
+          - Sid: SealedKeyAndPeopleWithASourceIdentity
             Effect: Allow
             Principal:
               AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root'
@@ -175,11 +181,10 @@ Resources:
             Condition:
               ArnLike:
                 aws:PrincipalArn:
-                  - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${BrokerRoleName}'
                   - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:user/canopy-sealed/canopy-sealed-labs-config'
                   - !If
                     - TrustSso
-                    - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-reserved/sso.amazonaws.com/*'
+                    - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-reserved/sso.amazonaws.com/${SsoRoleNamePattern}'
                     - !Ref AWS::NoValue
               StringLike:
                 sts:SourceIdentity: canopy-*
@@ -191,11 +196,10 @@ Resources:
             Condition:
               ArnLike:
                 aws:PrincipalArn:
-                  - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${BrokerRoleName}'
                   - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:user/canopy-sealed/canopy-sealed-labs-config'
                   - !If
                     - TrustSso
-                    - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-reserved/sso.amazonaws.com/*'
+                    - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-reserved/sso.amazonaws.com/${SsoRoleNamePattern}'
                     - !Ref AWS::NoValue
       Tags:
         - { Key: purpose, Value: labs-agent-config }

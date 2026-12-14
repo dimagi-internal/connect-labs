@@ -1,6 +1,10 @@
 """The FLW NPS survey report reads the survey bots' saved answers from OCS participant
 data, on the bots' own team, with no key in its schema."""
 
+import json
+
+import pytest
+
 from connect_labs.workflow.templates import TEMPLATE_GROUP_OF, get_template
 from connect_labs.workflow.templates.flw_nps_survey import RENDER_CODE, RESPONSES_SCHEMA
 
@@ -137,3 +141,60 @@ def test_review_rules_hold_in_the_render():
     assert "hasScore" in RENDER_CODE
     assert "s.eligibilityAlias" in RENDER_CODE and "isInternal(u)" in RENDER_CODE
     assert "rowsFor(s)" in RENDER_CODE  # the round's files are picked before sessions are collapsed
+
+
+def test_a_live_open_chat_studio_source_needs_no_upload():
+    """Rows from an ocs_participants pipeline are named by its fixed file name: the
+    report then hides Upload CSV and says the answers are read live."""
+    from connect_labs.labs.analysis.backends.sql import ocs_participants
+
+    assert '"ocs-participants-live"' in RENDER_CODE
+    assert "ocs-participants-live" in open(ocs_participants.__file__).read()
+    assert "liveOnly" in RENDER_CODE and "Read live from Open Chat Studio" in RENDER_CODE
+    assert "workers the bot has saved data for" in RENDER_CODE  # no sessions to count live
+
+
+def test_a_text_start_time_is_read_as_a_date():
+    """The bot sometimes writes interview_start_time as text; a round's window needs ISO."""
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    start = RENDER_CODE.index("  var MONTHS")
+    end = RENDER_CODE.index("  // ---- parsing the bot", start)
+    script = (
+        "function text(v){return v==null?'':String(v).trim();}\n"
+        + RENDER_CODE[start:end]
+        + "\nconsole.log(JSON.stringify(["
+        + "isoDate('2026-12-10T17:55:09Z'),"
+        + "isoDate('Thursday, 10 December 2026 16:49:45 UTC'),"
+        + "isoDate('December 10, 2026 4:05 PM'),"
+        + "isoDate('not a date')]));"
+    )
+    out = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True).stdout
+    assert json.loads(out) == [
+        "2026-12-10T17:55:09Z",
+        "2026-12-10T16:49:45Z",
+        "2026-12-10T16:05:00Z",
+        "not a date",
+    ]
+    assert "isoDate(out.interview_start_time)" in RENDER_CODE
+
+
+def test_timeline_and_analysis_tables():
+    """Responses by day, the full 0–10 spread, CSAT by NPS group, what moves with the
+    score, a language split and blank rates, each held to the same group-size rules."""
+    for title in (
+        "When responses came in",
+        "Full score distribution",
+        "Mean CSAT by NPS group",
+        "What moves with the NPS score",
+        "By language",
+        "Who leaves the open questions blank",
+    ):
+        assert title in RENDER_CODE
+    assert "function Timeline(" in RENDER_CODE and "Show as table" in RENDER_CODE
+    assert "function pearson(" in RENDER_CODE
+    assert "g.n >= MIN_REPORT" in RENDER_CODE and "g.n < MIN_GROUP" in RENDER_CODE

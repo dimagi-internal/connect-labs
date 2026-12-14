@@ -160,7 +160,12 @@ def select_psus_matched(
     3. **Allocation rule (documented choice).** The target PSU count is split across
        the common bands *proportional to the INTERVENTION arm's candidate count per
        band* (largest-remainder apportionment), then the SAME per-band target is
-       applied identically to every arm. Proportional-to-intervention makes the
+       applied identically to every arm. An arm with fewer candidates in a band than its
+       target moves the clusters it is short to its nearest band with spare candidates
+       (``_fill_band_takes``), so it reaches ``n_take`` whenever it has that many
+       candidates inside the common support; an arm that still falls short is listed in
+       ``shortfall`` with how many candidates it had in and out of support.
+       Proportional-to-intervention makes the
        matched sample track the intervention's own density distribution (the
        estimand's reference population), rather than an even split that would
        over-represent thin bands.
@@ -175,7 +180,8 @@ def select_psus_matched(
 
     Returns ``{"selected": {arm: DataFrame[cluster, n_buildings, stratum, P_psu]},
     "edges": [...], "common_bands": [...], "excluded_bands": [...],
-    "restricted": bool}`` where ``restricted`` is True when common support is so thin
+    "restricted": bool, "shortfall": {arm: {target, selected, in_support,
+    out_of_support}}}`` where ``restricted`` is True when common support is so thin
     that no band is shared (genuine incomparability — the caller should flag it rather
     than force a bad match).
     """
@@ -213,6 +219,16 @@ def select_psus_matched(
             "common_bands": [],
             "excluded_bands": [],
             "restricted": False,
+            "shortfall": {
+                a: {
+                    "target": int(n_take),
+                    "selected": int(len(selected[a])),
+                    "in_support": int(0 if arm_frames[a] is None else len(arm_frames[a])),
+                    "out_of_support": 0,
+                }
+                for a in arms
+                if n_take > 0 and len(selected[a]) < n_take
+            },
         }
 
     e = np.asarray(edges, dtype=float)
@@ -247,6 +263,15 @@ def select_psus_matched(
             "common_bands": [],
             "excluded_bands": excluded,
             "restricted": True,
+            "shortfall": {
+                a: {
+                    "target": int(n_take),
+                    "selected": 0,
+                    "in_support": 0,
+                    "out_of_support": int(len(arm_frames[a])),
+                }
+                for a in arms
+            },
         }
 
     # Allocate the target PSU count across common bands ∝ the anchor (intervention)
@@ -256,13 +281,25 @@ def select_psus_matched(
     per_band = _hamilton_allocate(n_take, anchor_counts)
 
     selected: dict[str, pd.DataFrame] = {}
+    takes_by_arm: dict[str, list[int]] = {}
+    shortfall: dict[str, dict] = {}
     for i, a in enumerate(arms):
         df = arm_frames[a].reset_index(drop=True)
         rng = np.random.default_rng(seed + i)
         chosen: list[int] = []
         pvals: list[float] = []
+        available = [int(counts[a][b]) for b in common]
+        takes = _fill_band_takes(per_band, available)
+        takes_by_arm[a] = takes
+        if sum(takes) < n_take:
+            shortfall[a] = {
+                "target": int(n_take),
+                "selected": int(sum(takes)),
+                "in_support": int(sum(available)),
+                "out_of_support": int((band_idx[a] < 0).sum() + sum(counts[a][b] for b in excluded)),
+            }
         for slot, b in enumerate(common):
-            take = int(per_band[slot])
+            take = int(takes[slot])
             if take <= 0:
                 continue
             in_band = np.flatnonzero(band_idx[a] == b)
@@ -305,7 +342,13 @@ def select_psus_matched(
         selected[a] = out[cols].reset_index(drop=True)
 
     common_band_meta = [
-        {"band": int(b), "lo": float(e[b]), "hi": float(e[b + 1]), "take": int(per_band[slot])}
+        {
+            "band": int(b),
+            "lo": float(e[b]),
+            "hi": float(e[b + 1]),
+            "take": int(per_band[slot]),
+            "takes": {a: int(takes_by_arm[a][slot]) for a in arms},
+        }
         for slot, b in enumerate(common)
     ]
     excluded_band_meta = [
@@ -324,7 +367,36 @@ def select_psus_matched(
         "common_bands": common_band_meta,
         "excluded_bands": excluded_band_meta,
         "restricted": False,
+        "shortfall": shortfall,
     }
+
+
+def _fill_band_takes(per_band, available) -> list[int]:
+    """One arm's PSU take per shared density band: the shared target, capped at what the arm has.
+
+    When an arm has fewer candidate clusters in a band than the band's target (the comparison ward
+    has few settlements of that density), the clusters it is short move to the NEAREST band where
+    it still has spare candidates, so the arm reaches the plan's PSU total whenever it has enough
+    candidates inside the shared density range. Without this the short band was censused and the
+    deficit simply dropped (ace: RUTF follow-up, Dalori drew 9 PSUs of 12). Moving a cluster to the
+    adjacent density band keeps the arm as close to the matched mix as its candidates allow; the
+    inclusion probability stays the within-band PPS probability for the take actually drawn.
+    """
+    target = [int(t) for t in per_band]
+    avail = [int(v) for v in available]
+    takes = [min(t, v) for t, v in zip(target, avail)]
+    deficit = sum(target) - sum(takes)
+    n = len(takes)
+    while deficit > 0:
+        spare = [j for j in range(n) if avail[j] > takes[j]]
+        if not spare:
+            break
+        short = [j for j in range(n) if target[j] > avail[j]]
+        # nearest spare band to any short band; ties go to the band with the most spare candidates
+        j = min(spare, key=lambda s: (min(abs(s - k) for k in short) if short else 0, -(avail[s] - takes[s]), s))
+        takes[j] += 1
+        deficit -= 1
+    return takes
 
 
 @dataclass(frozen=True)

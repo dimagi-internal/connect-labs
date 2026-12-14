@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Your synthetic jobs{% endblock %}
+{% block title %}Synthetic jobs{% endblock %}
 
 {% block content %}
 <div class="container mx-auto max-w-4xl px-4 py-8">
@@ -8,7 +8,7 @@
     <i class="fa-solid fa-arrow-left mr-2"></i> Synthetic opportunities
   </a>
   <div class="mb-4 flex flex-wrap items-baseline justify-between gap-3">
-    <h1 class="text-2xl font-bold text-gray-900">Your synthetic jobs</h1>
+    <h1 class="text-2xl font-bold text-gray-900">Synthetic jobs</h1>
     <a href="{% url 'labs:synthetic:clone' %}" class="button button-sm primary-dark">Clone a real opportunity</a>
   </div>
 
@@ -25,7 +25,7 @@
         {% for job in jobs %}
         <tr data-testid="job-row" data-task-id="{{ job.task_id }}">
           <td class="whitespace-nowrap text-gray-700">{{ job.started|date:"j M, H:i" }} UTC</td>
-          <td>{{ job.kind_words }}</td>
+          <td>{{ job.kind_words }}{% if not job.mine %}<span class="sub text-gray-600" data-testid="job-started-by">started by {{ job.started_by|default:"someone else" }}</span>{% endif %}</td>
           <td class="text-gray-700">{% for o in job.opportunity_ids %}#{{ o }}{% if not forloop.last %}, {% endif %}{% empty %}—{% endfor %}</td>
           <td>
             <span class="font-medium {% if job.state == 'FAILURE' %}text-message-error-text{% elif job.state == 'SUCCESS' %}text-message-success-text{% else %}text-gray-900{% endif %}">{{ job.state_words }}</span>
@@ -33,7 +33,7 @@
           </td>
           <td class="whitespace-nowrap text-right">
             <a href="{% url 'labs:synthetic:clone_status' job.task_id %}" class="text-brand-indigo hover:underline">Open</a>
-            {% if job.live %}
+            {% if job.live and job.mine %}
             <form method="post" action="{% url 'labs:synthetic:cancel_job' job.task_id %}" class="ml-3 inline" onsubmit="return confirm('Stop this job? Anything it has not finished is discarded.');">
               {% csrf_token %}
               <button type="submit" class="text-message-error-text hover:underline" data-testid="job-cancel">Cancel</button>
@@ -47,6 +47,6 @@
       </tbody>
     </table>
   </div>
-  <p class="mt-2 text-xs text-gray-600">Jobs you started in the last three hours. Only you see your jobs.</p>
+  <p class="mt-2 text-xs text-gray-600">Jobs from the last three hours: yours, and clones others started from opportunities or a program you can use. Only whoever started a job can cancel it.</p>
 </div>
 {% endblock %}

@@ -75,7 +75,8 @@ describe('page_showQuery on a run page', () => {
     const { window, opened } = mount();
     const a = window.LABSDATA_RUN_ACTIONS;
     await expect(a.showQuery({ sql: ' ' })).rejects.toThrow(/sql/);
-    await expect(a.showQuery({ sql: 'x'.repeat(20001) })).rejects.toThrow(
+    // labsdata/limits.py MAX_SQL_CHARS + 1
+    await expect(a.showQuery({ sql: 'x'.repeat(100001) })).rejects.toThrow(
       /longer/,
     );
     await expect(

@@ -18,6 +18,7 @@ from . import cea  # noqa: F401  -- registers cea_model_run (the cost-effectiven
 from . import communications  # noqa: F401  -- communications_* (drafts only; a person sends in labs)
 from . import costs_ledger  # noqa: F401  -- costs_ledger_* and costs_reconstructed_invoices (pulse.ledger)
 from . import coverage_check  # noqa: F401  -- registers microplans_coverage_check (buildings reached)
+from . import data_loads  # noqa: F401  -- data_loads_list, data_load_run (labs/data_loads/registry.py)
 from . import funds  # noqa: F401
 from . import geography  # noqa: F401  -- registers org_service_areas_* and geography_link_*
 from . import indicators  # noqa: F401  -- registers the indicators_* tools

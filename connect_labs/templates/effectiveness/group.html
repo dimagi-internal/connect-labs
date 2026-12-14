@@ -246,7 +246,7 @@
       <tr data-scenario="{{ r.id }}" class="{% if r.selected %}sel{% endif %}{% if r.reference %} is-ref{% endif %}">
         <td class="pick"><input type="checkbox" class="g-tick" value="{{ r.id }}" aria-label="Compare {{ r.name }}"{% if r.selected %} checked{% endif %} data-testid="row-tick"></td>
         <td class="pick"><input type="radio" name="g-ref" class="g-ref" value="{{ r.id }}" aria-label="Make {{ r.name }} the reference" data-href="?{{ r.ref_query }}"{% if r.reference %} checked{% endif %} data-testid="row-ref"></td>
-        <td class="nm"><a class="sname" href="{{ r.open_path }}" title="Open this scenario in the Workspace to see its map and change it">{{ r.name }}</a>{% if r.reference %}<span class="reftag">Reference</span>{% endif %}<span class="sub2" data-testid="row-what"><span class="prog">{{ r.programmes }}</span> <span class="ctry" title="{{ r.country_names }}">{{ r.where }}</span></span>{% if r.error %}<span class="sub2 lo">Cannot run: {{ r.error }}</span>{% endif %}</td>
+        <td class="nm"><a class="sname" href="{{ r.open_path }}" title="Open this scenario on Market size to see its map and change it">{{ r.name }}</a>{% if r.reference %}<span class="reftag">Reference</span>{% endif %}<span class="sub2" data-testid="row-what"><span class="prog">{{ r.programmes }}</span> <span class="ctry" title="{{ r.country_names }}">{{ r.where }}</span></span>{% if r.error %}<span class="sub2 lo">Cannot run: {{ r.error }}</span>{% endif %}</td>
         <td class="lab" data-col="changes" data-label="Changes"{% if not shown.changes %} hidden{% endif %}><div class="v">{% if r.change_items %}<details class="chgd" data-testid="row-changes"><summary title="{% for i in r.change_items %}{{ i.area_title }} · {{ i.label }}: {{ i.value }} (model: {{ i.model_value }}){% if not forloop.last %}&#10;{% endif %}{% endfor %}">{% for b in r.badges %}<span class="ab ab-{{ b.area }}" data-testid="row-badge">{{ b.title }}{% if b.count > 1 %} ×{{ b.count }}{% endif %}</span>{% endfor %}</summary><ul class="chl">{% for i in r.change_items %}<li><span class="at">{{ i.area_title }}</span> {{ i.label }}: <b>{{ i.value }}</b> <span class="mv">model: {{ i.model_value }}</span></li>{% endfor %}</ul></details>{% else %}<span class="muted">none: the models as published</span>{% endif %}</div></td>
         <td class="n lab" data-col="multiple" data-label="Multiple"{% if not shown.multiple %} hidden{% endif %}><div class="v">{{ r.multiple }}</div></td>
         <td class="n lab" data-col="deaths" data-label="Deaths averted a year"{% if not shown.deaths %} hidden{% endif %}><div class="v">{{ r.deaths }}{% if r.range %}<span class="rng" title="The 90% range as mortality varies within its published intervals">{{ r.range }}</span>{% endif %}</div></td>
@@ -261,7 +261,7 @@
         <td class="act">
           <details class="rowmenu" data-testid="row-actions"><summary aria-label="What you can do with {{ r.name }}" title="Open, make the reference, move, remove or delete">⋯</summary>
             <div class="menu" role="menu">
-              <a role="menuitem" href="{{ r.open_path }}">Open in Workspace</a>
+              <a role="menuitem" href="{{ r.open_path }}">Open on Market size</a>
               {% if not r.reference %}<a role="menuitem" href="?{{ r.ref_query }}" data-act="ref">Make reference</a>{% endif %}
               {% if group.mine %}
               <hr>

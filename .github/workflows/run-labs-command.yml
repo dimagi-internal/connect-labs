@@ -12,10 +12,15 @@ name: Run Labs management command
 # reader of the repo for ~90 days, and a command run against prod's DB prints
 # whatever it reads (audit rows, FLW usernames, visit values, tracebacks echoing
 # them). So:
-#   * with `recipient` (a base64 raw X25519 public key the dispatcher made for this
-#     run and holds the private half of in memory -- hal's bin/hal-labs-prod-read
-#     does this), the command runs under `manage.py run_sealed` and only the sealed
-#     envelope is printed here; the plaintext is in neither this log nor CloudWatch.
+#   * with `recipient` (a public key the dispatcher made for this run and holds the
+#     private half of in memory -- tools/run_labs_command.py and hal's
+#     bin/hal-labs-prod-read do this), the command runs under `manage.py run_sealed`
+#     and only the sealed envelope is printed here; the plaintext is in neither this
+#     log nor CloudWatch. The key must be of a version utils/sealed_output.py's
+#     policy allows (SEALABLE_VERSIONS): today a 736-char base64 DER SPKI of an
+#     RSA-4096 / e=65537 key, sealed as v3. Any other key (44-char X25519 v1,
+#     1624-char X25519+ML-KEM-768 v2) is refused, here and by run_sealed. The grep
+#     below is sealed_output.V3_RECIPIENT_RE verbatim; a test fails if they drift.
 #   * without it, the command runs as before and this log carries only its exit
 #     code and the size of what it printed. Read the output itself in CloudWatch
 #     (the stream is named below) with AWS access, or re-run with a recipient.
@@ -38,7 +43,7 @@ on:
         type: string
         required: true
       recipient:
-        description: 'Optional base64 raw X25519 public key. When set, output is printed here only sealed to it (manage.py run_sealed). Without it, output is NOT printed here (CloudWatch only).'
+        description: 'Optional recipient key: base64 DER SubjectPublicKeyInfo of an RSA-4096 key, e=65537 (736 chars, sealed-output v3). Older X25519 (44-char) and X25519+ML-KEM-768 (1624-char) keys are refused. When set, output is printed here only sealed to it (manage.py run_sealed). Without it, output is NOT printed here (CloudWatch only).'
         type: string
         required: false
         default: ''
@@ -47,6 +52,10 @@ env:
   AWS_REGION: us-east-1
   ECS_CLUSTER: labs-jj-cluster
   ECS_WEB_SERVICE: labs-jj-web
+
+# Read-only unless a job asks for more (each job that writes declares its own).
+permissions:
+  contents: read
 
 jobs:
   guard:
@@ -145,8 +154,8 @@ jobs:
           # With a recipient the command is wrapped in run_sealed, so the task's
           # own stdout -- and therefore CloudWatch and this log -- holds only
           # ciphertext.
-          if [ -n "$RECIPIENT" ] && ! printf '%s' "$RECIPIENT" | grep -Eq '^[A-Za-z0-9+/]{43}=$'; then
-            echo "::error::recipient must be a base64 raw X25519 public key (44 chars)"
+          if [ -n "$RECIPIENT" ] && ! printf '%s' "$RECIPIENT" | grep -Eq '^MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEA[A-Za-z0-9+/]{684}AwEAAQ==$'; then
+            echo "::error::recipient must be base64 DER SPKI of an RSA-4096 / e=65537 public key (736 chars, sealed-output v3); X25519 and X25519+ML-KEM-768 keys are refused"
             exit 1
           fi
           OVERRIDES=$(python3 -c "

@@ -23,7 +23,7 @@ def _ward_areas(boundary_ids, arm: str) -> list[dict]:
 
     out = []
     for bid in boundary_ids or []:
-        boundary = AdminBoundary.objects.filter(boundary_id=str(bid).strip()).first()
+        boundary = AdminBoundary.lookup_one(str(bid).strip())
         if boundary is None or boundary.geometry is None:
             raise MCPToolError("NOT_FOUND", f"No admin boundary {bid!r}")
         area = {
@@ -97,8 +97,9 @@ def _require_source_access(user, opportunity_id: int) -> None:
                 "description": "Run the study as continuous monitoring: a quarterly frame issued as monthly "
                 "batches (batch 1 is issued at once; microplans_followup_issue_batch issues the next). Keys "
                 "(defaults): batches (3), treated_n (105), not_treated_n (60), target_clusters (32) and "
-                "primary_per_psu (8) per ward, exclude_quarters (2), backcheck_share (0.10). Pass {} for the "
-                "defaults.",
+                "primary_per_psu (8) per ward, exclude_quarters (2), backcheck_share (0.10), enumerators (6) and "
+                "backcheckers (2) the work plan deals households to, cadence ('month'; 'week' for a short first "
+                "test whose batches are weekly). Pass {} for the defaults.",
                 "additionalProperties": False,
                 "properties": {
                     "batches": {"type": "integer"},
@@ -108,6 +109,9 @@ def _require_source_access(user, opportunity_id: int) -> None:
                     "primary_per_psu": {"type": "integer"},
                     "exclude_quarters": {"type": "integer"},
                     "backcheck_share": {"type": "number"},
+                    "enumerators": {"type": "integer"},
+                    "backcheckers": {"type": "integer"},
+                    "cadence": {"type": "string", "enum": ["month", "week"]},
                 },
             },
             "from_plan_id": {
@@ -335,7 +339,11 @@ def _followup_plan(user, program_id, plan_id):
         "over the last `days`, and each back check is visited one to three days after its own draw. "
         "`until` (YYYY-MM-DD = end of that day, or ISO) keeps only the visits made by then, so a "
         "simulation can step time forward: call again with a later `until` (same seed, start_date and "
-        "days) and the earlier visits are the same, with the later ones added."
+        "days) and the earlier visits are the same, with the later ones added. A recurring study whose "
+        "batches have work plans (microplans_followup_assign) is walked AS PLANNED instead: each "
+        "enumerator visits their day's households in route order from 07:30, about one in twelve slips a "
+        "day, and each visit records when the interview started and ended; back checks with a plan are "
+        "visited by their assigned back-checker."
     ),
     input_schema={
         "type": "object",
@@ -402,7 +410,13 @@ def microplans_followup_simulate_visits(
         except service.FollowupFieldworkError as e:
             raise MCPToolError("INVALID_SCHEMA", str(e))
     rows = service.issued_key_rows(block)
-    if recurring:
+    planned = recurring and bool(service.assignments(block))
+    if planned:
+        # Batches with a work plan are walked as planned, day by day; any without one are not visited.
+        visits = rec.simulate_planned_visits(
+            rows, service.batches(block), service.assignments(block), seed=int(seed), completion=float(completion)
+        )
+    elif recurring:
         visits = rec.simulate_survey_visits(rows, seed=int(seed), completion=float(completion), days=days, start=start)
     else:
         visits = survey.simulate_visits(rows, seed=int(seed), completion=float(completion), days=days, start=start)
@@ -414,13 +428,18 @@ def microplans_followup_simulate_visits(
     backchecks = None
     if recurring and service.backcheck_rows(block):
         by_id = rec.latest_visits(visits)
-        bc_visits = rec.simulate_backcheck_visits(
-            service.backcheck_rows(block),
-            by_id,
-            seed=int(seed) + 1,
-            start=datetime.now(timezone.utc) - timedelta(days=3),
-            after_draw=dated_sim,
-        )
+        if service.backcheck_assignments(block):
+            bc_visits = rec.simulate_planned_backchecks(
+                service.backcheck_rows(block), by_id, service.backcheck_assignments(block), seed=int(seed) + 1
+            )
+        else:
+            bc_visits = rec.simulate_backcheck_visits(
+                service.backcheck_rows(block),
+                by_id,
+                seed=int(seed) + 1,
+                start=datetime.now(timezone.utc) - timedelta(days=3),
+                after_draw=dated_sim,
+            )
         bc_visits = service.visits_as_of(bc_visits, cutoff)
         backchecks = service.record_backcheck_visits(
             program_id=int(program_id), plan=plan, firm="simulated-backcheck-team", visits=bc_visits, synthetic=True
@@ -810,3 +829,155 @@ def microplans_followup_set_connect(
     finally:
         da.close()
     return {"plan_id": int(plan_id), "connect": connect}
+
+
+@register(
+    name="microplans_followup_action",
+    description=(
+        "Run one of a recurring follow-up study's fieldwork actions, the same ones the monitor workflow's "
+        "buttons run: issue_batch (the next batch's households become work areas; with `batch` = an "
+        "already-issued batch it issues nothing and re-sends that batch's work areas Connect lacks, e.g. "
+        "after a refusal or a simulation), assign (deal the latest "
+        "or given `batch`'s households to `enumerators` by proximity, cut each one's route into days of at "
+        "most 6, and flag days whose straight-line route is over 8 km (review) or 10 km, has a hop over "
+        "1 km, or runs over 6 hours), draw_backchecks (a random share of completed interviews), "
+        "assign_backchecks (the latest or given `draw` to `backcheckers`, never to the original enumerator), "
+        "close_fieldwork (no more batches; the dataset is final). "
+        "Without `run: true` it only PREVIEWS: the summary, the work plan's days with their distances and "
+        "flags, assignment_csv (work_area, username, day, order) and connect_path (path: connect or handoff, "
+        "with the reason): which way run would go, read from Connect without writing to it. Show it to the "
+        "person and run on their yes. When the study's Connect opportunity is set (microplans_followup_set_"
+        "connect), run acts in Connect as you through its work-area API: issue_batch / draw_backchecks upload "
+        "the new work areas (only slugs Connect lacks) and return connect_upload {opportunity_id, sent, "
+        "already_in_connect, result, work_areas: [{slug, id, status, username}], error?, skipped?}; assign / "
+        "assign_backchecks resolve each username's Connect access id (Connect's audit entries first, then "
+        "access_ids, which is kept on the study per opportunity and reused) and each slug's work-area id, "
+        "assign them and read them back: connect_assignment {assigned_in_connect, assigned, work_areas: "
+        "[{slug, username}]} or, when anything is missing, assigned_in_connect: false with the reason (e.g. "
+        "the usernames with no access id). Assigning needs an ADMIN of the program-manager organisation, not "
+        "only the holding one. Whenever Connect is not used (no opportunity set, a labs-only opportunity, a "
+        "dated `at` simulation, no sign-in, a refusal) the answer is the hand-off: the files and the Connect "
+        "pages (connect_pages, Labs links that redirect there) where a person uploads and assigns them. "
+        "access_ids: [{username, access_id}] or {username: access_id} (Connect OpportunityAccess ids; ACE "
+        "reads them with ace-connect connect_list_microplanning_assignees). `at` dates the action (labs-only "
+        "synthetic programmes only; never sent to Connect)."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "program_id": {"type": "integer"},
+            "plan_id": {"type": "integer"},
+            "action": {
+                "type": "string",
+                "enum": ["issue_batch", "assign", "draw_backchecks", "assign_backchecks", "close_fieldwork"],
+            },
+            "batch": {"type": ["integer", "null"]},
+            "draw": {"type": ["integer", "null"]},
+            "enumerators": {"type": "array", "items": {"type": "string"}},
+            "backcheckers": {"type": "array", "items": {"type": "string"}},
+            "access_ids": {
+                "type": ["array", "object", "null"],
+                "description": (
+                    "Connect OpportunityAccess id per username, for assigning in Connect: "
+                    "[{username, access_id}] or {username: access_id}. Kept on the study per opportunity."
+                ),
+                "items": {
+                    "type": "object",
+                    "properties": {"username": {"type": "string"}, "access_id": {"type": "integer"}},
+                    "required": ["username", "access_id"],
+                },
+                "additionalProperties": {"type": "integer"},
+            },
+            "run": {"type": "boolean", "default": False},
+            "at": {"type": ["string", "null"], "description": "Simulated moment, YYYY-MM-DD or ISO date-time"},
+        },
+        "required": ["program_id", "plan_id", "action"],
+        "additionalProperties": False,
+    },
+    is_write=True,
+)
+def microplans_followup_action(
+    user,
+    *,
+    program_id,
+    plan_id,
+    action,
+    batch=None,
+    draw=None,
+    enumerators=None,
+    backcheckers=None,
+    access_ids=None,
+    run=False,
+    at=None,
+):
+    from connect_labs.microplans.followup import actions, service
+
+    plan, _block = _recurring_plan(user, program_id, plan_id)
+    args = {
+        "batch": batch,
+        "draw": draw,
+        "enumerators": enumerators,
+        "backcheckers": backcheckers,
+        "access_ids": access_ids,
+    }
+    loader = _visits_loader(user, program_id)
+    when = _simulated_at(program_id, at)
+    connect = actions.ConnectAccess(token=lambda: require_connect_token(user))
+    try:
+        if not run:
+            return {
+                "plan_id": int(plan_id),
+                "preview": True,
+                **actions.preview(plan, action, args, visits_loader=loader, at=when, connect=connect),
+            }
+        da = _data_access(user, program_id)
+        try:
+            return {
+                "plan_id": int(plan_id),
+                "preview": False,
+                **actions.run(da, plan, action, args, at=when, visits_loader=loader, connect=connect),
+            }
+        finally:
+            da.close()
+    except (actions.ActionError, service.FollowupFieldworkError) as e:
+        raise MCPToolError("FAILED_PRECONDITION", str(e))
+
+
+@register(
+    name="microplans_followup_dataset",
+    description=(
+        "A recurring follow-up study's final dataset and analysis: one cleaned row per issued household (group, "
+        "arm, batch, cluster, design and non-response-adjusted final weights, outcome, enumerator, date, interview "
+        "length, GPS offset, every answer, back-check result, quality flags), its codebook, and the analysis "
+        "(weighted shares by group with 95% CIs by linearisation over clusters and design effects; intervention "
+        "minus comparison ward with CIs and p-values; the list groups against what the programme recorded). "
+        "`closed` says whether fieldwork is closed (else it is interim). `include_csv` adds dataset_csv and "
+        "codebook_csv; the monitor page links the same CSVs."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "program_id": {"type": "integer"},
+            "plan_id": {"type": "integer"},
+            "include_csv": {"type": "boolean", "default": False},
+        },
+        "required": ["program_id", "plan_id"],
+        "additionalProperties": False,
+    },
+)
+def microplans_followup_dataset(user, *, program_id, plan_id, include_csv=False):
+    from connect_labs.microplans.followup import analysis, service
+
+    plan, block = _recurring_plan(user, program_id, plan_id)
+    loader = _visits_loader(user, program_id)
+    try:
+        result = service.recurring_monitor(plan, loader)
+        visits = service.study_visits(plan, loader)
+        data = service.final_dataset(block, visits, result.get("fieldwork"))
+    except service.FollowupFieldworkError as e:
+        raise MCPToolError("FAILED_PRECONDITION", str(e))
+    out = {"plan_id": int(plan_id), "analysis": result.get("analysis"), "rows": len(data["rows"])}
+    if include_csv:
+        out["dataset_csv"] = analysis.dataset_csv(data["rows"])
+        out["codebook_csv"] = analysis.codebook_csv(data["codebook"])
+    return out

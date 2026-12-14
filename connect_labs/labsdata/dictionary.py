@@ -53,6 +53,7 @@ VISIT_COLUMN_ENTRIES: dict[str, tuple[str, str, dict, bool]] = {
     "visit_id": (classify.ID, "pseudonymise", {"namespace": "visit"}, False),
     "visit_date": (classify.DATE, "keep", {}, True),
     "username": (classify.ID, "pseudonymise", {"namespace": "worker"}, True),
+    "flw_name": (classify.IDENTIFIER, "drop", {}, False),
     "status": (classify.CATEGORICAL, "keep", {}, False),
     "deliver_unit": (classify.CATEGORICAL, "keep", {}, False),
     "entity_id": (classify.CASE_ID, "pseudonymise", {"namespace": "case"}, False),

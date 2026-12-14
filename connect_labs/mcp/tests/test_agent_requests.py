@@ -62,12 +62,30 @@ def canopy():
         yield stand_in
 
 
+_KEY_POOL: list = []
+
+
 def _keypair():
+    """The agent's key: RSA-4096 (sealed-output v3). RSA keygen is slow, so three keys are made
+    once and handed out in turn: two calls in a row always give different keys."""
+    if len(_KEY_POOL) < 3:
+        _KEY_POOL.append(sealed_output.generate_keypair())
+        return _KEY_POOL[-1]
+    _KEY_POOL.append(_KEY_POOL.pop(0))
+    return _KEY_POOL[-1]
+
+
+def _hybrid_key():
+    """An X25519 + ML-KEM-768 (v2) key, as agents sent until sealing moved to RSA-4096."""
+    return sealed_output.generate_keypair(sealed_output.V2)[1]
+
+
+def _classic_key():
+    """An X25519-only (v1) key, as agents sent before sealing went post-quantum."""
     private = X25519PrivateKey.generate()
-    public = base64.b64encode(
+    return base64.b64encode(
         private.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
     ).decode()
-    return private, public
 
 
 @pytest.fixture
@@ -166,11 +184,31 @@ def test_the_reason_must_be_short_plain_text(client, agent, reason, code):
 
 
 @pytest.mark.django_db
-def test_the_recipient_key_must_be_an_x25519_public_key(client, agent):
+def test_the_recipient_key_must_be_an_rsa_public_key(client, agent):
     _, raw = agent
     resp = _ask(client, raw, "not-a-key")
     assert resp.status_code == 400
     assert resp.json()["error"]["code"] == "BAD_RECIPIENT_KEY"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("old_key", [_classic_key, _hybrid_key], ids=["v1-x25519", "v2-hybrid"])
+def test_a_key_the_sealing_policy_does_not_allow_is_refused(client, agent, old_key):
+    _, raw = agent
+    resp = _ask(client, raw, old_key())
+    assert resp.status_code == 400
+    assert resp.json()["error"]["code"] == "BAD_RECIPIENT_KEY"
+    assert "RSA-OAEP-4096" in resp.json()["error"]["message"]
+    assert not AgentTokenRequest.objects.exists()
+
+
+@pytest.mark.django_db
+def test_an_rsa_key_fits_the_stored_field(client, agent):
+    _, raw = agent
+    _, public = _keypair()
+    assert len(public) == 736 <= AgentTokenRequest._meta.get_field("recipient_key").max_length
+    ref = _ask(client, raw, public).json()["ref"]
+    assert AgentTokenRequest.objects.get(ref=ref).recipient_key == public
 
 
 @pytest.mark.django_db
@@ -302,6 +340,68 @@ def test_the_helper_replaces_this_sessions_last_request_only(helper, monkeypatch
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-2")
     helper.run()
     assert [b.get("replaces") for b in helper.sent] == [None, "ref-1", None, None]
+
+
+def test_the_helper_asks_with_an_rsa_key_and_opens_what_labs_seals(helper, tmp_path, monkeypatch):
+    """The helper stands alone (its own copy of the v3 open): what it sends must pass labs'
+    policy check, it keeps the private half as 0600 PKCS#8 PEM, and what labs' ``seal`` makes
+    must open with what it saved."""
+    helper.run()
+    public = helper.sent[0]["recipient_key"]
+    assert sealed_output.parse_recipient(public).version == sealed_output.V3
+    state_file = tmp_path / "ref-1.json"
+    assert state_file.stat().st_mode & 0o777 == 0o600
+    pem = json.loads(state_file.read_text())["private_key_pem"].encode()
+    assert sealed_output.load_private_key_pem(pem).key_size == 4096
+
+    sealed = base64.b64encode(sealed_output.seal(b"labs-temporary-token", public)).decode()
+    monkeypatch.setattr(
+        helper, "_post", lambda url, token, body=None, **kw: (200, {"status": "approved", "sealed_token": sealed})
+    )
+    out = tmp_path / "token"
+    monkeypatch.setattr("sys.argv", ["x", "collect", "ref-1", "--output", str(out), "--wait", "0"])
+    assert helper.main() == 0
+    assert out.read_text() == "labs-temporary-token"
+    assert not (tmp_path / "ref-1.json").exists()
+
+
+def test_the_helper_still_opens_v1_from_a_key_saved_before(helper):
+    """A 32-byte key saved by the old helper opens a v1 blob (reading old material only)."""
+    private = X25519PrivateKey.generate()
+    rpk = private.public_key().public_bytes_raw()
+    import os
+    import zlib
+
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+    esk = X25519PrivateKey.generate()
+    epk = esk.public_key().public_bytes_raw()
+    key = HKDF(algorithm=hashes.SHA256(), length=32, salt=epk + rpk, info=b"connect-labs sealed-output v1").derive(
+        esk.exchange(private.public_key())
+    )
+    nonce = os.urandom(12)
+    blob = b"\x01" + epk + nonce + ChaCha20Poly1305(key).encrypt(nonce, zlib.compress(b"old"), b"\x01")
+    assert helper._unseal(blob, private.private_bytes_raw()) == b"old"
+
+
+def test_the_helper_still_collects_v2_for_a_state_file_an_older_copy_wrote(helper, tmp_path, monkeypatch):
+    """A request asked before the switch to RSA (state holds raw hybrid bytes) and sealed v2 by a
+    labs that had not switched yet still collects."""
+    private, public = sealed_output.generate_keypair(sealed_output.V2)
+    monkeypatch.setattr(sealed_output, "SEALABLE_VERSIONS", frozenset({sealed_output.V2}))
+    sealed = base64.b64encode(sealed_output.seal(b"labs-temporary-token", public)).decode()
+    (tmp_path / "ref-old.json").write_text(
+        json.dumps({"base": "https://labs", "private_key": base64.b64encode(private.private_bytes_raw()).decode()})
+    )
+    monkeypatch.setattr(
+        helper, "_post", lambda url, token, body=None, **kw: (200, {"status": "approved", "sealed_token": sealed})
+    )
+    out = tmp_path / "token"
+    monkeypatch.setattr("sys.argv", ["x", "collect", "ref-old", "--output", str(out), "--wait", "0"])
+    assert helper.main() == 0
+    assert out.read_text() == "labs-temporary-token"
 
 
 # --- the person's page ---------------------------------------------------------------
@@ -483,6 +583,36 @@ def test_labs_keeps_only_ciphertext_and_gives_it_out_once(client, agent, person,
     assert _claim(client, raw, ref).json()["status"] == "approved"
     assert _claim(client, raw, ref).json() == {"status": "claimed"}
     assert AgentTokenRequest.objects.get(ref=ref).sealed_token == ""
+
+
+@pytest.mark.django_db
+def test_the_token_is_sealed_v3(client, agent, person, canopy):
+    _, raw = agent
+    _, public = _keypair()
+    ref = _ask(client, raw, public).json()["ref"]
+    client.post(_page(ref), {"action": "approve"})
+    _passkey_given(client, canopy, ref)
+    assert base64.b64decode(AgentTokenRequest.objects.get(ref=ref).sealed_token)[0] == sealed_output.V3
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("old_key", [_classic_key, _hybrid_key], ids=["v1-x25519", "v2-hybrid"])
+def test_a_request_left_with_an_old_key_is_never_sealed_to_it(client, agent, person, canopy, old_key):
+    """A request made before the sealing policy changed still holds a 44- or 1624-char key:
+    approving it mints nothing and tells the person to have the agent ask again."""
+    agent_user, raw = agent
+    _, public = _keypair()
+    ref = _ask(client, raw, public).json()["ref"]
+    AgentTokenRequest.objects.filter(ref=ref).update(recipient_key=old_key())
+    client.post(_page(ref), {"action": "approve"})
+    before = MCPAccessToken.objects.count()
+
+    done = _passkey_given(client, canopy, ref)
+    assert done.status_code == 409
+    assert b"Ask the agent to ask again" in done.content
+    assert MCPAccessToken.objects.count() == before, "the token minted for it is rolled back"
+    req = AgentTokenRequest.objects.get(ref=ref)
+    assert req.status == AgentTokenRequest.PENDING and req.sealed_token == ""
 
 
 @pytest.mark.django_db

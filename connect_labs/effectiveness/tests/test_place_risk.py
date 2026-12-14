@@ -4,10 +4,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from connect_labs.effectiveness import baseline, people, sizing
+from connect_labs.effectiveness import baseline, people, place_risk, sizing
 from connect_labs.effectiveness.scenario import Scenario
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("un_default")]
+
+#: The agreed rule (owner, 9 Dec 2026): Nigeria is the model's own 18%, so a place in it is 18% x its newborn
+#: mortality / Nigeria's UN figure (39.0): the reference 13% is scaled by is 0.13 x 39.0 / 0.18.
+NGA_REF = place_risk.reference("kc", "NGA")
 
 
 class TestNewbornMortality:
@@ -89,8 +93,8 @@ class TestFromTerritoriesToAPlan:
     def test_the_territory_where_small_babies_are_likelier_to_die_is_the_better_buy(self, nigeria, sized):
         rows = {r["name"]: r for r in sized({"models": "kc", "grain": "territory"})["models"][0]["rows"]}
         assert rows["Kano"]["multiple"] > rows["Lagos"]["multiple"]
-        assert rows["Kano"]["risk"] == pytest.approx(0.13 * 40 / 28.4) and rows["Lagos"]["risk"] == pytest.approx(
-            0.13 * 15 / 28.4
+        assert rows["Kano"]["risk"] == pytest.approx(0.13 * 40 / NGA_REF) and rows["Lagos"]["risk"] == pytest.approx(
+            0.13 * 15 / NGA_REF
         )
         assert rows["Kano"]["country"] == "Nigeria"
 
@@ -108,7 +112,7 @@ class TestFromTerritoriesToAPlan:
 
     def test_at_the_country_grain_the_same_selection_is_one_place(self, nigeria, sized):
         rows = sized({"models": "kc"})["models"][0]["rows"]
-        assert [r["name"] for r in rows] == ["Nigeria"] and rows[0]["risk"] == pytest.approx(0.13 * 30 / 28.4)
+        assert [r["name"] for r in rows] == ["Nigeria"] and rows[0]["risk"] == pytest.approx(0.13 * 30 / NGA_REF)
 
     def test_the_answer_says_what_grain_it_is_and_what_it_is_aiming_at(self, nigeria, sized):
         out = sized({"models": "kc", "grain": "territory", "target": "50000"})
@@ -195,7 +199,7 @@ class TestTrustAndTheCheck:
 
     def test_no_trust_in_a_territory_is_its_countrys_figure(self, nigeria, sized):
         rows = {r["name"]: r for r in sized({"models": "kc", "grain": "territory", "trust": "0"})["models"][0]["rows"]}
-        assert rows["Kano"]["risk"] == rows["Lagos"]["risk"] == pytest.approx(0.13 * 30 / 28.4)
+        assert rows["Kano"]["risk"] == rows["Lagos"]["risk"] == pytest.approx(0.13 * 30 / NGA_REF)
 
     def test_a_plan_carries_its_check_and_a_less_trusted_scenario_does_not(self, nigeria, sized):
         plan = sized({"models": "kc", "grain": "territory", "target": "60000"})["models"][0]["plan"]

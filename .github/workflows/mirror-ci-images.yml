@@ -53,6 +53,12 @@ jobs:
           - source: docker.io/library/python:3.13-slim-bookworm
             fallback: public.ecr.aws/docker/library/python:3.13-slim-bookworm
             target: ghcr.io/dimagi-internal/connect-labs-mirror-python:3.13-slim-bookworm
+          # Dockerfile.base's FROM since the move to trixie (OpenSSL 3.5, for
+          # post-quantum hybrid TLS). The bookworm copy above stays mirrored so a
+          # revert of that move still builds.
+          - source: docker.io/library/python:3.13-slim-trixie
+            fallback: public.ecr.aws/docker/library/python:3.13-slim-trixie
+            target: ghcr.io/dimagi-internal/connect-labs-mirror-python:3.13-slim-trixie
     steps:
       - name: Log in to GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin

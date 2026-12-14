@@ -20,7 +20,7 @@ from django.views.generic import TemplateView
 from connect_labs.labs.access.scopes import Caller
 from connect_labs.labs.chrome import NOT_USED, STARTED_FROM, PageChrome
 
-from . import display, page_holds, scope, service, spaces
+from . import display, kept, limits, page_holds, scope, service, spaces
 from .engine import QueryError
 from .scope import ScopeError
 from .validator import DEFAULT_MAX_ROWS, HARD_MAX_ROWS
@@ -170,7 +170,7 @@ def _space_to_save_in(caller: Caller, request, asked: dict) -> str | None:
         return 2 if {int(o) for o in s["opportunity_ids"]} == opps else None
 
     found = [(rank(s), s["id"]) for g in spaces.openable(caller) for s in g["spaces"]]
-    sql = request.GET["sql"][:20000]
+    sql = request.GET["sql"][: limits.MAX_SQL_CHARS]
     for _, sid in sorted(f for f in found if f[0] is not None):
         try:
             opened = spaces.open(caller, sid)
@@ -237,7 +237,7 @@ class DataView(LoginRequiredMixin, TemplateView):
                 "space": opened.space if opened is not None else None,
                 # A link from the agent's result View opens the page on its query; it is
                 # put in the editor, never run on load.
-                "example_sql": (self.request.GET.get("sql") or "")[:20000] or EXAMPLE_SQL,
+                "example_sql": (self.request.GET.get("sql") or "")[: limits.MAX_SQL_CHARS] or EXAMPLE_SQL,
                 "default_max_rows": _max_rows(self.request),
                 "hard_max_rows": HARD_MAX_ROWS,
                 # A card's "Download CSV" opens the page on its query to run it again here,
@@ -347,7 +347,13 @@ class _JsonView(LoginRequiredMixin, View):
             return JsonResponse({"error": e.code, "message": e.message}, status=403)
         except spaces.LastManager as e:
             return JsonResponse({"error": e.code, "message": e.message}, status=409)
-        except (spaces.NotEligible, spaces.BadAudience, spaces.NotThisSpace, spaces.BadConversation) as e:
+        except (
+            spaces.NotEligible,
+            spaces.BadAudience,
+            spaces.BadTimeout,
+            spaces.NotThisSpace,
+            spaces.BadConversation,
+        ) as e:
             return JsonResponse({"error": e.code, "message": e.message}, status=400)
         except spaces.AlreadySaved as e:
             return JsonResponse({"error": e.code, "message": e.message}, status=409)
@@ -358,6 +364,8 @@ class _JsonView(LoginRequiredMixin, View):
         except QueryError as e:
             return JsonResponse(e.as_dict(), status=400)
         except service.ArtifactError as e:
+            return JsonResponse({"error": e.code, "message": e.message}, status=400)
+        except kept.KeptError as e:
             return JsonResponse({"error": e.code, "message": e.message}, status=400)
         except _Invalid as e:
             return JsonResponse({"error": e.code, "message": e.message}, status=e.status)
@@ -428,6 +436,15 @@ class QueryView(_JsonView):
         )
 
 
+class ExplainView(_JsonView):
+    """What a query would read and whether it fits the time limit, without running it."""
+
+    def handle(self, request, body):
+        return service.explain(
+            _caller(request), _space(request, body), body.get("sql") or "", int(body.get("max_rows") or 500)
+        )
+
+
 class DrillView(_JsonView):
     """The rows behind one cell of a result: their SQL, and how many there are."""
 
@@ -450,6 +467,28 @@ class WorkflowsView(_JsonView):
         caller = _caller(request)
         space = spaces.generate(caller, body.get("opportunity_ids"), program_ids=body.get("program_ids") or None)
         return service.workflows(caller, space)
+
+
+class RegistriesView(_JsonView):
+    """Semantic registries the person can read, to add to a workflow source (Update sources)."""
+
+    def read(self, request):
+        return service.registries(_caller(request))
+
+
+class AddablePipelinesView(_JsonView):
+    """Pipelines the person can read, to add to a workflow source under an alias (Update sources).
+
+    ``?workflow_id=&opportunity_id=|program_id=`` -- the workflow, in the scope the page read it."""
+
+    def read(self, request):
+        q = request.GET
+        workflow = {
+            "id": q.get("workflow_id"),
+            "opportunity_id": q.get("opportunity_id") or None,
+            "program_id": q.get("program_id") or None,
+        }
+        return service.addable_pipelines(_caller(request), workflow)
 
 
 class VisitsView(_JsonView):
@@ -535,8 +574,11 @@ def _query_fields(body: dict) -> tuple[str, str, dict | None, int]:
     sql = str(body.get("sql") or "")
     if not name:
         raise _Invalid("name_required", "Give the query a name.")
-    if not sql.strip() or len(sql) > 20000:
-        raise _Invalid("sql_required", "There is no query to save (or it is longer than 20,000 characters).")
+    if not sql.strip() or len(sql) > limits.MAX_SQL_CHARS:
+        raise _Invalid(
+            "sql_required",
+            f"There is no query to save (or it is longer than {limits.MAX_SQL_CHARS:,} characters).",
+        )
     try:
         shown = display.validate(body.get("display"))
     except display.DisplayError as e:
@@ -916,6 +958,61 @@ class SpaceArtifactDeleteView(_JsonView):
         return {"deleted": deleted}
 
 
+class SpaceTablesView(_JsonView):
+    """GET: the space's saved dataspace tables -- definition, columns, row count, when each was built and
+    from what, whether its sources moved on since -- and the caps. Never a row.
+    POST ``{name, sql}``: keep the query as the table ``name`` (``t_...``) and queue its build,
+    as the person (the page's Save dialog: an agent proposes, a person clicks Save). Saving an
+    existing name redefines it: its saver or a manager (``spaces.may_change_kept_table``)."""
+
+    def read(self, request):
+        opened = spaces.open(_caller(request), self.kwargs["space_id"], allow_changed=True)
+        # Opening the space's page: tables that outlived their source data are rebuilt, as this person.
+        # (Not while its workflow moved: a build opens the space as it is saved, and would fail.)
+        if not opened.changed:
+            kept.rebuild_expired(opened, request.user)
+        return {"space_id": opened.id, "tables": kept.describe(opened), "caps": limits.kept_caps()}
+
+    def handle(self, request, body):
+        from connect_labs.audit_trail.models import Action
+
+        opened = spaces.open(_caller(request), self.kwargs["space_id"])
+        item = kept.request_save(opened, request.user, (body.get("name") or "").strip(), body.get("sql"))
+        metadata = {"space_id": opened.id, "sql_length": len(item.sql), "queued": True}
+        _audit_space(Action.CREATE, opened, kept.RESOURCE_TYPE, item.pk, request.user, metadata)
+        return {"table": kept.as_dict(opened, item)}
+
+
+class SpaceTableRebuildView(_JsonView):
+    """POST: build the table again from its sources now, on the worker, as the person. Any
+    member may ask; asking while a build is queued or running does nothing."""
+
+    def handle(self, request, body):
+        opened = spaces.open(_caller(request), self.kwargs["space_id"])
+        item = spaces.kept_table_item(opened, self.kwargs.get("pk"))
+        if item is None:
+            raise _Invalid("not_found", "There is no such table in this space.", status=404)
+        return {"table": kept.as_dict(opened, kept.request_rebuild(opened, request.user, item))}
+
+
+class SpaceTableDeleteView(_JsonView):
+    """POST: delete a saved dataspace table and its rows: its saver or a manager."""
+
+    def handle(self, request, body):
+        from connect_labs.audit_trail.models import Action
+
+        opened = spaces.open(_caller(request), self.kwargs["space_id"], allow_changed=True)
+        item = spaces.kept_table_item(opened, self.kwargs.get("pk"))
+        if item is None:
+            raise _Invalid("not_found", "There is no such table in this space.", status=404)
+        pk, rows = item.pk, item.row_count
+        spaces.delete_kept_table(opened, item)
+        _audit_space(
+            Action.DELETE, opened, kept.RESOURCE_TYPE, pk, request.user, {"space_id": opened.id, "rows": rows}
+        )
+        return {"deleted": 1}
+
+
 class SpaceConversationsView(_JsonView):
     """Saved conversations: POINTERS to canopy chat sessions kept in the space.
 
@@ -984,6 +1081,21 @@ class SpaceAudienceView(_JsonView):
         opened = spaces.open(_caller(request), self.kwargs["space_id"], allow_changed=True)
         before, after = spaces.set_audience(opened, body.get("audience"))
         metadata = {"field": "audience", "before": before, "after": after}
+        _audit_space(Action.UPDATE, opened, "labsdata_space", opened.id, request.user, metadata)
+        return {"space": opened.as_dict()}
+
+
+class SpaceTimeoutView(_JsonView):
+    """POST ``{seconds}``: how long each query in the space may run, from the default to
+    the cap (``labsdata/limits.py``); ``null`` goes back to the default. A manager's own
+    click: a longer limit costs the shared database, so no agent can set it."""
+
+    def handle(self, request, body):
+        from connect_labs.audit_trail.models import Action
+
+        opened = spaces.open(_caller(request), self.kwargs["space_id"], allow_changed=True)
+        before, after = spaces.set_statement_timeout(opened, body.get("seconds"))
+        metadata = {"field": "statement_timeout_ms", "before": before, "after": after}
         _audit_space(Action.UPDATE, opened, "labsdata_space", opened.id, request.user, metadata)
         return {"space": opened.as_dict()}
 

@@ -174,3 +174,19 @@ def test_retired_beat_rows_are_deleted():
     migration.drop(global_apps, None)
     left = set(PeriodicTask.objects.filter(name__startswith="pulse-").values_list("name", flat=True))
     assert left == {"pulse-works"}
+
+
+def test_an_opportunity_the_poller_cannot_see_is_listed_apart_not_failed(opp, works_cursor, monkeypatch):
+    class _Response:
+        status_code = 404
+
+    class _NotFound(Exception):
+        response = _Response()
+
+    def fake(client, endpoint, params):
+        raise _NotFound("404 Not Found")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(ingest, "_paginate_with_next", fake)
+    out = reconcile.run_works(None)
+    assert out["no_access"] == [765] and out["failed"] == []

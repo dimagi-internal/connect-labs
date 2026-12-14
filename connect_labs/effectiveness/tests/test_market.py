@@ -1,8 +1,12 @@
 import pytest
 from django.urls import reverse
 
-from connect_labs.effectiveness import engine, explore, market, result
+from connect_labs.effectiveness import engine, explore, market, place_risk, result
 from connect_labs.effectiveness.scenario import KNOB_DEFAULT, PlanLimits
+
+#: The agreed rule (owner, 9 Dec 2026): Nigeria is the model's own 18%, so a place in it is 18% x its newborn
+#: mortality / Nigeria's UN figure (39.0): the reference 13% is scaled by is 0.13 x 39.0 / 0.18.
+NGA_REF = place_risk.reference("kc", "NGA")
 
 PEOPLE = {
     "NGA": {"name": "Nigeria", "iso3": "NGA", "units": 30_000_000, "measures": {"nmr": 39.0}},
@@ -129,27 +133,32 @@ def _anchor(name):
 
 
 @pytest.mark.parametrize("iso, anchor", [("NGA", "Nigeria"), ("LBR", "Liberia"), ("UGA", "Uganda")])
-def test_the_reference_reproduces_the_model_owners_three_anchor_scenarios(iso, anchor):
-    """Why 28.4: the model's own scenarios are each about 4.6 times the country's national newborn mortality."""
+def test_a_country_the_model_sets_comes_out_at_the_models_own_figure(iso, anchor):
+    """The agreed rule (owner, 9 Dec 2026): where the model's own scenarios set a country, that figure is its risk."""
     risk = market.PLACE_RISK["kc"]
     nmr = engine.country("mbw", iso)["inputs"]["nmr"]
-    predicted = engine.defaults("kc")[risk.input] * nmr / risk.reference
-    assert predicted == pytest.approx(_anchor(anchor), rel=0.03)
+    predicted = engine.defaults("kc")[risk.input] * nmr / place_risk.reference("kc", iso)
+    assert predicted == pytest.approx(_anchor(anchor))
+
+
+def test_everywhere_else_the_risk_is_four_times_newborn_mortality():
+    assert market.PLACE_RISK["kc"].reference == pytest.approx(32.5)
+    assert place_risk.scaled("kc", 0.13, 30.0, "KEN") == pytest.approx(4 * 30.0 / 1000)
 
 
 def test_kc_risk_follows_the_places_newborn_mortality_and_so_does_its_multiple():
     out = market.size("kc", PEOPLE, {}, 6.0)
     nga, ner = row(out, "NGA"), row(out, "NER")
-    assert nga["risk"] == pytest.approx(0.13 * 39.0 / 28.4) and nga["risk_basis"] == "place"
-    assert ner["risk"] == pytest.approx(0.13 * 32.8 / 28.4)
+    assert nga["risk"] == pytest.approx(0.18) and nga["risk_basis"] == "place"  # the model's own Nigeria
+    assert ner["risk"] == pytest.approx(4 * 32.8 / 1000)  # 4 x newborn mortality
     assert nga["multiple"] > ner["multiple"] > 0 and out["flat"] is False
-    assert nga["multiple"] / ner["multiple"] == pytest.approx(39.0 / 32.8, rel=0.1)
+    assert nga["multiple"] / ner["multiple"] == pytest.approx(nga["risk"] / ner["risk"], rel=0.1)
     assert out["place_risk"] == {
         "applies": True,
         "on": True,
         "input": "post_ref",
         "measure": "nmr",
-        "reference": 28.4,
+        "reference": pytest.approx(32.5),
         "scaled": 2,  # Tunisia has no mortality figure
         "far_from_country": 0,
         "local_inputs": 0,
@@ -172,7 +181,7 @@ def test_a_place_with_no_mortality_figure_keeps_the_models_risk_and_is_marked():
 
 def test_your_own_baseline_risk_is_scaled_to_the_place_not_replaced_by_it():
     r = row(market.size("kc", PEOPLE, {"post_ref": 0.10}, 6.0), "NGA")
-    assert r["risk"] == pytest.approx(0.10 * 39.0 / 28.4)
+    assert r["risk"] == pytest.approx(0.10 * 0.18 / 0.13)  # Nigeria's own 18%, moved as the model's 13% is
 
 
 def test_a_model_without_place_risk_is_untouched_by_the_switch():
@@ -331,9 +340,9 @@ def test_trust_pulls_a_territory_toward_its_country_and_a_country_toward_the_mod
     full = row(market.size("kc", terr, {}, 6.0), "KANO")
     half = row(market.size("kc", terr, {}, 6.0, trust=0.5), "KANO")
     none = row(market.size("kc", terr, {}, 6.0, trust=0.0), "KANO")
-    assert full["risk"] == pytest.approx(0.13 * 40.0 / 28.4)
-    assert half["risk"] == pytest.approx(0.13 * 35.0 / 28.4)  # half way between 40 and the country's 30
-    assert none["risk"] == pytest.approx(0.13 * 30.0 / 28.4)  # the country's own
+    assert full["risk"] == pytest.approx(0.13 * 40.0 / NGA_REF)
+    assert half["risk"] == pytest.approx(0.13 * 35.0 / NGA_REF)  # half way between 40 and the country's 30
+    assert none["risk"] == pytest.approx(0.13 * 30.0 / NGA_REF)  # the country's own
     assert full["multiple"] > half["multiple"] > none["multiple"]
     # a country has nothing above it but the model: no trust is the model's flat 13%
     country = {"NGA": {"name": "Nigeria", "iso3": "NGA", "units": 1e6, "measures": {"nmr": 39.0}}}

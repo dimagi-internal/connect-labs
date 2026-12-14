@@ -173,7 +173,6 @@ def test_the_guard_catches_an_unscoped_read():
 RAW_SQL_FILES = {
     "connect_labs/labs/analysis/backends/sql/query_builder.py",
     "connect_labs/labs/admin/views.py",
-    "connect_labs/labs/admin/sql_validator.py",
     # The writers of a slot kept up to date in place: the change feed that fills a CommCare project's slot
     # straight from its store, and the stages that read which rows changed. Every statement is scoped to one
     # slot (``incremental._scope``); the field extraction itself still comes from query_builder.

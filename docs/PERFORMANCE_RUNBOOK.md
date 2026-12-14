@@ -350,6 +350,15 @@ timed out: `ops_audit_events` with `source: "mcp"` over the window (`mcp:data_qu
 group of calls all near 15.1s is the keepalive ping, not how long the calls took (2026-12-02:
 `data_query` hit its 20s limit 13 times in 7 minutes and the ALB showed 15.1s for each).
 
+**Why a `data_query` timed out:** `ops_explain_data_query` (opportunity ids + the SQL) plans the
+exact statement `data_query` runs, as `labs_data_reader` under its grants, with EXPLAIN and no
+ANALYZE, so nothing executes and no row comes back. Its `summary` names any sequential scan of
+`labs_raw_visit_cache` and any read of it inside a nested loop (the 2026-12-02 shape), and
+`cache_statistics` says whether the planner has heard of the opportunities. A plan with neither
+means the time goes in reading rows (e.g. `form_json` detoast), which no plan can show. The audit
+trail keeps only the SQL's sha256, so the SQL comes from whoever ran it; the explain's own audit
+row carries the same hash for the same text.
+
 `labs-jj-alb-latency-high` reads the **labs web target group** only and counts **requests over
 10s per minute** (`TC(10:)` on `TargetResponseTime`): it pages when 2+ of them land in each of 5
 of the last 20 minutes. Until 2026-12-08 it was a 5-minute p95 gated on 40+ requests (#2768),
@@ -358,10 +367,32 @@ breaching periods, then 2, then 3, and paged up to 4 times. A per-minute count h
 phase. Replay any change before shipping it:
 `python3 tools/latency_alarm_replay.py --days 30` (labs-observe, no SSO) reads every labs request
 from `/labs-jj/observe/alb-requests` and prints each rule's pages beside the real ones; check the
-live rule reproduces the real pages before believing a candidate. The ALB-wide p95 also counts
+live rule reproduces the real pages before believing a candidate. **Did agents page it?** Add
+`--exclude-route /mcp/`: every rule is replayed again without MCP calls. `TargetResponseTime` can't
+be filtered by route, and a `data_query` running past 15s reads as a ~15.1s request (its
+keepalive), so a page that disappears without `/mcp/` was agents' tool calls, not web users
+waiting. Over 11-28..12-10, the 12-02 and 12-10 episodes (5 pages) went away like this, and the
+other three stayed. Since #3588 the alarm does this itself: it subtracts `SlowToolCalls`
+(Labs/Requests, no dimensions; one per MCP tool call over 10s, stamped when the ALB saw its first
+byte), so `--exclude-route /mcp/` is the replay of the live rule. A page that still names `mcp:*`
+routes in the ranking means the two counts disagreed in some minute; compare `SlowToolCalls` with
+the ALB's `TC(10:)` per minute. The ALB-wide p95 also counts
 canopy-web, whose night-time p95 runs ~14s on 250-400 requests per 5 minutes; that, not labs, is
 what flapped the alarm 10 times on 2026-10-28/29. So an ALB-wide p95 graph is not evidence about
 labs.
+
+**Second, did a deploy finish just before the slow minutes?** Run the §5 `describe-services`
+events and look for `deployment completed` up to ~10 minutes before the first breaching minute.
+`labs-jj-deploy-in-progress` mutes the CPU alarms during a rollout, not this one, so a page shortly
+after a deploy is expected and needs no request-path hunt. The tell is in
+`/labs-jj/observe/alb-requests`: the slow requests all sit on the new task IPs (`target`), in the first
+minutes after they registered, and the same route was fast before the rollout and again a few
+minutes after it. Users really did wait, so it is a real page. The fix is fewer back-to-back
+deploys while people are working, or warming the new tasks, not a code path. 2026-12-11 10:59Z:
+deploys finished at 10:22, 10:40 and 10:50Z, and `/labs/workflow/api/{id}/pipeline-query/`
+(max ~2s all morning) took 30-93s seven times between 10:42 and 10:49 on the two new tasks,
+under three web users' workflow traffic. After the 10:50 deploy, 1,768 calls in 10 minutes
+peaked at 5s.
 
 **Primary source — app telemetry.** CloudWatch Logs Insights on
 `/ecs/labs-jj-web`:
@@ -504,6 +535,24 @@ canopy-web task held 57–63, of which 36 had ended on its PAT `last_used_at` st
 Only when `commcare_connect` holds the climb does the labs request-path triage below
 apply.
 
+**A spike that is already over: the holders are gone, so ask who was ASKING.**
+`db_connection_holders` and `ops_db_connections` read the database now, and a short spike
+has drained before a turn reads the page. First re-read the metric at `--period 60`: the
+`--period 300` query above averages a 2-minute spike down to nothing. If it rose and fell
+within minutes (a leak climbs and doesn't dip), look at the requests in those minutes:
+- ALB log, by route: Logs Insights on `/labs-jj/observe/alb-requests` with
+  `stats count(*) as n, sum(target_s) as busy_s, max(target_s) as max_s by target_group, route, target_status | sort n desc`.
+  Many slow requests on one route is the pile-up. Field names are `route`, `target_s`,
+  `target_status` and `elb_status`; there is no `request_url`.
+- Who: `ops_audit_events` with `group_by: ["minute", "source", "username"]`, then
+  `["path", "status_code"]` for the user whose events jumped. Audit rows are not requests
+  (#2769), so take the request count from the ALB log.
+
+On 2026-12-10 the page read 154 for two minutes. The ALB log showed 296 `GET
+/labs/workflow/api/run/{id}/` 404s at 6.4 s each, and the audit trail put them on one
+user's run pages: render code was probing consecutive run ids, and each miss ran
+`get_run`'s per-opportunity fallback (#2769).
+
 **`labs-jj-rds-free-storage-low`:** read the allocation and autoscaling ceiling, then the rate:
 
 ```bash
@@ -613,9 +662,20 @@ means "probably not #1361".
 These say a background job failed. The site is usually fine.
 
 - **`labs-jj-ai-review-empty-audit`**: `Labs/AIReview` `EmptyAudit` (Sum, `--period 300`) says
-  how many runs and when. The skip breakdown is on the job record,
-  `result.ai_review.skip_reasons`: `no_reviewer_reading` is a field-path misconfig,
-  `image_download_failed` a blob fetch (`synth-*` blobs go through the synthetic image server).
+  how many runs and when. **Why, with no SSO and no job record:** `EmptyAuditSkips` by `reason`
+  counts the skipped images of each empty run (`no_reviewer_reading` is a field-path misconfig,
+  `image_download_failed` a blob fetch -- `synth-*` blobs go through the synthetic image server --
+  `image_empty` a photo field with no file):
+
+  ```bash
+  aws cloudwatch get-metric-data --profile labs-observe --region us-east-1 \
+    --start-time <page-1h>Z --end-time <page>Z --metric-data-queries \
+    '[{"Id":"q","Period":300,"Expression":"SELECT SUM(EmptyAuditSkips) FROM \"Labs/AIReview\" GROUP BY reason"}]'
+  ```
+
+  Which run and opportunity: `ops_audit_events` with `resource_type=AuditCreationJob` over the
+  window. The same breakdown is on the job record (`result.ai_review.skip_reasons`), which
+  `ops_ai_review_tally` reads only for a labs-only opportunity; a real one's is on Connect.
 - **`labs-jj-ai-classifier-saturation`**: `Labs/AIReview` `ClassifierTimeout` (Sum,
   `--period 300`) says burst or sustained. Then `python3 tools/classifier_outcomes.py`
   (`labs` SSO) counts runs in flight: two or more overlapping is #1231; one run means the gateway

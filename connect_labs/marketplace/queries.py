@@ -811,9 +811,10 @@ def round_applicants(round_: Solicitation, first_service: dict):
     happened to these organisations.
     """
     since = round_since(round_)
-    responses = round_.responses.select_related("llo_entity", "llo_entity__marketplace_profile").order_by(
-        "-submission_date", "source_row"
-    )
+    # An owned call holds its respondents' unsent drafts; nobody but the respondent reads one.
+    responses = (
+        round_.responses.exclude(status="draft").select_related("llo_entity", "llo_entity__marketplace_profile")
+    ).order_by("-submission_date", "source_row")
 
     # One row per ORGANISATION, not per submission. Four organisations sent the
     # 2025 CHC form twice — the same body, days or months apart, under slightly
@@ -1610,7 +1611,11 @@ def review_progress(round_: Solicitation, applicants: list[dict]) -> dict:
     ai_current, people = set(), set()
     for response_id, kind, provenance in standing:
         if kind == REVIEW_AI:
-            if round_.rubric_version and str((provenance or {}).get("rubric_version") or "") == round_.rubric_version:
+            # A call whose criteria were never versioned (an owned call's, set on the call) has one
+            # version only, so every standing AI review is on it.
+            if not round_.rubric_version or (
+                str((provenance or {}).get("rubric_version") or "") == round_.rubric_version
+            ):
                 ai_current.add(response_id)
         else:
             people.add(response_id)
@@ -1711,6 +1716,7 @@ def human_review_rows(round_: Solicitation, applicants: list[dict]) -> tuple[lis
                 "applicant": a,
                 "ai": (
                     {
+                        "id": lead_ai.pk,
                         "outcome": lead_ai.outcome,
                         "label": vocabulary.outcome_label(lead_ai.outcome) if lead_ai.outcome else "",
                         "score": lead_ai.score,

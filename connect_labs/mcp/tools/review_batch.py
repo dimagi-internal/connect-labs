@@ -64,6 +64,9 @@ REVIEW_FIELDS = frozenset(
         "score",
         "recommendation",
         "tags",
+        # An owned call's synthetic responses, reviewed by the identity that entered them
+        # (ACE's simulations): create_review honours it only as `access.can_demonstrate` says.
+        "demonstration",
     }
 )
 
@@ -90,7 +93,7 @@ def _check_shape(round_, reviews) -> None:
     if len(reviews) > MAX_REVIEWS:
         raise MCPToolError("INVALID_SCHEMA", f"At most {MAX_REVIEWS} reviews in one batch.")
     seen: set[int] = set()
-    mine = set(round_.responses.values_list("pk", flat=True))
+    mine = set(round_.responses.exclude(status="draft").values_list("pk", flat=True))
     for i, review in enumerate(reviews):
         if not isinstance(review, dict) or not isinstance(review.get("response_id"), int):
             raise MCPToolError("INVALID_SCHEMA", f"reviews[{i}] needs an integer `response_id`.")
@@ -151,7 +154,10 @@ def dry_run(user, reviews: list[dict]) -> list[dict]:
 @register(
     name="marketplace_reviews_write",
     description=(
-        "Write a marketplace round's AI reviews in one go: `reviews` is a list of create_review inputs "
+        "Write a marketplace round's (or an owned call's) AI reviews in one go -- the AI review the "
+        "Review tab's 'Run the AI review' button asks for. `round_slug` is a round's slug or, for a "
+        "call you manage, the call's `slug` from get_solicitation (other people's calls are NOT_FOUND). "
+        "`reviews` is a list of create_review inputs "
         "(response_id, criteria_scores, claims, outcome, flags, ask_next, provenance), each saved as an AI "
         "review by you, replacing your earlier AI review of that response. Every review is checked as the "
         "save would (quotes found in the answer, labs' flags and outcomes) and a batch with a failure writes "
@@ -161,7 +167,10 @@ def dry_run(user, reviews: list[dict]) -> list[dict]:
     input_schema={
         "type": "object",
         "properties": {
-            "round_slug": {"type": "string", "description": "The round's slug."},
+            "round_slug": {
+                "type": "string",
+                "description": "The round's slug, or an owned call's `slug` (get_solicitation).",
+            },
             "reviews": {
                 "type": "array",
                 "description": "One create_review input per response (public_record_acknowledged is implied).",

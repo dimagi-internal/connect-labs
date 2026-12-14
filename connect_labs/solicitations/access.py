@@ -315,6 +315,60 @@ def can_review(subject, response, *, demonstration: bool = False) -> bool:
     return allowed and not _is_own_side(subject, response)
 
 
+def can_open_review(subject, solicitation) -> bool:
+    """Open a call's Review tab (criteria -> AI review -> AI analysis -> human review).
+
+    One review experience for both kinds of call: a directory round's, for whoever
+    may read its responses (`can_read_round_responses`), and an owned call's, for
+    whoever manages it (`can_manage`: the owning organisation's members and platform
+    support). Never anyone else -- an owned call's responses are confidential to its
+    owner, and a signed-in user who does not manage the call gets a 404, as if the
+    page did not exist.
+    """
+    if is_directory_round(solicitation):
+        return can_read_round_responses(subject, solicitation)
+    return can_manage(subject, solicitation)
+
+
+def manager_unconfirmed(subject, solicitation) -> bool:
+    """Whether "may not manage this call" might be wrong because Connect could not be asked.
+
+    Membership of an organisation Connect knows is read from Connect's org list
+    (`/export/opp_org_program_list/`). Where that fetch fails (a timeout on the worker,
+    with no session to read it from), `is_member` fails closed and says no -- which is
+    right for access, and wrong to report as "no such call". This says when a refusal
+    may be that: True if the owner is a Connect-known organisation and the caller's
+    Connect organisations cannot be read, or can be read now and include it (the
+    earlier answer was the failure). Never grants anything: callers report a retryable
+    error instead of NOT_FOUND, and still refuse.
+    """
+    from connect_labs.supply_chain.identity import caller_org_ids
+
+    caller = caller_for(subject)
+    org = solicitation.owner_org if getattr(solicitation, "owner_org_id", None) else None
+    if org is None or not caller.is_authenticated or caller.is_operator:
+        return False
+    if org.slug == runner.DIMAGI_ORG_SLUG or org.labs_only or org.connect_organization_id is None:
+        return False
+    try:
+        ids = caller_org_ids(caller)
+    except Exception:  # noqa: BLE001 -- could not ask: that is the case this names
+        return True
+    return ids is None or org.connect_organization_id in ids
+
+
+def reviewable_call(subject, slug: str):
+    """The call or directory round with this slug, if `subject` may open its review; else None.
+
+    None both when there is no such call and when the caller may not review it, so
+    a caller cannot tell an owned call they do not manage from one that does not exist.
+    """
+    from connect_labs.solicitations.local_models import Solicitation
+
+    call = Solicitation.objects.select_related("owner_org").filter(slug=slug).first() if slug else None
+    return call if call is not None and can_open_review(subject, call) else None
+
+
 def can_set_round_criteria(subject, solicitation) -> bool:
     """Write a directory round's evaluation criteria: whoever reviews it."""
     return can_read_round_responses(subject, solicitation)

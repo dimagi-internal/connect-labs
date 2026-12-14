@@ -8,8 +8,8 @@ from django.urls import reverse
 from connect_labs.mcp.tool_registry import MCPToolError
 
 ORG_DATA = "connect_labs.labs.context.get_org_data"
-CLONE = "connect_labs.mcp.tools.synthetic.synthetic_clone_opp"
-STATUS = "connect_labs.mcp.tools.synthetic.synthetic_job_status"
+CLONE = "connect_labs.mcp.tools.synthetic.clone_opp_from_page"
+STATUS = "connect_labs.mcp.tools.synthetic.job_status_from_page"
 OPPS = {"opportunities": [{"id": 2230, "name": "RUTF Deliver", "visit_count": 900}, {"id": 10096, "name": "A clone"}]}
 
 
@@ -41,8 +41,10 @@ def test_starting_a_clone_runs_the_tools_job_as_the_signed_in_person(client, sig
     assert response["Location"] == reverse("labs:synthetic:clone_status", args=["t-1"])
     (user,), kwargs = clone.call_args
     assert user.pk == signed_in.pk
-    # The timelines box was not ticked, so it was not posted: a faster clone.
+    # The timelines box was not ticked, so it was not posted: a faster clone. Access is
+    # checked against the session's org data, not a fresh production fetch (#3481).
     assert kwargs == {
+        "session_opp_ids": {2230, 10096},
         "source_opportunity_ids": [2230],
         "program_name": "RUTF, synthetic",
         "case_timelines": False,
@@ -147,11 +149,14 @@ def test_a_named_opportunity_the_account_cannot_see_is_called_out(client, signed
 
 @pytest.mark.django_db
 def test_a_started_clone_does_not_rebuild_the_picker(client, signed_in):
-    """On success the person goes straight to the status page; the list is not needed."""
+    """On success the person goes straight to the status page; the list is not rebuilt.
+
+    The session's org data is read once, to authorize the clone (#3481) -- never a second time
+    for a picker nobody sees."""
     with mock.patch(ORG_DATA, return_value=MANY) as org, mock.patch(CLONE, return_value={"task_id": "t-9"}):
         response = client.post(reverse("labs:synthetic:clone"), {"opportunity": ["2230"]})
     assert response.status_code == 302
-    org.assert_not_called()
+    assert org.call_count == 1
 
 
 @pytest.mark.django_db

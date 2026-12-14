@@ -334,11 +334,15 @@ class SolicitationsDataAccess:
         """Link a directory round to its written summary, or clear the link with an empty url."""
         from django.core.validators import URLValidator
 
-        round_ = Solicitation.objects.directory_rounds().select_related("owner_org").filter(slug=slug).first()
+        round_ = Solicitation.objects.select_related("owner_org").filter(slug=slug).first()
+        if round_ is not None and not access.is_directory_round(round_):
+            # An owned call's summary is its managers' to link; to anyone else it does not exist.
+            if not access.can_manage(self.caller, round_):
+                round_ = None
         if round_ is None:
             raise Solicitation.DoesNotExist(f"No marketplace round with slug {slug!r}")
         access.require(
-            access.can_set_round_criteria(self.caller, round_),
+            access.can_set_round_criteria(self.caller, round_) or not access.is_directory_round(round_),
             "Only members of the organisation that ran this round may link its summary.",
         )
         url = (url or "").strip()
@@ -398,6 +402,46 @@ class SolicitationsDataAccess:
         round_.goals = round_goals.normalise(goals or {}, round_.questions, round_.priority_countries)
         round_.save(update_fields=["goals"])
         return round_
+
+    def decide_screen(self, response_id: int, result: str, why: str):
+        """A person's word on a directory round submission's Screen (`marketplace.screen`).
+
+        It outranks the checks. `result` is "pass" or "fail", `why` is required.
+        "clear" removes this submission's decision; the organisation's checks
+        count again only when none of its other submissions has a decision
+        (the latest one on any of them counts). Only those who review the
+        round may decide.
+        """
+        from connect_labs.solicitations.local_models import ScreenDecision
+
+        response = (
+            SolicitationResponse.objects.filter(
+                pk=response_id, solicitation__in=Solicitation.objects.directory_rounds()
+            )
+            .select_related("solicitation", "solicitation__owner_org")
+            .first()
+        )
+        if response is None:
+            raise SolicitationResponse.DoesNotExist(f"No marketplace round submission {response_id}")
+        access.require(
+            access.can_set_round_criteria(self.caller, response.solicitation),
+            "Only those who review this round may decide its Screen.",
+        )
+        if not (response.solicitation.goals or {}).get("screen"):
+            raise ValueError("This round does not use the Screen.")
+        if result == "clear":
+            ScreenDecision.objects.filter(response=response).delete()
+            return None
+        if result not in ("pass", "fail"):
+            raise ValueError("result must be pass, fail or clear.")
+        why = (why or "").strip()
+        if not why:
+            raise ValueError("Say why.")
+        decision, _ = ScreenDecision.objects.update_or_create(
+            response=response,
+            defaults={"result": result, "why": why[:500], "decided_by": self.user, "decided_at": timezone.now()},
+        )
+        return decision
 
     def set_round_followup_forms(self, slug: str, forms: list) -> Solicitation:
         """Name where a directory round's follow-up forms are, or clear them with an empty list.
@@ -1170,6 +1214,15 @@ class SolicitationsDataAccess:
             ),
         )
         kind = REVIEW_AI if data.get("kind") == REVIEW_AI else REVIEW_HUMAN
+        if (
+            kind == REVIEW_HUMAN
+            and data.get("stance") == "disagrees"
+            and not access.is_directory_round(response.solicitation)
+            and not any(str(data.get(name) or "").strip() for name in ("notes", "concerns"))
+            and not data.get("claims")
+        ):
+            # Overriding the AI on an owned call is a decision someone will be asked about.
+            raise ValidationError({"notes": "Say why you disagree with the review you started from."})
         review = response.reviews.filter(reviewer_id=self.caller.user_pk, kind=kind).first() if self.user else None
         # An AI pass on newer criteria keeps the earlier one as history rather
         # than writing over it; a re-run on the same criteria replaces it.
@@ -1295,7 +1348,19 @@ class SolicitationsDataAccess:
         return {"version": version, "reviews_deleted": count, "by_people": by_people}
 
     def _readable_round(self, slug: str, write: bool = False) -> Solicitation:
-        round_ = Solicitation.objects.directory_rounds().select_related("owner_org").filter(slug=slug).first()
+        """A directory round, or (to read) an owned call the caller manages, by slug.
+
+        An owned call reads through the same review tools as a round, but only by
+        its managers (`access.can_open_review`); to anyone else it is missing, never
+        "forbidden", so its existence is not given away. Writing criteria versions
+        stays a directory round's: an owned call's criteria are set on the call.
+        """
+        round_ = Solicitation.objects.select_related("owner_org").filter(slug=slug).first()
+        if round_ is not None and not access.is_directory_round(round_):
+            if write or not access.can_open_review(self.caller, round_):
+                round_ = None
+            else:
+                return round_
         if round_ is None:
             raise Solicitation.DoesNotExist(f"No marketplace round with slug {slug!r}")
         allowed = access.can_set_round_criteria if write else access.can_read_round_responses

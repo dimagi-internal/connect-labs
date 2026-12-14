@@ -292,7 +292,9 @@ MAX_RESPONSES = 200
         "summarise a round, compare applicants and recommend a shortlist; pair it "
         "with `marketplace_orgs_get` on the matched slugs for each organisation's "
         "history (what it applied to before, what it delivered). Only the round's "
-        "owner (Dimagi) and platform support may read it. The contact person's "
+        "owner (Dimagi) and platform support may read it. An owned call's `slug` "
+        "(get_solicitation) works too, for the call's managers only: its submitted "
+        "responses, in the same shape, for its AI review. The contact person's "
         "name, email, phone and signature are left out unless `include_contacts` "
         "is true — ask for them only when you are going to write to them. A call returns "
         "at most 200 submissions; when `next_offset` is not null, call again with "
@@ -328,12 +330,9 @@ def marketplace_round_responses(
     user, slug: str, include_contacts: bool = False, offset: int = 0, limit: int = MAX_RESPONSES
 ) -> dict[str, Any]:
     from connect_labs.solicitations import access
-    from connect_labs.solicitations.local_models import Solicitation
 
-    round_ = Solicitation.objects.directory_rounds().select_related("owner_org").filter(slug=slug).first()
-    if round_ is None:
-        raise MCPToolError("NOT_FOUND", f"No marketplace round with slug {slug!r}.")
-    if not access.can_read_round_responses(user, round_):
+    round_ = _reviewable(user, slug)
+    if not access.can_open_review(user, round_):
         raise MCPToolError(
             "PERMISSION_DENIED",
             f"Only members of the organisation that ran {slug!r} "
@@ -344,7 +343,12 @@ def marketplace_round_responses(
     personal = set() if include_contacts else personal_question_ids(questions, round_.column_map)
     shown = [q for q in questions if q["id"] not in personal]
 
-    rows = round_.responses.select_related("llo_entity").order_by("source_form", "source_row")
+    # An owned call holds respondents' unsent drafts: never read by anyone but the respondent.
+    rows = (
+        round_.responses.exclude(status="draft")
+        .select_related("llo_entity")
+        .order_by("source_form", "source_row", "pk")
+    )
     total = rows.count()
     offset = max(int(offset or 0), 0)
     limit = min(max(int(limit or MAX_RESPONSES), 1), MAX_RESPONSES)
@@ -406,14 +410,31 @@ def marketplace_round_responses(
     }
 
 
-def _round_or_refuse(user, slug: str):
+def _reviewable(user, slug: str):
+    """A directory round by slug, or an owned call its caller manages; NOT_FOUND otherwise.
+
+    An owned call goes through the same review tools as a round (one review
+    experience), but its responses are confidential to its managers: to anyone
+    else it is NOT_FOUND, exactly as a slug that names nothing, so these tools
+    never confirm that someone else's call exists. A directory round keeps its
+    PERMISSION_DENIED for a non-member, as before.
+    """
     from connect_labs.solicitations import access
     from connect_labs.solicitations.local_models import Solicitation
 
-    round_ = Solicitation.objects.directory_rounds().select_related("owner_org").filter(slug=slug).first()
+    round_ = Solicitation.objects.select_related("owner_org").filter(slug=slug).first() if slug else None
+    if round_ is not None and not access.is_directory_round(round_) and not access.can_open_review(user, round_):
+        round_ = None
     if round_ is None:
         raise MCPToolError("NOT_FOUND", f"No marketplace round with slug {slug!r}.")
-    if not access.can_read_round_responses(user, round_):
+    return round_
+
+
+def _round_or_refuse(user, slug: str):
+    from connect_labs.solicitations import access
+
+    round_ = _reviewable(user, slug)
+    if not access.can_open_review(user, round_):
         raise MCPToolError(
             "PERMISSION_DENIED",
             f"Only members of the organisation that ran {slug!r} ({round_.owner_name or 'its owner'}) may read it.",
@@ -451,8 +472,9 @@ def _applicant_row(a) -> dict:
         "criterion's weight, mean and shortlist gap in both. `reviews: \"ai\"` reads the AI's reviews "
         "alone, as the Review tab's AI Review and AI Analysis steps do: use it to judge the criteria "
         "(e.g. before writing AI Observations). Also returns the shown version's outcome rules and "
-        "AI Observations. The same figures as the round's Review tab in labs. Only the round's owner "
-        "may read it. Read-only."
+        "AI Observations. The same figures as the round's Review tab in labs. Also takes an owned "
+        "call's `slug` (get_solicitation), for the call's managers only: its Review tab is the same. "
+        "Only the round's owner may read it. Read-only."
     ),
     input_schema={
         "type": "object",
@@ -746,7 +768,12 @@ def marketplace_round_priorities_set(user, slug: str, countries: list) -> dict[s
         "([{question, inputs}] -- what the form cannot answer), profile ([{label, questions, answers}], "
         "at most 8 -- 'who is applying' shares shown ungraded, e.g. {label: 'legally registered', "
         "questions: [en id, fr id], answers: ['Yes', 'Oui']}: the share of organisations whose answer "
-        "starts with one of `answers`, ignoring case and accents, of those who answered). "
+        "starts with one of `answers`, ignoring case and accents, of those who answered), "
+        "screen ({answers: [[en id, fr id], ...] the open questions read, registration: [en id, fr id], "
+        "org_type: [en id, fr id], min_words: 8, min_answers: 3} -- turns on the Screen: each applicant "
+        "passes, fails, or waits for a person on three checks (a real organisation, answers of its own, "
+        "the right type); each country row then splits its applicants by it, while the country target "
+        "still counts them all; decide the uncertain ones with `marketplace_round_screen_decide`). "
         "Question ids come from `marketplace_rounds_list` with `slug`. Only members of the "
         "organisation that ran the round may set them. Get the requester's approval first."
     ),
@@ -776,6 +803,48 @@ def marketplace_round_goals_set(user, slug: str, goals: dict) -> dict[str, Any]:
     except ValidationError as e:
         raise MCPToolError("BAD_REQUEST", "; ".join(e.messages)) from e
     return {"slug": round_.slug, "goals": round_.goals}
+
+
+@register(
+    name="marketplace_round_screen_decide",
+    description=(
+        "Pass or fail one applicant's Screen on a marketplace round that uses it (goals.screen): a "
+        "person's decision, which outranks the checks, most often for an applicant the checks left to a "
+        "person. `response_id` is the submission's id (`marketplace_round_responses`); `why` is "
+        "required and shown on the round page with who decided. result 'clear' removes this submission's "
+        "decision only: the checks count again once none of the organisation's submissions has one (the "
+        "latest decision on any of them counts). Only those who review the round may decide. Get the requester's "
+        "approval first."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "response_id": {"type": "integer", "description": "The submission's id."},
+            "result": {"type": "string", "enum": ["pass", "fail", "clear"]},
+            "why": {"type": "string", "description": "Why; required unless clearing."},
+        },
+        "required": ["response_id", "result"],
+        "additionalProperties": False,
+    },
+    is_write=True,
+)
+def marketplace_round_screen_decide(user, response_id: int, result: str, why: str = "") -> dict[str, Any]:
+    from django.core.exceptions import PermissionDenied
+
+    from connect_labs.solicitations.data_access import SolicitationsDataAccess
+    from connect_labs.solicitations.local_models import SolicitationResponse
+
+    try:
+        decision = SolicitationsDataAccess(user=user).decide_screen(response_id, result, why)
+    except SolicitationResponse.DoesNotExist as e:
+        raise MCPToolError("NOT_FOUND", str(e)) from e
+    except PermissionDenied as e:
+        raise MCPToolError("PERMISSION_DENIED", str(e)) from e
+    except ValueError as e:
+        raise MCPToolError("BAD_REQUEST", str(e)) from e
+    if decision is None:
+        return {"response_id": response_id, "result": "cleared"}
+    return {"response_id": response_id, "result": decision.result, "why": decision.why}
 
 
 @register(

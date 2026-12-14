@@ -390,9 +390,9 @@ class TestPages:
         client.force_login(bob)
         assert client.get(reverse("cea:group", args=[seen.pk])).status_code == 404
 
-    def test_the_workspace_shows_the_scenario_its_group_and_its_neighbours_above_the_numbers(self, client, seen):
+    def test_market_size_shows_the_scenario_its_group_and_its_neighbours_above_the_numbers(self, client, seen):
         second = seen.scenarios.order_by("position").last()
-        body = client.get(reverse("cea:workspace"), {"scenario": second.pk}).content.decode()
+        body = client.get(reverse("cea:market"), {"scenario": second.pk}).content.decode()
         assert 'data-testid="scenario-header"' in body
         assert "A million" in body and "scenario 2 of 2" in body and "Why two." in body
         assert "&larr; Previous" in body and "Compare all 2" in body
@@ -476,7 +476,7 @@ class TestTheGroupPageIsQuickAndReadable:
     def test_the_page_offers_the_agent_where_one_may_be_offered_and_the_scopes_are_registered(self):
         from connect_labs.labs import canopy
 
-        for page in ("cea:group", "cea:workspace", "cea:market"):
+        for page in ("cea:group", "cea:market"):
             assert canopy.PAGE_SCOPES[page] == ("targeting:read", "scenarios:read") and page in canopy.PAGE_TITLES
         assert canopy.SCOPE_TOOLS["scenarios:read"] == {
             "cea_scenarios",

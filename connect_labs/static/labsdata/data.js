@@ -94,9 +94,14 @@
   function selectionBody() {
     if (inSpace()) return { space_id: space.id };
     if (state.workflow) {
-      const { id, opportunity_id, program_id } = state.workflow;
+      const { id, opportunity_id, program_id, registry, pipelines } =
+        state.workflow;
       return {
-        workflow: opportunity_id ? { id, opportunity_id } : { id, program_id },
+        workflow: {
+          ...(opportunity_id ? { id, opportunity_id } : { id, program_id }),
+          ...(registry ? { registry } : {}),
+          ...(pipelines && pipelines.length ? { pipelines } : {}),
+        },
       };
     }
     return { opportunity_ids: state.opps, program_ids: state.programs };
@@ -303,6 +308,43 @@
           'wf',
         ),
       );
+      // Pipelines the space adds to the workflow's own, each under its alias.
+      (w.pipelines || []).forEach((p) =>
+        box.append(
+          chip(
+            `Pipeline: ${p.name || '#' + p.pipeline_id}`,
+            `as ${p.alias}`,
+            locked
+              ? null
+              : (e) => {
+                  state.workflow = {
+                    ...state.workflow,
+                    pipelines: (state.workflow.pipelines || []).filter(
+                      (x) => x.alias !== p.alias,
+                    ),
+                  };
+                  changed(e);
+                },
+            'wf',
+          ),
+        ),
+      );
+      // A semantic registry read with the workflow's pipelines (its sem_* relations).
+      const r = w.registry;
+      if (r)
+        box.append(
+          chip(
+            `Registry: ${r.name || '#' + r.registry_id}`,
+            `#${r.registry_id}`,
+            locked
+              ? null
+              : (e) => {
+                  state.workflow = { ...state.workflow, registry: null };
+                  changed(e);
+                },
+            'wf',
+          ),
+        );
     }
     state.programs.forEach((pid) => {
       const p = programById.get(pid);
@@ -347,10 +389,15 @@
     show('ex-space-more', isManager() && !state.editingSources);
     show('ex-sources-save', !!space && state.editingSources);
     show('ex-sources-cancel', !!space && state.editingSources);
-    $('ex-add').disabled = !!state.workflow;
-    $('ex-add').placeholder = state.workflow
-      ? 'a workflow brings its own opportunities'
-      : 'add a program or opportunity…';
+    // With a workflow the box adds pipelines and a semantic registry (a workflow brings
+    // its own opportunities, so programs and opportunities are not offered beside it).
+    const hasRegistry = !!(state.workflow && state.workflow.registry);
+    $('ex-add').disabled = false;
+    $('ex-add').placeholder = !state.workflow
+      ? 'add a program or opportunity…'
+      : hasRegistry
+        ? 'add a pipeline…'
+        : 'add a pipeline or semantic registry…';
     $('ex-wf-btn').hidden = !!state.workflow || locked;
     $('ex-wf-hint').textContent =
       state.workflow || locked
@@ -361,10 +408,169 @@
     $('ex-wf-btn').disabled = !hasSelection();
   }
 
+  // Semantic registries the person can read (GET registries), loaded once on first use.
+  let registryList = null;
+  let registryError = '';
+  async function loadRegistries() {
+    if (registryList || !cfg.registriesUrl) return;
+    try {
+      registryList = (await getJson(cfg.registriesUrl)).registries || [];
+      registryError = '';
+    } catch (e) {
+      registryError = e.message || 'Could not list registries.';
+    }
+  }
+
+  // Pipelines the person can read to add to the workflow (GET pipelines), per workflow.
+  let pipelineList = null;
+  let pipelineError = '';
+  let pipelineFor = '';
+  function workflowKey(w) {
+    return `${w.id}:${w.opportunity_id || ''}:${w.program_id || ''}`;
+  }
+  async function loadPipelines(w) {
+    if (!cfg.pipelinesUrl) return;
+    const key = workflowKey(w);
+    if (pipelineFor === key && (pipelineList || pipelineError)) return;
+    pipelineFor = key;
+    pipelineList = null;
+    pipelineError = '';
+    const params = new URLSearchParams({ workflow_id: w.id });
+    if (w.opportunity_id) params.set('opportunity_id', w.opportunity_id);
+    else if (w.program_id) params.set('program_id', w.program_id);
+    try {
+      pipelineList =
+        (await getJson(`${cfg.pipelinesUrl}?${params}`)).pipelines || [];
+    } catch (e) {
+      pipelineError = e.message || 'Could not list pipelines.';
+    }
+  }
+
+  // An alias suggestion from a pipeline's name: lower-case letters, digits and _.
+  function aliasFrom(name) {
+    const a = (name || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9_]+/g, '_')
+      .replace(/^[^a-z]+|_+$/g, '');
+    return a.slice(0, 60) || 'pipeline';
+  }
+
+  // Add a pipeline under the alias the person types: a semantic registry reads its
+  // pipelines by alias (the KMC registries read `children` and `visits`).
+  function addPipeline(p, e) {
+    const alias = (
+      window.prompt(
+        `Add “${p.name}” as which alias? A semantic registry finds its pipelines by alias ` +
+          '(the KMC registries read “children”, and “visits” for weight).',
+        aliasFrom(p.name),
+      ) || ''
+    )
+      .trim()
+      .toLowerCase();
+    if (!alias) return;
+    const others = (state.workflow.pipelines || []).filter(
+      (x) => x.alias !== alias,
+    );
+    state.workflow = {
+      ...state.workflow,
+      pipelines: [...others, { ...p.pipeline, alias }],
+    };
+    closePicker();
+    changed(e);
+  }
+
+  // With a workflow chosen, the box offers pipelines to add to it and registries to
+  // read with its pipelines.
+  function renderRegistryPicker(box, q) {
+    const w = state.workflow;
+    const pipelinesPending =
+      cfg.pipelinesUrl &&
+      (pipelineFor !== workflowKey(w) || (!pipelineList && !pipelineError));
+    if ((!registryList && !registryError) || pipelinesPending) {
+      box.append(
+        el(
+          'p',
+          { class: 'px-3 py-2 text-sm ex-muted' },
+          'Finding pipelines and registries…',
+        ),
+      );
+      box.hidden = false;
+      Promise.all([loadRegistries(), loadPipelines(w)]).then(() => {
+        if (document.activeElement === $('ex-add')) renderPicker();
+      });
+      return;
+    }
+    const hit = (text) => !q || text.toLowerCase().includes(q);
+    if (pipelineError)
+      box.append(el('div', { class: 'ex-error' }, pipelineError));
+    const added = new Set((w.pipelines || []).map((p) => p.pipeline_id));
+    (pipelineList || [])
+      .filter((p) => !p.in_workflow && !added.has(p.id))
+      .filter((p) => hit(`${p.name} ${p.id} ${p.where}`))
+      .slice(0, 40)
+      .forEach((p) =>
+        box.append(
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'ex-option',
+              onclick: (e) => addPipeline(p, e),
+            },
+            el('span', { class: 'kind' }, 'Pipeline'),
+            p.name,
+            el('small', {}, `#${p.id} · ${p.where}`),
+          ),
+        ),
+      );
+    if (w.registry) {
+      if (!box.childNodes.length)
+        box.append(
+          el('p', { class: 'px-3 py-2 text-sm ex-muted' }, 'No match.'),
+        );
+      box.hidden = false;
+      return;
+    }
+    if (registryError) {
+      box.append(el('div', { class: 'ex-error' }, registryError));
+      box.hidden = false;
+      return;
+    }
+    registryList
+      .filter((r) => hit(`${r.name} ${r.id}`))
+      .slice(0, 60)
+      .forEach((r) =>
+        box.append(
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'ex-option',
+              onclick: (e) => {
+                state.workflow = { ...state.workflow, registry: r.registry };
+                closePicker();
+                changed(e);
+              },
+            },
+            el('span', { class: 'kind' }, 'Registry'),
+            r.name || `Registry ${r.id}`,
+            el('small', {}, `#${r.id}${r.is_shared ? ' · shared' : ''}`),
+          ),
+        ),
+      );
+    if (!box.childNodes.length)
+      box.append(el('p', { class: 'px-3 py-2 text-sm ex-muted' }, 'No match.'));
+    box.hidden = false;
+  }
+
   function renderPicker() {
     const box = $('ex-add-results');
     const q = $('ex-add').value.trim().toLowerCase();
     box.replaceChildren();
+    if (state.workflow) {
+      renderRegistryPicker(box, q);
+      return;
+    }
     const hit = (text) => !q || text.toLowerCase().includes(q);
     const programs = options.programs
       .filter((p) => !state.programs.includes(p.id) && hit(`${p.name} ${p.id}`))
@@ -1443,6 +1649,72 @@
     }
   }
 
+  // What a query would read and whether it fits the time limit, without running it
+  // (labsdata/explain.py). Shown where a result goes; nothing is run, so the last result
+  // is left as it was for the CSV button.
+  const VERDICT_TEXT = {
+    fits: 'Should fit the time limit.',
+    close:
+      'Close to the time limit — consider the rewrite below before running.',
+    over: 'Likely to time out — rewrite it before running.',
+  };
+  function renderExplain(out) {
+    const est = out.estimate || {};
+    const lines = [
+      el(
+        'p',
+        { class: 'text-sm' },
+        el('b', {}, VERDICT_TEXT[est.verdict] || ''),
+      ),
+    ];
+    if (est.seconds !== undefined) {
+      lines.push(
+        el(
+          'p',
+          { class: 'text-sm ex-muted' },
+          `About ${est.seconds}s of ${est.time_limit_seconds}s: ${Number(
+            est.visits_in_scope || 0,
+          ).toLocaleString()} visits, each form unpacked ${
+            est.form_unpacks_per_visit
+          } time(s). Reads ${(out.relations || []).join(', ') || '—'}.`,
+        ),
+      );
+    }
+    ((out.plan && out.plan.warnings) || [])
+      .concat(out.hints || [])
+      .forEach((h) => lines.push(el('div', { class: 'ex-warn' }, h)));
+    lines.push(el('p', { class: 'text-xs ex-muted' }, est.basis || ''));
+    $('ex-result').replaceChildren(
+      el('div', { class: 'flex flex-col gap-2 p-3' }, lines),
+    );
+  }
+  async function estimate() {
+    if (!hasSelection()) return run();
+    $('ex-explain').disabled = true;
+    $('ex-result').replaceChildren(
+      el('p', { class: 'text-sm ex-muted' }, 'Estimating…'),
+    );
+    try {
+      renderExplain(
+        await post(cfg.explainUrl, {
+          ...selectionBody(),
+          sql: $('ex-sql').value,
+          max_rows: Number($('ex-max').value) || 500,
+        }),
+      );
+    } catch (e) {
+      $('ex-result').replaceChildren(
+        el(
+          'div',
+          { class: 'ex-error' },
+          e.message || 'Could not estimate the query.',
+        ),
+      );
+    } finally {
+      $('ex-explain').disabled = false;
+    }
+  }
+
   // A cell as Excel and Sheets will read it (OWASP CSV injection, as Scout's
   // frontend/src/lib/csv.ts): form answers are typed by field workers, and a text cell
   // starting with = + - @, a tab or a CR -- or their fullwidth forms, which some CJK
@@ -1986,6 +2258,134 @@
     }
   }
 
+  // ---- saved dataspace tables: a query's rows the space keeps, read as t_<name> ------------
+  // Built on the worker as the person who saved (or rebuilt) it; readable only by a query
+  // that holds every opportunity it was built from. The page lists what each one is and
+  // whether its sources moved on since; it never shows a table's rows except by running a
+  // query over it, as the person.
+  let keptTables = [];
+  let keptPoll = null;
+
+  function keptLine(t) {
+    if (t.status === 'failed')
+      return `Build failed: ${t.error || 'see the space'}`;
+    if ((t.status === 'queued' || t.status === 'building') && t.expired)
+      return 'Expired with its source data · rebuilding…';
+    if (t.status === 'queued' || t.status === 'building')
+      return t.built_at
+        ? `Rebuilding… (${t.row_count} rows kept)`
+        : 'Building…';
+    if (t.expired)
+      return 'Expired with its source data · rebuilt when the space is opened';
+    const when = (t.built_at || '').slice(0, 16).replace('T', ' ');
+    const until = (t.expires_at || '').slice(11, 16);
+    return `${(t.row_count || 0).toLocaleString()} rows · built ${when}${until ? ` · expires ${until}` : ''}`;
+  }
+
+  function keptRow(t) {
+    const buttons = [
+      el(
+        'button',
+        {
+          type: 'button',
+          class: 'ex-btn ghost',
+          title: 'Build it again from its sources now',
+          onclick: () => rebuildKeptTable(t),
+        },
+        'Rebuild',
+      ),
+    ];
+    if (t.can_change)
+      buttons.push(
+        el(
+          'button',
+          {
+            class: 'del',
+            title: 'Delete this table and its rows',
+            onclick: () => deleteKeptTable(t),
+          },
+          '✕',
+        ),
+      );
+    return el(
+      'div',
+      { class: 'ex-saved-row', 'data-table-id': t.id },
+      el(
+        'button',
+        {
+          class: 'open',
+          title: t.sql || '',
+          onclick: () =>
+            openQueryTab({
+              kind: 'query',
+              title: t.name,
+              sql: `SELECT * FROM ${t.name} LIMIT 500`,
+            }),
+        },
+        t.name,
+        el('small', {}, ` · ${keptLine(t)}`),
+        t.stale
+          ? el(
+              'small',
+              {
+                class: 'ex-warn',
+                title: (t.stale_reasons || []).join('\n'),
+              },
+              ' · stale',
+            )
+          : '',
+      ),
+      ...buttons,
+    );
+  }
+
+  async function loadKeptTables() {
+    const box = $('ex-kept-tables');
+    if (!space || !box) return;
+    clearTimeout(keptPoll);
+    try {
+      const data = await getJson(spaceApi(space.id, 'tables/'));
+      keptTables = data.tables || [];
+      box.replaceChildren();
+      if (!keptTables.length)
+        box.append(
+          emptyLine(
+            'None yet. Save a query as a dataspace table (Save, then “Save as a dataspace table”) and later queries read it by name.',
+          ),
+        );
+      keptTables.forEach((t) => box.append(keptRow(t)));
+      // A build runs on the worker: look again until none is pending.
+      if (
+        keptTables.some((t) => t.status === 'queued' || t.status === 'building')
+      )
+        keptPoll = setTimeout(loadKeptTables, 5000);
+    } catch (e) {
+      box.replaceChildren(emptyLine(e.message || 'Could not load the tables.'));
+    }
+  }
+
+  async function rebuildKeptTable(t) {
+    try {
+      await post(spaceApi(space.id, `tables/${t.id}/rebuild/`), {});
+    } finally {
+      loadKeptTables();
+    }
+  }
+
+  async function deleteKeptTable(t) {
+    if (
+      !window.confirm(
+        `Delete the table “${t.name}” and its rows? Queries that read it will stop working.`,
+      )
+    )
+      return;
+    try {
+      await post(spaceApi(space.id, `tables/${t.id}/delete/`), {});
+    } finally {
+      loadKeptTables();
+    }
+  }
+
   // ---- saved conversations: pointers to canopy chat sessions -------------------
   // A pointer is canopy's session id, a label the person typed, who saved it and when --
   // never the conversation's words (a private one is sealed to its people; labs is not one
@@ -2354,6 +2754,28 @@
     $('ex-audience').value = space.audience;
     $('ex-audience-text').textContent =
       AUDIENCE_TEXT[space.audience] || space.audience;
+    if ($('ex-timeout')) {
+      show('ex-timeout', manager);
+      show('ex-timeout-text', !manager);
+      const chosen = space.statement_timeout_custom
+        ? String(space.statement_timeout_s)
+        : '';
+      // The API takes any whole second from 20 to the cap; show a stored value the
+      // list does not offer (e.g. 45) instead of falling back to the first option.
+      if (
+        chosen &&
+        ![...$('ex-timeout').options].some((o) => o.value === chosen)
+      ) {
+        const extra = document.createElement('option');
+        extra.value = chosen;
+        extra.textContent = `${chosen} seconds`;
+        $('ex-timeout').append(extra);
+      }
+      $('ex-timeout').value = chosen;
+      $('ex-timeout-text').textContent =
+        `${space.statement_timeout_s || 20} seconds` +
+        (space.statement_timeout_custom ? '' : ' (default)');
+    }
     const box = $('ex-managers');
     box.replaceChildren(
       ...(space.managers || []).map((m) =>
@@ -2411,6 +2833,28 @@
     } catch (e) {
       accessError(e);
       renderAccess();
+    }
+  }
+
+  // One change at a time: a second pick while the first is saving would let the
+  // replies land out of order and show a limit that is not the stored one.
+  let timeoutSaving = false;
+  async function manageSetTimeout(value) {
+    if (timeoutSaving) return;
+    timeoutSaving = true;
+    $('ex-timeout').disabled = true;
+    try {
+      manageDone(
+        await post(spaceApi(space.id, 'timeout/'), {
+          seconds: value ? Number(value) : null,
+        }),
+      );
+    } catch (e) {
+      accessError(e);
+      renderAccess();
+    } finally {
+      timeoutSaving = false;
+      $('ex-timeout').disabled = false;
     }
   }
 
@@ -2563,15 +3007,50 @@
     : '';
   function saveDialogFor(kind) {
     const artifact = kind === 'artifact';
+    const table = kind === 'table';
     if ($('ex-save-title'))
       $('ex-save-title').textContent = artifact
         ? 'Save artifact'
-        : 'Save query';
+        : table
+          ? 'Save as a dataspace table'
+          : 'Save query';
     if ($('ex-save-hint'))
       $('ex-save-hint').textContent = artifact
         ? 'The artifact is saved, never its rows: opening it runs its queries again, as whoever opens it, and draws it in the sandbox.'
-        : SAVE_QUERY_HINT;
-    $('ex-save-target').disabled = artifact;
+        : table
+          ? 'Its rows are saved in this space as a table: later queries here read it by name (SELECT … FROM t_name). Labs builds it as you, rebuilds it when its sources move on, and only people who hold every source can read it. The rows last only as long as the source data they were built from (about an hour, kept going while someone works in the space); opening the space rebuilds an expired one. Names: t_ then lower case, digits and _.'
+          : SAVE_QUERY_HINT;
+    $('ex-save-target').disabled = artifact || table;
+    // "Keep as a table" is offered for a query on a space's page.
+    const opt = $('ex-save-table-opt');
+    if (opt) opt.hidden = artifact || !space;
+    if ($('ex-save-as-table')) $('ex-save-as-table').checked = table;
+  }
+
+  // The dialog for a saved dataspace table: the space is the only place it can go.
+  function openTableSaveDialog({ name = '', sql }) {
+    if (!space) return null;
+    pendingSave = { kind: 'table', sql };
+    renderSaveTargets();
+    $('ex-save-target').value = String(space.id);
+    saveDialogFor('table');
+    $('ex-save-name').value = name;
+    $('ex-save-sql').textContent = sql;
+    $('ex-save-error').hidden = true;
+    $('ex-save-dialog').hidden = false;
+    $('ex-save-name').focus();
+    return space;
+  }
+
+  // The person ticks "Keep as a table" on a query's dialog, or unticks it.
+  function toggleSaveAsTable() {
+    if (!pendingSave || pendingSave.kind === 'artifact' || !space) return;
+    if ($('ex-save-as-table').checked) {
+      pendingSave.kind = 'table';
+      $('ex-save-target').value = String(space.id);
+      showNewSpaceName();
+    } else delete pendingSave.kind;
+    saveDialogFor(pendingSave.kind || 'query');
   }
 
   // The same dialog for an artifact: its code and named queries, kept in THIS space (an
@@ -2611,12 +3090,31 @@
       $('ex-save-error').textContent =
         pendingSave.kind === 'artifact'
           ? 'Give the artifact a name.'
-          : 'Give the query a name.';
+          : pendingSave.kind === 'table'
+            ? 'Give the table a name: t_ then lower case, digits and _.'
+            : 'Give the query a name.';
       $('ex-save-error').hidden = false;
       return;
     }
     const target = $('ex-save-target').value;
     $('ex-save-confirm').disabled = true;
+    if (pendingSave.kind === 'table') {
+      try {
+        await post(spaceApi(space.id, 'tables/'), {
+          name,
+          sql: pendingSave.sql,
+        });
+        closeSaveDialog();
+        loadKeptTables();
+      } catch (e) {
+        $('ex-save-error').textContent =
+          e.message || 'Could not save the table.';
+        $('ex-save-error').hidden = false;
+      } finally {
+        $('ex-save-confirm').disabled = false;
+      }
+      return;
+    }
     if (pendingSave.kind === 'artifact') {
       try {
         const { code, queries } = pendingSave;
@@ -2702,6 +3200,7 @@
   on('ex-save-confirm', 'click', confirmSave);
   on('ex-save-cancel', 'click', closeSaveDialog);
   on('ex-save-target', 'change', showNewSpaceName);
+  on('ex-save-as-table', 'change', toggleSaveAsTable);
   on('ex-save-name', 'keydown', (e) => {
     if (e.key === 'Enter') confirmSave();
     if (e.key === 'Escape') closeSaveDialog();
@@ -2713,6 +3212,7 @@
   on('ex-sources-cancel', 'click', cancelEditingSources);
   on('ex-sources-save', 'click', saveSources);
   on('ex-audience', 'change', (e) => manageSetAudience(e.target.value));
+  on('ex-timeout', 'change', (e) => manageSetTimeout(e.target.value));
   on('ex-manager-add-btn', 'click', manageAddManager);
   on('ex-manager-person', 'keydown', (e) => {
     if (e.key === 'Enter') manageAddManager();
@@ -2741,6 +3241,7 @@
   });
   $('ex-wf-btn').addEventListener('click', showWorkflows);
   $('ex-run').addEventListener('click', () => run());
+  if ($('ex-explain')) $('ex-explain').addEventListener('click', estimate);
   $('ex-csv').addEventListener('click', csv);
   $('ex-sql').addEventListener('keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
@@ -2776,6 +3277,7 @@
   loadSaved();
   loadSpaceItems();
   loadSpaceArtifacts();
+  loadKeptTables();
   loadConversations();
   // A card's Save: highlight Save and, once the spaces are known, open the dialog on
   // the space matching the card's selection (or My queries). Nothing saves by itself.
@@ -2817,7 +3319,8 @@
   // (labsdata/page_holds.py), so reportSelection takes a click's DOM event, which no
   // page action holds -- an action that names other sources shows them in a tab.
 
-  const MAX_SQL = 20000;
+  // labsdata/limits.py MAX_SQL_CHARS (tests/test_sql_length_limit.py keeps them equal).
+  const MAX_SQL = 100000;
 
   function checkSql(sql) {
     if (typeof sql !== 'string' || !sql.trim())
@@ -3131,8 +3634,27 @@
         code,
         queries,
       } = {}) => {
-        if (kind !== 'query' && kind !== 'artifact')
-          throw new Error('kind must be "query" or "artifact"');
+        if (!['query', 'artifact', 'table'].includes(kind))
+          throw new Error('kind must be "query", "artifact" or "table"');
+        if (kind === 'table') {
+          if (!space)
+            throw new Error(
+              'A saved dataspace table lives in a data space, and this page has none open: the person can save this selection as a space first.',
+            );
+          if (typeof name !== 'string' || !/^t_[a-z0-9_]{1,40}$/.test(name))
+            throw new Error(
+              'name a table t_ then lower case letters, digits and _ (at most 40), e.g. t_households',
+            );
+          checkSql(sql);
+          openTableSaveDialog({ name, sql });
+          return {
+            ok: true,
+            proposed: true,
+            saved: false,
+            target: `space ${space.id}`,
+            note: 'Nothing is kept until the person clicks Save; then labs builds it (data_table says its status).',
+          };
+        }
         if (kind === 'artifact') {
           const artifact = checkArtifact({ name, code, queries });
           if (!space)
@@ -3171,17 +3693,18 @@
       },
       {
         description:
-          'Fill the Data page’s Save dialog for the person to keep a query (in this space, by default) or, with kind ' +
-          '"artifact", an artifact in this space (its name, code and queries, as page_showArtifactDraft takes them). Nothing ' +
-          'is saved until they click Save; they can rename it. The query or artifact is kept, never its rows.',
+          'Fill the Data page’s Save dialog for the person to keep a query (in this space, by default); with kind ' +
+          '"artifact", an artifact in this space (its name, code and queries, as page_showArtifactDraft takes them); or, ' +
+          'with kind "table", a saved dataspace table in this space (name t_<name>, sql): its rows are kept and later queries read it ' +
+          'by name. Nothing is saved until they click Save; they can rename it. A query or artifact is kept, never its rows.',
         parameters: {
           type: 'object',
           properties: {
             kind: {
               type: 'string',
-              enum: ['query', 'artifact'],
+              enum: ['query', 'artifact', 'table'],
               description:
-                'What to save: a query (the default) or an artifact.',
+                'What to save: a query (the default), an artifact, or a saved dataspace table.',
             },
             name: {
               type: 'string',

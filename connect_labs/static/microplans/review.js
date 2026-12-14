@@ -1035,6 +1035,15 @@
       `Opportunity ${fu.opportunity_id}: ${fmt(f.screened_in_ward)} children screened inside the ` +
       `intervention ward, ${fmt(f.referred_in_ward)} referred. ` +
       `${fmt(dropped)} screened elsewhere and ${fmt(noGps)} without GPS are left out.`;
+    // An area group that drew fewer rooftops than planned says so, and why.
+    const shortBox = $('followup-area-shortfall');
+    if (shortBox) {
+      const notes = (f.area_samples || []).filter((a) => a && a.note);
+      shortBox.innerHTML = notes
+        .map((a) => `<p data-group="${esc(a.group)}">${esc(a.note)}</p>`)
+        .join('');
+      shortBox.classList.toggle('hidden', !notes.length);
+    }
     const urls = d.urls || {};
     if (urls.followup_firm) FOLLOWUP_FIRM_URL = urls.followup_firm;
     if (urls.followup_key) FOLLOWUP_KEY_URL = urls.followup_key;

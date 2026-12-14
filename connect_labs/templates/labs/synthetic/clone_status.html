@@ -35,7 +35,7 @@
       <a href="{% url 'labs:synthetic:clone' %}" class="button button-sm outline-style mt-4">Try again</a>
     {% else %}
       <p class="font-medium text-gray-900"><i class="fa-solid fa-spinner fa-spin mr-1.5"></i> <span data-testid="clone-message">{{ status.status }}</span></p>
-      <p class="mt-2 text-sm text-gray-600">This page updates itself. You can leave and come back: the job keeps running. <a class="text-brand-indigo underline" href="{% url 'labs:synthetic:jobs' %}">See or stop your jobs</a>.</p>
+      <p class="mt-2 text-sm text-gray-600">This page updates itself. You can leave and come back: the job keeps running. <a class="text-brand-indigo underline" href="{% url 'labs:synthetic:jobs' %}">See or stop synthetic jobs</a>.</p>
     {% endif %}
   </div>
 </div>
