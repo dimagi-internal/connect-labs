@@ -118,7 +118,7 @@ dimagi-canopy[django,ondemand] @ https://github.com/dimagi-internal/canopy-web/r
     # via -r requirements/base.in
 distro==1.9.0
     # via google-genai
-django==6.0.8
+django==6.0.11
     # via
     #   -r requirements/base.in
     #   crispy-tailwind
