@@ -389,6 +389,15 @@ class Solicitation(models.Model):
             "criteria_locked_at": _iso(self.criteria_locked_at),
         }
 
+    @property
+    def review_path(self) -> str:
+        """Where this call's Review tab is: a directory round's under the marketplace, an owned call's under it."""
+        from django.urls import reverse
+
+        if self.source == SOURCE_DIRECTORY:
+            return reverse("marketplace:round_review", args=[self.slug])
+        return reverse("solicitations:review_tab", args=[self.public_id])
+
     def to_record_dict(self) -> dict:
         """Flat dict in the shape the MCP tools always returned (envelope + data)."""
         owner_slug = self.owner_org.slug if self.owner_org_id else ""
@@ -403,6 +412,10 @@ class Solicitation(models.Model):
             "owner_org": owner_slug,
             "owner_org_name": self.owner_name,
             "legacy_record_id": self.legacy_record_id,
+            # What the review tools (`marketplace_round_scores`, `marketplace_reviews_write`, ...)
+            # take to reach this call's Review tab, which only its managers may open.
+            "slug": self.slug,
+            "review_url": self.review_path,
         }
 
     @property
@@ -559,6 +572,28 @@ class SolicitationResponse(models.Model):
     @property
     def is_awarded(self) -> bool:
         return self.status == "awarded"
+
+    @property
+    def review_page_path(self) -> str:
+        """Where a reviewer reads this response with its reviews: its place in the call's Review tab.
+
+        A directory round's response keeps its own address; an owned call's sits under the call's
+        Review tab (`/solicitations/<id>/review/response/<pk>/`), for the call's managers.
+        """
+        from django.urls import reverse
+
+        if self.solicitation.source == SOURCE_DIRECTORY:
+            return reverse("solicitations:response_detail", args=[self.pk])
+        return reverse("solicitations:review_response", args=[self.solicitation.public_id, self.pk])
+
+    @property
+    def review_form_path(self) -> str:
+        """Where a reviewer writes their own review of it (add ?from=<review>&stance=... to start from one)."""
+        from django.urls import reverse
+
+        if self.solicitation.source == SOURCE_DIRECTORY:
+            return reverse("solicitations:review", args=[self.pk])
+        return reverse("solicitations:review_response_form", args=[self.solicitation.public_id, self.pk])
 
     @property
     def blind_label(self) -> str:
@@ -878,6 +913,25 @@ class AreaChoiceLabel(models.Model):
     answer_hash = models.CharField(max_length=64)
     model = models.CharField(max_length=100, blank=True, default="")
     labelled_at = models.DateTimeField(default=timezone.now)
+
+
+class ScreenDecision(models.Model):
+    """A person's word on one submission's Screen, which outranks the checks.
+
+    The Screen (`marketplace.screen`) passes, fails, or leaves a submission to a
+    person when its data cannot decide. Whoever decides says why; the latest
+    decision on any of an organisation's submissions is the one that counts.
+    """
+
+    RESULTS = [("pass", "Pass"), ("fail", "Fail")]
+
+    response = models.OneToOneField(SolicitationResponse, on_delete=models.CASCADE, related_name="screen_decision")
+    result = models.CharField(max_length=8, choices=RESULTS)
+    why = models.CharField(max_length=500)
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    decided_at = models.DateTimeField(default=timezone.now)
 
 
 class SolicitationFollowup(models.Model):

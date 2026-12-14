@@ -403,6 +403,58 @@
     return [...new Set(rows.map(groupOf))].sort();
   }
 
+  const Exp = window.SimpleMicroplanExport;
+
+  // Gives one work area a new Area Slug. Everything keyed by slug (the map
+  // entry, the selection, grouping's undo steps) follows it.
+  function renameWorkAreaSlug(from, to) {
+    const row = Exp.renameWorkArea(rows, from, to);
+    if (!row) return;
+    const e = entries.get(from);
+    entries.delete(from);
+    if (e) entries.set(to, e);
+    if (selected.delete(from)) selected.add(to);
+    undoStack.forEach((step) => {
+      if (step.groups.has(from)) {
+        step.groups.set(to, step.groups.get(from));
+        step.groups.delete(from);
+      }
+    });
+    restyle(to);
+    markDirty();
+  }
+
+  // Renames a whole group. Typing a name another group already has merges
+  // the two (after asking). Returns false when nothing changed.
+  function renameGroupTo(from, raw) {
+    const to = Exp.groupNameSafe(raw);
+    if (!to || to === from) return false;
+    if (
+      groupNames().includes(to) &&
+      !confirm(
+        'A group called “' +
+          to +
+          '” already exists. Merge “' +
+          from +
+          '” into it?',
+      )
+    )
+      return false;
+    if (!groupColors[to] && groupColors[from])
+      groupColors[to] = groupColors[from];
+    const n = Exp.renameGroup(rows, from, to);
+    if (!n) return false;
+    if (groupCheck && groupCheck.names)
+      groupCheck.names = [
+        ...new Set(groupCheck.names.map((g) => (g === from ? to : g))),
+      ];
+    rows.forEach((r) => restyle(slugOf(r)));
+    refreshGroups();
+    renderSelection();
+    markDirty();
+    return true;
+  }
+
   function renderSelection(note) {
     const el = $('mp-selection');
     if (!selected.size) {
@@ -471,6 +523,16 @@
           : '') +
         '</div>';
     }
+    if (EDITABLE && list.length === 1) {
+      html +=
+        '<div class="group-edit">' +
+        '<label for="mp-wa-name">Work area name (Area Slug)</label>' +
+        '<div class="inline-row">' +
+        '<input class="control" id="mp-wa-name" autocomplete="off" maxlength="255">' +
+        '<button class="btn-secondary inline" id="mp-wa-rename">Rename</button></div>' +
+        '<div class="msg" id="mp-wa-name-msg"></div>' +
+        '</div>';
+    }
     if (EDITABLE) {
       html +=
         '<div class="group-edit">' +
@@ -500,6 +562,31 @@
         renderSelection();
       };
     });
+    if (EDITABLE && list.length === 1) {
+      const r = list[0];
+      const nameInp = el.querySelector('#mp-wa-name');
+      const nameMsg = el.querySelector('#mp-wa-name-msg');
+      nameInp.value = slugOf(r);
+      const rename = () => {
+        const from = slugOf(r);
+        const to = Exp.workAreaSlugSafe(nameInp.value);
+        if (to === from) return;
+        const problem = Exp.workAreaSlugProblem(to, rows, from);
+        if (problem) {
+          nameMsg.classList.add('err');
+          nameMsg.textContent = problem;
+          return;
+        }
+        renameWorkAreaSlug(from, to);
+        renderSelection();
+        const msg = $('mp-wa-name-msg');
+        if (msg) msg.textContent = 'Renamed ' + from + ' to ' + to + '.';
+      };
+      el.querySelector('#mp-wa-rename').onclick = rename;
+      nameInp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') rename();
+      });
+    }
     if (EDITABLE) {
       const inp = el.querySelector('#mp-group-name');
       if (list.length === 1) inp.value = groupOf(list[0]);
@@ -571,6 +658,9 @@
       (bldgs.get(g) < groupCheck.low || bldgs.get(g) > groupCheck.high);
     const box = $('mp-group-legend');
     const names = [...counts.keys()].sort();
+    $('mp-draw-group-list').innerHTML = names
+      .map((g) => '<option value="' + escapeHtml(g) + '">')
+      .join('');
     box.innerHTML = names.length
       ? names
           .map(
@@ -590,18 +680,59 @@
               bldgs.get(g) +
               ' bldg</span><span class="g-n">' +
               counts.get(g) +
-              ' WA</span></div>',
+              ' WA</span>' +
+              (EDITABLE
+                ? '<button type="button" class="g-rename" title="Rename this group" aria-label="Rename group ' +
+                  escapeHtml(g) +
+                  '">✎</button>'
+                : '') +
+              '</div>',
           )
           .join('')
       : '';
     box.querySelectorAll('.grp').forEach((node) => {
+      const btn = node.querySelector('.g-rename');
+      if (btn)
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          startGroupRename(node);
+        };
       node.onclick = () => {
+        if (node.classList.contains('renaming')) return;
         const g = node.dataset.g;
         const slugs = rows.filter((r) => groupOf(r) === g).map(slugOf);
         setSelection(slugs);
         zoomTo(slugs);
       };
     });
+  }
+
+  // The group's name becomes a text box: Enter keeps, Esc cancels.
+  function startGroupRename(node) {
+    const g = node.dataset.g;
+    const nameEl = node.querySelector('.g-name');
+    node.classList.add('renaming');
+    nameEl.innerHTML =
+      '<input class="control g-input" autocomplete="off" aria-label="New group name">';
+    const inp = nameEl.querySelector('input');
+    inp.value = g;
+    inp.focus();
+    inp.select();
+    let done = false;
+    const finish = (keep) => {
+      if (done) return;
+      done = true;
+      if (!(keep && renameGroupTo(g, inp.value))) refreshGroups();
+    };
+    inp.addEventListener('click', (e) => e.stopPropagation());
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') finish(true);
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        finish(false);
+      }
+    });
+    inp.addEventListener('blur', () => finish(true));
   }
 
   function zoomTo(slugs) {
@@ -1863,6 +1994,7 @@
   async function addDrawnRows(rings, projPolys, conv) {
     const autofill = $('mp-autofill').checked;
     const fill = Math.max(0, Math.round(parseFloat($('mp-fill').value) || 0));
+    const drawGroup = Exp.groupNameSafe($('mp-draw-group').value);
     const usedSlugs = new Set(rows.map(slugOf));
     const newRows = [];
     for (let k = 0; k < rings.length; k++) {
@@ -1907,7 +2039,9 @@
         State: adm.state,
         'Target Population': 0,
         'Work Area Group Name':
-          window.SimpleMicroplanExport.groupNameSafe(adm.ward) || 'Microplan',
+          drawGroup ||
+          window.SimpleMicroplanExport.groupNameSafe(adm.ward) ||
+          'Microplan',
       });
     }
     await fillAdminFromLabsWards(newRows);
@@ -1925,6 +2059,8 @@
     refreshGroups();
     updateCounts();
     markDirty();
+    // in manual mode the new area is selected, ready to rename or regroup in step 3
+    if ($('mp-manual').checked) setSelection(newRows.map(slugOf));
     log(
       '[draw] Added ' +
         newRows
@@ -2115,6 +2251,19 @@
       markDirty();
     }),
   );
+  // Manual mode: the person draws every work area and groups them by hand,
+  // so the automatic tools (Auto-grid, Auto-group) are out of the way.
+  function syncManualMode() {
+    const on = $('mp-manual').checked;
+    $('mp-wa-mode').querySelector('[data-mode="grid"]').style.display = on
+      ? 'none'
+      : '';
+    $('mp-autogroup-box').style.display = on ? 'none' : '';
+    $('mp-autogroup-divider').style.display = on ? 'none' : '';
+    if (on && waMode === 'grid') setWaMode('draw');
+  }
+  $('mp-manual').addEventListener('change', syncManualMode);
+
   $('mp-wadraw-btn').addEventListener('click', () => {
     if (draw.active && draw.purpose !== 'boundary') {
       stopDraw();
@@ -3731,12 +3880,14 @@
     groupScope: 'mp-group-scope',
     groupStart: 'mp-group-start',
     groupLone: 'mp-group-lone',
+    drawGroup: 'mp-draw-group',
   };
   const SETTING_CHECKS = {
     dropEmpty: 'mp-drop-empty',
     singleton: 'mp-singleton',
     showBldgs: 'mp-show-bldgs',
     autofill: 'mp-autofill',
+    manual: 'mp-manual',
   };
 
   function collectSettings() {
@@ -3759,6 +3910,7 @@
     });
     $('mp-source').dispatchEvent(new Event('change'));
     setWaMode(s.waMode || 'grid');
+    syncManualMode();
     setGroupBy(s.groupBy || 'count');
     syncAutofill();
     updateBaseMarkers();

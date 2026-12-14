@@ -234,6 +234,30 @@ def fetch_user_organization_data(
         return None
 
 
+def warm_user_organization_data(user) -> bool:
+    """Best-effort: fetch (or find cached) ``user``'s Connect org data now, in the web request.
+
+    Background work (a long-running MCP job, a Celery task a button queues) runs as the
+    person with no web session, so its access checks read the org data through the
+    cache keyed on their username -- and a cold cache there means a 30-second fetch to
+    Connect from the worker, which can time out and leave membership unknowable
+    (connect-labs#3583). Warming it here, where the person is waiting anyway, puts the
+    answer in the cache the job reads. Never raises; returns whether the data is cached.
+    """
+    if user is None or not getattr(user, "is_authenticated", False):
+        return False
+    try:
+        from connect_labs.labs.connect_tokens import get_valid_access_token
+
+        token = get_valid_access_token(user)
+        if not token:
+            return False
+        return fetch_user_organization_data(token, owner=getattr(user, "username", None)) is not None
+    except Exception:  # noqa: BLE001 -- best effort: the job's own check is the authority
+        logger.info("could not warm Connect org data for %s", getattr(user, "username", user))
+        return False
+
+
 def introspect_token(access_token: str, client_id: str, client_secret: str, production_url: str) -> dict | None:
     """
     Introspect OAuth token to get user profile information.

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from django.core.management import call_command
 
-from connect_labs.labs.indicators import stages
+from connect_labs.labs.indicators import loads, stages
 from connect_labs.labs.indicators.management.commands import indicators_bootstrap, load_indicators
 from connect_labs.labs.indicators.models import Source
 
@@ -21,9 +21,9 @@ WRITTEN_BY_ANOTHER_STAGE = {
 }
 
 
-def test_every_declared_stage_has_a_loader_on_the_command_and_nothing_else_does():
+def test_every_declared_stage_has_a_loader_and_nothing_else_does():
     declared = set(stages.NAMES)
-    implemented = {n.removeprefix("_stage_") for n in dir(load_indicators.Command) if n.startswith("_stage_")}
+    implemented = {n.removeprefix("_stage_") for n in dir(loads.IndicatorLoad) if n.startswith("_stage_")}
     # sub-steps a stage calls (a source within a stage) carry a longer name; they are not stages
     assert declared <= implemented, f"stages declared but not implemented: {sorted(declared - implemented)}"
     stray = sorted(n for n in implemented - declared if not any(n.startswith(d + "_") for d in declared))
@@ -40,6 +40,7 @@ def test_a_stage_comes_after_everything_it_needs_and_names_are_unique():
 
 def test_the_command_choices_and_bootstrap_run_the_declared_stages_not_a_list_of_their_own():
     assert load_indicators.STAGES == stages.NAMES
+    assert loads.STAGES == stages.NAMES
     assert not hasattr(indicators_bootstrap, "STAGE_ORDER")
 
 
@@ -81,11 +82,12 @@ def test_bootstrap_md_carries_the_table_the_stages_render():
 
 
 def test_every_source_is_written_by_some_stage():
-    code = (HERE / "management" / "commands" / "load_indicators.py").read_text()
+    code = (HERE / "loads.py").read_text()
     orphans = [s.name for s in Source if s not in WRITTEN_BY_ANOTHER_STAGE and f"Source.{s.name}" not in code]
     assert not orphans, (
         f"sources {orphans} are in the model but no load_indicators stage writes them, so a rebuild would never "
-        "restore them: add a stage (stages.py + _stage_<name>) or list them in WRITTEN_BY_ANOTHER_STAGE with where"
+        "restore them: add a stage (stages.py + IndicatorLoad._stage_<name>) or list them in "
+        "WRITTEN_BY_ANOTHER_STAGE with where"
     )
 
 

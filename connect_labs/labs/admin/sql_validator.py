@@ -1,196 +1,117 @@
 """
-SQL validation for safe execution of user-provided WHERE clauses.
+The visit inspector's WHERE clause: a narrowing layer on labs' one SQL validator, run in
+labs' one sandbox.
 
-Ensures user SQL is read-only and only operates on allowed columns:
-- form_json: Full form data (JSONB)
-- entity_id: Entity identifier
-- username: User who submitted the visit
-- visit_date: Date of the visit
-- status: Visit validation status
-- deliver_unit: Delivery unit ID
+A labs admin types a boolean expression over one visit row; labs runs
+``SELECT ... FROM visits WHERE (<clause>)`` over the opportunity in context. The checks:
 
-Additional Safety:
-- All queries execute within a READ ONLY transaction (enforced by PostgreSQL)
-- Query structure is fixed (SELECT only with specific columns)
-- Results are limited to prevent data dumps
-- Dangerous SQL keywords are blocked
+1. This module's narrowing rules: ONE expression (no statement, subquery or set
+   operation), over only the visit columns listed below, no ``;`` or comments, at most
+   1,000 characters.
+2. The shared validator (``labsdata/validator.ExplorerValidator`` over Scout's
+   ``labsdata/sql_validator.py``) on the whole statement: the one function allowlist
+   (``labsdata/sql_functions.py``), safe cast types, no system catalogs, only ``visits``.
+3. The sandbox (``labsdata/engine.run_query``): ``visits`` holds only that opportunity's
+   current visits, and the statement runs as ``labs_data_reader`` under row-level grants
+   for exactly that opportunity, read-only, time-boxed, with no search path, rolled back.
+
+It used to be a keyword blacklist and a hand-built statement on the app's own connection,
+reading every cache slot of the opportunity.
 """
 
 import logging
-import re
 
 import sqlglot
 from sqlglot import exp
 
 logger = logging.getLogger(__name__)
 
-#: The visit-cache columns a WHERE clause may filter on.
+#: The visit columns a WHERE clause may filter on (all columns of ``visits``).
 ALLOWED_COLUMNS = ["form_json", "entity_id", "username", "visit_date", "status", "deliver_unit"]
 
-# Dangerous SQL keywords that should not appear in WHERE clauses
-BLACKLISTED_KEYWORDS = [
-    "DROP",
-    "DELETE",
-    "UPDATE",
-    "INSERT",
-    "TRUNCATE",
-    "ALTER",
-    "CREATE",
-    "REPLACE",
-    "EXEC",
-    "EXECUTE",
-    "GRANT",
-    "REVOKE",
-    "UNION",
-    "IMPORT",
-    "LOAD",
-    "COPY",
-    "MERGE",
-    "CALL",
-    "DO",
-    "HANDLER",
-    "PREPARE",
-    "DEALLOCATE",
-]
+#: The columns the inspector shows, newest visit first.
+RESULT_COLUMNS = ["visit_id", "username", "visit_date", "status", "deliver_unit", "entity_id", "form_json"]
+
+MAX_CLAUSE_CHARS = 1000
 
 
 def validate_where_clause(clause: str) -> tuple[bool, str]:
-    """
-    Validate a user-provided SQL WHERE clause for safety.
+    """(is_valid, error_message) for a user-provided WHERE clause (without ``WHERE``).
 
-    Args:
-        clause: The WHERE clause string (without the WHERE keyword)
-
-    Returns:
-        Tuple of (is_valid, error_message)
-        - is_valid: True if the clause is safe to execute
-        - error_message: Empty string if valid, otherwise describes the issue
-
-    Examples:
-        >>> validate_where_clause("form_json->>'status' = 'complete'")
-        (True, "")
-
-        >>> validate_where_clause("entity_id = 'abc123'")
-        (True, "")
-
-        >>> validate_where_clause("form_json->'form'->>'name' LIKE '%test%'")
-        (True, "")
-
-        >>> validate_where_clause("DROP TABLE users")
-        (False, "Clause contains blacklisted keyword: DROP")
-
-        >>> validate_where_clause("username = 'admin' OR 1=1; DROP TABLE users")
-        (False, "Clause contains blacklisted keyword: DROP")
+    >>> validate_where_clause("form_json->>'status' = 'complete'")
+    (True, '')
+    >>> validate_where_clause("username = 'admin' OR 1=1; DROP TABLE users")[0]
+    False
     """
     if not clause or not clause.strip():
         return False, "WHERE clause cannot be empty"
-
-    clause_upper = clause.upper()
-
-    # Check for blacklisted keywords
-    for keyword in BLACKLISTED_KEYWORDS:
-        # Use word boundaries to avoid false positives (e.g., "UPDATE" in "updated_at")
-        pattern = r"\b" + re.escape(keyword) + r"\b"
-        if re.search(pattern, clause_upper):
-            return False, f"Clause contains blacklisted keyword: {keyword}"
-
-    # Check for semicolons (could indicate multiple statements)
     if ";" in clause:
         return False, "Semicolons are not allowed in WHERE clauses"
-
-    # Check for comments (could be used to bypass validation)
+    # sqlglot drops comments silently, so the text checked could differ from the text run.
     if "--" in clause or "/*" in clause or "*/" in clause:
         return False, "SQL comments are not allowed"
-
-    # Verify it references allowed columns
-    # These are the columns available in the query and safe to filter on
-    allowed_columns = ALLOWED_COLUMNS
-    clause_lower = clause.lower()
-    has_allowed_column = any(col in clause_lower for col in allowed_columns)
-
-    if not has_allowed_column:
-        return False, f"WHERE clause must reference one of the allowed columns: {', '.join(allowed_columns)}"
-
-    # Basic length check
-    if len(clause) > 1000:
-        return False, "WHERE clause is too long (max 1000 characters)"
-
-    # Parse it. A keyword list cannot see structure: "1=1) OR (1=1" closed the
-    # opportunity filter around it, and a subquery read any table in labs' database.
+    if len(clause) > MAX_CLAUSE_CHARS:
+        return False, f"WHERE clause is too long (max {MAX_CLAUSE_CHARS} characters)"
     try:
-        _parse_where_clause(clause, allowed_columns)
+        build_safe_query(clause)
     except ValueError as e:
         return False, str(e)
-
-    logger.info(f"Validated WHERE clause: {clause[:100]}...")
     return True, ""
 
 
-#: Node types a filter on one visit row never needs: anything that reads another
-#: table, and any function sqlglot does not know (pg_sleep, current_setting, dblink...).
-_FORBIDDEN_NODES = (exp.Query, exp.Subquery, exp.Anonymous, exp.Command, exp.Block)
+#: Node types a filter on one visit row never needs: anything that reads another table.
+_FORBIDDEN_NODES = (exp.Query, exp.Subquery, exp.Command, exp.Block)
 
 
 def _parse_where_clause(clause: str, allowed_columns: list[str]) -> exp.Expression:
     """Parse ``clause`` as ONE Postgres boolean expression over ``allowed_columns``.
 
-    Raises ValueError saying why it is not one.
-    """
+    Raises ValueError saying why it is not one. Functions are judged by the shared
+    allowlist when the statement is validated (``build_safe_query``)."""
     try:
         tree = sqlglot.parse_one(clause, dialect="postgres")
     except sqlglot.errors.ParseError as e:
         raise ValueError("WHERE clause is not a single valid expression") from e
     if tree is None or isinstance(tree, (exp.Query, exp.Block, exp.Command)):
         raise ValueError("WHERE clause is not a single valid expression")
+    columns = 0
     for node in tree.walk():
         if isinstance(node, _FORBIDDEN_NODES):
-            raise ValueError("Subqueries and unknown functions are not allowed in WHERE clauses")
-        if isinstance(node, exp.Column) and (node.table or node.name.lower() not in allowed_columns):
-            raise ValueError(f"Column {node.sql()!r} is not one of: {', '.join(allowed_columns)}")
+            raise ValueError("Subqueries are not allowed in WHERE clauses")
+        if isinstance(node, exp.Column):
+            if node.table or node.name.lower() not in allowed_columns:
+                raise ValueError(f"Column {node.sql()!r} is not one of: {', '.join(allowed_columns)}")
+            columns += 1
+    if not columns:
+        raise ValueError(f"WHERE clause must reference one of the allowed columns: {', '.join(allowed_columns)}")
     return tree
 
 
-def _canonical(where_clause: str) -> str:
-    """The clause as sqlglot renders what it parsed, so the SQL that runs is the SQL
-    that was checked (not text Postgres might read differently, e.g. dollar quoting).
-    """
-    return _parse_where_clause(where_clause, ALLOWED_COLUMNS).sql(dialect="postgres")
+def build_safe_query(where_clause: str) -> str:
+    """The statement the inspector runs over ``visits``, checked by the shared validator.
+
+    The clause is re-rendered from what sqlglot parsed, so the SQL that runs is the SQL that
+    was checked (not text Postgres might read differently, e.g. dollar quoting). Raises
+    ValueError when either layer refuses it."""
+    from connect_labs.labsdata.sql_validator import SQLValidationError
+    from connect_labs.labsdata.validator import ExplorerValidator
+
+    canonical = _parse_where_clause(where_clause, ALLOWED_COLUMNS).sql(dialect="postgres")
+    sql = f"SELECT {', '.join(RESULT_COLUMNS)} FROM visits WHERE ({canonical}) ORDER BY visit_id DESC"
+    try:
+        ExplorerValidator(schema="explorer", allowed_schemas=[]).validate(sql)
+    except SQLValidationError as e:
+        raise ValueError(e.message) from e
+    return sql
 
 
-def build_safe_query(opportunity_id: int, where_clause: str, limit: int = 1000) -> tuple[str, list]:
-    """
-    Build a safe SQL query with the user's WHERE clause.
+def run_where(opportunity_id: int, where_clause: str, limit: int = 1000) -> list[dict]:
+    """The visits of ``opportunity_id`` matching ``where_clause``, newest first, at most
+    ``limit``: through labs' sandbox (``engine.run_query``), like a Data query."""
+    from connect_labs.labsdata import engine
+    from connect_labs.labsdata.scope import Opportunity
 
-    Args:
-        opportunity_id: The opportunity ID to filter by
-        where_clause: The validated user WHERE clause
-        limit: Maximum number of results to return
-
-    Returns:
-        Tuple of (query_string, params) ready for cursor.execute()
-
-    The query will always:
-    - Be read-only (SELECT only)
-    - Filter by opportunity_id
-    - Limit results to prevent massive downloads
-    - Use parameterized queries for opportunity_id
-    """
-    # Note: We can't parameterize the WHERE clause because it contains operators and column names
-    # But we've validated it doesn't contain dangerous keywords
-    query = f"""
-        SELECT
-            visit_id,
-            username,
-            visit_date,
-            status,
-            deliver_unit,
-            entity_id,
-            form_json
-        FROM labs_raw_visit_cache
-        WHERE opportunity_id = %s AND ({_canonical(where_clause)})
-        ORDER BY visit_id DESC
-        LIMIT {limit}
-    """
-
-    params = [opportunity_id]
-    return query, params
+    result = engine.run_query(
+        [Opportunity(id=int(opportunity_id), name="", llo="")], build_safe_query(where_clause), max_rows=limit
+    )
+    return [dict(zip(result.columns, row)) for row in result.rows]

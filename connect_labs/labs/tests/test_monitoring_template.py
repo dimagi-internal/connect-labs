@@ -212,9 +212,9 @@ def test_latency_alarm_counts_labs_slow_requests_per_minute():
         for r in doc["Resources"].values()
         if r.get("Properties", {}).get("AlarmName") == "labs-jj-alb-latency-high"
     )
-    (query,) = props["Metrics"]
-    stat = query["MetricStat"]
-    assert query["ReturnData"] is True
+    queries = {q["Id"]: q for q in props["Metrics"]}
+    stat = queries["slow"]["MetricStat"]
+    assert [q["Id"] for q in props["Metrics"] if q["ReturnData"]] == ["web"]
     assert stat["Metric"]["MetricName"] == "TargetResponseTime"
     assert [d["Name"] for d in stat["Metric"]["Dimensions"]] == ["LoadBalancer", "TargetGroup"]
     assert stat["Stat"] == "TC(10:)"
@@ -261,3 +261,27 @@ def test_canopy_web_p95_alarm_leaves_out_the_designed_long_polls():
     assert [m["Id"] for m in props["Metrics"] if m.get("ReturnData")] == ["pctslow"]
     # p95 > X  <=>  more than 5% of requests slower than X.
     assert props["Threshold"] == 5
+
+
+def test_latency_alarm_takes_agents_tool_calls_out_and_never_mutes():
+    """#3588: agents' MCP tool calls paged an alarm about web users waiting (2 of 5
+    episodes 11-28..12-10 were tool calls alone). The app counts each tool call over 10s
+    as SlowToolCalls, with no dimensions, and the alarm subtracts it from the ALB count.
+    FILL is load-bearing: metric math drops a minute where either input has no datapoint,
+    and SlowToolCalls has none in almost every minute, so without FILL the alarm would
+    never breach again and nothing would say so."""
+    from connect_labs.utils import request_telemetry
+
+    doc = yaml.load(TEMPLATE_PATH.read_text(), Loader=_SubKeepingLoader)
+    props = next(
+        r["Properties"]
+        for r in doc["Resources"].values()
+        if r.get("Properties", {}).get("AlarmName") == "labs-jj-alb-latency-high"
+    )
+    queries = {q["Id"]: q for q in props["Metrics"]}
+    agent = queries["agent"]["MetricStat"]
+    assert agent["Metric"] == {"Namespace": "Labs/Requests", "MetricName": request_telemetry.SLOW_TOOL_CALLS_METRIC}
+    assert (agent["Stat"], agent["Period"]) == ("Sum", queries["slow"]["MetricStat"]["Period"])
+    assert queries["web"]["Expression"].replace(" ", "") == "slow-FILL(agent,0)"
+    # The app's bound must be the alarm's TC(10:) bound, or the two counts disagree.
+    assert queries["slow"]["MetricStat"]["Stat"] == f"TC({request_telemetry.SLOW_TOOL_CALL_MS // 1000}:)"

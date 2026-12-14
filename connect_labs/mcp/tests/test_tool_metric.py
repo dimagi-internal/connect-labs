@@ -71,3 +71,38 @@ def test_the_kill_switch_covers_tool_calls(emf, monkeypatch):
     monkeypatch.setattr(request_telemetry, "ROUTE_METRICS_ENABLED", False)
     server._run_registry_tool(get_tool(GOOD), {})
     assert emf() == []
+
+
+def test_a_slow_call_also_counts_one_dimensionless_slow_tool_call(emf):
+    """#3588: labs-jj-alb-latency-high subtracts SlowToolCalls from the ALB's slow count,
+    so it must have NO dimensions (the alarm reads one series) and be written only once a
+    call passes the alarm's 10s bound."""
+    request_telemetry.emit_tool_metric(GOOD, 12_000, ok=False)
+    route_line, slow_line = emf()
+    assert (route_line["route"], route_line["status_class"]) == (f"mcp:{GOOD}", "tool_error")
+    (directive,) = slow_line["_aws"]["CloudWatchMetrics"]
+    assert directive["Namespace"] == "Labs/Requests"
+    assert directive["Dimensions"] == [[]]
+    assert slow_line["SlowToolCalls"] == 1
+    assert set(slow_line) == {"_aws", "SlowToolCalls"}
+
+
+def test_a_fast_call_writes_no_slow_tool_call(emf):
+    server._run_registry_tool(get_tool(GOOD), {})
+    assert [line for line in emf() if "SlowToolCalls" in line] == []
+
+
+@pytest.mark.parametrize(
+    "duration_ms, stamped_back_ms",
+    [(9_999, None), (10_000, 0), (14_000, 0), (15_000, 0), (40_000, 25_000)],
+)
+def test_slow_tool_call_is_stamped_when_the_alb_saw_its_first_byte(duration_ms, stamped_back_ms):
+    """A call past the 15s keepalive reads to the ALB as a ~15s request, timed from its
+    start; stamping the count at the call's end would put it in a later minute than the
+    ALB's, under-subtract one minute and hide a real web-slow minute in the next."""
+    now = 1_000_000_000
+    line = request_telemetry.slow_tool_call_line(duration_ms, now)
+    if stamped_back_ms is None:
+        assert line is None
+    else:
+        assert line["_aws"]["Timestamp"] == now - stamped_back_ms

@@ -246,17 +246,18 @@ A pipeline schema defines how raw form submission data is extracted, transformed
 
 #### `data_source`
 
-| Property        | Values           | Description                                                                                                                              |
-| --------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `type`          | `"connect_csv"`  | Fetch from Connect production paginated JSON export (default). Token name predates the v2 migration; most templates use this.            |
-| `type`          | `"cchq_forms"`   | Fetch from CommCare HQ Form API. Requires `form_name` or `app_id`.                                                                       |
-| `form_name`     | string           | (cchq_forms only) Human-readable form name, e.g., `"Register Mother"`. Used for xmlns discovery.                                         |
-| `app_id_source` | `"opportunity"`  | (cchq_forms only) Derive the CommCare app ID from opportunity metadata.                                                                  |
-| `app_id`        | string           | (cchq_forms only) Explicit CommCare application ID.                                                                                      |
-| `gs_app_id`     | string           | (cchq_forms only) Explicit Gold Standard supervisor app ID.                                                                              |
-| `type`          | `"gdrive"`       | Read CSV / Google Sheet / JSON files from Google Drive. See [Google Drive sources](#google-drive-sources).                               |
-| `type`          | `"labs_audits"`  | Labs image-audit results: one row per audited visit. See [Labs audit results](#labs-audit-results-labs_audits).                          |
-| `type`          | `"ocs_sessions"` | Open Chat Studio sessions of one chatbot: one row per session. See [Open Chat Studio sessions](#open-chat-studio-sessions-ocs_sessions). |
+| Property        | Values               | Description                                                                                                                                                                                                                    |
+| --------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `type`          | `"connect_csv"`      | Fetch from Connect production paginated JSON export (default). Token name predates the v2 migration; most templates use this.                                                                                                  |
+| `type`          | `"cchq_forms"`       | Fetch from CommCare HQ Form API. Requires `form_name` or `app_id`.                                                                                                                                                             |
+| `form_name`     | string               | (cchq_forms only) Human-readable form name, e.g., `"Register Mother"`. Used for xmlns discovery.                                                                                                                               |
+| `app_id_source` | `"opportunity"`      | (cchq_forms only) Derive the CommCare app ID from opportunity metadata.                                                                                                                                                        |
+| `app_id`        | string               | (cchq_forms only) Explicit CommCare application ID.                                                                                                                                                                            |
+| `gs_app_id`     | string               | (cchq_forms only) Explicit Gold Standard supervisor app ID.                                                                                                                                                                    |
+| `type`          | `"gdrive"`           | Read CSV / Google Sheet / JSON files from Google Drive. See [Google Drive sources](#google-drive-sources).                                                                                                                     |
+| `type`          | `"labs_audits"`      | Labs image-audit results: one row per audited visit. See [Labs audit results](#labs-audit-results-labs_audits).                                                                                                                |
+| `type`          | `"ocs_sessions"`     | Open Chat Studio sessions of one chatbot: one row per session. See [Open Chat Studio sessions](#open-chat-studio-sessions-ocs_sessions).                                                                                       |
+| `type`          | `"ocs_participants"` | Open Chat Studio participant data of one chatbot, read as the person who authorized it: one row per participant. Program pipelines only. See [Open Chat Studio participants](#open-chat-studio-participants-ocs_participants). |
 
 #### Open Chat Studio sessions (`ocs_sessions`)
 
@@ -277,6 +278,26 @@ instance): that key is used for every read, MCP calls included, and the caller's
 for. Don't add `api_key` to a new schema. `session_detail` is part of the cache key, so turning it on
 never serves rows cached from a list-only read.
 Template: `flw_nps_survey` (the FLW feedback survey bots).
+
+#### Open Chat Studio participants (`ocs_participants`)
+
+`{"type": "ocs_participants", "experiment_id": "<the bot's public id>"}` reads the participant data
+one chatbot keeps (what a bot saves with `update-user-data`) from `GET /api/participants?chatbot=`.
+Each participant is one row, shaped like a row of OCS's Participants export read from Drive:
+`form_json.row` is `{"identifier": ..., "data.<key>": ...}` and the row's `username` is the
+identifier, so a report written for that export reads it unchanged. OCS keeps only each
+participant's LATEST data, so a later survey round overwrites an earlier one.
+
+- **Whose login.** It reads with the Open Chat Studio login of the Dimagi staff member who saved the
+  pipeline (`UserOCSToken`, connected at `/labs/ocs/initiate/`, refreshed on the server), named by a
+  server-signed `authorization` stamp bound to the chatbot, the program and the pipeline id, like a
+  Drive source's. Saving needs Dimagi staff with a connected login; a re-save that keeps the chatbot
+  keeps the stamp. No key is stored anywhere.
+- **Program pipelines only.** The source is read once for the program, cached under the program's key,
+  and every read, cached or not, needs a valid stamp and a reader in the organization that manages the
+  program.
+- **When it stops.** If that person leaves the bot's OCS team or disconnects OCS, reads fail with a
+  message naming who must reconnect; anyone allowed can re-authorize by saving with their own login.
 
 #### Labs audit results (`labs_audits`)
 

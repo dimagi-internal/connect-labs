@@ -31,7 +31,7 @@ from connect_labs.audit_trail.service import record
 from connect_labs.labs.access.scopes import Caller
 from connect_labs.labs.synthetic.provenance import all_generated
 
-from . import engine, fields, guidance, pipelines, scope, spaces
+from . import engine, fields, guidance, limits, pipelines, query_advice, scope, semantic_relations, spaces
 from .spaces import OpenSpace
 from .validator import DEFAULT_MAX_ROWS, HARD_MAX_ROWS
 
@@ -39,6 +39,8 @@ logger = logging.getLogger(__name__)
 
 RESOURCE_TYPE = "explorer_query"
 VISITS_RESOURCE_TYPE = "labsdata_visits"
+#: A query that read the semantic relations (``sem_*``): recorded beside its explorer_query.
+SEMANTIC_RESOURCE_TYPE = "labsdata_semantic"
 
 
 def _held(space) -> OpenSpace:
@@ -143,6 +145,85 @@ def warm(caller: Caller, opps: list[scope.Opportunity]) -> list[dict]:
             logger.warning("explorer warm failed for opp %s", oid, exc_info=True)
             report.append({"opportunity_id": oid, "error": str(e)[:200]})
     return report
+
+
+def registries(caller: Caller) -> dict:
+    """Semantic registries the person can read, to choose one for a workflow source.
+
+    Each with the ``registry`` ref a space stores (``spaces._registry_ref``): a shared one as
+    ``public`` (readable by anyone signed in), else by id, read in the workflow's scope. A
+    list only: choosing one is checked when the space is generated (it must bind)."""
+    token = _token(caller)
+    if not token:
+        return {"registries": []}
+    from connect_labs.workflow.data_access import SemanticRegistryDataAccess
+
+    access = SemanticRegistryDataAccess(access_token=token)
+    try:
+        records = access.list_registries(include_shared=True)
+    finally:
+        access.close()
+    out = [
+        {
+            "id": r.id,
+            "name": r.name,
+            "description": (r.description or "")[:200],
+            "is_shared": bool(r.is_shared),
+            "registry": {"registry_id": r.id, "name": r.name, **({"public": True} if r.is_shared else {})},
+        }
+        for r in records
+    ]
+    return {"registries": sorted(out, key=lambda r: (r["name"] or "").lower())}
+
+
+#: Opportunities of a workflow whose own pipelines are listed to add (one Connect call each).
+PIPELINE_LIST_OPPORTUNITIES = 25
+
+
+def addable_pipelines(caller: Caller, workflow: dict) -> dict:
+    """Pipelines the person can read, to add to a workflow source under an alias (Update sources).
+
+    Shared pipelines, then those of the workflow's own opportunities -- each read as the person,
+    with the ``home_scope`` a space stores to read it where it lives. A list only: adding one is
+    checked when the space is generated (it must be readable and computed from visits)."""
+    from connect_labs.workflow.data_access import PipelineDataAccess
+
+    definition, token, owner, opp_ids, held = spaces.workflow_held(caller, workflow, limit=PIPELINE_LIST_OPPORTUNITIES)
+    own = {
+        int(s["pipeline_id"])
+        for s in getattr(definition, "pipeline_sources", None) or []
+        if isinstance(s, dict) and s.get("pipeline_id") is not None
+    }
+    found: dict[int, dict] = {}
+
+    def add(record, home: dict, where: str):
+        if record.id in found:
+            return
+        found[record.id] = {
+            "id": record.id,
+            "name": record.name or f"Pipeline {record.id}",
+            "description": (record.description or "")[:200],
+            "where": where,
+            "in_workflow": record.id in own,
+            "pipeline": {"pipeline_id": record.id, "name": record.name or "", "home_scope": home},
+        }
+
+    access = PipelineDataAccess(access_token=token, **owner)
+    try:
+        for r in access.list_shared_pipelines():
+            add(r, {"public": True}, "shared")
+        for o in held:
+            try:
+                for r in access.list_definitions(opportunity_id=o.id):
+                    add(r, {"opportunity_id": o.id}, o.name)
+            except Exception:  # noqa: BLE001 -- one opportunity must not cost the list
+                logger.info("labsdata: pipelines of opp %s not listed", o.id, exc_info=True)
+    finally:
+        access.close()
+    return {
+        "pipelines": sorted(found.values(), key=lambda p: (p["name"] or "").lower()),
+        "opportunities_not_listed": max(0, len(opp_ids) - PIPELINE_LIST_OPPORTUNITIES),
+    }
 
 
 def related_registries(caller: Caller, opps: list[scope.Opportunity]) -> list[dict]:
@@ -268,15 +349,29 @@ def describe(
     """
     selection = _held(space).selection
     opps = selection.opportunities
+    _rebuild_expired(caller, space)
     withheld = not agent_sees_sensitive_rows(for_agent, opps)
     loaded = warm(caller, opps) if load_missing and not withheld else []
+    if not withheld:
+        # ``visits.flw_name``: the workers' names, fetched as the caller when missing or stale.
+        from . import worker_names
+
+        worker_names.refresh(_token(caller), [o.id for o in opps])
     rebuilt = _refill_pipelines(caller, selection) if load_missing and not withheld else None
+    _mark_held(caller, space)
+    if rebuilt and rebuilt.get("pending") and getattr(space, "saved", False):
+        # The rest are rebuilt in the background, as this person (upkeep): no need to call again.
+        from . import upkeep
+
+        upkeep.request(space.id)
+        rebuilt = {**rebuilt, "refresh_queued": True}
     described = (
         fields.search_fields(fields.describe_fields(opps), field_search)
         if include_fields
         else {"fields": [], "sampled_visits": None}
     )
     status = fields.cache_status(opps)
+    registries = related_registries(caller, opps) if include_registries else []
     if withheld:
         described["fields"] = [_structure_only(f) for f in described["fields"]]
         status = [
@@ -299,12 +394,39 @@ def describe(
         "fields": described["fields"],
         "sampled_visits": None if withheld else described["sampled_visits"],
         "field_search": field_search,
-        "registries": related_registries(caller, opps) if include_registries else [],
+        "registries": registries,
+        **_semantic_entry(selection, registries),
         "answering_rules": guidance.AGENT_RULES if withheld else guidance.ANSWERING_RULES,
         "verifying_a_workflow": guidance.VERIFYING_A_WORKFLOW,
         "sql_notes": guidance.SQL_NOTES,
         "max_rows": {"default": DEFAULT_MAX_ROWS, "max": HARD_MAX_ROWS},
     }
+
+
+def _semantic_entry(selection, registries: list[dict]) -> dict:
+    """``semantic``: the governed measures as relations (``semantic_relations.describe``), or --
+    when a registry covers these opportunities but the space has none -- how to get them.
+    Structure and definitions only: no values."""
+    sem = getattr(selection, "semantic", None)
+    if sem is not None:
+        return {"semantic": semantic_relations.describe(sem)}
+    not_offered = getattr(selection, "not_offered", None) or []
+    why = next((n["reason"] for n in not_offered if n.get("semantic_registry")), None)
+    if why:
+        return {"semantic": {"relations": {}, "note": why}}
+    if registries:
+        return {
+            "semantic": {
+                "relations": {},
+                "note": (
+                    "A semantic registry covers these opportunities (`registries`), but its sem_* relations "
+                    "need a workflow graded by it: the registry names its pipelines by alias, and only a "
+                    "workflow says which pipelines those are. Choose that workflow as the space's source "
+                    "(data_describe / data_query `workflow`) to query its indicators and properties by name."
+                ),
+            }
+        }
+    return {}
 
 
 def _pipeline_relations(selection, withheld: bool) -> dict:
@@ -343,6 +465,66 @@ def _pipeline_relations(selection, withheld: bool) -> dict:
     return out
 
 
+def _stale_relations_read(sql: str, selection) -> dict | None:
+    """The pipeline relations ``sql`` names that have no current rows on some opportunity
+    of the space, and a note saying so -- else None. Such an opportunity is not an error:
+    the relation's ``expires_at`` filter leaves it out, so the answer silently covers fewer
+    opportunities than the space holds (a wrong answer, not a failure)."""
+    named = [
+        rel
+        for rel in (getattr(selection, "relations", None) or [])
+        if re.search(rf"(?<![\w.]){re.escape(rel.name)}(?!\w)", sql or "", re.IGNORECASE)
+    ]
+    if not named:
+        return None
+    status = engine.pipeline_status(selection.opportunities, named)
+    stale = {name: sorted(o for o, n in counts.items() if not n) for name, counts in status.items()}
+    stale = {name: opps for name, opps in stale.items() if opps}
+    if not stale:
+        return None
+    reasons = pipelines.stale_reasons(stale, named)
+    total = len(selection.opportunities)
+    parts = []
+    for name, opps in stale.items():
+        states = sorted({r["state"] for r in reasons.get(name, {}).values()}) or ["no current rows"]
+        parts.append(
+            f"{name} has no current rows on {len(opps)} of {total} opportunities {opps} ({', '.join(states)})"
+        )
+    note = (
+        "INCOMPLETE: "
+        + "; ".join(parts)
+        + ". Those opportunities are left out of this result, so it is not an answer for the whole space. "
+        + pipelines.REBUILD
+    )
+    return {"stale": stale, "note": note}
+
+
+def _mark_held(caller: Caller, space: OpenSpace) -> None:
+    """A read of a saved space: keep it ready for the working day, as this person
+    (``spaces.mark_held``, ``upkeep``). Never fails the read."""
+    if not getattr(space, "saved", False):
+        return
+    user = caller.user or getattr(getattr(caller, "request", None), "user", None)
+    try:
+        spaces.mark_held(space, user)
+    except Exception:  # noqa: BLE001 -- bookkeeping; the answer matters more
+        logger.warning("could not mark space %s held", space.id, exc_info=True)
+
+
+def _rebuild_expired(caller: Caller, space: OpenSpace) -> None:
+    """Opening a saved space: its saved tables whose rows outlived their source data are
+    rebuilt, as this person (``kept.rebuild_expired``). Never fails the read."""
+    if not getattr(space, "saved", False):
+        return
+    from . import kept
+
+    user = caller.user or getattr(getattr(caller, "request", None), "user", None)
+    try:
+        kept.rebuild_expired(space, user)
+    except Exception:  # noqa: BLE001 -- bookkeeping; the answer matters more
+        logger.warning("could not rebuild the expired tables of space %s", space.id, exc_info=True)
+
+
 def _refill_pipelines(caller: Caller, selection) -> dict | None:
     """With ``load_missing`` on a workflow: rebuild the pipelines' stored output on every
     opportunity of ``selection`` (the space's ``Selection``) that has none current (a few per
@@ -356,10 +538,53 @@ def _refill_pipelines(caller: Caller, selection) -> dict | None:
     return pipelines.refill(caller, selection, stale)
 
 
-def validate_selected(sql: str, space: OpenSpace) -> dict:
-    """``validate`` over a space: a workflow's pipelines are tables too."""
+def _kept(space: OpenSpace, *, exclude: str | None = None) -> list:
+    """The space's saved dataspace tables as relations (``kept.relations``); none for a generated space."""
+    from . import kept
+
+    return kept.relations(space, exclude=exclude) if space.saved else []
+
+
+def _refuse_unbuilt_tables(sql: str, space: OpenSpace) -> None:
+    """A query naming one of the space's saved dataspace tables that has no rows yet gets told so, not
+    "table not allowed"."""
+    if not space.saved:
+        return
+    from . import kept
+
+    names = kept.named_relations(sql)
+    named = [t for t in spaces.kept_tables(space) if t.name in names and not t.has_rows]
+    expired = sorted(t.name for t in named if t.expired)
+    waiting = sorted(t.name for t in named if not t.expired)
+    if expired:
+        raise engine.QueryError(
+            "table_expired",
+            f"{', '.join(expired)} expired with the source data it was built from (a saved dataspace table never "
+            "outlives its sources), and is being rebuilt now. Query it again once data_table says it is ready.",
+        )
+    if waiting:
+        raise engine.QueryError(
+            "table_not_ready",
+            f"{', '.join(waiting)} has no rows yet (its first build is queued, running or failed: data_table says "
+            "which). Query it once it is ready.",
+        )
+
+
+def validate_selected(
+    sql: str, space: OpenSpace, *, exclude_kept: str | None = None, as_of: str | None = None
+) -> dict:
+    """``validate`` over a space: a workflow's pipelines and the space's saved dataspace tables are tables
+    too (``exclude_kept``: all but the one being saved, which may not read itself)."""
     selection = _held(space).selection
-    return engine.validate_query(sql, relations=selection.relations, field_opps=selection.opportunities)
+    _refuse_unbuilt_tables(sql, space)
+    return engine.validate_query(
+        sql,
+        relations=selection.relations,
+        field_opps=selection.opportunities,
+        semantic=getattr(selection, "semantic", None),
+        as_of=as_of,
+        kept=_kept(space, exclude=exclude_kept),
+    )
 
 
 def validate(sql: str) -> dict:
@@ -378,17 +603,22 @@ def query(
     *,
     for_agent: bool = False,
     shaped: bool = True,
+    as_of: str | None = None,
 ) -> dict:
     """Run SQL. ``for_agent`` (a canopy call) gets production rows only when cleared
     (``agent_sees_sensitive_rows``), and its result is shaped for a model's context --
     unless ``shaped`` is False: the caller keeps the whole result and shapes what it
-    hands the model itself (the MCP tool, which keeps the rows as a result to read back)."""
+    hands the model itself (the MCP tool, which keeps the rows as a result to read back).
+    ``as_of`` (YYYY-MM-DD) is the date the semantic relations (``sem_*``) are graded as of;
+    None is today."""
     selection = _held(space).selection
     opps = selection.opportunities
+    semantic = getattr(selection, "semantic", None)
+    _rebuild_expired(caller, space)
     if not agent_sees_sensitive_rows(for_agent, opps):
         # Still tell the agent whether its SQL would run: that is what it needs to hand
         # the query to the person, and it reads no data.
-        engine.validate_query(sql, relations=selection.relations, field_opps=opps)
+        validate_selected(sql, space, as_of=as_of)
         raise SensitiveDataRefused()
     # Never the SQL itself: the audit log carries no PHI content (docs/AUDIT_LOGGING.md),
     # and a query can hold a name or an answer as a literal. The hash still ties an
@@ -401,9 +631,21 @@ def query(
         **({"workflow_id": selection.workflow["id"]} if selection.workflow else {}),
         **({"program_ids": [p["id"] for p in selection.programs]} if selection.programs else {}),
         **({"space_id": space.id} if space.saved else {}),
+        # The limit the statement ran under (the space's, clamped; else the default).
+        "statement_timeout_ms": space.statement_timeout_ms,
     }
     try:
-        result = engine.run_query(opps, sql, max_rows=max_rows, relations=selection.relations)
+        _refuse_unbuilt_tables(sql, space)
+        result = engine.run_query(
+            opps,
+            sql,
+            max_rows=max_rows,
+            relations=selection.relations,
+            statement_timeout_ms=space.statement_timeout_ms,
+            # as_of grades only the semantic relations, so it travels with them.
+            **({"semantic": semantic, "as_of": as_of} if semantic is not None else {}),
+            kept=_kept(space),
+        )
     except engine.QueryError as e:
         record(
             Action.LIST,
@@ -413,6 +655,10 @@ def query(
             metadata={**meta, "error": e.code},
             user=caller.user,
         )
+        if e.code == "timeout":
+            hints = query_advice.advise(sql, opportunity_count=len(opps))
+            if hints:
+                raise engine.QueryError(e.code, f"{e.message} Why it is slow: {' '.join(hints)}", hints) from e
         raise
     for o in opps:
         record(
@@ -423,6 +669,19 @@ def query(
             metadata=meta,
             user=caller.user,
         )
+    read_semantic = semantic_relations.named_in(result.sql_executed, semantic)
+    if read_semantic:
+        # One event per query that read the governed measures, so their use is countable
+        # (ops_audit_events group_by resource_type) beside the explorer_query events.
+        record(
+            Action.LIST,
+            resource_type=SEMANTIC_RESOURCE_TYPE,
+            opportunity_id=opps[0].id,
+            record_count=result.row_count,
+            metadata={**meta, "relations": [n for n in semantic.names if n in result.sql_executed]},
+            user=caller.user,
+        )
+    _mark_held(caller, space)
     freshness = fields.cached_at(opps)
     out = {
         **result.as_dict(),
@@ -434,8 +693,120 @@ def query(
         "drill": drillable(sql),
         "open_on_page": open_on_page_url(space, sql, max_rows=max_rows),
         **({"space_id": space.id} if space.saved else {}),
+        **({"semantic_as_of": as_of or "today"} if read_semantic else {}),
     }
+    # A pipeline relation keeps only current rows (an hour after the pipeline ran), so an
+    # opportunity whose rows expired simply drops out: never let that pass as a whole answer.
+    stale_note = _stale_relations_read(sql, selection)
+    if stale_note:
+        out["stale_pipelines"] = stale_note["stale"]
+        out["notes"] = [stale_note["note"], *out.get("notes", [])]
+    # A saved dataspace table is the answer as of its build: say which, and say STALE when its sources
+    # have moved on since (never a silent stale answer, as for the pipelines above).
+    if space.saved:
+        from . import kept
+
+        kept_note = kept.query_notes(space, sql)
+        if kept_note:
+            out["kept_tables"] = kept_note["tables"]
+            if kept_note["note"]:
+                out["stale_tables"] = kept_note["stale"]
+                out["notes"] = [kept_note["note"], *out.get("notes", [])]
+    # A query that used more than half its limit is one more field away from timing out:
+    # say why now, while it still runs (query_advice reads the SQL, never the data).
+    if result.elapsed_ms * 2 >= space.statement_timeout_ms:
+        slow = query_advice.advise(sql, opportunity_count=len(opps))
+        if slow:
+            out["notes"] = [
+                *out.get("notes", []),
+                f"This query took {result.elapsed_ms / 1000:.1f}s of its {space.statement_timeout_ms // 1000}s "
+                "limit. Rewrite it before building on it:",
+                *slow,
+            ]
     return shape_for_agent(out) if (for_agent and shaped) else out
+
+
+def _visits_in_scope(opps) -> int:
+    """How many visits ``visits`` holds for ``opps``: each opportunity's served generation's
+    own count (its ``visit_count`` label, as ``engine.visits_cte`` picks it). No row is read."""
+    from django.db.models import Max
+
+    from connect_labs.labs.analysis.backends.sql.models import RawVisitCache
+    from connect_labs.labs.analysis.config import USER_VISITS_RAW_SLOT
+
+    rows = (
+        RawVisitCache.objects.filter(
+            opportunity_id__in=[o.id for o in opps], pipeline_id=USER_VISITS_RAW_SLOT, visit_count__gt=0
+        )
+        .values("opportunity_id")
+        .annotate(n=Max("visit_count"))
+    )
+    return sum(r["n"] for r in rows)
+
+
+def explain(
+    caller: Caller,
+    space: OpenSpace,
+    sql: str,
+    max_rows: int | None = None,
+    *,
+    for_agent: bool = False,
+) -> dict:
+    """What ``query`` would read and whether it fits the space's time limit, without running
+    it (``explain``): the statement ``query`` would run, planned with EXPLAIN (no ANALYZE) as
+    the reader, over the same grants. An agent not cleared for production rows gets the
+    verdict and the plan's shape, never counts (``explain.structure_only``)."""
+    from . import explain as explaining
+
+    selection = _held(space).selection
+    opps = selection.opportunities
+    text = sql or ""
+    meta = {
+        "opportunity_ids": [o.id for o in opps],
+        "sql_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        "sql_length": len(text),
+        "explain": True,
+        **({"workflow_id": selection.workflow["id"]} if selection.workflow else {}),
+        **({"space_id": space.id} if space.saved else {}),
+    }
+    try:
+        semantic = getattr(selection, "semantic", None)
+        plan = engine.explain_query(
+            opps,
+            sql,
+            max_rows=max_rows,
+            relations=selection.relations,
+            statement_timeout_ms=space.statement_timeout_ms,
+            # The sem_* relations plan like any other (data_query's own statement).
+            **({"semantic": semantic} if semantic is not None else {}),
+            kept=_kept(space),
+        )
+    except engine.QueryError as e:
+        record(
+            Action.LIST,
+            resource_type=RESOURCE_TYPE,
+            opportunity_id=opps[0].id,
+            outcome=Outcome.FAILURE,
+            metadata={**meta, "error": e.code},
+            user=caller.user,
+        )
+        raise
+    record(Action.LIST, resource_type=RESOURCE_TYPE, opportunity_id=opps[0].id, metadata=meta, user=caller.user)
+    out = explaining.explain(
+        sql,
+        plan,
+        visits_in_scope=_visits_in_scope(opps),
+        statement_timeout_ms=space.statement_timeout_ms,
+        opportunity_count=len(opps),
+    )
+    if not agent_sees_sensitive_rows(for_agent, opps):
+        out = explaining.structure_only(out)
+    return {
+        **out,
+        "opportunity_ids": [o.id for o in opps],
+        "analyze": False,
+        **({"space_id": space.id} if space.saved else {}),
+    }
 
 
 def drillable(sql: str) -> dict:
@@ -610,8 +981,10 @@ def _artifact_query(space: OpenSpace, q) -> dict:
             "A query's name is how the code reads it (pipelines.<name>): letters, digits and _, "
             "not starting with a digit, at most 64.",
         )
-    if not isinstance(sql, str) or not sql.strip() or len(sql) > 20000:
-        raise ArtifactError("bad_queries", f"Query {name} needs one SELECT (at most 20,000 characters).")
+    if not isinstance(sql, str) or not sql.strip() or len(sql) > limits.MAX_SQL_CHARS:
+        raise ArtifactError(
+            "bad_queries", f"Query {name} needs one SELECT (at most {limits.MAX_SQL_CHARS:,} characters)."
+        )
     try:
         max_rows = max(1, min(int(q.get("max_rows") or DEFAULT_MAX_ROWS), HARD_MAX_ROWS))
     except (TypeError, ValueError):

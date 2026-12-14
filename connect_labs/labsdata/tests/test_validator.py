@@ -88,3 +88,27 @@ def test_a_catalog_refusal_points_at_labs_own_schema_tool():
     message = str(_refused("SELECT relname FROM pg_class"))
     assert "data_describe" in message
     assert "describe_table" not in message and "list_tables" not in message
+
+
+TRIG = ("sin", "cos", "tan", "asin", "acos", "atan", "atan2", "radians", "degrees", "pi", "exp")
+
+
+@pytest.mark.parametrize("fn", TRIG)
+def test_each_trig_function_is_allowed(fn):
+    args = {"atan2": "1, 1", "pi": ""}.get(fn, "0.5")
+    assert "LIMIT" in _ok(f"SELECT {fn}({args}) FROM visits").upper()
+
+
+def test_haversine_validates():
+    # The GPS-check distance the agent had to approximate with series expansions.
+    sql = (
+        "SELECT 2 * 6371 * asin(sqrt(power(sin(radians(2.0 - 1.0) / 2), 2) "
+        "+ cos(radians(1.0)) * cos(radians(2.0)) * power(sin(radians(4.0 - 3.0) / 2), 2))) AS km "
+        "FROM visits"
+    )
+    assert "LIMIT" in _ok(sql).upper()
+
+
+@pytest.mark.parametrize("sql", ["SELECT cot(1) FROM visits", "SELECT sind(30) FROM visits"])
+def test_a_function_outside_the_allowlist_is_still_refused(sql):
+    assert _refused(sql).error_type == "function_not_allowed"

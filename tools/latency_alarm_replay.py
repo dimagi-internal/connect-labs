@@ -171,10 +171,10 @@ def _iso(t: datetime) -> str:
     return t.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _insights(start: datetime, end: datetime, profile: str) -> list[tuple[datetime, float]]:
+def _insights(start: datetime, end: datetime, profile: str) -> list[tuple[datetime, float, str]]:
     query = (
         f'filter target_group = "{TARGET_GROUP}" and target_s >= 0 '
-        f"| fields time, target_s | sort time asc | limit {INSIGHTS_CAP}"
+        f"| fields time, target_s, route | sort time asc | limit {INSIGHTS_CAP}"
     )
     qid = _aws(
         [
@@ -202,13 +202,15 @@ def _insights(start: datetime, end: datetime, profile: str) -> list[tuple[dateti
     for row in result.get("results", []):
         fields = {f["field"]: f["value"] for f in row}
         if "time" in fields and "target_s" in fields:
-            rows.append((_utc(fields["time"]), float(fields["target_s"])))
+            rows.append((_utc(fields["time"]), float(fields["target_s"]), fields.get("route", "")))
     return rows
 
 
-def fetch_requests(start: datetime, end: datetime, profile: str, chunk: timedelta) -> list[tuple[datetime, float]]:
+def fetch_requests(
+    start: datetime, end: datetime, profile: str, chunk: timedelta
+) -> list[tuple[datetime, float, str]]:
     """Every labs web request in [start, end). A capped chunk is split, never trusted (trap 1)."""
-    out: list[tuple[datetime, float]] = []
+    out: list[tuple[datetime, float, str]] = []
     pending = []
     cursor = start
     while cursor < end:
@@ -226,6 +228,19 @@ def fetch_requests(start: datetime, end: datetime, profile: str, chunk: timedelt
         out.extend(rows)
     out.sort()
     return out
+
+
+def without_routes(requests: list[tuple[datetime, float, str]], excluded: list[str]) -> list[tuple[datetime, float]]:
+    """(time, target_s) for every request whose route matches none of `excluded` (prefixes).
+
+    `TargetResponseTime` cannot be filtered by route, so this answers a question the
+    live alarm cannot: would it have paged WITHOUT these routes? The case it exists
+    for is `/mcp/` -- an MCP tool call streams, the ALB records time to FIRST byte,
+    and a long `data_query` sends its 15s keepalive ping first, so every agent query
+    that runs past 15s reads as a ~15.1s "slow request" (2026-12-10 09:40Z paged on
+    agent `data_query` calls alone; no minute had 2+ slow non-MCP requests).
+    """
+    return [(t, v) for t, v, route in requests if not any(route.startswith(x) for x in excluded)]
 
 
 def fetch_real_pages(start: datetime, end: datetime, profile: str) -> list[datetime]:
@@ -260,18 +275,35 @@ def main() -> None:
     parser.add_argument("--profile", default="labs-observe")
     parser.add_argument("--chunk-hours", type=float, default=4.0)
     parser.add_argument("--json", action="store_true")
+    parser.add_argument(
+        "--exclude-route",
+        action="append",
+        default=[],
+        metavar="PREFIX",
+        help="also replay every rule WITHOUT requests whose route starts with PREFIX "
+        "(repeatable), e.g. /mcp/ -- shows which pages those routes alone caused",
+    )
     args = parser.parse_args()
 
     end = datetime.now(timezone.utc).replace(second=0, microsecond=0)
     start = end - timedelta(days=args.days)
-    requests = fetch_requests(start, end, args.profile, timedelta(hours=args.chunk_hours))
+    routed = fetch_requests(start, end, args.profile, timedelta(hours=args.chunk_hours))
+    requests = [(t, v) for t, v, _ in routed]
     if not requests:
         sys.exit(f"no labs requests in {LOG_GROUP} over {args.days}d -- wrong group, or past retention")
     real = fetch_real_pages(start, end, args.profile)
     rules = [replay(parse_rule(text), requests, start, end) for text in args.rules]
+    if args.exclude_route:
+        kept = without_routes(routed, args.exclude_route)
+        tag = " -" + ",".join(args.exclude_route)
+        for text in args.rules:
+            r = replay(parse_rule(text), kept, start, end)
+            r.text = text + tag
+            rules.append(r)
 
     payload = {
         "window": {"start": _iso(start), "end": _iso(end), "requests": len(requests)},
+        "excluded_routes": args.exclude_route,
         "real_pages": [_iso(p) for p in real],
         "real_episodes": len(episodes(real)),
         "rules": [
@@ -293,10 +325,11 @@ def main() -> None:
     print(f"\nreal pages: {len(real)} in {len(episodes(real))} episodes")
     for ep in episodes(real):
         print("   " + ", ".join(f"{p:%m-%d %H:%M}Z" for p in ep))
-    print(f"\n{'rule':<24}{'pages':>7}{'episodes':>10}{'max/ep':>8}")
+    width = max([24] + [len(r.text) + 2 for r in rules])
+    print(f"\n{'rule':<{width}}{'pages':>7}{'episodes':>10}{'max/ep':>8}")
     for r in rules:
         eps = episodes(r.fires)
-        print(f"{r.text:<24}{len(r.fires):>7}{len(eps):>10}{max((len(e) for e in eps), default=0):>8}")
+        print(f"{r.text:<{width}}{len(r.fires):>7}{len(eps):>10}{max((len(e) for e in eps), default=0):>8}")
         for ep in eps:
             print("      " + ", ".join(f"{p:%m-%d %H:%M}Z" for p in ep))
     print(

@@ -321,3 +321,27 @@ def to_csv_rows(payloads: list[WorkAreaPayload]) -> list[dict]:
         }
         for p in payloads
     ]
+
+
+def to_api_items(payloads: list[WorkAreaPayload]) -> list[dict]:
+    """Shape for Connect's JSON work-area create (``POST /export/opportunity/<id>/work_areas/bulk_create/``).
+
+    Connect turns each item back into one row of the same importer the CSV upload feeds
+    (``WorkAreaCSVImporter``), so every value has the CSV's format and rules: ``centroid`` is
+    ``"lon lat"``, ``boundary`` WKT, LGA and State non-empty (``CONNECT_IMPORT_CONTRACT.md``)."""
+    return [
+        {
+            "slug": p.slug,
+            "ward": p.ward,
+            "centroid": f"{p.centroid_lon} {p.centroid_lat}",
+            "boundary": p.boundary_wkt,
+            "building_count": p.building_count,
+            "expected_visit_count": p.expected_visit_count,
+            "target_population": p.target_population,
+            "lga": p.case_properties.get("lga", ""),
+            "state": p.case_properties.get("state", ""),
+            "work_area_group_name": p.work_area_group,
+            "implementation_area_name": p.implementation_area,
+        }
+        for p in payloads
+    ]

@@ -86,6 +86,47 @@ class FrameConfig:
         )
 
 
+def sample_size_check(stats: dict, config: FrameConfig, psu_shortfall: dict | None) -> dict:
+    """Whether an arm reached the planned sample, and if not, why — stated on the plan.
+
+    Returns ``psus_target``, ``primaries_target`` and ``shortfall`` (None when the arm reached
+    both targets). A shortfall names its reason:
+
+    ``too_few_clusters``
+        the ward has fewer candidate clusters than the plan asks for;
+    ``density_mismatch``
+        it has enough clusters, but not enough of them inside the intervention ward's settlement
+        density range, so drawing more would break the matched comparison;
+    ``small_clusters``
+        every planned cluster was drawn, but some hold fewer separated rooftops than
+        ``primary_per_psu``.
+    """
+    psus_target = int(config.target_clusters)
+    primaries_target = psus_target * int(config.primary_per_psu)
+    out = {"psus_target": psus_target, "primaries_target": primaries_target, "shortfall": None}
+    psus = int(stats.get("psus_selected") or 0)
+    primaries = int(stats.get("primaries") or 0)
+    if psus >= psus_target and primaries >= primaries_target:
+        return out
+    clusters = int(stats.get("clusters_formed") or 0)
+    if psus < psus_target:
+        in_support = int((psu_shortfall or {}).get("in_support", clusters))
+        reason = "too_few_clusters" if clusters < psus_target else "density_mismatch"
+    else:
+        in_support = clusters
+        reason = "small_clusters"
+    out["shortfall"] = {
+        "reason": reason,
+        "psus": psus,
+        "psus_target": psus_target,
+        "primaries": primaries,
+        "primaries_target": primaries_target,
+        "clusters_formed": clusters,
+        "clusters_in_density_range": in_support,
+    }
+    return out
+
+
 @dataclass
 class FrameResult:
     pins_geojson: dict
@@ -450,6 +491,7 @@ def generate_frame(areas: list[dict], config: FrameConfig) -> FrameResult:
             "excluded_bands": result["excluded_bands"],
             "restricted": result["restricted"],
         }
+        psu_shortfall = result.get("shortfall", {})
     else:
         selected_by_arm = {
             arms[0]: select_psus(
@@ -459,6 +501,19 @@ def generate_frame(areas: list[dict], config: FrameConfig) -> FrameResult:
                 size_balance_bands=config.size_balance_bands,
             )
         }
+        n_sel = len(selected_by_arm[arms[0]])
+        psu_shortfall = (
+            {
+                arms[0]: {
+                    "target": config.target_clusters,
+                    "selected": n_sel,
+                    "in_support": len(arm_frames[arms[0]].psu_frame),
+                    "out_of_support": 0,
+                }
+            }
+            if n_sel < config.target_clusters
+            else {}
+        )
 
     # Stage (c): render pins + stats per arm.
     pin_features: list[dict] = []
@@ -468,6 +523,7 @@ def generate_frame(areas: list[dict], config: FrameConfig) -> FrameResult:
         pf, hf, s = _render_arm(arm_frames[arm], selected_by_arm[arm], config, base_seed, arm_idx)
         if matched_meta is not None:
             s["matched"] = matched_meta
+        s.update(sample_size_check(s, config, psu_shortfall.get(arm)))
         pin_features.extend(pf)
         hull_features.extend(hf)
         stats.append(s)

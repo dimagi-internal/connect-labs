@@ -216,6 +216,12 @@ def test_anyone_who_can_use_the_programme_can_follow_its_regeneration(staff, que
     member = django_user_model.objects.create_user(username="ace", password="x", email="ace@dimagi-ai.com")
     outsider = django_user_model.objects.create_user(username="out", password="x", email="out@example.org")
     monkeypatch.setattr(service, "refusal", lambda caller, scope: None if caller.user == member else "not a member")
+
+    # The outsider cannot use the source opportunity either, so has no way in (#3476).
+    def no_source(user, opp):
+        raise MCPToolError("PERMISSION_DENIED", "no")
+
+    monkeypatch.setattr(synthetic_tools, "_require_opportunity_access", no_source)
     assert get_tool("synthetic_job_status").handler(user=member, task_id=out["task_id"])["state"] == "STARTED"
     with pytest.raises(MCPToolError):
         get_tool("synthetic_job_status").handler(user=outsider, task_id=out["task_id"])
@@ -233,10 +239,14 @@ def test_the_list_offers_regenerate_and_the_button_runs_the_tool_as_the_clicker(
     with mock.patch("connect_labs.labs.context.get_org_data", return_value={}):
         body = client.get(reverse("labs:synthetic:list")).content.decode()
     assert f'data-testid="regenerate-{PROGRAM}"' in body
-    with mock.patch(
-        "connect_labs.mcp.tools.synthetic.synthetic_programme_regenerate", return_value={"task_id": "t-9"}
-    ) as regenerate:
+    with (
+        mock.patch("connect_labs.labs.context.get_org_data", return_value={"opportunities": [{"id": 523}]}),
+        mock.patch(
+            "connect_labs.mcp.tools.synthetic.regenerate_programme_from_page", return_value={"task_id": "t-9"}
+        ) as regenerate,
+    ):
         response = client.post(reverse("labs:synthetic:programme_regenerate", args=[PROGRAM]))
     assert response["Location"] == reverse("labs:synthetic:clone_status", args=["t-9"])
     (user,), kwargs = regenerate.call_args
-    assert user.pk == staff.pk and kwargs == {"program_id": PROGRAM}
+    # Its sources are authorized from the session's org data, not a production fetch (#3481).
+    assert user.pk == staff.pk and kwargs == {"program_id": PROGRAM, "session_opp_ids": {523}}

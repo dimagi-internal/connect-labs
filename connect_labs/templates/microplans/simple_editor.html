@@ -142,6 +142,11 @@
         <p class="section-stat">The settings below are kept for each boundary. Generate grid makes work areas for this boundary only, replacing any it already has.</p>
       </div>
 
+      <div class="toggle-row" id="mp-manual-row">
+        <span class="lbl">Manual mode</span>
+        <label class="switch"><input type="checkbox" id="mp-manual"><span class="slider"></span></label>
+      </div>
+      <p class="section-stat" id="mp-manual-note">Draw each work area yourself and group them yourself: Auto-grid and Auto-group are hidden. Rename a work area or a group in step 3.</p>
       <div class="seg" id="mp-wa-mode">
         <button data-mode="grid" class="active">Auto-grid</button>
         <button data-mode="draw">Draw</button>
@@ -202,6 +207,12 @@
         <div class="field" id="mp-fill-field">
           <label for="mp-fill">Minimum fill (Building Count &amp; Expected Visit Count)</label>
           <input class="control" id="mp-fill" type="number" value="1" min="0" step="1">
+        </div>
+        <div class="field">
+          <label for="mp-draw-group">Group for new work areas &mdash; optional</label>
+          <input class="control" id="mp-draw-group" type="text" list="mp-draw-group-list" autocomplete="off" placeholder="Blank = the ward's name">
+          <datalist id="mp-draw-group-list"></datalist>
+          <p class="section-stat">Each area you draw goes straight into this group. Change it before drawing the next group's areas.</p>
         </div>
         <div class="btn-row">
           <button class="primary-btn" id="mp-wadraw-btn">Draw work area</button>
@@ -281,7 +292,7 @@
         <div id="mp-group-result"></div>
       </div>
 
-      <div class="divider"></div>
+      <div class="divider" id="mp-autogroup-divider"></div>
       <div class="sub-head">
         <span class="lbl">Manual grouping</span>
         <button class="btn-secondary inline small" id="mp-select-toggle">Select work areas</button>

@@ -25,23 +25,8 @@ PAGES = {
         "choices.js",
         "provenance.js",
         "rail.js",
-        "market.js",
-        "agent.js",
-    ],
-    "workspace.html": [
-        "ui.js",
-        "scenario.js",
-        "dials.js",
-        "api.js",
-        "scenarios.js",
-        "delivery.js",
-        "bycountry.js",
-        "marketview.js",
-        "choices.js",
-        "provenance.js",
-        "rail.js",
         "areamap.js",
-        "workspace.js",
+        "market.js",
         "agent.js",
     ],
     "group.html": ["ui.js", "api.js", "bycountry.js", "columns.js", "group.js", "agent.js"],
@@ -115,7 +100,6 @@ def test_no_page_carries_inline_code(page):
         "rail.js",
         "areamap.js",
         "market.js",
-        "workspace.js",
         "agent.js",
         "group.js",
     ],
@@ -123,9 +107,3 @@ def test_no_page_carries_inline_code(page):
 def test_the_dom_builder_pages_never_parse_model_text_as_html(name):
     """Labels and sources come from the model specs; these scripts build nodes with textContent, so none is HTML."""
     assert "innerHTML" not in (STATIC / name).read_text(encoding="utf-8")
-
-
-def test_the_two_scenario_pages_share_every_part_but_their_own_script():
-    """Market size and the workspace are layouts of one scenario: what they load in common is the shared parts."""
-    market, workspace = PAGES["market.html"], PAGES["workspace.html"]
-    assert market[:-2] == workspace[: len(market) - 2] and market[-1] == workspace[-1] == "agent.js"

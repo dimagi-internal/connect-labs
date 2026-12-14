@@ -104,14 +104,29 @@ def _connect_reader(token: str):
 
 
 def run(
-    final_sql: str, params: list, grants: list[tuple[int, int]], read, statement_timeout_ms: int, search_path: str
+    final_sql: str,
+    params: list,
+    grants: list[tuple[int, int]],
+    read,
+    statement_timeout_ms: int,
+    search_path: str,
+    *,
+    readonly: bool = True,
+    kept_grants=(),
 ):
-    """Run ``final_sql`` as the reader login over exactly ``grants``; ``read(cursor)``
-    executes it and returns what the caller wants from the cursor."""
+    """Run ``final_sql`` as the reader login over exactly ``grants`` (and the kept tables
+    ``kept_grants``); ``read(cursor)`` executes it and returns what the caller wants from the
+    cursor.
+
+    ``readonly=False`` is for work that makes a TEMPORARY table (Postgres refuses any
+    CREATE in a read-only transaction): the reader's grants are still all it can read, and
+    it holds no write privilege on any real table; the temporary table dies with the
+    rollback and the connection."""
     token = secrets.token_hex(32)
     with closing(_app_connection()) as app:
         with app.cursor() as cur:
             cur.execute("DELETE FROM public.labsdata_scope_grant WHERE expires_at < now()")
+            cur.execute("DELETE FROM public.labsdata_kept_grant WHERE expires_at < now()")
             if grants:
                 values = ", ".join(["(%s, %s, %s, now() + make_interval(secs => %s))"] * len(grants))
                 ttl = statement_timeout_ms / 1000 + GRANT_MARGIN_S
@@ -120,9 +135,16 @@ def run(
                     f"VALUES {values}",
                     [v for opp, pipeline in grants for v in (opp, pipeline, token, ttl)],
                 )
+            if kept_grants:
+                values = ", ".join(["(%s, %s, now() + make_interval(secs => %s))"] * len(kept_grants))
+                ttl = statement_timeout_ms / 1000 + GRANT_MARGIN_S
+                cur.execute(
+                    f"INSERT INTO public.labsdata_kept_grant (table_id, token, expires_at) VALUES {values}",
+                    [v for table_id in kept_grants for v in (table_id, token, ttl)],
+                )
         try:
             with closing(_connect_reader(token)) as reader:
-                reader.set_session(readonly=True)
+                reader.set_session(readonly=readonly)
                 with reader.cursor() as cur:
                     cur.execute(f"SET LOCAL statement_timeout = {int(statement_timeout_ms)}")
                     cur.execute(f"SET LOCAL search_path = {search_path}")
@@ -133,3 +155,4 @@ def run(
         finally:
             with app.cursor() as cur:
                 cur.execute("DELETE FROM public.labsdata_scope_grant WHERE token = %s", [token])
+                cur.execute("DELETE FROM public.labsdata_kept_grant WHERE token = %s", [token])

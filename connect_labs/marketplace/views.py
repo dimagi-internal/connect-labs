@@ -34,7 +34,7 @@ from django.views.decorators.http import require_POST
 from connect_labs.labs import canopy_panel
 from connect_labs.labs.chrome import page_chrome
 from connect_labs.labs.models import LabsOrg
-from connect_labs.marketplace import followup, followup_responses, goals, programs, queries
+from connect_labs.marketplace import followup, followup_responses, goals, programs, queries, screen
 from connect_labs.solicitations import access, past_calls, vocabulary
 from connect_labs.solicitations.answers import answer_blocks
 from connect_labs.solicitations.local_models import Solicitation, SolicitationResponse
@@ -406,6 +406,17 @@ OBSERVE_ASK = (
 
 def _ai_review_button(round_):
     """The label, hint and words for the round page's AI-review button."""
+    if not access.is_directory_round(round_):
+        # An owned call's button runs the Labs AI review itself (`solicitations/ai_review.py`), not the assistant.
+        return {
+            "ai_review_label": "Start AI review",
+            "ai_review_hint": (
+                "Runs the Labs AI review: labs' model scores every submitted response on this call's criteria "
+                "and saves an AI review of each. Responses it has already reviewed are left as they are; "
+                "people's reviews always stay."
+            ),
+            "ai_review_ask": "",
+        }
     if round_.evaluation_criteria:
         return {
             "ai_review_label": "Start AI review",
@@ -423,6 +434,13 @@ def _ai_review_button(round_):
         ),
         "ai_review_ask": CRITERIA_ASK,
     }
+
+
+def _screen_rows(rows: list[dict], result: str) -> list[dict]:
+    """The table's rows with this Screen result only; all of them when none is chosen."""
+    if not result:
+        return rows
+    return [a for a in rows if (a.get("screen") or {}).get("result") == result]
 
 
 @login_required
@@ -449,6 +467,10 @@ def round_detail(request, slug):
         followup_responses.attach(round_, applicants)
     # After review_status: a goal reads each applicant's latest review score.
     round_goals = goals.progress(round_, applicants) if can_read else None
+    if round_goals is not None:
+        round_goals["can_decide_screen"] = access.can_set_round_criteria(request, round_)
+    screen_on = any("screen" in a for a in applicants)
+    screen_filter = request.GET.get("screen", "") if screen_on else ""
     return render(
         request,
         "marketplace/round.html",
@@ -457,11 +479,17 @@ def round_detail(request, slug):
             "goals": round_goals,
             "can_read": can_read,
             "applicants": applicants,
-            "table_rows": followup.filter_rows(applicants, form_filter, french_filter) if followup_on else applicants,
+            "table_rows": _screen_rows(
+                followup.filter_rows(applicants, form_filter, french_filter) if followup_on else applicants,
+                screen_filter,
+            ),
+            "screen_on": screen_on,
+            "screen_filter": screen_filter,
+            "screen_counts": screen.counts(applicants) if screen_on else {},
             "followup_on": followup_on,
             "received_on": received_on,
             "followups_not_linked": followup_responses.not_linked(round_) if received_on else [],
-            "table_cols": 4 + (4 if followup_on else 0) + (1 if received_on else 0),
+            "table_cols": 4 + (4 if followup_on else 0) + (1 if received_on else 0) + (1 if screen_on else 0),
             "followup_forms": followup.form_counts(applicants) if followup_on else [],
             "form_filter": form_filter,
             "french_filter": french_filter,
@@ -478,6 +506,7 @@ def round_detail(request, slug):
             "unresolved_count": sum(1 for a in applicants if a["outcome"] == "unresolved"),
             "mix": mix,
             "reviewed": reviewed,
+            "review_urls": _review_urls(round_),
             **_ai_review_button(round_),
             # The header both of the round's pages share.
             "outcomes": _outcome_figures(
@@ -584,6 +613,28 @@ def round_summary(request, slug):
 
 @login_required
 @require_POST
+def screen_decide(request, pk):
+    """A person passes or fails one applicant's Screen, by hand: what `marketplace_round_screen_decide` does."""
+    from django.core.exceptions import PermissionDenied
+
+    from connect_labs.solicitations.data_access import SolicitationsDataAccess
+
+    response = SolicitationResponse.objects.filter(pk=pk).select_related("solicitation").first()
+    if response is None:
+        raise Http404("No such submission")
+    try:
+        SolicitationsDataAccess(request=request).decide_screen(
+            pk, request.POST.get("result", ""), request.POST.get("why", "")
+        )
+    except (SolicitationResponse.DoesNotExist, PermissionDenied) as e:
+        raise Http404("No such submission") from e
+    except ValueError as e:
+        messages.error(request, str(e))
+    return redirect(reverse("marketplace:round", args=[response.solicitation.slug]))
+
+
+@login_required
+@require_POST
 def round_version_delete(request, slug, version):
     """Delete an earlier criteria version and every review scored on it, by hand."""
     from django.core.exceptions import PermissionDenied, ValidationError
@@ -617,40 +668,166 @@ def round_scores(request, slug):
     figures; the query string (`version`, `compare`) carries over.
     """
     step = "ai-analysis" if "compare" in request.GET else "ai-review"
-    return redirect(_review_url(slug, step, request.GET), permanent=True)
+    round_ = get_object_or_404(Solicitation.objects.directory_rounds(), slug=slug)
+    return redirect(_review_url(round_, step, request.GET), permanent=True)
 
 
 # The only query parameters a Review step reads; a redirect carries these and nothing else.
 _REVIEW_PARAMS = ("version", "compare")
 
 
-def _review_url(slug: str, step: str, params) -> str:
+def _step_url(round_, step: str) -> str:
+    """A Review step's address: a directory round's under the marketplace, an owned call's under its call."""
+    if access.is_directory_round(round_):
+        return reverse("marketplace:round_review_step", args=[round_.slug, step])
+    return reverse("solicitations:review_step", args=[round_.public_id, step])
+
+
+def _review_url(round_, step: str, params) -> str:
     """A Review step's address, keeping only the `version` and `compare` a step reads."""
     from urllib.parse import urlencode
 
-    url = reverse("marketplace:round_review_step", args=[slug, step])
+    url = _step_url(round_, step)
     kept = {key: params[key] for key in _REVIEW_PARAMS if key in params}
     return f"{url}?{urlencode(kept)}" if kept else url
+
+
+def _review_urls(round_) -> dict:
+    """Every address the Review tab's templates link to, for either kind of call.
+
+    A directory round's Overview is its marketplace page; an owned call's is its
+    responses page. Only a directory round has a network map, criteria versions to
+    delete, and an organisation page per applicant.
+    """
+    from connect_labs.marketplace import review_steps
+
+    is_round = access.is_directory_round(round_)
+    urls = {step.key.replace("-", "_"): _step_url(round_, step.key) for step in review_steps.STEPS}
+    if is_round:
+        urls.update(
+            {
+                "is_round": True,
+                "overview": reverse("marketplace:round", args=[round_.slug]),
+                "review": reverse("marketplace:round_review", args=[round_.slug]),
+                "summary": reverse("marketplace:round_summary", args=[round_.slug]),
+                "map": f"{reverse('marketplace:network')}?round={round_.slug}",
+            }
+        )
+    else:
+        urls.update(
+            {
+                "is_round": False,
+                # The call as applicants see it: the responses page it used to open on is retired.
+                "overview": reverse("solicitations:public_detail", args=[round_.public_id]) + "?view=public",
+                "review": reverse("solicitations:review_tab", args=[round_.public_id]),
+                "summary": reverse("solicitations:review_summary", args=[round_.public_id]),
+                "map": "",
+            }
+        )
+    return urls
+
+
+def _applicant_hrefs(round_, applicants) -> None:
+    """Where each applicant's row opens: the response with its reviews, in this Review tab's terms."""
+    for a in applicants:
+        a["href"] = a["response"].review_page_path
 
 
 @login_required
 @MARKETPLACE_CHROME
 def round_review(request, slug, step=""):
-    """A round's Review tab: one step of criteria -> AI review -> AI analysis -> human review.
-
-    The steps, their order, templates and status lines live in
-    `marketplace/review_steps.py`; this view builds the one context every step
-    reads, then draws the shown step's partial under the step bar.
-    """
-    from connect_labs.marketplace import review_steps
-
+    """A directory round's Review tab: one step of criteria -> AI review -> AI analysis -> human review."""
     round_ = get_object_or_404(queries.rounds_with_counts().select_related("owner_org"), slug=slug)
     # The review is the submissions read and judged: the owner's only. To
     # anyone else these pages do not exist, as a submission does not.
     if not access.can_read_round_responses(request, round_):
         raise Http404("No such round")
+    return review_page(request, round_, step)
+
+
+@login_required
+@MARKETPLACE_CHROME
+def call_review(request, pk, step=""):
+    """An owned call's Review tab: the same steps, figures and templates as a directory round's.
+
+    Confidential to the call's managers (`access.can_open_review`): anyone else,
+    signed in or not, gets a 404, exactly as for a call that does not exist.
+    """
+    from connect_labs.solicitations.data_access import SolicitationsDataAccess
+
+    call = SolicitationsDataAccess(request=request).get_solicitation_by_id(pk)
+    if call is None or not access.can_open_review(request, call):
+        raise Http404("No such call")
+    if access.is_directory_round(call):
+        return redirect(
+            _review_url(call, step, request.GET) if step else reverse("marketplace:round_review", args=[call.slug])
+        )
+    return review_page(request, call, step)
+
+
+@login_required
+@require_POST
+def call_review_summary(request, pk):
+    """Link an owned call to its written summary: the round's summary link, for a call's managers."""
+    from django.core.exceptions import ValidationError
+
+    from connect_labs.solicitations.data_access import SolicitationsDataAccess
+
+    da = SolicitationsDataAccess(request=request)
+    call = da.get_solicitation_by_id(pk)
+    if call is None or access.is_directory_round(call) or not access.can_open_review(request, call):
+        raise Http404("No such call")
+    try:
+        da.set_round_summary(call.slug, request.POST.get("summary_url", ""))
+    except ValidationError:
+        messages.error(request, "That is not an https link. Paste the summary's full address.")
+    return redirect(_review_url(call, "ai-review", {}))
+
+
+@login_required
+@require_POST
+def call_review_run(request, pk):
+    """Queue the Labs AI review of an owned call's submitted responses, as the person who pressed the button.
+
+    The same code path as the `solicitation_ai_review_run` MCP tool (`solicitations/ai_review.py`).
+    Responses that already have an AI review are skipped unless the form asks to redo them; a
+    simulated call's synthetic responses are reviewed as demonstrations, as `access.can_demonstrate` allows.
+    """
+    from connect_labs.solicitations.data_access import SolicitationsDataAccess
+    from connect_labs.solicitations.tasks import run_ai_review
+
+    call = SolicitationsDataAccess(request=request).get_solicitation_by_id(pk)
+    if call is None or access.is_directory_round(call) or not access.can_open_review(request, call):
+        raise Http404("No such call")
+    if not call.evaluation_criteria:
+        messages.error(request, "This call has no evaluation criteria to score against yet.")
+    else:
+        from connect_labs.labs.integrations.connect.oauth import warm_user_organization_data
+
+        # The task checks access on the worker with no session: give it the org data cached (#3583).
+        warm_user_organization_data(request.user)
+        run_ai_review.delay(request.user.pk, call.pk, demonstration=True, replace=request.POST.get("replace") == "1")
+        messages.success(
+            request,
+            "The Labs AI review has started. Each response's AI review appears here as it is saved: "
+            "reload in a minute.",
+        )
+    return redirect(_review_url(call, "ai-review", {}))
+
+
+def review_page(request, round_, step=""):
+    """The Review tab of a directory round or an owned call; the caller has already been let in.
+
+    The steps, their order, templates and status lines live in
+    `marketplace/review_steps.py`; this builds the one context every step
+    reads, then draws the shown step's partial under the step bar.
+    """
+    from connect_labs.marketplace import review_steps
+
     if step and step not in review_steps.BY_KEY:
         raise Http404("No such step")
+    slug = round_.slug
+    is_round = access.is_directory_round(round_)
 
     history = queries.version_history(round_)
     names = [v["version"] for v in history]
@@ -667,6 +844,7 @@ def round_review(request, slug, step=""):
         _, reviewed, header_summary, _ = queries.scores_at(round_, shown, first_service)
     else:
         reviewed, header_summary = step_reviewed, summary
+    _applicant_hrefs(round_, applicants)
     progress = queries.review_progress(round_, applicants)
     progress["next_version"] = max([queries.version_number(n) for n in names] + [0]) + 1
 
@@ -677,7 +855,7 @@ def round_review(request, slug, step=""):
         "history": history,
     }
     if not step:
-        return redirect(_review_url(slug, review_steps.default_step(ctx).key, request.GET))
+        return redirect(_review_url(round_, review_steps.default_step(ctx).key, request.GET))
     current = review_steps.BY_KEY[step]
 
     compare_with = None
@@ -694,6 +872,7 @@ def round_review(request, slug, step=""):
         first, second = sorted([compare_with, shown], key=names.index)
         # The AI's scores alone, as the step reads them: a person's review must not stand in for them.
         comparison = queries.compare_at(round_, first, second, first_service, kind)
+        _applicant_hrefs(round_, [m["applicant"] for m in comparison["moved"]])
         for move in comparison["moved"]:
             move["from_style"], move["to_style"] = (
                 _outcome_chip(move["from_key"]),
@@ -768,15 +947,33 @@ def round_review(request, slug, step=""):
             "shade_scale": {str(score): list(shade) for score, shade in _SHADES.items()},
             "set_by_people": sum(1 for a in applicants if a["review"]["by_person"] and a["review"]["outcome"]),
             "can_edit": access.can_set_round_criteria(request, round_),
+            # The summary link is the round's owner's to set, and an owned call's managers'.
+            "can_link_summary": access.can_set_round_criteria(request, round_) or not is_round,
+            "review_urls": _review_urls(round_),
+            "is_round": is_round,
+            # The Labs AI review runs from the AI Review step on an owned call (`call_review_run`).
+            "ai_review_run_url": "" if is_round else reverse("solicitations:review_run", args=[round_.public_id]),
+            "just_created": request.GET.get("created") == "1" and not is_round,
+            "public_url": (
+                "" if is_round else reverse("solicitations:public_detail", args=[round_.public_id]) + "?view=public"
+            ),
+            "next_href": next((a["href"] for a in applicants if a["response"].pk == reviewed["next_pk"]), ""),
             **_ai_review_button(round_),
             "revise_ask": REVISE_ASK,
         }
     )
     if current.key == "human-review":
         rows, counts = queries.human_review_rows(round_, applicants)
+        caller = access.caller_for(request)
         for row in rows:
+            # Agree with the AI, or override it with a reason: each saved as the person's own
+            # review (kind human), based on the AI's, which stays as it was.
+            row["can_review"] = access.can_review(caller, row["applicant"]["response"])
+            review_url = row["applicant"]["response"].review_form_path
             if row["ai"]:
                 row["ai"]["chip"] = _outcome_chip(row["ai"]["outcome"])
+                row["agree_url"] = f"{review_url}?from={row['ai']['id']}&stance=agrees"
+                row["override_url"] = f"{review_url}?from={row['ai']['id']}&stance=disagrees"
             for person in row["people"]:
                 person["chip"] = _outcome_chip(person["outcome"])
         ctx.update({"human_rows": rows, "human_counts": counts})
@@ -787,10 +984,18 @@ def round_review(request, slug, step=""):
     ctx["canopy_panel"] = canopy_panel.panel(
         request,
         reads=canopy_panel.NO_VISIT_DATA,  # the org directory
-        resource=f"labs-marketplace://rounds/{round_.slug}/review/{current.key}",
+        resource=(
+            f"labs-marketplace://rounds/{slug}/review/{current.key}"
+            if is_round
+            else f"labs-solicitations://calls/{round_.public_id}/review/{current.key}"
+        ),
         backing_tool="marketplace_round_scores",
-        visible_ids=[a["org"].slug for a in applicants if a.get("org")],
-        filters={"round": round_.slug},
+        visible_ids=(
+            [a["org"].slug for a in applicants if a.get("org")]
+            if is_round
+            else [str(a["response"].pk) for a in applicants]
+        ),
+        filters={"round": slug},
         path=request.path,
     )
     return render(request, "marketplace/round_review.html", ctx)

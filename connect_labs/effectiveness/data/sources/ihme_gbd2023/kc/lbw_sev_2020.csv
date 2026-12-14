@@ -1,0 +1,64 @@
+location_name,location_id,year,age_group,sev,sev_lower,sev_upper,iso3
+Afghanistan,160,2020,age_standardized,0.1901,0.1657,0.2123,AFG
+Algeria,139,2020,age_standardized,0.1281,0.0890,0.1842,DZA
+Angola,168,2020,age_standardized,0.1635,0.1312,0.2110,AGO
+Bangladesh,161,2020,age_standardized,0.2974,0.2572,0.3452,BGD
+Benin,200,2020,age_standardized,0.1420,0.1174,0.1693,BEN
+Botswana,193,2020,age_standardized,0.1638,0.1266,0.2042,BWA
+Burkina Faso,201,2020,age_standardized,0.1153,0.1005,0.1322,BFA
+Burundi,175,2020,age_standardized,0.1152,0.0994,0.1397,BDI
+Cabo Verde,203,2020,age_standardized,0.1078,0.0833,0.1408,CPV
+Cameroon,202,2020,age_standardized,0.0948,0.0788,0.1138,CMR
+Central African Republic,169,2020,age_standardized,0.1415,0.1143,0.1761,CAF
+Chad,204,2020,age_standardized,0.0957,0.0824,0.1093,TCD
+Comoros,176,2020,age_standardized,0.1753,0.1438,0.2107,COM
+Congo,170,2020,age_standardized,0.1648,0.1333,0.2062,COG
+Côte d'Ivoire,205,2020,age_standardized,0.1619,0.1348,0.1971,CIV
+Democratic Republic of the Congo,171,2020,age_standardized,0.1054,0.0866,0.1331,COD
+Djibouti,177,2020,age_standardized,0.1372,0.1116,0.1716,DJI
+Egypt,141,2020,age_standardized,0.4445,0.3554,0.5518,EGY
+Equatorial Guinea,172,2020,age_standardized,0.1586,0.1232,0.2084,GNQ
+Eritrea,178,2020,age_standardized,0.1705,0.1462,0.1988,ERI
+Eswatini,197,2020,age_standardized,0.1112,0.0859,0.1416,SWZ
+Ethiopia,179,2020,age_standardized,0.1456,0.1262,0.1642,ETH
+Gabon,173,2020,age_standardized,0.1997,0.1590,0.2628,GAB
+Gambia,206,2020,age_standardized,0.2259,0.1907,0.2726,GMB
+Ghana,207,2020,age_standardized,0.1146,0.1006,0.1308,GHA
+Guinea,208,2020,age_standardized,0.1345,0.1147,0.1556,GIN
+Guinea-Bissau,209,2020,age_standardized,0.1668,0.1373,0.2036,GNB
+Haiti,114,2020,age_standardized,0.1995,0.1788,0.2231,HTI
+India,163,2020,age_standardized,0.3115,0.2746,0.3408,IND
+Kenya,180,2020,age_standardized,0.1300,0.1156,0.1465,KEN
+Lesotho,194,2020,age_standardized,0.1361,0.1127,0.1682,LSO
+Liberia,210,2020,age_standardized,0.1644,0.1368,0.2004,LBR
+Libya,147,2020,age_standardized,0.2126,0.1416,0.3063,LBY
+Madagascar,181,2020,age_standardized,0.1647,0.1462,0.1882,MDG
+Malawi,182,2020,age_standardized,0.1292,0.1134,0.1497,MWI
+Mali,211,2020,age_standardized,0.2538,0.1916,0.3208,MLI
+Mauritania,212,2020,age_standardized,0.3371,0.2796,0.4090,MRT
+Mauritius,183,2020,age_standardized,0.2625,0.2368,0.2901,MUS
+Morocco,148,2020,age_standardized,0.2260,0.1534,0.3114,MAR
+Mozambique,184,2020,age_standardized,0.1496,0.1283,0.1717,MOZ
+Myanmar,15,2020,age_standardized,0.1203,0.1015,0.1459,MMR
+Namibia,195,2020,age_standardized,0.1930,0.1516,0.2409,NAM
+Nepal,164,2020,age_standardized,0.2301,0.1968,0.2722,NPL
+Niger,213,2020,age_standardized,0.1870,0.1583,0.2236,NER
+Nigeria,214,2020,age_standardized,0.1235,0.1093,0.1440,NGA
+Pakistan,165,2020,age_standardized,0.2289,0.1873,0.2783,PAK
+Papua New Guinea,26,2020,age_standardized,0.1685,0.1395,0.1995,PNG
+Rwanda,185,2020,age_standardized,0.0836,0.0699,0.1028,RWA
+Sao Tome and Principe,215,2020,age_standardized,0.1510,0.1281,0.1766,STP
+Senegal,216,2020,age_standardized,0.1677,0.1347,0.2052,SEN
+Seychelles,186,2020,age_standardized,0.1573,0.1225,0.1969,SYC
+Sierra Leone,217,2020,age_standardized,0.1107,0.0881,0.1365,SLE
+Somalia,187,2020,age_standardized,0.1964,0.1740,0.2256,SOM
+South Africa,196,2020,age_standardized,0.1646,0.1489,0.1804,ZAF
+South Sudan,435,2020,age_standardized,0.1286,0.1109,0.1509,SSD
+Sudan,522,2020,age_standardized,0.1939,0.1338,0.2726,SDN
+Togo,218,2020,age_standardized,0.1320,0.1123,0.1589,TGO
+Tunisia,154,2020,age_standardized,0.1061,0.0767,0.1441,TUN
+Uganda,190,2020,age_standardized,0.1247,0.1080,0.1444,UGA
+United Republic of Tanzania,189,2020,age_standardized,0.1310,0.1141,0.1485,TZA
+Yemen,157,2020,age_standardized,0.2621,0.1809,0.3707,YEM
+Zambia,191,2020,age_standardized,0.1209,0.1055,0.1385,ZMB
+Zimbabwe,198,2020,age_standardized,0.1114,0.0913,0.1357,ZWE

@@ -262,6 +262,10 @@ MIDDLEWARE = [
     # the labs auth and context middlewares, which each settings module inserts right
     # after the guard above: it replaces what they settled, for that request only.
     "connect_labs.embed.middleware.EmbedSessionMiddleware",
+    # One user's sandboxed render code, across every frame and tab, has at most
+    # LABS_SANDBOX_USER_IN_FLIGHT requests in flight (#2769). After the request's user
+    # is final (auth, labs session, embed above), before any view holds a DB connection.
+    "connect_labs.utils.sandbox_inflight.SandboxInFlightLimitMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "connect_labs.utils.middleware.NoIndexMiddleware",
@@ -882,6 +886,12 @@ MCP_WRITE_RATE_LIMIT = env("MCP_WRITE_RATE_LIMIT", default="30/m")
 # The ops_* reads of production's own statistics and audit trail (connect_labs/ops).
 MCP_OPS_RATE_LIMIT = env("MCP_OPS_RATE_LIMIT", default="120/h")
 
+# Sandboxed render code: requests in flight at once per USER, across all their open
+# frames and tabs (connect_labs/utils/sandbox_inflight.py). Equal to one frame's own
+# budget (RATE.workflow.inFlight in components/workflow/sandbox/protocol.ts), so a single
+# frame never reaches it. 0 turns it off.
+LABS_SANDBOX_USER_IN_FLIGHT = env.int("LABS_SANDBOX_USER_IN_FLIGHT", default=24)
+
 # Canopy agent panel (the chat overlay on marketplace pages)
 # ------------------------------------------------------------------------------
 # Labs vouches for the signed-in person by SIGNING a statement about them, and
@@ -900,9 +910,21 @@ MCP_OPS_RATE_LIMIT = env("MCP_OPS_RATE_LIMIT", default="120/h")
 # from the page, so it should not render at all.
 CANOPY_BASE_URL = env("CANOPY_BASE_URL", default="")
 CANOPY_APP_NAME = env("CANOPY_APP_NAME", default="connect-labs")
-# PEM, Ed25519. Newlines survive an env var as literal "\n", which is how a
-# task definition and a .env can both carry one.
+# PEM. RSA-4096 (signs PS256) is what the crypto policy asks for; a legacy Ed25519
+# / P-256 key still works (EdDSA / ES256). `manage.py canopy_signing_key` makes one;
+# docs/canopy-agent-panel.md § Rotating the signing key is the order. Newlines
+# survive an env var as literal "\n", which is how a task definition and a .env can
+# both carry one.
 CANOPY_SIGNING_KEY = env("CANOPY_SIGNING_KEY", default="").replace("\\n", "\n")
+# Public halves of signing keys a rotation retired, pipe-separated PEMs: still
+# published at /labs/canopy/jwks/ (and still verifying labs' own ID-JAGs) while
+# canopy's caches and in-flight assertions age out. Not secret.
+CANOPY_RETIRED_PUBLIC_KEYS = env("CANOPY_RETIRED_PUBLIC_KEYS", default="").replace("\\n", "\n")
+# The JWS algorithms labs accepts on what canopy signs (its client assertion, DPoP
+# proofs, statements, replies) and on its own ID-JAGs: comma-separated, a subset of
+# the canopy SDK's contract.GRANT_ALGORITHMS. Empty = all of them. Narrowed to
+# "PS256" once canopy and labs have both moved to RSA keys.
+CANOPY_ACCEPTED_JWS_ALGORITHMS = env.list("CANOPY_ACCEPTED_JWS_ALGORITHMS", default=[])
 # What the canopy SDK (`canopy_sdk.django`) reads. Not a second copy of the
 # values above: a callable the SDK resolves on every read, so it sees them (and
 # LABS_PUBLIC_URL, which later settings modules override, and the saved agent
@@ -1052,6 +1074,13 @@ CELERY_BEAT_SCHEDULE = {
         "task": "connect_labs.labsdata.tasks.sweep_space_exports",
         "schedule": crontab(minute=23),
     },
+    # Data spaces someone is working in (labsdata/upkeep.py): keep their visits and pipeline
+    # output (p_*) loaded and their kept tables built, as the person, for the working day.
+    # Each held space is its own task; a space nobody read for 12 hours costs nothing.
+    "space-upkeep": {
+        "task": "connect_labs.labsdata.tasks.space_upkeep",
+        "schedule": crontab(minute="*/10"),
+    },
     # NO prior-audit reconciliation entry, deliberately. It used to live here,
     # running daily under a named person's stored Connect token. The projection
     # is now populated just-in-time by the request that needs it -- authorised by
@@ -1181,6 +1210,12 @@ CELERY_BEAT_SCHEDULE = {
     #
     # Works (`completed_works`) are re-read the same way: later status, payment date and
     # deletions only arrive on a re-read, and the whole stream is small (~87 MB).
+    # Boundaries stay current: GRID3 and COD-AB checked monthly for a newer release than Labs
+    # holds (connect_labs/labs/admin_boundaries/releases.py); ops_warehouse_status reports it.
+    "boundary-releases": {
+        "task": "connect_labs.pulse.tasks.boundary_releases",
+        "schedule": crontab(day_of_month=1, hour=5, minute=0),
+    },
     "warehouse-reconcile-works": {
         "task": "connect_labs.pulse.tasks.warehouse_reconcile_works",
         "schedule": crontab(hour=0, minute=0),

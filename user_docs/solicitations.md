@@ -15,7 +15,8 @@ Every call belongs to an **organisation** — the one that posted it. That organ
 | **A call** | `/solicitations/<number>/` | Anyone, for a listed call. Shows who posted it, the deadline, what it asks and how responses are scored. Long calls have a key-facts strip and an **On this page** index. |
 | **An organisation's calls** | `/solicitations/o/<organisation>/` | Anyone. The organisation's open calls and its past ones (Dimagi's page also lists the past marketplace calls). The marketplace page for an organisation links here when it has listed calls. |
 | **Manage calls** | `/solicitations/o/<organisation>/manage/` | Members of that organisation, and platform support. Every call the organisation owns, including drafts and unlisted calls, with how many responses each has, and a **New call** button. |
-| **Responses, scoring and award** | from the Manage page | Members of the owning organisation, and platform support. Never someone scoring or awarding a response from their own organisation — except on a demonstration award (see below). |
+| **Responses, scoring and award** | from the Manage page | Members of the owning organisation, and platform support. |
+| **Review tab (AI, then people)** | `/solicitations/<id>/review/` — linked from the responses page | Members of the owning organisation, and platform support only. To anyone else, every page under this address is "not found". This is the single review view for all calls — the older basic owner pages are no longer used. |
 | **Your response** | linked from the call | The person who submitted it. |
 
 **Solicitations** is in the left-hand menu for everyone — it appears as **Marketplace** in the far-left rail, with no separate Solicitations megaphone icon. The menu items you see depend on whether you are signed in:
@@ -113,7 +114,7 @@ The question input box in the template editor automatically expands to fit longe
 The published solicitation shows the number of questions in the response template. This count is phrased correctly for any number — for example, "1 question" or "3 questions".
 
 !!! info "Validation errors on the creation form"
-Labs now checks that all fields are in the correct format when a solicitation is saved. If something is wrong — for example, a deadline that isn't a valid date, an evaluation criterion missing a name, or a response question that references something that no longer exists — you will see an inline error message on the relevant field. Correct the flagged fields and save again. These checks prevent incomplete or misformatted solicitations from being stored silently.
+    Labs now checks that all fields are in the correct format when a solicitation is saved. If something is wrong — for example, a deadline that isn't a valid date, an evaluation criterion missing a name, or a response question that references something that no longer exists — you will see an inline error message on the relevant field. Correct the flagged fields and save again. These checks prevent incomplete or misformatted solicitations from being stored silently.
 
 ### Locking the Rubric Before Publishing
 
@@ -130,7 +131,7 @@ Once locked, the criteria and their weights are fixed for the entire period the 
 A **Rubric locked before publishing** badge is displayed on the solicitation page and on the responses list, so reviewers and program managers can see at a glance that the scoring framework was set before any applications came in.
 
 !!! warning "Locking is permanent while the solicitation is open"
-You cannot unlock or edit the rubric after locking without first returning the solicitation to Draft status. If you need to revise the criteria, set the solicitation back to Draft, make your changes, lock again, and republish. Do not republish until you are confident the criteria are final — applicants who submitted under the previous criteria will have answered questions calibrated to the original rubric.
+    You cannot unlock or edit the rubric after locking without first returning the solicitation to Draft status. If you need to revise the criteria, set the solicitation back to Draft, make your changes, lock again, and republish. Do not republish until you are confident the criteria are final — applicants who submitted under the previous criteria will have answered questions calibrated to the original rubric.
 
 ### Creating a Solicitation from a Micro-Plan
 
@@ -147,7 +148,7 @@ In both cases, the coverage areas are shown on a map on the creation form, with 
 The coverage areas are displayed on the public solicitation page — both as a map showing the ward boundaries and as a list — so applicants can see exactly which areas are on the table. The ward count is shown at a readable size alongside the map.
 
 !!! info "Plans are captured as a snapshot"
-Because coverage areas are fixed at the time the solicitation is created, any changes you make to a micro-plan after that point will not be reflected in the solicitation. If your plans change significantly before the deadline, you will need to update the solicitation's coverage areas manually or create a new solicitation.
+    Because coverage areas are fixed at the time the solicitation is created, any changes you make to a micro-plan after that point will not be reflected in the solicitation. If your plans change significantly before the deadline, you will need to update the solicitation's coverage areas manually or create a new solicitation.
 
 ### Choosing Where the Work Happens
 
@@ -158,6 +159,4 @@ A call that is not started from a micro-plan has a **Where the work happens** se
 
 To choose an area, pick the country, then click the area on the map, or search for it by name in the map's panel. Clicking picks the smallest area under your pointer (usually a ward). To take the larger area around it, use **Select parent** in the panel's **Inspect** tab.
 
-The **Pick by** buttons let you select all areas at a given administrative level at once — for example, all districts in a state. Only levels that actually cover the country are offered: if a country's data includes only regions and districts, you will see only those two levels as options. Levels that exist in the underlying data but cover only a scattered handful of locations are not shown, so every offered level gives you a complete, usable picture of the country.
-
-The call's page shows these areas on a map,
+The **Pick by** buttons let you select all areas at a given administrative level at once — for example, all districts in a state. Only levels that actually cover the country are offered: if a country's data includes only regions and districts, you

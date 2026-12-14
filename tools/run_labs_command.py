@@ -4,16 +4,21 @@
     .venv/bin/python tools/run_labs_command.py "backfill_flw_daily_summary_report --opp 123 --verify-only"
 
 `run-labs-command.yml` no longer prints a command's output into the Actions log
-(every repo reader can read that log for ~90 days). This makes a fresh X25519
-keypair, dispatches the workflow with the public half as `recipient`, waits,
-pulls the sealed envelope out of the run's log and opens it here. The private
-key only ever lives in this process. Needs `gh` authenticated and the repo's
-Python env (for `cryptography`).
+(every repo reader can read that log for ~90 days). This makes a fresh keypair,
+dispatches the workflow with the public half as `recipient`, waits, pulls the
+sealed envelope out of the run's log and opens it here. The private key only
+ever lives in this process. Needs `gh` authenticated and the repo's Python env
+(for `cryptography`).
+
+The key is a fresh RSA-4096 keypair made in memory for this run
+(`generate_keypair()`, sealed-output v3: RSA-OAEP-4096 wrapping a ChaCha20-Poly1305
+key). Whatever version utils/sealed_output.py's SEAL_VERSION names is what this
+asks for; the workflow and `run_sealed` refuse any key the sealing policy does not
+allow (older X25519 and X25519+ML-KEM-768 ones included).
 """
 
 from __future__ import annotations
 
-import base64
 import json
 import subprocess
 import sys
@@ -23,9 +28,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey  # noqa: E402
-
-from connect_labs.utils.sealed_output import read_envelope, unseal  # noqa: E402
+from connect_labs.utils.sealed_output import generate_keypair, read_envelope, unseal  # noqa: E402
 
 REPO = "dimagi-internal/connect-labs"
 WORKFLOW = "run-labs-command.yml"
@@ -36,11 +39,11 @@ def gh(*args: str) -> str:
 
 
 def main() -> int:
-    if len(sys.argv) != 2:
+    args = sys.argv[1:]
+    if len(args) != 1 or args[0].startswith("--"):
         print(__doc__, file=sys.stderr)
         return 1
-    sk = X25519PrivateKey.generate()
-    pub = base64.b64encode(sk.public_key().public_bytes_raw()).decode()
+    sk, pub = generate_keypair()
     since = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     me = gh("api", "user", "--jq", ".login").strip()
     gh(
@@ -52,7 +55,7 @@ def main() -> int:
         "--ref",
         "main",
         "-f",
-        f"command={sys.argv[1]}",
+        f"command={args[0]}",
         "-f",
         f"recipient={pub}",
     )

@@ -149,3 +149,36 @@ def test_where_the_login_is_required_it_never_falls_back(settings, cache):
     with pytest.raises(QueryError) as e:
         run_query([HELD], "SELECT COUNT(*) FROM visits")
     assert e.value.code == "query_failed"
+
+
+def test_the_reader_logins_role_default_is_raised_per_statement(login, cache, monkeypatch):
+    """Migration 0040 sets ``statement_timeout = '20s'`` on the reader role; that is only a
+    default, and the SET LOCAL a space's limit makes still raises it for the statement."""
+    from connect_labs.labsdata import engine
+
+    def read(cursor, final_sql, params):
+        cursor.execute("SHOW statement_timeout")
+        return ["t"], ["text"], [[cursor.fetchone()[0]]]
+
+    monkeypatch.setattr(engine, "_read", read)
+    assert run_query([HELD], "SELECT 1 FROM visits").rows == [["20s"]]
+    assert run_query([HELD], "SELECT 1 FROM visits", statement_timeout_ms=60_000).rows == [["1min"]]
+    assert run_query([HELD], "SELECT 1 FROM visits", statement_timeout_ms=10**7).rows == [["2min"]]
+
+
+def test_a_space_limit_lets_a_query_run_past_the_default_on_the_reader_login(login, cache, monkeypatch):
+    from connect_labs.labsdata import engine
+
+    monkeypatch.setattr(engine, "STATEMENT_TIMEOUT_MS", 100)
+    original = engine._read
+
+    def slow_read(cursor, final_sql, params):
+        cursor.execute("SELECT pg_sleep(0.4)")
+        return original(cursor, final_sql, params)
+
+    monkeypatch.setattr(engine, "_read", slow_read)
+    with pytest.raises(QueryError) as e:
+        run_query([HELD], "SELECT COUNT(*) FROM visits")
+    assert e.value.code == "timeout"
+    assert run_query([HELD], "SELECT COUNT(*) FROM visits", statement_timeout_ms=5_000).rows == [[4]]
+    assert _grants_left() == 0

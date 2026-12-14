@@ -519,7 +519,7 @@ class TestLoadOneMortalityMeasure:
     def test_measure_nmr_loads_only_the_igme_national_neonatal_series(self, monkeypatch):
         from django.core.management import call_command
 
-        from connect_labs.labs.indicators.management.commands import load_indicators as cmd
+        from connect_labs.labs.indicators import loads as cmd
 
         # The command refuses to run for a country with no ADM1 boundaries.
         make_boundary("NGA", 0, "Nigeria", "NGA-0")

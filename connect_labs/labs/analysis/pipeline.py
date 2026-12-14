@@ -435,13 +435,14 @@ class AnalysisPipeline:
         ``opp_id`` for every source except a PROGRAM-scoped Google Drive source,
         whose rows belong to the program and are read once for it, under
         ``gdrive_fetcher.program_cache_scope`` -- whichever opportunity (if any) the
-        caller asked for. Idempotent, so a caller that already mapped is safe.
+        caller asked for. An Open Chat Studio participants source is always a
+        program's and lands there too. Idempotent, so a caller that already mapped is safe.
         """
         if config.data_source.type == "hq_store":
             from connect_labs.hqdata.scope import hq_scope_id
 
             return hq_scope_id(config.data_source.project_id)
-        if config.data_source.type != "gdrive":
+        if config.data_source.type not in ("gdrive", "ocs_participants"):
             return opp_id
         from connect_labs.labs.analysis.backends.sql.gdrive_fetcher import drive_cache_scope
 
@@ -469,6 +470,16 @@ class AnalysisPipeline:
             check_gdrive_access(
                 config.data_source,
                 opp_id,
+                request=self.request,
+                access_token=self.access_token,
+                pipeline_id=config.pipeline_id,
+            )
+        elif config.data_source.type == "ocs_participants":
+            # Read with the authorizer's OCS login, so the gate is what limits who sees it.
+            from connect_labs.labs.analysis.backends.sql.ocs_participants import check_ocs_participants_access
+
+            check_ocs_participants_access(
+                config.data_source,
                 request=self.request,
                 access_token=self.access_token,
                 pipeline_id=config.pipeline_id,
@@ -1010,6 +1021,17 @@ class AnalysisPipeline:
                             )
                             visit_count = None
                             raw_data_already_stored = False
+                        elif unfiltered_config.data_source.type == "ocs_participants":
+                            from connect_labs.labs.analysis.backends.sql.ocs_participants import (
+                                fetch_ocs_participants_as_visit_dicts,
+                            )
+
+                            yield (EVENT_STATUS, {"message": "Fetching Open Chat Studio participant data..."})
+                            visit_dicts = fetch_ocs_participants_as_visit_dicts(
+                                unfiltered_config.data_source, pipeline_id=unfiltered_config.pipeline_id
+                            )
+                            visit_count = None
+                            raw_data_already_stored = False
                         elif unfiltered_config.data_source.type == "gdrive":
                             yield from self._fill_gdrive_raw(unfiltered_config, opp_id, force_refresh)
                             visit_dicts = None
@@ -1158,6 +1180,17 @@ class AnalysisPipeline:
                         visit_dicts = fetch_ocs_sessions_as_visit_dicts(
                             request=self.request,
                             data_source=unfiltered_config.data_source,
+                        )
+                        visit_count = None
+                        raw_data_already_stored = False
+                    elif unfiltered_config.data_source.type == "ocs_participants":
+                        from connect_labs.labs.analysis.backends.sql.ocs_participants import (
+                            fetch_ocs_participants_as_visit_dicts,
+                        )
+
+                        yield (EVENT_STATUS, {"message": "Fetching Open Chat Studio participant data..."})
+                        visit_dicts = fetch_ocs_participants_as_visit_dicts(
+                            unfiltered_config.data_source, pipeline_id=unfiltered_config.pipeline_id
                         )
                         visit_count = None
                         raw_data_already_stored = False
@@ -1344,6 +1377,30 @@ class AnalysisPipeline:
                     yield (EVENT_STATUS, {"message": "No sessions found"})
                 else:
                     yield (EVENT_STATUS, {"message": f"Processing {len(visit_dicts)} sessions..."})
+                result = self.backend.process_and_cache(
+                    self.request,
+                    config,
+                    opp_id,
+                    visit_dicts,
+                    skip_raw_store=False,
+                )
+                yield (EVENT_STATUS, {"message": "Complete!"})
+                yield (EVENT_RESULT, result)
+                return
+
+            # Open Chat Studio participant data, read as the person the stamp names.
+            # One row per participant (hundreds), so one pass, like ocs_sessions.
+            if config.data_source.type == "ocs_participants":
+                from connect_labs.labs.analysis.backends.sql.ocs_participants import (
+                    fetch_ocs_participants_as_visit_dicts,
+                )
+
+                yield (EVENT_STATUS, {"message": "Fetching Open Chat Studio participant data..."})
+                visit_dicts = fetch_ocs_participants_as_visit_dicts(config.data_source, pipeline_id=config.pipeline_id)
+                if not visit_dicts:
+                    yield (EVENT_STATUS, {"message": "No participants found"})
+                else:
+                    yield (EVENT_STATUS, {"message": f"Processing {len(visit_dicts)} participants..."})
                 result = self.backend.process_and_cache(
                     self.request,
                     config,

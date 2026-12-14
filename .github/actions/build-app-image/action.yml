@@ -31,6 +31,13 @@ inputs:
     description: APP_RELEASE build-arg (the commit SHA, for Sentry).
     required: true
 
+outputs:
+  digest:
+    description: >-
+      The pushed manifest's digest. ci.yml attests it, and deploy-labs.yml reuses
+      an image only through that attestation.
+    value: ${{ steps.push.outputs.digest }}
+
 runs:
   using: composite
   steps:
@@ -42,6 +49,7 @@ runs:
     # stale (a dependency or frontend change landed after it was built) and is
     # rebuilt rather than shipped.
     - name: Build and push
+      id: push
       uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
       with:
         context: .

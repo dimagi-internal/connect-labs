@@ -17,7 +17,8 @@
         "kc.post_ref: GiveWell's Ansh method, risk for an LBW baby = NMR x PAF / LBW share"
       ],
       "pulled": "2026-12-02",
-      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding.."
+      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding..",
+      "added_prioritization_2027": "16 countries added 2026-12-09 for the Connect Country Prioritization (2027) sheet (Matt Theis): DZA,CPV,DJI,EGY,LBY,MUS,MAR,SYC,TUN,AFG,NPL,HTI,BGD,YEM,MMR,PNG. Same tool and arguments as above with locations=[those 16 ISO3], language='en', fmt='csv'; same columns and the same rounding as the existing rows; every country returned (no refusals). The file now has 63 countries."
     },
     "neonatal_preterm_deaths_share_2023.csv": {
       "tool": "get_cause_burden",
@@ -39,7 +40,197 @@
         "kc.post_ref: alternative numerator for GiveWell's method (NMR x share of neonatal deaths from LBW/short gestation / LBW birth share)"
       ],
       "pulled": "2026-12-02",
-      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding.."
+      "added_ind_pak": "India and Pakistan (Community Health RFI 2026 priority countries) added 2026-12-02 by the same tool with the same arguments and locations=['IND','PAK'] (GBD location_id 163 and 165); same columns, same rounding..",
+      "added_prioritization_2027": "16 countries added 2026-12-09 for the Connect Country Prioritization (2027) sheet (Matt Theis): DZA,CPV,DJI,EGY,LBY,MUS,MAR,SYC,TUN,AFG,NPL,HTI,BGD,YEM,MMR,PNG. Same tool and arguments as above with locations=[those 16 ISO3], language='en', fmt='csv'; same columns and the same rounding as the existing rows; every country returned (no refusals). The file now has 63 countries."
+    },
+    "lbwsg_bands_lt2500g_2022.csv": {
+      "tool": "get_risk_exposure",
+      "args": {
+        "risk_name": "Low birth weight and short gestation",
+        "series": "one substring per call (see calls)",
+        "age_group": "Birth",
+        "year": 2022,
+        "locations": "the 63 countries of the Connect Country Prioritization (2027) sheet (README country list), as ISO3",
+        "fmt": "json",
+        "language": "en"
+      },
+      "measure": "Proportion of live births in each gestation x birthweight cell, for the cells that are under 2,500 g (bw_g_hi <= 2500), all gestations",
+      "series_ids": "66,67,68,69,70,71,72,73,76,77,78,79,83,84,85,97,101,102,103,108,109,110,115,116,128,133,134,135,140,141",
+      "units": "proportion of live births (0-1)",
+      "uncertainty": "95% UI kept (per sex)",
+      "about": "GBD publishes low birth weight and short gestation (rei 339) only as 58 joint categories: gestation band (weeks) x birthweight band (500 g), each the proportion of live births in that cell, at age group Birth (id 164). Bands are [lo, hi); '4000 9999 G' is the open top band. The tool marks the 58 series 'exhaustive' (they partition births and sum to ~1). There is no single LBW or preterm prevalence series: 'Low birth weight' (rei 335) and 'Short gestation' (rei 334) resolve but have no exposure series, and a 58-series call timed out ('Query execution was interrupted (max_statement_time exceeded)').",
+      "year_note": "No 2023: a 2023 call (NGA, AGO, AFG) returned no rows ('3 of the 3 requested locations returned no rows for this slice'); series_meta gives global_max 2022, and every 2022 call resolved year 2022. 2022 is used as the latest year.",
+      "sex": "GBD publishes these series by sex only (no both-sexes estimate), so male and female are kept with their 95% UIs. Unlike the breastfeeding series, male and female differ (e.g. up to 0.0038 in one Nigeria cell).",
+      "calls": "get_risk_exposure is limited to 5 series per multi-location call, so the series were pulled in groups by name substring (series=...), each for all 63 countries; every group returned exactly the expected ids and all 63 countries.",
+      "columns": "location_name,location_id,year,series_id,series,gest_wks_lo,gest_wks_hi,bw_g_lo,bw_g_hi,prop_male(_lower,_upper),prop_female(_lower,_upper),iso3",
+      "rounding": "6 decimals",
+      "rows": 1890,
+      "pulled": "2026-12-09"
+    },
+    "lbwsg_bands_lt2500g_2020.csv": {
+      "tool": "get_risk_exposure",
+      "args": {
+        "risk_name": "Low birth weight and short gestation",
+        "series": "one substring per call (see calls)",
+        "age_group": "Birth",
+        "year": 2020,
+        "locations": "the 63 countries of the Connect Country Prioritization (2027) sheet (README country list), as ISO3",
+        "fmt": "json",
+        "language": "en"
+      },
+      "measure": "Proportion of live births in each gestation x birthweight cell, for the cells that are under 2,500 g (bw_g_hi <= 2500), all gestations",
+      "series_ids": "66,67,68,69,70,71,72,73,76,77,78,79,83,84,85,97,101,102,103,108,109,110,115,116,128,133,134,135,140,141",
+      "units": "proportion of live births (0-1)",
+      "uncertainty": "95% UI kept (per sex)",
+      "about": "GBD publishes low birth weight and short gestation (rei 339) only as 58 joint categories: gestation band (weeks) x birthweight band (500 g), each the proportion of live births in that cell, at age group Birth (id 164). Bands are [lo, hi); '4000 9999 G' is the open top band. The tool marks the 58 series 'exhaustive' (they partition births and sum to ~1). There is no single LBW or preterm prevalence series: 'Low birth weight' (rei 335) and 'Short gestation' (rei 334) resolve but have no exposure series, and a 58-series call timed out ('Query execution was interrupted (max_statement_time exceeded)').",
+      "year_note": "2020 to match UNICEF-WHO's latest LBW year; 2020 is published for every series and country.",
+      "sex": "GBD publishes these series by sex only (no both-sexes estimate), so male and female are kept with their 95% UIs. Unlike the breastfeeding series, male and female differ (e.g. up to 0.0038 in one Nigeria cell).",
+      "calls": "get_risk_exposure is limited to 5 series per multi-location call, so the series were pulled in groups by name substring (series=...), each for all 63 countries; every group returned exactly the expected ids and all 63 countries.",
+      "columns": "location_name,location_id,year,series_id,series,gest_wks_lo,gest_wks_hi,bw_g_lo,bw_g_hi,prop_male(_lower,_upper),prop_female(_lower,_upper),iso3",
+      "rounding": "6 decimals",
+      "rows": 1890,
+      "pulled": "2026-12-09"
+    },
+    "lbw_share_2022.csv": {
+      "derived_from": "lbwsg_bands_lt2500g_2022.csv",
+      "measure": "Share of live births under 2,500 g (low birth weight): the sum of the 30 cells in lbwsg_bands_lt2500g_2022.csv, per sex, x 100",
+      "units": "percent of live births (0-100)",
+      "derived": "OUR calculation, not a GBD output. The cells are disjoint parts of an exhaustive partition, so their sum is the share of births under 2,500 g (low birth weight) under GBD's model. derived_lbw_pct_male / _female = sum of the cell means; derived_lbw_pct_both = the male and female shares weighted by GBD live births by sex for 2022 (get_population measure='live_births', year=2022, same 63 locations). No uncertainty interval: cell UIs cannot be combined from published bounds. The tool's own guidance is to read the series individually and not to sum them; the sum is kept because it is the indicator the sheet compares (UNICEF-WHO LBW / WHO preterm), and the cells are kept beside it.",
+      "n_series": "number of cells summed (a check: every country has all of them)",
+      "informs": [
+        "Connect Country Prioritization (2027) sheet: IHME comparison for the sheet's UN/UNICEF source"
+      ],
+      "rows": 63,
+      "pulled": "2026-12-09"
+    },
+    "lbw_share_2020.csv": {
+      "derived_from": "lbwsg_bands_lt2500g_2020.csv",
+      "measure": "Share of live births under 2,500 g (low birth weight): the sum of the 30 cells in lbwsg_bands_lt2500g_2020.csv, per sex, x 100",
+      "units": "percent of live births (0-100)",
+      "derived": "OUR calculation, not a GBD output. The cells are disjoint parts of an exhaustive partition, so their sum is the share of births under 2,500 g (low birth weight) under GBD's model. derived_lbw_pct_male / _female = sum of the cell means; derived_lbw_pct_both = the male and female shares weighted by GBD live births by sex for 2020 (get_population measure='live_births', year=2020, same 63 locations). No uncertainty interval: cell UIs cannot be combined from published bounds. The tool's own guidance is to read the series individually and not to sum them; the sum is kept because it is the indicator the sheet compares (UNICEF-WHO LBW / WHO preterm), and the cells are kept beside it.",
+      "n_series": "number of cells summed (a check: every country has all of them)",
+      "informs": [
+        "Connect Country Prioritization (2027) sheet: IHME comparison for the sheet's UN/UNICEF source"
+      ],
+      "rows": 63,
+      "pulled": "2026-12-09"
+    },
+    "lbwsg_bands_lt37wk_2022.csv": {
+      "tool": "get_risk_exposure",
+      "args": {
+        "risk_name": "Low birth weight and short gestation",
+        "series": "one substring per call (see calls)",
+        "age_group": "Birth",
+        "year": 2022,
+        "locations": "the 63 countries of the Connect Country Prioritization (2027) sheet (README country list), as ISO3",
+        "fmt": "json",
+        "language": "en"
+      },
+      "measure": "Proportion of live births in each gestation x birthweight cell, for the cells that are under 37 weeks (gest_wks_hi <= 37), all birthweights",
+      "series_ids": "66-85 (20 series: every band from 0-24 to 30-32 weeks), 97-114 (18 series: 32-34, 34-36 and 36-37 weeks)",
+      "units": "proportion of live births (0-1)",
+      "uncertainty": "95% UI kept (per sex)",
+      "about": "GBD publishes low birth weight and short gestation (rei 339) only as 58 joint categories: gestation band (weeks) x birthweight band (500 g), each the proportion of live births in that cell, at age group Birth (id 164). Bands are [lo, hi); '4000 9999 G' is the open top band. The tool marks the 58 series 'exhaustive' (they partition births and sum to ~1). There is no single LBW or preterm prevalence series: 'Low birth weight' (rei 335) and 'Short gestation' (rei 334) resolve but have no exposure series, and a 58-series call timed out ('Query execution was interrupted (max_statement_time exceeded)').",
+      "year_note": "No 2023: a 2023 call (NGA, AGO, AFG) returned no rows ('3 of the 3 requested locations returned no rows for this slice'); series_meta gives global_max 2022, and every 2022 call resolved year 2022. 2022 is used as the latest year.",
+      "sex": "GBD publishes these series by sex only (no both-sexes estimate), so male and female are kept with their 95% UIs. Unlike the breastfeeding series, male and female differ (e.g. up to 0.0038 in one Nigeria cell).",
+      "calls": "get_risk_exposure is limited to 5 series per multi-location call, so the series were pulled in groups by name substring (series=...), each for all 63 countries; every group returned exactly the expected ids and all 63 countries.",
+      "columns": "location_name,location_id,year,series_id,series,gest_wks_lo,gest_wks_hi,bw_g_lo,bw_g_hi,prop_male(_lower,_upper),prop_female(_lower,_upper),iso3",
+      "rounding": "6 decimals",
+      "rows": 2394,
+      "pulled": "2026-12-09",
+      "note": "22 of the 38 cells are also under 2,500 g and come from the same calls as lbwsg_bands_lt2500g_2022.csv; the other 16 (74,75,80,81,82,98,99,100,104,105,106,107,111,112,113,114) were pulled separately. Preterm was pulled for 2022 only."
+    },
+    "preterm_share_2022.csv": {
+      "derived_from": "lbwsg_bands_lt37wk_2022.csv",
+      "measure": "Share of live births under 37 weeks (preterm): the sum of the 38 cells in lbwsg_bands_lt37wk_2022.csv, per sex, x 100",
+      "units": "percent of live births (0-100)",
+      "derived": "OUR calculation, not a GBD output. The cells are disjoint parts of an exhaustive partition, so their sum is the share of births under 37 weeks (preterm) under GBD's model. derived_preterm_pct_male / _female = sum of the cell means; derived_preterm_pct_both = the male and female shares weighted by GBD live births by sex for 2022 (get_population measure='live_births', year=2022, same 63 locations). No uncertainty interval: cell UIs cannot be combined from published bounds. The tool's own guidance is to read the series individually and not to sum them; the sum is kept because it is the indicator the sheet compares (UNICEF-WHO LBW / WHO preterm), and the cells are kept beside it.",
+      "n_series": "number of cells summed (a check: every country has all of them)",
+      "informs": [
+        "Connect Country Prioritization (2027) sheet: IHME comparison for the sheet's UN/UNICEF source"
+      ],
+      "rows": 63,
+      "pulled": "2026-12-09"
+    },
+    "lbw_sev_2023.csv": {
+      "tool": "get_sev",
+      "args": {
+        "risk_name": "Low birth weight",
+        "year": 2023,
+        "locations": "the 63 countries of the Connect Country Prioritization (2027) sheet (README country list), as ISO3",
+        "fmt": "csv",
+        "language": "en"
+      },
+      "measure": "Summary exposure value for low birth weight, age-standardized, both sexes (Low birth weight, rei 335)",
+      "units": "SEV, 0-1",
+      "uncertainty": "95% UI kept",
+      "not_a_prevalence": "SEV is a risk-weighted exposure index (0 = no excess risk, 1 = everyone at maximum risk). It is NOT a prevalence and not a share of births; use lbw_share_* / preterm_share_* for those.",
+      "columns_dropped": "male and female columns",
+      "informs": [
+        "Connect Country Prioritization (2027) sheet: IHME comparison for the sheet's UN/UNICEF source (context only)"
+      ],
+      "rows": 63,
+      "pulled": "2026-12-09"
+    },
+    "lbw_sev_2020.csv": {
+      "tool": "get_sev",
+      "args": {
+        "risk_name": "Low birth weight",
+        "year": 2020,
+        "locations": "the 63 countries of the Connect Country Prioritization (2027) sheet (README country list), as ISO3",
+        "fmt": "csv",
+        "language": "en"
+      },
+      "measure": "Summary exposure value for low birth weight, age-standardized, both sexes (Low birth weight, rei 335)",
+      "units": "SEV, 0-1",
+      "uncertainty": "95% UI kept",
+      "not_a_prevalence": "SEV is a risk-weighted exposure index (0 = no excess risk, 1 = everyone at maximum risk). It is NOT a prevalence and not a share of births; use lbw_share_* / preterm_share_* for those.",
+      "columns_dropped": "male and female columns",
+      "informs": [
+        "Connect Country Prioritization (2027) sheet: IHME comparison for the sheet's UN/UNICEF source (context only)"
+      ],
+      "rows": 63,
+      "pulled": "2026-12-09"
+    },
+    "short_gestation_sev_2023.csv": {
+      "tool": "get_sev",
+      "args": {
+        "risk_name": "Short gestation",
+        "year": 2023,
+        "locations": "the 63 countries of the Connect Country Prioritization (2027) sheet (README country list), as ISO3",
+        "fmt": "csv",
+        "language": "en"
+      },
+      "measure": "Summary exposure value for short gestation, age-standardized, both sexes (Short gestation, rei 334)",
+      "units": "SEV, 0-1",
+      "uncertainty": "95% UI kept",
+      "not_a_prevalence": "SEV is a risk-weighted exposure index (0 = no excess risk, 1 = everyone at maximum risk). It is NOT a prevalence and not a share of births; use lbw_share_* / preterm_share_* for those.",
+      "columns_dropped": "male and female columns",
+      "informs": [
+        "Connect Country Prioritization (2027) sheet: IHME comparison for the sheet's UN/UNICEF source (context only)"
+      ],
+      "rows": 63,
+      "pulled": "2026-12-09"
+    },
+    "lbwsg_sev_2023.csv": {
+      "tool": "get_sev",
+      "args": {
+        "risk_name": "Low birth weight and short gestation",
+        "year": 2023,
+        "locations": "the 63 countries of the Connect Country Prioritization (2027) sheet (README country list), as ISO3",
+        "fmt": "csv",
+        "language": "en"
+      },
+      "measure": "Summary exposure value for low birth weight and short gestation (joint), age-standardized, both sexes (Low birth weight and short gestation, rei 339)",
+      "units": "SEV, 0-1",
+      "uncertainty": "95% UI kept",
+      "not_a_prevalence": "SEV is a risk-weighted exposure index (0 = no excess risk, 1 = everyone at maximum risk). It is NOT a prevalence and not a share of births; use lbw_share_* / preterm_share_* for those.",
+      "columns_dropped": "male and female columns",
+      "informs": [
+        "Connect Country Prioritization (2027) sheet: IHME comparison for the sheet's UN/UNICEF source (context only)"
+      ],
+      "rows": 63,
+      "pulled": "2026-12-09"
     }
   }
 }

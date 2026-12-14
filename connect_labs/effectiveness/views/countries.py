@@ -60,7 +60,7 @@ def registers_for(request, iso3: str) -> list[dict]:
                     **reg,
                     "places": place_set.places_summary(member.narrowed_to(iso3)),
                     "scenario_id": record.pk,
-                    "open_path": f"{reverse('cea:workspace')}?scenario={record.pk}",
+                    "open_path": f"{reverse('cea:market')}?scenario={record.pk}",
                 }
             )
         return out
@@ -77,7 +77,7 @@ def registers_for(request, iso3: str) -> list[dict]:
             # the places this country's figures are for: the country whole, or the regions chosen in it
             "places": place_set.places_summary(scenario.narrowed_to(iso3)),
             "error": error,
-            "open_path": f"{reverse('cea:workspace')}?{query}",
+            "open_path": f"{reverse('cea:market')}?{query}",
         }
     ]
 

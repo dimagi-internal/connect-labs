@@ -120,7 +120,7 @@ class TestTheDefaultIsTheNewestEstimate:
     def test_kangaroo_care_in_a_gbd_state_takes_gbds_newborn_mortality_and_reference(self):
         k = sources.kc_risk({}, "NGA", place_name="Kaduna", local_nmr=40.0)
         assert k["area"] is True and k["family"] == "gbd"
-        assert k["reference"] == pytest.approx(sources.kc_reference("gbd")[0])
+        assert k["reference"] == pytest.approx(sources.kc_reference("gbd", "NGA")[0])
 
     def test_the_page_offers_the_un_estimate_by_name(self):
         rows = {c["label"]: c["params"] for c in sources.choices()}

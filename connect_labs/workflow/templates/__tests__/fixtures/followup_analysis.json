@@ -1,0 +1,500 @@
+{
+  "estimates": [
+    {
+      "group": "treated",
+      "label": "Treated (programme list)",
+      "issued": 60,
+      "interviewed": 49,
+      "response_rate": 0.9245283018867925,
+      "indicators": [
+        {
+          "question": "screened",
+          "label": "Child screened",
+          "share": 0.9130434782608695,
+          "low": 0.8307171688899465,
+          "high": 0.9953697876317925,
+          "se": 0.04200399056866504,
+          "n": 46,
+          "clusters": 46,
+          "deff": 1.0222222222222215
+        },
+        {
+          "question": "referred",
+          "label": "Told to seek treatment",
+          "share": 0.9047619047619048,
+          "low": 0.8149097141682121,
+          "high": 0.9946140953555974,
+          "se": 0.04584379641345076,
+          "n": 42,
+          "clusters": 42,
+          "deff": 1.0243902439024393
+        },
+        {
+          "question": "received_rutf",
+          "label": "Received RUTF",
+          "share": 0.836734693877551,
+          "low": 0.7321740334723644,
+          "high": 0.9412953542827375,
+          "se": 0.05334825558285075,
+          "n": 49,
+          "clusters": 49,
+          "deff": 1.0208333333333326
+        },
+        {
+          "question": "recovered",
+          "label": "Recovered (of those treated)",
+          "share": 0.7804878048780488,
+          "low": 0.652216212562369,
+          "high": 0.9087593971937287,
+          "se": 0.06544589202438408,
+          "n": 41,
+          "clusters": 41,
+          "deff": 1.025
+        }
+      ]
+    },
+    {
+      "group": "screened_not_treated",
+      "label": "Screened, not treated (programme list)",
+      "issued": 30,
+      "interviewed": 22,
+      "response_rate": 0.7857142857142857,
+      "indicators": [
+        {
+          "question": "screened",
+          "label": "Child screened",
+          "share": 1,
+          "low": 1,
+          "high": 1,
+          "se": 0,
+          "n": 18,
+          "clusters": 18,
+          "deff": null
+        },
+        {
+          "question": "referred",
+          "label": "Told to seek treatment",
+          "share": 0.10935261271225141,
+          "low": 0,
+          "high": 0.25695370579863486,
+          "se": 0.07530806335544092,
+          "n": 18,
+          "clusters": 18,
+          "deff": 1.0481429114514802
+        },
+        {
+          "question": "received_rutf",
+          "label": "Received RUTF",
+          "share": 0.05847384783598754,
+          "low": 0,
+          "high": 0.17212041216411014,
+          "se": 0.05798400599609105,
+          "n": 20,
+          "clusters": 20,
+          "deff": 1.2213843977224672
+        },
+        {
+          "question": "recovered",
+          "label": "Recovered (of those treated)",
+          "share": 1,
+          "low": 1,
+          "high": 1,
+          "se": 0,
+          "n": 1,
+          "clusters": 1,
+          "deff": null
+        }
+      ]
+    },
+    {
+      "group": "intervention_area",
+      "label": "Intervention ward (rooftop sample)",
+      "issued": 96,
+      "interviewed": 76,
+      "response_rate": 0.8735632183908046,
+      "indicators": [
+        {
+          "question": "screened",
+          "label": "Child screened",
+          "share": 0.4436321245837656,
+          "low": 0.2525236506925044,
+          "high": 0.6347405984750268,
+          "se": 0.09750611434253956,
+          "n": 35,
+          "clusters": 12,
+          "deff": 1.348176371499533
+        },
+        {
+          "question": "referred",
+          "label": "Told to seek treatment",
+          "share": 0.035379667661016266,
+          "low": 0,
+          "high": 0.11012528994929019,
+          "se": 0.03813622203687105,
+          "n": 16,
+          "clusters": 8,
+          "deff": 0.6818442097274402
+        },
+        {
+          "question": "received_rutf",
+          "label": "Received RUTF",
+          "share": 0.034974520625482,
+          "low": 0,
+          "high": 0.08271535934503102,
+          "se": 0.02435801816745053,
+          "n": 35,
+          "clusters": 12,
+          "deff": 0.6152638429685788
+        },
+        {
+          "question": "recovered",
+          "label": "Recovered (of those treated)",
+          "share": 1,
+          "low": 1,
+          "high": 1,
+          "se": 0,
+          "n": 2,
+          "clusters": 2,
+          "deff": null
+        }
+      ]
+    },
+    {
+      "group": "comparison_area",
+      "label": "Comparison ward (rooftop sample)",
+      "issued": 72,
+      "interviewed": 48,
+      "response_rate": 0.7384615384615385,
+      "indicators": [
+        {
+          "question": "screened",
+          "label": "Child screened",
+          "share": 0,
+          "low": 0,
+          "high": 0,
+          "se": 0,
+          "n": 34,
+          "clusters": 8,
+          "deff": null
+        },
+        {
+          "question": "referred",
+          "label": "Told to seek treatment",
+          "share": null,
+          "low": null,
+          "high": null,
+          "n": 0,
+          "deff": null
+        },
+        {
+          "question": "received_rutf",
+          "label": "Received RUTF",
+          "share": 0.005230337690092907,
+          "low": 0,
+          "high": 0.01674157697986973,
+          "se": 0.005873189145196966,
+          "n": 34,
+          "clusters": 8,
+          "deff": 0.22541075335492125
+        },
+        {
+          "question": "recovered",
+          "label": "Recovered (of those treated)",
+          "share": 1,
+          "low": 1,
+          "high": 1,
+          "se": 0,
+          "n": 1,
+          "clusters": 1,
+          "deff": null
+        }
+      ]
+    }
+  ],
+  "comparison": [
+    {
+      "question": "screened",
+      "label": "Child screened",
+      "intervention": 0.4436321245837656,
+      "comparison": 0,
+      "difference": 0.4436321245837656,
+      "low": 0.2525236506925044,
+      "high": 0.6347405984750268,
+      "p_value": 5.3700054161231505e-6,
+      "n_intervention": 35,
+      "n_comparison": 34
+    },
+    {
+      "question": "received_rutf",
+      "label": "Received RUTF",
+      "intervention": 0.034974520625482,
+      "comparison": 0.005230337690092907,
+      "difference": 0.029744182935389094,
+      "low": -0.019364841811926874,
+      "high": 0.07885320768270507,
+      "p_value": 0.23518653612829604,
+      "n_intervention": 35,
+      "n_comparison": 34
+    },
+    {
+      "question": "recovered",
+      "label": "Recovered (of those treated)",
+      "intervention": 1,
+      "comparison": 1,
+      "difference": 0,
+      "low": 0,
+      "high": 0,
+      "p_value": null,
+      "n_intervention": 2,
+      "n_comparison": 1
+    }
+  ],
+  "programme_records": [
+    {
+      "group": "treated",
+      "label": "Treated (programme list)",
+      "question": "screened",
+      "record_says": "yes",
+      "asked": 49,
+      "answered": 46,
+      "matches": 42,
+      "share_matching": 0.9130434782608695,
+      "low": 0.8307171688899465,
+      "high": 0.9953697876317925
+    },
+    {
+      "group": "treated",
+      "label": "Treated (programme list)",
+      "question": "referred",
+      "record_says": "yes",
+      "asked": 42,
+      "answered": 42,
+      "matches": 38,
+      "share_matching": 0.9047619047619048,
+      "low": 0.8149097141682121,
+      "high": 0.9946140953555974
+    },
+    {
+      "group": "treated",
+      "label": "Treated (programme list)",
+      "question": "received_rutf",
+      "record_says": "yes",
+      "asked": 49,
+      "answered": 49,
+      "matches": 41,
+      "share_matching": 0.836734693877551,
+      "low": 0.7321740334723644,
+      "high": 0.9412953542827375
+    },
+    {
+      "group": "screened_not_treated",
+      "label": "Screened, not treated (programme list)",
+      "question": "screened",
+      "record_says": "yes",
+      "asked": 20,
+      "answered": 18,
+      "matches": 18,
+      "share_matching": 1,
+      "low": 1,
+      "high": 1
+    },
+    {
+      "group": "screened_not_treated",
+      "label": "Screened, not treated (programme list)",
+      "question": "referred",
+      "record_says": "no",
+      "asked": 18,
+      "answered": 18,
+      "matches": 16,
+      "share_matching": 0.8906473872877485,
+      "low": 0.7430462942013651,
+      "high": 1
+    },
+    {
+      "group": "screened_not_treated",
+      "label": "Screened, not treated (programme list)",
+      "question": "received_rutf",
+      "record_says": "no",
+      "asked": 20,
+      "answered": 20,
+      "matches": 19,
+      "share_matching": 0.9415261521640124,
+      "low": 0.8278795878358898,
+      "high": 1
+    }
+  ],
+  "interviewed": 195,
+  "issued": 258,
+  "method": "Shares weighted by final_weight (design weight adjusted for non-response within each group), among households asked and answering; 95% intervals by Taylor linearisation over clusters (rooftop PSUs; list households are their own cluster); differences treat the two ward samples as independent. Flagged interviews are kept.",
+  "cleaning": {
+    "households": 258,
+    "outcomes": {
+      "not_attempted": 25,
+      "completed": 195,
+      "not_home": 20,
+      "not_found": 7,
+      "refused": 11
+    },
+    "flag_short": 11,
+    "flag_gps_far": 34,
+    "flag_enumerator_backcheck": 113,
+    "backchecked": 21,
+    "backcheck_disagree": 4,
+    "variables": 25
+  },
+  "codebook": [
+    {
+      "variable": "household_id",
+      "label": "Household id on the firm's list (blind: says nothing about the group)",
+      "type": "text",
+      "values": ""
+    },
+    {
+      "variable": "group",
+      "label": "Sample group",
+      "type": "category",
+      "values": "treated, screened_not_treated, intervention_area, comparison_area"
+    },
+    {
+      "variable": "arm",
+      "label": "Ward arm",
+      "type": "category",
+      "values": "intervention, comparison"
+    },
+    {
+      "variable": "batch",
+      "label": "Batch the household was issued in",
+      "type": "integer",
+      "values": ""
+    },
+    {
+      "variable": "cluster",
+      "label": "Sampling cluster (rooftop PSU; list households are their own cluster)",
+      "type": "text",
+      "values": ""
+    },
+    {
+      "variable": "design_weight",
+      "label": "Design weight: population over sample, from the draw",
+      "type": "number",
+      "values": ""
+    },
+    {
+      "variable": "final_weight",
+      "label": "Design weight adjusted for non-response within the group; 0 if not interviewed",
+      "type": "number",
+      "values": ""
+    },
+    {
+      "variable": "outcome",
+      "label": "Result of the last attempt",
+      "type": "category",
+      "values": "completed, not_home, refused, not_found, not_attempted"
+    },
+    {
+      "variable": "attempts",
+      "label": "Visits recorded for the household",
+      "type": "integer",
+      "values": ""
+    },
+    {
+      "variable": "enumerator",
+      "label": "Enumerator who made the last attempt",
+      "type": "text",
+      "values": ""
+    },
+    {
+      "variable": "visit_date",
+      "label": "Date of the last attempt (UTC)",
+      "type": "date",
+      "values": ""
+    },
+    {
+      "variable": "interview_minutes",
+      "label": "Form opened to form finished",
+      "type": "number",
+      "values": ""
+    },
+    {
+      "variable": "gps_offset_m",
+      "label": "Distance from the household's point to where the form was finished, metres",
+      "type": "number",
+      "values": ""
+    },
+    {
+      "variable": "not_reached",
+      "label": "Why the interview did not happen",
+      "type": "category",
+      "values": "not_home, refused, not_found (asked when reached = no)"
+    },
+    {
+      "variable": "child_under5",
+      "label": "A child under five lives here",
+      "type": "category",
+      "values": "yes, no (asked when reached = yes)"
+    },
+    {
+      "variable": "screened",
+      "label": "A community worker measured a child's arm (MUAC) in the last six months",
+      "type": "category",
+      "values": "yes, no, dont_know (asked when child_under5 = yes)"
+    },
+    {
+      "variable": "referred",
+      "label": "The worker said the child needed treatment",
+      "type": "category",
+      "values": "yes, no, dont_know (asked when screened = yes)"
+    },
+    {
+      "variable": "received_rutf",
+      "label": "The child received RUTF sachets",
+      "type": "category",
+      "values": "yes, no, dont_know (asked when child_under5 = yes)"
+    },
+    {
+      "variable": "recovered",
+      "label": "The child finished treatment and recovered",
+      "type": "category",
+      "values": "yes, still_in_treatment, no, dont_know (asked when received_rutf = yes)"
+    },
+    {
+      "variable": "satisfaction",
+      "label": "Satisfaction with the screening visit (1 = very unhappy, 5 = very happy)",
+      "type": "category",
+      "values": "1, 2, 3, 4, 5 (asked when screened = yes)"
+    },
+    {
+      "variable": "backchecked",
+      "label": "A back-check team re-visited the household",
+      "type": "yes/no",
+      "values": ""
+    },
+    {
+      "variable": "backcheck_agrees",
+      "label": "The back check's answers to the stable questions matched",
+      "type": "yes/no/blank",
+      "values": ""
+    },
+    {
+      "variable": "flag_short",
+      "label": "Interview under 10 minutes",
+      "type": "yes/no",
+      "values": ""
+    },
+    {
+      "variable": "flag_gps_far",
+      "label": "Form finished more than 15 m from the household",
+      "type": "yes/no",
+      "values": ""
+    },
+    {
+      "variable": "flag_enumerator_backcheck",
+      "label": "The enumerator's back checks disagree on over 10%",
+      "type": "yes/no",
+      "values": ""
+    }
+  ],
+  "closed": true,
+  "closed_at": "2026-12-04T23:59:59.999999+00:00",
+  "summary": "Final: 195 of 258 issued households interviewed."
+}

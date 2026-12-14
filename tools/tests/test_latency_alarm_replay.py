@@ -101,3 +101,31 @@ def test_a_patchy_spell_flaps_the_p95_rule_but_not_the_count_rule():
 def test_episodes_group_pages_under_an_hour_apart():
     fires = [T0, T0 + timedelta(minutes=5), T0 + timedelta(minutes=10), T0 + timedelta(hours=3)]
     assert [len(e) for e in lar.episodes(fires)] == [3, 1]
+
+
+def test_without_routes_drops_excluded_prefixes_and_keeps_the_rest():
+    t = datetime(2026, 12, 10, 9, 34, tzinfo=timezone.utc)
+    routed = [
+        (t, 15.1, "/mcp/"),
+        (t, 15.2, "/mcp/"),
+        (t, 12.6, "/labs/workflow/"),
+        (t, 0.3, ""),
+    ]
+    assert lar.without_routes(routed, ["/mcp/"]) == [(t, 12.6), (t, 0.3)]
+    assert lar.without_routes(routed, []) == [(t, v) for t, v, _ in routed]
+
+
+def test_mcp_keepalive_requests_alone_page_and_excluding_them_does_not():
+    # 2026-12-10: 2+ agent data_query calls at the ~15.1s keepalive in 5 minutes, one
+    # slow web request beside them. The live rule pages on the MCP calls alone.
+    start = datetime(2026, 12, 10, 9, 0, tzinfo=timezone.utc)
+    routed = []
+    for minute in (18, 19, 34, 36, 37):
+        at = start + timedelta(minutes=minute, seconds=5)
+        routed += [(at, 15.1, "/mcp/"), (at + timedelta(seconds=20), 15.2, "/mcp/")]
+    routed.append((start + timedelta(minutes=34, seconds=50), 12.6, "/labs/workflow/"))
+    end = start + timedelta(minutes=50)
+    every = lar.replay(lar.parse_rule(lar.LIVE_RULE), [(t, v) for t, v, _ in routed], start, end)
+    kept = lar.replay(lar.parse_rule(lar.LIVE_RULE), lar.without_routes(routed, ["/mcp/"]), start, end)
+    assert len(every.fires) == 1
+    assert kept.fires == []

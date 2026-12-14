@@ -54,6 +54,16 @@ Work areas are the small areas a field worker visits. With several boundaries, p
 
 Choose how to make them with the three buttons at the top of the step.
 
+### Manual mode
+
+Turn on **Manual mode** at the top of the step when you want to decide every work area and every group yourself. Auto-grid and Auto-group are hidden, so only **Draw** and **Smart draw** are left in this step, and only manual grouping in Step 3.
+
+1. Type a name in **Group for new work areas** (for example `Team_Amina`), then draw that group's work areas. Each one goes straight into the group.
+2. Change the group name and draw the next group's areas.
+3. Each area you draw is selected in Step 3, so you can rename it straight away (see **Renaming a work area** in Step 3).
+
+Manual mode is saved with the microplan. Turn it off to bring Auto-grid and Auto-group back; nothing you made is changed.
+
 **Slug prefix** (two letters at the start of each work-area ID) and **Country ISO** apply to every method. Leave them blank to fill them automatically from the ward name and the map location.
 
 **Ward, LGA and State** for each new work area come from the ward you picked in **Ward lookup**, or else from the map location (OpenStreetMap). OpenStreetMap often has no ward (in Nigeria it usually has none), so any that are still blank are filled from Labs' own ward boundaries (the **Enriched Boundaries** the CHC microplan uses): the ward that contains the centre of the work area, with its LGA and state. A value that is already there is never changed. Where Labs has no ward boundaries, they stay blank (see Step 4).
@@ -77,6 +87,8 @@ Click **Generate grid** to make the grid for the boundary you are working on. Do
 ### Draw
 
 Draw each work area yourself. Click **Draw work areas**, click the map to place corners, then click **Finish area** (or double-click). You can keep drawing the next one straight away. Click **Stop drawing** or press Esc when you are done.
+
+**Group for new work areas** (optional, for Draw and Smart draw): every area you draw goes into this group. Leave it blank and each area is put in a group named after its ward. Spaces become `_`.
 
 ### Smart draw
 
@@ -136,6 +148,20 @@ These are marked ⚠ in the group list. The list shows each group's total buildi
 With work areas selected you can also **Delete selected work areas**. Click **Done selecting** to go back to normal clicking.
 
 The list at the bottom of the step shows every group, its colour on the map and how many work areas it has.
+
+### Renaming a work area
+
+Select one work area (click it on the map). **Work area name (Area Slug)** shows its ID; type a new one and click **Rename** (or press Enter). The name:
+
+- can use only letters, numbers, `-` and `_` (spaces become `-`), because Connect will not import anything else;
+- must be different from every other work area in the microplan, ignoring capitals;
+- is at most 255 characters.
+
+The work area keeps its group, shape and counts. Connect refuses a slug that already exists in the opportunity, so pick names you have not used there before.
+
+### Renaming a group
+
+Click **✎** next to a group in the list, type the new name and press Enter (Esc cancels). Every work area in the group moves to the new name. If another group already has that name, you are asked whether to merge the two.
 
 ## Step 4: Export
 

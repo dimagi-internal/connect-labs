@@ -27,6 +27,10 @@ env:
   ECR_REPOSITORY: labs-jj-commcare-connect
   ECR_REGISTRY: 858923557655.dkr.ecr.us-east-1.amazonaws.com
 
+# Read-only unless a job asks for more (each job that writes declares its own).
+permissions:
+  contents: read
+
 jobs:
   build-node:
     name: Build & Push Node Image
@@ -39,7 +43,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c # v6.2.3

@@ -285,6 +285,72 @@ firm's behalf).
   as `amended`) and **I disagree** (`stance=disagrees`). The AI's per-criterion
   suggestions stay hidden until the reviewer has scored that criterion.
 
+## Owned calls get the same Review tab
+
+There is one review experience. A call made in labs and owned by an
+organisation (`source` other than `directory`) opens the same four steps at
+`/solicitations/<id>/review/<step>/` (a bare `/solicitations/<id>/review/` opens
+the step with something to do; `/solicitations/<id>/review-summary/` links its
+summary report). The same view builds them (`marketplace/views.review_page`,
+reached through `views.call_review`), with the same templates: every link the
+templates follow comes from `views._review_urls`, so a directory round's pages
+stay under `/labs/marketplace/rounds/<slug>/` and an owned call's under its call.
+
+- **Who sees it**: `access.can_open_review` -- for an owned call, `can_manage`
+  (members of the owning organisation, and platform support). Everyone else,
+  signed in or not, gets a 404 on every step and on the summary link, as for a call
+  that does not exist. The marketplace's round URLs and `marketplace_rounds_list`
+  still read directory rounds only, so an owned call never appears there.
+  Tests: `marketplace/tests/test_owned_call_review.py`.
+- **The basic owner pages are retired** (owner decision, 2026-12-09): a manager of an
+  owned call who opens one is sent (302) to its place in the Review tab.
+
+  | Old address | A manager lands on |
+  |---|---|
+  | `/solicitations/<id>/` (the call page) | `/solicitations/<id>/review/` (`?view=public` still shows the applicants' page) |
+  | `/solicitations/<id>/responses/` | `/solicitations/<id>/review/` |
+  | `/solicitations/response/<rid>/` | `/solicitations/<id>/review/response/<rid>/` |
+  | `/solicitations/response/<rid>/review/` (query kept) | `/solicitations/<id>/review/response/<rid>/review/` |
+  | the "AI Comparative Review" stream (`ai_stream` agent `solicitation_review`) | removed; the AI Review step's Labs AI review |
+
+  The response page is the round's reading (`round_response.html`: answers beside
+  the reviews, I agree / Add to it / Copy and edit / I disagree, previous/next, and
+  Award); the form is the round's (`round_review_form.html`). Applicants keep the
+  public call page, responding, and their own response (`response_detail.html`); a
+  manager who submitted a response reads it as theirs. Applicants are named, as on a
+  round: the blind numbering went with the basic pages. Tests:
+  `marketplace/tests/test_owned_call_redirects.py`.
+- Drafts are never counted.
+- **Criteria** are the call's own (set on the call, never versioned), so every
+  standing AI review counts as on the current criteria. The Criteria step links to
+  the call's edit page.
+- **The Labs AI review** (`solicitations/ai_review.py`): labs' own model (pydantic-ai,
+  configured as `marketplace/area_choice.py`; `SOLICITATION_AI_REVIEW_MODEL` overrides)
+  scores each submitted response on every criterion (1-10 with a reason) and gives an
+  outcome, strengths, concerns, flags and what to ask next, saved through
+  `create_review(kind="ai")` with `provenance = {model, skill: "labs-ai-review"}`.
+  Once per response: one with an AI review is skipped unless `replace` (an earlier
+  AI review by someone else is then kept as history). `demonstration` marks reviews
+  of synthetic responses as demonstrations where `access.can_demonstrate` allows.
+  Run it with the MCP tool `solicitation_ai_review_run` (`solicitation_id` or `slug`,
+  `response_ids`, `demonstration`, `replace`; a background job, poll `job_status`),
+  or the AI Review step's **Run the AI review** button (`/solicitations/<id>/review-run/`,
+  Celery `solicitations.tasks.run_ai_review`, as the person who pressed it, with
+  `demonstration` on). Managers only; NOT_FOUND / 404 to anyone else. Tests:
+  `marketplace/tests/test_labs_ai_review.py`. A directory round's button still asks
+  the assistant, whose calibrated, evidence-cited run writes through
+  `marketplace_reviews_write`.
+- The review tools take an owned call's `slug` (returned by `get_solicitation`, with
+  its `review_url`) for its managers only, and say NOT_FOUND to anyone else:
+  `marketplace_round_responses`, `marketplace_round_scores`, `marketplace_round_versions`,
+  `marketplace_round_summary_set` and `marketplace_reviews_write`.
+- **Human review** shows each response's AI outcome and score with **Agree** and
+  **Override**, which open the response's review form started from the AI's review
+  (`?from=<ai review>&stance=agrees|disagrees`) and save the person's own review
+  (`kind: human`, `based_on` the AI's); the AI's review is unchanged. Overriding
+  needs a reason: the form, and `create_review` for an owned call, refuse a
+  `disagrees` review with no notes, concerns or claims.
+
 ## The Review tab, and how to change it
 
 The tab is built to be iterated on. Its steps are declared once, in
@@ -368,6 +434,19 @@ Marketplace (`connect_labs/mcp/tools/marketplace.py`):
   to rank and which it funds, per-program and per-country targets, open questions, and
   `profile`: "who is applying" shares such as legally registered, shown ungraded), which the round page grades red/amber/green
   (`marketplace/goals.py` defines every key). `marketplace_rounds_list` returns them.
+- `marketplace_round_goals_set` with `screen`: turns on **the Screen** (`marketplace/screen.py`),
+  a pass/fail that sits apart from the AI's quality scores. Every applicant must pass three
+  checks: a real organisation (in the directory, and registered, registering, under a fiscal
+  sponsor, with a website, or already delivering on Connect), answers of its own (8+ words on
+  `min_answers` of the open questions named, not blank, copied or repeated), and the right type
+  (not a business, facility or government body). When the data cannot decide, "a person
+  decides". An organisation that applied twice is screened on its best submission. The round
+  table gets a Screen column and filter, a Screen goal row lists who did not pass and why, and
+  each country row of the country goal splits its applicants pass / person / fail while the
+  target still counts every applicant.
+- `marketplace_round_screen_decide`: pass or fail one submission's Screen by hand, with a reason
+  (`ScreenDecision`; also a form on the Screen goal row). It outranks the checks; `clear`
+  removes it.
 - `marketplace_round_followups_set`: name where the round's follow-up forms are (forms
   sent only to those who already applied: sheet, tab, the program each is about or the
   column that says so, and the questions about where and why). The daily import reads
