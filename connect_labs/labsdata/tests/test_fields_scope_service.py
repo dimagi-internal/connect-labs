@@ -11,7 +11,7 @@ from django.utils import timezone
 from connect_labs.labs.access import scopes
 from connect_labs.labs.analysis.backends.sql.models import RawVisitCache
 from connect_labs.labs.analysis.config import USER_VISITS_RAW_SLOT
-from connect_labs.labsdata import fields, scope, service, spaces
+from connect_labs.labsdata import engine, fields, scope, service, spaces
 from connect_labs.labsdata.scope import Opportunity, ScopeError
 
 pytestmark = pytest.mark.django_db
@@ -159,6 +159,41 @@ def test_query_writes_the_audit_trail(forms):
     # A hash, never the SQL: a query can hold a name or an answer as a literal.
     assert "sql" not in event.metadata
     assert event.metadata["sql_sha256"] == hashlib.sha256(b"SELECT COUNT(*) FROM visits").hexdigest()
+    # What a slow query needs to be explained later, when the SQL is only a hash.
+    assert event.metadata["elapsed_ms"] >= 0
+    assert event.metadata["form_unpacks"] == 0 and event.metadata["relations"] == ["visits"]
+    assert event.metadata["semantic"] == "none" and "refused_relations" not in event.metadata
+
+
+def test_a_refused_relation_is_recorded_as_its_family_never_its_name(forms):
+    """`table_not_allowed` alone cannot say whether an agent reached for the semantic layer. The
+    family says so; the name itself is the caller's text, even behind one of labs' prefixes."""
+    from connect_labs.audit_trail.models import AuditEvent
+
+    sql = (
+        "SELECT form_json #>> '{form,a}' FROM visits JOIN sem_indicators ON true JOIN t_jane ON true JOIN doe ON true"
+    )
+    with mock.patch.object(scope, "resolve", return_value=[OPP]):
+        with pytest.raises(engine.QueryError) as e:
+            service.query(_caller(), spaces.generate(_caller(), [OPP.id]), sql)
+    assert e.value.code == "table_not_allowed"
+    meta = AuditEvent.objects.filter(resource_type=service.RESOURCE_TYPE).latest("id").metadata
+    assert meta["refused_relations"] == ["other", "sem_*", "t_*"] and meta["relations"] == ["visits"]
+    assert meta["form_unpacks"] == 1 and meta["elapsed_ms"] >= 0
+    assert "jane" not in str(meta) and "doe" not in str(meta)
+
+
+@pytest.mark.parametrize(
+    "semantic, not_offered, expected",
+    [
+        (mock.Mock(names=("sem_baby", "sem_indicators")), [], "offered"),
+        (None, [{"semantic_registry": True, "reason": "x"}], "not_offered"),
+        (None, [{"alias": "p", "reason": "x"}], "none"),
+    ],
+)
+def test_the_audit_row_says_whether_the_governed_measures_were_there(semantic, not_offered, expected):
+    selection = mock.Mock(semantic=semantic, not_offered=not_offered, relations=[])
+    assert service._cost_signal("SELECT 1 FROM visits", selection)["semantic"] == expected
 
 
 def test_tools_are_registered_gated_and_resolved():

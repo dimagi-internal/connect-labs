@@ -359,6 +359,19 @@ means the time goes in reading rows (e.g. `form_json` detoast), which no plan ca
 trail keeps only the SQL's sha256, so the SQL comes from whoever ran it; the explain's own audit
 row carries the same hash for the same text.
 
+Without the SQL, the `explorer_query` row still says what the query cost: `elapsed_ms`,
+`form_unpacks` (how often it unpacks each visit's form), `relations` (what it read), `semantic`
+(`offered` / `not_offered` / `none`: whether the governed measures were there to read) and, on
+`table_not_allowed`, `refused_relations` (the family it reached for, never the name). **Count
+queries by `request_id`, not rows:** a success writes one row per opportunity, a failure writes one.
+
+**Short query, few form reads, still timed out: compare it with the disk, not the SQL.** `ReadIOPS`
+/ `WriteIOPS`, `ReadThroughput` / `WriteThroughput`, `ReadLatency` and `DiskQueueDepth` at
+`--period 60` for that minute. The volume is gp3 under 400 GiB, which is a fixed 3,000 IOPS and
+125 MiB/s (neither can be provisioned until 400 GiB). A queue of 5+ with latency of several ms is
+a disk wait: forms read from disk because they were not in cache, or another job writing in the
+same minute. A queue near zero is CPU or the SQL itself, and a bigger disk would not help it.
+
 `labs-jj-alb-latency-high` reads the **labs web target group** only and counts **requests over
 10s per minute** (`TC(10:)` on `TargetResponseTime`): it pages when 2+ of them land in each of 5
 of the last 20 minutes. Until 2026-12-08 it was a 5-minute p95 gated on 40+ requests (#2768),
