@@ -1877,6 +1877,15 @@ Server-side write protection: while a run is `completed`, `update_state_api`, `s
 
 There is no "edit a completed run" path. The pattern is **re-run = new in_progress run**. The run picker's `Start Run` button creates a fresh run; the completed one stays in the history list. This matches what users actually want when they say "compare to last week."
 
+### Deleting one run
+
+Runs are historical records, so deleting one is for a run that should never have existed: a mistaken step of a simulation, a run started with no opportunity, a duplicate. It is not how to tidy history (that is `workflow_prune_history`, below) and not how to correct a figure (re-run instead).
+
+- **In the browser:** **Delete** on the run's row of the workflow list, behind a confirm. It needs the same access as editing the workflow: the run is read and deleted with your own Connect token, so a run outside your access is "not found".
+- **Through MCP:** `workflow_run_delete(run_id, opportunity_id | program_id, [workflow_id], [delete_linked])`. Exactly one scope, the one the run is filed under; `workflow_id` is an optional guard (a run of another workflow is refused). A run that does not exist, is outside your access, or is filed under another scope is refused with `NOT_FOUND`, and nothing is deleted. Returns `{run_id, workflow_id, deleted: {run, audit_sessions, public_links_ended}, job_cancelled}`. The counterpart of `commcare_workflow_run_delete` for CommCare-project pages.
+
+Both take the same path (`workflow/run_delete.py`): a running background job is stopped, the run is deleted (its externalized snapshot record goes with it by cascade), and its public links end. The workflow, its render code and its other runs are untouched. As with `workflow_delete`, the run's audit sessions are kept unless `delete_linked=true`; the browser control deletes them ("this run and all its results").
+
 ### Rebuilding history
 
 A periodic report's trend draws one point per saved run, so a report created last week has one point and no line. `workflow/history_rebuild.py` writes the runs that report **would** have if it had been running on its cadence all along: one completed run per period, each computed as of that period's end, all graded against the definitions in force **now**.

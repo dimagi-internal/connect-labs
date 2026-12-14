@@ -7591,14 +7591,14 @@ class PipelineDataStreamView(BaseSSEStreamView):
 @login_required
 @require_POST
 def delete_run_api(request, run_id):
-    """
-    Delete a workflow run and all its results.
+    """Delete one saved workflow run, for the Delete control on the workflow list's run row.
 
-    Cancels any running celery job first, then deletes:
-    - Linked audit sessions
-    - The run record itself
+    The same permission as editing the workflow: the run is read and deleted with the person's own
+    Connect token, so the LabsRecord ACL decides (a run they cannot reach is "not found"). The work
+    itself is ``run_delete.delete_saved_run``, shared with the ``workflow_run_delete`` MCP tool:
+    stop a running job, delete the run and its audit sessions, end its public links.
     """
-    from config import celery_app
+    from connect_labs.workflow.run_delete import delete_saved_run
 
     data_access = None
     try:
@@ -7612,48 +7612,16 @@ def delete_run_api(request, run_id):
         if not run:
             return JsonResponse({"error": "Run not found"}, status=404)
 
-        job_cancelled = False
-        cancelled_job_id = None
-
-        # Cancel any running celery job first
-        try:
-            # Use the state property which safely handles None data
-            state = run.state if hasattr(run, "state") else (run.data or {}).get("state", {})
-            active_job = state.get("active_job", {}) if isinstance(state, dict) else {}
-
-            if active_job.get("status") == "running" and active_job.get("job_id"):
-                cancelled_job_id = active_job["job_id"]
-                try:
-                    celery_app.control.revoke(cancelled_job_id, terminate=True)
-                    job_cancelled = True
-                    logger.info(f"[DeleteRun] Cancelled celery job {cancelled_job_id} before deleting run {run_id}")
-                except Exception as e:
-                    logger.warning(f"[DeleteRun] Failed to revoke celery task {cancelled_job_id}: {e}")
-        except Exception as e:
-            logger.warning(f"[DeleteRun] Error accessing job state for run {run_id}: {e}")
-
-        # Delete the run and all linked records (audit sessions, etc.)
-        deleted_counts = data_access.delete_run(run_id, delete_linked=True)
-        # A person deleted it: its public links end with it. Not in delete_run, which also
-        # runs for routine replacement (hand_down, history_rebuild).
-        public_shares.end_for_run(
-            run_id, opportunity_id=run.opportunity_id, program_id=run.program_id, user=request.user
-        )
-
-        logger.info(
-            f"[DeleteRun] Deleted run {run_id}: "
-            f"{deleted_counts.get('audit_sessions', 0)} audit sessions, "
-            f"job_cancelled={job_cancelled}"
-        )
+        result = delete_saved_run(data_access, run, user=request.user, delete_linked=True)
 
         return JsonResponse(
             {
                 "success": True,
                 "run_id": run_id,
                 "deleted": True,
-                "deleted_counts": deleted_counts,
-                "job_cancelled": job_cancelled,
-                "cancelled_job_id": cancelled_job_id,
+                "deleted_counts": result["counts"],
+                "job_cancelled": result["cancelled_job_id"] is not None,
+                "cancelled_job_id": result["cancelled_job_id"],
             }
         )
 

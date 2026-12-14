@@ -84,6 +84,7 @@ If the report is the source of a [benchmark](benchmarks.md) that follows it, eve
 | Recalculate one past date without saving | *"What did mortality look like as of 7 September?"* | `workflow_preview_as_of` |
 | Rebuild weeks | *"Rebuild the last 6 months weekly."* | `workflow_rebuild_history` |
 | Remove rebuilt runs outside a window, or specific runs | *"Delete the rebuilt runs before March."* | `workflow_prune_history` (a dry run by default; naming run IDs can remove hand-saved runs too) |
+| Delete one run that was made by mistake | *"Delete run 5631, it was started by mistake."* | `workflow_run_delete` (or **Delete** on the run's row of the workflow list). Runs are historical records, so this is for mistakes only. |
 
 ---
 
