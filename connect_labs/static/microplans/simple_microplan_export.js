@@ -215,6 +215,59 @@
     return best;
   }
 
+  /* ---- Renaming work areas and groups ---- */
+  // Connect stores Area Slug in a SlugField, unique per opportunity: letters,
+  // numbers, "-" and "_" only. Spaces typed become "-".
+  const SLUG_MAX = 255;
+  function workAreaSlugSafe(name) {
+    return clean(name).replace(/\s+/g, '-');
+  }
+  // '' when `name` can be `current`'s new Area Slug, else why not. Another
+  // work area with the same slug in any letter case is refused, so the file
+  // never carries two that differ only by case.
+  function workAreaSlugProblem(name, rows, current) {
+    const slug = workAreaSlugSafe(name);
+    if (!slug) return 'Type a name first.';
+    if (slug.length > SLUG_MAX)
+      return 'Keep the name to ' + SLUG_MAX + ' characters or fewer.';
+    if (!/^[A-Za-z0-9_-]+$/.test(slug))
+      return 'Use only letters, numbers, - and _ (Connect will not import other characters).';
+    const low = slug.toLowerCase();
+    const taken = (rows || []).some(
+      (r) =>
+        r['Area Slug'] !== current &&
+        String(r['Area Slug'] || '').toLowerCase() === low,
+    );
+    return taken ? 'Another work area is already called ' + slug + '.' : '';
+  }
+  // Gives the work area `from` the slug `to` (in place), and points any
+  // singleton column that named it at the new slug. Returns the renamed row.
+  function renameWorkArea(rows, from, to) {
+    let hit = null;
+    for (const r of rows) {
+      if (r['Area Slug'] === from && !hit) {
+        r['Area Slug'] = to;
+        hit = r;
+      }
+      if (r['nameDistanceSingleton'] === from) r['nameDistanceSingleton'] = to;
+    }
+    return hit;
+  }
+  // Moves every work area in group `from` to `to` (in place); a blank group
+  // counts as "Ungrouped". Returns how many moved.
+  function renameGroup(rows, from, to) {
+    const name = groupNameSafe(to);
+    if (!name) return 0;
+    let n = 0;
+    for (const r of rows) {
+      if ((r['Work Area Group Name'] || 'Ungrouped') === from) {
+        r['Work Area Group Name'] = name;
+        n++;
+      }
+    }
+    return n;
+  }
+
   /* ---- Work Area Group names ---- */
   // a group name with no spaces: runs of whitespace become "_"
   function groupNameSafe(name) {
@@ -347,6 +400,10 @@
     workAreaWkt,
     polygonWkt,
     groupNameSafe,
+    workAreaSlugSafe,
+    workAreaSlugProblem,
+    renameWorkArea,
+    renameGroup,
     groupWardKey,
     groupWardKeyOf,
     groupNamer,
