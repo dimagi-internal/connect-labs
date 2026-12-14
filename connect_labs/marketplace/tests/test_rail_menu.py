@@ -42,9 +42,11 @@ def test_headings_are_the_agreed_ones():
         "Market size",
         "Implementations",
         "Health indicators",
+        "Sources",
         "Investigation tracker",
         "Model versions",
         "Changes and feedback",
+        "Guide",
     ]
     assert labels[-1] == "Supplier marketplace"
 

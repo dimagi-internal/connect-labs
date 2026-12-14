@@ -1,13 +1,13 @@
 {% comment %} The tabs on every page of the cost-effectiveness explorer (owner, 2026-12-14): The model, Market size,
    Implementations, Context. `active` is "results", "models", "groups", "market", "implementation", "indicators",
-   "investigations", "versions" or "changes".
+   "sources", "investigations", "versions", "changes" or "guide".
    The model: Results by country = one programme's answer for one place, with the inputs it rests on; CEA models = run
    a model, change its inputs, test sensitivity; Scenario groups = the saved what-ifs, filed by the question they answer.
    Market size = what it would cost to reach everyone in chosen places, on a map, and where the models say it is worth
    it (it took in the Workspace). Implementations = what delivered opportunities achieved, at what they cost. A group
    of one tab shows no heading. Context: Country data (inputs) = the baseline's figures by place (the shared page is
-   called Health indicators elsewhere in Labs); Investigation tracker; Model versions; Changes and feedback = each
-   model's published version and the Feedback log, read live.
+   called Health indicators elsewhere in Labs); Sources = where each input comes from; Investigation tracker; Model
+   versions; Changes and feedback = each model's published version and the Feedback log, read live; Guide.
    On a page that runs the models the scenario bar sits under the tabs (effectiveness/scenario_bar.py): it says when
    the link changes anything from the published model, and follows the page as it rewrites its own link.
 {% endcomment %}
@@ -61,9 +61,11 @@
     </div></div>
     <div class="ct-grp" role="group" aria-label="Context"><span>Context</span><div>
       <a href="{% url 'indicators:index' %}" {% if active == "indicators" %}class="on" aria-current="page"{% endif %}>Country data (inputs)</a>
+      <a href="{% url 'cea:sources' %}" {% if active == "sources" %}class="on" aria-current="page"{% endif %}>Sources</a>
       <a href="{% url 'cea:investigations' %}" {% if active == "investigations" %}class="on" aria-current="page"{% endif %}>Investigation tracker</a>
       <a href="{% url 'cea:versions' %}" {% if active == "versions" %}class="on" aria-current="page"{% endif %}>Model versions</a>
       <a href="{% url 'cea:changes' %}" {% if active == "changes" %}class="on" aria-current="page"{% endif %}>Changes and feedback</a>
+      <a href="{% url 'cea:guide' %}" {% if active == "guide" %}class="on" aria-current="page"{% endif %}>Guide</a>
     </div></div>
   </div>
   {% comment %} Which model version this page reads (set by effectiveness.versions.ModelVersionMixin): a draft is said

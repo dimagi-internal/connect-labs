@@ -339,9 +339,9 @@ The boundary test keeps the layers apart, the core pure, and says which modules 
 ## The pages
 
 The Cost-Effectiveness menu group, and the same tabs on each page, in this order (owner, 2026-12-14): The model (Results
-by country, CEA models, Scenario groups), Market size, Implementations, Context (Country data (inputs), Investigation
-tracker, Model versions, Changes and feedback). The CEA tabs call the baseline's explorer "Country data (inputs)";
-the site menu and the page itself keep its shared name, Health indicators. `/labs/cea/` opens Results by country.
+by country, CEA models, Scenario groups), Market size, Implementations, Context (Country data (inputs), Sources,
+Investigation tracker, Model versions, Changes and feedback, Guide). The CEA tabs call the baseline's explorer
+"Country data (inputs)"; the site menu and the page itself keep its shared name, Health indicators. `/labs/cea/` opens Results by country.
 
 | Page | URL | What it does |
 |---|---|---|

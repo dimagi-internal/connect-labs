@@ -62,9 +62,11 @@ MARKETPLACE_MENU = Menu(
                 Item("Market size", "cea:market", owns=("/labs/cea/market/",)),
                 Item("Implementations", "cea:implementation", owns=("/labs/cea/implementation/",)),
                 Item("Health indicators", "indicators:index"),
+                Item("Sources", "cea:sources", owns=("/labs/cea/sources/",)),
                 Item("Investigation tracker", "cea:investigations", owns=("/labs/cea/investigations/",)),
                 Item("Model versions", "cea:versions", owns=("/labs/cea/versions/",)),
                 Item("Changes and feedback", "cea:changes", owns=("/labs/cea/changes/",)),
+                Item("Guide", "cea:guide", owns=("/labs/cea/guide/",)),
             ),
         ),
         Group(
