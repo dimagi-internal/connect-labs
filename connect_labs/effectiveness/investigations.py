@@ -37,7 +37,7 @@ LINKED_LABEL = "{publisher}'s model, linked; Labs does not compute it"
 #: How a Labs model's range is worked out, said once so the page, the MCP tool and the guidance agree.
 RANGE_BASIS = (
     "Base: the model at its own current inputs. Range: the lowest to highest multiple across those inputs and the "
-    "scenarios the model's builders wrote in its spec. Worked out live by Labs from the model's own formulas."
+    "scenarios the model's builders wrote in its spec. Calculated live by Labs from the model's own formulas."
 )
 
 

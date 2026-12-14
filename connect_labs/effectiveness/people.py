@@ -413,7 +413,7 @@ def counts_sources() -> dict:
             "(1 km grids, adjusted to the UN's national totals), added up inside each place's boundaries."
         ),
         "births": (
-            "Births: worked out from WorldPop's under-1 population and the infant mortality rate "
+            "Births: calculated from WorldPop's under-1 population and the infant mortality rate "
             "(births = under-1 ÷ (1 − IMR/1,000)), and checked against the UN World Population Prospects' births for "
             "the country."
         ),

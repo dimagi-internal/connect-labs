@@ -208,7 +208,7 @@
         <li>A Child Health Campaign child and a Mother Baby Wellness birth are not the same unit, so a scenario of another programme shows its own figures but no change from the reference, and is never anyone's best.</li>
         <li>Scenarios of the same programme are alternatives, different assumptions about the same work, not additions: do not add their figures up.</li>
         <li>The charts, the table of all the numbers and settings, and "By country across these scenarios" below show only the scenarios compared.</li>
-        <li><b>Work out today's figures</b> works every scenario out again from today's models and data. <b>Save today's figures</b> stores those as each scenario's saved figures, which later changes are measured from.</li>
+        <li><b>Calculate today's figures</b> calculates every scenario again from today's models and data. <b>Save today's figures</b> stores those as each scenario's saved figures, which later changes are measured from.</li>
       </ul>
     </details>
 
@@ -280,9 +280,9 @@
     </div>
 
     <div class="status" id="status">
-      {% if live %}<span data-testid="group-figures-when">Figures are worked out now, from today's models ({{ model_version.label|lower }}{% if model_version.commit %}, connect-cea-models @ {{ model_version.commit|slice:":7" }}{% endif %}) and data. Each scenario's saved figures are kept, so its row can say what moved.</span>
-      {% else %}<span data-testid="group-figures-when">Each row says where its figures come from: worked out from today's models and data, or{% if baselined %} the figures saved on the date it gives{% else %} today's{% endif %}.</span>
-        <a class="btn" id="check-today" href="?{{ live_query }}" title="Work every scenario out again from today's models and data">Work out today's figures</a><span>(about 30 seconds)</span>{% endif %}
+      {% if live %}<span data-testid="group-figures-when">Figures are calculated now, from today's models ({{ model_version.label|lower }}{% if model_version.commit %}, connect-cea-models @ {{ model_version.commit|slice:":7" }}{% endif %}) and data. Each scenario's saved figures are kept, so its row can say what moved.</span>
+      {% else %}<span data-testid="group-figures-when">Each row says where its figures come from: calculated from today's models and data, or{% if baselined %} the figures saved on the date it gives{% else %} today's{% endif %}.</span>
+        <a class="btn" id="check-today" href="?{{ live_query }}" title="Calculate every scenario again from today's models and data">Calculate today's figures</a><span>(about 30 seconds)</span>{% endif %}
       {% for d in request.cea_model_versions|slice:"1:" %}<a class="btn" data-testid="group-draft-compare" href="{% url 'cea:versions' %}?draft={{ d|urlencode }}&group={{ group.id }}">How draft {{ d }} moves these</a>{% endfor %}
       {% if group.mine and request.cea_model_version.live %}<button type="button" class="btn" id="g-baseline" title="Replace each scenario's saved figures with today's: later changes are measured from these">Save today's figures</button><span id="b-state"></span>{% endif %}
     </div>

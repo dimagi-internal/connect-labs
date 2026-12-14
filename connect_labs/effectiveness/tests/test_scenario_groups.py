@@ -457,7 +457,7 @@ class TestTheGroupPageIsQuickAndReadable:
 
         monkeypatch.setattr(scenario_groups, "headline_for", boom)
         body = client.get(reverse("cea:group", args=[seen.pk])).content.decode()
-        assert 'data-testid="group-table"' in body and "20,000" in body and "Work out today's figures" in body
+        assert 'data-testid="group-table"' in body and "20,000" in body and "Calculate today's figures" in body
         assert 'data-testid="group-charts"' in body and "Figures: saved" in body and "18,000 to 22,000" in body
         # each row says what it is, who made it and when, and the reorder buttons read as places, not time
         assert "Kangaroo Care" in body and "Made by" in body and "created" in body and "last changed" in body
