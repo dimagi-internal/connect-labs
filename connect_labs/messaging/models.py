@@ -10,7 +10,9 @@ four endpoints (`personalid_views.py`).
     Message   one message, either way, by anyone; stored encrypted, and on the worker's timeline
     ThreadSummary  what a thread came to, for whoever picks the worker up next
     TransportEvent  what connect-id posted to us, kept before any work is done on it
+    DirectRecipient  someone a program may message without an opportunity: they agreed, and who said so
     PersonalIDCredentials  the client id and secret connect-id issued labs (Labs Admin › PersonalID messaging)
+    PersonalIDLookupCredentials  the separate connect-id client that may turn a phone number into a username
 
 Everything a worker said or was told is stored here, whoever wrote it -- an agent, a flow, a
 member of staff or labs itself -- so continuity across threads comes from this record, never
@@ -318,13 +320,34 @@ class EventCursor(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
 
-class PersonalIDCredentials(models.Model):
-    """The client id and secret connect-id issued labs as a message server. One row (pk 1).
+class DirectRecipient(models.Model):
+    """Someone a program may message directly: a PersonalID user who agreed, on no opportunity of it.
 
-    Entered at Labs Admin › PersonalID messaging and read on every use through
-    `credentials.personalid_credentials()`, so a save is in force on the web and worker tiers at
-    once. The secret is encrypted at rest and write-only: no page, log line or error shows it.
+    A program otherwise messages only its own Connect Workers (`router/rules.py`). This is the one
+    exception, for a demo, a pilot or a colleague trying a coach: named one at a time by a person
+    who holds the program, with how they agreed. Only a person may start a playbook with them
+    (never a schedule or an event), and every other rail (STOP, consent, caps) still applies.
     """
+
+    worker = models.ForeignKey(ConnectWorker, on_delete=models.CASCADE, related_name="direct_recipients")
+    program_id = models.IntegerField(db_index=True)
+    name = models.CharField(max_length=255, help_text="What the program calls them, used in an opening.")
+    agreed = models.CharField(max_length=300, help_text="How they agreed to be messaged.")
+    added_by = models.CharField(max_length=200)
+    added_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["worker", "program_id"], name="uniq_direct_recipient"),
+        ]
+        ordering = ["name", "pk"]
+
+    def __str__(self):
+        return f"{self.worker.username} directly in program {self.program_id}"
+
+
+class _StoredCredentials(models.Model):
+    """One client id and secret, in one row (pk 1). The secret is encrypted and write-only."""
 
     SINGLETON_PK = 1
 
@@ -336,12 +359,39 @@ class PersonalIDCredentials(models.Model):
     )
 
     class Meta:
+        abstract = True
+
+    @classmethod
+    def load(cls):
+        return cls.objects.filter(pk=cls.SINGLETON_PK).first()
+
+
+class PersonalIDLookupCredentials(_StoredCredentials):
+    """The connect-id OAuth client (scope `user_fetch`) labs looks a phone number up with.
+
+    Not the message server's pair: connect-id's `users/fetch_users` takes an OAuth client, and a
+    message server is not one. Optional. Without it labs names people by PersonalID username only.
+    """
+
+    class Meta:
+        verbose_name = "PersonalID phone lookup credentials"
+        verbose_name_plural = "PersonalID phone lookup credentials"
+
+    def __str__(self):
+        return "PersonalID phone lookup credentials"
+
+
+class PersonalIDCredentials(_StoredCredentials):
+    """The client id and secret connect-id issued labs as a message server. One row (pk 1).
+
+    Entered at Labs Admin › PersonalID messaging and read on every use through
+    `credentials.personalid_credentials()`, so a save is in force on the web and worker tiers at
+    once. The secret is encrypted at rest and write-only: no page, log line or error shows it.
+    """
+
+    class Meta:
         verbose_name = "PersonalID messaging credentials"
         verbose_name_plural = "PersonalID messaging credentials"
 
     def __str__(self):
         return "PersonalID messaging credentials"
-
-    @classmethod
-    def load(cls) -> PersonalIDCredentials | None:
-        return cls.objects.filter(pk=cls.SINGLETON_PK).first()

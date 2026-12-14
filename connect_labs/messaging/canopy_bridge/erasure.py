@@ -45,7 +45,7 @@ MAX_ATTEMPTS = 20
 
 
 def erase_worker(worker: ConnectWorker, *, by: str) -> Erasure:
-    from connect_labs.messaging.models import Address, Message, Thread, TransportEvent
+    from connect_labs.messaging.models import Address, DirectRecipient, Message, Thread, TransportEvent
 
     counts = {}
     with transaction.atomic():
@@ -61,6 +61,7 @@ def erase_worker(worker: ConnectWorker, *, by: str) -> Erasure:
             ("threads", Thread.objects.filter(worker=worker)),
             ("transport_events", TransportEvent.objects.filter(channel_id__in=channels)),
             ("addresses", Address.objects.filter(worker=worker)),
+            ("direct_recipients", DirectRecipient.objects.filter(worker=worker)),
             ("facts", WorkerFact.objects.filter(worker=worker)),
             ("notes", StaffNote.objects.filter(worker=worker)),
             ("events", WorkerEvent.objects.filter(worker=worker)),

@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+
+{% block title %}Message someone directly · Messages{% endblock %}
+
+{% block content %}
+<div class="max-w-4xl mx-auto px-0 sm:px-4 py-4 sm:py-6">
+    <nav class="flex flex-wrap items-center gap-2 text-sm text-gray-500 mb-4">
+        <a href="{% url 'messaging:inbox' %}" class="hover:text-brand-cornflower-blue"><i class="fa-solid fa-comments mr-1"></i> Messages</a>
+        <i class="fa-solid fa-chevron-right text-xs"></i>
+        <span>Message someone directly</span>
+    </nav>
+    <h1 class="text-2xl font-semibold text-brand-deep-purple">Message someone directly</h1>
+    <p class="text-sm text-gray-600 mt-1 mb-4 max-w-3xl">
+        Chat with a person in their Connect app without putting them on an opportunity, for example in a demo.
+        They need a PersonalID account, and to have agreed. They can stop at any time by replying STOP.
+    </p>
+
+    <form method="get" class="flex items-end gap-3 mb-4 text-sm">
+        <label class="flex flex-col min-w-0"><span class="text-xs text-gray-500">Program</span>
+            <select name="program" class="border border-gray-300 rounded-md px-2 py-1 max-w-full">
+                <option value="">Choose a program</option>
+                {% for p in programs %}<option value="{{ p.id }}" {% if p.id == program_id %}selected{% endif %}>{{ p.name }}</option>{% endfor %}
+            </select></label>
+        <button class="px-3 py-1.5 bg-indigo-600 text-white rounded-md">Show</button>
+    </form>
+
+    {% if program_id %}
+    {% if not program_on %}
+    <div class="mb-4 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800" data-testid="program-off">
+        Messaging is off for this program, so nothing can be sent. Turn it on in Labs settings, under Messaging.
+    </div>
+    {% endif %}
+
+    {% if preview %}
+    <div class="bg-white rounded-xl shadow-sm p-4 mb-4" data-testid="preview">
+        {% if previewed.eligible %}
+        <h2 class="font-semibold text-gray-900">Send this to {{ previewed.name }}?</h2>
+        <p class="my-3 rounded-lg bg-gray-50 px-4 py-3 text-sm text-gray-800 whitespace-pre-line" data-testid="opening">{{ previewed.opening }}</p>
+        {% if previewed.held_until %}<p class="text-sm text-gray-600 mb-3">It is quiet hours for them now, so it goes out when those end.</p>{% endif %}
+        <form method="post" class="flex gap-3 text-sm">{% csrf_token %}
+            <input type="hidden" name="program" value="{{ program_id }}">
+            <input type="hidden" name="username" value="{{ previewed.username }}">
+            <input type="hidden" name="playbook" value="{{ preview.playbook.key }}">
+            <input type="hidden" name="confirm" value="{{ preview.confirm }}">
+            <button name="action" value="start" class="px-3 py-1.5 bg-indigo-600 text-white rounded-md">Send</button>
+            <a href="?program={{ program_id }}" class="px-3 py-1.5 text-gray-700">Cancel</a>
+        </form>
+        {% else %}
+        <p class="text-sm text-gray-800">{{ previewed.name }} cannot be sent this now: {{ previewed.blocked }}.</p>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    <div class="bg-white rounded-xl shadow-sm p-4 mb-4">
+        <h2 class="font-semibold text-gray-900 mb-2">People</h2>
+        {% for person in people %}
+        <div class="border-t border-gray-100 py-3 flex flex-wrap items-center justify-between gap-3 text-sm" data-testid="person">
+            <div class="min-w-0">
+                <div class="font-medium text-gray-900">{{ person.name }}</div>
+                <div class="text-xs text-gray-500 break-words">{{ person.worker.username }} · agreed: {{ person.agreed }} · added by {{ person.added_by }}</div>
+            </div>
+            <form method="post" class="flex flex-wrap items-center gap-2">{% csrf_token %}
+                <input type="hidden" name="program" value="{{ program_id }}">
+                <input type="hidden" name="username" value="{{ person.worker.username }}">
+                {% if playbooks %}
+                <select name="playbook" aria-label="Conversation to start" class="border border-gray-300 rounded-md px-2 py-1">
+                    {% for p in playbooks %}<option value="{{ p.key }}">{{ p.label }}</option>{% endfor %}
+                </select>
+                <button name="action" value="preview" class="px-3 py-1 bg-indigo-600 text-white rounded-md">Start a chat</button>
+                {% endif %}
+                <button name="action" value="remove" class="px-3 py-1 text-red-700" onclick="return confirm('Stop messaging this person? Their open conversations here close.')">Remove</button>
+            </form>
+        </div>
+        {% empty %}
+        <p class="text-sm text-gray-500" data-testid="nobody">Nobody yet. Add someone below.</p>
+        {% endfor %}
+        {% if people and not playbooks %}<p class="text-sm text-gray-600 border-t border-gray-100 pt-3" data-testid="no-playbooks">This program has no conversation to start yet: it needs an outbound messaging playbook.</p>{% endif %}
+    </div>
+
+    <form method="post" class="bg-white rounded-xl shadow-sm p-4 text-sm space-y-3" data-testid="add">{% csrf_token %}
+        <h2 class="font-semibold text-gray-900 text-base">Add someone</h2>
+        <input type="hidden" name="program" value="{{ program_id }}">
+        <label class="block"><span class="text-gray-700">Their name</span>
+            <input name="name" value="{{ entered.name }}" required maxlength="255" class="mt-1 w-full border border-gray-300 rounded-md px-2 py-1"></label>
+        <label class="block"><span class="text-gray-700">{% if phone_lookup %}PersonalID username, or phone number with its country code{% else %}PersonalID username{% endif %}</span>
+            <input name="who" value="{{ entered.who }}" required maxlength="150"{% if phone_lookup %} placeholder="+221 77 123 45 67"{% endif %} class="mt-1 w-full border border-gray-300 rounded-md px-2 py-1"></label>
+        <label class="block"><span class="text-gray-700">How they agreed to be messaged</span>
+            <input name="agreed" value="{{ entered.agreed }}" required maxlength="300" placeholder="Asked for it by email on 11 December" class="mt-1 w-full border border-gray-300 rounded-md px-2 py-1"></label>
+        <button name="action" value="add" class="px-3 py-1.5 bg-indigo-600 text-white rounded-md">Add</button>
+        <span class="text-gray-500 ml-2">This sends nothing.</span>
+    </form>
+    {% endif %}
+</div>
+{% endblock %}

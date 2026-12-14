@@ -24,7 +24,12 @@ from django.views.generic import TemplateView
 
 from connect_labs.labs.view_mixins import AdminRequiredMixin
 from connect_labs.messaging import credentials
-from connect_labs.messaging.models import PersonalIDCredentials, TransportEvent, TransportKind
+from connect_labs.messaging.models import (
+    PersonalIDCredentials,
+    PersonalIDLookupCredentials,
+    TransportEvent,
+    TransportKind,
+)
 from connect_labs.utils.dimagi_user import is_dimagi_staff
 from connect_labs.utils.encrypted_fields import EncryptionKeyError
 
@@ -54,15 +59,20 @@ def endpoint_urls(request) -> list[dict]:
     return [{"field": field, "url": base + reverse(name)} for field, name in ENDPOINTS]
 
 
-def _stored():
+#: What a save says, by the form's ``which``: the message server's pair, or the phone lookup's.
+FORMS = {
+    "": (PersonalIDCredentials, "Saved. Labs uses these now, for sending and for checking connect-id's signature."),
+    "lookup": (PersonalIDLookupCredentials, "Saved. Labs can look up phone numbers with these now."),
+}
+
+
+def _stored(model=PersonalIDCredentials):
     """The row, and whether its secret could be read. The secret itself is never returned."""
     try:
-        row = PersonalIDCredentials.load()
+        row = model.load()
     except EncryptionKeyError:
         return (
-            PersonalIDCredentials.objects.filter(pk=PersonalIDCredentials.SINGLETON_PK)
-            .only("client_id", "updated_at", "updated_by")
-            .first(),
+            model.objects.filter(pk=model.SINGLETON_PK).only("client_id", "updated_at", "updated_by").first(),
             False,
         )
     return row, True
@@ -75,6 +85,7 @@ class PersonalIDMessagingView(AdminRequiredMixin, TemplateView):
         context = super().get_context_data(**kwargs)
         row, readable = _stored()
         active = credentials.personalid_credentials()
+        lookup_row, lookup_readable = _stored(PersonalIDLookupCredentials)
         last = TransportEvent.objects.filter(transport=TransportKind.PERSONALID).order_by("-received_at").first()
         context.update(
             stored_client_id=row.client_id if row else "",
@@ -82,6 +93,9 @@ class PersonalIDMessagingView(AdminRequiredMixin, TemplateView):
             secret_unreadable=bool(row and not readable),
             updated_at=row.updated_at if row else None,
             updated_by=row.updated_by if row else None,
+            lookup_client_id=lookup_row.client_id if lookup_row else "",
+            lookup_secret_is_set=bool(lookup_row and lookup_readable and lookup_row.secret),
+            lookup_source=credentials.lookup_credentials().source,
             source=active.source,
             source_label=SOURCE_LABELS[active.source],
             active_client_id=active.client_id,
@@ -102,9 +116,14 @@ class PersonalIDMessagingView(AdminRequiredMixin, TemplateView):
         if not can_change(request.user):
             messages.error(request, "Only Dimagi staff can change the PersonalID messaging credentials.")
             return redirect(here)
+        which = request.POST.get("which", "")
+        if which not in FORMS:
+            messages.error(request, "Unknown form.")
+            return redirect(here)
+        model, saved = FORMS[which]
         if request.POST.get("clear"):
-            PersonalIDCredentials.objects.filter(pk=PersonalIDCredentials.SINGLETON_PK).delete()
-            logger.info("messaging: PersonalID credentials cleared at Labs Admin by user %s", request.user.pk)
+            model.objects.filter(pk=model.SINGLETON_PK).delete()
+            logger.info("messaging: %s cleared at Labs Admin by user %s", model._meta.verbose_name, request.user.pk)
             messages.success(request, "Cleared. Labs now uses the environment settings, if any are set.")
             return redirect(here)
 
@@ -116,26 +135,23 @@ class PersonalIDMessagingView(AdminRequiredMixin, TemplateView):
         # Read and write under the row's lock, so a save that raced this one is never undone
         # by this one writing back the secret it read.
         with transaction.atomic():
-            list(
-                PersonalIDCredentials.objects.select_for_update()
-                .filter(pk=PersonalIDCredentials.SINGLETON_PK)
-                .values_list("pk")
-            )
-            row, readable = _stored()
+            list(model.objects.select_for_update().filter(pk=model.SINGLETON_PK).values_list("pk"))
+            row, readable = _stored(model)
             if not new_secret and not (row and readable and row.secret):
                 messages.error(request, "Enter the secret connect-id issued.")
                 return redirect(here)
             if row is None or not readable:
-                row = PersonalIDCredentials(pk=PersonalIDCredentials.SINGLETON_PK)
+                row = model(pk=model.SINGLETON_PK)
             row.client_id = client_id
             if new_secret:
                 row.secret = new_secret
             row.updated_by = request.user
             row.save()
         logger.info(
-            "messaging: PersonalID credentials saved at Labs Admin by user %s (secret %s)",
+            "messaging: %s saved at Labs Admin by user %s (secret %s)",
+            model._meta.verbose_name,
             request.user.pk,
             "replaced" if new_secret else "kept",
         )
-        messages.success(request, "Saved. Labs uses these now, for sending and for checking connect-id's signature.")
+        messages.success(request, saved)
         return redirect(here)
