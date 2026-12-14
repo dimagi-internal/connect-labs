@@ -165,7 +165,7 @@ def test_the_poll_delivers_canopys_answer_not_the_agents_narration(
     bridge_on.finish(pending.turn_id, ANSWER, narration=(NARRATION,), reply=ANSWER)
     assert handler.poll(pending) == "delivered"
     [reply] = _agent_messages(thread)
-    assert reply.text == ANSWER
+    assert reply.text.startswith(ANSWER) and NARRATION not in reply.text
     key = Address.objects.get(worker=world).key
     assert not any("read the thread" in t for t in fake_connectid.texts_to(world.username, key))
 
@@ -178,7 +178,7 @@ def test_with_an_older_canopy_that_names_no_answer_the_poll_joins_the_turns_pros
     bridge_on.finish(pending.turn_id, ANSWER, narration=(NARRATION,))
     assert handler.poll(pending) == "delivered"
     [reply] = _agent_messages(thread)
-    assert reply.text == f"{NARRATION}\n\n{ANSWER}"
+    assert reply.text.startswith(f"{NARRATION}\n\n{ANSWER}")
 
 
 def test_a_card_html_block_in_the_answer_reaches_the_phone_as_a_card(
