@@ -7,6 +7,8 @@
    it (it took in the Workspace). Implementations = what delivered opportunities achieved, at what they cost. A group
    of one tab shows no heading. Context: Country data (inputs) = the baseline's figures by place (the shared page is
    called Health indicators elsewhere in Labs); Investigation tracker; Model versions.
+   On a page that runs the models the scenario bar sits under the tabs (effectiveness/scenario_bar.py): it says when
+   the link changes anything from the published model, and follows the page as it rewrites its own link.
 {% endcomment %}
 <style>
   .ceatabs { max-width:1280px; margin:0 auto; padding:14px 16px 0; font-family:inherit; }
@@ -19,6 +21,13 @@
   .ceatabs .ct-ver { margin:10px 0 0; padding:8px 12px; border-radius:8px; font-size:13px; background:#f9fafb; border:1px solid #e5e7eb; color:#1f2433; }
   .ceatabs .ct-ver.draft { background:#fffbeb; border-color:#f59e0b; }
   .ceatabs .ct-ver a { display:inline; padding:0; border:0; background:none; font-size:13px; font-weight:600; color:#4338ca; text-decoration:underline; }
+  .ceatabs .ct-scen { margin:10px 0 0; padding:10px 12px; border-radius:8px; font-size:13px; line-height:1.45; background:#eef2ff; border:1px solid #c7d2fe; color:#1f2433; }
+  .ceatabs .ct-scen .tag { display:inline-block; margin-right:8px; padding:1px 8px; border-radius:999px; background:#4338ca; color:#fff; font-size:11.5px; font-weight:600; }
+  .ceatabs .ct-scen p { margin:4px 0 0; }
+  .ceatabs .ct-scen .note { color:#4b5563; }
+  .ceatabs .ct-scen ul { margin:4px 0 0; padding-left:18px; }
+  .ceatabs .ct-scen summary { cursor:pointer; color:#3730a3; font-weight:600; margin-top:4px; }
+  .ceatabs .ct-scen a.back { display:inline-block; margin-top:6px; padding:4px 10px; border:1px solid #4338ca; border-radius:6px; background:#fff; color:#3730a3; font-size:13px; font-weight:600; text-decoration:none; }
   /* A phone: one row that scrolls sideways (the current tab is scrolled into view below), not five rows of tabs. */
   @media (max-width: 700px) {
     .ceatabs { padding:10px 12px 0; }
@@ -64,6 +73,10 @@
     <p class="ct-ver" data-testid="cea-model-version">Live models (connect-cea-models @ {{ v.commit|slice:":7" }}). <a href="{% url 'cea:versions' %}">Draft versions to review</a></p>
     {% endif %}
   {% endif %}{% endwith %}
+  {% comment %} Results by country keeps its own link (model, place, i_<key>) and says its own "published" line. {% endcomment %}
+  {% if active == "models" or active == "market" or active == "implementation" %}
+  <div class="ct-scen" id="cea-scenbar" data-testid="cea-scenario-bar" data-page="{{ active }}" data-url="{% url 'cea:scenario_bar' %}" role="status" hidden></div>
+  {% endif %}
 </nav>
 <script>
   // Phones: keep the current tab in view in the one-row tab strip, and mark each wide table's scroll box (.mk .scroll)
@@ -93,5 +106,56 @@
       if (mk && window.MutationObserver) new MutationObserver(later).observe(mk, { childList: true, subtree: true });
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+  })();
+  // The scenario bar: asks Labs what the page's link changes from the published model, on load and whenever the page
+  // rewrites its link (every page keeps its state in the link through history.replaceState). Text only, no HTML.
+  (function () {
+    var box = document.getElementById('cea-scenbar');
+    if (!box || !window.fetch) return;
+    var last = null, seq = 0, timer = null;
+    function el(tag, attrs, kids) {
+      var n = document.createElement(tag);
+      Object.keys(attrs || {}).forEach(function (k) { if (k === 'text') n.textContent = attrs[k]; else n.setAttribute(k, attrs[k]); });
+      (kids || []).forEach(function (c) { if (c) n.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+      return n;
+    }
+    function draw(b) {
+      box.textContent = '';
+      box.hidden = !(b && b.on);
+      if (box.hidden) return;
+      var areas = b.areas.map(function (a) { return a.title + ' ' + a.count; }).join(', ');
+      box.appendChild(el('div', {}, [
+        el('span', { class: 'tag', text: 'Your scenario' }),
+        el('b', { text: b.changed + (b.changed === 1 ? ' change' : ' changes') + ' from the published model (' + areas + ').' }),
+        ' Every figure on this page uses your numbers.',
+      ]));
+      box.appendChild(el('p', { class: 'note', text: b.note }));
+      box.appendChild(el('details', {}, [
+        el('summary', { text: 'What differs from the published model' }),
+        el('ul', {}, b.items.map(function (t) { return el('li', { text: t }); })),
+      ]));
+      box.appendChild(el('a', { class: 'back', href: location.pathname + (b.published ? '?' + b.published : ''), text: 'Back to the published model' }));
+    }
+    function ask() {
+      var q = location.search.replace(/^\?/, '');
+      if (q === last) return;
+      last = q;
+      var mine = ++seq;
+      fetch(box.dataset.url + '?page=' + encodeURIComponent(box.dataset.page) + (q ? '&' + q : ''), { credentials: 'same-origin' })
+        .then(function (r) { return r.ok ? r.json() : { on: false }; })
+        .then(function (b) { if (mine === seq) draw(b); })
+        .catch(function () { /* the bar is a guide; a page works without it */ });
+    }
+    ['pushState', 'replaceState'].forEach(function (name) {
+      var orig = history[name];
+      history[name] = function () {
+        var out = orig.apply(this, arguments);
+        clearTimeout(timer);
+        timer = setTimeout(ask, 400);
+        return out;
+      };
+    });
+    window.addEventListener('popstate', ask);
+    ask();
   })();
 </script>

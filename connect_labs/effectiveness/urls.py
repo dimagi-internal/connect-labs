@@ -20,6 +20,8 @@ One explorer, tabs on every page (``templates/effectiveness/tabs.html``):
   (``effectiveness.register``).
 * ``workspace/``: the old Workspace address; opens Market size, which took in its map. ``workspace/shapes/`` serves
   the map's outlines.
+* ``scenario-bar/``: what the scenario bar above every model page says for that page's link
+  (``effectiveness.scenario_bar``).
 
 The old addresses of these pages redirect here (see ``pulse/urls.py`` and ``labs/indicators/urls.py``).
 """
@@ -57,6 +59,7 @@ urlpatterns = [
     path("scenarios/<int:pk>/", views.ScenarioDetailView.as_view(), name="scenario"),
     path("scenarios/<int:pk>/freeze/", views.ScenarioFreezeView.as_view(), name="scenario_freeze"),
     path("versions/", views.VersionsView.as_view(), name="versions"),
+    path("scenario-bar/", views.ScenarioBarView.as_view(), name="scenario_bar"),
     # Malaria PMC was retired on 13 Nov 2026: a saved link lands on Market size.
     path("targeting/", RedirectView.as_view(pattern_name="cea:market", permanent=False)),
     path("targeting/pmc/", RedirectView.as_view(pattern_name="cea:market", permanent=False)),

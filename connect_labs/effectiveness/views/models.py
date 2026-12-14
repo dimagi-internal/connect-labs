@@ -23,6 +23,7 @@ from connect_labs.effectiveness import (
     groups,
     investigations,
     ranges,
+    scenario_bar,
     sheet_drift,
     sizing_hooks,
     valuation,
@@ -89,7 +90,10 @@ class ModelExplorerView(LoginRequiredMixin, ModelVersionMixin, View):
             "blocks": groups.blocks(),
             "overrides": overrides,
             "run": run,
+            # the published model at the same model and version, for "published" beside a changed figure
+            "published": explore.run(model, None, explore.link_state({"models": model})[2])["headline"],
             "sensitivity": explore.sensitivity(model, overrides, _included(request), calls),
+            "scenario_note": scenario_bar.NOTE,
             "scenarios": explore.scenarios(model),
             "places": explore.places(model),
             "bar": valuation.bar(),
