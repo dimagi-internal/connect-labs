@@ -1,4 +1,4 @@
-"""Sources and Guide: the two reading pages under "About the numbers".
+"""Sources and Guide: the two reading pages under "Context".
 
 Sources is built from what Labs runs, never typed by hand: the death-rate source families Labs can choose between
 (``sources.families``) and, model by model, every input with its value and the source its Sheet gives
