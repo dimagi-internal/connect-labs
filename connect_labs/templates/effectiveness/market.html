@@ -12,7 +12,7 @@
 {% include "effectiveness/tabs.html" with active="market" %}
 <div class="mk scn-page">
   <h1>Market size</h1>
-  <p class="lede">The cost of reaching everyone in chosen places, and where it is worth it. Change the places, the programmes or what you assume about them, and the map and the numbers follow.</p>
+  <p class="lede">The cost of reaching everyone in chosen places, and where it is worth it. Change the places, the programmes or what you assume about them, and the map and the numbers follow. Below the map: <b>Compare programmes</b>, <b>Rank places</b> (or countries), and, once you set a budget or a target under Plan in the settings, <b>Deploy funding</b>: where it would go first.</p>
   {% include "effectiveness/scenario_header.html" with loaded=data.loaded %}
   {# The scenario, read-only, in the CEA's areas; each line leads to its section of the settings (provenance.js). #}
   <div class="card scn-facts" id="scn-summary" data-testid="scenario-summary"></div>
@@ -32,11 +32,11 @@
       <div class="card" id="spread" hidden></div>
       <div class="card plan" id="plan" hidden></div>
       <div class="card">
-        <h2>By programme</h2>
+        <h2>Compare programmes</h2>
         <div id="by-model"></div>
       </div>
       <div class="card">
-        <div class="head"><h2 id="rows-title">By place</h2><div class="layout-pick" id="layout" data-testid="layout-pick"></div><label class="sortl">Sort by <select id="sort"></select></label></div>
+        <div class="head"><h2 id="rows-title">Rank places</h2><div class="layout-pick" id="layout" data-testid="layout-pick"></div><label class="sortl">Sort by <select id="sort"></select></label></div>
         <div id="by-country" class="by-country" data-testid="by-country" hidden></div>
         <div class="scroll"><table id="rows"></table></div>
         <p style="margin:8px 0 0"><button type="button" class="btn" id="more" hidden>Show all places</button></p>
