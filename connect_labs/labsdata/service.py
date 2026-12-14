@@ -25,6 +25,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+import time
 
 from connect_labs.audit_trail.models import Action, Outcome
 from connect_labs.audit_trail.service import record
@@ -595,6 +596,46 @@ def validate(sql: str) -> dict:
     return engine.validate_query(sql)
 
 
+#: The families of relation names labs gives out (governed measures, a workflow's pipelines,
+#: saved tables): all an audit row says of a relation that was refused.
+_RELATION_FAMILIES = ("sem_", "p_", "t_")
+
+
+def _cost_signal(sql: str, selection, kept=()) -> dict:
+    """What a slow or refused Data query needs to be explained from the audit trail, where the
+    SQL is only a hash: how often it unpacks each form, which relations it read, whether the
+    governed measures were there to read, and what kind of relation it named that was not.
+
+    Never text from the SQL: a relation is named only when labs offered it, and a refused one
+    is recorded as its family (``sem_*`` / ``p_*`` / ``t_*``, else ``other``), because the rest
+    of that name is whatever the caller typed."""
+    from . import explain as explaining
+
+    semantic = getattr(selection, "semantic", None)
+    offered = {
+        "visits",
+        *(r.name for r in selection.relations or []),
+        *(semantic.names if semantic is not None else ()),
+        *(k.name for k in kept),
+    }
+    named = explaining.relations_named(sql)
+    refused = {
+        next((f"{f}*" for f in _RELATION_FAMILIES if n.startswith(f)), "other") for n in named if n not in offered
+    }
+    if semantic is not None:
+        availability = "offered"
+    elif any(n.get("semantic_registry") for n in getattr(selection, "not_offered", None) or []):
+        availability = "not_offered"
+    else:
+        availability = "none"
+    return {
+        "form_unpacks": explaining.form_unpacks(sql),
+        "relations": [n for n in named if n in offered],
+        "semantic": availability,
+        **({"refused_relations": sorted(refused)} if refused else {}),
+    }
+
+
 def query(
     caller: Caller,
     space: OpenSpace,
@@ -624,6 +665,7 @@ def query(
     # and a query can hold a name or an answer as a literal. The hash still ties an
     # event to a query the caller can produce.
     text = sql or ""
+    kept_tables = _kept(space)
     meta = {
         "opportunity_ids": [o.id for o in opps],
         "sql_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
@@ -633,7 +675,9 @@ def query(
         **({"space_id": space.id} if space.saved else {}),
         # The limit the statement ran under (the space's, clamped; else the default).
         "statement_timeout_ms": space.statement_timeout_ms,
+        **_cost_signal(text, selection, kept_tables),
     }
+    started = time.monotonic()
     try:
         _refuse_unbuilt_tables(sql, space)
         result = engine.run_query(
@@ -644,7 +688,7 @@ def query(
             statement_timeout_ms=space.statement_timeout_ms,
             # as_of grades only the semantic relations, so it travels with them.
             **({"semantic": semantic, "as_of": as_of} if semantic is not None else {}),
-            kept=_kept(space),
+            kept=kept_tables,
         )
     except engine.QueryError as e:
         record(
@@ -652,7 +696,7 @@ def query(
             resource_type=RESOURCE_TYPE,
             opportunity_id=opps[0].id,
             outcome=Outcome.FAILURE,
-            metadata={**meta, "error": e.code},
+            metadata={**meta, "error": e.code, "elapsed_ms": int((time.monotonic() - started) * 1000)},
             user=caller.user,
         )
         if e.code == "timeout":
@@ -660,6 +704,7 @@ def query(
             if hints:
                 raise engine.QueryError(e.code, f"{e.message} Why it is slow: {' '.join(hints)}", hints) from e
         raise
+    meta["elapsed_ms"] = result.elapsed_ms
     for o in opps:
         record(
             Action.LIST,
