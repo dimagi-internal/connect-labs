@@ -88,8 +88,12 @@ cleared.
    - `(turn, seq)` is the idempotency key (`ReplyDelivery`): canopy signs every delivery attempt
      afresh, so a retry of a piece already sent is answered 200 `duplicate`. The same token twice
      is a replay (its `jti` is spent in `DjangoJtiStore`, shared by every worker) and is a 401.
-   - In `final` mode a turn is one post with all its prose; in `stream` mode each piece is a post
-     and the last (`ended`) has no text. A failed, cancelled, lost or missed turn carries `error`
+   - In `final` mode a turn is one post with the turn's answer: canopy sends only its last run of
+     prose, never what the agent said before a later tool call (canopy-web
+     `reply_relay.final_reply`). In `stream` mode each piece is a post and the last (`ended`) has
+     no text. The poll fallback (`_answer_from_messages`) still joins all the turn's assistant rows,
+     because canopy's contact messages route hides tool rows and so labs cannot see where a tool
+     call fell (#3650). A failed, cancelled, lost or missed turn carries `error`
      on its `ended` post: the turn is `failed` and a person takes the thread.
    - Sensitive conversations are never pushed; the poll answers those.
    - With `CANOPY_MESSAGING_REPLY_WEBHOOK` on, the poll still runs, from 120 s, as a safety net. A
