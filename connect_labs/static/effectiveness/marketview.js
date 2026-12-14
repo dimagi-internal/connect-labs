@@ -393,8 +393,10 @@
               h('h2', {
                 text:
                   (p.budget
-                    ? 'Plan: spend ' + usd(p.budget.usd) + ' a year, reaching '
-                    : 'Plan: reach ') +
+                    ? 'Deploy funding: spend ' +
+                      usd(p.budget.usd) +
+                      ' a year, reaching '
+                    : 'Deploy funding: reach ') +
                   num(p.target) +
                   ' ' +
                   m.noun +
@@ -876,7 +878,8 @@
       if (els.sort && els.sort.parentNode)
         els.sort.parentNode.hidden = lay === 'country';
       if (els.title)
-        els.title.textContent = lay === 'country' ? 'By country' : 'By place';
+        els.title.textContent =
+          lay === 'country' ? 'Rank countries' : 'Rank places';
       if (lay === 'country') {
         els.more.hidden = true;
         window.EffByCountry.draw(els.byCountry, r.by_country, {
