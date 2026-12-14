@@ -265,6 +265,8 @@ def test_threads_are_listed_and_read_only_by_people_who_hold_them(people, world)
     (row,) = tool("messaging_thread_list", staff)["threads"]
     got = tool("messaging_thread_get", staff, thread_id=row["id"])
     assert got["messages"][0]["text"].startswith("Hello Amina") and got["approval"]["approved_by"] == "nurse.joy"
+    page = f"https://labs.connect.dimagi.com/labs/messaging/thread/{row['id']}/"
+    assert row["url"] == got["url"] == page
     assert tool("messaging_thread_list", people["outsider"])["threads"] == []
     with pytest.raises(MCPToolError) as e:
         tool("messaging_thread_get", people["outsider"], thread_id=row["id"])

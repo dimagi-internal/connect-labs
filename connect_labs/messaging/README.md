@@ -96,6 +96,16 @@ key>" | "human", note=...)`, records what the thread came to with `service.recor
 `invalid`) instead of sending; on `turn_limit` hand the thread to a person. A handler that raises is
 caught and the thread goes to a person.
 
+## The Inbox and a conversation's page
+
+`/labs/messaging/` lists the conversations a person may see; each one opens at
+**`/labs/messaging/thread/<id>/`**, its stable page: the Connect Worker, program, opportunity, playbook and
+version, handler, who started and approved it, state and close reason, summaries and the whole transcript
+(author, delivery status; notes are marked staff only). It opens from the id alone, with no program or
+opportunity in the URL, and answers 404 to anyone who may not see the thread (`access.py`), the same rule as
+`messaging_thread_get`. `messaging_thread_list`, `messaging_thread_get` and `messaging_thread_close` return its
+absolute address as `url` (`mcp_tools.thread_url`), so an agent cites the page rather than guessing it.
+
 ## Settings
 
 | Setting                              | Default                        | Where it comes from                           |

@@ -150,6 +150,50 @@ def test_the_thread_page_shows_a_card_sandboxed(people, channel, worker, client,
     assert 'sandbox="" srcdoc="&lt;p onclick=&quot;x()&quot;&gt;3 of 4 paid&lt;/p&gt;"' in page
 
 
+def test_a_cold_link_opens_the_whole_conversation_from_its_id_alone(people, channel, worker, client, run_now):
+    """The page an agent cites (dimagi-internal/connect-labs#3644): no program or opportunity in the URL."""
+    thread = _agent_thread(
+        worker,
+        channel,
+        playbook_key="level3-checkin",
+        playbook_version=4,
+        started_by="person:nurse.joy",
+        approval={"mode": "per_send", "approved_by": "nurse.joy", "via": "mcp"},
+    )
+    thread.send("How did the visits go this week?", "agent", "coach")
+    service.record_summary(thread, "Agreed to revisit two households.", author_kind="agent", outcome="committed")
+    service.add_note(thread, "Coach flagged a missed visit")
+    thread.close("playbook finished", by="coach")
+    client.force_login(people["staff"])
+    page = client.get(f"/labs/messaging/thread/{thread.pk}/")
+    assert page.status_code == 200
+    html = page.content.decode()
+    for shown in (
+        worker.username,
+        f"program {PROGRAM}",
+        "playbook level3-checkin v4",
+        "(coach)",
+        "started by person:nurse.joy",
+        "approved by nurse.joy (per_send, via mcp)",
+        "Closed: playbook finished",
+        "Agreed to revisit two households.",
+        "How did the visits go this week?",
+        "Coach flagged a missed visit",
+        "staff only, never sent",
+    ):
+        assert shown in html, shown
+    # Another program's staff get the same 404 as a thread that does not exist.
+    client.force_login(people["outsider"])
+    assert client.get(f"/labs/messaging/thread/{thread.pk}/").status_code == 404
+
+
+def test_the_inbox_links_each_row_to_its_conversation_page(people, channel, worker, client):
+    thread = _agent_thread(worker, channel)
+    client.force_login(people["staff"])
+    page = client.get("/labs/messaging/").content.decode()
+    assert f'href="/labs/messaging/thread/{thread.pk}/"' in page
+
+
 # --- what staff do ------------------------------------------------------------------------
 
 
