@@ -8,6 +8,8 @@ Mirrors `messaging/views.py` and `messaging/rich_messages.py` in connect-id:
   (``CHANNEL_DOES_NOT_EXIST``), a channel without consent (``NO_USER_CONSENT``) and a repeated
   message id (``MESSAGE_ID_ALREADY_EXISTS``), each a 400 with ``{"errors": code}``.
 * ``send_fcm`` exists and must never be called: labs does not use it.
+* ``GET /users/fetch_users`` takes an OAuth client (never the message server's pair) and answers
+  ``{"found_users": [{username, name, phone_number}]}`` for the active users with those numbers.
 * ``GET /o/userinfo/`` answers ``{"sub": username}`` for a known bearer token, else 401.
 
 It also plays the phone and connect-id's outbound calls to labs: ``reply`` signs and posts a
@@ -30,12 +32,15 @@ from connect_labs.messaging.personalid_views import MAC_HEADER, mac_digest
 
 CLIENT_ID = "labs-test-server"
 SECRET = "labs-test-secret"
+LOOKUP_CLIENT_ID = "labs-test-lookup"
+LOOKUP_SECRET = "labs-test-lookup-secret"
 
 
 class FakeConnectID:
     def __init__(self):
         self.users: set[str] = set()
         self.tokens: dict[str, str] = {}
+        self.phones: dict[str, str] = {}
         self.channels: dict[str, dict] = {}
         self.messages: dict[str, dict] = {}
         self.calls: list[tuple[str, str]] = []
@@ -69,6 +74,16 @@ class FakeConnectID:
             if username is None:
                 return httpx.Response(401, json={"error": "invalid_token"})
             return httpx.Response(200, json={"sub": username})
+        if path == "/users/fetch_users":
+            if not self._authorised(request, LOOKUP_CLIENT_ID, LOOKUP_SECRET):
+                return httpx.Response(403)
+            numbers = request.url.params.get_list("phone_numbers")
+            found = [
+                {"username": self.phones[n], "name": "As PersonalID has it", "phone_number": n}
+                for n in numbers
+                if n in self.phones
+            ]
+            return httpx.Response(200, json={"found_users": found})
         if not self._authorised(request):
             return httpx.Response(401, json={"detail": "Authentication credentials were not provided."})
         if path == "/messaging/create_channel/":
@@ -79,11 +94,11 @@ class FakeConnectID:
             raise AssertionError("labs must never call send_fcm: it does not check who owns the channel")
         return httpx.Response(404)
 
-    def _authorised(self, request) -> bool:
+    def _authorised(self, request, client_id=CLIENT_ID, secret=SECRET) -> bool:
         auth = request.headers.get("Authorization") or ""
         if not auth.startswith("Basic "):
             return False
-        return base64.b64decode(auth[6:]).decode() == f"{CLIENT_ID}:{SECRET}"
+        return base64.b64decode(auth[6:]).decode() == f"{client_id}:{secret}"
 
     def _create_channel(self, data: dict) -> httpx.Response:
         username = next((u for u in self.users if u.lower() == str(data["connectid"]).lower()), None)

@@ -1,6 +1,7 @@
 """messaging_* -- labs Messaging over MCP, as the person calling.
 
-Playbooks (list / get / set / dry_run), threads (list / get), starting a playbook (preview,
+Playbooks (list / get / set / dry_run), threads (list / get), the people a program messages
+directly (direct_list / direct_add / direct_remove, `direct.py`), starting a playbook (preview,
 then confirm with the token the preview returned -- show the person the preview and get
 their yes in between), a staff reply from the Inbox, and closing a conversation. Every tool runs as the caller and
 sees only programs and opportunities they hold (`messaging/access.py`).
@@ -305,12 +306,89 @@ def messaging_thread_get(user, thread_id):
 
 
 @register(
+    name="messaging_direct_list",
+    description=(
+        "The people a program messages directly: PersonalID users who agreed, on no opportunity of it (a demo, a "
+        "pilot). Name, username, how they agreed, who added them."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {"program_id": _PROGRAM},
+        "required": ["program_id"],
+        "additionalProperties": False,
+    },
+)
+def messaging_direct_list(user, program_id):
+    from connect_labs.messaging import direct
+
+    rows = _run(direct.listing, _caller(user), program_id)
+    return {"program_id": program_id, "people": [direct.describe(r) for r in rows]}
+
+
+@register(
+    name="messaging_direct_add",
+    description=(
+        "Let a program message someone directly, with no opportunity, invite or acceptance: for a demo, a pilot or a "
+        "colleague trying a coach. Name them by PersonalID `username` or by `phone` with its country code (one of "
+        "the two; phone needs labs' phone lookup set up). They must already have agreed: say how in `agreed`. Sends "
+        "nothing; then start a playbook with messaging_start, naming the username this returns. Not for a Connect "
+        "Worker already in the program, who can be messaged as they are."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "program_id": _PROGRAM,
+            "username": {"type": "string", "maxLength": 150, "description": "Their PersonalID username."},
+            "phone": {"type": "string", "maxLength": 30, "description": "Their number, e.g. +221771234567."},
+            "name": {"type": "string", "minLength": 1, "maxLength": 255, "description": "How to greet them."},
+            "agreed": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300,
+                "description": "How they agreed to be messaged, e.g. 'asked for it by email on 11 Dec'.",
+            },
+        },
+        "required": ["program_id", "name", "agreed"],
+        "additionalProperties": False,
+    },
+    is_write=True,
+)
+def messaging_direct_add(user, program_id, name, agreed, username="", phone=""):
+    from connect_labs.messaging import direct
+
+    row = _run(direct.add, _caller(user), program_id, name=name, agreed=agreed, username=username, phone=phone)
+    return {"program_id": program_id, **direct.describe(row)}
+
+
+@register(
+    name="messaging_direct_remove",
+    description="Stop messaging someone directly in a program. Also closes their open conversations there.",
+    input_schema={
+        "type": "object",
+        "properties": {
+            "program_id": _PROGRAM,
+            "username": {"type": "string", "minLength": 1, "maxLength": 150},
+        },
+        "required": ["program_id", "username"],
+        "additionalProperties": False,
+    },
+    is_write=True,
+)
+def messaging_direct_remove(user, program_id, username):
+    from connect_labs.messaging import direct
+
+    closed = _run(direct.remove, _caller(user), program_id, username)
+    return {"program_id": program_id, "username": username, "removed": True, "conversations_closed": closed}
+
+
+@register(
     name="messaging_start",
     description=(
         "Start a program's outbound messaging playbook with Connect Workers, in two calls. Without `confirm`: a "
         "preview -- each worker's exact opening, or why they are left out -- and a single-use `confirm` token. "
         "SHOW THE PERSON THE PREVIEW AND GET THEIR YES, then call again with the same arguments and `confirm` to "
-        "send. A per_send playbook starts one Connect Worker per call."
+        "send. A per_send playbook starts one Connect Worker per call. Someone on no opportunity in the program is "
+        "left out unless added first with messaging_direct_add."
     ),
     input_schema={
         "type": "object",

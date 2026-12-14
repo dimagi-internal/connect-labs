@@ -18,6 +18,7 @@ is on (labs Settings › Messaging › `enabled`, namespace `messaging.settings`
 | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
 | `Address` (a channel: worker, program, consent history, key), `Thread`, `Message`, `ThreadSummary`, `TransportEvent` | `models.py`                                 |
 | The one door for sending and hearing: rails (on/off, consent, STOP, disclosure, links), timeline                     | `service.py`                                |
+| People a program messages with no opportunity: add, list, remove                                                     | `direct.py`                                 |
 | The first-message AI disclosure and outbound text formatting (`linkify`)                                             | `disclosure.py`                             |
 | The `Transport` interface, the PersonalID client (`create_channel`, `create_message`, `userinfo`), the recorder      | `transport/`                                |
 | The channel encryption (AES-256-GCM, connect-id's and OCS's formats)                                                 | `crypto.py`                                 |
@@ -60,7 +61,7 @@ history and undo (`playbooks.set_playbook`, MCP `messaging_playbook_set`). See t
 `variants`.
 
 The router is a package, one module per question (each says what it decides in its docstring):
-`rules.py` (membership, the playbook's rule, the channel, caps, quiet hours), `starting.py`
+`rules.py` (membership or a direct recipient, the playbook's rule, the channel, caps, quiet hours), `starting.py`
 (every way a thread starts, through one `open_and_send`), `inbound.py` and `triggers.py`
 (state events, schedules, idle threads). Callers use `router.<name>` only, never the modules.
 
@@ -73,6 +74,25 @@ The router is a package, one module per question (each says what it decides in i
   when an agent answers, else `MESSAGING_DEBOUNCE_SECONDS`.
 - **State events**: the sweep reads new `WorkerEvent`s past a cursor (the sync writes them in bulk, with no
   signals) and starts any `state_event` playbook whose kinds (and `stage_to`) match.
+
+## Messaging someone directly
+
+A program messages its own Connect Workers: people on one of its opportunities. For a demo, a pilot or a
+colleague trying a coach that would mean a placeholder opportunity, an invite and an acceptance, none of
+which PersonalID needs. So a person who holds the program can add someone **directly** (`DirectRecipient`):
+by PersonalID username, or by phone number, with how they agreed. Then start any outbound playbook with them
+as usual.
+
+- Staff: `/labs/messaging/direct/` ("Message someone directly" in the Inbox). Agents: `messaging_direct_add`
+  / `_list` / `_remove`, then `messaging_start`.
+- Adding sends nothing. Removing closes their open conversations.
+- Only a person starts one: a schedule, a state event or the API never reaches a direct recipient.
+- A playbook whose `eligible` names stages or Connect facets leaves them out: they have none.
+- Everything else holds: the program's switch, consent, STOP, the disclosure, caps, quiet hours, and who may
+  read the thread (people who hold the program).
+- A **phone number** needs connect-id's `users/fetch_users`, which takes an OAuth client with the `user_fetch`
+  scope, not the message server's pair. Enter it at Labs Admin › PersonalID messaging › Phone lookup. Until
+  then labs takes usernames only and says so. The number itself is not stored.
 
 ## Plugging in a handler (the canopy bridge)
 

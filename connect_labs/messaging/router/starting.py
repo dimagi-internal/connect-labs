@@ -30,7 +30,7 @@ from django.core.cache import cache
 from django.db import transaction
 from django.utils import timezone
 
-from connect_labs.messaging import config, handlers, playbooks, service
+from connect_labs.messaging import config, direct, handlers, playbooks, service
 from connect_labs.messaging.models import Address, AuthorKind, Direction, Thread
 from connect_labs.messaging.service import MessagingError
 from connect_labs.workers.models import WorkerMembership
@@ -329,7 +329,7 @@ def start_automatic(*, program_id, playbook_key: str, username: str, trigger: st
     approval = playbook.get("approval") or {}
     if approval.get("mode") != "auto_within_caps" or not approval.get("approved_by"):
         return "this playbook is not approved to start without a person"
-    cand = candidate(playbook, playbook_key, program_id, username, opportunity_id, context)
+    cand = candidate(playbook, playbook_key, program_id, username, opportunity_id, context, by_person=False)
     return cand.blocked or _try_open(
         playbook,
         playbook_key,
@@ -357,6 +357,10 @@ def dry_run(caller, *, program_id, playbook_key: str, limit: int = MAX_WORKERS, 
         .distinct()
         .order_by("worker__username")[: max(1, min(int(limit), 1000))]
     )
+    if (playbook.get("trigger") or {}).get("type") == "person":
+        # Nobody but a person may start one with someone messaged directly, so only such a playbook lists them.
+        members = set(usernames)
+        usernames += [r.worker.username for r in direct.for_program(program_id) if r.worker.username not in members]
     now = timezone.now()
     cands = [candidate(playbook, playbook_key, program_id, u, None, context, now) for u in usernames]
     return {

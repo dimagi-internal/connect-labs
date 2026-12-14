@@ -12,6 +12,7 @@
                 Ones waiting for a person are listed first.
             </p>
         </div>
+        <a href="{% url 'messaging:direct' %}" class="px-3 py-1.5 text-sm rounded-md border border-gray-300 text-gray-700 hover:bg-gray-50" data-testid="message-directly">Message someone directly</a>
         {% if facets.attention %}<span class="px-3 py-1 rounded-full text-sm font-medium bg-amber-50 text-amber-800" data-testid="attention-count">{{ facets.attention }} waiting for a person</span>{% endif %}
     </div>
 

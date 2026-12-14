@@ -4,7 +4,9 @@ Every start (a person's preview and commit, a workflow action, a schedule, a sta
 every inbound match judges a worker here, so the rules hold the same whoever starts:
 
 * membership first: a program only ever messages its own Connect Workers, on an opportunity
-  they are on, before the playbook's `eligible` rule narrows which of them;
+  they are on, before the playbook's `eligible` rule narrows which of them. The one exception is
+  a `DirectRecipient` (`direct.py`): someone who agreed, named by a person, and only ever messaged
+  when a person starts it (``by_person``) or when they write in;
 * the channel: consent in the app, and STOP;
 * caps: ``threads_per_worker_per_week``, and one open conversation per channel at a time
   (one-way notices excepted);
@@ -23,7 +25,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.utils import timezone
 
-from connect_labs.messaging import config, flows, playbooks, service
+from connect_labs.messaging import config, direct, flows, playbooks, service
 from connect_labs.messaging.models import Address, AddressPurpose, Direction, Thread, ThreadState
 from connect_labs.messaging.service import MessagingError
 from connect_labs.workers.models import ConnectWorker, WorkerMembership
@@ -42,11 +44,17 @@ class Candidate:
     handler: dict = field(default_factory=dict)
     send_at: dt.datetime | None = None
     snapshot: dict = field(default_factory=dict)
+    # What the program calls a direct recipient; a Connect Worker goes by their own name.
+    direct_name: str = ""
+
+    @property
+    def name(self) -> str:
+        return self.direct_name or getattr(self.worker, "name", "") or self.username
 
     def describe(self) -> dict:
         out = {
             "username": self.username,
-            "name": getattr(self.worker, "name", "") or self.username,
+            "name": self.name,
             "opportunity_id": self.opportunity_id,
             "eligible": self.blocked is None,
         }
@@ -58,6 +66,8 @@ class Candidate:
                 out["variant"] = self.variant
             if self.send_at:
                 out["held_until"] = self.send_at.isoformat()
+        if self.snapshot.get("direct"):
+            out["direct"] = True
         if self.snapshot.get("stage"):
             out["stage"] = self.snapshot["stage"]
         return out
@@ -159,10 +169,33 @@ def _snapshot(membership, facets: dict | None = None) -> dict:
     }
 
 
+def _direct_eligibility(playbook: dict, worker: ConnectWorker, program_id) -> tuple[str | None, dict, None]:
+    """A direct recipient against the playbook's rule. They have no stage or Connect facets to judge,
+    so a rule on those leaves them out; messaging's own facets are live and still apply."""
+    rule = playbook.get("eligible") or {}
+    facets = rule.get("facets") or {}
+    if rule.get("stages") or any(p.split(".", 1)[0] != "messaging" for p in facets):
+        return (
+            "this playbook chooses people by their work in Connect, and they are messaged directly, with none",
+            {},
+            None,
+        )
+    if facets:
+        from connect_labs.messaging.facets import messaging_facets
+
+        live = {"messaging": messaging_facets(worker, program_id)}
+        failing = [p for p, ops in facets.items() if not _compare(_facet(live, p), ops)]
+        if failing:
+            return f"not eligible: {', '.join(failing)} not as required", {}, None
+    return None, {"direct": True}, None
+
+
 def eligibility(
-    playbook: dict, worker: ConnectWorker, program_id, opportunity_id=None
+    playbook: dict, worker: ConnectWorker, program_id, opportunity_id=None, *, by_person: bool = True
 ) -> tuple[str | None, dict, int | None]:
-    """(why not eligible, or None; the state it was judged on; the opportunity it came from)."""
+    """(why not eligible, or None; the state it was judged on; the opportunity it came from).
+
+    `by_person` is False for a start nobody clicked, which never reaches a direct recipient."""
     rule = playbook.get("eligible") or {}
     memberships = WorkerMembership.objects.filter(worker=worker, program_id=program_id).select_related("state")
     if opportunity_id is not None:
@@ -174,6 +207,10 @@ def eligibility(
     if not memberships:
         if opportunity_id is not None:
             return "not on that opportunity in this program (as labs last synced)", {}, opportunity_id
+        if direct.recipient(worker, program_id) is not None:
+            if by_person:
+                return _direct_eligibility(playbook, worker, program_id)
+            return "messaged directly: only a person starts a conversation with them", {}, None
         return "not on an opportunity in this program (as labs last synced)", {}, opportunity_id
     if not rule:
         # Any member may get it; the state is still recorded, from the opportunity named (or the only one).
@@ -311,39 +348,48 @@ def blocked_now(playbook: dict, key: str, program_id, cand: Candidate, now=None)
 # ---------------------------------------------------------------------------
 
 
-def _values(worker: ConnectWorker, program_id, context: dict) -> dict:
-    name = worker.name or worker.username
+def _values(name: str, program_id, context: dict) -> dict:
     return {
         **flows.prepare(context or {}),
         "name": name,
-        "first_name": name.split()[0] if name else worker.username,
+        "first_name": name.split()[0],
         "program": config.program_settings(program_id).get("channel_name") or "your program",
     }
 
 
 def candidate(
-    playbook: dict, key: str, program_id, username: str, opportunity_id=None, context=None, now=None
+    playbook: dict,
+    key: str,
+    program_id,
+    username: str,
+    opportunity_id=None,
+    context=None,
+    now=None,
+    *,
+    by_person: bool = True,
 ) -> Candidate:
     """Judge one Connect Worker for a start of `key`: left out (`blocked`), or what they would get."""
     now = now or timezone.now()
     cand = Candidate(username=username, opportunity_id=opportunity_id)
     worker = ConnectWorker.objects.filter(username__iexact=username, erased_at__isnull=True).first()
     if worker is None:
-        cand.blocked = "not a Connect Worker labs knows"
+        cand.blocked = "not a Connect Worker labs knows (to message someone directly, add them first)"
         return cand
     cand.worker = worker
-    reason, snapshot, opp = eligibility(playbook, worker, program_id, opportunity_id)
+    reason, snapshot, opp = eligibility(playbook, worker, program_id, opportunity_id, by_person=by_person)
     cand.snapshot, cand.opportunity_id = snapshot, opp
     if reason:
         cand.blocked = reason
         return cand
+    if snapshot.get("direct"):
+        cand.direct_name = direct.recipient(worker, program_id).name
     variant = playbooks.assign_variant(playbook, key, worker.username) or {}
     cand.variant = variant.get("key", "")
     cand.handler = dict(variant.get("handler") or playbook["handler"])
     cand.blocked = blocked_now(playbook, key, program_id, cand, now)
     if cand.blocked:
         return cand
-    values = _values(worker, program_id, context or {})
+    values = _values(cand.name, program_id, context or {})
     flow = flow_of(cand.handler)
     try:
         text = variant.get("opening") or playbook.get("opening")

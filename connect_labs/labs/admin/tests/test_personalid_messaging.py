@@ -112,3 +112,17 @@ def test_the_last_signed_post_is_shown(client, staff):
 def test_the_admin_index_links_here(client, staff):
     client.force_login(staff)
     assert reverse(URL) in client.get(reverse("labs_admin:index")).content.decode()
+
+
+@override_settings(**LABS_SETTINGS, CONNECTID_CLIENT_ID="", CONNECTID_CLIENT_SECRET="")
+def test_the_phone_lookup_pair_is_kept_apart_from_the_message_servers(client, staff):
+    client.force_login(staff)
+    client.post(reverse(URL), {"client_id": "labs-server-1", "secret": SECRET})
+    other = "another-s3cret-1a2b"
+    page = client.post(reverse(URL), {"which": "lookup", "client_id": "lookup-1", "secret": other}, follow=True)
+    assert other not in page.content.decode()
+    assert credentials.lookup_credentials() == ("lookup-1", other, credentials.DB)
+    assert credentials.personalid_credentials() == ("labs-server-1", SECRET, credentials.DB)
+    client.post(reverse(URL), {"which": "lookup", "clear": "1"})
+    assert credentials.lookup_credentials().source == credentials.NONE
+    assert credentials.personalid_credentials().source == credentials.DB

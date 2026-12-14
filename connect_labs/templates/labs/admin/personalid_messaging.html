@@ -89,6 +89,38 @@
     {% endif %}
   </div>
 
+  {# ── Phone lookup ─────────────────────────────────────────────────── #}
+  <div class="bg-white rounded-xl shadow-sm p-6 mb-6">
+    <h2 class="text-lg font-bold text-gray-900 mb-1">Phone lookup</h2>
+    <p class="text-sm text-gray-600 mb-4" data-testid="lookup-status">
+      {% if lookup_source == 'none' %}Off: labs can message people by PersonalID username only.{% else %}On: people can be added by phone number.{% endif %}
+      This is a second connect-id client, an OAuth one with the <code>user_fetch</code> scope. The message server's pair above cannot look up a number.
+    </p>
+    {% if can_change %}
+    <form method="post" class="space-y-4" autocomplete="off">{% csrf_token %}
+      <input type="hidden" name="which" value="lookup">
+      <div>
+        <label for="lookup_client_id" class="block text-sm font-semibold text-gray-700 mb-1">Client id</label>
+        <input id="lookup_client_id" name="client_id" type="text" value="{{ lookup_client_id }}" required
+               class="w-full border border-gray-300 rounded px-3 py-2 font-mono text-sm">
+      </div>
+      <div>
+        <label for="lookup_secret" class="block text-sm font-semibold text-gray-700 mb-1">Secret</label>
+        <input id="lookup_secret" name="secret" type="password" autocomplete="new-password"
+               placeholder="{% if lookup_secret_is_set %}Leave empty to keep the current secret{% else %}The secret connect-id issued{% endif %}"
+               class="w-full border border-gray-300 rounded px-3 py-2 font-mono text-sm">
+      </div>
+      <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-4 py-2 rounded">Save</button>
+    </form>
+    {% if lookup_client_id %}
+    <form method="post" class="mt-4 border-t pt-4">{% csrf_token %}
+      <input type="hidden" name="which" value="lookup">
+      <button name="clear" value="1" class="text-red-600 text-sm font-semibold"><i class="fa-solid fa-trash mr-1"></i>Clear the phone lookup credentials</button>
+    </form>
+    {% endif %}
+    {% endif %}
+  </div>
+
   {# ── What connect-id needs ────────────────────────────────────────── #}
   <div class="bg-white rounded-xl shadow-sm p-6">
     <h2 class="text-lg font-bold text-gray-900 mb-1">URLs to give connect-id</h2>

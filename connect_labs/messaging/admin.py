@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Address, Message, Thread, ThreadSummary, TransportEvent
+from .models import Address, DirectRecipient, Message, Thread, ThreadSummary, TransportEvent
 
 
 @admin.register(Address)
@@ -9,6 +9,12 @@ class AddressAdmin(admin.ModelAdmin):
     list_filter = ("transport", "purpose", "consent")
     search_fields = ("worker__username", "channel_id")
     exclude = ("key",)  # a channel key is never shown
+
+
+@admin.register(DirectRecipient)
+class DirectRecipientAdmin(admin.ModelAdmin):
+    list_display = ("worker", "program_id", "name", "agreed", "added_by", "added_at")
+    search_fields = ("worker__username", "name")
 
 
 @admin.register(Thread)

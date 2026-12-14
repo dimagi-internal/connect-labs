@@ -35,12 +35,12 @@ class Credentials(NamedTuple):
         return f"Credentials(client_id={self.client_id!r}, secret={secret}, source={self.source!r})"
 
 
-def _from_db() -> tuple[str, str]:
+def _from_db(model=None) -> tuple[str, str]:
     from connect_labs.messaging.models import PersonalIDCredentials
     from connect_labs.utils.encrypted_fields import EncryptionKeyError
 
     try:
-        row = PersonalIDCredentials.load()
+        row = (model or PersonalIDCredentials).load()
     except EncryptionKeyError:
         logger.error("messaging: the stored PersonalID secret cannot be decrypted; falling back to env settings")
         return "", ""
@@ -62,6 +62,24 @@ def personalid_credentials() -> Credentials:
     if client_id and secret:
         return Credentials(client_id, secret, DB)
     client_id, secret = _from_env()
+    if client_id and secret:
+        return Credentials(client_id, secret, ENV)
+    return Credentials("", "", NONE)
+
+
+def lookup_credentials() -> Credentials:
+    """The connect-id OAuth client for looking a phone number up (`personalid.username_for_phone`).
+
+    A different pair from the message server's, entered on the same Labs Admin page, else the env's
+    `CONNECTID_CLIENT_ID` / `CONNECTID_CLIENT_SECRET`. Empty when labs has none: phone lookup is then off.
+    """
+    from connect_labs.messaging.models import PersonalIDLookupCredentials
+
+    client_id, secret = _from_db(PersonalIDLookupCredentials)
+    if client_id and secret:
+        return Credentials(client_id, secret, DB)
+    client_id = (getattr(settings, "CONNECTID_CLIENT_ID", "") or "").strip()
+    secret = getattr(settings, "CONNECTID_CLIENT_SECRET", "") or ""
     if client_id and secret:
         return Credentials(client_id, secret, ENV)
     return Credentials("", "", NONE)

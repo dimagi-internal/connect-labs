@@ -15,6 +15,8 @@ against connect-id's ``messaging/views.py``:
   means an earlier attempt arrived, and counts as success.
 * The worker's phone fetches the channel key from us with its PersonalID bearer token, which
   we check with ``GET /o/userinfo/`` (``userinfo_sub``).
+* ``GET /users/fetch_users?phone_numbers=`` says whose number it is (``username_for_phone``). It takes
+  an OAuth client with the ``user_fetch`` scope, by HTTP Basic, never the message server's pair.
 
 The HTTP transport is swappable (``HTTP_TRANSPORT``) so tests run against a fake connect-id.
 """
@@ -33,7 +35,7 @@ from django.utils import timezone
 from tenacity import before_sleep_log, retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 from connect_labs.messaging import crypto
-from connect_labs.messaging.credentials import personalid_credentials
+from connect_labs.messaging.credentials import lookup_credentials, personalid_credentials
 from connect_labs.messaging.transport.base import (
     ChannelGone,
     ConsentRefused,
@@ -230,6 +232,30 @@ def userinfo_sub(authorization: str) -> str | None:
     except ValueError:
         return None
     return str(sub) if sub else None
+
+
+def username_for_phone(phone: str) -> str | None:
+    """The PersonalID username of the active user with this number (``+`` and digits), or None.
+
+    The number is never logged and never put in an error.
+    """
+    creds = lookup_credentials()
+    if not (creds.client_id and creds.secret):
+        raise NotConfigured("lookup_not_configured", "labs has no PersonalID phone lookup credentials")
+    try:
+        with httpx.Client(
+            auth=httpx.BasicAuth(creds.client_id, creds.secret), timeout=_TIMEOUT, transport=HTTP_TRANSPORT
+        ) as client:
+            response = client.get(
+                f"{settings.PERSONALID_SERVER_URL.rstrip('/')}/users/fetch_users", params={"phone_numbers": phone}
+            )
+    except httpx.HTTPError as e:
+        raise TransportUnavailable("unreachable", f"fetch_users: {type(e).__name__}") from None
+    _raise_for(response, "fetch_users")
+    for user in response.json().get("found_users") or []:
+        if user.get("phone_number") == phone and user.get("username"):
+            return str(user["username"])
+    return None
 
 
 class PersonalIDTransport(Transport):

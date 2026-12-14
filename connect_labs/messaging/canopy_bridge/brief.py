@@ -35,7 +35,7 @@ from dataclasses import dataclass, field
 
 from django.db.models import Q
 
-from connect_labs.messaging import playbooks
+from connect_labs.messaging import direct, playbooks
 from connect_labs.messaging.canopy_bridge import visibility
 from connect_labs.messaging.canopy_bridge.visibility import AGENT, Scope, Scrubber, clip
 from connect_labs.messaging.facets import with_messaging
@@ -119,6 +119,12 @@ def _who(thread, membership, state) -> list[str]:
         lines.append(f"Languages: {', '.join(str(x) for x in worker.languages)}")
     if worker.timezone:
         lines.append(f"Time zone: {worker.timezone}")
+    if membership is None and direct.recipient(worker, thread.program_id) is not None:
+        lines.append(
+            f"Program {thread.program_id}: messaged directly. They agreed to this conversation and are on no "
+            "opportunity here, so there is no learning, delivery or payment record to look up."
+        )
+        return lines
     if membership is None:
         lines.append(f"Program {thread.program_id}: labs holds no membership for this worker here.")
         return lines
