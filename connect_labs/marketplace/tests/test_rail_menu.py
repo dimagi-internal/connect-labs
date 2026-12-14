@@ -38,10 +38,10 @@ def test_headings_are_the_agreed_ones():
     assert [i["label"] for i in cost_eff["items"]] == [
         "Results by country",
         "CEA models",
+        "Scenario groups",
         "Market size",
         "Implementations",
         "Health indicators",
-        "Scenario groups",
         "Investigation tracker",
         "Model versions",
     ]

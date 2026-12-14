@@ -1,10 +1,12 @@
-{% comment %} The tabs on every page of the cost-effectiveness explorer, in four groups (owner, 2026-12-11). `active` is
-   "results", "models", "market", "implementation", "indicators", "groups", "investigations" or "versions".
+{% comment %} The tabs on every page of the cost-effectiveness explorer (owner, 2026-12-14): The model, Market size,
+   Implementations, Context. `active` is "results", "models", "groups", "market", "implementation", "indicators",
+   "investigations" or "versions".
    The model: Results by country = one programme's answer for one place, with the inputs it rests on; CEA models = run
-   a model, change its inputs, test sensitivity. Where to work: Market size = what it would cost to reach everyone in
-   chosen places, on a map, and where the models say it is worth it (it took in the Workspace). What was delivered:
-   Implementations = what delivered opportunities achieved, at what they cost. About the numbers: Health indicators =
-   what the baseline says about a place; Scenario groups; Investigation tracker; Model versions.
+   a model, change its inputs, test sensitivity; Scenario groups = the saved what-ifs, filed by the question they answer.
+   Market size = what it would cost to reach everyone in chosen places, on a map, and where the models say it is worth
+   it (it took in the Workspace). Implementations = what delivered opportunities achieved, at what they cost. A group
+   of one tab shows no heading. Context: Country data (inputs) = the baseline's figures by place (the shared page is
+   called Health indicators elsewhere in Labs); Investigation tracker; Model versions.
 {% endcomment %}
 <style>
   .ceatabs { max-width:1280px; margin:0 auto; padding:14px 16px 0; font-family:inherit; }
@@ -39,16 +41,16 @@
     <div class="ct-grp" role="group" aria-label="The model"><span>The model</span><div>
       <a href="{% url 'cea:results' %}" {% if active == "results" %}class="on" aria-current="page"{% endif %}>Results by country</a>
       <a href="{% url 'cea:models' %}" {% if active == "models" %}class="on" aria-current="page"{% endif %}>CEA models</a>
+      <a href="{% url 'cea:groups' %}" {% if active == "groups" %}class="on" aria-current="page"{% endif %}>Scenario groups</a>
     </div></div>
-    <div class="ct-grp" role="group" aria-label="Where to work"><span>Where to work</span><div>
+    <div class="ct-grp"><div>
       <a href="{% url 'cea:market' %}" {% if active == "market" %}class="on" aria-current="page"{% endif %}>Market size</a>
     </div></div>
-    <div class="ct-grp" role="group" aria-label="What was delivered"><span>What was delivered</span><div>
+    <div class="ct-grp"><div>
       <a href="{% url 'cea:implementation' %}" {% if active == "implementation" %}class="on" aria-current="page"{% endif %}>Implementations</a>
     </div></div>
-    <div class="ct-grp" role="group" aria-label="About the numbers"><span>About the numbers</span><div>
-      <a href="{% url 'indicators:index' %}" {% if active == "indicators" %}class="on" aria-current="page"{% endif %}>Health indicators</a>
-      <a href="{% url 'cea:groups' %}" {% if active == "groups" %}class="on" aria-current="page"{% endif %}>Scenario groups</a>
+    <div class="ct-grp" role="group" aria-label="Context"><span>Context</span><div>
+      <a href="{% url 'indicators:index' %}" {% if active == "indicators" %}class="on" aria-current="page"{% endif %}>Country data (inputs)</a>
       <a href="{% url 'cea:investigations' %}" {% if active == "investigations" %}class="on" aria-current="page"{% endif %}>Investigation tracker</a>
       <a href="{% url 'cea:versions' %}" {% if active == "versions" %}class="on" aria-current="page"{% endif %}>Model versions</a>
     </div></div>
