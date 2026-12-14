@@ -852,7 +852,7 @@
           } else if (c[0] === 'x' && r.model) {
             var xa = node('a', '', xfmt(v));
             xa.href = oppHref(r);
-            xa.title = 'How this was worked out, end to end';
+            xa.title = 'How this was calculated, end to end';
             td.appendChild(xa);
             // the footnotes that apply to this figure, listed once under the table (bycountry.js draws them)
             if (window.EffByCountry && r.notes && r.notes.length)
