@@ -290,10 +290,34 @@ class FakeCanopy:
             return 200, {"messages": list(self.sessions[sid]["messages"]), "has_more_before": False}
         raise AssertionError(f"unexpected {method} {url}")
 
-    def finish(self, turn: str, text: str | None = None, *, status: str = "done") -> None:
-        """The agent's turn ends, saying ``text`` (or the next queued answer)."""
+    def finish(
+        self,
+        turn: str,
+        text: str | None = None,
+        *,
+        status: str = "done",
+        narration: tuple[str, ...] = (),
+        reply: str | None = None,
+    ) -> None:
+        """The agent's turn ends, saying ``text`` (or the next queued answer).
+
+        ``narration``: what the agent said before its tool calls, rows ahead of ``text`` (canopy's
+        messages route hides the tool rows between them). ``reply``: the answer canopy reports on
+        the finished turn; None leaves it out, as an older canopy does."""
         session = self.sessions[self.turns[turn]["session"]]
         say = text if text is not None else (self.answers.pop(0) if self.answers else "")
+        for said in narration:
+            session["messages"].append(
+                {
+                    "id": str(uuid.uuid4()),
+                    "turn_index": next(self._index),
+                    "role": "assistant",
+                    "plaintext": said,
+                    "created_at": _now_iso(),
+                }
+            )
+        if reply is not None:
+            self.turns[turn]["reply"] = reply
         if say:
             session["messages"].append(
                 {

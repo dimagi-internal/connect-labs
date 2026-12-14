@@ -91,9 +91,10 @@ cleared.
    - In `final` mode a turn is one post with the turn's answer: canopy sends only its last run of
      prose, never what the agent said before a later tool call (canopy-web
      `reply_relay.final_reply`). In `stream` mode each piece is a post and the last (`ended`) has
-     no text. The poll fallback (`_answer_from_messages`) still joins all the turn's assistant rows,
-     because canopy's contact messages route hides tool rows and so labs cannot see where a tool
-     call fell (#3650). A failed, cancelled, lost or missed turn carries `error`
+     no text. The poll delivers the same answer: canopy's finished turn carries it as `reply`
+     (`GET /api/contact/turns/{id}`), and `_answer_from_messages` sends that. Only a canopy that
+     sends no `reply` gets today's join of the turn's assistant rows, which can include the agent's
+     narration, since the messages route hides the tool rows between them. A failed, cancelled, lost or missed turn carries `error`
      on its `ended` post: the turn is `failed` and a person takes the thread.
    - Sensitive conversations are never pushed; the poll answers those.
    - With `CANOPY_MESSAGING_REPLY_WEBHOOK` on, the poll still runs, from 120 s, as a safety net. A

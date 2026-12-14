@@ -466,9 +466,14 @@ def fail(pending: PendingTurn, *, status: str, reason: str) -> None:
 TERMINAL = frozenset({"done", "failed", "lost", "missed", "cancelled"})
 
 
-def _answer_from_messages(pending: PendingTurn, rows: list[dict]) -> tuple[str, int]:
-    """The agent's prose of this turn: assistant rows after what labs last read, minus any the
-    webhook already delivered. Returns (text, highest index seen)."""
+def _answer_from_messages(pending: PendingTurn, rows: list[dict], reply: str | None = None) -> tuple[str, int]:
+    """The agent's answer to this turn, and the highest message index seen.
+
+    ``reply`` is the answer canopy hands over on the finished turn (``GET /api/contact/turns/{id}``
+    → ``reply``): the turn's last run of prose, without what the agent said before a later tool
+    call. When canopy sends it, it is the answer. An older canopy sends none; then the answer is the
+    assistant rows after what labs last read, minus any the webhook already delivered, joined. The
+    messages route hides tool rows, so that join cannot leave out the agent's narration."""
     session = pending.session
     delivered = set(
         ReplyDelivery.objects.filter(turn__session=session).exclude(text_hash="").values_list("text_hash", flat=True)
@@ -482,6 +487,9 @@ def _answer_from_messages(pending: PendingTurn, rows: list[dict]) -> tuple[str, 
         text = (row.get("plaintext") or "").strip()
         if text and _text_hash(text) not in delivered:
             texts.append(text)
+    if reply is not None:
+        answer = reply.strip()
+        return ("" if answer and _text_hash(answer) in delivered else answer), high
     return "\n\n".join(texts), high
 
 
@@ -523,7 +531,8 @@ def poll(pending: PendingTurn, *, now=None) -> str:
         fail(pending, status=TurnStatus.FAILED, reason=f"The agent's turn ended {status}; a person should reply.")
         return TurnStatus.FAILED
     rows = relay.messages(session.session_id, session.sub)
-    text, high = _answer_from_messages(pending, rows)
+    reply = turn.get("reply")
+    text, high = _answer_from_messages(pending, rows, reply if isinstance(reply, str) else None)
     CanopySession.objects.filter(pk=session.pk, last_index__lt=high).update(last_index=high)
     deliver(pending, seq=0, text=text, ended=True, via="poll")
     return "delivered" if text else "empty"
