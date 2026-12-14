@@ -151,6 +151,36 @@ def test_the_poll_delivers_the_answer_once(client, world, fake_connectid, bridge
     assert any("sent on Monday" in t for t in fake_connectid.texts_to(world.username, key))
 
 
+NARRATION = "I'll read the thread to see the two messages the brief left out."
+ANSWER = "Thank you, that is a clear plan. Your program team can see this conversation."
+
+
+def test_the_poll_delivers_canopys_answer_not_the_agents_narration(
+    client, world, fake_connectid, bridge_on, handle_now
+):
+    """The agent narrated, called a tool, then answered. canopy names the answer on the
+    finished turn; the poll sends only that."""
+    thread = _converse(client, fake_connectid, world, handle_now, "Yes, from my next visit.")
+    pending = PendingTurn.objects.get(thread=thread)
+    bridge_on.finish(pending.turn_id, ANSWER, narration=(NARRATION,), reply=ANSWER)
+    assert handler.poll(pending) == "delivered"
+    [reply] = _agent_messages(thread)
+    assert reply.text.startswith(ANSWER) and NARRATION not in reply.text
+    key = Address.objects.get(worker=world).key
+    assert not any("read the thread" in t for t in fake_connectid.texts_to(world.username, key))
+
+
+def test_with_an_older_canopy_that_names_no_answer_the_poll_joins_the_turns_prose(
+    client, world, fake_connectid, bridge_on, handle_now
+):
+    thread = _converse(client, fake_connectid, world, handle_now, "Yes, from my next visit.")
+    pending = PendingTurn.objects.get(thread=thread)
+    bridge_on.finish(pending.turn_id, ANSWER, narration=(NARRATION,))
+    assert handler.poll(pending) == "delivered"
+    [reply] = _agent_messages(thread)
+    assert reply.text.startswith(f"{NARRATION}\n\n{ANSWER}")
+
+
 def test_a_card_html_block_in_the_answer_reaches_the_phone_as_a_card(
     client, world, fake_connectid, bridge_on, handle_now
 ):
