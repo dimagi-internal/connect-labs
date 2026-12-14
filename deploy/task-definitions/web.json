@@ -51,6 +51,10 @@
           "value": "sql"
         },
         {
+          "name": "CEA_FEEDBACK_LOG_SHEET",
+          "value": "1bcPf7-gxHqfZvA9FdFEE7ew82NMdzXRnmqKfqTCy5mQ"
+        },
+        {
           "name": "LABS_WORKFLOW_GDRIVE_ROOT_IDS",
           "value": "1WWbg-b6csSOc6YjtSUnew2nwx5r51nDR"
         },

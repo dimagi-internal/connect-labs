@@ -1,0 +1,75 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Changes and feedback · Connect Labs{% endblock %}
+{% block css %}{{ block.super }}<link rel="stylesheet" href="{% static 'effectiveness/market.css' %}">
+<style>
+  .mk .scrollx { overflow-x: auto; }
+  .mk table.vt { border-collapse: collapse; width: 100%; font-size: 13px; }
+  .mk table.vt th, .mk table.vt td { padding: 8px 10px; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; }
+  .mk table.vt thead th { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; white-space: nowrap; background: #f9fafb; }
+  .mk .pill { display: inline-block; font-size: 12px; padding: 2px 9px; border-radius: 999px; background: #f3f4f6; color: var(--muted); }
+  .mk .pill.ok { background: #dcfce7; color: #15803d; }
+  .mk .pill.amber { background: #fef3c7; color: #92400e; }
+  .mk .filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+  .mk .filters a { text-decoration: none; padding: 4px 10px; border: 1px solid var(--rule); border-radius: 999px; font-size: 12.5px; color: var(--ink); background: #fff; }
+  .mk .filters a.on { border-color: var(--acc); background: #eef2ff; color: #3730a3; font-weight: 600; }
+  .mk .fb { padding: 10px 0; border-top: 1px solid var(--rule); font-size: 13.5px; line-height: 1.45; }
+  .mk .fb .fh { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin-bottom: 3px; }
+  .mk .fb .meta { font-size: 12px; color: var(--muted); }
+  .mk .foot { font-size: 12px; color: var(--muted); margin: 10px 0 0; }
+  .mk .err { background: #f9fafb; border: 1px solid var(--rule); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
+</style>
+{% endblock %}
+{% block content %}
+{% include "effectiveness/tabs.html" with active="changes" %}
+<div class="mk">
+  <h1>Changes and feedback</h1>
+  <p class="lede">Each model's published version, whether Labs matches its live Sheet, and every point raised on the models: what was decided and which version it is in.</p>
+
+  <div class="card">
+    <h2>Versions</h2>
+    <p class="sub">A daily check compares each model's live Sheet with what Labs runs. When one differs, it shows here and on CEA models.</p>
+    <div class="scrollx">
+    <table class="vt" data-testid="versions-table">
+      <thead><tr><th>Model</th><th>Published version</th><th>Labs matches the live Sheet?</th><th>Sheet</th></tr></thead>
+      <tbody>
+      {% for v in versions %}
+        <tr>
+          <td><b>{{ v.label }}</b></td>
+          <td>{{ v.version|default:"not stated" }}</td>
+          <td>{% if not v.checked %}<span class="pill">Not checked in the last three days</span>{% elif v.in_step %}<span class="pill ok">Yes, checked {{ v.checked_at }}</span>{% else %}<span class="pill amber">No: the live Sheet differs (checked {{ v.checked_at }})</span>{% endif %}</td>
+          <td>{% if v.sheet %}<a href="{{ v.sheet }}" target="_blank" rel="noopener">Public Sheet</a>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </div>
+
+  <div class="card" data-testid="feedback-log">
+    <h2>Feedback{% if log.rows %} ({{ rows|length }}{% if rows|length != total %} of {{ total }}{% endif %}){% endif %}</h2>
+    {% if log.error %}
+      <p class="err" data-testid="feedback-log-error">{{ log.error }}{% if log.url %} <a href="{{ log.url }}" target="_blank" rel="noopener">Open the Feedback log</a>{% endif %}</p>
+    {% else %}
+      <div class="filters" role="group" aria-label="Model">
+        <a href="?{% if done %}done={{ done|urlencode }}{% endif %}" {% if not model %}class="on"{% endif %}>All models</a>
+        {% for m in models %}<a href="?model={{ m|urlencode }}{% if done %}&amp;done={{ done|urlencode }}{% endif %}" {% if m == model %}class="on"{% endif %}>{{ m }}</a>{% endfor %}
+      </div>
+      <div class="filters" role="group" aria-label="Status">
+        <a href="?{% if model %}model={{ model|urlencode }}{% endif %}" {% if not done %}class="on"{% endif %}>Any status</a>
+        {% for s in statuses %}<a href="?done={{ s|urlencode }}{% if model %}&amp;model={{ model|urlencode }}{% endif %}" {% if s == done %}class="on"{% endif %}>{{ s }}</a>{% endfor %}
+      </div>
+      {% for r in rows %}
+        <div class="fb" data-testid="feedback-row">
+          <div class="fh"><b>{{ r.id }}</b>{% if r.model %}<span class="pill">{{ r.model }}</span>{% endif %}{% if r.done %}<span class="pill">{{ r.done }}</span>{% endif %}
+            <span class="meta">{% if r.category %}{{ r.category }}{% endif %}{% if r.kind %} · {{ r.kind }}{% endif %}{% if r.approved %} · Approved: {{ r.approved }}{% endif %}{% if r.version %} · version {{ r.version }}{% endif %}</span></div>
+          <div>{{ r.feedback }}</div>
+        </div>
+      {% empty %}
+        <p class="sub">No points match these filters.</p>
+      {% endfor %}
+      <p class="foot">Read from the CEA Feedback log, refreshed every few minutes. Who raised each point and the working notes on each change stay in the Sheet. <a href="{{ log.url }}" target="_blank" rel="noopener">Open the Feedback log</a> (for the people it is shared with).</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
