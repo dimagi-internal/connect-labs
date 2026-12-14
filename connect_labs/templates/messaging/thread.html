@@ -21,8 +21,8 @@
             </p>
             <p class="text-sm text-gray-600" data-testid="thread-handler">
                 Handled by {{ thread.get_handler_kind_display }}{% if thread.handler_ref %} ({{ thread.handler_ref }}){% endif %}{% if thread.taken_over_by %}, taken over by {{ thread.taken_over_by }}{% endif %}
-                · started by {{ thread.started_by|default:"–" }} {{ thread.opened_at|timesince }} ago
-                {% if thread.approval.approved_by %} · approved by {{ thread.approval.approved_by }}{% endif %}
+                · started by {{ thread.started_by|default:"–" }} on {{ thread.opened_at|date:"j M Y H:i" }}{% if thread.closed_at %} · closed {{ thread.closed_at|date:"j M Y H:i" }}{% endif %}
+                {% if thread.approval.approved_by %} · approved by {{ thread.approval.approved_by }}{% if thread.approval.mode %} ({{ thread.approval.mode }}{% if thread.approval.via %}, via {{ thread.approval.via }}{% endif %}){% endif %}{% elif thread.approval.mode %} · approval {{ thread.approval.mode }}{% endif %}
             </p>
         </div>
         <span class="px-3 py-1 rounded-full text-sm font-medium {% if thread.state == 'open' %}{% if thread.needs_attention %}bg-amber-50 text-amber-800{% else %}bg-green-100 text-green-800{% endif %}{% else %}bg-gray-100 text-gray-700{% endif %}" data-testid="state">
@@ -51,7 +51,7 @@
                 </div>
             </div>
             {% elif m.delivery_status == note %}
-            <div class="text-center text-xs text-gray-500 italic" data-testid="note">{{ m.text }} · {{ m.created_at|date:"j M H:i" }}</div>
+            <div class="text-center text-xs text-gray-500 italic" data-testid="note">{{ m.text }} · {{ m.created_at|date:"j M H:i" }} · note{% if m.author_kind != 'system' %} by {{ m.get_author_kind_display|lower }}{% endif %}, staff only, never sent</div>
             {% else %}
             <div class="flex {% if m.direction == 'out' %}justify-end{% endif %}" data-testid="message">
                 <div class="max-w-[80%] rounded-2xl px-4 py-2 text-sm {% if m.direction == 'out' %}bg-indigo-600 text-white{% else %}bg-gray-100 text-gray-900{% endif %}">

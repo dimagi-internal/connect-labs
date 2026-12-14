@@ -204,7 +204,7 @@ def messaging_playbook_dry_run(user, program_id, key, context=None, limit=200):
     name="messaging_thread_list",
     description=(
         "Conversations with Connect Workers you can see, waiting-for-a-person first: id, Connect Worker, program, "
-        "playbook, handler, state, why it waits, last message time."
+        "playbook, handler, state, why it waits, last message time, and `url`: the conversation's Labs page."
     ),
     input_schema={
         "type": "object",
@@ -238,9 +238,20 @@ def messaging_thread_list(
     return {"threads": [_thread_brief(t) for t in rows[:limit]]}
 
 
+def thread_url(thread_id: int) -> str:
+    """The conversation's Labs page (the Inbox's own thread page), absolute when labs knows its
+    public address. It opens from the id alone: no program or opportunity in the URL."""
+    from django.conf import settings
+    from django.urls import reverse
+
+    path = reverse("messaging:thread", args=[thread_id])
+    return (getattr(settings, "LABS_PUBLIC_URL", "") or "").rstrip("/") + path
+
+
 def _thread_brief(thread) -> dict:
     return {
         "id": thread.pk,
+        "url": thread_url(thread.pk),
         "worker": {"username": thread.worker.username, "name": thread.worker.name},
         "program_id": thread.program_id,
         "opportunity_id": thread.opportunity_id,
@@ -264,7 +275,8 @@ def _thread_brief(thread) -> dict:
     name="messaging_thread_get",
     description=(
         "One conversation with a Connect Worker: its facts, how it started and was approved, and the transcript "
-        "(every message, any author, with delivery status; notes are staff-only and never sent)."
+        "(every message, any author, with delivery status; notes are staff-only and never sent), plus `url`, the "
+        "conversation's Labs page for program staff, to cite or hand a person."
     ),
     input_schema={
         "type": "object",
