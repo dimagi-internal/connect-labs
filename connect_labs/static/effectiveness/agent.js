@@ -94,7 +94,7 @@
     if (!P) return { page: here().pathname };
     var loaded = P.data.loaded;
     return {
-      page: /workspace/.test(here().pathname) ? 'workspace' : 'market',
+      page: 'market',
       saved_scenario: loaded
         ? {
             id: loaded.id,
@@ -121,7 +121,7 @@
   }
 
   var ACTIONS = {
-    // ---- changing the scenario in the Workspace or Market size
+    // ---- changing the scenario on Market size
     changeScenario: [
       function (a) {
         var P = onScenarioPage();
@@ -177,7 +177,7 @@
       },
       {
         description:
-          'Colour the Workspace map by: market (cost to reach everyone), worth (cost-effectiveness, as a multiple of the benchmark) or plan (only the places in the plan). It changes the map only, not the numbers.',
+          'Colour the Market size map by: market (cost to reach everyone), worth (cost-effectiveness, as a multiple of the benchmark) or plan (only the places in the plan). It changes the map only, not the numbers.',
         parameters: {
           type: 'object',
           properties: {
@@ -196,7 +196,7 @@
       },
       {
         description:
-          'Select a place on the Workspace map by name, to show its detail. Select the same place again, or give none, to clear it.',
+          'Select a place on the Market size map by name, to show its detail. Select the same place again, or give none, to clear it.',
         parameters: {
           type: 'object',
           properties: { place: { type: 'string' } },
@@ -420,12 +420,12 @@
     openScenario: [
       function (a) {
         return go(
-          '/labs/cea/workspace/?scenario=' + id(a.scenario_id, 'scenario_id'),
+          '/labs/cea/market/?scenario=' + id(a.scenario_id, 'scenario_id'),
         );
       },
       {
         description:
-          'Open a saved scenario on the Workspace, in the person’s tab.',
+          'Open a saved scenario on Market size, in the person’s tab.',
         parameters: SCENARIO_ID,
       },
     ],

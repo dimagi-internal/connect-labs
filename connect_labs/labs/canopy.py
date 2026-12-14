@@ -203,7 +203,6 @@ PAGE_SCOPES: dict[str, tuple[str, ...]] = {
     "indicators:index": ("targeting:read",),
     # The scenario pages: the open data and models behind them, and the visitor's own and shared scenarios and groups.
     "cea:group": ("targeting:read", "scenarios:read"),
-    "cea:workspace": ("targeting:read", "scenarios:read"),
     "cea:market": ("targeting:read", "scenarios:read"),
     "labsdata:index": ("data:read",),
     # A data space's page: the same scope; the data_* tools read the space only through
@@ -228,7 +227,6 @@ PAGE_TITLES: dict[str, str] = {
     "supply_chain:workflow_view": "A supply page",
     "indicators:index": "Baseline explorer",
     "cea:group": "A scenario group: scenarios about one question, compared",
-    "cea:workspace": "The cost-effectiveness workspace (one scenario)",
     "cea:market": "Market size (one scenario)",
     "labsdata:index": "Data",
     "labsdata:space": "A data space (a named set of sources on the Data page)",

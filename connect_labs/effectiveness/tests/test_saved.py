@@ -99,7 +99,7 @@ class TestWhoSees:
         record, _ = saved.save(ann, "Open", LINK, shared=True)
         got = saved.as_dict(record, bob)
         assert got["owner"] == "ann" and got["mine"] is False
-        assert got["open_path"] == f"/labs/cea/workspace/?scenario={record.pk}"
+        assert got["open_path"] == f"/labs/cea/market/?scenario={record.pk}"
 
 
 class TestWhenTheModelsMove:
@@ -168,7 +168,7 @@ def embedded(body: str) -> dict:
     return json.loads(re.search(r'id="scenario-data"[^>]*>(.*?)</script>', body, re.S).group(1))
 
 
-@pytest.mark.parametrize("page", ["cea:market", "cea:workspace"])
+@pytest.mark.parametrize("page", ["cea:market"])
 class TestOpeningOne:
     @pytest.fixture
     def signed_in(self, client, ann):

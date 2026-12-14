@@ -6,7 +6,7 @@
   'use strict';
   var D = JSON.parse(document.getElementById('cea-data').textContent);
   // ---------- the scenario ----------
-  // The same scenario and controls as Market size and the Workspace (scenario.js, the settings rail rail.js with
+  // The same scenario and controls as Market size (scenario.js, the settings rail rail.js with
   // dials.js and choices.js): every input, in its section, is set the same way and
   // spelled the same way in the link. The server's rail leaves out what a delivery does not use (places, the plan;
   // implementation.RAIL_LEAVES_OUT). Programmes chosen in the rail are the programmes shown.

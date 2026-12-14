@@ -236,7 +236,7 @@
   }
   // The page's link in the scenario pages' spelling (explore.link): the model, the person's own inputs as
   // `i.<model>.<input>`, and the chosen inputs the page was opened under (D.chosen_params), so the link opens
-  // on Market size and the Workspace as it is, and a scenario's link opens here.
+  // on Market size as it is, and a scenario's link opens here.
   function link(model, own) {
     var p = new URLSearchParams({ models: model });
     Object.keys(own).forEach(function (k) {
@@ -493,7 +493,7 @@
     ]);
   }
   var tableHead = [
-    ['Scenario'],
+    ['Case'],
     ['Multiple', 'n'],
     ['Price', 'n'],
     ['Deaths / 100k', 'n'],
@@ -569,9 +569,7 @@
   // ---- presets
   var presetOpts = [h('option', { value: '', text: "The model's own inputs" })];
   D.scenarios.forEach(function (s, n) {
-    presetOpts.push(
-      h('option', { value: 's' + n, text: 'Scenario: ' + s.name }),
-    );
+    presetOpts.push(h('option', { value: 's' + n, text: 'Case: ' + s.name }));
   });
   D.places.forEach(function (p, n) {
     presetOpts.push(

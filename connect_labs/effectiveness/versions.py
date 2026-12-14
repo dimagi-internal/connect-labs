@@ -131,8 +131,8 @@ def compare_scenarios(records, draft: str) -> dict:
             {
                 "id": record.pk,
                 "name": record.name,
-                "open_path": f"{reverse('cea:workspace')}?scenario={record.pk}",
-                "open_draft_path": f"{reverse('cea:workspace')}?scenario={record.pk}&model_version={draft}",
+                "open_path": f"{reverse('cea:market')}?scenario={record.pk}",
+                "open_draft_path": f"{reverse('cea:market')}?scenario={record.pk}&model_version={draft}",
                 "models": list((record.params or {}).get("models", "").split(",")),
                 "live": live,
                 "draft": new,

@@ -10,7 +10,7 @@ Public inputs and arithmetic on vendored models: nothing here is specific to the
 ``targeting:read`` scope with the targeting tools.
 
 ``cea_scenarios`` and ``cea_scenario_save`` keep a scenario (places, programmes, dials, assumptions, the bar) under a
-name, as the scenario panel on Market size and the workspace does, under the same rules (``effectiveness.saved``): a
+name, as the scenario panel on Market size does, under the same rules (``effectiveness.saved``): a
 scenario is private until shared, and a saved name is replaced only when asked.
 
 ``cea_investigations`` returns the investigation tracker (``effectiveness.investigations``): every intervention the
@@ -845,8 +845,8 @@ def _is_off(switch) -> bool:
                     "programme per country, totals with the part that clears the bar, and every footnote numbered "
                     "once (`notes`: below the bar, sized at country level, regional low-birthweight rate, sources "
                     "disagree, births far from the UN's, not valued, partial counts, KC's single risk figure, a model "
-                    "input that is a fallback, inputs applied). The table the Market size page and the Workspace "
-                    "show under 'By country', with `csv_path` for the same as a spreadsheet; each row's `path` opens "
+                    "input that is a fallback, inputs applied). The table the Market size page "
+                    "shows under 'By country', with `csv_path` for the same as a spreadsheet; each row's `path` opens "
                     "the country's inputs (`cea_country_inputs`)."
                 ),
             },
@@ -1093,7 +1093,7 @@ def _market_size_by_model(
     models=None,
     by_country=False,
 ):
-    """``cea_market_size`` with a model: the same ``effectiveness.sizing`` the Market size and Workspace pages call,
+    """``cea_market_size`` with a model: the same ``effectiveness.sizing`` the Market size page calls,
     so an agent's answer is the page's for the same scenario. The tool only turns its arguments into a scenario."""
     from urllib.parse import urlencode
 
@@ -1141,12 +1141,8 @@ def _market_size_by_model(
     except explore.ExploreError as exc:
         raise MCPToolError("BAD_REQUEST", exc.message) from None
     sel, sized = payload["selection"], payload["models"][0]
-    # The page's own link: the map and the plan are on the workspace, a country table is on Market size.
-    page = (
-        "cea:workspace"
-        if (scenario.places.grain == "territory" or scenario.plan.target or scenario.plan.budget)
-        else "cea:market"
-    )
+    # The page's own link: Market size has the map, the plan and the country table.
+    page = "cea:market"
     if by_country:
         return by_country_answer(payload, page)
     out = {
@@ -1192,8 +1188,8 @@ def _market_size_by_model(
 
 
 def by_country_answer(payload: dict, page: str = "cea:market") -> dict:
-    """A sized scenario one row per country with its footnotes (``bycountry.of_scenario``): what Market size and the
-    Workspace show under "By country", with each country's page and the CSV."""
+    """A sized scenario one row per country with its footnotes (``bycountry.of_scenario``): what Market size
+    shows under "By country", with each country's page and the CSV."""
     from django.urls import reverse
 
     from connect_labs.effectiveness import bycountry
@@ -1232,13 +1228,13 @@ def _saved_error(exc) -> MCPToolError:
     name="cea_scenarios",
     description=(
         "Saved cost-effectiveness scenarios: the places, programmes, dials, assumptions and bar someone chose on "
-        "Market size or the Workspace, kept under a name. With no `id`, lists the caller's own scenarios and the "
+        "Market size, kept under a name. With no `id`, lists the caller's own scenarios and the "
         "ones others have shared (`mine`, `shared`), each with its `params` (the page link as a dict), `note`, "
         "`models_changed` (the programmes whose model has moved since it was saved, so its numbers may differ), "
         "`description` (the scenario in the CEA's own terms: its programmes and places, then for each area, Baseline, "
         "Counterfactual, Effectiveness, Cost and Other, the values that matter there and every way it departs from "
         "the models as published, each with its value, the model's value and the link key of its control; the plan's "
-        "limits apart) and `open_path`, where it opens on the workspace. With an `id`, returns that one; add "
+        "limits apart) and `open_path`, where it opens on Market size. With an `id`, returns that one; add "
         "`run: true` to size its "
         "market now, with the models as they are today (the answer `cea_market_size` gives for the same scenario), "
         "or under a draft with `model_version`. `frozen` is set on a scenario submitted to a funder: when, `note`, "
@@ -1277,7 +1273,7 @@ def cea_scenarios(user, *, id=None, run=False, model_version=None, by_country=Fa
                 try:
                     market = sizing.market_of(saved.scenario_of(record))
                     if by_country:
-                        out.update(by_country_answer(market, "cea:workspace"))
+                        out.update(by_country_answer(market, "cea:market"))
                     else:
                         out["market"] = market
                 except explore.ExploreError as exc:
