@@ -298,7 +298,7 @@
         return table;
       })
       .then(null, function (err) {
-        bcEl.textContent = 'Could not work out the table: ' + err.message;
+        bcEl.textContent = 'Could not calculate the table: ' + err.message;
       });
   }
   ops.loadByCountry = loadByCountry;

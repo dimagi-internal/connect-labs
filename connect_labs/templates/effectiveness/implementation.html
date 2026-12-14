@@ -110,7 +110,7 @@
   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap">
     <div>
       <h1>Implementations</h1>
-      <p class="lede">Delivered opportunities, valued at what they actually cost. Click any one to see how it was worked out.</p>
+      <p class="lede">Delivered opportunities, valued at what they actually cost. Click any one to see how it was calculated.</p>
     </div>
     <div style="display:flex;gap:8px">
       <a class="btn" id="csv-link" href="?format=csv">Download CSV</a>
@@ -208,7 +208,7 @@
       An opportunity marked <i>estimate</i> has not been re-read since this count existed and uses its busiest payment unit instead.</p>
     <p><b>Re-pricing.</b> Each model's multiple is benefit per person over cost per person, with GiveWell's leveraging adjustment at 1,
       so multiple at actual cost = model multiple &times; model price &divide; actual cost per person. The settings, the ranking,
-      the filters and every total are worked out by the server with that one formula, the same one the opportunity pages use; this
+      the filters and every total are calculated by the server with that one formula, the same one the opportunity pages use; this
       page only draws them. Model prices:
       <span id="model-prices"></span>.</p>
     <p><b>Models.</b> {% for k, m in data.models.items %}<a href="{{ m.sheet }}" target="_blank" rel="noopener">{{ m.label }}</a> ({{ m.variant }}, per {{ m.unit }}){% if not forloop.last %}; {% endif %}{% endfor %}.

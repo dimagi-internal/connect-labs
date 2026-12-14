@@ -205,7 +205,7 @@
             });
             resolve({
               ok: false,
-              error: 'The figures are still being worked out.',
+              error: 'The figures are still being calculated.',
             });
           }, ms || 25000);
           function done(result) {
