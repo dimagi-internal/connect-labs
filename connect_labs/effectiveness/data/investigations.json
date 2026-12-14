@@ -5,7 +5,7 @@
     {
       "key": "above_bar",
       "label": "Above the bar: Dimagi models",
-      "blurb": "Dimagi's own cost-effectiveness models. Labs runs each model's own formulas, so the range shown is worked out live."
+      "blurb": "Dimagi's own cost-effectiveness models. Labs runs each model's own formulas, so the range shown is calculated live."
     },
     {
       "key": "pipeline",

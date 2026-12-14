@@ -176,7 +176,7 @@ CHOICES: tuple[Choice, ...] = (
                 "Per country (Richmond's rule)",
                 per_place="later_richmond",
                 note="1 + (births per woman / 2 - 1) x 0.75 x (1 - repeat enrolment), at most 2: the MBW model's own "
-                "formula, worked out with each place's fertility.",
+                "formula, calculated with each place's fertility.",
             ),
         ),
         "model",
