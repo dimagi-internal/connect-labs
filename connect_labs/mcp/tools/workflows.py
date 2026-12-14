@@ -2246,6 +2246,85 @@ def workflow_delete(
             wda.close()
 
 
+@register(
+    name="workflow_run_delete",
+    description=(
+        "Delete ONE saved run of a workflow, e.g. a run made by mistake. Runs are historical "
+        "records: delete one only when it should never have existed, never to tidy history "
+        "(workflow_prune_history is for rebuilt history). The workflow and its other runs are "
+        "left alone. Deleted with the run: its snapshot, any running background job (stopped), "
+        "and its public links (ended). Like workflow_delete, the run's audit sessions are kept "
+        "unless delete_linked=true. Provide exactly one of opportunity_id / program_id -- the "
+        "scope the run is filed under -- and optionally workflow_id as a guard: a run of another "
+        "workflow is refused. Returns counts of what was deleted. IRREVERSIBLE. The web "
+        "counterpart is Delete on the run's row of the workflow list."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "run_id": {"type": "integer"},
+            "opportunity_id": {
+                "type": "integer",
+                "description": "Scope by owning opportunity. Provide this OR program_id.",
+            },
+            "program_id": {
+                "type": "integer",
+                "description": "Scope by owning program (program-owned workflow). Provide this OR opportunity_id.",
+            },
+            "workflow_id": {
+                "type": "integer",
+                "description": "Optional guard: the workflow the run must belong to.",
+            },
+            "delete_linked": {
+                "type": "boolean",
+                "description": "If true, also delete the audit sessions created for this run. Defaults to false.",
+            },
+        },
+        "required": ["run_id"],
+        "additionalProperties": False,
+    },
+    is_write=True,
+)
+def workflow_run_delete(
+    user,
+    run_id: int,
+    opportunity_id: int = None,
+    program_id: int = None,
+    workflow_id: int = None,
+    delete_linked: bool = False,
+):
+    from connect_labs.workflow.run_delete import delete_saved_run
+
+    if (opportunity_id is None) == (program_id is None):
+        raise MCPToolError("INVALID_SCHEMA", "Provide exactly one of opportunity_id / program_id.")
+    token = require_connect_token(user)
+    wda = WorkflowDataAccess(access_token=token, opportunity_id=opportunity_id, program_id=program_id)
+    try:
+        # Read with the caller's own token in the scope they named: a run outside their access or
+        # outside that scope is not found, exactly as workflow_delete treats a definition.
+        run = wda.get_run(run_id)
+        if run is None:
+            raise MCPToolError("NOT_FOUND", f"No workflow run with id {run_id}")
+        # The upstream read already filters by scope; say so explicitly when a caller names the
+        # wrong one, rather than deleting a run filed somewhere else.
+        if opportunity_id is not None and run.opportunity_id and run.opportunity_id != opportunity_id:
+            raise MCPToolError("NOT_FOUND", f"Workflow run {run_id} is not filed under opportunity {opportunity_id}.")
+        if program_id is not None and run.program_id and run.program_id != program_id:
+            raise MCPToolError("NOT_FOUND", f"Workflow run {run_id} is not filed under program {program_id}.")
+        if workflow_id is not None and run.definition_id != workflow_id:
+            raise MCPToolError("NOT_FOUND", f"Workflow run {run_id} is not a run of workflow {workflow_id}.")
+        result = delete_saved_run(wda, run, user=user, delete_linked=delete_linked)
+        return {
+            "run_id": run_id,
+            "workflow_id": run.definition_id,
+            "deleted": result["counts"],
+            "job_cancelled": result["cancelled_job_id"] is not None,
+        }
+    finally:
+        if hasattr(wda, "close"):
+            wda.close()
+
+
 # Resolve the authoring reference relative to the workflow package so it works
 # regardless of where the repo is checked out / deployed (worktrees, ECS image).
 _AUTHORING_GUIDE_PATH = Path(_workflow_pkg.__file__).parent / "WORKFLOW_REFERENCE.md"

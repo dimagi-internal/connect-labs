@@ -151,7 +151,7 @@ It is about what Claude *sees*, not about whether it may change things.
 
 - **See real visit data.** No visit rows and no per-visit values, whether raw or worked out by a pipeline, a workflow run, a snapshot or a report. The tools that read visits — querying data, listing visits, previewing a pipeline, opening a workflow run, dumping records — run **only** on synthetic opportunities whose data was generated. Point one at a real opportunity and it refuses. [Synthetic Data](synthetic-data.md) explains how to get one it can read.
 - **Read a stored snapshot of a saved run.** A snapshot saved earlier was built from whatever the run read at the time, so a restricted Claude is never handed one. It gets a fresh build over generated data, or a refusal.
-- **Delete a workflow or a pipeline.** Editing is allowed; deleting is not.
+- **Delete a workflow, a saved run of one, or a pipeline.** Editing is allowed; deleting is not.
 - **Write synthetic data onto a real opportunity**, or wipe a shared demo environment.
 - **Run a page-type workflow.** Open pages in the browser instead.
 
