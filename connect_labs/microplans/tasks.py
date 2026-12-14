@@ -418,7 +418,8 @@ def bulk_create_plans_task(
 
     # One DB round-trip for all wards' geometries.
     wanted = [str((p or {}).get("boundary_id") or "").strip() for p in plans_input]
-    boundary_by_id = {b.boundary_id: b for b in AdminBoundary.objects.filter(boundary_id__in=[w for w in wanted if w])}
+    # Ids stored by plans made earlier resolve to the release they were made on, if since superseded.
+    boundary_by_id = AdminBoundary.lookup([w for w in wanted if w])
 
     def _emit(progress_msg):
         set_task_progress(self, progress_msg, results=list(results), created=ok, total=total)
@@ -552,7 +553,7 @@ def create_boundary_plan(
     if population is None and boundary_id:
         from connect_labs.labs.admin_boundaries.models import AdminBoundary
 
-        b = AdminBoundary.objects.filter(boundary_id=boundary_id).first()
+        b = AdminBoundary.lookup_one(boundary_id)
         population = int(b.population) if (b is not None and b.population is not None) else None
     input_area = {"kind": "admin_boundary", "geometry": geometry}
     if boundary_id:
@@ -620,7 +621,7 @@ def sample_group_plans(da, group, fcfg, *, progress=None):
 
     def resolve_boundary(bid):
         if bid not in _geom_cache:
-            b = AdminBoundary.objects.filter(boundary_id=bid).first()
+            b = AdminBoundary.lookup_one(bid)
             _geom_cache[bid] = _json.loads(b.geometry.geojson) if (b and b.geometry) else None
         return _geom_cache[bid]
 
@@ -732,7 +733,7 @@ def sample_plans(da, plans, fcfg, *, progress=None):
 
     def resolve_boundary(bid):
         if bid not in _geom_cache:
-            b = AdminBoundary.objects.filter(boundary_id=bid).first()
+            b = AdminBoundary.lookup_one(bid)
             _geom_cache[bid] = _json.loads(b.geometry.geojson) if (b and b.geometry) else None
         return _geom_cache[bid]
 
@@ -845,7 +846,7 @@ def generate_followup_plan(da, plan_id, *, visits_loader, frame_config_payload=N
     fcfg.seed = config.seed  # one seed for the whole study: the same inputs give the same households
 
     def resolve_boundary(bid):
-        b = AdminBoundary.objects.filter(boundary_id=bid).first()
+        b = AdminBoundary.lookup_one(bid)
         return _json.loads(b.geometry.geojson) if (b and b.geometry) else None
 
     say("Reading the opportunity's visits…")

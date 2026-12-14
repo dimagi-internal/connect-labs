@@ -6,7 +6,8 @@ agent running somewhere else, such as a cloud runner, has no such address, so it
 not be given one. This is the same grant for that agent, with the same bar: the person's
 passkey, through canopy.
 
-1. The agent makes a fresh X25519 keypair, keeps the private half in memory, and asks
+1. The agent makes a fresh RSA-4096 keypair (``utils.sealed_output`` v3; a key of any version
+   the sealing policy does not allow is refused), keeps the private half to itself, and asks
    with its OWN labs token (``create``): a reason, the access level and the public key.
 2. It gives the person the approval link. The person opens it signed in to labs as
    themselves and reads who asked and what they would get. Approving sends them to
@@ -95,6 +96,8 @@ def create(
     if scope not in ASKABLE_SCOPES:
         raise AgentRequestError("bad_scope", f"Ask for one of: {', '.join(ASKABLE_SCOPES)}.")
     try:
+        # Only a key of a version labs seals to today (sealed_output.SEALABLE_VERSIONS: RSA-4096,
+        # v3) is accepted, like every other sealing in labs; an older X25519 or hybrid key is refused.
         sealed_output.parse_recipient(recipient_key)
     except sealed_output.SealedOutputError as exc:
         raise AgentRequestError("bad_recipient_key", str(exc)) from exc
@@ -187,7 +190,15 @@ def deliver(ref: str, person, full_access) -> AgentTokenRequest:
         _, raw = MCPAccessToken.create_token(
             person, name=name, scope=req.scope, temporary=True, full_access=full_access
         )
-        sealed = sealed_output.seal(raw.encode("utf-8"), req.recipient_key)
+        try:
+            sealed = sealed_output.seal(raw.encode("utf-8"), req.recipient_key)
+        except sealed_output.SealedOutputError as exc:
+            # A request left from before the sealing policy changed carries a key labs no longer
+            # seals to (v1 X25519, v2 X25519+ML-KEM-768).
+            # Raising inside the transaction drops the token just minted.
+            raise AgentRequestError(
+                "expired", "This request was made with a key labs no longer seals to. Ask the agent to ask again."
+            ) from exc
         req.sealed_token = base64.b64encode(sealed).decode("ascii")
         req.status = AgentTokenRequest.APPROVED
         req.approved_by = person

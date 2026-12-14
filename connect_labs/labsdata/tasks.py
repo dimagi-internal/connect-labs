@@ -1,4 +1,5 @@
-"""Celery tasks for the Data page: building a de-identified export, and sweeping old ones."""
+"""Celery tasks for the Data page: de-identified exports, dictionary scans, kept-table builds,
+and the upkeep of spaces someone is working in."""
 
 from __future__ import annotations
 
@@ -24,3 +25,28 @@ def scan_dictionary(dictionary_id: int) -> None:
     from .dictionary import run_scan
 
     run_scan(dictionary_id)
+
+
+@celery_app.task(acks_late=True)
+def build_kept_table(table_id: int) -> None:
+    from .kept import run_build
+
+    run_build(table_id)
+
+
+@celery_app.task
+def space_upkeep() -> int:
+    """Beat: delete the rows of saved tables past their sources' expiry, then queue one upkeep
+    per held data space."""
+    from .kept import purge_expired
+    from .upkeep import run_all
+
+    purge_expired()
+    return len(run_all())
+
+
+@celery_app.task(acks_late=True, soft_time_limit=8 * 60, time_limit=9 * 60)
+def upkeep_space(space_id: int) -> dict:
+    from .upkeep import run
+
+    return run(space_id)

@@ -236,3 +236,62 @@ def summarise(key_rows: list[dict]) -> dict:
     for row in key_rows:
         counts[row["group"]] = counts.get(row["group"], 0) + 1
     return {"total": len(key_rows), "by_group": counts}
+
+
+#: Why an area group drew fewer rooftops than planned, in words for the plan page.
+_SHORTFALL_REASONS = {
+    "too_few_clusters": (
+        "the ward has only {clusters_formed} settlement clusters, fewer than the {psus_target} planned"
+    ),
+    "density_mismatch": (
+        "only {clusters_in_density_range} of its {clusters_formed} settlement clusters are as densely built as "
+        "the intervention ward's, and drawing from the others would break the like-for-like comparison"
+    ),
+    "small_clusters": "some of its clusters have fewer than {per_psu} rooftops at least 15 m apart",
+}
+
+
+def area_sample_check(frame_stats: list[dict], wards: list[dict]) -> list[dict]:
+    """Planned against drawn rooftops for each area group, with the reason for any shortfall.
+
+    ``frame_stats`` are the sampler's per-arm stats (``sampling.frame.sample_size_check`` adds the
+    targets and ``shortfall``); ``wards`` are the plan's ``{name, arm}``. Each row is
+    ``{group, arm, wards, planned, drawn, psus, psus_target, shortfall, note}``; ``note`` is None
+    when the group reached its plan, else one sentence saying how short it is and why, so the
+    plan states a shortfall instead of quietly surveying fewer households.
+    """
+    out = []
+    for stats in frame_stats or []:
+        arm = stats.get("arm")
+        if arm not in ("intervention", "comparison"):
+            continue
+        names = [w.get("name") for w in wards if w.get("arm") == arm and w.get("name")]
+        ward = ", ".join(names) or f"the {arm} ward"
+        planned = int(stats.get("primaries_target") or 0)
+        drawn = int(stats.get("primaries") or 0)
+        short = stats.get("shortfall")
+        note = None
+        if short:
+            per_psu = planned // max(int(short.get("psus_target") or 1), 1)
+            why = _SHORTFALL_REASONS.get(short.get("reason"), "the ward has too few eligible rooftops").format(
+                per_psu=per_psu, **short
+            )
+            note = (
+                f"{arm.capitalize()} rooftops: {drawn} of {planned} planned households drawn in {ward} "
+                f"({short.get('psus')} of {short.get('psus_target')} clusters), because {why}. "
+                f"Add a bordering, similarly built ward to the {arm} area to reach the plan."
+            )
+        out.append(
+            {
+                "group": f"{arm}_area",
+                "arm": arm,
+                "wards": names,
+                "planned": planned,
+                "drawn": drawn,
+                "psus": int(stats.get("psus_selected") or 0),
+                "psus_target": int(stats.get("psus_target") or 0),
+                "shortfall": short,
+                "note": note,
+            }
+        )
+    return out

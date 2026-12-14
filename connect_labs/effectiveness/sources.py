@@ -27,8 +27,9 @@ What the setting moves, as matched sets (review section 5): a set is chosen whol
   the death rate's year") is worked out again for that year (rule 2, ``rota_gain_for``).
 * MBW ``nmr`` and ``imr``, a pair: the model subtracts them, so they never come from two families (rule 1). A blend
   averages the parts (``nmr`` and post-neonatal ``imr - nmr``) and adds them back.
-* Kangaroo Care's risk by place: 13% x NMR / reference, where the reference is re-derived on the same family from the
-  model owner's three anchor scenarios (rule 3, ``kc_reference``), so GBD's NMR is never divided by IGME's 28.4.
+* Kangaroo Care's risk by place: 4 x the place's NMR on the chosen family, and where the published model sets the
+  country (Nigeria, Liberia, Uganda) the country's own figure, scaled within it by NMR over the country's NMR on the
+  same family (``place_risk``, ``kc_reference``), so one family's NMR is never set against another's.
 
 What it does not move, by the review's recommendation: cause and risk SHARES (``rota_share``, ``post_share``,
 ``neo_share``) stay the models' own GBD-based figures under every method (rule 4: shares may cross families; moving
@@ -108,7 +109,7 @@ TREND_SPAN = 5
 DISAGREE = 2.0
 BASELINE_YEARS = (2000, 2050)
 
-#: KC's anchors: the model owner's own scenarios put a small baby's 28-day risk at these (``market.PLACE_RISK``).
+#: KC's anchors: the model owner's own scenarios put a small baby's 28-day risk at these (``place_risk.MODEL_SETS``).
 KC_ANCHORS = {"NGA": 18.0, "LBR": 15.2, "UGA": 9.6}
 KC_POST_REF = 13.0
 
@@ -907,27 +908,27 @@ def chc_rota(resolved: dict, iso3: str, inputs: dict) -> tuple[float, str]:
 # ---------------------------------------------------------------------------------------------------- KC risk
 
 
-def kc_reference(family: str) -> tuple[float, str]:
-    """KC's risk reference on one family: the NMR at which 13% holds, from the model owner's three anchors (rule 3).
-    The UN estimate's is ``market.PLACE_RISK``'s pinned 28.4; another family's is 13 / mean(anchor risk / its NMR)."""
-    if family == "igme":
-        return 28.4, "28.4, pinned (UN IGME 2024 anchors)"
-    ratios = []
-    for iso, risk in KC_ANCHORS.items():
-        f = _figure(family, "kc", iso)
-        if f is None:
-            return 28.4, f"{families()[family]['short']} holds no anchor NMR: 28.4 (UN) used"
-        ratios.append(risk / f["values"]["nmr"])
-    ref = KC_POST_REF / (sum(ratios) / len(ratios))
-    return ref, (
-        f"{ref:.1f}: 13 / mean of Nigeria 18%, Liberia 15.2%, Uganda 9.6% over {families()[family]['short']} NMR"
-    )
+def kc_reference(family: str, iso3: str | None = None) -> tuple[float, str]:
+    """KC's risk reference on one family, at a place in ``iso3``: the NMR at which the model's 13% holds under the
+    agreed rule (``place_risk``). Where the published model sets the country, the country's NMR on this family x 13 /
+    its own figure, so the country comes out at that figure on any family; elsewhere 32.5 (4 x NMR / 1,000)."""
+    from connect_labs.effectiveness import place_risk
+
+    ref = place_risk.reference("kc", iso3, family)
+    own = place_risk.MODEL_SETS["kc"].get(iso3 or "")
+    if own is not None and ref != place_risk.PLACE_RISK["kc"].reference:
+        return ref, (
+            f"{ref:.1f}: the published model's own {own:.1%} for this country, on {families()[family]['short']} NMR"
+        )
+    if own is not None:
+        return ref, f"{ref:.1f}: {families()[family]['short']} holds no NMR for this country, so 4 x NMR is used"
+    return ref, f"{ref:.1f}: 4 x newborn mortality (the agreed rule)"
 
 
 def _kc_score(fig: dict, iso3: str) -> float:
     if fig["family"] == "average":
         return fig["values"]["nmr"]
-    return fig["values"]["nmr"] / kc_reference(fig["family"])[0]
+    return fig["values"]["nmr"] / kc_reference(fig["family"], iso3)[0]
 
 
 def kc_risk(
@@ -935,8 +936,8 @@ def kc_risk(
 ) -> dict | None:
     """What the baseline method does to KC's risk by place: ``{"factor", "country_factor", "reference", "how",
     "family", ...}``. ``factor`` multiplies the place's NMR, ``country_factor`` its country's, ``reference`` replaces
-    28.4. With ``place_name`` and the place's own NMR (``local_nmr``) a state GBD splits out is put on GBD's own
-    figure for it (``area``), not on its country's ratio."""
+    the place's reference (``kc_reference``). With ``place_name`` and the place's own NMR (``local_nmr``) a state
+    GBD splits out is put on GBD's own figure for it (``area``), not on its country's ratio."""
     area = None
     if place_name and local_nmr:
         area = {"unit": gbd_unit(iso3, place_name), "name": place_name, "local": {"nmr": local_nmr}}
@@ -948,10 +949,10 @@ def kc_risk(
     country_factor = country["values"]["nmr"] / own["values"]["nmr"] if (own and country) else 1.0
     factor = got["values"]["nmr"] / local_nmr if got.get("area") else country_factor
     if got["family"] == "average":
-        refs = [kc_reference(f)[0] for f in got["families"]]
+        refs = [kc_reference(f, iso3)[0] for f in got["families"]]
         ref, rhow = _gm(refs), "geometric mean of " + " and ".join(f"{r:.1f}" for r in refs)
     else:
-        ref, rhow = kc_reference(got["family"])
+        ref, rhow = kc_reference(got["family"], iso3)
     return {**got, "factor": factor, "country_factor": country_factor, "reference": ref, "reference_how": rhow}
 
 

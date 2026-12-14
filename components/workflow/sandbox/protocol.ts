@@ -224,6 +224,11 @@ export const NAVIGATE_PREFIXES = [
 export const NAVIGATE_PATTERNS = [
   /^\/labs\/workflow\/\d+\/run\/$/,
   /^\/labs\/workflow\/$/,
+  // connect-web's worker picker and Messages inbox: a demo page sends the presenter
+  // to pick a test worker and open their chat. Both are GET-only screens (the picker's
+  // buttons POST); never connect-web's API, claim, release or payment pages.
+  /^\/connect-web\/workers\/$/,
+  /^\/connect-web\/inbox\/$/,
 ];
 /** Where else a click in a WORKFLOW may lead: the audit, task and workflow screens
  * its rows link to, a visit photo, an indicator sheet, and the sign-in starts its
@@ -237,6 +242,8 @@ export const WORKFLOW_NAVIGATE_PREFIXES = [
   // Redirects to a worker's Tasks screen in Connect (workflow/connect_links.py): the
   // page links to Labs, and Labs alone builds the Connect address.
   '/labs/workflow/connect/worker-tasks/',
+  // ...and to an opportunity's management pages there (work areas, visits).
+  '/labs/workflow/connect/opportunity-page/',
 ];
 export const WORKFLOW_NAVIGATE_PATTERNS = [
   /^\/labs\/workflow\/\d+\/$/,

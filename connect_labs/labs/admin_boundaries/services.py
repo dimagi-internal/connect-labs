@@ -124,9 +124,9 @@ class GeoBoundariesLoader:
 
         # Clear existing data if requested (only for this source)
         if clear:
-            deleted, _ = AdminBoundary.objects.filter(iso_code=iso_code, source=self.SOURCE).delete()
+            deleted = AdminBoundary.retire(AdminBoundary.objects.filter(iso_code=iso_code, source=self.SOURCE))
             result.cleared = deleted
-            progress(f"Cleared {deleted} existing geoBoundaries entries")
+            progress(f"Retired {deleted} existing geoBoundaries entries (kept as history)")
 
         # Load each level
         for level in levels:
@@ -210,8 +210,8 @@ class GeoBoundariesLoader:
                     skipped += 1
 
             # Delete existing for this country/level/source and bulk create
-            AdminBoundary.objects.filter(iso_code=iso_code, admin_level=level, source=self.SOURCE).delete()
-            AdminBoundary.objects.bulk_create(boundaries_to_create, batch_size=100)
+            # Keeps the layer it replaces as history (AdminBoundary.replace_layer).
+            AdminBoundary.replace_layer(iso_code, level, self.SOURCE, boundaries_to_create)
 
             message = f"ADM{level}: Loaded {len(boundaries_to_create)} boundaries"
             if skipped:
@@ -362,9 +362,9 @@ class OSMLoader:
 
         # Clear existing OSM data if requested
         if clear:
-            deleted, _ = AdminBoundary.objects.filter(iso_code=iso_code, source=self.SOURCE).delete()
+            deleted = AdminBoundary.retire(AdminBoundary.objects.filter(iso_code=iso_code, source=self.SOURCE))
             result.cleared = deleted
-            progress(f"Cleared {deleted} existing OSM entries")
+            progress(f"Retired {deleted} existing OSM entries (kept as history)")
 
         # Load each level
         for level in levels:
@@ -463,8 +463,8 @@ class OSMLoader:
                     skipped += 1
 
             # Delete existing for this country/level/source and bulk create
-            AdminBoundary.objects.filter(iso_code=iso_code, admin_level=level, source=self.SOURCE).delete()
-            AdminBoundary.objects.bulk_create(boundaries_to_create, batch_size=100)
+            # Keeps the layer it replaces as history (AdminBoundary.replace_layer).
+            AdminBoundary.replace_layer(iso_code, level, self.SOURCE, boundaries_to_create)
 
             message = f"ADM{level}: Loaded {len(boundaries_to_create)} boundaries from OSM"
             if skipped:
@@ -677,8 +677,8 @@ class URLBasedLoader:
                     skipped += 1
 
             # Delete existing for this country/level/source and bulk create
-            AdminBoundary.objects.filter(iso_code=iso_code, admin_level=level, source=self.source).delete()
-            AdminBoundary.objects.bulk_create(boundaries_to_create, batch_size=100)
+            # Keeps the layer it replaces as history (AdminBoundary.replace_layer).
+            AdminBoundary.replace_layer(iso_code, level, self.source, boundaries_to_create)
 
             message = f"ADM{level}: Loaded {len(boundaries_to_create)} boundaries from {self.source}"
             if skipped:
@@ -977,11 +977,13 @@ class GeoPoDELoader:
         progress(f"{filename}: {len(features)} features, ADM{admin_level}, ISO={iso_code}")
 
         if clear:
-            deleted, _ = AdminBoundary.objects.filter(
-                iso_code=iso_code, admin_level=admin_level, source=self.SOURCE
-            ).delete()
+            deleted = AdminBoundary.retire(
+                AdminBoundary.objects.filter(iso_code=iso_code, admin_level=admin_level, source=self.SOURCE)
+            )
             if deleted:
-                progress(f"Cleared {deleted} existing GeoPoDe entries for {iso_code} ADM{admin_level}")
+                progress(
+                    f"Retired {deleted} existing GeoPoDe entries for {iso_code} ADM{admin_level} (kept as history)"
+                )
 
         # Determine the name field based on level_name
         name_field = f"{level_name}_name"
@@ -1004,8 +1006,8 @@ class GeoPoDELoader:
                 skipped += 1
 
         # Delete existing for this country/level/source and bulk create
-        AdminBoundary.objects.filter(iso_code=iso_code, admin_level=admin_level, source=self.SOURCE).delete()
-        AdminBoundary.objects.bulk_create(boundaries_to_create, batch_size=100)
+        # Keeps the layer it replaces as history (AdminBoundary.replace_layer).
+        AdminBoundary.replace_layer(iso_code, admin_level, self.SOURCE, boundaries_to_create)
 
         message = f"ADM{admin_level}: Loaded {len(boundaries_to_create)} boundaries"
         if skipped:
@@ -1487,9 +1489,9 @@ def stream_load_country(
 
         # Clear if requested
         if clear:
-            deleted, _ = AdminBoundary.objects.filter(iso_code=iso_code, source=source).delete()
+            deleted = AdminBoundary.retire(AdminBoundary.objects.filter(iso_code=iso_code, source=source))
             if deleted:
-                yield EVENT_STATUS, {"message": f"[{iso_code}] Cleared {deleted} existing entries"}
+                yield EVENT_STATUS, {"message": f"[{iso_code}] Retired {deleted} existing entries (kept as history)"}
 
         result = {
             "iso_code": iso_code,
@@ -1629,9 +1631,11 @@ def stream_load_boundaries(
 
             # Clear if requested
             if clear:
-                deleted, _ = AdminBoundary.objects.filter(iso_code=iso_code, source=source).delete()
+                deleted = AdminBoundary.retire(AdminBoundary.objects.filter(iso_code=iso_code, source=source))
                 if deleted:
-                    yield EVENT_STATUS, {"message": f"[{iso_code}] Cleared {deleted} existing entries"}
+                    yield EVENT_STATUS, {
+                        "message": f"[{iso_code}] Retired {deleted} existing entries (kept as history)"
+                    }
 
             country_result = {
                 "iso_code": iso_code,

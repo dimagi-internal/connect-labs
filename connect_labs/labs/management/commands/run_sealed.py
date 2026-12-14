@@ -1,10 +1,14 @@
 """Run another management command and print only its output SEALED to a key.
 
-    python manage.py run_sealed --recipient <b64 X25519 pubkey> -- shell -c "print(1)"
+    python manage.py run_sealed --recipient <b64 recipient key> -- shell -c "print(1)"
 
 The wrapped command's stdout and stderr (including a traceback if it raises) are
 captured in memory, then printed as a sealed envelope that only the holder of
-the recipient's private key can open (connect_labs/utils/sealed_output.py).
+the recipient's private key can open (connect_labs/utils/sealed_output.py). The
+recipient must be of a version sealed_output's policy allows (SEALABLE_VERSIONS:
+today an RSA-4096 public key, base64 DER SPKI, sealed as v3). Any other key -- an
+old X25519 (v1) or X25519+ML-KEM-768 (v2) one included -- is refused before
+anything runs, so nothing is printed sealed or otherwise.
 `run-labs-command.yml` uses this whenever a dispatcher passes `recipient`, so the
 plaintext reaches neither the Actions log nor CloudWatch. Log records emitted by
 Django's logging handlers still go to the container's stderr (CloudWatch, inside
@@ -31,7 +35,12 @@ class Command(BaseCommand):
     help = "Run a management command and print its output sealed to --recipient."
 
     def add_arguments(self, parser):
-        parser.add_argument("--recipient", required=True, help="base64 raw X25519 public key")
+        parser.add_argument(
+            "--recipient",
+            required=True,
+            help="base64 DER SubjectPublicKeyInfo of an RSA-4096 key, e=65537 (736 chars; sealed-output v3). "
+            "Keys of versions the sealing policy does not allow (v1 X25519, v2 X25519+ML-KEM-768) are refused.",
+        )
         parser.add_argument("wrapped", nargs=argparse.REMAINDER, help="-- <command> [args...]")
 
     def handle(self, *args, recipient, wrapped, **options):

@@ -190,6 +190,8 @@ class FollowupVisit(models.Model):
     lat = models.FloatField(null=True, blank=True)
     lon = models.FloatField(null=True, blank=True)
     visited_at = models.DateTimeField()
+    # When the interview began (the form was opened); visited_at is when it was finished.
+    started_at = models.DateTimeField(null=True, blank=True)
     answers = models.JSONField(default=dict)
     synthetic = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -205,6 +207,7 @@ class FollowupVisit(models.Model):
             "lat": self.lat,
             "lon": self.lon,
             "visited_at": self.visited_at.isoformat() if self.visited_at else None,
+            "started_at": self.started_at.isoformat() if self.started_at else None,
             "answers": self.answers or {},
         }
 

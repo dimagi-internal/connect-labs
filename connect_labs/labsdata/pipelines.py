@@ -30,7 +30,7 @@ from dataclasses import dataclass
 
 from connect_labs.labs.access.scopes import Caller
 
-from . import scope
+from . import scope, semantic_relations
 from .workflow_context import read_pipeline, read_workflow
 
 #: Where each terminal stage's rows are stored, the base columns they carry, and
@@ -129,12 +129,28 @@ class WorkflowSelection:
     relations: list[PipelineRelation]
     #: Pipelines the workflow reads that get no relation, each with why.
     not_offered: list[dict]
+    #: The workflow's semantic registry as ``sem_*`` relations (``semantic_relations``), when
+    #: it is graded by one and they can be served.
+    semantic: object | None = None
 
 
 def workflow_selection(
-    caller: Caller, definition_id: int, *, opportunity_id: int | None = None, program_id: int | None = None
+    caller: Caller,
+    definition_id: int,
+    *,
+    opportunity_id: int | None = None,
+    program_id: int | None = None,
+    registry: dict | None = None,
+    pipelines: list[dict] | None = None,
 ) -> WorkflowSelection:
-    """The workflow, its opportunities (all held, or ScopeError) and its pipelines' relations."""
+    """The workflow, its opportunities (all held, or ScopeError) and its pipelines' relations.
+
+    ``registry``: a semantic registry the space chose (``registry_source`` shape) to bind to
+    the workflow's pipelines instead of the one the workflow grades from.
+
+    ``pipelines``: pipeline sources the space adds to the workflow's own
+    (``spaces._pipeline_refs``), under aliases the workflow does not use. Each is read and
+    offered exactly as the workflow's own are -- the steps above apply to it unchanged."""
     from connect_labs.labs.analysis.utils import get_config_hash
 
     definition, token, owner, opp_ids = read_workflow(
@@ -147,10 +163,22 @@ def workflow_selection(
     relations: list[PipelineRelation] = []
     not_offered: list[dict] = []
     taken: set[str] = {"visits"}
-    for source in definition.pipeline_sources or []:
+    #: alias -> (entry, config) of every pipeline read, for the semantic binding.
+    read: dict[str, tuple[dict, object]] = {}
+    own = [s for s in definition.pipeline_sources or [] if isinstance(s, dict)]
+    added = [dict(p) for p in pipelines or []]
+    own_aliases = {s.get("alias") for s in own if s.get("alias")}
+    for p in added:
+        if p.get("alias") in own_aliases:
+            raise scope.ScopeError(
+                "bad_scope", f"the workflow already has a pipeline with the alias {p['alias']!r}; choose another"
+            )
+    for source in own + added:
         if not isinstance(source, dict) or source.get("pipeline_id") is None:
             continue
         entry, config = read_pipeline(source, token, owner)
+        if entry.get("alias"):
+            read[entry["alias"]] = (entry, config)
         label = {"alias": entry.get("alias"), "pipeline_id": entry["pipeline_id"], "name": entry.get("name", "")}
         if config is None:
             not_offered.append({**label, "reason": entry.get("error") or "not readable"})
@@ -179,23 +207,34 @@ def workflow_selection(
                 field_names=tuple(f.name for f in config.fields) + tuple(h.name for h in config.histograms),
             )
         )
+    semantic = None
+    try:
+        semantic = semantic_relations.bind(definition, token, owner, read, registry=registry)
+    except semantic_relations.NotOffered as e:
+        not_offered.append({"semantic_registry": True, "reason": f"semantic relations not offered: {e}"})
     return WorkflowSelection(
         workflow={
             "id": definition.id,
             "name": definition.name,
             "scope": {k: v for k, v in owner.items()},
+            # Read beside the workflow's own wherever its pipelines are run (``refill``).
+            **({"added_pipelines": added} if added else {}),
         },
         opportunities=opps,
         relations=relations,
         not_offered=not_offered,
+        semantic=semantic,
     )
 
 
 #: Why a pipeline relation has no current rows on an opportunity, and what rebuilds it.
 REBUILD = (
     "A pipeline's stored output lasts about an hour after the pipeline runs (it runs when the workflow's live "
-    "page loads, or here): call data_describe again with this workflow and load_missing: true to rebuild it, a "
-    "few opportunities per call. A saved run's page shows its saved snapshot and does not rebuild it."
+    "page loads, or here); in a saved data space someone is reading, labs keeps it for the working day and "
+    "rebuilds it in the background when the visits move. To rebuild it now: data_describe with this workflow "
+    "and load_missing: true -- a few opportunities in the call, and in a saved space the rest in the background "
+    "(`refresh_queued`; query again in a few minutes). A saved run's page shows its saved snapshot and does not "
+    "rebuild it."
 )
 
 
@@ -287,7 +326,9 @@ def refill(caller: Caller, selection, opp_ids: list[int], *, budget_seconds: flo
             program_id=(selection.workflow.get("scope") or {}).get("program_id"),
         )
         sources = getattr(definition, "pipeline_sources", None) or (definition.data or {}).get("pipeline_sources")
-        _manager, fetch_raw, run_pipeline = _default_slot(token, owner, sources or [])
+        # A space's added pipelines are read where they live, like the workflow's own.
+        sources = list(sources or []) + list(selection.workflow.get("added_pipelines") or [])
+        _manager, fetch_raw, run_pipeline = _default_slot(token, owner, sources)
     except Exception as e:  # noqa: BLE001 -- a report, never a failed describe
         logging.getLogger(__name__).warning("pipeline refill could not start", exc_info=True)
         return {**report, "failed": [{"opportunity_ids": list(opp_ids), "error": str(e)[:200]}]}

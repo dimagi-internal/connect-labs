@@ -289,3 +289,60 @@ test('each boundary gets its own Implementation Area row in the combined file', 
     ['Doka', 'Durma'],
   );
 });
+
+/* ---- renaming work areas and groups ---- */
+
+test('workAreaSlugProblem accepts a free, slug-safe name', () => {
+  const rows = [row('DO123AB', 0, 0), row('DO456CD', 0, 0)];
+  assert.equal(E.workAreaSlugProblem('Market-North_1', rows, 'DO123AB'), '');
+  // keeping its own name (any case) is not a clash
+  assert.equal(E.workAreaSlugProblem('do123ab', rows, 'DO123AB'), '');
+});
+
+test('workAreaSlugProblem refuses blank, unsafe, too long and taken names', () => {
+  const rows = [row('DO123AB', 0, 0), row('DO456CD', 0, 0)];
+  assert.match(E.workAreaSlugProblem('   ', rows, 'DO123AB'), /Type a name/);
+  assert.match(
+    E.workAreaSlugProblem('Mark/et', rows, 'DO123AB'),
+    /letters, numbers/,
+  );
+  assert.match(E.workAreaSlugProblem('x'.repeat(256), rows, 'DO123AB'), /255/);
+  assert.match(
+    E.workAreaSlugProblem('do456cd', rows, 'DO123AB'),
+    /already called/,
+  );
+});
+
+test('workAreaSlugSafe turns spaces into hyphens', () => {
+  assert.equal(E.workAreaSlugSafe('  Market  North '), 'Market-North');
+});
+
+test('renameWorkArea renames one row and the singleton columns that name it', () => {
+  const rows = [
+    row('DO123AB', 0, 0),
+    row('DO456CD', 0, 0, { nameDistanceSingleton: 'DO123AB' }),
+  ];
+  const hit = E.renameWorkArea(rows, 'DO123AB', 'Market-1');
+  assert.equal(hit, rows[0]);
+  assert.equal(rows[0]['Area Slug'], 'Market-1');
+  assert.equal(rows[1]['nameDistanceSingleton'], 'Market-1');
+  assert.equal(E.renameWorkArea(rows, 'GONE', 'X'), null);
+});
+
+test('renameGroup moves a whole group, with spaces made safe', () => {
+  const rows = [
+    row('A1', 0, 0, { 'Work Area Group Name': 'Doka-G-001' }),
+    row('A2', 0, 0, { 'Work Area Group Name': 'Doka-G-001' }),
+    row('A3', 0, 0, { 'Work Area Group Name': 'Doka-G-002' }),
+    row('A4', 0, 0, { 'Work Area Group Name': '' }),
+  ];
+  assert.equal(E.renameGroup(rows, 'Doka-G-001', 'Team Amina'), 2);
+  assert.deepEqual(
+    rows.map((r) => r['Work Area Group Name']),
+    ['Team_Amina', 'Team_Amina', 'Doka-G-002', ''],
+  );
+  // a blank group is "Ungrouped"
+  assert.equal(E.renameGroup(rows, 'Ungrouped', 'Spare'), 1);
+  assert.equal(rows[3]['Work Area Group Name'], 'Spare');
+  assert.equal(E.renameGroup(rows, 'Doka-G-002', '   '), 0);
+});

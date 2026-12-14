@@ -53,6 +53,8 @@ reachable by an agent: no ``data_*`` tool and no page action names one
 
 from __future__ import annotations
 
+import datetime as dt
+import re
 from dataclasses import dataclass, field
 
 from django.contrib.auth import get_user_model
@@ -61,8 +63,8 @@ from django.utils import timezone
 from connect_labs.labs.access import scopes
 from connect_labs.labs.access.scopes import Caller
 
-from . import scope
-from .models import DataSpace, SavedQuery, SpaceArtifact, SpaceConversation
+from . import limits, scope
+from .models import DataSpace, KeptTable, SavedQuery, SpaceArtifact, SpaceConversation
 
 #: The ScopeError codes that mean "not yours" (or not a well-formed space): all not_found.
 _NOT_YOURS = {"not_held", "no_opportunities", "bad_opportunity_ids", "bad_program_ids", "bad_scope"}
@@ -106,6 +108,21 @@ class BadAudience(Exception):
     @property
     def message(self) -> str:
         return "The audience must be one of: " + ", ".join(sorted(AUDIENCES)) + "."
+
+
+class BadTimeout(Exception):
+    code = "bad_timeout"
+
+    def __init__(self):
+        super().__init__(self.message)
+
+    @property
+    def message(self) -> str:
+        low = limits.MIN_STATEMENT_TIMEOUT_MS // 1000
+        high = limits.MAX_STATEMENT_TIMEOUT_MS // 1000
+        return (
+            f"The query time limit must be a whole number of seconds from {low} to {high}, or empty for the default."
+        )
 
 
 class NotThisSpace(Exception):
@@ -175,6 +192,8 @@ class Selection:
     workflow: dict | None = None
     relations: list = field(default_factory=list)
     not_offered: list[dict] = field(default_factory=list)
+    #: The workflow's semantic registry as ``sem_*`` relations (``semantic_relations``), or None.
+    semantic: object | None = None
 
     @property
     def ids(self) -> list[int]:
@@ -196,6 +215,7 @@ class Selection:
                 for r in self.relations
             ],
             "pipelines_not_offered": self.not_offered,
+            **({"semantic_relations": list(self.semantic.names)} if self.semantic is not None else {}),
         }
 
 
@@ -221,6 +241,8 @@ def _resolve(caller: Caller, opportunity_ids=None, *, program_ids=None, workflow
                 int(workflow["id"]),
                 opportunity_id=workflow.get("opportunity_id"),
                 program_id=workflow.get("program_id"),
+                registry=_registry_ref(workflow.get("registry")),
+                pipelines=_pipeline_refs(workflow.get("pipelines")),
             )
         except (KeyError, TypeError, ValueError) as e:
             raise scope.ScopeError("bad_scope", "workflow needs an id and its opportunity_id or program_id") from e
@@ -229,6 +251,7 @@ def _resolve(caller: Caller, opportunity_ids=None, *, program_ids=None, workflow
             workflow=chosen.workflow,
             relations=chosen.relations,
             not_offered=chosen.not_offered,
+            semantic=chosen.semantic,
         )
     opps, programs = scope.expand(caller, opportunity_ids or [], program_ids or [])
     return Selection(opportunities=opps, programs=programs)
@@ -262,6 +285,12 @@ class OpenSpace:
     @property
     def saved(self) -> bool:
         return self.space.pk is not None
+
+    @property
+    def statement_timeout_ms(self) -> int:
+        """How long each statement over this space may run: the stored value clamped to
+        ``limits.MAX_STATEMENT_TIMEOUT_MS`` here, on every open, never trusted raw."""
+        return limits.applied_statement_timeout_ms(self.space.statement_timeout_ms)
 
     @property
     def id(self) -> int | None:
@@ -298,6 +327,10 @@ class OpenSpace:
             "new_in_programs": self.new_in_programs,
             "changed": self.changed,
             "audience": s.audience,
+            # The limit that applies (clamped), and whether the space set its own.
+            "statement_timeout_s": self.statement_timeout_ms // 1000,
+            "statement_timeout_custom": s.statement_timeout_ms is not None,
+            "statement_timeout_max_s": limits.MAX_STATEMENT_TIMEOUT_MS // 1000,
             "managers": _managers(s) if self.saved else [],
             "is_manager": self.is_manager,
             "created_by": getattr(s.created_by, "username", None),
@@ -442,7 +475,131 @@ def _workflow_ref(workflow) -> dict:
                 out[key] = int(workflow[key])
     except (KeyError, TypeError, ValueError) as e:
         raise scope.ScopeError("bad_scope", "workflow needs an id and its opportunity_id or program_id") from e
+    registry = _registry_ref(workflow.get("registry"))
+    if registry:
+        out["registry"] = registry
+    added = _pipeline_refs(workflow.get("pipelines"))
+    if added:
+        out["pipelines"] = added
     return out
+
+
+#: Pipelines a space may add to its workflow's own.
+MAX_ADDED_PIPELINES = 10
+_ALIAS = re.compile(r"^[a-z][a-z0-9_]{0,59}$")
+
+
+def _pipeline_refs(pipelines) -> list[dict]:
+    """Pipelines a space adds to its workflow's own, normalised: ``[{pipeline_id, alias,
+    home_scope?, name?}]``.
+
+    A semantic registry names its pipelines by alias, and a workflow may not carry the one a
+    registry reads (a working copy made for another workflow). Adding the pipeline here, under
+    that alias, lets the space read the registry without editing a workflow its readers share.
+    Each is read exactly as the workflow's own pipelines are -- as the person, where it lives,
+    over the workflow's opportunities, only if computed from Connect visits
+    (``pipelines.workflow_selection``) -- so it reaches nothing ``visits`` does not.
+    ``home_scope`` is ``{public: true}`` or one scope key; ``name`` only labels the page."""
+    if not pipelines:
+        return []
+    if not isinstance(pipelines, list) or len(pipelines) > MAX_ADDED_PIPELINES:
+        raise scope.ScopeError("bad_scope", f"a space adds at most {MAX_ADDED_PIPELINES} pipelines, as a list")
+    out: list[dict] = []
+    for p in pipelines:
+        try:
+            ref: dict = {"pipeline_id": int(p["pipeline_id"]), "alias": str(p["alias"]).strip().lower()}
+            raw = p.get("home_scope") or {}
+            if raw.get("public") is True:
+                ref["home_scope"] = {"public": True}
+            else:
+                home = {k: int(raw[k]) for k in _REGISTRY_SCOPE_KEYS if raw.get(k) not in (None, "")}
+                if len(home) > 1:
+                    raise ValueError("one home scope")
+                if home:
+                    ref["home_scope"] = home
+        except (KeyError, TypeError, ValueError, AttributeError) as e:
+            raise scope.ScopeError(
+                "bad_scope", "an added pipeline is {pipeline_id, alias, home_scope: public | one scope}"
+            ) from e
+        if not _ALIAS.match(ref["alias"]):
+            raise scope.ScopeError(
+                "bad_scope",
+                f"pipeline alias {ref['alias']!r}: start with a letter; lower-case letters, digits and _ only",
+            )
+        if any(o["alias"] == ref["alias"] for o in out):
+            raise scope.ScopeError("bad_scope", f"two added pipelines share the alias {ref['alias']!r}")
+        if isinstance(p.get("name"), str) and p["name"].strip():
+            ref["name"] = p["name"].strip()[:200]
+        out.append(ref)
+    return out
+
+
+def workflow_held(caller: Caller, workflow, *, limit: int):
+    """A workflow read as the caller, and its first ``limit`` opportunities, every one held
+    (or ScopeError): ``(definition, token, owner, opportunity_ids, held)``. For listing what
+    could be added to it; the space itself is still resolved by ``_resolve``."""
+    from .workflow_context import read_workflow
+
+    ref = _workflow_ref(workflow)
+    definition, token, owner, opp_ids = read_workflow(
+        caller, ref["id"], opportunity_id=ref.get("opportunity_id"), program_id=ref.get("program_id")
+    )
+    held = scope.resolve(caller, opp_ids[:limit]) if opp_ids else []
+    return definition, token, owner, opp_ids, held
+
+
+def _pipeline_refusal(selection: Selection, added: list[dict]) -> scope.ScopeError | None:
+    """Why a pipeline a space added gives it nothing (unreadable, not from visits), or None."""
+    aliases = {p["alias"] for p in added}
+    for n in selection.not_offered:
+        if not n.get("semantic_registry") and n.get("alias") in aliases:
+            return scope.ScopeError(
+                "bad_scope", f"Pipeline #{n.get('pipeline_id')} cannot be added as {n['alias']!r}: {n['reason']}"
+            )
+    return None
+
+
+#: Keys a space's registry may carry: the ``registry_source`` a workflow binds, plus its name.
+_REGISTRY_SCOPE_KEYS = ("organization_id", "program_id", "opportunity_id")
+
+
+def _registry_ref(registry) -> dict | None:
+    """A semantic registry a workflow source is read with, normalised, or None.
+
+    ``{registry_id, public: true}`` for a shared registry, else ``{registry_id}`` with at most
+    one home scope key; ``name`` is a label for the page, never used to read. The registry
+    names its pipelines by alias, so it rides on a workflow -- whose pipelines those are --
+    and reaches nothing the workflow's own pipelines do not (``semantic_relations.bind``)."""
+    if not registry:
+        return None
+    if not isinstance(registry, dict):
+        raise scope.ScopeError("bad_scope", "a registry is {registry_id, public | its home scope}")
+    try:
+        out: dict = {"registry_id": int(registry["registry_id"])}
+        if registry.get("public") is True:
+            out["public"] = True
+        else:
+            home = {k: int(registry[k]) for k in _REGISTRY_SCOPE_KEYS if registry.get(k) not in (None, "")}
+            if len(home) > 1:
+                raise ValueError("one home scope")
+            out.update(home)
+    except (KeyError, TypeError, ValueError) as e:
+        raise scope.ScopeError("bad_scope", "a registry is {registry_id, public | one home scope}") from e
+    if isinstance(registry.get("name"), str) and registry["name"].strip():
+        out["name"] = registry["name"].strip()[:200]
+    return out
+
+
+def _registry_refusal(selection: Selection, registry: dict) -> scope.ScopeError | None:
+    """Why a registry a space asked for did not bind to its workflow, or None if it did."""
+    if selection.semantic is not None:
+        return None
+    why = next((n["reason"] for n in selection.not_offered if n.get("semantic_registry")), None)
+    return scope.ScopeError(
+        "bad_scope",
+        f"Registry {registry['registry_id']} cannot be read with this workflow: "
+        + (why or "its workflow could not be bound to it"),
+    )
 
 
 def generate(caller: Caller, opportunity_ids=None, *, program_ids=None, workflow=None) -> OpenSpace:
@@ -452,6 +609,17 @@ def generate(caller: Caller, opportunity_ids=None, *, program_ids=None, workflow
     selection = _resolve(caller, opportunity_ids, program_ids=program_ids, workflow=workflow)
     if selection.workflow:
         ref = _workflow_ref(workflow)
+        # A pipeline or registry the person chose must be served, or the space would be
+        # saved naming tables it cannot give; say why instead. Pipelines first: a registry
+        # that reads an added pipeline fails because of it.
+        if ref.get("pipelines"):
+            refused = _pipeline_refusal(selection, ref["pipelines"])
+            if refused is not None:
+                raise refused
+        if ref.get("registry"):
+            refused = _registry_refusal(selection, ref["registry"])
+            if refused is not None:
+                raise refused
         sources = {"opportunity_ids": sorted(selection.ids), "program_ids": [], "workflow": ref}
         requested = {"opportunity_ids": [], "program_ids": [], "workflow": ref}
     else:
@@ -623,6 +791,32 @@ def set_audience(opened: OpenSpace, audience) -> tuple[str, str]:
     return before, audience
 
 
+def set_statement_timeout(opened: OpenSpace, seconds) -> tuple[int | None, int | None]:
+    """Managers only: how long each query in the space may run, in whole seconds, from the
+    default to the cap (``limits``); empty or None goes back to the default. Stored in ms;
+    ``(before, after)`` in ms (None: the default). No agent tool or page action reaches this
+    (``tests/test_spaces_gate.py``): a longer limit costs the shared database."""
+    require_manager(opened)
+    if seconds in (None, ""):
+        value = None
+    else:
+        whole_number = (isinstance(seconds, int) and not isinstance(seconds, bool)) or (
+            isinstance(seconds, str) and seconds.strip().isascii() and seconds.strip().isdigit()
+        )
+        if not whole_number:
+            raise BadTimeout()
+        value = int(seconds) * 1000
+        if not limits.MIN_STATEMENT_TIMEOUT_MS <= value <= limits.MAX_STATEMENT_TIMEOUT_MS:
+            raise BadTimeout()
+        if value == limits.DEFAULT_STATEMENT_TIMEOUT_MS:
+            value = None
+    space = opened.space
+    before = space.statement_timeout_ms
+    space.statement_timeout_ms = value
+    space.save(update_fields=["statement_timeout_ms", "updated_at"])
+    return before, value
+
+
 def _names(space: DataSpace) -> list[str]:
     return [m["username"] for m in _managers(space)]
 
@@ -721,11 +915,12 @@ def admin_add_manager(admin, space_id, person) -> tuple[list[int], list[str], li
 
 
 def archive(opened: OpenSpace) -> DataSpace:
-    """Managers only."""
+    """Managers only. Its kept tables -- the only rows a space stores -- are deleted with it."""
     require_manager(opened)
     space = opened.space
     space.archived_at = timezone.now()
     space.save(update_fields=["archived_at", "updated_at"])
+    KeptTable.objects.filter(space=space).delete()
     return space
 
 
@@ -879,3 +1074,124 @@ def reads(space_id) -> list[int] | None:
         return None
     ids = DataSpace.objects.filter(pk=pk, archived_at__isnull=True).values_list("opportunity_ids", flat=True).first()
     return sorted(int(i) for i in ids) if ids else None
+
+
+# --- kept tables: query results stored in a space (models.KeptTable) -------------------------
+# The one thing a space keeps that is rows. Each function takes an already-opened space (both
+# rules passed), so a table is listed, saved, rebuilt and deleted only by someone who may open
+# the space now. Building one (running its SQL) is ``kept``'s, which opens the space again as
+# the person, on the worker; this module runs nothing.
+
+
+def kept_tables(opened: OpenSpace):
+    """The saved space's kept tables (none for a generated space: it has nowhere to keep them)."""
+    if not opened.saved:
+        return KeptTable.objects.none()
+    return KeptTable.objects.select_related("saved_by", "built_by").filter(space=opened.space)
+
+
+def kept_table_item(opened: OpenSpace, key) -> KeptTable | None:
+    """A kept table of the space by id or by name."""
+    rows = kept_tables(opened)
+    if isinstance(key, int) or (isinstance(key, str) and key.isdigit()):
+        return rows.filter(pk=int(key)).first()
+    return rows.filter(name=str(key or "")).first()
+
+
+def may_change_kept_table(opened: OpenSpace, item: KeptTable) -> bool:
+    """A manager may replace or delete any table; a member one they saved."""
+    if opened.is_manager:
+        return True
+    return opened.viewer_id is not None and item.saved_by_id == opened.viewer_id
+
+
+def save_kept_table(opened: OpenSpace, user, name: str, sql: str, reads: list[str]) -> KeptTable:
+    """Keep (or redefine) a table in an open saved space and mark it for building as ``user``.
+    Redefining someone else's table needs a manager (``NotManager``). The caller has checked
+    the name, the SQL and the caps (``kept.request_save``)."""
+    if not opened.saved:
+        raise SpaceNotFound()
+    item = kept_tables(opened).filter(name=name).first()
+    now = timezone.now()
+    if item is None:
+        return KeptTable.objects.create(
+            space=opened.space,
+            name=name,
+            sql=sql,
+            reads=reads,
+            saved_by=user,
+            status=KeptTable.QUEUED,
+            requested_by=user,
+            requested_at=now,
+        )
+    if not may_change_kept_table(opened, item):
+        raise NotManager()
+    item.sql, item.reads, item.saved_by = sql, reads, user
+    item.status, item.error, item.requested_by, item.requested_at = KeptTable.QUEUED, "", user, now
+    item.save(
+        update_fields=["sql", "reads", "saved_by", "status", "error", "requested_by", "requested_at", "updated_at"]
+    )
+    return item
+
+
+def request_kept_rebuild(opened: OpenSpace, user, item: KeptTable) -> KeptTable:
+    """Mark a table of the space for building again, as ``user``: any member may (it changes
+    no definition, and runs as them)."""
+    if item.space_id != opened.id:
+        raise SpaceNotFound()
+    item.status, item.requested_by, item.requested_at = KeptTable.QUEUED, user, timezone.now()
+    item.save(update_fields=["status", "requested_by", "requested_at", "updated_at"])
+    return item
+
+
+def delete_kept_table(opened: OpenSpace, item: KeptTable) -> None:
+    """Delete a table and its rows (the database cascades them): a manager, or the member who
+    saved it (``NotManager`` otherwise)."""
+    if not may_change_kept_table(opened, item):
+        raise NotManager()
+    item.delete()
+
+
+# --- held spaces: someone is working in it (labsdata/upkeep.py) ---------------------------
+
+#: How long a read keeps a space held: a working day.
+HOLD = dt.timedelta(hours=12)
+#: A read re-marks a space at most this often (one UPDATE an hour, not one per query).
+HOLD_REMARK = dt.timedelta(hours=1)
+
+
+def mark_held(opened: OpenSpace, user) -> bool:
+    """Someone read the space: keep its visits, pipelines and kept tables up in the background
+    until ``HOLD`` from now, as ``user`` (``upkeep``). Writes only when the stored mark is
+    more than ``HOLD_REMARK`` old. True when it wrote."""
+    from django.db.models import Q
+
+    if not opened.saved or getattr(user, "pk", None) is None or not getattr(user, "is_active", False):
+        return False
+    until = timezone.now() + HOLD
+    return bool(
+        DataSpace.objects.filter(pk=opened.id, archived_at__isnull=True)
+        .filter(Q(held_until__isnull=True) | Q(held_until__lt=until - HOLD_REMARK))
+        .update(held_until=until, held_by=user)
+    )
+
+
+def held_space_ids() -> list[int]:
+    """The saved spaces someone is working in now (``mark_held``)."""
+    return list(
+        DataSpace.objects.filter(held_until__gt=timezone.now(), archived_at__isnull=True)
+        .order_by("held_until")
+        .values_list("pk", flat=True)
+    )
+
+
+def holder(space_id: int):
+    """``(person, held_until)`` for a held space, else None."""
+    space = (
+        DataSpace.objects.filter(pk=space_id, held_until__gt=timezone.now(), archived_at__isnull=True)
+        .select_related("held_by")
+        .first()
+    )
+    if space is None or space.held_by is None:
+        return None
+    return space.held_by, space.held_until

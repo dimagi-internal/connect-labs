@@ -42,7 +42,13 @@ QUARTER_DEFAULTS = {
     "primary_per_psu": 8,
     "exclude_quarters": 2,  # a list household surveyed in the last N quarters is not drawn again
     "backcheck_share": 0.10,
+    "enumerators": 6,  # survey enumerators a batch is dealt to (followup.workplan)
+    "backcheckers": 2,
 }
+
+#: How often a batch is issued. A quarter of three MONTHLY batches is the continuous design; a
+#: four-week first test issues WEEKLY batches, so the monitor and its labels read in weeks.
+CADENCES = ("month", "week")
 
 #: The monthly LQAS alarm for each list group: the question, the answer that counts, its label,
 #: and the adequate / failing levels the decision rule separates.
@@ -95,6 +101,10 @@ def recurring_config(payload: dict | None) -> dict:
     out["primary_per_psu"] = max(1, min(100, out["primary_per_psu"]))
     out["exclude_quarters"] = max(0, min(20, out["exclude_quarters"]))
     out["backcheck_share"] = max(0.0, min(1.0, out["backcheck_share"]))
+    out["enumerators"] = max(1, min(200, out["enumerators"]))
+    out["backcheckers"] = max(1, min(50, out["backcheckers"]))
+    cadence = str(payload.get("cadence") or "month")
+    out["cadence"] = cadence if cadence in CADENCES else "month"
     return out
 
 
@@ -666,3 +676,142 @@ def simulate_backcheck_visits(
             }
         )
     return out
+
+
+# --- simulated fieldwork that follows a work plan ------------------------------------------------
+
+#: Where the simulated field day starts (07:30 in Nigeria, UTC+1) and the walking speed it uses.
+SIM_DAY_START_UTC = (6, 30)
+SIM_SPEED_KMH = 4.0
+
+
+def _field_date(issued_at, day: int):
+    """The ``day``-th field day (1-based) after a batch is issued, skipping Sundays."""
+    from datetime import timedelta
+
+    from django.utils.dateparse import parse_datetime
+
+    issued = parse_datetime(str(issued_at)) if not hasattr(issued_at, "year") else issued_at
+    d = issued.replace(hour=0, minute=0, second=0, microsecond=0)
+    left = int(day)
+    while left > 0:
+        d = d + timedelta(days=1)
+        if d.weekday() != 6:
+            left -= 1
+    return d
+
+
+def simulate_planned_visits(
+    key_rows: list[dict], batches: list[dict], assignments: dict, *, seed: int, completion: float = 0.95
+) -> list[dict]:
+    """A simulated team's visits that follow each issued batch's work plan.
+
+    Each enumerator walks their day's households in plan order from 07:30, at 4 km/h, taking an
+    interview of about 28 minutes (plus 10 to find and consent). About one planned visit in twelve
+    slips to the next field day. ``SIM_CARELESS`` rushes: interviews of about 12 minutes, and on
+    some days many points recorded from one spot. Returns visits with ``started_at`` (form opened)
+    and ``visited_at`` (form finished). Same inputs, same visits."""
+    from datetime import timedelta
+
+    from connect_labs.microplans.followup import workplan
+
+    rng = random.Random(seed)
+    by_id = {r["id"]: r for r in key_rows}
+    out = []
+    for b in sorted(batches, key=lambda b: int(b["number"])):
+        plan = (assignments.get(str(int(b["number"]))) or {}).get("plan")
+        if not b.get("issued_at") or not plan:
+            continue
+        slipped: dict[tuple, list] = defaultdict(list)
+        days = sorted(plan["days"], key=lambda d: (d["enumerator"], d["day"]))
+        last_day = defaultdict(int)
+        for d in days:
+            last_day[d["enumerator"]] = max(last_day[d["enumerator"]], int(d["day"]))
+        for d in days + [{"enumerator": e, "day": n + 1, "households": []} for e, n in sorted(last_day.items())]:
+            name, day = d["enumerator"], int(d["day"])
+            todays = slipped.pop((name, day), []) + list(d["households"])
+            if not todays:
+                continue
+            careless = name == SIM_CARELESS
+            date = _field_date(b["issued_at"], day)
+            clock = date.replace(hour=SIM_DAY_START_UTC[0], minute=SIM_DAY_START_UTC[1]) + timedelta(
+                minutes=rng.randrange(0, 40)
+            )
+            prev = None
+            anchor = None
+            sit = careless and rng.random() < 0.6
+            for hid in todays:
+                row = by_id.get(hid)
+                if row is None:
+                    continue
+                if d["households"] and hid in d["households"] and rng.random() < 0.08 and day < 30:
+                    slipped[(name, day + 1)].append(hid)
+                    continue
+                if rng.random() >= completion:
+                    continue
+                here = (float(row["lat"]), float(row["lon"]))
+                if prev is not None:
+                    clock += timedelta(minutes=60.0 * workplan.haversine_km(prev, here) / SIM_SPEED_KMH)
+                prev = here
+                clock += timedelta(minutes=rng.randrange(5, 15))  # find the household and consent
+                answers = survey.simulate_answers(row["group"], rng)
+                if answers.get("reached") != survey.YES:
+                    minutes = rng.uniform(2, 6)
+                elif careless:
+                    minutes = max(5.0, rng.gauss(12, 3))
+                else:
+                    minutes = min(50.0, max(15.0, rng.gauss(28, 6)))
+                started = clock
+                clock = clock + timedelta(minutes=minutes)
+                if sit and anchor is not None:
+                    lat, lon = survey._jitter(anchor[0], anchor[1], rng, metres=15.0)
+                else:
+                    lat, lon = survey._jitter(here[0], here[1], rng)
+                    if anchor is None:
+                        anchor = (lat, lon)
+                out.append(
+                    {
+                        "household_id": hid,
+                        "enumerator": name,
+                        "lat": lat,
+                        "lon": lon,
+                        "started_at": started.isoformat(),
+                        "visited_at": clock.isoformat(),
+                        "answers": answers,
+                    }
+                )
+    return out
+
+
+def simulate_planned_backchecks(
+    backcheck_rows: list[dict], survey_by_id: dict, backcheck_assignments: dict, *, seed: int
+) -> list[dict]:
+    """``simulate_backcheck_visits`` for back checks with a work plan: each is visited by its assigned
+    back-checker on its planned day after the draw. Rows with no plan fall back to the unplanned
+    simulator (visited one to three days after the draw)."""
+    plans = {}
+    for entry in backcheck_assignments.values():
+        for a in (entry.get("plan") or {}).get("assignments") or []:
+            plans[a["household_id"]] = a
+    planned = [r for r in backcheck_rows if r["id"] in plans]
+    rest = [r for r in backcheck_rows if r["id"] not in plans]
+    from datetime import timedelta
+
+    from django.utils.dateparse import parse_datetime
+
+    fallback = datetime.now(timezone.utc) - timedelta(days=3)
+    visits = simulate_backcheck_visits(rest, survey_by_id, seed=seed, start=fallback, after_draw=True) if rest else []
+    base = simulate_backcheck_visits(planned, survey_by_id, seed=seed + 1, start=fallback, after_draw=True)
+    rng = random.Random(seed + 2)
+    by_id = {r["id"]: r for r in planned}
+    for v in base:
+        a = plans[v["household_id"]]
+        drawn = parse_datetime(str(by_id[v["household_id"]].get("drawn_at") or v["visited_at"]))
+        date = _field_date(drawn, int(a["day"]))
+        start = date.replace(hour=SIM_DAY_START_UTC[0] + 1) + timedelta(
+            minutes=30 * int(a["order"]) + rng.randrange(20)
+        )
+        v["enumerator"] = a["enumerator"]
+        v["started_at"] = start.isoformat()
+        v["visited_at"] = (start + timedelta(minutes=rng.uniform(8, 14))).isoformat()
+    return sorted(visits + base, key=lambda v: v["visited_at"])

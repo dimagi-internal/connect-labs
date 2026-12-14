@@ -470,6 +470,7 @@ DATA_SOURCE_TYPES = (
     "labs_audits",
     "hq_store",
     "connect_visits_feed",
+    "ocs_participants",
 )
 
 # DataSourceConfig keys that belong to one particular source type.
@@ -528,12 +529,17 @@ class DataSourceConfig:
               (paths start ``form.`` / ``case.``), so one schema works against either.
               Every read, cached or not, is gated on the caller being a verified member
               of the project (``hqdata.access``).
+              "ocs_participants" reads one Open Chat Studio chatbot's participant data
+              (``experiment_id`` = the bot's public id) with the OCS login of the Dimagi
+              staff member who saved the pipeline, named by a server-signed stamp. Program
+              pipelines only; read once for the program. Each row has the shape of an OCS
+              Participants-export row read from Drive. See backends/sql/ocs_participants.py.
         form_name: (cchq_forms only) Form name for xmlns discovery,
                    e.g., "Register Mother", "Gold Standard Visit Checklist"
         app_id: (cchq_forms only) Explicit CommCare app ID.
         app_id_source: (cchq_forms only) "opportunity" = derive from opportunity metadata.
         gs_app_id: (cchq_forms only) Explicit GS supervisor app ID.
-        experiment_id: (ocs_sessions only) OCS experiment UUID.
+        experiment_id: (ocs_sessions and ocs_participants) OCS experiment (chatbot) UUID.
         api_key: (ocs_sessions only) OCS API key for bulk reads. When set the
             fetcher uses X-API-KEY auth instead of the user's OAuth Bearer token,
             so session data is accessible regardless of which OCS team the viewer
@@ -586,9 +592,9 @@ class DataSourceConfig:
             (``gdrive_column_problems``). A listed column a file lacks reads null.
             Not part of the authorization stamp: it only narrows what is kept from
             the stamped target, never what is read.
-        authorization: (gdrive only) Stamped by the server when a Dimagi staff
-            member saves the source; the fetcher refuses a source without a
-            valid one. Never written by hand.
+        authorization: (gdrive and ocs_participants) Stamped by the server when a
+            Dimagi staff member saves the source; the fetcher refuses a source without
+            a valid one. Never written by hand.
     """
 
     type: str = "connect_csv"
@@ -668,6 +674,28 @@ class DataSourceConfig:
             raise ValueError(
                 f"data_source.endpoint must be a single export name like 'audit_reports'; got {self.endpoint!r}"
             )
+        if self.type == "ocs_participants":
+            if not re.fullmatch(
+                r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",
+                self.experiment_id or "",
+            ):
+                raise ValueError(
+                    "an ocs_participants data_source needs experiment_id: the chatbot's public id (a UUID)"
+                )
+            if not isinstance(self.authorization, dict):
+                raise ValueError("data_source.authorization is stamped by the server; do not set it by hand")
+            if self.api_key or self.bearer_token:
+                raise ValueError("an ocs_participants data_source reads with a stamped login; it takes no key")
+            allowed = {"experiment_id", "authorization", "username_column", "null_values"}
+            stray = [
+                n
+                for n in _SOURCE_SPECIFIC_KEYS
+                if n not in allowed and getattr(self, n) not in ("", 0, None, [""], {}, False)
+            ]
+            if stray:
+                raise ValueError(
+                    f"an ocs_participants data_source takes experiment_id only; remove {', '.join(sorted(stray))}"
+                )
         if self.type == "gdrive":
             if bool(self.file_id) == bool(self.folder_id):
                 raise ValueError("a gdrive data_source needs exactly one of file_id or folder_id")

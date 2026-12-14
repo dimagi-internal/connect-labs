@@ -44,6 +44,10 @@ HOLDS = {
 }
 
 
+#: The ``statement_timeout_ms`` each faked ``engine.run_query`` was given, in order.
+TIMEOUTS: list = []
+
+
 @pytest.fixture
 def people():
     User = get_user_model()
@@ -62,9 +66,11 @@ def connect(monkeypatch):
     monkeypatch.setattr(canopy_panel, "panel", lambda *a, **k: None)
     monkeypatch.setattr(service, "validate_selected", lambda sql, selection: {"valid": True})
     ran = []
+    TIMEOUTS.clear()
 
-    def run_query(opps, sql, max_rows=None, relations=None):
+    def run_query(opps, sql, max_rows=None, relations=None, statement_timeout_ms=None, **_):
         ran.append(sorted(o.id for o in opps))
+        TIMEOUTS.append(statement_timeout_ms)
         return engine.QueryResult(["n"], [[3]], 1, False, sql, 1)
 
     monkeypatch.setattr(engine, "run_query", run_query)
@@ -204,6 +210,8 @@ def test_nothing_in_a_space_is_rows(people):
         "updated_at",
         "archived_at",
         "audience",
+        # How long each query may run (a number of ms; labsdata/limits.py).
+        "statement_timeout_ms",
         "managers",
         "queries",
         # Pointers to canopy conversations: never a transcript (test_no_transcript_is_ever_stored).
@@ -215,6 +223,13 @@ def test_nothing_in_a_space_is_rows(people):
         # The one place rows are kept: a DE-IDENTIFIED file, built from the dictionary, held
         # until a manager signs it off and deleted when it expires (test_exports).
         "exports",
+        # Kept tables: rows a member chose to keep (a person clicked Save), readable only under
+        # the grants of every source opportunity (row-level security), deleted with the space
+        # (test_kept_tables). Running a query still keeps nothing (below).
+        "kept_tables",
+        # Who is working in it and until when (labsdata/upkeep.py): a pointer and a time.
+        "held_until",
+        "held_by",
     }
     assert not {"rows", "columns", "result", "row_count"} & {f.name for f in SavedQuery._meta.get_fields()}
     from connect_labs.labsdata.models import SpaceArtifact
@@ -256,6 +271,44 @@ def test_the_data_tools_hold_an_agent_to_the_space(people, connect):
     described = tools.describe(people["bob"], space_id=sid)
     assert described["space"]["id"] == sid and "space_id" in described["space"]["rules"]
     assert tools.validate(people["bob"], "SELECT 1", space_id=sid) == {"valid": True}
+
+
+def test_the_agent_reads_a_saved_querys_sql_through_its_space_and_runs_nothing(people, connect):
+    """An agent asked to build on a saved query reads its SQL -- it must not rebuild it."""
+    from connect_labs.mcp.tools import labsdata as tools
+
+    sid = _program_space(people)
+    alice, bob = _client(people["alice"]), _client(people["bob"])
+    first = _post(alice, f"/labs/data/api/spaces/{sid}/items/", {"name": "Weekly", "sql": "SELECT 1 AS n FROM visits"})
+    second = _post(bob, f"/labs/data/api/spaces/{sid}/items/", {"name": "Weekly", "sql": "SELECT 2 AS n FROM visits"})
+    v1, v2 = first.json()["saved"]["id"], second.json()["saved"]["id"]
+    listed = tools.describe(people["bob"], space_id=sid)["space"]["items"]["queries"]
+    assert listed == [{"id": v2, "name": "Weekly", "version": 2}]
+    ran = list(connect)
+    out = tools.data_saved_query(people["bob"], space_id=sid, query_id=v2)
+    assert connect == ran  # reading a saved query runs nothing
+    assert (out["name"], out["sql"], out["version"], out["space_id"]) == (
+        "Weekly",
+        "SELECT 2 AS n FROM visits",
+        2,
+        sid,
+    )
+    assert [(v["id"], v["version"], v["saved_by"]) for v in out["versions"]] == [
+        (v2, 2, "space-bob"),
+        (v1, 1, "space-alice"),
+    ]
+    assert "rows" not in out
+    # An older version reads too.
+    assert tools.data_saved_query(people["bob"], space_id=sid, query_id=v1)["sql"] == "SELECT 1 AS n FROM visits"
+    # Someone who cannot open the space, an unknown id, and a personal query are all not found.
+    with pytest.raises(MCPToolError) as hidden:
+        tools.data_saved_query(people["carol"], space_id=sid, query_id=v2)
+    assert hidden.value.code == "NOT_FOUND"
+    personal = _post(alice, "/labs/data/api/saved/", {"name": "Mine", "sql": "SELECT 3", "opportunity_ids": [O3.id]})
+    for pk in (v2 + 999, personal.json()["saved"]["id"]):
+        with pytest.raises(MCPToolError) as missing:
+            tools.data_saved_query(people["alice"], space_id=sid, query_id=pk)
+        assert missing.value.code == "NOT_FOUND"
 
 
 def test_a_restricted_caller_is_checked_on_the_spaces_opportunities(people):
@@ -669,3 +722,133 @@ def test_saving_and_deleting_a_conversation_is_audited_without_its_words(people,
     # One event per opportunity the space reads, for the save and for the delete.
     assert sorted(kw["opportunity_id"] for _, kw in mine) == sorted([O1.id, O2.id] * 2)
     assert all(kw["metadata"] == {"space_id": sid, "session_id": SESSION} for _, kw in mine)
+
+
+# --- a space's query time limit (DataSpace.statement_timeout_ms, labsdata/limits.py) ----
+
+
+def test_a_space_with_no_limit_runs_its_queries_under_the_default(people):
+    from connect_labs.mcp.tools import labsdata as tools
+
+    sid = _program_space(people)
+    assert DataSpace.objects.get(pk=sid).statement_timeout_ms is None
+    tools.query(people["bob"], space_id=sid, sql="SELECT 1 AS n FROM visits")
+    assert TIMEOUTS == [20_000]
+    # An unsaved (generated) space has no limit of its own either.
+    tools.query(people["bob"], opportunity_ids=[O1.id], sql="SELECT 1 AS n FROM visits")
+    assert TIMEOUTS == [20_000, 20_000]
+
+
+def test_a_manager_raises_the_limit_and_every_query_in_the_space_runs_under_it(people):
+    from connect_labs.audit_trail.models import AuditEvent
+    from connect_labs.mcp.tools import labsdata as tools
+
+    sid = _program_space(people)
+    res = _post(_client(people["alice"]), f"/labs/data/api/spaces/{sid}/timeout/", {"seconds": 60})
+    assert res.status_code == 200, res.content
+    assert (res.json()["space"]["statement_timeout_s"], res.json()["space"]["statement_timeout_custom"]) == (60, True)
+    assert DataSpace.objects.get(pk=sid).statement_timeout_ms == 60_000
+    tools.query(people["bob"], space_id=sid, sql="SELECT 1 AS n FROM visits")
+    assert TIMEOUTS == [60_000]
+    # The query event's meta carries the limit that applied (and still no SQL).
+    event = AuditEvent.objects.filter(resource_type=service.RESOURCE_TYPE).latest("pk")
+    assert event.metadata["statement_timeout_ms"] == 60_000 and "sql" not in event.metadata
+    change = AuditEvent.objects.filter(resource_type="labsdata_space", action="update").latest("pk").metadata
+    assert (change["field"], change["before"], change["after"]) == ("statement_timeout_ms", None, 60_000)
+    # Back to the default.
+    _post(_client(people["alice"]), f"/labs/data/api/spaces/{sid}/timeout/", {"seconds": None})
+    assert DataSpace.objects.get(pk=sid).statement_timeout_ms is None
+
+
+def test_a_stored_limit_above_the_cap_is_clamped_when_the_space_is_opened(people):
+    from connect_labs.labsdata import limits
+    from connect_labs.mcp.tools import labsdata as tools
+
+    sid = _program_space(people)
+    DataSpace.objects.filter(pk=sid).update(statement_timeout_ms=10 * 60 * 1000)
+    opened = spaces.open(scopes.Caller(user=people["bob"]), sid)
+    assert opened.statement_timeout_ms == limits.MAX_STATEMENT_TIMEOUT_MS == 120_000
+    assert opened.as_dict()["statement_timeout_s"] == 120
+    tools.query(people["bob"], space_id=sid, sql="SELECT 1 AS n FROM visits")
+    assert TIMEOUTS == [120_000]
+
+
+@pytest.mark.parametrize("seconds", [121, 10, 0, -5, "abc", 45.5, True, [60], "²", "\u0666\u0660"])
+def test_a_limit_outside_the_range_is_refused(people, seconds):
+    sid = _program_space(people)
+    bad = _post(_client(people["alice"]), f"/labs/data/api/spaces/{sid}/timeout/", {"seconds": seconds})
+    assert bad.status_code == 400 and bad.json()["error"] == "bad_timeout", bad.content
+    assert DataSpace.objects.get(pk=sid).statement_timeout_ms is None
+
+
+def test_only_a_manager_sets_the_limit(people):
+    sid = _program_space(people)
+    # Bob opens the space (he holds every source) but does not manage it.
+    res = _post(_client(people["bob"]), f"/labs/data/api/spaces/{sid}/timeout/", {"seconds": 120})
+    assert res.status_code == 403 and res.json()["error"] == "not_manager"
+    # Carol cannot open it at all.
+    assert (
+        _post(_client(people["carol"]), f"/labs/data/api/spaces/{sid}/timeout/", {"seconds": 120}).status_code == 404
+    )
+    assert DataSpace.objects.get(pk=sid).statement_timeout_ms is None
+
+
+# --- why a query is slow (labsdata/query_advice.py), on the paths the agent reads -----
+
+SLOW_SQL = (
+    "SELECT username, COUNT(form_json #>> '{form,a}'), COUNT(form_json #>> '{form,b}'), "
+    "COUNT(form_json #>> '{form,c}'), COUNT(form_json #>> '{form,d}') FROM visits GROUP BY 1"
+)
+
+
+def test_a_timeout_names_what_in_the_sql_made_it_slow(people, monkeypatch):
+    from connect_labs.mcp.tools import labsdata as tools
+
+    def timed_out(opps, sql, max_rows=None, relations=None, statement_timeout_ms=None, **_):
+        raise engine.QueryError("timeout", "The query ran past 20s. Filter by date or opportunity, or aggregate.")
+
+    monkeypatch.setattr(engine, "run_query", timed_out)
+    sid = _program_space(people)
+    with pytest.raises(Exception) as e:
+        tools.query(people["bob"], space_id=sid, sql=SLOW_SQL)
+    data = getattr(e.value, "details", None) or {}
+    assert data.get("error") == "timeout"
+    hints = data.get("hints") or []
+    assert any("reads form_json 4 times" in h for h in hints), data
+    assert any("never filters on opportunity_id" in h for h in hints), data
+    assert "Why it is slow:" in data["message"] and "OFFSET 0" in data["message"]
+
+
+def test_a_timeout_whose_sql_shows_nothing_keeps_the_plain_message(people, monkeypatch):
+    from connect_labs.mcp.tools import labsdata as tools
+
+    def timed_out(opps, sql, max_rows=None, relations=None, statement_timeout_ms=None, **_):
+        raise engine.QueryError("timeout", "The query ran past 20s.")
+
+    monkeypatch.setattr(engine, "run_query", timed_out)
+    sid = _program_space(people)
+    with pytest.raises(Exception) as e:
+        tools.query(people["bob"], space_id=sid, sql="SELECT COUNT(*) FROM visits WHERE opportunity_id = 1")
+    data = getattr(e.value, "details", None) or {}
+    assert data.get("message") == "The query ran past 20s." and "hints" not in data
+
+
+def test_a_query_that_used_most_of_its_limit_comes_back_with_notes(people, monkeypatch):
+    from connect_labs.mcp.tools import labsdata as tools
+
+    def slow(opps, sql, max_rows=None, relations=None, statement_timeout_ms=None, **_):
+        return engine.QueryResult(["n"], [[3]], 1, False, sql, 15_000)
+
+    monkeypatch.setattr(engine, "run_query", slow)
+    sid = _program_space(people)
+    out = tools.query(people["bob"], space_id=sid, sql=SLOW_SQL)
+    notes = " ".join(out.get("notes") or [])
+    assert "took 15.0s of its 20s limit" in notes and "OFFSET 0" in notes
+
+
+def test_a_fast_query_gets_no_speed_notes(people, monkeypatch):
+    from connect_labs.mcp.tools import labsdata as tools
+
+    sid = _program_space(people)
+    out = tools.query(people["bob"], space_id=sid, sql=SLOW_SQL)
+    assert not any("limit" in n for n in out.get("notes") or [])

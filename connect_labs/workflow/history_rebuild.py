@@ -642,7 +642,9 @@ class _InlineHandDown:
     def hand_down(self, run, cases, report: dict) -> None:
         from connect_labs.workflow.hand_down import hand_down_run
 
-        summary = report.setdefault("hand_down", {"created": 0, "replaced": 0, "unchanged": 0, "failed": 0})
+        summary = report.setdefault(
+            "hand_down", {"created": 0, "replaced": 0, "adopted": 0, "unchanged": 0, "failed": 0}
+        )
         try:
             rows = hand_down_run(
                 self.wda_for, self.definition_id, run, targets=self.targets, ledger=self.ledger, cases=cases

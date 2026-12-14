@@ -21,6 +21,8 @@ import logging
 from collections import defaultdict
 from dataclasses import dataclass, field
 
+from django.db.models import F
+
 from connect_labs.labs.admin_boundaries.models import AdminBoundary
 from connect_labs.labs.indicators import boundaries as boundary_set
 from connect_labs.labs.indicators import measures, methods, policy
@@ -315,11 +317,15 @@ class BulkResolver:
             wanted -= set(lookup)
             if not wanted:
                 break
+            # all_versions: a value on a superseded boundary still walks to its parents; the current
+            # row wins where an id exists in more than one release.
             found = list(
-                AdminBoundary.objects.filter(source__in={s for s, _ in wanted}, boundary_id__in={k for _, k in wanted})
+                AdminBoundary.all_versions.filter(
+                    source__in={s for s, _ in wanted}, boundary_id__in={k for _, k in wanted}
+                ).order_by(F("superseded_at").desc(nulls_first=True))
             )
             for parent in found:
-                lookup[(parent.source, parent.boundary_id)] = parent
+                lookup.setdefault((parent.source, parent.boundary_id), parent)
             frontier = found
 
         chains: dict[int, list[AdminBoundary]] = {}

@@ -1516,7 +1516,7 @@ class ProgramGroupPageView(_LabsContextSyncMixin, LoginRequiredMixin, TemplateVi
                 def _resolve_boundary(bid):
                     from connect_labs.labs.admin_boundaries.models import AdminBoundary
 
-                    b = AdminBoundary.objects.filter(boundary_id=bid).first()
+                    b = AdminBoundary.lookup_one(bid)
                     return json.loads(b.geometry.geojson) if (b and b.geometry) else None
 
                 def _ward_density(pl, arm):
@@ -2107,6 +2107,74 @@ class ProgramFollowupMonitorDataView(_ProgramScopeMixin, LoginRequiredMixin, Vie
     def get(self, request, program_id, plan_id):
         _plan, content = _followup_monitor_content(request, {"program_id": program_id, "plan_id": plan_id})
         return JsonResponse(content)
+
+
+class ProgramFollowupFinalDownloadView(_ProgramScopeMixin, LoginRequiredMixin, View):
+    """A recurring study's final dataset (``dataset``: one row per issued household, cleaned and
+    weighted) or its ``codebook``, as CSV (``followup/analysis.py``). Same access as the plan."""
+
+    def get(self, request, program_id, plan_id, which):
+        from connect_labs.microplans.core.data_access import ProgramPlanDataAccess
+        from connect_labs.microplans.followup import analysis, monitor_page, service
+
+        if which not in ("dataset", "codebook"):
+            raise Http404("Not found.")
+        da = ProgramPlanDataAccess(int(program_id), request=request)
+        try:
+            plan = da.get_plan(int(plan_id))
+        finally:
+            da.close()
+        if plan is None:
+            raise Http404("No such plan here.")
+        try:
+            block = service.recurring_block(plan)
+            visits = service.study_visits(plan, monitor_page.visits_loader_for(request=request))
+            result = service.recurring_monitor(plan, monitor_page.visits_loader_for(request=request))
+            data = service.final_dataset(block, visits, result.get("fieldwork"))
+        except service.FollowupFieldworkError as e:
+            return JsonResponse({"status": "error", "detail": str(e)}, status=400)
+        text = analysis.dataset_csv(data["rows"]) if which == "dataset" else analysis.codebook_csv(data["codebook"])
+        response = HttpResponse(text, content_type="text/csv")
+        response["Content-Disposition"] = f'attachment; filename="followup_plan{plan_id}_final_{which}.csv"'
+        return response
+
+
+class ProgramFollowupActionView(_ProgramScopeMixin, LoginRequiredMixin, View):
+    """A follow-up study's fieldwork action (``followup/actions.py``): ``preview`` says what it would
+    do and changes nothing; ``run`` does it, in Connect as the viewer when the study's opportunity is
+    set. Body: ``{"action", "batch"?, "draw"?, "enumerators"?, "backcheckers"?, "access_ids"?}``.
+    The monitor workflow's buttons call these through the sandbox, which asks the person before a
+    ``run``."""
+
+    def post(self, request, program_id, plan_id, step):
+        from connect_labs.microplans.core.data_access import ProgramPlanDataAccess
+        from connect_labs.microplans.followup import actions, monitor_page, service
+
+        if step not in ("preview", "run"):
+            raise Http404("Unknown step")
+        try:
+            payload = json.loads(request.body or "{}")
+            payload = payload if isinstance(payload, dict) else {}
+        except json.JSONDecodeError as e:
+            return JsonResponse({"error": f"Invalid request: {e}"}, status=400)
+        da = ProgramPlanDataAccess(int(program_id), request=request)
+        try:
+            plan = da.get_plan(int(plan_id))
+            if plan is None:
+                raise Http404("No such plan here.")
+            loader = monitor_page.visits_loader_for(request=request)
+            action = str(payload.get("action") or "")
+            connect = monitor_page.connect_access_for(request, int(program_id))
+            try:
+                if step == "preview":
+                    result = actions.preview(plan, action, payload, visits_loader=loader, connect=connect)
+                else:
+                    result = actions.run(da, plan, action, payload, visits_loader=loader, connect=connect)
+            except (actions.ActionError, service.FollowupFieldworkError) as e:
+                return JsonResponse({"error": str(e)}, status=400)
+        finally:
+            da.close()
+        return JsonResponse(result)
 
 
 class ProgramPlanRegroupView(_ProgramScopeMixin, LoginRequiredMixin, View):

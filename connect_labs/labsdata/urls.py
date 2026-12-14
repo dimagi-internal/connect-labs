@@ -15,6 +15,7 @@ urlpatterns = [
     path("api/spaces/<int:space_id>/sources/", views.SpaceSourcesView.as_view(), name="space_sources"),
     path("api/spaces/<int:space_id>/archive/", views.SpaceArchiveView.as_view(), name="space_archive"),
     path("api/spaces/<int:space_id>/audience/", views.SpaceAudienceView.as_view(), name="space_audience"),
+    path("api/spaces/<int:space_id>/timeout/", views.SpaceTimeoutView.as_view(), name="space_timeout"),
     path("api/spaces/<int:space_id>/managers/", views.SpaceManagersView.as_view(), name="space_managers"),
     path(
         "api/spaces/<int:space_id>/managers/<int:user_id>/remove/",
@@ -44,6 +45,18 @@ urlpatterns = [
         "api/spaces/<int:space_id>/artifacts/<int:pk>/delete/",
         views.SpaceArtifactDeleteView.as_view(),
         name="space_artifact_delete",
+    ),
+    # Kept tables: a query's rows kept in the space, readable as t_<name> by later queries.
+    path("api/spaces/<int:space_id>/tables/", views.SpaceTablesView.as_view(), name="space_tables"),
+    path(
+        "api/spaces/<int:space_id>/tables/<int:pk>/rebuild/",
+        views.SpaceTableRebuildView.as_view(),
+        name="space_table_rebuild",
+    ),
+    path(
+        "api/spaces/<int:space_id>/tables/<int:pk>/delete/",
+        views.SpaceTableDeleteView.as_view(),
+        name="space_table_delete",
     ),
     # Saved conversations: pointers to canopy chat sessions (never a transcript).
     path(
@@ -115,10 +128,13 @@ urlpatterns = [
     # The plain page's selection, as the person changes it: what its agent may read.
     path("api/page-holds/", views.PageHoldsView.as_view(), name="page_holds"),
     path("api/query/", views.QueryView.as_view(), name="query"),
+    path("api/explain/", views.ExplainView.as_view(), name="explain"),
     # A draft artifact's named queries, run as the person for the page's sandboxed frame.
     path("api/artifact-draft/run/", views.ArtifactDraftRunView.as_view(), name="artifact_draft_run"),
     path("api/visits/", views.VisitsView.as_view(), name="visits"),
     path("api/workflows/", views.WorkflowsView.as_view(), name="workflows"),
+    path("api/registries/", views.RegistriesView.as_view(), name="registries"),
+    path("api/pipelines/", views.AddablePipelinesView.as_view(), name="addable_pipelines"),
     path("api/drill/", views.DrillView.as_view(), name="drill"),
     path("api/saved/", views.SavedQueriesView.as_view(), name="saved"),
     path("api/saved/<int:pk>/delete/", views.SavedQueryDeleteView.as_view(), name="saved_delete"),

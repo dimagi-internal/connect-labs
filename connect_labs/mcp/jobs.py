@@ -167,6 +167,12 @@ def submit(
             f"You have {live} long-running jobs queued or running (the limit is {limit}). "
             "Follow them with job_status, or stop one with job_cancel, then try again.",
         )
+    # The job runs on the worker as the person, with no web session: its access checks read
+    # their Connect org data from the cache. Fill it now, while they wait anyway, so a cold
+    # cache does not become a 30-second fetch from the worker that times out (#3583).
+    from connect_labs.labs.integrations.connect.oauth import warm_user_organization_data
+
+    warm_user_organization_data(user)
     job = MCPJob.objects.create(
         id=uuid.uuid4(),
         user=user,

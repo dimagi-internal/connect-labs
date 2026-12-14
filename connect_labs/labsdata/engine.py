@@ -47,14 +47,16 @@ from django.utils import timezone
 
 from connect_labs.labs.analysis.config import USER_VISITS_RAW_SLOT
 
-from . import reader_login
+from . import limits, reader_login
 from .scope import Opportunity
 from .sql_validator import SQLValidationError
 from .validator import DEFAULT_MAX_ROWS, HARD_MAX_ROWS, ExplorerValidator
 
 logger = logging.getLogger(__name__)
 
-STATEMENT_TIMEOUT_MS = 20_000
+#: The limit a statement runs under when its space sets none (``limits``). A space's own
+#: limit arrives as ``statement_timeout_ms`` (``spaces.OpenSpace.statement_timeout_ms``).
+STATEMENT_TIMEOUT_MS = limits.DEFAULT_STATEMENT_TIMEOUT_MS
 # Never created: an empty search path that is still a legal setting.
 EMPTY_SEARCH_PATH = "labs_explorer_no_tables"
 
@@ -65,7 +67,12 @@ VISIT_COLUMNS: list[tuple[str, str, str]] = [
     ("llo", "text", "The organization (LLO) that runs the opportunity"),
     ("visit_id", "text", "Connect visit id"),
     ("visit_date", "date", "Date of the visit"),
-    ("username", "text", "The frontline worker's (FLW) username"),
+    ("username", "text", "The frontline worker's (FLW) Connect username (their Connect / PersonalID id)"),
+    (
+        "flw_name",
+        "text",
+        "The worker's display name in Connect, from the opportunity's worker list (NULL when Connect has none)",
+    ),
     ("status", "text", "Visit review status: approved, rejected, pending, over_limit, ..."),
     ("deliver_unit", "text", "The deliver unit (the Connect form) the visit counts toward"),
     ("entity_id", "text", "The beneficiary / case the visit is about"),
@@ -87,9 +94,16 @@ VISIT_COLUMNS: list[tuple[str, str, str]] = [
     ("form_json", "jsonb", "The full submitted CommCare form. Read fields with form_json #>> '{form,...}'"),
 ]
 
-#: The cache columns behind ``visits``, in VISIT_COLUMNS order (the first three come
-#: from the opportunity list, not the cache).
-_CACHE_COLUMNS = [name for name, _t, _m in VISIT_COLUMNS if name not in {"opportunity_id", "opportunity_name", "llo"}]
+#: The columns of ``visits`` that do not come from the visit cache: the first three from the
+#: opportunity list, ``flw_name`` from the workers' names (``worker_names``).
+_NOT_CACHED = {"opportunity_id", "opportunity_name", "llo", "flw_name"}
+#: The cache columns behind ``visits``, in VISIT_COLUMNS order.
+_CACHE_COLUMNS = [name for name, _t, _m in VISIT_COLUMNS if name not in _NOT_CACHED]
+#: ``visits``' select list, in VISIT_COLUMNS order.
+_VISITS_SELECT = ", ".join(
+    {"opportunity_name": "o.opportunity_name", "llo": "o.llo", "flw_name": "w.flw_name"}.get(name, f"r.{name}")
+    for name, _t, _m in VISIT_COLUMNS
+)
 
 
 #: How an agent should react to each kind of failure (Scout's typed outcomes,
@@ -110,14 +124,17 @@ ERROR_GUIDE: dict[str, tuple[str, bool, str]] = {
     "no_opportunities": ("scope", False, "choose_opportunities"),
     "unknown_visits": ("scope", False, "check_visit_ids"),
     "not_drillable": ("sql", False, "fix_query"),
+    "table_not_ready": ("scope", True, "wait_for_table_build"),
 }
 
 
 class QueryError(Exception):
-    def __init__(self, code: str, message: str):
+    def __init__(self, code: str, message: str, hints: list[str] | None = None):
         super().__init__(message)
         self.code = code
         self.message = message
+        #: How to rewrite the query (``query_advice``), on a timeout whose SQL shows why.
+        self.hints = list(hints or [])
 
     def as_dict(self) -> dict:
         category, retryable, action = ERROR_GUIDE.get(self.code, ("sql", False, "fix_query"))
@@ -127,6 +144,7 @@ class QueryError(Exception):
             "category": category,
             "retryable": retryable,
             "recovery_action": action,
+            **({"hints": self.hints} if self.hints else {}),
         }
 
 
@@ -203,9 +221,16 @@ def visits_cte(opps: list[Opportunity]) -> tuple[str, list]:
     for o in opps:
         params += [o.id, o.name, o.llo]
     ids = [o.id for o in opps]
-    columns = ", ".join(f"r.{c}" for c in _CACHE_COLUMNS)
+    # The workers' names of these opportunities only, as one JSON parameter: the reader role
+    # reads no table of names. Built by the app before the statement is locked down.
+    from . import worker_names
+
+    names = json.dumps([{"username": u, "flw_name": n} for u, n in worker_names.names_for(ids).items()])
     sql = f"""
 explorer_opportunities (opportunity_id, opportunity_name, llo) AS (VALUES {values}),
+explorer_workers AS (
+    SELECT * FROM pg_catalog.jsonb_to_recordset(%s::jsonb) AS w(username text, flw_name text)
+),
 explorer_generations AS MATERIALIZED (
     SELECT opportunity_id, MAX(visit_count) AS visit_count
     FROM public.labs_raw_visit_cache
@@ -213,13 +238,14 @@ explorer_generations AS MATERIALIZED (
     GROUP BY opportunity_id
 ),
 visits AS (
-    SELECT r.opportunity_id, o.opportunity_name, o.llo, {columns}
+    SELECT {_VISITS_SELECT}
     FROM public.labs_raw_visit_cache r
     JOIN explorer_generations g ON g.opportunity_id = r.opportunity_id AND g.visit_count = r.visit_count
     JOIN explorer_opportunities o ON o.opportunity_id = r.opportunity_id
+    LEFT JOIN explorer_workers w ON w.username = r.username
     WHERE r.pipeline_id = %s
 )"""
-    params += [USER_VISITS_RAW_SLOT, ids, USER_VISITS_RAW_SLOT]
+    params += [names, USER_VISITS_RAW_SLOT, ids, USER_VISITS_RAW_SLOT]
     return sql, params
 
 
@@ -233,13 +259,26 @@ def _jsonable(value):
     return value
 
 
-def _classify(exc: DatabaseError | psycopg2.Error) -> QueryError:
+def _timeout_ms(statement_timeout_ms: int | None) -> int:
+    """The limit a statement runs under: the default when none is given, never past the
+    cap (``spaces`` clamps already; this is the engine not trusting its caller)."""
+    if statement_timeout_ms is None:
+        return int(STATEMENT_TIMEOUT_MS)
+    return max(1, min(int(statement_timeout_ms), limits.MAX_STATEMENT_TIMEOUT_MS))
+
+
+def _seconds(ms: int) -> str:
+    return f"{ms // 1000}s" if ms >= 1000 and ms % 1000 == 0 else f"{ms / 1000:g}s"
+
+
+def _classify(exc: DatabaseError | psycopg2.Error, statement_timeout_ms: int | None = None) -> QueryError:
     cause = exc.__cause__ or exc
     code = getattr(cause, "pgcode", None) or ""
     if code == "57014":
+        applied = _timeout_ms(statement_timeout_ms)
         return QueryError(
             "timeout",
-            f"The query ran past {STATEMENT_TIMEOUT_MS // 1000}s. Filter by date or opportunity, or aggregate.",
+            f"The query ran past {_seconds(applied)}. Filter by date or opportunity, or aggregate.",
         )
     if code == "25006":
         return QueryError("read_only", "The explorer is read-only.")
@@ -387,19 +426,111 @@ def pipeline_grants(opps: list[Opportunity], relations) -> list[tuple[int, int]]
     return [(o.id, rel.pipeline_id) for rel in relations for o in opps]
 
 
-def run_query(
-    opps: list[Opportunity], sql: str, max_rows: int | None = None, relations=(), *, field_opps=None
-) -> QueryResult:
-    """Validate ``sql`` and run it over ``opps`` (already authorised by ``scope.resolve``),
-    with ``relations`` -- a workflow's pipelines (``pipelines.workflow_selection``) -- beside
-    ``visits``.
+#: How a kept table's stored JSON becomes each column type (``COLUMN_TYPES``): rows are JSON
+#: arrays, one element per column (``kept.py`` writes them).
+_KEPT_CAST = {
+    "integer": "({e} ->> %s)::numeric::bigint",
+    "numeric": "({e} ->> %s)::numeric",
+    "date": "({e} ->> %s)::date",
+    "timestamp": "({e} ->> %s)::timestamptz",
+    "bool": "({e} ->> %s)::boolean",
+    "json": "({e} -> %s)",
+    "text": "({e} ->> %s)",
+}
 
-    Fetches one row past the cap, as Scout does, so a result that fills the cap
+
+@dataclass(frozen=True)
+class KeptRelation:
+    """A table kept in a data space (``models.KeptTable``), as a relation a query may name."""
+
+    name: str
+    table_id: int
+    #: ``((name, type), ...)``, ``type`` one of ``COLUMN_TYPES``.
+    columns: tuple
+    #: The opportunities its rows were built from: a statement reads them only when it was
+    #: granted every one (the database's rule, migration labsdata 0012).
+    opportunity_ids: tuple
+
+
+def kept_cte(rel: KeptRelation) -> tuple[str, list]:
+    """``rel`` as a relation: its stored rows, each column cast back to its type."""
+    params: list = []
+    selects = []
+    for i, (name, kind) in enumerate(rel.columns):
+        params.append(i)
+        selects.append(f"{_KEPT_CAST.get(kind, _KEPT_CAST['text']).format(e='r.data')} AS {_quote(name)}")
+    params.append(int(rel.table_id))
+    sql = f"""
+{rel.name} AS (
+    SELECT {", ".join(selects) or "NULL AS nothing"}
+    FROM public.labsdata_kept_row r
+    WHERE r.table_id = %s
+)"""
+    return sql, params
+
+
+def kept_grants(opps: list[Opportunity], kept) -> list[int]:
+    """The kept tables a statement over ``opps`` may read: those built only from ``opps``.
+    The database checks the same again (it also needs each source's visit grant)."""
+    held = {o.id for o in opps}
+    return [int(k.table_id) for k in kept if k.opportunity_ids and {int(o) for o in k.opportunity_ids} <= held]
+
+
+@dataclass
+class ComposedQuery:
+    """The one statement a Data query runs: labs' CTEs, then the caller's validated SQL."""
+
+    final_sql: str
+    params: list
+    grants: list[tuple[int, int]]
+    user_sql: str
+    cap: int
+    cap_source: str
+    #: The kept tables this statement may read (``kept_grants``).
+    kept_grants: list = field(default_factory=list)
+
+
+#: Where a kept table's build's cap came from (``kept.py``): its own, above the hard cap.
+CAP_BUILD = "build"
+
+
+def compose_query(
+    opps: list[Opportunity],
+    sql: str,
+    max_rows: int | None = None,
+    relations=(),
+    *,
+    field_opps=None,
+    semantic=None,
+    as_of=None,
+    kept=(),
+    build_cap: int | None = None,
+) -> ComposedQuery:
+    """Validate ``sql`` and build the statement that runs it over ``opps`` (already
+    authorised by ``scope.resolve``), with ``relations`` -- a workflow's pipelines
+    (``pipelines.workflow_selection``) -- beside ``visits``. ``run_query`` runs it and
+    ``explain_query`` plans it: one builder, so what is explained is what runs.
+
+    The LIMIT is one row past the cap, as Scout does, so a result that fills the cap
     exactly is not reported as cut off and one that overflows always is. ``max_rows``
-    None is the default cap; ``row_cap`` says which cap applied.
+    None is the default cap; ``cap_source`` says which cap applied.
+
+    ``semantic`` (``semantic_relations.SemanticRelations``) adds the workflow's registry as
+    ``sem_<entity>`` and ``sem_indicators``, graded ``as_of`` (a date; None is today). Their
+    CTEs are written only when the SQL names one; they read the visits slot, already granted.
     """
+    from . import semantic_relations
+
     relations = list(relations or [])
-    if max_rows is None:
+    try:
+        as_of_sql = semantic_relations.as_of_sql(as_of)
+    except ValueError as e:
+        raise QueryError("invalid_sql", str(e)) from e
+    kept = list(kept or [])
+    if build_cap is not None:
+        # A kept table's build only (never a caller's max_rows): the table's own row cap.
+        cap, source = int(build_cap), CAP_BUILD
+    elif max_rows is None:
         cap, source = DEFAULT_MAX_ROWS, CAP_DEFAULT
     elif int(max_rows) > HARD_MAX_ROWS:
         cap, source = HARD_MAX_ROWS, CAP_HARD
@@ -409,7 +540,9 @@ def run_query(
         schema="explorer",
         allowed_schemas=[],
         max_limit=cap + 1,
-        relations=frozenset({"visits", *(r.name for r in relations)}),
+        relations=frozenset(
+            {"visits", *(r.name for r in relations), *(semantic.names if semantic else ()), *(k.name for k in kept)}
+        ),
     )
     try:
         statement = check.validate(sql)
@@ -419,7 +552,6 @@ def run_query(
     except Exception as e:  # noqa: BLE001 -- sqlglot can parse what it cannot render
         raise QueryError("invalid_sql", "Could not parse that as PostgreSQL. Simplify the query and retry.") from e
 
-    started = time.monotonic()
     cte_sql, params = visits_cte(opps)
     if relations:
         # ``field_opps``: whose stored rows decide the pipeline columns, when that is not
@@ -430,22 +562,102 @@ def run_query(
             rel_sql, rel_params = pipeline_cte(rel, i, fields.get(rel.name, []), opps, now)
             cte_sql += "," + rel_sql
             params += rel_params
+    if semantic_relations.named_in(user_sql, semantic):
+        try:
+            # No parameters of its own, and titles carry '%' ("% babies ..."): doubled, as the
+            # user's SQL is, so the driver does not read them as placeholders.
+            sem_sql = semantic_relations.ctes(semantic, [o.id for o in opps], as_of=as_of_sql)
+            cte_sql += sem_sql.replace("%", "%%")
+        except Exception as e:  # noqa: BLE001 -- the registry's own compile error, said as itself
+            logger.info("labsdata: semantic relations did not compile", exc_info=True)
+            raise QueryError(
+                "query_failed", f"The semantic relations could not be built for this space: {str(e)[:300]}"
+            ) from e
+    for k in kept:
+        k_sql, k_params = kept_cte(k)
+        cte_sql += "," + k_sql
+        params += k_params
     # The user's SQL carries no parameters; double its % so the driver does not read
     # LIKE '%term%' as a placeholder.
     final_sql = f"WITH {cte_sql}\nSELECT * FROM (\n{user_sql.replace('%', '%%')}\n) AS explorer_result"
+    return ComposedQuery(
+        final_sql=final_sql,
+        params=params,
+        grants=visit_grants(opps) + pipeline_grants(opps, relations),
+        user_sql=user_sql,
+        cap=cap,
+        cap_source=source,
+        kept_grants=kept_grants(opps, kept),
+    )
 
-    columns, types, rows = _execute_typed(final_sql, params, visit_grants(opps) + pipeline_grants(opps, relations))
-    truncated = len(rows) > cap
+
+def run_query(
+    opps: list[Opportunity],
+    sql: str,
+    max_rows: int | None = None,
+    relations=(),
+    *,
+    field_opps=None,
+    statement_timeout_ms: int | None = None,
+    semantic=None,
+    as_of=None,
+    kept=(),
+    build_cap: int | None = None,
+) -> QueryResult:
+    """Validate ``sql`` and run it over ``opps`` (``compose_query``), under the space's
+    ``statement_timeout_ms`` (None: the default), with the space's ``kept`` tables beside its
+    relations. ``build_cap`` is for building a kept table only."""
+    started = time.monotonic()
+    q = compose_query(
+        opps,
+        sql,
+        max_rows,
+        relations,
+        field_opps=field_opps,
+        semantic=semantic,
+        as_of=as_of,
+        kept=kept,
+        build_cap=build_cap,
+    )
+    columns, types, rows = _execute_typed(q.final_sql, q.params, q.grants, statement_timeout_ms, q.kept_grants)
+    truncated = len(rows) > q.cap
     return QueryResult(
         columns=columns,
         column_types=types,
-        row_cap={"limit": cap, "source": source},
-        rows=rows[:cap],
-        row_count=min(len(rows), cap),
+        row_cap={"limit": q.cap, "source": q.cap_source},
+        rows=rows[: q.cap],
+        row_count=min(len(rows), q.cap),
         truncated=truncated,
-        sql_executed=user_sql,
+        sql_executed=q.user_sql,
         elapsed_ms=int((time.monotonic() - started) * 1000),
     )
+
+
+def explain_query(
+    opps: list[Opportunity],
+    sql: str,
+    max_rows: int | None = None,
+    relations=(),
+    *,
+    statement_timeout_ms: int | None = None,
+    semantic=None,
+    as_of=None,
+    kept=(),
+) -> list:
+    """The planner's plan (``EXPLAIN (FORMAT JSON)``, no ANALYZE) for the statement
+    ``run_query`` would run: same CTEs, same reader login, same row-level grants, same
+    timeout. Without ANALYZE Postgres plans the statement and never executes it, so no
+    row is read or returned -- only the plan, with the planner's estimates.
+
+    This is how anyone without a database shell sees whether a slow Data query plans a
+    scan it should not, or plans well and spends its time reading rows (e.g. detoasting
+    ``form_json``), which no plan can show."""
+    q = compose_query(opps, sql, max_rows, relations, semantic=semantic, as_of=as_of, kept=kept)
+    _columns, _types, rows = _execute_typed(
+        f"EXPLAIN (FORMAT JSON) {q.final_sql}", q.params, q.grants, statement_timeout_ms, q.kept_grants
+    )
+    plan = rows[0][0] if rows and rows[0] else []
+    return json.loads(plan) if isinstance(plan, str) else plan
 
 
 #: The role every Data statement runs as (created by labs migration 0039).
@@ -457,9 +669,18 @@ def visit_grants(opps: list[Opportunity]) -> list[tuple[int, int]]:
     return [(o.id, USER_VISITS_RAW_SLOT) for o in opps]
 
 
-def _lock(cursor, grants: list[tuple[int, int]]) -> None:
-    """Grant exactly these cache rows, then become the reader role: from here on the
-    database, not only the validator, decides what the statement can read."""
+def _lock(
+    cursor,
+    grants: list[tuple[int, int]],
+    statement_timeout_ms: int | None = None,
+    *,
+    search_path: str = EMPTY_SEARCH_PATH,
+    readonly: bool = True,
+    timeout_ms: int | None = None,
+    kept_grants=(),
+) -> None:
+    """Grant exactly these cache rows (and kept tables), then become the reader role: from
+    here on the database, not only the validator, decides what the statement can read."""
     token = secrets.token_hex(32)
     if grants:
         values = ", ".join(["(%s, %s, %s, now() + interval '1 hour')"] * len(grants))
@@ -468,11 +689,19 @@ def _lock(cursor, grants: list[tuple[int, int]]) -> None:
             f"VALUES {values}",
             [v for opp, pipeline in grants for v in (opp, pipeline, token)],
         )
+    if kept_grants:
+        values = ", ".join(["(%s, %s, now() + interval '1 hour')"] * len(kept_grants))
+        cursor.execute(
+            f"INSERT INTO public.labsdata_kept_grant (table_id, token, expires_at) VALUES {values}",
+            [v for table_id in kept_grants for v in (table_id, token)],
+        )
     cursor.execute("SELECT set_config('labsdata.token', %s, true)", [token])
     cursor.execute(f"SET LOCAL ROLE {READER_ROLE}")
-    cursor.execute("SET LOCAL transaction_read_only = on")
-    cursor.execute(f"SET LOCAL statement_timeout = {int(STATEMENT_TIMEOUT_MS)}")
-    cursor.execute(f"SET LOCAL search_path = {EMPTY_SEARCH_PATH}")
+    if readonly:
+        cursor.execute("SET LOCAL transaction_read_only = on")
+    applied = int(timeout_ms) if timeout_ms is not None else _timeout_ms(statement_timeout_ms)
+    cursor.execute(f"SET LOCAL statement_timeout = {applied}")
+    cursor.execute(f"SET LOCAL search_path = {search_path}")
 
 
 def _execute(final_sql: str, params: list, grants: list[tuple[int, int]]) -> tuple[list[str], list[list]]:
@@ -496,15 +725,70 @@ def _read(cursor, final_sql: str, params: list) -> tuple[list[str], list[str], l
 
 
 def _execute_typed(
-    final_sql: str, params: list, grants: list[tuple[int, int]]
+    final_sql: str,
+    params: list,
+    grants: list[tuple[int, int]],
+    statement_timeout_ms: int | None = None,
+    kept_grants=(),
 ) -> tuple[list[str], list[str], list[list]]:
-    """``_execute``, and each column's type (``COLUMN_TYPES``) from the cursor."""
-    if reader_login.configured():
+    """``_execute``, and each column's type (``COLUMN_TYPES``) from the cursor, under
+    ``statement_timeout_ms`` (None: the default; ``_timeout_ms``), with ``kept_grants``: the
+    kept tables it may read."""
+    return run_sandboxed(
+        lambda cursor: _read(cursor, final_sql, params),
+        grants,
+        _timeout_ms(statement_timeout_ms),
+        kept_grants=kept_grants,
+    )
+
+
+def run_sandboxed(
+    work,
+    grants: list[tuple[int, int]],
+    timeout_ms: int,
+    *,
+    search_path: str = EMPTY_SEARCH_PATH,
+    readonly: bool = True,
+    local: bool = False,
+    kept_grants=(),
+):
+    """``work(cursor)`` -- one statement or several -- in the sandbox every Data query runs in,
+    and its return value. The ONE way labs runs SQL a person, an agent or an editable
+    registry wrote:
+
+    - as ``labs_data_reader`` (its login where ``LABSDATA_READER_PASSWORD`` is set; else
+      ``SET LOCAL ROLE`` from the app's login), which may read the caches and nothing else;
+    - over exactly ``grants`` -- ``(opportunity_id, cache slot)`` pairs -- by row-level
+      security;
+    - read-only unless ``readonly`` is False (work that makes a TEMPORARY table: Postgres
+      refuses any CREATE in a read-only transaction; the role still writes no real table);
+    - under ``timeout_ms``, with ``search_path`` (empty for validated SQL, so a relation the
+      validator missed fails to resolve; ``public`` for SQL labs' own builders emit with bare
+      table names, where the role's grants are the boundary);
+    - with ``kept_grants``: the kept tables (``labsdata_kept_grant``) it may read -- each
+      still only where ``grants`` hold every opportunity it was built from;
+    - rolled back.
+
+    ``local`` runs on the app's own connection under SET LOCAL ROLE even where the reader
+    login is configured: for work over a temporary table that already lives on that
+    connection (``semantic.runtime.materialize_visits``). Errors are ``QueryError``s.
+    """
+    kept_grants = list(kept_grants or [])
+    if reader_login.configured() and not local:
         try:
-            return reader_login.run(final_sql, params, grants, _read, STATEMENT_TIMEOUT_MS, EMPTY_SEARCH_PATH)
+            return reader_login.run(
+                "",
+                [],
+                grants,
+                lambda cursor, _sql, _params: work(cursor),
+                timeout_ms,
+                search_path,
+                readonly=readonly,
+                kept_grants=kept_grants,
+            )
         except psycopg2.Error as e:
-            raise _classify(e) from e
-    if reader_login.required():
+            raise _classify(e, timeout_ms) from e
+    if reader_login.required() and not local:
         # Fail closed: where the login is the boundary, never fall back to SET ROLE.
         logger.error("labsdata: LABSDATA_READER_PASSWORD is not set; refusing to run")
         raise QueryError("query_failed", "The Data page is not available right now.")
@@ -512,18 +796,25 @@ def _execute_typed(
         with transaction.atomic():
             with connection.cursor() as cursor:
                 try:
-                    _lock(cursor, grants)
+                    _lock(
+                        cursor,
+                        grants,
+                        search_path=search_path,
+                        readonly=readonly,
+                        timeout_ms=timeout_ms,
+                        kept_grants=kept_grants,
+                    )
                 except DatabaseError as e:
                     # Fail closed: without the role and its grants there is no boundary.
                     logger.error("labsdata: could not lock the session; refusing to run", exc_info=e)
                     raise QueryError("query_failed", "The Data page is not available right now.") from e
-                columns, types, rows = _read(cursor, final_sql, params)
+                out = work(cursor)
             # Nothing to keep, and rolling back is what undoes the SET LOCALs when this
             # runs inside an outer transaction.
             transaction.set_rollback(True)
     except DatabaseError as e:
-        raise _classify(e) from e
-    return columns, types, rows
+        raise _classify(e, timeout_ms) from e
+    return out
 
 
 #: Postgres type OIDs of json and jsonb.
@@ -564,7 +855,7 @@ def fetch_visits(opps: list[Opportunity], visit_ids) -> list[dict]:
 NO_DATA = Opportunity(id=-1, name="(no data)", llo="(no data)")
 
 
-def validate_query(sql: str, relations=(), field_opps=None) -> dict:
+def validate_query(sql: str, relations=(), field_opps=None, semantic=None, as_of=None, kept=()) -> dict:
     """Check ``sql`` completely -- validator, then Postgres -- WITHOUT touching data.
 
     It runs through the same path as a real query, over a ``visits`` relation that
@@ -574,5 +865,7 @@ def validate_query(sql: str, relations=(), field_opps=None) -> dict:
     will run. With a workflow's ``relations``, their columns come from ``field_opps``'
     stored rows (names and types only); the rows queried are still none.
     """
-    result = run_query([NO_DATA], sql, relations=relations, field_opps=field_opps)
+    result = run_query(
+        [NO_DATA], sql, relations=relations, field_opps=field_opps, semantic=semantic, as_of=as_of, kept=kept
+    )
     return {"valid": True, "columns": result.columns, "sql_executed": result.sql_executed}

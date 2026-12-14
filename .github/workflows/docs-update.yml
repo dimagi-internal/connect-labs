@@ -11,9 +11,17 @@ concurrency:
   group: docs-automation
   cancel-in-progress: false
 
+# Read-only unless a job asks for more (each job that writes declares its own).
+permissions:
+  contents: read
+
 jobs:
   update-docs:
     runs-on: ubuntu-latest
+    # DOCS_BOT_DEPLOY_KEY bypasses main's ruleset, so it lives in this
+    # environment, which only `main` may deploy to: a workflow on any other
+    # branch cannot read it.
+    environment: docs-bot
     permissions:
       # The commit/push goes through DOCS_BOT_DEPLOY_KEY (a ruleset-bypass deploy
       # key set on the checkout below), NOT GITHUB_TOKEN — so the token needs only
@@ -23,7 +31,7 @@ jobs:
       pull-requests: read
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           # Push via a deploy key, not GITHUB_TOKEN: main's ruleset requires
@@ -31,7 +39,7 @@ jobs:
           # bypass actor — but a deploy key can (and is, on this repo's ruleset).
           ssh-key: ${{ secrets.DOCS_BOT_DEPLOY_KEY }}
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.13'
 

@@ -1,7 +1,16 @@
 location_name,location_id,year,age_group,category,prop_male,prop_male_lower,prop_male_upper,prop_female
+Afghanistan,160,2023,1-5 months,None,0.0353,0.0280,0.0438,0.0353
+Afghanistan,160,2023,1-5 months,Partial,0.1017,0.0867,0.1179,0.1017
+Afghanistan,160,2023,1-5 months,Predominant,0.3379,0.3054,0.3733,0.3379
+Algeria,139,2023,1-5 months,None,0.1424,0.1173,0.1685,0.1424
+Algeria,139,2023,1-5 months,Partial,0.1880,0.1632,0.2118,0.1880
+Algeria,139,2023,1-5 months,Predominant,0.3540,0.3173,0.3911,0.3540
 Angola,168,2023,1-5 months,None,0.0510,0.0408,0.0638,0.0510
 Angola,168,2023,1-5 months,Partial,0.2065,0.1841,0.2294,0.2065
 Angola,168,2023,1-5 months,Predominant,0.3079,0.2785,0.3396,0.3079
+Bangladesh,161,2023,1-5 months,None,0.0194,0.0158,0.0239,0.0194
+Bangladesh,161,2023,1-5 months,Partial,0.1094,0.0964,0.1247,0.1094
+Bangladesh,161,2023,1-5 months,Predominant,0.2475,0.2226,0.2741,0.2475
 Benin,200,2023,1-5 months,None,0.0329,0.0273,0.0390,0.0329
 Benin,200,2023,1-5 months,Partial,0.1941,0.1787,0.2100,0.1941
 Benin,200,2023,1-5 months,Predominant,0.3417,0.3186,0.3653,0.3417
@@ -14,6 +23,9 @@ Burkina Faso,201,2023,1-5 months,Predominant,0.5070,0.4810,0.5340,0.5070
 Burundi,175,2023,1-5 months,None,0.0282,0.0223,0.0348,0.0282
 Burundi,175,2023,1-5 months,Partial,0.0421,0.0369,0.0477,0.0421
 Burundi,175,2023,1-5 months,Predominant,0.1245,0.1087,0.1403,0.1245
+Cabo Verde,203,2023,1-5 months,None,0.0509,0.0393,0.0646,0.0509
+Cabo Verde,203,2023,1-5 months,Partial,0.3846,0.3519,0.4264,0.3846
+Cabo Verde,203,2023,1-5 months,Predominant,0.0730,0.0604,0.0861,0.0730
 Cameroon,202,2023,1-5 months,None,0.0263,0.0208,0.0325,0.0263
 Cameroon,202,2023,1-5 months,Partial,0.2170,0.1954,0.2394,0.2170
 Cameroon,202,2023,1-5 months,Predominant,0.4584,0.4211,0.4948,0.4584
@@ -35,6 +47,12 @@ Côte d'Ivoire,205,2023,1-5 months,Predominant,0.5832,0.5506,0.6159,0.5832
 Democratic Republic of the Congo,171,2023,1-5 months,None,0.0194,0.0151,0.0245,0.0194
 Democratic Republic of the Congo,171,2023,1-5 months,Partial,0.2669,0.2393,0.2954,0.2669
 Democratic Republic of the Congo,171,2023,1-5 months,Predominant,0.1985,0.1764,0.2227,0.1985
+Djibouti,177,2023,1-5 months,None,0.0526,0.0415,0.0662,0.0526
+Djibouti,177,2023,1-5 months,Partial,0.1810,0.1604,0.2028,0.1810
+Djibouti,177,2023,1-5 months,Predominant,0.5887,0.5493,0.6242,0.5887
+Egypt,141,2023,1-5 months,None,0.0393,0.0321,0.0488,0.0393
+Egypt,141,2023,1-5 months,Partial,0.1210,0.1063,0.1373,0.1210
+Egypt,141,2023,1-5 months,Predominant,0.3798,0.3455,0.4158,0.3798
 Equatorial Guinea,172,2023,1-5 months,None,0.0270,0.0206,0.0347,0.0270
 Equatorial Guinea,172,2023,1-5 months,Partial,0.3839,0.3402,0.4254,0.3839
 Equatorial Guinea,172,2023,1-5 months,Predominant,0.3612,0.3160,0.4063,0.3612
@@ -59,12 +77,18 @@ Guinea,208,2023,1-5 months,Predominant,0.5358,0.4999,0.5727,0.5358
 Guinea-Bissau,209,2023,1-5 months,None,0.0118,0.0092,0.0151,0.0118
 Guinea-Bissau,209,2023,1-5 months,Partial,0.1033,0.0900,0.1189,0.1033
 Guinea-Bissau,209,2023,1-5 months,Predominant,0.3839,0.3512,0.4192,0.3839
+Haiti,114,2023,1-5 months,None,0.0675,0.0556,0.0804,0.0675
+Haiti,114,2023,1-5 months,Partial,0.3542,0.3252,0.3859,0.3542
+Haiti,114,2023,1-5 months,Predominant,0.2048,0.1824,0.2306,0.2048
 Lesotho,194,2023,1-5 months,None,0.0672,0.0544,0.0813,0.0672
 Lesotho,194,2023,1-5 months,Partial,0.1314,0.1150,0.1483,0.1314
 Lesotho,194,2023,1-5 months,Predominant,0.1855,0.1630,0.2070,0.1855
 Liberia,210,2023,1-5 months,None,0.0473,0.0384,0.0580,0.0473
 Liberia,210,2023,1-5 months,Partial,0.1246,0.1095,0.1424,0.1246
 Liberia,210,2023,1-5 months,Predominant,0.2816,0.2530,0.3117,0.2816
+Libya,147,2023,1-5 months,None,0.0643,0.0499,0.0816,0.0643
+Libya,147,2023,1-5 months,Partial,0.1824,0.1559,0.2134,0.1824
+Libya,147,2023,1-5 months,Predominant,0.3021,0.2590,0.3532,0.3021
 Madagascar,181,2023,1-5 months,None,0.0189,0.0149,0.0241,0.0189
 Madagascar,181,2023,1-5 months,Partial,0.2113,0.1879,0.2368,0.2113
 Madagascar,181,2023,1-5 months,Predominant,0.2444,0.2125,0.2786,0.2444
@@ -77,15 +101,30 @@ Mali,211,2023,1-5 months,Predominant,0.4540,0.4252,0.4843,0.4540
 Mauritania,212,2023,1-5 months,None,0.0232,0.0184,0.0287,0.0232
 Mauritania,212,2023,1-5 months,Partial,0.1483,0.1318,0.1655,0.1483
 Mauritania,212,2023,1-5 months,Predominant,0.4008,0.3691,0.4362,0.4008
+Mauritius,183,2023,1-5 months,None,0.0526,0.0412,0.0665,0.0526
+Mauritius,183,2023,1-5 months,Partial,0.2231,0.1908,0.2603,0.2231
+Mauritius,183,2023,1-5 months,Predominant,0.2302,0.1951,0.2698,0.2302
+Morocco,148,2023,1-5 months,None,0.0959,0.0758,0.1214,0.0959
+Morocco,148,2023,1-5 months,Partial,0.2031,0.1765,0.2368,0.2031
+Morocco,148,2023,1-5 months,Predominant,0.3143,0.2731,0.3576,0.3143
 Mozambique,184,2023,1-5 months,None,0.0375,0.0301,0.0466,0.0375
 Mozambique,184,2023,1-5 months,Partial,0.2797,0.2491,0.3123,0.2797
 Mozambique,184,2023,1-5 months,Predominant,0.2722,0.2407,0.3072,0.2722
+Myanmar,15,2023,1-5 months,None,0.0233,0.0185,0.0291,0.0233
+Myanmar,15,2023,1-5 months,Partial,0.2555,0.2300,0.2816,0.2555
+Myanmar,15,2023,1-5 months,Predominant,0.3014,0.2691,0.3350,0.3014
 Namibia,195,2023,1-5 months,None,0.1011,0.0832,0.1216,0.1011
 Namibia,195,2023,1-5 months,Partial,0.1906,0.1697,0.2133,0.1906
 Namibia,195,2023,1-5 months,Predominant,0.2662,0.2380,0.2981,0.2662
+Nepal,164,2023,1-5 months,None,0.0166,0.0133,0.0206,0.0166
+Nepal,164,2023,1-5 months,Partial,0.1098,0.0960,0.1235,0.1098
+Nepal,164,2023,1-5 months,Predominant,0.2178,0.1940,0.2421,0.2178
 Niger,213,2023,1-5 months,None,0.0383,0.0310,0.0465,0.0383
 Niger,213,2023,1-5 months,Partial,0.1346,0.1195,0.1510,0.1346
 Niger,213,2023,1-5 months,Predominant,0.6198,0.5864,0.6558,0.6198
+Papua New Guinea,26,2023,1-5 months,None,0.0434,0.0343,0.0540,0.0434
+Papua New Guinea,26,2023,1-5 months,Partial,0.2355,0.2135,0.2602,0.2355
+Papua New Guinea,26,2023,1-5 months,Predominant,0.0693,0.0579,0.0815,0.0693
 Rwanda,185,2023,1-5 months,None,0.0191,0.0150,0.0237,0.0191
 Rwanda,185,2023,1-5 months,Partial,0.0324,0.0279,0.0372,0.0324
 Rwanda,185,2023,1-5 months,Predominant,0.0818,0.0691,0.0945,0.0818
@@ -95,6 +134,9 @@ Sao Tome and Principe,215,2023,1-5 months,Predominant,0.1585,0.1369,0.1824,0.158
 Senegal,216,2023,1-5 months,None,0.0280,0.0233,0.0334,0.0280
 Senegal,216,2023,1-5 months,Partial,0.0947,0.0841,0.1065,0.0947
 Senegal,216,2023,1-5 months,Predominant,0.4498,0.4203,0.4816,0.4498
+Seychelles,186,2023,1-5 months,None,0.0470,0.0364,0.0597,0.0470
+Seychelles,186,2023,1-5 months,Partial,0.1985,0.1734,0.2271,0.1985
+Seychelles,186,2023,1-5 months,Predominant,0.2365,0.2040,0.2759,0.2365
 Sierra Leone,217,2023,1-5 months,None,0.0611,0.0503,0.0734,0.0611
 Sierra Leone,217,2023,1-5 months,Partial,0.1996,0.1822,0.2187,0.1996
 Sierra Leone,217,2023,1-5 months,Predominant,0.2808,0.2576,0.3042,0.2808
@@ -110,12 +152,18 @@ Sudan,522,2023,1-5 months,Predominant,0.2872,0.2587,0.3159,0.2872
 Togo,218,2023,1-5 months,None,0.0139,0.0107,0.0176,0.0139
 Togo,218,2023,1-5 months,Partial,0.1978,0.1750,0.2232,0.1978
 Togo,218,2023,1-5 months,Predominant,0.2447,0.2154,0.2768,0.2447
+Tunisia,154,2023,1-5 months,None,0.0897,0.0717,0.1108,0.0897
+Tunisia,154,2023,1-5 months,Partial,0.3231,0.2935,0.3533,0.3231
+Tunisia,154,2023,1-5 months,Predominant,0.4599,0.4273,0.4948,0.4599
 Uganda,190,2023,1-5 months,None,0.0450,0.0370,0.0526,0.0450
 Uganda,190,2023,1-5 months,Partial,0.1127,0.1005,0.1264,0.1127
 Uganda,190,2023,1-5 months,Predominant,0.1654,0.1467,0.1850,0.1654
 United Republic of Tanzania,189,2023,1-5 months,None,0.0315,0.0258,0.0386,0.0315
 United Republic of Tanzania,189,2023,1-5 months,Partial,0.2181,0.1962,0.2407,0.2181
 United Republic of Tanzania,189,2023,1-5 months,Predominant,0.1698,0.1475,0.1909,0.1698
+Yemen,157,2023,1-5 months,None,0.0869,0.0728,0.1017,0.0869
+Yemen,157,2023,1-5 months,Partial,0.2311,0.2115,0.2519,0.2311
+Yemen,157,2023,1-5 months,Predominant,0.5498,0.5188,0.5802,0.5498
 Zambia,191,2023,1-5 months,None,0.0185,0.0149,0.0228,0.0185
 Zambia,191,2023,1-5 months,Partial,0.2197,0.1997,0.2436,0.2197
 Zambia,191,2023,1-5 months,Predominant,0.0846,0.0712,0.0987,0.0846

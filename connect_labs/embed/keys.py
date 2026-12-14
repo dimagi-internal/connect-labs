@@ -2,9 +2,10 @@
 
 The JOSE checks are the canopy SDK's (``canopy_sdk.jose``, ``canopy_sdk.keys``), so labs
 verifies a JWT one way everywhere: the algorithm is chosen by labs, never read from the
-token, and every failure is a refusal. RS256 is accepted here (2048-bit and up) because
-many identity systems an embedder already runs sign nothing else; the SDK keeps it out
-of the canopy grant, which is labs' own protocol.
+token, and every failure is a refusal. PS256 over RSA-4096 is what a new key should sign
+(the crypto policy); EdDSA and ES256 keep working for keys already registered. RS256 is
+accepted here (2048-bit and up) because many identity systems an embedder already runs
+sign nothing else; the SDK keeps it out of the canopy grant, which is labs' own protocol.
 
 A ``jwks_uri`` is fetched through ``canopy_sdk.fetch`` (https only, public addresses
 only, no redirects, bounded), cached for an hour, and refetched at most once per five
@@ -23,7 +24,7 @@ from django.core.cache import cache
 
 logger = logging.getLogger(__name__)
 
-ALGORITHMS = ("EdDSA", "ES256", "RS256")
+ALGORITHMS = ("PS256", "EdDSA", "ES256", "RS256")
 #: The assertion is used once, server to server, the moment it is made.
 ASSERTION_MAX_LIFETIME = 300
 LEEWAY_SECONDS = 30
@@ -68,7 +69,7 @@ def client_jwk(client, kid) -> dict:
 def verification_key(jwk: dict, alg: str):
     """The public key ``jwk`` names, if it is exactly the shape ``alg`` needs."""
     if alg != "RS256":
-        return public_key_for(jwk, alg, algorithms=("EdDSA", "ES256"))
+        return public_key_for(jwk, alg, algorithms=("PS256", "EdDSA", "ES256"))
     from jwt import PyJWK
 
     if PRIVATE_JWK_MEMBERS & set(jwk):

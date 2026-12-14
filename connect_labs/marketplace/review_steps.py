@@ -35,6 +35,8 @@ def _criteria_status(ctx: dict) -> str:
     count = len(round_.evaluation_criteria or [])
     if not count:
         return "None yet"
+    if not round_.rubric_version:
+        return f"{count} criteri{'on' if count == 1 else 'a'}"
     return f"Version {_number(round_.rubric_version)} · {count} criteri{'on' if count == 1 else 'a'}"
 
 
@@ -42,6 +44,8 @@ def _ai_review_status(ctx: dict) -> str:
     round_, progress = ctx["round"], ctx["progress"]
     if not round_.evaluation_criteria:
         return "Waits for criteria"
+    if not round_.rubric_version:
+        return f"{progress['ai_on_current']} of {progress['applicants']} scored"
     return f"{progress['ai_on_current']} of {progress['applicants']} on version {_number(round_.rubric_version)}"
 
 
@@ -131,6 +135,7 @@ def tab_bar(ctx: dict, current: Step) -> list[dict]:
             "hint": step.hint,
             "status": step.status(ctx),
             "current": step.key == current.key,
+            "url": (ctx.get("review_urls") or {}).get(step.key.replace("-", "_"), ""),
         }
         for i, step in enumerate(STEPS, 1)
     ]

@@ -14,7 +14,7 @@ select text on the left and attach it, or remove a passage with ×
 
   <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
     <div class="min-w-0">
-      <a href="{% url 'solicitations:response_detail' pk=response.pk %}" class="text-sm text-gray-500 hover:text-brand-cornflower-blue">
+      <a href="{{ response_url }}" class="text-sm text-gray-500 hover:text-brand-cornflower-blue">
         <i class="fa-solid fa-arrow-left mr-1"></i> {{ response.display_name|default:blind_label }}
       </a>
       <h1 class="text-xl sm:text-2xl font-semibold text-brand-deep-purple">
@@ -164,7 +164,7 @@ select text on the left and attach it, or remove a passage with ×
         </div>
 
         <div class="sticky bottom-0 bg-white pt-3 border-t border-gray-100 flex justify-end gap-3">
-          <a href="{% url 'solicitations:response_detail' pk=response.pk %}" class="inline-flex items-center px-5 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 text-sm font-medium">Cancel</a>
+          <a href="{{ response_url }}" class="inline-flex items-center px-5 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 text-sm font-medium">Cancel</a>
           <button type="submit" class="inline-flex items-center px-4 py-2 bg-brand-indigo text-white text-sm font-semibold rounded-lg hover:bg-brand-deep-purple">
             <i class="fa-solid fa-save mr-2"></i> Save my review
           </button>

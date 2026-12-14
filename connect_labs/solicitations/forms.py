@@ -574,6 +574,17 @@ class ReviewForm(forms.Form):
             widget=forms.Select(attrs={"class": _SELECT_CLASSES}),
         )
 
+    def clean(self):
+        cleaned = super().clean()
+        if self.for_round and cleaned.get("stance") == "disagrees" and cleaned.get("based_on"):
+            reasons = [str(cleaned.get("notes") or "").strip()]
+            reasons += [str(c.get("text") or "") for c in cleaned.get("claims_json") or []]
+            if not any(r.strip() for r in reasons):
+                self.add_error(
+                    "notes", "Say why you disagree with the review you started from: it is kept with your review."
+                )
+        return cleaned
+
     def clean_claims_json(self):
         raw = self.cleaned_data.get("claims_json") or "[]"
         try:

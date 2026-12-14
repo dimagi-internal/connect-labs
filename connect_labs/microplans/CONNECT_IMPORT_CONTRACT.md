@@ -51,10 +51,12 @@ Nigeria-specific names. Track the Connect-side change as the trigger.
 
 ## Upload mechanics
 
-- **Endpoint:** `POST /a/<org>/microplanning/<opp_id>/upload_work_areas/`
+- **Web endpoint:** `POST /a/<org>/microplanning/<opp_id>/upload_work_areas/`
   (`WorkAreaImport`), multipart field **`csv_file`**, extension must be `.csv`.
-  It is `@org_admin_required` (session/web auth) — **not reachable with the labs
-  OAuth `export` scope**. There is no JSON/API write endpoint for work areas.
+  It is `@org_admin_required` (session/web auth), not reachable with a token.
+- **Token endpoint (2026-12):** `POST /export/opportunity/<opp_id>/work_areas/bulk_create/`
+  takes the same rows as JSON and feeds them to the same `WorkAreaCSVImporter`, with the
+  labs OAuth token. See [Work-area API](#work-area-api-token-authenticated) below.
 - **Async:** the view saves the file and enqueues `import_work_areas_task` (Celery);
   the page polls `import_status/`. Result is `{"created": N}` or `{"errors": {...}}`.
 - **2026-12 update: adding to a non-empty opportunity is allowed.** Current Connect
@@ -237,13 +239,33 @@ body: {"lga": "<LGA name>", "state": "<State name>"}
 
 ---
 
-## No work-area write API
+## Work-area API (token-authenticated)
 
-There is no work-area **write API** on the labs-reachable `export` scope
-(`WorkAreaDataView` is read-only). The CSV web import is the only path in —
-see the `Implementation Area` / `Work Area Group Name` sections above for how
-those two columns are actually consumed by the importer (confirmed against
-`dimagi/commcare-connect` source 2026-07-30).
+Connect now has a token API for work areas (read from `dimagi/commcare-connect` `main`,
+`commcare_connect/data_export/{urls.py,views/microplanning.py,serializer.py}`, 2026-12). Every
+call is under `/export/opportunity/<int opportunity id>/` with the same OAuth token labs reads
+`/export/...` with; writes need the token's `write` scope (else 403), and each write view answers
+404 _"Microplanning flag is not enabled for this opportunity"_ when the flag is off.
+
+| Call                                                                       | Body / answer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Who                                                                                                                                                                              |
+| -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET work_areas/` (`Accept: application/json; version=2.0`, v2 pagination) | `{id, slug, ward, status, building_count, expected_visit_count, case_id, case_properties, work_area_group, work_area_group_name, username, centroid, boundary}`                                                                                                                                                                                                                                                                                                                                                                                                            | a member (export scope)                                                                                                                                                          |
+| `POST work_areas/bulk_create/`                                             | JSON list of ≤ 500 `{slug, ward, centroid, boundary, building_count, expected_visit_count, target_population, lga, state, work_area_group_name, implementation_area_name}`. Connect writes each item as one CSV row (`Area Slug`, `Ward`, `Centroid`, `Boundary`, `Building Count`, `Expected Visit Count`, `Target Population`, `LGA`, `State`, `Work Area Group Name`, `Implementation Area`) and runs `WorkAreaCSVImporter`, so **every rule on this page applies unchanged**. 201 = importer result; 400 = `{"errors": [...]}` (or `{"error"}` for a non-list / > 500) | an admin of the opportunity                                                                                                                                                      |
+| `PATCH work_areas/bulk_update/`                                            | JSON list of ≤ 100 `{"id": <work area id>, "opportunity_access": <OpportunityAccess id or null>}`; assigns and syncs the HQ work-area cases. 400 = `WorkAreasNotReassignable` (`{error, blocked_work_areas}`); 502 = HQ sync failed, rolled back                                                                                                                                                                                                                                                                                                                           | **assigning:** an ADMIN of a managing org OTHER than the holding one (program org, supervising org, funder: `user_is_opportunity_pm`), or `ALL_ORG_ACCESS`; anyone else gets 404 |
+| `GET audit_report_entries/`                                                | carries `username` + `opportunity_access`, but only for workers with an audit entry                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | a member                                                                                                                                                                         |
+
+The full username → OpportunityAccess id list is only on the session-authenticated page
+`/a/<org>/microplanning/<opp uuid>/?assignment_mode=1` (`json_script` `assignees-data`), which a
+token cannot read; ACE reads it (ace-connect `connect_list_microplanning_assignees`) and passes
+the mapping to labs.
+
+Labs builds the JSON items with `core/workarea.to_api_items` (field-for-field the same values as
+`to_csv_rows`). The follow-up study's fieldwork actions use this API
+(`followup/connect_work_areas.py`, `followup/actions.py`): issuing a batch (or drawing back
+checks) uploads the work areas Connect lacks, and assigning resolves usernames from audit entries
+then the caller's `access_ids`, PATCHes, and reads `work_areas/` back. Anything they cannot do in
+Connect falls back to the CSV hand-off on this page, with the reason. Not yet re-verified with a
+live write from labs.
 
 ---
 

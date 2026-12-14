@@ -119,10 +119,20 @@ def test_draft_call_is_404_to_the_public(client, world):
     assert client.get(url("public_detail", pk=draft.public_id)).status_code == 404
 
 
-def test_owner_sees_manage_links_on_detail(client, world):
+def test_the_call_page_sends_its_managers_to_the_review_tab(client, world):
     login(client, world["owner"])
-    body = client.get(url("public_detail", pk=world["call"].public_id)).content.decode()
-    assert url("responses_list", pk=world["call"].public_id) in body
+    resp = client.get(url("public_detail", pk=world["call"].public_id))
+    assert resp.status_code == 302 and resp["Location"] == url("review_tab", pk=world["call"].public_id)
+    # `?view=public` shows them the page applicants see.
+    assert client.get(url("public_detail", pk=world["call"].public_id), {"view": "public"}).status_code == 200
+
+
+@pytest.mark.parametrize("who", [None, "outsider", "applicant"])
+def test_the_call_page_stays_for_everyone_else(client, world, who):
+    if who:
+        login(client, world[who])
+    resp = client.get(url("public_detail", pk=world["call"].public_id))
+    assert resp.status_code == 200 and world["call"].title in resp.content.decode()
 
 
 def test_long_call_gets_section_nav(client, world):
@@ -217,7 +227,7 @@ def test_create_picks_owner_from_manageable_orgs(client, world):
 
     created = Solicitation.objects.get(title="New call")
     assert created.owner_org == world["owner_org"] and created.created_by == world["owner"]
-    assert resp["Location"] == url("responses_list", pk=created.public_id) + "?created=1"
+    assert resp["Location"] == url("review_tab", pk=created.public_id) + "?created=1"
 
 
 def test_create_refuses_an_org_you_do_not_manage(client, world):
@@ -340,22 +350,18 @@ def test_response_detail_heading_uses_display_name(client, world):
         world["call"], world["applicant"], org_name="", llo_entity_name="", submitted_by_name="Ada"
     )
     login(client, world["owner"])
-    body = client.get(url("response_detail", pk=response.pk)).content.decode()
+    body = client.get(url("response_detail", pk=response.pk), follow=True).content.decode()
     assert ">Ada</h1>" in body
 
 
 # --- the owner's inbox, review and award ---------------------------------------------------------
 
 
-def test_responses_list_is_blind_and_links_to_review(client, world):
-    response = make_response(world["call"], world["applicant"], org_name="Firm Org")
+def test_the_responses_page_is_retired_for_the_review_tab(client, world):
+    make_response(world["call"], world["applicant"], org_name="Firm Org")
     login(client, world["owner"])
-    body = client.get(url("responses_list", pk=world["call"].public_id)).content.decode()
-    assert f"Response #{response.pk}" in body
-    assert "Firm Org" not in body
-    assert url("review", pk=response.pk) in body
-    assert f'href="{url("response_detail", pk=response.pk)}"' not in body
-    assert "get_solicitation_data" not in body
+    resp = client.get(url("responses_list", pk=world["call"].public_id))
+    assert resp.status_code == 302 and resp["Location"] == url("review_tab", pk=world["call"].public_id)
 
 
 def _decided(world):
@@ -380,49 +386,23 @@ def _decided(world):
 def test_after_an_award_every_applicant_stays_reviewable_by_name(client, world):
     a, b, c = _decided(world)
     login(client, world["owner"])
-    body = client.get(url("responses_list", pk=world["call"].public_id)).content.decode()
-    assert 'aria-label="Award decision"' in body and "Decision made" in body
-    assert "Blind scoring" not in body
-    # Every applicant named, linked to its page (answers and reviews), best score first.
+    page = client.get(reverse("solicitations:review_step", args=[world["call"].public_id, "ai-review"]))
+    body = page.content.decode()
     for r in (a, b, c):
-        assert f'href="{url("response_detail", pk=r.pk)}"' in body
-    order = [body.index(f'data-response="{r.pk}"') for r in (a, c, b)]
-    assert order == sorted(order)
-    assert body.count("Not selected") >= 2
-    assert "2 other applicants not selected" in body and "3 of 3 scored" in body
-    # Scores and the award stay there; nothing about the decision is removed.
-    assert "88/100" in body and "58/100" in body and url("award", pk=a.pk) in body
-    # The response page still shows its review.
-    detail = client.get(url("response_detail", pk=b.pk)).content.decode()
-    assert "58/100" in detail
+        assert r.review_page_path in body
+    # The response page still shows its review, and links to the award.
+    detail = client.get(b.review_page_path).content.decode()
+    assert "58" in detail and url("award", pk=b.pk) in detail
 
 
 def test_the_call_page_shows_its_managers_the_decision(client, world):
     a, _b, _c = _decided(world)
     login(client, world["owner"])
-    body = client.get(url("public_detail", pk=world["call"].public_id)).content.decode()
+    body = client.get(url("public_detail", pk=world["call"].public_id), {"view": "public"}).content.decode()
     assert "Awarded to" in body and "Firm-A Ltd" in body
     assert "All 3 applicants, their scores and reviews" in body
     login(client, world["outsider"])
     assert "All 3 applicants" not in client.get(url("public_detail", pk=world["call"].public_id)).content.decode()
-
-
-def test_before_an_award_the_list_stays_blind(client, world):
-    response = make_response(world["call"], world["applicant"], org_name="Firm Org")
-    login(client, world["owner"])
-    body = client.get(url("responses_list", pk=world["call"].public_id)).content.decode()
-    assert "Blind scoring" in body and 'aria-label="Award decision"' not in body
-    assert "Firm Org" not in body and f'href="{url("response_detail", pk=response.pk)}"' not in body
-
-
-def test_responses_list_puts_the_score_beside_the_applicant(client, world):
-    # At the far right the sticky Actions column covered the Score column on narrower screens.
-    make_response(world["call"], world["applicant"], org_name="Firm Org")
-    login(client, world["owner"])
-    body = client.get(url("responses_list", pk=world["call"].public_id)).content.decode()
-    headers = [h for h in ("Applicant</th>", "Score</th>", "Selected coverage</th>", "Actions</th>") if h in body]
-    assert [body.index(h) for h in headers] == sorted(body.index(h) for h in headers)
-    assert len(headers) == 4
 
 
 @pytest.mark.parametrize("name", ["review", "award"])
@@ -439,22 +419,19 @@ def test_respondent_cannot_review_own_response_even_as_owner(client, world):
     assert client.get(url("review", pk=response.pk)).status_code == 403
 
 
-def test_review_is_blind(client, world):
+def test_reviewing_happens_in_the_review_tab(client, world):
     response = make_response(world["call"], world["applicant"], org_name="Firm Org")
     login(client, world["owner"])
-    resp = client.get(url("review", pk=response.pk))
-    assert resp.status_code == 200
-    body = resp.content.decode()
-    assert "Firm Org" not in body and "applicant@firm.example" not in body
-    resp = client.post(
-        url("review", pk=response.pk),
-        {"score": 70, "recommendation": "approved", "criteria_score_c1": 8, "criteria_score_c2": 6},
-    )
-    assert resp.status_code == 302
+    old = client.get(url("review", pk=response.pk), {"from": "1"})
+    assert old.status_code == 302 and old["Location"] == response.review_form_path + "?from=1"
+    form_url = response.review_form_path
+    assert client.get(form_url).status_code == 200
+    resp = client.post(form_url, {"outcome": "pick", "criteria_score_c1": 8, "criteria_score_c2": 6, "notes": "Good"})
+    assert resp.status_code == 302 and resp["Location"] == response.review_page_path
     review = response.reviews.get()
-    assert review.reviewer == world["owner"] and review.score == 72
+    assert review.reviewer == world["owner"] and review.score == 72 and review.kind == "human"
     # A second review by the same person edits the first.
-    client.post(url("review", pk=response.pk), {"score": 50, "recommendation": "rejected"})
+    client.post(form_url, {"outcome": "pass", "criteria_score_c1": 2})
     assert response.reviews.count() == 1
 
 
@@ -507,9 +484,11 @@ def test_owner_pages_flag_a_response_with_no_registered_organisation(client, wor
     typed = make_response(world["call"], world["outsider"], org_name="Typed Co")
     registered = make_response(world["call"], world["applicant"], llo_entity=world["firm_org"])
     login(client, world["owner"])
-    assert "Unverified organisation" in client.get(url("response_detail", pk=typed.pk)).content.decode()
+    detail = client.get(url("response_detail", pk=typed.pk), follow=True).content.decode()
+    assert "Unverified organisation" in detail
     assert "Unverified organisation" in client.get(url("award", pk=typed.pk)).content.decode()
-    assert "Unverified organisation" not in client.get(url("response_detail", pk=registered.pk)).content.decode()
+    detail = client.get(url("response_detail", pk=registered.pk), follow=True).content.decode()
+    assert "Unverified organisation" not in detail
 
 
 def test_award_page_refuses_a_second_award(client, world):

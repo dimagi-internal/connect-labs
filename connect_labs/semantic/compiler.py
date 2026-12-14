@@ -34,6 +34,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from connect_labs.labsdata.sql_functions import narrow
 from connect_labs.semantic import legacy
 from connect_labs.semantic.model import (
     LOOKUP_PICKS,
@@ -336,7 +337,11 @@ def compile_measures(
 #
 # Allowlist, not denylist. A new function is a deliberate addition here, and the
 # failure mode of forgetting one is a rejected registry, not an accepted exploit.
-ALLOWED_FUNCTIONS: frozenset[str] = frozenset(
+#
+# A NARROWING of the one shared list (labsdata/sql_functions.py), declared by sqlglot
+# class name: `narrow` refuses, at import, any class whose function the shared list
+# does not allow, so this grammar can admit fewer functions than a Data query, never more.
+ALLOWED_FUNCTIONS: frozenset[str] = narrow(
     {
         # aggregates the registry's measure types compile into
         "Sum",
@@ -619,7 +624,7 @@ def _check_expression(fragment: str, measure_name: str) -> list[str]:
 # Deny by default: a function that is not named here is refused, including every
 # Anonymous one, so pg_read_file / dblink / pg_sleep / lo_* / set_config /
 # current_setting cannot be reached however they are spelled.
-LAYER2_FUNCTIONS: frozenset[str] = ALLOWED_FUNCTIONS | frozenset(
+LAYER2_FUNCTIONS: frozenset[str] = ALLOWED_FUNCTIONS | narrow(
     {
         "LogicalAnd",  # BOOL_AND
         "LogicalOr",  # BOOL_OR

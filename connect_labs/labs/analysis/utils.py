@@ -122,6 +122,11 @@ def get_config_hash(config) -> str:
             identity += f":columns={json.dumps(sorted(set(ds.columns)))}"
         parts.append(f"gdrive:{hashlib.sha256(identity.encode()).hexdigest()}")
 
+    # An Open Chat Studio participants source names WHICH chatbot its rows come from.
+    # Scoped to that type so every other source keeps the hash its caches were written under.
+    if ds is not None and ds.type == "ocs_participants":
+        parts.append(f"ocs_participants:{ds.experiment_id}")
+
     # A CommCare project's stored rows are narrowed by project, kind, app, form namespace
     # and case type, none of which the field list sees: left out, two pipelines over one
     # project with the same fields would share a cache key, and re-narrowing one would keep

@@ -182,6 +182,11 @@ NO_USERVISIT_DATA_TOOLS: frozenset[str] = frozenset(
         "data_workflow_context",
         # A data space artifact's code and its queries' SQL (through spaces.open): no rows.
         "data_artifact",
+        # A data space saved query's SQL, selection and display (through spaces.open): no rows.
+        "data_saved_query",
+        # A data space kept table's SQL, columns, counts and freshness (through spaces.open):
+        # no rows. Reading its rows is data_query, which this endpoint does not offer.
+        "data_table",
         # A data space's dictionary (paths, kinds, settings) and its exports' status and
         # checks (counts and column names): structure only, through spaces.open.
         "data_dictionary",
@@ -297,6 +302,7 @@ GENERATED_ONLY_TOOLS: frozenset[str] = frozenset(
         "explorer_query",
         "data_describe",
         "data_query",
+        "data_explain",
         "data_visits",
         "synthetic_local_record_dump",
         "synthetic_reload_fixtures",
@@ -333,6 +339,7 @@ USERVISIT_DATA_TOOLS: frozenset[str] = frozenset(
         "explorer_query",
         "data_describe",
         "data_query",
+        "data_explain",
         "data_visits",
         "get_sample_ids",
         # A page's workflow sources: their runs' snapshot summaries can carry indicator

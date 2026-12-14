@@ -96,6 +96,7 @@ ROUTES: tuple[Route, ...] = (
     Route(GET, r"^/microplans/boundaries/(viewport|countries)/$", "read"),
     Route(GET, r"^/microplans/(?<opp>\d+)/boundaries/(areas|geometry|population_by_name)/$", "read"),
     Route(GET, r"^/microplans/program/(?<prog>\d+)/plan/(\d+)/followup/monitor/data/$", "read"),
+    Route(POST, r"^/microplans/program/(?<prog>\d+)/plan/(\d+)/followup/action/preview/$", "read"),
     Route(POST, r"^/microplans/(?<opp>\d+)/preview_footprints/$", "read"),
     Route(GET, r"^/microplans/preview_status/(?<job>[A-Za-z0-9_.:-]+)/$", "read"),
     Route(GET, r"^/labs/workflow/api/available-pipelines/$", "read"),
@@ -107,6 +108,7 @@ ROUTES: tuple[Route, ...] = (
     Route(POST, r"^/labs/workflow/api/(?<def>\d+)/audit-batch-config/$", "own"),
     Route(POST, r"^/labs/workflow/api/job/(?<job>[A-Za-z0-9_.:-]+)/cancel/$", "own"),
     # Effect: past this run; the host asks first
+    Route(POST, r"^/microplans/program/(?<prog>\d+)/plan/(\d+)/followup/action/run/$", "effect"),
     Route(POST, r"^/labs/workflow/api/run/(?<run>\d+)/job/start/$", "effect"),
     Route(POST, r"^/labs/workflow/api/run/(?<xrun>\d+)/state/$", "effect"),
     Route(POST, r"^/labs/workflow/api/(?<def>\d+)/pipeline-sources/add/$", "effect"),

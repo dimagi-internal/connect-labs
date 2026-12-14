@@ -1,4 +1,4 @@
-"""The workspace page: the scenario Market size reads, laid out around a map."""
+"""Market size's map (it took in the Workspace page) and the old Workspace address, which now opens Market size."""
 
 import json
 import re
@@ -24,56 +24,46 @@ def test_the_workspace_has_its_own_address():
     assert reverse("cea:workspace_shapes") == "/labs/cea/workspace/shapes/"
 
 
+def _data(body: str) -> dict:
+    return json.loads(re.search(r'id="scenario-data"[^>]*>(.*?)</script>', body, re.S).group(1))
+
+
 @pytest.mark.django_db
 class TestPage:
-    def test_it_opens_with_the_tabs_and_the_same_embedded_scenario_as_market_size(self, client_in):
-        body = client_in.get(
-            reverse("cea:workspace"), {"models": "kc", "kc_reach": "30", "grain": "country"}
-        ).content.decode()
-        assert 'data-testid="cea-tabs"' in body and 'id="map"' in body
-        data = json.loads(re.search(r'id="scenario-data"[^>]*>(.*?)</script>', body, re.S).group(1))
-        market = client_in.get(
-            reverse("cea:market"), {"models": "kc", "kc_reach": "30", "grain": "country"}
-        ).content.decode()
-        same = json.loads(re.search(r'id="scenario-data"[^>]*>(.*?)</script>', market, re.S).group(1))
-        assert data["shapes_url"] == "/labs/cea/workspace/shapes/"
-        # the workspace adds the outlines' address; a CSRF token is masked afresh on every response
-        ignore = {"shapes_url", "csrf"}
-        assert {k: v for k, v in data.items() if k not in ignore} == {k: v for k, v in same.items() if k not in ignore}
+    def test_market_size_has_the_map_and_the_tabs(self, client_in):
+        body = client_in.get(reverse("cea:market"), {"models": "kc", "grain": "country"}).content.decode()
+        assert 'data-testid="cea-tabs"' in body and 'id="map"' in body and 'id="spread"' in body
+        assert _data(body)["shapes_url"] == "/labs/cea/workspace/shapes/"
+        assert "Workspace" not in body.split('data-testid="cea-tabs"', 1)[1].split("</nav>", 1)[0]
+
+    def test_the_old_workspace_address_opens_market_size_and_keeps_the_link(self, client_in):
+        got = client_in.get(reverse("cea:workspace"), {"models": "kc", "grain": "country", "kc_reach": "30"})
+        assert got.status_code == 302
+        assert got["Location"].startswith("/labs/cea/market/?") and "kc_reach=30" in got["Location"]
+        assert "grain=country" in got["Location"]
+
+    def test_an_old_workspace_link_with_no_grain_keeps_its_territories(self, client_in):
+        assert "grain=territory" in client_in.get(reverse("cea:workspace"))["Location"]
+        assert "grain=" not in client_in.get(reverse("cea:workspace"), {"scenario": "4"})["Location"]
 
     def test_on_a_phone_the_tabs_are_one_row_and_the_settings_stack_above_the_numbers(self, client_in):
         # The phone layout is CSS: the page opts in (scn-page), the tabs carry their one-row rule, and below 900px the
         # settings rail (its sections collapsed, rail.js) comes before the results; the tiles stay first of them.
-        for page in ("cea:workspace", "cea:market"):
-            body = client_in.get(reverse(page), {"models": "kc", "grain": "country"}).content.decode()
-            assert 'class="mk scn-page"' in body
-            assert "@media (max-width: 700px)" in body and "flex-wrap:nowrap" in body
-            assert body.index('id="tiles"') < body.index('class="controls"')
+        body = client_in.get(reverse("cea:market"), {"models": "kc", "grain": "country"}).content.decode()
+        assert 'class="mk scn-page"' in body
+        assert "@media (max-width: 700px)" in body and "flex-wrap:nowrap" in body
+        assert body.index('id="tiles"') < body.index('class="controls"')
         css = STATIC_CSS.read_text(encoding="utf-8")
         phone = css[css.index("/* the title, the scenario and its summary, then the settings") :]
         assert ".controls {\n    order: 1;" in phone and ".results > * {\n    order: 2;" in phone
 
-    def test_the_workspace_starts_at_territories_and_market_size_at_countries(self, client_in):
-        def state(page, **q):
-            body = client_in.get(reverse(page), q).content.decode()
-            return json.loads(re.search(r'id="scenario-data"[^>]*>(.*?)</script>', body, re.S).group(1))["state"]
+    def test_market_size_starts_at_countries_and_a_link_that_says_territories_wins(self, client_in):
+        assert _data(client_in.get(reverse("cea:market")).content.decode())["state"]["grain"] == "country"
+        body = client_in.get(reverse("cea:market"), {"grain": "territory"}).content.decode()
+        assert _data(body)["state"]["grain"] == "territory"
 
-        assert state("cea:workspace")["grain"] == "territory" and state("cea:market")["grain"] == "country"
-        assert state("cea:workspace", grain="country")["grain"] == "country"  # a link that says so wins
-
-    def test_a_saved_scenario_keeps_its_grain_on_the_workspace(self, client_in, django_user_model):
-        from connect_labs.effectiveness import saved
-
-        user = django_user_model.objects.get(username="workspace")
-        record, _ = saved.save(user, "Countries", {"models": "kc"})  # a country grain is the default, so not written
-        body = client_in.get(reverse("cea:workspace"), {"scenario": record.pk}).content.decode()
-        data = json.loads(re.search(r'id="scenario-data"[^>]*>(.*?)</script>', body, re.S).group(1))
-        assert data["state"]["grain"] == "country"
-
-    def test_the_numbers_come_from_the_market_api_so_the_two_pages_cannot_differ(self, client_in):
-        body = client_in.get(reverse("cea:workspace")).content.decode()
-        data = json.loads(re.search(r'id="scenario-data"[^>]*>(.*?)</script>', body, re.S).group(1))
-        assert data["api_url"] == reverse("cea:market_data")
+    def test_the_numbers_come_from_the_market_api(self, client_in):
+        assert _data(client_in.get(reverse("cea:market")).content.decode())["api_url"] == reverse("cea:market_data")
 
 
 @pytest.mark.django_db

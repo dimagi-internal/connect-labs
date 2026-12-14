@@ -232,7 +232,7 @@ scenes:
       every render's call before the next render.
   - kind: wait_for
     target: text:Solicitation published
-    note: the post-create redirect lands on responses_list?created=1 with the success
+    note: the post-create redirect lands on the call's Review tab (?created=1) with the success
       banner "Solicitation published — organizations can now apply" — the open call
       is now published and live, with a primary "View public page / Copy share link"
       action

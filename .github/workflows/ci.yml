@@ -72,11 +72,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up Python
         id: py
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.13'
       # Run pre-commit directly (instead of pre-commit/action@v3.0.0, which pins the
@@ -92,7 +92,7 @@ jobs:
       # ships, printed "[INFO] Installing environment" for six of the eight
       # repos, and threw the rebuilt environments away at the end of the job.
       - name: Cache pre-commit environments
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/pre-commit
           key: pre-commit-${{ runner.os }}-py${{ steps.py.outputs.python-version }}-${{ hashFiles('.pre-commit-config.yaml') }}
@@ -121,10 +121,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
 
@@ -142,7 +142,7 @@ jobs:
       # The npm 10-vs-11 lockfile trap this comment used to describe is gone:
       # node 24 ships npm 11, the same major a current dev Mac has.
       - name: Cache node_modules
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: node_modules
           key: npm-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}
@@ -170,16 +170,16 @@ jobs:
   # job runs on merge_group and the tree hit is guaranteed; the `:<sha>` tag
   # is pushed too in that case, for the same lookup by SHA.
   #
-  # Same-repo PRs only: the OIDC deploy role is not handed to a fork's code
-  # (and id-token is unavailable to fork PRs regardless).
+  # NO AWS. This job runs a pull request's own code -- its workflow file too --
+  # so it holds no AWS role: the image goes to GHCR (ghcr.io/dimagi-internal/
+  # connect-labs-ci), base/node are resolved from their GHCR copies, and the
+  # GitHub token is the only credential. The deploy role trusts main alone. The
+  # deploy copies an image from here into ECR only after the attestation below
+  # proves main's own tree built it (deploy-labs.yml). Before this, a PR run
+  # assumed the deploy role, which could run ECS tasks as the prod app.
   #
-  # And not for dependabot, for the same reason one step further on: a
-  # dependabot-triggered run reads the Dependabot secret store, where
-  # AWS_ROLE_ARN does not exist, so configure-aws-credentials fails with
-  # "Could not load credentials from any providers" before the job does
-  # anything. That red X appeared on every dependabot PR including a pandas
-  # patch bump, which is how seven of them sat open looking broken while their
-  # required checks were green all along.
+  # Same-repo PRs only (a fork's token cannot push packages), and not
+  # dependabot (its token is read-only too).
   #
   # Not a required check, on purpose: if this fails the PR still merges and the
   # deploy builds the image itself. The deploy also refuses to reuse an image
@@ -194,34 +194,27 @@ jobs:
        github.actor != 'dependabot[bot]')
     runs-on: ubuntu-latest
     permissions:
-      id-token: write
+      id-token: write # Sigstore signing for the attestation (no AWS role is assumed)
       contents: read
       actions: read # gh run list/watch in resolve-base-images
-      packages: read # the GHCR copies of base/node (resolve-base-images)
+      packages: write # push the image to ghcr.io/dimagi-internal/connect-labs-ci
+      attestations: write # the provenance the deploy checks before reusing this image
     env:
-      AWS_REGION: us-east-1
-      ECR_REPOSITORY: labs-jj-commcare-connect
-      ECR_REGISTRY: 858923557655.dkr.ecr.us-east-1.amazonaws.com
+      CI_REGISTRY: ghcr.io/dimagi-internal
+      CI_REPOSITORY: connect-labs-ci
     steps:
       - name: Checkout Code Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c # v6.2.3
-        with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-          aws-region: ${{ env.AWS_REGION }}
-
-      - name: Login to Amazon ECR
-        uses: aws-actions/amazon-ecr-login@03f1aad4c6c7ffd436567f42f9384779290529bd # v2.1.7
-
+      # Also logs in to GHCR with this job's token, which the push below uses.
       - name: Resolve the base and node images
         id: bases
         uses: ./.github/actions/resolve-base-images
         with:
           github-token: ${{ github.token }}
-          registry: ${{ env.ECR_REGISTRY }}
-          repository: ${{ env.ECR_REPOSITORY }}
+          registry: ${{ env.CI_REGISTRY }}
+          repository: ${{ env.CI_REPOSITORY }}
+          digest-source: ghcr
 
       - name: Compute the tree hash this image will be addressed by
         id: tree
@@ -229,7 +222,7 @@ jobs:
           TREE=$(git rev-parse 'HEAD^{tree}')
           echo "tree=$TREE" >> "$GITHUB_OUTPUT"
           echo "HEAD $(git rev-parse HEAD) has tree $TREE"
-          IMG="${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}"
+          IMG="${{ env.CI_REGISTRY }}/${{ env.CI_REPOSITORY }}"
           TAGS="$IMG:tree-$TREE"
           # On a merge_group run the SHA is the one that lands on main; tag it too.
           if [ "${{ github.event_name }}" = merge_group ]; then
@@ -238,16 +231,31 @@ jobs:
           { echo "tags<<EOF"; echo "$TAGS"; echo "EOF"; } >> "$GITHUB_OUTPUT"
 
       - name: Build and push the image for this tree
+        id: build
         uses: ./.github/actions/build-app-image
         with:
-          registry: ${{ env.ECR_REGISTRY }}
-          repository: ${{ env.ECR_REPOSITORY }}
+          registry: ${{ env.CI_REGISTRY }}
+          repository: ${{ env.CI_REPOSITORY }}
           tags: ${{ steps.tree.outputs.tags }}
           base_image: ${{ steps.bases.outputs.base_image }}
           node_image: ${{ steps.bases.outputs.node_image }}
           base_digest: ${{ steps.bases.outputs.base_digest }}
           node_digest: ${{ steps.bases.outputs.node_digest }}
           app_release: ${{ github.sha }}
+
+      # A GitHub-signed statement of which commit built this digest. The image
+      # tags and labels are written by whatever code this run executes -- on a
+      # pull_request, the PR's own code, workflow file included -- so the deploy
+      # cannot trust them. The attestation's source commit is signed by GitHub
+      # from the run's OIDC claims, which that code cannot forge, and the
+      # deploy reuses an image only when that commit's tree IS main's tree:
+      # then the Dockerfile and this workflow that built it were main's too.
+      - name: Attest which commit built this image
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.CI_REGISTRY }}/${{ env.CI_REPOSITORY }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: false
 
   # THE SUITE, IN FOUR SLICES ON FOUR RUNNERS. One runner was the ceiling:
   # four shared vCPUs with Postgres in a container on the same box, running
@@ -266,6 +274,10 @@ jobs:
   pytest-shard:
     name: pytest (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
+    # A slice takes about 5 minutes. One that hangs used to hold its check for hours, until
+    # GitHub's 6-hour cap (connect-labs#3403); a hang now fails it within the half hour, and
+    # faulthandler (below) names the stuck test in the log first.
+    timeout-minutes: 30
     strategy:
       # Every slice reports its failures, not just the first slice to fail.
       fail-fast: false
@@ -323,7 +335,7 @@ jobs:
 
     steps:
       - name: Checkout Code Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up the pytest environment
         id: setup
@@ -352,7 +364,7 @@ jobs:
         # Postgres, so it wants every vCPU the runner reports.
         run: |
           .venv/bin/pytest connect_labs/ -n logical --shard=${{ matrix.shard }}/4 \
-            --shard-durations-out=shard-durations-${{ matrix.shard }}.json
+            --shard-durations-out=shard-durations-${{ matrix.shard }}.json -o faulthandler_timeout=300
 
       # What each file took, for the next shard_durations.json. Uploaded even
       # from a red slice (its passing files' times are as good as any), and
@@ -360,7 +372,7 @@ jobs:
       - name: Upload this slice's file timings
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: shard-durations-${{ matrix.shard }}
           path: shard-durations-${{ matrix.shard }}.json
@@ -387,7 +399,7 @@ jobs:
 
       - name: Cache the test database dump
         if: success() && steps.db-dump.outputs.made == 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ${{ steps.setup.outputs.db-template-dump }}
@@ -488,7 +500,7 @@ jobs:
 
     steps:
       - name: Checkout Code Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up the pytest environment
         uses: ./.github/actions/setup-pytest

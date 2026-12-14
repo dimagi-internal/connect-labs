@@ -12,6 +12,11 @@
 * ``ops_user_lookup``   -- a labs username's address (or an address's username), for the
   fix notice to the people an incident hit.
 * ``ops_ai_review_tally`` -- the AI-review tally on a labs-only audit-creation job.
+* ``ops_warehouse_status`` -- the warehouse's nightly jobs: last reconcile of visits and works,
+  last transforms, what is due, whether anything failed or is stale, and any admin-boundary
+  layer with a newer release than Labs holds.
+* ``ops_explain_data_query`` -- the plan (EXPLAIN, no ANALYZE: nothing executes) of a Data
+  query, as ``labs_data_reader`` with ``data_query``'s own grants: why one timed out.
 
 Every tool: Labs Admin tier, read-only at the database, bounded, audited, rate-limited
 (``access.py``). None returns an IP address, a user agent, a phone number, or a credential.
@@ -29,6 +34,8 @@ from django.db.models.functions import TruncHour, TruncMinute
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
+# The plan summary is labsdata's own (``labsdata/explain.py``): data_explain reads the same.
+from connect_labs.labsdata.explain import summarise_plan as _summarise_plan
 from connect_labs.mcp.tool_registry import MCPToolError, register
 from connect_labs.utils.dimagi_user import is_dimagi_email
 from connect_labs.utils.request_telemetry import normalize_sql
@@ -508,6 +515,110 @@ def ops_cache_stats(user, opportunity_id=None) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
+# ops_warehouse_status
+# ---------------------------------------------------------------------------
+
+#: A nightly job older than this is reported stale.
+WAREHOUSE_STALE_HOURS = 26
+#: Failure and refusal lists are cut to this many entries (the full count is kept).
+WAREHOUSE_LIST_MAX = 20
+
+
+def _trim(value: dict) -> dict:
+    out = dict(value or {})
+    for key in ("failed", "refused", "no_access"):
+        items = list(out.get(key) or [])
+        out[f"{key}_count"] = len(items)
+        out[key] = items[:WAREHOUSE_LIST_MAX]
+    return out
+
+
+@register(
+    name="ops_warehouse_status",
+    description=(
+        "Labs Admin (Dimagi staff) only. The warehouse's nightly jobs (connect_labs/warehouse): the last "
+        "visit reconcile (added/updated/deleted, refused, failed, no_access = opportunities the poller "
+        "cannot see), the last works reconcile, each transform's last build (ok, seconds, error), how many "
+        "opportunities are due tonight or never reconciled, and `problems`: anything failed, refused or "
+        "older than 26 hours. Empty `problems` means the warehouse is healthy."
+    ),
+    input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+)
+def ops_warehouse_status(user) -> dict[str, Any]:
+    from connect_labs.labs.admin_boundaries import releases
+    from connect_labs.pulse import ingest
+    from connect_labs.pulse.models import PulseCursor, PulseScalar
+    from connect_labs.warehouse import reconcile, transforms
+
+    require_ops(user)
+    scalars = {
+        row.key: row.value
+        for row in PulseScalar.objects.filter(
+            key__in=[reconcile.STATUS_KEY, reconcile.WORKS_STATUS_KEY, transforms.STATUS_KEY, releases.STATUS_KEY]
+        )
+    }
+    visits = _trim(scalars.get(reconcile.STATUS_KEY))
+    works = _trim(scalars.get(reconcile.WORKS_STATUS_KEY))
+    visits.pop("changed_opportunities", None)
+    built = scalars.get(transforms.STATUS_KEY) or {}
+    now = timezone.now()
+    stale_before = now - timedelta(hours=WAREHOUSE_STALE_HOURS)
+    problems: list[str] = []
+
+    def _old(stamp) -> bool:
+        when = parse_datetime(stamp) if isinstance(stamp, str) else None
+        return when is None or when < stale_before
+
+    for label, summary in (("visit reconcile", visits), ("works reconcile", works)):
+        if not summary:
+            problems.append(f"{label}: never run")
+            continue
+        if _old(summary.get("at")):
+            problems.append(f"{label}: last run {summary.get('at')}")
+        if summary.get("failed_count"):
+            problems.append(f"{label}: {summary['failed_count']} failed")
+        if summary.get("refused_count"):
+            problems.append(f"{label}: {summary['refused_count']} refused")
+    transforms_out = {}
+    for name in sorted(transforms.REGISTRY):
+        entry = built.get(name) or {}
+        transforms_out[name] = {k: entry.get(k) for k in ("ok", "started_at", "seconds", "error", "result")}
+        if not entry:
+            problems.append(f"transform {name}: never built")
+        elif not entry.get("ok"):
+            problems.append(f"transform {name}: {entry.get('error')}")
+        elif _old(entry.get("started_at")):
+            problems.append(f"transform {name}: last built {entry.get('started_at')}")
+    never = {
+        endpoint: PulseCursor.objects.filter(endpoint=endpoint, reconciled_at__isnull=True)
+        .exclude(opportunity_id__in=reconcile._test_opportunities())
+        .count()
+        for endpoint in (ingest.VISITS_ENDPOINT, ingest.WORKS_ENDPOINT)
+    }
+    boundaries = scalars.get(releases.STATUS_KEY) or {}
+    newer = [*(boundaries.get("grid3") or []), *(boundaries.get("hdx") or [])]
+    for item in newer:
+        if item.get("newer"):
+            problems.append(
+                f"boundaries: {item['dataset']} has a newer release {item['newer']} (loaded {item.get('loaded')})"
+            )
+    result = {
+        "problems": problems,
+        "boundary_releases": boundaries,
+        "visit_reconcile": visits,
+        "works_reconcile": works,
+        "transforms": transforms_out,
+        "due_tonight": {
+            "visits": reconcile.due_cursors(now).count(),
+            "works": reconcile.due_works_cursors(now).count(),
+        },
+        "never_reconciled": {"visits": never[ingest.VISITS_ENDPOINT], "works": never[ingest.WORKS_ENDPOINT]},
+    }
+    record_ops_read("ops_warehouse_status", asked={})
+    return result
+
+
+# ---------------------------------------------------------------------------
 # ops_db_storage
 # ---------------------------------------------------------------------------
 
@@ -791,3 +902,129 @@ def ops_ai_review_tally(user, job_id) -> dict[str, Any]:
         "updated_at": _iso(job["updated_at"]),
         "ai_review": tally,
     }
+
+
+# ---------------------------------------------------------------------------
+# ops_explain_data_query
+# ---------------------------------------------------------------------------
+
+#: How many opportunities one explain may name (a workflow over a program is ~12).
+EXPLAIN_MAX_OPPS = 50
+#: How long the SQL may be.
+EXPLAIN_SQL_CHARS = 20_000
+#: The table every Data query reads, and whose reads the summary lists.
+CACHE_TABLE = "labs_raw_visit_cache"
+
+
+def _cache_statistics(opportunity_ids: list[int]) -> dict[str, Any]:
+    """The planner's statistics for the visit cache: how stale, and whether it has heard
+    of these opportunities (one missing from the statistics is estimated at ~1 row)."""
+    out: dict[str, Any] = {}
+    with read_only() as cur:
+        cur.execute(
+            "SELECT c.reltuples::bigint, s.n_live_tup, s.n_mod_since_analyze, s.last_analyze, "
+            "s.last_autoanalyze FROM pg_class c LEFT JOIN pg_stat_user_tables s ON s.relid = c.oid "
+            "WHERE c.oid = to_regclass(%s)",
+            [f"public.{CACHE_TABLE}"],
+        )
+        row = cur.fetchone()
+        if row:
+            out.update(
+                reltuples=row[0],
+                n_live_tup=row[1],
+                n_mod_since_analyze=row[2],
+                last_analyze=_iso(row[3]),
+                last_autoanalyze=_iso(row[4]),
+            )
+        cur.execute(
+            "SELECT n_distinct, most_common_vals::text FROM pg_stats "
+            "WHERE schemaname = 'public' AND tablename = %s AND attname = 'opportunity_id'",
+            [CACHE_TABLE],
+        )
+        row = cur.fetchone()
+    # None for every opportunity: the column has no statistics at all (never analysed).
+    common = None
+    if row:
+        common = {int(v) for v in (row[1] or "{}").strip("{}").split(",") if v.strip().lstrip("-").isdigit()}
+    out["opportunity_id_n_distinct"] = row[0] if row else None
+    out["among_most_common_opportunities"] = {
+        str(o): (None if common is None else o in common) for o in opportunity_ids
+    }
+    return out
+
+
+@register(
+    name="ops_explain_data_query",
+    description=(
+        "Labs Admin (Dimagi staff) only. The query plan (EXPLAIN, FORMAT JSON, no ANALYZE) of a Data query "
+        "(data_query) over the given opportunities: the exact statement data_query would run -- labs' "
+        "`visits` relation, the same validator, run as labs_data_reader with the same row-level grants and "
+        "timeout. Without ANALYZE the statement is planned and never executed: no row is read or returned, "
+        "only the plan with the planner's estimates. Returns the plan, a summary (total cost, estimated "
+        "rows, every read of labs_raw_visit_cache, any sequential scan of it, any read of it on the inner "
+        "side of a nested loop) and the cache's planner statistics. For a data_query that timed out: a bad "
+        "plan shows here; a good plan means the time goes in reading rows (e.g. form_json detoast), which "
+        "no plan shows. The opportunities need not be ones you hold. The audit row keeps the SQL's sha256 "
+        "(as data_query's does), never the SQL."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "opportunity_ids": {
+                "type": "array",
+                "items": {"type": "integer"},
+                "minItems": 1,
+                "maxItems": EXPLAIN_MAX_OPPS,
+            },
+            "sql": {"type": "string", "minLength": 1, "maxLength": EXPLAIN_SQL_CHARS},
+            "max_rows": {"type": "integer", "minimum": 1},
+            "include_plan": {"type": "boolean", "default": True},
+        },
+        "required": ["opportunity_ids", "sql"],
+        "additionalProperties": False,
+    },
+)
+def ops_explain_data_query(user, opportunity_ids, sql, max_rows=None, include_plan=True) -> dict[str, Any]:
+    import hashlib
+
+    from connect_labs.labsdata import engine
+    from connect_labs.labsdata.scope import Opportunity
+
+    require_ops(user)
+    try:
+        ids = sorted({int(o) for o in opportunity_ids or []})
+    except (TypeError, ValueError) as e:
+        raise MCPToolError("INVALID_SCHEMA", "opportunity_ids must be integers.") from e
+    if not ids or len(ids) > EXPLAIN_MAX_OPPS:
+        raise MCPToolError("INVALID_SCHEMA", f"Give 1 to {EXPLAIN_MAX_OPPS} opportunity_ids.")
+    text = (sql or "").strip()
+    if not text or len(text) > EXPLAIN_SQL_CHARS:
+        raise MCPToolError("INVALID_SCHEMA", f"sql must be 1 to {EXPLAIN_SQL_CHARS} characters.")
+    # Names and LLOs only label rows; they do not change the plan, and nothing is read here.
+    opps = [Opportunity(id=i, name="", llo="") for i in ids]
+    try:
+        plan = engine.explain_query(opps, text, max_rows=max_rows)
+    except engine.QueryError as e:
+        raise MCPToolError("INVALID_SCHEMA", e.message, e.as_dict()) from e
+    try:
+        statistics = _cache_statistics(ids)
+    except (OperationalError, MCPToolError):
+        statistics = {"error": "the cache's statistics could not be read"}
+    record_ops_read(
+        "ops_explain_data_query",
+        asked={
+            "opportunity_ids": ids,
+            # Of the SQL as given, exactly as data_query hashes it, so the two audit rows match.
+            "sql_sha256": hashlib.sha256((sql or "").encode("utf-8")).hexdigest(),
+            "sql_length": len(sql or ""),
+        },
+    )
+    out: dict[str, Any] = {
+        "opportunity_ids": ids,
+        "summary": _summarise_plan(plan),
+        "cache_statistics": statistics,
+        "analyze": False,
+    }
+    if include_plan:
+        out["plan"] = plan
+    return out

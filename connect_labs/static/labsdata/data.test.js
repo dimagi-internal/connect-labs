@@ -74,6 +74,8 @@ function mount({
   holdLoad = false,
   // The space's artifacts (GET artifacts/), and whether a draft's data is all synthetic.
   artifacts = [],
+  // The space's kept tables (GET tables/).
+  tables = [],
   draftGenerated = true,
   // The workflow sandbox host (static/js/space-artifact.tsx), or none (switched off).
   sandbox = { src: '/labs/sandbox/render/', origin: 'https://labs.example' },
@@ -102,7 +104,7 @@ function mount({
     <div id="ex-sources-card"></div><button id="ex-sources-save" hidden>Save</button>
     <button id="ex-sources-cancel" hidden>Cancel</button>
     <div id="ex-cache"></div><div id="ex-tables"></div><span id="ex-tables-hint"></span>
-    <div id="ex-space-items"></div><div id="ex-artifacts"></div><div id="ex-saved-card"${space ? ' hidden' : ''}><div id="ex-saved"></div></div>
+    <div id="ex-space-items"></div><div id="ex-artifacts"></div><div id="ex-kept-tables"></div><div id="ex-saved-card"${space ? ' hidden' : ''}><div id="ex-saved"></div></div>
     <div id="ex-conversations-card"><div id="ex-conversations"></div>
       <input id="ex-conversation-label"><button id="ex-conversation-save" disabled>Save this conversation</button>
       <p id="ex-conversation-hint"></p><div id="ex-conversation-error" hidden></div></div>
@@ -121,6 +123,7 @@ function mount({
       <div id="ex-result"></div>
     </div></div>
     <div id="ex-save-dialog" hidden><h2 id="ex-save-title">Save query</h2><p id="ex-save-hint">The query is saved.</p><input id="ex-save-name"><select id="ex-save-target"></select>
+      <label id="ex-save-table-opt" hidden><input type="checkbox" id="ex-save-as-table"></label>
       <label id="ex-save-space" hidden><input id="ex-save-space-name"></label>
       <pre id="ex-save-sql"></pre><div id="ex-save-error" hidden></div>
       <button id="ex-save-cancel">Cancel</button><button id="ex-save-confirm">Save</button></div>
@@ -137,6 +140,8 @@ function mount({
     spacesUrl: '/sp/',
     spacePageUrl: '/labs/data/space/0/',
     spaceApiUrl: '/sp/0/',
+    registriesUrl: '/r/',
+    pipelinesUrl: '/pl/',
     artifactDraftUrl: '/draft',
     sandbox,
     csrf: 't',
@@ -153,10 +158,49 @@ function mount({
     if (!init || !init.body) {
       gets.push(url);
       if (url === '/sp/') return ok({ groups });
+      if (url === '/r/')
+        return ok({
+          registries: [
+            {
+              id: 28030,
+              name: 'KMC working copy',
+              is_shared: true,
+              registry: {
+                registry_id: 28030,
+                name: 'KMC working copy',
+                public: true,
+              },
+            },
+          ],
+        });
+      if (url.startsWith('/pl/?'))
+        return ok({
+          pipelines: [
+            {
+              id: 19776,
+              name: 'KMC children',
+              where: 'shared',
+              in_workflow: false,
+              pipeline: {
+                pipeline_id: 19776,
+                name: 'KMC children',
+                home_scope: { public: true },
+              },
+            },
+            {
+              id: 11,
+              name: 'kmc base',
+              where: 'Opp',
+              in_workflow: true,
+              pipeline: { pipeline_id: 11, name: 'kmc base' },
+            },
+          ],
+        });
       if (url === '/sp/42/items/') return ok({ space_id: 42, items });
       if (url === '/sp/42/conversations/')
         return ok({ space_id: 42, conversations });
       if (url === '/sp/42/artifacts/') return ok({ space_id: 42, artifacts });
+      if (url === '/sp/42/tables/') return ok({ space_id: 42, tables });
       return ok({ saved: saved || [] });
     }
     posts.push({ url, body: JSON.parse(init.body) });
@@ -679,6 +723,104 @@ describe('a data space page', () => {
   });
 });
 
+describe('a workflow space: Update sources adds a semantic registry', () => {
+  const WF_SPACE = {
+    ...SPACE,
+    sources: {
+      programs: [],
+      opportunities: [{ id: 7, name: 'Opp', llo: 'LLO', program_id: null }],
+      workflow: { id: 5, opportunity_id: 7, name: 'KC Pulse' },
+    },
+    workflow: { id: 5, opportunity_id: 7 },
+  };
+
+  it('the box is typeable with a workflow, offers registries, and saves the one chosen', async () => {
+    const { window, document, posts } = mount({ space: WF_SPACE });
+    await settle();
+    document.getElementById('ex-sources-edit').click();
+    await settle();
+    const add = document.getElementById('ex-add');
+    expect(add.disabled).toBe(false);
+    expect(add.placeholder).toBe('add a pipeline or semantic registry…');
+    add.dispatchEvent(new window.Event('focus'));
+    add.focus();
+    await settle();
+    const option = [
+      ...document.querySelectorAll('#ex-add-results .ex-option'),
+    ].find((b) => b.textContent.includes('KMC working copy'));
+    expect(option).toBeTruthy();
+    option.click();
+    await settle();
+    expect(document.getElementById('ex-chips').textContent).toContain(
+      'Registry: KMC working copy',
+    );
+    expect(add.disabled).toBe(false);
+    expect(add.placeholder).toBe('add a pipeline…');
+    window.confirm = () => true;
+    window.location.reload = () => {};
+    document.getElementById('ex-sources-save').click();
+    await settle();
+    const changed = posts.filter((p) => p.url === '/sp/42/sources/');
+    expect(changed).toHaveLength(1);
+    expect(changed[0].body).toEqual({
+      confirm: true,
+      workflow: {
+        id: 5,
+        opportunity_id: 7,
+        registry: {
+          registry_id: 28030,
+          name: 'KMC working copy',
+          public: true,
+        },
+      },
+    });
+  });
+
+  it('adds a pipeline the workflow lacks under the alias typed, and saves it', async () => {
+    const { window, document, posts, gets } = mount({ space: WF_SPACE });
+    await settle();
+    document.getElementById('ex-sources-edit').click();
+    await settle();
+    const add = document.getElementById('ex-add');
+    add.dispatchEvent(new window.Event('focus'));
+    add.focus();
+    await settle();
+    expect(gets).toContain('/pl/?workflow_id=5&opportunity_id=7');
+    const options = [
+      ...document.querySelectorAll('#ex-add-results .ex-option'),
+    ].map((b) => b.textContent);
+    // A pipeline the workflow already reads is not offered again.
+    expect(options.some((t) => t.includes('kmc base'))).toBe(false);
+    const option = [
+      ...document.querySelectorAll('#ex-add-results .ex-option'),
+    ].find((b) => b.textContent.includes('KMC children'));
+    expect(option).toBeTruthy();
+    window.prompt = () => 'Children';
+    option.click();
+    await settle();
+    expect(document.getElementById('ex-chips').textContent).toContain(
+      'Pipeline: KMC children',
+    );
+    expect(document.getElementById('ex-chips').textContent).toContain(
+      'as children',
+    );
+    window.confirm = () => true;
+    window.location.reload = () => {};
+    document.getElementById('ex-sources-save').click();
+    await settle();
+    const changed = posts.filter((p) => p.url === '/sp/42/sources/');
+    expect(changed).toHaveLength(1);
+    expect(changed[0].body.workflow.pipelines).toEqual([
+      {
+        pipeline_id: 19776,
+        name: 'KMC children',
+        home_scope: { public: true },
+        alias: 'children',
+      },
+    ]);
+  });
+});
+
 describe('who can open a space, and its managers', () => {
   it('a member sees the audience and managers read-only, and no management buttons', async () => {
     const { document } = mount({
@@ -840,6 +982,75 @@ describe('page actions (the agent switching the canvas)', () => {
     expect(document.getElementById('ex-save-name').value).toBe('Weekly visits');
     expect(document.getElementById('ex-save-target').value).toBe('42');
     expect(posts.filter((p) => p.url.endsWith('/items/'))).toHaveLength(0);
+  });
+
+  it('proposeSave a table fills the dialog to keep it in this space and keeps nothing', async () => {
+    const { window, document, posts } = mount({ space: SPACE });
+    await settle();
+    const a = window.LABSDATA_ACTIONS;
+    await expect(
+      a.proposeSave({ kind: 'table', name: 'Households', sql: 'SELECT 1' }),
+    ).rejects.toThrow(/t_/);
+    const ack = await a.proposeSave({
+      kind: 'table',
+      name: 't_households',
+      sql: 'SELECT 3',
+    });
+    expect(ack).toMatchObject({ ok: true, proposed: true, saved: false });
+    expect(document.getElementById('ex-save-title').textContent).toBe(
+      'Save as a dataspace table',
+    );
+    expect(document.getElementById('ex-save-target').disabled).toBe(true);
+    expect(posts.filter((p) => p.url.endsWith('/tables/'))).toHaveLength(0);
+    // The person's click keeps it: the page's own POST, in this space.
+    document.getElementById('ex-save-confirm').click();
+    await settle();
+    const kept = posts.filter((p) => p.url === '/sp/42/tables/');
+    expect(kept).toEqual([
+      {
+        url: '/sp/42/tables/',
+        body: { name: 't_households', sql: 'SELECT 3' },
+      },
+    ]);
+  });
+
+  it('a table is kept only on a space page', async () => {
+    const { window } = mount({});
+    await settle();
+    await expect(
+      window.LABSDATA_ACTIONS.proposeSave({
+        kind: 'table',
+        name: 't_x',
+        sql: 'SELECT 1',
+      }),
+    ).rejects.toThrow(/data space/);
+  });
+
+  it('lists kept tables with their freshness, and a member rebuilds but cannot delete another’s', async () => {
+    const tables = [
+      {
+        id: 5,
+        name: 't_base',
+        status: 'ready',
+        row_count: 1200,
+        built_at: '2026-12-10T09:00:00',
+        stale: true,
+        stale_reasons: ['visits reloaded'],
+        can_change: false,
+        sql: 'SELECT 1',
+      },
+    ];
+    const { document, posts } = mount({ space: MEMBER_SPACE, tables });
+    await settle();
+    const row = document.querySelector('[data-table-id="5"]');
+    expect(row.textContent).toContain('t_base');
+    expect(row.textContent).toContain('stale');
+    expect(row.querySelector('.del')).toBeNull();
+    [...row.querySelectorAll('button')]
+      .find((b) => b.textContent === 'Rebuild')
+      .click();
+    await settle();
+    expect(posts.map((p) => p.url)).toContain('/sp/42/tables/5/rebuild/');
   });
 
   it('openItem opens a space query in a tab; showVisit opens a visit over the space', async () => {

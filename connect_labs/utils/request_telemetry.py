@@ -664,6 +664,41 @@ def emit_route_metric(request, response, duration_ms: int) -> None:
 #: and the 5xx pages rank ``status_class = '5xx'`` by route.
 TOOL_ERROR_CLASS = "tool_error"
 
+#: ``SlowToolCalls`` (Labs/Requests, NO dimensions): one per MCP tool call over
+#: ``SLOW_TOOL_CALL_MS``. labs-jj-alb-latency-high subtracts it from the ALB's count of
+#: labs requests over 10s, so agents' tool calls stop paging an alarm about web users
+#: waiting (#3588). ALB ``TargetResponseTime`` cannot be filtered by route, and the
+#: app's own route latency misses time a request spends queued before Django, so the
+#: alarm keeps the ALB count and takes the agents' share out of it.
+SLOW_TOOL_CALLS_METRIC = "SlowToolCalls"
+#: Must equal the alarm's ``TC(10:)`` lower bound, or the two counts disagree.
+SLOW_TOOL_CALL_MS = 10_000
+#: A streamed MCP answer sends its first byte at the keepalive ping, so a call longer
+#: than this reads as a ~15.1s request to the ALB, stamped ~15s after it began
+#: (docs/PERFORMANCE_RUNBOOK.md §3). The count is stamped at that moment, not at the
+#: call's end, so it lands in the same minute the ALB counted it.
+MCP_FIRST_BYTE_MS = 15_000
+
+
+def slow_tool_call_line(duration_ms: int, now_ms: int) -> dict | None:
+    """The EMF object counting one slow tool call, or None for a fast one."""
+    if duration_ms < SLOW_TOOL_CALL_MS:
+        return None
+    first_byte_ms = now_ms - max(0, duration_ms - MCP_FIRST_BYTE_MS)
+    return {
+        "_aws": {
+            "Timestamp": first_byte_ms,
+            "CloudWatchMetrics": [
+                {
+                    "Namespace": METRICS_NAMESPACE,
+                    "Dimensions": [[]],
+                    "Metrics": [{"Name": SLOW_TOOL_CALLS_METRIC, "Unit": "Count"}],
+                }
+            ],
+        },
+        SLOW_TOOL_CALLS_METRIC: 1,
+    }
+
 
 def emit_tool_metric(tool_name: str, duration_ms: int, *, ok: bool) -> None:
     """The same EMF line for one MCP tool call, with route ``mcp:<tool>``.
@@ -671,14 +706,18 @@ def emit_tool_metric(tool_name: str, duration_ms: int, *, ok: bool) -> None:
     ``/mcp/`` is mounted outside Django's handler, so ``emit_route_metric`` never sees
     it, while the ALB counts it in the labs target group: on 2026-12-02 slow MCP
     calls paged labs-jj-alb-latency-high and the route ranking named pages that were
-    fine. ``tool_name`` must be a registered tool's, which bounds the dimension. Never
-    raises: a metric must not fail a tool call.
+    fine. ``tool_name`` must be a registered tool's, which bounds the dimension. A call
+    over ``SLOW_TOOL_CALL_MS`` also writes ``slow_tool_call_line``. Never raises: a
+    metric must not fail a tool call.
     """
     if not ROUTE_METRICS_ENABLED:
         return
     try:
         line = route_metric_line(f"mcp:{tool_name}", "POST", "2xx" if ok else TOOL_ERROR_CLASS, duration_ms)
         metrics_logger.info(json.dumps(line, separators=(",", ":")))
+        slow = slow_tool_call_line(duration_ms, int(time.time() * 1000))
+        if slow is not None:
+            metrics_logger.info(json.dumps(slow, separators=(",", ":")))
     except Exception:  # noqa: BLE001
         logger.warning("could not write the MCP tool metric", exc_info=True)
 
@@ -797,6 +836,35 @@ def emit_handled_exception_metric(request, exc: BaseException) -> None:
         )
     except Exception:  # telemetry must never break the call it is measuring
         logger.debug("handled-exception metric failed", exc_info=True)
+
+
+# Empty AI audits, by skip reason
+# -------------------------------
+# `labs-jj-ai-review-empty-audit` counts runs that reviewed zero images, and the
+# CAUSE is the skip reason (no_reviewer_reading = a field-path misconfig,
+# image_download_failed = the blob fetch, image_empty). That breakdown was on the
+# job record and in the worker log only. For a real opportunity the job record is
+# on Connect, and the log needs `labs` SSO, so the 2026-12-09 11:52Z page could
+# name the jobs but not why they were empty. One count per reason, readable by
+# the observe role, answers it. `reason` is bounded by the code's SKIP_* constants.
+AI_REVIEW_NAMESPACE = "Labs/AIReview"
+EMPTY_AUDIT_SKIPS_METRIC = "EmptyAuditSkips"
+
+
+def emit_empty_audit_skip_metric(skip_reasons: dict[str, int]) -> None:
+    """One EMF line per skip reason of an audit run that reviewed nothing."""
+    if not ROUTE_METRICS_ENABLED:
+        return
+    try:
+        for reason, count in skip_reasons.items():
+            _emf(
+                AI_REVIEW_NAMESPACE,
+                {"reason": str(reason)[:64]},
+                {EMPTY_AUDIT_SKIPS_METRIC: int(count)},
+                {EMPTY_AUDIT_SKIPS_METRIC: "Count"},
+            )
+    except Exception:  # telemetry must never break the run it is measuring
+        logger.debug("empty-audit skip metric failed", exc_info=True)
 
 
 # Streams

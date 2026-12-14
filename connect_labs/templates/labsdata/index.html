@@ -169,6 +169,15 @@
       {% endif %}
 
       {% if space %}
+      {# Saved dataspace tables (KeptTable): a query's rows kept in this space, read by later queries as t_<name>. #}
+      {# Readable only by someone holding every source it was built from. data.js fills it. #}
+      <div class="ex-card" id="ex-kept-tables-card">
+        <div class="px-3 pt-3 pb-2"><span class="ex-label">Saved Dataspace Tables</span> <span class="ex-muted text-xs">read by name in a query; they expire with their source data</span></div>
+        <div id="ex-kept-tables" class="ex-saved"><p class="px-3 pb-3 text-sm ex-muted">—</p></div>
+      </div>
+      {% endif %}
+
+      {% if space %}
       {# Saved conversations: pointers to canopy chat sessions begun on this space's page -- #}
       {# never a transcript. Opening one asks canopy to open it in the panel, as you; canopy #}
       {# decides whether you may read it (a private one: only its people). data.js fills it. #}
@@ -198,6 +207,17 @@
           </select>
           <p id="ex-audience-text" class="text-sm text-stone-700"></p>
           <p class="text-xs ex-muted">Only people who hold every source can ever open it; this can narrow that, never widen it.</p>
+          {# How long each query here may run (labsdata/limits.py). Managers only; no page action reaches it. #}
+          <label class="ex-label block mt-1" for="ex-timeout">Query time limit</label>
+          <select id="ex-timeout" class="ex-search" hidden>
+            <option value="">20 seconds (default)</option>
+            <option value="30">30 seconds</option>
+            <option value="60">60 seconds</option>
+            <option value="90">90 seconds</option>
+            <option value="120">120 seconds</option>
+          </select>
+          <p id="ex-timeout-text" class="text-sm text-stone-700"></p>
+          <p class="text-xs ex-muted">For long analyses over raw forms. Longer queries load the shared database; raise it only when a query needs it.</p>
           <div class="ex-label mt-1">Managers</div>
           <div id="ex-managers" class="flex flex-col gap-1 text-sm"></div>
           <div id="ex-manager-add" class="flex gap-2" hidden>
@@ -255,6 +275,7 @@
             <textarea id="ex-sql" class="ex-editor" spellcheck="false">{{ example_sql }}</textarea>
             <div class="ex-bar">
               <button class="ex-btn" id="ex-run">Run ⌘↵</button>
+              <button class="ex-btn ghost" id="ex-explain" title="Estimate what this query reads and whether it fits the time limit, without running it">Estimate</button>
               <label>max rows <input id="ex-max" type="number" min="1" max="{{ hard_max_rows }}" value="{{ default_max_rows }}" class="ex-search" style="width: 80px"></label>
               <span class="ex-muted" id="ex-tables-hint">Query <code>visits</code>.</span>
               <span class="flex-1"></span>
@@ -273,6 +294,7 @@
       <h2 class="text-lg font-semibold text-stone-900" id="ex-save-title">Save query</h2>
       <label class="text-sm text-stone-600">Name <input id="ex-save-name" class="ex-search mt-1" maxlength="200" autocomplete="off"></label>
       <label class="text-sm text-stone-600">Save to <select id="ex-save-target" class="ex-search mt-1"></select></label>
+      <label class="text-sm text-stone-600" id="ex-save-table-opt" hidden><input type="checkbox" id="ex-save-as-table"> Save as a dataspace table that later queries read</label>
       {# "A new space from this selection": the space is made, then the query saved in it -- both the person's clicks. #}
       <label class="text-sm text-stone-600" id="ex-save-space" hidden>Name the new space <input id="ex-save-space-name" class="ex-search mt-1" maxlength="200" autocomplete="off" placeholder="e.g. KMC programme"><small class="block ex-muted mt-1">Everyone who holds every one of these sources will see it and what is saved in it.</small></label>
       <p class="text-xs ex-muted" id="ex-save-hint">The query is saved, never its rows: opening it runs it again, as whoever opens it.</p>
@@ -294,8 +316,11 @@
     window.LABSDATA = {
       describeUrl: "{% url 'labsdata:describe' %}",
       workflowsUrl: "{% url 'labsdata:workflows' %}",
+      registriesUrl: "{% url 'labsdata:registries' %}",
+      pipelinesUrl: "{% url 'labsdata:addable_pipelines' %}",
       drillUrl: "{% url 'labsdata:drill' %}",
       queryUrl: "{% url 'labsdata:query' %}",
+      explainUrl: "{% url 'labsdata:explain' %}",
       // A draft artifact's queries, run as the person; its code never leaves this page but
       // for the sandbox's frame.
       artifactDraftUrl: "{% url 'labsdata:artifact_draft_run' %}",

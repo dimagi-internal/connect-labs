@@ -185,6 +185,7 @@ def draw_households(
         "referred_in_ward": sum(1 for r in in_ward if r.referred),
         "not_referred_in_ward": sum(1 for r in in_ward if not r.referred),
         "dropped": dropped,
+        "area_samples": ff.area_sample_check(result.stats, areas),
     }
     return {
         "areas": areas,

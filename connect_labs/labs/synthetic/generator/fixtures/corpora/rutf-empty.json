@@ -1,0 +1,36 @@
+{
+  "corpus": "rutf-empty",
+  "manifest_version": 1,
+  "description": "Empty RUTF sachets the caregiver brings back at the next visit, drawn (not photographed). The photo shows exactly the count the form records.",
+  "folder": "stock-images/rutf-empty",
+  "measurement": {
+    "what": "empty RUTF sachets returned",
+    "unit": "sachets",
+    "eligibility_field_match": "empty_sachets",
+    "note": "Named demo cases only (synthetic_visits_patch); never drawn by the cohort generator. The blob number IS the reading: count of empty sachets."
+  },
+  "reviewers": {},
+  "ground_truth": {
+    "kind": "none",
+    "why": "Drawn images: the value is the blob number by construction, so there is nothing to confirm. No reviewer compares against this corpus."
+  },
+  "pools": {
+    "good": {
+      "count": 0,
+      "blob_pattern": "synth-rutf-empty-<NNN>",
+      "meaning": "count of empty sachets"
+    },
+    "bad": {
+      "count": 0
+    }
+  },
+  "trajectories": {
+    "count": 0,
+    "note": "Cross-sectional; demo cases are authored visit by visit."
+  },
+  "images": {},
+  "provenance": {
+    "source": "ACE repo scripts/edesia-demo/make-rutf-photos.ts",
+    "note": "Files rutf-*_NNN.jpg in the stock folder's <corpus>/ subfolder."
+  }
+}

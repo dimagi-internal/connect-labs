@@ -7,7 +7,7 @@
 # For local development without pre-built images, the defaults fall back
 # to plain images — but you'll need to install deps separately.
 
-ARG BASE_IMAGE=public.ecr.aws/docker/library/python:3.13-slim-bookworm
+ARG BASE_IMAGE=public.ecr.aws/docker/library/python:3.13-slim-trixie
 ARG NODE_IMAGE=public.ecr.aws/docker/library/node:24-bookworm
 
 # ---------------------------------------------------------------------------

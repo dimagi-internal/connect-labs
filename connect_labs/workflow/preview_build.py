@@ -529,7 +529,78 @@ def personalise(body: dict, *, workers: list[dict] | None, labels: dict[str, str
     return {**body, "snapshot": snapshot}
 
 
-def build_and_keep(
+# A build that finds its cache missing or incomplete: the fill behind it is what makes it whole.
+FILL_CODES = ("cache_miss", "cold_cache", "partial_cache")
+
+
+def build_and_keep(access_token: str, *, heal: dict | None = None, **kwargs) -> dict:
+    """The task's body (`_build_once`), and, when the build found its cache missing and `heal` is
+    given, the fill it needs, queued now with the same build to follow it (`then_build`).
+
+    Before this, a failed build only left `cache_miss` on its slot for the reader's next poll to act
+    on, and the fill it queued did not build either: each step waited for someone to be looking.
+    With nobody on the page the report stood still. Live, workflow 31300 (MBW, opp 765), 9 Dec 2026:
+    a build missed `flw_limits` at 15:53:31, nobody opened the run until 17:46, and nothing ran in
+    between (CloudWatch). `heal` is `{definition_id, owner_opportunity_id, scope, user_id}`, given by
+    the endpoint only where it may fill on read. The build queued after the fill carries no `heal`,
+    so a cache the fill cannot make whole costs one fill, never a loop."""
+    done = _build_once(access_token, **kwargs)
+    if heal and done.get("code") in FILL_CODES:
+        try:
+            queued = fill_then_build(_fresh_token(heal.get("user_id")) or access_token, heal, kwargs)
+        except Exception:  # noqa: BLE001 -- the reader's next poll still fills, as before
+            logger.warning("could not queue the fill after run %s's build", kwargs.get("run_id"), exc_info=True)
+            queued = False
+        done = {**done, "fill_queued": queued}
+    return done
+
+
+def fill_then_build(access_token: str, heal: dict, build: dict) -> bool:
+    """Queue the workflow's visit-cache fill with `build` (build_and_keep's kwargs) to follow it.
+    False when a fill is already under way: that one's reader carries on from it, as before."""
+    from connect_labs.workflow.tasks import warm_visit_cache
+    from connect_labs.workflow.visit_cache import visit_warm_slot
+
+    slot = visit_warm_slot(int(heal["definition_id"]))
+    if slot.state():
+        return False
+    then_build = {k: v for k, v in build.items() if k != "claim"}
+    slot.queue_once(
+        lambda claim: warm_visit_cache.delay(
+            access_token,
+            definition_id=int(heal["definition_id"]),
+            owner_opportunity_id=int(heal["owner_opportunity_id"]),
+            scope=heal["scope"],
+            user_id=heal.get("user_id"),
+            claim=claim,
+            then_build=then_build,
+        )
+    )
+    return True
+
+
+def build_after_fill(access_token: str, build: dict) -> bool:
+    """After a fill that ended cleanly, queue `build` unless an answer over the data now in the cache
+    is already kept (a feed catch-up that brought nothing new). Never with `heal`: see build_and_keep."""
+    from connect_labs.workflow.cache_warm import WarmSlot
+    from connect_labs.workflow.tasks import build_preview_snapshot
+
+    build = {k: v for k, v in build.items() if k not in ("claim", "heal")}
+    prefix = build.get("answer_prefix")
+    if prefix is not None:
+        ids = build.get("opportunity_ids") or []
+        forget_fingerprint(ids, build.get("slots"))
+        if load(prefix + data_fingerprint(ids, build.get("slots"))) is not None:
+            return False
+    slot = WarmSlot(build["build_key"])
+    slot.queue_once(
+        lambda claim: build_preview_snapshot.delay(access_token, **{**build, "claim": claim}),
+        run_id=build.get("run_id"),
+    )
+    return True
+
+
+def _build_once(
     access_token: str,
     *,
     run_id: int,

@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from connect_labs.labs.access.scopes import Caller
 from connect_labs.labsdata import display as result_display
-from connect_labs.labsdata import guidance, page_holds, service, spaces
+from connect_labs.labsdata import guidance, kept, limits, page_holds, service, spaces
 from connect_labs.labsdata.engine import MAX_VISITS_PER_READ, QueryError
 from connect_labs.labsdata.scope import ScopeError
 from connect_labs.labsdata.validator import DEFAULT_MAX_ROWS, HARD_MAX_ROWS
@@ -241,6 +241,20 @@ def _space_items(opened) -> dict:
             {"id": a.pk, "name": a.name, "version": a.version, "queries": [q.get("name") for q in a.queries or []]}
             for a in latest(spaces.artifacts(opened))
         ],
+        # Saved dataspace tables: query them by name (t_...) with data_query; data_table reads one.
+        "tables": [
+            {
+                "id": t["id"],
+                "name": t["name"],
+                "status": t["status"],
+                "columns": t["columns"],
+                "row_count": t["row_count"],
+                "built_at": t["built_at"],
+                "stale": t["stale"],
+            }
+            for t in kept.describe(opened)
+        ],
+        "table_caps": limits.kept_caps(),
     }
 
 
@@ -283,11 +297,16 @@ QUERY = dict(
         "opportunities; every column of the visit incl. form_json, the full submitted form; columns from "
         "data_describe; form fields via form_json #>> '{form,...}'). WITH / JOIN / UNION / window and jsonb "
         "functions work; no other tables. Results are capped (default "
-        f"{DEFAULT_MAX_ROWS}, max {HARD_MAX_ROWS} rows) and time out after 20s, so aggregate. Returns columns, "
+        f"{DEFAULT_MAX_ROWS}, max {HARD_MAX_ROWS} rows) and time out after 20s (or the longer limit, "
+        "at most 120s, a space's managers set), so aggregate. Reading more than three form fields: filter by "
+        "opportunity_id first and unpack each form once -- `WITH raw AS (SELECT visit_id, ..., form_json -> 'form' "
+        "AS f FROM visits WHERE ... OFFSET 0)`, then f #>> '{...}' (data_describe's sql_notes say why). "
+        "Returns columns, "
         "column_types (integer, numeric, date, timestamp, text, bool, json), rows, row_count, truncated (and "
         "row_cap: the limit and whether it was the default, your max_rows or the hard cap), "
         "the SQL actually executed, `notes` to read before answering and "
-        "`open_on_page` (the query on the Data page). Errors carry category / retryable / recovery_action. Every "
+        "`open_on_page` (the query on the Data page). Errors carry category / retryable / recovery_action (a "
+        "timeout also `hints`: what in this SQL made it slow, and the rewrite). Every "
         "query is audit-logged. An agent calling through canopy that Labs has not cleared for sensitive data gets "
         "production rows withheld: `withheld: true`, the SQL checked, and `open_on_page` for the person to run it."
     ),
@@ -309,7 +328,12 @@ QUERY = dict(
 QUERY_SELECTION = (
     " Instead of `opportunity_ids` you may pass `program_ids` (every opportunity of each program the person "
     "holds) or a `workflow` -- then its pipelines are relations too, `p_<alias>`: the stored rows the workflow "
-    "draws, one per visit, worker or case, each pipeline field a typed column (data_describe lists them)."
+    "draws, one per visit, worker or case, each pipeline field a typed column (data_describe lists them). "
+    "A workflow graded by a semantic registry also brings its governed measures: `sem_<entity>` (e.g. "
+    "sem_baby: one row per entity, every registry property a column) and `sem_indicators` (every indicator "
+    "by name and grain: WHERE indicator = 'C09' AND grain = 'opportunity'), the numbers workflow_run_indicators "
+    "reports -- start from them rather than rebuilding a measure from form_json; `as_of` grades them as of a "
+    "date (a saved run's period end)."
 )
 
 
@@ -339,7 +363,18 @@ QUERY_KEPT_SCHEMA = {
         **_SPACE,
         "sql": {
             "type": "string",
-            "description": "One SELECT. The relations are `visits` and, with a workflow, its pipelines `p_<alias>`.",
+            "description": (
+                "One SELECT. The relations are `visits` and, with a workflow, its pipelines `p_<alias>` and, "
+                "when it is graded by a semantic registry, `sem_<entity>` and `sem_indicators`."
+            ),
+        },
+        "as_of": {
+            "type": "string",
+            "format": "date",
+            "description": (
+                "YYYY-MM-DD: the date the sem_* relations are graded as of (default today). Pass a saved run's "
+                "period end to get the figures that run reports."
+            ),
         },
         "display": result_display.SCHEMA,
         "keep_result": {
@@ -365,6 +400,7 @@ def query(
     workflow=None,
     display=None,
     space_id=None,
+    as_of=None,
 ):
     agent = _from_canopy()
     caller = _caller(user)
@@ -377,7 +413,9 @@ def query(
     except result_display.DisplayError as e:
         raise MCPToolError("INVALID_SCHEMA", str(e), {"reason": "bad_display"}) from e
     try:
-        out = service.query(caller, space, sql, max_rows=_max_rows(max_rows), for_agent=agent, shaped=False)
+        out = service.query(
+            caller, space, sql, max_rows=_max_rows(max_rows), for_agent=agent, shaped=False, as_of=as_of
+        )
     except ScopeError as e:
         raise _scope_error(e) from e
     except service.SensitiveDataRefused as e:
@@ -552,6 +590,45 @@ for _name, _spec, _fn in (
 
 
 @register(
+    name="data_explain",
+    description=(
+        "Cost BEFORE running: plan a data_query statement without running it (EXPLAIN, no ANALYZE -- nothing "
+        "is executed, no row is read), over the same selection, relations (visits, a workflow's p_<alias>, "
+        "and any other relation the space has), reader role, grants and time limit as data_query. Returns "
+        "`relations` (what the SQL names) and `tables_read` (the labs tables the plan reads), `plan` "
+        "(total_cost, estimated_rows, and `warnings` for the shapes that make Data queries slow), `estimate` "
+        "(visits_in_scope, form_unpacks_per_visit, a rough `seconds`, the space's `time_limit_seconds`, and "
+        "`verdict`: fits | close | over), and `hints` -- the rewrite -- when the verdict is not fits. Call it "
+        "before running anything over many opportunities or that reads form_json more than a few times; when "
+        "the verdict is `over`, rewrite per the hints and explain again instead of running. An agent calling "
+        "through canopy that Labs has not cleared for sensitive data gets the verdict, relations, warnings "
+        "and hints on PRODUCTION opportunities, never counts or seconds. Audit-logged (the SQL's hash, never "
+        "the SQL)."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            **_SELECTION,
+            **_SPACE,
+            "sql": {"type": "string", "description": "The SELECT you would pass to data_query."},
+            "max_rows": {"type": "integer", "minimum": 1, "maximum": HARD_MAX_ROWS},
+        },
+        "required": ["sql"],
+        "additionalProperties": False,
+    },
+)
+def explain(user, sql, opportunity_ids=None, program_ids=None, workflow=None, space_id=None, max_rows=None):
+    caller = _caller(user)
+    space = _space(caller, space_id, opportunity_ids, program_ids, workflow)
+    try:
+        return service.explain(caller, space, sql, max_rows=_max_rows(max_rows), for_agent=_from_canopy())
+    except ScopeError as e:
+        raise _scope_error(e) from e
+    except QueryError as e:
+        raise _query_error(e) from e
+
+
+@register(
     name="data_visits",
     description=(
         "Read whole visits by id: every column of `visits` and the full submitted form (form_json), from the "
@@ -680,6 +757,76 @@ def data_artifact(user, space_id, artifact_id):
         ],
         "space_id": opened.id,
     }
+
+
+@register(
+    name="data_saved_query",
+    description=(
+        "Read one saved query kept in a data space: its SQL, what it reads (`selection`), max_rows, its "
+        "`display` (column labels, formats, chart), who saved it, and its versions. Definitions only: never "
+        "rows -- to see its results, run its `sql` with data_query and the same `space_id`. data_describe with "
+        "`space_id` lists a space's saved queries under `space.items.queries`. Read a saved query here before "
+        "rewriting it; to change one, propose the new version under the same name with page_proposeSave."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "space_id": {**_SPACE["space_id"], "description": "The data space the query is kept in."},
+            "query_id": {"type": "integer", "description": "The saved query (or one version's) id."},
+        },
+        "required": ["space_id", "query_id"],
+        "additionalProperties": False,
+    },
+)
+def data_saved_query(user, space_id, query_id):
+    opened = _space(_caller(user), space_id)
+    saved = spaces.query_item(opened, query_id)
+    if saved is None:
+        raise MCPToolError(
+            "NOT_FOUND", f"Data space {opened.id} has no saved query {query_id}.", {"reason": "no_such_query"}
+        )
+    versions = spaces.queries(opened).filter(name=saved.name).order_by("-version")
+    return {
+        **saved.as_dict(),
+        "versions": [
+            {"id": v.pk, "version": v.version, "saved_by": getattr(v.owner, "username", "") or ""} for v in versions
+        ],
+        "space_id": opened.id,
+    }
+
+
+@register(
+    name="data_table",
+    description=(
+        "Read one saved dataspace table of a data space: its SQL, columns, row count, when it was built and from what "
+        "(visit loads, pipeline versions, the saved dataspace tables it reads), whether its sources moved on since "
+        "(`stale`, `stale_reasons`), its build status and when its rows expire (`expires_at`: never later than "
+        "the source data it was built from; opening the space rebuilds an expired one). A saved dataspace table "
+        "is a query's result the space keeps, "
+        "named t_<name>; later queries in the space read it like `visits` (SELECT ... FROM t_base). Definitions "
+        "and counts only: never rows -- query it with data_query. Labs rebuilds a table in the background when "
+        "its sources move on; a person can also click Rebuild on the Data page. To keep a "
+        'NEW table or change one\'s SQL, propose it with page_proposeSave {kind: "table", name, sql}: a person '
+        "clicks Save. data_describe with `space_id` lists tables under `space.items.tables`."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "space_id": {**_SPACE["space_id"], "description": "The data space the table is kept in."},
+            "table": {"type": ["string", "integer"], "description": "The table's name (t_...) or id."},
+        },
+        "required": ["space_id", "table"],
+        "additionalProperties": False,
+    },
+)
+def data_table(user, space_id, table):
+    opened = _space(_caller(user), space_id)
+    item = spaces.kept_table_item(opened, table)
+    if item is None:
+        raise MCPToolError(
+            "NOT_FOUND", f"Data space {opened.id} has no saved dataspace table {table}.", {"reason": "no_such_table"}
+        )
+    return {**kept.as_dict(opened, item), "space_id": opened.id, "caps": limits.kept_caps()}
 
 
 # --- a data space's dictionary and de-identified exports (labsdata/dictionary.py, exports.py) ---
