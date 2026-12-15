@@ -452,11 +452,13 @@ Marketplace (`connect_labs/mcp/tools/marketplace.py`):
   sent only to those who already applied: sheet, tab, the program each is about or the
   column that says so, and the questions about where and why). The daily import reads
   them after the round's submissions and links each response to an applicant by email,
-  then directory contact, then organisation name (`SolicitationFollowup`,
+  then directory contact, then organisation name, unless a person linked the row to its
+  application in the form's `links` (for a misspelt name) (`SolicitationFollowup`,
   `marketplace/followup_responses.py`). They show on the applicant's submission page and
   in the round table's "Follow-up received" column, and are never counted as
   submissions, organisations or countries; one that links to nobody is listed on the
-  round page as not linked. Their answers about where and why are read with the
+  round page as not linked. Reviews read them: `marketplace_round_responses` returns each
+  applicant's under `followups`, and the Labs AI review's prompt includes them. Their answers about where and why are read with the
   round's own by the area-choice labelling below.
 - `marketplace_round_area_choice_classify`: queue the AI labelling of the answers to
   "how did you choose the areas you work in" (`goals.area_choice_questions`) as

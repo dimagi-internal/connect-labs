@@ -118,6 +118,9 @@ class TestNormaliseForms:
             [{"key": "a", "spreadsheet_id": "s", "tab": "t", "colour": "red"}],
             [{"key": "a", "spreadsheet_id": "s", "tab": "t"}, {"key": "a", "spreadsheet_id": "s", "tab": "u"}],
             [{"key": "a", "spreadsheet_id": "s", "tab": "t", "area_questions": "x"}],
+            [{"key": "a", "spreadsheet_id": "s", "tab": "t", "links": ["x"]}],
+            [{"key": "a", "spreadsheet_id": "s", "tab": "t", "links": {"Birch": "row 3"}}],
+            [{"key": "a", "spreadsheet_id": "s", "tab": "t", "links": {"Birch": "f:3", "BIRCH": "f:4"}}],
         ],
     )
     def test_refuses_what_could_never_be_read(self, bad):
@@ -148,6 +151,20 @@ class TestIngest:
         rows = {"prog-a": [HEADER_A, ["2026-11-02 10:00:00", "Unknown name", "director@alder.example", "1"]]}
         followup_responses.ingest(call, rows)
         assert SolicitationFollowup.objects.get().response.llo_entity == alder
+
+    def test_a_persons_link_outranks_the_matching(self, call):
+        call.responses.filter(source_row=3).update(source_form="form-en")
+        # "Birch" misspelt, sent from Alder's inbox: only a person can say whose it is.
+        rows = {"prog-a": [HEADER_A, ["2026-11-02 10:00:00", "Brich  health", "lead@alder.example", "1"]]}
+        call.followup_forms = followup_responses.normalise_forms(
+            [{**FORMS[0], "links": {"Brich Health": "form-en:3", "Nobody": "form-en:99"}}]
+        )
+        call.save()
+        got = followup_responses.ingest(call, rows)
+        f = SolicitationFollowup.objects.get()
+        assert f.response.llo_entity.slug == "birch"
+        assert f.match_basis.startswith("a person")
+        assert got["problems"] == ["prog-a: 'Nobody' is linked to form-en:99, which is not an application"]
 
     def test_never_counts_as_a_submission_or_a_country(self, call):
         before = queries.round_applicants(call, {})
@@ -218,6 +235,31 @@ class TestAreaChoice:
         assert area_choice.stale(call) == []
         followup_responses.ingest(call, _rows())
         assert [r.llo_entity.slug for r, _ in area_choice.stale(call)] == ["alder"]
+
+
+class TestReviewsReadThem:
+    def test_the_export_carries_each_applicants_follow_ups(self, imported, ace):
+        out = tools.marketplace_round_responses(ace, "followups-2026")["responses"]
+        by_slug = {r["org_slug"]: r for r in out}
+        alder = by_slug["alder"]["followups"]
+        assert sorted(f["program"] for f in alder) == ["A", "Program A"]
+        assert {"question": "Where would you start?", "answer": "Two districts"} in [
+            a for f in alder for a in f["answers"]
+        ]
+        assert "lead@alder.example" not in str(alder).lower()
+        assert len(out) == 2
+
+    def test_contacts_only_when_asked_for(self, imported, ace):
+        out = tools.marketplace_round_responses(ace, "followups-2026", include_contacts=True)["responses"]
+        assert "lead@alder.example" in str([r.get("followups") for r in out]).lower()
+
+    def test_the_ai_review_reads_them(self, imported):
+        from connect_labs.solicitations.ai_review import build_prompt
+
+        prompt = build_prompt(imported, imported.responses.get(llo_entity__slug="alder"))
+        assert "Follow-up form the applicant answered after applying: A" in prompt
+        assert "Two districts" in prompt
+        assert "lead@alder.example" not in prompt.lower()
 
 
 class TestThePages:

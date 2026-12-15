@@ -130,7 +130,8 @@ def score_text(prompt: str) -> AIReview:
 
 
 def build_prompt(call, response) -> str:
-    """What the model reads: the call, its criteria, and the response's answers in the form's order."""
+    """What the model reads: the call, its criteria, the response's answers in order, then its follow-ups."""
+    from connect_labs.marketplace import followup_responses
     from connect_labs.solicitations.answers import answer_text
 
     lines = [f"# Call: {call.title}", ""]
@@ -149,6 +150,10 @@ def build_prompt(call, response) -> str:
     for q in call.questions or []:
         text = answer_text(answers.get(q.get("id"), "")) or "(no answer)"
         lines += [f"### {q.get('text') or q.get('question_text') or q.get('id')}", str(text), ""]
+    for f in followup_responses.answers_for(call, [response]).get(response.pk, []):
+        lines += [f"## Follow-up form the applicant answered after applying: {f['program']}", ""]
+        for a in f["answers"]:
+            lines += [f"### {a['question']}", a["answer"], ""]
     return "\n".join(lines)
 
 
