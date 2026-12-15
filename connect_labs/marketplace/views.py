@@ -488,6 +488,8 @@ def round_detail(request, slug):
             "screen_counts": screen.counts(applicants) if screen_on else {},
             "followup_on": followup_on,
             "received_on": received_on,
+            # Applied and answered a follow-up form: one per organisation, however many forms it sent.
+            "full_applications": sum(1 for a in applicants if a["followups"]) if received_on else 0,
             "followups_not_linked": followup_responses.not_linked(round_) if received_on else [],
             "table_cols": 4 + (4 if followup_on else 0) + (1 if received_on else 0) + (1 if screen_on else 0),
             "followup_forms": followup.form_counts(applicants) if followup_on else [],

@@ -455,7 +455,8 @@ Marketplace (`connect_labs/mcp/tools/marketplace.py`):
   then directory contact, then organisation name, unless a person linked the row to its
   application in the form's `links` (for a misspelt name) (`SolicitationFollowup`,
   `marketplace/followup_responses.py`). They show on the applicant's submission page and
-  in the round table's "Follow-up received" column, and are never counted as
+  in the round table's "Follow-up received" column, the "Full applications" card counts
+  the organisations with at least one linked (each once), and they are never counted as
   submissions, organisations or countries; one that links to nobody is listed on the
   round page as not linked. Reviews read them: `marketplace_round_responses` returns each
   applicant's under `followups`, and the Labs AI review's prompt includes them. Their answers about where and why are read with the

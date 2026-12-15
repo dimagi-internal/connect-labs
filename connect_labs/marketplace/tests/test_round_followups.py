@@ -271,6 +271,17 @@ class TestThePages:
         assert 'data-testid="followups-not-linked"' in html
         assert "Cypress Group" in html
 
+    def test_full_applications_counts_each_organisation_once(self, client, imported, member):
+        # Applied, no follow-up: not a full application.
+        _applicant(imported, "dogwood", 4, "hello@dogwood.example")
+        client.force_login(member)
+        response = client.get(reverse("marketplace:round", args=["followups-2026"]))
+        # Alder answered two forms and Birch one; Cypress's follow-up is linked to nobody.
+        assert response.context["full_applications"] == 2
+        card = response.content.decode().split('data-testid="full-applications"', 1)[1].split("New to the network")[0]
+        assert "Full applications" in card
+        assert "1 follow-up not linked" in card
+
     def test_the_submission_page_shows_its_follow_ups_without_contact_details(self, client, imported, member):
         alder = imported.responses.get(llo_entity__slug="alder")
         client.force_login(member)
@@ -286,6 +297,7 @@ class TestThePages:
         client.force_login(member)
         html = client.get(reverse("marketplace:round", args=["followups-2026"])).content.decode()
         assert "Follow-up received" not in html
+        assert 'data-testid="full-applications"' not in html
 
 
 class TestTheTool:
