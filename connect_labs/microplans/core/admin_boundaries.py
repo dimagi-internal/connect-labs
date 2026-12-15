@@ -194,6 +194,9 @@ def _dedupe_by_provider_preference(rows, *, name_of, source_of):
     return [best_by_name[k] for k in order]
 
 
+#: Regions and districts only: wards are told apart by name and parent, because two
+#: providers' wards of nearly one shape can be two wards (or one whose names a caller compares).
+TWIN_LEVELS = (1, 2)
 #: Two providers' outlines are one area when the smaller is at least this share of the larger...
 TWIN_AREA_RATIO = 0.7
 #: ...and their centres are within this share of its width (the square root of its area).
@@ -212,7 +215,7 @@ def provider_twins(rows) -> dict:
     by_level: dict = {}
     for row in rows:
         key, level, source, x, y, size = row
-        if x is not None and y is not None and size:
+        if level in TWIN_LEVELS and x is not None and y is not None and size:
             by_level.setdefault(level, {}).setdefault((_provider_rank(source), source or ""), []).append(row)
     twins: dict = {}
     for providers in by_level.values():

@@ -1121,3 +1121,6 @@ class TestProviderTwins:
             ("b", 1, "grid3", None, None, None),  # no outline
         ):
             assert provider_twins([one, other]) == {}
+
+    def test_wards_are_never_judged_by_shape(self):
+        assert provider_twins([(s, 3, s, 0.0, 0.0, 100.0) for s in ("geopode", "grid3")]) == {}

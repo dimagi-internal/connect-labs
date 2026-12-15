@@ -18,6 +18,7 @@ from django.core.cache import cache
 from connect_labs.microplans.core import boundaries, iso, overture
 from connect_labs.microplans.core.admin_boundaries import (
     LEVEL_LOCALITY,
+    TWIN_LEVELS,
     LabsAdminBoundarySource,
     _parent_name_from_extra,
     _provider_rank,
@@ -122,7 +123,7 @@ def _labs_rows(
 ) -> list[tuple[Place, int]]:
     qs = source._scoped(source._model().objects.filter(iso_code=iso3, admin_level=level)).order_by("name")
     fields = ["boundary_id", "name", "name_local", "parent_boundary_id", "extra", "source"]
-    if level < LEVEL_LOCALITY:  # the thousands of wards are told apart by name and parent alone
+    if level in TWIN_LEVELS:
         qs = with_position(qs)
         fields += ["_area", "_centre"]
     found = [r for r in qs.values(*fields) if r["name"]]
@@ -145,7 +146,7 @@ def _labs_rows(
         )
         for r in found
     ]
-    if level == LEVEL_LOCALITY:
+    if level not in TWIN_LEVELS:
         return rows
     twins = provider_twins((r["boundary_id"], level, r["source"], *position(r)) for r in found)
     return _without_twins(rows, twins, replaced)
