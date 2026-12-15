@@ -108,6 +108,13 @@ if env("SECONDARY_DATABASE_URL", default=None):
 
 DATABASES["default"]["ATOMIC_REQUESTS"] = True
 
+# TLS to Postgres. Unset = libpq's default (encrypted, certificate NOT checked). verify-full
+# checks the RDS certificate against config/certs/rds-global-bundle.pem. Staged rollout and
+# the one-setting rollback: config/db_tls.py.
+from config.db_tls import apply_tls as _apply_db_tls  # noqa: E402
+
+_apply_db_tls(DATABASES, env("DB_SSLMODE", default=""), env("DB_SSLROOTCERT", default=None))
+
 # The Data page's SQL logs in as its own Postgres role, labs_data_reader, with this
 # password (connect_labs/labsdata/reader_login.py). Unset, it switches to that role
 # from the app's login instead (development and tests).
@@ -512,8 +519,21 @@ LOGGING = {
 # ------------------------------------------------------------------------------
 if USE_TZ:
     CELERY_TIMEZONE = TIME_ZONE
-CELERY_BROKER_URL = env("CELERY_BROKER_URL", default="redis://localhost:6379/0")
+from config.redis_url import with_auth as _redis_with_auth  # noqa: E402
+
+# REDIS_AUTH_TOKEN (a Secrets Manager secret) is spliced into both URLs' password, so the
+# URLs themselves stay plain environment. Unset = the URLs as given.
+_REDIS_AUTH_TOKEN = env("REDIS_AUTH_TOKEN", default="")
+CELERY_BROKER_URL = _redis_with_auth(env("CELERY_BROKER_URL", default="redis://localhost:6379/0"), _REDIS_AUTH_TOKEN)
 CELERY_RESULT_BACKEND = CELERY_BROKER_URL
+# A rediss:// URL (TLS ElastiCache, AUTH token in the URL's password) is refused by Celery
+# unless it is told how to check the certificate; ElastiCache's chain is in the system CA
+# store, so require it. redis:// URLs are untouched. Runbook: infra/redis-tls-migration.md.
+if CELERY_BROKER_URL.startswith("rediss://"):
+    import ssl as _ssl
+
+    CELERY_BROKER_USE_SSL = {"ssl_cert_reqs": _ssl.CERT_REQUIRED}
+    CELERY_REDIS_BACKEND_USE_SSL = {"ssl_cert_reqs": _ssl.CERT_REQUIRED}
 CELERY_RESULT_EXTENDED = True
 CELERY_RESULT_BACKEND_ALWAYS_RETRY = True
 CELERY_RESULT_BACKEND_MAX_RETRIES = 10
@@ -557,7 +577,7 @@ SPECTACULAR_SETTINGS = {
 CACHES = {
     "default": {
         "BACKEND": "django_redis.cache.RedisCache",
-        "LOCATION": env("REDIS_URL", default="redis://localhost:6379/0"),
+        "LOCATION": _redis_with_auth(env("REDIS_URL", default="redis://localhost:6379/0"), _REDIS_AUTH_TOKEN),
         "OPTIONS": {
             "CLIENT_CLASS": "django_redis.client.DefaultClient",
             "IGNORE_EXCEPTIONS": True,

@@ -15,6 +15,15 @@ from .base import INSTALLED_APPS, MIDDLEWARE, STORAGES, env
 # GENERAL
 # ------------------------------------------------------------------------------
 SECRET_KEY = env("DJANGO_SECRET_KEY", default="")
+# Old keys that still VERIFY (sessions, signed cookies, password-reset tokens) but never sign,
+# so SECRET_KEY can rotate without logging everyone out: put the old key here (a Secrets
+# Manager secret, comma-separated), the new one in DJANGO_SECRET_KEY, deploy, and drop the old
+# one after SESSION_COOKIE_AGE. Stored credentials are not keyed from SECRET_KEY (they use
+# LABS_FIELD_ENCRYPTION_KEYS). What fallbacks do NOT cover: app HMACs built from
+# settings.SECRET_KEY directly (`grep -rn "settings.SECRET_KEY" connect_labs`: geography and
+# supply-chain update links, the gdrive/OCS source stamps, requester pseudonyms) change on
+# rotation, so links already sent stop opening.
+SECRET_KEY_FALLBACKS = env.list("DJANGO_SECRET_KEY_FALLBACKS", default=[])
 ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS", default=[])
 
 # CONN_MAX_AGE defaults to 0 (close after every use) for this ASGI deployment.
