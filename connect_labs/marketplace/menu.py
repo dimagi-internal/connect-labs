@@ -53,24 +53,33 @@ MARKETPLACE_MENU = Menu(
         Group(
             "Cost-Effectiveness",
             (
-                # The same order as the menu on the CEA pages (effectiveness/tabs.html, owner 2026-12-15): by
-                # programme, planning, evidence, then the pages beside them. The CEA pages call
-                # Health indicators "Country data"; the shared page keeps its name.
-                Item("Results by country", "cea:results", owns=("/labs/cea/results/",)),
-                Item("CEA models", "cea:models", owns=("/labs/cea/models/",)),
-                Item("Rank countries", "cea:rank", owns=("/labs/cea/rank/",)),
-                Item("What matters most", "cea:matters", owns=("/labs/cea/matters/",)),
-                Item("Compare programs", "cea:compare", owns=("/labs/cea/compare/",)),
-                Item("Market size", "cea:market", owns=("/labs/cea/market/",)),
-                Item("Deploy funding", "cea:funding", owns=("/labs/cea/funding/",)),
-                Item("Inputs and sources", "cea:sources", owns=("/labs/cea/sources/",)),
-                Item("Health indicators", "indicators:index"),
-                Item("Changes and feedback", "cea:changes", owns=("/labs/cea/changes/",)),
-                Item("Implementations", "cea:implementation", owns=("/labs/cea/implementation/",)),
-                Item("Investigation tracker", "cea:investigations", owns=("/labs/cea/investigations/",)),
-                Item("Guide", "cea:guide", owns=("/labs/cea/guide/",)),
-                Item("Model versions", "cea:versions", owns=("/labs/cea/versions/",)),
-                Item("Scenario groups", "cea:groups", owns=("/labs/cea/groups/", "/labs/cea/scenarios/")),
+                # The three groups of the menu on the CEA pages (effectiveness/tabs.html), which lists every page;
+                # here only the way in to each (owner, 2026-12-15). Guide, Model versions and Scenario groups sit
+                # beside the groups there, so they light the first. Health indicators is "Country data" there.
+                Item(
+                    "By program",
+                    "cea:results",
+                    owns=(
+                        "/labs/cea/models/",
+                        "/labs/cea/rank/",
+                        "/labs/cea/matters/",
+                        "/labs/cea/guide/",
+                        "/labs/cea/versions/",
+                        "/labs/cea/groups/",
+                        "/labs/cea/scenarios/",
+                    ),
+                ),
+                Item("Planning", "cea:compare", owns=("/labs/cea/market/", "/labs/cea/funding/")),
+                Item(
+                    "Evidence",
+                    "cea:sources",
+                    owns=(
+                        "/labs/indicators/",
+                        "/labs/cea/changes/",
+                        "/labs/cea/implementation/",
+                        "/labs/cea/investigations/",
+                    ),
+                ),
             ),
         ),
         Group(
