@@ -53,13 +53,15 @@ the link, tested from Python (`test_scenario.py`) and from the page's script (`s
 averted per small baby is `post_ref x effect x validity`, so the multiple is proportional to `post_ref`: the 28-day death
 risk of an enrolled small baby without the programme. The published model holds that at one number (13%, "not scaled by
 place", SM, 30 Oct 2026), so every country came back at $60 and 10.3x and the model could not say where it is worth more.
-Its own scenarios say it varies: 18% "like Nigeria", 15.2% "like Liberia", 9.6% "like Uganda", which are 4.62, 4.62 and
+KC 1.0's own scenarios said it varies: 18% "like Nigeria", 15.2% "like Liberia", 9.6% "like Uganda", which are 4.62, 4.62 and
 4.51 times each country's national neonatal mortality (39.0, 32.9, 21.3 per 1,000). So **the agreed rule (owner decision,
-2026-12-09), on by default and switchable off (`place_risk=0`)**: where the published model sets a country (those three),
+2026-12-09), on by default and switchable off (`place_risk=0`)**: where the published model sets a country,
 its own figure is the country's risk; everywhere else the risk is 4 times the place's neonatal mortality (per 1,000, so
 `0.13 x NMR / 32.5`, `place_risk.PLACE_RISK`). A place inside a country the model sets is that figure x its neonatal
 mortality / the country's, on the same source (`place_risk.reference`, `sources.kc_reference`), so the country stays at the
-model's figure on any source. `test_market` pins the three countries and the 4 x rule. Nothing else about the model changes,
+model's figure on any source. KC 1.1 (Dec 2026) took the names Nigeria and Liberia off its 18% and 15.2%
+cases, so those two follow the 4 x rule (owner decision, 2026-12-15: 15.6% and 13.2% on the UN figures) and the model
+sets Uganda only. `test_market` pins both parts of the rule. Nothing else about the model changes,
 and a risk you set yourself is moved as the model's 13% would be, not replaced by the place's. (Until 9 Dec 2026 Labs
 scaled every place from 28.4 per 1,000, its own calibration on the three scenarios, about 4.6 times NMR: 14% above the rule.) **Implementations value delivered
 KC the same way** (owner decision, 2026-12-02): `Baselines.for_area` returns the area's scaled `post_ref`, so each opportunity

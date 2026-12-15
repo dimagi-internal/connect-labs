@@ -164,13 +164,15 @@ class TestLatest:
         assert got["multiple"] == pytest.approx(x_at("mbw", "NGA", **GBD_PAIR))  # review (MBW 1.0): 26.2x -> 18.8x
 
     def test_kc_risk_follows_the_source_and_keeps_the_models_own_figure_where_it_sets_the_country(self, sized):
-        # the agreed rule (owner, 9 Dec 2026): 4 x NMR on any source; Nigeria is the model's own 18% on any source,
+        # the agreed rule (owner, 9 Dec 2026): 4 x NMR on any source; Uganda is the model's own 9.6% on any source,
         # its reference re-derived on the source's own NMR, so one family's NMR is never set against another's
         assert sources.kc_reference("gbd")[0] == sources.kc_reference("igme")[0] == pytest.approx(32.5)
-        assert sources.kc_reference("gbd", "NGA")[0] == pytest.approx(0.13 * 28.47 / 0.18)
+        assert sources.kc_reference("gbd", "NGA")[0] == pytest.approx(32.5)
+        uga = sources._figure("gbd", "kc", "UGA")["values"]["nmr"]
+        assert sources.kc_reference("gbd", "UGA")[0] == pytest.approx(0.13 * uga / 0.096)
         un, gbd = rows(sized({}), "kc")["NGA"], rows(sized({"sources": "gbd"}), "kc")["NGA"]
-        assert un["risk"] == pytest.approx(0.18)
-        assert gbd["risk"] == pytest.approx(0.18, rel=1e-3)
+        assert un["risk"] == pytest.approx(4 * 39.0 / 1000)
+        assert gbd["risk"] == pytest.approx(4 * 28.47 / 1000, rel=1e-3)
 
     def test_a_source_with_no_figure_keeps_the_un_estimate_and_says_so(self, sized):
         got = sized({"sources": "givewell"})
@@ -218,7 +220,7 @@ class TestConservative:
 
     def test_kc_takes_the_lower_risk(self, sized):
         got = rows(sized({"baseline_method": "conservative"}), "kc")["NGA"]
-        assert got["risk"] == pytest.approx(0.18)  # the model's own figure for Nigeria on either source
+        assert got["risk"] == pytest.approx(4 * 28.47 / 1000, rel=1e-3)  # GBD, the lower of the two
 
 
 class TestProjected:

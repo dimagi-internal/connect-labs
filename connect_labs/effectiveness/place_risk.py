@@ -6,10 +6,11 @@ likelier to die. Market size and the Workspace size a market with it, and the de
 (Implementations) values each delivery with it, at the newborn mortality of the places its visits fell in (owner
 decision, 2026-12-02).
 
-The rule (owner decision, 2026-12-09): where the published model sets a country's own risk (its scenarios for
-Nigeria, Liberia and Uganda), that figure is the country's; everywhere else the risk is 4 times the place's
-newborn mortality (per 1,000 live births, so 4 x 30 = 12%). A place inside a country the model sets is scaled from
-the country's own figure by its newborn mortality over the country's.
+The rule (owner decision, 2026-12-09): where the published model sets a country's own risk, that figure is the
+country's; everywhere else the risk is 4 times the place's newborn mortality (per 1,000 live births, so 4 x 30 =
+12%). A place inside a country the model sets is scaled from the country's own figure by its newborn mortality over
+the country's. Since KC 1.1 the model's cases name only Uganda, so Nigeria and Liberia follow the 4 x rule (owner
+decision, 2026-12-15).
 """
 
 from __future__ import annotations
@@ -36,9 +37,9 @@ KC_RISK_MULTIPLE = 4.0
 #: 32.5 per 1,000, so ``0.13 x NMR / 32.5`` is ``4 x NMR / 1,000`` everywhere the model sets no figure.
 PLACE_RISK = {"kc": PlaceRisk("post_ref", "nmr", 0.13 * 1000 / KC_RISK_MULTIPLE, "newborn mortality")}
 
-#: The countries whose risk the published model sets itself, from its scenarios: 18% "approximately like Nigeria",
-#: 15.2% "approximately like Liberia", 9.6% for Uganda (babies under 2,000 g after going home, Nsubuga 2024).
-MODEL_SETS = {"kc": {"NGA": 0.18, "LBR": 0.152, "UGA": 0.096}}
+#: The countries whose risk the published model sets itself, from the scenarios that name one: 9.6% for Uganda
+#: (babies under 2,000 g after going home, Nsubuga 2024). KC 1.0 also named Nigeria (18%) and Liberia (15.2%).
+MODEL_SETS = {"kc": {"UGA": 0.096}}
 
 
 def reference(model: str, iso3: str | None = None, family: str = "igme") -> float | None:

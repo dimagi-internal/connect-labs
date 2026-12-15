@@ -24,8 +24,8 @@
       "to_confirm": []
     },
     "post_ref": {
-      "research": "The share of enrolled small babies who would die by 28 days with usual care. GiveWell's best guess for Ansh is 12%, counted from birth. Connect's program data also informs this figure.",
-      "why": "Our choice: 13%, close to GiveWell's 12%. The low case is 8% (GiveWell's Ansh Scenario A, 7.9%) and the high case is 18%.",
+      "research": "The share of enrolled small babies who would die by 28 days with usual care. GiveWell's best guess for Ansh is 12%, counted from birth.",
+      "why": "Our choice: 13%, close to GiveWell's 12%. It is not one country's figure. The low case is 8% (GiveWell's Ansh Scenario A, 7.9%) and the high case is 18%, a higher-risk setting (our assumption).",
       "holds": "Our assumption",
       "holds_why": "For a country, this tool uses a multiple of the newborn death rate instead, which you can change. Whether to count babies under 2,000 g or under 2,500 g is still being discussed.",
       "sources": [
@@ -45,7 +45,7 @@
     },
     "funging": {
       "research": "No study: GiveWell's judgement.",
-      "why": "GiveWell's Ansh model applies none (1.00).",
+      "why": "GiveWell's Ansh model applies none (1.00). Connect's Child Health Campaign model uses 0.93, from GiveWell's CHAI Bauchi ORS and zinc grant.",
       "holds": "Not checked",
       "holds_why": "Set for Ansh in Rajasthan. Whether others would pay for Connect's KC work may differ.",
       "sources": [

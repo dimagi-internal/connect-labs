@@ -21,8 +21,8 @@ from connect_labs.labs.indicators.models import IndicatorValue
 from connect_labs.pulse import costs
 from connect_labs.pulse.models import PulseEvent, PulseOpportunity, PulseWork
 
-#: The agreed rule (owner, 9 Dec 2026): Nigeria is the model's own 18%, so a place in it is 18% x its newborn
-#: mortality / Nigeria's UN figure (39.0): the reference 13% is scaled by is 0.13 x 39.0 / 0.18.
+#: The agreed rule (owner, 9 and 15 Dec 2026): the model sets no figure for Nigeria, so a place in it is 4 x its
+#: newborn mortality: the reference 13% is scaled by is 32.5.
 NGA_REF = place_risk.reference("kc", "NGA")
 
 SUMMARY = json.loads((cea.DATA).read_text(encoding="utf-8"))
@@ -293,7 +293,7 @@ class TestEndToEnd:
         places.refresh({4: "NGA"})
         row = next(r for r in cea.ranking()["rows"] if r["id"] == 4)
         flat = result.model_country_result("kc", "NGA")
-        # Kano's newborn mortality (40) is above Nigeria's reference (NGA_REF, about 28.2): worth more than at the
+        # Kano's newborn mortality (40) is above the reference (NGA_REF, 32.5): worth more than at the
         # flat 13%.
         assert row["model_x"] == pytest.approx(flat["x"] * 40 / NGA_REF, rel=0.02)
         assert row["baseline_level"] == "state or province · 1 of 1"

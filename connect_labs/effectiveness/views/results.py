@@ -39,7 +39,7 @@ SCENARIO_NOTE = "Your numbers are for exploring only. Check them before you shar
 def kc_places() -> list[dict]:
     """Kangaroo Care at each country: the model holds no country figures of its own, so a country is the model with
     its baseline risk set by the agreed rule (``place_risk``): the published model's own figure where it sets the
-    country (Nigeria, Liberia, Uganda), otherwise 4 times the country's newborn mortality. The countries are the
+    country (Uganda), otherwise 4 times the country's newborn mortality. The countries are the
     ones MBW publishes newborn mortality for, as on Market size (``sizing_hooks.country_rows``)."""
     risk = place_risk.PLACE_RISK["kc"]
     default = engine.defaults("kc")[risk.input]
