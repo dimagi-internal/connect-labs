@@ -107,6 +107,10 @@
         {
           "name": "CONNECT_WEB_FORMPLAYER_URL",
           "value": "http://formplayer.labs-jj.internal:8080"
+        },
+        {
+          "name": "DB_SSLMODE",
+          "value": "verify-full"
         }
       ],
       "mountPoints": [],
