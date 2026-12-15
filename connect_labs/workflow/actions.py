@@ -1360,10 +1360,17 @@ def picture_source(user, wda, run, definition, roster: dict[str, dict], briefing
     return pictures
 
 
-def briefing_source(user, wda, run, definition, *, opportunity_id=None, program_id=None, restricted=False):
+def briefing_source(user, wda, run, definition, *, opportunity_id=None, program_id=None, restricted=False, kept=None):
     """A lazy reader of the run's grading for ``_brief_workers``: ``(graded, programme
     name)``, or None when the workflow is not an indicator report. Read only when a
-    worker needs a briefing; the scope defaults to the run's own."""
+    worker needs a briefing; the scope defaults to the run's own.
+
+    ``kept``, when given, is tried first for a live run: a callable answering the grading of
+    the preview the page already keeps (``run_grading.graded_from_kept``), or None when the
+    report keeps none, which falls back to building it here. Building it here re-ran the
+    whole report inside the click, the same build the worker runs (a refresh took ~16 min on
+    MBW, opp 765, live 15 Dec 2026), past the request's limit, so the audit bot could not be previewed on an open week.
+    """
     from connect_labs.workflow import coach_briefing, run_grading
 
     if opportunity_id is None and program_id is None:
@@ -1380,6 +1387,18 @@ def briefing_source(user, wda, run, definition, *, opportunity_id=None, program_
     def _load():
         if not run_grading.is_semantic_report(definition):
             return None
+        if kept is not None and not getattr(run, "is_completed", False) and not restricted:
+            try:
+                graded = kept()
+            except run_grading.NotGraded:
+                return None
+            except run_grading.GradingUnavailable as e:
+                raise ActionError(
+                    "grading_unavailable",
+                    f"Could not read this run's indicators to brief the coach: {e.message}",
+                ) from e
+            if graded is not None:
+                return graded, coach_briefing.programme_name(graded, definition)
         try:
             graded = run_grading.graded_for_run(
                 user, wda, run, opportunity_id=opportunity_id, program_id=program_id, restricted=restricted
