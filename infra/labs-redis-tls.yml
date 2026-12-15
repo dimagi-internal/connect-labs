@@ -1,0 +1,84 @@
+AWSTemplateFormatVersion: '2010-09-09'
+
+# The replacement for labs-jj-redis: an ElastiCache replication group with TLS in transit,
+# encryption at rest and an AUTH token. Every labs tenant shares it (connect-labs /0,
+# canopy-web /1, ace-web /2 + /3), exactly like the node it replaces.
+#
+# Why a NEW resource. labs-jj-redis (infra/labs-core.yml, `Redis`) is a standalone
+# AWS::ElastiCache::CacheCluster: in-transit encryption, at-rest encryption and AUTH cannot
+# be switched on for one, and setting TransitEncryptionEnabled there REPLACES it (which
+# Retain would turn into an empty twin). So this group is created beside it, every client
+# moves over, and the old node is retired. The whole procedure, with its order, checks and
+# rollback, is infra/redis-tls-migration.md. NOT DEPLOYED until the owner says yes.
+#
+# Clients: `rediss://<PrimaryEndpoint>:6379/<db>` in plain environment, the token from the
+# secret below as REDIS_AUTH_TOKEN (each app splices it into the URL: config/redis_url.py
+# here, the same file in canopy-web and ace-web). The shared task execution role already
+# reads `labs-jj-*` secrets, so no IAM change is needed.
+#
+# Same size, engine and network as the node it replaces: one cache.t3.small, Redis 7.1
+# (labs-jj-redis is 7.0), no replica, the existing subnet group and security group (which
+# admits 6379 from labs-jj-fargate-sg only).
+
+Parameters:
+  RedisSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: labs-jj-redis-sg (infra/labs-core.yml RedisSecurityGroup).
+  CacheSubnetGroupName:
+    Type: String
+    Default: labs-jj-redis-subnet
+  PreferredAz:
+    Type: String
+    Default: us-east-1b
+    Description: The AZ labs-jj-redis runs in, so latency to the tasks does not change.
+
+Resources:
+  AuthToken:
+    Type: AWS::SecretsManager::Secret
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Name: labs-jj-redis-auth-token
+      Description: >-
+        AUTH token for labs-jj-redis-tls. Injected into each labs app as REDIS_AUTH_TOKEN.
+        Rotate with infra/redis-tls-migration.md § Rotating the token (ROTATE then SET).
+      GenerateSecretString:
+        # ElastiCache AUTH tokens: 16-128 printable characters, no @ " or /.
+        PasswordLength: 64
+        ExcludePunctuation: true
+
+  ReplicationGroup:
+    Type: AWS::ElastiCache::ReplicationGroup
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      ReplicationGroupId: labs-jj-redis-tls
+      ReplicationGroupDescription: Labs shared Redis (TLS + AUTH + at-rest encryption)
+      Engine: redis
+      EngineVersion: '7.1'
+      CacheNodeType: cache.t3.small
+      NumCacheClusters: 1
+      AutomaticFailoverEnabled: false
+      MultiAZEnabled: false
+      PreferredCacheClusterAZs: [!Ref PreferredAz]
+      Port: 6379
+      CacheSubnetGroupName: !Ref CacheSubnetGroupName
+      SecurityGroupIds: [!Ref RedisSecurityGroupId]
+      CacheParameterGroupName: default.redis7
+      TransitEncryptionEnabled: true
+      TransitEncryptionMode: required
+      AtRestEncryptionEnabled: true
+      AuthToken: !Sub '{{resolve:secretsmanager:${AuthToken}}}'
+      PreferredMaintenanceWindow: 'sat:06:30-sat:07:30'
+      SnapshotRetentionLimit: 0
+      AutoMinorVersionUpgrade: true
+      NetworkType: ipv4
+      IpDiscovery: ipv4
+
+Outputs:
+  PrimaryEndpoint:
+    Value: !GetAtt ReplicationGroup.PrimaryEndPoint.Address
+    Export: { Name: labs-jj-redis-tls-endpoint }
+  AuthTokenSecretArn:
+    Value: !Ref AuthToken
+    Export: { Name: labs-jj-redis-auth-token-arn }

@@ -66,6 +66,11 @@ WORKERS=${WEB_CONCURRENCY:-3}
 # the side that closes. UvicornWorker hands gunicorn's keepalive to uvicorn as
 # timeout_keep_alive. canopy-web fixed the same race the same way (#2926).
 # test_uvicorn_worker.py pins the value above 600.
+# Would sslmode=verify-full work? One extra connection, one DB_TLS_PROBE line in CloudWatch,
+# never fails or delays the boot (backgrounded: gunicorn, as PID 1, reaps it). Step 2 of
+# config/db_tls.py's rollout; delete once DB_SSLMODE=verify-full is live.
+(python /app/manage.py db_tls_check --no-fail || true) &
+
 exec gunicorn config.asgi:application --bind 0.0.0.0:8000 --chdir=/app --timeout 600 \
     --keep-alive 620 \
     --no-control-socket \
