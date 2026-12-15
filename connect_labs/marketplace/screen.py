@@ -4,7 +4,8 @@ Three checks, and an organisation passes only if it passes all three:
 
     real      a named organisation we can find: matched to the directory, and
               registered (or registering, or under a fiscal sponsor), with a
-              website, or already delivering on Connect
+              website, or already delivering on Connect; or, not in the
+              directory yet, registered AND with a website
     answers   its open answers are its own: at least `min_answers` of the
               round's open questions answered in `min_words` words or more, not
               blank, "No", copied from the question or repeated from another
@@ -144,15 +145,20 @@ def check_real(response, settings: dict, *, delivered: bool = False, website: st
 
     if response.match_state == SolicitationResponse.MATCH_NOT_LLO:
         return FAIL, "a person said this is not an organisation"
-    if response.match_state == SolicitationResponse.MATCH_UNMATCHED:
-        if "@" in (response.org_name or ""):
-            return FAIL, "not matched to the directory, and the name given is an email address"
-        return PERSON, "not matched to an organisation in the directory yet"
-    if delivered:
-        return PASS, "has delivered on Connect"
     site = _fold(website or response.website_as_submitted)
     has_site = bool(_WEBSITE.search(site)) and "linkedin.com/in/" not in site
     reg = _fold(_answer(response, settings.get("registration", []))[0])
+    if response.match_state == SolicitationResponse.MATCH_UNMATCHED:
+        if "@" in (response.org_name or ""):
+            return FAIL, "not matched to the directory, and the name given is an email address"
+        # The round's reviewer passed every unmatched applicant that said it was
+        # registered and gave a website (chp-rfi-2026, December 2026): that pair is
+        # what they checked by hand, so it need not wait for a person.
+        if has_site and reg.startswith(("yes", "oui")):
+            return PASS, "not in the directory yet, but registered and gave a website"
+        return PERSON, "not matched to an organisation in the directory yet"
+    if delivered:
+        return PASS, "has delivered on Connect"
     if "do not currently have" in reg or "n'avons pas actuellement" in reg:
         if has_site:
             return PERSON, "says it is not registered and has no fiscal sponsor, but has a website"
