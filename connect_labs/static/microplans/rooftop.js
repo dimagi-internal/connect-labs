@@ -116,11 +116,11 @@ window.RooftopPicker = (function () {
       .map(function (p) {
         return (
           '<option value="' +
-          p.id +
+          esc(p.id) +
           '">' +
           esc(p.name) +
           ' (' +
-          p.id +
+          esc(p.id) +
           ')</option>'
         );
       })
@@ -191,7 +191,7 @@ window.RooftopPicker = (function () {
             (ticked[id] ? '' : ' off') +
             '">' +
             '<input type="checkbox" data-tick="' +
-            id +
+            esc(id) +
             '"' +
             (ticked[id] ? ' checked' : '') +
             '>' +
@@ -201,7 +201,7 @@ window.RooftopPicker = (function () {
             '<span class="flex-1 text-sm">' +
             esc(oppName(id)) +
             ' <span class="text-gray-400">#' +
-            id +
+            esc(id) +
             '</span></span>' +
             '<button class="rt-btn sm" data-up="' +
             i +
@@ -438,7 +438,7 @@ window.RooftopPicker = (function () {
           '</b> ' +
           esc(r.name) +
           ' #' +
-          r.opportunity_id +
+          esc(r.opportunity_id) +
           ': ' +
           n(r.work_areas) +
           ' WAs, ' +
