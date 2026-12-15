@@ -21,6 +21,7 @@ from connect_labs.microplans.core.admin_boundaries import (
     OvertureBoundarySource,
     _dedupe_by_provider_preference,
     _provider_rank,
+    provider_twins,
     resolve_population,
     resolve_population_by_name,
 )
@@ -1097,3 +1098,29 @@ def test_a_non_finite_country_area_is_unknown_so_the_levels_stay_offered(monkeyp
     result = b.division_coverage("IN")
     assert result["country_km2"] is None
     assert result["share"] == {"region": None, "county": None}
+
+
+class TestProviderTwins:
+    """One area from two providers, by where it is and how big, whatever each calls it."""
+
+    def test_the_preferred_providers_area_is_kept(self):
+        rows = [("b", 1, "geoboundaries", 1.0, 0.0, 100.0), ("a", 1, "geopode", 0.0, 0.0, 95.0)]
+        assert provider_twins(rows) == {"b": "a"}
+
+    def test_a_third_providers_copy_goes_to_the_same_area(self):
+        rows = [(s, 1, s, 0.0, 0.0, 100.0) for s in ("geoboundaries", "grid3", "geopode")]
+        assert provider_twins(rows) == {"grid3": "geopode", "geoboundaries": "geopode"}
+
+    def test_areas_that_only_look_alike_are_kept(self):
+        one = ("a", 1, "geopode", 0.0, 0.0, 100.0)
+        for other in (
+            ("b", 1, "geopode", 0.0, 0.0, 100.0),  # the same provider
+            ("b", 2, "grid3", 0.0, 0.0, 100.0),  # another level
+            ("b", 1, "grid3", 0.0, 0.0, 20.0),  # a town inside it
+            ("b", 1, "grid3", 10.0, 0.0, 100.0),  # its neighbour
+            ("b", 1, "grid3", None, None, None),  # no outline
+        ):
+            assert provider_twins([one, other]) == {}
+
+    def test_wards_are_never_judged_by_shape(self):
+        assert provider_twins([(s, 3, s, 0.0, 0.0, 100.0) for s in ("geopode", "grid3")]) == {}

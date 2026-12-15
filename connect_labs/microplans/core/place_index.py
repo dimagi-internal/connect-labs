@@ -18,10 +18,14 @@ from django.core.cache import cache
 from connect_labs.microplans.core import boundaries, iso, overture
 from connect_labs.microplans.core.admin_boundaries import (
     LEVEL_LOCALITY,
+    TWIN_LEVELS,
     LabsAdminBoundarySource,
     _parent_name_from_extra,
     _provider_rank,
     get_resolver,
+    position,
+    provider_twins,
+    with_position,
 )
 from connect_labs.microplans.core.place_aliases import ALIASES
 from connect_labs.microplans.core.place_names import (
@@ -36,8 +40,9 @@ from connect_labs.microplans.core.place_names import (
 
 logger = logging.getLogger(__name__)
 
-CACHE_SECONDS = 60 * 60 * 24
-KEY_VERSION = 1
+#: Building a country's index can take many seconds, and `_signature` already changes with its boundaries.
+CACHE_SECONDS = 60 * 60 * 24 * 30
+KEY_VERSION = 2
 #: Outlines used only to find an area's parent: ~500 m is enough for a point well inside it.
 PARENT_TOLERANCE = 0.005
 _OVERTURE_SUBTYPES = {1: "region", 2: "county", 3: "locality"}
@@ -93,7 +98,7 @@ def _load(iso3: str) -> tuple[list[Place], bool]:
         source = resolver.source_for(iso3, level)
         try:
             if isinstance(source, LabsAdminBoundarySource):
-                rows = _labs_rows(source, iso3, level)
+                rows = _labs_rows(source, iso3, level, replaced)
             else:
                 rows = _overture_rows(iso3, level)
         except Exception:  # noqa: BLE001 -- one level's outage must not hide the others
@@ -113,9 +118,16 @@ def _load(iso3: str) -> tuple[list[Place], bool]:
     return out, complete
 
 
-def _labs_rows(source: LabsAdminBoundarySource, iso3: str, level: int) -> list[tuple[Place, int]]:
+def _labs_rows(
+    source: LabsAdminBoundarySource, iso3: str, level: int, replaced: dict[str, str]
+) -> list[tuple[Place, int]]:
     qs = source._scoped(source._model().objects.filter(iso_code=iso3, admin_level=level)).order_by("name")
-    return [
+    fields = ["boundary_id", "name", "name_local", "parent_boundary_id", "extra", "source"]
+    if level in TWIN_LEVELS:
+        qs = with_position(qs)
+        fields += ["_area", "_centre"]
+    found = [r for r in qs.values(*fields) if r["name"]]
+    rows = [
         (
             Place(
                 key=r["boundary_id"],
@@ -126,14 +138,30 @@ def _labs_rows(source: LabsAdminBoundarySource, iso3: str, level: int) -> list[t
                 region=r["boundary_id"],
                 ref={"boundary_id": r["boundary_id"]},
                 parent=r["parent_boundary_id"] or "",
-                parent_name=_parent_name_from_extra(r["extra"]),
+                # A region's is its country, which the path already starts with.
+                parent_name=_parent_name_from_extra(r["extra"]) if level > 1 else "",
                 other_names=(r["name_local"],) if r["name_local"] else (),
             ),
             _provider_rank(r["source"]),
         )
-        for r in qs.values("boundary_id", "name", "name_local", "parent_boundary_id", "extra", "source")
-        if r["name"]
+        for r in found
     ]
+    if level not in TWIN_LEVELS:
+        return rows
+    twins = provider_twins((r["boundary_id"], level, r["source"], *position(r)) for r in found)
+    return _without_twins(rows, twins, replaced)
+
+
+def _without_twins(rows: list[tuple[Place, int]], twins: dict, replaced: dict[str, str]) -> list[tuple[Place, int]]:
+    """The areas kept, each also found by the name the other provider gives it."""
+    by_key = {p.key: p for p, _ in rows}
+    for gone, kept in twins.items():
+        replaced[gone] = kept
+        theirs, ours = by_key[gone], by_key[kept]
+        ours.parent = ours.parent or theirs.parent
+        held = {norm(n) for n in (ours.name, *ours.other_names)}
+        ours.other_names += tuple(n for n in (theirs.name, *theirs.other_names) if norm(n) not in held)
+    return [(p, rank) for p, rank in rows if p.key not in twins]
 
 
 def _overture_rows(iso3: str, level: int) -> list[tuple[Place, int]]:
@@ -156,7 +184,8 @@ def _one_per_place(rows: list[tuple[Place, int]], replaced: dict[str, str]) -> l
     now points at it. Two areas of one name under different parents are two places."""
     best: dict[tuple, tuple[Place, int]] = {}
     for p, rank in rows:
-        what = (norm(p.name), p.parent or norm(p.parent_name))
+        # What a region is inside is its country, which only some providers say.
+        what = (norm(p.name), (p.parent or norm(p.parent_name)) if p.level > 1 else "")
         held = best.get(what)
         if held is None:
             best[what] = (p, rank)
@@ -258,7 +287,8 @@ def _search_curated(q: str, everywhere: Countries, limit: int) -> list[dict]:
     taken = {r["key"] for r in out}
     resolver = get_resolver()
     sources: dict[tuple[str, int], object] = {}
-    seen, ranked = set(), []
+    best: dict[tuple, tuple[int, dict]] = {}
+    ranked = []
     rows = AdminBoundary.objects.filter(name__icontains=q, admin_level__gte=1, admin_level__lte=LEVEL_LOCALITY)
     # Shallow levels first, so a common ward name cannot crowd a state of that name out of the cut.
     rows = rows.order_by("admin_level", "name").values(
@@ -272,11 +302,25 @@ def _search_curated(q: str, everywhere: Countries, limit: int) -> list[dict]:
         # Only the layer the map draws there: another provider's twin would not match a click.
         if not isinstance(source, LabsAdminBoundarySource) or (source.db_source and source.db_source != r["source"]):
             continue
-        parent_name = _parent_name_from_extra(r["extra"])
-        what = (*where, norm(r["name"]), norm(parent_name))
-        if what in seen or r["boundary_id"] in taken:
+        if r["boundary_id"] in taken:
             continue
-        seen.add(what)
+        # One per place, the preferred provider's. They list what it is inside in either order, some with
+        # the country; for a region that is all they can say.
+        chain = _parent_name_from_extra(r["extra"]).split(" › ")
+        country = norm(everywhere.name(r["iso_code"]))
+        inside = frozenset(norm(n) for n in chain) - {"", country} if r["admin_level"] > 1 else frozenset()
+        what = (*where, norm(r["name"]), inside)
+        rank = _provider_rank(r["source"])
+        if what not in best or rank < best[what][0]:
+            best[what] = (rank, r)
+    for (*where, name, inside), (rank, r) in best.items():
+        # A provider that does not say where its areas are: a preferred one has this name, with its place.
+        if not inside and any(k[:3] == (*where, name) and v[0] < rank for k, v in best.items()):
+            continue
+        country = everywhere.name(r["iso_code"])
+        chain = _parent_name_from_extra(r["extra"]).split(" › ")
+        parent_name = " › ".join(n for n in chain if n and norm(n) != norm(country))
+        source = sources[(r["iso_code"], r["admin_level"])]
         place = Place(
             key=r["boundary_id"],
             name=r["name"],
@@ -287,7 +331,7 @@ def _search_curated(q: str, everywhere: Countries, limit: int) -> list[dict]:
             ref={"boundary_id": r["boundary_id"]},
             parent_name=parent_name,
         )
-        path = " › ".join(x for x in (everywhere.name(r["iso_code"]), parent_name) if x)
+        path = " › ".join(x for x in (country, parent_name) if x)
         name = norm(place.name)
         rank = 0 if name == norm(q) or core(name) == core(q) else 1 if name.startswith(norm(q)) else 2
         ranked.append((rank, place.level, name, place.key, {**place.descriptor(), "path": path, "also": ""}))

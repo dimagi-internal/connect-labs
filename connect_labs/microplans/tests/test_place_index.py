@@ -24,7 +24,7 @@ def square(x0, y0, size):
     return {"type": "Polygon", "coordinates": [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]}
 
 
-def boundary(name, level, geojson, key, *, parent="", source="hdx", country="NGA"):
+def boundary(name, level, geojson, key, *, parent="", source="hdx", country="NGA", inside=None):
     from connect_labs.labs.admin_boundaries.models import AdminBoundary
 
     return AdminBoundary.objects.create(
@@ -35,7 +35,7 @@ def boundary(name, level, geojson, key, *, parent="", source="hdx", country="NGA
         geometry=MultiPolygon(GEOSGeometry(json.dumps(geojson), srid=4326), srid=4326),
         source=source,
         parent_boundary_id=parent,
-        extra={},
+        extra={"parent_names": inside} if inside else {},
     )
 
 
@@ -152,3 +152,57 @@ def test_the_endpoints_answer_the_picker(client, nigeria, django_user_model):
     assert match({"text": " "}).status_code == 400
     assert match({"text": 3}).status_code == 400
     assert match([]).status_code == 400
+
+
+# -- a country two providers describe ------------------------------------------------------
+
+
+@pytest.fixture
+def two_providers():
+    """GeoPoDe and geoBoundaries over one country: other spellings, and only one says what a place is inside."""
+    boundary("Borno", 1, square(0, 0, 10), "gp-bo", source="geopode", inside=["Nigeria"])
+    boundary("Bas Kano", 1, square(20, 0, 10), "gp-kn", source="geopode", inside=["Nigeria"])
+    boundary("Borno", 1, square(0.1, 0, 10), "gb-bo", source="geoboundaries")
+    boundary("Lower Kano", 1, square(20, 0.1, 10), "gb-kn", source="geoboundaries")
+    boundary("Yobe", 1, square(40, 0, 10), "gb-yo", source="geoboundaries")
+    boundary("Jere", 2, square(3, 1, 1), "gp-jere", source="geopode", parent="gp-bo", inside=["Borno", "Nigeria"])
+    boundary("Jere", 2, square(3, 1.02, 1), "gb-jere", source="geoboundaries", parent="gb-bo")
+    boundary("Gwale", 2, square(21, 1, 1), "gb-gwale", source="geoboundaries", parent="gb-kn")
+
+
+def test_a_place_two_providers_have_is_listed_once(two_providers):
+    tree = place_index.place_tree("NGA")
+    assert {r["key"]: [c["key"] for c in r["children"]] for r in tree["regions"]} == {
+        "gp-bo": ["gp-jere"],
+        "gp-kn": ["gb-gwale"],  # a district only the other provider has is in the region that was kept
+        "gb-yo": [],
+    }
+
+
+def test_the_other_providers_name_for_a_place_finds_it(two_providers):
+    assert [p["key"] for p in place_index.search_places("lower kano", "NGA")] == ["gp-kn"]
+
+
+def test_a_pasted_place_two_providers_have_is_not_a_question(two_providers):
+    items = place_index.match_list("Borno, Yobe", "NGA")["items"]
+    assert [(i["status"], i["ticked"], [p["key"] for p in i["places"]]) for i in items] == [
+        ("match", True, ["gp-bo"]),
+        ("match", True, ["gb-yo"]),
+    ]
+
+
+def test_a_search_with_no_country_finds_a_place_once_too(two_providers):
+    assert [(p["key"], p["path"]) for p in place_index.search_places("jere")] == [("gp-jere", "Nigeria › Borno")]
+    assert [(p["key"], p["path"]) for p in place_index.search_places("borno")] == [("gp-bo", "Nigeria")]
+
+
+def test_the_map_draws_the_places_the_lists_have(two_providers):
+    from django.contrib.gis.geos import Polygon
+
+    tree = place_index.place_tree("NGA")
+    listed = {1: {r["key"] for r in tree["regions"]}, 2: {c["key"] for r in tree["regions"] for c in r["children"]}}
+    box = Polygon.from_bbox((-1, -1, 60, 20))
+    box.srid = 4326
+    for level, keys in listed.items():
+        drawn = LabsAdminBoundarySource().list_in_bbox(box, iso="NGA", levels=[level])
+        assert {f.boundary_id for f in drawn} == keys
