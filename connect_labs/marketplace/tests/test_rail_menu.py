@@ -38,15 +38,15 @@ def test_headings_are_the_agreed_ones():
     assert [i["label"] for i in cost_eff["items"]] == [
         "Results by country",
         "CEA models",
-        "Scenario groups",
         "Market size",
-        "Implementations",
+        "Inputs and sources",
         "Health indicators",
-        "Sources",
-        "Investigation tracker",
-        "Model versions",
         "Changes and feedback",
+        "Implementations",
+        "Investigation tracker",
         "Guide",
+        "Model versions",
+        "Scenario groups",
     ]
     assert labels[-1] == "Supplier marketplace"
 

@@ -13,6 +13,8 @@ TEMPLATES = ROOT / "templates" / "effectiveness"
 #: Template -> the scripts it loads, in order. ``ui.js`` (the DOM builder and number formats) comes first where used.
 PAGES = {
     "models.html": ["ui.js", "choices.js", "inputpanel.js", "models.js"],
+    "results.html": ["ui.js", "inputpanel.js", "results.js"],
+    "sources.html": ["ui.js", "inputpanel.js", "sources.js"],
     "market.html": [
         "ui.js",
         "scenario.js",

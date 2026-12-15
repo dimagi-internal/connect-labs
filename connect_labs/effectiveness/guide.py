@@ -37,7 +37,7 @@ STEPS = (
         "Changes and feedback",
         "Each model's published version, whether Labs matches its live Sheet, and every point raised on the models.",
     ),
-    ("Sources", "Where every number comes from."),
+    ("Inputs and sources", "Every input, where it comes from and how it has changed."),
 )
 
 #: (idea, explanation, link or "", link text or "").

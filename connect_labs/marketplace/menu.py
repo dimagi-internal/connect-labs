@@ -53,20 +53,20 @@ MARKETPLACE_MENU = Menu(
         Group(
             "Cost-Effectiveness",
             (
-                # The same order as the CEA tabs (effectiveness/tabs.html, owner 2026-12-14): the model (a
-                # country's result, the full model, the saved what-ifs), Market size, Implementations, then the
-                # context. The CEA tabs call Health indicators "Country data (inputs)"; the shared page keeps its name.
+                # The same order as the menu on the CEA pages (effectiveness/tabs.html, owner 2026-12-15): by
+                # programme, planning, evidence, then the pages beside them. The CEA pages call
+                # Health indicators "Country data"; the shared page keeps its name.
                 Item("Results by country", "cea:results", owns=("/labs/cea/results/",)),
                 Item("CEA models", "cea:models", owns=("/labs/cea/models/",)),
-                Item("Scenario groups", "cea:groups", owns=("/labs/cea/groups/", "/labs/cea/scenarios/")),
                 Item("Market size", "cea:market", owns=("/labs/cea/market/",)),
-                Item("Implementations", "cea:implementation", owns=("/labs/cea/implementation/",)),
+                Item("Inputs and sources", "cea:sources", owns=("/labs/cea/sources/",)),
                 Item("Health indicators", "indicators:index"),
-                Item("Sources", "cea:sources", owns=("/labs/cea/sources/",)),
-                Item("Investigation tracker", "cea:investigations", owns=("/labs/cea/investigations/",)),
-                Item("Model versions", "cea:versions", owns=("/labs/cea/versions/",)),
                 Item("Changes and feedback", "cea:changes", owns=("/labs/cea/changes/",)),
+                Item("Implementations", "cea:implementation", owns=("/labs/cea/implementation/",)),
+                Item("Investigation tracker", "cea:investigations", owns=("/labs/cea/investigations/",)),
                 Item("Guide", "cea:guide", owns=("/labs/cea/guide/",)),
+                Item("Model versions", "cea:versions", owns=("/labs/cea/versions/",)),
+                Item("Scenario groups", "cea:groups", owns=("/labs/cea/groups/", "/labs/cea/scenarios/")),
             ),
         ),
         Group(
