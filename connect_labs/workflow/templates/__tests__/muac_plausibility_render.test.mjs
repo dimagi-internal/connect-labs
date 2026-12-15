@@ -483,13 +483,85 @@ test('every column and tile has a definition, and they describe the WHO-by-month
   assert.match(monthly.too_high, /1 healthy child in 750/);
   // An older run is described by its own rule.
   assert.doesNotMatch(M.mpDefs({ floor_cm: 9 }).too_high, /750/);
-  // Header cells carry the definition as their hover title.
+  // Header cells carry the definition behind an (i), not a browser `title`.
   const th = M.MpTh({
     className: 'x',
     def: 'Some definition',
     children: 'Too high',
   });
-  assert.strictEqual(th.props.title, 'Some definition');
+  assert.strictEqual(th.props.title, undefined);
+  const info = []
+    .concat(th.props.children)
+    .find((c) => c && c.type === M.MpInfo);
+  assert.ok(info, 'MpTh wraps its title in MpInfo');
+  assert.strictEqual(info.props.text, 'Some definition');
+});
+
+// Run MpInfo with its state set, to see what each state draws.
+function renderInfo(pos, onSet) {
+  const real = M.React.useState;
+  M.React.useState = () => [pos, onSet || (() => {})];
+  try {
+    return M.MpInfo({ text: 'The definition', children: 'Upper bound' });
+  } finally {
+    M.React.useState = real;
+  }
+}
+
+function texts(node, out = []) {
+  if (node == null || typeof node === 'boolean') return out;
+  if (Array.isArray(node)) {
+    node.forEach((c) => texts(c, out));
+    return out;
+  }
+  if (typeof node !== 'object') {
+    out.push(String(node));
+    return out;
+  }
+  return texts(node.props && node.props.children, out);
+}
+
+test('the (i) box is drawn by the page: closed, then open on hover or click', () => {
+  const closed = renderInfo(null);
+  assert.ok(texts(closed).join('').includes('ⓘ'));
+  assert.ok(!texts(closed).join('').includes('The definition'));
+  const open = renderInfo({ left: 10, top: 20, width: 300 });
+  const box = findAll(open, (n) => n.props && n.props.role === 'tooltip')[0];
+  assert.ok(box, 'an open (i) draws its box');
+  assert.strictEqual(box.props.style.position, 'fixed');
+  assert.ok(texts(box).join('').includes('The definition'));
+
+  // Hover and click both open it at the label; a click does not reach the row.
+  let set = null;
+  const el = renderInfo(null, (v) => (set = v));
+  const event = {
+    currentTarget: { getBoundingClientRect: () => ({ left: 40, bottom: 100 }) },
+    stopPropagation() {
+      this.stopped = true;
+    },
+  };
+  el.props.onMouseEnter(event);
+  assert.strictEqual(set.top, 106);
+  set = null;
+  el.props.onClick(event);
+  assert.ok(event.stopped);
+  assert.strictEqual(set.left, 40);
+  // No definition, no (i).
+  assert.ok(
+    !texts(M.MpInfo({ text: '', children: 'x' }))
+      .join('')
+      .includes('ⓘ'),
+  );
+});
+
+test('the three definitions people asked about say what the column means in plain words', () => {
+  const d = M.mpDefs({ method: 'who2007_monthly', floor_cm: 9 });
+  assert.match(d.tier_b, /2 in 100 healthy children/);
+  assert.match(d.tier_b, /malnutrition/);
+  assert.match(d.excluded, /age was missing/);
+  assert.match(d.excluded, /no MUAC was entered/);
+  assert.match(d.upper_bound, /by chance/);
+  assert.match(d.upper_bound, /few readings/);
 });
 
 test('WHO-by-month ceiling text shows each band as a range by sex', () => {
