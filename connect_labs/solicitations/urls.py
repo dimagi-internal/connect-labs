@@ -51,6 +51,7 @@ urlpatterns = [
     # Where an organisation works (members), and links that set it or a call's area limits (managers).
     path("o/<str:org_slug>/areas/", geography_views.OrgAreasView.as_view(), name="org_areas"),
     path("area-links/", geography_views.BulkAreaLinksView.as_view(), name="bulk_area_links"),
+    path("who-works-where/", geography_views.WhoWorksWhereView.as_view(), name="who_works_where"),
     path("<int:pk>/area-links/", geography_views.CallAreaLinksView.as_view(), name="call_area_links"),
     # The page behind a geography link, and the boundary endpoints its map reads (token, no login).
     path("g/<str:token>/", geography_views.GeographyLinkPage.as_view(), name="geography_link"),
@@ -71,6 +72,15 @@ urlpatterns = [
         "g/<str:token>/boundaries/geometry/",
         geography_views.LinkBoundaryGeometryView.as_view(),
         name="geography_link_geometry",
+    ),
+    path(
+        "g/<str:token>/boundaries/places/",
+        geography_views.LinkBoundaryPlacesView.as_view(),
+        name="geography_link_places",
+    ),
+    path("g/<str:token>/boundaries/tree/", geography_views.LinkBoundaryTreeView.as_view(), name="geography_link_tree"),
+    path(
+        "g/<str:token>/boundaries/match/", geography_views.LinkBoundaryMatchView.as_view(), name="geography_link_match"
     ),
     # AI-assisted criteria generation for the create form.
     path("api/generate-criteria/", views.generate_criteria_api, name="generate_criteria"),

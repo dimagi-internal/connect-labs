@@ -310,7 +310,7 @@ def test_the_owner_sees_where_a_respondent_would_work(client, world):
     page = client.get(reverse("solicitations:response_detail", kwargs={"pk": response.pk}), follow=True)
     assert page.redirect_chain[-1][0] == response.review_page_path
     body = page.content.decode()
-    assert "Where they would work" in body and "sap-config-response" in body
+    assert "Areas they picked" in body and "sap-config-response" in body
 
 
 def test_boundary_search_and_geometry_need_only_a_login(client, world, monkeypatch):

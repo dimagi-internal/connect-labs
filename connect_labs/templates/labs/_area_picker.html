@@ -1,16 +1,26 @@
 {% comment %}
   One area map (labs/area_picker.js, the shared AreaPicker). `picker` comes
-  from views._area_picker: with an input it is a picker (a level switch and a
-  search above a map the person can drag taller), without one a read-only map
-  of the areas.
+  from views._area_picker: with an input it is a picker (one search box for every
+  level, a checklist of a country's regions and districts beside a map the person
+  can drag taller, and a box to paste a list in: labs/area_finder.js), without one
+  a read-only map of the areas.
 {% endcomment %}
 {% if picker.input_id %}
+<div id="sap-{{ picker.id }}-search" class="mb-4"></div>
+<div class="grid grid-cols-1 lg:grid-cols-[18rem_minmax(0,1fr)] gap-4 mb-3">
+<div class="relative">
+  <div id="sap-{{ picker.id }}-tree" class="flex flex-col max-h-96 lg:max-h-none lg:absolute lg:inset-0"></div>
+</div>
+<div class="min-w-0">
 <div id="sap-{{ picker.id }}-tools" class="mb-3" data-testid="sap-tools"></div>
-<div id="sap-{{ picker.id }}-wrap" class="relative w-full rounded-lg overflow-hidden border border-gray-200 mb-3"
+<div id="sap-{{ picker.id }}-wrap" class="relative w-full rounded-lg overflow-hidden border border-gray-200"
      style="height: min(36rem, 70vh); min-height: 16rem; max-height: 90vh; resize: vertical;"
      title="Drag the bottom-right corner to make the map taller or shorter">
   <div id="sap-{{ picker.id }}-map" class="w-full h-full"></div>
 </div>
+</div>
+</div>
+<div id="sap-{{ picker.id }}-paste" class="mb-4"></div>
 {% else %}
 <div id="sap-{{ picker.id }}-wrap" class="relative w-full {{ height|default:'h-96' }} rounded-lg overflow-hidden border border-gray-200 mb-3">
   <div id="sap-{{ picker.id }}-map" class="w-full h-full"></div>

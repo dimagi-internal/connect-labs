@@ -296,6 +296,9 @@ def _area_picker(request, name, *, initial=(), limits=(), input_id="", empty_tex
                     "levels": reverse("microplans:boundary_levels"),
                     "areas": reverse("microplans:boundary_areas"),
                     "geometry": reverse("microplans:boundary_geometry"),
+                    "places": reverse("microplans:boundary_places"),
+                    "tree": reverse("microplans:boundary_tree"),
+                    "match": reverse("microplans:boundary_match"),
                 },
             }
         )
@@ -1319,7 +1322,7 @@ class RespondView(SignedInPage):
         elif my_response is not None and my_response.status == "draft":
             initial = my_response.service_areas or []
         else:
-            initial = []
+            initial = self._areas_on_record(solicitation)
         return _area_picker(
             self.request,
             "respond",
@@ -1328,6 +1331,16 @@ class RespondView(SignedInPage):
             input_id="id_service_areas",
             empty_text="No areas picked yet.",
         )
+
+    def _areas_on_record(self, solicitation) -> list[dict]:
+        """Where the respondent's organisation already says it works, to start the map from.
+
+        Only where the call asks that question (no area limits), and only for someone
+        in one organisation: with several, whose areas these are is not known yet."""
+        if service_areas.area_mode(solicitation) != service_areas.AREA_MODE_ANY:
+            return []
+        orgs = access.member_orgs(self.da().caller)
+        return geography.org_areas(orgs[0]) if len(orgs) == 1 else []
 
     def get(self, request, *args, **kwargs):
         solicitation, my_response, orgs = self._load(kwargs["pk"])
@@ -1368,7 +1381,8 @@ class RespondView(SignedInPage):
             elif "service_areas" in form.fields and "service_areas" in request.POST:
                 data["service_areas"] = form.cleaned_data.get("service_areas") or []
             try:
-                self.da().create_response(solicitation.public_id, llo_entity_id=org_slug, data=data)
+                response = self.da().create_response(solicitation.public_id, llo_entity_id=org_slug, data=data)
+                geography.record_from_response(self.da().caller, response, user=request.user)
             except ValidationError as e:
                 _attach_errors(form, e)
             else:
@@ -1615,7 +1629,8 @@ class AmendResponseView(SignedInPage):
             if "service_areas" in form.fields:
                 data["service_areas"] = form.cleaned_data.get("service_areas") or []
             try:
-                self.da().amend_response(response.pk, data)
+                response = self.da().amend_response(response.pk, data)
+                geography.record_from_response(self.da().caller, response, user=request.user)
             except ValidationError as e:
                 _attach_errors(form, e)
             else:

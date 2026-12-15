@@ -579,6 +579,73 @@ class BoundaryAreasView(LoginRequiredMixin, View):
         return _admin_areas_response(request)
 
 
+def _country_param(raw) -> str:
+    """The alpha-3 code asked for, or "" for none (or one that is not a country)."""
+    from connect_labs.microplans.core import iso as iso_codes
+
+    return iso_codes.to_alpha3(str(raw or "").strip()) or ""
+
+
+class BoundaryPlacesView(LoginRequiredMixin, View):
+    """Places of every level by name, for a picker's one search box: ``?q=gwale&iso=NGA``.
+
+    Countries anywhere, and areas in ``iso``; without it, areas in the countries labs
+    holds curated boundaries for. Each has the identity the map gives it. Known other
+    names ("MMC", "West Nile") count. Public geography: login only."""
+
+    def get(self, request):
+        from connect_labs.microplans.core import place_index
+
+        query, country = request.GET.get("q") or "", _country_param(request.GET.get("iso"))
+        try:
+            places = place_index.search_places(query, country)
+        except Exception:  # noqa: BLE001
+            logger.exception("microplans place search failed (iso=%s)", country)
+            return JsonResponse({"status": "error", "detail": "The place search failed. Try again."}, status=502)
+        return JsonResponse({"status": "ok", "country": country, "places": places})
+
+
+class BoundaryTreeView(LoginRequiredMixin, View):
+    """A country's regions, each with its districts, for a checklist: ``?iso=UGA``. Login only."""
+
+    def get(self, request):
+        from connect_labs.microplans.core import place_index
+
+        country = _country_param(request.GET.get("iso"))
+        if not country:
+            return JsonResponse({"status": "error", "detail": "iso=<country code> is required."}, status=400)
+        try:
+            tree = place_index.place_tree(country)
+        except Exception:  # noqa: BLE001
+            logger.exception("microplans place tree failed (iso=%s)", country)
+            return JsonResponse({"status": "error", "detail": "The list of places failed to load."}, status=502)
+        return JsonResponse({"status": "ok", **tree})
+
+
+class BoundaryMatchView(LoginRequiredMixin, View):
+    """Read a pasted list of places: ``{"text": ..., "iso": ...}`` -> what each name is, to be confirmed.
+
+    Nothing is stored or logged: the text is whatever the person pasted. Login only."""
+
+    def post(self, request):
+        from connect_labs.microplans.core import place_index
+
+        try:
+            payload = json.loads(request.body)
+            text = payload["text"]
+        except (json.JSONDecodeError, KeyError, TypeError):
+            return JsonResponse({"status": "error", "detail": "Send the list as text."}, status=400)
+        if not isinstance(text, str) or not text.strip():
+            return JsonResponse({"status": "error", "detail": "Paste a list of places first."}, status=400)
+        country = _country_param(payload.get("iso"))
+        try:
+            found = place_index.match_list(text, country)
+        except Exception:  # noqa: BLE001
+            logger.exception("microplans place list failed (iso=%s)", country)
+            return JsonResponse({"status": "error", "detail": "Reading the list failed. Try again."}, status=502)
+        return JsonResponse({"status": "ok", **found})
+
+
 class BoundaryGeometryView(LoginRequiredMixin, View):
     """One admin area's geometry, for any signed-in page that picks areas (see `BoundaryAreasView`)."""
 

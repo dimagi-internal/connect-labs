@@ -32,7 +32,7 @@ _SELECT_CLASSES = "base-dropdown"
 # validator stay in lockstep.
 
 AREA_MODE_CHOICES = [
-    (service_areas.AREA_MODE_ANY, "Anywhere: respondents say where they would work"),
+    (service_areas.AREA_MODE_ANY, "Anywhere: respondents say where they work now"),
     (service_areas.AREA_MODE_WITHIN, "Only inside areas I choose"),
 ]
 

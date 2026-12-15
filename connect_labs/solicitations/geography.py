@@ -136,6 +136,38 @@ def set_org_areas(caller, org, raw, *, user=None) -> OrgServiceAreas:
     return record
 
 
+def record_from_response(caller, response, *, user=None) -> OrgServiceAreas | None:
+    """Keep the answer to "where do you work now?" as the organisation's own service areas.
+
+    A call with no area limits asks an organisation every place it works today, which
+    is the question its service areas answer; saving it once keeps the two from
+    disagreeing. Nothing is recorded for a draft, for an empty answer (not answering
+    is not "nowhere"), for a call limited to some areas (that asks which of them you
+    would take on), for an organisation that is not registered, or for a response
+    entered or marked as invented.
+    """
+    org = response.llo_entity
+    if (
+        org is None
+        or response.status == "draft"
+        or response.synthetic
+        or not response.service_areas
+        or service_areas.area_mode(response.solicitation) != service_areas.AREA_MODE_ANY
+        or not access.caller_for(caller).is_member(org)
+    ):
+        return None
+    record, _ = OrgServiceAreas.objects.update_or_create(
+        org=org,
+        defaults={
+            "areas": list(response.service_areas),
+            "updated_at": timezone.now(),
+            "updated_by": user,
+            "updated_via": None,
+        },
+    )
+    return record
+
+
 def may_ask_many(caller) -> bool:
     """May ask directory organisations where they work, many at once: Dimagi staff.
 
@@ -302,12 +334,14 @@ def directory_orgs(*, q: str = "", country: str = "", round_slug: str = "", miss
         profile = org.marketplace_profile
         org.profile_countries = [str(c) for c in (profile.countries or [])]
     if country:
-        orgs = [
-            o
-            for o in orgs
-            if country == (o.marketplace_profile.country_iso3 or "").lower()
-            or any(country in c.lower() for c in o.profile_countries)
-        ]
+        from connect_labs.microplans.core.place_index import countries as all_countries
+
+        named = all_countries()
+        iso3 = country.upper() if country.upper() in named.by_iso else named.find(country)
+        if iso3:  # a country's name or code in full: "Niger" is not also Nigeria
+            orgs = [o for o in orgs if _listed_in(o, iso3, named)]
+        else:
+            orgs = [o for o in orgs if any(country in c.lower() for c in o.profile_countries)]
     return orgs
 
 
@@ -335,3 +369,48 @@ def issue_links_for(caller, orgs, *, days=None, label: str = "", user=None, requ
             link, raw = issue_link(caller, org=org, label=label, days=days, user=user, _for_directory=asker)
             out.append({"org": org, "link": link, "url": link_url(request, raw)})
     return out
+
+
+# -- who works where ---------------------------------------------------------------
+
+
+def who_works_where(places: list[dict]) -> dict:
+    """The organisations that say they work in any of ``places`` (resolved areas).
+
+    ``{"works": [{"org", "areas", "wider"}], "whole_country": [org], "unanswered": int}``,
+    each organisation once:
+
+    * ``works``: an area it picked is one of the places or inside one, or a region it
+      picked as a whole contains one (``wider``: it did not name the place itself);
+    * ``whole_country``: the only area that covers the place is the whole country, which
+      may mean everywhere or only that nobody asked for more. Kept apart, so a count for
+      a funder does not rest on it. Asking about a whole country, it is simply ``works``;
+    * ``unanswered``: directory organisations in those countries that have not said.
+    """
+    wanted = service_areas.places_to_match(places)
+    countries = {place["country"] for place in places}
+    unanswered = {org.pk for iso3 in countries for org in directory_orgs(country=iso3, missing_only=True)}
+    works, whole_country = [], []
+    records = (
+        OrgServiceAreas.objects.exclude(areas=[])
+        .filter(org__labs_only=False)
+        .select_related("org")
+        .order_by("org__name")
+    )
+    for record in records:
+        by_relation: dict[str, list[dict]] = {}
+        for area in record.areas or []:
+            by_relation.setdefault(service_areas.how_covered(area, wanted), []).append(area)
+        if by_relation.get("in") or by_relation.get("wider"):
+            mine = by_relation.get("in") or by_relation["wider"]
+            works.append({"org": record.org, "areas": mine, "wider": not by_relation.get("in")})
+        elif by_relation.get("country"):
+            whole_country.append(record.org)
+    return {"works": works, "whole_country": whole_country, "unanswered": len(unanswered)}
+
+
+def _listed_in(org, iso3: str, named) -> bool:
+    """Whether the directory lists the organisation in this country."""
+    if (org.marketplace_profile.country_iso3 or "").upper() == iso3:
+        return True
+    return any(named.find(c) == iso3 for c in org.profile_countries)
