@@ -188,6 +188,52 @@ def outside_limits(areas: list[dict], limits: list[dict]) -> list[str]:
     return out
 
 
+def places_to_match(places: list[dict]) -> list[dict]:
+    """Resolved places, prepared once for `how_covered` to check many areas against."""
+    out = []
+    for place in places:
+        geom = _geos(place["geometry"])
+        out.append(
+            {
+                "key": area_key(place),
+                "level": int(place["level"]),
+                "country": place["country"],
+                "around": geom.buffer(WITHIN_SLACK),
+                "point": geom.point_on_surface,
+            }
+        )
+    return out
+
+
+def how_covered(area: dict, wanted: list[dict]) -> str:
+    """What working in ``area`` says about the places wanted (`places_to_match`).
+
+    * ``in``      the area is one of the places, or inside one;
+    * ``wider``   the area is larger and contains one (a whole region, for a district in it);
+    * ``country`` the area is the whole country the place is in;
+    * ``""``      it says nothing about them.
+    """
+    found, shape = "", None
+    for w in wanted:
+        if area.get("country") != w["country"]:
+            continue
+        level = int(area.get("level") or 0)
+        if w["level"] == 0 or area_key(area) == w["key"]:
+            return "in"
+        if level == 0:
+            found = found or "country"
+            continue
+        if not area.get("geometry"):
+            continue
+        shape = shape or _geos(area["geometry"])
+        if level >= w["level"]:
+            if w["around"].contains(shape.point_on_surface):
+                return "in"
+        elif shape.contains(w["point"]):
+            found = "wider"
+    return found
+
+
 def check_response_areas(solicitation, areas: list[dict]) -> None:
     """Refuse areas a call does not allow: any at all on a plan call, any outside a `within` call's limits."""
     mode = area_mode(solicitation)

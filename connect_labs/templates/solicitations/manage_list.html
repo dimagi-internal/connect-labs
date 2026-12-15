@@ -15,6 +15,11 @@
         <span class="block text-sm text-gray-600">Choose directory organisations and make each a no-login link to the map, or email their contacts.</span></span>
         <i class="fa-solid fa-chevron-right text-xs text-gray-500"></i>
     </a>
+    <a href="{% url 'solicitations:who_works_where' %}" class="bg-white rounded-lg shadow-sm p-4 sm:p-5 mb-6 flex items-center justify-between gap-4 hover:shadow-md transition-shadow" data-testid="who-works-where-entry">
+        <span class="min-w-0"><span class="font-semibold text-gray-900"><i class="fa-solid fa-magnifying-glass-location mr-2 text-gray-400"></i>Who works where</span>
+        <span class="block text-sm text-gray-600">Choose a place and see how many organisations work there now, and which.</span></span>
+        <i class="fa-solid fa-chevron-right text-xs text-gray-500"></i>
+    </a>
     {% endif %}
 
     {% if orgs %}

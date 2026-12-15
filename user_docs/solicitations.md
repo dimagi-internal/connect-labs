@@ -154,9 +154,22 @@ The coverage areas are displayed on the public solicitation page — both as a m
 
 A call that is not started from a micro-plan has a **Where the work happens** section on its form, with two choices:
 
-- **Anywhere** (the default): respondents say where they would work, anywhere.
+- **Anywhere** (the default): respondents are asked **Where do you work now?** and add every place they work today. A submitted answer is also kept as the organisation's own "Where we work", and an organisation that has already said starts from what it said before.
 - **Only inside areas I choose**: pick one or more areas on the map, such as a state or a few districts. Respondents can then pick only areas inside them.
 
-To choose an area, pick the country, then click the area on the map, or search for it by name in the map's panel. Clicking picks the smallest area under your pointer (usually a ward). To take the larger area around it, use **Select parent** in the panel's **Inspect** tab.
+### Adding Places on the Map
 
-The **Pick by** buttons let you select all areas at a given administrative level at once — for example, all districts in a state. Only levels that actually cover the country are offered: if a country's data includes only regions and districts, you
+Wherever Labs asks for places, there are four ways to add them. They work together, so a place added one way shows up in the others:
+
+- **Search for any place.** Type the name of a country, region, district or ward. Each result shows where it is, such as *Nigeria › Borno*. Common other names work too: *MMC* finds Maiduguri, and *West Nile* adds each of its districts.
+- **Tick places in a list.** Choose a country to see its regions. Tick a whole region, or click **Show districts** and tick the ones you want. Unticking one district of a ticked region keeps the others.
+- **Click the map.** **Pick by** sets what a click picks: a country, or an area at a smaller level. Click again to drop it. Only levels the country has are offered.
+- **Paste a list.** Open **Or paste a list**, paste the places as you have them, and click **Find these places**. Check what Labs found, then click **Add ticked places**. Nothing is added before that. A name that several places share, or that is close to a place's name, is left for you to choose. Text that did not match a place is shown back to you.
+
+The places you have added are listed under the map, where you can remove any of them. You can save up to 200.
+
+### Seeing Who Works Where
+
+Dimagi staff can open **Who works where** from **Manage calls**. Choose a place to see how many organisations say they work there now, and which ones. Each organisation counts once. One that picked a whole region counts for every district in it, and the list says so.
+
+Organisations that answered with a whole country and no places in it are shown as a separate number. Tick the box to include them. The page also says how many organisations listed in that country have not told Labs where they work, with a link to ask them.

@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Who works where · Solicitations{% endblock %}
+
+{% block content %}
+<div class="max-w-screen-lg mx-auto px-0 sm:px-4 py-4 sm:py-6 space-y-6">
+  <div class="bg-white rounded-xl shadow-sm p-5 sm:p-8">
+    <h1 class="text-2xl font-semibold text-brand-deep-purple mb-2"><i class="fa-solid fa-magnifying-glass-location mr-2"></i>Who works where</h1>
+    <p class="text-sm text-gray-600 mb-5">Choose a place to see how many organisations work there now, by what they have told us. Only Dimagi staff can see this page.</p>
+
+    <div class="grid grid-cols-1 sm:grid-cols-[14rem_minmax(0,1fr)] gap-3">
+      <label class="text-sm font-medium text-gray-700">Country (optional)
+        <select id="www-country" class="base-dropdown mt-1 w-full">
+          <option value="">Any</option>
+          {% for c in search.countries %}<option value="{{ c.alpha3 }}">{{ c.name }}</option>{% endfor %}
+        </select>
+      </label>
+      <div>
+        <span class="text-sm font-medium text-gray-700 mb-1 block">Place</span>
+        <div id="www-search"></div>
+      </div>
+    </div>
+    {% if error %}<p class="mt-4 text-sm text-red-700" role="alert" data-testid="www-error">{{ error }}</p>{% endif %}
+  </div>
+
+  {% if answer %}
+  <div class="bg-white rounded-xl shadow-sm p-5 sm:p-8" data-testid="www-answer">
+    <p class="text-sm text-gray-600">{% if place_name %}{{ place_name }}{% else %}{{ places.0.name }}{% endif %}{% if places.0.level != 0 %}, {% if places|length == 1 and places.0.parent_name %}{{ places.0.parent_name }}, {% endif %}{{ country_name }}{% endif %}</p>
+    <p class="text-3xl font-semibold text-brand-deep-purple" data-testid="www-count">{{ rows|length }} organisation{{ rows|length|pluralize }}</p>
+    {% if place_name %}<p class="mt-1 text-sm text-gray-500">In any of: {% for p in places %}{{ p.name }}{% if not forloop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
+
+    {% if answer.whole_country %}
+    <form method="get" class="mt-4 text-sm text-gray-700">
+      <input type="hidden" name="place" value="{{ raw_place }}">
+      {% if place_name %}<input type="hidden" name="name" value="{{ place_name }}">{% endif %}
+      <label class="inline-flex items-start gap-2">
+        <input type="checkbox" name="country_wide" value="1" class="mt-0.5" onchange="this.form.submit()"{% if include_country %} checked{% endif %}>
+        <span>Include the {{ answer.whole_country|length }} that answered &ldquo;all of {{ country_name }}&rdquo; without naming places in it</span>
+      </label>
+      <noscript><button type="submit" class="button button-sm outline-style ml-2">Update</button></noscript>
+    </form>
+    {% endif %}
+    {% if answer.unanswered %}
+    <p class="mt-3 text-sm text-gray-600" data-testid="www-unanswered">{{ answer.unanswered }} more organisation{{ answer.unanswered|pluralize }} the directory lists in {{ country_name }} {{ answer.unanswered|pluralize:"has,have" }} not told us where {{ answer.unanswered|pluralize:"it works,they work" }}. <a class="text-brand-indigo hover:underline" href="{% url 'solicitations:bulk_area_links' %}?country={{ country_name|urlencode }}&amp;missing=1">Ask {{ answer.unanswered|pluralize:"it,them" }}</a></p>
+    {% endif %}
+
+    {% if rows %}
+    <div class="mt-5 overflow-x-auto">
+      <table class="w-full text-sm" data-testid="www-orgs">
+        <thead><tr class="text-left text-gray-500 border-b border-gray-200"><th class="py-2 pr-4 font-medium">Organisation</th><th class="py-2 font-medium">What it told us</th></tr></thead>
+        <tbody>
+        {% for row in rows %}
+          <tr class="border-b border-gray-100 align-top">
+            <td class="py-2 pr-4"><a class="text-brand-indigo hover:underline" href="{% url 'solicitations:org_page' org_slug=row.org.slug %}">{{ row.org.name }}</a></td>
+            <td class="py-2 text-gray-700">{% if row.whole_country %}All of {{ country_name }}{% else %}{% if row.wider %}All of {% endif %}{% for a in row.areas %}{{ a.name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+{{ search|json_script:"www-config" }}
+{% endblock %}
+
+{% block inline_javascript %}
+  {{ block.super }}
+  <script src="{% static 'labs/area_finder.js' %}"></script>
+  <script>
+    (function () {
+      const cfg = JSON.parse(document.getElementById('www-config').textContent);
+      const country = document.getElementById('www-country');
+      const finder = AreaFinder.create({
+        searchEl: document.getElementById('www-search'),
+        urls: cfg.urls,
+        countries: cfg.countries,
+        addText: 'Show',
+        picks: { has: () => false, change: () => {} },
+        onShow: (places, hit) => {
+          // What the server needs to find each place, and no more: this goes in the address.
+          const place = places.map((p) => ({
+            name: p.name, level: p.level, source: p.source, country: p.country,
+            region: p.region, parent_name: hit.group ? '' : p.parent_name, ref: p.ref,
+          }));
+          const query = new URLSearchParams({ place: JSON.stringify(place) });
+          if (hit.group) query.set('name', hit.name);
+          window.location.search = query.toString();
+        },
+      });
+      country.addEventListener('change', () => finder.setCountry(country.value));
+    })();
+  </script>
+{% endblock inline_javascript %}

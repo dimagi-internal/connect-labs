@@ -4,8 +4,8 @@
   authenticates nobody: the token stands in for a login (see `geography.py`). It
   shows one map, the existing service-area picker, and saves the areas picked
   to the link's target: an organisation's service areas or a call's area limits.
-* ``/solicitations/g/<token>/boundaries/...`` -- the four boundary endpoints the
-  picker reads (viewport, levels, areas, geometry), behind the same token instead
+* ``/solicitations/g/<token>/boundaries/...`` -- the boundary endpoints the picker
+  reads (viewport, levels, areas, geometry, places, tree, match), behind the same token instead
   of a login. They serve public geography only; nothing about the link's target.
 * ``/solicitations/o/<org>/areas/`` -- an organisation's members (and support):
   set its service areas on the map, and issue or revoke links for them.
@@ -15,6 +15,8 @@
   organisations (by name, country, EOI round, or those that have not said where
   they work) and make a link for each, as a table or a CSV, or open an email to
   their contacts that gives each person their own link when it is sent.
+* ``/solicitations/who-works-where/`` -- Dimagi staff: choose a place, and see how
+  many organisations say they work there today, and which.
 
 A raw token is shown once, on the response to the request that issued it, never
 in a redirect: a Location header and the next page's URL would put it in browser
@@ -35,6 +37,7 @@ from django.views.decorators.cache import never_cache
 
 from connect_labs.audit_trail.context import get_audit_context
 from connect_labs.microplans import views as microplans_views
+from connect_labs.microplans.core import iso
 from connect_labs.solicitations import access, geography, service_areas
 from connect_labs.solicitations.geography_models import KIND_CALL, GeographyLink
 from connect_labs.solicitations.views import SignedInPage, _area_picker, _org_or_404, _solicitation_or_404
@@ -106,7 +109,7 @@ class _LinkGate(View):
 def _link_picker(request, token, *, initial):
     urls = {
         name: reverse(f"solicitations:geography_link_{name}", kwargs={"token": token})
-        for name in ("viewport", "levels", "areas", "geometry")
+        for name in ("viewport", "levels", "areas", "geometry", "places", "tree", "match")
     }
     return _area_picker(
         request,
@@ -182,6 +185,9 @@ LinkBoundaryViewportView = _boundary_view(microplans_views.BoundaryViewportView)
 LinkBoundaryLevelsView = _boundary_view(microplans_views.BoundaryLevelsView)
 LinkBoundaryAreasView = _boundary_view(microplans_views.BoundaryAreasView)
 LinkBoundaryGeometryView = _boundary_view(microplans_views.BoundaryGeometryView)
+LinkBoundaryPlacesView = _boundary_view(microplans_views.BoundaryPlacesView)
+LinkBoundaryTreeView = _boundary_view(microplans_views.BoundaryTreeView)
+LinkBoundaryMatchView = _boundary_view(microplans_views.BoundaryMatchView)
 
 
 # -- signed-in pages ----------------------------------------------------------------
@@ -384,6 +390,60 @@ class BulkAreaLinksView(SignedInPage):
         return self._render(request, filters, results=results, selected=slugs)
 
 
+class WhoWorksWhereView(SignedInPage):
+    """Which organisations say they work in a place today, for answering a funder's question."""
+
+    template_name = "solicitations/who_works_where.html"
+    #: A local name can stand for a dozen districts ("West Nile"); more than this is a country.
+    MAX_PLACES = 25
+
+    def get(self, request):
+        access.require(
+            geography.may_ask_many(self.da().caller), "Only Dimagi staff can see which organisations work where."
+        )
+        raw = request.GET.get("place") or ""
+        places, error = [], ""
+        if raw:
+            try:
+                places = service_areas.normalise(raw, field="place")
+                if len(places) > self.MAX_PLACES:
+                    raise ValidationError({"place": f"Choose at most {self.MAX_PLACES} places at once."})
+            except ValidationError as exc:
+                places, error = [], " ".join(m for msgs in exc.message_dict.values() for m in msgs)
+        answer = geography.who_works_where(places) if places else None
+        include_country = request.GET.get("country_wide") == "1"
+        rows = []
+        if answer:
+            rows = [
+                {"org": r["org"], "areas": r["areas"], "wider": r["wider"], "whole_country": False}
+                for r in answer["works"]
+            ]
+            if include_country:
+                rows += [
+                    {"org": o, "areas": [], "wider": True, "whole_country": True} for o in answer["whole_country"]
+                ]
+                rows.sort(key=lambda r: r["org"].name.lower())
+        ctx = self.get_context_data(
+            places=places,
+            place_name=(request.GET.get("name") or "").strip()[:120] if len(places) > 1 else "",
+            country_name=_country_name(places[0]["country"]) if places else "",
+            raw_place=raw if places else "",
+            answer=answer,
+            rows=rows,
+            include_country=include_country,
+            error=error,
+            search={
+                "urls": {"places": reverse("microplans:boundary_places")},
+                "countries": iso.all_countries(),
+            },
+        )
+        return _private(self.render_to_response(ctx, status=400 if error else 200))
+
+
+def _country_name(iso3: str) -> str:
+    return iso.country_name(iso3) or iso3
+
+
 def _links_csv(results):
     import csv
 
@@ -408,6 +468,10 @@ __all__ = [
     "LinkBoundaryLevelsView",
     "LinkBoundaryAreasView",
     "LinkBoundaryGeometryView",
+    "LinkBoundaryPlacesView",
+    "LinkBoundaryTreeView",
+    "LinkBoundaryMatchView",
+    "WhoWorksWhereView",
     "OrgAreasView",
     "CallAreaLinksView",
 ]

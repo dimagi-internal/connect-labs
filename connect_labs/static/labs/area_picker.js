@@ -49,6 +49,10 @@
  *     its search box mounts in this picker's toolbar. Its layers card is not
  *     shown: the boundaries are simply there.
  *
+ * With urls.places, urls.tree and urls.match the picker also has AreaFinder's search of
+ * every level, checklist and pasted list (area_finder.js, drawn in searchEl, treeEl and
+ * pasteEl). The map then needs no search of its own.
+ *
  * The hidden input carries descriptors only. The server resolves each area's
  * geometry and is the judge of "inside the limits" (solicitations/
  * service_areas.py); the check here is a courtesy.
@@ -56,7 +60,8 @@
  *   AreaPicker.create({
  *     wrap, mapEl, listEl, toolsEl, input,  // elements (wrap is position:relative)
  *     token, csrf,
- *     urls: { viewport, areas, geometry, levels },  // omit for a read-only map
+ *     searchEl, treeEl, pasteEl,            // where AreaFinder draws, when its urls are given
+ *     urls: { viewport, areas, geometry, levels, places, tree, match },  // omit for a read-only map
  *     initial: [area],              // stored areas (with geometry)
  *     limits: [area],               // the call's limits, drawn dashed
  *     minLevel: 0,                  // coarsest level allowed (0 = whole countries)
@@ -173,6 +178,17 @@
       ref: { boundary_id: key, alpha2: alpha2 || '', subtype: 'country' },
     };
   }
+  // The key the map knows a stored area by. Overture's areas were stored without one
+  // of their own, as source + region + name; the map calls the same area by its kind.
+  const OVERTURE_KINDS = { 1: 'region', 2: 'county', 3: 'locality' };
+  function mapKey(area) {
+    const ref = area.ref || {};
+    if (ref.boundary_id) return String(ref.boundary_id);
+    const kind = ref.subtype || OVERTURE_KINDS[Number(area.level)];
+    if (area.source === 'overture' && Number(area.level) > 0 && kind)
+      return kind + ':' + (area.region || ref.region || '') + ':' + area.name;
+    return area.key || '';
+  }
   // [west, south, east, north] of any GeoJSON coordinates (nested arrays).
   function bounds(coords, acc) {
     acc = acc || [180, 90, -180, -90];
@@ -212,6 +228,9 @@
   ];
   const ISO3 = ['get', 'iso_3166_1_alpha_3'];
 
+  //: The most areas one answer may hold (solicitations/service_areas.py MAX_AREAS).
+  const MAX_AREAS = 200;
+
   // ---- the map picker -------------------------------------------------------
   function createMap(opts) {
     const urls = opts.urls || null;
@@ -250,8 +269,18 @@
     // key -> { desc, geometry }
     const selected = new Map();
     (opts.initial || []).forEach((a) => {
-      if (a && a.key) selected.set(a.key, { desc: a, geometry: a.geometry });
+      const key = a && mapKey(a);
+      if (key) selected.set(key, { desc: a, geometry: a.geometry });
     });
+    let finder = null;
+    const hasFinder = !!(
+      urls &&
+      urls.places &&
+      urls.tree &&
+      urls.match &&
+      global.AreaFinder &&
+      opts.searchEl
+    );
     const pickedCountries = () =>
       Array.from(selected.values())
         .map((v) => v.desc || {})
@@ -329,7 +358,7 @@
     function writeInput() {
       if (!input) return;
       const out = [];
-      selected.forEach((v) => {
+      selected.forEach((v, key) => {
         const d = v.desc || {};
         out.push({
           name: d.name,
@@ -338,7 +367,8 @@
           country: d.country,
           region: d.region || '',
           parent_name: d.parent_name || '',
-          ref: d.ref || {},
+          // The map's key, so what is saved is the same area when it comes back.
+          ref: { ...(d.ref || {}), boundary_id: key },
         });
       });
       input.value = JSON.stringify(out);
@@ -362,6 +392,7 @@
         listEl.appendChild(p);
         return;
       }
+      if (!readOnly) renderCount();
       const ul = document.createElement('ul');
       ul.className = 'flex flex-wrap gap-2';
       selected.forEach((v, id) => {
@@ -392,6 +423,25 @@
         ul.appendChild(li);
       });
       listEl.appendChild(ul);
+    }
+
+    function renderCount() {
+      const n = document.createElement('p');
+      n.className = 'text-sm font-medium text-gray-700 mb-2';
+      n.setAttribute('data-testid', 'sap-count');
+      n.textContent =
+        selected.size +
+        (selected.size === 1 ? ' place added' : ' places added');
+      listEl.appendChild(n);
+      if (selected.size <= MAX_AREAS) return;
+      const over = document.createElement('p');
+      over.className = 'text-sm text-red-600 mb-2';
+      over.setAttribute('role', 'alert');
+      over.textContent =
+        'You can save at most ' +
+        MAX_AREAS +
+        ' places. Add a whole region instead of every district in it.';
+      listEl.appendChild(over);
     }
 
     function drawPicked() {
@@ -425,7 +475,115 @@
       renderList(message);
       drawPicked();
       renderStatus();
+      if (finder) finder.refresh();
       onChange(selected.size, value());
+    }
+
+    // ---- picks named in a list, not clicked on the map -------------------------
+    // Their outlines are fetched after, a few at a time: the pick counts at once, and is
+    // drawn (and checked against a call's limits) when its outline arrives.
+    const waiting = [];
+    let fetching = 0;
+    function changePicks(add, removeKeys) {
+      (removeKeys || []).forEach((key) => {
+        if (!selected.has(key)) return;
+        selected.delete(key); // first, so the map layer's own callback finds it gone
+        if (adminLayer) adminLayer.removeArea(key);
+      });
+      (add || []).forEach((place) => {
+        if (!place || !place.key || selected.has(place.key)) return;
+        const desc = { ...place };
+        delete desc.path;
+        delete desc.also;
+        selected.set(desc.key, { desc, geometry: null });
+        if (Number(desc.level) === 0) return;
+        if (adminLayer)
+          adminLayer.restore([{ ...desc, boundary_id: desc.key }]);
+        waiting.push(desc);
+      });
+      changed();
+      nextOutline();
+    }
+    function nextOutline() {
+      while (fetching < 4 && waiting.length) {
+        const desc = waiting.shift();
+        if (!selected.has(desc.key)) continue;
+        fetching += 1;
+        outline(desc).finally(() => {
+          fetching -= 1;
+          nextOutline();
+        });
+      }
+    }
+    async function outline(desc) {
+      let geometry = null;
+      try {
+        const r = await fetch(urls.geometry, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': opts.csrf || '',
+          },
+          body: JSON.stringify({ area: desc }),
+        });
+        geometry = (await r.json()).geometry || null;
+      } catch (e) {
+        geometry = null; // not drawn; the server finds its outline again on save
+      }
+      const held = selected.get(desc.key);
+      if (held && geometry) {
+        if (insideAny(geometry, limits) === false) {
+          selected.delete(desc.key);
+          if (adminLayer) adminLayer.removeArea(desc.key);
+          changed(outsideText(desc));
+        } else {
+          held.geometry = geometry;
+          drawPicked();
+        }
+      }
+      if (awaited.delete(desc.key) && !awaited.size) frame();
+    }
+    const outsideText = (desc) =>
+      (desc.name || 'That area') +
+      ' is outside the areas this call covers. Pick an area inside the dashed outline.';
+    // The places just named, framed together once they can be drawn.
+    const awaited = new Set();
+    let framing = [];
+    function show(places) {
+      if (!map) return;
+      const areas = places.filter((p) => Number(p.level) !== 0);
+      framing = areas.map((p) => p.key);
+      awaited.clear();
+      if (!areas.length) {
+        if (places.length) zoomToCountry(places[0].country);
+        return;
+      }
+      deepen(Math.min(...areas.map((p) => Number(p.level))));
+      framing.forEach((key) => {
+        if ((selected.get(key) || { geometry: true }).geometry === null)
+          awaited.add(key);
+      });
+      if (!awaited.size) frame();
+    }
+    function frame() {
+      let box = null;
+      framing.forEach((key) => {
+        const g = (selected.get(key) || {}).geometry;
+        if (g) box = bounds(g.coordinates, box);
+      });
+      if (!map || !box || box[0] > box[2]) return;
+      map.fitBounds(
+        [
+          [box[0], box[1]],
+          [box[2], box[3]],
+        ],
+        { padding: 40, duration: 600, maxZoom: 9 },
+      );
+    }
+    // Outline the level being named, so the map offers the places beside it.
+    function deepen(lvl) {
+      if (level === 0 && levels().indexOf(lvl) !== -1) setLevel(lvl, true);
     }
     function value() {
       return fromAreas(
@@ -502,7 +660,7 @@
       // while picking countries and for areas below that. Built here, mounted
       // in the Boundaries row's body once the map is up.
       countryBox = document.createElement('div');
-      if (minLevel === 0) {
+      if (minLevel === 0 && !hasFinder) {
         countrySearch = document.createElement('input');
         countrySearch.type = 'search';
         countrySearch.className = 'base-input text-xs w-full';
@@ -564,6 +722,11 @@
       flyToCountry(c);
     }
     function showSearchFor() {
+      if (hasFinder && areaNav) {
+        // One search box, above the map: the layer keeps only its messages here.
+        const own = areaNav.querySelector('.mp-ab-search');
+        if (own) own.hidden = true;
+      }
       // Same panel at every level; only what its search box looks up changes.
       if (countryBox) countryBox.hidden = level !== 0 || !countrySearch;
       if (countryResults && level !== 0) countryResults.hidden = true;
@@ -583,7 +746,8 @@
       }
       changed();
     }
-    function setLevel(lvl) {
+    // `stay`: the caller moves the map itself.
+    function setLevel(lvl, stay) {
       if (lvl === level || levels().indexOf(lvl) === -1) return;
       const wasCountry = level === 0;
       level = lvl;
@@ -600,7 +764,7 @@
       }
       // From the world view into a country: go to the country just picked (else
       // the one in view) first, so there are boundaries to pick from.
-      if (wasCountry && map.getZoom() < 4)
+      if (!stay && wasCountry && map.getZoom() < 4)
         zoomToCountry(pickedCountries().slice(-1)[0] || country());
       if (adminLayer.isOn()) adminLayer.refresh();
       else adminLayer.enable();
@@ -610,6 +774,29 @@
     renderList();
     buildToolbar();
     if (!readOnly) refreshLevels(); // a call's limits name the country up front
+    if (hasFinder) {
+      const first = (selected.values().next().value || {}).desc || {};
+      finder = global.AreaFinder.create({
+        searchEl: opts.searchEl,
+        treeEl: opts.treeEl,
+        pasteEl: opts.pasteEl,
+        urls,
+        csrf: opts.csrf,
+        countries,
+        country: (limits[0] && limits[0].country) || first.country || '',
+        minLevel,
+        limits,
+        // Zoomed out, the middle of the map is no country in particular.
+        inView: () => (map && map.getZoom() >= 4 ? centreCountry() : null),
+        picks: { has: (key) => selected.has(key), change: changePicks },
+        onCountry: (iso) => {
+          if (!map) return;
+          deepen(1);
+          zoomToCountry(iso);
+        },
+        onShow: show,
+      });
+    }
 
     if (!opts.mapEl || !opts.token || !global.mapboxgl)
       return { count: () => selected.size, value };
@@ -897,10 +1084,7 @@
           if (insideAny(geometry, limits) === false) {
             // Not inside the call's areas: undo the layer's pick and say why.
             setTimeout(() => adminLayer && adminLayer.removeArea(id), 0);
-            changed(
-              (desc.name || 'That area') +
-                ' is outside the areas this call covers. Pick an area inside the dashed outline.',
-            );
+            changed(outsideText(desc));
             return;
           }
           selected.set(id, { desc, geometry });
@@ -1475,6 +1659,9 @@
         mapEl: byId('map'),
         listEl: byId('list'),
         toolsEl: byId('tools'),
+        searchEl: byId('search'),
+        treeEl: byId('tree'),
+        pasteEl: byId('paste'),
         input: cfg.input_id ? document.getElementById(cfg.input_id) : null,
         token: cfg.token,
         csrf: cfg.csrf,
@@ -1512,6 +1699,7 @@
     centroid,
     inGeometry,
     countryDesc,
+    mapKey,
     matchCountries,
     bounds,
   };

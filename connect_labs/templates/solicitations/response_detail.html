@@ -113,7 +113,7 @@
     </div>
     {% elif areas_map %}
     <div class="bg-white rounded-xl shadow-sm p-5 sm:p-8 mb-6">
-          <h4 class="text-sm font-semibold text-gray-700 mb-3">Where {% if is_respondent %}you{% else %}they{% endif %} would work</h4>
+          <h4 class="text-sm font-semibold text-gray-700 mb-3">Areas {% if is_respondent %}you{% else %}they{% endif %} picked</h4>
           {% include "labs/_area_picker.html" with picker=areas_map height="h-72" %}
     </div>
     {% endif %}

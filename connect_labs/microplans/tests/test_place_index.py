@@ -1,0 +1,154 @@
+"""A country's places by name, as the picker's search box, checklist and pasted list ask for them.
+
+Every shape here is an invented square. The reading of names is tested without a database in
+test_place_names.py; these pin what is read from the boundary sources and what the endpoints answer.
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+from django.contrib.gis.geos import GEOSGeometry, MultiPolygon
+from django.core.cache import cache
+from django.urls import reverse
+
+from connect_labs.microplans.core import boundaries, overture, place_index
+from connect_labs.microplans.core.admin_boundaries import LabsAdminBoundarySource
+
+pytestmark = pytest.mark.django_db
+
+
+def square(x0, y0, size):
+    x1, y1 = x0 + size, y0 + size
+    return {"type": "Polygon", "coordinates": [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]}
+
+
+def boundary(name, level, geojson, key, *, parent="", source="hdx", country="NGA"):
+    from connect_labs.labs.admin_boundaries.models import AdminBoundary
+
+    return AdminBoundary.objects.create(
+        iso_code=country,
+        admin_level=level,
+        name=name,
+        boundary_id=key,
+        geometry=MultiPolygon(GEOSGeometry(json.dumps(geojson), srid=4326), srid=4326),
+        source=source,
+        parent_boundary_id=parent,
+        extra={},
+    )
+
+
+class Resolver:
+    """Labs' curated areas for Nigeria, Overture's for everywhere else."""
+
+    def levels_for(self, country):
+        return [1, 2]
+
+    def source_for(self, country, level):
+        return LabsAdminBoundarySource() if country == "NGA" else object()
+
+
+@pytest.fixture(autouse=True)
+def sources(monkeypatch):
+    monkeypatch.setattr(place_index, "get_resolver", lambda: Resolver())
+    monkeypatch.setattr(overture, "active_release", lambda: "test")
+    cache.clear()
+    place_index._MEMORY.clear()
+    yield
+    place_index._MEMORY.clear()
+
+
+@pytest.fixture
+def nigeria():
+    boundary("Borno", 1, square(0, 0, 10), "ng-bo")
+    boundary("Kano", 1, square(20, 0, 10), "ng-kn")
+    boundary("Maiduguri", 2, square(1, 1, 1), "bo-mai")
+    boundary("Jere", 2, square(3, 1, 1), "bo-jere", parent="ng-bo")
+    boundary("Gwale", 2, square(21, 1, 1), "kn-gwale")
+
+
+def test_districts_are_listed_in_their_region_even_when_the_source_does_not_say_which(nigeria):
+    tree = place_index.place_tree("NGA")
+    assert tree["country"]["key"] == "country:NGA"
+    assert {r["name"]: [c["name"] for c in r["children"]] for r in tree["regions"]} == {
+        "Borno": ["Jere", "Maiduguri"],
+        "Kano": ["Gwale"],
+    }
+    assert tree["loose"] == []
+
+
+def test_the_search_finds_every_level_and_other_names(nigeria):
+    found = place_index.search_places("gwale", "NGA")
+    assert [(p["name"], p["path"]) for p in found] == [("Gwale", "Nigeria › Kano")]
+    assert place_index.search_places("MMC", "NGA")[0]["key"] == "bo-mai"
+    # Known by another name even before a country is chosen.
+    assert place_index.search_places("MMC")[0]["key"] == "bo-mai"
+    assert place_index.search_places("niger")[0]["level"] == 0
+
+
+def test_a_place_outside_the_country_in_view_is_still_found(nigeria, monkeypatch):
+    monkeypatch.setattr(boundaries, "list_admin_areas", lambda *a, **kw: [])
+    monkeypatch.setattr(boundaries, "country_layer", lambda *a, **kw: [])
+    assert [p["key"] for p in place_index.search_places("gwale", "UGA")] == ["kn-gwale"]
+
+
+def test_overtures_areas_carry_the_key_the_map_gives_them(monkeypatch):
+    rows = {
+        "region": [{"name": "Western Region", "region": "UG-W", "geometry": square(0, 0, 10)}],
+        "county": [{"name": "Mbarara", "region": "UG-W", "geometry": square(1, 1, 1)}],
+    }
+    monkeypatch.setattr(boundaries, "list_admin_areas", lambda iso2, subtype, limit: rows[subtype])
+    monkeypatch.setattr(boundaries, "country_layer", lambda iso2, subtypes, tolerance: rows[subtypes[0]])
+    tree = place_index.place_tree("UGA")
+    (region,) = tree["regions"]
+    assert region["key"] == "region:UG-W:Western Region"
+    assert [c["key"] for c in region["children"]] == ["county:UG-W:Mbarara"]
+    assert region["children"][0]["ref"]["boundary_id"] == "county:UG-W:Mbarara"
+
+
+def test_a_source_that_fails_is_asked_again(monkeypatch):
+    calls = []
+
+    def fails(*a, **kw):
+        calls.append(1)
+        raise OSError("down")
+
+    monkeypatch.setattr(boundaries, "list_admin_areas", fails)
+    assert place_index.place_tree("UGA")["regions"] == []
+    first = len(calls)
+    place_index.place_tree("UGA")
+    assert len(calls) == 2 * first
+
+
+# -- the endpoints -----------------------------------------------------------------------
+
+
+def test_the_endpoints_want_a_login(client):
+    assert client.get(reverse("microplans:boundary_places"), {"q": "kano"}).status_code == 302
+    assert client.get(reverse("microplans:boundary_tree"), {"iso": "NGA"}).status_code == 302
+    assert client.post(reverse("microplans:boundary_match"), {}, content_type="application/json").status_code == 302
+
+
+def test_the_endpoints_answer_the_picker(client, nigeria, django_user_model):
+    client.force_login(django_user_model.objects.create_user(username="picker", email="picker@example.org"))
+    found = client.get(reverse("microplans:boundary_places"), {"q": "jere", "iso": "NGA"}).json()
+    assert [p["key"] for p in found["places"]] == ["bo-jere"]
+    tree = client.get(reverse("microplans:boundary_tree"), {"iso": "NGA"}).json()
+    assert [r["name"] for r in tree["regions"]] == ["Borno", "Kano"]
+    assert client.get(reverse("microplans:boundary_tree"), {"iso": "nowhere"}).status_code == 400
+
+    def match(body):
+        return client.post(reverse("microplans:boundary_match"), json.dumps(body), content_type="application/json")
+
+    read = match({"text": "Nigeria - Borno - MMC, Jere - Hard\nselected LGAs", "iso": ""}).json()
+    assert [(i["text"], i["status"], i["ticked"]) for i in read["items"]] == [
+        ("Nigeria", "match", False),
+        ("Borno", "match", False),
+        ("MMC", "match", True),
+        ("Jere", "match", True),
+        ("selected LGAs", "none", False),
+    ]
+    assert match({"text": " "}).status_code == 400
+    assert match({"text": 3}).status_code == 400
+    assert match([]).status_code == 400

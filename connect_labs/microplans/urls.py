@@ -87,6 +87,9 @@ urlpatterns = [
     path("boundaries/levels/", views.BoundaryLevelsView.as_view(), name="boundary_levels"),
     path("boundaries/areas/", views.BoundaryAreasView.as_view(), name="boundary_areas"),
     path("boundaries/geometry/", views.BoundaryGeometryView.as_view(), name="boundary_geometry"),
+    path("boundaries/places/", views.BoundaryPlacesView.as_view(), name="boundary_places"),
+    path("boundaries/tree/", views.BoundaryTreeView.as_view(), name="boundary_tree"),
+    path("boundaries/match/", views.BoundaryMatchView.as_view(), name="boundary_match"),
     # Program layer: a program owns a portfolio of candidate plans + plan groups.
     path("program/<int:program_id>/", views.ProgramWorkspaceView.as_view(), name="program_workspace"),
     path("program/<int:program_id>/plans.json", views.ProgramPlansAPIView.as_view(), name="program_plans"),
