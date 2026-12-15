@@ -25,16 +25,27 @@ from collections import Counter
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.http import Http404, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
+from connect_labs.audit_trail.models import Action
+from connect_labs.audit_trail.service import record as audit_record
 from connect_labs.labs import canopy_panel
 from connect_labs.labs.chrome import page_chrome
 from connect_labs.labs.models import LabsOrg
-from connect_labs.marketplace import followup, followup_responses, goals, programs, queries, screen
+from connect_labs.marketplace import (
+    applications_export,
+    followup,
+    followup_responses,
+    goals,
+    programs,
+    queries,
+    screen,
+)
 from connect_labs.solicitations import access, past_calls, vocabulary
 from connect_labs.solicitations.answers import answer_blocks
 from connect_labs.solicitations.local_models import Solicitation, SolicitationResponse
@@ -443,6 +454,20 @@ def _screen_rows(rows: list[dict], result: str) -> list[dict]:
     return [a for a in rows if (a.get("screen") or {}).get("result") == result]
 
 
+def _table_rows(params, applicants: list[dict], *, followup_on: bool) -> tuple[list[dict], dict]:
+    """The rows "Who applied" lists under these filters, and the filters themselves ("" where not on).
+
+    The page and its export both choose rows here, so the file holds what was on screen.
+    """
+    filters = {
+        "form": params.get("form", "") if followup_on else "",
+        "french": params.get("french", "") if followup_on else "",
+        "screen": params.get("screen", "") if any("screen" in a for a in applicants) else "",
+    }
+    rows = followup.filter_rows(applicants, filters["form"], filters["french"]) if followup_on else applicants
+    return _screen_rows(rows, filters["screen"]), filters
+
+
 @login_required
 @MARKETPLACE_CHROME
 def round_detail(request, slug):
@@ -457,8 +482,6 @@ def round_detail(request, slug):
     reviewed = queries.review_status(round_, applicants) if can_read else {}
     # The CHP RFI's own columns: which follow-up form each applicant gets, and in which language.
     followup_on = can_read and followup.applies_to(round_.slug)
-    form_filter = request.GET.get("form", "") if followup_on else ""
-    french_filter = request.GET.get("french", "") if followup_on else ""
     if followup_on:
         followup.attach(applicants)
     # Answers to the round's follow-up forms: added to the applicants they link to, never counted.
@@ -470,7 +493,7 @@ def round_detail(request, slug):
     if round_goals is not None:
         round_goals["can_decide_screen"] = access.can_set_round_criteria(request, round_)
     screen_on = any("screen" in a for a in applicants)
-    screen_filter = request.GET.get("screen", "") if screen_on else ""
+    table_rows, filters = _table_rows(request.GET, applicants, followup_on=followup_on)
     return render(
         request,
         "marketplace/round.html",
@@ -479,12 +502,9 @@ def round_detail(request, slug):
             "goals": round_goals,
             "can_read": can_read,
             "applicants": applicants,
-            "table_rows": _screen_rows(
-                followup.filter_rows(applicants, form_filter, french_filter) if followup_on else applicants,
-                screen_filter,
-            ),
+            "table_rows": table_rows,
             "screen_on": screen_on,
-            "screen_filter": screen_filter,
+            "screen_filter": filters["screen"],
             "screen_counts": screen.counts(applicants) if screen_on else {},
             "followup_on": followup_on,
             "received_on": received_on,
@@ -493,8 +513,8 @@ def round_detail(request, slug):
             "followups_not_linked": followup_responses.not_linked(round_) if received_on else [],
             "table_cols": 4 + (4 if followup_on else 0) + (1 if received_on else 0) + (1 if screen_on else 0),
             "followup_forms": followup.form_counts(applicants) if followup_on else [],
-            "form_filter": form_filter,
-            "french_filter": french_filter,
+            "form_filter": filters["form"],
+            "french_filter": filters["french"],
             "trend": trend,
             "span_end": trend[-1]["start"] + datetime.timedelta(days=trend[-1]["days"] - 1) if trend else None,
             "since": queries.round_since(round_),
@@ -536,6 +556,60 @@ def round_detail(request, slug):
             ),
         },
     )
+
+
+@login_required
+@require_POST
+def round_applications_export(request, slug):
+    """Download "Who applied" as Excel: the applicants on screen, with every submission and answer.
+
+    Takes the page's own filters, and from its search box (which narrows the
+    rows in the browser) the submissions left showing, as `rows`. A POST because
+    that list can be longer than an address may be.
+    """
+    round_ = get_object_or_404(queries.rounds_with_counts().select_related("owner_org"), slug=slug)
+    if not access.can_read_round_responses(request, round_):
+        raise Http404("No such round")
+    applicants = queries.round_applicants(round_, queries.first_service_by_org_name())
+    queries.review_status(round_, applicants)
+    followup_on = followup.applies_to(round_.slug)
+    if followup_on:
+        followup.attach(applicants)
+    if round_.followup_forms:
+        followup_responses.attach(round_, applicants)
+    screen.attach(round_, applicants)
+
+    rows, filters = _table_rows(request.POST, applicants, followup_on=followup_on)
+    said = []
+    # Only a value the page knows: any other form or language narrows nothing (`followup.filter_rows`).
+    if filters["form"] in followup.FORMS or filters["form"] == "none":
+        said.append(f"Follow-up form: {followup.FORMS.get(filters['form'], 'none')}")
+    if filters["french"] in ("yes", "no"):
+        said.append(f"Language: {'French' if filters['french'] == 'yes' else 'English'}")
+    if filters["screen"]:
+        said.append(f"Screen: {screen.LABELS.get(filters['screen'], filters['screen'])}")
+    if "rows" in request.POST:
+        showing = set(request.POST["rows"].split(","))
+        rows = [a for a in rows if str(a["response"].pk) in showing]
+        said.append(f"Search: {request.POST.get('search', '').strip()[:200]}")
+
+    content, count = applications_export.workbook(
+        round_,
+        rows,
+        filters=said,
+        link=lambda r: request.build_absolute_uri(reverse("solicitations:response_detail", args=[r.pk])),
+    )
+    audit_record(
+        Action.EXPORT,
+        resource_type="marketplace_round_applications",
+        resource_id=round_.slug,
+        record_count=count,
+        metadata={"organizations": len(rows), "filters": {k: v for k, v in filters.items() if v}},
+    )
+    response = HttpResponse(content, content_type=applications_export.CONTENT_TYPE)
+    filename = f"{round_.slug}-applications-{timezone.localdate():%Y-%m-%d}.xlsx"
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
 
 
 # A score's band and shade: green 7-10, amber 4-6, red 1-3. Colour deepens

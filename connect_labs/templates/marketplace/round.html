@@ -174,6 +174,22 @@
         {# Always in the page, so a screen reader hears the result while focus stays in the box. #}
         <span id="applicant-search-status" role="status" aria-live="polite" class="sr-only" data-testid="applicant-search-status"></span>
         {% comment %}
+        The applicants on screen as Excel: the page's filters go as they are, and
+        the search box's as the rows it left showing (the script below adds them).
+        {% endcomment %}
+        {% if applicants %}
+        <form method="post" action="{% url 'marketplace:round_applications_export' round.slug %}" id="applicant-export" data-testid="applicant-export">
+          {% csrf_token %}
+          <input type="hidden" name="form" value="{{ form_filter }}">
+          <input type="hidden" name="french" value="{{ french_filter }}">
+          <input type="hidden" name="screen" value="{{ screen_filter }}">
+          <button type="submit" class="inline-flex items-center px-3.5 py-2 bg-white text-gray-700 border border-gray-300 text-[13px] font-medium rounded-lg hover:bg-gray-50"
+                  title="Downloads the applicants shown, with your filters and search, as an Excel file: every answer and contact detail, follow-up forms, and any earlier applications from the same organization, marked as duplicates.">
+            <i class="fa-solid fa-download mr-2 text-[11px]"></i>Export to Excel
+          </button>
+        </form>
+        {% endif %}
+        {% comment %}
         Asks the round's canopy agent to run the AI first pass. The words sent are
         fixed in data-ask, so nobody has to know what to type; the agent learns
         which round from the page state. Hidden until the panel has loaded, and
@@ -248,7 +264,7 @@
         </thead>
         <tbody class="divide-y divide-gray-100">
           {% for a in table_rows %}
-            <tr class="hover:bg-gray-50 transition cursor-pointer" data-href="{% url 'solicitations:response_detail' a.response.pk %}">
+            <tr class="hover:bg-gray-50 transition cursor-pointer" data-href="{% url 'solicitations:response_detail' a.response.pk %}" data-response="{{ a.response.pk }}">
               <td class="px-4 sm:px-5 py-3" data-sort-value="{{ a.name|lower }}">
                 <div class="flex items-center gap-2.5">
                   <span class="w-[26px] h-[26px] rounded-md inline-flex items-center justify-center text-[10px] font-semibold shrink-0
@@ -508,6 +524,13 @@ inside <head>, where `document.body` is still null.
         if (status) {
           status.textContent = !words.length ? "" : shown ? `${shown} of ${rows.length} applicants shown` : "No applicants match your search.";
         }
+      });
+      // The export takes what the search left showing; with no search, the filters alone say it.
+      const form = document.getElementById("applicant-export");
+      if (form) form.addEventListener("formdata", (event) => {
+        if (!input.value.trim()) return;
+        event.formData.set("search", input.value.trim());
+        event.formData.set("rows", rows.filter(([row]) => !row.hidden).map(([row]) => row.dataset.response).join(","));
       });
     })();
   </script>

@@ -23,6 +23,7 @@ urlpatterns = [
     path("network/points/", views.network_points, name="network_points"),
     path("rounds/", views.rounds, name="rounds"),
     path("rounds/<slug:slug>/", views.round_detail, name="round"),
+    path("rounds/<slug:slug>/export/", views.round_applications_export, name="round_applications_export"),
     # The Review tab: one URL per step (`marketplace/review_steps.py`); a bare
     # /review/ opens on the step with something still to do.
     path("rounds/<slug:slug>/review/", views.round_review, name="round_review"),
