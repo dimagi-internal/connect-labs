@@ -140,7 +140,7 @@ def _kept_grading(request, wda, run):
     for name in ("opportunity_id", "program_id"):
         asked = request.GET.get(name)
         held = getattr(wda, name, None)
-        if asked and asked.isdigit() and held is not None and int(asked) != int(held):
+        if asked and asked.isdigit() and (held is None or int(asked) != int(held)):
             return None
     response = _preview_on_worker(request, wda, run)
     if response is None:

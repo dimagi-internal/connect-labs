@@ -13,6 +13,7 @@ from connect_labs.workflow import action_views, run_grading
 from connect_labs.workflow.actions import ActionError, briefing_source
 
 GRADED = {"slimmed": True}
+WDA = SimpleNamespace(opportunity_id=765, program_id=None)
 
 
 def _run(completed=False):
@@ -32,7 +33,7 @@ def _respond(body, status=200):
 
 def test_no_kept_preview_answers_none_so_the_old_path_builds():
     with patch("connect_labs.workflow.views._preview_on_worker", return_value=None):
-        assert action_views._kept_grading(_request(), object(), _run()) is None
+        assert action_views._kept_grading(_request(), WDA, _run()) is None
 
 
 @pytest.mark.parametrize("extra", [{}, {"stale": True, "refreshing": True}])
@@ -42,7 +43,7 @@ def test_a_kept_answer_is_graded_even_while_the_next_one_builds(extra):
         patch("connect_labs.workflow.views._preview_on_worker", return_value=_respond(body)),
         patch.object(run_grading, "graded_from_kept", return_value=GRADED) as graded,
     ):
-        assert action_views._kept_grading(_request(), object(), _run()) is GRADED
+        assert action_views._kept_grading(_request(), WDA, _run()) is GRADED
     graded.assert_called_once_with({"byFLW": []}, cache={"cold_cache": False})
 
 
@@ -60,7 +61,7 @@ def test_no_usable_kept_answer_is_refused_as_try_again_never_built_here(body, st
         patch("connect_labs.workflow.snapshot_runtime.build_snapshot_for_run") as build,
     ):
         with pytest.raises(run_grading.GradingUnavailable) as e:
-            action_views._kept_grading(_request(), object(), _run())
+            action_views._kept_grading(_request(), WDA, _run())
     assert e.value.message == action_views.KEPT_NOT_READY
     build.assert_not_called()
 
@@ -71,7 +72,7 @@ def test_a_failed_build_is_said_as_the_page_says_it():
         return_value=_respond({"error": "build failed: boom"}, 502),
     ):
         with pytest.raises(run_grading.GradingUnavailable) as e:
-            action_views._kept_grading(_request(), object(), _run())
+            action_views._kept_grading(_request(), WDA, _run())
     assert e.value.message == "build failed: boom"
 
 
@@ -181,3 +182,10 @@ def test_a_matching_scope_reads_the_kept_preview():
         patch.object(run_grading, "graded_from_kept", return_value=GRADED),
     ):
         assert action_views._kept_grading(_request(), wda, _run()) is GRADED
+
+
+def test_a_data_access_without_the_asked_scope_falls_back_to_building():
+    wda = SimpleNamespace(opportunity_id=None, program_id=60)
+    with patch("connect_labs.workflow.views._preview_on_worker") as reader:
+        assert action_views._kept_grading(_request(), wda, _run()) is None
+    reader.assert_not_called()
