@@ -29,7 +29,9 @@ from __future__ import annotations
 import json
 import logging
 import re
+from bisect import bisect_left
 from dataclasses import dataclass, field
+from math import hypot, sqrt
 
 from django.conf import settings
 
@@ -190,6 +192,67 @@ def _dedupe_by_provider_preference(rows, *, name_of, source_of):
         if _provider_rank(source_of(row)) < _provider_rank(source_of(best_by_name[key])):
             best_by_name[key] = row
     return [best_by_name[k] for k in order]
+
+
+#: Two providers' outlines are one area when the smaller is at least this share of the larger...
+TWIN_AREA_RATIO = 0.7
+#: ...and their centres are within this share of its width (the square root of its area).
+TWIN_CENTRE_SHIFT = 0.2
+
+
+def provider_twins(rows) -> dict:
+    """``{key: the key kept for it}`` for areas another, preferred provider also has.
+
+    ``rows`` are ``(key, level, source, x, y, size)`` with the centre and size in one
+    equal-area projection. Judged by where an area is and how big it is, not by its
+    name: providers spell one place differently ("Bas Uele", "Lower Uele") and
+    describe what it is inside differently. Two areas of ONE provider are never
+    twins, and a town inside a district of nearly the same centre is far smaller.
+    """
+    by_level: dict = {}
+    for row in rows:
+        key, level, source, x, y, size = row
+        if x is not None and y is not None and size:
+            by_level.setdefault(level, {}).setdefault((_provider_rank(source), source or ""), []).append(row)
+    twins: dict = {}
+    for providers in by_level.values():
+        kept: list[tuple] = []  # (x, y, size, key), in order of x
+        for provider in sorted(providers):
+            mine = []
+            for key, _level, _source, x, y, size in providers[provider]:
+                reach = TWIN_CENTRE_SHIFT * sqrt(size)
+                best = None
+                for i in range(bisect_left(kept, (x - reach,)), len(kept)):
+                    kx, ky, ksize, kkey = kept[i]
+                    if kx > x + reach:
+                        break
+                    apart = hypot(kx - x, ky - y)
+                    near = apart <= TWIN_CENTRE_SHIFT * sqrt(min(size, ksize))
+                    alike = min(size, ksize) >= TWIN_AREA_RATIO * max(size, ksize)
+                    if near and alike and (best is None or apart < best[0]):
+                        best = (apart, kkey)
+                if best:
+                    twins[key] = best[1]
+                else:
+                    mine.append((x, y, size, key))
+            kept = sorted(kept + mine, key=lambda k: k[:3])
+    return twins
+
+
+def with_position(qs):
+    """``qs`` with ``_area`` and ``_centre`` in an equal-area projection (EPSG:6933), as `provider_twins` reads."""
+    from django.contrib.gis.db.models.functions import Area, Centroid, Transform
+
+    flat = Transform("geometry", 6933)
+    return qs.annotate(_area=Area(flat), _centre=Centroid(flat))
+
+
+def position(row: dict) -> tuple:
+    """``(x, y, size)`` of a `with_position` row, in metres."""
+    centre, area = row["_centre"], row["_area"]
+    if centre is None or centre.empty or area is None:
+        return None, None, None
+    return centre.x, centre.y, area.sq_m
 
 
 def resolve_population(population, populations: dict | None):
@@ -733,8 +796,6 @@ class LabsAdminBoundarySource(BoundarySource):
         return json.loads(obj.geometry.geojson) if obj else None
 
     def list_in_bbox(self, bbox, *, iso=None, levels=None, tolerance=0.0, limit=1500):
-        from django.contrib.gis.db.models.functions import Area, Transform
-
         qs = self._model().objects.filter(geometry__intersects=bbox)
         if iso:
             qs = qs.filter(iso_code=(_iso.to_alpha3(iso) or iso))
@@ -742,17 +803,27 @@ class LabsAdminBoundarySource(BoundarySource):
             qs = qs.filter(admin_level__in=[int(lvl) for lvl in levels])
         # Equal-area projection (EPSG:6933) so the area + largest-first ordering are
         # in real km², not square degrees. Ordering in SQL keeps the cap server-side.
-        qs = qs.annotate(_area=Area(Transform("geometry", 6933))).order_by("-_area")
+        qs = with_position(qs).order_by("-_area")
         if self.db_source is None:
-            # The merged view holds some wards once per provider (every NGA ward is
+            # The merged view holds some areas once per provider (every NGA ward is
             # loaded from both GeoPoDe and GRID3). Drawing both stacks two slightly
-            # different outlines on one ward and spends two of the viewport's slots
-            # on it, so keep one per ward (the preferred provider), judged over a
-            # light pass with no geometry, then cap.
-            light = qs.values("pk", "name", "source", "extra")[: int(limit) * 2]
+            # different outlines on one area and spends two of the viewport's slots
+            # on it, so keep one per area (the preferred provider), judged over a
+            # light pass with no outlines, then cap. The picker's lists keep the same
+            # one (`place_index`), so a click and a tick are one place.
+            light = list(
+                qs.values("pk", "admin_level", "name", "source", "extra", "_area", "_centre")[: int(limit) * 2]
+            )
+            twins = provider_twins((r["pk"], r["admin_level"], r["source"], *position(r)) for r in light)
+
+            def name_of(r):
+                # What a region is inside is its country, which only some providers say.
+                inside = admin_names_from_extra(r.get("extra")) if r["admin_level"] > 1 else ()
+                return "|".join([str(r["admin_level"]), r["name"] or "", *inside])
+
             kept = _dedupe_by_provider_preference(
-                light,
-                name_of=lambda r: "|".join([r["name"] or "", *admin_names_from_extra(r.get("extra"))]),
+                [r for r in light if r["pk"] not in twins],
+                name_of=name_of,
                 source_of=lambda r: r.get("source"),
             )[: int(limit)]
             order = {r["pk"]: i for i, r in enumerate(kept)}
