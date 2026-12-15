@@ -1,0 +1,115 @@
+{
+ "_about": "Why each input's value changed. Shown in Connect Labs, whose repository is public: no names, internal notes or licensed figures. Written by tools/input_history.py.",
+ "first": {
+  "version": "1.0, October 2026",
+  "values": {
+   "nmr": 23.6,
+   "imr": 40.2,
+   "ebf": 0.509,
+   "cost": 10.0,
+   "later": 2.0,
+   "gap_on": 0.0,
+   "gov_share": 0.0,
+   "funging": 1.0,
+   "benchmark": 0.003,
+   "diarr_red": 0.16,
+   "post_share": 0.80452,
+   "neo_scale": 0.69591,
+   "neo_share": 0.44892,
+   "iv": 0.7,
+   "ev": 0.75,
+   "mw_post": 100.7,
+   "mw_neo": 84.0,
+   "dev_ratio": 0.31,
+   "dev_bf": 0.30233,
+   "dev_young": 2.0,
+   "excl": 1.12004,
+   "ref_ebf": 0.1784,
+   "lv_gov_value": 0.0056,
+   "lv_other_value": 0.0215,
+   "lv_p_gov": 0.05,
+   "lv_p_other": 0.05,
+   "lv_p_none": 0.9,
+   "lv_gov_part": 0.8
+  }
+ },
+ "changes": {
+  "diarr_red": [
+   {
+    "version": "1.1, December 2026",
+    "date": "2026-12-03",
+    "from": 0.16,
+    "to": 0.126,
+    "reason": "Home and community visit trials only, the closest to how Connect delivers support.",
+    "detail": "Version 1.0 used all the trials that measured diarrhoea, as GiveWell does (16%).",
+    "sources": [
+     {
+      "text": "GiveWell, MBW cost-effectiveness spreadsheet (November 2024), Meta-analysis tab: the trials and the pooling method",
+      "url": "https://docs.google.com/spreadsheets/d/1-56q_XIGb3hIw7E51da6ry_jsk9HXA23U2Eu_UcTGx0"
+     },
+     {
+      "text": "GiveWell, Dimagi MBW program design grant (November 2024): the grant this analysis was made for",
+      "url": "https://www.givewell.org/research/grants/dimagi-mother-baby-wellness-coaching-comm-care-connect-ccc-mbw-program-design-november-2024"
+     },
+     {
+      "text": "Our calculation: GiveWell's method applied to the home and community visit trials only"
+     },
+     {
+      "text": "Dimagi note, MBW cost-effectiveness assumptions and levers for change (26 November 2026; opens for Dimagi staff only)",
+      "url": "https://docs.google.com/document/d/1vDiMLm3CHFMfaFDk7PBWDeYE-9tlgYQ_jeo8xuiR-qU"
+     }
+    ]
+   }
+  ],
+  "later": [
+   {
+    "version": "1.1, December 2026",
+    "date": "2026-12-03",
+    "from": 2.0,
+    "to": 1.5,
+    "reason": "Our own calculation replaces GiveWell's guess of 2 children per pair.",
+    "detail": "The enrolled baby counts in full. Later babies count at 75%, less the half of mothers assumed to enrol again for a later pregnancy.",
+    "sources": [
+     {
+      "text": "UN World Population Prospects 2024: births per woman",
+      "url": "https://population.un.org/wpp/"
+     },
+     {
+      "text": "GiveWell, MBW cost-effectiveness spreadsheet (November 2024): its guess of 2 children (row 12) and its 75% carry-over guess",
+      "url": "https://docs.google.com/spreadsheets/d/1-56q_XIGb3hIw7E51da6ry_jsk9HXA23U2Eu_UcTGx0"
+     },
+     {
+      "text": "Our assumption, no source yet: half of mothers enrol again for a later pregnancy"
+     },
+     {
+      "text": "Dimagi note, MBW cost-effectiveness assumptions and levers for change (26 November 2026; opens for Dimagi staff only)",
+      "url": "https://docs.google.com/document/d/1vDiMLm3CHFMfaFDk7PBWDeYE-9tlgYQ_jeo8xuiR-qU"
+     }
+    ]
+   }
+  ],
+  "ebf": [
+   {
+    "version": "1.1, December 2026",
+    "date": "2026-12-03",
+    "place": "IND",
+    "from": 0.6369,
+    "to": 0.558,
+    "reason": "A newer national survey for India.",
+    "sources": [
+     {
+      "text": "National Family Health Survey (NFHS-6) 2023-24, India, IIPS Mumbai",
+      "url": "https://www.nfhsiips.in/nfhsuser/nfhs6.php"
+     },
+     {
+      "text": "UNICEF global database, infants under 6 months exclusively breastfed: where we took the survey's figure from",
+      "url": "https://data.unicef.org/"
+     },
+     {
+      "text": "Before: National Family Health Survey (NFHS-5) 2019-21, India, IIPS Mumbai"
+     }
+    ]
+   }
+  ]
+ }
+}

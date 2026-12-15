@@ -1,0 +1,26 @@
+{
+ "_about": "Why each input's value changed. Shown in Connect Labs, whose repository is public: no names, internal notes or licensed figures. Written by tools/input_history.py.",
+ "first": {
+  "version": "1.0, October 2026",
+  "values": {
+   "cost": 60.0,
+   "effect": 0.2,
+   "post_ref": 0.13,
+   "gov_share": 0.0,
+   "funging": 1.0,
+   "benchmark": 0.003,
+   "iv": 0.8,
+   "ev": 0.85,
+   "mw_neo": 84.0,
+   "dev": 0.15,
+   "morb": 0.1,
+   "lv_gov_value": 0.0056,
+   "lv_other_value": 0.0215,
+   "lv_p_gov": 0.05,
+   "lv_p_other": 0.05,
+   "lv_p_none": 0.9,
+   "lv_gov_part": 0.8
+  }
+ },
+ "changes": {}
+}
