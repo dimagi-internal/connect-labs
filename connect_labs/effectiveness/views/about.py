@@ -1,8 +1,8 @@
-"""Sources and Guide: the two reading pages under "Context".
+"""Inputs and sources, and Guide: two reading pages.
 
-Sources is built from what Labs runs, never typed by hand: the death-rate source families Labs can choose between
-(``sources.families``) and, model by model, every input with its value and the source its Sheet gives
-(``explore.inputs``). Guide is ``effectiveness.guide``.
+Inputs and sources is built from what Labs runs, never typed by hand: a programme's inputs with each one's value,
+source and history (``explore.inputs``), and the death-rate source families Labs can choose between
+(``sources.families``). Guide is ``effectiveness.guide``.
 """
 
 from __future__ import annotations
@@ -11,7 +11,9 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.shortcuts import render
 from django.views import View
 
-from connect_labs.effectiveness import describe, engine, explore, guide, sources
+from connect_labs.effectiveness import engine, explore, groups, guide, sources
+from connect_labs.effectiveness.versions import ModelVersionMixin
+from connect_labs.effectiveness.views import results
 
 
 def _families() -> list[dict]:
@@ -21,25 +23,30 @@ def _families() -> list[dict]:
     ]
 
 
-def _models() -> list[dict]:
+def _page(model: str, place: str) -> dict:
+    """One programme's inputs, with each country's own figures and their sources, for the page to list and filter."""
     meta = explore.models()
-    out = []
-    for m in engine.MODELS:
-        rows = [
-            {
-                "label": i["label"],
-                "value": describe.fmt(i["value"], i.get("format")),
-                "where": i.get("where") or "",
-            }
-            for i in explore.inputs(m)
-        ]
-        out.append({"label": meta[m]["label"], "sheet": meta[m]["sheet"], "inputs": rows})
-    return out
+    return {
+        "model": model,
+        "models": {k: {"label": meta[k]["label"], "sheet": meta[k]["sheet"]} for k in engine.MODELS},
+        "version": engine.spec(model).get("version"),
+        "model_version": "" if engine.describe()["live"] else engine.describe()["name"],
+        "inputs": explore.inputs(model),
+        "blocks": groups.blocks(),
+        "place": place,
+        "places": [
+            {k: p[k] for k in ("iso3", "name", "inputs", "input_sources")} for p in results.country_places(model)
+        ],
+    }
 
 
-class SourcesView(LoginRequiredMixin, View):
+class SourcesView(LoginRequiredMixin, ModelVersionMixin, View):
     def get(self, request):
-        return render(request, "effectiveness/sources.html", {"families": _families(), "models": _models()})
+        model = request.GET.get("model")
+        if model not in engine.MODELS:
+            model = results.DEFAULT_MODEL
+        data = _page(model, request.GET.get("place", ""))
+        return render(request, "effectiveness/sources.html", {"families": _families(), "data": data})
 
 
 class GuideView(LoginRequiredMixin, View):

@@ -6,6 +6,8 @@ One explorer, tabs on every page (``templates/effectiveness/tabs.html``):
 * ``results/``: one programme's answer for one place, with the inputs it rests on. The landing page.
 * ``models/``: run any Connect model, change its inputs, see its chain and its sensitivity
   (``effectiveness.explore``).
+* ``rank/``, ``matters/``, ``compare/``, ``funding/``: every country in order for a programme, which inputs move
+  its answer, the programmes side by side, and one budget shared between them (``views.planning``).
 * ``implementation/``: what delivered opportunities achieved, priced at what they cost
   (``effectiveness.implementation``).
 * ``market/``: what it would cost to reach everyone in chosen places, on a map, and where the models say it is worth
@@ -42,6 +44,11 @@ urlpatterns = [
     path("models/", views.ModelExplorerView.as_view(), name="models"),
     path("models/api/run/", views.ModelRunView.as_view(), name="models_run"),
     path("results/", views.ResultsView.as_view(), name="results"),
+    path("rank/", views.RankView.as_view(), name="rank"),
+    path("matters/", views.MattersView.as_view(), name="matters"),
+    path("compare/", views.CompareProgramsView.as_view(), name="compare"),
+    path("funding/", views.FundingView.as_view(), name="funding"),
+    path("funding/api/", views.FundingDataView.as_view(), name="funding_data"),
     path("implementation/", views.ImplementationView.as_view(), name="implementation"),
     path("implementation/api/view/", views.ImplementationDataView.as_view(), name="implementation_view"),
     path("implementation/opp/<int:opp_id>/", views.ImplementationOppView.as_view(), name="implementation_opp"),

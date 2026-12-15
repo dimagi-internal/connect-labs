@@ -24,6 +24,14 @@ DEFAULT_MODEL = "chc"
 #: How many inputs "What this rests on" shows: the ones that move the answer most, by the model's own sensitivity.
 TOP_INPUTS = 8
 
+#: What "deaths averted per 100,000" counts (``result.OUTPUTS``). A CHC child is counted once a campaign, and
+#: the working below the answer gives the deaths for the whole year, so the period is always said.
+DEATHS_LABEL = {
+    "chc": "Deaths averted per 100,000 children, each campaign",
+    "kc": "Deaths averted per 100,000 small babies",
+    "mbw": "Deaths averted per 100,000 mother and baby pairs",
+}
+
 #: Said wherever a changed figure shows: a scenario is a what-if, not a published result.
 SCENARIO_NOTE = "Your numbers are for exploring only. Check them before you share any figure from them."
 
@@ -64,6 +72,11 @@ def kc_places() -> list[dict]:
     return out
 
 
+def country_places(model: str) -> list[dict]:
+    """The model at each country, best multiple first."""
+    return kc_places() if model == "kc" else explore.places(model)
+
+
 @method_decorator(page_chrome(labs_context=NOT_USED), name="dispatch")
 class ResultsView(LoginRequiredMixin, ModelVersionMixin, View):
     def get(self, request):
@@ -81,9 +94,11 @@ class ResultsView(LoginRequiredMixin, ModelVersionMixin, View):
             "inputs": explore.inputs(model),
             "blocks": groups.blocks(),
             "top": top,
+            "sensitivity": sensitivity,
+            "deaths_label": DEATHS_LABEL[model],
             "published": explore.run(model, None, None),
             "scenarios": explore.scenarios(model),
-            "places": kc_places() if model == "kc" else explore.places(model),
+            "places": country_places(model),
             "bar": valuation.bar(),
             "version": engine.spec(model).get("version"),
             "model_version": "" if engine.describe()["live"] else engine.describe()["name"],

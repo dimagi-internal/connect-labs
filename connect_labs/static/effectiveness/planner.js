@@ -1,0 +1,747 @@
+/* Rank countries, What matters most, Compare programs and Deploy funding (views/planning.py). The page named in the
+ * data is drawn; every figure is the server's. Everything is built with textContent. */
+(function () {
+  'use strict';
+  var U = window.EffUI;
+  var P = window.EffInputPanel;
+  var h = U.h,
+    put = U.put;
+  var D = JSON.parse(document.getElementById('planner-data').textContent);
+  var controls = document.getElementById('controls');
+  var out = document.getElementById('out');
+  var params = new URLSearchParams(location.search);
+  var place = /^[A-Z]{3}$/.test(D.place) ? D.place : '';
+
+  // ---- words and numbers
+  function x(v) {
+    return v == null ? 'n/a' : v.toFixed(1) + 'x';
+  }
+  function bar(v) {
+    return String(+Number(v).toFixed(1)) + 'x';
+  }
+  function usd(v) {
+    return v == null ? 'n/a' : '$' + v.toFixed(2);
+  }
+  // the most a person may cost and still reach `cut`: rounded down, so the price shown does clear it
+  function most(r, cut) {
+    return Math.floor(((r.x * r.price) / cut) * 100 + 1e-6) / 100;
+  }
+  function whole(v) {
+    return v == null ? 'n/a' : Math.round(v).toLocaleString();
+  }
+  function big(v) {
+    if (v == null) return 'n/a';
+    if (v >= 1e9) return '$' + (v / 1e9).toFixed(2) + 'B';
+    return v >= 1e6 ? '$' + (v / 1e6).toFixed(1) + 'M' : '$' + whole(v);
+  }
+  function byName(a, b) {
+    return a.name.localeCompare(b.name);
+  }
+  function find(list, iso) {
+    return list.filter(function (p) {
+      return p.iso3 === iso;
+    })[0];
+  }
+
+  // ---- links and answers
+  function query(q) {
+    var p = new URLSearchParams();
+    Object.keys(q).forEach(function (k) {
+      if (q[k] != null && q[k] !== '') p.set(k, q[k]);
+    });
+    if (D.model_version) p.set('model_version', D.model_version);
+    return '?' + p.toString();
+  }
+  function remember(q) {
+    try {
+      history.replaceState(null, '', location.pathname + query(q));
+    } catch (e) {
+      /* a sandboxed frame: the link just does not update */
+    }
+  }
+  function ask(url, q) {
+    return fetch(url + query(q), { credentials: 'same-origin' }).then(
+      function (r) {
+        return r.json().then(function (j) {
+          if (!r.ok) throw new Error(j.error || 'That did not run.');
+          return j;
+        });
+      },
+    );
+  }
+
+  // ---- pieces of a page
+  function card(title, note, kids) {
+    return h(
+      'div',
+      { class: 'card' },
+      [
+        h('h2', { text: title }),
+        note ? h('p', { class: 'note', text: note }) : null,
+      ].concat(kids),
+    );
+  }
+  function table(head, rows) {
+    return h('div', { class: 'scrollx' }, [
+      h('table', {}, [
+        h('thead', {}, [h('tr', {}, head)]),
+        h('tbody', {}, rows),
+      ]),
+    ]);
+  }
+  function th(t, cls) {
+    return h('th', { class: cls || null }, [t]);
+  }
+  function td(t, cls) {
+    return h('td', { class: cls || null }, t);
+  }
+  function small(t) {
+    return h('small', { text: t });
+  }
+  function pct(v, max) {
+    return Math.max(0, Math.min(100, (v / max) * 100)).toFixed(2) + '%';
+  }
+  function cut(v, max) {
+    return h('i', { class: 'cut', css: { left: pct(v, max) } });
+  }
+  function say(t) {
+    put(out, [h('div', { class: 'card' }, [h('p', { text: t })])]);
+  }
+  function button(text, label, onclick) {
+    var b = h('button', {
+      type: 'button',
+      class: 'txt',
+      text: text,
+      'aria-label': label,
+    });
+    b.addEventListener('click', onclick);
+    return b;
+  }
+  function result(model, iso, text) {
+    return h('a', {
+      href: D.results_url + query({ model: model, place: iso }),
+      text: text,
+    });
+  }
+
+  // ---- controls
+  function select(label, options, value, onchange) {
+    var s = h(
+      'select',
+      {},
+      options.map(function (o) {
+        return h('option', { value: o[0], text: o[1] });
+      }),
+    );
+    s.value = value;
+    s.addEventListener('change', function () {
+      onchange(s.value);
+    });
+    return h('label', {}, [label, s]);
+  }
+  function modelPicker() {
+    var options = Object.keys(D.models).map(function (k) {
+      return [k, D.models[k].label];
+    });
+    return select('Programme', options, D.model, function (k) {
+      location.href = location.pathname + query({ model: k, place: place });
+    });
+  }
+  function placePicker(list, onchange) {
+    var options = list
+      .slice()
+      .sort(byName)
+      .map(function (p) {
+        return [p.iso3, p.name];
+      });
+    return select(
+      'Country',
+      [['', 'Typical country']].concat(options),
+      place,
+      function (v) {
+        place = v;
+        onchange();
+      },
+    );
+  }
+
+  // ---- Rank countries
+  function rank() {
+    var ranked = D.places.map(function (p, i) {
+      return Object.assign({ rank: i + 1 }, p);
+    });
+    var sort = { key: 'x', dir: -1 };
+    var max = Math.max(ranked.length ? ranked[0].x : 0, D.cutoffs[1]) * 1.05;
+    put(controls, [modelPicker()]);
+    function care(p) {
+      var from = p.input_sources || {};
+      var old = Object.keys(from).filter(function (k) {
+        return P.oldSurvey(from[k]);
+      });
+      var none = Object.keys(from).filter(function (k) {
+        return from[k].basis === 'median';
+      }).length;
+      var tag = function (t) {
+        return h('span', { class: 'eff-tag warn', text: t });
+      };
+      return [
+        old.length
+          ? tag(
+              old.length === 1
+                ? from[old[0]].year + ' survey'
+                : old.length + ' old surveys',
+            )
+          : null,
+        none
+          ? tag(
+              none + ' typical ' + (none === 1 ? 'value' : 'values') + ' used',
+            )
+          : null,
+      ];
+    }
+    function sorter(key, text, dir, cls) {
+      var b = h('button', { type: 'button', text: text });
+      b.addEventListener('click', function () {
+        sort = { key: key, dir: sort.key === key ? -sort.dir : dir };
+        draw();
+      });
+      var now =
+        sort.key === key ? (sort.dir > 0 ? 'ascending' : 'descending') : null;
+      return h('th', { class: cls || null, 'aria-sort': now }, [b]);
+    }
+    function row(p) {
+      var track = h('div', { class: 'track', 'aria-hidden': 'true' }, [
+        h('i', {
+          class: p.x >= D.cutoffs[0] ? null : 'below',
+          css: { left: '0', width: pct(p.x, max) },
+        }),
+        cut(D.cutoffs[0], max),
+        cut(D.cutoffs[1], max),
+      ]);
+      return h('tr', { class: p.iso3 === place ? 'sel' : null }, [
+        td(String(p.rank), 'n'),
+        td([result(D.model, p.iso3, p.name), ' '].concat(care(p))),
+        td(track, 'bar'),
+        td(h('b', { text: x(p.x) }), 'n'),
+        td(usd(most(p, D.cutoffs[0])), 'n wide'),
+        td(usd(most(p, D.cutoffs[1])), 'n wide'),
+      ]);
+    }
+    function draw() {
+      var rows = ranked.slice().sort(function (a, b) {
+        return (
+          sort.dir *
+          (sort.key === 'name' ? byName(a, b) : a[sort.key] - b[sort.key])
+        );
+      });
+      var clear = D.cutoffs.map(function (c) {
+        return ranked.filter(function (p) {
+          return p.x >= c;
+        }).length;
+      });
+      var title =
+        clear[0] +
+        ' of ' +
+        ranked.length +
+        ' countries clear ' +
+        bar(D.cutoffs[0]) +
+        ', and ' +
+        clear[1] +
+        ' clear ' +
+        bar(D.cutoffs[1]);
+      var note =
+        'At ' +
+        usd(D.typical.price_per_person) +
+        ' per ' +
+        D.models[D.model].unit +
+        '. "Cost for" is the most ' +
+        'each country could cost per person and still reach that level. Amber marks older data, or a typical value where the country has no figure of its own.';
+      var head = [
+        th('Rank', 'n'),
+        sorter('name', 'Country', 1),
+        th('', 'bar'),
+        sorter('x', 'Result', -1, 'n'),
+        th('Cost for ' + bar(D.cutoffs[0]), 'n wide'),
+        th('Cost for ' + bar(D.cutoffs[1]), 'n wide'),
+      ];
+      put(out, [card(title, note, [table(head, rows.map(row))])]);
+    }
+    draw();
+  }
+
+  // ---- What matters most
+  function matters() {
+    var byKey = {};
+    D.inputs.forEach(function (i) {
+      byKey[i.key] = i;
+    });
+    var seq = 0;
+    put(controls, [modelPicker(), placePicker(D.places, load)]);
+    function load() {
+      var at = find(D.places, place),
+        mine = ++seq;
+      if (!at) place = '';
+      remember({ model: D.model, place: place });
+      var q = { model: D.model };
+      Object.keys((at || {}).inputs || {}).forEach(function (k) {
+        q['i_' + k] = at.inputs[k];
+      });
+      ask(D.run_url, q)
+        .then(function (j) {
+          if (mine === seq) draw(j.sensitivity, at);
+        })
+        .catch(function (e) {
+          if (mine === seq) say(e.message);
+        });
+    }
+    function draw(s, at) {
+      // a country's own figures are not moved: their low and high cases are other countries' figures
+      var own = (at && at.inputs) || {};
+      var rows = s.rows
+        .filter(function (r) {
+          return r.swing > 0.005 && byKey[r.key] && !(r.key in own);
+        })
+        .sort(function (a, b) {
+          return b.swing - a.swing;
+        });
+      var clears = s.base >= D.bar;
+      var max = Math.max(D.bar, s.base);
+      rows.forEach(function (r) {
+        max = Math.max(max, r.multiple_at_low, r.multiple_at_high);
+      });
+      max *= 1.05;
+      var crossing = rows.filter(function (r) {
+        return (
+          r.multiple_at_low >= D.bar !== clears ||
+          r.multiple_at_high >= D.bar !== clears
+        );
+      }).length;
+      var name = at ? at.name : 'Typical country';
+      function seg(v, cls) {
+        return h('i', {
+          class: cls,
+          css: {
+            left: pct(Math.min(v, s.base), max),
+            width: pct(Math.abs(v - s.base), max),
+          },
+        });
+      }
+      function row(r) {
+        var i = byKey[r.key],
+          src = at && (at.input_sources || {})[r.key];
+        var now =
+          at && at.inputs && r.key in at.inputs ? at.inputs[r.key] : i.value;
+        var lo = Math.min(r.multiple_at_low, r.multiple_at_high),
+          hi = Math.max(r.multiple_at_low, r.multiple_at_high);
+        var track = h('div', { class: 'track', 'aria-hidden': 'true' }, [
+          seg(r.multiple_at_low, 'low'),
+          seg(r.multiple_at_high, null),
+          cut(D.bar, max),
+        ]);
+        return h('tr', {}, [
+          td(i.label),
+          td(P.show(i, r.low), 'n wide'),
+          td(track, 'bar'),
+          td(P.show(i, r.high), 'n wide'),
+          td(x(lo) + ' to ' + x(hi), 'n'),
+          td(
+            P.link(i, src, function () {
+              P.open(i, now, D.models[D.model].label + ', ' + name, {
+                base: now,
+                src: src,
+              });
+            }),
+            'wide',
+          ),
+        ]);
+      }
+      var note = crossing
+        ? crossing +
+          (crossing === 1 ? ' input' : ' inputs') +
+          ' could move this answer across the ' +
+          bar(D.bar) +
+          ' bar alone.'
+        : 'No single input moves this answer across the ' +
+          bar(D.bar) +
+          ' bar.';
+      if (at)
+        note +=
+          ' ' +
+          name +
+          "'s own figures are not moved here, because their low and high cases describe other countries.";
+      function key(color, text) {
+        return h('span', {}, [h('i', { css: { background: color } }), text]);
+      }
+      put(out, [
+        card(D.models[D.model].label + ', ' + name + ': ' + x(s.base), note, [
+          h('div', { class: 'key' }, [
+            key('#8a7bd1', 'Low case'),
+            key('#2a78d6', 'High case'),
+            key('#1f2433', 'Black line: the ' + bar(D.bar) + ' bar'),
+          ]),
+          table(
+            [
+              th('Input'),
+              th('Low', 'n wide'),
+              th('', 'bar'),
+              th('High', 'n wide'),
+              th('Result', 'n'),
+              th('', 'wide'),
+            ],
+            rows.map(row),
+          ),
+        ]),
+      ]);
+    }
+    load();
+  }
+
+  // ---- Compare programs
+  function compare() {
+    var ids = Object.keys(D.models),
+      all = {},
+      seq = 0;
+    ids.forEach(function (m) {
+      D.by_model[m].forEach(function (p) {
+        all[p.iso3] = p;
+      });
+    });
+    if (!all[place]) place = '';
+    put(controls, [
+      placePicker(
+        Object.keys(all).map(function (k) {
+          return all[k];
+        }),
+        load,
+      ),
+    ]);
+    function figures(m) {
+      if (place) return find(D.by_model[m], place);
+      var t = D.typical[m];
+      return {
+        x: t.multiple,
+        price: t.price_per_person,
+        deaths_per_100k: t.deaths_per_100k,
+      };
+    }
+    function load() {
+      var mine = ++seq;
+      remember({ place: place });
+      draw(null, 'Loading');
+      if (!place) return;
+      ask(D.market_api, { models: ids.join(','), indicator: 'all', iso: place })
+        .then(function (j) {
+          if (mine !== seq) return;
+          var got = {};
+          j.models.forEach(function (m) {
+            got[m.model] = Object.assign({ noun: m.noun }, find(m.rows, place));
+          });
+          draw(got, 'n/a');
+        })
+        .catch(function () {
+          if (mine === seq) draw(null, 'Not available');
+        });
+    }
+    function draw(people, waiting) {
+      function row(label, f) {
+        return h(
+          'tr',
+          {},
+          [td(label)].concat(
+            ids.map(function (m) {
+              var v = figures(m);
+              return td(v ? f(v, m) : 'n/a', 'n');
+            }),
+          ),
+        );
+      }
+      function count(label, f) {
+        return row(label, function (v, m) {
+          var r = people && people[m];
+          return r && r.units != null ? f(r) : waiting;
+        });
+      }
+      var rows = [
+        row("Result, as a multiple of GiveWell's benchmark", function (v) {
+          return [
+            h('b', { text: x(v.x) }),
+            small(v.x >= D.bar ? 'Clears the bar' : 'Below the bar'),
+          ];
+        }),
+        row('Price per person', function (v, m) {
+          return [usd(v.price), small('per ' + D.models[m].unit)];
+        }),
+        row('Most we could pay and still clear ' + bar(D.bar), function (v) {
+          return usd(most(v, D.bar));
+        }),
+        row('Cost per death averted', function (v) {
+          return v.deaths_per_100k
+            ? '$' + whole((v.price * 1e5) / v.deaths_per_100k)
+            : 'n/a';
+        }),
+      ];
+      if (place)
+        rows = rows.concat([
+          count('People who could be reached, as on Market size', function (r) {
+            return [whole(r.units), small(r.noun)];
+          }),
+          count('Cost a year to reach them all', function (r) {
+            return big(r.market_usd);
+          }),
+          count('Deaths averted a year', function (r) {
+            return whole(r.deaths_averted);
+          }),
+        ]);
+      var head = [th('')].concat(
+        ids.map(function (m) {
+          return h('th', { class: 'n', css: { whiteSpace: 'normal' } }, [
+            result(m, place, D.models[m].label),
+          ]);
+        }),
+      );
+      var note = place
+        ? 'Some deaths averted may be counted under more than one programme, so do not add them up.'
+        : 'Pick a country to add people, yearly cost and deaths averted.';
+      put(out, [
+        card(place ? all[place].name : 'Typical country', note, [
+          table(head, rows),
+        ]),
+      ]);
+    }
+    load();
+  }
+
+  // ---- Deploy funding
+  function funding() {
+    var ids = Object.keys(D.models),
+      seq = 0,
+      names = {};
+    function list(k) {
+      return (params.get(k) || '').split(',').filter(Boolean);
+    }
+    function num(k, zero) {
+      var v = parseFloat(params.get(k));
+      return isNaN(v) || v < 0 || (v === 0 && !zero) ? D.defaults[k] : v;
+    }
+    var S = {
+      budget: num('budget'),
+      share: num('share'),
+      floor: num('floor', true),
+      min_country: num('min_country', true),
+      max_countries: num('max_countries'),
+      models: list('models').filter(function (m) {
+        return D.models[m];
+      }),
+      exclude: list('exclude'),
+    };
+    if (!S.models.length) S.models = ids.slice();
+    function box(label, key, scale) {
+      var zero = key === 'floor' || key === 'min_country';
+      function shown() {
+        return S[key] == null ? '' : String(S[key] / scale);
+      }
+      var i = h('input', {
+        class: 'num',
+        type: 'text',
+        inputmode: 'decimal',
+        placeholder: key === 'max_countries' ? 'Any' : null,
+        data: { key: key },
+      });
+      i.value = shown();
+      i.addEventListener('change', function () {
+        var v = parseFloat(i.value.replace(/[$,%x\s]/g, '')) * scale;
+        if (isNaN(v) || v < 0 || (v === 0 && !zero)) v = D.defaults[key];
+        if (key === 'max_countries' && v) v = Math.max(1, Math.round(v));
+        if (key === 'share') v = Math.min(v, 100);
+        S[key] = v;
+        i.value = shown();
+        load();
+      });
+      return h('label', {}, [label, i]);
+    }
+    function tick(m) {
+      var c = h('input', {
+        type: 'checkbox',
+        checked: S.models.indexOf(m) >= 0,
+      });
+      c.addEventListener('change', function () {
+        var next = ids.filter(function (k) {
+          return k === m ? c.checked : S.models.indexOf(k) >= 0;
+        });
+        if (!next.length) {
+          c.checked = true;
+          return;
+        }
+        S.models = next;
+        load();
+      });
+      return h('label', {}, [c, D.models[m].label]);
+    }
+    put(controls, [
+      box('Budget a year, $ million', 'budget', 1e6),
+      h('fieldset', { 'aria-label': 'Programmes' }, ids.map(tick)),
+      box('Most people reached in a country, %', 'share', 1),
+      box('Lowest result, x', 'floor', 1),
+      box('Smallest amount for a country, $ million', 'min_country', 1e6),
+      box('Most countries', 'max_countries', 1),
+    ]);
+    function load() {
+      var mine = ++seq;
+      var q = Object.assign({}, S, {
+        models: S.models.join(','),
+        exclude: S.exclude.join(','),
+      });
+      remember(q);
+      say('Loading the plan.');
+      ask(D.api, q)
+        .then(function (j) {
+          if (mine === seq) draw(j);
+        })
+        .catch(function () {
+          if (mine === seq) say('The plan could not be loaded. Try again.');
+        });
+    }
+    function leaveOut(iso, out_) {
+      S.exclude = S.exclude.filter(function (k) {
+        return k !== iso;
+      });
+      if (out_) S.exclude.push(iso);
+      load();
+    }
+    function line(l, nouns) {
+      return h('tr', {}, [
+        td(result(l.model, l.iso3, l.country)),
+        td([D.models[l.model].label, l.full ? null : small('Partly funded')]),
+        td(x(l.multiple), 'n'),
+        td(big(l.cost), 'n'),
+        td([whole(l.reached), small(nouns[l.model])], 'n wide'),
+        td(whole(l.deaths_averted), 'n'),
+        td(
+          button('Leave out', 'Leave out ' + l.country, function () {
+            leaveOut(l.iso3, true);
+          }),
+          'wide',
+        ),
+      ]);
+    }
+    function step(s) {
+      var note = s.most
+        ? 'The most within these limits'
+        : s.mine
+          ? 'This plan'
+          : '';
+      return h('tr', { class: s.mine ? 'sel' : null }, [
+        td([big(s.budget), note ? small(note) : null]),
+        td(whole(s.totals.deaths_averted), 'n'),
+        td(
+          s.totals.cost_per_death == null
+            ? 'n/a'
+            : '$' + whole(s.totals.cost_per_death),
+          'n',
+        ),
+        td(String(s.totals.countries), 'n'),
+      ]);
+    }
+    function tile(value, label) {
+      return h('div', {}, [h('b', { text: value }), label]);
+    }
+    function draw(p) {
+      var t = p.totals;
+      p.lines.forEach(function (l) {
+        names[l.iso3] = l.country;
+      });
+      var back = S.exclude.length
+        ? h(
+            'p',
+            { class: 'note' },
+            ['Left out by you. '].concat(
+              S.exclude.map(function (iso) {
+                var b = button(
+                  'Put back ' + (names[iso] || iso),
+                  null,
+                  function () {
+                    leaveOut(iso, false);
+                  },
+                );
+                b.style.marginRight = '12px';
+                return b;
+              }),
+            ),
+          )
+        : null;
+      if (!p.lines.length) {
+        put(out, [
+          card(
+            'Nothing is funded within these limits',
+            'Lower the lowest result or the smallest amount for a country.',
+            [back],
+          ),
+        ]);
+        return;
+      }
+      put(out, [
+        h('div', { class: 'tiles' }, [
+          tile(whole(t.deaths_averted), 'Deaths averted a year'),
+          tile('$' + whole(t.cost_per_death), 'Cost per death averted'),
+          tile(x(t.multiple), 'Average result'),
+          tile(String(t.countries), 'Countries'),
+          tile(
+            big(t.cost),
+            p.unspent > 1
+              ? 'Spent a year. ' + big(p.unspent) + ' does not fit these limits'
+              : 'Spent a year',
+          ),
+        ]),
+        card(
+          'Where the funding goes',
+          'Best result first. Each line is funded up to ' +
+            +S.share.toFixed(1) +
+            '% of its people, then the next starts.',
+          [
+            back,
+            table(
+              [
+                th('Country'),
+                th('Programme'),
+                th('Result', 'n'),
+                th('Funding a year', 'n'),
+                th('People', 'n wide'),
+                th('Deaths averted', 'n'),
+                th('', 'wide'),
+              ],
+              p.lines.map(function (l) {
+                return line(l, p.nouns);
+              }),
+            ),
+          ],
+        ),
+        card('At other budgets', 'With the same limits.', [
+          table(
+            [
+              th('Funding a year'),
+              th('Deaths averted', 'n'),
+              th('Cost per death averted', 'n'),
+              th('Countries', 'n'),
+            ],
+            p.steps.map(step),
+          ),
+        ]),
+        card('About these estimates', '', [
+          h('p', {
+            class: 'note',
+            text: 'Where a country has more than one programme, some deaths averted may be counted under both.',
+          }),
+          h('p', {
+            class: 'note',
+            text: 'The cost per person stays the same however many people are reached. In practice it usually rises, so larger budgets probably look better than they are.',
+          }),
+        ]),
+      ]);
+    }
+    load();
+  }
+
+  ({ rank: rank, matters: matters, compare: compare, funding: funding })[
+    D.page
+  ]();
+})();

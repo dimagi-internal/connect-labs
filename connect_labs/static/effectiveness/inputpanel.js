@@ -159,10 +159,18 @@
     );
   }
 
-  function now(i, value) {
-    var changed = value !== i.value;
+  function now(i, value, at) {
+    var base = at.base == null ? i.value : at.base;
+    var changed = value !== base;
     var facts = [
-      changed ? ['Model', show(i, i.value)] : null,
+      changed ? ['Published', show(i, base)] : null,
+      base !== i.value ? ['Typical', show(i, i.value)] : null,
+      at.src && at.src.year
+        ? [
+            'Data year',
+            at.src.year + (oldSurvey(at.src) ? ' (an older survey)' : ''),
+          ]
+        : null,
       i.type ? ['Type', i.type] : null,
       i.range ? ['Range', i.range] : null,
     ].filter(Boolean);
@@ -214,8 +222,10 @@
     }
   }
 
-  /** Open the panel on input `i` (an `explore.inputs` row), whose value on the page is `value`. */
-  function show_panel(i, value, modelName) {
+  /** Open the panel on input `i` (an `explore.inputs` row), whose value on the page is `value`. `at` is the place it
+   * is read at: `base` (the published value there) and `src` (its source there, an `input_sources` entry). */
+  function show_panel(i, value, modelName, at) {
+    at = at || {};
     close();
     var shut = h('button', { type: 'button', class: 'btn', text: 'Close' });
     shut.addEventListener('click', close);
@@ -241,10 +251,10 @@
             shut,
           ]),
           h('div', { class: 'body' }, [
-            now(i, value),
+            now(i, value, at),
             i.meaning ? h('p', { text: i.meaning }) : null,
             section('Source', [
-              h('p', { text: i.where || 'Not stated on the Sheet' }),
+              h('p', { text: sourceText(i, at.src) }),
               card && card.not_checked
                 ? h('p', {
                     class: 'unchecked',
@@ -270,9 +280,67 @@
     shut.focus();
   }
 
-  /** The version that last changed the input ("1.1"), or null: for the mark beside its name. */
-  function changedIn(i) {
-    var c = i.history && i.history.changes[0];
+  /** What kind of figure an input is, in the reader's words; `src` is its source at a country, when it has one. */
+  function kind(i, src) {
+    if (i.block === 'location' || src) return 'Country figure';
+    if (i.block === 'program') return 'Program choice';
+    return /our|judgement/i.test((i.type || '') + ' ' + i.block)
+      ? 'Our assumption'
+      : 'Published value';
+  }
+
+  /** A survey this many years old or more is marked. */
+  var OLD_YEARS = 10;
+  function oldSurvey(src) {
+    return (
+      !!src &&
+      src.basis === 'survey' &&
+      !!src.year &&
+      new Date().getFullYear() - src.year >= OLD_YEARS
+    );
+  }
+
+  /** Where a value comes from: the country's own source when there is one, else the model's. */
+  function sourceText(i, src) {
+    if (!src) return i.where || 'Not stated on the Sheet';
+    var year =
+      src.year && String(src.source).indexOf(String(src.year)) < 0
+        ? ', ' + src.year
+        : '';
+    return src.source + year;
+  }
+
+  /** The link that opens the panel, and what needs attention about the input. `onopen` runs on a click. */
+  function link(i, src, onopen) {
+    var b = h('button', {
+      type: 'button',
+      class: 'eff-src',
+      text: 'Source and history',
+      data: { panel: i.key },
+      'aria-label': 'Source and history: ' + i.label,
+    });
+    b.addEventListener('click', onopen);
+    return b;
+  }
+  function tags(i, src, country) {
+    var v = changedIn(i, country);
+    return [
+      v ? h('span', { class: 'eff-tag', text: 'Changed in ' + v }) : null,
+      oldSurvey(src)
+        ? h('span', { class: 'eff-tag warn', text: src.year + ' survey' })
+        : null,
+      i.evidence && !i.evidence.checked
+        ? h('span', { class: 'eff-tag warn', text: 'Evidence not yet checked' })
+        : null,
+    ].filter(Boolean);
+  }
+
+  /** The version that last changed the input's value as shown ("1.1"), or null: a change to one country's figure
+   * counts only when that `country` (its name) is the one on the page. */
+  function changedIn(i, country) {
+    var c = ((i.history && i.history.changes) || []).filter(function (e) {
+      return !e.place || e.place === country;
+    })[0];
     return c ? String(c.version).split(',')[0] : null;
   }
 
@@ -280,5 +348,11 @@
     open: show_panel,
     close: close,
     changedIn: changedIn,
+    show: show,
+    kind: kind,
+    oldSurvey: oldSurvey,
+    sourceText: sourceText,
+    link: link,
+    tags: tags,
   };
 })();

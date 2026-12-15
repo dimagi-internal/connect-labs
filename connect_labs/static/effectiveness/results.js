@@ -9,6 +9,7 @@
   var h = U.h,
     put = U.put,
     fmt = U.fmt;
+  var P = window.EffInputPanel;
   // one decimal at every size here (14.3x, not 14x): this page is read for a single country's figure
   function mult(v) {
     return v == null ? 'n/a' : v.toFixed(1);
@@ -39,6 +40,7 @@
   });
   var published = null; // the published run at the place: {headline, chain}
   var current = null; // the run with the person's changes
+  var sens = D.sensitivity; // the answer at each input's low and high case, at the inputs `current` ran on
 
   function placeInputs() {
     if (!place) return {};
@@ -129,7 +131,7 @@
   }
   function unitText(i) {
     if (isPct(i)) return '%';
-    return i.unit && i.unit !== 'share' && i.unit !== 'switch' ? i.unit : '';
+    return ['share', 'switch', 'count'].indexOf(i.unit) < 0 ? i.unit || '' : '';
   }
 
   // ---- running the model
@@ -151,6 +153,7 @@
     }).then(function (r) {
       return r.json().then(function (j) {
         if (!r.ok) throw new Error(j.error || 'That did not run.');
+        j.run.sensitivity = j.sensitivity;
         return j.run;
       });
     });
@@ -178,7 +181,11 @@
     clearTimeout(timer);
     var mineSeq = ++seq;
     var base = placeInputs();
-    var pub = place ? runAt(base) : Promise.resolve(D.published);
+    var pub = place
+      ? runAt(base)
+      : Promise.resolve(
+          Object.assign({ sensitivity: D.sensitivity }, D.published),
+        );
     pub
       .then(function (p) {
         if (mineSeq !== seq) return;
@@ -188,6 +195,7 @@
       .then(function (c) {
         if (mineSeq !== seq || !c) return;
         current = c;
+        sens = c.sensitivity;
         draw();
       })
       .catch(function (err) {
@@ -206,6 +214,7 @@
         .then(function (c) {
           if (mineSeq !== seq) return;
           current = c;
+          sens = c.sensitivity;
           draw();
         })
         .catch(function (err) {
@@ -228,7 +237,9 @@
   }
   function drawAnswer() {
     var H = current.headline,
-      P = published.headline;
+      was0 = published.headline;
+    $('title').textContent = M.label + ', ' + placeName();
+    $('deaths-label').textContent = D.deaths_label;
     $('x').textContent = mult(H.multiple) + 'x';
     var ok = H.multiple >= D.bar;
     $('clears').textContent = ok ? 'Clears the bar' : 'Below the bar';
@@ -265,13 +276,108 @@
         'Published figure for ' +
         placeName().replace(/^Typical country$/, 'the typical country') +
         ': ' +
-        mult(P.multiple) +
+        mult(was0.multiple) +
         'x, ' +
-        money(P.price_per_person) +
+        money(was0.price_per_person) +
         ' per ' +
         M.unit +
         '.';
+    drawScale(H.multiple, was0.multiple);
+    drawHeadroom(H);
+    drawWhatIf(H);
     drawSpread();
+  }
+  function drawScale(x, pub) {
+    var max = Math.max(x, pub, D.bar) * 1.15;
+    var at = function (v) {
+      return { left: ((v / max) * 100).toFixed(2) + '%' };
+    };
+    var text = function (v) {
+      return String(+Number(v).toFixed(1)) + 'x';
+    };
+    put($('scale'), [
+      h('span', { css: at(0), text: '0x' }),
+      h('span', { class: 'b', css: at(D.bar), text: text(D.bar) }),
+      h('i', { class: 'base' }),
+      h('i', { class: 'cut', css: at(D.bar) }),
+      changed() ? h('i', { class: 'dot pub', css: at(pub) }) : null,
+      h('i', { class: 'dot', css: at(x) }),
+    ]);
+  }
+  // The answer scales exactly with the price while the leveraging adjustment is 1 (result.scale_multiple), which a
+  // government share of the cost changes: no figure is given then.
+  function drawHeadroom(H) {
+    if (valueOf('gov_share') > 0) {
+      put($('headroom'), [
+        'Not worked out when the government pays part of the cost.',
+      ]);
+      return;
+    }
+    // rounded down to the cent, so the price shown does clear the bar
+    var most =
+      Math.floor(((H.multiple * H.price_per_person) / D.bar) * 100 + 1e-6) /
+      100;
+    var bar = String(+Number(D.bar).toFixed(1)) + 'x';
+    var up = most >= H.price_per_person;
+    put($('headroom'), [
+      'Today: ',
+      h('b', { text: money(H.price_per_person) }),
+      ' per ' + M.unit + '. ',
+      up ? 'The price can rise to ' : 'The price would have to fall to ',
+      h('b', { text: money(most) }),
+      (up ? ' and still clear the bar (' : ' to clear the bar (') + bar + ').',
+    ]);
+  }
+  function drawWhatIf(H) {
+    var rows = [];
+    (sens.rows || []).forEach(function (r) {
+      var i = byKey[r.key];
+      if (!i || !i.editable || i.block === 'location') return;
+      // a country's own figure is not moved: its low and high cases are other countries'
+      if (byIso[place] && r.key in placeInputs()) return;
+      [
+        [r.low, r.multiple_at_low],
+        [r.high, r.multiple_at_high],
+      ].forEach(function (c) {
+        if (c[1] == null || Math.abs(c[1] - H.multiple) < 0.05) return;
+        rows.push({ i: i, v: c[0], x: c[1] });
+      });
+    });
+    rows.sort(function (a, b) {
+      return Math.abs(b.x - H.multiple) - Math.abs(a.x - H.multiple);
+    });
+    rows = rows.slice(0, 6).sort(function (a, b) {
+      return b.x - a.x;
+    });
+    put(
+      $('whatif'),
+      rows.length
+        ? rows.map(function (r) {
+            var d = r.x - H.multiple;
+            var use = h('button', {
+              type: 'button',
+              text: 'Use',
+              'aria-label': 'Use ' + P.show(r.i, r.v) + ' for ' + r.i.label,
+            });
+            use.addEventListener('click', function () {
+              setMine(r.i, r.v);
+            });
+            return h('div', { class: 'wi' }, [
+              h('span', { text: r.i.label + ': ' + P.show(r.i, r.v) }),
+              h('b', {}, [
+                mult(r.x) + 'x ',
+                h('span', { text: (d > 0 ? '+' : '-') + mult(Math.abs(d)) }),
+              ]),
+              use,
+            ]);
+          })
+        : [
+            h('p', {
+              class: 'muted',
+              text: 'No low or high case moves this answer.',
+            }),
+          ],
+    );
   }
   function drawSpread() {
     var box = $('spread');
@@ -288,8 +394,8 @@
       return x >= D.bar;
     }).length;
     var kids = [
-      h('b', { text: 'Across ' + D.places.length + ' countries' }),
-      ' (published model at each country’s own figures): from ' +
+      h('b', { text: D.places.length + ' countries' }),
+      ', published model at each country’s own figures: from ' +
         mult(lo.x) +
         'x (' +
         lo.name +
@@ -321,64 +427,103 @@
     }
     put(box, kids);
   }
+  function placeSource(i) {
+    return (byIso[place] && (byIso[place].input_sources || {})[i.key]) || null;
+  }
   function sourceOf(i) {
     if (place && place.charAt(0) === 's' && i.key in placeInputs())
-      return 'Set by this case.';
-    var s = byIso[place] && (byIso[place].input_sources || {})[i.key];
-    if (s)
-      return (
-        s.source +
-        (s.year && String(s.source).indexOf(String(s.year)) < 0
-          ? ', ' + s.year
-          : '') +
-        '.'
-      );
-    return i.where || '';
+      return 'Set by this case';
+    return P.sourceText(i, placeSource(i));
+  }
+  function setMine(i, v) {
+    var base = baseValue(i.key);
+    if (v == null || Math.abs(v - base) <= Math.abs(base) * 1e-9 + 1e-12)
+      delete mine[i.key];
+    else mine[i.key] = v;
+    rerun();
+  }
+  function valueBox(i) {
+    if (i.unit === 'switch') {
+      var tick = h('input', {
+        type: 'checkbox',
+        checked: valueOf(i.key) ? true : null,
+        'aria-label': i.label,
+      });
+      tick.addEventListener('change', function () {
+        setMine(i, tick.checked ? 1 : 0);
+      });
+      return [tick];
+    }
+    var box = h('input', {
+      class: 'v' + (i.key in mine ? ' changed' : ''),
+      type: 'text',
+      inputmode: 'decimal',
+      value: boxText(i, valueOf(i.key)),
+      'aria-label': i.label,
+      data: { key: i.key },
+    });
+    box.addEventListener('change', function (e) {
+      var raw = String(e.target.value).replace(/[%,$\s]/g, '');
+      var n = parseFloat(raw);
+      setMine(i, raw === '' || isNaN(n) ? null : isPct(i) ? n / 100 : n);
+    });
+    return [box, h('span', { class: 'unit', text: unitText(i) })];
   }
   function inputRow(i) {
-    var v = valueOf(i.key),
-      base = baseValue(i.key);
-    var cell;
-    if (i.editable) {
-      var box = h('input', {
-        class: 'v' + (i.key in mine ? ' changed' : ''),
-        type: 'text',
-        inputmode: 'decimal',
-        value: boxText(i, v),
-        'aria-label': i.label,
-        data: { key: i.key },
-      });
-      box.addEventListener('change', function (e) {
-        var raw = String(e.target.value).replace(/[%,$\s]/g, '');
-        var n = parseFloat(raw);
-        if (raw === '' || isNaN(n)) {
-          delete mine[i.key];
-        } else {
-          if (isPct(i)) n = n / 100;
-          if (Math.abs(n - base) <= Math.abs(base) * 1e-9 + 1e-12)
-            delete mine[i.key];
-          else mine[i.key] = n;
-        }
-        rerun();
-      });
-      cell = [box, h('span', { class: 'unit', text: unitText(i) })];
-    } else {
-      cell = [h('b', { text: fmt(v, i.format) })];
-    }
+    var base = baseValue(i.key);
+    var cell = i.editable
+      ? valueBox(i)
+      : [h('b', { text: P.show(i, valueOf(i.key)) })];
     var notes = [];
-    if (i.key in mine) notes.push('published: ' + fmt(base, i.format));
+    if (i.key in mine) notes.push('published: ' + P.show(i, base));
     if (Math.abs(base - i.value) > Math.abs(i.value) * 1e-9 + 1e-12)
-      notes.push('typical: ' + fmt(i.value, i.format));
+      notes.push('typical: ' + P.show(i, i.value));
     if (notes.length)
       cell.push(h('span', { class: 'pub', text: notes.join(' · ') }));
+    var src = placeSource(i);
     return h('tr', {}, [
-      h('td', {}, [
-        h('div', { class: 'what', text: i.label }),
-        i.meaning ? h('div', { class: 'means', text: i.meaning }) : null,
-      ]),
+      h(
+        'td',
+        {},
+        [h('div', { class: 'what', text: i.label })].concat(
+          P.tags(i, src, placeName()),
+        ),
+      ),
       h('td', { class: 'n' }, cell),
-      h('td', { class: 'src', text: sourceOf(i) }),
+      h('td', { class: 'src' }, [
+        h('span', { class: 'kind', text: P.kind(i, src) + '. ' }),
+        sourceOf(i),
+      ]),
+      h('td', {}, [
+        P.link(i, src, function () {
+          P.open(i, valueOf(i.key), M.label + ', ' + placeName(), {
+            base: base,
+            src: src,
+          });
+        }),
+      ]),
     ]);
+  }
+  // The choices a programme makes, beside the answer: at most four, the ones that move it most first.
+  function drawSet() {
+    var order = D.top.concat(Object.keys(byKey));
+    var list = D.inputs
+      .filter(function (i) {
+        return i.block === 'program' || i.block === 'judgement call';
+      })
+      .sort(function (a, b) {
+        return order.indexOf(a.key) - order.indexOf(b.key);
+      })
+      .slice(0, 4);
+    put(
+      $('set'),
+      list.map(function (i) {
+        return h('div', { class: 'one' }, [
+          h('span', { text: i.label }),
+          h('span', { css: { whiteSpace: 'nowrap' } }, valueBox(i)),
+        ]);
+      }),
+    );
   }
   function head() {
     return h('thead', {}, [
@@ -386,6 +531,7 @@
         h('th', { text: 'Input' }),
         h('th', { class: 'n', text: 'Value' }),
         h('th', { text: 'Where it comes from' }),
+        h('th', { text: '' }),
       ]),
     ]);
   }
@@ -413,7 +559,7 @@
       rows.push(
         h('tr', { class: 'step' }, [
           h('td', {
-            colspan: '3',
+            colspan: '4',
             text: b.title + (b.hint ? ': ' + b.hint.toLowerCase() : ''),
           }),
         ]),
@@ -432,7 +578,7 @@
     if (rest.length) {
       rows.push(
         h('tr', { class: 'step' }, [
-          h('td', { colspan: '3', text: 'Other inputs' }),
+          h('td', { colspan: '4', text: 'Other inputs' }),
         ]),
       );
       rest.forEach(function (i) {
@@ -516,6 +662,7 @@
   function draw() {
     drawBar();
     drawAnswer();
+    drawSet();
     drawInputs();
     drawChain();
     drawFoot();

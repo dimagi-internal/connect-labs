@@ -338,14 +338,21 @@ The boundary test keeps the layers apart, the core pure, and says which modules 
 
 ## The pages
 
-The Cost-Effectiveness menu group, and the same tabs on each page, in this order (owner, 2026-12-14): The model (Results
-by country, CEA models, Scenario groups), Market size, Implementations, Context (Country data (inputs), Sources,
-Investigation tracker, Model versions, Changes and feedback, Guide). The CEA tabs call the baseline's explorer
-"Country data (inputs)"; the site menu and the page itself keep its shared name, Health indicators. `/labs/cea/` opens Results by country.
+One menu on every page, in three groups (owner, 2026-12-15): **By program** (Results by country, CEA models, Rank
+countries, What matters most), **Planning** (Compare programs, Market size, Deploy funding) and **Evidence** (Inputs and sources, Country data, Changes and feedback, Implementations, Investigation
+tracker), with Guide, Model versions and Scenario groups beside them. The programme, the country and a draft version
+follow the reader between Results by country, CEA models (programme only) and Inputs and sources. The site menu lists
+the same pages in the same order; it and the page itself call Country data by its shared name, Health indicators.
+`/labs/cea/` opens Results by country.
 
 | Page | URL | What it does |
 |---|---|---|
-| **Results by country** | `/labs/cea/results/` | One programme's answer for one place (a country, the model's typical inputs, or one of the model's own cases), the inputs that move it most with where each comes from, every input and the full working. Any input can be changed; the change is kept in the link. |
+| **Results by country** | `/labs/cea/results/` | One programme's answer for one place (a country, the model's typical inputs, or one of the model's own cases), the inputs that move it most with where each comes from, the highest price that still clears the bar, what one change does, every input and the full working. Any input can be changed; the change is kept in the link. |
+| **Rank countries** | `/labs/cea/rank/` | Every country for one programme, best first, with the most each could cost and still clear the bar and twice the bar. |
+| **What matters most** | `/labs/cea/matters/` | Each input at its low and high case, one at a time, at a country or the typical values. |
+| **Compare programs** | `/labs/cea/compare/` | The programmes side by side in one country, with Market size's people, yearly cost and deaths averted. |
+| **Deploy funding** | `/labs/cea/funding/` | One yearly budget shared by the programmes (`funding.py`): each country and programme pair is funded best multiple first, up to a share of its people, within limits. Market size's own budget gives each programme the whole amount; this page does not. |
+| **Inputs and sources** | `/labs/cea/sources/` | One programme's inputs in the same groups as CEA models, at a country or the typical values, with filters (changed, country figures, our assumptions, old surveys, evidence not yet checked), a search and the Source and history panel. |
 | **Health indicators** | `/labs/indicators/` | The baseline's explorer: map, tiles and table of an indicator over places. |
 | **CEA models** | `/labs/cea/models/` | Pick a model and change any input in one table, grouped as baseline, counterfactual, effectiveness, cost, then other assumptions. Each input has a switch for whether it is in the sensitivity; the page shows the spread of everything switched on together, and each group's. |
 | **Implementations** | `/labs/cea/implementation/` | Every delivered opportunity, priced at what it cost, with a server-side what-if, filters and a By programme table; each opportunity has a page that links to CEA models set to it. |

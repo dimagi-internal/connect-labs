@@ -36,6 +36,7 @@ class TestResultsPage:
         assert d["model"] == model and d["places"] and 0 < len(d["top"]) <= TOP_INPUTS
         keys = {i["key"] for i in d["inputs"]}
         assert set(d["top"]) <= keys
+        assert d["sensitivity"]["base"] == pytest.approx(d["published"]["headline"]["multiple"]) and d["deaths_label"]
         assert d["published"]["headline"]["multiple"] == pytest.approx(explore.run(model)["headline"]["multiple"])
 
     def test_an_unknown_programme_falls_back_to_chc(self, client_in):

@@ -1,24 +1,34 @@
-{% comment %} The tabs on every page of the cost-effectiveness explorer (owner, 2026-12-14): The model, Market size,
-   Implementations, Context. `active` is "results", "models", "groups", "market", "implementation", "indicators",
-   "sources", "investigations", "versions", "changes" or "guide".
-   The model: Results by country = one programme's answer for one place, with the inputs it rests on; CEA models = run
-   a model, change its inputs, test sensitivity; Scenario groups = the saved what-ifs, filed by the question they answer.
-   Market size = what it would cost to reach everyone in chosen places, on a map, and where the models say it is worth
-   it (it took in the Workspace). Implementations = what delivered opportunities achieved, at what they cost. A group
-   of one tab shows no heading. Context: Country data (inputs) = the baseline's figures by place (the shared page is
-   called Health indicators elsewhere in Labs); Sources = where each input comes from; Investigation tracker; Model
-   versions; Changes and feedback = each model's published version and the Feedback log, read live; Guide.
-   On a page that runs the models the scenario bar sits under the tabs (effectiveness/scenario_bar.py): it says when
+{% comment %} The menu on every page of the cost-effectiveness explorer (owner, 2026-12-15): three groups, then the pages of
+   the open one. `active` is "results", "models", "rank", "matters", "compare", "groups", "market", "funding", "implementation", "indicators", "sources",
+   "investigations", "versions", "changes" or "guide".
+   By program: Results by country = one programme's answer for one place, with the inputs it rests on; CEA models = run a
+   model, change its inputs, test sensitivity; Rank countries; What matters most. Planning: Compare programs;
+   Deploy funding = one budget shared by the programmes, best results first; Market size = what it would cost to reach everyone in chosen
+   places, and where the models say it is worth it. Evidence: Inputs and sources = every input, where it comes from and
+   how it has changed; Country data = the baseline's figures by place (called Health indicators elsewhere in Labs);
+   Changes and feedback; Implementations = what delivered opportunities achieved, at what they cost; Investigation
+   tracker. Beside the groups: Guide, Model versions, Scenario groups.
+   The programme and country follow the reader between Results, CEA models and Inputs and sources (the script below).
+   On a page that runs the models the scenario bar sits under the menu (effectiveness/scenario_bar.py): it says when
    the link changes anything from the published model, and follows the page as it rewrites its own link.
 {% endcomment %}
 <style>
   .ceatabs { max-width:1280px; margin:0 auto; padding:14px 16px 0; font-family:inherit; }
-  .ceatabs .ct-row { display:flex; flex-wrap:wrap; gap:8px 18px; align-items:flex-end; }
-  .ceatabs .ct-grp { display:flex; flex-direction:column; gap:3px; }
-  .ceatabs .ct-grp > span { font-size:11px; font-weight:600; letter-spacing:.03em; text-transform:uppercase; color:#6b7280; }
-  .ceatabs .ct-grp > div { display:flex; flex-wrap:wrap; gap:6px; }
-  .ceatabs a { display:block; text-decoration:none; padding:8px 14px; border:1px solid #e5e7eb; border-radius:8px; background:#fff; color:#1f2433; font-size:14px; font-weight:600; }
-  .ceatabs a.on { border-color:#4338ca; background:#eef2ff; color:#3730a3; }
+  .ceatabs .ct-head { display:flex; flex-wrap:wrap; align-items:center; gap:6px 22px; padding:9px 16px; border-radius:10px 10px 0 0; background:#16006d; }
+  .ceatabs .ct-head b { color:#fff; font-size:16px; font-weight:600; }
+  .ceatabs .ct-groups, .ceatabs .ct-more { display:flex; flex-wrap:wrap; gap:4px; }
+  .ceatabs .ct-groups a { padding:6px 14px; border-radius:999px; color:#fff; font-size:14px; font-weight:600; text-decoration:none; }
+  .ceatabs .ct-groups a:hover { background:rgba(255,255,255,.14); }
+  .ceatabs .ct-groups a.on { background:#fff; color:#16006d; }
+  .ceatabs .ct-more { margin-left:auto; gap:4px 16px; }
+  .ceatabs .ct-more a { color:#d9d3f2; font-size:13px; text-decoration:none; padding:5px 0; }
+  .ceatabs .ct-more a:hover, .ceatabs .ct-more a.on { color:#fff; text-decoration:underline; text-underline-offset:3px; }
+  .ceatabs .ct-row { display:flex; flex-wrap:wrap; gap:0 22px; padding:0 16px; background:#fff; border:1px solid #e5e7eb; border-top:0; border-radius:0 0 10px 10px; }
+  .ceatabs .ct-row a { display:block; padding:10px 0 8px; border-bottom:3px solid transparent; color:#1f2433; font-size:14px; font-weight:500; text-decoration:none; }
+  .ceatabs .ct-row a:hover { border-bottom-color:#c7d2fe; }
+  .ceatabs .ct-row a.on { border-bottom-color:#16006d; color:#16006d; font-weight:600; }
+  .ceatabs .ct-head a:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+  .ceatabs .ct-head.alone { border-radius:10px; }
   .ceatabs .ct-ver { margin:10px 0 0; padding:8px 12px; border-radius:8px; font-size:13px; background:#f9fafb; border:1px solid #e5e7eb; color:#1f2433; }
   .ceatabs .ct-ver.draft { background:#fffbeb; border-color:#f59e0b; }
   .ceatabs .ct-ver a { display:inline; padding:0; border:0; background:none; font-size:13px; font-weight:600; color:#4338ca; text-decoration:underline; }
@@ -32,12 +42,15 @@
   /* A phone: one row that scrolls sideways (the current tab is scrolled into view below), not five rows of tabs. */
   @media (max-width: 700px) {
     .ceatabs { padding:10px 12px 0; }
-    .ceatabs .ct-grp > div { flex-wrap:nowrap; }
-    .ceatabs .ct-grp { flex:none; }
-    .ceatabs .ct-row { flex-wrap:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch; scrollbar-width:none; padding-right:28px;
+    .ceatabs .ct-head { padding:9px 10px; gap:6px; }
+    .ceatabs .ct-head b, .ceatabs .ct-groups { width:100%; }
+    .ceatabs .ct-groups { flex-wrap:nowrap; }
+    .ceatabs .ct-groups a { flex:1 1 auto; text-align:center; white-space:nowrap; padding:7px 8px; }
+    .ceatabs .ct-more { margin:0; }
+    .ceatabs .ct-row { flex-wrap:nowrap; gap:0 18px; padding:0 28px 0 12px; overflow-x:auto; -webkit-overflow-scrolling:touch; scrollbar-width:none;
       -webkit-mask-image:linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image:linear-gradient(to right, #000 calc(100% - 28px), transparent); }
     .ceatabs .ct-row::-webkit-scrollbar { display:none; }
-    .ceatabs .ct-row a { flex:none; white-space:nowrap; padding:7px 12px; font-size:13px; }
+    .ceatabs .ct-row a { flex:none; white-space:nowrap; }
   }
   /* A wide table on a phone says it scrolls (the .wide mark is set below). */
   @media (max-width: 700px) {
@@ -46,28 +59,42 @@
     .mk .scroll.wide.at-end { border-right-color:transparent; }
   }
 </style>
-<nav class="ceatabs" aria-label="Cost-effectiveness" data-testid="cea-tabs">
-  <div class="ct-row">
-    <div class="ct-grp" role="group" aria-label="The model"><span>The model</span><div>
-      <a href="{% url 'cea:results' %}" {% if active == "results" %}class="on" aria-current="page"{% endif %}>Results by country</a>
-      <a href="{% url 'cea:models' %}" {% if active == "models" %}class="on" aria-current="page"{% endif %}>CEA models</a>
-      <a href="{% url 'cea:groups' %}" {% if active == "groups" %}class="on" aria-current="page"{% endif %}>Scenario groups</a>
-    </div></div>
-    <div class="ct-grp"><div>
-      <a href="{% url 'cea:market' %}" {% if active == "market" %}class="on" aria-current="page"{% endif %}>Market size</a>
-    </div></div>
-    <div class="ct-grp"><div>
-      <a href="{% url 'cea:implementation' %}" {% if active == "implementation" %}class="on" aria-current="page"{% endif %}>Implementations</a>
-    </div></div>
-    <div class="ct-grp" role="group" aria-label="Context"><span>Context</span><div>
-      <a href="{% url 'indicators:index' %}" {% if active == "indicators" %}class="on" aria-current="page"{% endif %}>Country data (inputs)</a>
-      <a href="{% url 'cea:sources' %}" {% if active == "sources" %}class="on" aria-current="page"{% endif %}>Sources</a>
-      <a href="{% url 'cea:investigations' %}" {% if active == "investigations" %}class="on" aria-current="page"{% endif %}>Investigation tracker</a>
-      <a href="{% url 'cea:versions' %}" {% if active == "versions" %}class="on" aria-current="page"{% endif %}>Model versions</a>
-      <a href="{% url 'cea:changes' %}" {% if active == "changes" %}class="on" aria-current="page"{% endif %}>Changes and feedback</a>
+<nav class="ceatabs" data-page="{{ active }}" aria-label="Cost-effectiveness" data-testid="cea-tabs">
+  <div class="ct-head{% if active == "guide" or active == "versions" or active == "groups" %} alone{% endif %}">
+    <b>Cost-effectiveness</b>
+    <div class="ct-groups" role="group" aria-label="Sections">
+      <a href="{% url 'cea:results' %}" data-carry="results" {% if active == "results" or active == "models" or active == "rank" or active == "matters" %}class="on" aria-current="true"{% endif %}>By program</a>
+      <a href="{% url 'cea:compare' %}" data-carry="compare" {% if active == "compare" or active == "market" or active == "funding" %}class="on" aria-current="true"{% endif %}>Planning</a>
+      <a href="{% url 'cea:sources' %}" data-carry="sources" {% if active == "sources" or active == "indicators" or active == "changes" or active == "implementation" or active == "investigations" %}class="on" aria-current="true"{% endif %}>Evidence</a>
+    </div>
+    <div class="ct-more" role="group" aria-label="More">
       <a href="{% url 'cea:guide' %}" {% if active == "guide" %}class="on" aria-current="page"{% endif %}>Guide</a>
-    </div></div>
+      <a href="{% url 'cea:versions' %}" {% if active == "versions" %}class="on" aria-current="page"{% endif %}>Model versions</a>
+      <a href="{% url 'cea:groups' %}" {% if active == "groups" %}class="on" aria-current="page"{% endif %}>Scenario groups</a>
+    </div>
   </div>
+  {% if active == "results" or active == "models" or active == "rank" or active == "matters" %}
+  <div class="ct-row">
+    <a href="{% url 'cea:results' %}" data-carry="results" {% if active == "results" %}class="on" aria-current="page"{% endif %}>Results by country</a>
+    <a href="{% url 'cea:models' %}" data-carry="models" {% if active == "models" %}class="on" aria-current="page"{% endif %}>CEA models</a>
+    <a href="{% url 'cea:rank' %}" data-carry="rank" {% if active == "rank" %}class="on" aria-current="page"{% endif %}>Rank countries</a>
+    <a href="{% url 'cea:matters' %}" data-carry="matters" {% if active == "matters" %}class="on" aria-current="page"{% endif %}>What matters most</a>
+  </div>
+  {% elif active == "compare" or active == "market" or active == "funding" %}
+  <div class="ct-row">
+    <a href="{% url 'cea:compare' %}" data-carry="compare" {% if active == "compare" %}class="on" aria-current="page"{% endif %}>Compare programs</a>
+    <a href="{% url 'cea:market' %}" {% if active == "market" %}class="on" aria-current="page"{% endif %}>Market size</a>
+    <a href="{% url 'cea:funding' %}" {% if active == "funding" %}class="on" aria-current="page"{% endif %}>Deploy funding</a>
+  </div>
+  {% elif active == "sources" or active == "indicators" or active == "changes" or active == "implementation" or active == "investigations" %}
+  <div class="ct-row">
+    <a href="{% url 'cea:sources' %}" data-carry="sources" {% if active == "sources" %}class="on" aria-current="page"{% endif %}>Inputs and sources</a>
+    <a href="{% url 'indicators:index' %}" {% if active == "indicators" %}class="on" aria-current="page"{% endif %}>Country data</a>
+    <a href="{% url 'cea:changes' %}" {% if active == "changes" %}class="on" aria-current="page"{% endif %}>Changes and feedback</a>
+    <a href="{% url 'cea:implementation' %}" {% if active == "implementation" %}class="on" aria-current="page"{% endif %}>Implementations</a>
+    <a href="{% url 'cea:investigations' %}" {% if active == "investigations" %}class="on" aria-current="page"{% endif %}>Investigation tracker</a>
+  </div>
+  {% endif %}
   {% comment %} Which model version this page reads (set by effectiveness.versions.ModelVersionMixin): a draft is said
      loudly, live only when there are drafts to review. {% endcomment %}
   {% with v=request.cea_model_version %}{% if v %}
@@ -110,6 +137,42 @@
       if (mk && window.MutationObserver) new MutationObserver(later).observe(mk, { childList: true, subtree: true });
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+  })();
+  // The programme and country follow the reader: the links to Results, CEA models and Inputs and sources carry the
+  // programme (and a draft version) of this page's link, and the last country picked in this tab.
+  (function () {
+    var at = {
+      results: ['model', true],
+      sources: ['model', true],
+      models: ['models', false],
+      rank: ['model', true],
+      matters: ['model', true],
+      compare: [null, true],
+    };
+    function saved(v) {
+      try {
+        if (v !== undefined) sessionStorage.setItem('cea-place', v);
+        return sessionStorage.getItem('cea-place') || '';
+      } catch (e) {
+        return '';
+      }
+    }
+    function carry() {
+      var q = new URLSearchParams(location.search), here = document.querySelector('.ceatabs').dataset.page;
+      var named = (q.get('models') || q.get('model') || '').split(',').filter(Boolean);
+      var place = ['results', 'sources', 'rank', 'matters', 'compare'].indexOf(here) >= 0 ? saved(q.get('place') || '') : saved();
+      if (!/^[A-Z]{3}$/.test(place)) place = '';
+      document.querySelectorAll('.ceatabs a[data-carry]').forEach(function (a) {
+        var to = at[a.dataset.carry], p = new URLSearchParams();
+        if (to[0] && named.length === 1) p.set(to[0], named[0]);
+        if (to[1] && place) p.set('place', place);
+        if (q.get('model_version')) p.set('model_version', q.get('model_version'));
+        a.href = a.href.split('?')[0] + (p.toString() ? '?' + p.toString() : '');
+      });
+    }
+    carry();
+    document.querySelector('.ceatabs').addEventListener('pointerdown', carry);
+    document.querySelector('.ceatabs').addEventListener('focusin', carry);
   })();
   // The scenario bar: asks Labs what the page's link changes from the published model, on load and whenever the page
   // rewrites its link (every page keeps its state in the link through history.replaceState). Text only, no HTML.

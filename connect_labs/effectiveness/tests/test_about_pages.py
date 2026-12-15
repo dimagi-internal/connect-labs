@@ -8,10 +8,12 @@ from connect_labs.effectiveness.views import about
 
 
 def test_sources_lists_every_model_and_every_input():
-    models = about._models()
-    assert len(models) == len(engine.MODELS)
-    for m, key in zip(models, engine.MODELS):
-        assert len(m["inputs"]) == len(explore.inputs(key))
+    for m in engine.MODELS:
+        page = about._page(m, "NGA")
+        assert set(page["models"]) == set(engine.MODELS)
+        assert [i["key"] for i in page["inputs"]] == [i["key"] for i in explore.inputs(m)]
+        assert {i["group"] for i in page["inputs"]} <= {b["key"] for b in page["blocks"]}
+        assert any(p["iso3"] == "NGA" and p["input_sources"] for p in page["places"])
 
 
 def test_sources_lists_the_source_families():
@@ -21,7 +23,7 @@ def test_sources_lists_the_source_families():
 
 def test_the_guide_names_every_cea_tab_and_the_scenario_note():
     pages = [t for t, _ in guide.STEPS]
-    for name in ("CEA models", "Implementations", "Market size", "Changes and feedback", "Sources"):
+    for name in ("CEA models", "Implementations", "Market size", "Changes and feedback", "Inputs and sources"):
         assert name in pages
     scenario = dict(w for _, words in guide.WORDS for w in words)["Scenario"]
     assert "validated before they are shared" in scenario

@@ -24,6 +24,13 @@ from connect_labs.effectiveness.views.market import (
     RegionsView,
 )
 from connect_labs.effectiveness.views.models import ModelExplorerView, ModelRunView
+from connect_labs.effectiveness.views.planning import (
+    CompareProgramsView,
+    FundingDataView,
+    FundingView,
+    MattersView,
+    RankView,
+)
 from connect_labs.effectiveness.views.results import ResultsView
 from connect_labs.effectiveness.views.scenario_bar import ScenarioBarView
 from connect_labs.effectiveness.views.scenarios import ScenarioDetailView, ScenarioListView
@@ -32,7 +39,10 @@ from connect_labs.effectiveness.views.workspace import WorkspaceShapesView, Work
 
 __all__ = [
     "ChangesView",
+    "CompareProgramsView",
     "CountryView",
+    "FundingDataView",
+    "FundingView",
     "GroupBaselineView",
     "GroupByCountryCsvView",
     "GroupByCountryView",
@@ -47,8 +57,10 @@ __all__ = [
     "MarketPlanCsvView",
     "MarketSizeDataView",
     "MarketSizeView",
+    "MattersView",
     "ModelExplorerView",
     "ModelRunView",
+    "RankView",
     "ResultsView",
     "RegionsView",
     "ScenarioBarView",

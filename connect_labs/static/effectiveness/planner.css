@@ -1,0 +1,197 @@
+/* Rank countries, What matters most, Compare programs, Deploy funding (templates/effectiveness/planner.html) */
+.pl .pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  align-items: end;
+}
+.pl .pick label {
+  font-size: 12px;
+  color: var(--muted);
+  display: grid;
+  gap: 3px;
+}
+.pl .pick select,
+.pl .pick input:not([type='checkbox']) {
+  font-size: 14px;
+  padding: 7px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  max-width: 100%;
+}
+.pl .pick input.num {
+  width: 8em;
+  text-align: right;
+}
+.pl .pick fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+.pl .pick fieldset label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--ink);
+}
+.pl h2 {
+  font-size: 17px;
+  margin: 0 0 4px;
+}
+.pl p.note {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 0 0 10px;
+  max-width: 110ch;
+}
+.pl .scrollx {
+  overflow-x: auto;
+}
+.pl table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 14px;
+}
+.pl th,
+.pl td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: middle;
+}
+.pl thead th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.pl th button {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.pl .n {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pl tr.sel td {
+  background: #ece8f7;
+}
+.pl td.bar {
+  width: 34%;
+  min-width: 130px;
+}
+.pl .track {
+  position: relative;
+  height: 16px;
+  background: #f1f2f6;
+  border-radius: 4px;
+}
+.pl .track i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 4px;
+  background: #2a78d6;
+}
+.pl .track i.below {
+  background: #a9b3c4;
+}
+.pl .track i.low {
+  background: #8a7bd1;
+}
+.pl .track i.cut {
+  width: 2px;
+  margin-left: -1px;
+  background: #1f2433;
+  border-radius: 0;
+}
+.pl .tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.pl .tiles div {
+  background: #ece8f7;
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-size: 13px;
+}
+.pl .tiles b {
+  display: block;
+  font-size: 22px;
+}
+.pl button.txt {
+  border: 0;
+  background: none;
+  color: #4338ca;
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  padding: 4px 0;
+  white-space: nowrap;
+}
+.pl td small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.pl .key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  font-size: 13px;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.pl .key i {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  margin-right: 5px;
+  vertical-align: -1px;
+}
+@media (max-width: 700px) {
+  .pl th,
+  .pl td {
+    padding: 8px 5px;
+  }
+  .pl table {
+    font-size: 13px;
+  }
+  .pl thead th,
+  .pl thead th.n {
+    white-space: normal;
+    vertical-align: bottom;
+  }
+  .pl td small {
+    white-space: normal;
+    font-size: 11px;
+  }
+  .pl thead th a {
+    overflow-wrap: anywhere;
+  }
+  .pl .wide {
+    display: none;
+  }
+  .pl td.bar {
+    min-width: 74px;
+    width: 26%;
+  }
+}
