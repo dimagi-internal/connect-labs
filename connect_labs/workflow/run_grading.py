@@ -118,6 +118,18 @@ def slim(payload: dict) -> dict:
     }
 
 
+def graded_from_kept(snapshot: dict, *, cache: dict | None = None) -> dict:
+    """The grading of a live run's KEPT preview (``config.preview_on_worker``): the payload the
+    page already shows, built on a worker, slimmed as ``graded_for_run`` slims a build, with
+    ``source`` "kept". Raises ``NotGraded`` when that payload carries no per-worker grading."""
+    from connect_labs.workflow.agent_sharing import graded_payload
+
+    payload = graded_payload(snapshot)
+    if payload is None:
+        raise NotGraded()
+    return {**slim(payload), "source": "kept", "cache": cache}
+
+
 def graded_for_run(
     user, wda, run, *, opportunity_id: int | None = None, program_id: int | None = None, restricted: bool = False
 ) -> dict:

@@ -116,7 +116,50 @@ def _briefing(request, wda, run, definition):
         if value and value.isdigit():
             scope[name] = int(value)
             break
-    return briefing_source(request.user, wda, run, definition, **scope)
+    return briefing_source(request.user, wda, run, definition, kept=lambda: _kept_grading(request, wda, run), **scope)
+
+
+#: Said when a report built on a worker has no figures kept yet for its open run.
+KEPT_NOT_READY = "this week's figures are still being prepared. Try again in a few minutes"
+
+
+def _kept_grading(request, wda, run):
+    """The grading of the preview the run page keeps (``config.preview_on_worker``), read the
+    way the page reads it (``views._preview_on_worker``), or None for a report that keeps none.
+
+    An answer marked ``stale`` / ``refreshing`` is used as it is: it is what the page shows
+    while the next one builds (hourly on a change-feed report), and waiting for it would refuse
+    the action for most of every hour. A cold or partial cache is not used. With no answer kept
+    yet, the build is already queued by the read itself: refused as "try again shortly" rather
+    than built here, where it outlasts the request."""
+    from connect_labs.workflow import run_grading
+    from connect_labs.workflow.views import _preview_on_worker
+
+    # The kept answer is scoped by the data access; the briefing by the URL. Only where the
+    # two agree is the kept answer the one this briefing asks for: else build it, as before.
+    for name in ("opportunity_id", "program_id"):
+        asked = request.GET.get(name)
+        held = getattr(wda, name, None)
+        if asked and asked.isdigit() and (held is None or int(asked) != int(held)):
+            return None
+    response = _preview_on_worker(request, wda, run)
+    if response is None:
+        return None
+    try:
+        body = json.loads(response.content)
+    except (TypeError, ValueError):
+        body = {}
+    cache = body.get("cache") or {}
+    if (
+        response.status_code == 200
+        and isinstance(body.get("snapshot"), dict)
+        and not cache.get("cold_cache")
+        and not cache.get("partial_cache")
+    ):
+        return run_grading.graded_from_kept(body["snapshot"], cache=cache)
+    if response.status_code in (200, 202):
+        raise run_grading.GradingUnavailable(KEPT_NOT_READY)
+    raise run_grading.GradingUnavailable(str(body.get("error") or KEPT_NOT_READY))
 
 
 def _refusal(e: ActionError) -> JsonResponse:

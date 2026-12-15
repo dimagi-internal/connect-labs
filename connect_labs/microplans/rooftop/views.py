@@ -54,6 +54,8 @@ def _result_of(task_id: str):
     if task.state != "SUCCESS":
         return None
     result = task.result
+    if isinstance(result, dict) and "squares" not in result:
+        result = result.get("result")  # set_task_progress(is_complete=True) nests it
     return result if isinstance(result, dict) and "squares" in result else None
 
 
