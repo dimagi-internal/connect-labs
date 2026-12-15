@@ -703,6 +703,19 @@ def test_a_named_contacts_email_and_name_are_folded_away_in_either_language():
     assert personal_question_ids(questions) == {"email", "nom"}
 
 
+def test_a_second_email_column_and_a_french_phone_number_are_folded_away_too():
+    from connect_labs.marketplace.responses import personal_question_ids
+
+    questions = [
+        {"id": "email_address", "text": "Email Address"},
+        {"id": "email_address__2", "text": "Email Address"},
+        {"id": "tel", "text": "Téléphone"},
+        {"id": "numero", "text": "Numéro de téléphone de la personne de contact principale"},
+        {"id": "smartphone", "text": "Quelle proportion de vos agents possède son propre smartphone ?"},
+    ]
+    assert personal_question_ids(questions) == {"email_address", "email_address__2", "tel", "numero"}
+
+
 class TestScores:
     """The round's scores side by side, for the owner to filter and compare."""
 

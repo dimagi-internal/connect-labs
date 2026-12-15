@@ -190,7 +190,7 @@ def parse_submissions(rows: list[list[str]], overrides: dict | None = None) -> t
 # Personal fields the column detector does not name: a phone number, and the
 # declaration's "Name, Role, and Date" signature line.
 _PERSONAL_HEADER = re.compile(
-    r"\b(phone|telephone|whatsapp|mobile)\b|^name,? (and )?(role|title)|signature"
+    r"\b(phone|t[ée]l[ée]phone|whatsapp|mobile)\b|^name,? (and )?(role|title)|signature"
     # A named contact's email or name, however the form words it: "Primary
     # contact email", "Nom de la personne de contact principale".
     r"|\bcontact\b.*\b(e-?mail|courriel|name|nom)\b|\b(e-?mail|courriel|name|nom)\b.*\bcontact\b",
@@ -207,4 +207,7 @@ def personal_question_ids(questions: list[dict], column_map: dict | None = None)
     parsed = [Question(id=q["id"], text=q.get("text", ""), column=q.get("column", 0)) for q in questions]
     found = detect_columns(parsed, column_map or None)
     ids = {found[f] for f in ("email", "contact_name") if f in found}
-    return ids | {q.id for q in parsed if _PERSONAL_HEADER.search(q.text.strip())}
+    # Every column that asks for one, not only the one the import reads: a form
+    # can ask for "Email Address" twice.
+    patterns = [_PERSONAL_HEADER.pattern, *DETECTORS["email"], *DETECTORS["contact_name"]]
+    return ids | {q.id for q in parsed if any(re.search(p, q.text.strip(), re.I) for p in patterns)}
