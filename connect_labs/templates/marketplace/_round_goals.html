@@ -132,7 +132,7 @@ compiled stylesheet unless some template already used it.
         </table>
 
       {% elif row.key == 'screen' %}
-        <p class="mb-2">The Screen asks three things of every applicant, and it must pass all three: is it a real organization (in the directory, and registered, registering, under a fiscal sponsor, with a website, or already delivering on Connect), did it answer the form with something of its own, and is it the kind of organization that delivers in communities (not a business, facility or government body). It does not judge quality: the review does that. When the data cannot decide, a person does{% if row.decided %}; {{ row.decided }} decided so far{% endif %}.</p>
+        <p class="mb-2">The Screen asks three things of every applicant, and it must pass all three: is it a real organization (in the directory, and registered, registering, under a fiscal sponsor, with a website, or already delivering on Connect; or not in the directory yet but registered and with a website), did it answer the form with something of its own, and is it the kind of organization that delivers in communities (not a business, facility or government body). It does not judge quality: the review does that. When the data cannot decide, a person does{% if row.decided %}; {{ row.decided }} decided so far{% endif %}.</p>
         <p class="mb-2">Not passing, by check: {% for ch in row.checks %}{{ ch.label|lower }} {{ ch.not_passing }}{% if not forloop.last %} · {% endif %}{% endfor %}.</p>
         {% if row.applicants %}
         <div class="max-h-80 overflow-y-auto">

@@ -81,6 +81,30 @@ class TestReal:
         assert screen.check_real(_response(GOOD, match=unmatched), _settings())[0] == "person"
         assert screen.check_real(_response(GOOD, name="a@b.invalid", match=unmatched), _settings())[0] == "fail"
 
+    @pytest.mark.parametrize(
+        "registration, website, expected",
+        [
+            ("Yes, registered", "www.acacia.example.org", "pass"),
+            ("Oui enregistrée", "https://www.facebook.com/acacia", "pass"),
+            ("Yes, registered", "", "person"),
+            ("Yes, registered", "Acacia Health", "person"),  # the name typed where the site goes
+            ("Yes, registered", "linkedin.com/in/someone", "person"),
+            ("Registration in progress", "www.acacia.example.org", "person"),
+            ("We do not currently have registration or a sponsor", "www.acacia.example.org", "person"),
+        ],
+    )
+    def test_unmatched_but_registered_with_a_website_passes(self, registration, website, expected):
+        response = _response(
+            {**GOOD, "registered": registration}, match=SolicitationResponse.MATCH_UNMATCHED, website=website
+        )
+        assert screen.check_real(response, _settings())[0] == expected
+
+    def test_an_email_for_a_name_still_fails_with_a_website(self):
+        response = _response(
+            GOOD, name="a@b.invalid", match=SolicitationResponse.MATCH_UNMATCHED, website="www.acacia.example.org"
+        )
+        assert screen.check_real(response, _settings())[0] == "fail"
+
     def test_dismissed_as_not_an_organisation_fails(self):
         response = _response(GOOD, match=SolicitationResponse.MATCH_NOT_LLO)
         assert screen.check_real(response, _settings())[0] == "fail"

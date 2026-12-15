@@ -437,7 +437,8 @@ Marketplace (`connect_labs/mcp/tools/marketplace.py`):
 - `marketplace_round_goals_set` with `screen`: turns on **the Screen** (`marketplace/screen.py`),
   a pass/fail that sits apart from the AI's quality scores. Every applicant must pass three
   checks: a real organisation (in the directory, and registered, registering, under a fiscal
-  sponsor, with a website, or already delivering on Connect), answers of its own (8+ words on
+  sponsor, with a website, or already delivering on Connect; or not in the directory yet but
+  registered AND with a website), answers of its own (8+ words on
   `min_answers` of the open questions named, not blank, copied or repeated), and the right type
   (not a business, facility or government body). When the data cannot decide, "a person
   decides". An organisation that applied twice is screened on its best submission. The round
