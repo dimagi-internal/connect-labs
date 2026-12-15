@@ -17,14 +17,19 @@ Where the forms are is the round's `followup_forms`, a list of:
                       what need or data guided that; their answers are read with
                       the applicant's own answer to "how did you choose your areas"
                       (`area_choice`, `goals`)
+    links             a person's decisions on rows nothing could link for certain (a
+                      misspelt name, another email): {organisation name as written on
+                      the follow-up: "<form slug>:<row>" of the application it belongs
+                      to}. They outrank the matching below
     questions         [{id, text}] as last read, written by the import
 
 The daily directory import (`importer._import_rounds`) reads every round's forms
 after the round's own submissions, so a follow-up links to the submission it
-belongs to: by an email on the applicant's own submission, then by a directory
-contact of the applicant's organisation, then by organisation name. It links to
+belongs to: by a person's decision (`links`), then by an email on the applicant's
+own submission, then by a directory contact of the applicant's organisation, then by organisation name. It links to
 the applicant's LATEST submission, the one the round page shows, so the page and
-the goals read the same follow-ups.
+the goals read the same follow-ups. Reviews read them too: the AI review's prompt
+and `marketplace_round_responses` carry them beside the application (`answers_for`).
 """
 
 from __future__ import annotations
@@ -37,7 +42,18 @@ from django.db import transaction
 from connect_labs.marketplace import responses as sheet_responses
 from connect_labs.marketplace.matching import normalise
 
-FORM_KEYS = {"key", "label", "spreadsheet_id", "tab", "program", "program_question", "area_questions", "questions"}
+FORM_KEYS = {
+    "key",
+    "label",
+    "spreadsheet_id",
+    "tab",
+    "program",
+    "program_question",
+    "area_questions",
+    "links",
+    "questions",
+}
+_LINK_TARGET = re.compile(r"^[^:\s]*:\d+$")
 _KEY = re.compile(r"^[a-z0-9][a-z0-9_-]{0,59}$")
 # Any column that asks for an email: the column detector wants a header that
 # starts with it, and these forms ask for a "Primary contact email".
@@ -87,7 +103,33 @@ def normalise_forms(raw, previous: list[dict] | None = None) -> list[dict]:
                 form[name] = value
         if area:
             form["area_questions"] = [str(q).strip() for q in area if str(q).strip()]
+        links = _normalise_links(key, item.get("links"))
+        if links:
+            form["links"] = links
         out.append(form)
+    return out
+
+
+def _normalise_links(key: str, raw) -> dict[str, str]:
+    if raw in (None, ""):
+        return {}
+    if not isinstance(raw, dict):
+        raise ValidationError(f"Follow-up form {key!r}: links must be an object.")
+    out: dict[str, str] = {}
+    seen: set[str] = set()
+    for name, target in raw.items():
+        name, target = str(name).strip(), str(target or "").strip()
+        folded = normalise(name)
+        if not folded:
+            raise ValidationError(f"Follow-up form {key!r}: a link needs the organisation name on the follow-up.")
+        if folded in seen:
+            raise ValidationError(f"Follow-up form {key!r}: {name!r} is linked twice.")
+        if not _LINK_TARGET.match(target):
+            raise ValidationError(
+                f"Follow-up form {key!r}: link {name!r} to an application as '<form slug>:<row>', not {target!r}."
+            )
+        seen.add(folded)
+        out[name] = target
     return out
 
 
@@ -107,6 +149,7 @@ class _Applicants:
         for r in rows:
             if r.llo_entity_id and r.llo_entity_id not in self.lead:
                 self.lead[r.llo_entity_id] = r
+        self.by_row = {f"{r.source_form}:{r.source_row}": self.representative(r) for r in rows}
         self.by_email: dict = {}
         self.by_name: dict = {}
         for r in rows:
@@ -134,10 +177,16 @@ class _Applicants:
     def representative(self, response):
         return self.lead.get(response.llo_entity_id, response) if response.llo_entity_id else response
 
-    def match(self, org_name: str, emails: list[str]):
-        """(response, state, basis); response is None when nothing matched."""
+    def match(self, org_name: str, emails: list[str], links: dict[str, str] | None = None):
+        """(response, state, basis); response is None when nothing matched.
+
+        `links` is a person's decisions: normalised name -> "<form slug>:<row>".
+        """
         from connect_labs.solicitations.local_models import SolicitationFollowup as F
 
+        decided = self.by_row.get((links or {}).get(normalise(org_name or ""), ""))
+        if decided is not None:
+            return decided, F.MATCH_ORG, "a person, as the same organisation"
         for email in emails:
             if self.by_email.get(email):
                 return self.by_email[email], F.MATCH_EMAIL, "the same email as their application"
@@ -196,11 +245,15 @@ def ingest(round_, rows_by_key: dict[str, list[list[str]]]) -> dict:
             missing = sorted(set(form.get("area_questions", [])) - {q.id for q in questions})
             if missing:
                 stats["problems"].append(f"{key}: area_questions not on the form: {', '.join(missing)}")
+            links = {normalise(name): target for name, target in (form.get("links") or {}).items()}
+            for name, target in (form.get("links") or {}).items():
+                if target not in applicants.by_row:
+                    stats["problems"].append(f"{key}: {name!r} is linked to {target}, which is not an application")
             email_qids = [q.id for q in questions if _EMAIL_HEADER.search(q.text)]
             kept = []
             for sub in submissions:
                 emails = list(dict.fromkeys(sub.emails + [e for q in email_qids for e in _emails(sub.answers.get(q))]))
-                response, state, basis = applicants.match(sub.org_name, emails)
+                response, state, basis = applicants.match(sub.org_name, emails, links)
                 program = sub.answers.get(program_qid, "") if program_qid else form.get("program", "")
                 SolicitationFollowup.objects.update_or_create(
                     solicitation=round_,
@@ -301,6 +354,50 @@ def blocks_for(response) -> list[dict]:
                 "blocks": answer_blocks(shown, f.answers, answered_only=True),
             }
         )
+    return out
+
+
+def answers_for(round_, responses, include_contacts: bool = False) -> dict[int, list[dict]]:
+    """{response pk: [{form, program, submitted_at, answers: [{question, answer}]}]}, for whoever reviews.
+
+    Every submission of an organisation carries its follow-ups, as its page does.
+    Only answered questions, and no contact details unless asked for.
+    """
+    from connect_labs.solicitations.answers import answer_text
+    from connect_labs.solicitations.local_models import SolicitationFollowup
+
+    forms = _forms(round_)
+    if not forms:
+        return {}
+    by_response: dict = {}
+    by_org: dict = {}
+    shown: dict = {}
+    for key, form in forms.items():
+        questions = form.get("questions") or []
+        personal = set() if include_contacts else sheet_responses.personal_question_ids(questions)
+        shown[key] = [q for q in questions[1:] if q["id"] not in personal]
+    rows = SolicitationFollowup.objects.filter(solicitation=round_).exclude(response=None).select_related("response")
+    for f in rows:
+        answers = [
+            {"question": q["text"], "answer": text}
+            for q in shown.get(f.form_key, [])
+            if (text := answer_text(f.answers.get(q["id"])).strip())
+        ]
+        item = {
+            "form": f.form_key,
+            "program": _label(f, forms),
+            "submitted_at": f.submitted_at.isoformat() if f.submitted_at else None,
+            "answers": answers,
+        }
+        if f.response.llo_entity_id:
+            by_org.setdefault(f.response.llo_entity_id, []).append(item)
+        else:
+            by_response.setdefault(f.response_id, []).append(item)
+    out = {}
+    for r in responses:
+        found = by_org.get(r.llo_entity_id) if r.llo_entity_id else by_response.get(r.pk)
+        if found:
+            out[r.pk] = found
     return out
 
 

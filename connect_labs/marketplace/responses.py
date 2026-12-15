@@ -108,9 +108,11 @@ def detect_columns(questions: list[Question], overrides: dict | None = None) -> 
     eighteen rounds and more coming; the override exists for where it is wrong.
     """
     found: dict = {}
+    # Google Docs-style typing leaves a curly apostrophe: "Nom de l\u2019organisation".
+    headers = [(q, q.text.strip().lower().replace("\u2019", "'")) for q in questions]
     for field_name, patterns in DETECTORS.items():
         for pattern in patterns:
-            match = next((q for q in questions if re.search(pattern, q.text.strip().lower())), None)
+            match = next((q for q, header in headers if re.search(pattern, header)), None)
             if match is not None:
                 found[field_name] = match.id
                 break

@@ -121,6 +121,10 @@ class TestFrenchForms:
         "Pays et zone(s) où vous exercez",
     ]
 
+    def test_a_curly_apostrophe_in_the_header_is_the_same_header(self):
+        _, [sub] = parse_submissions([["Timestamp", "Nom de l\u2019organisation"], ["3/4/2026", "Fondation Exemple"]])
+        assert sub.org_name == "Fondation Exemple"
+
     def test_reads_a_french_organisation_name_contact_and_country(self):
         rows = [
             self.HEADER,

@@ -246,7 +246,8 @@ def marketplace_rounds_list(
             # Where follow-ups come from (`marketplace_round_followups_set`), without the
             # sheet's address; each form's question ids once it has been read.
             "followup_forms": [
-                {k: v for k, v in f.items() if k not in ("spreadsheet_id", "tab")} for f in round_.followup_forms or []
+                {k: v for k, v in f.items() if k not in ("spreadsheet_id", "tab", "links")}
+                for f in round_.followup_forms or []
             ],
             # `applications` counts submissions; `organisations` counts
             # applicants, counting each unattributed submission separately
@@ -300,7 +301,10 @@ MAX_RESPONSES = 200
         "at most 200 submissions; when `next_offset` is not null, call again with "
         "`offset` set to it until it is null — `truncated` alone never means the "
         "read is complete. Pass a smaller `limit` when the page is too large to "
-        "hold. Read-only."
+        "hold. An applicant that answered a follow-up form carries `followups`: [{form, "
+        "program, submitted_at, answers: [{question, answer}]}]. Read them with its "
+        "application; a review's evidence quotes only the application, so cite a follow-up "
+        "as {source: 'labs', detail}. Read-only."
     ),
     input_schema={
         "type": "object",
@@ -329,6 +333,7 @@ MAX_RESPONSES = 200
 def marketplace_round_responses(
     user, slug: str, include_contacts: bool = False, offset: int = 0, limit: int = MAX_RESPONSES
 ) -> dict[str, Any]:
+    from connect_labs.marketplace import followup_responses
     from connect_labs.solicitations import access
 
     round_ = _reviewable(user, slug)
@@ -356,7 +361,9 @@ def marketplace_round_responses(
     # answers only its own form's, so only those are listed against it.
     multi_form = len(round_.directory_forms) > 1
     out = []
-    for response in rows[offset : offset + limit]:
+    page = list(rows[offset : offset + limit])
+    followups = followup_responses.answers_for(round_, page, include_contacts=include_contacts)
+    for response in page:
         answers = response.responses or {}
         row = {
             # What `create_review` and `list_reviews` take.
@@ -381,6 +388,8 @@ def marketplace_round_responses(
         }
         if include_contacts:
             row["contact"] = {"name": response.submitted_by_name, "emails": response.submitted_by_email}
+        if response.pk in followups:
+            row["followups"] = followups[response.pk]
         out.append(row)
 
     return {
@@ -858,7 +867,10 @@ def marketplace_round_screen_decide(user, response_id: int, result: str, why: st
         "{key, label, spreadsheet_id, tab, program (the program it is about) or program_question "
         "(the header of the column saying which program a row is about), area_questions (ids of "
         "its questions about where they would work and what need or data guided that; read with "
-        "the round's 'how did you choose your areas' answers by the area-choice goal)}. Read at the "
+        "the round's 'how did you choose your areas' answers by the area-choice goal), links (a "
+        "person's decisions on rows the import left not linked, such as a misspelt name: "
+        "{organisation name as written on the follow-up: '<form>:<source_row>' of its application, "
+        "both from `marketplace_round_responses`}; they outrank the matching)}. Read at the "
         "next import (`marketplace_import` with `rounds`), after which `marketplace_rounds_list` "
         "with `slug` shows each form's question ids. The directory's service account needs read "
         "access to the sheet. Only members of the organisation that ran the round may set them. "
