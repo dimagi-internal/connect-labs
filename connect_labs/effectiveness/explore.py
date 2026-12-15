@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 import math
 
-from connect_labs.effectiveness import choices, engine, evidence, groups, result, valuation
+from connect_labs.effectiveness import choices, engine, evidence, groups, history, result, valuation
 
 #: Blocks a person sets for a place and a programme; the rest are the model's published and fixed values.
 EDITABLE_BLOCKS = ("location", "program", "judgement call")
@@ -77,6 +77,8 @@ def inputs(model: str) -> list[dict]:
                 "editable": i["block"] in EDITABLE_BLOCKS,
                 # Why the input has this value, from connect-cea-models' evidence cards (``effectiveness.evidence``).
                 "evidence": evidence.card(model, i["key"]),
+                # How its value has changed, and why (``effectiveness.history``).
+                "history": history.of_input(model, i),
             }
         )
     return out

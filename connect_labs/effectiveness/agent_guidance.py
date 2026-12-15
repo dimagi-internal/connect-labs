@@ -44,6 +44,7 @@ How to read and report the cost-effectiveness figures (every cea_* tool and ever
   and put today's numbers beside it when the models have moved; never replace the submitted numbers.
 - Evidence. Each model input has an evidence card (cea_model_run include ["inputs"], field evidence). Explain an
   input's value from the card; if checked is false, say its to_confirm claims are not yet checked.
+  Field history says how its value has changed and why: quote the recorded reason, and never supply one.
 - Some inputs are chosen from a list of values rather than typed; each sits in its section and is set by its own link
   key. Effectiveness: confidence (off|0.8: Dimagi delivery confidence on every model's effect, separate from
   GiveWell's external validity), mbw_trials (model|all6|home: MBW effect size, not the mbw_effect dial), later

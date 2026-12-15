@@ -10,7 +10,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.shortcuts import render
 from django.views import View
 
-from connect_labs.effectiveness import engine, explore, feedback_log, sheet_drift
+from connect_labs.effectiveness import describe, engine, explore, feedback_log, history, sheet_drift
 
 
 def versions() -> list[dict]:
@@ -29,6 +29,19 @@ def versions() -> list[dict]:
         }
         for m in engine.MODELS
     ]
+
+
+def input_changes() -> list[dict]:
+    """Every release that changed an input, newest first, with each value in the model's own format."""
+    meta = explore.models()
+    out = []
+    for m in engine.MODELS:
+        for r in history.by_version(m):
+            for c in r["changes"]:
+                c["was"] = None if c["from"] is None else describe.fmt(c["from"], c["format"])
+                c["now"] = describe.fmt(c["to"], c["format"])
+            out.append({**r, "model": m, "model_label": meta[m]["label"]})
+    return sorted(out, key=lambda r: r["date"], reverse=True)
 
 
 def _choices(rows: list[dict], key: str) -> list[str]:
@@ -50,6 +63,7 @@ class ChangesView(LoginRequiredMixin, View):
             "effectiveness/changes.html",
             {
                 "versions": versions(),
+                "input_changes": input_changes(),
                 "log": log,
                 "rows": shown,
                 "total": len(rows),

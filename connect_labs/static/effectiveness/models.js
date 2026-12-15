@@ -6,6 +6,7 @@
     safeUrl = U.safeUrl,
     fmt = U.fmt,
     mult = U.mult;
+  var P = window.EffInputPanel;
   var D = JSON.parse(document.getElementById('explore-data').textContent);
   var overrides = Object.assign({}, D.overrides);
   var byKey = {};
@@ -55,48 +56,6 @@
       : '',
   ]);
 
-  // ---- evidence card: why an input has its value (connect-cea-models evidence/<model>.json)
-  function evidenceCard(c) {
-    if (!c) return null;
-    var rows = [];
-    if (c.research)
-      rows.push(h('p', {}, [h('b', { text: 'Research: ' }), c.research]));
-    if (c.why)
-      rows.push(
-        h('p', {}, [h('b', { text: 'Why the model needs it: ' }), c.why]),
-      );
-    if (c.holds)
-      rows.push(
-        h('p', {}, [
-          h('b', { text: 'Holds everywhere? ' }),
-          c.holds + (c.holds_why ? '. ' + c.holds_why : ''),
-        ]),
-      );
-    if (c.sources && c.sources.length)
-      rows.push(
-        h('p', {}, [h('b', { text: 'Sources: ' }), c.sources.join('; ')]),
-      );
-    if (c.not_checked)
-      rows.push(
-        h('p', { class: 'unchecked', 'data-testid': 'not-checked' }, [
-          h('b', { text: 'Not yet checked: ' }),
-          c.to_confirm.join('; ') + '.',
-        ]),
-      );
-    return h(
-      'div',
-      { class: 'evidence' },
-      [
-        h('p', {}, [
-          h('b', {
-            text:
-              'Evidence card' + (c.shared ? ' (shared by every model)' : ''),
-          }),
-        ]),
-      ].concat(rows),
-    );
-  }
-
   // ---- inputs form: one row per input, with its sensitivity switch and bar
   var included = {};
   D.sensitivity.rows.forEach(function (r) {
@@ -141,29 +100,22 @@
           caseButton(i, 'high'),
         ])
       : null;
-    var more = null;
-    var ev = evidenceCard(i.evidence);
-    if (i.meaning || i.where || i.range || ev) {
-      var paras = [];
-      if (i.meaning) paras.push(h('p', { text: i.meaning }));
-      if (i.where)
-        paras.push(h('p', {}, [h('b', { text: 'Source: ' }), i.where]));
-      if (i.range)
-        paras.push(h('p', {}, [h('b', { text: 'Range: ' }), i.range]));
-      if (ev) paras.push(ev);
-      more = h(
-        'details',
-        {},
-        [
-          h('summary', {
-            text:
-              i.evidence && !i.evidence.checked
-                ? 'More · evidence not yet checked'
-                : 'More',
-          }),
-        ].concat(paras),
-      );
-    }
+    var changedIn = P.changedIn(i);
+    var more = [
+      h('button', {
+        type: 'button',
+        class: 'src',
+        data: { panel: i.key },
+        text: 'Source and history',
+        'aria-label': 'Source and history: ' + i.label,
+      }),
+      changedIn
+        ? h('span', { class: 'tag', text: 'Changed in ' + changedIn })
+        : null,
+      i.evidence && !i.evidence.checked
+        ? h('span', { class: 'tag warn', text: 'Evidence not yet checked' })
+        : null,
+    ];
     var sw = ranged
       ? h('input', {
           type: 'checkbox',
@@ -189,7 +141,7 @@
           cases,
         ]),
         ranged ? h('div', { class: 'mini', data: { mini: i.key } }) : null,
-        h('div', { css: { marginLeft: '24px' } }, [more]),
+        h('div', { class: 'srcrow' }, more),
       ],
     );
   }
@@ -379,19 +331,19 @@
     var pill = $('h-pill');
     pill.textContent = x.clears_bar ? 'Clears the bar' : 'Below the bar';
     pill.className = 'pill ' + (x.clears_bar ? 'ok' : 'lo');
-    var P = D.published,
+    var pub = D.published,
       was = $('h-was');
-    was.hidden = !P || Math.abs(P.multiple - x.multiple) < 1e-9;
+    was.hidden = !pub || Math.abs(pub.multiple - x.multiple) < 1e-9;
     if (!was.hidden)
       was.textContent =
         'Published model: ' +
-        mult(P.multiple) +
+        mult(pub.multiple) +
         'x, $' +
-        P.price_per_person.toFixed(2) +
+        pub.price_per_person.toFixed(2) +
         ' per ' +
         M.unit +
         ', ' +
-        P.deaths_per_100k.toFixed(1) +
+        pub.deaths_per_100k.toFixed(1) +
         ' deaths averted per 100,000.';
     // the stated range (ranges.py): the same rule as Market size and the workspace, at the model's own inputs
     var R = D.range;
@@ -700,6 +652,10 @@
     var t = e.target;
     if (t.dataset && t.dataset.set)
       setOverride(t.dataset.set, parseFloat(t.dataset.v));
+    if (t.dataset && t.dataset.panel) {
+      var shown = byKey[t.dataset.panel];
+      P.open(shown, currentValue(shown), M.label);
+    }
     if (t.dataset && t.dataset.scn) {
       $('preset').value = 's' + t.dataset.scn;
       load(D.scenarios[+t.dataset.scn].sets);

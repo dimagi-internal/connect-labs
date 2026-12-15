@@ -7,7 +7,8 @@
     python manage.py effectiveness_vendor                                            # derive only
 
 Labs runs the models' own formulas from ``connect_labs/effectiveness/data/<model>.json`` (the *live* version) and shows
-each input's evidence card from ``data/evidence/<model>.json`` (``effectiveness.evidence``).
+each input's evidence card from ``data/evidence/<model>.json`` (``effectiveness.evidence``) and its changes from
+``data/history/<model>.json`` (``effectiveness.history``).
 ``effectiveness/data/cea_models.json`` keeps each country's name and alpha-3 code, the models' labels and Sheet links,
 and GiveWell's bar; its numbers (multiple, price and deaths averted per 100,000 at the country's own figures) are
 worked out here from the live specs, never typed, so the two cannot disagree.
@@ -31,7 +32,7 @@ from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
 
-from connect_labs.effectiveness import engine, evidence, result, workforce_vendor
+from connect_labs.effectiveness import engine, evidence, history, result, workforce_vendor
 
 SUMMARY = Path(__file__).resolve().parents[2] / "data" / "cea_models.json"
 REPO = "dimagi-internal/connect-cea-models"
@@ -51,8 +52,9 @@ def _read(root: Path, rel: str, ref: str | None) -> bytes | None:
 
 
 def vendor(root: Path, dest: Path, ref: str | None = None) -> dict:
-    """Copy every spec and evidence file from the checkout ``root`` (at ``ref``) into ``dest``; write its SOURCE.json.
-    Returns what SOURCE.json says. Raises ``CommandError`` for a missing spec; a missing evidence file is skipped."""
+    """Copy every spec, evidence and history file from the checkout ``root`` (at ``ref``) into ``dest``; write its
+    SOURCE.json. Returns what SOURCE.json says. Raises ``CommandError`` for a missing spec; a missing evidence or
+    history file is skipped."""
     commit = _git(root, "rev-parse", ref or "HEAD")
     if commit.returncode != 0:
         raise CommandError(f"{root} has no ref {ref or 'HEAD'!r}: {commit.stderr.strip()}")
@@ -66,21 +68,19 @@ def vendor(root: Path, dest: Path, ref: str | None = None) -> dict:
         json.loads(got)  # a spec that does not parse is not vendored
         specs[m] = got
         files.append(rel)
-    cards = {}
-    for name in evidence.FILES:
-        rel = f"evidence/{name}.json"
+    notes = {}
+    for rel in (*(f"evidence/{n}.json" for n in evidence.FILES), *(f"history/{m}.json" for m in engine.MODELS)):
         got = _read(root, rel, ref)
         if got is not None:
             json.loads(got)
-            cards[name] = got
+            notes[rel] = got
             files.append(rel)
     dest.mkdir(parents=True, exist_ok=True)
     for m, body in specs.items():
         (dest / f"{m}.json").write_bytes(body)
-    if cards:
-        (dest / "evidence").mkdir(exist_ok=True)
-        for name, body in cards.items():
-            (dest / "evidence" / f"{name}.json").write_bytes(body)
+    for rel, body in notes.items():
+        (dest / rel).parent.mkdir(exist_ok=True)
+        (dest / rel).write_bytes(body)
     branch = _git(root, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
     src = {"repo": REPO, "commit": commit.stdout.strip(), "branch": branch, "files": files}
     if ref:
@@ -88,6 +88,7 @@ def vendor(root: Path, dest: Path, ref: str | None = None) -> dict:
     (dest / "SOURCE.json").write_text(json.dumps(src, indent=1) + "\n", encoding="utf-8")
     engine.spec.cache_clear()
     evidence.clear()
+    history.clear()
     return src
 
 
@@ -121,6 +122,7 @@ class Command(BaseCommand):
                 shutil.rmtree(dest)
                 engine.spec.cache_clear()
                 evidence.clear()
+                history.clear()
                 self.stdout.write(self.style.SUCCESS(f"removed draft {draft}"))
                 return
             if not src:
