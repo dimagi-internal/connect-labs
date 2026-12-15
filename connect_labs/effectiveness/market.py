@@ -10,9 +10,8 @@ own: the cost per person, the multiple and the deaths are the models' (``effecti
 Two things the models do not say are said here, and labelled as such wherever they show:
 
 * ``PLACE_RISK``: Kangaroo Care's baseline risk is one number for the world, but cost-effectiveness is proportional to
-  it, so where small babies are likelier to die it is worth more. The model owner's own three anchor scenarios
-  (Nigeria 18%, Liberia 15.2%, Uganda 9.6%) are each about 4.6 times the national neonatal mortality, so the risk is
-  scaled by local neonatal mortality from the point where it is the model's own 13%.
+  it, so where small babies are likelier to die it is worth more. The agreed rule (``place_risk``) is
+  the model's own figure where it sets the country (Uganda), otherwise 4 times the place's newborn mortality.
 * ``plan``: with a target number of people, the best places are filled first, each up to the most that can be reached
   there, within any limits on how many places and countries.
 

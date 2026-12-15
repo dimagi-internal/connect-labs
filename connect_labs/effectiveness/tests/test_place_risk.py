@@ -9,8 +9,8 @@ from connect_labs.effectiveness.scenario import Scenario
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("un_default")]
 
-#: The agreed rule (owner, 9 Dec 2026): Nigeria is the model's own 18%, so a place in it is 18% x its newborn
-#: mortality / Nigeria's UN figure (39.0): the reference 13% is scaled by is 0.13 x 39.0 / 0.18.
+#: The agreed rule (owner, 9 and 15 Dec 2026): the model sets no figure for Nigeria, so a place in it is 4 x its
+#: newborn mortality: the reference 13% is scaled by is 32.5.
 NGA_REF = place_risk.reference("kc", "NGA")
 
 

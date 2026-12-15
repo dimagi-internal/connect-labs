@@ -315,7 +315,7 @@
             (input ? ' (' + String(Math.round(input.value * 100)) + '%)' : '') +
             '. Cost-effectiveness is proportional to it, so by default it is scaled to local ' +
             r.label +
-            ": the published model's own figure where it sets the country (Nigeria, Liberia, Uganda), " +
+            ": the published model's own figure where it sets the country (Uganda), " +
             "otherwise 4 times newborn mortality. Switch off for the model's flat figures.",
         }),
       ]);

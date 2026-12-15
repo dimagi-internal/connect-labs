@@ -612,7 +612,7 @@ _PLAN_PROPERTIES = {
             "With `model`: kc's baseline risk is one number for the world in the model itself, but cost-"
             "effectiveness is proportional to it, so by default it is scaled to each place's newborn "
             "mortality "
-            "(the agreed rule: the published model's own figure for Nigeria, Liberia and Uganda, 4 x newborn "
+            "(the agreed rule: the published model's own figure for Uganda, 4 x newborn "
             "mortality elsewhere). False "
             "gives the model's flat figures."
         ),

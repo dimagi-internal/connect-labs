@@ -58,8 +58,8 @@ class TestResultsPage:
 class TestKcCountries:
     def test_the_agreed_rule_sets_each_countrys_risk(self):
         rows = {r["iso3"]: r for r in kc_places()}
-        assert rows["NGA"]["inputs"]["post_ref"] == pytest.approx(place_risk.MODEL_SETS["kc"]["NGA"])
-        assert rows["LBR"]["inputs"]["post_ref"] == pytest.approx(place_risk.MODEL_SETS["kc"]["LBR"])
+        for iso in ("NGA", "LBR"):
+            assert "4 x newborn mortality" in rows[iso]["input_sources"]["post_ref"]["source"]
         assert rows["UGA"]["inputs"]["post_ref"] == pytest.approx(place_risk.MODEL_SETS["kc"]["UGA"])
         other = next(r for k, r in rows.items() if k not in place_risk.MODEL_SETS["kc"])
         assert "4 x newborn mortality" in other["input_sources"]["post_ref"]["source"]

@@ -1,11 +1,13 @@
+import re
+
 import pytest
 from django.urls import reverse
 
 from connect_labs.effectiveness import engine, explore, market, place_risk, result
 from connect_labs.effectiveness.scenario import KNOB_DEFAULT, PlanLimits
 
-#: The agreed rule (owner, 9 Dec 2026): Nigeria is the model's own 18%, so a place in it is 18% x its newborn
-#: mortality / Nigeria's UN figure (39.0): the reference 13% is scaled by is 0.13 x 39.0 / 0.18.
+#: The agreed rule (owner, 9 and 15 Dec 2026): the model sets no figure for Nigeria, so a place in it is 4 x its
+#: newborn mortality: the reference 13% is scaled by is 32.5.
 NGA_REF = place_risk.reference("kc", "NGA")
 
 PEOPLE = {
@@ -132,7 +134,7 @@ def _anchor(name):
     return sc["sets"]["post_ref"]
 
 
-@pytest.mark.parametrize("iso, anchor", [("NGA", "Nigeria"), ("LBR", "Liberia"), ("UGA", "Uganda")])
+@pytest.mark.parametrize("iso, anchor", [("UGA", "Uganda")])
 def test_a_country_the_model_sets_comes_out_at_the_models_own_figure(iso, anchor):
     """The agreed rule (owner, 9 Dec 2026): where the model's own scenarios set a country, that figure is its risk."""
     risk = market.PLACE_RISK["kc"]
@@ -141,15 +143,27 @@ def test_a_country_the_model_sets_comes_out_at_the_models_own_figure(iso, anchor
     assert predicted == pytest.approx(_anchor(anchor))
 
 
+def test_only_countries_the_models_scenarios_name_are_set():
+    """A release that takes a country's name off its scenario must take it out of the rule too, and the reverse."""
+    names = " ".join(s["name"] for s in engine.spec("kc")["scenarios"])
+    named = {
+        iso for iso, p in engine.spec("mbw")["places"].items() if re.search(rf"\b{re.escape(p['name'])}\b", names)
+    }
+    assert named == set(place_risk.MODEL_SETS["kc"])
+
+
 def test_everywhere_else_the_risk_is_four_times_newborn_mortality():
     assert market.PLACE_RISK["kc"].reference == pytest.approx(32.5)
     assert place_risk.scaled("kc", 0.13, 30.0, "KEN") == pytest.approx(4 * 30.0 / 1000)
+    for iso in ("NGA", "LBR"):  # named by KC 1.0, not by 1.1 (owner, 15 Dec 2026)
+        nmr = engine.country("mbw", iso)["inputs"]["nmr"]
+        assert place_risk.scaled("kc", 0.13, nmr, iso) == pytest.approx(4 * nmr / 1000)
 
 
 def test_kc_risk_follows_the_places_newborn_mortality_and_so_does_its_multiple():
     out = market.size("kc", PEOPLE, {}, 6.0)
     nga, ner = row(out, "NGA"), row(out, "NER")
-    assert nga["risk"] == pytest.approx(0.18) and nga["risk_basis"] == "place"  # the model's own Nigeria
+    assert nga["risk"] == pytest.approx(4 * 39.0 / 1000) and nga["risk_basis"] == "place"
     assert ner["risk"] == pytest.approx(4 * 32.8 / 1000)  # 4 x newborn mortality
     assert nga["multiple"] > ner["multiple"] > 0 and out["flat"] is False
     assert nga["multiple"] / ner["multiple"] == pytest.approx(nga["risk"] / ner["risk"], rel=0.1)
@@ -181,7 +195,7 @@ def test_a_place_with_no_mortality_figure_keeps_the_models_risk_and_is_marked():
 
 def test_your_own_baseline_risk_is_scaled_to_the_place_not_replaced_by_it():
     r = row(market.size("kc", PEOPLE, {"post_ref": 0.10}, 6.0), "NGA")
-    assert r["risk"] == pytest.approx(0.10 * 0.18 / 0.13)  # Nigeria's own 18%, moved as the model's 13% is
+    assert r["risk"] == pytest.approx(0.10 * 39.0 / 32.5)  # moved as the model's 13% is
 
 
 def test_a_model_without_place_risk_is_untouched_by_the_switch():

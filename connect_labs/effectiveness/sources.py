@@ -28,7 +28,7 @@ What the setting moves, as matched sets (review section 5): a set is chosen whol
 * MBW ``nmr`` and ``imr``, a pair: the model subtracts them, so they never come from two families (rule 1). A blend
   averages the parts (``nmr`` and post-neonatal ``imr - nmr``) and adds them back.
 * Kangaroo Care's risk by place: 4 x the place's NMR on the chosen family, and where the published model sets the
-  country (Nigeria, Liberia, Uganda) the country's own figure, scaled within it by NMR over the country's NMR on the
+  country (Uganda) the country's own figure, scaled within it by NMR over the country's NMR on the
   same family (``place_risk``, ``kc_reference``), so one family's NMR is never set against another's.
 
 What it does not move, by the review's recommendation: cause and risk SHARES (``rota_share``, ``post_share``,
@@ -109,8 +109,6 @@ TREND_SPAN = 5
 DISAGREE = 2.0
 BASELINE_YEARS = (2000, 2050)
 
-#: KC's anchors: the model owner's own scenarios put a small baby's 28-day risk at these (``place_risk.MODEL_SETS``).
-KC_ANCHORS = {"NGA": 18.0, "LBR": 15.2, "UGA": 9.6}
 KC_POST_REF = 13.0
 
 
