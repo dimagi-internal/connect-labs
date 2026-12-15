@@ -489,18 +489,18 @@ function mpDefs(t) {
       'Approved Health Service Delivery visits for a child aged 6-59 months with a MUAC value recorded. The denominator for every percentage in the row.',
     pct: 'Implausible ÷ valid readings. The colour compares it with the programme-wide rate (see Upper bound).',
     upper_bound:
-      'The highest rate this many readings would plausibly show by chance if the true rate were the programme baseline p: p + 1.645·√(p(1−p)/n), a one-sided 95% test. A rate above it is coloured red.',
+      'The highest implausible rate this row could show by chance alone if it were really no worse than the programme as a whole (baseline p), given how many readings it has. With few readings one slip moves the rate a lot, so the bound is higher; with many it sits close to p. Above it means red and Elevated: Yes. (Formula: p + 1.645·√(p(1−p)/n), a one-sided 95% test.)',
     elevated:
       'Yes when the implausible rate is above the upper bound: higher than chance explains at 95% confidence. Shown only with at least the minimum number of valid readings.',
     tier_b: monthly
-      ? "Readings below WHO's −2 SD for the child's month and sex but above " +
+      ? "Readings that are low for the child's exact month of age and sex: below the WHO −2 SD line, which only about 2 in 100 healthy children fall under, but still above " +
         floorCm +
-        ' cm, out of the valid readings with a recorded sex. Real moderate or severe malnutrition sits here, so it is context, never an error.'
+        ' cm. This is where thin (moderately or severely wasted) children show up, so a high share can be real malnutrition rather than bad data. Shown as readings below −2 SD / readings checked (those with a recorded sex). Context only: never counted as implausible.'
       : 'Readings below WHO −2 SD for age and sex, out of the readings it could be assessed for. Context, never an error.',
     unit_error:
       'Readings between 90 and 200: almost certainly millimetres typed into the centimetre field (145 for 14.5). Counted on their own, not as implausible.',
     excluded:
-      'Visits with no age, or a child aged 6-59 months with no MUAC value, out of all visits for children in range or of unknown age. A high share is itself a data problem.',
+      "Visits the report could not check at all: the child's age was missing, or the child was 6–59 months old but no MUAC was entered. Shown as excluded / visits that should have had a MUAC (children aged 6–59 months or of unknown age; under-6-month visits are left out, as MUAC is not taken then). A high share is a data problem of its own.",
     index:
       "Neal's MUAC distribution index: how many of six checks this row's MUAC values pass (6/6 = looks like real measuring). It looks at the shape of all values from 9.5 to 21.5 cm in 1 cm bins, needs at least 20 of them, and is designed for one field worker. ▸ shows which checks failed. Green 5–6, yellow 4, red 3 or fewer.",
     age: 'Age band in completed months at the visit.',
@@ -512,13 +512,13 @@ function mpDefs(t) {
       floorCm +
       " cm or above WHO +3 SD for the child's month and sex. The headline data-quality figure.",
     tile_tier_b:
-      'Share of readings below WHO −2 SD for month and sex (but above ' +
+      "Share of readings below the WHO −2 SD line for the child's month and sex (about 2 in 100 healthy children are below it), but above " +
       floorCm +
-      ' cm). Possible real malnutrition: context, not an error.',
+      ' cm. Where thin children show up: possible real malnutrition, context not an error.',
     tile_unit:
       'Readings between 90 and 200, almost certainly millimetres entered as centimetres.',
     tile_excluded:
-      'Visits that could not be checked: no age, or no MUAC for a child of 6-59 months.',
+      'Visits that could not be checked at all: no age recorded, or a child of 6–59 months with no MUAC entered. The % is of visits that should have had a MUAC.',
     tile_p:
       'The rate each row is compared with: the programme-wide implausible rate over the selected weeks and ages (not narrowed by LLO, opportunity or ward), or a fixed assumption if configured.',
     check_increasing:
@@ -539,15 +539,84 @@ function mpDefs(t) {
 }
 
 // A column title with its definition on hover, marked with an (i).
-function MpTh(props) {
+// A label with an (i) whose definition opens in a small box: on hover, and on
+// click or tap (touch screens have no hover). Drawn by the page itself rather than
+// the browser's `title` tooltip, which waits a second, never shows on touch, and
+// is unreliable inside the sandbox frame workflows now run in. The box is
+// `position: fixed` at the label's rect, so a table that scrolls sideways does not
+// clip it; the frame keeps fixed elements and rects in step with the host page.
+function MpInfo(props) {
+  var _pos = React.useState(null);
+  var pos = _pos[0];
+  var setPos = _pos[1];
+  if (!props.text) return <span>{props.children}</span>;
+  function show(e) {
+    var r = e.currentTarget.getBoundingClientRect();
+    var width = 300;
+    var vw = (typeof window !== 'undefined' && window.innerWidth) || 1200;
+    setPos({
+      left: Math.max(8, Math.min(r.left, vw - width - 8)),
+      top: r.bottom + 6,
+      width: width,
+    });
+  }
+  function hide() {
+    setPos(null);
+  }
   return (
-    <th
-      className={props.className}
-      title={props.def}
-      style={{ cursor: props.def ? 'help' : undefined }}
+    <span
+      style={{ cursor: 'help' }}
+      tabIndex={0}
+      onMouseEnter={show}
+      onMouseLeave={hide}
+      onFocus={show}
+      onBlur={hide}
+      onClick={function (e) {
+        // A header or a row may itself be clickable; the (i) only opens its box.
+        if (e && e.stopPropagation) e.stopPropagation();
+        if (pos) hide();
+        else show(e);
+      }}
     >
       {props.children}
-      {props.def ? <span className="text-gray-400 font-normal"> ⓘ</span> : null}
+      <span className="text-gray-400 font-normal"> ⓘ</span>
+      {pos && (
+        <span
+          role="tooltip"
+          style={{
+            position: 'fixed',
+            left: pos.left + 'px',
+            top: pos.top + 'px',
+            width: pos.width + 'px',
+            zIndex: 1000,
+            display: 'block',
+            background: '#ffffff',
+            border: '1px solid #d1d5db',
+            borderRadius: '6px',
+            padding: '8px 10px',
+            boxShadow: '0 6px 16px rgba(0,0,0,0.14)',
+            fontSize: '12px',
+            fontWeight: 400,
+            lineHeight: 1.45,
+            color: '#1f2937',
+            textAlign: 'left',
+            whiteSpace: 'normal',
+            textTransform: 'none',
+            letterSpacing: 'normal',
+          }}
+        >
+          {props.text}
+        </span>
+      )}
+    </span>
+  );
+}
+
+// A column title with its definition behind an (i).
+function MpTh(props) {
+  return (
+    <th className={props.className}>
+      <MpInfo text={props.def}>{props.children}</MpInfo>
     </th>
   );
 }
@@ -579,13 +648,8 @@ function MpChip(props) {
 function MpTile(props) {
   return (
     <div className="border rounded-lg p-3 bg-white">
-      <div
-        className="text-xs text-gray-500"
-        title={props.def}
-        style={{ cursor: props.def ? 'help' : undefined }}
-      >
-        {props.label}
-        {props.def ? <span className="text-gray-400"> ⓘ</span> : null}
+      <div className="text-xs text-gray-500">
+        <MpInfo text={props.def}>{props.label}</MpInfo>
       </div>
       <div className="text-2xl font-semibold mt-1">{props.value}</div>
       <div className="text-xs text-gray-500 mt-1">{props.sub}</div>
@@ -806,13 +870,10 @@ function MpIndexPanel(props) {
   var max = Math.max.apply(null, ix.bins) || 1;
   return (
     <div className="border rounded-lg p-3 bg-white">
-      <div
-        className="text-sm font-medium mb-2"
-        title={D.index}
-        style={{ cursor: 'help' }}
-      >
-        MUAC index: {ix.passed}/6 checks passed ({ix.total} readings)
-        <span className="text-gray-400 font-normal"> ⓘ</span>
+      <div className="text-sm font-medium mb-2">
+        <MpInfo text={D.index}>
+          MUAC index: {ix.passed}/6 checks passed ({ix.total} readings)
+        </MpInfo>
         {props.level !== 'flw' && (
           <span className="text-xs text-gray-500 font-normal">
             {' '}
@@ -855,19 +916,16 @@ function MpIndexPanel(props) {
           {MP_INDEX_CHECKS.map(function (chk) {
             var ok = ix.checks[chk[0]];
             return (
-              <li
-                key={chk[0]}
-                title={D['check_' + chk[0]]}
-                style={{ cursor: 'help' }}
-              >
+              <li key={chk[0]}>
                 <span style={{ color: ok ? '#166534' : '#991b1b' }}>
                   {ok ? '✓' : '✗'}
                 </span>{' '}
-                {chk[1]}
-                {chk[0] === 'peak_reasonable'
-                  ? ' (' + mpPct(ix.peakShare, 0) + ')'
-                  : ''}
-                <span className="text-gray-400"> ⓘ</span>
+                <MpInfo text={D['check_' + chk[0]]}>
+                  {chk[1]}
+                  {chk[0] === 'peak_reasonable'
+                    ? ' (' + mpPct(ix.peakShare, 0) + ')'
+                    : ''}
+                </MpInfo>
               </li>
             );
           })}
