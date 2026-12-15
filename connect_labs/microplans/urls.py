@@ -2,6 +2,7 @@ from django.urls import path
 
 from connect_labs.microplans import simple_views, views
 from connect_labs.microplans.coverage import page as reached_page
+from connect_labs.microplans.rooftop import views as rooftop_views
 
 app_name = "microplans"
 
@@ -34,6 +35,12 @@ urlpatterns = [
         name="buildings_reached_template",
     ),
     path("buildings-reached/run/", reached_page.BuildingsReachedRun.as_view(), name="buildings_reached_run"),
+    # CHC RoofTop WA Picker: survey work areas picked from every round of one LLO.
+    path("rooftop/", rooftop_views.RooftopPageView.as_view(), name="rooftop"),
+    path("rooftop/start/", rooftop_views.RooftopStartView.as_view(), name="rooftop_start"),
+    path("rooftop/<str:task_id>/status/", rooftop_views.RooftopStatusView.as_view(), name="rooftop_status"),
+    path("rooftop/<str:task_id>/result/", rooftop_views.RooftopResultView.as_view(), name="rooftop_result"),
+    path("rooftop/<str:task_id>/export/", rooftop_views.RooftopExportView.as_view(), name="rooftop_export"),
     path("simple/", simple_views.SimpleMicroplanListView.as_view(), name="simple_list"),
     path("simple/<int:plan_id>/", simple_views.SimpleMicroplanEditorView.as_view(), name="simple_editor"),
     path("simple/<int:plan_id>/api/", simple_views.SimpleMicroplanAPIView.as_view(), name="simple_api"),

@@ -1057,3 +1057,7 @@ def generate_followup_task(self, program_id, plan_id, access_token, user_id=None
         return {"status": "conflict", "detail": "The study was changed while it was being drawn. Generate it again."}
     except ValueError as e:  # the sampler's own actionable errors ("area too large", …)
         return {"status": "error", "detail": str(e)}
+
+
+# The CHC RoofTop WA Picker keeps its task in its own module; importing it here registers it with Celery.
+from connect_labs.microplans.rooftop.tasks import pull_rounds  # noqa: E402,F401
