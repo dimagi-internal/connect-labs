@@ -5,7 +5,7 @@
 #
 #   1. fetch dimagi-internal/connect-cea-models main into $CEA_MODELS_DIR (cloned on first run);
 #   2. run `manage.py effectiveness_vendor --from` it in this checkout;
-#   3. when a spec, an evidence card or the workforce file changed, commit the refresh to ONE branch
+#   3. when a spec, an evidence card, an input's history or the workforce file changed, commit the refresh to ONE branch
 #      (ace/cea-models-sync), force-push it, open or update its PR and arm squash auto-merge. CI runs the
 #      effectiveness tests, including the one that proves Labs reproduces every spec's own results.
 #
@@ -64,9 +64,9 @@ main() {
   tail -2 "$log"
 
   # SOURCE.json moves with every upstream commit and cea_models.json with every derived figure; only a change to a
-  # spec, a card or the workforce file is worth a PR (a moved figure always comes from a moved spec).
-  if git diff --quiet -- "$data"/chc.json "$data"/kc.json "$data"/mbw.json "$data"/evidence "$data"/workforce.json \
-     && [ -z "$(git ls-files --others --exclude-standard -- "$data"/evidence)" ]; then
+  # spec, a card, an input's history or the workforce file is worth a PR (a moved figure always comes from a moved spec).
+  if git diff --quiet -- "$data"/chc.json "$data"/kc.json "$data"/mbw.json "$data"/evidence "$data"/history "$data"/workforce.json \
+     && [ -z "$(git ls-files --others --exclude-standard -- "$data"/evidence "$data"/history)" ]; then
     git checkout -q -- "$data"
     echo "SYNC: up to date @ $sha"
     return 0

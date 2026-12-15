@@ -417,7 +417,7 @@ ERROR (Sentry) and the models page shows a one-line note until the specs are ref
 
 **Automatic re-vendor.** ACE runs `scripts/cea_models_sync.sh` daily (a canopy schedule on ACE's runner, with ACE's own
 GitHub access, because `connect-cea-models` is private and this repository holds no secret that can read it). It
-fetches `connect-cea-models` main, runs the refresh, and when a spec, an evidence card or the workforce file changed it
+fetches `connect-cea-models` main, runs the refresh, and when a spec, an evidence card, an input's history or the workforce file changed it
 opens or updates one PR (`ace/cea-models-sync`) with auto-merge armed; CI runs the effectiveness tests, including the
 one that proves Labs reproduces every spec's own results. After the merge ACE deploys Labs and checks the live version.
 The drift check above is its other half: drift says the live Sheet differs from what Labs runs; the re-vendor brings
@@ -447,10 +447,17 @@ If the sync's CI fails, read the failing test's name: it says what Labs gets wro
 test types a figure from one version (then make it read the vendored model, as above).
 
 **Evidence cards.** The refresh also copies `connect-cea-models/evidence/{chc,mbw,kc,common}.json` into
-`effectiveness/data/evidence/` (`effectiveness.evidence`). Every model input shows its card on the models page (under
-"More"), in `cea_model_run` with `include: ["inputs"]` (`evidence`) and in the scenario pages' input metadata: what the
+`effectiveness/data/evidence/` (`effectiveness.evidence`). Every model input shows its card on the models page (in its
+"Source and history" panel, `inputpanel.js`), in `cea_model_run` with `include: ["inputs"]` (`evidence`) and in the scenario pages' input metadata: what the
 research found, why the model needs it, whether it holds everywhere and why, its sources, and the claims on it nobody has
 checked yet (`to_confirm`), shown as **Not yet checked**.
+
+**Input history.** The refresh also copies `connect-cea-models/history/<model>.json` into `effectiveness/data/history/`
+(`effectiveness.history`): each change of an input's value, and each input added later, with its version, date, one-line
+reason and its sources (text and link). The same panel shows the latest change and folds the earlier ones; *Changes and feedback* lists them
+by version; `cea_model_run` with `include: ["inputs"]` returns them (`history`). The record is written in
+`connect-cea-models` (`tools/input_history.py`), where the spec check fails until a changed value has a reason and a
+source. If a value reaches Labs without one, Labs says so ("No reason recorded yet") and does not block the refresh.
 
 ### Live and draft model versions
 
