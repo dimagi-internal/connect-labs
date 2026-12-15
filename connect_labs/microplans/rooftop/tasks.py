@@ -124,6 +124,7 @@ def pull_rounds(self, user_id: int, rounds: list[dict], refresh: bool = False) -
         }
         for r in read
     ]
-    result = page_payload(summary, built)
-    set_task_progress(self, "Done", is_complete=True, result=result)
-    return result
+    # Returning is what marks the task done: marking it done first (set_task_progress with
+    # is_complete) briefly leaves the payload nested in progress meta, and the page reads
+    # the result in that moment.
+    return page_payload(summary, built)

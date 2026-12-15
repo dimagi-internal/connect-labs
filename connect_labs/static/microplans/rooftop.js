@@ -328,30 +328,41 @@ window.RooftopPicker = (function () {
       });
   }
 
-  function loadResult() {
+  function fetchResult(tries) {
+    tries = tries || 0;
     return fetch(opts.taskUrl + taskId + '/result/', {
       credentials: 'same-origin',
-    })
-      .then(function (r) {
-        return r.json().then(function (j) {
-          if (!r.ok) throw new Error(j.error || r.statusText);
-          return j;
+    }).then(function (r) {
+      // The result can trail the "completed" status by a moment: wait and ask again.
+      if (r.status === 409 && tries < 5) {
+        return new Promise(function (resolve) {
+          setTimeout(resolve, 2000);
+        }).then(function () {
+          return fetchResult(tries + 1);
         });
-      })
-      .then(function (j) {
-        result = j;
-        $('rt-pull').disabled = false;
-        $('rt-progress').classList.add('hidden');
-        picksKey =
-          'rooftop-picks:' +
-          result.rounds
-            .map(function (r) {
-              return r.opportunity_id;
-            })
-            .join('-');
-        loadPicks();
-        showResults();
+      }
+      return r.json().then(function (j) {
+        if (!r.ok) throw new Error(j.error || r.statusText);
+        return j;
       });
+    });
+  }
+
+  function loadResult() {
+    return fetchResult().then(function (j) {
+      result = j;
+      $('rt-pull').disabled = false;
+      $('rt-progress').classList.add('hidden');
+      picksKey =
+        'rooftop-picks:' +
+        result.rounds
+          .map(function (r) {
+            return r.opportunity_id;
+          })
+          .join('-');
+      loadPicks();
+      showResults();
+    });
   }
 
   // ---------------------------------------------------------------- rules
