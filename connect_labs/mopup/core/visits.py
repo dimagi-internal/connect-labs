@@ -53,6 +53,7 @@ def list_visits(
     *,
     request: HttpRequest | None = None,
     pipeline=None,
+    force_refresh: bool = False,
 ) -> list[dict]:
     """One dict per HSD/NCF visit in `opportunity_id`, at ANY
     review status: ``{"wa_case_id", "form_name", "status", "deworming_given",
@@ -114,7 +115,12 @@ def list_visits(
         # for this exact data_source/filter/field shape.
         pipeline_id=12968,
     )
-    result = pipeline.stream_analysis_ignore_events(config, opportunity_id)
+    # `force_refresh` re-reads the export instead of the cache (the CHC RoofTop WA Picker's
+    # Refresh button); WA Revisit leaves it off.
+    if force_refresh:
+        result = pipeline.stream_analysis_ignore_events(config, opportunity_id, force_refresh=True)
+    else:
+        result = pipeline.stream_analysis_ignore_events(config, opportunity_id)
     visits = []
     for row in result.rows:
         # `row.computed` is `None` (not `{}`) for some real visit forms where

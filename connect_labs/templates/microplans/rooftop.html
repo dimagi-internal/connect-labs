@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}CHC RoofTop WA Picker{% endblock %}
+
+{% block css %}
+{{ block.super }}
+{% if mapbox_token %}<link href="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.css" rel="stylesheet">
+{% else %}<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">{% endif %}
+<style>
+  #rt-map { height: 34rem; width: 100%; border-radius: 0.5rem; }
+  .rt-card { background: #fff; border-radius: 0.75rem; box-shadow: 0 1px 2px rgba(0,0,0,.06); padding: 1.25rem; }
+  .rt-tile { border: 1px solid #e5e7eb; border-radius: 0.5rem; padding: 0.6rem 0.75rem; background: #f9fafb; }
+  .rt-tile .n { font-size: 1.35rem; font-weight: 700; color: #111827; line-height: 1.2; }
+  .rt-tile .l { font-size: 0.72rem; color: #6b7280; text-transform: uppercase; letter-spacing: .03em; }
+  .rt-dot { display: inline-block; width: .7rem; height: .7rem; border-radius: 2px; margin-right: .35rem; vertical-align: middle; }
+  .rt-btn { display: inline-flex; align-items: center; gap: .35rem; padding: .4rem .8rem; border-radius: .4rem; font-size: .85rem; font-weight: 600; border: 1px solid #d1d5db; background: #fff; color: #374151; }
+  .rt-btn:hover { background: #f3f4f6; }
+  .rt-btn.primary { background: #e11d48; border-color: #e11d48; color: #fff; }
+  .rt-btn.primary:hover { background: #be123c; }
+  .rt-btn:disabled { opacity: .5; cursor: not-allowed; }
+  .rt-btn.sm { padding: .2rem .5rem; font-size: .75rem; font-weight: 500; }
+  .rt-input { border: 1px solid #d1d5db; border-radius: .375rem; padding: .3rem .5rem; font-size: .85rem; }
+  .rt-table { width: 100%; font-size: .8rem; border-collapse: collapse; }
+  .rt-table th { text-align: left; font-weight: 600; color: #4b5563; background: #f9fafb; padding: .4rem .5rem; border-bottom: 1px solid #e5e7eb; position: sticky; top: 0; }
+  .rt-table td { padding: .35rem .5rem; border-bottom: 1px solid #f3f4f6; }
+  .rt-table td.num, .rt-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .rt-short { color: #b45309; font-weight: 600; }
+  .rt-full { color: #15803d; font-weight: 600; }
+  .rt-pill { display: inline-block; padding: 0 .45rem; border-radius: 999px; font-size: .7rem; font-weight: 600; }
+  .rt-bar { height: .6rem; background: #f3f4f6; border-radius: 999px; overflow: hidden; }
+  .rt-bar > div { height: 100%; background: #e11d48; transition: width .4s; }
+  .rt-seg button { border: 1px solid #d1d5db; padding: .25rem .6rem; font-size: .78rem; background: #fff; color: #374151; }
+  .rt-seg button:first-child { border-radius: .375rem 0 0 .375rem; }
+  .rt-seg button:last-child { border-radius: 0 .375rem .375rem 0; }
+  .rt-seg button + button { border-left: none; }
+  .rt-seg button.on { background: #111827; color: #fff; border-color: #111827; }
+  .mapboxgl-popup-content { font-size: .8rem; max-width: 300px; }
+  .rt-opp { display: flex; align-items: center; gap: .5rem; padding: .35rem .5rem; border: 1px solid #e5e7eb; border-radius: .4rem; background: #fff; }
+  .rt-opp.off { opacity: .55; }
+  .rt-round { font-weight: 700; color: #e11d48; width: 2.2rem; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container mx-auto px-4 py-6 max-w-7xl space-y-4">
+  <a href="{% url 'microplans:hub' %}" class="text-sm text-indigo-600 hover:underline"><i class="fa-solid fa-arrow-left mr-1"></i>Microplans</a>
+
+  <div class="rt-card">
+    <h1 class="text-2xl font-bold text-gray-900 flex items-center"><i class="fa-solid fa-house-chimney text-rose-600 mr-3"></i>CHC RoofTop WA Picker</h1>
+    <p class="text-sm text-gray-600 mt-1">Work areas for the household survey, from every round of one LLO. Rounds are merged square by square; a work area is
+      <b>Child Found</b> if any round delivered a service there, else <b>NCF</b> if any round found no children, else <b>Inaccessible</b> if Connect has it inaccessible in any round.</p>
+  </div>
+
+  <!-- 1. Setup -->
+  <div class="rt-card" id="rt-setup">
+    <h2 class="font-semibold text-gray-900 mb-3">1. Program, LLO and rounds</h2>
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <label class="block text-sm"><span class="text-gray-600">Program</span>
+        <select id="rt-program" class="rt-input w-full mt-1"></select></label>
+      <label class="block text-sm"><span class="text-gray-600">LLO (one per analysis)</span>
+        <select id="rt-llo" class="rt-input w-full mt-1"></select></label>
+    </div>
+    <div class="mt-4">
+      <div class="text-sm text-gray-600 mb-1">Opportunities in round order: tick the ones to read and move them with the arrows. The first is R0.</div>
+      <div id="rt-opps" class="space-y-1.5"></div>
+    </div>
+    <div class="mt-4 flex items-center gap-4">
+      <button id="rt-pull" class="rt-btn primary"><i class="fa-solid fa-cloud-arrow-down"></i>Pull data</button>
+      <label class="text-sm text-gray-600"><input type="checkbox" id="rt-refresh" class="mr-1">Fresh data (re-read Connect instead of today's copy)</label>
+      <span id="rt-setup-msg" class="text-sm text-red-600"></span>
+    </div>
+  </div>
+
+  <!-- 2. Progress -->
+  <div class="rt-card hidden" id="rt-progress">
+    <div class="flex items-center justify-between text-sm mb-2">
+      <span id="rt-progress-msg" class="text-gray-700">Starting…</span>
+      <span id="rt-progress-step" class="text-gray-500"></span>
+    </div>
+    <div class="rt-bar"><div id="rt-progress-bar" style="width:2%"></div></div>
+  </div>
+
+  <!-- 3. Results -->
+  <div id="rt-results" class="hidden space-y-4">
+    <div class="rt-card">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="font-semibold text-gray-900">2. Work areas across the rounds</h2>
+        <div id="rt-rounds" class="text-xs text-gray-600"></div>
+      </div>
+      <div id="rt-tiles" class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-2 mt-3"></div>
+      <div class="flex flex-wrap items-end gap-4 mt-4 text-sm">
+        <label>Min. service-delivery visits (Child Found, all rounds)
+          <input type="number" min="0" id="rt-min-visits" class="rt-input w-20 ml-1"></label>
+        <label>Child Found per ward <input type="number" min="0" id="rt-cf-target" class="rt-input w-16 ml-1"></label>
+        <label>NCF per ward <input type="number" min="0" id="rt-ncf-target" class="rt-input w-16 ml-1"></label>
+        <span class="text-xs text-gray-500" id="rt-rule-note"></span>
+      </div>
+    </div>
+
+    <div class="rt-card">
+      <div class="flex flex-wrap items-center gap-3 text-sm mb-3">
+        <label>Ward <select id="rt-f-ward" class="rt-input ml-1"></select></label>
+        <span class="rt-seg" id="rt-f-show">
+          <button data-v="all" class="on">All</button><button data-v="eligible">Eligible</button><button data-v="ineligible">Not eligible</button><button data-v="picked">Picked</button>
+        </span>
+        <span id="rt-f-status"></span>
+        <label>Visits ≥ <input type="number" min="0" id="rt-f-visits" class="rt-input w-16" value="0"></label>
+        <label>Buildings ≥ <input type="number" min="0" id="rt-f-bld" class="rt-input w-16" value="0"></label>
+        <label>In round <select id="rt-f-round" class="rt-input"></select></label>
+        <span class="rt-seg ml-auto" id="rt-style"><button data-v="streets" class="on">Map</button><button data-v="satellite">Satellite</button></span>
+      </div>
+      <div id="rt-map"></div>
+      <div class="text-xs text-gray-500 mt-2" id="rt-map-note">Click a work area to see each round and pick or unpick it. Faded = not eligible; blue outline = picked.</div>
+    </div>
+
+    <div class="rt-card">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <h2 class="font-semibold text-gray-900">3. Pick per ward</h2>
+        <div class="flex gap-2">
+          <button id="rt-auto-all" class="rt-btn"><i class="fa-solid fa-arrow-down-wide-short"></i>Most visits first, every ward</button>
+          <button id="rt-clear-all" class="rt-btn">Clear every pick</button>
+        </div>
+      </div>
+      <div id="rt-stale" class="hidden text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded p-2 mb-2"></div>
+      <div class="overflow-auto" style="max-height: 28rem">
+        <table class="rt-table" id="rt-wards"></table>
+      </div>
+    </div>
+
+    <div class="rt-card">
+      <h2 class="font-semibold text-gray-900 mb-1">4. Export</h2>
+      <p class="text-sm text-gray-600 mb-2">Tick the wards to export (the team takes 10 wards). Every row gets <b id="rt-evc"></b> expected visits. The file is checked against the rules again on download.</p>
+      <div class="flex flex-wrap items-center gap-2 text-sm">
+        <button id="rt-export-connect" class="rt-btn primary"><i class="fa-solid fa-file-csv"></i>Connect upload CSV</button>
+        <button id="rt-export-detail" class="rt-btn"><i class="fa-solid fa-table-list"></i>Detail CSV (rounds and neighbours)</button>
+        <span id="rt-export-msg" class="text-gray-700"></span>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block inline_javascript %}
+{{ block.super }}
+{{ page_data|json_script:"rt-page-data" }}
+{% if mapbox_token %}<script src="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.js"></script>
+{# No Mapbox token (a local checkout): the open-source MapLibre, on OpenStreetMap and Esri imagery tiles. #}
+{% else %}<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>{% endif %}
+<script src="{% static 'microplans/rooftop.js' %}"></script>
+<script>
+  RooftopPicker.init({
+    data: JSON.parse(document.getElementById("rt-page-data").textContent),
+    csrfToken: "{{ csrf_token }}",
+    mapboxToken: "{{ mapbox_token|escapejs }}",
+    startUrl: "{% url 'microplans:rooftop_start' %}",
+    taskUrl: "{% url 'microplans:rooftop' %}",
+  });
+</script>
+{% endblock %}
