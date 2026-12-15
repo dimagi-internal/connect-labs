@@ -1,6 +1,6 @@
 {
  "model": "kc",
- "version": "1.1, December 2026",
+ "version": "1.0, October 2026",
  "source": "models/kc/build_kc_model.py",
  "inputs": [
   {
@@ -18,20 +18,6 @@
    "format": "\"$\"#,##0.00"
   },
   {
-   "key": "gov_share",
-   "label": "Government cost, as a share of the organisation's cost",
-   "unit": "share",
-   "value": 0.0,
-   "low": null,
-   "high": null,
-   "type": "Program choice",
-   "block": "program",
-   "meaning": "What the government spends on the program, in cash or in kind, for every dollar the organisation spends. That money could have done good elsewhere, so GiveWell's leveraging adjustment takes off the good it would have done.",
-   "where": "0%: the organisation pays, as in GiveWell's Ansh model. Enter the government's share if it co-funds the program (0% to 100%).",
-   "range": null,
-   "format": "0.0%"
-  },
-  {
    "key": "effect",
    "label": "Fall in newborn deaths from kangaroo care at home",
    "unit": "share",
@@ -41,7 +27,7 @@
    "type": "Our assumption",
    "block": "judgement call",
    "meaning": "How much home kangaroo care with the visits cuts a small baby's chance of dying, before the two validity adjustments.",
-   "where": "Base 20%, between two trials: home visits in India (Mazumder 2019) 30%; in hospital in Uganda (OMWaNA 2024) 12%, not significant. Low 12%, High 30%.",
+   "where": "Base 20%, between the two trials closest to Connect: home visits in India (Mazumder 2019) 30%; Uganda (OMWaNA 2024) 12%, not significant. Low 12%, High 30%.",
    "range": null,
    "format": "0.0%"
   },
@@ -55,7 +41,21 @@
    "type": "Judgement call",
    "block": "judgement call",
    "meaning": "Of the small babies Connect enrols, the share who would die by 28 days of age without Connect. The program's effect is applied to this.",
-   "where": "Base 13%: close to GiveWell's best guess for Ansh (12%, from birth). Low 8%: GiveWell's Ansh Scenario A (7.9%). High 18%: a higher-risk setting (our assumption).",
+   "where": "Base 13%: between Connect's program data in Uganda and Kano, Nigeria, and close to GiveWell's best guess for Ansh (12%, from birth). Low 8%: GiveWell's Ansh Scenario A (7.9%). High 18%: Connect's program data in Kano.",
+   "range": null,
+   "format": "0.0%"
+  },
+  {
+   "key": "gov_share",
+   "label": "Government cost, as a share of the organisation's cost",
+   "unit": "share",
+   "value": 0.0,
+   "low": null,
+   "high": null,
+   "type": "Our assumption",
+   "block": "fixed",
+   "meaning": "What the government spends for every dollar the organisation spends. It is counted as a cost.",
+   "where": "0%, as in all of GiveWell's kangaroo care models. If a government co-funds the program, enter its share.",
    "range": null,
    "format": "0.0%"
   },
@@ -69,7 +69,7 @@
    "type": "GiveWell",
    "block": "fixed",
    "meaning": "Discount for the chance that others would have funded the program anyway.",
-   "where": "GiveWell's Ansh model applies none (1.00). Connect's Child Health Campaign model uses 0.93, from GiveWell's CHAI Bauchi ORS and zinc grant.",
+   "where": "GiveWell's Ansh model applies none (1.00).",
    "range": "0.93 to 1",
    "format": "0.000"
   },
@@ -254,7 +254,7 @@
    ],
    "type": "Calculated",
    "note": "Calculated step by step below. Grey columns: GiveWell's Ansh model, 6.0x and 12.5x.",
-   "format": "0.0\"x\"",
+   "format": "0.00\"x\"",
    "result": true,
    "text": false
   },
@@ -599,7 +599,7 @@
    ],
    "type": "Calculated",
    "note": "Grey columns: 6.0x and 12.5x, as in GiveWell's Ansh model.",
-   "format": "0.0\"x\"",
+   "format": "0.00\"x\"",
    "result": true,
    "text": false
   },
@@ -621,7 +621,7 @@
  ],
  "scenarios": [
   {
-   "name": "Risk 18%",
+   "name": "Risk 18% (approximately like Nigeria)",
    "sets": {
     "cost": 60.0,
     "post_ref": 0.18,
@@ -637,7 +637,7 @@
    }
   },
   {
-   "name": "Risk 15.2%",
+   "name": "Risk 15.2% (approximately like Liberia)",
    "sets": {
     "cost": 60.0,
     "post_ref": 0.152,
@@ -689,7 +689,7 @@
    "x": 10.313333333333334,
    "cpd": 3393.6651583710404
   },
-  "Scenario 1: Risk 18%": {
+  "Scenario 1: Risk 18% (approximately like Nigeria)": {
    "top_x": 14.280000000000001,
    "top_cpd": 2450.9803921568628,
    "babies": 100000,
@@ -743,7 +743,7 @@
    "x": 10.154666666666667,
    "cpd": 3446.691176470588
   },
-  "Scenario 3: Risk 15.2%": {
+  "Scenario 3: Risk 15.2% (approximately like Liberia)": {
    "top_x": 12.058666666666669,
    "top_cpd": 2902.4767801857583,
    "babies": 100000,
