@@ -199,3 +199,42 @@ def test_export_of_an_expired_pull_says_so(client, django_user_model, monkeypatc
     task_id = _start(client, R0_R1).json()["task_id"]
     monkeypatch.setattr(views, "_result_of", lambda tid: None)
     assert _export(client, task_id, ["x"]).status_code == 409
+
+
+def test_the_pull_finishes_by_returning_the_squares_so_the_result_is_there_when_it_says_done(
+    django_user_model, monkeypatch
+):
+    # Found on labs: the pull said "done" (set_task_progress is_complete) before it returned,
+    # and the page, asking for the result in that moment, got the progress meta instead.
+    import connect_labs.labs.analysis.pipeline as pipeline_module
+    import connect_labs.labs.connect_tokens as connect_tokens
+    from connect_labs.microplans.rooftop import fetch
+
+    user = django_user_model.objects.create(username="puller", email="puller@example.com")
+    calls = []
+    monkeypatch.setattr(tasks, "set_task_progress", lambda task, message, **meta: calls.append(meta))
+    monkeypatch.setattr(connect_tokens, "get_valid_access_token", lambda u: "token")
+    monkeypatch.setattr(pipeline_module, "AnalysisPipeline", lambda access_token: None)
+    monkeypatch.setattr(fetch, "fetch_work_areas", lambda opp, pipeline: [_wa(0, 0), _wa(5, 5)])
+    monkeypatch.setattr(
+        fetch,
+        "fetch_visits",
+        lambda opp, pipeline, refresh: [
+            {"wa_case_id": "c0_0", "form_name": select.HSD_FORM_NAME, "status": "approved"}
+        ],
+    )
+    result = tasks.pull_rounds.run(user.id, [{"opportunity_id": 2154, "label": "R0", "name": "CHC JHF"}])
+    assert len(result["squares"]) == 2 and result["rounds"][0]["hsd"] == 1
+    assert not any(c.get("is_complete") for c in calls)
+
+
+def test_a_result_nested_in_progress_meta_is_still_read(monkeypatch):
+    import celery.result
+
+    payload = _payload()
+    monkeypatch.setattr(
+        celery.result,
+        "AsyncResult",
+        lambda tid: SimpleNamespace(state="SUCCESS", result={"message": "Done", "result": payload}),
+    )
+    assert views._result_of("t")["squares"] == payload["squares"]
