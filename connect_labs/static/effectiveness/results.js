@@ -333,6 +333,8 @@
     (sens.rows || []).forEach(function (r) {
       var i = byKey[r.key];
       if (!i || !i.editable || i.block === 'location') return;
+      // a country's own figure is not moved: its low and high cases are other countries'
+      if (byIso[place] && r.key in placeInputs()) return;
       [
         [r.low, r.multiple_at_low],
         [r.high, r.multiple_at_high],

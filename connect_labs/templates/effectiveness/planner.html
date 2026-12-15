@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+{% load static %}
+{% comment %} Rank countries, What matters most, Compare programs and Deploy funding (views/planning.py): one frame, drawn
+   by static/effectiveness/planner.js from the page's data. {% endcomment %}
+{% block title %}{{ title }} · Connect Labs{% endblock %}
+{% block css %}{{ block.super }}<link rel="stylesheet" href="{% static 'effectiveness/market.css' %}">
+<link rel="stylesheet" href="{% static 'effectiveness/inputpanel.css' %}">
+<link rel="stylesheet" href="{% static 'effectiveness/planner.css' %}">
+{% endblock %}
+{% block content %}
+{% include 'effectiveness/tabs.html' %}
+<div class="mk pl" data-testid="planner-{{ data.page }}">
+  <h1>{{ title }}</h1>
+  <p class="lede">{{ lede }}</p>
+  <div class="card"><div class="pick" id="controls"></div></div>
+  <div id="out" aria-live="polite"></div>
+</div>
+{{ data|json_script:"planner-data" }}
+<script src="{% static 'effectiveness/ui.js' %}"></script>
+<script src="{% static 'effectiveness/inputpanel.js' %}"></script>
+<script src="{% static 'effectiveness/planner.js' %}"></script>
+{% endblock %}

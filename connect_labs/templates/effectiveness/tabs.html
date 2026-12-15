@@ -1,8 +1,9 @@
 {% comment %} The menu on every page of the cost-effectiveness explorer (owner, 2026-12-15): three groups, then the pages of
-   the open one. `active` is "results", "models", "groups", "market", "implementation", "indicators", "sources",
+   the open one. `active` is "results", "models", "rank", "matters", "compare", "groups", "market", "funding", "implementation", "indicators", "sources",
    "investigations", "versions", "changes" or "guide".
    By program: Results by country = one programme's answer for one place, with the inputs it rests on; CEA models = run a
-   model, change its inputs, test sensitivity. Planning: Market size = what it would cost to reach everyone in chosen
+   model, change its inputs, test sensitivity; Rank countries; What matters most. Planning: Compare programs;
+   Deploy funding = one budget shared by the programmes, best results first; Market size = what it would cost to reach everyone in chosen
    places, and where the models say it is worth it. Evidence: Inputs and sources = every input, where it comes from and
    how it has changed; Country data = the baseline's figures by place (called Health indicators elsewhere in Labs);
    Changes and feedback; Implementations = what delivered opportunities achieved, at what they cost; Investigation
@@ -62,8 +63,8 @@
   <div class="ct-head{% if active == "guide" or active == "versions" or active == "groups" %} alone{% endif %}">
     <b>Cost-effectiveness</b>
     <div class="ct-groups" role="group" aria-label="Sections">
-      <a href="{% url 'cea:results' %}" data-carry="results" {% if active == "results" or active == "models" %}class="on" aria-current="true"{% endif %}>By program</a>
-      <a href="{% url 'cea:market' %}" {% if active == "market" %}class="on" aria-current="true"{% endif %}>Planning</a>
+      <a href="{% url 'cea:results' %}" data-carry="results" {% if active == "results" or active == "models" or active == "rank" or active == "matters" %}class="on" aria-current="true"{% endif %}>By program</a>
+      <a href="{% url 'cea:compare' %}" data-carry="compare" {% if active == "compare" or active == "market" or active == "funding" %}class="on" aria-current="true"{% endif %}>Planning</a>
       <a href="{% url 'cea:sources' %}" data-carry="sources" {% if active == "sources" or active == "indicators" or active == "changes" or active == "implementation" or active == "investigations" %}class="on" aria-current="true"{% endif %}>Evidence</a>
     </div>
     <div class="ct-more" role="group" aria-label="More">
@@ -72,14 +73,18 @@
       <a href="{% url 'cea:groups' %}" {% if active == "groups" %}class="on" aria-current="page"{% endif %}>Scenario groups</a>
     </div>
   </div>
-  {% if active == "results" or active == "models" %}
+  {% if active == "results" or active == "models" or active == "rank" or active == "matters" %}
   <div class="ct-row">
     <a href="{% url 'cea:results' %}" data-carry="results" {% if active == "results" %}class="on" aria-current="page"{% endif %}>Results by country</a>
     <a href="{% url 'cea:models' %}" data-carry="models" {% if active == "models" %}class="on" aria-current="page"{% endif %}>CEA models</a>
+    <a href="{% url 'cea:rank' %}" data-carry="rank" {% if active == "rank" %}class="on" aria-current="page"{% endif %}>Rank countries</a>
+    <a href="{% url 'cea:matters' %}" data-carry="matters" {% if active == "matters" %}class="on" aria-current="page"{% endif %}>What matters most</a>
   </div>
-  {% elif active == "market" %}
+  {% elif active == "compare" or active == "market" or active == "funding" %}
   <div class="ct-row">
+    <a href="{% url 'cea:compare' %}" data-carry="compare" {% if active == "compare" %}class="on" aria-current="page"{% endif %}>Compare programs</a>
     <a href="{% url 'cea:market' %}" {% if active == "market" %}class="on" aria-current="page"{% endif %}>Market size</a>
+    <a href="{% url 'cea:funding' %}" {% if active == "funding" %}class="on" aria-current="page"{% endif %}>Deploy funding</a>
   </div>
   {% elif active == "sources" or active == "indicators" or active == "changes" or active == "implementation" or active == "investigations" %}
   <div class="ct-row">
@@ -140,6 +145,9 @@
       results: ['model', true],
       sources: ['model', true],
       models: ['models', false],
+      rank: ['model', true],
+      matters: ['model', true],
+      compare: [null, true],
     };
     function saved(v) {
       try {
@@ -152,11 +160,11 @@
     function carry() {
       var q = new URLSearchParams(location.search), here = document.querySelector('.ceatabs').dataset.page;
       var named = (q.get('models') || q.get('model') || '').split(',').filter(Boolean);
-      var place = here === 'results' || here === 'sources' ? saved(q.get('place') || '') : saved();
+      var place = ['results', 'sources', 'rank', 'matters', 'compare'].indexOf(here) >= 0 ? saved(q.get('place') || '') : saved();
       if (!/^[A-Z]{3}$/.test(place)) place = '';
       document.querySelectorAll('.ceatabs a[data-carry]').forEach(function (a) {
         var to = at[a.dataset.carry], p = new URLSearchParams();
-        if (named.length === 1) p.set(to[0], named[0]);
+        if (to[0] && named.length === 1) p.set(to[0], named[0]);
         if (to[1] && place) p.set('place', place);
         if (q.get('model_version')) p.set('model_version', q.get('model_version'));
         a.href = a.href.split('?')[0] + (p.toString() ? '?' + p.toString() : '');

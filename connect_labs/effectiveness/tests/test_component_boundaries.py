@@ -37,6 +37,7 @@ PURE_CORE = (
     "mortality.py",
     "observed.py",
     "reliability.py",
+    "funding.py",
     "scenario.py",
     "implementation/catalog.py",
     "implementation/pageview.py",

@@ -58,7 +58,11 @@ MARKETPLACE_MENU = Menu(
                 # Health indicators "Country data"; the shared page keeps its name.
                 Item("Results by country", "cea:results", owns=("/labs/cea/results/",)),
                 Item("CEA models", "cea:models", owns=("/labs/cea/models/",)),
+                Item("Rank countries", "cea:rank", owns=("/labs/cea/rank/",)),
+                Item("What matters most", "cea:matters", owns=("/labs/cea/matters/",)),
+                Item("Compare programs", "cea:compare", owns=("/labs/cea/compare/",)),
                 Item("Market size", "cea:market", owns=("/labs/cea/market/",)),
+                Item("Deploy funding", "cea:funding", owns=("/labs/cea/funding/",)),
                 Item("Inputs and sources", "cea:sources", owns=("/labs/cea/sources/",)),
                 Item("Health indicators", "indicators:index"),
                 Item("Changes and feedback", "cea:changes", owns=("/labs/cea/changes/",)),

@@ -16,6 +16,14 @@ STEPS = (
         "the published model until you change an input. Change any input and every page shows your scenario, with the "
         "published figure beside it and a bar at the top saying how many changes you made.",
     ),
+    ("Rank countries", "Every country in order for one programme, and the most each could cost."),
+    ("What matters most", "Which inputs move the answer most, at their low and high cases."),
+    ("Compare programs", "The programmes side by side in one country."),
+    (
+        "Deploy funding",
+        "Enter a yearly budget and see where it goes: the best results are funded first, across programmes and "
+        "countries, within limits you set.",
+    ),
     (
         "Implementations",
         "Every delivered opportunity, valued with the models at what it actually cost and where it worked. Each "
