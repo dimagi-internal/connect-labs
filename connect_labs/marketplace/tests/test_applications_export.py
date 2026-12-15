@@ -127,6 +127,13 @@ class TestWhatIsInIt:
         rows = _rows(_export(client, member)["Follow-up Kangaroo Care"])
         assert [(r["Organization"], r["How many beds?"]) for r in rows] == [("Alder Health", "12"), (None, "5")]
 
+    def test_a_follow_up_sheet_need_not_start_with_its_timestamp(self, client, member, call):
+        call.followup_forms[0]["questions"].reverse()
+        call.save()
+        rows = _rows(_export(client, member)["Follow-up Kangaroo Care"])
+        assert [r["How many beds?"] for r in rows] == ["12", "5"]
+        assert "Timestamp" not in rows[0]
+
     def test_a_very_long_answer_says_it_was_cut(self, client, member, call):
         call.responses.filter(source_row=4).update(responses={"how": "a" * 40_000})
         rows = {r["Name on the application"]: r for r in _rows(_export(client, member)["Applications"])}
@@ -163,6 +170,20 @@ class TestFilters:
         rows = _rows(_export(client, member, rows=str(shown.pk), search="cyp")["Applications"])
         assert [r["Organization"] for r in rows] == ["Cypress Group"]
         assert _rows(_export(client, member, rows="", search="zzz")["Applications"]) == []
+
+    def test_a_newer_submission_since_the_page_was_drawn_does_not_lose_the_organization(self, client, member, call):
+        listed = call.responses.get(source_form="en", source_row=3)
+        SolicitationResponse.objects.create(
+            solicitation=call,
+            llo_entity=listed.llo_entity,
+            org_name="Alder Again",
+            source_form="en",
+            source_row=9,
+            submission_date=_day(9),
+            match_state="email",
+        )
+        rows = _rows(_export(client, member, rows=str(listed.pk), search="alder")["Applications"])
+        assert [r["Name on the application"] for r in rows] == ["Alder Again", "Alder Health", "Alder Hlth"]
 
     def test_the_page_sends_its_filters(self, client, member, call):
         client.force_login(member)

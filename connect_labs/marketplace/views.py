@@ -589,8 +589,11 @@ def round_applications_export(request, slug):
     if filters["screen"]:
         said.append(f"Screen: {screen.LABELS.get(filters['screen'], filters['screen'])}")
     if "rows" in request.POST:
-        showing = set(request.POST["rows"].split(","))
-        rows = [a for a in rows if str(a["response"].pk) in showing]
+        showing = {int(pk) for pk in request.POST["rows"].split(",") if pk.isdecimal()}
+        # An organisation is found by any of its submissions: an import since the page was drawn can
+        # have added a newer one, which is then the one it is listed with.
+        orgs = set(round_.responses.filter(pk__in=showing).values_list("llo_entity_id", flat=True))
+        rows = [a for a in rows if a["response"].pk in showing or (a["org"] is not None and a["org"].pk in orgs)]
         said.append(f"Search: {request.POST.get('search', '').strip()[:200]}")
 
     content, count = applications_export.workbook(

@@ -149,8 +149,8 @@ def _followup_sheets(book, round_, submissions, *, include_not_linked: bool) -> 
         answered = by_form.get(key)
         if not answered:
             continue
-        # The first column is the sheet's timestamp, given here as "Submitted".
-        questions = (form.get("questions") or [])[1:]
+        # The sheet's timestamp, wherever its column is, is given here as "Submitted".
+        questions = [q for q in form.get("questions") or [] if q.get("text", "").strip().lower() != "timestamp"]
         headings = ["Organization", "Name on the follow-up", "Linked to an application", "Program", "Submitted"]
         title = _title(f"Follow-up {form.get('label') or key}", titles)
         sheet = _sheet(book, title, headings + [q["text"] for q in questions], freeze="B2")
