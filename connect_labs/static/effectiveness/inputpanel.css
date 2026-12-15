@@ -147,3 +147,20 @@
 .eff-panel .research > p {
   margin-top: 8px;
 }
+.eff-panel .sources {
+  margin-top: 6px;
+  font-size: 13px;
+}
+.eff-panel .sources ul {
+  list-style: disc;
+  margin: 2px 0 0;
+  padding-left: 18px;
+}
+.eff-panel .sources li {
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+}
+.eff-panel .sources a {
+  color: #4338ca;
+  text-decoration: underline;
+}

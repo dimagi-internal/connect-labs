@@ -38,7 +38,15 @@ def record(tmp_path, monkeypatch):
 
 
 def change(to, was, version="1.1, December 2026", day="2026-12-03", **more):
-    return {"version": version, "date": day, "from": was, "to": to, "reason": "Why", "source": "Where", **more}
+    return {
+        "version": version,
+        "date": day,
+        "from": was,
+        "to": to,
+        "reason": "Why",
+        "sources": [{"text": "Where", "url": "https://x.org/a"}],
+        **more,
+    }
 
 
 def of(key):
@@ -61,7 +69,14 @@ def test_a_change_carries_its_values_reason_and_source(record):
     got = of("cost")
     assert got["unexplained"] is None
     c = got["changes"][0]
-    assert (c["from"], c["to"], c["reason"], c["source"], c["place"]) == (8.0, cost, "Why", "Where", None)
+    assert (c["from"], c["to"], c["reason"], c["place"]) == (8.0, cost, "Why", None)
+    assert c["sources"] == [{"text": "Where", "url": "https://x.org/a"}]
+
+
+def test_only_an_https_link_is_passed_on(record):
+    cost = engine.defaults("mbw")["cost"]
+    record({"cost": [change(cost, 8.0, sources=[{"text": "A", "url": "javascript:x"}, {"text": "B"}])]}, cost=8.0)
+    assert of("cost")["changes"][0]["sources"] == [{"text": "A", "url": None}, {"text": "B", "url": None}]
 
 
 def test_a_value_that_moved_without_a_reason_is_said_not_hidden(record):

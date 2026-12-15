@@ -1,4 +1,4 @@
-"""Why a model input has the value it has now: each change of value, with its reason and source.
+"""Why a model input has the value it has now: each change of value, with its reason and sources.
 
 connect-cea-models keeps one record per model (``history/<model>.json``, written by its ``tools/input_history.py``),
 vendored with the specs into ``data/history/`` (and into a draft's own directory). It holds the value each input had
@@ -17,7 +17,7 @@ from functools import lru_cache
 
 from connect_labs.effectiveness import engine
 
-FIELDS = ("version", "date", "from", "to", "reason", "detail", "source", "feedback")
+FIELDS = ("version", "date", "from", "to", "reason", "detail", "feedback")
 
 
 @lru_cache(maxsize=None)
@@ -41,6 +41,11 @@ def _record(model: str) -> dict:
 
 def _entry(model: str, raw: dict) -> dict:
     out = {f: raw.get(f) for f in FIELDS}
+    # each figure or method the new value rests on; only an https link is passed on
+    out["sources"] = [
+        {"text": s.get("text") or "", "url": s["url"] if (s.get("url") or "").startswith("https://") else None}
+        for s in raw.get("sources") or []
+    ]
     place = raw.get("place")
     out["place"] = ((engine.spec(model).get("places") or {}).get(place) or {}).get("name", place) if place else None
     return out

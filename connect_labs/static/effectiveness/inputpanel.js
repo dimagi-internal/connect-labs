@@ -32,6 +32,30 @@
       : show(i, c.from) + ' → ' + show(i, c.to);
   }
 
+  // every source of a change on its own line, linked where the record gives a link
+  function sourceList(sources) {
+    if (!sources || !sources.length) return null;
+    return h('div', { class: 'sources' }, [
+      h('b', { text: sources.length > 1 ? 'Sources' : 'Source' }),
+      h(
+        'ul',
+        {},
+        sources.map(function (s) {
+          return h('li', {}, [
+            s.url
+              ? h('a', {
+                  href: U.safeUrl(s.url),
+                  target: '_blank',
+                  rel: 'noopener',
+                  text: s.text,
+                })
+              : s.text,
+          ]);
+        }),
+      ),
+    ]);
+  }
+
   function change(i, c) {
     var head = h('div', {}, [
       h('b', { text: (c.place ? c.place + ': ' : '') + moved(i, c) }),
@@ -43,7 +67,7 @@
     ]);
     var more = [
       c.detail ? h('p', { text: c.detail }) : null,
-      c.source ? labelled('Source', c.source) : null,
+      sourceList(c.sources),
       c.feedback ? labelled('Feedback log', c.feedback) : null,
     ].filter(Boolean);
     if (!more.length) return h('div', { class: 'change' }, [head]);

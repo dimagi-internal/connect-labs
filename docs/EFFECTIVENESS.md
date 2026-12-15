@@ -454,7 +454,7 @@ checked yet (`to_confirm`), shown as **Not yet checked**.
 
 **Input history.** The refresh also copies `connect-cea-models/history/<model>.json` into `effectiveness/data/history/`
 (`effectiveness.history`): each change of an input's value, and each input added later, with its version, date, one-line
-reason and source. The same panel shows the latest change and folds the earlier ones; *Changes and feedback* lists them
+reason and its sources (text and link). The same panel shows the latest change and folds the earlier ones; *Changes and feedback* lists them
 by version; `cea_model_run` with `include: ["inputs"]` returns them (`history`). The record is written in
 `connect-cea-models` (`tools/input_history.py`), where the spec check fails until a changed value has a reason and a
 source. If a value reaches Labs without one, Labs says so ("No reason recorded yet") and does not block the refresh.
