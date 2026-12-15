@@ -23,7 +23,7 @@
     <div class="mt-4 pt-4 border-t border-brand-border-light" data-testid="round-figures">
       <div class="text-[11px] font-semibold text-gray-500 uppercase tracking-wider mb-2">Applicants</div>
       <div class="flex flex-wrap items-end justify-between gap-x-8 gap-y-4" data-testid="round-outcomes">
-        <div class="grid grid-cols-1 {% if received_on %}sm:grid-cols-2 lg:grid-cols-4{% else %}sm:grid-cols-3{% endif %} gap-2.5 flex-1 min-w-0" style="max-width: {% if received_on %}860px{% else %}640px{% endif %}">
+        <div class="grid grid-cols-1 {% if received_on %}sm:grid-cols-2 xl:grid-cols-4{% else %}sm:grid-cols-3{% endif %} gap-2.5 flex-1 min-w-0" style="max-width: {% if received_on %}860px{% else %}640px{% endif %}">
           <div class="rounded-lg px-3.5 py-2.5 bg-gray-50">
             <div class="text-[11.5px] text-gray-500">Organizations</div>
             <div class="text-[22px] sm:text-[24px] font-semibold tabular-nums leading-tight text-gray-900">{{ round.organisations }}</div>
