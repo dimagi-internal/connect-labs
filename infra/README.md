@@ -549,7 +549,15 @@ seven days. See connect-labs #1396.
 An upgrade is therefore a deliberate two-part change:
 
 1. **Bump `UmamiVersion`** to a real upstream release tag and deploy the stack.
-   The build fails loudly if the tag does not resolve exactly.
+   The build fails loudly if the tag does not resolve exactly. **Pass the version
+   explicitly** — `cloudformation deploy` keeps an existing stack's previous
+   parameter value, so the template default alone changes nothing:
+   ```bash
+   aws cloudformation deploy --region us-east-1 --profile labs \
+     --stack-name labs-jj-audit-analytics --template-file infra/labs-audit-analytics.yml \
+     --capabilities CAPABILITY_NAMED_IAM \
+     --parameter-overrides UmamiVersion=<tag> HttpsListenerArn=$LISTENER_ARN
+   ```
 2. **Build and roll:**
    ```bash
    aws codebuild start-build --project-name labs-jj-umami-build --profile labs
@@ -589,13 +597,14 @@ nothing else: `25_add_annotation` and `26_add_api_key` (with an FK to `user`).
 Earlier migrations did not change between the two tags.
 
 **Take a manual snapshot before the stack update**, so the restore point is a
-named one and not just a PITR timestamp:
+named one and not just a PITR timestamp. A snapshot id allows only letters,
+digits and hyphens, so the tag's dots become hyphens (`v3.4.1` → `v3-4-1`):
 
 ```bash
+SNAP=labs-jj-postgres-pre-umami-v3-4-1-$(date -u +%Y%m%d)
 aws rds create-db-snapshot --db-instance-identifier labs-jj-postgres \
-  --db-snapshot-identifier labs-jj-postgres-pre-umami-<tag>-<yyyymmdd> --profile labs
-aws rds wait db-snapshot-available \
-  --db-snapshot-identifier labs-jj-postgres-pre-umami-<tag>-<yyyymmdd> --profile labs
+  --db-snapshot-identifier "$SNAP" --profile labs
+aws rds wait db-snapshot-available --db-snapshot-identifier "$SNAP" --profile labs
 ```
 
 **Start the build while the stack update is still running.** The task
