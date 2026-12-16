@@ -29,6 +29,7 @@
   .ceatabs .ct-row a.on { border-bottom-color:#16006d; color:#16006d; font-weight:600; }
   .ceatabs .ct-head a:focus-visible { outline:2px solid #fff; outline-offset:2px; }
   .ceatabs .ct-head.alone { border-radius:10px; }
+  .ceatabs .ct-check { margin:10px 0 0; padding:9px 12px; border-radius:8px; font-size:13.5px; line-height:1.45; background:#fffbeb; border:1px solid #f59e0b; color:#1f2433; }
   .ceatabs .ct-ver { margin:10px 0 0; padding:8px 12px; border-radius:8px; font-size:13px; background:#f9fafb; border:1px solid #e5e7eb; color:#1f2433; }
   .ceatabs .ct-ver.draft { background:#fffbeb; border-color:#f59e0b; }
   .ceatabs .ct-ver a { display:inline; padding:0; border:0; background:none; font-size:13px; font-weight:600; color:#4338ca; text-decoration:underline; }
@@ -95,6 +96,8 @@
     <a href="{% url 'cea:investigations' %}" {% if active == "investigations" %}class="on" aria-current="page"{% endif %}>Investigation tracker</a>
   </div>
   {% endif %}
+  {% comment %} On every signed-in page, until the numbers are cleared for use outside Dimagi: delete this line then. {% endcomment %}
+  <p class="ct-check" data-testid="cea-check-first"><b>These numbers are still being checked.</b> Please do not use or share them outside Dimagi without checking with the CEA team first.</p>
   {% comment %} Which model version this page reads (set by effectiveness.versions.ModelVersionMixin): a draft is said
      loudly, live only when there are drafts to review. {% endcomment %}
   {% with v=request.cea_model_version %}{% if v %}

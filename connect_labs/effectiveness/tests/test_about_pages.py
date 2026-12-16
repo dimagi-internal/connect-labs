@@ -35,3 +35,4 @@ def test_the_pages_render(client, django_user_model, name, mark):
     client.force_login(django_user_model.objects.create_user(username="about", password="x"))
     body = client.get(reverse(name)).content.decode()
     assert f'data-testid="{mark}"' in body and 'data-testid="cea-tabs"' in body
+    assert 'data-testid="cea-check-first"' in body  # no number leaves Dimagi unchecked
