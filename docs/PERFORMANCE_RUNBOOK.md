@@ -674,6 +674,22 @@ means "probably not #1361".
 
 These say a background job failed. The site is usually fine.
 
+- **`labs-jj-worker-broker-unreachable`**: the exception. No job runs at all, and any web
+  request that enqueues (`pipeline-query`, cache warms, analytics events) returns 500. The
+  worker's own line names the cause:
+
+  ```bash
+  aws logs filter-log-events --profile labs-observe --region us-east-1 \
+    --log-group-name /ecs/labs-jj-worker --filter-pattern '"Cannot connect to"' \
+    --start-time <page-1h in ms> --max-items 5
+  ```
+
+  An AUTH error (`HELLO must be called…`, `NOAUTH`, `WRONGPASS`) starting with a deploy means the
+  URL or token the task gets is wrong. Check whether the logged URL has a `:**@` (a password). Its
+  absence on 2026-12-16 was Celery reading the `CELERY_BROKER_URL` env var before the setting
+  (#3690). A timeout or refused connection means the node, its security group, or a failover.
+  Once it clears, jobs enqueued during the outage were never queued: re-run them.
+
 - **`labs-jj-ai-review-empty-audit`**: `Labs/AIReview` `EmptyAudit` (Sum, `--period 300`) says
   how many runs and when. **Why, with no SSO and no job record:** `EmptyAuditSkips` by `reason`
   counts the skipped images of each empty run (`no_reviewer_reading` is a field-path misconfig,
