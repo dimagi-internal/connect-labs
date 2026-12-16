@@ -55,6 +55,10 @@ The keys, all optional:
                      cites data; without it the split is shown with no verdict
     open_questions   questions the round must answer that its form cannot,
                      each {question, inputs}: what is needed from outside it
+    tool_choice      how applicants came to the digital tools they use, from the
+                     follow-up forms: their own reasons or an outside requirement
+                     (`marketplace.tool_choice` defines its keys). Evidence on
+                     whether they would want a tool, never a verdict
     profile          who is applying, as shares of the applicants who answered a
                      question, each {label, questions, answers}: `questions` are
                      its ids, one per form; `answers` the options that count, read
@@ -101,6 +105,7 @@ KEYS = frozenset(
         "area_choice_questions",
         "area_choice_target",
         "open_questions",
+        "tool_choice",
         "profile",
         "screen",
     }
@@ -112,8 +117,15 @@ NOT_STATED = "Not stated"
 _RANK = re.compile(r"\s*(\d)")
 
 
-def normalise(raw: dict, questions: list[dict], priority_countries: list[str] | None = None) -> dict:
+def normalise(
+    raw: dict,
+    questions: list[dict],
+    priority_countries: list[str] | None = None,
+    followup_forms: list[dict] | None = None,
+) -> dict:
     """A round's goals as stored, checked against the round's own questions.
+
+    `tool_choice` alone reads the follow-up forms, so it is checked against theirs.
 
     Refuses what could only ever mislead: an unknown key (a misspelt one would
     be silently ignored), a target that is not a positive whole number, a
@@ -234,6 +246,11 @@ def normalise(raw: dict, questions: list[dict], priority_countries: list[str] | 
         from connect_labs.marketplace import screen
 
         out["screen"] = screen.normalise(raw["screen"], asked)
+
+    if raw.get("tool_choice") is not None:
+        from connect_labs.marketplace import tool_choice
+
+        out["tool_choice"] = tool_choice.normalise(raw["tool_choice"], followup_forms or [])
     return out
 
 
@@ -621,6 +638,12 @@ def progress(round_, applicants: list[dict]) -> dict | None:
     # Where each focus program could start: countries of the applicants ranking it first.
     if focus:
         out["rows"].append(_where_row(goals, applicants, priority, labels))
+
+    # How they came to the tools they use: evidence from the follow-up forms, no verdict.
+    if goals.get("tool_choice"):
+        from connect_labs.marketplace import followup_responses, tool_choice
+
+        out["rows"].append(tool_choice.row(goals["tool_choice"], followup_responses.by_applicant(round_, applicants)))
 
     for item in goals.get("open_questions", []):
         out["rows"].append(

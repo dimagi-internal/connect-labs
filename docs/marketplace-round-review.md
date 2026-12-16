@@ -454,6 +454,14 @@ Marketplace (`connect_labs/mcp/tools/marketplace.py`):
   table gets a Screen column and filter, a Screen goal row lists who did not pass and why, and
   each country row of the country goal splits its applicants pass / person / fail while the
   target still counts every applicant.
+- `marketplace_round_goals_set` with `tool_choice`: a row on how applicants came to the
+  digital tools they use, for their own reasons or an outside requirement
+  (`marketplace/tool_choice.py` defines its keys). It reads the **follow-up forms'** answers,
+  so its question ids are theirs, English and French ids listed together; a new follow-up
+  form asking the same questions is read with no change here. Each organisation counts once
+  per question, with its latest answer. It is evidence, never graded (the pill says
+  "Partial"), and one tool's users are set beside everyone else only once both groups reach
+  `compare.from` (30 by default).
 - `marketplace_round_screen_decide`: pass or fail one submission's Screen by hand, with a reason
   (`ScreenDecision`; also a form on the Screen goal row). It outranks the checks; `clear`
   removes it.

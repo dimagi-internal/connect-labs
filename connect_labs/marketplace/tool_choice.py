@@ -1,0 +1,263 @@
+"""How applicants choose their digital tools: for their own reasons, or because someone required it.
+
+A round can ask whether its applicants would want a tool or only accept it to
+be funded. No form can settle that, but how an organisation came to the tools it
+already uses is evidence, and the follow-up forms (`followup_responses`) ask it.
+The page shows it as a goal row with no verdict.
+
+Set in the round's goals (`goals.tool_choice`), naming the follow-up forms' own
+question ids, one per language:
+
+    question  the row's question, as the page asks it
+    reasons   {questions, options: [{label, kind, answers}]}: what decided the
+              tools. `kind` is "own" (the organisation's reason) or "outside"
+              (a donor, government or partner required it)
+    tools     {questions, options: [{label, answers}]}: the tools it has used
+    figures   [{label, questions, answers}]: shares shown as tiles, each of the
+              organisations that answered its question. At most 6
+    compare   {tool, from}: a tool in `tools` whose users are set beside everyone
+              else, shown only once both groups have `from` organisations (30 if
+              not set), because a split of ten people reads as a finding and is not
+
+`answers` are read from the start of an option, ignoring case, accents and the
+shape of an apostrophe, so "A donor" and "Un bailleur" can name one reason.
+
+One organisation counts once per question, with its latest answer, however many
+follow-up forms it sent. A follow-up linked to no applicant is not counted.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+
+from django.core.exceptions import ValidationError
+
+OWN, OUTSIDE, BOTH, OTHER = "own", "outside", "both", "other"
+# In the order the bar draws them.
+KINDS = (
+    (OWN, "Own reasons only"),
+    (BOTH, "Both"),
+    (OUTSIDE, "Outside requirement only"),
+    (OTHER, "Another reason"),
+)
+DEFAULT_COMPARE_FROM = 30
+MAX_FIGURES = 6
+
+
+def normalise(raw, followup_forms: list[dict]) -> dict:
+    """The settings as stored, checked against the questions the follow-up forms ask."""
+    _keys(raw, {"question", "reasons", "tools", "figures", "compare"}, "tool_choice")
+    asked = {q.get("id") for f in followup_forms or [] for q in f.get("questions") or [] if q.get("id")}
+    question = _text(raw.get("question"))
+    if not question:
+        raise ValidationError("tool_choice needs its question.")
+    out: dict = {"question": question, "reasons": _choices(raw.get("reasons"), "reasons", asked, kinds=True)}
+    if raw.get("tools") is not None:
+        out["tools"] = _choices(raw["tools"], "tools", asked)
+
+    figures = []
+    for item in _list(raw.get("figures"), "figures"):
+        _keys(item, {"label", "questions", "answers"}, "tool_choice figure")
+        figures.append({**_option(item, "figure"), "questions": _ids(item.get("questions"), "figure", asked)})
+    if len(figures) > MAX_FIGURES:
+        raise ValidationError(f"tool_choice: at most {MAX_FIGURES} figures.")
+    if figures:
+        out["figures"] = figures
+
+    if raw.get("compare") is not None:
+        _keys(raw["compare"], {"tool", "from"}, "tool_choice compare")
+        tool, at_least = _text(raw["compare"].get("tool")), raw["compare"].get("from", DEFAULT_COMPARE_FROM)
+        if tool not in {o["label"] for o in out.get("tools", {}).get("options", [])}:
+            raise ValidationError("tool_choice compare: tool must be the label of one of its tools.")
+        if isinstance(at_least, bool) or not isinstance(at_least, int) or at_least < 1:
+            raise ValidationError("tool_choice compare: from must be a positive whole number.")
+        out["compare"] = {"tool": tool, "from": at_least}
+    return out
+
+
+def _keys(raw, known: set[str], name: str) -> None:
+    if not isinstance(raw, dict):
+        raise ValidationError(f"{name} must be an object.")
+    unknown = sorted(set(raw) - known)
+    if unknown:
+        raise ValidationError(f"Unknown {name} keys: {', '.join(unknown)}")
+
+
+def _text(value) -> str:
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _list(value, name: str) -> list:
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise ValidationError(f"tool_choice {name} must be a list.")
+    return value
+
+
+def _ids(raw, name: str, asked: set[str]) -> list[str]:
+    ids = [str(q) for q in _list(raw, f"{name} questions")]
+    missing = [q for q in ids if q not in asked]
+    if not ids or missing:
+        raise ValidationError(
+            f"tool_choice {name}: "
+            + (f"questions not on the follow-up forms: {', '.join(missing)}" if missing else "needs its questions")
+        )
+    return ids
+
+
+def _option(item: dict, name: str) -> dict:
+    label = _text(item.get("label"))
+    answers = [str(a).strip() for a in _list(item.get("answers"), f"{name} answers") if str(a).strip()]
+    if not label or not answers:
+        raise ValidationError(f"tool_choice {name}: each needs a label and the answers that count.")
+    return {"label": label, "answers": answers}
+
+
+def _choices(raw, name: str, asked: set[str], kinds: bool = False) -> dict:
+    _keys(raw, {"questions", "options"}, f"tool_choice {name}")
+    options = []
+    for item in _list(raw.get("options"), f"{name} options"):
+        _keys(item, {"label", "answers"} | ({"kind"} if kinds else set()), f"tool_choice {name} option")
+        option = _option(item, name)
+        if kinds:
+            if item.get("kind") not in (OWN, OUTSIDE):
+                raise ValidationError(f"tool_choice reason {option['label']!r}: kind is 'own' or 'outside'.")
+            option["kind"] = item["kind"]
+        options.append(option)
+    if not options:
+        raise ValidationError(f"tool_choice {name} needs its options.")
+    if len({o["label"] for o in options}) != len(options):
+        raise ValidationError(f"tool_choice {name}: labels must be different.")
+    return {"questions": _ids(raw.get("questions"), name, asked), "options": options}
+
+
+def _plain(text: str) -> str:
+    decomposed = unicodedata.normalize("NFD", text.replace("’", "'"))
+    return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold().strip()
+
+
+def ticked(text: str, answers: list[str]) -> bool:
+    """Whether any of `answers` starts an option of this answer.
+
+    A follow-up is stored as its sheet's cell, which joins the options ticked
+    with ", ". An option can hold a comma of its own, so the cell is not split:
+    an option starts where the cell does, or after a ", ".
+    """
+    cell = _plain(text)
+    return any(re.search(r"(?:^|, )" + re.escape(_plain(a)), cell) for a in answers)
+
+
+def _latest(followups: list, questions: list[str]) -> str:
+    """The newest non-blank answer to one question, whichever form (or language) asked it."""
+    for f in followups:
+        for qid in questions:
+            value = (f.answers or {}).get(qid)
+            text = ", ".join(str(v) for v in value) if isinstance(value, (list, tuple)) else str(value or "")
+            if text.strip():
+                return text.strip()
+    return ""
+
+
+def row(settings: dict, followups: list[tuple[dict, list]]) -> dict:
+    """The goal row. `followups` pairs each applicant with its follow-ups, newest first."""
+    reasons, tools = settings["reasons"], settings.get("tools")
+    organisations = []
+    asked_before = 0
+    for applicant, rows in followups:
+        text = _latest(rows, reasons["questions"])
+        if not text:
+            asked_before += bool(rows)
+            continue
+        given = [o for o in reasons["options"] if ticked(text, o["answers"])]
+        used = _latest(rows, tools["questions"]) if tools else ""
+        kinds = {o["kind"] for o in given}
+        organisations.append(
+            {
+                "applicant": applicant,
+                "kind": BOTH if len(kinds) == 2 else next(iter(kinds), OTHER),
+                "reasons": [o["label"] for o in given],
+                # Their own words when no listed reason was ticked.
+                "text": "" if given else text,
+                "tools": [o["label"] for o in tools["options"] if ticked(used, o["answers"])] if tools else [],
+                "figures": {
+                    f["label"]: ticked(answer, f["answers"]) if (answer := _latest(rows, f["questions"])) else None
+                    for f in settings.get("figures", [])
+                },
+            }
+        )
+    labels = dict(KINDS)
+    order = {key: i for i, (key, _) in enumerate(KINDS)}
+    organisations.sort(key=lambda o: (order[o["kind"]], (o["applicant"]["name"] or "").lower()))
+    for o in organisations:
+        o["kind_label"] = labels[o["kind"]]
+
+    total = len(organisations)
+    counts = {key: sum(1 for o in organisations if o["kind"] == key) for key, _ in KINDS}
+    return {
+        "key": "tool_choice",
+        "question": settings["question"],
+        "status": "partial",
+        "summary": "No answers yet",
+        "answered": total,
+        "not_answered": asked_before,
+        "kinds": [
+            {"key": key, "label": label, "count": counts[key], "pct": _share(counts[key], total)}
+            for key, label in KINDS
+            if key != OTHER or counts[key]
+        ],
+        "reasons": _bars(reasons["options"], organisations, "reasons"),
+        "tools": _bars(tools["options"], organisations, "tools") if tools else [],
+        "figures": [_figure(f["label"], organisations) for f in settings.get("figures", [])],
+        "compare": _compare(settings, organisations),
+        "organisations": organisations,
+    }
+
+
+def _bars(options: list[dict], organisations: list[dict], key: str) -> list[dict]:
+    """How many named each option, most first; reasons keep outside requirements together."""
+    total = len(organisations)
+    rows = []
+    for o in options:
+        count = sum(1 for org in organisations if o["label"] in org[key])
+        rows.append({"label": o["label"], "kind": o.get("kind", ""), "count": count, "pct": _share(count, total)})
+    return sorted(rows, key=lambda r: (r["kind"] != OUTSIDE if r["kind"] else False, -r["count"]))
+
+
+def _figure(label: str, organisations: list[dict]) -> dict:
+    answers = [o["figures"][label] for o in organisations if o["figures"][label] is not None]
+    return {"label": label, "value": sum(answers), "answered": len(answers)}
+
+
+def _compare(settings: dict, organisations: list[dict]) -> dict | None:
+    """One tool's users beside everyone else; `ready` only when both groups are large enough."""
+    wanted = settings.get("compare")
+    if not wanted:
+        return None
+    tool = wanted["tool"]
+    users = [o for o in organisations if tool in o["tools"]]
+    others = [o for o in organisations if tool not in o["tools"]]
+    if min(len(users), len(others)) < wanted["from"]:
+        return {"tool": tool, "ready": False, "from": wanted["from"], "users": len(users), "others": len(others)}
+    rows = [
+        {
+            "label": "Named an outside requirement",
+            "users": {"value": sum(o["kind"] in (OUTSIDE, BOTH) for o in users), "answered": len(users)},
+            "others": {"value": sum(o["kind"] in (OUTSIDE, BOTH) for o in others), "answered": len(others)},
+        }
+    ]
+    for f in settings.get("figures", []):
+        a, b = _figure(f["label"], users), _figure(f["label"], others)
+        # A figure about the tool itself is all of one group and none of the other: it compares nothing.
+        if a["value"] == a["answered"] and not b["value"]:
+            continue
+        rows.append({"label": f["label"], "users": a, "others": b})
+    for r in rows:
+        for side in ("users", "others"):
+            r[side]["pct"] = round(_share(r[side]["value"], r[side]["answered"]))
+    return {"tool": tool, "ready": True, "users": len(users), "others": len(others), "rows": rows}
+
+
+def _share(value: int, total: int) -> float:
+    return round(100 * value / total, 1) if total else 0
