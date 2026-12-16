@@ -48,7 +48,7 @@
         },
         {
           "name": "CELERY_BROKER_URL",
-          "value": "redis://labs-jj-redis.aceivh.0001.use1.cache.amazonaws.com:6379/0"
+          "value": "rediss://master.labs-jj-redis-tls.aceivh.use1.cache.amazonaws.com:6379/0"
         },
         {
           "name": "LABS_ANALYSIS_BACKEND",
@@ -132,7 +132,7 @@
         },
         {
           "name": "REDIS_URL",
-          "value": "redis://labs-jj-redis.aceivh.0001.use1.cache.amazonaws.com:6379/0"
+          "value": "rediss://master.labs-jj-redis-tls.aceivh.use1.cache.amazonaws.com:6379/0"
         },
         {
           "name": "PULSE_EVENT_RETENTION_DAYS",
@@ -269,6 +269,10 @@
         {
           "name": "CANOPY_SIGNING_KEY",
           "valueFrom": "arn:aws:secretsmanager:us-east-1:858923557655:secret:labs-jj-canopy-signing-key-hS59zO"
+        },
+        {
+          "name": "REDIS_AUTH_TOKEN",
+          "valueFrom": "arn:aws:secretsmanager:us-east-1:858923557655:secret:labs-jj-redis-auth-token-G3guXB"
         },
         {
           "name": "EMBED_EXAMPLE_PRIVATE_KEY",
