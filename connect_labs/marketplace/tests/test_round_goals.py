@@ -115,6 +115,7 @@ class TestNormalise:
             {"focus": "a"},
             {"area_choice_questions": "areas"},
             {"programs": [{"key": "a", "questions": "rank_a"}]},
+            {"programs": [{"key": "a", "questions": ["rank_a"], "top_choices": 0}], "focus": ["a"]},
             {"open_questions": [{"question": "Why?", "inputs": "Interviews"}]},
             {"starts": 2027},
             {"area_choice_target": 0},
@@ -258,6 +259,7 @@ class TestProgress:
         assert out["credible_rule"] == f"review outcome {labels[0]} or {labels[1]}"
 
     def test_per_program_counts_credible_first_choices_capped_per_country(self, call):
+        call.priority_countries = ["Niger", "Benin", "Ghana"]
         row = _progress(call)["per_program"]
         a, b = row["programs"]
         # Alder and Birch are both Niger: the cap of one counts one of them, plus Cedar.
@@ -265,6 +267,47 @@ class TestProgress:
         # Cedar ranked B first too; Damson did but is not credible.
         assert (b["credible"], b["counted"], b["status"]) == (1, 1, "red")
         assert row["status"] == "red"
+
+    def test_per_program_counts_only_applicants_based_in_a_priority_country(self, call):
+        a, b = _progress(call)["per_program"]["programs"]
+        # Cedar is in Ghana, which is not on the round's list (Niger, Benin).
+        assert (a["credible"], a["elsewhere"]) == (2, 1)
+        assert (b["credible"], b["elsewhere"]) == (0, 1)
+        # A's own list replaces the round's: now only Cedar counts for A, and B is unchanged.
+        own = {**GOALS, "programs": [{**GOALS["programs"][0], "countries": ["Ghana"]}, *GOALS["programs"][1:]]}
+        call.goals = goals.normalise(own, QUESTIONS)
+        a, b = _progress(call)["per_program"]["programs"]
+        assert [(c, [x["name"] for x in people]) for c, people in a["countries"]] == [("Ghana", ["Cedar"])]
+        assert (a["elsewhere"], b["credible"]) == (2, 0)
+
+    def test_per_program_counts_anywhere_when_no_priority_countries_are_set(self, call):
+        call.priority_countries = []
+        a = _progress(call)["per_program"]["programs"][0]
+        assert (a["credible"], a["elsewhere"]) == (3, 0)
+
+    def test_a_program_can_count_its_top_choices_not_only_the_first(self, call):
+        # Birch ranked B second: not counted by default, counted once B takes the top 3.
+        assert _progress(call)["per_program"]["programs"][1]["credible"] == 0
+        a, b, c = GOALS["programs"]
+        call.goals = goals.normalise({**GOALS, "programs": [a, {**b, "top_choices": 3}, c]}, QUESTIONS)
+        first, second = _progress(call)["per_program"]["programs"]
+        assert [(c, [x["name"] for x in people]) for c, people in second["countries"]] == [("Niger", ["Birch"])]
+        # It still counts for its first choice too.
+        assert first["credible"] == 2
+
+    def test_per_program_leaves_out_who_failed_the_screen_and_keeps_who_waits(self, call):
+        applicants = queries.round_applicants(call, {})
+        queries.review_status(call, applicants)
+        call.goals = {**call.goals, "screen": {"on": True}}
+        results = {"Alder": "fail", "Birch": "person"}
+        for applicant in applicants:
+            applicant["screen"] = {"result": results.get(applicant["name"], "pass"), "checks": []}
+        rows = {row["key"]: row for row in goals.progress(call, applicants)["rows"]}
+        a = rows["per_program"]["programs"][0]
+        assert [(c, [x["name"] for x in people]) for c, people in a["countries"]] == [("Niger", ["Birch"])]
+        assert (a["credible"], a["screen_failed"], a["elsewhere"]) == (1, 1, 1)
+        # The round-wide credible goal is a separate count and still holds all three.
+        assert rows["credible"]["value"] == 3
 
     def test_wanted_counts_every_rank_and_flags_no_preference(self, call):
         row = _progress(call)["wanted"]
@@ -274,6 +317,7 @@ class TestProgress:
 
     def test_the_cap_reads_an_unprofiled_applicants_country_in_iso_words(self, call):
         # Two submissions no directory org claims, naming one country two ways: one cap.
+        call.priority_countries = ["Niger", "Ghana", "Congo, Democratic Republic of the"]
         for row, written in ((6, "DRC"), (7, "DR Congo")):
             response = SolicitationResponse.objects.create(
                 solicitation=call,
