@@ -342,6 +342,98 @@ class TestBoundaryMatcher:
         assert matcher.match("Somewhere Else Entirely") is None
         assert "Somewhere Else Entirely" in matcher.misses
 
+    @staticmethod
+    def _country(iso, *names):
+        from connect_labs.labs.indicators.sources.base import BoundaryMatcher
+
+        for i, name in enumerate(names):
+            make_boundary(iso, 1, name, f"{iso}-{i}", x=i)
+        return BoundaryMatcher(iso, 1)
+
+    @staticmethod
+    def _names(placed):
+        return {b.name: label for label, b in placed.items()}
+
+    def test_cameroons_french_labels_reach_its_english_boundaries(self):
+        matcher = self._country(
+            "XXM", "Far North", "North", "North-West", "East", "South", "South-West", "West", "Centre", "Adamaoua"
+        )
+        labels = [
+            "Adamaoua/Nord/Extrême-Nord",
+            "..Adamaoua",
+            "..Extrême-Nord",
+            "..Nord",
+            "Centre/Sud/Est",
+            "..Centre",
+            "..Est",
+            "..Sud",
+            "..Ouest",
+            "Nord Ouest/Sud Ouest",
+            "..Nord Ouest",
+        ]
+        assert self._names(matcher.assign(labels)) == {
+            "Adamaoua": "..Adamaoua",
+            "Far North": "..Extrême-Nord",
+            "North": "..Nord",
+            "Centre": "..Centre",
+            "East": "..Est",
+            "South": "..Sud",
+            "West": "..Ouest",
+            "North-West": "..Nord Ouest",
+        }
+
+    def test_one_compass_point_is_never_a_spelling_of_another(self):
+        # "Est" was 86% like "West", so the West carried the East's mortality
+        matcher = self._country("XXN", "West", "North")
+        assert matcher.match("..Est") is None and matcher.match("South") is None
+
+    def test_ern_and_bare_compass_names_are_one_place(self):
+        matcher = self._country("XXO", "Southern Province", "Eastern Province", "Kigali City")
+        assert matcher.match("South").name == "Southern Province"
+        assert matcher.match("East").name == "Eastern Province"
+
+    def test_a_compass_word_alone_does_not_name_a_region_that_contains_it(self):
+        matcher = self._country("XXP", "Central Darfur", "Southern Red Sea Region", "Debub Region")
+        assert matcher.match("Central") is None
+        assert matcher.match("Southern").name == "Debub Region"
+        assert matcher.match("Southern Red Sea").name == "Southern Red Sea Region"
+
+    def test_a_former_province_does_not_take_a_region_spelled_like_it(self):
+        matcher = self._country("XXQ", "Atsinanana", "Analamanga")
+        placed = matcher.assign(["..Atsinanana", "Antsiranana", "..Analamanga", "....Analamanga excluding capital"])
+        assert self._names(placed) == {"Atsinanana": "..Atsinanana", "Analamanga": "..Analamanga"}
+        assert matcher.match("Antsiranana") is None
+
+    def test_todays_province_beats_the_larger_one_of_the_same_name(self):
+        matcher = self._country("XXR", "Équateur")
+        for labels in (["Equateur", "..Equateur (>= 2015)"], ["..Equateur (>= 2015)", "Equateur"]):
+            assert self._names(matcher.assign(labels)) == {"Équateur": "..Equateur (>= 2015)"}
+
+    def test_near_spellings_still_match(self):
+        matcher = self._country("XXS", "Atakora", "Nothern Cape", "Haut-Lomami", "Rivercess")
+        assert matcher.match("..Atacora").name == "Atakora"
+        assert matcher.match("Northern Cape").name == "Nothern Cape"
+        assert matcher.match("..Haut-Lomani").name == "Haut-Lomami"
+        assert matcher.match("River Cess").name == "Rivercess"
+
+    def test_a_reload_removes_a_figure_it_no_longer_gives_a_region(self):
+        from connect_labs.labs.indicators.models import IndicatorValue
+        from connect_labs.labs.indicators.sources import base
+
+        right = make_boundary("XXT", 1, "East", "XXT-1")
+        wrong = make_boundary("XXT", 1, "West", "XXT-2", x=2)
+
+        def row(b, year=2018):
+            return base.Row(
+                indicator="u5mr", boundary=b, year=year, value=122.0, source="dhs", license_code="open_api"
+            )
+
+        base.upsert([row(right), row(wrong), row(wrong, year=2011)])
+        assert base.retract_unmatched([row(right)]) == 1
+        left = IndicatorValue.objects.filter(iso_code="XXT").values_list("boundary__name", "year")
+        assert sorted(left) == [("East", 2018), ("West", 2011)]
+        assert base.retract_unmatched([]) == 0  # a fetch that returned nothing corrects nothing
+
 
 class TestMissingIsNotZero:
     """A count we could not estimate must never render as 0.

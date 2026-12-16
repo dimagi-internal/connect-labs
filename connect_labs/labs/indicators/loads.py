@@ -239,6 +239,7 @@ class IndicatorLoad:
             with self._run(Source.DHS, measure) as ctx:
                 rows = dhs.load(measure, iso_codes=codes)
                 ctx["rows"] = base.upsert(rows)
+                ctx["swept"] = base.retract_unmatched(rows)
                 ctx["countries"] = len({r.boundary.iso_code for r in rows})
 
             with self._run(Source.IGME, measure) as ctx:
@@ -271,12 +272,14 @@ class IndicatorLoad:
             with self._run(Source.DHS_CALIBRATED, measure) as ctx:
                 rows = calibrate.load(measure, iso_codes=codes)
                 ctx["rows"] = base.upsert(rows)
+                ctx["swept"] = base.retract_unmatched(rows)
                 ctx["countries"] = len({r.boundary.iso_code for r in rows})
 
     def _stage_fertility(self, codes, opts):
         with self._run(Source.DHS, "tfr") as ctx:
             rows = dhs.load("tfr", iso_codes=codes)
             ctx["rows"] = base.upsert(rows)
+            ctx["swept"] = base.retract_unmatched(rows)
             ctx["countries"] = len({r.boundary.iso_code for r in rows})
 
         # National fallback. Without it, a country with no recent DHS has no
@@ -466,6 +469,7 @@ class IndicatorLoad:
         with self._run(Source.DHS, "facility_delivery") as ctx:
             rows = dhs.load("facility_delivery", iso_codes=codes)
             ctx["rows"] = base.upsert(rows)
+            ctx["swept"] = base.retract_unmatched(rows)
             ctx["countries"] = len({r.boundary.iso_code for r in rows})
 
         self._derive("births_lbw", derive.load_lbw_births, codes)
@@ -530,6 +534,7 @@ class IndicatorLoad:
             with self._run(Source.DHS, measure) as ctx:
                 rows = dhs.load(measure, iso_codes=codes)
                 ctx["rows"] = base.upsert(rows)
+                ctx["swept"] = base.retract_unmatched(rows)
                 ctx["countries"] = len({r.boundary.iso_code for r in rows})
 
         self._derive("ors_gap_children", derive.load_ors_gap, codes)

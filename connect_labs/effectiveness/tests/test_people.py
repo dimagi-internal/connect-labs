@@ -149,6 +149,70 @@ def test_the_market_sizes_it_says_so_on_its_row_and_names_what_it_left_out(place
     assert sel["unsupported"] == ["France"]
 
 
+# --- regions a country's survey has no figure for ---
+
+
+@pytest.fixture
+def patchy(places):
+    """Nigeria with two regions its survey missed: Yobe, counted, and Borno, never counted."""
+    from connect_labs.effectiveness.tests.helpers import boundary, value
+
+    yobe = boundary(1, "Yobe", "NGA-YO", 2, 0)
+    value(yobe, "pop_u5", 500_000)
+    value(yobe, "births", 125_000)
+    value(yobe, "births_lbw", 12_500)
+    boundary(1, "Borno", "NGA-BO", 3, 0)
+
+
+def test_a_region_with_no_survey_figure_is_counted_in_its_country(patchy):
+    found = _found({"iso": "NGA"})
+    ng = found["places"]["NGA"]
+    assert ng["counts"] == {"pop_u5": 2_000_000, "births": 500_000, "births_lbw": 50_000}
+    assert ng["unsurveyed"] == {"regions": 2, "of": 4, "share": 0.25}
+    assert "pop_u5" in ng["partial"]  # Borno was never counted, so the total is a floor
+    (gap,) = found["without_survey"]
+    assert (gap["country"], gap["names"], gap["counted"]) == ("Nigeria", ["Borno", "Yobe"], True)
+    assert gap["uncounted"] == ["Borno"]
+
+
+def test_at_the_territory_grain_it_is_a_place_of_its_own_and_says_so(patchy):
+    found = _found({"iso": "NGA"}, grain="territory")
+    by_name = {p["name"]: p for p in found["places"].values()}
+    assert sorted(by_name) == ["Kano", "Lagos", "Yobe"]
+    assert by_name["Yobe"]["counts"]["pop_u5"] == 500_000 and "chosen_on" not in by_name["Yobe"]
+    assert (by_name["Yobe"]["sized_at"], by_name["Yobe"]["sized_by"]) == (people.UNSURVEYED, people.COUNTRY_FIGURES)
+    assert "sized_at" not in by_name["Kano"]
+
+
+def test_both_grains_count_the_same_people(patchy):
+    country = _found({"iso": "NGA"})["places"]["NGA"]["counts"]
+    territories = _found({"iso": "NGA"}, grain="territory")["places"].values()
+    for m, v in country.items():
+        assert v == sum(p["counts"].get(m, 0) for p in territories)
+
+
+def test_with_a_threshold_it_is_not_judged_and_the_total_is_said_to_be_short(patchy):
+    found = _found({"indicator": "diarrhoea_prevalence", "threshold": "5", "iso": "NGA"})
+    assert found["places"]["NGA"]["counts"]["pop_u5"] == 1_500_000
+    (gap,) = found["without_survey"]
+    assert gap["counted"] is False and gap["uncounted"] == ["Borno", "Yobe"]
+
+
+def test_a_country_surveyed_everywhere_has_no_gap(places):
+    found = _found({"iso": "NGA"})
+    assert found["without_survey"] == [] and "unsurveyed" not in found["places"]["NGA"]
+
+
+def test_the_market_marks_it_on_the_row_and_in_the_selection(patchy):
+    from connect_labs.effectiveness import footnotes, sizing
+
+    got = sizing.market_of(Scenario.from_params({"models": "chc", "iso": "NGA"}))
+    (row,) = got["models"][0]["rows"]
+    assert row["units_all"] == 2_000_000 and row["unsurveyed"]["regions"] == 2
+    assert [n.key for n in footnotes.for_row("chc", row, 6)].count("unsurveyed") == 1
+    assert got["selection"]["without_survey"][0]["uncounted"] == ["Borno"]
+
+
 # --- regions a threshold left out of a country someone named ---
 
 

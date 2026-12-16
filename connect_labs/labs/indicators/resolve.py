@@ -549,6 +549,10 @@ class Selection:
     #: selects on, so admin_level=2 silently answered "nothing qualifies" for
     #: the two largest countries in scope.
     countries_missing_level: list[str] = field(default_factory=list)
+    #: Per country that HAS a reading for some of its regions, the regions it has none for: ``{"NGA": (level, regions
+    #: in the country, [those without a reading])}``. They were never judged, so they are in no area and their people
+    #: are in no total: without this a country surveyed in four regions of ten reads as a smaller country.
+    units_no_data: dict[str, tuple[int, int, list[AdminBoundary]]] = field(default_factory=dict)
 
     @property
     def area_count(self) -> int:
@@ -832,6 +836,7 @@ def select_above(
     partly: list[str] = []
     skipped: list[str] = []
     missing_level: list[str] = []
+    units_no_data: dict[str, tuple[int, int, list[AdminBoundary]]] = {}
 
     for iso in sorted(by_iso):
         adm0 = (by_iso[iso].get(0) or [None])[0]
@@ -890,6 +895,9 @@ def select_above(
         if not evaluated:
             skipped.append(cname)
             continue
+        if len(evaluated) < len(units):
+            read = {b.pk for b, _ in evaluated}
+            units_no_data[iso] = (units[0].admin_level, len(units), [b for b in units if b.pk not in read])
 
         # For a coverage measure the problem is a LOW value, so "selected" means
         # below the threshold. Thresholding above would pick the places already
@@ -1037,6 +1045,7 @@ def select_above(
         countries_unsupported=unsupported,
         countries_supported=answerable,
         countries_missing_level=sorted(missing_level),
+        units_no_data=units_no_data,
         projected_to=target_year,
         projected_without_rate=projected_without_rate,
         rolled_up=rollup,

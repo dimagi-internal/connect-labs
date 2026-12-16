@@ -27,6 +27,7 @@ KINDS: dict[str, str] = {
     "some_below": "some of its territories below the bar",
     "not_valued": "no model inputs: not valued",
     "sized_nationally": "sized at country level",
+    "unsurveyed": "some regions have no survey figure",
     "regional_lbw": "regional low-birthweight rate",
     "sources_disagree": "published input estimates differ by more than 2x",
     "births_off": "births far from the UN's",
@@ -82,6 +83,26 @@ def for_row(model: str, row: dict, bar: float) -> list[Note]:
                 "sized_nationally",
                 "Sized at country level: no survey places this country by region, so it is sized whole from its "
                 "national counts.",
+                "row",
+            )
+        )
+    if row.get("sized_at") == "unsurveyed_region":
+        out.append(
+            Note(
+                "unsurveyed",
+                "No survey figure for this region: its people are counted, and its country's figures are used where "
+                "Labs has none of its own.",
+                "row",
+            )
+        )
+    if row.get("unsurveyed"):
+        u = row["unsurveyed"]
+        share = f", {u['share'] * 100:.0f}% of its under-fives" if u.get("share") is not None else ""
+        out.append(
+            Note(
+                "unsurveyed",
+                f"{u['regions']} of its {u['of']} regions have no survey figure{share}: their people are counted at "
+                "the country's figures.",
                 "row",
             )
         )

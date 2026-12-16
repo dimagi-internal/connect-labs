@@ -300,13 +300,14 @@ def load(measure: str = "u5mr", iso_codes: list[str] | None = None) -> list[Row]
             continue
 
         matched = 0
+        # Labels with no figure are left out first, so one cannot hold a region against a label that has one.
+        items = [(label, rec) for label, rec in items if rec.get("Value") not in (None, "")]
+        placed = matcher.assign([label for label, _ in items])
         for label, rec in items:
-            boundary = matcher.match(label)
+            boundary = placed.get(label)
             if boundary is None:
                 continue  # zone aggregates and unmatched labels are dropped, not guessed
-            value = rec.get("Value")
-            if value in (None, ""):
-                continue
+            value = rec["Value"]
             key = (rec["DHS_CountryCode"], label)
             survey_id = rec.get("SurveyId") or f"{iso}{rec['SurveyYear']}DHS"
             meta = surveys.get(survey_id, {})

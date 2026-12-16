@@ -89,6 +89,49 @@
     );
   }
 
+  function unsurveyedLabel(x) {
+    return x.sized_at === 'unsurveyed_region'
+      ? " (no survey figure: country's figures)"
+      : '';
+  }
+
+  // The countries whose survey has no figure for some regions (`people.without_survey`), as the notes under the
+  // totals. Two different things to say: their people are counted at the country's figures, or they are missing.
+  function surveyGaps(selection) {
+    var gaps = selection.without_survey || [],
+      out = [];
+    function said(e, n) {
+      return e.country + ' (' + n + ' of ' + e.of + ')';
+    }
+    var counted = gaps.filter(function (e) {
+        return e.counted;
+      }),
+      short = gaps.filter(function (e) {
+        return e.uncounted.length;
+      });
+    if (counted.length)
+      out.push(
+        "Regions with no survey figure are counted at their country's figures: " +
+          counted
+            .map(function (e) {
+              return said(e, e.regions - e.uncounted.length);
+            })
+            .join(', ') +
+          '.',
+      );
+    if (short.length)
+      out.push(
+        'Incomplete: these countries have regions left out of the totals, so their totals are too low: ' +
+          short
+            .map(function (e) {
+              return said(e, e.uncounted.length);
+            })
+            .join(', ') +
+          '.',
+      );
+    return out;
+  }
+
   function placeLabel(x) {
     return x.name === x.country ? x.name : x.name + ', ' + x.country;
   }
@@ -367,6 +410,7 @@
             national.join(', ') +
             ') sized whole, from the population and births of its regions.',
         );
+      lines = lines.concat(surveyGaps(r.selection));
       put(
         els.note,
         lines
@@ -1008,7 +1052,9 @@
             var cells = [
               h('td', {
                 text:
-                  placeLabel(x) + (x.below_threshold ? belowLabel(x, r) : ''),
+                  placeLabel(x) +
+                  unsurveyedLabel(x) +
+                  (x.below_threshold ? belowLabel(x, r) : ''),
               }),
             ];
             if (many)
@@ -1173,6 +1219,8 @@
     placeLabel: placeLabel,
     belowThreshold: belowThreshold,
     belowLabel: belowLabel,
+    unsurveyedLabel: unsurveyedLabel,
+    surveyGaps: surveyGaps,
     riskTitle: riskTitle,
     coverageCaption: coverageCaption,
     differsLink: differsLink,

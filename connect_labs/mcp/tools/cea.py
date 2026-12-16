@@ -1162,6 +1162,7 @@ def _market_size_by_model(
         "countries_with_no_data": sel["unsupported"],
         "not_sized": sel.get("not_sized", []),
         "sized_nationally": sel.get("sized_nationally", []),
+        "without_survey": sel.get("without_survey", []),
         "market": sized,
         # the chosen inputs this answer took, what each does, and the stated range rule behind every `range`
         "choices": payload["choices"],
@@ -1172,7 +1173,10 @@ def _market_size_by_model(
             "with no published model figures counts in the market and never in the part that clears the bar; a place "
             "with no count makes the total a floor. With indicator 'all', a country no survey can place is sized whole"
             " from its own counts (`sized_nationally`, its rows `sized_at: country`); every requested country left "
-            "out is in `not_sized` with why. At the territory grain, regions of a country named in `iso_codes` "
+            "out is in `not_sized` with why. `without_survey` names the countries whose survey has no figure for some "
+            "regions: with indicator 'all' their people are counted at the country's figures (rows `sized_at: "
+            "unsurveyed_region`, or `unsurveyed` on a country's row), and any in `uncounted` are missing, so say that "
+            "country's total is too low. At the territory grain, regions of a country named in `iso_codes` "
             "that the threshold left out are in `market.below_threshold`, valued the same way but in no total or "
             "plan: name them when ranking a country's regions. Kangaroo Care's risk is scaled to each place's "
             "newborn mortality "
@@ -1209,6 +1213,7 @@ def by_country_answer(payload: dict, page: str = "cea:market") -> dict:
         "baseline": payload["choices"]["baseline"]["label"],
         "not_sized": payload["selection"].get("not_sized", []),
         "sized_nationally": payload["selection"].get("sized_nationally", []),
+        "without_survey": payload["selection"].get("without_survey", []),
         "places_asked": payload["selection"].get("places_asked"),
         "explorer_path": f"{reverse(page)}?{query}",
         "csv_path": f"{reverse('cea:market_by_country_csv')}?{query}",
