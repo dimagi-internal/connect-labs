@@ -54,6 +54,16 @@ _SESSION_SEARCH_OPP_LIMIT = 1000
 # granted access to another opportunity — but long enough that a polling page
 # cannot re-run the fan-out on every request. See #1060.
 _SESSION_MISS_CACHE_TTL = 60 * 5  # 5 minutes
+# Single-flight for the sweep, per (session, caller). The miss memo above lands
+# only when a sweep FINISHES, so requests arriving while one is running each ran
+# their own full sweep: on 2026-12-16 /audit/api/31800/bulk-data/ swept ~495
+# opportunities three times at once (1,482 probes, then 404; #3686). The lock is
+# released explicitly; its TTL only frees it if the worker holding it dies.
+_SESSION_SWEEP_LOCK_TTL = 60 * 10  # 10 minutes
+# How long a request that found a sweep already running waits for its answer
+# before sweeping itself (the behaviour before this guard existed).
+_SESSION_SWEEP_WAIT_SECONDS = 120
+_SESSION_SWEEP_POLL_SECONDS = 0.5
 # How long a prior-audit projection that was just confirmed current is trusted
 # without asking the export API again. See _projection_can_serve.
 _PROJECTION_CHECKED_TTL = 60  # 1 minute
@@ -94,6 +104,17 @@ def _session_miss_cache_key(session_id: int, access_token: str) -> str:
     """
     caller = hashlib.sha256(access_token.encode()).hexdigest()[:16]
     return f"audit:session-miss:{session_id}:{caller}"
+
+
+def _session_sweep_lock_key(session_id: int, access_token: str) -> str:
+    """Cache key for "this caller is sweeping for this session right now".
+
+    Per caller for the same reason as the miss memo: a sweep's answer is about
+    the caller's own opportunities, so one person's sweep cannot stand in for
+    another's. The token is hashed, as there.
+    """
+    caller = hashlib.sha256(access_token.encode()).hexdigest()[:16]
+    return f"audit:session-sweep:{session_id}:{caller}"
 
 
 def _coerce_int(value) -> int | None:
@@ -1507,15 +1528,59 @@ class AuditDataAccess(BaseDataAccess):
         if cache.get(miss_key):
             return None
 
-        try:
-            found = self._sweep_opportunities_for_session(session_id, skip=remembered_opp_id)
-        except Exception:
-            logger.debug("Cross-opportunity session search failed for session %s", session_id, exc_info=True)
-            return None
+        # One sweep per (session, caller) at a time. A request that finds one
+        # running waits for its answer instead of probing every opportunity again.
+        lock_key = _session_sweep_lock_key(session_id, self.access_token)
+        if not cache.add(lock_key, True, _SESSION_SWEEP_LOCK_TTL):
+            settled, session = self._await_running_sweep(session_id, lock_key, miss_key)
+            if settled:
+                return session
+            # No answer in time (a slow or dead leader): sweep anyway, as before.
+            lock_key = None
 
-        if found is None and not errored:
-            cache.set(miss_key, True, _SESSION_MISS_CACHE_TTL)
-        return found
+        try:
+            try:
+                found = self._sweep_opportunities_for_session(session_id, skip=remembered_opp_id)
+            except Exception:
+                logger.debug("Cross-opportunity session search failed for session %s", session_id, exc_info=True)
+                return None
+
+            # Written BEFORE the lock is released, so a waiter that sees the lock
+            # go never sees it go without an answer beside it.
+            if found is None and not errored:
+                cache.set(miss_key, True, _SESSION_MISS_CACHE_TTL)
+            return found
+        finally:
+            if lock_key is not None:
+                cache.delete(lock_key)
+
+    def _await_running_sweep(
+        self, session_id: int, lock_key: str, miss_key: str
+    ) -> tuple[bool, AuditSessionRecord | None]:
+        """Wait for another request's sweep of this session, then use its answer.
+
+        Returns ``(settled, session)``. ``settled`` is False when no answer can be
+        read: the wait ran out, or the leader failed and memoised nothing. The
+        caller then sweeps itself, which is exactly the behaviour before the
+        single-flight existed, so this guard can cost time but never an answer.
+
+        Waiting holds this request's database connection (the bulk-data view runs
+        under ATOMIC_REQUESTS), but no longer than the sweep it replaces would
+        have held it, and without the hundreds of Connect calls that sweep makes.
+        """
+        deadline = time.monotonic() + _SESSION_SWEEP_WAIT_SECONDS
+        while cache.get(lock_key) and time.monotonic() < deadline:
+            time.sleep(_SESSION_SWEEP_POLL_SECONDS)
+
+        if cache.get(miss_key):
+            return True, None
+        remembered_opp_id = cache.get(_session_opp_cache_key(session_id))
+        if remembered_opp_id is not None:
+            # Fetched with THIS caller's token, so the server still authorizes it.
+            session, _failed = self._try_fetch_session(session_id, opportunity_id=remembered_opp_id)
+            if session:
+                return True, session
+        return False, None
 
     def _try_fetch_session(
         self, session_id: int, opportunity_id: int | None = None
