@@ -362,6 +362,18 @@ describe('which countries, then where in each', () => {
     expect(byId('list').textContent).toContain('at most 200');
   });
 
+  it('warns about too many countries when there is no place at all', async () => {
+    await page({
+      initial: Array.from({ length: 201 }, (_, i) => ({
+        // The first is opened, so it is one the page can list.
+        ...area('country:' + i, 'Country ' + i, 0, i ? 'C' + i : 'UGA'),
+        no_detail: true,
+      })),
+    });
+    expect(q('sap-count')).toBe(null);
+    expect(byId('list').textContent).toContain('at most 200');
+  });
+
   it('a limited call takes nothing from a country it does not cover', async () => {
     const uganda = area('country:UGA', 'Uganda', 0, 'UGA');
     await page({ limits: [{ ...uganda, geometry: null }] });

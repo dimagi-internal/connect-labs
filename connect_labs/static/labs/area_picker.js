@@ -413,7 +413,7 @@
         listEl.appendChild(p);
         return;
       }
-      if (!readOnly && selected.size) renderCount();
+      if (!readOnly) renderCount();
       if (step) renderByCountry();
       else listEl.appendChild(chipList(Array.from(selected)));
     }
@@ -485,7 +485,7 @@
       n.textContent =
         selected.size +
         (selected.size === 1 ? ' place added' : ' places added');
-      listEl.appendChild(n);
+      if (selected.size) listEl.appendChild(n);
       // A country with no places is sent too, so it counts towards the most that can be.
       const sent = selected.size + (step ? step.missing().length : 0);
       if (sent <= MAX_AREAS) return;
