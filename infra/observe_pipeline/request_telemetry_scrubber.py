@@ -22,7 +22,18 @@ SPEC = {
     "slow_request": (
         "route",
         ("route", "method", "reason", "db_slowest_fp"),
-        ("status", "sampled", "streaming", "db_queries", "db_slowest_ms", "outbound_calls", "retry_waits") + MS + MEM,
+        (
+            "status",
+            "sampled",
+            "streaming",
+            "db_queries",
+            "db_slowest_ms",
+            "outbound_calls",
+            "outbound_slowest_ms",
+            "retry_waits",
+        )
+        + MS
+        + MEM,
     ),
     "stream_end": (
         "route",
