@@ -5,7 +5,7 @@ Widths and bar colours are inline, as in _round_goals.html.
 {% endcomment %}
 {% load l10n %}
 <p class="mb-3">How applicants came to the digital tools they use, from their follow-up forms. It supports an answer to this question but can't settle it. An organization counts once, with its latest answer.{% if row.not_answered %} <span data-testid="tool-choice-not-answered">{{ row.not_answered }} organization{{ row.not_answered|pluralize }} sent a follow-up that doesn't answer this; the questions may have been added after it came in.</span>{% endif %}</p>
-{% if row.answered or row.tools_answered %}
+{% if row.has_answers %}
   {% if row.figures %}
   <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mb-4">
     {% for f in row.figures %}

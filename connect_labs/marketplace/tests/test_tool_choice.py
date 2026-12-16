@@ -194,7 +194,7 @@ class TestRow:
     def test_no_answers_yet(self, call):
         call.followups.all().delete()
         row = _row(call)
-        assert (row["answered"], row["summary"]) == (0, "No answers yet")
+        assert (row["answered"], row["summary"]) == (0, "No answers yet on what decided their tools")
 
 
 class TestTicked:
@@ -246,6 +246,13 @@ class TestThePage:
         assert html.count('data-testid="tool-choice-organisation"') == 4
         assert 'data-testid="tool-choice-compare-waiting"' in html
         assert 'data-testid="tool-choice-compare"' not in html
+
+    def test_a_figure_shows_when_only_its_question_has_answers(self, client, call, member):
+        call.followups.all().update(answers={"how_do_you_use_tools": PREFERRED})
+        client.force_login(member)
+        html = client.get(reverse("marketplace:round", args=["tools-2026"])).content.decode()
+        assert html.count('data-testid="tool-choice-figure"') == 2
+        assert 'data-testid="tool-choice-organisation"' not in html
 
     def test_it_is_drawn_before_any_answer(self, client, call, member):
         call.followups.all().delete()

@@ -218,7 +218,7 @@ def row(settings: dict, followups: list[tuple[dict, list]]) -> dict:
         "key": "tool_choice",
         "question": settings["question"],
         "status": "partial",
-        "summary": "No answers yet",
+        "summary": "No answers yet on what decided their tools",
         "answered": total,
         "not_answered": len(everyone) - total,
         "kinds": [
@@ -230,6 +230,10 @@ def row(settings: dict, followups: list[tuple[dict, list]]) -> dict:
         "tools": _bars(tools["options"], with_tools, "tools") if tools else [],
         "tools_answered": len(with_tools),
         "figures": [_figure(f["label"], everyone) for f in settings.get("figures", [])],
+        # Any of the three: one question's answers show even where the others have none.
+        "has_answers": any(
+            o["kind"] or o["tools_answered"] or any(v is not None for v in o["figures"].values()) for o in everyone
+        ),
         "compare": _compare(settings, with_tools),
         "organisations": organisations,
     }
