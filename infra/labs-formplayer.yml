@@ -100,9 +100,8 @@ Parameters:
     Type: String
     Default: master.labs-jj-redis-tls.aceivh.use1.cache.amazonaws.com
     Description: >-
-      The TLS + AUTH replication group (infra/redis-tls-migration.md). The old plaintext node,
-      labs-jj-redis.aceivh.0001.use1.cache.amazonaws.com, takes RedisSsl=false and an empty
-      RedisAuthTokenSecretArn.
+      The TLS + AUTH replication group (infra/redis-tls-migration.md). RedisSsl=false and an
+      empty RedisAuthTokenSecretArn are for a local or plaintext Redis only; labs has none.
   RedisSsl:
     Type: String
     Default: 'true'

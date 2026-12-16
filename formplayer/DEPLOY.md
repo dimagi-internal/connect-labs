@@ -292,11 +292,11 @@ aws ecs wait services-stable --profile labs --cluster labs-jj-cluster --services
 ```
 
 Check: the new task is healthy, `/ecs/labs-formplayer` has no `JedisConnectionException`, a
-Connect Web form opens, and `CurrConnections` on `labs-jj-redis` drops to 0.
+Connect Web form opens, and `NewConnections` on `labs-jj-redis` stays at 0.
 
-**Rollback:** the same command with
-`RedisHost=labs-jj-redis.aceivh.0001.use1.cache.amazonaws.com RedisSsl=false RedisAuthTokenSecretArn=`
-(the old node has no AUTH and refuses a password), the new tag can stay.
+Done 2026-12-16 (image `c083486cd1c6-403bce7c661e`). The old node, `labs-jj-redis`, was deleted
+the same day, so there is no plaintext Redis to roll back to: fix forward, or roll the image
+back to the previous tag with these same Redis parameters.
 
 ## Rollback
 

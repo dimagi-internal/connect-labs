@@ -1,9 +1,9 @@
 # Runbook: move the labs apps to a TLS + AUTH Redis
 
-**Status:** steps 1–5 are done, and formplayer has moved too (`formplayer/DEPLOY.md` step 11):
-every labs client runs on `labs-jj-redis-tls`. Step 6 (retire `labs-jj-redis`) is what remains.
-Every step that touches AWS or a deploy waits for the owner's
-explicit yes, one step at a time.
+**Status: complete (2026-12-16).** Every labs client (connect-labs, canopy-web, ace-web and
+formplayer) runs on `labs-jj-redis-tls`, and the old plaintext node `labs-jj-redis` is deleted
+(final snapshot `labs-jj-redis-final-2026-12-16`). What follows is the record of how, kept for
+the traps it documents, and the token rotation procedure, which is still live.
 
 ## Why
 
@@ -143,7 +143,7 @@ node while new workers consume the new one, so a task queued in that minute is s
 
 **Rollback:** revert the task-definition change and redeploy. The old node is still there.
 
-## 6. Retire the old node (owner yes, after a week on the new one)
+## 6. Retire the old node (done 2026-12-16)
 
 1. Confirm nothing still connects to it: CloudWatch `NewConnections` on `labs-jj-redis` at 0
    for a day. `CurrConnections` does not reach 0: it holds at about 5 with no client attached
@@ -154,8 +154,9 @@ node while new workers consume the new one, so a task queued in that minute is s
 4. Remove `Redis` (and its `RedisEndpoint` output) from `infra/labs-core.yml`, and drop the
    "Redis has no ... encryption" known gap there and in `infra/README.md` § labs-core.
    `Retain` means the stack update leaves the node running.
-5. `aws elasticache delete-cache-cluster --cache-cluster-id labs-jj-redis`
-   (optionally `--final-snapshot-identifier`).
+5. `aws elasticache delete-cache-cluster --cache-cluster-id labs-jj-redis
+--final-snapshot-identifier labs-jj-redis-final-<date>`. Keep the subnet group
+   (`labs-jj-redis-subnet`) and security group (`labs-jj-redis-sg`): `labs-jj-redis-tls` uses both.
 
 ## Rotating the token
 
