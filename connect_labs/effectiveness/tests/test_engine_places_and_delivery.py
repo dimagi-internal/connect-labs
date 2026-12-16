@@ -131,7 +131,32 @@ class TestBaseline:
         country = engine.country("mbw", "NGA")["inputs"]["nmr"]
         assert v["nmr"].value == pytest.approx(country * 40 / 30)
         assert v["nmr"].level == "state or province"
-        assert v["imr"].level == "model country figure"  # no area figure for infant mortality here
+        # the infant rate is made with it: Kano's newborn rate + the country's later deaths x its 1-59 month gap
+        inputs = engine.country("mbw", "NGA")["inputs"]
+        gap = (150 - 40) / (100 - 30)
+        assert v["imr"].value == pytest.approx(v["nmr"].value + (inputs["imr"] - inputs["nmr"]) * gap)
+        assert v["imr"].level == "state or province"
+
+    def test_mbws_infant_rate_never_comes_from_another_source_than_its_newborn_rate(self, nigeria):
+        # A survey's low infant rate used to be set against IGME's newborn rate, and the model subtracts them.
+        _value(nigeria["ng"], "imr", 70.0, source="igme")
+        _value(nigeria["kano"], "imr", 20.0, source="dhs_calibrated")
+        with_survey = baseline.Baselines([nigeria["kano"]]).for_area("mbw", "NGA", nigeria["kano"])
+        assert with_survey["imr"].value > with_survey["nmr"].value
+        IndicatorValue.objects.filter(indicator="imr").delete()
+        without = baseline.Baselines([nigeria["kano"]]).for_area("mbw", "NGA", nigeria["kano"])
+        assert with_survey["imr"].value == pytest.approx(without["imr"].value)
+
+    def test_mbw_with_no_newborn_figure_scales_both_by_under_five_mortality(self, nigeria):
+        v = baseline.Baselines([nigeria["lagos"]]).for_area("mbw", "NGA", nigeria["lagos"])
+        inputs = engine.country("mbw", "NGA")["inputs"]
+        assert v["nmr"].value == pytest.approx(inputs["nmr"] * 0.5)
+        assert v["imr"].value == pytest.approx(inputs["imr"] * 0.5)
+
+    def test_mbw_under_five_mortality_below_the_newborn_rate_never_gives_negative_deaths(self, nigeria):
+        IndicatorValue.objects.filter(boundary=nigeria["kano"], indicator="u5mr").update(value=35.0)
+        v = baseline.Baselines([nigeria["kano"]]).for_area("mbw", "NGA", nigeria["kano"])
+        assert v["imr"].value > v["nmr"].value
 
     def test_a_ratio_is_only_taken_within_one_series(self, nigeria):
         # A DHS survey figure for the area has no national DHS figure to compare with here.

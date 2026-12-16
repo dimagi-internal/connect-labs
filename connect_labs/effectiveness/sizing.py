@@ -54,6 +54,17 @@ def _size(model: str, trust: float, run: dict) -> dict:
     )
 
 
+def _below_threshold(scenario: Scenario, model: str, below: dict, run: dict) -> list[dict]:
+    """The regions a threshold left out (``people.below_threshold``), valued as the others are and marked. They are
+    not in the model's rows, totals or plan."""
+    if not below:
+        return []
+    ask = sizing_hooks.prepare(scenario, model, {**run, "places": people.for_model({"places": below}, model)})
+    out = _size(model, scenario.baseline.trust / 100, {**ask, "target": None})
+    sizing_hooks.spread_rows(model, out, ask)
+    return [{**r, "below_threshold": True, "chosen_on": below[r["key"]].get("chosen_on")} for r in out["rows"]]
+
+
 def overall(sized: list[dict]) -> dict:
     """The programmes chosen, taken together: what they cost, the deaths they avert and the multiple of the whole.
 
@@ -97,6 +108,7 @@ def market_of(scenario: Scenario) -> dict:
     question, everywhere = people.question_for(scenario)
     bar = scenario.resolved_bar(valuation.bar())
     found = people.people_by_place(question, scenario.places.grain, everywhere=everywhere)
+    below = people.below_threshold(question, scenario.places.grain, scenario.places.countries, found, everywhere)
     observed_prices = observed_costs() if scenario.cost.basis == "observed" else {}
     sized = []
     for k in scenario.models:
@@ -111,6 +123,7 @@ def market_of(scenario: Scenario) -> dict:
                 limits=scenario.plan.limits(),
                 observed=observed_prices.get(k),
             )
+            left_out = _below_threshold(scenario, k, below, run)
             run = sizing_hooks.prepare(scenario, k, run)  # the scenario's chosen inputs, source policy and confidence
             out = budget.apply(
                 _size(k, scenario.baseline.trust / 100, run), scenario.plan.budget, scenario.plan.target, run["limits"]
@@ -127,6 +140,8 @@ def market_of(scenario: Scenario) -> dict:
         except ZeroDivisionError:
             raise explore.ExploreError(f"Those inputs divide by zero in the {k} model.") from None
         out = delivery.attach(out, k, scenario.inputs_for(k))  # FLWs, LLOs, people and dollars over years
+        if left_out:
+            out["below_threshold"] = left_out
         sized.append({**out, "overrides": scenario.inputs_for(k), "dials": scenario.dials_for(k)})
     return sizing_hooks.finish(
         scenario,

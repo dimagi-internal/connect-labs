@@ -202,6 +202,8 @@ ALIASES: dict[str, str] = {
     # "Dossa". Normalising both sides onto the correct spelling is the least-bad
     # fix; the alternative is loosening the fuzzy cutoff for everyone.
     "dossa": "dosso",
+    # geoBoundaries spells Benin's Couffo "Kouffo"; DHS writes Couffo, so its survey figures were dropped.
+    "kouffo": "couffo",
     # The World Bank's poverty atlas writes DRC provinces and two Ethiopian regions another way from geoBoundaries.
     # Both spellings land on one form, so it does not matter which side uses which.
     "bas uele": "lower uele",

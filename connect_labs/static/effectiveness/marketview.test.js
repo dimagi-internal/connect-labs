@@ -70,6 +70,28 @@ describe('riskTitle', () => {
   });
 });
 
+describe('regions below the threshold', () => {
+  const x = row({ name: 'Lagos', below_threshold: true, chosen_on: 69.04 });
+  const r = {
+    selection: { threshold: 80 },
+    models: [
+      { model: 'chc', rows: [row()], below_threshold: [x] },
+      { model: 'kc', rows: [row()] },
+    ],
+  };
+  it('are read from each programme that has some', () => {
+    expect(MV.belowThreshold(r)).toEqual([{ m: 'chc', x }]);
+  });
+  it('say they are in no total, with their figure and the cutoff', () => {
+    expect(MV.belowLabel(x, r)).toBe(
+      ' (below the cutoff, not in the totals: 69.0 against 80)',
+    );
+  });
+  it('are not counted when places are added up', () => {
+    expect(Object.keys(MV.byPlace(r))).toEqual(['k']);
+  });
+});
+
 describe('byPlace', () => {
   const result = {
     models: [

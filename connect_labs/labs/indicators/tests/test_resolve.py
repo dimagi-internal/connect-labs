@@ -324,6 +324,15 @@ class TestBoundaryMatcher:
         # attach a mortality rate to the wrong population.
         assert matcher.match("North") is None
 
+    def test_benins_couffo_matches_the_boundary_files_spelling(self):
+        from connect_labs.labs.indicators.sources.base import BoundaryMatcher
+
+        make_boundary("XXL", 1, "Kouffo", "XXL-1")
+        matcher = BoundaryMatcher("XXL", 1)
+
+        assert matcher.match("..Couffo").name == "Kouffo"
+        assert matcher.match("Kouffo").name == "Kouffo"
+
     def test_unmatched_labels_are_recorded_not_guessed(self):
         from connect_labs.labs.indicators.sources.base import BoundaryMatcher
 

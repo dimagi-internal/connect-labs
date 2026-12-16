@@ -131,7 +131,10 @@ or province is a place, so where small babies are likelier to die shows within a
 territory's own place inputs where Labs holds them, by the same recipes Implementations value a delivery with
 (`Baselines.for_area`: surveyed ORS, vitamin A and deworming coverage; the country's diarrhoea and child death rates, and
 newborn and infant death rates, scaled by the territory's mortality); an input with nothing local keeps the model's country
-figure. A country takes the model's own figures, not a roll-up of its territories. `place_risk=0` switches all of it off.
+figure. MBW subtracts the newborn rate from the infant rate, so a territory's two are made as a pair from one source: the
+newborn rate, plus the country's deaths after the first month moved by the territory's under-five less newborn mortality
+(IGME publishes no infant mortality below the country). A country named in a scenario lists its regions below the threshold
+too (`below_threshold` on each model), marked and in no total or plan. A country takes the model's own figures, not a roll-up of its territories. `place_risk=0` switches all of it off.
 
 **Believing the figures.** A territory's figure is only as good as the survey or estimate behind it (a remote area's survey
 can under-report; the UN estimate for Zimbabwe's neonatal mortality is 33.7 with a range of about 22 to 50, and earlier
@@ -146,7 +149,8 @@ where a place has them they are carried through (`mortality.py`, `reliability.py
 
 * `mortality.shrink` pulls each territory's own figure toward its country's by as much as its interval warrants (empirical
   Bayes on the log scale, DerSimonian-Laird for the real spread between territories; a country with fewer than eight
-  territories that have an interval is left alone). A territory with a wide interval moves a long way, one with a tight
+  territories that have an interval is left alone). Every territory of the country is used, selected or not, so a place's
+  figure does not move with the selection. A territory with a wide interval moves a long way, one with a tight
   interval hardly at all; the published figure is kept beside it (`risk_raw`) and the tooltip says so.
 * Each row has a 90% range for its multiple (`multiple_low`/`multiple_high`) from the elasticity the model measures at the
   place (one extra model run), and the plan's `reliability` redraws every place's mortality within its interval (400 draws,
