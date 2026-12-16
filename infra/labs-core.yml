@@ -1,8 +1,11 @@
 AWSTemplateFormatVersion: '2010-09-09'
 
-# The labs core: the load balancer and its two listeners, the shared Postgres and
-# Redis, the ECS cluster, and the four security groups that fence them. Every
-# labs tenant (connect-labs, canopy-web, ace-web) runs on these.
+# The labs core: the load balancer and its two listeners, the shared Postgres, the
+# Redis subnet group, the ECS cluster, and the four security groups that fence them.
+# Every labs tenant (connect-labs, canopy-web, ace-web) runs on these. The Redis itself
+# is labs-jj-redis-tls (infra/labs-redis-tls.yml), which uses this stack's Redis subnet
+# group and security group; the old plaintext node that was here, labs-jj-redis, was
+# retired on 2026-12-16 (infra/redis-tls-migration.md step 6).
 #
 # Why this exists. All of it was built by hand (click-ops / ad-hoc CLI) and lived
 # nowhere but the account: a setting changed by hand left no record, and the
@@ -28,8 +31,6 @@ AWSTemplateFormatVersion: '2010-09-09'
 # decision (infra/README.md § labs-core):
 #   - Postgres StorageEncrypted: false. RDS cannot encrypt in place; it takes a
 #     snapshot -> encrypted copy -> restore -> cutover, with downtime.
-#   - Redis has no at-rest or in-transit encryption and no AUTH; neither can be
-#     switched on for this standalone node, so it needs a replacement + cutover.
 #   - Everything sits in public subnets (tasks get public IPs); the security
 #     groups below are what keep RDS/Redis/tasks unreachable from outside.
 
@@ -247,30 +248,6 @@ Resources:
       Description: Subnet group for labs Redis
       SubnetIds: [!Ref SubnetA, !Ref SubnetB]
 
-  Redis:
-    Type: AWS::ElastiCache::CacheCluster
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
-    Properties:
-      ClusterName: labs-jj-redis
-      Engine: redis
-      EngineVersion: '7.0'
-      CacheNodeType: cache.t3.small
-      NumCacheNodes: 1
-      Port: 6379
-      CacheSubnetGroupName: !Ref RedisSubnetGroup
-      VpcSecurityGroupIds: [!Ref RedisSecurityGroup]
-      CacheParameterGroupName: default.redis7
-      PreferredAvailabilityZone: us-east-1b
-      PreferredMaintenanceWindow: 'sat:06:30-sat:07:30'
-      SnapshotWindow: '08:00-09:00'
-      SnapshotRetentionLimit: 0
-      AutoMinorVersionUpgrade: true
-      NetworkType: ipv4
-      IpDiscovery: ipv4
-      # Known gap: false, and not settable on this standalone node -- see header.
-      TransitEncryptionEnabled: false
-
   # --- ECS ------------------------------------------------------------------
 
   Cluster:
@@ -296,9 +273,6 @@ Outputs:
   DatabaseEndpoint:
     Value: !GetAtt Database.Endpoint.Address
     Export: { Name: labs-jj-postgres-endpoint }
-  RedisEndpoint:
-    Value: !GetAtt Redis.RedisEndpoint.Address
-    Export: { Name: labs-jj-redis-endpoint }
   ClusterName:
     Value: !Ref Cluster
     Export: { Name: labs-jj-cluster-name }

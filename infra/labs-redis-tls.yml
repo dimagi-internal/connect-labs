@@ -9,7 +9,7 @@ AWSTemplateFormatVersion: '2010-09-09'
 # be switched on for one, and setting TransitEncryptionEnabled there REPLACES it (which
 # Retain would turn into an empty twin). So this group is created beside it, every client
 # moves over, and the old node is retired. The whole procedure, with its order, checks and
-# rollback, is infra/redis-tls-migration.md. NOT DEPLOYED until the owner says yes.
+# rollback, is infra/redis-tls-migration.md. Live since 2026-12-16; the old node is deleted.
 #
 # Clients: `rediss://<PrimaryEndpoint>:6379/<db>` in plain environment, the token from the
 # secret below as REDIS_AUTH_TOKEN (each app splices it into the URL: config/redis_url.py
