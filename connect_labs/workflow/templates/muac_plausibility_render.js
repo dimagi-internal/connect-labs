@@ -38,6 +38,7 @@ var MP_COUNTERS = [
   'tier_a_high_flat',
   'tier_b_assessed',
   'tier_b',
+  'above_2sd',
 ];
 
 var MP_AGE_BANDS = ['6-11', '12-23', '24-35', '36-47', '48-59'];
@@ -327,6 +328,40 @@ function mpBaseline(cells, f, cfg, flat) {
   return r === null ? cfg.baselineFixed : r;
 }
 
+// The context bands -- below WHO -2 SD (tier_b) and above WHO +2 SD (above_2sd) --
+// are not errors, so they are never coloured red. Each row's share is compared
+// with the programme's share over the selected weeks and ages (not narrowed by
+// LLO, opportunity or ward), in BOTH directions, with the same one-sided 95%
+// bound the implausible rate uses on each side.
+var MP_CONTEXT_KEYS = ['tier_b', 'above_2sd'];
+
+function mpContextBaseline(cells, f, cfg, key) {
+  var scope = mpFilter(
+    cells,
+    { weekFrom: f.weekFrom, weekTo: f.weekTo, ageBand: f.ageBand },
+    cfg,
+  );
+  var t = mpSum(scope);
+  return mpRate(t[key], t.tier_b_assessed);
+}
+
+// 'high' | 'low' | null (in line) | 'grey' (too few, or no programme rate).
+function mpContextFlag(num, n, p, cfg) {
+  var rate = mpRate(num, n);
+  if (rate === null || p === null || n < cfg.minN) return 'grey';
+  var half = MP_Z_ONE_SIDED_95 * Math.sqrt((p * (1 - p)) / n);
+  if (rate > p + half) return 'high';
+  if (rate < p - half) return 'low';
+  return null;
+}
+
+// Whether this run counted a context band (runs before "above +2 SD" did not).
+function mpHasContext(thresholds, key) {
+  if (key === 'tier_b') return true;
+  var held = (thresholds || {}).context_counters;
+  return Array.isArray(held) && held.indexOf(key) >= 0;
+}
+
 // Counts per age band, for one unit or the whole selection.
 function mpByBand(cells) {
   var out = {};
@@ -495,8 +530,12 @@ function mpDefs(t) {
     tier_b: monthly
       ? "Readings that are low for the child's exact month of age and sex: below the WHO −2 SD line, which only about 2 in 100 healthy children fall under, but still above " +
         floorCm +
-        ' cm. This is where thin (moderately or severely wasted) children show up, so a high share can be real malnutrition rather than bad data. Shown as readings below −2 SD / readings checked (those with a recorded sex). Context only: never counted as implausible.'
+        ' cm (so readings past −3 SD, severe wasting, are here too). Not an error in itself: thin (moderately or severely wasted) children show up here. Shown as readings below −2 SD / readings checked (those with a recorded sex). The share is compared with the programme: ↑ much higher can be real malnutrition in that area, or a tape pulled too tight; ↓ much lower, close to none over many children, can mean readings are made up to look healthy. Either way it is worth a look, not a verdict.'
       : 'Readings below WHO −2 SD for age and sex, out of the readings it could be assessed for. Context, never an error.',
+    above_2sd:
+      'Readings that are high for the child\'s exact month of age and sex: above the WHO +2 SD line, which only about 2 in 100 healthy children are above, but not above +3 SD (those are "too high"). Not an error in itself: some children are simply big. Shown as readings above +2 SD / readings checked (those with a recorded sex). The share is compared with the programme: ↑ much higher can mean a loose tape or rounding up, readings that are made up, or children older than five registered with a younger age (an older child has a bigger arm). ↓ much lower is rarely a concern. Worth a look, not a verdict.',
+    context_flag:
+      "↑ or ↓ marks a share well above or below the programme's over the same weeks and ages: further out than chance explains for this many readings (the same 95% test as the upper bound, on each side). Not an error; a reason to look.",
     unit_error:
       'Readings between 90 and 200: almost certainly millimetres typed into the centimetre field (145 for 14.5). Counted on their own, not as implausible.',
     excluded:
@@ -515,6 +554,8 @@ function mpDefs(t) {
       "Share of readings below the WHO −2 SD line for the child's month and sex (about 2 in 100 healthy children are below it), but above " +
       floorCm +
       ' cm. Where thin children show up: possible real malnutrition, context not an error.',
+    tile_above_2sd:
+      "Share of readings above the WHO +2 SD line for the child's month and sex but not above +3 SD (about 2 in 100 healthy children are above it). Could be real, or a loose tape, made-up readings, or a child older than five registered as younger.",
     tile_unit:
       'Readings between 90 and 200, almost certainly millimetres entered as centimetres.',
     tile_excluded:
@@ -935,13 +976,44 @@ function MpIndexPanel(props) {
   );
 }
 
+// "12/180 (6.7%)", with ↑ or ↓ when the share is well off the programme's. Amber,
+// never red: these bands are context, not errors.
+function MpContextCell(props) {
+  if (!props.held)
+    return (
+      <span className="text-xs text-gray-400" title="Not counted in this run">
+        —
+      </span>
+    );
+  var flag = mpContextFlag(props.num, props.n, props.p, { minN: props.minN });
+  var arrow = flag === 'high' ? ' ↑' : flag === 'low' ? ' ↓' : '';
+  return (
+    <span
+      style={
+        arrow
+          ? {
+              background: '#ffedd5',
+              color: '#9a3412',
+              borderRadius: '4px',
+              padding: '1px 4px',
+            }
+          : undefined
+      }
+    >
+      {props.num}/{props.n} ({mpPct(mpRate(props.num, props.n))})
+      {arrow && <b>{arrow}</b>}
+    </span>
+  );
+}
+
 function MpUnitTable(props) {
   var level = props.level;
   var showParent = level !== 'llo';
   var _open = React.useState({});
   var open = _open[0];
   var setOpen = _open[1];
-  var colCount = 13 + (showParent ? 1 : 0) + (level === 'flw' ? 1 : 0);
+  var colCount = 14 + (showParent ? 1 : 0) + (level === 'flw' ? 1 : 0);
+  var contextP = props.contextP || {};
   var D = mpDefs(props.thresholds);
 
   function toggle(key, e) {
@@ -1017,6 +1089,12 @@ function MpUnitTable(props) {
               def={D.tier_b}
             >
               Below WHO -2SD
+            </MpTh>
+            <MpTh
+              className="px-3 py-2 text-right font-semibold text-gray-500"
+              def={D.above_2sd}
+            >
+              Above WHO +2SD
             </MpTh>
             <MpTh
               className="px-3 py-2 text-right font-semibold text-gray-500"
@@ -1102,8 +1180,22 @@ function MpUnitTable(props) {
                   <MpIndexBadge index={u.index} />
                 </td>
                 <td className="px-3 py-2 text-right text-gray-600">
-                  {c.tier_b}/{c.tier_b_assessed} (
-                  {mpPct(mpRate(c.tier_b, c.tier_b_assessed))})
+                  <MpContextCell
+                    num={c.tier_b}
+                    n={c.tier_b_assessed}
+                    p={contextP.tier_b}
+                    minN={props.minN}
+                    held
+                  />
+                </td>
+                <td className="px-3 py-2 text-right text-gray-600">
+                  <MpContextCell
+                    num={c.above_2sd}
+                    n={c.tier_b_assessed}
+                    p={contextP.above_2sd}
+                    minN={props.minN}
+                    held={mpHasContext(props.thresholds, 'above_2sd')}
+                  />
                 </td>
                 <td className="px-3 py-2 text-right text-gray-600">
                   {c.unit_error}
@@ -1310,9 +1402,14 @@ function MpMethod(props) {
           </p>
         )}
         <p>
-          <b>Below WHO -2SD</b> (secondary): low for age and sex but above the
-          floor. Real moderate or severe malnutrition lives here, so it is never
-          counted as implausible.
+          <b>Below WHO -2SD</b> and <b>Above WHO +2SD</b> (context): low or high
+          for the child's month and sex, but not implausible. Real malnutrition
+          sits below −2 SD (including −3 SD, severe wasting), and some children
+          are simply big, so neither is ever counted as an error. Each row's
+          share is compared with the programme's in both directions; ↑ or ↓
+          means it is further off than chance explains, which can be real (a
+          poorer area) or a data problem (tape technique, made-up readings, or a
+          child older than five registered as younger).
         </p>
         <p>
           <b>Colours</b>: p is {props.baselineLabel}. A row is red when its rate
@@ -1531,6 +1628,11 @@ function WorkflowUI(props) {
 
   var selected = mpFilter(cells, f, cfg);
   var D = mpDefs(state.thresholds);
+  var contextP = {
+    tier_b: mpContextBaseline(cells, f, cfg, 'tier_b'),
+    above_2sd: mpContextBaseline(cells, f, cfg, 'above_2sd'),
+  };
+  var hasAbove = mpHasContext(state.thresholds, 'above_2sd');
   var p = mpBaseline(cells, f, cfg, flat);
   var totals = mpSum(selected);
   var tierA = mpTierA(totals, flat);
@@ -1722,6 +1824,23 @@ function WorkflowUI(props) {
           }
         />
         <MpTile
+          label="Above WHO +2SD (context, not an error)"
+          def={D.tile_above_2sd}
+          value={
+            hasAbove
+              ? mpPct(mpRate(totals.above_2sd, totals.tier_b_assessed))
+              : '—'
+          }
+          sub={
+            hasAbove
+              ? totals.above_2sd +
+                ' of ' +
+                totals.tier_b_assessed +
+                ' readings with a recorded sex'
+              : 'not counted in this run; the next run adds it'
+          }
+        />
+        <MpTile
           label="mm/cm mix-ups"
           def={D.tile_unit}
           value={totals.unit_error}
@@ -1777,7 +1896,12 @@ function WorkflowUI(props) {
           : 'one-sided 95% test against p = ' +
             mpPct(p, 2) +
             ' — red means statistically elevated'}
-        ; grey below {cfg.minN} valid readings.
+        ; grey below {cfg.minN} valid readings.{' '}
+        <MpInfo text={D.context_flag}>
+          In the WHO −2SD / +2SD columns, ↑ or ↓ marks a share well off the
+          programme's
+        </MpInfo>
+        .
       </p>
 
       <div className="flex gap-2 items-center flex-wrap">
@@ -1839,6 +1963,7 @@ function WorkflowUI(props) {
         floorCm={(state.thresholds || {}).floor_cm || 9}
         thresholds={state.thresholds}
         flat={flat}
+        contextP={contextP}
         onPick={level === 'flw' ? null : pick}
       />
       <p className="text-xs text-gray-500">
