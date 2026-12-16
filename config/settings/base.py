@@ -519,12 +519,17 @@ LOGGING = {
 # ------------------------------------------------------------------------------
 if USE_TZ:
     CELERY_TIMEZONE = TIME_ZONE
+from config.redis_url import pin_celery_broker_url as _pin_celery_broker_url  # noqa: E402
 from config.redis_url import with_auth as _redis_with_auth  # noqa: E402
 
 # REDIS_AUTH_TOKEN (a Secrets Manager secret) is spliced into both URLs' password, so the
 # URLs themselves stay plain environment. Unset = the URLs as given.
+# Celery reads the CELERY_BROKER_URL environment variable BEFORE this setting, so the authed
+# URL is written back into the variable too (see pin_celery_broker_url).
 _REDIS_AUTH_TOKEN = env("REDIS_AUTH_TOKEN", default="")
-CELERY_BROKER_URL = _redis_with_auth(env("CELERY_BROKER_URL", default="redis://localhost:6379/0"), _REDIS_AUTH_TOKEN)
+CELERY_BROKER_URL = _pin_celery_broker_url(
+    _redis_with_auth(env("CELERY_BROKER_URL", default="redis://localhost:6379/0"), _REDIS_AUTH_TOKEN)
+)
 CELERY_RESULT_BACKEND = CELERY_BROKER_URL
 # A rediss:// URL (TLS ElastiCache, AUTH token in the URL's password) is refused by Celery
 # unless it is told how to check the certificate; ElastiCache's chain is in the system CA
