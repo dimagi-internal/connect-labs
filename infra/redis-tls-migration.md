@@ -1,18 +1,25 @@
 # Runbook: move the labs apps to a TLS + AUTH Redis
 
-**Status: planned, not started.** Every step below that touches AWS or a deploy waits for
-the owner's explicit yes, one step at a time.
+**Status:** steps 1–5 are done. connect-labs, canopy-web and ace-web all run on
+`labs-jj-redis-tls`. Step 6 (retire `labs-jj-redis`) waits on formplayer, which still uses the
+old node (see the table). Every step that touches AWS or a deploy waits for the owner's
+explicit yes, one step at a time.
 
 ## Why
 
 `labs-jj-redis` (infra/labs-core.yml `Redis`) is a standalone ElastiCache node with no
-in-transit encryption, no at-rest encryption and no AUTH. Every labs tenant uses it:
+in-transit encryption, no at-rest encryption and no AUTH. Every labs tenant used it:
 
-| App          | DB index   | What it holds                              | How it gets the URL today                                                                                             |
-| ------------ | ---------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
-| connect-labs | `/0`       | Celery broker + results, Django cache      | plain `environment` in `deploy/task-definitions/web.json` and `worker.json` (`REDIS_URL`, `CELERY_BROKER_URL`)        |
-| canopy-web   | `/1`       | Django cache, Channels layer, presence     | secret `canopy-web/redis-url`, **defined with its value** in canopy-web `deploy/aws/canopy-web.cfn.yaml` (`RedisUrl`) |
-| ace-web      | `/2`, `/3` | Channels layer (`/2`), Django cache (`/3`) | secret `labs-jj-ace-web-redis-url` (ace-web `deploy/aws/ace-web.cfn.yaml`)                                            |
+| App          | DB index   | What it holds                              | How it gets the URL                                                                                            | On TLS group |
+| ------------ | ---------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------- | ------------ |
+| connect-labs | `/0`       | Celery broker + results, Django cache      | plain `environment` in `deploy/task-definitions/web.json` and `worker.json` (`REDIS_URL`, `CELERY_BROKER_URL`) | yes          |
+| canopy-web   | `/1`       | Django cache, Channels layer, presence     | plain `Environment` `REDIS_URL` in canopy-web `deploy/aws/canopy-web.cfn.yaml` (not a secret: see step 4)      | yes          |
+| ace-web      | `/2`, `/3` | Channels layer (`/2`), Django cache (`/3`) | secret `labs-jj-ace-web-redis-url` (ace-web `deploy/aws/ace-web.cfn.yaml`)                                     | yes          |
+| formplayer   | `/9`       | formplayer's own state                     | `REDIS_HOSTNAME` / `REDIS_DATABASE` from `infra/labs-formplayer.yml` parameters `RedisHost` / `RedisDatabase`  | **no**       |
+
+The token is never part of any URL: each Django app reads `REDIS_AUTH_TOKEN` (a Secrets
+Manager reference) and splices it in at startup, so a URL is a host and a db number and
+holds no credential.
 
 So anything that can reach port 6379 inside the VPC reads queued Celery task arguments,
 cached pages and pub/sub traffic in the clear, and can write to them. The security group
@@ -33,7 +40,14 @@ Each app must accept either URL before any URL changes:
   in the system CA store.
 - **`REDIS_AUTH_TOKEN`**: each app splices it into its Redis URLs' password
   (`config/redis_url.py` in all three repos). Unset, or a URL that already has a password:
-  no change.
+  no change. `with_auth` splices into ANY URL, `redis://` included, so the token must ship in
+  the same change as the URL: the old node has no AUTH and refuses a password.
+- **Celery reads the environment variable, not the setting.** `conf.broker_url` returns
+  `CELERY_BROKER_URL` from the environment ahead of the Django setting
+  (`celery/app/utils.py`), so a token spliced only into the setting is never used and every
+  broker connection fails `HELLO must be called with the client already authenticated`.
+  connect-labs' `config/redis_url.pin_celery_broker_url` writes the authed URL back into the
+  variable; any other Celery app needs the same.
 
 Check each app's deployed commit contains its change before step 2.
 
@@ -90,13 +104,23 @@ nothing, but drop it too if in doubt).
 
 ## 4. canopy-web (owner yes: "cut canopy-web over")
 
-canopy-web's `RedisUrl` secret value lives IN its CloudFormation template, and its deploy
-re-applies the template every release, so this is a canopy-web PR, merged only after step 1:
+canopy-web's deploy re-applies its CloudFormation template every release, so this is a
+canopy-web PR:
 
-1. `RedisUrl.SecretString: "rediss://<TLS_HOST>:6379/1"`.
+1. `REDIS_URL` as a plain `Environment` value, `rediss://<TLS_HOST>:6379/1`, and removed
+   from `Secrets`.
 2. Add `- { Name: REDIS_AUTH_TOKEN, ValueFrom: !ImportValue labs-jj-redis-auth-token-arn }`
    to the container's `Secrets`.
-3. Deploy (`deploy-labs.yml`). Check: sign in, a session page streams, presence shows.
+3. Deploy (canopy-web "Deploy to Labs (AWS)"). Check: `/health/` ok, a session page streams,
+   `CurrConnections` rises on `labs-jj-redis-tls-001`.
+
+Do NOT change the URL by editing the `RedisUrl` secret's `SecretString` in the template.
+CloudFormation reads a secret to update it, and canopy-web's deploy role is denied
+`GetSecretValue` on purpose (`deploy/aws/deploy_roles.py`: the pipeline writes secrets, the
+task role reads them), so the update fails and so does its rollback, leaving the stack in
+`UPDATE_ROLLBACK_FAILED`. Recover with `aws cloudformation continue-update-rollback
+--stack-name canopy-web --resources-to-skip RedisUrl`. `RedisUrl` stays in the template,
+unused and unchanged, until step 6 removes it.
 
 **Rollback:** revert that PR and redeploy.
 
@@ -110,7 +134,9 @@ node while new workers consume the new one, so a task queued in that minute is s
    `{"name": "REDIS_AUTH_TOKEN", "valueFrom": "<labs-jj-redis-auth-token ARN>"}`.
 2. Pick a window with no audit or AI-review jobs running.
 3. Deploy (`deploy-labs.yml`).
-4. After the rollout, on the OLD node: `LLEN celery` (the default queue; no task routes are
+4. Check the worker log shows `Connected to rediss://:**@<TLS_HOST>` (the `:**@` is the
+   password; without it, see step 0's Celery note) and tasks succeeding.
+5. After the rollout, on the OLD node: `LLEN celery` (the default queue; no task routes are
    configured, but check `CELERY_TASK_ROUTES` in case that changed) must be `0`. If it is
    not, re-run those jobs from the UI. Beat is `DatabaseScheduler`, so the schedule itself
    is in Postgres and survives.
@@ -119,12 +145,17 @@ node while new workers consume the new one, so a task queued in that minute is s
 
 ## 6. Retire the old node (owner yes, after a week on the new one)
 
-1. Confirm nothing still connects to it: CloudWatch `CurrConnections` on `labs-jj-redis`
+1. Move formplayer first: it still connects to `labs-jj-redis` (`RedisHost`), so
+   `CurrConnections` there sits at ~5 until it moves. Check that the upstream formplayer image
+   can use TLS and a password (Spring Redis settings) before pointing it at the TLS group.
+2. Confirm nothing still connects to it: CloudWatch `CurrConnections` on `labs-jj-redis`
    at ~0 for a day.
-2. Remove `Redis` (and its `RedisEndpoint` output) from `infra/labs-core.yml`, and drop the
+3. In canopy-web, delete the unused `RedisUrl` secret resource from
+   `deploy/aws/canopy-web.cfn.yaml`.
+4. Remove `Redis` (and its `RedisEndpoint` output) from `infra/labs-core.yml`, and drop the
    "Redis has no ... encryption" known gap there and in `infra/README.md` § labs-core.
    `Retain` means the stack update leaves the node running.
-3. `aws elasticache delete-cache-cluster --cache-cluster-id labs-jj-redis`
+5. `aws elasticache delete-cache-cluster --cache-cluster-id labs-jj-redis`
    (optionally `--final-snapshot-identifier`).
 
 ## Rotating the token
