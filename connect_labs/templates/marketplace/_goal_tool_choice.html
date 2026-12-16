@@ -1,0 +1,89 @@
+{% comment %}
+The opened tool-choice row (marketplace/tool_choice.py): how applicants came to
+the digital tools they use. Evidence, not a verdict, so nothing here is graded.
+Widths and bar colours are inline, as in _round_goals.html.
+{% endcomment %}
+{% load l10n %}
+<p class="mb-3">How applicants came to the digital tools they use, from their follow-up forms. It supports an answer to this question but can't settle it. An organization counts once, with its latest answer.{% if row.not_answered %} <span data-testid="tool-choice-not-answered">{{ row.not_answered }} organization{{ row.not_answered|pluralize }} sent a follow-up that doesn't answer this; the questions may have been added after it came in.</span>{% endif %}</p>
+{% if row.has_answers %}
+  {% if row.figures %}
+  <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mb-4">
+    {% for f in row.figures %}
+      <div class="rounded-lg px-3.5 py-2.5 bg-gray-50 text-gray-800" data-testid="tool-choice-figure">
+        <div class="text-[11.5px]">{{ f.label }}</div>
+        <div class="text-[18px] font-semibold tabular-nums leading-tight">{{ f.value }} <span class="text-[12px] font-normal text-gray-500">of {{ f.answered }}</span></div>
+      </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
+    <div>
+      <div class="font-medium text-gray-900 mb-1">What decided the tools they use <span class="font-normal text-gray-400">({{ row.answered }} answered)</span></div>
+      {% for b in row.reasons %}
+        <div class="flex items-center gap-2 py-0.5" data-testid="tool-choice-reason">
+          <span style="width: 45%">{{ b.label }}</span>
+          <span class="flex-1 h-1.5 rounded bg-gray-100 overflow-hidden"><span class="block h-full" style="width: {{ b.pct|unlocalize }}%; background: {% if b.kind == 'outside' %}#ea580c{% else %}#2563eb{% endif %}"></span></span>
+          <span class="tabular-nums text-right" style="width: 2rem">{{ b.count }}</span>
+        </div>
+      {% endfor %}
+      <div class="flex flex-wrap gap-x-3 text-[11px] text-gray-500 mt-1">
+        <span><span class="inline-block w-2 h-2 rounded-sm align-middle mr-1" style="background: #ea580c"></span>Outside requirement</span>
+        <span><span class="inline-block w-2 h-2 rounded-sm align-middle mr-1" style="background: #2563eb"></span>Own reason</span>
+      </div>
+    </div>
+    {% if row.tools %}
+    <div>
+      <div class="font-medium text-gray-900 mb-1">Tools they have used <span class="font-normal text-gray-400">({{ row.tools_answered }} answered)</span></div>
+      {% for b in row.tools %}
+        <div class="flex items-center gap-2 py-0.5" data-testid="tool-choice-tool">
+          <span style="width: 45%">{{ b.label }}</span>
+          <span class="flex-1 h-1.5 rounded bg-gray-100 overflow-hidden"><span class="block h-full" style="width: {{ b.pct|unlocalize }}%; background: #6b7280"></span></span>
+          <span class="tabular-nums text-right" style="width: 2rem">{{ b.count }}</span>
+        </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+
+  {% if row.compare.ready %}
+  <div class="font-medium text-gray-900 mb-1">{{ row.compare.tool }} users compared with everyone else</div>
+  <table class="min-w-full text-[12.5px] mb-4" data-testid="tool-choice-compare">
+    <thead><tr class="text-left text-[11px] text-gray-500"><th class="py-1 pr-3 font-normal"></th><th class="py-1 pr-3 font-normal">{{ row.compare.tool }} users ({{ row.compare.users }})</th><th class="py-1 pr-3 font-normal">Everyone else ({{ row.compare.others }})</th></tr></thead>
+    <tbody class="divide-y divide-gray-100">
+      {% for r in row.compare.rows %}
+        <tr><td class="py-1 pr-3">{{ r.label }}</td>{% for side in r.sides %}<td class="py-1 pr-3 tabular-nums">{% if side.pct is None %}<span class="text-gray-400">No answers</span>{% else %}{{ side.pct }}% <span class="text-gray-400">({{ side.value }} of {{ side.answered }})</span>{% endif %}</td>{% endfor %}</tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% elif row.compare %}
+  <p class="text-gray-400 mb-4" data-testid="tool-choice-compare-waiting">{{ row.compare.tool }} users are compared with everyone else once each group has {{ row.compare.from }} organizations; so far {{ row.compare.users }} and {{ row.compare.others }}.</p>
+  {% endif %}
+
+  {% if row.answered %}
+  <div x-data="{ kind: '' }">
+    <div class="flex items-center justify-between gap-2 mb-1">
+      <span class="font-medium text-gray-900">Organizations</span>
+      <select x-model="kind" aria-label="Show organizations by what decided their tools" class="border border-gray-300 rounded px-2 py-0.5 text-[12px]">
+        <option value="">All ({{ row.answered }})</option>
+        {% for k in row.kinds %}<option value="{{ k.key }}">{{ k.label }} ({{ k.count }})</option>{% endfor %}
+      </select>
+    </div>
+    <div class="max-h-80 overflow-y-auto">
+      <table class="min-w-full text-[12.5px]">
+        <thead><tr class="text-left text-[11px] text-gray-500"><th class="py-1 pr-3 font-normal">Organization</th><th class="py-1 pr-3 font-normal">Decided by</th><th class="py-1 pr-3 font-normal">Reasons given</th>{% if row.tools %}<th class="py-1 pr-3 font-normal">Tools used</th>{% endif %}</tr></thead>
+        <tbody class="divide-y divide-gray-100">
+          {% for o in row.organisations %}
+            <tr class="align-top" x-show="!kind || kind === '{{ o.kind }}'" data-testid="tool-choice-organisation" data-kind="{{ o.kind }}">
+              <td class="py-1 pr-3"><a href="{% url 'solicitations:response_detail' o.applicant.response.pk %}" class="text-brand-deep-purple hover:text-brand-indigo font-medium">{{ o.applicant.name }}</a></td>
+              <td class="py-1 pr-3 whitespace-nowrap"><span class="inline-block w-2 h-2 rounded-sm align-middle mr-1" style="background: {% if o.kind == 'own' %}#2563eb{% elif o.kind == 'outside' %}#ea580c{% elif o.kind == 'both' %}#9ca3af{% else %}#e5e7eb{% endif %}"></span>{{ o.kind_label }}</td>
+              <td class="py-1 pr-3">{% if o.reasons %}{{ o.reasons|join:", " }}{% else %}{{ o.text|truncatechars:200 }}{% endif %}</td>
+              {% if row.tools %}<td class="py-1 pr-3">{{ o.tools|join:", "|default:"—" }}</td>{% endif %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+{% endif %}

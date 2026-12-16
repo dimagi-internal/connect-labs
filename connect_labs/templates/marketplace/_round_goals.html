@@ -28,7 +28,7 @@ compiled stylesheet unless some template already used it.
     <summary class="list-none cursor-pointer hover:bg-gray-50 grid grid-cols-[88px_1fr_auto_16px] items-center gap-3 py-2.5 px-1">
       <span class="inline-flex justify-center px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap
         {% if row.status == 'green' %}bg-green-100 text-green-800{% elif row.status == 'amber' %}bg-amber-100 text-amber-800{% elif row.status == 'red' %}bg-red-100 text-red-800{% else %}bg-gray-100 text-gray-600{% endif %}">
-        {% if row.status == 'green' %}Met{% elif row.status == 'amber' %}Close{% elif row.status == 'red' %}Behind{% elif row.status == 'pending' %}Not labelled{% elif row.status == 'input' %}Needs input{% else %}Answered{% endif %}
+        {% if row.status == 'green' %}Met{% elif row.status == 'amber' %}Close{% elif row.status == 'red' %}Behind{% elif row.status == 'pending' %}Not labelled{% elif row.status == 'input' %}Needs input{% elif row.status == 'partial' %}Partial{% else %}Answered{% endif %}
       </span>
       <div class="min-w-0">
         <div class="text-[13.5px] text-gray-900">{{ row.question }}</div>
@@ -86,6 +86,13 @@ compiled stylesheet unless some template already used it.
             {% for k in row.kinds %}<span><span class="inline-block w-2 h-2 rounded-sm align-middle mr-1" style="background: {% if k.key == 'data' %}#16a34a{% elif k.key == 'need' %}#d97706{% else %}#9ca3af{% endif %}"></span>{{ k.label }} {{ k.count }}</span>{% endfor %}
             {% if row.waiting %}<span class="text-gray-400">Not yet labelled {{ row.waiting }}</span>{% endif %}
           </div>
+        {% elif row.key == 'tool_choice' and row.answered %}
+          <div class="h-1.5 rounded bg-gray-100 overflow-hidden mt-1.5 flex" data-testid="tool-choice-bar" title="{% for k in row.kinds %}{{ k.label }} {{ k.count }}{% if not forloop.last %} · {% endif %}{% endfor %}">
+            {% for k in row.kinds %}<div class="h-full" style="width: {{ k.pct|unlocalize }}%; background: {% if k.key == 'own' %}#2563eb{% elif k.key == 'outside' %}#ea580c{% elif k.key == 'both' %}#9ca3af{% else %}#e5e7eb{% endif %}"></div>{% endfor %}
+          </div>
+          <div class="flex flex-wrap gap-x-3 text-[11px] text-gray-500 mt-1">
+            {% for k in row.kinds %}<span><span class="inline-block w-2 h-2 rounded-sm align-middle mr-1" style="background: {% if k.key == 'own' %}#2563eb{% elif k.key == 'outside' %}#ea580c{% elif k.key == 'both' %}#9ca3af{% else %}#e5e7eb{% endif %}"></span>{{ k.label }} {{ k.count }}</span>{% endfor %}
+          </div>
         {% else %}
           <div class="text-[11.5px] text-gray-400 mt-0.5">{{ row.summary }}</div>
         {% endif %}
@@ -97,6 +104,7 @@ compiled stylesheet unless some template already used it.
         {% elif row.key == 'credible' %}{{ row.value }} of {{ row.target }} · {{ row.checked }} checked
         {% elif row.key == 'per_program' %}{{ row.counted }} of {{ row.of }} counted
         {% elif row.key == 'area_choice' and row.waiting < row.of %}{{ row.data_pct }}% cite data{% if row.target %} · target {{ row.target }}%{% endif %}
+        {% elif row.key == 'tool_choice' %}{{ row.answered }} answered
         {% endif %}
       </span>
       <i class="fa-solid fa-chevron-down text-[10px] text-gray-400 group-open:rotate-180 transition"></i>
@@ -247,6 +255,9 @@ compiled stylesheet unless some template already used it.
           </tbody>
         </table>
         </div>
+
+      {% elif row.key == 'tool_choice' %}
+        {% include "marketplace/_goal_tool_choice.html" %}
 
       {% elif row.key == 'open' %}
         <p class="mb-1">The submissions alone can't answer this. What it needs:</p>

@@ -314,6 +314,31 @@ def attach(round_, applicants: list[dict]) -> None:
         a["followups"] = by_org.get(org.pk, []) if org else by_response.get(a["response"].pk, [])
 
 
+def by_applicant(round_, applicants: list[dict]) -> list[tuple[dict, list]]:
+    """Each applicant with its follow-ups, newest first, from any of its organisation's submissions.
+
+    Only from forms the round still names: a removed form's rows stay until the next import.
+    """
+    by_response: dict = {}
+    by_org: dict = {}
+    named = round_.followups.filter(form_key__in=list(_forms(round_)))
+    for f in named.exclude(response=None).select_related("response"):
+        if f.response.llo_entity_id:
+            by_org.setdefault(f.response.llo_entity_id, []).append(f)
+        else:
+            by_response.setdefault(f.response_id, []).append(f)
+    out = []
+    for a in applicants:
+        org = a.get("org")
+        rows = by_org.get(org.pk, []) if org else by_response.get(a["response"].pk, [])
+        # One with no date is taken as the oldest.
+        dated = [f for f in rows if f.submitted_at]
+        out.append(
+            (a, sorted(dated, key=lambda f: f.submitted_at, reverse=True) + [f for f in rows if not f.submitted_at])
+        )
+    return out
+
+
 def not_linked(round_) -> list[dict]:
     """The follow-ups that matched no applicant, for a person to look at."""
     forms = _forms(round_)
