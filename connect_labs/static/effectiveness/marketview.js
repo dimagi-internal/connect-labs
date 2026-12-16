@@ -68,6 +68,27 @@
       );
     return 'of ' + r.selection.africa_total + ' African countries have data';
   }
+  // The regions a threshold left out of a named country (`sizing._below_threshold`), as the table's rows.
+  function belowThreshold(r) {
+    var out = [];
+    r.models.forEach(function (m) {
+      (m.below_threshold || []).forEach(function (x) {
+        out.push({ m: m.model, x: x });
+      });
+    });
+    return out;
+  }
+
+  function belowLabel(x, r) {
+    return (
+      ' (below the cutoff, not in the totals' +
+      (x.chosen_on == null
+        ? ''
+        : ': ' + x.chosen_on.toFixed(1) + ' against ' + r.selection.threshold) +
+      ')'
+    );
+  }
+
   function placeLabel(x) {
     return x.name === x.country ? x.name : x.name + ', ' + x.country;
   }
@@ -942,6 +963,12 @@
         return v[0] - u[0] || v[1] - u[1];
       });
       var shown = showAll ? rows : rows.slice(0, 12);
+      // Regions of a named country that the threshold left out: always listed, last and marked, never in a total.
+      var below = belowThreshold(r);
+      below.sort(function (a, b) {
+        return (b.x.multiple || 0) - (a.x.multiple || 0);
+      });
+      shown = shown.concat(below);
       // A baseline risk with a "*" is the model's one figure, not this place's: the table says so under it.
       var starred =
         anyRisk &&
@@ -978,7 +1005,12 @@
           {},
           shown.map(function (o) {
             var x = o.x;
-            var cells = [h('td', { text: placeLabel(x) })];
+            var cells = [
+              h('td', {
+                text:
+                  placeLabel(x) + (x.below_threshold ? belowLabel(x, r) : ''),
+              }),
+            ];
             if (many)
               cells.push(
                 h('td', { text: data.models[o.m].label.split(' ')[0] }),
@@ -1071,13 +1103,19 @@
               'tr',
               {
                 class:
-                  (x.key === selected ? 'sel ' : opts.onSelect ? 'pick ' : '') +
-                  (x.planned ? 'inplan' : ''),
+                  (x.key === selected
+                    ? 'sel '
+                    : opts.onSelect && !x.below_threshold
+                      ? 'pick '
+                      : '') +
+                  (x.planned ? 'inplan' : '') +
+                  (x.below_threshold ? ' muted' : ''),
                 data: { key: x.key },
               },
               cells,
             );
-            if (opts.onSelect)
+            // a place left out is in no map or plan, so there is nothing to open
+            if (opts.onSelect && !x.below_threshold)
               tr.addEventListener('click', function () {
                 opts.onSelect(x.key);
               });
@@ -1133,6 +1171,8 @@
     mult: mult,
     pct: pct,
     placeLabel: placeLabel,
+    belowThreshold: belowThreshold,
+    belowLabel: belowLabel,
     riskTitle: riskTitle,
     coverageCaption: coverageCaption,
     differsLink: differsLink,

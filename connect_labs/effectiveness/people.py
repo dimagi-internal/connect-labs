@@ -144,6 +144,9 @@ def group_selection(selection, grain: str = "country") -> dict:
         )
         if grain == "territory":
             boundaries[key] = area.boundary
+            rate = (getattr(area, "values", None) or {}).get(getattr(selection, "indicator", None))
+            if rate is not None:  # what the place was chosen on, to show beside the threshold
+                c["chosen_on"] = rate.value
         for m in market.count_measures():
             v = area.counts.get(m)
             if v is None:
@@ -190,7 +193,7 @@ def attach_risk(found: dict) -> dict:
     got = {
         key: baselines.newborn_mortality(p["iso3"], found["boundaries"].get(key)) for key, p in found["places"].items()
     }
-    shrunk = _shrink_by_country(found["places"], got)
+    shrunk = _shrink_by_country(*_with_peers(found, got)) if territory else {}
     for key, p in found["places"].items():
         boundary = found["boundaries"].get(key)
         n, est = got[key], shrunk.get(key)
@@ -249,6 +252,30 @@ def attach_risk(found: dict) -> dict:
 LABS_NOT_LOCAL = ("model country figure", "model default")
 
 
+def _with_peers(found: dict, got: dict) -> tuple[dict, dict]:
+    """``found``'s places and their figures with every other region of the same countries and level added.
+
+    A territory is pulled toward its country's typical value, so the country's regions all have to be there: taken
+    from the selected ones alone, a place's result moved when another was added or left out.
+    """
+    chosen = {b.pk: b for b in found["boundaries"].values() if b is not None}
+    levels = {(b.iso_code, b.admin_level) for b in chosen.values()}
+    if not levels:
+        return found["places"], got
+    peers = [
+        b
+        for b in boundary_set.owned()
+        .filter(iso_code__in={iso for iso, _ in levels}, admin_level__in={lvl for _, lvl in levels})
+        .defer("geometry")
+        if (b.iso_code, b.admin_level) in levels and b.pk not in chosen
+    ]
+    if not peers:
+        return found["places"], got
+    baselines = Baselines(peers)
+    places = {**found["places"], **{("peer", b.pk): {"iso3": b.iso_code} for b in peers}}
+    return places, {**got, **{("peer", b.pk): baselines.newborn_mortality(b.iso_code, b) for b in peers}}
+
+
 def _shrink_by_country(places: dict, got: dict) -> dict:
     """Each territory's own mortality figure pulled toward its country's by what its interval warrants
     (``mortality.shrink``), per country; only figures measured below the country are shrunk."""
@@ -282,7 +309,7 @@ def people_by_place(question: Question, grain: str = "country", everywhere: bool
     indicator with a threshold) never does that: a country with no figure cannot be judged above or below it, so it
     is reported in ``not_sized``, not sized."""
     key = (
-        "market:people:v5:"
+        "market:people:v6:"
         + hashlib.sha1(
             f"{response_cache.data_version()}|{grain}|{everywhere}|{question.cache_key()}".encode()
         ).hexdigest()
@@ -308,6 +335,22 @@ def people_by_place(question: Question, grain: str = "country", everywhere: bool
     out.pop("boundaries", None)
     cache.set(key, out, PEOPLE_TTL_SECONDS)
     return out
+
+
+def below_threshold(question: Question, grain: str, named, found: dict, everywhere: bool) -> dict[str, dict]:
+    """The regions of the countries someone named that the threshold left out, as ``people_by_place`` gives places.
+
+    Asked about a country, a page that shows nine of its twelve regions reads as if the other three did not exist.
+    They are returned apart from ``found`` so no total or plan counts them."""
+    named = {c.upper() for c in named or ()}
+    if everywhere or grain != "territory" or not named:
+        return {}
+    lowest = float("inf") if question.indicator in measures.LOWER_IS_WORSE else -1.0
+    whole = people_by_place(
+        dataclasses.replace(question, threshold=lowest, iso_codes=tuple(i for i in question.iso_codes if i in named)),
+        grain,
+    )
+    return {k: p for k, p in whole["places"].items() if k not in found["places"] and p["iso3"] in named}
 
 
 def size_nationally(question: Question, isos: list[str], grain: str) -> dict:

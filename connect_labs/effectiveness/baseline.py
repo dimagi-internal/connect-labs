@@ -152,6 +152,59 @@ def _scaled(indicator: str, what: str):
     return recipe
 
 
+def _child_gap(ctx) -> tuple[float, str] | None:
+    """The area's deaths after the first month over the country's: how far to move the country's post-newborn deaths.
+
+    Under-five less newborn mortality, when one source and year gives the area both, against the same gap
+    nationally. Else the area's under-five mortality over the country's, which subtracts nothing across sources.
+    """
+    newborn, child = _local(ctx.get("nmr")), _local(ctx.get("u5mr"))
+    if child is None:
+        return None
+    if newborn is not None and (newborn.source, newborn.year) == (child.source, child.year):
+        series = NATIONAL_FOR.get(child.source, child.source)
+        nat_newborn, nat_child = (ctx.country_row(m, series, child.year) for m in ("nmr", "u5mr"))
+        if nat_newborn and nat_child and nat_newborn.year == nat_child.year:
+            here, there = child.value - newborn.value, nat_child.value - nat_newborn.value
+            if here > 0 and there > 0:
+                return here / there, f"its under-five less newborn mortality / the country's ({here / there:.2f})"
+    got = _ratio(ctx, "u5mr")
+    return (got[0], f"the area's u5mr / the country's ({got[0]:.2f})") if got else None
+
+
+def _newborn(ctx, key):
+    """MBW's newborn rate: the country's x the area's newborn mortality / the country's, else x its under-five one."""
+    return _scaled("nmr", "newborn death rate")(ctx, key) or _scaled("u5mr", "newborn death rate")(ctx, key)
+
+
+def _infant(ctx, key):
+    """MBW's infant rate: the area's newborn rate plus the country's post-newborn deaths moved by ``_child_gap``.
+
+    The model subtracts the two rates, so they are made as a pair. IGME publishes newborn and under-five mortality
+    below the country but not infant mortality; taking the infant rate from a survey instead put it below the newborn
+    rate in some regions, and the model then counted negative deaths.
+    """
+    newborn = _newborn(ctx, "nmr")
+    country, country_newborn = ctx.country_inputs.get(key), ctx.country_inputs.get("nmr")
+    if newborn is None or country is None or country_newborn is None:
+        return None
+    gap = _child_gap(ctx)
+    ratio, why = gap or (1.0, "no area figure to move them by")
+    return Value(
+        key,
+        newborn.value + (country - country_newborn) * ratio,
+        newborn.level,
+        newborn.measured_at,
+        newborn.source,
+        (
+            f"the area's newborn death rate + the country's deaths after the first month x {why}"
+            if gap
+            else f"the area's newborn death rate + the country's deaths after the first month ({why})"
+        ),
+        None,
+    )
+
+
 RECIPES = {
     "chc": {
         "ors": _pct("ors_coverage"),
@@ -163,8 +216,9 @@ RECIPES = {
         "mort659": _scaled("u5mr", "child death rate"),
     },
     "mbw": {
-        "nmr": _scaled("nmr", "newborn death rate"),
-        "imr": _scaled("imr", "infant death rate"),
+        # a pair: the model subtracts them, so both are made from one source's figures for the area
+        "nmr": _newborn,
+        "imr": _infant,
         "ebf": _pct("exclusive_breastfeeding"),
     },
     "kc": {},
@@ -176,7 +230,6 @@ MEASURES = (
     "vitamin_a_coverage",
     "deworming_coverage",
     "u5mr",
-    "imr",
     "nmr",
     "exclusive_breastfeeding",
 )

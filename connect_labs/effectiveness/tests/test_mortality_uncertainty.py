@@ -3,6 +3,7 @@
 import pytest
 
 from connect_labs.effectiveness import baseline, market, people, reliability
+from connect_labs.effectiveness.tests.helpers import boundary, value
 from connect_labs.effectiveness.tests.test_place_risk import selection
 
 pytestmark = pytest.mark.django_db
@@ -73,6 +74,40 @@ class TestShrinkageIsAppliedPerCountry:
         got = {i: baseline.Nmr(10.0 + 5 * i, "x", 0.25, 0.1, "own" if i < 9 else "ratio") for i in range(10)}
         shrunk = people._shrink_by_country(places, got)
         assert set(shrunk) == set(range(9))
+
+    def test_a_places_figure_does_not_depend_on_which_others_were_selected(self, db):
+        from types import SimpleNamespace
+
+        country = boundary(0, "Nigeria", "NGA", 0, 0, size=10)
+        value(country, "nmr", 30.0, source="igme", ci=(26.0, 35.0), extra={"interval_level": 0.9})
+        regions = [boundary(1, f"R{i}", f"NGA-{i}", i, 0) for i in range(10)]
+        for i, b in enumerate(regions):
+            v = 15.0 + 4 * i
+            value(b, "nmr", v, source="igme_subnational", ci=(v * 0.6, v * 1.6), extra={"interval_level": 0.9})
+
+        def risk(chosen):
+            areas = [
+                SimpleNamespace(
+                    boundary=b,
+                    iso_code="NGA",
+                    country_name="Nigeria",
+                    name=b.name,
+                    counts={"births_lbw": 1000},
+                    regional_proxy_units={},
+                )
+                for b in chosen
+            ]
+            found = people.attach_risk(
+                people.group_selection(
+                    SimpleNamespace(areas=areas, unit_count=len(areas), countries_unsupported=[], method="x"),
+                    "territory",
+                )
+            )
+            assert set(found["places"]) == {str(b.pk) for b in chosen}  # the peers are used, never sized
+            return found["places"][str(regions[9].pk)]["measures"]["nmr"]
+
+        assert risk(regions) == pytest.approx(risk(regions[7:]))
+        assert risk(regions) < 51.0  # and it is pulled toward the country's
 
 
 class TestReliability:

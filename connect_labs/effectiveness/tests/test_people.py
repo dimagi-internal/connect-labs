@@ -147,3 +147,29 @@ def test_the_market_sizes_it_says_so_on_its_row_and_names_what_it_left_out(place
     assert sel["sized_nationally"] == ["Somalia"] and sel["countries"] == 2
     assert [(e["iso3"], e["why"]) for e in sel["not_sized"]] == [("FRA", "out_of_scope")]
     assert sel["unsupported"] == ["France"]
+
+
+# --- regions a threshold left out of a country someone named ---
+
+
+def _market(params):
+    from connect_labs.effectiveness import sizing
+
+    return sizing.market_of(Scenario.from_params({"models": "chc", "indicator": "diarrhoea_prevalence", **params}))
+
+
+def test_a_named_countrys_regions_below_the_threshold_are_listed_apart_and_change_no_total(places):
+    ask = {"iso": "NGA", "grain": "territory"}
+    got = _market({**ask, "threshold": "20"})["models"][0]
+    assert [r["name"] for r in got["rows"]] == ["Kano"] and got["totals"]["places"] == 1
+    (lagos,) = got["below_threshold"]
+    assert (lagos["name"], lagos["below_threshold"], lagos["chosen_on"]) == ("Lagos", True, 10.0)
+    # valued exactly as it is when the threshold lets it in
+    whole = _market({**ask, "threshold": "5"})["models"][0]
+    assert "below_threshold" not in whole
+    assert lagos["multiple"] == pytest.approx(next(r for r in whole["rows"] if r["name"] == "Lagos")["multiple"])
+
+
+def test_with_no_country_named_or_by_country_nothing_is_added(places):
+    assert "below_threshold" not in _market({"grain": "territory", "threshold": "20"})["models"][0]
+    assert "below_threshold" not in _market({"iso": "NGA", "threshold": "20"})["models"][0]
