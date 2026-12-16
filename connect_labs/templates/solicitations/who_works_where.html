@@ -36,7 +36,7 @@
       {% if place_name %}<input type="hidden" name="name" value="{{ place_name }}">{% endif %}
       <label class="inline-flex items-start gap-2">
         <input type="checkbox" name="country_wide" value="1" class="mt-0.5" onchange="this.form.submit()"{% if include_country %} checked{% endif %}>
-        <span>Include the {{ answer.whole_country|length }} that answered &ldquo;all of {{ country_name }}&rdquo; without naming places in it</span>
+        <span>Include the {{ answer.whole_country|length }} that answered {{ country_name }} without naming places in it</span>
       </label>
       <noscript><button type="submit" class="button button-sm outline-style ml-2">Update</button></noscript>
     </form>
@@ -53,7 +53,7 @@
         {% for row in rows %}
           <tr class="border-b border-gray-100 align-top">
             <td class="py-2 pr-4"><a class="text-brand-indigo hover:underline" href="{% url 'solicitations:org_page' org_slug=row.org.slug %}">{{ row.org.name }}</a></td>
-            <td class="py-2 text-gray-700">{% if row.whole_country %}All of {{ country_name }}{% else %}{% if row.wider %}All of {% endif %}{% for a in row.areas %}{{ a.name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}</td>
+            <td class="py-2 text-gray-700">{% if row.no_detail %}{{ country_name }}, no places given{% elif row.whole_country %}All of {{ country_name }}{% else %}{% if row.wider %}All of {% endif %}{% for a in row.areas %}{{ a.name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}</td>
           </tr>
         {% endfor %}
         </tbody>

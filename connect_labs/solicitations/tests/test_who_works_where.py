@@ -140,6 +140,15 @@ def test_the_page_answers_for_a_place_and_can_add_the_whole_country_answers(clie
     assert "3 organisations" in page and "Whole Uganda</a>" in page
 
 
+def test_a_country_with_no_places_given_is_told_apart_from_all_of_it(client, orgs):
+    works_in("just-uganda", {**UGANDA, "no_detail": True})
+    _works, whole, _unanswered = ask(WEST)
+    assert set(whole) == {"just-uganda", "whole-uganda"}
+    client.force_login(make_user("helper", staff=True))
+    page = client.get(reverse(URL), {"place": json.dumps([WEST]), "country_wide": "1"}).content.decode()
+    assert page.count("Uganda, no places given") == 1 and page.count("All of Uganda<") == 1
+
+
 def test_a_place_that_cannot_be_found_is_an_error_on_the_page(client, orgs):
     client.force_login(make_user("helper", staff=True))
     page = client.get(reverse(URL), {"place": json.dumps([place("Nowhere", 2)])})

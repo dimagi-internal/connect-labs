@@ -106,7 +106,7 @@ class _LinkGate(View):
         return View.dispatch(self, request, *args, **kwargs)
 
 
-def _link_picker(request, token, *, initial):
+def _link_picker(request, token, *, initial, country_first):
     urls = {
         name: reverse(f"solicitations:geography_link_{name}", kwargs={"token": token})
         for name in ("viewport", "levels", "areas", "geometry", "places", "tree", "match")
@@ -118,6 +118,7 @@ def _link_picker(request, token, *, initial):
         input_id="geo-areas-input",
         urls=urls,
         empty_text="Nothing picked yet.",
+        country_first=country_first,
     )
 
 
@@ -132,7 +133,7 @@ class GeographyLinkPage(_LinkGate):
             "target_name": self.link.target_name,
             "areas": areas,
             "area_names": service_areas.describe(areas),
-            "picker": _link_picker(request, self.token, initial=areas),
+            "picker": _link_picker(request, self.token, initial=areas, country_first=self.link.kind != KIND_CALL),
             "saved": saved,
             "error": error,
         }
@@ -244,6 +245,7 @@ class OrgAreasView(SignedInPage):
                 initial=areas,
                 input_id="org-areas-input",
                 empty_text="Nothing picked yet.",
+                country_first=True,
             ),
             links=list(geography.links_for(org=org)),
             new_link=new_link,
@@ -420,7 +422,14 @@ class WhoWorksWhereView(SignedInPage):
             ]
             if include_country:
                 rows += [
-                    {"org": o, "areas": [], "wider": True, "whole_country": True} for o in answer["whole_country"]
+                    {
+                        "org": o,
+                        "areas": [],
+                        "wider": True,
+                        "whole_country": True,
+                        "no_detail": o.pk in answer["no_detail"],
+                    }
+                    for o in answer["whole_country"]
                 ]
                 rows.sort(key=lambda r: r["org"].name.lower())
         ctx = self.get_context_data(

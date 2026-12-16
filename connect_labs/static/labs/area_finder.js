@@ -25,6 +25,9 @@
  *     onCountry: (alpha3) => {},     // a country was chosen in the checklist
  *     onShow: (places, hit) => {},   // places were added by name (hit: the search result)
  *     addText: 'Add',                // what a search result offers to do
+ *     countryFirst: false,           // the country is chosen elsewhere (area_countries.js) and given
+ *                                    // by setCountry: the search and the list are of that one alone
+ *     addCountries: ([alpha3]) => {}, // countryFirst: pasted countries with no places in them
  *   })  ->  { refresh(), setCountry(alpha3), country() }
  *
  * The rules for ticking are pure functions, tested on their own: AreaFinder.state,
@@ -193,8 +196,10 @@
     const onShow = opts.onShow || function () {};
     const nameOf = (iso) =>
       (countries.find((c) => c.alpha3 === iso) || {}).name || iso;
+    const first = !!opts.countryFirst;
     const allowed = (p) => Number(p.level) >= minLevel;
     let country = '';
+    let pasting = false; // countryFirst: the paste box is showing in place of the list
 
     // ---- search ---------------------------------------------------------------
     let searchInput = null;
@@ -204,7 +209,11 @@
     let timer = null;
     let turn = 0;
 
-    const placesOf = (hit) => (hit.group ? hit.places : [hit]).filter(allowed);
+    // With the country chosen first, all of it is a line in the list, not a search result.
+    const placesOf = (hit) =>
+      (hit.group ? hit.places : [hit]).filter(
+        (p) => allowed(p) && !(first && Number(p.level) === 0),
+      );
     const isPicked = (hit) => placesOf(hit).every((p) => picks.has(p.key));
     const upToDate = () => searched && searched === searchInput.value.trim();
 
@@ -333,7 +342,7 @@
       results.hidden = true;
       searchInput.focus();
       const iso = hit.country;
-      if (iso !== country && countries.some((c) => c.alpha3 === iso))
+      if (!first && iso !== country && countries.some((c) => c.alpha3 === iso))
         setCountry(iso, true);
     }
 
@@ -346,20 +355,7 @@
 
     function buildTree() {
       if (!opts.treeEl) return;
-      const head = el('label', 'block text-sm font-medium text-gray-700');
-      head.appendChild(el('span', '', 'Or tick places in'));
-      select = el('select', 'base-dropdown mt-1 w-full');
-      select.setAttribute('data-testid', 'sap-tree-country');
-      const option = (value, text) => {
-        const o = el('option', '', text);
-        o.value = value;
-        select.appendChild(o);
-      };
-      option('', 'Choose a country');
-      countries.forEach((c) => option(c.alpha3, c.name));
-      select.addEventListener('change', () => setCountry(select.value));
-      head.appendChild(select);
-      opts.treeEl.appendChild(head);
+      if (!first) buildSelect();
       filter = el('input', 'base-input w-full mt-2 text-sm');
       filter.type = 'search';
       filter.placeholder = 'Filter this list';
@@ -374,16 +370,50 @@
       list.setAttribute('data-testid', 'sap-tree');
       opts.treeEl.appendChild(list);
     }
+    function buildSelect() {
+      const head = el('label', 'block text-sm font-medium text-gray-700');
+      head.appendChild(el('span', '', 'Or tick places in'));
+      select = el('select', 'base-dropdown mt-1 w-full');
+      select.setAttribute('data-testid', 'sap-tree-country');
+      const option = (value, text) => {
+        const o = el('option', '', text);
+        o.value = value;
+        select.appendChild(o);
+      };
+      option('', 'Choose a country');
+      countries.forEach((c) => option(c.alpha3, c.name));
+      select.addEventListener('change', () => setCountry(select.value));
+      head.appendChild(select);
+      opts.treeEl.appendChild(head);
+    }
     // `quiet`: follow a place already shown, so leave the map where it is.
     async function setCountry(iso, quiet) {
       country = iso || '';
       open.clear();
+      if (first && searchInput) {
+        clearTimeout(timer);
+        turn += 1; // an answer still on its way was for the country before
+        searchInput.value = '';
+        searched = '';
+        results.hidden = true;
+        opts.searchEl.hidden = pasting || !country;
+        const what = 'Search in ' + nameOf(country);
+        searchInput.placeholder = what;
+        searchInput.setAttribute('aria-label', what);
+      }
       if (!list) return;
-      if (select.value !== country) select.value = country;
+      if (select && select.value !== country) select.value = country;
       filter.value = '';
       filter.hidden = true;
       list.innerHTML = '';
-      if (!country) return;
+      if (!country) {
+        if (first)
+          message(
+            list,
+            'Add a country above to see the places in it. You can also click a country on the map, or paste a list.',
+          );
+        return;
+      }
       if (!quiet) onCountry(country);
       const asked = country;
       if (!trees[asked]) {
@@ -452,7 +482,8 @@
       const named = (n) => fold(n.name).indexOf(want) !== -1;
       const rows = top(tree);
       list.innerHTML = '';
-      filter.hidden = rows.length < 8;
+      // With the country chosen first, the search just above already narrows to it.
+      filter.hidden = first || rows.length < 8;
       if (!rows.length)
         list.appendChild(
           el(
@@ -462,7 +493,14 @@
           ),
         );
       if (!want && allowed(tree.country) && !tree.country.closed)
-        list.appendChild(line(tree, tree.country, 'All of ' + nameOf(country)));
+        list.appendChild(
+          line(
+            tree,
+            tree.country,
+            (first && !limited.length ? 'We work across all of ' : 'All of ') +
+              nameOf(country),
+          ),
+        );
       let any = false;
       rows.forEach((r) => {
         // A filter that names a district opens its region to that district alone.
@@ -496,18 +534,43 @@
     let found = null;
     let go = null;
 
+    // Beside the map there is room for the list or the box, so one button swaps them.
+    function swapper(box) {
+      const show = () => {
+        box.hidden = !pasting;
+        if (opts.treeEl) opts.treeEl.hidden = pasting;
+        if (opts.searchEl) opts.searchEl.hidden = pasting || !country;
+        swap.textContent = pasting
+          ? 'Back to the list'
+          : 'Paste a list instead';
+      };
+      const swap = button('', LINK + ' mt-3 text-sm', () => {
+        pasting = !pasting;
+        show();
+        if (pasting) area.focus();
+      });
+      swap.setAttribute('data-testid', 'sap-paste-toggle');
+      show();
+      return swap;
+    }
     function buildPaste() {
       if (!opts.pasteEl) return;
-      const box = el('details', 'rounded-lg border border-gray-200 px-4 py-3');
+      const box = first
+        ? el('div')
+        : el('details', 'rounded-lg border border-gray-200 px-4 py-3');
       box.setAttribute('data-testid', 'sap-paste');
-      box.appendChild(
-        el(
-          'summary',
-          'cursor-pointer text-sm font-medium text-gray-700',
-          'Or paste a list',
-        ),
+      if (!first)
+        box.appendChild(
+          el(
+            'summary',
+            'cursor-pointer text-sm font-medium text-gray-700',
+            'Or paste a list',
+          ),
+        );
+      area = el(
+        'textarea',
+        'base-textarea w-full text-sm' + (first ? '' : ' mt-3'),
       );
-      area = el('textarea', 'base-textarea w-full mt-3 text-sm');
       area.rows = 4;
       area.maxLength = 6000;
       area.placeholder =
@@ -525,6 +588,7 @@
       found.setAttribute('data-testid', 'sap-paste-found');
       box.appendChild(found);
       opts.pasteEl.appendChild(box);
+      if (first) opts.pasteEl.appendChild(swapper(box));
     }
     async function readList() {
       if (!area.value.trim()) {
@@ -645,8 +709,16 @@
               if (b.checked) add.push(...b.places);
             });
             if (!add.length) return;
-            picks.change(add, []);
-            onShow(add);
+            // "Uganda" alone in a list says which country, not that it is all of it.
+            const bare = (p) =>
+              first && !limited.length && Number(p.level) === 0;
+            const places = add.filter((p) => !bare(p));
+            if (places.length) {
+              picks.change(places, []);
+              onShow(places);
+            }
+            if (places.length < add.length)
+              opts.addCountries(add.filter(bare).map((p) => p.country));
             message(
               found,
               'Added ' +
@@ -680,7 +752,8 @@
     buildPaste();
     const start =
       opts.country || (countries.length === 1 ? countries[0].alpha3 : '');
-    if (countries.some((c) => c.alpha3 === start)) setCountry(start, true);
+    if (first) setCountry('', true);
+    else if (countries.some((c) => c.alpha3 === start)) setCountry(start, true);
 
     return {
       refresh() {

@@ -258,13 +258,17 @@ def _with_response_counts(calls):
     return calls
 
 
-def _area_picker(request, name, *, initial=(), limits=(), input_id="", empty_text="", urls=None):
+def _area_picker(request, name, *, initial=(), limits=(), input_id="", empty_text="", urls=None, country_first=False):
     """One service-area map for `_service_area_picker.html`.
 
     With `input_id` it is a picker writing to that hidden input, searching and
     fetching boundaries through the sign-in-only microplans endpoints; the
     person chooses the level they pick at (a country, down to a ward). Without
     one it only draws `initial` (picked areas) and `limits` (dashed).
+
+    `country_first` is for asking an organisation where it works: which countries,
+    then where in each. A call's owner setting its limits picks from one map instead,
+    because a whole country is an ordinary limit and not an answer short of detail.
     """
     picker = {
         "id": name,
@@ -286,7 +290,8 @@ def _area_picker(request, name, *, initial=(), limits=(), input_id="", empty_tex
                 "min_level": min_level,
                 "level": min_level,
                 # For the country search; the map itself draws countries from Mapbox.
-                "countries": iso.all_countries(),
+                "countries": _countries_by_any_name() if country_first else iso.all_countries(),
+                "country_first": country_first,
                 "input_id": input_id,
                 "csrf": get_token(request),
                 # A page behind a geography link passes its own token-scoped endpoints.
@@ -303,6 +308,17 @@ def _area_picker(request, name, *, initial=(), limits=(), input_id="", empty_tex
             }
         )
     return picker
+
+
+def _countries_by_any_name() -> list[dict]:
+    """The countries with the other names people type for them ("DRC", "Ivory Coast")."""
+    from connect_labs.microplans.core import iso
+    from connect_labs.microplans.core.place_aliases import COUNTRY_ALIASES
+
+    also: dict[str, list[str]] = {}
+    for name, alpha3 in COUNTRY_ALIASES.items():
+        also.setdefault(alpha3, []).append(name)
+    return [{**c, "also": also.get(c["alpha3"], [])} for c in iso.all_countries()]
 
 
 def _compact_round_widgets(form, questions) -> None:
@@ -1313,7 +1329,11 @@ class RespondView(SignedInPage):
             return None
         if _is_round(solicitation):
             return _area_picker(
-                self.request, "respond", input_id="id_service_areas", empty_text="No areas picked yet."
+                self.request,
+                "respond",
+                input_id="id_service_areas",
+                empty_text="No areas picked yet.",
+                country_first=True,
             )
         if not solicitation.can_accept_responses:
             return None
@@ -1330,6 +1350,7 @@ class RespondView(SignedInPage):
             limits=solicitation.service_area_limits,
             input_id="id_service_areas",
             empty_text="No areas picked yet.",
+            country_first=True,
         )
 
     def _areas_on_record(self, solicitation) -> list[dict]:
@@ -1594,6 +1615,7 @@ class AmendResponseView(SignedInPage):
                 limits=solicitation.service_area_limits,
                 input_id="id_service_areas",
                 empty_text="No areas picked yet.",
+                country_first=True,
             )
         ctx = self.get_context_data(
             response=response,

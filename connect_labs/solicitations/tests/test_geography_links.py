@@ -279,3 +279,13 @@ def test_the_marketplace_org_page_shows_where_it_works(client, org, member):
     body = client.get(url).content.decode()
     assert 'data-testid="org-service-areas"' in body and "Kano (Level 1)" in body
     assert reverse("solicitations:org_areas", kwargs={"org_slug": org.slug}) in body
+
+
+def test_an_organisation_is_asked_its_countries_first_and_a_calls_owner_is_not(client, org, call, member):
+    def asks(url):
+        return '-countries" class=' in client.get(url).content.decode()
+
+    _, for_org = geography.issue_link(access.Caller(user=member), org=org, user=member)
+    _, for_call = geography.issue_link(access.Caller(user=member), solicitation=call, user=member)
+    assert asks(reverse("solicitations:geography_link", kwargs={"token": for_org}))
+    assert not asks(reverse("solicitations:geography_link", kwargs={"token": for_call}))

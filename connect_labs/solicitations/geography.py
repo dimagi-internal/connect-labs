@@ -377,7 +377,7 @@ def issue_links_for(caller, orgs, *, days=None, label: str = "", user=None, requ
 def who_works_where(places: list[dict]) -> dict:
     """The organisations that say they work in any of ``places`` (resolved areas).
 
-    ``{"works": [{"org", "areas", "wider"}], "whole_country": [org], "unanswered": int}``,
+    ``{"works": [{"org", "areas", "wider"}], "whole_country": [org], "no_detail": {org id}, "unanswered": int}``,
     each organisation once:
 
     * ``works``: an area it picked is one of the places or inside one, or a region it
@@ -385,12 +385,13 @@ def who_works_where(places: list[dict]) -> dict:
     * ``whole_country``: the only area that covers the place is the whole country, which
       may mean everywhere or only that nobody asked for more. Kept apart, so a count for
       a funder does not rest on it. Asking about a whole country, it is simply ``works``;
+    * ``no_detail``: those of them that only named the country, rather than saying all of it;
     * ``unanswered``: directory organisations in those countries that have not said.
     """
     wanted = service_areas.places_to_match(places)
     countries = {place["country"] for place in places}
     unanswered = {org.pk for iso3 in countries for org in directory_orgs(country=iso3, missing_only=True)}
-    works, whole_country = [], []
+    works, whole_country, no_detail = [], [], set()
     records = (
         OrgServiceAreas.objects.exclude(areas=[])
         .filter(org__labs_only=False)
@@ -406,7 +407,9 @@ def who_works_where(places: list[dict]) -> dict:
             works.append({"org": record.org, "areas": mine, "wider": not by_relation.get("in")})
         elif by_relation.get("country"):
             whole_country.append(record.org)
-    return {"works": works, "whole_country": whole_country, "unanswered": len(unanswered)}
+            if all(area.get("no_detail") for area in by_relation["country"]):
+                no_detail.add(record.org.pk)
+    return {"works": works, "whole_country": whole_country, "no_detail": no_detail, "unanswered": len(unanswered)}
 
 
 def _listed_in(org, iso3: str, named) -> bool:
