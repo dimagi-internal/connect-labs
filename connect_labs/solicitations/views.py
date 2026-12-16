@@ -366,7 +366,7 @@ def _question_fields(solicitation, form, questions) -> list[dict]:
 def _posted_areas(raw) -> list[dict]:
     """Areas a form posted, resolved again so a re-rendered map can draw them ([] if they no longer resolve)."""
     try:
-        return service_areas.normalise(raw, field="service_areas")
+        return service_areas.normalise(raw, field="service_areas", country_only=True)
     except ValidationError:
         return []
 

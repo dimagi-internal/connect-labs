@@ -38,6 +38,14 @@ describe('reading the countries typed', () => {
     ['Nigera', ['NER?,NGA?']],
     ['Kano', ['']],
   ])('%s', (text, expected) => expect(named(text)).toEqual(expected));
+
+  it('looks at no more words together than the longest name has', () => {
+    const asked = vi.spyOn(String.prototype, 'normalize');
+    named(Array(200).fill('zzz').join(' '));
+    const times = asked.mock.calls.length;
+    asked.mockRestore();
+    expect(times).toBeLessThan(1000); // 200 words, up to 3 together
+  });
 });
 
 const area = (key, name, level, country) => ({
@@ -216,6 +224,41 @@ describe('which countries, then where in each', () => {
     expect(saved()).toEqual(['Kano']);
   });
 
+  it('a place typed after its country is looked up by itself when the whole is no place', async () => {
+    const asked = [];
+    const { fetch } = globalThis;
+    globalThis.fetch = vi.fn(async (url) => {
+      const [path, query] = url.split('?');
+      if (path !== '/places/') return fetch(url);
+      const text = new URLSearchParams(query).get('q');
+      asked.push(text);
+      const places =
+        text === 'Kano'
+          ? [{ ...area('kn', 'Kano', 1, 'NGA'), path: 'Nigeria' }]
+          : [];
+      return { ok: true, json: async () => ({ status: 'ok', places }) };
+    });
+    await page();
+    await type('Uganda Kano', true);
+    expect(asked).toEqual(['Uganda Kano', 'Kano']);
+    await press(
+      qa('sap-country-result').find((b) => b.textContent.startsWith('Kano')),
+    );
+    expect(chips()).toEqual(['Nigeria · 1 place']);
+    expect(q('sap-country-box').value).toBe('Uganda'); // still to be added
+  });
+
+  it('suggestions closed while a search is out stay closed', async () => {
+    answers['/places/'].places = [area('kn', 'Kano', 1, 'NGA')];
+    await page();
+    await type('Kano');
+    document.body.click();
+    await new Promise((r) => setTimeout(r, 300));
+    await flush();
+    expect(q('sap-country-results').hidden).toBe(true);
+    expect(qa('sap-country-result')).toHaveLength(0);
+  });
+
   it('says so when nothing is found', async () => {
     await page();
     await type('Xyzzy', true);
@@ -266,6 +309,7 @@ describe('which countries, then where in each', () => {
     text.dispatchEvent(new Event('input'));
     const buttons = () => Array.from(q('sap-paste').querySelectorAll('button'));
     await press(buttons()[0]);
+    expect(q('sap-paste-found').textContent).toContain('Adds the country.');
     await press(buttons().find((b) => /^Add/.test(b.textContent)));
     expect(chips().sort()).toEqual([
       'Nigeria · 1 place',
@@ -288,6 +332,56 @@ describe('which countries, then where in each', () => {
     byId('form').requestSubmit = () => submit('send');
     Array.from(q('sap-remind').querySelectorAll('button'))[1].click();
     expect(sent).toBe(2);
+  });
+
+  it('the reminder follows what is still missing, and opens the list at it', async () => {
+    await page();
+    await type('Uganda, Nigeria');
+    await press(qa('sap-country-result')[0]);
+    submit('send');
+    expect(q('sap-remind').textContent).toContain('Uganda and Nigeria');
+    box('Western').click();
+    expect(q('sap-remind').textContent).toContain('work in Nigeria.');
+    await press(q('sap-paste-toggle'));
+    await press(q('sap-remind').querySelector('button'));
+    expect(byId('where').textContent).toBe('Where in Nigeria?');
+    expect(byId('tree').hidden).toBe(false);
+    expect(byId('search').hidden).toBe(false);
+  });
+
+  it('warns when the countries with no places take it over the most that can be sent', async () => {
+    await page({
+      initial: [
+        ...Array.from({ length: 200 }, (_, i) =>
+          area('p' + i, 'Place ' + i, 2, 'NGA'),
+        ),
+        { ...area('country:UGA', 'Uganda', 0, 'UGA'), no_detail: true },
+      ],
+    });
+    expect(q('sap-count').textContent).toBe('200 places added');
+    expect(byId('list').textContent).toContain('at most 200');
+  });
+
+  it('a limited call takes nothing from a country it does not cover', async () => {
+    const uganda = area('country:UGA', 'Uganda', 0, 'UGA');
+    await page({ limits: [{ ...uganda, geometry: null }] });
+    answers['/match/'] = {
+      status: 'ok',
+      items: [
+        {
+          text: 'Nigeria',
+          status: 'match',
+          ticked: true,
+          places: [area('country:NGA', 'Nigeria', 0, 'NGA')],
+        },
+      ],
+    };
+    await press(q('sap-paste-toggle'));
+    q('sap-paste').querySelector('textarea').value = 'Nigeria';
+    await press(q('sap-paste').querySelector('button'));
+    expect(q('sap-paste').querySelectorAll('input')).toHaveLength(0);
+    expect(q('sap-paste-unmatched').textContent).toContain('Nigeria');
+    expect(chips()).toEqual(['Uganda · no places yet']);
   });
 
   it('the reminder goes once there is a place', async () => {

@@ -180,4 +180,4 @@ The places you have added, in every country, are listed under the map, where you
 
 Dimagi staff can open **Who works where** from **Manage calls**. Choose a place to see how many organisations say they work there now, and which ones. Each organisation counts once. One that picked a whole region counts for every district in it, and the list says so.
 
-Organisations that answered with a country and no places in it are shown as a separate number. Tick the box to include them. The list then says which of them work across all of the country and which gave no places. The page also says how many organisations listed in that country have not told Labs where they work, with a link to ask them.
+Organisations that answered with a country and no places in it are shown as a separate number. Tick the box to include them. The list says what each organisation told Labs, such as *All of Uganda* or *Uganda (no places given)*, and it says the same when you search for a whole country. The page also says how many organisations listed in that country have not told Labs where they work, with a link to ask them.

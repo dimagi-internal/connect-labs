@@ -20,6 +20,7 @@
  *     input,                            // the form's field: its form is where the reminder is given
  *     picks: { all() },                 // [area] picked now
  *     onOpen: (alpha3 | '', quiet) => {},   // quiet: the map stays where it is
+ *     onFill: () => {},                 // about to add places in the open one: show the list
  *     onPlace: (hit) => {},             // a place was chosen in the box
  *     onRemove: (alpha3) => {},         // drop every place in it
  *     onChange: () => {},               // the countries added changed
@@ -42,20 +43,37 @@
       .replace(/&/g, ' and ')
       .replace(/[^a-z0-9]+/g, ' ')
       .trim();
-  const namesOf = (c) => [c.name].concat(c.also || []).map(norm);
-  function exact(text, countries) {
-    const want = norm(text);
-    if (!want) return null;
-    return (
-      countries.find((c) => norm(c.name) === want) ||
-      countries.find((c) => namesOf(c).indexOf(want) !== -1) ||
-      null
-    );
+  // Every name a country goes by, read once: the box is read again on each key.
+  const catalogs = new WeakMap();
+  function catalogOf(countries) {
+    if (!catalogs.has(countries)) {
+      const rows = countries.map((c) => ({
+        c,
+        name: norm(c.name),
+        all: [c.name].concat(c.also || []).map(norm),
+      }));
+      const byName = new Map();
+      rows.forEach((r) => {
+        if (!byName.has(r.name)) byName.set(r.name, r.c);
+      });
+      rows.forEach((r) =>
+        r.all.forEach((n) => {
+          if (!byName.has(n)) byName.set(n, r.c);
+        }),
+      );
+      const words = Array.from(byName.keys(), (n) => n.split(' ').length);
+      catalogs.set(countries, { rows, byName, longest: Math.max(1, ...words) });
+    }
+    return catalogs.get(countries);
   }
+  const exact = (text, countries) =>
+    catalogOf(countries).byName.get(norm(text)) || null;
   function starting(text, countries) {
     const want = norm(text);
     if (want.length < 2) return [];
-    return countries.filter((c) => namesOf(c).some((n) => n.startsWith(want)));
+    return catalogOf(countries)
+      .rows.filter((r) => r.all.some((n) => n.startsWith(want)))
+      .map((r) => r.c);
   }
   // How many letters were added, dropped, changed or swapped with the next between two words.
   function edits(a, b) {
@@ -77,7 +95,9 @@
   function misspelt(text, countries) {
     const want = norm(text);
     if (want.length < 5) return [];
-    const away = countries.map((c) => [edits(want, norm(c.name)), c]);
+    const away = catalogOf(countries)
+      .rows.filter((r) => Math.abs(r.name.length - want.length) <= 2)
+      .map((r) => [edits(want, r.name), r.c]);
     const least = Math.min(2, ...away.map(([n]) => n));
     return away
       .filter(([n]) => n === least)
@@ -90,6 +110,7 @@
     if (exact(part, countries) || starting(part, countries).length)
       return [part];
     const words = part.split(/\s+/).filter(Boolean);
+    const { longest } = catalogOf(countries);
     const out = [];
     let left = [];
     const keep = () => {
@@ -97,7 +118,7 @@
       left = [];
     };
     for (let i = 0; i < words.length;) {
-      let to = words.length;
+      let to = Math.min(words.length, i + longest);
       while (to > i && !exact(words.slice(i, to).join(' '), countries)) to -= 1;
       if (to > i) {
         keep();
@@ -188,6 +209,7 @@
       const box = el('div', 'relative mt-2');
       input = el('input', 'base-input w-full');
       input.type = 'search';
+      input.maxLength = 500;
       input.id = (opts.el.id || 'sap-countries') + '-box';
       label.htmlFor = input.id;
       input.placeholder = 'Type one or more countries';
@@ -202,18 +224,24 @@
       input.addEventListener('input', look);
       box.addEventListener('keydown', onKey);
       document.addEventListener('click', (e) => {
-        if (!box.contains(e.target)) results.hidden = true;
+        if (!box.contains(e.target)) dismiss();
       });
       box.appendChild(input);
       box.appendChild(results);
       opts.el.appendChild(label);
       opts.el.appendChild(box);
     }
+    // Closed by the person: an answer still on its way must not open it again.
+    function dismiss() {
+      clearTimeout(timer);
+      turn += 1;
+      results.hidden = true;
+    }
     function onKey(e) {
       const rows = Array.from(results.querySelectorAll('button'));
       const at = rows.indexOf(document.activeElement);
       if (e.key === 'Escape') {
-        results.hidden = true;
+        dismiss();
         input.focus();
       } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         if (results.hidden || !rows.length) return;
@@ -247,10 +275,8 @@
     }
     // What is left in the box once some of what was typed has been dealt with.
     function finish(rest) {
-      clearTimeout(timer);
-      turn += 1;
+      dismiss();
       input.value = rest.map((r) => r.text).join(', ');
-      results.hidden = true;
       input.focus();
       if (rest.length) look();
     }
@@ -302,16 +328,15 @@
       const other = parts.filter((p) => p.guess);
       if (!other.length || !opts.placesUrl) return;
       const last = other[other.length - 1];
-      const one = !/[,;/\n]/.test(typed);
-      timer = setTimeout(
-        () =>
-          lookForPlace(one ? typed : last.text, mine, () =>
-            finish(one ? [] : without([last])),
-          ),
-        SEARCH_WAIT_MS,
-      );
+      const asks = [{ q: last.text, rest: without([last]) }];
+      // All of it first when it may be one name ("western Uganda"), then what is left
+      // over once its country is read ("Uganda Kano").
+      if (parts.length > 1 && !/[,;/\n]/.test(typed))
+        asks.unshift({ q: typed, rest: [] });
+      timer = setTimeout(() => lookForPlace(asks, mine), SEARCH_WAIT_MS);
     }
-    async function lookForPlace(q, mine, done) {
+    async function lookForPlace(asks, mine) {
+      const [{ q, rest }, ...others] = asks;
       let hits = [];
       let failed = false;
       try {
@@ -321,26 +346,29 @@
         });
         const d = await r.json();
         failed = !r.ok || d.status !== 'ok';
-        hits = failed ? [] : d.places || [];
+        hits = (failed ? [] : d.places || []).filter(
+          (h) => h.group || Number(h.level) > 0,
+        );
       } catch (e) {
         failed = true;
       }
-      if (mine !== turn) return; // more has been typed since
-      hits
-        .filter((h) => h.group || Number(h.level) > 0)
-        .slice(0, 8)
-        .forEach((h) =>
-          resultRow(
-            h.name,
-            h.path || nameOf(h.country),
-            h.group ? 'Add all' : 'Add',
-            () => {
-              opts.onPlace(h);
-              open(h.country, true);
-              done();
-            },
-          ),
-        );
+      if (mine !== turn) return; // more has been typed since, or it was closed
+      if (!hits.length && !failed && others.length) {
+        lookForPlace(others, mine);
+        return;
+      }
+      hits.slice(0, 8).forEach((h) =>
+        resultRow(
+          h.name,
+          h.path || nameOf(h.country),
+          h.group ? 'Add all' : 'Add',
+          () => {
+            opts.onPlace(h);
+            open(h.country, true);
+            finish(rest);
+          },
+        ),
+      );
       if (!results.childNodes.length) {
         const p = el(
           'p',
@@ -397,7 +425,10 @@
           ? 'Where in ' + nameOf(current) + '?'
           : 'Where in each country?';
       drawNext(lacking);
-      if (opts.remindEl && !lacking.length) opts.remindEl.innerHTML = '';
+      if (!opts.remindEl) return;
+      if (!lacking.length) opts.remindEl.innerHTML = '';
+      else if (opts.remindEl.firstChild)
+        opts.remindEl.querySelector('p').textContent = reminder(lacking);
     }
     function drawChips(lacking) {
       const active = document.activeElement;
@@ -454,19 +485,25 @@
         'Next: ' + nameOf(next),
         'button button-sm outline-style',
         () => {
-          open(next);
-          goTo('start');
+          fillIn(next);
         },
       );
       b.setAttribute('data-testid', 'sap-next-country');
       opts.nextEl.appendChild(b);
     }
-    function goTo(block) {
+    // Open a country to add places in it, whatever was showing.
+    function fillIn(iso) {
+      open(iso);
+      if (opts.onFill) opts.onFill();
       if (opts.el.scrollIntoView)
-        opts.el.scrollIntoView({ behavior: 'smooth', block });
+        opts.el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
 
     // ---- asking once before it is sent ---------------------------------------------
+    const reminder = (lacking) =>
+      'You haven’t said where you work in ' +
+      inWords(lacking.map(nameOf)) +
+      '. Add places, or continue if you can’t be more specific.';
     let reminded = false;
     const form = opts.input && opts.input.form;
     function remind(e) {
@@ -482,20 +519,12 @@
       );
       note.setAttribute('role', 'alert');
       note.setAttribute('data-testid', 'sap-remind');
-      note.appendChild(
-        el(
-          'p',
-          'text-sm text-amber-900',
-          'You haven’t said where you work in ' +
-            inWords(lacking.map(nameOf)) +
-            '. Add places, or continue if you can’t be more specific.',
-        ),
-      );
+      note.appendChild(el('p', 'text-sm text-amber-900', reminder(lacking)));
       const row = el('div', 'mt-2 flex flex-wrap gap-2');
       const fill = button('Add places', 'button button-sm primary-dark', () => {
+        const [next] = missing(); // it may have changed since this was shown
         opts.remindEl.innerHTML = '';
-        open(lacking[0]);
-        goTo('start');
+        if (next) fillIn(next);
       });
       const carryOn = button(
         'Continue without places',
@@ -519,7 +548,8 @@
     return {
       // The places changed: a country they are in is one the person works in.
       refresh() {
-        picks.all().forEach((p) => {
+        // A call's own countries stay the only ones.
+        (fixed ? [] : picks.all()).forEach((p) => {
           if (p.country && added.indexOf(p.country) === -1)
             added.push(p.country);
         });

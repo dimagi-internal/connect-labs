@@ -252,6 +252,7 @@
     const levelsByCountry = new Map();
     // Countries first: the map picks a country until one is open, then places in it.
     let step = null;
+    let flight = 0; // the latest move to a country: an older one's answer is too late
     const countryFirst = !!(
       opts.countryFirst &&
       opts.countriesEl &&
@@ -319,7 +320,8 @@
       }
     }
     function country() {
-      if (limits[0] && limits[0].country) return limits[0].country;
+      if (limits[0] && limits[0].country)
+        return (step && step.current()) || limits[0].country;
       const c = centreCountry();
       if (c) return c;
       if (step && step.current()) return step.current();
@@ -418,7 +420,10 @@
     // Every country together, for a last look before it is sent.
     function renderByCountry() {
       const bare = step.missing();
-      step.list().forEach((iso) => {
+      // With any a call no longer covers, so they can be seen and dropped.
+      const isos = new Set(step.list());
+      selected.forEach((v) => isos.add((v.desc || {}).country));
+      isos.forEach((iso) => {
         const mine = Array.from(selected).filter(
           ([, v]) => (v.desc || {}).country === iso,
         );
@@ -481,7 +486,9 @@
         selected.size +
         (selected.size === 1 ? ' place added' : ' places added');
       listEl.appendChild(n);
-      if (selected.size <= MAX_AREAS) return;
+      // A country with no places is sent too, so it counts towards the most that can be.
+      const sent = selected.size + (step ? step.missing().length : 0);
+      if (sent <= MAX_AREAS) return;
       const over = document.createElement('p');
       over.className = 'text-sm text-red-600 mb-2';
       over.setAttribute('role', 'alert');
@@ -877,6 +884,7 @@
           all: () => Array.from(selected, ([key, v]) => ({ ...v.desc, key })),
         },
         onOpen: openCountry,
+        onFill: finder.showList,
         onPlace: (hit) => {
           const places = hit.group ? hit.places : [hit];
           changePicks(places, []);
@@ -894,6 +902,7 @@
       changed();
     }
     function openCountry(iso, quiet) {
+      flight += 1;
       finder.setCountry(iso, true);
       if (levels().indexOf(level) === -1) setLevel(levels()[0], true);
       refreshLevels();
@@ -954,6 +963,7 @@
       if (c) flyToCountry(c);
     }
     async function flyToCountry(c) {
+      const mine = ++flight;
       try {
         const r = await fetch(
           'https://api.mapbox.com/geocoding/v5/mapbox.places/' +
@@ -964,7 +974,7 @@
             encodeURIComponent(opts.token),
         );
         const f = ((await r.json()).features || [])[0];
-        if (f && f.bbox)
+        if (f && f.bbox && mine === flight)
           map.fitBounds(
             [
               [f.bbox[0], f.bbox[1]],

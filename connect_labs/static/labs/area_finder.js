@@ -197,7 +197,10 @@
     const nameOf = (iso) =>
       (countries.find((c) => c.alpha3 === iso) || {}).name || iso;
     const first = !!opts.countryFirst;
-    const allowed = (p) => Number(p.level) >= minLevel;
+    const covered = (p) => !limited.length || limited.indexOf(p.country) !== -1;
+    const allowed = (p) => Number(p.level) >= minLevel && covered(p);
+    // "Uganda" alone in a list says which country, not that it is all of it.
+    const bare = (p) => first && !limited.length && Number(p.level) === 0;
     let country = '';
     let pasting = false; // countryFirst: the paste box is showing in place of the list
 
@@ -535,6 +538,7 @@
     let go = null;
 
     // Beside the map there is room for the list or the box, so one button swaps them.
+    let showPasting = null;
     function swapper(box) {
       const show = () => {
         box.hidden = !pasting;
@@ -550,6 +554,7 @@
         if (pasting) area.focus();
       });
       swap.setAttribute('data-testid', 'sap-paste-toggle');
+      showPasting = show;
       show();
       return swap;
     }
@@ -633,12 +638,15 @@
     }
     function matchedRow(it, places) {
       const title = it.group || places[0].name;
+      const note = bare(places[0])
+        ? 'Adds the country. Say where in it, or that it is all of it, in the list.'
+        : it.note;
       const detail = it.group
         ? [places.map((p) => p.name).join(', '), it.note]
         : [
             places[0].path,
             fold(it.text) !== fold(title) && 'you wrote “' + it.text + '”',
-            it.note,
+            note,
           ];
       return tickbox(
         places,
@@ -676,7 +684,11 @@
             it.status === 'match' ? matchedRow(it, places) : askRow(it, places),
           );
         // A place too wide for this call ("Nigeria") is a heading, not a miss.
-        else if (it.status === 'none') unmatched.push(it.text);
+        else if (
+          it.status === 'none' ||
+          !(it.places || []).some(covered) // in a country this call does not cover
+        )
+          unmatched.push(it.text);
       });
       const some = rows.childNodes.length > 0;
       if (some) {
@@ -709,9 +721,6 @@
               if (b.checked) add.push(...b.places);
             });
             if (!add.length) return;
-            // "Uganda" alone in a list says which country, not that it is all of it.
-            const bare = (p) =>
-              first && !limited.length && Number(p.level) === 0;
             const places = add.filter((p) => !bare(p));
             if (places.length) {
               picks.change(places, []);
@@ -762,6 +771,12 @@
       },
       setCountry,
       country: () => country,
+      // countryFirst: the list, when the paste box was in its place.
+      showList() {
+        if (!pasting) return;
+        pasting = false;
+        showPasting();
+      },
     };
   }
 

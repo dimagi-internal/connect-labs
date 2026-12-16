@@ -119,16 +119,26 @@ def test_a_whole_country_is_an_area_at_level_zero_and_swallows_what_is_inside_it
 
 
 def test_a_country_named_without_detail_is_not_all_of_it():
+    def stored(*areas):
+        return service_areas.normalise(list(areas), field="service_areas", country_only=True)
+
     nigeria = {**country("Nigeria", "NGA", "NG"), "no_detail": True}
-    alone = service_areas.normalise([nigeria], field="service_areas")
+    alone = stored(nigeria)
     assert alone[0]["no_detail"] is True
     assert service_areas.describe(alone) == ["Nigeria (Country, no places given)"]
     # It covers nothing, and a place in the country is the detail it was missing.
     for order in ([nigeria, KANO], [KANO, nigeria]):
-        stored = service_areas.normalise(order, field="service_areas")
-        assert [a["name"] for a in stored] == ["Kano"] and "no_detail" not in stored[0]
-    # Only a country can be short of detail.
-    assert "no_detail" not in service_areas.normalise([{**KANO, "no_detail": True}], field="x")[0]
+        kept = stored(*order)
+        assert [a["name"] for a in kept] == ["Kano"] and "no_detail" not in kept[0]
+    # Only a country can be short of detail, and only where an organisation works: a call's limit is all of it.
+    assert "no_detail" not in stored({**KANO, "no_detail": True})[0]
+    limit = service_areas.normalise([nigeria, KANO], field="service_area_limits")
+    assert [a["name"] for a in limit] == ["Nigeria"] and "no_detail" not in limit[0]
+
+
+def test_a_country_with_no_places_does_not_say_where_for_a_limited_call():
+    assert not service_areas.says_where([]) and not service_areas.says_where([{"no_detail": True}])
+    assert service_areas.says_where([{"no_detail": True}, {"name": "Kano"}])
 
 
 def test_a_picker_starts_at_countries_or_at_the_calls_coarsest_limit():
