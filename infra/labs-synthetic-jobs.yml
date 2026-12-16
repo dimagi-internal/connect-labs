@@ -176,3 +176,49 @@ Resources:
       ComparisonOperator: GreaterThanOrEqualToThreshold
       TreatMissingData: notBreaching
       AlarmActions: [!ImportValue labs-jj-alert-topic-arn]
+
+  # The worker or beat cannot reach the Celery broker, so NO background job runs and
+  # every .delay() on web raises. Here, not labs-monitoring.yml, for the size limit
+  # above; it is a worker-log alarm like the two above.
+  #
+  # 2026-12-16: after the deploy that moved labs to the TLS + AUTH Redis, the broker
+  # URL lost its token (Celery reads the CELERY_BROKER_URL env var before the
+  # setting, #3690). The worker logged "consumer: Cannot connect to" 18-32 times per
+  # 5 min for over an hour and processed nothing. The only page was a web 5xx burst
+  # 65 minutes in, because one person's clicks happened to enqueue. Replay over the
+  # 14 days before: zero lines, so any sustained run is real.
+  WorkerBrokerUnreachableMetricFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref WorkerLogGroupName
+      FilterPattern: '?"consumer: Cannot connect to" ?"beat: Connection error"'
+      MetricTransformations:
+        - MetricNamespace: Labs/Worker
+          MetricName: BrokerUnreachable
+          MetricValue: '1'
+          DefaultValue: 0
+
+  WorkerBrokerUnreachableAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: labs-jj-worker-broker-unreachable
+      AlarmDescription: >-
+        The Celery worker or beat cannot connect to the Redis broker: no background
+        job runs and web requests that enqueue return 500. FIRST, the error and when it
+        began: aws logs filter-log-events --profile labs-observe --region us-east-1
+        --log-group-name /ecs/labs-jj-worker --filter-pattern '"Cannot connect to"'
+        --start-time <page-1h in ms>. An AUTH error (HELLO, NOAUTH, WRONGPASS) right
+        after a deploy is config: the URL or token the task gets. A timeout is the
+        node, its security group or a failover. Runbook: docs/PERFORMANCE_RUNBOOK.md §9.
+      Namespace: Labs/Worker
+      MetricName: BrokerUnreachable
+      Statistic: Sum
+      Period: 300
+      # 2 of 3: a broker failover or one task restarting logs a few lines and
+      # recovers inside a period; a real outage logs 18+ every period.
+      EvaluationPeriods: 3
+      DatapointsToAlarm: 2
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!ImportValue labs-jj-alert-topic-arn]
