@@ -32,12 +32,19 @@ The keys, all optional:
                      answers read "1st choice", "1er choix" and so on.
                      A program may add `countries`: its own priority countries,
                      used for it in place of the round's (Kangaroo Care has its
-                     own list); names are resolved to ISO 3166's words
+                     own list); names are resolved to ISO 3166's words.
+                     `top_choices` (1 if not set): how far down its ranking an
+                     applicant may put the program and still count for it in
+                     `per_program` (3: its first, second or third choice)
     focus            the program keys the round is funding, in the order shown
     starts           when the funded programs would start, as the form asked it
                      ("Q1 2027"); shown in the "where could they start" question
     per_program      credible applicants wanted per focus program, counting
-                     their FIRST choice only
+                     those who ranked it within its `top_choices`, are based in
+                     one of its priority countries (its own, else the round's;
+                     anywhere when neither is set) and did not fail the Screen
+                     (one waiting for a person still counts). An applicant can
+                     count for more than one program
     country_cap      at most this many of those counted from one country
     area_choice_questions
                      the ids of "how did you choose the areas you work in", one
@@ -168,6 +175,8 @@ def normalise(raw: dict, questions: list[dict], priority_countries: list[str] | 
         own = _program_countries(p)
         if own:
             program["countries"] = own
+        if p.get("top_choices") is not None:
+            program["top_choices"] = _positive_int(p["top_choices"], f"Program {p['key']!r} top_choices")
         programs.append(program)
     if len({p["key"] for p in programs}) != len(programs):
         raise ValidationError("Program keys must be different.")
@@ -525,13 +534,18 @@ def progress(round_, applicants: list[dict]) -> dict | None:
         out["rows"].append(row)
         out["tiles"].append({"label": "Rated credible", "value": len(credible), "of": target, "status": row["status"]})
 
-    # Per focus program: credible applicants whose FIRST choice it is, capped per country.
+    # Per focus program: credible applicants who ranked it high enough, from its countries, capped per country.
     if focus and goals.get("per_program"):
         target = goals["per_program"]
         cap = goals.get("country_cap")
+        by_key = {p["key"]: p for p in programs}
         per = []
         for key in focus:
-            chosen = [a for a in applicants if a["credible"] and a["goal_ranks"].get(key) == 1]
+            top = by_key[key].get("top_choices", 1)
+            countries = by_key[key].get("countries") or priority
+            ranked = [a for a in applicants if a["credible"] and (a["goal_ranks"].get(key) or top + 1) <= top]
+            passed = [a for a in ranked if not _failed_screen(a)]
+            chosen = [a for a in passed if not countries or _home_country(a) in countries]
             by_country: dict[str, list] = {}
             for a in chosen:
                 by_country.setdefault(_home_country(a), []).append(a)
@@ -540,8 +554,12 @@ def progress(round_, applicants: list[dict]) -> dict | None:
                 {
                     "key": key,
                     "label": labels[key],
+                    "top_choices": top,
                     "credible": len(chosen),
                     "counted": counted,
+                    # Credible and ranked it high enough, but left out: why, so the count can be checked.
+                    "screen_failed": len(ranked) - len(passed),
+                    "elsewhere": len(passed) - len(chosen),
                     "status": grade(counted, target, amber_from),
                     "capped": sorted(
                         ((c, len(v)) for c, v in by_country.items() if cap and len(v) > cap), key=lambda kv: -kv[1]
@@ -560,6 +578,7 @@ def progress(round_, applicants: list[dict]) -> dict | None:
                 "status": worst,
                 "target": target,
                 "cap": cap,
+                "screened": bool(goals.get("screen")),
                 "programs": per,
                 "counted": sum(p["counted"] for p in per),
                 "of": target * len(per),
@@ -709,6 +728,13 @@ def _profile_figure(item: dict, applicants: list[dict]) -> dict:
         "answered": answered,
         "pct": round(100 * matched / answered) if answered else None,
     }
+
+
+def _failed_screen(applicant: dict) -> bool:
+    """Whether the Screen failed it; False on a round that does not screen."""
+    from connect_labs.marketplace import screen
+
+    return (applicant.get("screen") or {}).get("result") == screen.FAIL
 
 
 def _home_country(applicant: dict) -> str:

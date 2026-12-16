@@ -438,7 +438,9 @@ Marketplace (`connect_labs/mcp/tools/marketplace.py`):
   each country by a date, shown first: each organisation once, in the country it is based in (`home_country.py`),
   as the round's table of applicants shows; targets, the credible
   score or the review outcomes that count as credible, the programs it asked applicants
-  to rank and which it funds, per-program and per-country targets, open questions, and
+  to rank and which it funds, per-program and per-country targets (a program's count takes
+  credible applicants who ranked it within its `top_choices`, default 1st only, are based in
+  one of its priority countries and did not fail the Screen), open questions, and
   `profile`: "who is applying" shares such as legally registered, shown ungraded), which the round page grades red/amber/green
   (`marketplace/goals.py` defines every key). `marketplace_rounds_list` returns them.
 - `marketplace_round_goals_set` with `screen`: turns on **the Screen** (`marketplace/screen.py`),
