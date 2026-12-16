@@ -79,10 +79,10 @@ Parameters:
   # say what version was running.
   UmamiVersion:
     Type: String
-    Default: v3.3.1
+    Default: v3.4.1
     AllowedPattern: '^v[0-9]+\.[0-9]+\.[0-9]+$'
     Description: >-
-      Upstream umami-software/umami release tag to build (e.g. v3.3.1).
+      Upstream umami-software/umami release tag to build (e.g. v3.4.1).
       Bumping this is a DELIBERATE upgrade: see infra/README.md § Upgrading
       Umami — releases carry Prisma migrations that apply on container start.
   UmamiDatabaseUrlSecretArn:

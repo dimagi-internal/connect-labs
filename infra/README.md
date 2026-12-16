@@ -538,7 +538,7 @@ aws cloudformation deploy --profile labs --region us-east-1 \
 
 ### Upgrading Umami
 
-**The version is a pinned tag (`UmamiVersion`, currently `v3.3.1`), not `main`.**
+**The version is a pinned tag (`UmamiVersion`, currently `v3.4.1`), not `main`.**
 It was an unpinned `git clone --depth 1` of the default branch until 2026-09-05,
 which meant nothing recorded what was running. That is not a tidiness point — the
 one image ever built (2026-07-24, from `b70eda56`) reported `"version": "3.2.0"`
@@ -549,7 +549,15 @@ seven days. See connect-labs #1396.
 An upgrade is therefore a deliberate two-part change:
 
 1. **Bump `UmamiVersion`** to a real upstream release tag and deploy the stack.
-   The build fails loudly if the tag does not resolve exactly.
+   The build fails loudly if the tag does not resolve exactly. **Pass the version
+   explicitly** — `cloudformation deploy` keeps an existing stack's previous
+   parameter value, so the template default alone changes nothing:
+   ```bash
+   aws cloudformation deploy --region us-east-1 --profile labs \
+     --stack-name labs-jj-audit-analytics --template-file infra/labs-audit-analytics.yml \
+     --capabilities CAPABILITY_NAMED_IAM \
+     --parameter-overrides UmamiVersion=<tag> HttpsListenerArn=$LISTENER_ARN
+   ```
 2. **Build and roll:**
    ```bash
    aws codebuild start-build --project-name labs-jj-umami-build --profile labs
@@ -584,7 +592,28 @@ git ls-tree -r --name-only <target-tag> -- prisma/migrations/ | grep migration.s
 The difference between those two lists is what will run. Read every one of them;
 `23_update_session_data` in the v3.3.1 set **deletes rows** (duplicate
 `session_data`, keeping the newest per `session_id,data_key`) before adding its
-unique index.
+unique index. The v3.3.1 → v3.4.1 set (2026-12-16) was two `CREATE TABLE`s and
+nothing else: `25_add_annotation` and `26_add_api_key` (with an FK to `user`).
+Earlier migrations did not change between the two tags.
+
+**Take a manual snapshot before the stack update**, so the restore point is a
+named one and not just a PITR timestamp. A snapshot id allows only letters,
+digits and hyphens, so the tag's dots become hyphens (`v3.4.1` → `v3-4-1`):
+
+```bash
+SNAP=labs-jj-postgres-pre-umami-v3-4-1-$(date -u +%Y%m%d)
+aws rds create-db-snapshot --db-instance-identifier labs-jj-postgres \
+  --db-snapshot-identifier "$SNAP" --profile labs
+aws rds wait db-snapshot-available --db-snapshot-identifier "$SNAP" --profile labs
+```
+
+**Start the build while the stack update is still running.** The task
+definition's image is derived from `UmamiVersion`, so the stack update points
+the service at a tag ECR does not have yet: the new task fails to pull it and
+the update sits in `UPDATE_IN_PROGRESS` (the old task keeps serving) until the
+image exists. The build project's own `UmamiVersion` updates within the first
+minute — start the build as soon as the stack events show `UmamiBuildProject`
+`UPDATE_COMPLETE`, and the service rolls when the push lands (~10 min).
 
 The upgrade log is the after-the-fact record — it names each migration as it
 applies, so keep it:
