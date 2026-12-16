@@ -73,7 +73,8 @@ def test_who_ceiling_catches_what_the_flat_one_passes_and_vice_versa():
     # A Tier A reading is never also assessed for Tier B.
     assert "tier_b_assessed" not in flags
     # 20.5 for a girl of 50 months: within WHO +3 SD (21.5), over the flat 20.
-    assert _flags(classify("20.5", 50, "female")) == {"valid", "tier_b_assessed", "tier_a_high_flat"}
+    # (It is also above WHO +2 SD, about 19.6 cm: unusually high, still plausible.)
+    assert _flags(classify("20.5", 50, "female")) == {"valid", "tier_b_assessed", "above_2sd", "tier_a_high_flat"}
 
 
 def test_sex_matters_and_unknown_sex_takes_the_lower_ceiling():
@@ -164,3 +165,24 @@ def test_week_is_local_wat_monday():
     # Sunday 23:30 UTC is Monday 00:30 in Lagos.
     out = aggregate([_row(time_start="2026-08-23T23:30:00Z")], form_name="Health Service Delivery", utc_offset=WAT)
     assert out["rows"][0][3] == "2026-08-24"
+
+
+def test_above_who_plus_2sd_is_counted_beside_below_minus_2sd():
+    from connect_labs.workflow.muac_plausibility_compute import who_plus_2sd
+
+    # Boys at 12 months: +2 SD is 17.1 cm, +3 SD (too high) 18.4 cm.
+    assert who_plus_2sd(12, "male") == pytest.approx(17.1, abs=0.05)
+    assert _flags(classify("17.5", 12, "male")) == {"valid", "tier_b_assessed", "above_2sd"}
+    # Not above +2 SD.
+    assert _flags(classify("16.0", 12, "male")) == {"valid", "tier_b_assessed"}
+    # Above +3 SD is "too high" only, never also a context reading.
+    assert _flags(classify("18.6", 12, "male")) == {"valid", "tier_a_high"}
+    # No sex: not assessed for either context band.
+    assert _flags(classify("17.5", 12, None)) == {"valid"}
+
+
+def test_minus_3sd_readings_are_below_minus_2sd_not_too_low():
+    # Boys at 30 months: -3 SD is 12.3 cm. 11.8 cm is past -3 SD, far above 9 cm.
+    flags = _flags(classify("11.8", 30, "male"))
+    assert flags == {"valid", "tier_b_assessed", "tier_b"}
+    assert "tier_a_low" not in flags

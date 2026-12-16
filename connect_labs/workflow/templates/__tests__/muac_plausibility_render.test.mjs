@@ -585,3 +585,76 @@ test('MUAC index colours: 5-6 green, 4 yellow, 3 or fewer red', () => {
   assert.strictEqual(colourFor(0), 'red');
   assert.match(M.mpDefs({}).index, /Green 5–6, yellow 4, red 3 or fewer/);
 });
+
+test('context bands are flagged both ways against the programme, never as errors', () => {
+  const c = { minN: 20 };
+  // Programme 7%: 7/100 is in line, 20/100 well above, 0/100 well below.
+  assert.strictEqual(M.mpContextFlag(7, 100, 0.07, c), null);
+  assert.strictEqual(M.mpContextFlag(20, 100, 0.07, c), 'high');
+  assert.strictEqual(M.mpContextFlag(0, 100, 0.07, c), 'low');
+  // Too few readings, or no programme rate: not judged.
+  assert.strictEqual(M.mpContextFlag(5, 10, 0.07, c), 'grey');
+  assert.strictEqual(M.mpContextFlag(5, 100, null, c), 'grey');
+  // The cell shows the arrow, in amber, never the red error chip.
+  const up = M.MpContextCell({
+    num: 20,
+    n: 100,
+    p: 0.07,
+    minN: 20,
+    held: true,
+  });
+  assert.ok(texts(up).join('').includes('↑'));
+  assert.strictEqual(up.props.style.color, '#9a3412');
+  const down = M.MpContextCell({
+    num: 0,
+    n: 100,
+    p: 0.07,
+    minN: 20,
+    held: true,
+  });
+  assert.ok(texts(down).join('').includes('↓'));
+  const fine = M.MpContextCell({
+    num: 7,
+    n: 100,
+    p: 0.07,
+    minN: 20,
+    held: true,
+  });
+  assert.strictEqual(fine.props.style, undefined);
+});
+
+test('a run from before the +2SD column shows it as not counted', () => {
+  assert.strictEqual(M.mpHasContext({}, 'above_2sd'), false);
+  assert.strictEqual(
+    M.mpHasContext({ context_counters: ['tier_b', 'above_2sd'] }, 'above_2sd'),
+    true,
+  );
+  assert.strictEqual(M.mpHasContext({}, 'tier_b'), true);
+  const old = M.MpContextCell({
+    num: 0,
+    n: 100,
+    p: 0.02,
+    minN: 20,
+    held: false,
+  });
+  assert.ok(texts(old).join('').includes('—'));
+});
+
+test('the context definitions say real, or a data problem, in both directions', () => {
+  const d = M.mpDefs({ method: 'who2007_monthly', floor_cm: 9 });
+  assert.match(d.tier_b, /−3 SD/);
+  assert.match(d.tier_b, /made up to look healthy/);
+  assert.match(d.above_2sd, /older than five/);
+  assert.match(d.above_2sd, /made up/);
+  assert.match(d.above_2sd, /\+3 SD/);
+  assert.match(d.context_flag, /Not an error/);
+  // The page's baselines come from the whole programme, not the LLO filter.
+  const p = M.mpContextBaseline(
+    cells,
+    Object.assign({}, ALL, { llo: 'A' }),
+    cfg,
+    'tier_b',
+  );
+  const all = M.mpSum(cells);
+  assert.ok(Math.abs(p - all.tier_b / all.tier_b_assessed) < 1e-12);
+});

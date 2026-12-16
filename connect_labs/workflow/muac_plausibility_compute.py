@@ -86,6 +86,12 @@ UNIT_ERROR_MAX = 200.0
 # "Below WHO -2SD" is below -2 SD for the child's completed month of age and sex.
 TIER_B_Z = -2.0
 
+# "Above WHO +2SD" is its mirror: above +2 SD for the month and sex but not above
+# +3 SD (that is Tier A, "too high"). About 2 in 100 healthy children are above it.
+# Context like Tier B, never an error; the page compares each row's share with the
+# programme's in both directions.
+ABOVE_Z = 2.0
+
 # ------------------------------------------------------------ MUAC index bins
 
 # Neal's MLFeatureAggregationReport bins: twelve 1 cm bins, [9.5, 10.5) ... [20.5, 21.5).
@@ -105,6 +111,7 @@ COUNTERS = (
     "tier_a_high_flat",  # above the flat 20 cm ceiling (comparison)
     "tier_b_assessed",  # valid, not Tier A, sex known (so a WHO -2 SD value applies)
     "tier_b",
+    "above_2sd",  # above WHO +2 SD (and not Tier A); same denominator as tier_b
     *MUAC_BINS,  # MUAC index histogram: every 9.5-21.5 cm value, any age
 )
 
@@ -207,6 +214,12 @@ def who_minus_2sd(age: float, sex: str | None) -> float | None:
     return who_cutoff(age, sex, TIER_B_Z)
 
 
+def who_plus_2sd(age: float, sex: str | None) -> float | None:
+    if sex not in WHO_ACFA:
+        return None
+    return who_cutoff(age, sex, ABOVE_Z)
+
+
 def is_unit_error(muac: float) -> bool:
     return UNIT_ERROR_MIN <= muac <= UNIT_ERROR_MAX
 
@@ -277,12 +290,14 @@ def classify(muac_raw, age: float | None, sex: str | None) -> dict:
     if tier_a(muac, age, sex, flat=True) == "high":
         out["tier_a_high_flat"] = 1
 
-    # Tier B is only for readings that are not hard-implausible.
+    # The context bands (below -2 SD, above +2 SD) are only for readings that are
+    # not hard-implausible, and only with a recorded sex; both share one denominator.
     if banded is None:
         below = tier_b(muac, age, sex)
         if below is not None:
             out["tier_b_assessed"] = 1
             out["tier_b"] = int(below)
+            out["above_2sd"] = int(muac > who_plus_2sd(age, sex))
     return out
 
 
@@ -347,12 +362,17 @@ def thresholds_summary() -> dict:
         "floor_cm": TIER_A_FLOOR_CM,
         "high_z": TIER_A_HIGH_Z,
         "tier_b_z": TIER_B_Z,
+        "above_z": ABOVE_Z,
+        # The context counters this run holds (a run from before "above_2sd" has
+        # only tier_b, and the page shows that column as not counted).
+        "context_counters": ["tier_b", "above_2sd"],
         "flat_ceiling_cm": FLAT_CEILING_CM,
         "unit_error_range": [UNIT_ERROR_MIN, UNIT_ERROR_MAX],
         "age_bands": [{"key": k, "label": label, "low": lo, "high": hi} for k, label, lo, hi in AGE_BANDS],
         # Per band: the lowest and highest +3 SD / -2 SD over its months, by sex.
         "ceiling_range": {k: band_range(TIER_A_HIGH_Z, lo, hi) for k, _l, lo, hi in AGE_BANDS},
         "minus_2sd_range": {k: band_range(TIER_B_Z, lo, hi) for k, _l, lo, hi in AGE_BANDS},
+        "plus_2sd_range": {k: band_range(ABOVE_Z, lo, hi) for k, _l, lo, hi in AGE_BANDS},
         "muac_bin_edges": list(MUAC_BIN_EDGES),
         "reference": "WHO Child Growth Standards, arm circumference-for-age (2007)",
     }
