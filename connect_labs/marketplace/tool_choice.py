@@ -248,15 +248,23 @@ def _compare(settings: dict, organisations: list[dict]) -> dict | None:
         }
     ]
     for f in settings.get("figures", []):
-        a, b = _figure(f["label"], users), _figure(f["label"], others)
-        # A figure about the tool itself is all of one group and none of the other: it compares nothing.
-        if a["value"] == a["answered"] and not b["value"]:
+        # "Used this tool" is what splits the groups, so it compares nothing.
+        if _is_use_of(tool, f, settings["tools"]):
             continue
-        rows.append({"label": f["label"], "users": a, "others": b})
+        rows.append({"label": f["label"], "users": _figure(f["label"], users), "others": _figure(f["label"], others)})
     for r in rows:
         for side in ("users", "others"):
             r[side]["pct"] = round(_share(r[side]["value"], r[side]["answered"]))
     return {"tool": tool, "ready": True, "users": len(users), "others": len(others), "rows": rows}
+
+
+def _is_use_of(tool: str, figure: dict, tools: dict) -> bool:
+    """Whether a figure counts the use of `tool`: read from its settings, since a real
+    difference can also be all of one group and none of the other."""
+    answers = next(o["answers"] for o in tools["options"] if o["label"] == tool)
+    return bool(set(figure["questions"]) & set(tools["questions"])) and any(
+        ticked(a, answers) for a in figure["answers"]
+    )
 
 
 def _share(value: int, total: int) -> float:

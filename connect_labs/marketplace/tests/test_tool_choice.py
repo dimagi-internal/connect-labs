@@ -156,7 +156,8 @@ class TestRow:
         call.goals = goals.normalise({"tool_choice": settings}, call.questions, None, call.followup_forms)
         compare = _row(call)["compare"]
         assert [r["label"] for r in compare["rows"]] == ["Named an outside requirement", "Have a preferred system"]
-        assert (compare["rows"][0]["users"]["pct"], compare["rows"][0]["others"]["pct"]) == (100, 0)
+        # All of one group and none of the other is a difference, so it stays.
+        assert [(r["users"]["pct"], r["others"]["pct"]) for r in compare["rows"]] == [(100, 0), (100, 0)]
 
     def test_no_answers_yet(self, call):
         call.followups.all().delete()
