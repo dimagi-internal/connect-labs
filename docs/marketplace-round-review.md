@@ -239,6 +239,13 @@ firm's behalf).
 - `/labs/marketplace/rounds/<slug>/` is the round's **Overview** tab
   (`views.round_detail`). Its owner sees the responses. **Start reviewing**
   (**Next to check** once people have reviewed) opens the next response.
+- `/labs/marketplace/rounds/<slug>/export/` (POST, `views.round_applications_export`,
+  404 to anyone who cannot read the round's responses) is **Export to Excel** on
+  "Who applied" (`applications_export.py`): the applicants on screen under the
+  page's filters and search. One row per *submission*, so the ones the page folds
+  into "submitted 3 times" are there, marked in the **Duplicate** column; every
+  answer and contact detail; a sheet per follow-up form. Follow-ups linked to no
+  applicant are in an unfiltered export only. Each export is in the audit trail.
 - `/labs/marketplace/rounds/<slug>/review/<step>/` is the round's **Review** tab
   (`views.round_review`; 404 to anyone who cannot read the round's responses),
   one URL per step; a bare `/review/` redirects to the step with something
