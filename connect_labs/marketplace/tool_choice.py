@@ -23,7 +23,9 @@ question ids, one per language:
 shape of an apostrophe, so "A donor" and "Un bailleur" can name one reason.
 
 One organisation counts once per question, with its latest answer, however many
-follow-up forms it sent. A follow-up linked to no applicant is not counted.
+follow-up forms it sent, and each figure is out of those who answered its own
+question. A follow-up linked to no applicant is not counted. A question that
+asks for a person's contact details is refused: the row prints answers.
 """
 
 from __future__ import annotations
@@ -48,7 +50,14 @@ MAX_FIGURES = 6
 def normalise(raw, followup_forms: list[dict]) -> dict:
     """The settings as stored, checked against the questions the follow-up forms ask."""
     _keys(raw, {"question", "reasons", "tools", "figures", "compare"}, "tool_choice")
-    asked = {q.get("id") for f in followup_forms or [] for q in f.get("questions") or [] if q.get("id")}
+    from connect_labs.marketplace.responses import personal_question_ids
+
+    asked, personal = set(), set()
+    for form in followup_forms or []:
+        on_form = [q for q in form.get("questions") or [] if q.get("id")]
+        asked |= {q["id"] for q in on_form}
+        personal |= personal_question_ids(on_form)
+    asked -= personal
     question = _text(raw.get("question"))
     if not question:
         raise ValidationError("tool_choice needs its question.")
@@ -62,6 +71,8 @@ def normalise(raw, followup_forms: list[dict]) -> dict:
         figures.append({**_option(item, "figure"), "questions": _ids(item.get("questions"), "figure", asked)})
     if len(figures) > MAX_FIGURES:
         raise ValidationError(f"tool_choice: at most {MAX_FIGURES} figures.")
+    if len({f["label"] for f in figures}) != len(figures):
+        raise ValidationError("tool_choice figures: labels must be different.")
     if figures:
         out["figures"] = figures
 
@@ -102,7 +113,11 @@ def _ids(raw, name: str, asked: set[str]) -> list[str]:
     if not ids or missing:
         raise ValidationError(
             f"tool_choice {name}: "
-            + (f"questions not on the follow-up forms: {', '.join(missing)}" if missing else "needs its questions")
+            + (
+                f"questions not on the follow-up forms, or asking for contact details: {', '.join(missing)}"
+                if missing
+                else "needs its questions"
+            )
         )
     return ids
 
@@ -163,30 +178,34 @@ def _latest(followups: list, questions: list[str]) -> str:
 def row(settings: dict, followups: list[tuple[dict, list]]) -> dict:
     """The goal row. `followups` pairs each applicant with its follow-ups, newest first."""
     reasons, tools = settings["reasons"], settings.get("tools")
-    organisations = []
-    asked_before = 0
+    # Everyone who sent a follow-up: an answer to one question counts whether or not the others were answered.
+    everyone = []
     for applicant, rows in followups:
-        text = _latest(rows, reasons["questions"])
-        if not text:
-            asked_before += bool(rows)
+        if not rows:
             continue
+        text = _latest(rows, reasons["questions"])
         given = [o for o in reasons["options"] if ticked(text, o["answers"])]
         used = _latest(rows, tools["questions"]) if tools else ""
         kinds = {o["kind"] for o in given}
-        organisations.append(
+        everyone.append(
             {
                 "applicant": applicant,
-                "kind": BOTH if len(kinds) == 2 else next(iter(kinds), OTHER),
+                # Blank where they did not say what decided their tools.
+                "kind": "" if not text else BOTH if len(kinds) == 2 else next(iter(kinds), OTHER),
                 "reasons": [o["label"] for o in given],
                 # Their own words when no listed reason was ticked.
                 "text": "" if given else text,
                 "tools": [o["label"] for o in tools["options"] if ticked(used, o["answers"])] if tools else [],
+                # No answer is not the same as using none of them.
+                "tools_answered": bool(used),
                 "figures": {
                     f["label"]: ticked(answer, f["answers"]) if (answer := _latest(rows, f["questions"])) else None
                     for f in settings.get("figures", [])
                 },
             }
         )
+    organisations = [o for o in everyone if o["kind"]]
+    with_tools = [o for o in everyone if o["tools_answered"]]
     labels = dict(KINDS)
     order = {key: i for i, (key, _) in enumerate(KINDS)}
     organisations.sort(key=lambda o: (order[o["kind"]], (o["applicant"]["name"] or "").lower()))
@@ -201,16 +220,17 @@ def row(settings: dict, followups: list[tuple[dict, list]]) -> dict:
         "status": "partial",
         "summary": "No answers yet",
         "answered": total,
-        "not_answered": asked_before,
+        "not_answered": len(everyone) - total,
         "kinds": [
             {"key": key, "label": label, "count": counts[key], "pct": _share(counts[key], total)}
             for key, label in KINDS
             if key != OTHER or counts[key]
         ],
         "reasons": _bars(reasons["options"], organisations, "reasons"),
-        "tools": _bars(tools["options"], organisations, "tools") if tools else [],
-        "figures": [_figure(f["label"], organisations) for f in settings.get("figures", [])],
-        "compare": _compare(settings, organisations),
+        "tools": _bars(tools["options"], with_tools, "tools") if tools else [],
+        "tools_answered": len(with_tools),
+        "figures": [_figure(f["label"], everyone) for f in settings.get("figures", [])],
+        "compare": _compare(settings, with_tools),
         "organisations": organisations,
     }
 
@@ -231,7 +251,7 @@ def _figure(label: str, organisations: list[dict]) -> dict:
 
 
 def _compare(settings: dict, organisations: list[dict]) -> dict | None:
-    """One tool's users beside everyone else; `ready` only when both groups are large enough."""
+    """One tool's users beside everyone else who said what they use; `ready` only when both are large enough."""
     wanted = settings.get("compare")
     if not wanted:
         return None
@@ -243,8 +263,8 @@ def _compare(settings: dict, organisations: list[dict]) -> dict | None:
     rows = [
         {
             "label": "Named an outside requirement",
-            "users": {"value": sum(o["kind"] in (OUTSIDE, BOTH) for o in users), "answered": len(users)},
-            "others": {"value": sum(o["kind"] in (OUTSIDE, BOTH) for o in others), "answered": len(others)},
+            "users": _required(users),
+            "others": _required(others),
         }
     ]
     for f in settings.get("figures", []):
@@ -254,8 +274,17 @@ def _compare(settings: dict, organisations: list[dict]) -> dict | None:
         rows.append({"label": f["label"], "users": _figure(f["label"], users), "others": _figure(f["label"], others)})
     for r in rows:
         for side in ("users", "others"):
-            r[side]["pct"] = round(_share(r[side]["value"], r[side]["answered"]))
+            # None, not 0%, where nobody in the group answered.
+            answered = r[side]["answered"]
+            r[side]["pct"] = round(_share(r[side]["value"], answered)) if answered else None
+        r["sides"] = [r["users"], r["others"]]
     return {"tool": tool, "ready": True, "users": len(users), "others": len(others), "rows": rows}
+
+
+def _required(organisations: list[dict]) -> dict:
+    """How many named an outside requirement, of those who said what decided their tools."""
+    kinds = [o["kind"] for o in organisations if o["kind"]]
+    return {"value": sum(k in (OUTSIDE, BOTH) for k in kinds), "answered": len(kinds)}
 
 
 def _is_use_of(tool: str, figure: dict, tools: dict) -> bool:

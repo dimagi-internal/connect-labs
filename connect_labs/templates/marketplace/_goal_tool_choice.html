@@ -5,7 +5,7 @@ Widths and bar colours are inline, as in _round_goals.html.
 {% endcomment %}
 {% load l10n %}
 <p class="mb-3">How applicants came to the digital tools they use, from their follow-up forms. It supports an answer to this question but can't settle it. An organization counts once, with its latest answer.{% if row.not_answered %} <span data-testid="tool-choice-not-answered">{{ row.not_answered }} organization{{ row.not_answered|pluralize }} sent a follow-up that doesn't answer this; the questions may have been added after it came in.</span>{% endif %}</p>
-{% if row.answered %}
+{% if row.answered or row.tools_answered %}
   {% if row.figures %}
   <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mb-4">
     {% for f in row.figures %}
@@ -19,7 +19,7 @@ Widths and bar colours are inline, as in _round_goals.html.
 
   <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
     <div>
-      <div class="font-medium text-gray-900 mb-1">What decided the tools they use</div>
+      <div class="font-medium text-gray-900 mb-1">What decided the tools they use <span class="font-normal text-gray-400">({{ row.answered }} answered)</span></div>
       {% for b in row.reasons %}
         <div class="flex items-center gap-2 py-0.5" data-testid="tool-choice-reason">
           <span style="width: 45%">{{ b.label }}</span>
@@ -34,7 +34,7 @@ Widths and bar colours are inline, as in _round_goals.html.
     </div>
     {% if row.tools %}
     <div>
-      <div class="font-medium text-gray-900 mb-1">Tools they have used</div>
+      <div class="font-medium text-gray-900 mb-1">Tools they have used <span class="font-normal text-gray-400">({{ row.tools_answered }} answered)</span></div>
       {% for b in row.tools %}
         <div class="flex items-center gap-2 py-0.5" data-testid="tool-choice-tool">
           <span style="width: 45%">{{ b.label }}</span>
@@ -52,7 +52,7 @@ Widths and bar colours are inline, as in _round_goals.html.
     <thead><tr class="text-left text-[11px] text-gray-500"><th class="py-1 pr-3 font-normal"></th><th class="py-1 pr-3 font-normal">{{ row.compare.tool }} users ({{ row.compare.users }})</th><th class="py-1 pr-3 font-normal">Everyone else ({{ row.compare.others }})</th></tr></thead>
     <tbody class="divide-y divide-gray-100">
       {% for r in row.compare.rows %}
-        <tr><td class="py-1 pr-3">{{ r.label }}</td><td class="py-1 pr-3 tabular-nums">{{ r.users.pct }}% <span class="text-gray-400">({{ r.users.value }})</span></td><td class="py-1 pr-3 tabular-nums">{{ r.others.pct }}% <span class="text-gray-400">({{ r.others.value }})</span></td></tr>
+        <tr><td class="py-1 pr-3">{{ r.label }}</td>{% for side in r.sides %}<td class="py-1 pr-3 tabular-nums">{% if side.pct is None %}<span class="text-gray-400">No answers</span>{% else %}{{ side.pct }}% <span class="text-gray-400">({{ side.value }} of {{ side.answered }})</span>{% endif %}</td>{% endfor %}</tr>
       {% endfor %}
     </tbody>
   </table>
@@ -60,6 +60,7 @@ Widths and bar colours are inline, as in _round_goals.html.
   <p class="text-gray-400 mb-4" data-testid="tool-choice-compare-waiting">{{ row.compare.tool }} users are compared with everyone else once each group has {{ row.compare.from }} organizations; so far {{ row.compare.users }} and {{ row.compare.others }}.</p>
   {% endif %}
 
+  {% if row.answered %}
   <div x-data="{ kind: '' }">
     <div class="flex items-center justify-between gap-2 mb-1">
       <span class="font-medium text-gray-900">Organizations</span>
@@ -84,4 +85,5 @@ Widths and bar colours are inline, as in _round_goals.html.
       </table>
     </div>
   </div>
+  {% endif %}
 {% endif %}

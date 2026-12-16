@@ -315,10 +315,14 @@ def attach(round_, applicants: list[dict]) -> None:
 
 
 def by_applicant(round_, applicants: list[dict]) -> list[tuple[dict, list]]:
-    """Each applicant with its follow-ups, newest first, from any of its organisation's submissions."""
+    """Each applicant with its follow-ups, newest first, from any of its organisation's submissions.
+
+    Only from forms the round still names: a removed form's rows stay until the next import.
+    """
     by_response: dict = {}
     by_org: dict = {}
-    for f in round_.followups.exclude(response=None).select_related("response"):
+    named = round_.followups.filter(form_key__in=list(_forms(round_)))
+    for f in named.exclude(response=None).select_related("response"):
         if f.response.llo_entity_id:
             by_org.setdefault(f.response.llo_entity_id, []).append(f)
         else:

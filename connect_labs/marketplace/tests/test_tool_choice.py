@@ -159,6 +159,38 @@ class TestRow:
         # All of one group and none of the other is a difference, so it stays.
         assert [(r["users"]["pct"], r["others"]["pct"]) for r in compare["rows"]] == [(100, 0), (100, 0)]
 
+    def test_an_answer_counts_when_the_reason_is_blank(self, call):
+        call.followups.filter(org_name="Cedar").update(answers={"tools_used": "Kobo"})
+        row = _row(call)
+        assert (row["answered"], row["not_answered"], row["tools_answered"]) == (4, 1, 5)
+        assert {b["label"]: b["count"] for b in row["tools"]} == {"Kobo": 3, "CommCare": 2}
+        assert {f["label"]: (f["value"], f["answered"]) for f in row["figures"]} == {
+            "Have a preferred system": (2, 4),
+            "Used CommCare": (2, 5),
+        }
+
+    def test_the_comparison_leaves_out_who_did_not_say_what_they_use(self, call):
+        call.followups.filter(org_name="Elder").update(answers={"why": "It works offline"})
+        row = _row(call)
+        assert row["answered"] == 4
+        assert (row["compare"]["users"], row["compare"]["others"]) == (2, 1)
+
+    def test_a_group_with_no_answers_has_no_percentage(self, call):
+        call.followups.filter(org_name="Elder").update(answers={"tools_used": "Paper"})
+        call.followups.filter(org_name="Alder").update(answers={"tools_used": "Kobo"})
+        settings = {**SETTINGS, "compare": {"tool": "CommCare", "from": 2}}
+        call.goals = goals.normalise({"tool_choice": settings}, call.questions, None, call.followup_forms)
+        assert [(r["users"]["pct"], r["others"]["pct"]) for r in _row(call)["compare"]["rows"]] == [
+            (100, None),
+            (100, None),
+        ]
+
+    def test_a_form_the_round_no_longer_names_is_not_read(self, call):
+        call.followup_forms = [f for f in call.followup_forms if f["key"] != "b"]
+        kinds = {o["applicant"]["org"].slug: o["kind"] for o in _row(call)["organisations"]}
+        # Alder's later answer was on form b; its earlier one stands.
+        assert kinds["alder"] == "outside"
+
     def test_no_answers_yet(self, call):
         call.followups.all().delete()
         row = _row(call)
@@ -185,6 +217,9 @@ class TestNormalise:
             (("reasons", "options", 1, "label"), "Donor required it"),
             (("tools", "options", 0, "answers"), []),
             (("figures", 0, "questions"), []),
+            (("figures", 1, "label"), "Have a preferred system"),
+            # An answer is printed beside the organisation, so never a contact's details.
+            (("reasons", "questions"), ["primary_contact_email"]),
             (("compare", "tool"), "ODK"),
             (("compare", "from"), 0),
         ],
