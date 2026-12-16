@@ -5,7 +5,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.core.management import call_command
 
 from config.db_tls import RDS_CA_BUNDLE, apply_tls, probe
-from config.redis_url import with_auth
+from config.redis_url import pin_celery_broker_url, with_auth
 
 PG = "django.contrib.gis.db.backends.postgis"
 
@@ -97,3 +97,31 @@ def test_command_no_fail_always_exits_zero(capsys):
 )
 def test_redis_with_auth(url, token, expected):
     assert with_auth(url, token) == expected
+
+
+def test_celery_prefers_the_environment_variable_over_the_setting(monkeypatch):
+    """The hazard itself: why the authed setting alone was not enough (2026-12-16)."""
+    from celery import Celery
+
+    monkeypatch.setenv("CELERY_BROKER_URL", "rediss://h:6379/0")
+    app = Celery("t", set_as_current=False)
+    app.conf.broker_url = "rediss://:t0k@h:6379/0"
+    assert app.conf.broker_url == "rediss://h:6379/0"
+
+
+def test_pinned_broker_url_is_what_celery_uses(monkeypatch):
+    from celery import Celery
+
+    monkeypatch.setenv("CELERY_BROKER_URL", "rediss://h:6379/0")
+    authed = pin_celery_broker_url(with_auth("rediss://h:6379/0", "t0k"))
+    app = Celery("t", set_as_current=False)
+    app.conf.broker_url = authed
+    assert app.conf.broker_url == "rediss://:t0k@h:6379/0"
+
+
+def test_labs_celery_app_uses_the_broker_setting():
+    from django.conf import settings
+
+    from config.celery_app import app
+
+    assert app.conf.broker_url == settings.CELERY_BROKER_URL
