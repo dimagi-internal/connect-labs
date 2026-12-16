@@ -302,6 +302,47 @@ class TestDurationAttribution:
         # explain this request is the time -- which is the point.
         assert "outbound_fanout" not in line["reason"]
 
+    def test_the_slowest_upstream_call_is_named(self, request_obj, caplog, always_log):
+        """#3686: '3 calls, 115s' must say WHICH call hung, not just the sum."""
+
+        def one_call_hangs(r):
+            record_outbound_call("connect.dimagi.com", elapsed_ms=200, path="/export/opportunity/1/")
+            record_outbound_call("connect.dimagi.com", elapsed_ms=30000, path="/export/labs_record/")
+            record_outbound_call("connect.dimagi.com", elapsed_ms=900, path="/export/opportunity/2/")
+            return "ok"
+
+        caplog.set_level("WARNING")
+        _middleware(one_call_hangs)(request_obj)
+
+        (line,) = _lines(caplog)
+        assert line["outbound_slowest_ms"] == 30000
+        assert line["outbound_slowest_target"] == "connect.dimagi.com/export/labs_record/"
+
+    def test_no_upstream_calls_means_no_slowest_target(self, request_obj, caplog, always_log):
+        caplog.set_level("WARNING")
+        _middleware(lambda r: "ok")(request_obj)
+
+        (line,) = _lines(caplog)
+        assert line["outbound_slowest_ms"] == 0
+        assert line["outbound_slowest_target"] == ""
+
+    def test_slowest_target_never_carries_the_query_string(self):
+        import httpx
+
+        (on_response,) = request_telemetry.httpx_event_hooks()["response"]
+        request = httpx.Request("GET", "https://connect.dimagi.com/export/labs_record/?id=5&token=secret")
+        setattr(request, request_telemetry._STARTED_ATTR, time.perf_counter() - 2)
+        response = httpx.Response(200, request=request)
+
+        token = request_telemetry._stats.set(RequestStats())
+        try:
+            on_response(response)
+            target = current_stats().outbound_slowest_target
+        finally:
+            request_telemetry._stats.reset(token)
+        assert target == "connect.dimagi.com/export/labs_record/"
+        assert "token" not in target and "?" not in target
+
     def test_local_cpu_is_not_blamed_on_the_upstream(self, request_obj, caplog, always_log):
         """A slow request making one fast call must show the time as self_ms.
 

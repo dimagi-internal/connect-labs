@@ -281,6 +281,13 @@ class RequestStats:
     outbound_calls: int = 0
     outbound_by_host: Counter = field(default_factory=Counter)
     outbound_ms: float = 0.0
+    # Which upstream call, when outbound_ms is the answer (#3686). outbound_ms is a
+    # sum, so "3 calls, 115s" cannot say whether one call hung or all three were
+    # slow, nor which Connect endpoint it was -- the db_slowest_* pair answers the
+    # same question for Postgres. Header time only (the hook fires at headers);
+    # the target is host + path, never the query string.
+    outbound_slowest_ms: float = 0.0
+    outbound_slowest_target: str = ""
     db_queries: int = 0
     db_ms: float = 0.0
     # Kept raw and normalized only when a line is written, so a healthy request pays
@@ -313,14 +320,20 @@ def current_stats() -> RequestStats | None:
     return _stats.get()
 
 
-def record_outbound_call(host: str, elapsed_ms: float = 0.0) -> None:
-    """Count one outbound HTTP call against the in-flight request. No-op outside one."""
+def record_outbound_call(host: str, elapsed_ms: float = 0.0, path: str = "") -> None:
+    """Count one outbound HTTP call against the in-flight request. No-op outside one.
+
+    ``path`` is the URL path only (no query string): it names the slowest call.
+    """
     stats = _stats.get()
     if stats is None:
         return
     stats.outbound_calls += 1
     stats.outbound_by_host[host] += 1
     stats.outbound_ms += elapsed_ms
+    if elapsed_ms > stats.outbound_slowest_ms:
+        stats.outbound_slowest_ms = elapsed_ms
+        stats.outbound_slowest_target = f"{host}{path}"
 
 
 def add_outbound_ms(elapsed_ms: float) -> None:
@@ -383,7 +396,10 @@ def _on_response(response) -> None:
         # test double) yields a non-numeric value that would otherwise poison the
         # arithmetic and cost the call its COUNT as well as its timing.
         elapsed_ms = (now - started) * 1000 if isinstance(started, float) else 0.0
-        record_outbound_call(response.request.url.host, elapsed_ms)
+        url = response.request.url
+        # url.path excludes the query string, which can carry tokens and ids.
+        path = url.path if isinstance(getattr(url, "path", None), str) else ""
+        record_outbound_call(url.host, elapsed_ms, path=path)
         setattr(response, _HEADERS_ATTR, now)
     except Exception:  # telemetry must never break the call it is measuring
         pass
@@ -1194,6 +1210,10 @@ class RequestTelemetryMiddleware:
             "outbound_calls": stats.outbound_calls,
             "outbound_ms": int(stats.outbound_ms),
             "outbound_by_host": stats.top_outbound(),
+            # Which upstream call, when outbound_ms is the answer (#3686). The target
+            # stays in this raw stream; the scrubbed copy keeps only the ms.
+            "outbound_slowest_ms": int(stats.outbound_slowest_ms),
+            "outbound_slowest_target": stats.outbound_slowest_target,
             "db_queries": stats.db_queries,
             "db_ms": int(stats.db_ms),
             # Which statement, when db_ms is the answer (#2810). db_slowest_sql stays
