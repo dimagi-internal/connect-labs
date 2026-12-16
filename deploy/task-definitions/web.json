@@ -15,6 +15,10 @@
       "command": ["bash", "/app/docker/start"],
       "environment": [
         {
+          "name": "CANOPY_RETIRED_PUBLIC_KEYS",
+          "value": "-----BEGIN PUBLIC KEY-----\\nMCowBQYDK2VwAyEAHG7mk+fczJqKNEfQKY6blt6HQXo4H1V2+drcNQ28EfQ=\\n-----END PUBLIC KEY-----"
+        },
+        {
           "name": "WORKERS_SYNC_ENABLED",
           "value": "True"
         },
