@@ -107,11 +107,29 @@ def test_labs_mode_on_and_secrets_are_references(doc):
     assert env["LABS_ENABLED"] == "true"
     assert env["SERVER_PORT"] == "8080" and env["MANAGEMENT_SERVER_PORT"] == "8081"
     assert env["COMMCARE_HOST"] == {"!Ref": "CommcareHost"}
-    secret_names = {s["Name"] for s in container["Secrets"]}
+    plain = [s for s in container["Secrets"] if "Name" in s]
+    conditional = [s["!If"] for s in container["Secrets"] if "!If" in s]
+    secret_names = {s["Name"] for s in plain}
     assert secret_names == {"LABS_AUTH_KEY", "AUTH_KEY", "POSTGRESQL_PASSWROD"}
-    assert not secret_names & set(env)
-    for secret in container["Secrets"]:
+    # The Redis AUTH token, present only when a token secret is named (the old node has no AUTH).
+    assert conditional == [
+        [
+            "HasRedisAuth",
+            {"Name": "REDIS_PASSWORD", "ValueFrom": {"!Ref": "RedisAuthTokenSecretArn"}},
+            {"!Ref": "AWS::NoValue"},
+        ]
+    ]
+    assert not (secret_names | {"REDIS_PASSWORD"}) & set(env)
+    for secret in plain:
         assert set(secret["ValueFrom"]) == {"!Ref"}
+
+
+def test_redis_is_the_tls_group_over_tls(doc):
+    params = doc["Parameters"]
+    assert params["RedisHost"]["Default"].startswith("master.labs-jj-redis-tls.")
+    assert params["RedisSsl"]["Default"] == "true"
+    env = {e["Name"]: e["Value"] for e in _container(doc)["Environment"]}
+    assert env["REDIS_SSL"] == {"!Ref": "RedisSsl"}
 
 
 def test_redis_database_is_never_labs_own(doc):
