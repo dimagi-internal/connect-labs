@@ -1,8 +1,8 @@
 # Runbook: move the labs apps to a TLS + AUTH Redis
 
-**Status:** steps 1–5 are done. connect-labs, canopy-web and ace-web all run on
-`labs-jj-redis-tls`. Step 6 (retire `labs-jj-redis`) waits on formplayer, which still uses the
-old node (see the table). Every step that touches AWS or a deploy waits for the owner's
+**Status:** steps 1–5 are done, and formplayer has moved too (`formplayer/DEPLOY.md` step 11):
+every labs client runs on `labs-jj-redis-tls`. Step 6 (retire `labs-jj-redis`) is what remains.
+Every step that touches AWS or a deploy waits for the owner's
 explicit yes, one step at a time.
 
 ## Why
@@ -10,12 +10,12 @@ explicit yes, one step at a time.
 `labs-jj-redis` (infra/labs-core.yml `Redis`) is a standalone ElastiCache node with no
 in-transit encryption, no at-rest encryption and no AUTH. Every labs tenant used it:
 
-| App          | DB index   | What it holds                              | How it gets the URL                                                                                            | On TLS group |
-| ------------ | ---------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------- | ------------ |
-| connect-labs | `/0`       | Celery broker + results, Django cache      | plain `environment` in `deploy/task-definitions/web.json` and `worker.json` (`REDIS_URL`, `CELERY_BROKER_URL`) | yes          |
-| canopy-web   | `/1`       | Django cache, Channels layer, presence     | plain `Environment` `REDIS_URL` in canopy-web `deploy/aws/canopy-web.cfn.yaml` (not a secret: see step 4)      | yes          |
-| ace-web      | `/2`, `/3` | Channels layer (`/2`), Django cache (`/3`) | secret `labs-jj-ace-web-redis-url` (ace-web `deploy/aws/ace-web.cfn.yaml`)                                     | yes          |
-| formplayer   | `/9`       | formplayer's own state                     | `REDIS_HOSTNAME` / `REDIS_DATABASE` from `infra/labs-formplayer.yml` parameters `RedisHost` / `RedisDatabase`  | **no**       |
+| App          | DB index   | What it holds                              | How it gets the URL                                                                                                                                   | On TLS group |
+| ------------ | ---------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| connect-labs | `/0`       | Celery broker + results, Django cache      | plain `environment` in `deploy/task-definitions/web.json` and `worker.json` (`REDIS_URL`, `CELERY_BROKER_URL`)                                        | yes          |
+| canopy-web   | `/1`       | Django cache, Channels layer, presence     | plain `Environment` `REDIS_URL` in canopy-web `deploy/aws/canopy-web.cfn.yaml` (not a secret: see step 4)                                             | yes          |
+| ace-web      | `/2`, `/3` | Channels layer (`/2`), Django cache (`/3`) | secret `labs-jj-ace-web-redis-url` (ace-web `deploy/aws/ace-web.cfn.yaml`)                                                                            | yes          |
+| formplayer   | `/9`       | formplayer's own state                     | `REDIS_HOSTNAME` / `REDIS_DATABASE` / `REDIS_SSL` + secret `REDIS_PASSWORD` from `infra/labs-formplayer.yml` parameters `RedisHost` / `RedisDatabase` | yes          |
 
 The token is never part of any URL: each Django app reads `REDIS_AUTH_TOKEN` (a Secrets
 Manager reference) and splices it in at startup, so a URL is a host and a db number and
@@ -145,11 +145,10 @@ node while new workers consume the new one, so a task queued in that minute is s
 
 ## 6. Retire the old node (owner yes, after a week on the new one)
 
-1. Move formplayer first: it still connects to `labs-jj-redis` (`RedisHost`), so
-   `CurrConnections` there sits at ~5 until it moves. Check that the upstream formplayer image
-   can use TLS and a password (Spring Redis settings) before pointing it at the TLS group.
-2. Confirm nothing still connects to it: CloudWatch `CurrConnections` on `labs-jj-redis`
-   at ~0 for a day.
+1. Confirm nothing still connects to it: CloudWatch `NewConnections` on `labs-jj-redis` at 0
+   for a day. `CurrConnections` does not reach 0: it holds at about 5 with no client attached
+   (it stayed there after the last client, formplayer, moved), so read `NewConnections`.
+2. Every client is off it, formplayer included (patch `0012`, `REDIS_SSL`).
 3. In canopy-web, delete the unused `RedisUrl` secret resource from
    `deploy/aws/canopy-web.cfn.yaml`.
 4. Remove `Redis` (and its `RedisEndpoint` output) from `infra/labs-core.yml`, and drop the
