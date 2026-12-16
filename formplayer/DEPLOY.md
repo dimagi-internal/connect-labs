@@ -274,6 +274,30 @@ request is warm-fast, as upstream no longer syncs and purges on every new build 
 **Rollback:** step 5 with the previous tag. The templates (`dbs/@builds/`) are ignored by the old
 image and vanish with the task.
 
+## 11. Moving to the TLS + AUTH Redis (write, once: patch `0012`)
+
+The stack keeps each parameter's last value, so the new Redis parameters are named here even
+though their defaults already hold them. Formplayer's database 9 starts empty on the new server:
+its Redis holds locks and caches of HQ state, so nothing is lost; each user's next request
+re-syncs.
+
+```bash
+TAG=$(formplayer/build.sh --print-tag)                         # on main, after build-formplayer.yml pushed it
+aws cloudformation deploy --profile labs --stack-name labs-jj-formplayer \
+  --template-file infra/labs-formplayer.yml --capabilities CAPABILITY_NAMED_IAM \
+  --parameter-overrides ImageTag="$TAG" \
+    RedisHost=master.labs-jj-redis-tls.aceivh.use1.cache.amazonaws.com RedisSsl=true \
+    RedisAuthTokenSecretArn=arn:aws:secretsmanager:us-east-1:858923557655:secret:labs-jj-redis-auth-token-G3guXB
+aws ecs wait services-stable --profile labs --cluster labs-jj-cluster --services labs-formplayer
+```
+
+Check: the new task is healthy, `/ecs/labs-formplayer` has no `JedisConnectionException`, a
+Connect Web form opens, and `CurrConnections` on `labs-jj-redis` drops to 0.
+
+**Rollback:** the same command with
+`RedisHost=labs-jj-redis.aceivh.0001.use1.cache.amazonaws.com RedisSsl=false RedisAuthTokenSecretArn=`
+(the old node has no AUTH and refuses a password), the new tag can stay.
+
 ## Rollback
 
 | Situation                        | Do                                                                                                                                                                                                                                                                                                                             |
@@ -301,7 +325,8 @@ deployment.
 - RDS `labs-jj-postgres` (Postgres 18, TLS forced; the JDBC driver negotiates TLS by default) holds
   labs, canopy-web and ace-web databases already; `formplayer` is one more. Labs' `DATABASE_URL`
   user may create roles and databases (labs already manages its `labs_data_reader` role).
-- Redis `labs-jj-redis` (7.0, no auth, no TLS).
+- Redis `labs-jj-redis-tls` (TLS required, AUTH; step 11). The old `labs-jj-redis` (no auth, no
+  TLS) is being retired (`infra/redis-tls-migration.md`).
 - No Cloud Map namespace exists yet; `labs-jj.internal` is new.
 - connect-labs workflows assume `github-actions-connect-labs-deploy` (CloudTrail), whose ECR push
   grant covers only `labs-jj-commcare-connect`; the stack adds `labs-jj-formplayer`.
