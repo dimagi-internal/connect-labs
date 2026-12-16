@@ -77,6 +77,9 @@ The infrastructure is `infra/labs-formplayer.yml`; the image build is
     `platform_cache_hit` (always false) and `app_init_ms`.
 11. **`0011` `POST /labs/warm_app`**: builds a template before the first user opens the build. A
     labs _service_ request: v2 only, no username, `X-Labs-HQ-Token` optional.
+12. **`0012` Redis over TLS** (`REDIS_SSL`, default false): TLS on the standalone connection,
+    verifying the certificate and its hostname against the JVM trust store. With `REDIS_PASSWORD`
+    it reaches labs' TLS + AUTH Redis (`labs-jj-redis-tls`).
 
 The API contract — endpoints, signing, which `app_id` to send (the released build id, not the master
 app id), submission results, the log line — is `docs/labs-mode.md` inside the patches; after a
@@ -184,7 +187,8 @@ offering there: every one that lands is one fewer to carry.
 | `COMMCARE_HOST`                                         | `https://www.commcarehq.org`                                       |
 | `POSTGRESQL_HOST` / `_PORT` / `_DATABASE` / `_USERNAME` | the labs RDS instance, database and role `formplayer`              |
 | `POSTGRESQL_PASSWROD` (sic, upstream's spelling)        | secret `labs-jj-app-formplayer-db-password`                        |
-| `REDIS_HOSTNAME`, `REDIS_DATABASE`                      | the labs Redis, database 9 (never 0)                               |
+| `REDIS_HOSTNAME`, `REDIS_DATABASE`, `REDIS_SSL`         | the labs TLS Redis, database 9 (never 0), TLS on                   |
+| `REDIS_PASSWORD`                                        | secret `labs-jj-redis-auth-token`                                  |
 | `SERVER_PORT=8080`, `MANAGEMENT_SERVER_PORT=8081`       | literal                                                            |
 | `JAVA_TOOL_OPTIONS`                                     | heap 70% of the task's 4 GB, G1, upstream's other flags            |
 | `LABS_ALLOW_V1`                                         | parameter `LabsAllowV1` (default `true`; see the v2 rollout)       |

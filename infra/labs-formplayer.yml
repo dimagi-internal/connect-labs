@@ -98,7 +98,22 @@ Parameters:
     Default: labs-jj-postgres.cs74wyie8cdf.us-east-1.rds.amazonaws.com
   RedisHost:
     Type: String
-    Default: labs-jj-redis.aceivh.0001.use1.cache.amazonaws.com
+    Default: master.labs-jj-redis-tls.aceivh.use1.cache.amazonaws.com
+    Description: >-
+      The TLS + AUTH replication group (infra/redis-tls-migration.md). The old plaintext node,
+      labs-jj-redis.aceivh.0001.use1.cache.amazonaws.com, takes RedisSsl=false and an empty
+      RedisAuthTokenSecretArn.
+  RedisSsl:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+    Description: TLS to Redis (patch 0012, REDIS_SSL), verifying the certificate and hostname.
+  RedisAuthTokenSecretArn:
+    Type: String
+    Default: arn:aws:secretsmanager:us-east-1:858923557655:secret:labs-jj-redis-auth-token-G3guXB
+    Description: >-
+      Secret holding the Redis AUTH token, passed as REDIS_PASSWORD. Empty for a server with no
+      AUTH (a password sent to one is refused).
   RedisDatabase:
     Type: Number
     Default: 9
@@ -130,6 +145,9 @@ Parameters:
     Description: >-
       Existing execution role. Already reads labs-jj-app-* secrets (labs-agent-config.yml) and
       labs-jj-database-url, and writes /ecs/labs-jj-* logs, so nothing is granted to it here.
+
+Conditions:
+  HasRedisAuth: !Not [!Equals [!Ref RedisAuthTokenSecretArn, '']]
 
 Resources:
   # ── Image ─────────────────────────────────────────────────────────────
@@ -344,6 +362,7 @@ Resources:
             - { Name: POSTGRESQL_USERNAME, Value: formplayer }
             - { Name: REDIS_HOSTNAME, Value: !Ref RedisHost }
             - { Name: REDIS_DATABASE, Value: !Ref RedisDatabase }
+            - { Name: REDIS_SSL, Value: !Ref RedisSsl }
             - { Name: LABS_ALLOW_V1, Value: !Ref LabsAllowV1 }
             # Fail a stuck HQ call after 60 s instead of upstream's 15 minutes (it holds the
             # user's lock meanwhile). Restores that take longer are async at HQ (202 + retry).
@@ -369,6 +388,13 @@ Resources:
             - { Name: AUTH_KEY, ValueFrom: !Ref HqAuthKeySecretArn }
             # (sic) upstream's property is spring.datasource.password=${POSTGRESQL_PASSWROD}
             - { Name: POSTGRESQL_PASSWROD, ValueFrom: !Ref DbPasswordSecretArn }
+            - !If
+              - HasRedisAuth
+              - {
+                  Name: REDIS_PASSWORD,
+                  ValueFrom: !Ref RedisAuthTokenSecretArn,
+                }
+              - !Ref AWS::NoValue
           HealthCheck:
             # LIVENESS only (/health/liveness: the JVM's own state), on the management port, from
             # inside the container (the image has bash and grep, not curl). Not /health, which
