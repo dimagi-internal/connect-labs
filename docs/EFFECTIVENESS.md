@@ -133,7 +133,9 @@ territory's own place inputs where Labs holds them, by the same recipes Implemen
 newborn and infant death rates, scaled by the territory's mortality); an input with nothing local keeps the model's country
 figure. MBW subtracts the newborn rate from the infant rate, so a territory's two are made as a pair from one source: the
 newborn rate, plus the country's deaths after the first month moved by the territory's under-five less newborn mortality
-(IGME publishes no infant mortality below the country). A country named in a scenario lists its regions below the threshold
+(IGME publishes no infant mortality below the country). The newborn rate is the area's IGME figure levelled as Kangaroo Care's is (see Levelling below), so the
+two models take one newborn rate for an area and a country's areas average to its current figure; where a country cannot be
+levelled, the area's figure over the country's for the same year stands (`baseline._levelled_newborn`). A country named in a scenario lists its regions below the threshold
 too (`below_threshold` on each model), marked and in no total or plan. A region its country's survey has no figure for is counted too when the places are everywhere with data (`people.size_unsurveyed`): at the country grain its people join the country's, at the territory grain it is a row marked `sized_at: unsurveyed_region`, at its country's figures where Labs has none of its own. With a threshold it cannot be judged, so it stays out, and the page says which countries' totals are too low (`selection.without_survey`). A country takes the model's own figures, not a roll-up of its territories. `place_risk=0` switches all of it off.
 
 **Believing the figures.** A territory's figure is only as good as the survey or estimate behind it (a remote area's survey

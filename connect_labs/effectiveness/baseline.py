@@ -172,9 +172,41 @@ def _child_gap(ctx) -> tuple[float, str] | None:
     return (got[0], f"the area's u5mr / the country's ({got[0]:.2f})") if got else None
 
 
+def _levelled_newborn(ctx, key):
+    """The country's newborn rate x the area's IGME figure levelled as Kangaroo Care's is / the country's current one.
+
+    IGME's subnational figures are benchmarked to the national estimate of their own release, which has since been
+    revised. Dividing an area's figure by today's national figure for the same year missed that revision, so a
+    country's regions no longer averaged to the country (Angola's by about a third). ``Baselines.level_factor`` scales
+    them so they do, and this uses the same factor, so MBW and Kangaroo Care take one newborn rate for an area.
+    None when the country cannot be levelled (a unit without its own figure or births): the plain ratio then stands.
+    """
+    area = _local(ctx.get("nmr"))
+    country, level, national = ctx.country_inputs.get(key), ctx.nmr_level, ctx.nmr_national
+    if area is None or area.source != "igme_subnational" or None in (country, level, national) or not national:
+        return None
+    ratio = area.value * level / national
+    lvl, where = _level(area)
+    return Value(
+        key,
+        country * ratio,
+        lvl,
+        where,
+        f"{_src(area)} (nmr)",
+        f"the country's newborn death rate x the area's nmr, levelled to the country's current IGME figure"
+        f" (x{level:.2f}), / the country's ({ratio:.2f})",
+        None,
+    )
+
+
 def _newborn(ctx, key):
-    """MBW's newborn rate: the country's x the area's newborn mortality / the country's, else x its under-five one."""
-    return _scaled("nmr", "newborn death rate")(ctx, key) or _scaled("u5mr", "newborn death rate")(ctx, key)
+    """MBW's newborn rate: the country's x the area's levelled newborn mortality / the country's
+    (``_levelled_newborn``); else x the area's newborn, or under-five, mortality / the country's."""
+    return (
+        _levelled_newborn(ctx, key)
+        or _scaled("nmr", "newborn death rate")(ctx, key)
+        or _scaled("u5mr", "newborn death rate")(ctx, key)
+    )
 
 
 def _infant(ctx, key):
@@ -299,6 +331,10 @@ class _Ctx:
         self._resolver, self._boundary = resolver, boundary
         self.country_inputs = country_inputs
         self._country_rows = country_rows
+        # the country's current IGME newborn mortality and the factor that levels its territories to it
+        # (``Baselines.level_factor``); set by ``Baselines.for_area``, None where they do not apply
+        self.nmr_national: float | None = None
+        self.nmr_level: float | None = None
 
     def get(self, indicator: str) -> Resolved | None:
         try:
@@ -349,6 +385,9 @@ class Baselines:
             if (boundary is not None and self._resolver is not None)
             else None
         )
+        if ctx is not None and model == "mbw":
+            national = self._national_nmr(iso3)
+            ctx.nmr_national, ctx.nmr_level = national, self.level_factor(iso3, national)
         for key in engine.location_keys(model):
             country = country_inputs.get(key)
             v = None
@@ -454,6 +493,16 @@ class Baselines:
         latest = max(rows, key=lambda r: r.year) if rows else None
         return (latest.value, f"the country's, {latest.source} {latest.year}") if latest else None
 
+    def _latest_nmr(self, iso3: str):
+        """The country's most recent IGME newborn mortality row (any source if it has no IGME one), or None."""
+        rows = self._country_rows.get(iso3, {}).get("nmr", [])
+        igme = [r for r in rows if r.source == "igme"] or rows
+        return max(igme, key=lambda r: r.year) if igme else None
+
+    def _national_nmr(self, iso3: str) -> float | None:
+        latest = self._latest_nmr(iso3)
+        return latest.value if latest else None
+
     def newborn_mortality(self, iso3: str, boundary: AdminBoundary | None) -> Nmr | None:
         """Neonatal deaths per 1,000 live births for a place, how the figure was made, and how sure it is. None when
         there is none.
@@ -463,9 +512,7 @@ class Baselines:
         ``RECIPES["mbw"]["nmr"]`` does); else the country's. ``boundary`` is None for the country as a whole. The
         uncertainty is what the published interval says (``mortality.se_ln``), None where Labs kept none.
         """
-        rows = self._country_rows.get(iso3, {}).get("nmr", [])
-        igme = [r for r in rows if r.source == "igme"] or rows
-        latest = max(igme, key=lambda r: r.year) if igme else None
+        latest = self._latest_nmr(iso3)
         national = latest.value if latest else None
         national_se = mortality.se_ln(latest.ci_low, latest.ci_high, latest.level) if latest else None
         if boundary is not None and self._resolver is not None:
