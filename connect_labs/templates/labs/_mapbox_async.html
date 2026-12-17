@@ -1,0 +1,8 @@
+{% comment %}
+  Mapbox for a page that is useful before its map is: neither the script nor its styles
+  hold the page up. `mapboxReady` resolves true once `mapboxgl` is there, false if it could
+  not be loaded. Put it in the head, before the scripts that wait for it.
+{% endcomment %}
+<link rel="stylesheet" href="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.css" media="print" onload="this.media='all'">
+<script>window.mapboxReady = new Promise(function (done) { window.mapboxArrived = done; });</script>
+<script async src="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.js" onload="mapboxArrived(true)" onerror="mapboxArrived(false)"></script>

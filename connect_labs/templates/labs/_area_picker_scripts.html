@@ -1,8 +1,8 @@
 {% load static %}
-{# The boundary layer the service-area picker hosts, then the picker (which starts every map on the page). #}
-<script src="{% static 'microplans/shared.js' %}"></script>
-<script src="{% static 'microplans/map_panel.js' %}"></script>
-<script src="{% static 'microplans/admin_boundaries_layer.js' %}"></script>
-<script src="{% static 'labs/area_countries.js' %}"></script>
-<script src="{% static 'labs/area_finder.js' %}"></script>
-<script src="{% static 'labs/area_picker.js' %}"></script>
+{# The boundary layer the service-area picker hosts, then the picker (which starts every map on the page). `defer`: with labs/_mapbox_async.html, so the page is shown first. #}
+<script src="{% static 'microplans/shared.js' %}"{% if defer %} defer{% endif %}></script>
+<script src="{% static 'microplans/map_panel.js' %}"{% if defer %} defer{% endif %}></script>
+<script src="{% static 'microplans/admin_boundaries_layer.js' %}"{% if defer %} defer{% endif %}></script>
+<script src="{% static 'labs/area_countries.js' %}"{% if defer %} defer{% endif %}></script>
+<script src="{% static 'labs/area_finder.js' %}"{% if defer %} defer{% endif %}></script>
+<script src="{% static 'labs/area_picker.js' %}"{% if defer %} defer{% endif %}></script>

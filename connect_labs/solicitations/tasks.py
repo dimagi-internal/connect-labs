@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import logging
+import time
+
 from config import celery_app
+
+logger = logging.getLogger(__name__)
 
 #: How often, and how far apart, the button's run asks Connect again when its org list did not answer.
 MEMBERSHIP_RETRIES = 3
@@ -33,3 +38,32 @@ def run_ai_review(self, user_id: int, solicitation_id: int, demonstration: bool 
         return {"error": str(e), "code": "UPSTREAM_ERROR", "retryable": True}
     except (ai_review.NoSuchCall, ValueError) as e:
         return {"error": str(e)}
+
+
+#: The nightly run starts no new country after this long; the next night goes on from there.
+PREPARE_PLACES_SECONDS = 30 * 60
+
+
+@celery_app.task(name="connect_labs.solicitations.tasks.prepare_place_lists", ignore_result=True)
+def prepare_place_lists(max_seconds: int = PREPARE_PLACES_SECONDS):
+    """Build the place list of every country organisations work in, so nobody waits for it.
+
+    The first person to open a country in the area picker used to: up to ten seconds. A list
+    built in the last week costs two cache calls, so most runs are short.
+    """
+    from connect_labs.microplans.core import place_index
+    from connect_labs.solicitations.geography import countries_worked_in
+
+    started = time.monotonic()
+    done = {"ready": 0, "built": 0, "failed": 0, "left": 0}
+    for iso3 in countries_worked_in():
+        if time.monotonic() - started > max_seconds:
+            done["left"] += 1
+            continue
+        try:
+            done[place_index.prepare(iso3)] += 1
+        except Exception:  # noqa: BLE001 -- one country's failure must not stop the others
+            logger.exception("place lists: could not prepare %s", iso3)
+            done["failed"] += 1
+    logger.info("place lists: %s", done)
+    return done

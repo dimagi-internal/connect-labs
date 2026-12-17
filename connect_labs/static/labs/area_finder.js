@@ -352,6 +352,7 @@
 
     // ---- the checklist ----------------------------------------------------------
     const trees = {};
+    const loads = {}; // the request out for a country, shared by whoever wants it
     const open = new Set(); // regions showing their districts
     let select = null;
     let filter = null;
@@ -390,6 +391,39 @@
       head.appendChild(select);
       opts.treeEl.appendChild(head);
     }
+    function loadTree(iso) {
+      if (trees[iso]) return Promise.resolve();
+      if (!loads[iso]) {
+        const query = new URLSearchParams({ iso });
+        loads[iso] = getJson(urls.tree + '?' + query)
+          .then((d) => {
+            trees[iso] = withinLimits(d, limits);
+          })
+          .finally(() => delete loads[iso]);
+      }
+      return loads[iso];
+    }
+    // The other countries added, one at a time once the one open is in, so opening each
+    // does not wait. One that fails is asked for again when it is opened.
+    let ahead = [];
+    let fetchingAhead = false;
+    const triedAhead = new Set();
+    async function loadAhead(isos) {
+      ahead = list ? isos : [];
+      if (fetchingAhead || (navigator.connection || {}).saveData) return;
+      fetchingAhead = true;
+      for (;;) {
+        const here = country;
+        if (loads[here]) await loads[here].catch(() => {});
+        const next = ahead.find((iso) => !trees[iso] && !triedAhead.has(iso));
+        if (!next) break;
+        if (loads[country]) continue; // another country was opened meanwhile
+        triedAhead.add(next);
+        await loadTree(next).catch(() => {});
+        if (next === country) drawTree(); // it had failed when it was opened
+      }
+      fetchingAhead = false;
+    }
     // `quiet`: follow a place already shown, so leave the map where it is.
     async function setCountry(iso, quiet) {
       country = iso || '';
@@ -423,9 +457,7 @@
       if (!trees[asked]) {
         message(list, 'Loading the places in ' + nameOf(asked) + '…');
         try {
-          const query = new URLSearchParams({ iso: asked });
-          const d = await getJson(urls.tree + '?' + query);
-          trees[asked] = withinLimits(d, limits);
+          await loadTree(asked);
         } catch (e) {
           if (asked !== country) return;
           message(list, e.message, true);
@@ -786,6 +818,7 @@
         if (results && !results.hidden && searched) drawResults();
       },
       setCountry,
+      loadAhead,
       country: () => country,
       // countryFirst: the list, when the paste box was in its place.
       showList() {

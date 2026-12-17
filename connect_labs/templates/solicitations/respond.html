@@ -2,11 +2,6 @@
 {% load crispy_forms_tags %}
 {% load static %}
 
-{% block css %}
-  {{ block.super }}
-  <link href="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.css" rel="stylesheet">
-{% endblock css %}
-
 {% block title %}Respond: {{ solicitation.title }} · Solicitations{% endblock %}
 
 {% block content %}
@@ -380,15 +375,16 @@
 
 {% block javascript %}
   {{ block.super }}
-  <script src="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.js"></script>
-  <script src="{% static 'solicitations/coverage_map.js' %}"></script>
-  {% if area_picker %}{% include "labs/_area_picker_scripts.html" %}{% endif %}
+  {% include "labs/_mapbox_async.html" %}
+  <script src="{% static 'solicitations/coverage_map.js' %}" defer></script>
+  {% if area_picker %}{% include "labs/_area_picker_scripts.html" with defer=True %}{% endif %}
 {% endblock javascript %}
 
 {% block inline_javascript %}
 {{ solicitation.plans|json_script:"sol-coverage-data" }}
 <script>
-  (function () {
+  // The map's scripts load after the page is shown: start once they are all here.
+  document.addEventListener("DOMContentLoaded", function () {
     var el = document.getElementById("sol-coverage-data");
     if (!el || !window.SolCoverageMap) return;
     var plans = [];
@@ -409,7 +405,8 @@
       });
     }
 
-    var map = SolCoverageMap.init({
+    var map = null;
+    var options = {
       container: "sol-respond-map",
       token: "{{ mapbox_token|escapejs }}",
       plans: plans,
@@ -425,7 +422,8 @@
         SolCoverageMap.setSelected(m, selectedIds());
         highlightRows();
       },
-    });
+    };
+    window.mapboxReady.then(function () { map = SolCoverageMap.init(options); });
 
     function sync() {
       if (map) SolCoverageMap.setSelected(map, selectedIds());
@@ -435,6 +433,6 @@
       cb.addEventListener("change", sync);
     });
     highlightRows();
-  })();
+  });
 </script>
 {% endblock inline_javascript %}

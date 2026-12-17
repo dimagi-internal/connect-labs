@@ -12,6 +12,7 @@ index is built; an area that still has none is kept and shown by itself.
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Iterable
 
 from django.core.cache import cache
@@ -43,13 +44,17 @@ logger = logging.getLogger(__name__)
 
 #: Building a country's index can take many seconds, and `_signature` already changes with its boundaries.
 CACHE_SECONDS = 60 * 60 * 24 * 30
+#: `prepare` builds a list again at this age: `_signature` does not see an area moved to another parent.
+REBUILD_SECONDS = 60 * 60 * 24 * 7
 KEY_VERSION = 2
 #: Outlines used only to find an area's parent: ~500 m is enough for a point well inside it.
 PARENT_TOLERANCE = 0.005
 _OVERTURE_SUBTYPES = {1: "region", 2: "county", 3: "locality"}
-#: Built indexes kept in this process, so typing in the search box does not unpack one per key press.
-_MEMORY: dict[str, PlaceIndex] = {}
+#: Built indexes kept in this process, so typing in the search box does not unpack one per key press,
+#: each with when it was read: after a day it is read again, so a rebuilt list reaches every process.
+_MEMORY: dict[str, tuple[float, PlaceIndex]] = {}
 _MEMORY_SIZE = 6
+_MEMORY_SECONDS = 60 * 60 * 24
 
 
 def countries() -> Countries:
@@ -73,19 +78,49 @@ def country_index(country: str) -> PlaceIndex | None:
         return None
     key = _signature(iso3)
     held = _MEMORY.get(key)
-    if held is not None:
-        return held
+    if held is not None and time.monotonic() - held[0] < _MEMORY_SECONDS:
+        return held[1]
     places = cache.get(key)
     if places is None:
-        places, complete = _load(iso3)
-        if complete and places:  # a source outage is not the country's answer for a day
-            cache.set(key, places, CACHE_SECONDS)
+        places, _ = _build(iso3, key)
     index = PlaceIndex(iso3, iso.country_name(iso3) or iso3, places)
     if places:
+        _MEMORY.pop(key, None)
         while len(_MEMORY) >= _MEMORY_SIZE:
             _MEMORY.pop(next(iter(_MEMORY)))
-        _MEMORY[key] = index
+        _MEMORY[key] = (time.monotonic(), index)
     return index
+
+
+def _build(iso3: str, key: str) -> tuple[list[Place], bool]:
+    """The country's places read from their sources, and whether they were kept."""
+    places, complete = _load(iso3)
+    if not (complete and places):  # a source outage is not the country's answer for a month
+        return places, False
+    cache.set(key, places, CACHE_SECONDS)
+    # The cache hides its own errors, so a write can fail quietly and leave last week's list there.
+    kept = cache.get(key) == places
+    if kept:
+        cache.set(_recent(key), True, REBUILD_SECONDS)
+    return places, kept
+
+
+def _recent(key: str) -> str:
+    """Held while the list under `key` is younger than `REBUILD_SECONDS`."""
+    return f"{key}:recent"
+
+
+def prepare(country: str) -> str:
+    """Have the country's places ready before anyone asks: "ready" (they were), "built", or
+    "failed" (nothing new was kept). A list is built again each week while the old one still
+    answers, so a correction to the boundaries reaches it and nobody waits for that either."""
+    iso3 = iso.to_alpha3(country or "")
+    if not iso3:
+        return "failed"
+    key = _signature(iso3)
+    if cache.has_key(_recent(key)) and cache.has_key(key):
+        return "ready"
+    return "built" if _build(iso3, key)[1] else "failed"
 
 
 def _load(iso3: str) -> tuple[list[Place], bool]:

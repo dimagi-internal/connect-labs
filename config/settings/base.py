@@ -1039,6 +1039,12 @@ CELERY_BEAT_SCHEDULE = {
         "task": "connect_labs.effectiveness.tasks.check_model_sheets",
         "schedule": crontab(minute=12, hour=6),
     },
+    # Build the area picker's place list of every country organisations work in (solicitations/tasks.py),
+    # so nobody waits ten seconds for the first look at one. Each list is built again weekly.
+    "solicitations-prepare-place-lists": {
+        "task": "connect_labs.solicitations.tasks.prepare_place_lists",
+        "schedule": crontab(hour=1, minute=35),
+    },
     # Connect Web: keep Formplayer's shared build cache warm for the apps workers can see, so a
     # worker's first open of a build costs only their restore (connect_web/tasks.py). A build that
     # already has a template costs Formplayer milliseconds; a redeployed Formplayer starts empty.
