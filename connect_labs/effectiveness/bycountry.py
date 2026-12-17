@@ -44,6 +44,7 @@ ROW_FIELDS = (
     "regional_proxy",
     "sized_at",
     "sized_by",
+    "unsurveyed",
     "births_off",
     "births_vs_wpp",
     "far_from_country",
@@ -52,7 +53,7 @@ ROW_FIELDS = (
 )
 
 #: The shape ``compact`` caches; bump it when a field a footnote reads is added, so a cached copy is not read short.
-SHAPE = 2
+SHAPE = 3
 
 SORTS = (("multiple", "Best multiple"), ("deaths", "Most deaths averted"))
 

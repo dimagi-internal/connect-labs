@@ -34,6 +34,8 @@ EVERYWHERE_INDICATOR = "diarrhoea_prevalence"
 #: counts of its regions, at country level, by the national method that has a figure for nearly every country. Any
 #: under-five mortality clears 0, so this picks the country whole; the indicator itself is never used for the sizing.
 NATIONAL_FALLBACK_INDICATOR, NATIONAL_FALLBACK_METHOD = "u5mr", "national_igme"
+#: ``sized_at``/``sized_by`` of a region its country's survey has no figure for (``size_unsurveyed``).
+UNSURVEYED, COUNTRY_FIGURES = "unsurveyed_region", "country_figures"
 
 
 def question_for(scenario: Scenario) -> tuple[Question, bool]:
@@ -77,6 +79,7 @@ def describe(question: Question, found: dict, everywhere: bool) -> dict:
         "unsupported": found["unsupported"],
         "not_sized": found.get("not_sized", []),
         "sized_nationally": found.get("sized_nationally", []),
+        "without_survey": found.get("without_survey", []),
     }
 
 
@@ -305,11 +308,12 @@ def people_by_place(question: Question, grain: str = "country", everywhere: bool
     of regions, and a territory grain resolves every one of them).
 
     ``everywhere`` (``question_for``'s second answer): the indicator only picks places, so a country it cannot place
-    is sized from its own counts at country level (``size_nationally``) instead of left out. A real question (an
+    is sized from its own counts at country level (``size_nationally``) instead of left out, and so is a region its
+    country's survey has no figure for (``size_unsurveyed``). A real question (an
     indicator with a threshold) never does that: a country with no figure cannot be judged above or below it, so it
     is reported in ``not_sized``, not sized."""
     key = (
-        "market:people:v6:"
+        "market:people:v7:"
         + hashlib.sha1(
             f"{response_cache.data_version()}|{grain}|{everywhere}|{question.cache_key()}".encode()
         ).hexdigest()
@@ -319,8 +323,10 @@ def people_by_place(question: Question, grain: str = "country", everywhere: bool
         return got
     selection = question.select(extra_counts=market.count_measures())
     found = group_selection(selection, grain)
+    found["without_survey"] = without_survey(selection)
     national = None
     if everywhere:
+        size_unsurveyed(question, selection, found, grain)
         wanted = [c.upper() for c in question.iso_codes]
         missing = sorted(set(wanted) - {a.iso_code for a in selection.areas})
         if missing:
@@ -351,6 +357,86 @@ def below_threshold(question: Question, grain: str, named, found: dict, everywhe
         grain,
     )
     return {k: p for k, p in whole["places"].items() if k not in found["places"] and p["iso3"] in named}
+
+
+def without_survey(selection) -> list[dict]:
+    """Each country the indicator has a figure for in only some of its regions: how many it lacks, of how many, and
+    which. ``counted`` says whether their people are in the answer (``size_unsurveyed`` sets it); where they are not,
+    the country's total is short by them and a reader has to be told."""
+    out = []
+    for iso, (level, of, units) in sorted((getattr(selection, "units_no_data", None) or {}).items()):
+        names = sorted(b.name for b in units)
+        out.append(
+            {
+                "iso3": iso,
+                "country": name_for(iso),
+                "admin_level": level,
+                "regions": len(units),
+                "of": of,
+                "names": names,
+                "counted": False,
+                "uncounted": names,
+                "share": None,
+            }
+        )
+    return out
+
+
+def size_unsurveyed(question: Question, selection, found: dict, grain: str) -> None:
+    """Add to ``found`` the people of the regions a country's survey has no figure for, at the country's figures.
+
+    The survey only picks the places here, and a region it missed (too few cases, a zone reported whole, a region made
+    since) is not an empty one: left out, Cameroon was counted at two fifths of its children. At the country grain
+    their people join the country's; at the territory grain each is a place of its own, marked ``sized_at:
+    unsurveyed_region``, and ``attach_risk`` gives it its own figures where Labs has some and its country's otherwise.
+    A region with no count stays out and is named in ``without_survey``'s ``uncounted``."""
+    short = {e["iso3"]: e for e in found["without_survey"]}
+    if not short:
+        return
+    wanted = {b.pk for _, _, units in selection.units_no_data.values() for b in units}
+    ask = dataclasses.replace(
+        question,
+        indicator="pop_u5",  # asked of the count itself, so every region anybody was counted in answers
+        threshold=-1.0,
+        iso_codes=tuple(sorted(short)),
+        method="",
+        rollup=False,
+        admin_level=1,
+    )
+    counted = ask.select(extra_counts=market.count_measures())
+    surveyed: dict[str, float] = {}
+    for a in counted.areas:
+        if a.boundary.pk not in wanted:
+            surveyed[a.iso_code] = surveyed.get(a.iso_code, 0) + (a.counts.get("pop_u5") or 0)
+    counted.areas = [a for a in counted.areas if a.boundary.pk in wanted]
+    got = group_selection(counted, "territory")
+    added: dict[str, float] = {}
+    for key, p in got["places"].items():
+        p.pop("chosen_on", None)  # the count it was found by, not a rate
+        entry = short[p["iso3"]]
+        entry["counted"] = True
+        entry["uncounted"] = [n for n in entry["uncounted"] if n != p["name"]]
+        added[p["iso3"]] = added.get(p["iso3"], 0) + p["counts"].get("pop_u5", 0)
+        if grain == "territory":
+            found["places"][key] = {**p, "sized_at": UNSURVEYED, "sized_by": COUNTRY_FIGURES}
+            found["boundaries"][key] = got["boundaries"][key]
+            continue
+        c = found["places"].get(p["iso3"])
+        if c is None:  # surveyed, with none of its surveyed regions in the answer
+            continue
+        for m, v in p["counts"].items():
+            c["counts"][m] = c["counts"].get(m, 0) + v
+        c["partial"] = sorted({*c["partial"], *p["partial"]})
+        c["proxied"] = sorted({*c["proxied"], *p["proxied"]})
+    found["regions"] += len(got["places"])
+    for iso, entry in short.items():
+        total = added.get(iso, 0) + surveyed.get(iso, 0)
+        entry["share"] = added.get(iso, 0) / total if total else None
+        c = found["places"].get(iso) if grain == "country" else None
+        if c is not None:
+            c["unsurveyed"] = {"regions": entry["regions"], "of": entry["of"], "share": entry["share"]}
+            if entry["uncounted"]:  # people missing from the total: a floor
+                c["partial"] = sorted(market.count_measures())
 
 
 def size_nationally(question: Question, isos: list[str], grain: str) -> dict:
@@ -435,6 +521,7 @@ def for_model(found: dict, model: str) -> dict:
             "measures_raw": p.get("measures_raw", {}),
             "births_off": p.get("births_off", False),
             **({"sized_at": p["sized_at"], "sized_by": p["sized_by"]} if p.get("sized_at") else {}),
+            **({"unsurveyed": p["unsurveyed"]} if p.get("unsurveyed") else {}),
         }
         for key, p in found["places"].items()
     }

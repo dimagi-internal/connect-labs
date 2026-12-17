@@ -219,6 +219,8 @@ def size(
                 "input_notes": notes,
                 # a country the baseline could not place, sized whole from its counts (``people.size_nationally``)
                 **({"sized_at": p["sized_at"], "sized_by": p.get("sized_by")} if p.get("sized_at") else {}),
+                # a country whose survey has no figure for some regions: how many, and their share of its under-fives
+                **({"unsurveyed": p["unsurveyed"]} if p.get("unsurveyed") else {}),
                 **(spread or {}),
             }
         )

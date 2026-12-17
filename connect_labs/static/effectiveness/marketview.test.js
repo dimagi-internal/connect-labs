@@ -92,6 +92,39 @@ describe('regions below the threshold', () => {
   });
 });
 
+describe('regions with no survey figure', () => {
+  const gap = (over) => ({
+    country: 'Cameroon',
+    regions: 1,
+    of: 10,
+    counted: true,
+    uncounted: [],
+    ...over,
+  });
+  it('are marked on their own row', () => {
+    expect(MV.unsurveyedLabel(row({ sized_at: 'unsurveyed_region' }))).toBe(
+      " (no survey figure: country's figures)",
+    );
+    expect(MV.unsurveyedLabel(row())).toBe('');
+  });
+  it('are said to be counted when they are', () => {
+    expect(MV.surveyGaps({ without_survey: [gap()] })).toEqual([
+      "Regions with no survey figure are counted at their country's figures: Cameroon (1 of 10).",
+    ]);
+  });
+  it('warn that a total is too low when they are not', () => {
+    const lines = MV.surveyGaps({
+      without_survey: [gap({ counted: false, uncounted: ['South-West'] })],
+    });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('Incomplete');
+    expect(lines[0]).toContain('Cameroon (1 of 10)');
+  });
+  it('say nothing when there are none', () => {
+    expect(MV.surveyGaps({})).toEqual([]);
+  });
+});
+
 describe('byPlace', () => {
   const result = {
     models: [

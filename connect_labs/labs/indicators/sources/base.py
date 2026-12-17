@@ -172,6 +172,30 @@ def upsert(rows: list[Row]) -> int:
     return written
 
 
+def retract_unmatched(rows: list[Row]) -> int:
+    """Remove what an earlier run stored for regions this run no longer gives a figure, and return how many.
+
+    ``upsert`` only adds and replaces, so a figure once attached to the wrong region outlives the matching that put it
+    there. Per (indicator, source, year, country) in ``rows``, a region with no row here loses its stored one. A
+    country or a year with no row at all is left alone: that is a failed fetch or an older survey, not a correction.
+    """
+    kept: dict[tuple, set[int]] = {}
+    for r in rows:
+        if r.value is not None:
+            kept.setdefault((r.indicator, r.source, r.year, r.boundary.iso_code), set()).add(r.boundary.pk)
+    removed = 0
+    for (indicator, source, year, iso), pks in kept.items():
+        n, _ = (
+            IndicatorValue.objects.filter(indicator=indicator, source=source, year=year, iso_code=iso)
+            .exclude(boundary_id__in=pks)
+            .delete()
+        )
+        if n:
+            logger.info("%s %s %s: removed %d figures of regions no longer matched", source, indicator, iso, n)
+        removed += n
+    return removed
+
+
 # ---------------------------------------------------------------------------
 # Name matching
 # ---------------------------------------------------------------------------
@@ -182,6 +206,17 @@ _NOISE = re.compile(
     re.I,
 )
 _PUNCT = re.compile(r"[^a-z0-9 ]+")
+
+#: What a survey adds to a region's name to say which version of it is meant: "Northern (pre 2022)", "Pool before
+#: 2024", "Centre (including Ouagadougou)". Dropped only when the full label matches nothing.
+_ANNOTATION = re.compile(
+    r"\(.*?\)|\b(?:incl|including|excl|excluding|before|after|since|pre|post)\b.*$|\b(?:19|20)\d{2}\b",
+    re.I,
+)
+#: An annotation that makes the label only part of the region ("Analamanga excluding capital").
+_PART_ONLY = re.compile(r"\bexcl(?:uding)?\b", re.I)
+#: A label naming several regions at once ("Adamaoua/Nord/Extrême-Nord"): a zone, never one of its regions.
+_SEVERAL = re.compile(r"[/,]")
 _WS = re.compile(r"\s+")
 
 #: Survey-vocabulary → boundary-vocabulary, for the cases normalisation and
@@ -196,7 +231,7 @@ ALIASES: dict[str, str] = {
     "murang a": "muranga",
     "addis ababa": "addis abeba",
     "benishangul gumuz": "benishangul gumz",
-    "snnpr": "southern nations nationalities and peoples",
+    "snnpr": "south nations nationalities and peoples",
     "kinshasa city": "kinshasa",
     # Not a vocabulary difference — geoBoundaries spells Niger's Dosso region
     # "Dossa". Normalising both sides onto the correct spelling is the least-bad
@@ -204,12 +239,26 @@ ALIASES: dict[str, str] = {
     "dossa": "dosso",
     # geoBoundaries spells Benin's Couffo "Kouffo"; DHS writes Couffo, so its survey figures were dropped.
     "kouffo": "couffo",
+    # Cameroon's survey is labelled in French, its boundary file in English (compass words are in TOKEN_ALIASES).
+    "extreme north": "far north",
+    # Eritrea's Maekel is the survey's "Central". (Debub, its "Southern", is already a compass word below.)
+    "maekel": "central",
+    # Places renamed or respelled between the survey and the boundary file: DRC's Bas-Congo became Kongo-Central,
+    # South Africa's Northern Province became Limpopo, Namibia's Caprivi became Zambezi.
+    "bas congo": "kongo central",
+    "lomani": "lomami",
+    "limpopo": "north",
+    "zambezi": "caprivi",
+    "haute matsiatra": "matsiatra ambony",
+    "karusi": "karuzi",
+    "guidimagha": "guidimaka",
+    "ville de ndjamena": "n djamena",
+    # Sierra Leone's Western Area is the survey's "Western".
+    "west area": "west",
     # The World Bank's poverty atlas writes DRC provinces and two Ethiopian regions another way from geoBoundaries.
     # Both spellings land on one form, so it does not matter which side uses which.
     "bas uele": "lower uele",
     "haut uele": "upper uele",
-    "nord kivu": "north kivu",
-    "sud kivu": "south kivu",
     "kasai central": "central kasai",
     "hareri": "harari",
     "beneshangul gumu": "benishangul gumz",
@@ -230,7 +279,34 @@ TOKEN_ALIASES: dict[str, str] = {
     "semien": "north",
     "debub": "south",
     "mi irabaw": "west",
+    # French compass words, and the "-ern" forms: Rwanda's survey says "South" where the boundary file says "Southern
+    # Province". Both sides are folded, so a country that uses one form throughout is unaffected.
+    "est": "east",
+    "ouest": "west",
+    "nord": "north",
+    "sud": "south",
+    "eastern": "east",
+    "western": "west",
+    "northern": "north",
+    "southern": "south",
+    "northeast": "north east",
+    "northwest": "north west",
+    "southeast": "south east",
+    "southwest": "south west",
+    # geoBoundaries' own misspellings (Eritrea's "Northen Red Sea", South Africa's "Nothern Cape").
+    "northen": "north",
+    "nothern": "north",
 }
+
+#: Words that say which part of somewhere, never which somewhere. Two names that share only these are not the same
+#: place ("Central" is not "Central Darfur"), and two names that differ in one are never a spelling of each other.
+QUALIFIERS = frozenset(
+    "north south east west central centre center far upper lower haut haute bas basse grand".split()
+)
+
+#: Normalised names close enough to pass the fuzzy cutoff that are different places. Madagascar: Antsiranana is a
+#: former province in the north, Atsinanana a region on the east coast.
+DIFFERENT_PLACES = frozenset({frozenset({"antsiranana", "atsinanana"})})
 
 
 def normalize_name(raw: str) -> str:
@@ -256,8 +332,8 @@ def normalize_name(raw: str) -> str:
 class BoundaryMatcher:
     """Match survey region labels to ADM1 boundaries for one country.
 
-    Three passes, narrowing: exact on the normalised name, then a token-subset
-    match, then a conservative fuzzy pass. The cutoff is deliberately high — a
+    Four passes, loosening: exact on the normalised name, exact once the survey's annotation is dropped ("Northern
+    (pre 2022)"), then a token-subset match, then a conservative fuzzy pass. The cutoff is deliberately high — a
     wrong region silently attaches a mortality rate to the wrong million people,
     which is far worse than reporting a miss.
 
@@ -266,12 +342,21 @@ class BoundaryMatcher:
     a boundary called "Tharaka", "FCT Abuja" against "Abuja Federal Capital
     Territory". It only fires when exactly one candidate matches and the shared
     tokens carry real information, so "North" cannot capture "North West".
+
+    A compass word never carries identity (``QUALIFIERS``). Cameroon's "Est" was once a fuzzy match for "West", so the
+    West region carried the East's mortality, and Sudan's "Central" was Central Darfur. A label naming several regions
+    matches only a boundary of that very name.
+
+    ``assign`` matches a whole survey at once, so no two labels land on one boundary: the closer match keeps it.
     """
 
     FUZZY_CUTOFF = 0.85
     #: A token must be at least this long to anchor a subset match. Short tokens
     #: ("nord", "est", "sud") are qualifiers, not identities.
     MIN_ANCHOR = 4
+    #: How a label was matched, closest first. An annotated name is as good as an exact one (DRC's "..Equateur (>=
+    #: 2015)" is today's province and its plain "Equateur" the larger one it was cut from); a part of a region is not.
+    EXACT, PART, SUBSET, FUZZY = 1, 2, 3, 4
 
     def __init__(self, iso_code: str, admin_level: int = 1):
         self.iso_code = iso_code
@@ -293,7 +378,7 @@ class BoundaryMatcher:
 
     def _subset_match(self, key: str) -> AdminBoundary | None:
         want = set(key.split())
-        anchors = {t for t in want if len(t) >= self.MIN_ANCHOR}
+        anchors = {t for t in want if len(t) >= self.MIN_ANCHOR and t not in QUALIFIERS}
         if not anchors:
             return None
 
@@ -302,22 +387,61 @@ class BoundaryMatcher:
             return self._by_norm[hits[0]]
         return None
 
-    def match(self, label: str) -> AdminBoundary | None:
+    def _fuzzy_match(self, key: str) -> AdminBoundary | None:
+        part = QUALIFIERS & set(key.split())
+        candidates = [
+            k
+            for k, toks in self._tokens.items()
+            if QUALIFIERS & toks == part and frozenset({k, key}) not in DIFFERENT_PLACES
+        ]
+        close = difflib.get_close_matches(key, candidates, n=1, cutoff=self.FUZZY_CUTOFF)
+        return self._by_norm[close[0]] if close else None
+
+    def _find(self, label: str) -> tuple[AdminBoundary | None, int]:
+        """The boundary a label names and how it was matched (``EXACT`` is closest), or ``(None, 0)``."""
         key = normalize_name(label)
         if not key or key in self._ambiguous:
-            return None
+            return None, 0
+        if key in self._by_norm:
+            return self._by_norm[key], self.EXACT
+        if _SEVERAL.search(label):
+            return None, 0
 
-        hit = self._by_norm.get(key)
-        if hit is not None:
-            return hit
+        bare = normalize_name(_ANNOTATION.sub(" ", label))
+        if bare and bare != key:
+            if bare in self._ambiguous:
+                return None, 0
+            if bare in self._by_norm:
+                return self._by_norm[bare], self.PART if _PART_ONLY.search(label) else self.EXACT
+            key = bare
 
         hit = self._subset_match(key)
         if hit is not None:
-            return hit
+            return hit, self.SUBSET
+        hit = self._fuzzy_match(key)
+        return (hit, self.FUZZY) if hit is not None else (None, 0)
 
-        close = difflib.get_close_matches(key, list(self._by_norm), n=1, cutoff=self.FUZZY_CUTOFF)
-        if close:
-            return self._by_norm[close[0]]
+    def match(self, label: str) -> AdminBoundary | None:
+        hit, _ = self._find(label)
+        if hit is None and normalize_name(label) and normalize_name(label) not in self._ambiguous:
+            self.misses.append(label)
+        return hit
 
-        self.misses.append(label)
-        return None
+    def assign(self, labels: list[str]) -> dict[str, AdminBoundary]:
+        """Every label of one survey matched together, at most one per boundary.
+
+        A survey reports zones beside their regions and old regions beside new ones, and two labels can reach one
+        boundary. The closer match keeps it; between equals, the more deeply nested label (DHS's leading dots), which
+        is the region rather than the zone, then the first.
+        """
+        best: dict[int, tuple[tuple[int, int, int], str, AdminBoundary]] = {}
+        for at, label in enumerate(labels):
+            hit, how = self._find(label)
+            if hit is None:
+                self.misses.append(label)
+                continue
+            dots = len(label) - len(label.lstrip("."))
+            rank = (how, -dots, at)
+            if hit.pk not in best or rank < best[hit.pk][0]:
+                best[hit.pk] = (rank, label, hit)
+        return {label: hit for _, label, hit in best.values()}

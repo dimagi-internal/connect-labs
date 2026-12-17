@@ -81,6 +81,7 @@
     {% if p.counts.places %}
     <p class="facts" data-testid="country-counts"><b>Counts.</b> {{ p.counts.present|floatformat:"0g" }} {{ p.noun }}{% if p.counts.places > 1 %} in {{ p.counts.places }} places{% endif %}; the programme reaches at most {{ p.counts.reach_pct|floatformat:"0" }}% of them: {{ p.counts.reached|floatformat:"0g" }}.
       {% if p.counts.sized_at == "country" %}Sized at country level (no survey places it by region).{% endif %}
+      {% if p.counts.unsurveyed %}{{ p.counts.unsurveyed }} region{{ p.counts.unsurveyed|pluralize }} with no survey figure, counted at the country's figures.{% endif %}
       {% if p.counts.regional_proxy %}Uses its UN subregion's low-birthweight rate.{% endif %}
       {% if p.counts.births_vs_wpp is not None %}Our births here are {% widthratio p.counts.births_vs_wpp 1 100 %}% of the UN's{% if p.counts.births_off %}, more than 15% apart{% endif %}.{% endif %}
       {% if p.counts.partial %}Some areas have no count: a floor.{% endif %}</p>

@@ -326,6 +326,9 @@ def _counts(model: str, rows: list[dict], dials: dict) -> dict:
         "places": len(rows),
         "sized_at": next((r.get("sized_at") for r in rows if r.get("sized_at")), None),
         "sized_by": next((r.get("sized_by") for r in rows if r.get("sized_at")), None),
+        # regions its survey has no figure for: the country row says how many, or each is a row of its own
+        "unsurveyed": next((r["unsurveyed"]["regions"] for r in rows if r.get("unsurveyed")), None)
+        or sum(1 for r in rows if r.get("sized_at") == "unsurveyed_region"),
         "regional_proxy": any(r.get("regional_proxy") for r in rows),
         "partial": any(r.get("partial") for r in rows),
         "births_vs_wpp": next((r.get("births_vs_wpp") for r in rows if r.get("births_vs_wpp") is not None), None),
