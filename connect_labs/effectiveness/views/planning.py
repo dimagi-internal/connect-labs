@@ -47,13 +47,49 @@ def _model(request) -> str:
 
 
 def _page(request, active: str, title: str, lede: str, data: dict):
-    return render(
-        request, "effectiveness/planner.html", {"active": active, "title": title, "lede": lede, "data": data}
-    )
+    return render(request, "effectiveness/planner.html", {"active": active, "title": title, "lede": lede, "data": data})
 
 
 #: How Rank countries names a source beside a country's figure: short, as a reader says it.
 SOURCE_NAMES = {"igme": "UN", "gbd": "IHME", "givewell": "GiveWell"}
+
+
+def _by_source(spread: list[dict] | None) -> dict:
+    """``{"by_source": [{"short", "x", "year"}], "lowest"}`` from a row's ``source_spread``: a figure another release
+    supersedes, or one shown beside only (``shown_only``), is left out; empty when nothing is left."""
+    got = [
+        {"short": SOURCE_NAMES.get(f["source"], f["short"]), "x": f["multiple"], "year": f.get("year")}
+        for f in spread or []
+        if f.get("multiple") is not None and not f.get("superseded") and not f.get("shown_only")
+    ]
+    return {"by_source": got, "lowest": min(g["x"] for g in got)} if got else {}
+
+
+def region_places(model: str, params) -> list[dict]:
+    """Every region of the countries a Rank countries link names (``iso``), best multiple first, under its baseline
+    method: each row as a country row reads (``name``, ``x``, ``price``), with its result under every source beside
+    it. Empty when the link names no country, so a page never sizes all of Africa by region at once."""
+    iso = ",".join(w for w in (params.get("iso") or "").upper().replace(" ", "").split(",") if w)
+    if not iso:
+        return []
+    asked = {"models": model, "grain": "territory", "iso": iso, "indicator": EVERYWHERE}
+    asked.update(sources.from_params(params))
+    sized = sizing.market_of(Scenario.from_params(asked))["models"]
+    rows = sized[0]["rows"] if sized else []
+    out = [
+        {
+            "iso3": r["iso3"],
+            "key": r["key"],
+            "name": r["name"] + ", " + r["country"],
+            "x": r["multiple"],
+            "price": r["cost_per_person"],
+            **_by_source(r.get("source_spread")),
+        }
+        for r in rows
+        if r.get("modelled") and r.get("multiple") is not None
+    ]
+    out.sort(key=lambda r: -r["x"])
+    return out
 
 
 def every_source(model: str) -> dict[str, dict]:
@@ -63,13 +99,8 @@ def every_source(model: str) -> dict[str, dict]:
     """
     out = {}
     for r in sizing_hooks.country_rows(model, {}):
-        got = [
-            {"short": SOURCE_NAMES.get(f["source"], f["short"]), "x": f["multiple"]}
-            for f in r.get("source_spread") or []
-            if f.get("multiple") is not None and not f.get("superseded") and not f.get("shown_only")
-        ]
-        if got:
-            out[r["iso3"]] = {"by_source": got, "lowest": min(g["x"] for g in got)}
+        if got := _by_source(r.get("source_spread")):
+            out[r["iso3"]] = got
     return out
 
 
@@ -81,6 +112,7 @@ class RankView(LoginRequiredMixin, ModelVersionMixin, View):
         places = [
             {**p, **spread.get(p["iso3"], {})} for p in results.country_places(model, sources.from_params(request.GET))
         ]
+        regions = request.GET.get("grain") == "territory"
         data = {
             **_common(request, "rank"),
             "model": model,
@@ -88,6 +120,11 @@ class RankView(LoginRequiredMixin, ModelVersionMixin, View):
             "typical": explore.run(model)["headline"],
             "places": places,
             "source": results.source_choice(request.GET),
+            # Countries / Regions: by region, each region of the countries named (``iso``), the countries to pick from
+            "grain": "territory" if regions else "country",
+            "iso": [w for w in (request.GET.get("iso") or "").upper().split(",") if w],
+            "regions": region_places(model, request.GET) if regions else [],
+            "market_url": reverse("cea:market"),
         }
         return _page(request, "rank", "Rank countries", "Every country in order, for one programme.", data)
 

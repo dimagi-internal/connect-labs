@@ -55,6 +55,11 @@
     Object.keys(src).forEach(function (k) {
       if (!(k in q)) p.set(k, src[k]);
     });
+    // and so does Rank countries' by-region view, with its countries
+    if (D.page === 'rank' && D.grain === 'territory') {
+      if (!('grain' in q)) p.set('grain', 'territory');
+      if (!('iso' in q) && D.iso.length) p.set('iso', D.iso.join(','));
+    }
     return '?' + p.toString();
   }
   function remember(q) {
@@ -188,14 +193,107 @@
     );
   }
 
+  // Countries or regions: Rank countries by region lists every region of the countries picked.
+  function grainPicker() {
+    return select(
+      'Show',
+      [
+        ['country', 'Countries'],
+        ['territory', 'Regions'],
+      ],
+      D.grain,
+      function (g) {
+        location.href =
+          location.pathname +
+          query({ model: D.model, grain: g === 'territory' ? g : '', iso: '' });
+      },
+    );
+  }
+  // The countries whose regions are listed: one picked at a time, added to those already there.
+  function regionCountries() {
+    var names = {};
+    D.places.forEach(function (p) {
+      names[p.iso3] = p.name;
+    });
+    var go = function (iso) {
+      location.href =
+        location.pathname +
+        query({ model: D.model, grain: 'territory', iso: iso.join(',') });
+    };
+    var options = D.places
+      .slice()
+      .sort(byName)
+      .filter(function (p) {
+        return D.iso.indexOf(p.iso3) < 0;
+      })
+      .map(function (p) {
+        return [p.iso3, p.name];
+      });
+    var chips = D.iso.map(function (iso) {
+      return button(
+        (names[iso] || iso) + ' ×',
+        'Remove ' + (names[iso] || iso),
+        function () {
+          go(
+            D.iso.filter(function (i) {
+              return i !== iso;
+            }),
+          );
+        },
+      );
+    });
+    return [
+      select(
+        D.iso.length ? 'Add a country' : 'Country',
+        [['', 'Pick a country']].concat(options),
+        '',
+        function (v) {
+          if (v) go(D.iso.concat([v]));
+        },
+      ),
+    ].concat(chips);
+  }
+
   // ---- Rank countries
   function rank() {
-    var ranked = D.places.map(function (p, i) {
+    var byRegion = D.grain === 'territory';
+    var ranked = (byRegion ? D.regions : D.places).map(function (p, i) {
       return Object.assign({ rank: i + 1 }, p);
     });
     var sort = { key: 'x', dir: -1 };
     var max = Math.max(ranked.length ? ranked[0].x : 0, D.cutoffs[1]) * 1.05;
-    put(controls, [modelPicker(), sourcePicker()]);
+    put(
+      controls,
+      [modelPicker(), sourcePicker(), grainPicker()].concat(
+        byRegion ? regionCountries() : [],
+      ),
+    );
+    if (byRegion && !D.iso.length) {
+      put(out, [
+        card(
+          'Pick a country to rank its regions',
+          'Every region of the countries picked, best first, with its result on each published source beside it.',
+          [],
+        ),
+      ]);
+      return;
+    }
+    // a region opens Market size at its country's regions; a country, its Results by country page
+    function named(p) {
+      if (!byRegion) return result(D.model, p.iso3, p.name);
+      return h('a', {
+        href:
+          D.market_url +
+          '?' +
+          new URLSearchParams(
+            Object.assign(
+              { models: D.model, grain: 'territory', iso: p.iso3 },
+              (D.source && D.source.params) || {},
+            ),
+          ).toString(),
+        text: p.name,
+      });
+    }
     function care(p) {
       var from = p.input_sources || {};
       var old = Object.keys(from).filter(function (k) {
@@ -241,7 +339,7 @@
           ? p.by_source[0].short + ' only'
           : p.by_source
               .map(function (s) {
-                return s.short + ' ' + x(s.x);
+                return s.short + (s.year ? ' ' + s.year : '') + ' ' + x(s.x);
               })
               .join(' · ');
       return [
@@ -261,9 +359,9 @@
         cut(D.cutoffs[0], max),
         cut(D.cutoffs[1], max),
       ]);
-      return h('tr', { class: p.iso3 === place ? 'sel' : null }, [
+      return h('tr', { class: !byRegion && p.iso3 === place ? 'sel' : null }, [
         td(String(p.rank), 'n'),
-        td([result(D.model, p.iso3, p.name), ' '].concat(care(p))),
+        td([named(p), ' '].concat(care(p))),
         td(track, 'bar'),
         td(h('b', { text: x(p.x) }), 'n'),
         td(lowest(p), 'n'),
@@ -296,7 +394,7 @@
         clear[0] +
         ' of ' +
         ranked.length +
-        ' countries clear ' +
+        (byRegion ? ' regions clear ' : ' countries clear ') +
         bar(D.cutoffs[0]) +
         ', and ' +
         clear[1] +
@@ -313,10 +411,12 @@
         ' per ' +
         D.models[D.model].unit +
         '. "Cost for" is the most ' +
-        'each country could cost per person and still reach that level. "Lowest, any source" is the country at each published estimate Labs holds for it, the lowest shown; "UN only" means Labs holds that one source for the country, and it counts as clearing under every source when that one does. Amber marks older data, or a typical value where the country has no figure of its own.';
+        (byRegion
+          ? 'each region could cost per person and still reach that level. "Lowest, any source" is the region at each published estimate Labs holds for it, with its data year, the lowest shown. A region opens Market size at its country’s regions.'
+          : 'each country could cost per person and still reach that level. "Lowest, any source" is the country at each published estimate Labs holds for it, with its data year, the lowest shown; "UN only" means Labs holds that one source for the country, and it counts as clearing under every source when that one does. Amber marks older data, or a typical value where the country has no figure of its own.');
       var head = [
         th('Rank', 'n'),
-        sorter('name', 'Country', 1),
+        sorter('name', byRegion ? 'Region' : 'Country', 1),
         th('', 'bar'),
         sorter('x', 'Result', -1, 'n'),
         sorter('lowest', 'Lowest, any source', -1, 'n'),
