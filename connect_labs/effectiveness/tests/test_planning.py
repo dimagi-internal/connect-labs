@@ -132,7 +132,10 @@ class TestPages:
         top = d["regions"][0]
         assert top["x"] == 11.6 and top["price"] == 3.68 and top["lowest"] == 8.1
         # the figure shown beside only is left out; each source carries its data year
-        assert top["by_source"] == [{"short": "UN", "x": 11.6, "year": 2024}, {"short": "IHME", "x": 8.1, "year": 2023}]
+        assert top["by_source"] == [
+            {"short": "UN", "x": 11.6, "year": 2024},
+            {"short": "IHME", "x": 8.1, "year": 2023},
+        ]
         s = asked[0]
         assert s.places.grain == "territory" and s.places.iso == ("BEN",) and s.models == ("chc",)
 

@@ -47,7 +47,9 @@ def _model(request) -> str:
 
 
 def _page(request, active: str, title: str, lede: str, data: dict):
-    return render(request, "effectiveness/planner.html", {"active": active, "title": title, "lede": lede, "data": data})
+    return render(
+        request, "effectiveness/planner.html", {"active": active, "title": title, "lede": lede, "data": data}
+    )
 
 
 #: How Rank countries names a source beside a country's figure: short, as a reader says it.
