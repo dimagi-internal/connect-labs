@@ -28,6 +28,7 @@
  *     countryFirst: false,           // the country is chosen elsewhere (area_countries.js) and given
  *                                    // by setCountry: the search and the list are of that one alone
  *     addCountries: ([alpha3]) => {}, // countryFirst: pasted countries with no places in them
+ *     added: () => [alpha3],         // countryFirst: every country added, to read a pasted list in
  *   })  ->  { refresh(), setCountry(alpha3), country() }
  *
  * The rules for ticking are pure functions, tested on their own: AreaFinder.state,
@@ -613,6 +614,7 @@
             body: JSON.stringify({
               text: area.value,
               iso: country || limited[0] || '',
+              also: limited.concat(opts.added ? opts.added() : []),
             }),
           }),
         );

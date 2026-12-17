@@ -159,7 +159,7 @@ A call that is not started from a micro-plan has a **Where the work happens** se
 
 ### Saying Where You Work
 
-Labs first asks **Which countries do you work in?** Type one country, or several together, such as *Nigeria, Uganda*. Each country you add becomes a button that shows how far you have got, such as *Nigeria · 2 places* or *Uganda · needs detail*. Click a button to add places in that country, in a list or on the map beside it. **Next** takes you to the next country that needs detail.
+Labs first asks **Which countries do you work in?** Type one country, or several together, such as *Nigeria, Uganda*. You can also type part of a country, such as *western Uganda*, and choose the region from the results. Each country you add becomes a button that shows how far you have got, such as *Nigeria · 2 places* or *Uganda · needs detail*. Click a button to add places in that country, in a list or on the map beside it. **Next** takes you to the next country that needs detail.
 
 If you work everywhere in a country, tick **We work across all of** that country. If you leave a country without any places, Labs asks about it once when you send the form. You can still continue, and your answer is kept as the country with no places given.
 
@@ -172,7 +172,7 @@ Wherever Labs asks for places, there are four ways to add them. They work togeth
 - **Search for a place.** Type the name of a region, district or ward. Each result shows where it is, such as *Nigeria › Borno*. Common other names work too: *MMC* finds Maiduguri, and *West Nile* adds each of its districts.
 - **Tick places in a list.** The list shows the country's regions. Tick a whole region, or click **Show districts** and tick the ones you want. Unticking one district of a ticked region keeps the others.
 - **Click the map.** **Pick by** sets the size of area a click picks. Click again to drop it. Only levels the country has are offered.
-- **Paste a list.** Click **Paste a list instead** (or **Or paste a list**), paste the places as you have them, and click **Find these places**. Check what Labs found, then click **Add ticked places**. Nothing is added before that. A name that several places share, or that is close to a place's name, is left for you to choose. Text that did not match a place is shown back to you.
+- **Paste a list.** Click **Paste a list instead** (or **Or paste a list**), paste the places as you have them, and click **Find these places**. Check what Labs found, then click **Add ticked places**. Nothing is added before that. A name that several places share, or that is close to a place's name, is left for you to choose. Text that did not match a place is shown back to you. Labs looks in the country you have open first, then in the others you have added.
 
 The places you have added, in every country, are listed under the map, where you can remove any of them. You can save up to 200.
 

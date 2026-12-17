@@ -12,6 +12,7 @@ index is built; an area that still has none is kept and shown by itself.
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable
 
 from django.core.cache import cache
 
@@ -348,6 +349,7 @@ def place_tree(country: str) -> dict | None:
     return {"country": whole.descriptor(), **index.tree()}
 
 
-def match_list(text: str, country: str = "") -> dict:
+def match_list(text: str, country: str = "", also: Iterable[str] = ()) -> dict:
     """Read a pasted list of places (`place_names.match_text`)."""
-    return match_text(text, countries=countries(), load=country_index, country=iso.to_alpha3(country or "") or "")
+    home = iso.to_alpha3(country or "") or ""
+    return match_text(text, countries=countries(), load=country_index, country=home, also=also)

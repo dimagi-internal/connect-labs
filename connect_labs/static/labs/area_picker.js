@@ -854,6 +854,7 @@
         country: (limits[0] && limits[0].country) || first.country || '',
         countryFirst,
         addCountries: (isos) => step.add(isos, true),
+        added: () => (step ? step.list() : []),
         minLevel,
         limits,
         // Zoomed out, the middle of the map is no country in particular.

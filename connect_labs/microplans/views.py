@@ -625,6 +625,7 @@ class BoundaryTreeView(LoginRequiredMixin, View):
 class BoundaryMatchView(LoginRequiredMixin, View):
     """Read a pasted list of places: ``{"text": ..., "iso": ...}`` -> what each name is, to be confirmed.
 
+    ``also``: other countries the person has added, for a name that is no place in ``iso``.
     Nothing is stored or logged: the text is whatever the person pasted. Login only."""
 
     def post(self, request):
@@ -638,8 +639,10 @@ class BoundaryMatchView(LoginRequiredMixin, View):
         if not isinstance(text, str) or not text.strip():
             return JsonResponse({"status": "error", "detail": "Paste a list of places first."}, status=400)
         country = _country_param(payload.get("iso"))
+        also = payload.get("also")
+        also = [c for c in map(_country_param, also[:20]) if c] if isinstance(also, list) else []
         try:
-            found = place_index.match_list(text, country)
+            found = place_index.match_list(text, country, also)
         except Exception:  # noqa: BLE001
             logger.exception("microplans place list failed (iso=%s)", country)
             return JsonResponse({"status": "error", "detail": "Reading the list failed. Try again."}, status=502)
