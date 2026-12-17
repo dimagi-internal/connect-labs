@@ -201,18 +201,43 @@ describe('sources', () => {
     { source: 'who_ghe', multiple: 10.2, shown_only: true },
   ];
   it('puts the UN and the IHME result side by side, with the lower, and leaves the other figures out', () => {
-    expect(MV.sources({ source_spread: spread })).toEqual({
+    expect(MV.sources({ source_spread: spread })).toMatchObject({
       un: 9.7,
       ihme: 6.4,
       lowest: 6.4,
     });
   });
   it('gives the one it has when a place has only one, and nothing when it has none', () => {
-    expect(MV.sources({ source_spread: [spread[0]] })).toEqual({
+    expect(MV.sources({ source_spread: [spread[0]] })).toMatchObject({
       un: 9.7,
       ihme: null,
       lowest: 9.7,
     });
-    expect(MV.sources({})).toEqual({ un: null, ihme: null, lowest: null });
+    expect(MV.sources({})).toMatchObject({
+      un: null,
+      ihme: null,
+      lowest: null,
+    });
+  });
+});
+
+describe('sourceHeading', () => {
+  const at = (un, ihme) => ({
+    source_spread: [
+      { source: 'igme', multiple: 9, year: un },
+      { source: 'gbd', multiple: 7, year: ihme },
+    ],
+  });
+  it("names a source's data year, so a reader knows how old each figure is", () => {
+    expect(MV.sourceHeading('UN', 'un', [at(2024, 2023)])).toBe('UN 2024');
+    expect(MV.sourceHeading('IHME', 'ihme', [at(2024, 2023)])).toBe(
+      'IHME 2023',
+    );
+  });
+  it('gives the span when the rows differ, and the bare name when none has a year', () => {
+    expect(MV.sourceHeading('UN', 'un', [at(2024, 2023), at(2021, 2023)])).toBe(
+      'UN 2021 to 2024',
+    );
+    expect(MV.sourceHeading('UN', 'un', [{}])).toBe('UN');
   });
 });

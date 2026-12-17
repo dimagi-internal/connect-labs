@@ -135,17 +135,35 @@
   // A place's result on the UN and the IHME death rates (its `source_spread`, a superseded or shown-beside figure left
   // out), and the lower: the Rank places columns that put the two sources side by side.
   function sources(x) {
-    var out = { un: null, ihme: null, lowest: null };
+    var out = { un: null, ihme: null, lowest: null, years: {} };
     (x.source_spread || []).forEach(function (s) {
       if (s.superseded || s.shown_only || s.multiple == null) return;
-      if (s.source === 'igme') out.un = s.multiple;
-      if (s.source === 'gbd') out.ihme = s.multiple;
+      var k = s.source === 'igme' ? 'un' : s.source === 'gbd' ? 'ihme' : null;
+      if (!k) return;
+      out[k] = s.multiple;
+      if (s.year) out.years[k] = s.year;
     });
     var both = [out.un, out.ihme].filter(function (v) {
       return v != null;
     });
     out.lowest = both.length ? Math.min.apply(null, both) : null;
     return out;
+  }
+
+  // "UN 2024", or "UN 2021 to 2024" when the rows' data years differ: the heading of a source's column.
+  function sourceHeading(label, key, rows) {
+    var ys = [];
+    rows.forEach(function (x) {
+      var y = sources(x).years[key];
+      if (y && ys.indexOf(y) < 0) ys.push(y);
+    });
+    ys.sort();
+    if (!ys.length) return label;
+    return (
+      label +
+      ' ' +
+      (ys.length === 1 ? ys[0] : ys[0] + ' to ' + ys[ys.length - 1])
+    );
   }
 
   function placeLabel(x) {
@@ -1045,6 +1063,9 @@
       els.more.textContent = showAll
         ? 'Show fewer'
         : 'Show all ' + rows.length + ' rows';
+      var allRows = shown.map(function (o) {
+        return o.x;
+      });
       // The programme is only worth a column when there is more than one.
       var many = r.models.length > 1;
       var head = (many ? ['Place', 'Programme'] : ['Place']).concat(
@@ -1055,7 +1076,13 @@
           return c.column;
         }),
         ['Multiple'],
-        bySrc ? ['UN', 'IHME', 'Lowest'] : [],
+        bySrc
+          ? [
+              sourceHeading('UN', 'un', allRows),
+              sourceHeading('IHME', 'ihme', allRows),
+              'Lowest',
+            ]
+          : [],
       );
       put(els.rows, [
         h('thead', {}, [
@@ -1261,6 +1288,7 @@
   window.EffMarketView = {
     create: create,
     sources: sources,
+    sourceHeading: sourceHeading,
     byPlace: byPlace,
     mult: mult,
     pct: pct,
