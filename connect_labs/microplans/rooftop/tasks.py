@@ -57,7 +57,10 @@ def page_payload(rounds: list[dict], built: dict) -> dict:
         )
     return {
         "rounds": [
-            {k: r.get(k) for k in ("opportunity_id", "label", "name", "work_areas", "visits", "hsd", "ncf")}
+            {
+                k: r.get(k)
+                for k in ("opportunity_id", "label", "name", "uploaded", "work_areas", "visits", "hsd", "ncf")
+            }
             for r in rounds
         ],
         "square_m": built["square_m"],
@@ -68,15 +71,19 @@ def page_payload(rounds: list[dict], built: dict) -> dict:
 
 
 @celery_app.task(bind=True)
-def pull_rounds(self, user_id: int, rounds: list[dict], refresh: bool = False) -> dict:
-    """``rounds``: ``[{"opportunity_id", "label", "name"}, ...]`` in round order."""
+def pull_rounds(
+    self, user_id: int, rounds: list[dict], refresh: bool = False, uploads: list[str] | None = None
+) -> dict:
+    """``rounds``: ``[{"opportunity_id", "label", "name"}, ...]`` in round order. ``uploads``: ids of
+    work-area files this person uploaded (``upload.store``), added after the rounds with no visits."""
     from django.contrib.auth import get_user_model
 
     from connect_labs.labs.analysis.pipeline import AnalysisPipeline
     from connect_labs.labs.connect_tokens import ConnectTokenError, get_valid_access_token
-    from connect_labs.microplans.rooftop import fetch, select
+    from connect_labs.microplans.rooftop import fetch, select, upload
 
-    total = 2 * len(rounds) + 1
+    uploads = list(uploads or [])
+    total = 2 * len(rounds) + len(uploads) + 1
     stage = 0
 
     def progress(message: str) -> None:
@@ -85,12 +92,14 @@ def pull_rounds(self, user_id: int, rounds: list[dict], refresh: bool = False) -
         set_task_progress(self, message, current_stage=stage, total_stages=total, stage_name=message)
 
     set_task_progress(self, "Starting…", current_stage=0, total_stages=total)
-    user = get_user_model().objects.get(pk=user_id)
-    try:
-        access_token = get_valid_access_token(user)
-    except ConnectTokenError as e:
-        raise RuntimeError(f"Connect sign-in needed: {e}") from e
-    pipeline = AnalysisPipeline(access_token=access_token)
+    pipeline = None
+    if rounds:
+        user = get_user_model().objects.get(pk=user_id)
+        try:
+            access_token = get_valid_access_token(user)
+        except ConnectTokenError as e:
+            raise RuntimeError(f"Connect sign-in needed: {e}") from e
+        pipeline = AnalysisPipeline(access_token=access_token)
 
     read = []
     for rnd in rounds:
@@ -110,6 +119,22 @@ def pull_rounds(self, user_id: int, rounds: list[dict], refresh: bool = False) -
             }
         )
 
+    for n, upload_id in enumerate(uploads, start=1):
+        parsed = upload.load(user_id, upload_id)
+        if parsed is None:
+            raise RuntimeError("An uploaded file has expired (files are kept for a day): add it again.")
+        progress(f"Adding {parsed['name']}…")
+        read.append(
+            {
+                "opportunity_id": None,
+                "label": f"CSV {n}",
+                "name": parsed["name"],
+                "uploaded": True,
+                "work_areas": parsed["work_areas"],
+                "visit_counts": {},
+            }
+        )
+
     progress("Merging rounds and checking neighbours…")
     built = select.build_squares(read)
     summary = [
@@ -117,6 +142,7 @@ def pull_rounds(self, user_id: int, rounds: list[dict], refresh: bool = False) -
             "opportunity_id": r["opportunity_id"],
             "label": r.get("label"),
             "name": r.get("name"),
+            "uploaded": bool(r.get("uploaded")),
             "work_areas": len(r["work_areas"]),
             "visits": sum(c["hsd"] + c["ncf"] for c in r["visit_counts"].values()),
             "hsd": sum(c["hsd"] for c in r["visit_counts"].values()),

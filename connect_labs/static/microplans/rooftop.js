@@ -264,11 +264,78 @@ window.RooftopPicker = (function () {
     });
   }
 
+  // ------------------------------------------------------------ uploaded work-area files
+  var uploads = []; // [{upload_id, name, work_areas, skipped, wards}]
+
+  function drawUploads() {
+    $('rt-uploads').innerHTML = uploads
+      .map(function (u, i) {
+        return (
+          '<div class="rt-opp"><span class="rt-round">CSV ' +
+          (i + 1) +
+          '</span><span class="flex-1 text-sm">' +
+          esc(u.name) +
+          ' <span class="text-gray-500">' +
+          n(u.work_areas) +
+          ' work areas in ' +
+          n(u.wards.length) +
+          ' ward(s): ' +
+          esc(u.wards.slice(0, 6).join(', ')) +
+          (u.wards.length > 6 ? ' …' : '') +
+          (u.skipped
+            ? '; ' + n(u.skipped) + ' row(s) skipped (no slug or boundary)'
+            : '') +
+          '</span></span><button class="rt-btn sm" data-drop-upload="' +
+          i +
+          '">Remove</button></div>'
+        );
+      })
+      .join('');
+  }
+
+  function addUploads(files) {
+    var msg = $('rt-upload-msg');
+    msg.textContent = '';
+    Array.prototype.reduce
+      .call(
+        files,
+        function (chain, file) {
+          return chain.then(function () {
+            msg.textContent = 'Reading ' + file.name + '…';
+            var form = new FormData();
+            form.append('file', file);
+            return fetch(opts.uploadUrl, {
+              method: 'POST',
+              headers: { 'X-CSRFToken': opts.csrfToken },
+              body: form,
+              credentials: 'same-origin',
+            })
+              .then(function (r) {
+                return r.json().then(function (j) {
+                  if (!r.ok) throw new Error(j.error || r.statusText);
+                  return j;
+                });
+              })
+              .then(function (j) {
+                uploads.push(j);
+                drawUploads();
+                msg.textContent = '';
+              });
+          });
+        },
+        Promise.resolve(),
+      )
+      .catch(function (e) {
+        msg.textContent = e.message;
+      });
+  }
+
   function startPull() {
     var rounds = chosenRounds();
     $('rt-setup-msg').textContent = '';
-    if (!rounds.length) {
-      $('rt-setup-msg').textContent = 'Tick at least one opportunity.';
+    if (!rounds.length && !uploads.length) {
+      $('rt-setup-msg').textContent =
+        'Tick at least one opportunity, or add a work-area file.';
       return;
     }
     $('rt-pull').disabled = true;
@@ -276,6 +343,9 @@ window.RooftopPicker = (function () {
     post(opts.startUrl, {
       program_id: +$('rt-program').value,
       rounds: rounds,
+      uploads: uploads.map(function (u) {
+        return u.upload_id;
+      }),
       refresh: $('rt-refresh').checked,
     })
       .then(function (r) {
@@ -357,7 +427,7 @@ window.RooftopPicker = (function () {
         'rooftop-picks:' +
         result.rounds
           .map(function (r) {
-            return r.opportunity_id;
+            return r.uploaded ? 'csv:' + r.name : r.opportunity_id;
           })
           .join('-');
       loadPicks();
@@ -448,15 +518,17 @@ window.RooftopPicker = (function () {
           esc(r.label) +
           '</b> ' +
           esc(r.name) +
-          ' #' +
-          esc(r.opportunity_id) +
-          ': ' +
-          n(r.work_areas) +
-          ' WAs, ' +
-          n(r.hsd) +
-          ' service-delivery + ' +
-          n(r.ncf) +
-          ' NCF visits</span>'
+          (r.uploaded
+            ? ': ' + n(r.work_areas) + ' WAs from the file, no visits</span>'
+            : ' #' +
+              esc(r.opportunity_id) +
+              ': ' +
+              n(r.work_areas) +
+              ' WAs, ' +
+              n(r.hsd) +
+              ' service-delivery + ' +
+              n(r.ncf) +
+              ' NCF visits</span>')
         );
       })
       .join('');
@@ -881,7 +953,7 @@ window.RooftopPicker = (function () {
           '</td><td>' +
           (p ? esc(p.slug) : '—') +
           '</td><td>' +
-          (p ? esc(p.status) : 'not in round') +
+          (p ? esc(p.status || 'from file') : 'not in round') +
           '</td><td class="num">' +
           (p ? p.hsd : '') +
           '</td><td class="num">' +
@@ -1035,6 +1107,16 @@ window.RooftopPicker = (function () {
     fillPrograms();
     $('rt-opps').addEventListener('click', onOppsClick);
     $('rt-pull').onclick = startPull;
+    $('rt-upload').onchange = function () {
+      addUploads(this.files);
+      this.value = '';
+    };
+    $('rt-uploads').onclick = function (e) {
+      var i = e.target.dataset.dropUpload;
+      if (i == null) return;
+      uploads.splice(+i, 1);
+      drawUploads();
+    };
     ['rt-min-visits', 'rt-cf-target', 'rt-ncf-target'].forEach(function (id) {
       $(id).addEventListener('change', function () {
         readParams();

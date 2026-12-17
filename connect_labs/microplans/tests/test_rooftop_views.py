@@ -10,9 +10,10 @@ from types import SimpleNamespace
 
 import pytest
 from django.core.cache import cache
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
-from connect_labs.microplans.rooftop import select, tasks, views
+from connect_labs.microplans.rooftop import export, select, tasks, views
 from connect_labs.microplans.tests.test_rooftop_select import _round, _wa
 
 pytestmark = pytest.mark.django_db
@@ -35,8 +36,8 @@ def _setup(monkeypatch):
     monkeypatch.setattr(views, "get_org_data", lambda request: ORG_DATA)
     started = []
 
-    def delay(user_id, rounds, refresh):
-        started.append((user_id, rounds, refresh))
+    def delay(user_id, rounds, refresh, uploads=()):
+        started.append((user_id, rounds, refresh, list(uploads)))
         return SimpleNamespace(id=f"task-{len(started)}")
 
     monkeypatch.setattr(tasks.pull_rounds, "delay", delay)
@@ -254,3 +255,113 @@ def test_a_result_nested_in_progress_meta_is_still_read(monkeypatch):
         lambda tid: SimpleNamespace(state="SUCCESS", result={"message": "Done", "result": payload}),
     )
     assert views._result_of("t")["squares"] == payload["squares"]
+
+
+# ----------------------------------------------------------------- work areas from a CSV
+
+
+def _microplan_csv(squares) -> bytes:
+    """A file as Simple Microplan downloads it: Connect's work-area import columns."""
+    header, rows = export.connect_rows(squares)
+    out = io.StringIO()
+    writer = csv.DictWriter(out, fieldnames=header)
+    writer.writeheader()
+    writer.writerows(rows)
+    return out.getvalue().encode()
+
+
+def _csv_squares(ward="Kalshingi"):
+    built = select.build_squares([_round([_wa(40, 40, ward=ward), _wa(41, 40, ward=ward)])])
+    return tasks.page_payload([], built)["squares"]
+
+
+def test_a_simple_microplan_file_reads_back_as_the_same_work_areas():
+    from connect_labs.microplans.rooftop import upload
+
+    squares = _csv_squares(ward="Gidan Maikano")
+    parsed = upload.parse(_microplan_csv(squares), "gm.csv")
+    assert parsed["rows"] == 2 and parsed["skipped"] == 0 and parsed["wards"] == ["Gidan Maikano"]
+    by_slug = {wa["slug"]: wa for wa in parsed["work_areas"]}
+    original = {s["slug"]: s for s in squares}
+    for slug, wa in by_slug.items():
+        assert wa["lon"] == pytest.approx(original[slug]["lon"]) and wa["lat"] == pytest.approx(original[slug]["lat"])
+        assert len(wa["boundary"]["coordinates"][0]) == 5 and wa["buildings"] == 3 and wa["status"] == ""
+        assert (wa["lga"], wa["state"]) == ("Shongom", "Gombe")
+
+
+def test_a_file_without_the_microplan_columns_is_refused_by_name(client, django_user_model):
+    _login(client, django_user_model)
+    resp = client.post(
+        reverse("microplans:rooftop_upload"),
+        {"file": SimpleUploadedFile("x.csv", b"name,lat,lon\na,1,2\n", content_type="text/csv")},
+    )
+    assert resp.status_code == 400 and "Area Slug" in resp.json()["error"]
+
+
+def test_rows_without_a_boundary_are_skipped_and_counted():
+    from connect_labs.microplans.rooftop import upload
+
+    data = _microplan_csv(_csv_squares()).decode().splitlines()
+    data.append("BAD1,Kalshingi,,,1,3,0,Shongom,Gombe,Kalshingi,G1")
+    parsed = upload.parse("\n".join(data).encode(), "k.csv")
+    assert (parsed["rows"], parsed["skipped"], len(parsed["work_areas"])) == (3, 1, 2)
+
+
+def test_files_alone_start_a_pull_and_only_their_uploader_may_name_them(client, django_user_model, _setup):
+    _login(client, django_user_model)
+    up = client.post(
+        reverse("microplans:rooftop_upload"),
+        {"file": SimpleUploadedFile("k.csv", _microplan_csv(_csv_squares()), content_type="text/csv")},
+    ).json()
+    assert up["work_areas"] == 2 and up["wards"] == ["Kalshingi"]
+    started = client.post(
+        reverse("microplans:rooftop_start"),
+        data=json.dumps({"program_id": 217, "rounds": [], "uploads": [up["upload_id"]]}),
+        content_type="application/json",
+    )
+    assert started.status_code == 200 and _setup[-1][1] == [] and _setup[-1][3] == [up["upload_id"]]
+
+    _login(client, django_user_model, username="someone-else")
+    refused = client.post(
+        reverse("microplans:rooftop_start"),
+        data=json.dumps({"program_id": 217, "rounds": [], "uploads": [up["upload_id"]]}),
+        content_type="application/json",
+    )
+    assert refused.status_code == 400 and "expired" in refused.json()["error"]
+
+
+def test_a_pull_of_a_round_and_a_file_adds_the_files_wards_as_not_visited(django_user_model, monkeypatch):
+    import connect_labs.labs.analysis.pipeline as pipeline_module
+    import connect_labs.labs.connect_tokens as connect_tokens
+    from connect_labs.microplans.rooftop import fetch, upload
+
+    user = django_user_model.objects.create(username="puller", email="puller@example.com")
+    upload_id = upload.store(user.id, upload.parse(_microplan_csv(_csv_squares()), "k.csv"))
+    monkeypatch.setattr(tasks, "set_task_progress", lambda task, message, **meta: None)
+    monkeypatch.setattr(connect_tokens, "get_valid_access_token", lambda u: "token")
+    monkeypatch.setattr(pipeline_module, "AnalysisPipeline", lambda access_token: None)
+    monkeypatch.setattr(fetch, "fetch_work_areas", lambda opp, pipeline: [_wa(0, 0), _wa(1, 0)])
+    monkeypatch.setattr(fetch, "fetch_visits", lambda opp, pipeline, refresh: [])
+    result = tasks.pull_rounds.run(user.id, [{"opportunity_id": 2154, "label": "R0"}], uploads=[upload_id])
+    assert [(r["label"], r["uploaded"], r["work_areas"]) for r in result["rounds"]] == [
+        ("R0", False, 2),
+        ("CSV 1", True, 2),
+    ]
+    kal = [s for s in result["squares"] if s["ward"] == "Kalshingi"]
+    assert len(kal) == 2 and {s["status"] for s in kal} == {select.NOT_VISITED}
+    assert kal[0]["rounds"] == [{"r": 1, "slug": kal[0]["slug"], "status": "", "hsd": 0, "ncf": 0}]
+
+
+def test_a_files_only_pull_needs_no_connect_sign_in(django_user_model, monkeypatch):
+    import connect_labs.labs.connect_tokens as connect_tokens
+    from connect_labs.microplans.rooftop import upload
+
+    user = django_user_model.objects.create(username="puller", email="puller@example.com")
+    upload_id = upload.store(user.id, upload.parse(_microplan_csv(_csv_squares()), "k.csv"))
+    monkeypatch.setattr(tasks, "set_task_progress", lambda task, message, **meta: None)
+
+    def no_token(u):
+        raise AssertionError("asked Connect for a token")
+
+    monkeypatch.setattr(connect_tokens, "get_valid_access_token", no_token)
+    assert len(tasks.pull_rounds.run(user.id, [], uploads=[upload_id])["squares"]) == 2

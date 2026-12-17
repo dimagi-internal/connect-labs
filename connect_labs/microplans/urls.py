@@ -38,6 +38,7 @@ urlpatterns = [
     # CHC RoofTop WA Picker: survey work areas picked from every round of one LLO.
     path("rooftop/", rooftop_views.RooftopPageView.as_view(), name="rooftop"),
     path("rooftop/start/", rooftop_views.RooftopStartView.as_view(), name="rooftop_start"),
+    path("rooftop/upload/", rooftop_views.RooftopUploadView.as_view(), name="rooftop_upload"),
     path("rooftop/<str:task_id>/status/", rooftop_views.RooftopStatusView.as_view(), name="rooftop_status"),
     path("rooftop/<str:task_id>/result/", rooftop_views.RooftopResultView.as_view(), name="rooftop_result"),
     path("rooftop/<str:task_id>/export/", rooftop_views.RooftopExportView.as_view(), name="rooftop_export"),

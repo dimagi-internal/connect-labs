@@ -2,6 +2,8 @@
 
 import math
 
+import pytest
+
 from connect_labs.microplans.rooftop import select
 
 LON0, LAT0 = 11.18, 9.74
@@ -178,3 +180,23 @@ def test_most_visits_first_per_ward_up_to_the_targets():
 def test_the_square_size_is_measured_from_the_boundaries():
     result = select.build_squares([_round([_wa(0, 0), _wa(1, 0)])])
     assert abs(result["square_m"] - 50) < 1 and abs(result["neighbour_m"] - 75) < 1.5
+
+
+def _scaled(wa, factor):
+    """``wa`` with its boundary ``factor`` times as wide, about the same centre."""
+    ring = [
+        [wa["lon"] + (x - wa["lon"]) * factor, wa["lat"] + (y - wa["lat"]) * factor]
+        for x, y in wa["boundary"]["coordinates"][0]
+    ]
+    return {**wa, "boundary": {"type": "Polygon", "coordinates": [ring]}}
+
+
+def test_an_uploaded_files_work_areas_do_not_change_the_square_size():
+    # 50 m squares from Connect; the file's five areas are 200 m across. The square stays 50 m.
+    connect = _round([_wa(0, 0), _wa(1, 0)])
+    big = [_scaled(_wa(100 + 8 * k, 100, case_id=f"u{k}"), 4) for k in range(5)]
+    built = select.build_squares([connect, {"label": "CSV 1", "uploaded": True, "work_areas": big}])
+    assert built["square_m"] == pytest.approx(50, rel=0.05)
+    # Without the mark, the five big ones would set it.
+    unmarked = select.build_squares([connect, {"label": "CSV 1", "work_areas": big}])
+    assert unmarked["square_m"] > 150
