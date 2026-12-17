@@ -68,13 +68,7 @@ class TestTheMarketsRange:
         assert 0 <= got["overlap"] <= 1 and got["deaths"]["p05"] <= got["deaths"]["p50"] <= got["deaths"]["p95"]
 
 
-class TestShrinkageIsAppliedPerCountry:
-    def test_only_figures_measured_below_the_country_are_shrunk(self):
-        places = {i: {"iso3": "NGA"} for i in range(10)}
-        got = {i: baseline.Nmr(10.0 + 5 * i, "x", 0.25, 0.1, "own" if i < 9 else "ratio") for i in range(10)}
-        shrunk = people._shrink_by_country(places, got)
-        assert set(shrunk) == set(range(9))
-
+class TestAPublishedFigureIsUsedAsItStands:
     def test_a_places_figure_does_not_depend_on_which_others_were_selected(self, db):
         from types import SimpleNamespace
 
@@ -103,11 +97,11 @@ class TestShrinkageIsAppliedPerCountry:
                     "territory",
                 )
             )
-            assert set(found["places"]) == {str(b.pk) for b in chosen}  # the peers are used, never sized
+            assert set(found["places"]) == {str(b.pk) for b in chosen}
             return found["places"][str(regions[9].pk)]["measures"]["nmr"]
 
         assert risk(regions) == pytest.approx(risk(regions[7:]))
-        assert risk(regions) < 51.0  # and it is pulled toward the country's
+        assert risk(regions) == pytest.approx(51.0)  # a wide interval does not move it toward the country's
 
 
 class TestReliability:

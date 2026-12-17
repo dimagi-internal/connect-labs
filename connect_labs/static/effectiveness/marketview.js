@@ -1137,9 +1137,9 @@
                       ' to ' +
                       mult(x.multiple_high) +
                       (x.risk_raw != null
-                        ? ' (the published figure, ' +
+                        ? ' (the published regional figure, ' +
                           x.risk_raw.toFixed(1) +
-                          " per 1,000, was pulled toward the country's)"
+                          " per 1,000, was adjusted to match the country's latest one)"
                         : '')
                     : ''),
                 text: x.modelled ? mult(x.multiple) : 'no model figure',

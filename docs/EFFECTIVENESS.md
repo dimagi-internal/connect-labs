@@ -147,11 +147,10 @@ on the figures being right; low, it leans on them, and the page says so.
 The IGME loaders (national and subnational) keep the published 90% bounds (`ci_low`/`ci_high`, `extra.interval_level`), and
 where a place has them they are carried through (`mortality.py`, `reliability.py`):
 
-* `mortality.shrink` pulls each territory's own figure toward its country's by as much as its interval warrants (empirical
-  Bayes on the log scale, DerSimonian-Laird for the real spread between territories; a country with fewer than eight
-  territories that have an interval is left alone). Every territory of the country is used, selected or not, so a place's
-  figure does not move with the selection. A territory with a wide interval moves a long way, one with a tight
-  interval hardly at all; the published figure is kept beside it (`risk_raw`) and the tooltip says so.
+* A territory's own figure is used as it stands, however wide its interval. It is not pulled toward its country's: IGME's
+  subnational figures come from a model that has already smoothed them, and pulling them again made a country's regions
+  look alike (until December 2026 KC did this and MBW did not, so the two models used different newborn rates for one
+  region). The interval shows as a range instead, so read a ranking of regions with it.
 * Each row has a 90% range for its multiple (`multiple_low`/`multiple_high`) from the elasticity the model measures at the
   place (one extra model run), and the plan's `reliability` redraws every place's mortality within its interval (400 draws,
   a part shared by a country's territories, a part its own), rebuilds the plan each time, and reports the deaths averted
