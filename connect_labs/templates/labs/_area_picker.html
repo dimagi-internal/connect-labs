@@ -3,9 +3,31 @@
   from views._area_picker: with an input it is a picker (one search box for every
   level, a checklist of a country's regions and districts beside a map the person
   can drag taller, and a box to paste a list in: labs/area_finder.js), without one
-  a read-only map of the areas.
+  a read-only map of the areas. With `country_first` it asks which countries,
+  then where in each, the list and the map side by side (labs/area_countries.js).
 {% endcomment %}
-{% if picker.input_id %}
+{% if picker.country_first %}
+<div id="sap-{{ picker.id }}-countries" class="mb-6 scroll-mt-4"></div>
+<h3 id="sap-{{ picker.id }}-where" class="text-base font-semibold text-gray-900 mb-3"></h3>
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-3">
+<div class="relative">
+  <div class="flex flex-col max-h-96 lg:max-h-none lg:absolute lg:inset-0">
+    <div id="sap-{{ picker.id }}-search"></div>
+    <div id="sap-{{ picker.id }}-tree" class="flex flex-col min-h-0"></div>
+    <div id="sap-{{ picker.id }}-paste" class="min-h-0 overflow-y-auto shrink-0 max-h-full"></div>
+  </div>
+</div>
+<div class="min-w-0">
+<div id="sap-{{ picker.id }}-tools" class="mb-3" data-testid="sap-tools"></div>
+<div id="sap-{{ picker.id }}-wrap" class="relative w-full rounded-lg overflow-hidden border border-gray-200"
+     style="height: min(30rem, 65vh); min-height: 16rem; max-height: 90vh; resize: vertical;"
+     title="Drag the bottom-right corner to make the map taller or shorter">
+  <div id="sap-{{ picker.id }}-map" class="w-full h-full"></div>
+</div>
+</div>
+</div>
+<div id="sap-{{ picker.id }}-next" class="mb-4 text-right"></div>
+{% elif picker.input_id %}
 <div id="sap-{{ picker.id }}-search" class="mb-4"></div>
 <div class="grid grid-cols-1 lg:grid-cols-[18rem_minmax(0,1fr)] gap-4 mb-3">
 <div class="relative">
@@ -27,4 +49,5 @@
 </div>
 {% endif %}
 <div id="sap-{{ picker.id }}-list" aria-live="polite"></div>
+{% if picker.country_first %}<div id="sap-{{ picker.id }}-remind"></div>{% endif %}
 {{ picker|json_script:picker.script_id }}

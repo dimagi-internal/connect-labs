@@ -25,6 +25,9 @@ stored area is a real boundary and the "inside the call's areas" check runs on
 geometry nobody typed. Stored areas keep a simplified copy of that geometry, as
 the micro-plan snapshot does, so a response reads the same after a boundary
 source is refreshed.
+
+A country can be named without saying where in it: ``no_detail`` marks that, so
+"we work in Uganda" is kept apart from "we work across all of Uganda".
 """
 
 from __future__ import annotations
@@ -51,6 +54,9 @@ STORE_TOLERANCE = 0.0005
 # still count as inside it: two boundary sources disagree about borders by
 # about that much, and stored limits are simplified.
 WITHIN_SLACK = 0.002
+
+#: In place of "Country" for one named with no places in it.
+NO_DETAIL_LABEL = "Country, no places given"
 
 _DESCRIPTOR_KEYS = ("name", "level", "source", "country")
 
@@ -92,13 +98,17 @@ def _label(desc: dict) -> str:
     return str(desc.get("name") or "an area")
 
 
-def normalise(raw, *, field: str) -> list[dict]:
+def normalise(raw, *, field: str, country_only: bool = False) -> list[dict]:
     """Descriptors from a caller -> stored areas, each with resolved geometry.
 
     Raises ValidationError (keyed by ``field``) for a malformed list, too many
     areas, or an area the resolver cannot find. Duplicates are dropped; areas
     inside another picked area are dropped too (Kano State already covers every
     ward in it).
+
+    ``country_only`` is for where an organisation works, where a country may be named
+    without saying where in it (``no_detail``); that mark goes once a place in the
+    country is named. Anywhere else, as in a call's limits, a country is all of it.
     """
     if raw in (None, ""):
         return []
@@ -133,18 +143,20 @@ def normalise(raw, *, field: str) -> list[dict]:
         if not geojson:
             raise ValidationError({field: f"could not find the boundary of {_label(desc)}; pick it again on the map"})
         full = _geos(geojson)
+        no_detail = country_only and level == 0 and desc.get("no_detail") is True
         areas.append(
             {
                 "key": key,
                 "name": str(desc["name"]),
                 "level": level,
-                "level_label": _level_label(level, desc["country"]),
+                "level_label": NO_DETAIL_LABEL if no_detail else _level_label(level, desc["country"]),
                 "source": str(desc["source"]),
                 "country": str(desc["country"]),
                 "region": str(desc.get("region") or ""),
                 "parent_name": str(desc.get("parent_name") or ""),
                 "ref": desc["ref"] if isinstance(desc.get("ref"), dict) else {},
                 "geometry": json.loads(full.simplify(STORE_TOLERANCE, preserve_topology=True).geojson),
+                **({"no_detail": True} if no_detail else {}),
                 "_full": full,
             }
         )
@@ -165,14 +177,30 @@ def _level_label(level: int, country: str) -> str:
 
 def _drop_nested(areas: list[dict]) -> list[dict]:
     """Drop every area that lies inside another picked area of a coarser level."""
-    kept: list[dict] = []
-    for area in sorted(areas, key=lambda a: a["level"]):
+    detailed = [a for a in areas if not a.get("no_detail")]
+    said = {a["country"] for a in detailed}
+    kept = [a for a in areas if a.get("no_detail") and a["country"] not in said]
+    covering: list[dict] = []
+    for area in sorted(detailed, key=lambda a: a["level"]):
         point = area["_full"].point_on_surface
-        if any(other["level"] < area["level"] and other["_full"].contains(point) for other in kept):
+        if any(other["level"] < area["level"] and other["_full"].contains(point) for other in covering):
             continue
-        kept.append(area)
+        covering.append(area)
+    kept += covering
     order = {a["key"]: i for i, a in enumerate(areas)}
     return sorted(kept, key=lambda a: order[a["key"]])
+
+
+def says_where(areas: list[dict]) -> bool:
+    """Whether any of the areas is more than a country named without saying where in it."""
+    return any(not area.get("no_detail") for area in areas or [])
+
+
+def in_words(area: dict, *, wider: bool = False) -> str:
+    """What an organisation said about one area: "Kabale", "All of West", "Uganda (no places given)"."""
+    if area.get("no_detail"):
+        return f"{area['name']} (no places given)"
+    return f"All of {area['name']}" if wider or int(area.get("level") or 0) == 0 else str(area["name"])
 
 
 def outside_limits(areas: list[dict], limits: list[dict]) -> list[str]:

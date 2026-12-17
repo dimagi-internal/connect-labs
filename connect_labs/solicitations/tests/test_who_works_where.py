@@ -33,6 +33,7 @@ SHAPES = {
     "Mbarara": square(1, 1, 2, 2),
     "Kabale": square(5, 5, 6, 6),
     "Kenya": square(50, 0, 60, 10),
+    "Nairobi": square(51, 1, 52, 2),
 }
 
 
@@ -52,7 +53,8 @@ def boundaries(monkeypatch):
 
 def works_in(slug, *places, **kw):
     org = make_org(slug, **kw)
-    OrgServiceAreas.objects.create(org=org, areas=service_areas.normalise(list(places), field="areas"))
+    areas = service_areas.normalise(list(places), field="areas", country_only=True)
+    OrgServiceAreas.objects.create(org=org, areas=areas)
     return org
 
 
@@ -60,7 +62,7 @@ def ask(*places):
     got = geography.who_works_where(service_areas.normalise(list(places), field="place"))
     return (
         [(r["org"].slug, [a["name"] for a in r["areas"]], r["wider"]) for r in got["works"]],
-        [o.slug for o in got["whole_country"]],
+        [r["org"].slug for r in got["whole_country"]],
         got["unanswered"],
     )
 
@@ -138,6 +140,26 @@ def test_the_page_answers_for_a_place_and_can_add_the_whole_country_answers(clie
     assert "Whole Uganda</a>" not in page and "Include the 1 that answered" in page
     page = client.get(reverse(URL), {"place": json.dumps([WEST]), "country_wide": "1"}).content.decode()
     assert "3 organisations" in page and "Whole Uganda</a>" in page
+
+
+def test_a_country_with_no_places_given_is_told_apart_from_all_of_it(client, orgs):
+    works_in("just-uganda", {**UGANDA, "no_detail": True})
+    _works, whole, _unanswered = ask(WEST)
+    assert set(whole) == {"just-uganda", "whole-uganda"}
+    client.force_login(make_user("helper", staff=True))
+    page = client.get(reverse(URL), {"place": json.dumps([WEST]), "country_wide": "1"}).content.decode()
+    assert page.count("Uganda (no places given)<") == 1 and page.count("All of Uganda<") == 1
+    # Asking about the country itself says it too.
+    page = client.get(reverse(URL), {"place": json.dumps([UGANDA])}).content.decode()
+    assert page.count("Uganda (no places given)<") == 1 and page.count("All of Uganda<") == 1
+
+
+def test_each_country_answered_is_shown_as_it_was_answered(client):
+    works_in("two-countries", {**UGANDA, "no_detail": True}, KENYA)
+    client.force_login(make_user("helper", staff=True))
+    asked = json.dumps([WEST, place("Nairobi", 1, "KEN")])
+    page = client.get(reverse(URL), {"place": asked, "country_wide": "1"}).content.decode()
+    assert "Uganda (no places given), All of Kenya<" in page
 
 
 def test_a_place_that_cannot_be_found_is_an_error_on_the_page(client, orgs):

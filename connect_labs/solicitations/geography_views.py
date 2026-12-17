@@ -106,7 +106,7 @@ class _LinkGate(View):
         return View.dispatch(self, request, *args, **kwargs)
 
 
-def _link_picker(request, token, *, initial):
+def _link_picker(request, token, *, initial, country_first):
     urls = {
         name: reverse(f"solicitations:geography_link_{name}", kwargs={"token": token})
         for name in ("viewport", "levels", "areas", "geometry", "places", "tree", "match")
@@ -118,6 +118,7 @@ def _link_picker(request, token, *, initial):
         input_id="geo-areas-input",
         urls=urls,
         empty_text="Nothing picked yet.",
+        country_first=country_first,
     )
 
 
@@ -132,7 +133,7 @@ class GeographyLinkPage(_LinkGate):
             "target_name": self.link.target_name,
             "areas": areas,
             "area_names": service_areas.describe(areas),
-            "picker": _link_picker(request, self.token, initial=areas),
+            "picker": _link_picker(request, self.token, initial=areas, country_first=self.link.kind != KIND_CALL),
             "saved": saved,
             "error": error,
         }
@@ -164,7 +165,8 @@ class GeographyLinkPage(_LinkGate):
 def service_areas_or_current(link, raw) -> list[dict]:
     """What to redraw after a refused save: what was posted if it still resolves, else what is stored."""
     try:
-        return service_areas.normalise(raw, field="areas") or geography.current_areas(link)
+        areas = service_areas.normalise(raw, field="areas", country_only=link.kind != KIND_CALL)
+        return areas or geography.current_areas(link)
     except ValidationError:
         return geography.current_areas(link)
 
@@ -244,6 +246,7 @@ class OrgAreasView(SignedInPage):
                 initial=areas,
                 input_id="org-areas-input",
                 empty_text="Nothing picked yet.",
+                country_first=True,
             ),
             links=list(geography.links_for(org=org)),
             new_link=new_link,
@@ -414,15 +417,15 @@ class WhoWorksWhereView(SignedInPage):
         include_country = request.GET.get("country_wide") == "1"
         rows = []
         if answer:
+            found = answer["works"] + (answer["whole_country"] if include_country else [])
             rows = [
-                {"org": r["org"], "areas": r["areas"], "wider": r["wider"], "whole_country": False}
-                for r in answer["works"]
+                {
+                    "org": r["org"],
+                    "said": ", ".join(service_areas.in_words(a, wider=r.get("wider", False)) for a in r["areas"]),
+                }
+                for r in found
             ]
-            if include_country:
-                rows += [
-                    {"org": o, "areas": [], "wider": True, "whole_country": True} for o in answer["whole_country"]
-                ]
-                rows.sort(key=lambda r: r["org"].name.lower())
+            rows.sort(key=lambda r: r["org"].name.lower())
         ctx = self.get_context_data(
             places=places,
             place_name=(request.GET.get("name") or "").strip()[:120] if len(places) > 1 else "",

@@ -118,8 +118,8 @@ def _refuse_plan_call(solicitation) -> None:
 # -- writing -----------------------------------------------------------------------
 
 
-def _resolve(raw, field: str) -> list[dict]:
-    areas = service_areas.normalise(raw, field=field)
+def _resolve(raw, field: str, **kw) -> list[dict]:
+    areas = service_areas.normalise(raw, field=field, **kw)
     if not areas:
         raise ValidationError({field: "Pick at least one area."})
     return areas
@@ -128,7 +128,7 @@ def _resolve(raw, field: str) -> list[dict]:
 def set_org_areas(caller, org, raw, *, user=None) -> OrgServiceAreas:
     """A signed-in member (or support) sets where their organisation works."""
     _require_org(caller, org)
-    areas = _resolve(raw, "service_areas")
+    areas = _resolve(raw, "service_areas", country_only=True)
     record, _ = OrgServiceAreas.objects.update_or_create(
         org=org,
         defaults={"areas": areas, "updated_at": timezone.now(), "updated_by": user, "updated_via": None},
@@ -251,7 +251,7 @@ def save_through_link(link: GeographyLink, raw) -> list[dict]:
         solicitation.service_area_limits = areas
         solicitation.save(update_fields=["service_area_limits"])
     else:
-        areas = _resolve(raw, "service_areas")
+        areas = _resolve(raw, "service_areas", country_only=True)
         OrgServiceAreas.objects.update_or_create(
             org=link.org, defaults={"areas": areas, "updated_at": now, "updated_by": None, "updated_via": link}
         )
@@ -377,14 +377,15 @@ def issue_links_for(caller, orgs, *, days=None, label: str = "", user=None, requ
 def who_works_where(places: list[dict]) -> dict:
     """The organisations that say they work in any of ``places`` (resolved areas).
 
-    ``{"works": [{"org", "areas", "wider"}], "whole_country": [org], "unanswered": int}``,
+    ``{"works": [{"org", "areas", "wider"}], "whole_country": [{"org", "areas"}], "unanswered": int}``,
     each organisation once:
 
     * ``works``: an area it picked is one of the places or inside one, or a region it
       picked as a whole contains one (``wider``: it did not name the place itself);
     * ``whole_country``: the only area that covers the place is the whole country, which
       may mean everywhere or only that nobody asked for more. Kept apart, so a count for
-      a funder does not rest on it. Asking about a whole country, it is simply ``works``;
+      a funder does not rest on it. Asking about a whole country, it is simply ``works``.
+      Its ``areas`` are those countries, each marked ``no_detail`` if it was only named;
     * ``unanswered``: directory organisations in those countries that have not said.
     """
     wanted = service_areas.places_to_match(places)
@@ -405,7 +406,7 @@ def who_works_where(places: list[dict]) -> dict:
             mine = by_relation.get("in") or by_relation["wider"]
             works.append({"org": record.org, "areas": mine, "wider": not by_relation.get("in")})
         elif by_relation.get("country"):
-            whole_country.append(record.org)
+            whole_country.append({"org": record.org, "areas": by_relation["country"]})
     return {"works": works, "whole_country": whole_country, "unanswered": len(unanswered)}
 
 

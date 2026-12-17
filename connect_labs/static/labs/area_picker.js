@@ -70,6 +70,8 @@
  *     levelLabels: { default: {0: 'Country', 1: '...'}, NGA: {1: 'State', ...} },
  *     emptyText: 'No areas picked yet.',
  *     onChange: (count, value) => {},  // value as AreaPicker.normalise gives it
+ *     countryFirst: false,          // ask which countries, then where in each: area_countries.js,
+ *     countriesEl, headEl, nextEl, remindEl,  // drawn in these, beside AreaFinder's
  *   })
  *
  *   AreaPicker.insideAny(geometry, limits)  // true | false | null (can't tell)
@@ -248,7 +250,19 @@
     const minLevel = Number(opts.minLevel) || 0;
     let subLevels = [1, 2, 3];
     const levelsByCountry = new Map();
+    // Countries first: the map picks a country until one is open, then places in it.
+    let step = null;
+    let flight = 0; // the latest move to a country: an older one's answer is too late
+    const countryFirst = !!(
+      opts.countryFirst &&
+      opts.countriesEl &&
+      global.AreaCountries
+    );
     function levels() {
+      if (countryFirst)
+        return step && step.current()
+          ? subLevels.filter((l) => l >= Math.max(1, minLevel))
+          : [0];
       return (minLevel === 0 ? [0] : []).concat(
         subLevels.filter((l) => l >= Math.max(1, minLevel)),
       );
@@ -270,6 +284,7 @@
     const selected = new Map();
     (opts.initial || []).forEach((a) => {
       const key = a && mapKey(a);
+      if (countryFirst && a && a.no_detail) return; // which country, not all of it
       if (key) selected.set(key, { desc: a, geometry: a.geometry });
     });
     let finder = null;
@@ -305,9 +320,11 @@
       }
     }
     function country() {
-      if (limits[0] && limits[0].country) return limits[0].country;
+      if (limits[0] && limits[0].country)
+        return (step && step.current()) || limits[0].country;
       const c = centreCountry();
       if (c) return c;
+      if (step && step.current()) return step.current();
       const picked = pickedCountries();
       if (picked.length) return picked[picked.length - 1];
       const first = (selected.values().next().value || {}).desc;
@@ -371,6 +388,10 @@
           ref: { ...(d.ref || {}), boundary_id: key },
         });
       });
+      (step ? step.missing() : []).forEach((iso) => {
+        const c = countries.find((x) => x.alpha3 === iso) || {};
+        out.push({ ...countryDesc(iso, c.alpha2, c.name), no_detail: true });
+      });
       input.value = JSON.stringify(out);
     }
 
@@ -384,7 +405,7 @@
         warn.textContent = message;
         listEl.appendChild(warn);
       }
-      if (!selected.size) {
+      if (!selected.size && !(step && step.missing().length)) {
         if (readOnly) return; // a map of the call's own areas: nothing was meant to be picked
         const p = document.createElement('p');
         p.className = 'text-sm text-gray-500';
@@ -393,9 +414,41 @@
         return;
       }
       if (!readOnly) renderCount();
+      if (step) renderByCountry();
+      else listEl.appendChild(chipList(Array.from(selected)));
+    }
+    // Every country together, for a last look before it is sent.
+    function renderByCountry() {
+      const bare = step.missing();
+      // With any a call no longer covers, so they can be seen and dropped.
+      const isos = new Set(step.list());
+      selected.forEach((v) => isos.add((v.desc || {}).country));
+      isos.forEach((iso) => {
+        const mine = Array.from(selected).filter(
+          ([, v]) => (v.desc || {}).country === iso,
+        );
+        if (!mine.length && bare.indexOf(iso) === -1) return;
+        const group = document.createElement('div');
+        group.className = 'mb-3';
+        group.setAttribute('data-testid', 'sap-list-country');
+        const name = document.createElement('p');
+        name.className = 'text-sm font-medium text-gray-900 mb-1';
+        name.textContent = step.nameOf(iso);
+        group.appendChild(name);
+        if (mine.length) group.appendChild(chipList(mine));
+        else {
+          const none = document.createElement('p');
+          none.className = 'text-sm text-amber-800';
+          none.textContent = 'No places added yet.';
+          group.appendChild(none);
+        }
+        listEl.appendChild(group);
+      });
+    }
+    function chipList(entries) {
       const ul = document.createElement('ul');
       ul.className = 'flex flex-wrap gap-2';
-      selected.forEach((v, id) => {
+      entries.forEach(([id, v]) => {
         const d = v.desc || {};
         const li = document.createElement('li');
         li.className =
@@ -422,7 +475,7 @@
         }
         ul.appendChild(li);
       });
-      listEl.appendChild(ul);
+      return ul;
     }
 
     function renderCount() {
@@ -432,8 +485,10 @@
       n.textContent =
         selected.size +
         (selected.size === 1 ? ' place added' : ' places added');
-      listEl.appendChild(n);
-      if (selected.size <= MAX_AREAS) return;
+      if (selected.size) listEl.appendChild(n);
+      // A country with no places is sent too, so it counts towards the most that can be.
+      const sent = selected.size + (step ? step.missing().length : 0);
+      if (sent <= MAX_AREAS) return;
       const over = document.createElement('p');
       over.className = 'text-sm text-red-600 mb-2';
       over.setAttribute('role', 'alert');
@@ -471,6 +526,7 @@
       changed();
     }
     function changed(message) {
+      if (step) step.refresh(); // first: the input and the list are by its countries
       writeInput();
       renderList(message);
       drawPicked();
@@ -627,10 +683,15 @@
     function renderStatus() {
       if (!statusEl) return;
       const n = selected.size;
+      if (countryFirst && level === 0) {
+        statusEl.textContent =
+          hoverText || 'Click a country on the map to add it.';
+        return;
+      }
       const what = level === 0 ? 'a country' : 'an area';
       statusEl.textContent =
         hoverText ||
-        (n ? n + ' picked. ' : '') +
+        (n && !step ? n + ' picked. ' : '') + // by country, its button has the count
           'Click ' +
           what +
           ' on the map to pick it, and again to drop it.';
@@ -739,6 +800,10 @@
 
     // ---- picking ------------------------------------------------------------
     function toggleCountry(desc) {
+      if (step) {
+        step.add([desc.country]);
+        return;
+      }
       if (selected.has(desc.key)) {
         selected.delete(desc.key);
       } else {
@@ -774,9 +839,12 @@
     renderList();
     buildToolbar();
     if (!readOnly) refreshLevels(); // a call's limits name the country up front
-    if (hasFinder) {
+    if (hasFinder) finder = createFinder();
+    if (finder && countryFirst) createStep();
+
+    function createFinder() {
       const first = (selected.values().next().value || {}).desc || {};
-      finder = global.AreaFinder.create({
+      return global.AreaFinder.create({
         searchEl: opts.searchEl,
         treeEl: opts.treeEl,
         pasteEl: opts.pasteEl,
@@ -784,6 +852,8 @@
         csrf: opts.csrf,
         countries,
         country: (limits[0] && limits[0].country) || first.country || '',
+        countryFirst,
+        addCountries: (isos) => step.add(isos, true),
         minLevel,
         limits,
         // Zoomed out, the middle of the map is no country in particular.
@@ -796,6 +866,47 @@
         },
         onShow: show,
       });
+    }
+    function createStep() {
+      const named = (areas) =>
+        Array.from(new Set((areas || []).map((a) => a.country)));
+      step = global.AreaCountries.create({
+        el: opts.countriesEl,
+        headEl: opts.headEl,
+        nextEl: opts.nextEl,
+        remindEl: opts.remindEl,
+        countries,
+        start: named(limits.length ? limits : opts.initial),
+        fixed: limits.length > 0,
+        placesUrl: urls.places,
+        input,
+        picks: {
+          all: () => Array.from(selected, ([key, v]) => ({ ...v.desc, key })),
+        },
+        onOpen: openCountry,
+        onFill: finder.showList,
+        onPlace: (hit) => {
+          const places = hit.group ? hit.places : [hit];
+          changePicks(places, []);
+          show(places);
+        },
+        onRemove: (iso) =>
+          changePicks(
+            [],
+            Array.from(selected)
+              .filter(([, v]) => (v.desc || {}).country === iso)
+              .map(([key]) => key),
+          ),
+        onChange: () => changed(),
+      });
+      changed();
+    }
+    function openCountry(iso, quiet) {
+      flight += 1;
+      finder.setCountry(iso, true);
+      if (levels().indexOf(level) === -1) setLevel(levels()[0], true);
+      refreshLevels();
+      if (map && iso && !quiet) zoomToCountry(iso);
     }
 
     if (!opts.mapEl || !opts.token || !global.mapboxgl)
@@ -852,6 +963,7 @@
       if (c) flyToCountry(c);
     }
     async function flyToCountry(c) {
+      const mine = ++flight;
       try {
         const r = await fetch(
           'https://api.mapbox.com/geocoding/v5/mapbox.places/' +
@@ -862,7 +974,7 @@
             encodeURIComponent(opts.token),
         );
         const f = ((await r.json()).features || [])[0];
-        if (f && f.bbox)
+        if (f && f.bbox && mine === flight)
           map.fitBounds(
             [
               [f.bbox[0], f.bbox[1]],
@@ -876,11 +988,15 @@
     }
 
     function fit() {
+      const here = step && step.current();
       const items = limits.length
         ? limits
         : Array.from(selected.values())
-            .filter((v) => v.geometry)
+            .filter(
+              (v) => v.geometry && (!here || (v.desc || {}).country === here),
+            )
             .map((v) => ({ geometry: v.geometry }));
+      if (!items.length && here) zoomToCountry(here);
       if (!items.length || !M || !M.fitTo) return;
       try {
         M.fitTo(map, featureCollection(items), {
@@ -960,7 +1076,11 @@
         const on = selected.has('country:' + p.iso_3166_1_alpha_3);
         hoverText =
           (p.name_en || p.name) +
-          (on ? ': picked. Click to drop it.' : ': click to pick it.');
+          (step
+            ? ': click to add it.'
+            : on
+              ? ': picked. Click to drop it.'
+              : ': click to pick it.');
         renderStatus();
       });
       map.on('mouseleave', 'sap-country-fill', () => {
@@ -1089,6 +1209,8 @@
           }
           selected.set(id, { desc, geometry });
           changed();
+          // Panned into another country: the list follows the map.
+          if (step && desc.country) step.open(desc.country, true);
         },
         onAreaRemove: (id) => {
           if (!selected.has(id)) return;
@@ -1662,6 +1784,11 @@
         searchEl: byId('search'),
         treeEl: byId('tree'),
         pasteEl: byId('paste'),
+        countryFirst: cfg.country_first,
+        countriesEl: byId('countries'),
+        headEl: byId('where'),
+        nextEl: byId('next'),
+        remindEl: byId('remind'),
         input: cfg.input_id ? document.getElementById(cfg.input_id) : null,
         token: cfg.token,
         csrf: cfg.csrf,

@@ -130,7 +130,9 @@ def _resolve_limits(payload: dict) -> None:
 def _require_areas_to_submit(response) -> None:
     """A call limited to some areas asks where in them you would work: one area at least, to submit."""
     solicitation = response.solicitation
-    if service_areas.area_mode(solicitation) == service_areas.AREA_MODE_WITHIN and not response.service_areas:
+    if service_areas.area_mode(solicitation) == service_areas.AREA_MODE_WITHIN and not service_areas.says_where(
+        response.service_areas
+    ):
         raise ValidationError({"service_areas": "Pick at least one area you would work in to submit."})
 
 
@@ -823,7 +825,7 @@ class SolicitationsDataAccess:
         if "service_areas" in data:
             if service_areas.area_mode(solicitation) == service_areas.AREA_MODE_PLANS:
                 raise ValidationError({"service_areas": "this call offers its own study areas"})
-            value = service_areas.normalise(data["service_areas"], field="service_areas")
+            value = service_areas.normalise(data["service_areas"], field="service_areas", country_only=True)
             service_areas.check_response_areas(solicitation, value)
             response.service_areas = value
             changed.append("service_areas")
@@ -1010,7 +1012,7 @@ class SolicitationsDataAccess:
                 elif name in ("selected_plan_ids", "selected_plan_names"):
                     value = list(value or [])
                 elif name == "service_areas":
-                    value = service_areas.normalise(value, field="service_areas")
+                    value = service_areas.normalise(value, field="service_areas", country_only=True)
                     service_areas.check_response_areas(response.solicitation, value)
                 else:
                     value = (value or "").strip()
