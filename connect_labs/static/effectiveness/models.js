@@ -38,6 +38,7 @@
   var M = D.models[D.model];
   $('h-unit').textContent = M.unit;
   put($('source-note'), [
+    h('summary', { text: 'About this version' }),
     h('a', {
       href: safeUrl(M.sheet),
       target: '_blank',
@@ -80,18 +81,21 @@
   function inputRow(i) {
     var isSwitch = i.unit === 'switch';
     var ranged = i.low != null && i.high != null && !isSwitch;
-    var field = isSwitch
-      ? h('input', {
-          type: 'checkbox',
-          data: { key: i.key },
-          checked: currentValue(i) ? true : null,
-        })
-      : h('input', {
-          type: 'number',
-          step: 'any',
-          data: { key: i.key },
-          value: String(currentValue(i)),
-        });
+    var named = P.choiceBox(i, currentValue(i), null, { data: { key: i.key } });
+    var field = named
+      ? named
+      : isSwitch
+        ? h('input', {
+            type: 'checkbox',
+            data: { key: i.key },
+            checked: currentValue(i) ? true : null,
+          })
+        : h('input', {
+            type: 'number',
+            step: 'any',
+            data: { key: i.key },
+            value: String(currentValue(i)),
+          });
     var cases = ranged
       ? h('span', { class: 'cases' }, [
           'low ',
@@ -136,8 +140,12 @@
         h('div', { class: 'top' }, [sw, h('label', { text: i.label })]),
         h('div', { class: 'row', css: { marginLeft: '24px' } }, [
           field,
-          h('span', { class: 'unit', text: i.unit }),
-          h('span', { class: 'def', text: 'model: ' + fmt(i.value, i.format) }),
+          named ? null : h('span', { class: 'unit', text: i.unit }),
+          h('span', {
+            class: 'def',
+            text:
+              'model: ' + (named ? P.show(i, i.value) : fmt(i.value, i.format)),
+          }),
           cases,
         ]),
         ranged ? h('div', { class: 'mini', data: { mini: i.key } }) : null,
@@ -226,9 +234,10 @@
     D.inputs.forEach(function (i) {
       var row = document.querySelector('[data-row="' + i.key + '"]');
       if (!row) return;
-      var inp = row.querySelector('input[data-key]');
+      var inp = row.querySelector('[data-key]');
       var v = currentValue(i);
       if (inp.type === 'checkbox') inp.checked = !!v;
+      else if (inp.tagName === 'SELECT') inp.value = String(v);
       else if (document.activeElement !== inp) inp.value = v;
       row.classList.toggle('changed', overrides.hasOwnProperty(i.key));
     });
@@ -325,7 +334,8 @@
   function drawHeadline(run) {
     var x = run.headline;
     $('h-x').textContent = mult(x.multiple) + 'x';
-    $('h-price').textContent = '$' + x.price_per_person.toFixed(2);
+    $('h-price').textContent =
+      '$' + x.price_per_person.toFixed(2) + P.priceParts(run.chain);
     $('h-deaths').textContent = x.deaths_per_100k.toFixed(1);
     $('h-bar').textContent = x.bar;
     var pill = $('h-pill');
@@ -386,47 +396,11 @@
     ]);
   }
   function drawSensitivity(sn) {
-    var c = sn.combined,
-      vals = [sn.base, D.bar];
+    var vals = [sn.base, D.bar];
     sn.rows.forEach(function (r) {
       if (r.included) vals.push(r.multiple_at_low, r.multiple_at_high);
     });
-    if (c) vals.push(c.worst, c.best);
     var sc = scale(vals);
-    if (!c) {
-      put($('overall'), [
-        h('div', {
-          class: 'lab',
-          text: 'No input is switched on for sensitivity.',
-        }),
-      ]);
-    } else {
-      put($('overall'), [
-        h('div', { class: 'lab' }, [
-          h('b', { text: 'All ' + c.n + ' switched-on inputs together' }),
-        ]),
-        track(sc, sn.base, c.worst, c.best),
-        h(
-          'div',
-          {
-            class: 'nums',
-            css: {
-              display: 'flex',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '2px 12px',
-              fontSize: '12px',
-              color: '#6b7280',
-              marginTop: '2px',
-            },
-          },
-          [
-            h('span', { text: mult(c.worst) + 'x if all go the worst way' }),
-            h('span', { text: mult(c.best) + 'x if all go the best way' }),
-          ],
-        ),
-      ]);
-    }
     sn.rows.forEach(function (r) {
       var mini = document.querySelector('[data-mini="' + r.key + '"]'),
         row = document.querySelector('[data-row="' + r.key + '"]');
@@ -479,7 +453,7 @@
       body.push(
         h('tr', {}, [
           h('td', { text: r.label }),
-          h('td', { class: 'n', text: fmt(r.value, r.format) }),
+          h('td', { class: 'n', text: r.text || fmt(r.value, r.format) }),
         ]),
       );
     });
@@ -586,6 +560,41 @@
   drawPlaces();
   $('place-q').addEventListener('input', drawPlaces);
 
+  // ---- data source: which published estimates the countries are valued at. Picking one reloads the page under
+  // it, with the person's own inputs kept.
+  put(
+    $('source'),
+    D.source.options.map(function (o) {
+      return h('option', {
+        value: o.key,
+        text: o.label,
+        selected: o.key === D.source.key ? true : null,
+      });
+    }),
+  );
+  $('source').addEventListener('change', function (e) {
+    var o = D.source.options.filter(function (c) {
+      return c.key === e.target.value;
+    })[0];
+    if (!o) return;
+    var p = query();
+    D.source.keys.forEach(function (k) {
+      p.delete(k);
+    });
+    Object.keys(o.params).forEach(function (k) {
+      p.set(k, o.params[k]);
+    });
+    location.href = location.pathname + '?' + p.toString();
+  });
+  put($('places-note'), [
+    'Data source: ' + D.source.label + '. ',
+    h('a', {
+      href: D.rank_url + '?' + new URLSearchParams({ model: D.model }),
+      text: 'Rank countries',
+    }),
+    ' shows each country under every published source, and the lowest.',
+  ]);
+
   // ---- presets
   var presetOpts = [h('option', { value: '', text: "The model's own inputs" })];
   D.scenarios.forEach(function (s, n) {
@@ -671,12 +680,6 @@
   // The inputs chosen from a list, by section, read-only here: a scenario sets them on its own pages.
   if (window.EffChoices && D.choices)
     window.EffChoices.mount($('choices'), null).draw(D.choices);
-  if (window.EffChoices && D.baseline_spread)
-    window.EffChoices.drawCountries(
-      $('baseline-spread'),
-      D.baseline_spread,
-      D.model,
-    );
 
   syncRows();
 })();

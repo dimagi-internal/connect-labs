@@ -11,8 +11,61 @@
   // a switch or a number, in the input's own format; a stored value that is not a number prints as it is
   function show(i, v) {
     if (v == null) return 'none';
+    var named = (i.options || []).filter(function (o) {
+      return o.value === +v;
+    })[0];
+    if (named) return named.text;
     if (i.unit === 'switch') return v ? 'On' : 'Off';
     return typeof v === 'number' ? fmt(v, i.format) : String(v);
+  }
+
+  // What a CHC visit's price is made of, per child per visit, in the model's own working (its chain rows).
+  var PRICE_PARTS = [
+    ['cost', 'visit'],
+    ['va_cost', 'vitamin A capsule'],
+    ['dw_cost', 'deworming tablet'],
+  ];
+  /** " (visit $1.80 + deworming tablet $0.04)" when the price is more than the visit alone, else "". */
+  function priceParts(chain) {
+    var at = {};
+    (chain || []).forEach(function (r) {
+      at[r.key] = r.value;
+    });
+    var parts = PRICE_PARTS.filter(function (p) {
+      return typeof at[p[0]] === 'number' && at[p[0]] > 0;
+    });
+    if (parts.length < 2 || parts[0][0] !== 'cost') return '';
+    return (
+      ' (' +
+      parts
+        .map(function (p) {
+          return p[1] + ' $' + at[p[0]].toFixed(2);
+        })
+        .join(' + ') +
+      ')'
+    );
+  }
+
+  /** A switch with named choices (`explore.options`) as a list to pick from: Yes or No, Door to door or Free
+   * pickup. `onpick(value)` runs when one is picked. Null for any other input. */
+  function choiceBox(i, value, onpick, attrs) {
+    if (!i.options || !i.options.length) return null;
+    var box = h(
+      'select',
+      Object.assign({ 'aria-label': i.label }, attrs || {}),
+      i.options.map(function (o) {
+        return h('option', {
+          value: String(o.value),
+          text: o.text,
+          selected: o.value === +value ? true : null,
+        });
+      }),
+    );
+    if (onpick)
+      box.addEventListener('change', function () {
+        onpick(+box.value);
+      });
+    return box;
   }
 
   function section(title, kids) {
@@ -349,6 +402,8 @@
     close: close,
     changedIn: changedIn,
     show: show,
+    choiceBox: choiceBox,
+    priceParts: priceParts,
     kind: kind,
     oldSurvey: oldSurvey,
     sourceText: sourceText,

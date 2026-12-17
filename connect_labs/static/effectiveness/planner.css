@@ -195,3 +195,11 @@
     width: 26%;
   }
 }
+
+/* Rank countries: each source's result under the lowest, small */
+.pl td .each {
+  font-size: 11px;
+  color: #6b7280;
+  font-weight: 400;
+  white-space: normal;
+}

@@ -50,6 +50,11 @@
       if (q[k] != null && q[k] !== '') p.set(k, q[k]);
     });
     if (D.model_version) p.set('model_version', D.model_version);
+    // Rank countries' data source (`results.source_choice`) rides along unless the link sets its own
+    var src = (D.source && D.source.params) || {};
+    Object.keys(src).forEach(function (k) {
+      if (!(k in q)) p.set(k, src[k]);
+    });
     return '?' + p.toString();
   }
   function remember(q) {
@@ -139,6 +144,24 @@
     });
     return h('label', {}, [label, s]);
   }
+  // Which published estimates the countries are valued at. Picking one reloads the page under it.
+  function sourcePicker() {
+    var options = D.source.options.map(function (o) {
+      return [o.key, o.label];
+    });
+    return select('Data source', options, D.source.key, function (key) {
+      var o = D.source.options.filter(function (c) {
+        return c.key === key;
+      })[0];
+      var q = { model: D.model, place: place };
+      // the picked option's keys replace the current ones; the default has none, so clear them
+      Object.keys(D.source.params).forEach(function (k) {
+        q[k] = '';
+      });
+      Object.assign(q, o.params);
+      location.href = location.pathname + query(q);
+    });
+  }
   function modelPicker() {
     var options = Object.keys(D.models).map(function (k) {
       return [k, D.models[k].label];
@@ -172,7 +195,7 @@
     });
     var sort = { key: 'x', dir: -1 };
     var max = Math.max(ranked.length ? ranked[0].x : 0, D.cutoffs[1]) * 1.05;
-    put(controls, [modelPicker()]);
+    put(controls, [modelPicker(), sourcePicker()]);
     function care(p) {
       var from = p.input_sources || {};
       var old = Object.keys(from).filter(function (k) {
@@ -209,6 +232,23 @@
         sort.key === key ? (sort.dir > 0 ? 'ascending' : 'descending') : null;
       return h('th', { class: cls || null, 'aria-sort': now }, [b]);
     }
+    // The lowest result across every published source Labs holds for the country, with each source's beside it,
+    // so a country that clears the bar whatever the source is plain to see.
+    function lowest(p) {
+      if (p.lowest == null) return small('one source');
+      var each = p.by_source
+        .map(function (s) {
+          return s.short + ' ' + x(s.x);
+        })
+        .join(' · ');
+      return [
+        h('b', { text: x(p.lowest) }),
+        p.lowest >= D.cutoffs[0]
+          ? null
+          : h('span', { class: 'eff-tag warn', text: 'below' }),
+        h('div', { class: 'each', text: each }),
+      ];
+    }
     function row(p) {
       var track = h('div', { class: 'track', 'aria-hidden': 'true' }, [
         h('i', {
@@ -223,15 +263,22 @@
         td([result(D.model, p.iso3, p.name), ' '].concat(care(p))),
         td(track, 'bar'),
         td(h('b', { text: x(p.x) }), 'n'),
+        td(lowest(p), 'n'),
         td(usd(most(p, D.cutoffs[0])), 'n wide'),
         td(usd(most(p, D.cutoffs[1])), 'n wide'),
       ]);
+    }
+    // a country with no figure for the sorted column goes last whichever way it is sorted
+    function num(v) {
+      return v == null ? 1e9 * sort.dir : v;
     }
     function draw() {
       var rows = ranked.slice().sort(function (a, b) {
         return (
           sort.dir *
-          (sort.key === 'name' ? byName(a, b) : a[sort.key] - b[sort.key])
+          (sort.key === 'name'
+            ? byName(a, b)
+            : num(a[sort.key]) - num(b[sort.key]))
         );
       });
       var clear = D.cutoffs.map(function (c) {
@@ -239,6 +286,9 @@
           return p.x >= c;
         }).length;
       });
+      var always = ranked.filter(function (p) {
+        return p.lowest != null && p.lowest >= D.cutoffs[0];
+      }).length;
       var title =
         clear[0] +
         ' of ' +
@@ -248,19 +298,25 @@
         ', and ' +
         clear[1] +
         ' clear ' +
-        bar(D.cutoffs[1]);
+        bar(D.cutoffs[1]) +
+        '. ' +
+        always +
+        ' clear ' +
+        bar(D.cutoffs[0]) +
+        ' under every source';
       var note =
         'At ' +
         usd(D.typical.price_per_person) +
         ' per ' +
         D.models[D.model].unit +
         '. "Cost for" is the most ' +
-        'each country could cost per person and still reach that level. Amber marks older data, or a typical value where the country has no figure of its own.';
+        'each country could cost per person and still reach that level. "Lowest, any source" is the country at each published estimate Labs holds for it, the lowest shown; "one source" means Labs holds only one. Amber marks older data, or a typical value where the country has no figure of its own.';
       var head = [
         th('Rank', 'n'),
         sorter('name', 'Country', 1),
         th('', 'bar'),
         sorter('x', 'Result', -1, 'n'),
+        sorter('lowest', 'Lowest, any source', -1, 'n'),
         th('Cost for ' + bar(D.cutoffs[0]), 'n wide'),
         th('Cost for ' + bar(D.cutoffs[1]), 'n wide'),
       ];

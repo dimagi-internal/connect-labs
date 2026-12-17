@@ -63,3 +63,50 @@ class TestKcCountries:
         assert rows["UGA"]["inputs"]["post_ref"] == pytest.approx(place_risk.MODEL_SETS["kc"]["UGA"])
         other = next(r for k, r in rows.items() if k not in place_risk.MODEL_SETS["kc"])
         assert "4 x newborn mortality" in other["input_sources"]["post_ref"]["source"]
+
+
+class TestSwitchesReadAsWords:
+    def test_a_switch_gives_its_choices_and_a_label_without_codes(self):
+        by_key = {i["key"]: i for i in explore.inputs("chc")}
+        assert by_key["dw_on"]["label"] == "Deworming included"
+        assert by_key["dw_on"]["options"] == [{"value": 1.0, "text": "Yes"}, {"value": 0.0, "text": "No"}]
+        assert [o["text"] for o in by_key["arm"]["options"]] == ["Door to door", "Free pickup"]
+        assert by_key["cost"]["options"] is None
+
+    def test_a_coded_row_of_the_working_carries_its_word(self):
+        rows = {r["key"]: r for r in explore.run("chc", {"dw_on": 0})["chain"]}
+        coded = [r for r in rows.values() if "text" in r]
+        assert coded and all("=" not in r["label"] for r in coded)
+        assert any(r["text"] == "No" for r in coded)
+
+
+@pytest.mark.django_db
+class TestDataSource:
+    @pytest.fixture
+    def client_in(self, client, django_user_model):
+        client.force_login(django_user_model.objects.create_user(username="rbc-src", password="x"))
+        return client
+
+    @pytest.mark.parametrize("model", engine.MODELS)
+    def test_a_country_takes_the_chosen_sources_figure(self, client_in, model):
+        own = {
+            p["iso3"]: p
+            for p in _data(client_in.get(reverse("cea:results"), {"model": model}).content.decode())["places"]
+        }
+        d = _data(
+            client_in.get(
+                reverse("cea:results"), {"model": model, "baseline_method": "latest", "sources": "gbd"}
+            ).content.decode()
+        )
+        assert d["source"]["label"] == "IHME estimate (GBD 2023)" and d["source"]["params"]
+        moved = [p for p in d["places"] if abs(p["x"] - own[p["iso3"]]["x"]) > 1e-6]
+        assert moved, "IHME's figures move at least one country"
+        # the page's figure for a country is the engine's at the inputs it sends: the same run as CEA models
+        p = moved[0]
+        q = {"model": model, **{f"i_{k}": v for k, v in p["inputs"].items()}}
+        got = client_in.get(reverse("cea:models_run"), q).json()["run"]["headline"]["multiple"]
+        assert got == pytest.approx(p["x"])
+
+    def test_the_default_moves_nothing(self, client_in):
+        d = _data(client_in.get(reverse("cea:results"), {"model": "chc"}).content.decode())
+        assert d["source"]["params"] == {} and d["places"] == explore.places("chc")

@@ -61,8 +61,6 @@
   .cem .inp .mini .track { height:10px; }
   .cem .inp .mini .nums { font-size:11px; }
   .cem .inp.off .mini { display:none; }
-  .cem .sens { margin-top:12px; padding-top:10px; border-top:1px solid var(--rule); }
-  .cem .sens .lab { font-size:13px; margin-bottom:4px; }
   .cem .tools { display:flex; gap:8px; align-items:center; margin:0 0 6px; font-size:12.5px; }
   .cem .tools button { border:0; background:none; color:var(--acc); cursor:pointer; text-decoration:underline; padding:0; font-size:12.5px; }
   .cem .tr .lab { font-size:12.5px; margin-bottom:3px; }
@@ -117,8 +115,7 @@
         </div>
         <div class="was" id="h-was" data-testid="published-headline" hidden></div>
         <div class="diffs" id="diffs" data-testid="model-differences" hidden></div>
-        <div class="sens" id="overall"></div>
-        <p class="foot" id="source-note"></p>
+        <details class="foot" id="source-note"></details>
       </div>
 
 
@@ -134,6 +131,7 @@
 
       <div class="card" id="places-card">
         <h2>Country by country</h2>
+        <p class="foot" id="places-note"></p>
         <input type="search" id="place-q" placeholder="Filter by country" style="margin-bottom:8px">
         <div class="scroll" style="max-height:420px;overflow-y:auto"><table id="places"></table></div>
       </div>
@@ -142,13 +140,14 @@
     <div class="inputs-col">
       <div class="card">
         <h2>Inputs and sensitivity</h2>
-                <label style="font-size:13px">Start from
+        <label style="font-size:13px;display:block;margin-bottom:8px">Data source
+          <select id="source" data-testid="models-source" style="display:block;margin-top:4px;width:100%"></select></label>
+        <label style="font-size:13px">Start from
           <select id="preset" style="display:block;margin-top:4px;width:100%"></select></label>
         <div class="tools"><span>In sensitivity:</span><button type="button" id="sens-all">all on</button><button type="button" id="sens-none">all off</button></div>
         <div id="inputs"></div>
       </div>
       <div class="card choices" id="choices"></div>
-      <div class="card" id="baseline-spread" hidden></div>
     </div>
   </div>
 </div>

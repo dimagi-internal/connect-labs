@@ -378,10 +378,19 @@ class TestPages:
         assert "Baseline: Blend of published estimates (UN IGME, IHME GBD 2023)" in got["choices"]["used"]
         assert got["link"]["baseline_method"] == "average"
 
-    def test_the_models_page_lists_each_country_under_every_source(self, signed_in):
+    def test_rank_countries_lists_each_country_under_every_source(self, signed_in):
+        import json
+        import re
+
         from django.urls import reverse
 
-        r = signed_in.get(reverse("cea:models"), {"model": "kc"})
-        assert r.status_code == 200
-        body = r.content.decode()
-        assert "baseline-spread" in body and "Another published estimate gives" in body
+        for model in engine.MODELS:
+            body = signed_in.get(reverse("cea:rank"), {"model": model}).content.decode()
+            d = json.loads(
+                re.search(r'<script id="planner-data" type="application/json">(.*?)</script>', body, re.S)[1]
+            )
+            spread = [p for p in d["places"] if p.get("by_source")]
+            assert spread, model
+            for p in spread:
+                assert len(p["by_source"]) >= 2 and p["lowest"] == min(s["x"] for s in p["by_source"])
+            assert {s["short"] for p in spread for s in p["by_source"]} >= {"UN", "IHME"}

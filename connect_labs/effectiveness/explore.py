@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 
 from connect_labs.effectiveness import choices, engine, evidence, groups, history, result, valuation
 
@@ -55,14 +56,57 @@ def _number(value):
     return v if math.isfinite(v) else None
 
 
+#: A switch's label ends with what its codes mean, as the Sheet writes it: "Deworming included (1 = yes, 0 = no)".
+_CODES = re.compile(r"\s*\(\s*(\d+\s*=\s*[^,()=]+(?:,\s*\d+\s*=\s*[^,()=]+)+)\)\s*$")
+
+
+def options(i: dict) -> tuple[list[dict] | None, str]:
+    """A switch's choices, ``[{"value", "text"}]`` in the order its label gives them, and its label without the
+    codes: "Deworming included" with Yes (1) and No (0), "Delivery model" with Door to door (1) and Free pickup
+    (2). ``(None, label)`` for any other input, and for a switch whose label does not say its codes."""
+    if i.get("unit") != "switch":
+        return None, i["label"]
+    return _coded(i["label"])
+
+
+def _coded(label: str) -> tuple[list[dict] | None, str]:
+    """The codes a label ends with, ``[{"value", "text"}]``, and the label without them; ``(None, label)``
+    when it ends with none."""
+    found = _CODES.search(label)
+    if not found:
+        return None, label
+    choices_ = []
+    for part in found.group(1).split(","):
+        code, text = part.split("=", 1)
+        text = text.strip()
+        choices_.append({"value": float(code), "text": text[:1].upper() + text[1:]})
+    return choices_, label[: found.start()].rstrip()
+
+
+def _chain_row(r: dict, value) -> dict:
+    """One row of the working. A row whose label says its codes ("Vitamin A included (1 = yes, 0 = no)") is
+    labelled without them and carries the code's word as ``text`` ("Yes")."""
+    codes, label = _coded(r["label"])
+    out = {"key": r["key"], "label": label, "step": r["step"], "value": value, "format": r.get("format")}
+    named = [c["text"] for c in codes or [] if c["value"] == value]
+    if named:
+        out["text"] = named[0]
+    else:
+        out["label"] = r["label"]
+    return out
+
+
 def inputs(model: str) -> list[dict]:
-    """Every input with the metadata the form needs, in the order the spec lists them."""
+    """Every input with the metadata the form needs, in the order the spec lists them. A switch's label is given
+    without its codes, and its choices as ``options`` (``options``)."""
     out = []
     for i in _spec_inputs(model):
+        coded, label = options(i)
         out.append(
             {
                 "key": i["key"],
-                "label": i["label"],
+                "label": label,
+                "options": coded,
                 "unit": i["unit"],
                 "block": i["block"],
                 "type": i.get("type"),
@@ -133,9 +177,7 @@ def run(model: str, overrides: dict | None = None, values: dict | None = None) -
         ) from None
     x, price, deaths = _headline(model, overrides, values)
     chain = [
-        {"key": r["key"], "label": r["label"], "step": r["step"], "value": rows[r["key"]], "format": r.get("format")}
-        for r in engine.spec(model)["rows"]
-        if not r.get("text") and r["key"] in rows
+        _chain_row(r, rows[r["key"]]) for r in engine.spec(model)["rows"] if not r.get("text") and r["key"] in rows
     ]
     bar = valuation.bar()
     return {
