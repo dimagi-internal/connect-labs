@@ -154,7 +154,8 @@ class _Grid:
 def build_squares(rounds: list[dict]) -> dict:
     """Every unique square across ``rounds`` with its combined status and neighbours.
 
-    ``rounds`` is in round order; each is ``{"opportunity_id", "label", "work_areas": [...],
+    ``rounds`` is in round order (uploaded files last, marked ``uploaded``); each is
+    ``{"opportunity_id", "label", "work_areas": [...],
     "visit_counts": {wa_case_id: {"hsd", "ncf"}}}`` and each work area ``{"case_id", "slug", "ward",
     "lga", "state", "group", "status", "lon", "lat", "boundary", "buildings"}``.
 
@@ -171,7 +172,10 @@ def build_squares(rounds: list[dict]) -> dict:
         }
 
     proj = _Projection(sum(wa["lat"] for _, wa in placed) / len(placed))
-    sides = sorted(s for s in (_square_side_m(wa.get("boundary"), proj) for _, wa in placed) if s)
+    # The square's size comes from Connect's rounds: an uploaded file's work areas (``uploaded``)
+    # may be drawn another way, and must not change which CHC squares are neighbours.
+    measured = [(r, wa) for r, wa in placed if not rounds[r].get("uploaded")] or placed
+    sides = sorted(s for s in (_square_side_m(wa.get("boundary"), proj) for _, wa in measured) if s)
     square_m = sides[len(sides) // 2] if sides else DEFAULT_SQUARE_M
 
     squares: list[dict] = []

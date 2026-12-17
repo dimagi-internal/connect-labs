@@ -64,6 +64,13 @@
       <div class="text-sm text-gray-600 mb-1">Opportunities in round order: tick the ones to read and move them with the arrows. The first is R0.</div>
       <div id="rt-opps" class="space-y-1.5"></div>
     </div>
+    <div class="mt-4">
+      <div class="text-sm text-gray-600 mb-1">Wards in none of these rounds: add the work-area CSV Simple Microplan downloads (one or more files). Its work areas show as Not visited and are picked by hand.</div>
+      <div id="rt-uploads" class="space-y-1.5 mb-1.5"></div>
+      <label class="rt-btn sm cursor-pointer"><i class="fa-solid fa-file-arrow-up"></i>Add work-area CSV
+        <input type="file" id="rt-upload" accept=".csv,text/csv" multiple class="hidden"></label>
+      <span id="rt-upload-msg" class="text-sm text-red-600 ml-2"></span>
+    </div>
     <div class="mt-4 flex items-center gap-4">
       <button id="rt-pull" class="rt-btn primary"><i class="fa-solid fa-cloud-arrow-down"></i>Pull data</button>
       <label class="text-sm text-gray-600"><input type="checkbox" id="rt-refresh" class="mr-1">Fresh data (re-read Connect instead of today's copy)</label>
@@ -153,6 +160,7 @@
     csrfToken: "{{ csrf_token }}",
     mapboxToken: "{{ mapbox_token|escapejs }}",
     startUrl: "{% url 'microplans:rooftop_start' %}",
+    uploadUrl: "{% url 'microplans:rooftop_upload' %}",
     taskUrl: "{% url 'microplans:rooftop' %}",
   });
 </script>
