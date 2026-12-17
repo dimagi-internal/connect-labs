@@ -57,7 +57,7 @@ def _number(value):
 
 
 #: A switch's label ends with what its codes mean, as the Sheet writes it: "Deworming included (1 = yes, 0 = no)".
-_CODES = re.compile(r"\s*\(\s*(\d+\s*=\s*[^,()=]+(?:,\s*\d+\s*=\s*[^,()=]+)+)\)\s*$")
+_CODE = re.compile(r"(\d+)=([^()=]+)")
 
 
 def options(i: dict) -> tuple[list[dict] | None, str]:
@@ -72,15 +72,19 @@ def options(i: dict) -> tuple[list[dict] | None, str]:
 def _coded(label: str) -> tuple[list[dict] | None, str]:
     """The codes a label ends with, ``[{"value", "text"}]``, and the label without them; ``(None, label)``
     when it ends with none."""
-    found = _CODES.search(label)
-    if not found:
+    tail = label.rstrip()
+    start = tail.rfind("(")
+    if start < 0 or not tail.endswith(")"):
+        return None, label
+    parts = [part.replace(" ", "") for part in tail[start + 1 : -1].split(",")]
+    found = [_CODE.fullmatch(part) for part in parts]
+    if len(found) < 2 or not all(found):
         return None, label
     choices_ = []
-    for part in found.group(1).split(","):
-        code, text = part.split("=", 1)
-        text = text.strip()
-        choices_.append({"value": float(code), "text": text[:1].upper() + text[1:]})
-    return choices_, label[: found.start()].rstrip()
+    for f, part in zip(found, tail[start + 1 : -1].split(",")):
+        text = part.split("=", 1)[1].strip()
+        choices_.append({"value": float(f.group(1)), "text": text[:1].upper() + text[1:]})
+    return choices_, tail[:start].rstrip()
 
 
 def _chain_row(r: dict, value) -> dict:
