@@ -59,3 +59,26 @@ def test_a_large_adjustment_is_applied_and_said_to_be_large(country):
 
 def test_the_country_itself_and_a_figure_made_from_the_countrys_are_never_levelled(country):
     assert baseline.Baselines([country["ng"]]).newborn_mortality("NGA", None).value == 30.0
+
+
+def test_mbw_takes_the_same_levelled_newborn_rate_as_kangaroo_care(country):
+    # MBW scales the model's country figure by the area's levelled figure over the country's current one, so where
+    # the model's country figure is IGME's current one the two models use one rate, and the states add up to it
+    from connect_labs.effectiveness import engine
+
+    model = engine.country("mbw", "NGA")["inputs"]["nmr"]
+    got = {k: baseline.Baselines([country[k]]).for_area("mbw", "NGA", country[k])["nmr"] for k in ("kano", "lagos")}
+    assert got["kano"].value == pytest.approx(model * 40 * (30 / 28) / 30)
+    assert got["lagos"].value == pytest.approx(model * 20 * (30 / 28) / 30)
+    assert (got["kano"].value * 80 + got["lagos"].value * 120) / 200 == pytest.approx(model)
+    assert got["kano"].value / model == pytest.approx(nmr(country, "kano").value / 30)
+    assert "levelled" in got["kano"].how
+
+
+def test_mbw_falls_back_to_the_plain_ratio_where_the_country_cannot_be_levelled(country):
+    from connect_labs.effectiveness import engine
+
+    country["lagos"].indicator_values.filter(indicator="births").delete()
+    model = engine.country("mbw", "NGA")["inputs"]["nmr"]
+    got = baseline.Baselines([country["kano"]]).for_area("mbw", "NGA", country["kano"])["nmr"]
+    assert got.value == pytest.approx(model * 40 / 30) and "levelled" not in got.how

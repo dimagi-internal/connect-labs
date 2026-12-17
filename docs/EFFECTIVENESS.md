@@ -133,7 +133,9 @@ territory's own place inputs where Labs holds them, by the same recipes Implemen
 newborn and infant death rates, scaled by the territory's mortality); an input with nothing local keeps the model's country
 figure. MBW subtracts the newborn rate from the infant rate, so a territory's two are made as a pair from one source: the
 newborn rate, plus the country's deaths after the first month moved by the territory's under-five less newborn mortality
-(IGME publishes no infant mortality below the country). A country named in a scenario lists its regions below the threshold
+(IGME publishes no infant mortality below the country). The newborn rate is the area's IGME figure levelled as Kangaroo Care's is (see Levelling below), so the
+two models take one newborn rate for an area and a country's areas average to its current figure; where a country cannot be
+levelled, the area's figure over the country's for the same year stands (`baseline._levelled_newborn`). A country named in a scenario lists its regions below the threshold
 too (`below_threshold` on each model), marked and in no total or plan. A region its country's survey has no figure for is counted too when the places are everywhere with data (`people.size_unsurveyed`): at the country grain its people join the country's, at the territory grain it is a row marked `sized_at: unsurveyed_region`, at its country's figures where Labs has none of its own. With a threshold it cannot be judged, so it stays out, and the page says which countries' totals are too low (`selection.without_survey`). A country takes the model's own figures, not a roll-up of its territories. `place_risk=0` switches all of it off.
 
 **Believing the figures.** A territory's figure is only as good as the survey or estimate behind it (a remote area's survey
@@ -147,11 +149,10 @@ on the figures being right; low, it leans on them, and the page says so.
 The IGME loaders (national and subnational) keep the published 90% bounds (`ci_low`/`ci_high`, `extra.interval_level`), and
 where a place has them they are carried through (`mortality.py`, `reliability.py`):
 
-* `mortality.shrink` pulls each territory's own figure toward its country's by as much as its interval warrants (empirical
-  Bayes on the log scale, DerSimonian-Laird for the real spread between territories; a country with fewer than eight
-  territories that have an interval is left alone). Every territory of the country is used, selected or not, so a place's
-  figure does not move with the selection. A territory with a wide interval moves a long way, one with a tight
-  interval hardly at all; the published figure is kept beside it (`risk_raw`) and the tooltip says so.
+* A territory's own figure is used as it stands, however wide its interval. It is not pulled toward its country's: IGME's
+  subnational figures come from a model that has already smoothed them, and pulling them again made a country's regions
+  look alike (until December 2026 KC did this and MBW did not, so the two models used different newborn rates for one
+  region). The interval shows as a range instead, so read a ranking of regions with it.
 * Each row has a 90% range for its multiple (`multiple_low`/`multiple_high`) from the elasticity the model measures at the
   place (one extra model run), and the plan's `reliability` redraws every place's mortality within its interval (400 draws,
   a part shared by a country's territories, a part its own), rebuilds the plan each time, and reports the deaths averted

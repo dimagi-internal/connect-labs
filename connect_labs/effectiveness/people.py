@@ -17,7 +17,7 @@ from types import SimpleNamespace
 
 from django.core.cache import cache
 
-from connect_labs.effectiveness import engine, market, mortality
+from connect_labs.effectiveness import engine, market
 from connect_labs.effectiveness.baseline import Baselines
 from connect_labs.effectiveness.scenario import CAPS, EVERYWHERE, Scenario
 from connect_labs.labs.indicators import boundaries as boundary_set
@@ -176,7 +176,9 @@ def attach_risk(found: dict) -> dict:
     ``measures``: the place's newborn mortality, and the country's beside it (so a figure far from its country's can be
     flagged and ``trust`` has something to pull toward). A country's is the country's own estimate; a territory's is
     its own figure where Labs has one, else the country's scaled by how the territory's under-five mortality compares
-    (``Baselines.newborn_mortality``). A place with no figure is left without one and is sized at the model's own risk.
+    (``Baselines.newborn_mortality``). It is used as it stands, however wide its interval: the source has already
+    smoothed it, and the interval is shown as a range instead. A place with no figure is left without one and is sized
+    at the model's own risk.
 
     ``inputs`` (territories only): for each model, the place inputs the baseline holds for the territory itself, by the
     same recipes Implementations value a delivery with (``Baselines.for_area``): survey coverage for the territory, the
@@ -196,23 +198,22 @@ def attach_risk(found: dict) -> dict:
     got = {
         key: baselines.newborn_mortality(p["iso3"], found["boundaries"].get(key)) for key, p in found["places"].items()
     }
-    shrunk = _shrink_by_country(*_with_peers(found, got)) if territory else {}
     for key, p in found["places"].items():
         boundary = found["boundaries"].get(key)
-        n, est = got[key], shrunk.get(key)
+        n = got[key]
         p["measures"], p["measures_how"] = {}, {}
-        # what the figure is worth: its standard error on the log scale (after any shrinkage) and the part shared
+        # what the figure is worth: its standard error on the log scale and the part shared; and the
+        # figure as published, where it was levelled to the country's current one
         p["measures_se"], p["measures_shared_se"], p["measures_raw"] = {}, {}, {}
         if n:
-            p["measures"]["nmr"] = est.value if est else n.value
-            pulled = " (pulled toward the country's figure)" if est and est.shrunk else ""
-            p["measures_how"]["nmr"] = n.how + pulled
-            if est and est.se or n.se:
-                p["measures_se"]["nmr"] = est.se if est else n.se
+            p["measures"]["nmr"] = n.value
+            p["measures_how"]["nmr"] = n.how
+            if n.se:
+                p["measures_se"]["nmr"] = n.se
             if n.shared_se:
                 p["measures_shared_se"]["nmr"] = n.shared_se
-            if est and est.shrunk:
-                p["measures_raw"]["nmr"] = n.published or n.value
+            if n.published:
+                p["measures_raw"]["nmr"] = n.published
         if country[p["iso3"]]:
             p["measures"]["nmr_country"] = country[p["iso3"]].value
         births = baselines.births_check(p["iso3"])
@@ -255,43 +256,6 @@ def attach_risk(found: dict) -> dict:
 LABS_NOT_LOCAL = ("model country figure", "model default")
 
 
-def _with_peers(found: dict, got: dict) -> tuple[dict, dict]:
-    """``found``'s places and their figures with every other region of the same countries and level added.
-
-    A territory is pulled toward its country's typical value, so the country's regions all have to be there: taken
-    from the selected ones alone, a place's result moved when another was added or left out.
-    """
-    chosen = {b.pk: b for b in found["boundaries"].values() if b is not None}
-    levels = {(b.iso_code, b.admin_level) for b in chosen.values()}
-    if not levels:
-        return found["places"], got
-    peers = [
-        b
-        for b in boundary_set.owned()
-        .filter(iso_code__in={iso for iso, _ in levels}, admin_level__in={lvl for _, lvl in levels})
-        .defer("geometry")
-        if (b.iso_code, b.admin_level) in levels and b.pk not in chosen
-    ]
-    if not peers:
-        return found["places"], got
-    baselines = Baselines(peers)
-    places = {**found["places"], **{("peer", b.pk): {"iso3": b.iso_code} for b in peers}}
-    return places, {**got, **{("peer", b.pk): baselines.newborn_mortality(b.iso_code, b) for b in peers}}
-
-
-def _shrink_by_country(places: dict, got: dict) -> dict:
-    """Each territory's own mortality figure pulled toward its country's by what its interval warrants
-    (``mortality.shrink``), per country; only figures measured below the country are shrunk."""
-    by_country: dict[str, list] = {}
-    for key, n in got.items():
-        if n is not None and n.kind == "own" and n.se:
-            by_country.setdefault(places[key]["iso3"], []).append(mortality.Area(key, n.value, n.se))
-    out = {}
-    for areas in by_country.values():
-        out.update(mortality.shrink(areas))
-    return out
-
-
 def data_version() -> str:
     """The version of the data answers are made from (changes with a load and a deploy): what a cached answer is keyed
     under, for the modules that may not read the baseline themselves."""
@@ -313,7 +277,7 @@ def people_by_place(question: Question, grain: str = "country", everywhere: bool
     indicator with a threshold) never does that: a country with no figure cannot be judged above or below it, so it
     is reported in ``not_sized``, not sized."""
     key = (
-        "market:people:v7:"
+        "market:people:v8:"
         + hashlib.sha1(
             f"{response_cache.data_version()}|{grain}|{everywhere}|{question.cache_key()}".encode()
         ).hexdigest()
