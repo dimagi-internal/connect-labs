@@ -185,11 +185,11 @@ class RooftopExportView(LoginRequiredMixin, View):
         if not keys:
             return JsonResponse({"error": "Nothing picked in the wards chosen."}, status=400)
         try:
-            picked = export.picked_squares(result["squares"], keys, min_visits)
+            picked = export.picked_squares(result["squares"], keys)
         except export.PickError as e:
             return JsonResponse({"error": str(e)}, status=400)
         if body.get("which") == "detail":
-            header, rows = export.detail_rows(picked, result["rounds"])
+            header, rows = export.detail_rows(picked, result["rounds"], min_visits)
             name = "rooftop_wa_pick_detail.csv"
         else:
             header, rows = export.connect_rows(picked)

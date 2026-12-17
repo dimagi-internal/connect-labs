@@ -385,7 +385,7 @@ window.RooftopPicker = (function () {
     } else if (s.status === NCF) {
       if (s.nbr[CF]) out.push(s.nbr[CF] + ' Child Found neighbour(s)');
       if (s.nbr[IA]) out.push(s.nbr[IA] + ' inaccessible neighbour(s)');
-    } else out.push('only Child Found and NCF work areas can be picked');
+    } else out.push('neither Child Found nor NCF');
     return out.join('; ');
   }
 
@@ -561,7 +561,7 @@ window.RooftopPicker = (function () {
       box.classList.remove('hidden');
       box.innerHTML =
         stale.length +
-        ' picked work area(s) are not eligible under the current settings and would be refused on export. <button class="rt-btn sm" id="rt-drop-stale">Remove them</button>';
+        ' picked work area(s) do not meet the rules under the current settings. They stay picked and are exported; the detail file says why. <button class="rt-btn sm" id="rt-drop-stale">Unpick them</button>';
       $('rt-drop-stale').onclick = function () {
         stale.forEach(function (i) {
           delete picks[i];
@@ -573,7 +573,7 @@ window.RooftopPicker = (function () {
   }
 
   function wardStats(w) {
-    var s = { all: w.idx.length, eCf: 0, eNcf: 0, pCf: 0, pNcf: 0 };
+    var s = { all: w.idx.length, eCf: 0, eNcf: 0, pCf: 0, pNcf: 0, pOther: 0 };
     STATUS.forEach(function (st) {
       s[st] = 0;
     });
@@ -587,6 +587,7 @@ window.RooftopPicker = (function () {
       if (picks[i]) {
         if (q.status === CF) s.pCf++;
         else if (q.status === NCF) s.pNcf++;
+        else s.pOther++;
       }
     });
     return s;
@@ -595,7 +596,7 @@ window.RooftopPicker = (function () {
   function drawWards() {
     var head =
       '<tr><th>Export</th><th>Ward</th><th class="num">WAs</th><th class="num">Child Found</th><th class="num">NCF</th><th class="num">Inacc.</th><th class="num">Not visited</th>' +
-      '<th class="num">Eligible CF</th><th class="num">Eligible NCF</th><th class="num">Picked CF</th><th class="num">Picked NCF</th><th></th></tr>';
+      '<th class="num">Eligible CF</th><th class="num">Eligible NCF</th><th class="num">Picked CF</th><th class="num">Picked NCF</th><th class="num" title="Picked Inaccessible or Not visited work areas">Picked other</th><th></th></tr>';
     var rows = wards()
       .map(function (w) {
         var s = wardStats(w);
@@ -650,6 +651,8 @@ window.RooftopPicker = (function () {
           picked(s.pCf, params.cfTarget) +
           '</td><td class="num">' +
           picked(s.pNcf, params.ncfTarget) +
+          '</td><td class="num">' +
+          n(s.pOther) +
           '</td>' +
           '<td class="whitespace-nowrap"><button class="rt-btn sm" data-auto="' +
           esc(w.key) +
@@ -921,12 +924,13 @@ window.RooftopPicker = (function () {
       nb +
       '</div>' +
       (ok
-        ? '<button class="rt-btn sm mt-2" id="rt-toggle">' +
-          (picks[i] ? 'Unpick' : 'Pick') +
-          '</button>'
-        : '<div class="mt-1 text-red-700">Not eligible: ' +
+        ? ''
+        : '<div class="mt-1 text-amber-700">Does not meet the rules: ' +
           esc(whyNot(s)) +
-          '</div>');
+          '</div>') +
+      '<button class="rt-btn sm mt-2" id="rt-toggle">' +
+      (picks[i] ? 'Unpick' : 'Pick') +
+      '</button>';
     if (popup) popup.remove();
     popup = new gl.Popup({ maxWidth: '320px' })
       .setLngLat(lngLat)
