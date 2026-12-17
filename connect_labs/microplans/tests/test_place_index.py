@@ -134,22 +134,50 @@ def test_a_country_is_prepared_once_and_then_opens_without_reading_its_sources(n
 
 
 def test_a_prepared_country_is_built_again_once_it_is_a_week_old(nigeria):
-    from connect_labs.labs.admin_boundaries.models import AdminBoundary
-
     place_index.prepare("NGA")
-    # Moved to another state in place: the same rows, so the same signature.
-    AdminBoundary.objects.filter(boundary_id="bo-jere").update(parent_boundary_id="ng-kn")
     assert place_index.prepare("NGA") == "ready"
-    cache.delete(place_index._recent(place_index._signature("NGA")))
+    move_jere_to_kano()
     assert place_index.prepare("NGA") == "built"
-    regions = {r["name"]: [c["name"] for c in r["children"]] for r in place_index.place_tree("NGA")["regions"]}
-    assert regions == {"Borno": ["Maiduguri"], "Kano": ["Gwale", "Jere"]}
+    assert (districts("Borno"), districts("Kano")) == (["Maiduguri"], ["Gwale", "Jere"])
 
 
 def test_a_list_the_cache_did_not_take_is_not_called_built(nigeria, monkeypatch):
     monkeypatch.setattr(cache, "set", lambda *a, **kw: None)  # as django-redis does when Redis is down
     assert place_index.prepare("NGA") == "failed"
     assert len(place_index.place_tree("NGA")["regions"]) == 2  # whoever asks is still answered
+
+
+def move_jere_to_kano():
+    """In place, as `link_level3_parents --relink` does: the same rows, so the same signature."""
+    from connect_labs.labs.admin_boundaries.models import AdminBoundary
+
+    AdminBoundary.objects.filter(boundary_id="bo-jere").update(parent_boundary_id="ng-kn")
+    cache.delete(place_index._recent(place_index._signature("NGA")))  # and a week has passed
+
+
+def districts(region):
+    (found,) = (r for r in place_index.place_tree("NGA")["regions"] if r["name"] == region)
+    return [c["name"] for c in found["children"]]
+
+
+def test_an_old_list_left_by_a_lost_write_is_not_called_built(nigeria, monkeypatch):
+    assert place_index.prepare("NGA") == "built"
+    move_jere_to_kano()
+    with monkeypatch.context() as down:
+        down.setattr(cache, "set", lambda *a, **kw: None)
+        assert place_index.prepare("NGA") == "failed"
+    assert districts("Kano") == ["Gwale"]  # the old list still answers
+    assert place_index.prepare("NGA") == "built"  # and the next night tries again
+
+
+def test_a_rebuilt_list_reaches_a_process_that_holds_the_old_one(nigeria, monkeypatch):
+    place_index.prepare("NGA")
+    assert districts("Kano") == ["Gwale"]
+    move_jere_to_kano()
+    place_index.prepare("NGA")
+    assert districts("Kano") == ["Gwale"]  # held in this process
+    monkeypatch.setattr(place_index, "_MEMORY_SECONDS", 0)
+    assert districts("Kano") == ["Gwale", "Jere"]
 
 
 def test_preparing_keeps_nothing_from_a_source_that_fails(monkeypatch):
