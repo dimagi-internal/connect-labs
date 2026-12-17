@@ -31,7 +31,7 @@ from django.db.models import ProtectedError, Q
 from django.utils import timezone
 
 from connect_labs.labs.models import LabsOrg
-from connect_labs.marketplace import area_choice, directory, eoi, followup_responses
+from connect_labs.marketplace import area_choice, directory, eoi, followup, followup_responses
 from connect_labs.marketplace.identity import ensure_org
 from connect_labs.marketplace.models import OrgConnectSlug, OrgContact, OrgProfile
 from connect_labs.marketplace.quality import _fold as fold_name
@@ -501,8 +501,36 @@ def _import_rounds(sid, *, eoi_rounds: bool, emit: Emit, rounds=None, open_only=
     )
     out["per_round"] = per_round
     out["totals"] = totals
+    out["followups_sent"] = _import_followups_sent(only, emit, out["access_problems"])
     out["followups"] = _import_followups(only, emit, out["access_problems"])
     return out
+
+
+def _import_followups_sent(only, emit: Emit, access_problems: list) -> dict | None:
+    """Read which follow-up form each applicant was sent, and when, from the round's tracker tab.
+
+    A tab that cannot be read, or has lost a column, leaves what was last read in place.
+    """
+    if only is not None and followup.ROUND_SLUG not in only:
+        return None
+    round_ = eoi.Solicitation.objects.directory_rounds().filter(slug=followup.ROUND_SLUG).first()
+    source = followup.tracker_source(round_) if round_ else None
+    if source is None:
+        return None
+    try:
+        got = followup.ingest(round_, directory.read_tab(*source))
+    except Exception as e:  # noqa: BLE001 — the tracker must not hold back the submissions
+        emit("warning", f"  {round_.slug}: follow-ups sent unreadable — {e}")
+        access_problems.append({"slug": round_.slug, "form": "followups-sent", "state": "unreadable"})
+        return None
+    for line in got["problems"]:
+        emit("warning", f"  {round_.slug}: follow-ups sent, {line}")
+    emit(
+        "info",
+        f"  {round_.slug}: {got['rows']} follow-ups sent, {got['linked']} linked to an applicant, "
+        f"{got['not_linked']} not linked",
+    )
+    return {"slug": round_.slug, **got}
 
 
 def _import_followups(only, emit: Emit, access_problems: list) -> list[dict]:

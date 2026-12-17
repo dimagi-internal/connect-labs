@@ -1,154 +1,65 @@
-"""The CHP RFI's follow-up form columns. All values invented, except that the shipped data file is checked as it is."""
+"""The CHP RFI's follow-up form columns, read from its tracker tab. All values invented."""
 
 import datetime as dt
-import json
 
 import pytest
 from django.urls import reverse
 
-from connect_labs.marketplace import followup
+from connect_labs.marketplace import directory, followup, importer
 from connect_labs.marketplace.testing import make_partner
 from connect_labs.solicitations.local_models import Solicitation, SolicitationResponse
 from connect_labs.supply_chain.runner import dimagi_org
 
-
-class _Resp:
-    """What attach reads of a response: where it came from. ``pk`` is deliberately unrelated to ``source_row``."""
-
-    def __init__(self, source_row, source_form="f-en", pk=None):
-        self.source_form = source_form
-        self.source_row = source_row
-        self.pk = pk if pk is not None else 900000 + source_row
-
-
-def _row(source_row, source_form="f-en", pk=None):
-    return {"response": _Resp(source_row, source_form, pk)}
-
-
-def _entry(source_row, form, org_slug=None, french=False, source_form="f-en", **extra):
-    return {
-        "source_form": source_form,
-        "source_row": source_row,
-        "org_slug": org_slug,
-        "form": form,
-        "french": french,
-        "rule": "a rule",
-        "flags": [],
-        **extra,
-    }
+HEADER = [
+    "Timestamp",
+    "Email Address",
+    "Organization name",
+    "Follow-up Form sent",
+    "Date that Follow-up Form was sent",
+    "Country",
+    "Flags",
+    "Recommended follow-up form",
+    "Why",
+    "Proposed location location and need sent",
+]
 
 
-@pytest.fixture
-def data(monkeypatch):
-    entries = [
-        _entry(1, "kc"),
-        _entry(2, "chc", french=True),
-        # One organisation, two submissions, two different forms.
-        _entry(3, "mbw", org_slug="twice"),
-        _entry(4, "rutf", org_slug="twice"),
-        # A merged resubmission answers to the same entry.
-        _entry(5, "lead", also_sources=[{"source_form": "f-en", "source_row": 6}]),
-    ]
-    monkeypatch.setattr(followup, "_load", lambda: {"round": followup.ROUND_SLUG, "entries": entries})
-    return entries
+def _line(stamp, email, name, sent, on="12/11/26", form=None, why="a reason", location=""):
+    return [stamp, email, name, sent, on, "", "", sent if form is None else form, why, location]
 
 
-class TestShippedData:
-    """The file as committed: the checks that would have caught a bad regeneration."""
-
-    def _data(self):
-        with followup.DATA_FILE.open(encoding="utf-8") as f:
-            return json.load(f)
-
-    def test_is_for_this_round(self):
-        assert self._data()["round"] == followup.ROUND_SLUG
-
-    def test_every_entry_has_a_known_form_and_a_unique_submission(self):
-        entries = self._data()["entries"]
-        keys = [(e["source_form"], e["source_row"]) for e in entries] + [
-            (o["source_form"], o["source_row"]) for e in entries for o in e.get("also_sources", [])
-        ]
-        assert len(keys) == len(set(keys))
-        assert {e["form"] for e in entries} <= set(followup.FORMS)
-        assert all(isinstance(e["french"], bool) for e in entries)
-
-    def test_holds_no_names_or_contacts(self):
-        """Keyed by submission source and directory slug only, so the file can sit in the repository."""
-        allowed = {"source_form", "source_row", "org_slug", "form", "french", "rule", "flags", "also_sources"}
-        assert all(set(e) <= allowed for e in self._data()["entries"])
-
-    def test_is_not_keyed_by_a_database_primary_key(self):
-        """A primary key comes from a sequence and differs between databases; the importer's key does not."""
-        assert all("response_id" not in e and "also_response_ids" not in e for e in self._data()["entries"])
+# Sorted by name, not in the order of the form's own rows, as people keep it.
+TRACKER = [
+    HEADER,
+    _line("11/9/2026 6:00:02", "o2@x.example", "Org 2", "Mother Baby Wellness"),
+    _line("11/9/2026 6:00:01", "o1@x.example", "Org 1", "Child Health Campaigns", location="11/24/26"),
+    _line("11/9/2026 6:00:00", "o0@x.example", "Org 0", "Kangaroo Care", on="11/23/26"),
+    # Added by hand: no timestamp, a second form to somebody already sent one.
+    _line("", "o1@x.example", "Org 1", "Kangaroo Care", on="12/15/26", form="", why=""),
+    _line("", "nobody@x.example", "Nobody We Know", "Kangaroo Care", on="12/15/26", form=""),
+]
 
 
-class TestAttach:
-    def test_gives_each_row_its_form_and_language(self, data):
-        rows = [_row(1), _row(2)]
-        followup.attach(rows)
-        assert rows[0]["followup"]["label"] == "Kangaroo Care"
-        assert rows[0]["followup"]["french"] is False
-        assert rows[1]["followup"]["label"] == "Child Health Campaigns"
-        assert rows[1]["followup"]["french"] is True
+class TestParse:
+    def test_dates_are_month_first(self):
+        assert followup.parse_date("12/11/26") == dt.date(2026, 12, 11)
+        assert followup.parse_date("11/23/2026") == dt.date(2026, 11, 23)
+        assert followup.parse_date("soon") is None and followup.parse_date("23/11/26") is None
 
-    def test_a_row_with_no_entry_has_none(self, data):
-        rows = [_row(999)]
-        followup.attach(rows)
-        assert rows[0]["followup"] is None
+    def test_columns_are_found_by_header_not_place(self):
+        moved = [row[::-1] for row in TRACKER]
+        assert followup.parse_tracker(moved) == followup.parse_tracker(TRACKER)
 
-    def test_lists_the_other_form_an_organisation_was_given(self, data):
-        rows = [_row(3)]
-        followup.attach(rows)
-        assert rows[0]["followup"]["label"] == "Mother Baby Wellness"
-        assert rows[0]["followup"]["others"] == ["RUTF wasting treatment"]
+    def test_a_missing_column_is_refused(self):
+        with pytest.raises(ValueError, match="follow-up form sent"):
+            followup.parse_tracker([["Timestamp", "Email Address", "Organization name"]])
+        with pytest.raises(ValueError):
+            followup.parse_tracker([])
 
-    def test_the_primary_key_plays_no_part(self, data):
-        """The same submission in a database that numbered its rows differently still finds its entry,
-        and a different submission that happens to hold the first one's old key does not."""
-        same_submission = _row(1, pk=7)
-        another_submission = _row(77, pk=1)
-        followup.attach([same_submission, another_submission])
-        assert same_submission["followup"]["label"] == "Kangaroo Care"
-        assert another_submission["followup"] is None
-
-    def test_the_same_row_of_another_form_is_another_submission(self, data):
-        row = _row(1, source_form="f-fr")
-        followup.attach([row])
-        assert row["followup"] is None
-
-    def test_a_merged_resubmission_is_the_same_entry(self, data):
-        rows = [_row(6)]
-        followup.attach(rows)
-        assert rows[0]["followup"]["label"] == "Lead exposure"
-        assert rows[0]["followup"]["others"] == []
-
-
-class TestFilter:
-    def _rows(self):
-        rows = [_row(1), _row(2), _row(3), _row(999)]
-        followup.attach(rows)
-        return rows
-
-    def test_by_form(self, data):
-        assert [r["response"].source_row for r in followup.filter_rows(self._rows(), form="kc")] == [1]
-
-    def test_by_language(self, data):
-        assert [r["response"].source_row for r in followup.filter_rows(self._rows(), french="yes")] == [2]
-        assert [r["response"].source_row for r in followup.filter_rows(self._rows(), french="no")] == [1, 3]
-
-    def test_both_together(self, data):
-        assert followup.filter_rows(self._rows(), form="kc", french="yes") == []
-
-    def test_the_rows_with_no_form(self, data):
-        assert [r["response"].source_row for r in followup.filter_rows(self._rows(), form="none")] == [999]
-
-    def test_an_unrecognised_value_filters_nothing(self, data):
-        assert len(followup.filter_rows(self._rows(), form="bogus", french="maybe")) == 4
-
-    def test_counts_every_form_even_when_zero(self, data):
-        counts = {c["key"]: c["count"] for c in followup.form_counts(self._rows())}
-        assert counts["kc"] == 1 and counts["chc"] == 1 and counts["povgrad"] == 0
-        assert list(counts) == list(followup.FORMS)
+    def test_says_what_it_could_not_read(self):
+        rows, problems = followup.parse_tracker([HEADER, _line("", "a@x.example", "A", "Something else", on="soon")])
+        assert len(rows) == 1
+        assert any("Something else" in p for p in problems) and any("soon" in p for p in problems)
 
 
 @pytest.fixture
@@ -157,7 +68,8 @@ def user(db, django_user_model):
 
 
 @pytest.fixture
-def chp_round(db, monkeypatch):
+def chp_round(db):
+    """Three applicants: the second applied in French, and the tracker has a different form for each."""
     round_ = Solicitation.objects.create(
         owner_org=dimagi_org(),
         slug=followup.ROUND_SLUG,
@@ -166,40 +78,152 @@ def chp_round(db, monkeypatch):
         status="closed",
         sa_access_state="ok",
         published_on=dt.date(2026, 10, 1),
+        forms=[{"key": followup.TRACKER_FORM, "label": "English", "response_spreadsheet_id": "sheet-1"}],
     )
-    orgs = [make_partner(f"Org {n}", f"O{n}", countries=["Nigeria"]) for n in range(3)]
-    responses = [
+    for n in range(3):
+        org = make_partner(f"Org {n}", f"O{n}", countries=["Nigeria"])
         SolicitationResponse.objects.create(
             solicitation=round_,
             llo_entity=org,
-            source_form="chp-rfi-2026-en",
+            source_form="chp-rfi-2026-fr" if n == 1 else "chp-rfi-2026-en",
             source_row=n + 2,
             org_name=org.name,
+            submitted_by_email=f"o{n}@x.example",
+            submission_date=dt.datetime(2026, 11, 9, 6, 0, n, tzinfo=dt.UTC),
             match_state="email",
+            responses={"timestamp": f"11/9/2026 6:00:0{n}"},
         )
-        for n, org in enumerate(orgs)
-    ]
-    forms = [("kc", False), ("chc", True), ("rutf", False)]
-    entries = [_entry(r.source_row, f, french=fr, source_form=r.source_form) for r, (f, fr) in zip(responses, forms)]
-    monkeypatch.setattr(followup, "_load", lambda: {"round": followup.ROUND_SLUG, "entries": entries})
     return round_
+
+
+def _applicants(round_):
+    from connect_labs.marketplace import queries
+
+    rows = queries.round_applicants(round_, {})
+    followup.attach(round_, rows)
+    return {a["name"]: a for a in rows}
+
+
+@pytest.mark.django_db
+class TestIngest:
+    def test_each_row_goes_to_its_own_submission_whatever_the_sort(self, chp_round):
+        stats = followup.ingest(chp_round, TRACKER)
+        assert (stats["rows"], stats["linked"], stats["not_linked"], stats["problems"]) == (5, 4, 1, [])
+        got = _applicants(chp_round)
+        assert got["Org 0"]["followup"]["label"] == "Kangaroo Care"
+        assert got["Org 0"]["followup"]["sent"] == [{"label": "Kangaroo Care", "date": dt.date(2026, 11, 23)}]
+        assert got["Org 2"]["followup"]["label"] == "Mother Baby Wellness"
+
+    def test_every_form_sent_is_listed_by_date(self, chp_round):
+        followup.ingest(chp_round, TRACKER)
+        got = _applicants(chp_round)["Org 1"]["followup"]
+        assert got["label"] == "Child Health Campaigns"
+        assert [(s["label"], s["date"].day) for s in got["sent"]] == [
+            (followup.LOCATION_LABEL, 24),
+            ("Child Health Campaigns", 11),
+            ("Kangaroo Care", 15),
+        ]
+        assert got["others"] == []
+
+    def test_a_later_read_replaces_the_earlier(self, chp_round):
+        followup.ingest(chp_round, TRACKER)
+        followup.ingest(chp_round, [HEADER, _line("11/9/2026 6:00:00", "o0@x.example", "Org 0", "Lead exposure")])
+        got = _applicants(chp_round)
+        assert got["Org 0"]["followup"]["label"] == "Lead exposure"
+        assert got["Org 2"]["followup"] is None
+
+    def test_a_timestamp_alone_is_not_enough(self, chp_round):
+        followup.ingest(chp_round, [HEADER, _line("11/9/2026 6:00:00", "z@x.example", "Somebody", "Lead exposure")])
+        assert _applicants(chp_round)["Org 0"]["followup"] is None
+        assert [r["name"] for r in followup.not_linked(chp_round)] == ["Somebody"]
+
+    def test_an_organisation_that_applied_twice_keeps_what_its_first_application_was_sent(self, chp_round):
+        first = chp_round.responses.get(source_row=2)
+        SolicitationResponse.objects.create(
+            solicitation=chp_round,
+            llo_entity=first.llo_entity,
+            source_form="chp-rfi-2026-en",
+            source_row=50,
+            org_name=first.org_name,
+            submitted_by_email="o0@x.example",
+            submission_date=dt.datetime(2026, 12, 16, tzinfo=dt.UTC),
+            match_state="email",
+            responses={"timestamp": "12/16/2026 0:00:00"},
+        )
+        followup.ingest(chp_round, TRACKER)
+        got = _applicants(chp_round)["Org 0"]
+        assert got["response"].source_row == 50
+        assert [s["label"] for s in got["followup"]["sent"]] == ["Kangaroo Care"]
+
+
+@pytest.mark.django_db
+class TestTheImport:
+    def test_reads_the_tab_beside_the_english_forms_responses(self, chp_round, monkeypatch):
+        asked = []
+        monkeypatch.setattr(directory, "read_tab", lambda *a: asked.append(a) or TRACKER)
+        out = importer._import_followups_sent(None, lambda *a: None, [])
+        assert asked == [("sheet-1", followup.TRACKER_TAB)]
+        assert out["linked"] == 4
+
+    def test_an_unreadable_tab_leaves_what_was_read(self, chp_round, monkeypatch):
+        followup.ingest(chp_round, TRACKER)
+        monkeypatch.setattr(directory, "read_tab", lambda *a: [["Timestamp"]])
+        problems = []
+        assert importer._import_followups_sent(None, lambda *a: None, problems) is None
+        assert problems == [{"slug": followup.ROUND_SLUG, "form": "followups-sent", "state": "unreadable"}]
+        chp_round.refresh_from_db()
+        assert len(chp_round.followup_sent["rows"]) == 4
+
+    def test_an_import_of_other_rounds_leaves_it(self, chp_round, monkeypatch):
+        monkeypatch.setattr(directory, "read_tab", lambda *a: pytest.fail("read"))
+        assert importer._import_followups_sent({"another"}, lambda *a: None, []) is None
+
+
+@pytest.mark.django_db
+class TestFilter:
+    @pytest.fixture
+    def rows(self, chp_round):
+        followup.ingest(chp_round, TRACKER[:3] + TRACKER[4:5])
+        return list(_applicants(chp_round).values())
+
+    def test_by_form_finds_one_sent_it_second(self, rows):
+        assert [a["name"] for a in followup.filter_rows(rows, form="kc")] == ["Org 1"]
+        assert [a["name"] for a in followup.filter_rows(rows, form="chc")] == ["Org 1"]
+
+    def test_by_language_includes_those_not_on_the_tracker(self, rows):
+        assert [a["name"] for a in followup.filter_rows(rows, french="yes")] == ["Org 1"]
+        assert {a["name"] for a in followup.filter_rows(rows, french="no")} == {"Org 0", "Org 2"}
+
+    def test_the_rows_with_no_form(self, rows):
+        assert [a["name"] for a in followup.filter_rows(rows, form="none")] == ["Org 0"]
+
+    def test_an_unrecognised_value_filters_nothing(self, rows):
+        assert len(followup.filter_rows(rows, form="bogus", french="maybe")) == 3
+
+    def test_counts_every_form_even_when_zero(self, rows):
+        counts = {c["key"]: c["count"] for c in followup.form_counts(rows)}
+        assert (counts["kc"], counts["chc"], counts["mbw"], counts["povgrad"]) == (1, 1, 1, 0)
+        assert list(counts) == list(followup.FORMS)
 
 
 @pytest.mark.django_db
 class TestRoundPage:
+    @pytest.fixture(autouse=True)
+    def _read(self, chp_round):
+        followup.ingest(chp_round, TRACKER)
+
     def _get(self, client, user, **params):
         client.force_login(user)
         return client.get(reverse("marketplace:round", args=[followup.ROUND_SLUG]), params)
 
-    def test_shows_the_follow_up_columns_with_the_sent_ones_blank(self, client, user, chp_round):
+    def test_shows_what_was_sent_and_when(self, client, user, chp_round):
         body = self._get(client, user).content.decode()
-        assert "Follow-up form" in body
-        assert "Follow-up form sent" in body
-        assert "Date sent" in body
-        assert "Kangaroo Care" in body and "Child Health Campaigns" in body
+        assert "Follow-up form sent" in body and "Date sent" in body
+        assert "23 Nov 2026" in body and "15 Dec 2026" in body
+        assert 'data-testid="sent-not-linked"' in body and "Nobody We Know" in body
 
     def test_filters_by_form(self, client, user, chp_round):
-        response = self._get(client, user, form="kc")
+        response = self._get(client, user, form="mbw")
         assert len(response.context["table_rows"]) == 1
         assert "1 of 3 shown" in response.content.decode()
 
