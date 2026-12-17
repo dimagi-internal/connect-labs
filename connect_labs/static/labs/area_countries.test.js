@@ -39,6 +39,32 @@ describe('reading the countries typed', () => {
     ['Kano', ['']],
   ])('%s', (text, expected) => expect(named(text)).toEqual(expected));
 
+  it.each([
+    // text, the country open, [what each piece is, the country it is looked for in]
+    ['western Uganda', '', ['@UGA', 'UGA']],
+    ['Western Region Uganda', '', ['@UGA', 'UGA']],
+    ['Uganda western', '', ['UGA', '@UGA']],
+    ['Uganda Kano', '', ['UGA', '@UGA']],
+    ['Uganda and western Nigeria', '', ['UGA', '@NGA', 'NGA']],
+    ['western and northern Uganda', '', ['@UGA', '@UGA', 'UGA']],
+    ['Nigeria Ug', '', ['NGA', 'UGA?@NGA']],
+    ['Nigeria western s', '', ['NGA', 'ESH?@NGA']],
+    ['western', '', ['ESH?']],
+    ['western', 'UGA', ['@UGA']],
+    ['western s', 'UGA', ['ESH?']],
+    ['Nigeria, western', 'UGA', ['NGA', 'ESH?']],
+  ])('%s, with %s open, says where to look', (text, here, expected) => {
+    const all = COUNTRIES.concat({ alpha3: 'ESH', name: 'Western Sahara' });
+    const open = all.find((c) => c.alpha3 === here);
+    const got = window.AreaCountries.read(text, all, open).map((p) =>
+      p.country
+        ? p.country.alpha3
+        : p.near.map((c) => c.alpha3 + '?').join() +
+          (p.within ? '@' + p.within.alpha3 : ''),
+    );
+    expect(got).toEqual(expected);
+  });
+
   it('looks at no more words together than the longest name has', () => {
     const asked = vi.spyOn(String.prototype, 'normalize');
     named(Array(200).fill('zzz').join(' '));
@@ -231,7 +257,7 @@ describe('which countries, then where in each', () => {
       const [path, query] = url.split('?');
       if (path !== '/places/') return fetch(url);
       const text = new URLSearchParams(query).get('q');
-      asked.push(text);
+      asked.push(text + '/' + new URLSearchParams(query).get('iso'));
       const places =
         text === 'Kano'
           ? [{ ...area('kn', 'Kano', 1, 'NGA'), path: 'Nigeria' }]
@@ -240,12 +266,62 @@ describe('which countries, then where in each', () => {
     });
     await page();
     await type('Uganda Kano', true);
-    expect(asked).toEqual(['Uganda Kano', 'Kano']);
+    expect(asked).toEqual(['Kano Uganda/UGA', 'Kano/UGA']);
     await press(
       qa('sap-country-result').find((b) => b.textContent.startsWith('Kano')),
     );
     expect(chips()).toEqual(['Nigeria · 1 place']);
     expect(q('sap-country-box').value).toBe('Uganda'); // still to be added
+  });
+
+  it('"western Uganda" finds the region, and leaves nothing to add', async () => {
+    answers['/places/'].places = [
+      { ...area('w', 'Western', 1, 'UGA'), path: 'Uganda' },
+    ];
+    await page({
+      countries: COUNTRIES.concat({ alpha3: 'ESH', name: 'Western Sahara' }),
+    });
+    await type('western Uganda', true);
+    expect(offers()).toEqual(['UgandaAdd', 'WesternUgandaAdd']);
+    await press(qa('sap-country-result')[1]);
+    expect(chips()).toEqual(['Uganda · 1 place']);
+    expect(saved()).toEqual(['Western']);
+    expect(q('sap-country-box').value).toBe('');
+  });
+
+  it('what is left keeps its country', async () => {
+    const asked = [];
+    const { fetch } = globalThis;
+    globalThis.fetch = vi.fn(async (url) => {
+      const [path, query] = url.split('?');
+      if (path !== '/places/') return fetch(url);
+      const name = new URLSearchParams(query).get('q').split(' ')[0];
+      asked.push(new URLSearchParams(query).get('q'));
+      const places = [{ ...area(name, name, 1, 'UGA'), path: 'Uganda' }];
+      return { ok: true, json: async () => ({ status: 'ok', places }) };
+    });
+    await page({
+      countries: COUNTRIES.concat({ alpha3: 'ESH', name: 'Western Sahara' }),
+    });
+    const pick = (name) =>
+      press(
+        qa('sap-country-result').find((b) => b.textContent.startsWith(name)),
+      );
+    await type('western and eastern and northern Uganda, Nigeria', true);
+    await pick('northern');
+    expect(q('sap-country-box').value).toBe(
+      'western Uganda, eastern Uganda, Nigeria',
+    );
+    await type(q('sap-country-box').value, true);
+    expect(offers().join()).not.toContain('Sahara');
+    await pick('eastern');
+    expect(q('sap-country-box').value).toBe('western Uganda, Nigeria');
+    await pick('Nigeria');
+    expect(q('sap-country-box').value).toBe('western Uganda');
+    await type('western Uganda', true);
+    await pick('western');
+    expect(q('sap-country-box').value).toBe('');
+    expect(chips()).toEqual(['Uganda · 3 places', 'Nigeria · needs detail']);
   });
 
   it('suggestions closed while a search is out stay closed', async () => {
@@ -318,6 +394,53 @@ describe('which countries, then where in each', () => {
     expect(saved().sort()).toEqual(['Kano', 'Uganda (no places)']);
   });
 
+  it('a pasted list is read in every country added', async () => {
+    await page();
+    await type('Uganda, Nigeria');
+    await press(qa('sap-country-result')[0]);
+    answers['/match/'] = { status: 'ok', items: [] };
+    await press(q('sap-paste-toggle'));
+    q('sap-paste').querySelector('textarea').value = 'Kano';
+    await press(q('sap-paste').querySelector('button'));
+    const [, sentList] = fetch.mock.calls.find(([url]) => url === '/match/');
+    expect(JSON.parse(sentList.body)).toEqual({
+      text: 'Kano',
+      iso: 'UGA',
+      also: ['UGA', 'NGA'],
+    });
+  });
+
+  it('a pasted list is read again once a country it was read in is removed', async () => {
+    await page();
+    await type('Uganda, Nigeria');
+    await press(qa('sap-country-result')[0]);
+    const kano = {
+      text: 'Kano',
+      status: 'match',
+      ticked: true,
+      places: [area('kn', 'Kano', 1, 'NGA')],
+    };
+    answers['/match/'] = { status: 'ok', items: [kano] };
+    await press(q('sap-paste-toggle'));
+    q('sap-paste').querySelector('textarea').value = 'Kano';
+    const find = () => q('sap-paste').querySelector('button');
+    const gone = () => document.querySelector('[aria-label="Remove Nigeria"]');
+    await press(find());
+    expect(q('sap-paste-found').querySelectorAll('input')).toHaveLength(1);
+    await press(gone());
+    expect(q('sap-paste-found').textContent).toContain('You removed a country');
+    expect(q('sap-paste-found').querySelectorAll('input')).toHaveLength(0);
+
+    // The same while the answer is on its way.
+    await type('Nigeria');
+    await press(qa('sap-country-result')[0]);
+    find().click();
+    gone().click();
+    await flush();
+    expect(q('sap-paste-found').textContent).toContain('You removed a country');
+    expect(q('sap-paste-found').querySelectorAll('input')).toHaveLength(0);
+  });
+
   it('asks once about a country with no places, and never for a draft', async () => {
     await page();
     await type('Uganda');
@@ -372,6 +495,24 @@ describe('which countries, then where in each', () => {
     });
     expect(q('sap-count')).toBe(null);
     expect(byId('list').textContent).toContain('at most 200');
+  });
+
+  it('a limited call sends each country it covers once', async () => {
+    const limit = (i, iso) => ({
+      ...area('d' + i, 'District ' + i, 2, iso),
+      geometry: null,
+    });
+    await page({
+      limits: Array.from({ length: 20 }, (_, i) => limit(i, 'UGA')).concat(
+        limit(20, 'NGA'),
+      ),
+    });
+    answers['/match/'] = { status: 'ok', items: [] };
+    await press(q('sap-paste-toggle'));
+    q('sap-paste').querySelector('textarea').value = 'Kano';
+    await press(q('sap-paste').querySelector('button'));
+    const [, sentList] = fetch.mock.calls.find(([url]) => url === '/match/');
+    expect(JSON.parse(sentList.body).also).toEqual(['UGA', 'NGA']);
   });
 
   it('a limited call takes nothing from a country it does not cover', async () => {

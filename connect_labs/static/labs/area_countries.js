@@ -26,7 +26,7 @@
  *     onChange: () => {},               // the countries added changed
  *   })  ->  { refresh(), add([alpha3], quiet), open(alpha3, quiet), current(), list(), missing(), nameOf(alpha3) }
  *
- * AreaCountries.read(text, countries) is the reading of what was typed, tested on its own.
+ * AreaCountries.read(text, countries, here) is the reading of what was typed, tested on its own.
  */
 (function (global) {
   'use strict';
@@ -133,21 +133,50 @@
     keep();
     return out;
   }
-  // [{ text, country, near: [country], guess: bool }]: `country` is the one it names;
-  // `near` those it may be the start of, or (guess) a misspelling of.
-  function read(text, countries) {
+  // "western", "North East": which part of a country, not the start of a country's name.
+  const SIDE =
+    /^((north|south|east|west)(ern)?|central)( ?(north|south|east|west|central)(ern)?)*$/;
+  // Where the country a piece is about was written, when it names none: straight after it
+  // ("western Uganda"), else straight before it ("Uganda Kano"), else the nearest. -1: nowhere.
+  function about(named, at) {
+    const order = [at + 1, at - 1];
+    for (let i = at + 2; i < named.length; i++) order.push(i);
+    for (let i = at - 2; i >= 0; i--) order.push(i);
+    const to = order.find((i) => named[i]);
+    return to === undefined ? -1 : to;
+  }
+  // [{ text, country, near: [country], guess: bool, within: country, full }]: `country` is the
+  // one it names; `near` those it may be the start of, or (guess) a misspelling of; `within`
+  // the one written with it, to look for a place in, and `full` the two together as they were
+  // written. `here` is the country already open, which is what a side typed alone
+  // ("western") is a side of.
+  function read(text, countries, here) {
     const whole = exact(text, countries) ? [text] : text.split(/[,;/\n]+/);
-    return whole
-      .map((t) => t.trim())
-      .filter(Boolean)
-      .reduce((all, part) => all.concat(pieces(part, countries)), [])
-      .map((t) => {
-        const country = exact(t, countries);
-        let near = starting(t, countries).filter((c) => c !== country);
-        const guess = !country && !near.length;
-        if (guess) near = misspelt(t, countries);
-        return { text: t, country, near: near.slice(0, MOST), guess };
-      });
+    const parts = whole.map((t) => t.trim()).filter(Boolean);
+    return parts.reduce((all, part) => {
+      const texts = pieces(part, countries);
+      const named = texts.map((t) => exact(t, countries));
+      return all.concat(
+        texts.map((t, i) => {
+          const country = named[i];
+          const side = !country && SIDE.test(norm(t));
+          const at = country ? -1 : about(named, i);
+          let within = at === -1 ? null : named[at];
+          const full =
+            at === -1 ? t : at < i ? texts[at] + ' ' + t : t + ' ' + texts[at];
+          if (side && !within && parts.length === 1) within = here || null;
+          // With its country written beside it, only the last word can be a name half typed.
+          const half = !within || (!side && i === texts.length - 1);
+          let near = half
+            ? starting(t, countries).filter((c) => c !== country)
+            : [];
+          const guess = !country && !near.length;
+          if (guess && !side) near = misspelt(t, countries);
+          near = near.slice(0, MOST);
+          return { text: t, country, near, guess, within, full };
+        }),
+      );
+    }, []);
   }
 
   // ---- drawing --------------------------------------------------------------
@@ -276,7 +305,15 @@
     // What is left in the box once some of what was typed has been dealt with.
     function finish(rest) {
       dismiss();
-      input.value = rest.map((r) => r.text).join(', ');
+      // Each with its country, or "western, central" would be read as the start of two others.
+      // One alone is looked for in the country now open.
+      const alone = (r) =>
+        rest.length === 1 && r.within && r.within.alpha3 === current;
+      const said = rest.map((r) => r.within);
+      input.value = rest
+        .filter((r) => !r.country || said.indexOf(r.country) === -1)
+        .map((r) => (alone(r) ? r.text : r.full))
+        .join(', ');
       input.focus();
       if (rest.length) look();
     }
@@ -289,7 +326,11 @@
         results.hidden = true;
         return;
       }
-      const parts = read(typed, countries);
+      const parts = read(
+        typed,
+        countries,
+        countries.find((c) => c.alpha3 === current),
+      );
       const without = (used) => parts.filter((p) => used.indexOf(p) === -1);
       const together = parts.filter(
         (p) => p.country || (!p.guess && p.near.length === 1),
@@ -328,19 +369,31 @@
       const other = parts.filter((p) => p.guess);
       if (!other.length || !opts.placesUrl) return;
       const last = other[other.length - 1];
-      const asks = [{ q: last.text, rest: without([last]) }];
-      // All of it first when it may be one name ("western Uganda"), then what is left
-      // over once its country is read ("Uganda Kano").
-      if (parts.length > 1 && !/[,;/\n]/.test(typed))
-        asks.unshift({ q: typed, rest: [] });
+      // A country is done with once a place in it is added.
+      const left = (hit) =>
+        without([last]).filter(
+          (p) => !p.country || p.country.alpha3 !== hit.country,
+        );
+      const iso = last.within ? last.within.alpha3 : '';
+      const asks = [{ q: last.text, iso, rest: left }];
+      // With its country first ("western Uganda"), where that is the only answer; then by
+      // itself, as it may be somewhere else ("Uganda Kano"). Or all of it as one name.
+      if (last.within)
+        asks.unshift({
+          q: last.text + ' ' + last.within.name,
+          iso,
+          rest: left,
+        });
+      else if (parts.length > 1 && !/[,;/\n]/.test(typed))
+        asks.unshift({ q: typed, iso, rest: () => [] });
       timer = setTimeout(() => lookForPlace(asks, mine), SEARCH_WAIT_MS);
     }
     async function lookForPlace(asks, mine) {
-      const [{ q, rest }, ...others] = asks;
+      const [{ q, iso, rest }, ...others] = asks;
       let hits = [];
       let failed = false;
       try {
-        const query = new URLSearchParams({ q, iso: '' });
+        const query = new URLSearchParams({ q, iso });
         const r = await fetch(opts.placesUrl + '?' + query, {
           credentials: 'same-origin',
         });
@@ -365,7 +418,7 @@
           () => {
             opts.onPlace(h);
             open(h.country, true);
-            finish(rest);
+            finish(rest(h));
           },
         ),
       );

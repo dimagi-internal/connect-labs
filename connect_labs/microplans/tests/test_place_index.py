@@ -149,6 +149,8 @@ def test_the_endpoints_answer_the_picker(client, nigeria, django_user_model):
         ("Jere", "match", True),
         ("selected LGAs", "none", False),
     ]
+    for also, status in ((["NGA", "nowhere", None], "match"), ([], "none"), ("NGA", "none")):
+        assert [i["status"] for i in match({"text": "Jere", "iso": "", "also": also}).json()["items"]] == [status]
     assert match({"text": " "}).status_code == 400
     assert match({"text": 3}).status_code == 400
     assert match([]).status_code == 400

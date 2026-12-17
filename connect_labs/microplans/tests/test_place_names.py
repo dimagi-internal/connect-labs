@@ -48,8 +48,8 @@ UGA = [
 INDEXES = {"NGA": PlaceIndex("NGA", "Nigeria", NGA), "UGA": PlaceIndex("UGA", "Uganda", UGA)}
 
 
-def read(text, country=""):
-    return match_text(text, countries=COUNTRIES, load=INDEXES.get, country=country)
+def read(text, country="", also=()):
+    return match_text(text, countries=COUNTRIES, load=INDEXES.get, country=country, also=also)
 
 
 def ticked(text, country="NGA"):
@@ -233,6 +233,40 @@ def test_the_list_can_name_its_own_countries():
     assert ticked("Uganda: Western Uganda, Gulu. Nigeria: Kano", "") == ["ug-west", "u-gulu", "ng-kano"]
     assert ticked("Mbarara, Uganda", "") == ["u-mbarara"]
     assert ticked("Uganda", "") == ["country:UGA"]
+
+
+def test_a_list_is_read_in_every_country_the_person_added():
+    def keys_of(text, country, also):
+        return [(it["status"], [p["key"] for p in it["places"]]) for it in read(text, country, also)["items"]]
+
+    # Uganda is open, and Nigeria was added too.
+    assert keys_of("Gulu, Kano, Jere", "UGA", ["UGA", "NGA"]) == [
+        ("match", ["u-gulu"]),
+        ("match", ["ng-kano"]),
+        ("match", ["b-jere"]),
+    ]
+    # A name shared there is still a choice, a near spelling still only an offer.
+    [(status, places)] = keys_of("Obi", "UGA", ["NGA"])
+    assert (status, sorted(places)) == ("choose", ["be-obi", "n-obi"])
+    assert keys_of("Maidugury", "UGA", ["NGA"]) == [("close", ["b-maiduguri"])]
+    # What it was written under says where it is, so it is looked for nowhere else.
+    assert keys_of("Northern Region: Kano", "UGA", ["NGA"])[1][0] != "match"
+    assert keys_of("Northern Regon: Kano", "UGA", ["NGA"])[1][0] != "match"  # whether or not that was read
+    # A name two of them have is a choice between them, whichever was added first.
+    shared = {
+        "NGA": PlaceIndex("NGA", "Nigeria", [_place("ng-central", "Central", 1)]),
+        "UGA": PlaceIndex("UGA", "Uganda", [_place("ug-central", "Central Region", 1, country="UGA")]),
+    }
+    for also in (["NGA", "UGA"], ["UGA", "NGA"]):
+        [(status, places)] = [
+            (it["status"], [p["key"] for p in it["places"]])
+            for it in match_text("Central", countries=COUNTRIES, load=shared.get, also=also)["items"]
+        ]
+        assert (status, sorted(places)) == ("choose", ["ng-central", "ug-central"])
+    # Niger State, with Nigeria added; the country, once that is added itself.
+    assert keys_of("Niger", "UGA", ["NGA"]) == [("match", ["ng-niger"])]
+    assert keys_of("Niger", "UGA", ["NGA", "NER"]) == [("match", ["country:NER"])]
+    assert read("nowhere at all", "", ["NGA"])["needs_country"] is False
 
 
 def test_niger_is_a_state_in_a_nigerian_list_and_a_country_otherwise():
