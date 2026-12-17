@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Which countries first, then where in each (area_countries.js), driven through the picker
 // (area_picker.js) with no map, so what is added is what the page's form would save.
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -410,6 +410,49 @@ describe('which countries, then where in each', () => {
     });
   });
 
+  it('the other countries load behind the one open, each asked for once', async () => {
+    const answer = fetch.getMockImplementation();
+    const held = {};
+    const trees = () =>
+      fetch.mock.calls.map(([url]) => url).filter((u) => /^\/tree\//.test(u));
+    fetch.mockImplementation(async (url) => {
+      if (/^\/tree\//.test(url)) await new Promise((go) => (held[url] = go));
+      return answer(url);
+    });
+    await page();
+    await type('Uganda, Nigeria');
+    await press(qa('sap-country-result')[0]);
+    expect(trees()).toEqual(['/tree/?iso=UGA']); // the one open comes first
+    held['/tree/?iso=UGA']();
+    await flush();
+    expect(trees()).toEqual(['/tree/?iso=UGA', '/tree/?iso=NGA']);
+    await press(chip('NGA')); // opened while it is on its way
+    expect(q('sap-tree').textContent).toContain(
+      'Loading the places in Nigeria',
+    );
+    held['/tree/?iso=NGA']();
+    await flush();
+    expect(box('Kano')).toBeTruthy();
+    expect(trees()).toHaveLength(2);
+  });
+
+  it('a country that did not load in the background is asked for again when opened', async () => {
+    const answer = fetch.getMockImplementation();
+    let down = true;
+    fetch.mockImplementation(async (url) => {
+      if (down && url === '/tree/?iso=NGA') throw new Error('down');
+      return answer(url);
+    });
+    await page();
+    await type('Uganda, Nigeria');
+    await press(qa('sap-country-result')[0]);
+    await flush();
+    expect(box('Western')).toBeTruthy(); // the one open is untouched
+    down = false;
+    await press(chip('NGA'));
+    expect(box('Kano')).toBeTruthy();
+  });
+
   it('a pasted list is read again once a country it was read in is removed', async () => {
     await page();
     await type('Uganda, Nigeria');
@@ -564,9 +607,11 @@ describe('which countries, then where in each', () => {
 
 // The map and its boundary layer, stood in for: what they are told, and what a click does.
 describe('with the map beside the list', () => {
-  it('a country clicked is added and opened, and so is one an area is clicked in', async () => {
-    const clicks = {};
-    let hooks;
+  const clicks = {};
+  let hooks;
+  let arrive;
+  beforeEach(() => {
+    hooks = null;
     const layer = {
       restore() {},
       removeArea() {},
@@ -610,43 +655,81 @@ describe('with the map beside the list', () => {
       }
       fitBounds() {}
     }
-    window.mapboxgl = { Map: FakeMap, NavigationControl: class {} };
-    globalThis.mapboxgl = window.mapboxgl;
-    try {
-      const picker = await page({
-        mapEl: document.createElement('div'),
-        token: 't',
-      });
-      picker.map().load();
-      await flush();
-      expect(q('sap-levels').textContent).toBe('Country');
-      clicks['sap-country-fill']({
-        features: [
-          {
-            properties: {
-              iso_3166_1_alpha_3: 'UGA',
-              iso_3166_1: 'UG',
-              name_en: 'Uganda',
-            },
+    arrive = () => {
+      window.mapboxgl = { Map: FakeMap, NavigationControl: class {} };
+      globalThis.mapboxgl = window.mapboxgl;
+    };
+  });
+  afterEach(() => {
+    delete window.mapboxgl;
+    delete globalThis.mapboxgl;
+    delete window.mapboxReady;
+    delete window.MicroplansAdminBoundaries;
+    delete window.MicroplansMapPanel;
+  });
+
+  it('a country clicked is added and opened, and so is one an area is clicked in', async () => {
+    arrive();
+    const picker = await page({
+      mapEl: document.createElement('div'),
+      token: 't',
+    });
+    picker.map().load();
+    await flush();
+    expect(q('sap-levels').textContent).toBe('Country');
+    clicks['sap-country-fill']({
+      features: [
+        {
+          properties: {
+            iso_3166_1_alpha_3: 'UGA',
+            iso_3166_1: 'UG',
+            name_en: 'Uganda',
           },
-        ],
-      });
-      await flush();
-      expect(chips()).toEqual(['Uganda · needs detail']);
-      expect(hooks.getLevel()).toBe(1); // now its regions, not countries
-      hooks.onAreaAdd(
-        'kn',
-        { type: 'Polygon', coordinates: [] },
-        area('kn', 'Kano', 1, 'NGA'),
-      );
-      await flush();
-      expect(byId('where').textContent).toBe('Where in Nigeria?');
-      expect(saved()).toEqual(['Kano', 'Uganda (no places)']);
-    } finally {
-      delete window.mapboxgl;
-      delete globalThis.mapboxgl;
-      delete window.MicroplansAdminBoundaries;
-      delete window.MicroplansMapPanel;
-    }
+        },
+      ],
+    });
+    await flush();
+    expect(chips()).toEqual(['Uganda · needs detail']);
+    expect(hooks.getLevel()).toBe(1); // now its regions, not countries
+    hooks.onAreaAdd(
+      'kn',
+      { type: 'Polygon', coordinates: [] },
+      area('kn', 'Kano', 1, 'NGA'),
+    );
+    await flush();
+    expect(byId('where').textContent).toBe('Where in Nigeria?');
+    expect(saved()).toEqual(['Kano', 'Uganda (no places)']);
+  });
+
+  it('works before the map is there, and the map then opens on what was added', async () => {
+    let done;
+    window.mapboxReady = new Promise((go) => (done = go));
+    const mapEl = document.createElement('div');
+    const picker = await page({ mapEl, token: 't' });
+    expect(mapEl.textContent).toBe('Loading the map…');
+    await type('Uganda');
+    await press(qa('sap-country-result')[0]);
+    await press(box('Western'));
+    expect(saved()).toEqual(['Western']);
+
+    arrive();
+    done(true);
+    await flush();
+    expect(mapEl.textContent).toBe('');
+    picker.map().load();
+    await flush();
+    expect(hooks.getLevel()).toBe(1);
+    expect(hooks.getCountryIso()).toBe('UGA');
+    expect(saved()).toEqual(['Western']);
+  });
+
+  it('says so when the map cannot be loaded, and the list still works', async () => {
+    window.mapboxReady = Promise.resolve(false);
+    const mapEl = document.createElement('div');
+    await page({ mapEl, token: 't' });
+    expect(mapEl.textContent).toContain('You can still add places without it');
+    await type('Uganda');
+    await press(qa('sap-country-result')[0]);
+    expect(chips()).toEqual(['Uganda · needs detail']);
   });
 });

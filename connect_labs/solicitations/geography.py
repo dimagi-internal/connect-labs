@@ -410,6 +410,32 @@ def who_works_where(places: list[dict]) -> dict:
     return {"works": works, "whole_country": whole_country, "unanswered": len(unanswered)}
 
 
+def countries_worked_in() -> list[str]:
+    """The countries (ISO3) organisations are likely to name next, most organisations first.
+
+    Each organisation counts once per country: where it says it works, and where the directory
+    lists it. Then the countries calls are limited to.
+    """
+    from collections import Counter
+
+    from connect_labs.marketplace.models import OrgProfile
+    from connect_labs.microplans.core.place_index import countries as all_countries
+    from connect_labs.solicitations.local_models import Solicitation
+
+    named = all_countries()
+    by_org: dict[int, set[str]] = {}
+    for org_id, areas in OrgServiceAreas.objects.values_list("org_id", "areas").iterator():
+        by_org.setdefault(org_id, set()).update(a.get("country") or "" for a in areas or [])
+    for org_id, iso3, names in OrgProfile.objects.values_list("org_id", "country_iso3", "countries").iterator():
+        listed = by_org.setdefault(org_id, set())
+        listed.add((iso3 or "").upper())
+        listed.update(named.find(str(n)) or "" for n in names or [])
+    count = Counter(iso3 for isos in by_org.values() for iso3 in isos if iso3 in named.by_iso)
+    for limits in Solicitation.objects.exclude(service_area_limits=[]).values_list("service_area_limits", flat=True):
+        count.update({a.get("country"): 0 for a in limits or [] if a.get("country") in named.by_iso})
+    return sorted(count, key=lambda iso3: (-count[iso3], iso3))
+
+
 def _listed_in(org, iso3: str, named) -> bool:
     """Whether the directory lists the organisation in this country."""
     if (org.marketplace_profile.country_iso3 or "").upper() == iso3:

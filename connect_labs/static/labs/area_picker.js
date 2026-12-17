@@ -532,6 +532,7 @@
       drawPicked();
       renderStatus();
       if (finder) finder.refresh();
+      if (finder && step) finder.loadAhead(step.list());
       onChange(selected.size, value());
     }
 
@@ -910,30 +911,59 @@
       if (map && iso && !quiet) zoomToCountry(iso);
     }
 
-    if (!opts.mapEl || !opts.token || !global.mapboxgl)
-      return { count: () => selected.size, value };
-    mapboxgl.accessToken = opts.token;
-    try {
-      map = new mapboxgl.Map({
-        container: opts.mapEl,
-        style: 'mapbox://styles/mapbox/light-v11',
-        // Flat, not Mapbox v3's default globe: picking areas means reading borders
-        // side by side, and the globe curves the edges of the view away (owner,
-        // 2026-12-02). The same choice as the indicators and CEA maps.
-        projection: 'mercator',
-        center: [15, 5],
-        zoom: 2,
-      });
-    } catch (e) {
-      return { count: () => selected.size, value }; // no WebGL: the list still works
+    // The list and the search work without the map, so a page need not wait for Mapbox
+    // (labs/_mapbox_async.html): the map is drawn when it arrives.
+    if (opts.mapEl && opts.token) {
+      if (global.mapboxgl) startMap();
+      else if (global.mapboxReady) {
+        mapNote('Loading the map…');
+        global.mapboxReady.then((ok) => {
+          mapNote('');
+          if (ok) startMap();
+          else
+            mapNote(
+              readOnly
+                ? 'The map did not load.'
+                : 'The map did not load. You can still add places without it.',
+            );
+        });
+      }
     }
-    map.addControl(
-      new mapboxgl.NavigationControl({ showCompass: false }),
-      'bottom-left',
-    );
-    // The map can be dragged taller or shorter: keep the canvas filling it.
-    if (global.ResizeObserver && opts.wrap)
-      new ResizeObserver(() => map.resize()).observe(opts.wrap);
+    function mapNote(text) {
+      opts.mapEl.innerHTML = '';
+      if (!text) return;
+      const p = document.createElement('p');
+      p.className =
+        'h-full flex items-center justify-center p-4 text-sm text-gray-500 bg-gray-50';
+      p.setAttribute('role', 'status');
+      p.textContent = text;
+      opts.mapEl.appendChild(p);
+    }
+    function startMap() {
+      mapboxgl.accessToken = opts.token;
+      try {
+        map = new mapboxgl.Map({
+          container: opts.mapEl,
+          style: 'mapbox://styles/mapbox/light-v11',
+          // Flat, not Mapbox v3's default globe: picking areas means reading borders
+          // side by side, and the globe curves the edges of the view away (owner,
+          // 2026-12-02). The same choice as the indicators and CEA maps.
+          projection: 'mercator',
+          center: [15, 5],
+          zoom: 2,
+        });
+      } catch (e) {
+        return; // no WebGL: the list still works
+      }
+      map.addControl(
+        new mapboxgl.NavigationControl({ showCompass: false }),
+        'bottom-left',
+      );
+      // The map can be dragged taller or shorter: keep the canvas filling it.
+      if (global.ResizeObserver && opts.wrap)
+        new ResizeObserver(() => map.resize()).observe(opts.wrap);
+      map.on('load', drawMap);
+    }
 
     function zoomToCountry(a3) {
       if (!a3) return;
@@ -1105,7 +1135,7 @@
       map.once('idle', refreshLevels);
     }
 
-    map.on('load', () => {
+    function drawMap() {
       addCountries();
       map.addSource('sap-limits', {
         type: 'geojson',
@@ -1233,7 +1263,7 @@
       if (adminLayer.layer && navHost) adminLayer.layer.setBody(navHost);
       showSearchFor();
       if (level > 0) adminLayer.enable();
-    });
+    }
 
     return {
       count: () => selected.size,

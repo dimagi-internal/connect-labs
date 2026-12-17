@@ -77,15 +77,34 @@ def country_index(country: str) -> PlaceIndex | None:
         return held
     places = cache.get(key)
     if places is None:
-        places, complete = _load(iso3)
-        if complete and places:  # a source outage is not the country's answer for a day
-            cache.set(key, places, CACHE_SECONDS)
+        places, _ = _build(iso3, key)
     index = PlaceIndex(iso3, iso.country_name(iso3) or iso3, places)
     if places:
         while len(_MEMORY) >= _MEMORY_SIZE:
             _MEMORY.pop(next(iter(_MEMORY)))
         _MEMORY[key] = index
     return index
+
+
+def _build(iso3: str, key: str) -> tuple[list[Place], bool]:
+    """The country's places read from their sources, and whether they were kept."""
+    places, complete = _load(iso3)
+    keep = bool(complete and places)  # a source outage is not the country's answer for a month
+    if keep:
+        cache.set(key, places, CACHE_SECONDS)
+    return places, keep
+
+
+def prepare(country: str) -> str:
+    """Have the country's places ready before anyone asks: "ready" (they were), "built", or
+    "failed" (nothing to keep: the next person to open it waits, as before)."""
+    iso3 = iso.to_alpha3(country or "")
+    if not iso3:
+        return "failed"
+    key = _signature(iso3)
+    if cache.touch(key, CACHE_SECONDS):
+        return "ready"
+    return "built" if _build(iso3, key)[1] else "failed"
 
 
 def _load(iso3: str) -> tuple[list[Place], bool]:

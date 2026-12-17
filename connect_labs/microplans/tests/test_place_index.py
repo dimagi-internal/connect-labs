@@ -121,6 +121,27 @@ def test_a_source_that_fails_is_asked_again(monkeypatch):
     assert len(calls) == 2 * first
 
 
+def test_a_country_is_prepared_once_and_then_opens_without_reading_its_sources(nigeria, monkeypatch):
+    assert place_index.prepare("NGA") == "built"
+    assert place_index._MEMORY == {}  # a job over many countries holds none of them
+
+    def unread(*a, **kw):
+        raise AssertionError("read again")
+
+    monkeypatch.setattr(place_index, "_load", unread)
+    assert place_index.prepare("NGA") == "ready"
+    assert [r["name"] for r in place_index.place_tree("NGA")["regions"]] == ["Borno", "Kano"]
+
+
+def test_preparing_keeps_nothing_from_a_source_that_fails(monkeypatch):
+    def fails(*a, **kw):
+        raise OSError("down")
+
+    monkeypatch.setattr(boundaries, "list_admin_areas", fails)
+    assert place_index.prepare("UGA") == "failed"
+    assert place_index.prepare("nowhere") == "failed"
+
+
 # -- the endpoints -----------------------------------------------------------------------
 
 

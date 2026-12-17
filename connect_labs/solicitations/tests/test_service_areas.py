@@ -7,6 +7,7 @@ Gwale (a ward inside it), Lagos (a state elsewhere).
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 from django.core.exceptions import ValidationError
@@ -306,6 +307,15 @@ def test_the_respond_page_draws_the_calls_limits_and_saves_the_picked_areas(clie
     assert resp.status_code == 302
     response = SolicitationResponse.objects.get(submitted_by=world["applicant"])
     assert response.coverage_names == ["Gwale (Level 3) — Kano › Gwale"]
+
+
+def test_the_respond_page_is_shown_without_waiting_for_its_map(client, world):
+    login(client, world["applicant"])
+    page = client.get(reverse("solicitations:respond", kwargs={"pk": within_kano(world).public_id})).content.decode()
+    head = page[: page.index("</head>")]
+    waits = [tag for tag in re.findall(r"<script[^>]*src=[^>]*>", head) if not re.search(r" (async|defer)\b", tag)]
+    assert waits == []
+    assert "area_picker" in head and "mapbox-gl.js" in head and 'media="print"' in head
 
 
 def test_the_respond_page_shows_an_area_outside_the_limits_as_an_error(client, world):
