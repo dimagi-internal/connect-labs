@@ -14,7 +14,7 @@ from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.views import View
 
-from connect_labs.effectiveness import engine, explore, funding, sizing, valuation
+from connect_labs.effectiveness import engine, explore, funding, sizing, sizing_hooks, sources, valuation
 from connect_labs.effectiveness.scenario import EVERYWHERE, Scenario, number
 from connect_labs.effectiveness.versions import ModelVersionMixin
 from connect_labs.effectiveness.views import results
@@ -52,16 +52,42 @@ def _page(request, active: str, title: str, lede: str, data: dict):
     )
 
 
+#: How Rank countries names a source beside a country's figure: short, as a reader says it.
+SOURCE_NAMES = {"igme": "UN", "gbd": "IHME", "givewell": "GiveWell"}
+
+
+def every_source(model: str) -> dict[str, dict]:
+    """Each country's result under every published source Labs holds for it (``sizing_hooks.country_rows``), by ISO3:
+    ``{"by_source": [{"short", "x"}], "lowest"}``, the lowest of them. A figure another release supersedes, or one
+    shown beside only (``shown_only``), is left out. A country with one source has that one; with none, no entry.
+    """
+    out = {}
+    for r in sizing_hooks.country_rows(model, {}):
+        got = [
+            {"short": SOURCE_NAMES.get(f["source"], f["short"]), "x": f["multiple"]}
+            for f in r.get("source_spread") or []
+            if f.get("multiple") is not None and not f.get("superseded") and not f.get("shown_only")
+        ]
+        if got:
+            out[r["iso3"]] = {"by_source": got, "lowest": min(g["x"] for g in got)}
+    return out
+
+
 @CONTEXT_NOT_USED
 class RankView(LoginRequiredMixin, ModelVersionMixin, View):
     def get(self, request):
         model = _model(request)
+        spread = every_source(model)
+        places = [
+            {**p, **spread.get(p["iso3"], {})} for p in results.country_places(model, sources.from_params(request.GET))
+        ]
         data = {
             **_common(request, "rank"),
             "model": model,
             "cutoffs": [valuation.bar(), valuation.bar() * SECOND_CUTOFF],
             "typical": explore.run(model)["headline"],
-            "places": results.country_places(model),
+            "places": places,
+            "source": results.source_choice(request.GET),
         }
         return _page(request, "rank", "Rank countries", "Every country in order, for one programme.", data)
 

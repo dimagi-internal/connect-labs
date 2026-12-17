@@ -40,7 +40,6 @@
   });
   var published = null; // the published run at the place: {headline, chain}
   var current = null; // the run with the person's changes
-  var sens = D.sensitivity; // the answer at each input's low and high case, at the inputs `current` ran on
 
   function placeInputs() {
     if (!place) return {};
@@ -64,24 +63,46 @@
   }
 
   // ---- pickers
+  // the data source the link picks (`results.source_choice`) rides along on every link the page writes
+  function withSource(q, params) {
+    var p = params || D.source.params;
+    Object.keys(p).forEach(function (k) {
+      q.set(k, p[k]);
+    });
+    return q;
+  }
+  function pageLink(model, params) {
+    var q = withSource(
+      withVersion(new URLSearchParams({ model: model })),
+      params,
+    );
+    if (place && place.charAt(0) !== 's') q.set('place', place);
+    return '?' + q.toString();
+  }
   put(
     $('progs'),
     Object.keys(D.models).map(function (k) {
-      return h(
-        'a',
-        {
-          class: k === D.model ? 'on' : null,
-          href:
-            '?model=' +
-            encodeURIComponent(k) +
-            (place && place.charAt(0) !== 's'
-              ? '&place=' + encodeURIComponent(place)
-              : ''),
-        },
-        [D.models[k].label],
-      );
+      return h('a', { class: k === D.model ? 'on' : null, href: pageLink(k) }, [
+        D.models[k].label,
+      ]);
     }),
   );
+  put(
+    $('source'),
+    D.source.options.map(function (o) {
+      return h('option', {
+        value: o.key,
+        text: o.label,
+        selected: o.key === D.source.key ? true : null,
+      });
+    }),
+  );
+  $('source').addEventListener('change', function (e) {
+    var o = D.source.options.filter(function (c) {
+      return c.key === e.target.value;
+    })[0];
+    if (o) location.href = location.pathname + pageLink(D.model, o.params);
+  });
   var opts = [
     h('option', {
       value: '',
@@ -159,7 +180,7 @@
     });
   }
   function writeUrl() {
-    var q = withVersion(new URLSearchParams({ model: D.model }));
+    var q = withSource(withVersion(new URLSearchParams({ model: D.model })));
     if (place) q.set('place', place);
     Object.keys(mine).forEach(function (k) {
       q.set('i_' + k, mine[k]);
@@ -195,7 +216,6 @@
       .then(function (c) {
         if (mineSeq !== seq || !c) return;
         current = c;
-        sens = c.sensitivity;
         draw();
       })
       .catch(function (err) {
@@ -214,7 +234,6 @@
         .then(function (c) {
           if (mineSeq !== seq) return;
           current = c;
-          sens = c.sensitivity;
           draw();
         })
         .catch(function (err) {
@@ -245,7 +264,8 @@
     $('clears').textContent = ok ? 'Clears the bar' : 'Below the bar';
     $('clears').className = 'pill ' + (ok ? 'ok' : 'lo');
     $('unit').textContent = M.unit;
-    $('price').textContent = money(H.price_per_person);
+    $('price').textContent =
+      money(H.price_per_person) + P.priceParts(current.chain);
     $('deaths').textContent =
       H.deaths_per_100k == null
         ? 'n/a'
@@ -264,7 +284,7 @@
     else
       where = [
         h('b', { text: placeName() + '. ' }),
-        "The published model at this country's own figures.",
+        "The published model at this country's own figures" + onSource() + '.',
       ];
     if (changed())
       where.push(h('span', { class: 'muted', text: ' With your changes.' }));
@@ -284,7 +304,6 @@
         '.';
     drawScale(H.multiple, was0.multiple);
     drawHeadroom(H);
-    drawWhatIf(H);
     drawSpread();
   }
   function drawScale(x, pub) {
@@ -320,64 +339,17 @@
     var bar = String(+Number(D.bar).toFixed(1)) + 'x';
     var up = most >= H.price_per_person;
     put($('headroom'), [
-      'Today: ',
-      h('b', { text: money(H.price_per_person) }),
-      ' per ' + M.unit + '. ',
       up ? 'The price can rise to ' : 'The price would have to fall to ',
       h('b', { text: money(most) }),
+      ' per ' + M.unit,
       (up ? ' and still clear the bar (' : ' to clear the bar (') + bar + ').',
     ]);
   }
-  function drawWhatIf(H) {
-    var rows = [];
-    (sens.rows || []).forEach(function (r) {
-      var i = byKey[r.key];
-      if (!i || !i.editable || i.block === 'location') return;
-      // a country's own figure is not moved: its low and high cases are other countries'
-      if (byIso[place] && r.key in placeInputs()) return;
-      [
-        [r.low, r.multiple_at_low],
-        [r.high, r.multiple_at_high],
-      ].forEach(function (c) {
-        if (c[1] == null || Math.abs(c[1] - H.multiple) < 0.05) return;
-        rows.push({ i: i, v: c[0], x: c[1] });
-      });
-    });
-    rows.sort(function (a, b) {
-      return Math.abs(b.x - H.multiple) - Math.abs(a.x - H.multiple);
-    });
-    rows = rows.slice(0, 6).sort(function (a, b) {
-      return b.x - a.x;
-    });
-    put(
-      $('whatif'),
-      rows.length
-        ? rows.map(function (r) {
-            var d = r.x - H.multiple;
-            var use = h('button', {
-              type: 'button',
-              text: 'Use',
-              'aria-label': 'Use ' + P.show(r.i, r.v) + ' for ' + r.i.label,
-            });
-            use.addEventListener('click', function () {
-              setMine(r.i, r.v);
-            });
-            return h('div', { class: 'wi' }, [
-              h('span', { text: r.i.label + ': ' + P.show(r.i, r.v) }),
-              h('b', {}, [
-                mult(r.x) + 'x ',
-                h('span', { text: (d > 0 ? '+' : '-') + mult(Math.abs(d)) }),
-              ]),
-              use,
-            ]);
-          })
-        : [
-            h('p', {
-              class: 'muted',
-              text: 'No low or high case moves this answer.',
-            }),
-          ],
-    );
+  // the data source, said wherever a country's figure is, when it is not the page's default
+  function onSource() {
+    return Object.keys(D.source.params).length
+      ? ', with the death rates from: ' + D.source.label
+      : '';
   }
   function drawSpread() {
     var box = $('spread');
@@ -395,7 +367,9 @@
     }).length;
     var kids = [
       h('b', { text: D.places.length + ' countries' }),
-      ', published model at each country’s own figures: from ' +
+      ', published model at each country’s own figures' +
+        onSource() +
+        ': from ' +
         mult(lo.x) +
         'x (' +
         lo.name +
@@ -443,6 +417,10 @@
     rerun();
   }
   function valueBox(i) {
+    var pick = P.choiceBox(i, valueOf(i.key), function (v) {
+      setMine(i, v);
+    });
+    if (pick) return [pick];
     if (i.unit === 'switch') {
       var tick = h('input', {
         type: 'checkbox',
@@ -504,17 +482,28 @@
       ]),
     ]);
   }
-  // The choices a programme makes, beside the answer: at most four, the ones that move it most first.
+  // The choices a programme makes, beside the answer: every switch it has (what the visit includes, how it is
+  // delivered), then the three other choices that move it most.
+  var SET_OTHERS = 3;
   function drawSet() {
     var order = D.top.concat(Object.keys(byKey));
-    var list = D.inputs
+    var choices = D.inputs
       .filter(function (i) {
         return i.block === 'program' || i.block === 'judgement call';
       })
       .sort(function (a, b) {
         return order.indexOf(a.key) - order.indexOf(b.key);
-      })
-      .slice(0, 4);
+      });
+    var switches = choices.filter(function (i) {
+      return i.unit === 'switch';
+    });
+    var list = switches.concat(
+      choices
+        .filter(function (i) {
+          return i.unit !== 'switch';
+        })
+        .slice(0, SET_OTHERS),
+    );
     put(
       $('set'),
       list.map(function (i) {
@@ -590,7 +579,7 @@
   function drawChain() {
     var pub = {};
     (published.chain || []).forEach(function (r) {
-      pub[r.key] = r.value;
+      pub[r.key] = r.text || fmt(r.value, r.format);
     });
     var rows = [],
       step = null;
@@ -605,12 +594,10 @@
       }
       var cells = [
         h('td', { text: r.label }),
-        h('td', { class: 'n', text: fmt(r.value, r.format) }),
+        h('td', { class: 'n', text: r.text || fmt(r.value, r.format) }),
       ];
       if (changed())
-        cells.push(
-          h('td', { class: 'n muted', text: fmt(pub[r.key], r.format) }),
-        );
+        cells.push(h('td', { class: 'n muted', text: pub[r.key] }));
       rows.push(h('tr', {}, cells));
     });
     var th = [
@@ -646,7 +633,7 @@
     ]);
   }
   function drawFoot() {
-    var q = withVersion(new URLSearchParams({ models: D.model }));
+    var q = withSource(withVersion(new URLSearchParams({ models: D.model })));
     Object.keys(Object.assign({}, placeInputs(), mine)).forEach(function (k) {
       q.set('i.' + D.model + '.' + k, valueOf(k));
     });

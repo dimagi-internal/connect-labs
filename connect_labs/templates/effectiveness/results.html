@@ -24,11 +24,7 @@
   .rbc .scale .dot.pub { background:#fff; border:2px solid #9ca3af; box-sizing:border-box; }
   .rbc .scale span { position:absolute; top:0; font-size:12px; color:var(--muted); transform:translateX(-50%); white-space:nowrap; }
   .rbc .scale span.b { color:var(--ink); font-weight:600; }
-  .rbc .two { display:grid; grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr); gap:16px; align-items:start; }
-  .rbc .headroom { font-size:15px; line-height:1.6; }
-  .rbc .wi { display:grid; grid-template-columns:minmax(0,1fr) 9em 3.2em; gap:4px 14px; align-items:center; padding:9px 0; border-bottom:1px solid #f1f2f4; font-size:14px; }
-  .rbc .wi:last-child { border-bottom:0; } .rbc .wi b { text-align:right; } .rbc .wi b span { font-weight:400; color:var(--muted); font-size:12.5px; }
-  .rbc .wi button { border:0; background:none; color:var(--acc); text-decoration:underline; cursor:pointer; font:inherit; font-size:13px; padding:4px 0; }
+  .rbc .headroom { font-size:14px; line-height:1.5; margin:8px 0 0; }
   .rbc .kind { color:var(--ink); font-weight:600; }
   .rbc .pick { display:flex; flex-wrap:wrap; gap:12px 20px; align-items:end; }
   .rbc .pick label { font-size:12px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.03em; }
@@ -71,8 +67,7 @@
   @media (max-width: 700px) {
     .rbc { padding:14px 12px 48px; width:100%; } .rbc .big { font-size:38px; } .rbc select { min-width:0; width:100%; }
     .rbc .card { padding:14px; } .rbc .card.hero { padding:0; } .rbc .hero > div { padding:16px 14px; }
-    .rbc .hero, .rbc .two { grid-template-columns:minmax(0,1fr); } .rbc .hero .ans { order:-1; }
-    .rbc .wi { grid-template-columns:minmax(0,1fr) auto 3em; }
+    .rbc .hero { grid-template-columns:minmax(0,1fr); } .rbc .hero .ans { order:-1; }
     .rbc .bar button { margin-left:0; }
     .rbc .progs a { padding:7px 10px; font-size:13px; }
     /* the inputs tables stack on a phone: the input, then its value, then where it comes from */
@@ -96,6 +91,7 @@
   <div class="card pick">
     <div><label>Programme</label><div class="progs" id="progs"></div></div>
     <div><label for="place">Country</label><select id="place" data-testid="results-place"></select></div>
+    <div><label for="source">Data source</label><select id="source" data-testid="results-source"></select></div>
   </div>
 
   <div class="bar" id="mine-bar" data-testid="results-scenario-bar" hidden></div>
@@ -116,6 +112,7 @@
         <span>Bar: <b id="barx">…</b>x</span>
       </div>
       <div class="was" id="was" hidden></div>
+      <p class="headroom" id="headroom" data-testid="results-headroom"></p>
       <p class="where" id="where"></p>
     </div>
   </div>
@@ -124,11 +121,6 @@
     <h2>What this rests on</h2>
     <p class="muted" style="font-size:13px;margin:0 0 8px">The inputs that move the answer most. Change a value to see its effect, or open one to see where it comes from and how it has changed.</p>
     <div class="scroll"><table id="top"></table></div>
-  </div>
-
-  <div class="two">
-    <div class="card"><h2>How much could we pay?</h2><div class="headroom" id="headroom" data-testid="results-headroom"></div></div>
-    <div class="card"><h2>What if we change one thing?</h2><p class="muted" style="font-size:13px;margin:0">Each line is the answer with that one change, at the model's low or high case.</p><div id="whatif" data-testid="results-what-if"></div></div>
   </div>
 
   <div class="card"><h2>Across countries</h2><div class="spread" id="spread" style="margin:0;padding:0;border:0"></div></div>

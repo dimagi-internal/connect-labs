@@ -12,6 +12,7 @@ from __future__ import annotations
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.http import JsonResponse
 from django.shortcuts import render
+from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.views import View
 
@@ -25,10 +26,10 @@ from connect_labs.effectiveness import (
     ranges,
     scenario_bar,
     sheet_drift,
-    sizing_hooks,
     valuation,
 )
 from connect_labs.effectiveness.versions import ModelVersionMixin
+from connect_labs.effectiveness.views import results
 from connect_labs.labs.chrome import NOT_USED, page_chrome
 
 CONTEXT_NOT_USED = method_decorator(page_chrome(labs_context=NOT_USED), name="dispatch")
@@ -75,8 +76,10 @@ class ModelExplorerView(LoginRequiredMixin, ModelVersionMixin, View):
             except investigations.LinkedModelError as exc:
                 error = exc.message
             model = DEFAULT_MODEL
+        places = results.country_places(model, choices.baseline(calls))
         try:
             overrides = explore.clean_overrides(model, raw)
+            overrides = results.swap_source_inputs(model, overrides, places, request.GET.get("swap"))
             run = explore.run(model, overrides, calls)
         except explore.ExploreError as exc:
             overrides, error = {}, exc.message
@@ -86,7 +89,7 @@ class ModelExplorerView(LoginRequiredMixin, ModelVersionMixin, View):
             "model": model,
             "models": {k: {**meta[k], "key": k} for k in engine.MODELS},
             "error": error,
-            "inputs": explore.inputs(model),
+            "inputs": explore.inputs(model, named=True),
             "blocks": groups.blocks(),
             "overrides": overrides,
             "run": run,
@@ -95,7 +98,10 @@ class ModelExplorerView(LoginRequiredMixin, ModelVersionMixin, View):
             "sensitivity": explore.sensitivity(model, overrides, _included(request), calls),
             "scenario_note": scenario_bar.NOTE,
             "scenarios": explore.scenarios(model),
-            "places": explore.places(model),
+            # each country under the link's data source, as Results by country and Rank countries show it
+            "places": places,
+            "source": results.source_choice(calls, model),
+            "rank_url": reverse("cea:rank"),
             "bar": valuation.bar(),
             "spec": {
                 "version": engine.spec(model).get("version"),
@@ -110,8 +116,6 @@ class ModelExplorerView(LoginRequiredMixin, ModelVersionMixin, View):
             "choices": choices.describe(calls, [model]),
             # the link keys of those calls, which the page carries into every link it writes
             "chosen_params": choices.to_params(calls),
-            # each country under the link's baseline method, and its result under every published source
-            "baseline_spread": sizing_hooks.country_rows(model, choices.baseline(calls)),
             "range": {
                 **ranges.describe(choices.range_pct(calls), [model]),
                 "factors": ranges.factors(choices.range_pct(calls), ranges.shape(model)),
