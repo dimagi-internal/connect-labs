@@ -2516,6 +2516,7 @@ def generate_sql_preview(
         - terminal_stage: Which query represents the final output
     """
     from connect_labs.labs.analysis.config import CacheStage
+    from connect_labs.labs.analysis.person_keys import hide_salt
 
     result = {
         "terminal_stage": config.terminal_stage.value,
@@ -2604,7 +2605,8 @@ def generate_sql_preview(
             for q in plan.queries
         ]
 
-    return result
+    # This text is shown to people and agents; the salt behind person keys is not theirs to see.
+    return hide_salt(result)
 
 
 def _format_sql(sql: str) -> str:

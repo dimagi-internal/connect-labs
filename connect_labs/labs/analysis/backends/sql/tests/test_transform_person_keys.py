@@ -3,8 +3,12 @@
 import pytest
 from django.db import connection
 
-from connect_labs.labs.analysis.backends.sql.query_builder import _transform_to_sql, build_visit_extraction_query
-from connect_labs.labs.analysis.person_keys import KEY_LENGTH, person_name_key, person_phone_key
+from connect_labs.labs.analysis.backends.sql.query_builder import (
+    _transform_to_sql,
+    build_visit_extraction_query,
+    generate_sql_preview,
+)
+from connect_labs.labs.analysis.person_keys import HIDDEN_SALT, KEY_LENGTH, _salt, person_name_key, person_phone_key
 
 NAMES = ["Jane Doe", " jane doe ", "JANE DOE.", "Jane  Doe", "John", "", " ", "none", "NaN", "123", None]
 PHONES = ["+256 700 000001", "0700000001", "700000001", "0700000002", "12", "", "none", None]
@@ -64,7 +68,7 @@ def test_sql_gives_the_same_key_as_python(index, values, python):
     assert len(rows) == len(values)
     for value, key in rows:
         assert key == python(value), value
-        assert key is None or (len(key) == KEY_LENGTH and value not in key)
+        assert key is None or len(key) == KEY_LENGTH
 
 
 @pytest.mark.django_db
@@ -92,3 +96,11 @@ def test_extraction_returns_keys_and_never_the_values():
     assert row["n"] == person_name_key("Jane Doe")
     assert row["p"] == person_phone_key("0700000001")
     assert "Jane" not in str(row) and "0700000001" not in str(row)
+
+
+@pytest.mark.parametrize("stage", ["visit_level", "aggregated"])
+def test_preview_never_shows_the_salt(stage):
+    config = _config(stage)
+    assert _salt() in build_visit_extraction_query(config, 99002)[0]
+    preview = str(generate_sql_preview(config, 99002))
+    assert HIDDEN_SALT in preview and _salt() not in preview

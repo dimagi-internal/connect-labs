@@ -6,8 +6,9 @@ name the same mother but never receives who she is. The hash is made in SQL, so 
 not leave the database and is not written to the computed visit cache.
 
 The salt is derived from SECRET_KEY for this one purpose. It is there so that a key cannot be
-looked up by hashing every possible phone number. It does appear in the generated SQL, which only
-people who can already read the opportunity's forms can ask for.
+looked up by hashing every possible phone number. It is in the SQL Labs runs, so every place that
+shows that SQL to someone goes through `hide_salt` first: SQL copied from a preview still matches a
+person within its own result, but its keys are not the keys a page receives.
 """
 
 import hashlib
@@ -16,11 +17,23 @@ import re
 from django.utils.crypto import salted_hmac
 
 KEY_LENGTH = 24
+HIDDEN_SALT = "salt-hidden"
 _NO_NAME = ("", "none", "nan")
 
 
 def _salt() -> str:
     return salted_hmac("labs.analysis.person_keys.v1", "salt", algorithm="sha256").hexdigest()
+
+
+def hide_salt(shown):
+    """The same SQL text, or dict or list of it, with the salt replaced by a placeholder."""
+    if isinstance(shown, str):
+        return shown.replace(_salt(), HIDDEN_SALT)
+    if isinstance(shown, dict):
+        return {k: hide_salt(v) for k, v in shown.items()}
+    if isinstance(shown, (list, tuple)):
+        return type(shown)(hide_salt(v) for v in shown)
+    return shown
 
 
 def _key(kind: str, tidy: str) -> str:
