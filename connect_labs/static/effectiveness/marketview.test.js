@@ -192,3 +192,27 @@ describe('coverageCaption', () => {
     ).toBe('of 55 African countries have data');
   });
 });
+
+describe('sources', () => {
+  const spread = [
+    { source: 'igme', multiple: 9.7 },
+    { source: 'gbd', multiple: 6.4 },
+    { source: 'givewell', multiple: 12, superseded: true },
+    { source: 'who_ghe', multiple: 10.2, shown_only: true },
+  ];
+  it('puts the UN and the IHME result side by side, with the lower, and leaves the other figures out', () => {
+    expect(MV.sources({ source_spread: spread })).toEqual({
+      un: 9.7,
+      ihme: 6.4,
+      lowest: 6.4,
+    });
+  });
+  it('gives the one it has when a place has only one, and nothing when it has none', () => {
+    expect(MV.sources({ source_spread: [spread[0]] })).toEqual({
+      un: 9.7,
+      ihme: null,
+      lowest: 9.7,
+    });
+    expect(MV.sources({})).toEqual({ un: null, ihme: null, lowest: null });
+  });
+});

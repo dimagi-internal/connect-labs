@@ -132,6 +132,22 @@
     return out;
   }
 
+  // A place's result on the UN and the IHME death rates (its `source_spread`, a superseded or shown-beside figure left
+  // out), and the lower: the Rank places columns that put the two sources side by side.
+  function sources(x) {
+    var out = { un: null, ihme: null, lowest: null };
+    (x.source_spread || []).forEach(function (s) {
+      if (s.superseded || s.shown_only || s.multiple == null) return;
+      if (s.source === 'igme') out.un = s.multiple;
+      if (s.source === 'gbd') out.ihme = s.multiple;
+    });
+    var both = [out.un, out.ihme].filter(function (v) {
+      return v != null;
+    });
+    out.lowest = both.length ? Math.min.apply(null, both) : null;
+    return out;
+  }
+
   function placeLabel(x) {
     return x.name === x.country ? x.name : x.name + ', ' + x.country;
   }
@@ -968,6 +984,12 @@
             return x.risk != null;
           });
         }),
+        // UN and IHME side by side, and the lower, when any row has both
+        bySrc = r.models.some(function (m) {
+          return m.rows.some(function (x) {
+            return sources(x).ihme != null;
+          });
+        }),
         // a column for each ceiling's figure that any row has
         capCols = (data.caps || []).filter(function (c) {
           return r.models.some(function (m) {
@@ -1033,6 +1055,7 @@
           return c.column;
         }),
         ['Multiple'],
+        bySrc ? ['UN', 'IHME', 'Lowest'] : [],
       );
       put(els.rows, [
         h('thead', {}, [
@@ -1145,6 +1168,30 @@
                 text: x.modelled ? mult(x.multiple) : 'no model figure',
               }),
             );
+            if (bySrc) {
+              var got = sources(x);
+              [got.un, got.ihme].forEach(function (v) {
+                cells.push(
+                  h('td', { class: 'n', text: v == null ? '–' : mult(v) }),
+                );
+              });
+              // the lower of the two, in the Multiple column's colours: a place under the bar on either source says so
+              cells.push(
+                h('td', {
+                  class:
+                    'n' +
+                    (got.lowest == null
+                      ? ''
+                      : got.lowest >= r.bar
+                        ? ' ok'
+                        : ' lo'),
+                  text:
+                    got.lowest == null
+                      ? '–'
+                      : mult(got.lowest) + (got.lowest < r.bar ? ' below' : ''),
+                }),
+              );
+            }
             var tr = h(
               'tr',
               {
@@ -1213,6 +1260,7 @@
 
   window.EffMarketView = {
     create: create,
+    sources: sources,
     byPlace: byPlace,
     mult: mult,
     pct: pct,
