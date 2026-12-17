@@ -126,3 +126,26 @@ class TestTheDefaultIsTheNewestEstimate:
         rows = {c["label"]: c["params"] for c in sources.choices()}
         assert rows["UN estimate (IGME 2024)"] == {"baseline_method": "latest"}
         assert next(c for c in sources.choices() if c["params"] == {})["label"].startswith("Most recent estimate")
+
+
+@pytest.mark.parametrize("model", ["chc", "mbw"])
+def test_the_ihme_figure_beside_a_state_is_ihmes_own_figure_for_it_not_the_countrys(model):
+    """Market size's and Rank countries' IHME column for a state GBD splits out: the state at GBD's figure for it, as
+    choosing IHME gives; a place GBD does not split keeps its country's figure levelled by the place."""
+    from connect_labs.effectiveness import engine, sizing_hooks
+
+    def spread_for(iso, name):
+        row = {"iso3": iso, "name": name, "multiple": 10.0, "deaths_averted": 100.0, "risk_basis": "place"}
+        sizing_hooks.spread_rows(model, {"rows": [row]}, {})
+        return next(f for f in row["source_spread"] if f["source"] == "gbd")
+
+    own = {**engine.defaults(model), **engine.country(model, "NGA")["inputs"]}
+    area = sources._area_figure("gbd", model, "NGA", {"unit": sources.gbd_unit("NGA", "Borno"), "name": "Borno"})
+    x = sizing_hooks._x_and_d
+    want = 10.0 * x(model, sizing_hooks._alt_inputs(model, "NGA", own, area, area_values=True))[0] / x(model, own)[0]
+    got = spread_for("NGA", "Borno")
+    assert got["multiple"] == pytest.approx(want) and "Borno" in got["release"]
+    assert got["values"] == area["values"]
+    # Benin has no GBD split: its region keeps the country's figure
+    ben = spread_for("BEN", "Alibori")
+    assert "Alibori" not in ben["release"]
