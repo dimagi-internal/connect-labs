@@ -110,7 +110,7 @@
         <span class="rt-seg ml-auto" id="rt-style"><button data-v="streets" class="on">Map</button><button data-v="satellite">Satellite</button></span>
       </div>
       <div id="rt-map"></div>
-      <div class="text-xs text-gray-500 mt-2" id="rt-map-note">Click a work area to see each round and pick or unpick it. Faded = not eligible; blue outline = picked.</div>
+      <div class="text-xs text-gray-500 mt-2" id="rt-map-note">Click any work area to see each round and pick or unpick it. Faded = does not meet the rules; blue outline = picked.</div>
     </div>
 
     <div class="rt-card">
@@ -129,7 +129,7 @@
 
     <div class="rt-card">
       <h2 class="font-semibold text-gray-900 mb-1">4. Export</h2>
-      <p class="text-sm text-gray-600 mb-2">Tick the wards to export (the team takes 10 wards). Every row gets <b id="rt-evc"></b> expected visits. The file is checked against the rules again on download.</p>
+      <p class="text-sm text-gray-600 mb-2">Tick the wards to export (the team takes 10 wards). Every row gets <b id="rt-evc"></b> expected visits. Any work area can be picked; the detail file says whether each pick meets the rules, and why not.</p>
       <div class="flex flex-wrap items-center gap-2 text-sm">
         <button id="rt-export-connect" class="rt-btn primary"><i class="fa-solid fa-file-csv"></i>Connect upload CSV</button>
         <button id="rt-export-detail" class="rt-btn"><i class="fa-solid fa-table-list"></i>Detail CSV (rounds and neighbours)</button>

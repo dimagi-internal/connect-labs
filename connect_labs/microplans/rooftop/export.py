@@ -1,7 +1,8 @@
 """The CHC RoofTop WA Picker's downloads, from the squares the page drew and the keys picked on it.
 
-Every pick is checked against the rules again here (``select.why_not_eligible``), so a file never holds
-a square that does not meet them, whatever the page sent.
+Any square may be picked, whether or not it meets the rules (the user's choice, 2026-12-17: the rules
+guide the pick, they do not forbid one). Each pick is checked against the rules again here
+(``select.why_not_eligible``) and the detail file says, per row, whether it meets them and why not.
 
 - **Connect upload** (``connect_rows``): Connect's work-area import columns
   (``microplans.core.workarea.CSV_HEADERS``), one row per picked square with its original slug,
@@ -18,29 +19,20 @@ from connect_labs.microplans.rooftop import select
 
 
 class PickError(ValueError):
-    """A pick that is unknown or not eligible; the message names them."""
+    """A pick that is not in the pulled data; the message says so."""
 
 
-def picked_squares(squares: list[dict], keys: list[str], min_visits: int) -> list[dict]:
+STATUS_ORDER = [select.CHILD_FOUND, select.NCF, select.INACCESSIBLE, select.NOT_VISITED]
+
+
+def picked_squares(squares: list[dict], keys: list[str]) -> list[dict]:
+    """The picked squares, once each, by ward and then Child Found, NCF, Inaccessible, Not visited."""
     by_key = {s["key"]: s for s in squares}
     unknown = [k for k in keys if k not in by_key]
     if unknown:
         raise PickError(f"{len(unknown)} picked work area(s) are not in this data; pull the data again")
-    refused = []
-    picked = []
-    seen = set()
-    for k in keys:
-        if k in seen:
-            continue
-        seen.add(k)
-        s = by_key[k]
-        why = select.why_not_eligible(s, min_visits)
-        if why:
-            refused.append(f"{s['slug']} ({why})")
-        picked.append(s)
-    if refused:
-        raise PickError("Not eligible: " + "; ".join(refused[:10]) + (" …" if len(refused) > 10 else ""))
-    return sorted(picked, key=lambda s: (s["ward_key"], s["status"] != select.CHILD_FOUND, s["slug"]))
+    picked = [by_key[k] for k in dict.fromkeys(keys)]
+    return sorted(picked, key=lambda s: (s["ward_key"], STATUS_ORDER.index(s["status"]), s["slug"]))
 
 
 def _wkt(ring) -> str:
@@ -76,12 +68,13 @@ STATUS_LABELS = {
 }
 
 
-def detail_rows(picked: list[dict], rounds: list[dict]) -> tuple[list[str], list[dict]]:
+def detail_rows(picked: list[dict], rounds: list[dict], min_visits: int) -> tuple[list[str], list[dict]]:
     labels = [r.get("label") or f"Round {i}" for i, r in enumerate(rounds)]
     header = [
         "Ward",
         "Area Slug",
         "Picked as",
+        "Meets the rules",
         "Service-delivery visits (all rounds)",
         "NCF visits (all rounds)",
         "Buildings",
@@ -100,6 +93,7 @@ def detail_rows(picked: list[dict], rounds: list[dict]) -> tuple[list[str], list
             "Ward": s["ward"],
             "Area Slug": s["slug"],
             "Picked as": STATUS_LABELS[s["status"]],
+            "Meets the rules": select.why_not_eligible(s, min_visits) or "Yes",
             "Service-delivery visits (all rounds)": s["hsd"],
             "NCF visits (all rounds)": s["ncf"],
             "Buildings": s["buildings"],

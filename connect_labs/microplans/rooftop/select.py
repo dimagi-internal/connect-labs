@@ -257,7 +257,7 @@ def why_not_eligible(square: dict, min_visits: int) -> str | None:
         if nbr.get(INACCESSIBLE):
             reasons.append(f"{nbr[INACCESSIBLE]} inaccessible neighbour(s)")
         return "; ".join(reasons) or None
-    return "only Child Found and NCF work areas can be picked"
+    return "neither Child Found nor NCF"
 
 
 def is_eligible(square: dict, min_visits: int) -> bool:

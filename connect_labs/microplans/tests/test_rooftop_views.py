@@ -177,12 +177,28 @@ def test_the_connect_upload_has_three_expected_visits_and_connects_columns(clien
     assert first["Boundary"].startswith("POLYGON ((") and len(first["Centroid"].split()) == 2
 
 
-def test_an_ineligible_pick_is_refused_on_export(client, pulled):
+def test_a_pick_that_breaks_the_rules_is_exported_and_the_detail_file_says_why(client, pulled):
+    # The user's choice (2026-12-17): any work area may be picked; the rules guide, they do not forbid.
     task_id, squares = pulled
-    resp = _export(client, task_id, [squares["S0_0"]["key"], squares["S20_20"]["key"]])
-    assert resp.status_code == 400 and "S20_20" in resp.json()["error"] and "fewer than 10" in resp.json()["error"]
-    # The minimum is the page's: at 3 visits the same square is fine.
-    assert _export(client, task_id, [squares["S20_20"]["key"]], min_visits=3).status_code == 200
+    keys = [squares["S0_0"]["key"], squares["S20_20"]["key"]]
+    connect = _export(client, task_id, keys)
+    assert connect.status_code == 200
+    assert [r["Area Slug"] for r in csv.DictReader(io.StringIO(connect.content.decode()))] == ["S0_0", "S20_20"]
+    detail = {
+        r["Area Slug"]: r
+        for r in csv.DictReader(io.StringIO(_export(client, task_id, keys, which="detail").content.decode()))
+    }
+    assert detail["S0_0"]["Meets the rules"] == "Yes"
+    assert "fewer than 10" in detail["S20_20"]["Meets the rules"]
+    # The minimum is the page's: at 3 visits the same square meets them.
+    detail = _export(client, task_id, [squares["S20_20"]["key"]], which="detail", min_visits=3)
+    assert next(csv.DictReader(io.StringIO(detail.content.decode())))["Meets the rules"] == "Yes"
+
+
+def test_an_unknown_pick_is_refused(client, pulled):
+    task_id, _ = pulled
+    resp = _export(client, task_id, ["not-a-square"])
+    assert resp.status_code == 400 and "pull the data again" in resp.json()["error"]
 
 
 def test_the_detail_file_shows_every_round(client, pulled):
