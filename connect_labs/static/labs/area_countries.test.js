@@ -289,6 +289,41 @@ describe('which countries, then where in each', () => {
     expect(q('sap-country-box').value).toBe('');
   });
 
+  it('what is left keeps its country', async () => {
+    const asked = [];
+    const { fetch } = globalThis;
+    globalThis.fetch = vi.fn(async (url) => {
+      const [path, query] = url.split('?');
+      if (path !== '/places/') return fetch(url);
+      const name = new URLSearchParams(query).get('q').split(' ')[0];
+      asked.push(new URLSearchParams(query).get('q'));
+      const places = [{ ...area(name, name, 1, 'UGA'), path: 'Uganda' }];
+      return { ok: true, json: async () => ({ status: 'ok', places }) };
+    });
+    await page({
+      countries: COUNTRIES.concat({ alpha3: 'ESH', name: 'Western Sahara' }),
+    });
+    const pick = (name) =>
+      press(
+        qa('sap-country-result').find((b) => b.textContent.startsWith(name)),
+      );
+    await type('western and eastern and northern Uganda, Nigeria', true);
+    await pick('northern');
+    expect(q('sap-country-box').value).toBe(
+      'western Uganda, eastern Uganda, Nigeria',
+    );
+    await type(q('sap-country-box').value, true);
+    expect(offers().join()).not.toContain('Sahara');
+    await pick('eastern');
+    expect(q('sap-country-box').value).toBe('western Uganda, Nigeria');
+    await pick('Nigeria');
+    expect(q('sap-country-box').value).toBe('western Uganda');
+    await type('western Uganda', true);
+    await pick('western');
+    expect(q('sap-country-box').value).toBe('');
+    expect(chips()).toEqual(['Uganda · 3 places', 'Nigeria · needs detail']);
+  });
+
   it('suggestions closed while a search is out stay closed', async () => {
     answers['/places/'].places = [area('kn', 'Kano', 1, 'NGA')];
     await page();
@@ -375,6 +410,37 @@ describe('which countries, then where in each', () => {
     });
   });
 
+  it('a pasted list is read again once a country it was read in is removed', async () => {
+    await page();
+    await type('Uganda, Nigeria');
+    await press(qa('sap-country-result')[0]);
+    const kano = {
+      text: 'Kano',
+      status: 'match',
+      ticked: true,
+      places: [area('kn', 'Kano', 1, 'NGA')],
+    };
+    answers['/match/'] = { status: 'ok', items: [kano] };
+    await press(q('sap-paste-toggle'));
+    q('sap-paste').querySelector('textarea').value = 'Kano';
+    const find = () => q('sap-paste').querySelector('button');
+    const gone = () => document.querySelector('[aria-label="Remove Nigeria"]');
+    await press(find());
+    expect(q('sap-paste-found').querySelectorAll('input')).toHaveLength(1);
+    await press(gone());
+    expect(q('sap-paste-found').textContent).toContain('You removed a country');
+    expect(q('sap-paste-found').querySelectorAll('input')).toHaveLength(0);
+
+    // The same while the answer is on its way.
+    await type('Nigeria');
+    await press(qa('sap-country-result')[0]);
+    find().click();
+    gone().click();
+    await flush();
+    expect(q('sap-paste-found').textContent).toContain('You removed a country');
+    expect(q('sap-paste-found').querySelectorAll('input')).toHaveLength(0);
+  });
+
   it('asks once about a country with no places, and never for a draft', async () => {
     await page();
     await type('Uganda');
@@ -429,6 +495,24 @@ describe('which countries, then where in each', () => {
     });
     expect(q('sap-count')).toBe(null);
     expect(byId('list').textContent).toContain('at most 200');
+  });
+
+  it('a limited call sends each country it covers once', async () => {
+    const limit = (i, iso) => ({
+      ...area('d' + i, 'District ' + i, 2, iso),
+      geometry: null,
+    });
+    await page({
+      limits: Array.from({ length: 20 }, (_, i) => limit(i, 'UGA')).concat(
+        limit(20, 'NGA'),
+      ),
+    });
+    answers['/match/'] = { status: 'ok', items: [] };
+    await press(q('sap-paste-toggle'));
+    q('sap-paste').querySelector('textarea').value = 'Kano';
+    await press(q('sap-paste').querySelector('button'));
+    const [, sentList] = fetch.mock.calls.find(([url]) => url === '/match/');
+    expect(JSON.parse(sentList.body).also).toEqual(['UGA', 'NGA']);
   });
 
   it('a limited call takes nothing from a country it does not cover', async () => {

@@ -251,6 +251,18 @@ def test_a_list_is_read_in_every_country_the_person_added():
     assert keys_of("Maidugury", "UGA", ["NGA"]) == [("close", ["b-maiduguri"])]
     # What it was written under says where it is, so it is looked for nowhere else.
     assert keys_of("Northern Region: Kano", "UGA", ["NGA"])[1][0] != "match"
+    assert keys_of("Northern Regon: Kano", "UGA", ["NGA"])[1][0] != "match"  # whether or not that was read
+    # A name two of them have is a choice between them, whichever was added first.
+    shared = {
+        "NGA": PlaceIndex("NGA", "Nigeria", [_place("ng-central", "Central", 1)]),
+        "UGA": PlaceIndex("UGA", "Uganda", [_place("ug-central", "Central Region", 1, country="UGA")]),
+    }
+    for also in (["NGA", "UGA"], ["UGA", "NGA"]):
+        [(status, places)] = [
+            (it["status"], [p["key"] for p in it["places"]])
+            for it in match_text("Central", countries=COUNTRIES, load=shared.get, also=also)["items"]
+        ]
+        assert (status, sorted(places)) == ("choose", ["ng-central", "ug-central"])
     # Niger State, with Nigeria added; the country, once that is added itself.
     assert keys_of("Niger", "UGA", ["NGA"]) == [("match", ["ng-niger"])]
     assert keys_of("Niger", "UGA", ["NGA", "NER"]) == [("match", ["country:NER"])]

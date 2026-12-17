@@ -136,23 +136,20 @@
   // "western", "North East": which part of a country, not the start of a country's name.
   const SIDE =
     /^((north|south|east|west)(ern)?|central)( ?(north|south|east|west|central)(ern)?)*$/;
-  // The country a piece is about, when it names none: the one written straight after it
-  // ("western Uganda"), else straight before it ("Uganda Kano"), else the nearest.
+  // Where the country a piece is about was written, when it names none: straight after it
+  // ("western Uganda"), else straight before it ("Uganda Kano"), else the nearest. -1: nowhere.
   function about(named, at) {
-    const after = named.slice(at + 1);
-    const before = named.slice(0, at).reverse();
-    return (
-      after[0] ||
-      before[0] ||
-      after.find(Boolean) ||
-      before.find(Boolean) ||
-      null
-    );
+    const order = [at + 1, at - 1];
+    for (let i = at + 2; i < named.length; i++) order.push(i);
+    for (let i = at - 2; i >= 0; i--) order.push(i);
+    const to = order.find((i) => named[i]);
+    return to === undefined ? -1 : to;
   }
-  // [{ text, country, near: [country], guess: bool, within: country }]: `country` is the one
-  // it names; `near` those it may be the start of, or (guess) a misspelling of; `within`
-  // the one written with it, to look for a place in. `here` is the country already open,
-  // which is what a side typed alone ("western") is a side of.
+  // [{ text, country, near: [country], guess: bool, within: country, full }]: `country` is the
+  // one it names; `near` those it may be the start of, or (guess) a misspelling of; `within`
+  // the one written with it, to look for a place in, and `full` the two together as they were
+  // written. `here` is the country already open, which is what a side typed alone
+  // ("western") is a side of.
   function read(text, countries, here) {
     const whole = exact(text, countries) ? [text] : text.split(/[,;/\n]+/);
     const parts = whole.map((t) => t.trim()).filter(Boolean);
@@ -163,7 +160,10 @@
         texts.map((t, i) => {
           const country = named[i];
           const side = !country && SIDE.test(norm(t));
-          let within = country ? null : about(named, i);
+          const at = country ? -1 : about(named, i);
+          let within = at === -1 ? null : named[at];
+          const full =
+            at === -1 ? t : at < i ? texts[at] + ' ' + t : t + ' ' + texts[at];
           if (side && !within && parts.length === 1) within = here || null;
           // With its country written beside it, only the last word can be a name half typed.
           const half = !within || (!side && i === texts.length - 1);
@@ -172,7 +172,8 @@
             : [];
           const guess = !country && !near.length;
           if (guess && !side) near = misspelt(t, countries);
-          return { text: t, country, near: near.slice(0, MOST), guess, within };
+          near = near.slice(0, MOST);
+          return { text: t, country, near, guess, within, full };
         }),
       );
     }, []);
@@ -304,7 +305,15 @@
     // What is left in the box once some of what was typed has been dealt with.
     function finish(rest) {
       dismiss();
-      input.value = rest.map((r) => r.text).join(', ');
+      // Each with its country, or "western, central" would be read as the start of two others.
+      // One alone is looked for in the country now open.
+      const alone = (r) =>
+        rest.length === 1 && r.within && r.within.alpha3 === current;
+      const said = rest.map((r) => r.within);
+      input.value = rest
+        .filter((r) => !r.country || said.indexOf(r.country) === -1)
+        .map((r) => (alone(r) ? r.text : r.full))
+        .join(', ');
       input.focus();
       if (rest.length) look();
     }

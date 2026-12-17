@@ -537,6 +537,7 @@
     let area = null;
     let found = null;
     let go = null;
+    let readIn = null; // the countries the list being shown, or on its way, was read in
 
     // Beside the map there is room for the list or the box, so one button swaps them.
     let showPasting = null;
@@ -596,6 +597,17 @@
       opts.pasteEl.appendChild(box);
       if (first) opts.pasteEl.appendChild(swapper(box));
     }
+    const added = () => (opts.added ? opts.added() : []);
+    // A country it was read in has been removed: adding what it found would bring that back.
+    const outdated = () =>
+      !!readIn && readIn.some((iso) => added().indexOf(iso) === -1);
+    function dropFound() {
+      readIn = null;
+      message(
+        found,
+        'You removed a country. Click “Find these places” to read your list again.',
+      );
+    }
     async function readList() {
       if (!area.value.trim()) {
         message(found, 'Paste a list of places first.', true);
@@ -603,23 +615,23 @@
       }
       go.disabled = true;
       message(found, 'Reading your list…');
+      readIn = added();
       try {
-        drawFound(
-          await getJson(urls.match, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'X-CSRFToken': opts.csrf || '',
-            },
-            body: JSON.stringify({
-              text: area.value,
-              iso: country || limited[0] || '',
-              also: limited.concat(opts.added ? opts.added() : []),
-            }),
+        const d = await getJson(urls.match, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': opts.csrf || '',
+          },
+          body: JSON.stringify({
+            text: area.value,
+            iso: country || limited[0] || '',
+            also: Array.from(new Set(limited.concat(readIn))),
           }),
-        );
+        });
+        if (readIn) drawFound(d); // else a country was removed meanwhile, and it says so
       } catch (e) {
-        message(found, e.message, true);
+        if (readIn) message(found, e.message, true);
       } finally {
         go.disabled = false;
       }
@@ -723,6 +735,7 @@
               if (b.checked) add.push(...b.places);
             });
             if (!add.length) return;
+            readIn = null; // used: what follows is a report
             const places = add.filter((p) => !bare(p));
             if (places.length) {
               picks.change(places, []);
@@ -769,6 +782,7 @@
     return {
       refresh() {
         drawTree();
+        if (outdated()) dropFound();
         if (results && !results.hidden && searched) drawResults();
       },
       setCountry,

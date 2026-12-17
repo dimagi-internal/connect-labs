@@ -577,10 +577,10 @@ def match_text(
         heads = [pl for j in p.under for _, pl in picked.get(j, ())]
         isos = list(dict.fromkeys([pl.country for pl in heads] + order))
         item = _read(p.text, i, heads, [ix for iso3 in isos if (ix := index(iso3))], picked, open_choices)
-        # Not under a heading: what it was written under says where it is.
-        if item["status"] in ("close", "none") and not heads:
+        # Not under a heading, read or not: what it was written under says where it is.
+        if item["status"] in ("close", "none") and not p.under:
             more = [ix for iso3 in also if iso3 not in isos and (ix := index(iso3))]
-            other = _read(p.text, i, heads, more, picked, open_choices)
+            other = _read_each(p.text, i, more, picked, open_choices)
             if other["status"] in ("match", "choose") or item["status"] == "none":
                 item = other
         items.append(item)
@@ -658,6 +658,21 @@ def _read(text, i, heads, indexes, picked, open_choices) -> dict:
         if near:
             return _item(text, "close", [ix.describe(p) for p in near], False, "Did you mean this?")
     return _item(text, "none", [], False)
+
+
+def _read_each(text, i, indexes, picked, open_choices) -> dict:
+    """`_read` in countries that are all as likely: a name more than one of them has is a choice."""
+    found = [_read(text, i, [], [ix], picked, open_choices) for ix in indexes]
+    found = [item for item in found if item["status"] in ("match", "choose")]
+    if not found:
+        return _read(text, i, [], indexes, picked, open_choices)
+    if len(found) == 1:
+        return found[0]
+    picked.pop(i, None)
+    open_choices.pop(i, None)
+    each = max(1, 8 // len(found))
+    places = [p for item in found for p in item["places"][:each]]
+    return _item(text, "choose", places, False, "More than one place has this name. Choose yours.")
 
 
 def _settle_choices(items, picked, open_choices, lines) -> None:
