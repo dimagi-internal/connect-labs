@@ -658,6 +658,12 @@ def _transform_to_sql(field: FieldComputation | HistogramComputation, value_expr
     if field.transform is None:
         return value_expr
 
+    from connect_labs.labs.analysis.person_keys import person_key_sql
+
+    person_key = person_key_sql(field.transform, value_expr)
+    if person_key is not None:
+        return person_key
+
     transform_src = _get_transform_pattern(field)
 
     if transform_src == "yes_no_to_1":
