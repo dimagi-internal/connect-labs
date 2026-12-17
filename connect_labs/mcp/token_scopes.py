@@ -253,6 +253,10 @@ NO_USERVISIT_DATA_TOOLS: frozenset[str] = frozenset(
         "cea_model_run",
         # The CEA investigation tracker: a vendored registry and the same model arithmetic, nothing visit-specific.
         "cea_investigations",
+        # Saved CEA scenarios and their groups, read: a scenario is its link's settings (places, programmes, inputs,
+        # the bar), and with `run` the same answer cea_market_size gives for them. Nothing visit-specific.
+        "cea_scenarios",
+        "cea_scenario_groups",
         # Microplans. A plan handed off from WA Revisit carries per-ward
         # figures computed from visits (children per building) -- aggregates,
         # not visits, which is on the allowed side of the line.
@@ -414,6 +418,12 @@ DEFINITION_WRITE_TOOLS: frozenset[str] = frozenset(
         "workflow_hand_down",
         # Publication id, cohort id, as-of date, value count, withheld indicator ids.
         "benchmarks_publish",
+        # Saved CEA scenarios, written as the caller (returns the scenario or group record: name, note, link
+        # settings, owner, sharing; freeze also the figures it froze, cea_market_size's arithmetic on public
+        # models). Deleting one stays a full-access tool: a restricted caller can keep and group, not remove.
+        "cea_scenario_save",
+        "cea_scenario_group_save",
+        "cea_scenario_freeze",
         # Settings (scope_config/): the resolved value, provenance and layers --
         # tab fills, labels, switches and workflow ids, never visits.
         "labs_config_set",

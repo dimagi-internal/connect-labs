@@ -425,15 +425,20 @@ class TestSavedScenarios:
             cea.cea_scenario_save(ann, name="x", models=["chc"], **extra)
         assert e.value.code == "BAD_REQUEST" and words in str(e.value)
 
-    def test_saving_is_a_write_and_neither_tool_is_open_to_a_restricted_caller(self):
+    def test_a_restricted_caller_can_keep_and_group_scenarios_but_not_delete_them(self):
+        # A scenario holds its link's settings, the public models' results for them and its owner's name: no user
+        # visit data. So the no-user-visit address reads, saves, groups and freezes them; deleting stays full-access.
         from connect_labs.mcp import tool_registry
 
         assert (
             tool_registry.get_tool("cea_scenario_save").is_write
             and not tool_registry.get_tool("cea_scenarios").is_write
         )
-        for name in ("cea_scenarios", "cea_scenario_save"):
-            assert name not in token_scopes.RESTRICTED_TOOLS
+        assert {"cea_scenarios", "cea_scenario_groups"} <= token_scopes.NO_USERVISIT_DATA_TOOLS
+        assert {"cea_scenario_save", "cea_scenario_group_save", "cea_scenario_freeze"} <= (
+            token_scopes.DEFINITION_WRITE_TOOLS
+        )
+        assert "cea_scenario_delete" not in token_scopes.RESTRICTED_TOOLS
 
 
 @pytest.mark.django_db
