@@ -3343,6 +3343,7 @@ class PipelineDataAccess(BaseDataAccess):
             HistogramComputation,
             JoinConfig,
         )
+        from connect_labs.labs.analysis.person_keys import person_name_key, person_phone_key
 
         # Transform registry
         transform_registry = {
@@ -3363,6 +3364,9 @@ class PipelineDataAccess(BaseDataAccess):
             # fields need lat/lon as separate float columns.
             "gps_lat": lambda x: float(x.split()[0]) if x and isinstance(x, str) and len(x.split()) >= 2 else None,
             "gps_lon": lambda x: float(x.split()[1]) if x and isinstance(x, str) and len(x.split()) >= 2 else None,
+            # Match the same person across forms without sending their name or phone number.
+            "person_name_key": person_name_key,
+            "person_phone_key": person_phone_key,
         }
 
         def get_transform(name):

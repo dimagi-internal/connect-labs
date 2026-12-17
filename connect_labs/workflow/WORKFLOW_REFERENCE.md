@@ -708,14 +708,21 @@ not lower case.
 
 Transforms are applied to raw extracted values **before** aggregation.
 
-| Transform   | Description                                                              |
-| ----------- | ------------------------------------------------------------------------ |
-| `"float"`   | Parse to float. Returns `None` if not a valid number.                    |
-| `"int"`     | Parse to int (via float). Returns `None` if not valid.                   |
-| `"kg_to_g"` | Multiply by 1000 (kilogram to gram conversion). Validates numeric first. |
-| `"date"`    | Date parsing. Handled by the pipeline date processing.                   |
-| `"string"`  | Convert to string.                                                       |
-| _(omit)_    | No transform; raw string value is used.                                  |
+| Transform            | Description                                                                                 |
+| -------------------- | ------------------------------------------------------------------------------------------- |
+| `"float"`            | Parse to float. Returns `None` if not a valid number.                                       |
+| `"int"`              | Parse to int (via float). Returns `None` if not valid.                                      |
+| `"kg_to_g"`          | Multiply by 1000 (kilogram to gram conversion). Validates numeric first.                    |
+| `"date"`             | Date parsing. Handled by the pipeline date processing.                                      |
+| `"string"`           | Convert to string.                                                                          |
+| `"person_name_key"`  | A keyed hash of a person's name (lower case, letters and spaces only). Same name, same key. |
+| `"person_phone_key"` | A keyed hash of a phone number (last nine digits). Same number, same key.                   |
+| _(omit)_             | No transform; raw string value is used.                                                     |
+
+> **Matching people without their details:** use the two `person_*_key` transforms when a page must tell
+> that two forms are about the same person. The hash is made in SQL, so the name or number is never
+> returned. `linking_field` and `group_by` read the raw value before any transform, so do not point
+> them at the same path.
 
 ### Conditional Field Extraction (`filter_path` / `filter_value`)
 

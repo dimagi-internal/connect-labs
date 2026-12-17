@@ -658,6 +658,12 @@ def _transform_to_sql(field: FieldComputation | HistogramComputation, value_expr
     if field.transform is None:
         return value_expr
 
+    from connect_labs.labs.analysis.person_keys import person_key_sql
+
+    person_key = person_key_sql(field.transform, value_expr)
+    if person_key is not None:
+        return person_key
+
     transform_src = _get_transform_pattern(field)
 
     if transform_src == "yes_no_to_1":
@@ -2510,6 +2516,7 @@ def generate_sql_preview(
         - terminal_stage: Which query represents the final output
     """
     from connect_labs.labs.analysis.config import CacheStage
+    from connect_labs.labs.analysis.person_keys import hide_salt
 
     result = {
         "terminal_stage": config.terminal_stage.value,
@@ -2598,7 +2605,8 @@ def generate_sql_preview(
             for q in plan.queries
         ]
 
-    return result
+    # This text is shown to people and agents; the salt behind person keys is not theirs to see.
+    return hide_salt(result)
 
 
 def _format_sql(sql: str) -> str:
