@@ -133,6 +133,25 @@ def test_a_country_is_prepared_once_and_then_opens_without_reading_its_sources(n
     assert [r["name"] for r in place_index.place_tree("NGA")["regions"]] == ["Borno", "Kano"]
 
 
+def test_a_prepared_country_is_built_again_once_it_is_a_week_old(nigeria):
+    from connect_labs.labs.admin_boundaries.models import AdminBoundary
+
+    place_index.prepare("NGA")
+    # Moved to another state in place: the same rows, so the same signature.
+    AdminBoundary.objects.filter(boundary_id="bo-jere").update(parent_boundary_id="ng-kn")
+    assert place_index.prepare("NGA") == "ready"
+    cache.delete(place_index._recent(place_index._signature("NGA")))
+    assert place_index.prepare("NGA") == "built"
+    regions = {r["name"]: [c["name"] for c in r["children"]] for r in place_index.place_tree("NGA")["regions"]}
+    assert regions == {"Borno": ["Maiduguri"], "Kano": ["Gwale", "Jere"]}
+
+
+def test_a_list_the_cache_did_not_take_is_not_called_built(nigeria, monkeypatch):
+    monkeypatch.setattr(cache, "set", lambda *a, **kw: None)  # as django-redis does when Redis is down
+    assert place_index.prepare("NGA") == "failed"
+    assert len(place_index.place_tree("NGA")["regions"]) == 2  # whoever asks is still answered
+
+
 def test_preparing_keeps_nothing_from_a_source_that_fails(monkeypatch):
     def fails(*a, **kw):
         raise OSError("down")

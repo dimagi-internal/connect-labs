@@ -43,6 +43,8 @@ logger = logging.getLogger(__name__)
 
 #: Building a country's index can take many seconds, and `_signature` already changes with its boundaries.
 CACHE_SECONDS = 60 * 60 * 24 * 30
+#: `prepare` builds a list again at this age: `_signature` does not see an area moved to another parent.
+REBUILD_SECONDS = 60 * 60 * 24 * 7
 KEY_VERSION = 2
 #: Outlines used only to find an area's parent: ~500 m is enough for a point well inside it.
 PARENT_TOLERANCE = 0.005
@@ -89,20 +91,29 @@ def country_index(country: str) -> PlaceIndex | None:
 def _build(iso3: str, key: str) -> tuple[list[Place], bool]:
     """The country's places read from their sources, and whether they were kept."""
     places, complete = _load(iso3)
-    keep = bool(complete and places)  # a source outage is not the country's answer for a month
-    if keep:
-        cache.set(key, places, CACHE_SECONDS)
-    return places, keep
+    if not (complete and places):  # a source outage is not the country's answer for a month
+        return places, False
+    cache.set(key, places, CACHE_SECONDS)
+    kept = bool(cache.has_key(key))  # the cache hides its own errors, so a write can fail quietly
+    if kept:
+        cache.set(_recent(key), True, REBUILD_SECONDS)
+    return places, kept
+
+
+def _recent(key: str) -> str:
+    """Held while the list under `key` is younger than `REBUILD_SECONDS`."""
+    return f"{key}:recent"
 
 
 def prepare(country: str) -> str:
     """Have the country's places ready before anyone asks: "ready" (they were), "built", or
-    "failed" (nothing to keep: the next person to open it waits, as before)."""
+    "failed" (nothing new was kept). A list is built again each week while the old one still
+    answers, so a correction to the boundaries reaches it and nobody waits for that either."""
     iso3 = iso.to_alpha3(country or "")
     if not iso3:
         return "failed"
     key = _signature(iso3)
-    if cache.touch(key, CACHE_SECONDS):
+    if cache.has_key(_recent(key)) and cache.has_key(key):
         return "ready"
     return "built" if _build(iso3, key)[1] else "failed"
 

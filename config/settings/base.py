@@ -1040,7 +1040,7 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(minute=12, hour=6),
     },
     # Build the area picker's place list of every country organisations work in (solicitations/tasks.py),
-    # so nobody waits ten seconds for the first look at one. A list already held costs one cache call.
+    # so nobody waits ten seconds for the first look at one. Each list is built again weekly.
     "solicitations-prepare-place-lists": {
         "task": "connect_labs.solicitations.tasks.prepare_place_lists",
         "schedule": crontab(hour=1, minute=35),

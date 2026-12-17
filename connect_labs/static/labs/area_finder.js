@@ -420,6 +420,7 @@
         if (loads[country]) continue; // another country was opened meanwhile
         triedAhead.add(next);
         await loadTree(next).catch(() => {});
+        if (next === country) drawTree(); // it had failed when it was opened
       }
       fetchingAhead = false;
     }

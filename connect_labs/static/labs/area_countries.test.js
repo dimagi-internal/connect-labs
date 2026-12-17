@@ -453,6 +453,22 @@ describe('which countries, then where in each', () => {
     expect(box('Kano')).toBeTruthy();
   });
 
+  it('the open country is drawn when the second try in the background works', async () => {
+    const answer = fetch.getMockImplementation();
+    let tries = 0;
+    fetch.mockImplementation(async (url) => {
+      if (url === '/tree/?iso=UGA' && !tries++) throw new Error('down');
+      return answer(url);
+    });
+    await page();
+    await type('Uganda');
+    await press(qa('sap-country-result')[0]);
+    await flush();
+    expect(tries).toBe(2);
+    expect(q('sap-tree').textContent).not.toContain('Try again');
+    expect(box('Western')).toBeTruthy();
+  });
+
   it('a pasted list is read again once a country it was read in is removed', async () => {
     await page();
     await type('Uganda, Nigeria');

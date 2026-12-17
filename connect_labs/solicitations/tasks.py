@@ -49,7 +49,7 @@ def prepare_place_lists(max_seconds: int = PREPARE_PLACES_SECONDS):
     """Build the place list of every country organisations work in, so nobody waits for it.
 
     The first person to open a country in the area picker used to: up to ten seconds. A list
-    already held costs one cache call, so a run after the first is short.
+    built in the last week costs two cache calls, so most runs are short.
     """
     from connect_labs.microplans.core import place_index
     from connect_labs.solicitations.geography import countries_worked_in
