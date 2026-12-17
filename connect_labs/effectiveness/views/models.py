@@ -76,8 +76,10 @@ class ModelExplorerView(LoginRequiredMixin, ModelVersionMixin, View):
             except investigations.LinkedModelError as exc:
                 error = exc.message
             model = DEFAULT_MODEL
+        places = results.country_places(model, choices.baseline(calls))
         try:
             overrides = explore.clean_overrides(model, raw)
+            overrides = results.swap_source_inputs(model, overrides, places, request.GET.get("swap"))
             run = explore.run(model, overrides, calls)
         except explore.ExploreError as exc:
             overrides, error = {}, exc.message
@@ -87,7 +89,7 @@ class ModelExplorerView(LoginRequiredMixin, ModelVersionMixin, View):
             "model": model,
             "models": {k: {**meta[k], "key": k} for k in engine.MODELS},
             "error": error,
-            "inputs": explore.inputs(model),
+            "inputs": explore.inputs(model, named=True),
             "blocks": groups.blocks(),
             "overrides": overrides,
             "run": run,
@@ -97,8 +99,8 @@ class ModelExplorerView(LoginRequiredMixin, ModelVersionMixin, View):
             "scenario_note": scenario_bar.NOTE,
             "scenarios": explore.scenarios(model),
             # each country under the link's data source, as Results by country and Rank countries show it
-            "places": results.country_places(model, choices.baseline(calls)),
-            "source": results.source_choice(calls),
+            "places": places,
+            "source": results.source_choice(calls, model),
             "rank_url": reverse("cea:rank"),
             "bar": valuation.bar(),
             "spec": {

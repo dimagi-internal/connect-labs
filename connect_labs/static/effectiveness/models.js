@@ -237,7 +237,7 @@
       var inp = row.querySelector('[data-key]');
       var v = currentValue(i);
       if (inp.type === 'checkbox') inp.checked = !!v;
-      else if (inp.tagName === 'SELECT') inp.value = String(v);
+      else if (inp.tagName === 'SELECT') P.pick(inp, v);
       else if (document.activeElement !== inp) inp.value = v;
       row.classList.toggle('changed', overrides.hasOwnProperty(i.key));
     });
@@ -584,12 +584,40 @@
     Object.keys(o.params).forEach(function (k) {
       p.set(k, o.params[k]);
     });
+    // Numbers that are a country's under the old source (opened from Results by country, or a country picked here)
+    // move with the source: the page swaps in that country's figures under the new one. A reader's own value
+    // matches no country and stays.
+    var moves = D.source.moves.filter(function (k) {
+      return overrides.hasOwnProperty(k);
+    });
+    var from = moves.length
+      ? D.places.filter(function (c) {
+          return moves.every(function (k) {
+            var v = c.inputs[k];
+            return (
+              v != null &&
+              Math.abs(v - overrides[k]) <= 1e-9 * Math.max(1, Math.abs(v))
+            );
+          });
+        })[0]
+      : null;
+    if (from) p.set('swap', from.iso3);
     location.href = location.pathname + '?' + p.toString();
   });
+  // Rank countries opens on this page's programme, data source and model version (not its own input changes).
+  function rankQuery() {
+    var p = new URLSearchParams({ model: D.model });
+    Object.keys(D.source.params).forEach(function (k) {
+      p.set(k, D.source.params[k]);
+    });
+    if (D.model_version && !D.model_version.live)
+      p.set('model_version', D.model_version.name);
+    return p.toString();
+  }
   put($('places-note'), [
     'Data source: ' + D.source.label + '. ',
     h('a', {
-      href: D.rank_url + '?' + new URLSearchParams({ model: D.model }),
+      href: D.rank_url + '?' + rankQuery(),
       text: 'Rank countries',
     }),
     ' shows each country under every published source, and the lowest.',

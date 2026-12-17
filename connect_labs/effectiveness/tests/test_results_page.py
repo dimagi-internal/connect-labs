@@ -67,11 +67,17 @@ class TestKcCountries:
 
 class TestSwitchesReadAsWords:
     def test_a_switch_gives_its_choices_and_a_label_without_codes(self):
-        by_key = {i["key"]: i for i in explore.inputs("chc")}
+        by_key = {i["key"]: i for i in explore.inputs("chc", named=True)}
         assert by_key["dw_on"]["label"] == "Deworming included"
         assert by_key["dw_on"]["options"] == [{"value": 1.0, "text": "Yes"}, {"value": 0.0, "text": "No"}]
         assert [o["text"] for o in by_key["arm"]["options"]] == ["Door to door", "Free pickup"]
         assert by_key["cost"]["options"] is None
+
+    def test_a_page_that_prints_the_number_keeps_the_codes_in_the_label(self):
+        # The country input table and the other pages show "2", so the label must still say 2 is free pickup.
+        by_key = {i["key"]: i for i in explore.inputs("chc")}
+        assert "2 = free pickup" in by_key["arm"]["label"]
+        assert by_key["arm"]["options"] is None
 
     def test_a_coded_row_of_the_working_carries_its_word(self):
         rows = {r["key"]: r for r in explore.run("chc", {"dw_on": 0})["chain"]}
@@ -106,6 +112,51 @@ class TestDataSource:
         q = {"model": model, **{f"i_{k}": v for k, v in p["inputs"].items()}}
         got = client_in.get(reverse("cea:models_run"), q).json()["run"]["headline"]["multiple"]
         assert got == pytest.approx(p["x"])
+
+    def test_a_setting_the_list_does_not_offer_is_offered_too(self, client_in):
+        q = {"model": "chc", "baseline_method": "projected", "sources": "igme", "baseline_year": "2030"}
+        d = _data(client_in.get(reverse("cea:results"), q).content.decode())
+        assert d["source"]["key"] in [o["key"] for o in d["source"]["options"]]
+
+    @pytest.mark.parametrize("model", engine.MODELS)
+    def test_changing_source_on_a_countrys_numbers_moves_them_with_it(self, model):
+        from connect_labs.effectiveness import sources
+        from connect_labs.effectiveness.views import results
+
+        un = results.country_places(model, {})
+        ihme = {
+            p["iso3"]: p
+            for p in results.country_places(
+                model, sources.from_params({"baseline_method": "latest", "sources": "gbd"})
+            )
+        }
+        keys = results.moved_inputs(model)
+        p = next(p for p in un if any(abs(ihme[p["iso3"]]["inputs"][k] - p["inputs"][k]) > 1e-9 for k in keys))
+        carried = {k: p["inputs"][k] for k in keys}
+        got = results.swap_source_inputs(model, {**carried, "other": 1.5}, list(ihme.values()), p["iso3"])
+        assert all(got[k] == ihme[p["iso3"]]["inputs"][k] for k in keys) and got["other"] == 1.5
+        # no country named, or a place it does not know: the reader's numbers stay as they are
+        assert results.swap_source_inputs(model, carried, list(ihme.values()), "") == carried
+        assert results.swap_source_inputs(model, {}, list(ihme.values()), p["iso3"]) == {}
+
+    def test_cea_models_swaps_a_countrys_death_rates_when_the_source_changes(self, client_in):
+        from connect_labs.effectiveness.views import results
+
+        un = {p["iso3"]: p for p in results.country_places("chc", {})}
+        key = results.moved_inputs("chc")[0]
+        q = {
+            "models": "chc",
+            # what Results by country carries: every one of the country's inputs, under the old source
+            **{f"i.chc.{k}": v for k, v in un["NGA"]["inputs"].items()},
+            "baseline_method": "latest",
+            "sources": "gbd",
+            "swap": "NGA",
+        }
+        body = client_in.get(reverse("cea:models"), q).content.decode()
+        d = json.loads(re.search(r'<script id="explore-data" type="application/json">(.*?)</script>', body, re.S)[1])
+        nga = next(p for p in d["places"] if p["iso3"] == "NGA")
+        assert d["overrides"][key] == pytest.approx(nga["inputs"][key]) != pytest.approx(un["NGA"]["inputs"][key])
+        assert d["run"]["headline"]["multiple"] == pytest.approx(nga["x"], rel=1e-3)
 
     def test_the_default_moves_nothing(self, client_in):
         d = _data(client_in.get(reverse("cea:results"), {"model": "chc"}).content.decode())

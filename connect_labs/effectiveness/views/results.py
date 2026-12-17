@@ -113,17 +113,39 @@ def country_places(model: str, base: Mapping[str, str] | None = None) -> list[di
     return out
 
 
-def source_choice(params) -> dict:
+def moved_inputs(model: str) -> list[str]:
+    """The model inputs a data source moves at a country: its death rates, and KC's risk by place."""
+    return ["post_ref"] if model == "kc" else sources.inputs_for(model)
+
+
+def swap_source_inputs(model: str, overrides: dict, places: list[dict], iso3: str) -> dict:
+    """``overrides`` with the inputs a data source moves (``moved_inputs``) set to country ``iso3``'s under the
+    page's source (``places``, from ``country_places``), where the link set them. CEA models asks for this when the
+    reader changes source on numbers that were a country's, so the open calculation moves with the country list
+    and is not left on the old source's death rates. A reader's own value is never matched, so it stays."""
+    place = next((p for p in places if p["iso3"] == (iso3 or "").upper()), None)
+    if place is None:
+        return overrides
+    got = place["inputs"]
+    return {**overrides, **{k: got[k] for k in moved_inputs(model) if k in overrides and k in got}}
+
+
+def source_choice(params, model: str | None = None) -> dict:
     """The Data source control a page shows: the options (``sources.choices``), the one the link picks, and its
     link keys, so the page can carry them into every link it writes."""
     base = sources.from_params(params)
+    options, key = sources.choices(), sources._choice_key(base)
+    if all(o["key"] != key for o in options):
+        # A link with a setting the list does not offer (a projection to 2030): offered too, so the list says it.
+        options = [*options, {"key": key, "label": sources.label(base), "params": sources.to_params(base)}]
     return {
-        "options": sources.choices(),
-        "key": sources._choice_key(base),
+        "options": options,
+        "key": key,
         "params": sources.to_params(base),
         "label": sources.label(base),
         # every link key a data source sets, so a page can clear the old choice's before it writes a new one
         "keys": [sources.METHOD_KEY, sources.SOURCES_KEY, sources.YEAR_KEY],
+        "moves": moved_inputs(model) if model else [],
     }
 
 
@@ -141,7 +163,7 @@ class ResultsView(LoginRequiredMixin, ModelVersionMixin, View):
         data = {
             "model": model,
             "models": {k: {**meta[k], "key": k} for k in engine.MODELS},
-            "inputs": explore.inputs(model),
+            "inputs": explore.inputs(model, named=True),
             "blocks": groups.blocks(),
             "top": top,
             "sensitivity": sensitivity,

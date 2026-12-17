@@ -392,5 +392,5 @@ class TestPages:
             spread = [p for p in d["places"] if p.get("by_source")]
             assert spread, model
             for p in spread:
-                assert len(p["by_source"]) >= 2 and p["lowest"] == min(s["x"] for s in p["by_source"])
+                assert len(p["by_source"]) >= 1 and p["lowest"] == min(s["x"] for s in p["by_source"])
             assert {s["short"] for p in spread for s in p["by_source"]} >= {"UN", "IHME"}

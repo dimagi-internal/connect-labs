@@ -59,7 +59,8 @@ SOURCE_NAMES = {"igme": "UN", "gbd": "IHME", "givewell": "GiveWell"}
 def every_source(model: str) -> dict[str, dict]:
     """Each country's result under every published source Labs holds for it (``sizing_hooks.country_rows``), by ISO3:
     ``{"by_source": [{"short", "x"}], "lowest"}``, the lowest of them. A figure another release supersedes, or one
-    shown beside only (``shown_only``), is left out. A country with one source has no entry."""
+    shown beside only (``shown_only``), is left out. A country with one source has that one; with none, no entry.
+    """
     out = {}
     for r in sizing_hooks.country_rows(model, {}):
         got = [
@@ -67,7 +68,7 @@ def every_source(model: str) -> dict[str, dict]:
             for f in r.get("source_spread") or []
             if f.get("multiple") is not None and not f.get("superseded") and not f.get("shown_only")
         ]
-        if len(got) > 1:
+        if got:
             out[r["iso3"]] = {"by_source": got, "lowest": min(g["x"] for g in got)}
     return out
 

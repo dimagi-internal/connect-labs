@@ -54,18 +54,39 @@
       'select',
       Object.assign({ 'aria-label': i.label }, attrs || {}),
       i.options.map(function (o) {
-        return h('option', {
-          value: String(o.value),
-          text: o.text,
-          selected: o.value === +value ? true : null,
-        });
+        return h('option', { value: String(o.value), text: o.text });
       }),
     );
+    pick(box, value);
     if (onpick)
       box.addEventListener('change', function () {
         onpick(+box.value);
       });
     return box;
+  }
+
+  // Select a value in a choice list. A value that is none of the choices (an old link's delivery model 0) is shown
+  // as itself, never as the first choice, so the list says what the answer was worked out with.
+  function pick(box, value) {
+    var v = +value;
+    var found = Array.prototype.some.call(box.options, function (o) {
+      return +o.value === v && !o.dataset.other;
+    });
+    Array.prototype.slice.call(box.options).forEach(function (o) {
+      if (o.dataset.other) o.remove();
+    });
+    if (!found && isFinite(v)) {
+      var other = h('option', {
+        value: String(v),
+        text: String(v) + ' (not one of the choices)',
+      });
+      other.dataset.other = '1';
+      box.appendChild(other);
+    }
+    box.value = String(isFinite(v) ? v : box.options[0].value);
+    Array.prototype.forEach.call(box.options, function (o) {
+      if (+o.value === v) box.value = o.value;
+    });
   }
 
   function section(title, kids) {
@@ -403,6 +424,7 @@
     changedIn: changedIn,
     show: show,
     choiceBox: choiceBox,
+    pick: pick,
     priceParts: priceParts,
     kind: kind,
     oldSurvey: oldSurvey,

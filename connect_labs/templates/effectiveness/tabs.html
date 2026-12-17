@@ -170,6 +170,11 @@
         if (to[0] && named.length === 1) p.set(to[0], named[0]);
         if (to[1] && place) p.set('place', place);
         if (q.get('model_version')) p.set('model_version', q.get('model_version'));
+        // The data source rides between the pages that offer it.
+        if (['results', 'models', 'rank'].indexOf(a.dataset.carry) >= 0 && ['results', 'models', 'rank'].indexOf(here) >= 0)
+          ['baseline_method', 'sources', 'baseline_year'].forEach(function (k) {
+            if (q.get(k)) p.set(k, q.get(k));
+          });
         a.href = a.href.split('?')[0] + (p.toString() ? '?' + p.toString() : '');
       });
     }

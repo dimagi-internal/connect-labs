@@ -235,12 +235,15 @@
     // The lowest result across every published source Labs holds for the country, with each source's beside it,
     // so a country that clears the bar whatever the source is plain to see.
     function lowest(p) {
-      if (p.lowest == null) return small('one source');
-      var each = p.by_source
-        .map(function (s) {
-          return s.short + ' ' + x(s.x);
-        })
-        .join(' · ');
+      if (p.lowest == null) return small('no published figure');
+      var each =
+        p.by_source.length === 1
+          ? p.by_source[0].short + ' only'
+          : p.by_source
+              .map(function (s) {
+                return s.short + ' ' + x(s.x);
+              })
+              .join(' · ');
       return [
         h('b', { text: x(p.lowest) }),
         p.lowest >= D.cutoffs[0]
@@ -310,7 +313,7 @@
         ' per ' +
         D.models[D.model].unit +
         '. "Cost for" is the most ' +
-        'each country could cost per person and still reach that level. "Lowest, any source" is the country at each published estimate Labs holds for it, the lowest shown; "one source" means Labs holds only one. Amber marks older data, or a typical value where the country has no figure of its own.';
+        'each country could cost per person and still reach that level. "Lowest, any source" is the country at each published estimate Labs holds for it, the lowest shown; "UN only" means Labs holds that one source for the country, and it counts as clearing under every source when that one does. Amber marks older data, or a typical value where the country has no figure of its own.';
       var head = [
         th('Rank', 'n'),
         sorter('name', 'Country', 1),

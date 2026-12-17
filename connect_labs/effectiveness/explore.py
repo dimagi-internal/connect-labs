@@ -100,12 +100,14 @@ def _chain_row(r: dict, value) -> dict:
     return out
 
 
-def inputs(model: str) -> list[dict]:
-    """Every input with the metadata the form needs, in the order the spec lists them. A switch's label is given
-    without its codes, and its choices as ``options`` (``options``)."""
+def inputs(model: str, named: bool = False) -> list[dict]:
+    """Every input with the metadata the form needs, in the order the spec lists them. With ``named``, for a page
+    that offers a switch's choices as a list, a switch's label is given without its codes and its choices as
+    ``options`` (``options``); otherwise every label is the spec's own, codes included, so a page that prints
+    the number still says what it means."""
     out = []
     for i in _spec_inputs(model):
-        coded, label = options(i)
+        coded, label = options(i) if named else (None, i["label"])
         out.append(
             {
                 "key": i["key"],
