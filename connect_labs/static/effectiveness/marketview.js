@@ -132,6 +132,40 @@
     return out;
   }
 
+  // A place's result on the UN and the IHME death rates (its `source_spread`, a superseded or shown-beside figure left
+  // out), and the lower: the Rank places columns that put the two sources side by side.
+  function sources(x) {
+    var out = { un: null, ihme: null, lowest: null, years: {} };
+    (x.source_spread || []).forEach(function (s) {
+      if (s.superseded || s.shown_only || s.multiple == null) return;
+      var k = s.source === 'igme' ? 'un' : s.source === 'gbd' ? 'ihme' : null;
+      if (!k) return;
+      out[k] = s.multiple;
+      if (s.year) out.years[k] = s.year;
+    });
+    var both = [out.un, out.ihme].filter(function (v) {
+      return v != null;
+    });
+    out.lowest = both.length ? Math.min.apply(null, both) : null;
+    return out;
+  }
+
+  // "UN 2024", or "UN 2021 to 2024" when the rows' data years differ: the heading of a source's column.
+  function sourceHeading(label, key, rows) {
+    var ys = [];
+    rows.forEach(function (x) {
+      var y = sources(x).years[key];
+      if (y && ys.indexOf(y) < 0) ys.push(y);
+    });
+    ys.sort();
+    if (!ys.length) return label;
+    return (
+      label +
+      ' ' +
+      (ys.length === 1 ? ys[0] : ys[0] + ' to ' + ys[ys.length - 1])
+    );
+  }
+
   function placeLabel(x) {
     return x.name === x.country ? x.name : x.name + ', ' + x.country;
   }
@@ -968,6 +1002,12 @@
             return x.risk != null;
           });
         }),
+        // UN and IHME side by side, and the lower, when any row has both
+        bySrc = r.models.some(function (m) {
+          return m.rows.some(function (x) {
+            return sources(x).ihme != null;
+          });
+        }),
         // a column for each ceiling's figure that any row has
         capCols = (data.caps || []).filter(function (c) {
           return r.models.some(function (m) {
@@ -1023,6 +1063,9 @@
       els.more.textContent = showAll
         ? 'Show fewer'
         : 'Show all ' + rows.length + ' rows';
+      var allRows = shown.map(function (o) {
+        return o.x;
+      });
       // The programme is only worth a column when there is more than one.
       var many = r.models.length > 1;
       var head = (many ? ['Place', 'Programme'] : ['Place']).concat(
@@ -1033,6 +1076,13 @@
           return c.column;
         }),
         ['Multiple'],
+        bySrc
+          ? [
+              sourceHeading('UN', 'un', allRows),
+              sourceHeading('IHME', 'ihme', allRows),
+              'Lowest',
+            ]
+          : [],
       );
       put(els.rows, [
         h('thead', {}, [
@@ -1145,6 +1195,30 @@
                 text: x.modelled ? mult(x.multiple) : 'no model figure',
               }),
             );
+            if (bySrc) {
+              var got = sources(x);
+              [got.un, got.ihme].forEach(function (v) {
+                cells.push(
+                  h('td', { class: 'n', text: v == null ? '–' : mult(v) }),
+                );
+              });
+              // the lower of the two, in the Multiple column's colours: a place under the bar on either source says so
+              cells.push(
+                h('td', {
+                  class:
+                    'n' +
+                    (got.lowest == null
+                      ? ''
+                      : got.lowest >= r.bar
+                        ? ' ok'
+                        : ' lo'),
+                  text:
+                    got.lowest == null
+                      ? '–'
+                      : mult(got.lowest) + (got.lowest < r.bar ? ' below' : ''),
+                }),
+              );
+            }
             var tr = h(
               'tr',
               {
@@ -1213,6 +1287,8 @@
 
   window.EffMarketView = {
     create: create,
+    sources: sources,
+    sourceHeading: sourceHeading,
     byPlace: byPlace,
     mult: mult,
     pct: pct,

@@ -32,7 +32,9 @@ def _data(body: str) -> dict:
 class TestPage:
     def test_market_size_has_the_map_and_the_tabs(self, client_in):
         body = client_in.get(reverse("cea:market"), {"models": "kc", "grain": "country"}).content.decode()
-        assert 'data-testid="cea-tabs"' in body and 'id="map"' in body and 'id="spread"' in body
+        assert 'data-testid="cea-tabs"' in body and 'id="map"' in body
+        # each place's result by source is in Rank places' UN and IHME columns, not a card of its own
+        assert 'id="spread"' not in body
         assert _data(body)["shapes_url"] == "/labs/cea/workspace/shapes/"
         assert "Workspace" not in body.split('data-testid="cea-tabs"', 1)[1].split("</nav>", 1)[0]
 

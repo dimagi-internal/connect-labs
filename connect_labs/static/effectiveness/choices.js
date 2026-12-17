@@ -367,44 +367,6 @@
     return { draw: draw };
   }
 
-  // A card listing each place's result under every source Labs holds (Market size).
-  function drawSpread(el, payload) {
-    var lines = [];
-    (payload.models || []).forEach(function (m) {
-      m.rows.forEach(function (r) {
-        if (r.source_spread && r.source_spread.length)
-          lines.push(
-            h(
-              'div',
-              { class: 'mline' },
-              [
-                h('b', { text: r.name + ' · ' + m.model.toUpperCase() }),
-                h('span', {
-                  text: bracketText(r) || 'now ' + mult(r.multiple),
-                }),
-              ].concat(
-                spreadLines(r).map(function (t) {
-                  return h('span', { class: 'muted', text: t });
-                }),
-              ),
-            ),
-          );
-      });
-    });
-    el.hidden = !lines.length;
-    if (!lines.length) return;
-    put(
-      el,
-      [
-        h('h2', { text: 'Source spread' }),
-        h('p', {
-          class: 'muted',
-          text: 'Each place’s multiple under every published source Labs holds for its mortality inputs (that source’s matched set, all else as this scenario has it). A superseded release is shown but kept out of the range; WHO GHE is CA CODE’s older vintage, shown beside, never a separate vote.',
-        }),
-      ].concat(lines.slice(0, 60)),
-    );
-  }
-
   // The Models page: each country at its own figures, its result under each published source (sizing_hooks.country_rows).
   function drawCountries(el, rows, model) {
     if (!el) return;
@@ -445,7 +407,6 @@
   window.EffChoices = {
     mount: mount,
     controls: controls,
-    drawSpread: drawSpread,
     drawCountries: drawCountries,
     bracketText: bracketText,
     baselinePatch: baselinePatch,

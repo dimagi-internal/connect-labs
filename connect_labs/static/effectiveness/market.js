@@ -471,7 +471,6 @@
         places: scn.places(),
         onPick: rail.focus,
       });
-      window.EffChoices.drawSpread($('spread'), r);
       drawLensButtons();
       paint();
       drawDetail();
