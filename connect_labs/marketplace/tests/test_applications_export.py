@@ -30,7 +30,7 @@ def _day(n):
 
 
 @pytest.fixture
-def call(monkeypatch):
+def call():
     call = Solicitation.objects.create(
         owner_org=dimagi_org(),
         slug=SLUG,
@@ -73,12 +73,21 @@ def call(monkeypatch):
     SolicitationFollowup.objects.create(
         solicitation=call, form_key="kc", source_row=3, org_name="Nobody", answers={"beds": "5"}
     )
-    entry = {"rule": "r", "flags": []}
-    entries = [
-        {**entry, "source_form": "en", "source_row": 3, "org_slug": "alder", "form": "kc", "french": False},
-        {**entry, "source_form": "fr", "source_row": 2, "org_slug": "birch", "form": "chc", "french": True},
-    ]
-    monkeypatch.setattr(followup, "_load", lambda: {"round": SLUG, "entries": entries})
+    call.followup_sent = {
+        "rows": [
+            {
+                "source_form": form,
+                "source_row": row,
+                "form": key,
+                "why": "r",
+                "sent": followup.FORMS[key],
+                "sent_on": "2026-12-11",
+                "also_sent": [],
+            }
+            for form, row, key in (("en", 3, "kc"), ("fr", 2, "chc"))
+        ]
+    }
+    call.save()
     return call
 
 

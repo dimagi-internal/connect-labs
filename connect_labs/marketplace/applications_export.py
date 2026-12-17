@@ -115,7 +115,9 @@ def _applications_sheet(book, round_, submissions, link) -> None:
     if recommended:
         columns += [
             ("Follow-up form", lambda a, r, dup: (a["followup"] or {}).get("label", "")),
-            ("Follow-up language", lambda a, r, dup: _language(a["followup"])),
+            ("Follow-up language", lambda a, r, dup: "French" if a["french"] else "English"),
+            ("Follow-up form sent", lambda a, r, dup: "; ".join(s["label"] for s in _sent(a))),
+            ("Date sent", lambda a, r, dup: "; ".join(s["date"].isoformat() if s["date"] else "" for s in _sent(a))),
         ]
     if received:
         columns.append(("Follow-up received", lambda a, r, dup: "; ".join(f["label"] for f in a["followups"])))
@@ -205,10 +207,8 @@ def _reviewed_by(review: dict) -> str:
     return "AI first pass only" if review["has_ai"] else "Not reviewed"
 
 
-def _language(recommended: dict | None) -> str:
-    if not recommended:
-        return ""
-    return "French" if recommended["french"] else "English"
+def _sent(applicant: dict) -> list[dict]:
+    return (applicant["followup"] or {}).get("sent", [])
 
 
 # --- writing ---------------------------------------------------------------

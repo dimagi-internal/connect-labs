@@ -217,6 +217,10 @@ class Solicitation(models.Model):
     # (`marketplace/followup_responses.py` says what each entry holds). Their
     # answers add to what an applicant told us; they are never submissions.
     followup_forms = models.JSONField(default=list, blank=True)
+    # Which follow-up form each applicant was to get and was sent, and when, as the
+    # round's tracker tab said at the last import (`marketplace/followup.py`). Only the
+    # CHP RFI has one.
+    followup_sent = models.JSONField(default=dict, blank=True)
 
     # Connect's own `delivery_type` — the same vocabulary the pulse spine tags
     # every opportunity with, so "applied to a malaria round" and "delivered

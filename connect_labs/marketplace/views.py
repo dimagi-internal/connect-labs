@@ -480,10 +480,10 @@ def round_detail(request, slug):
     trend = queries.submission_trend(round_) if can_read else []
     mix = queries.round_mix(round_, applicants) if can_read else {}
     reviewed = queries.review_status(round_, applicants) if can_read else {}
-    # The CHP RFI's own columns: which follow-up form each applicant gets, and in which language.
+    # The CHP RFI's own columns: the follow-up form each applicant gets, its language, what was sent and when.
     followup_on = can_read and followup.applies_to(round_.slug)
     if followup_on:
-        followup.attach(applicants)
+        followup.attach(round_, applicants)
     # Answers to the round's follow-up forms: added to the applicants they link to, never counted.
     received_on = can_read and bool(round_.followup_forms)
     if received_on:
@@ -513,6 +513,7 @@ def round_detail(request, slug):
             "followups_not_linked": followup_responses.not_linked(round_) if received_on else [],
             "table_cols": 4 + (4 if followup_on else 0) + (1 if received_on else 0) + (1 if screen_on else 0),
             "followup_forms": followup.form_counts(applicants) if followup_on else [],
+            "sent_not_linked": followup.not_linked(round_) if followup_on else [],
             "form_filter": filters["form"],
             "french_filter": filters["french"],
             "trend": trend,
@@ -574,7 +575,7 @@ def round_applications_export(request, slug):
     queries.review_status(round_, applicants)
     followup_on = followup.applies_to(round_.slug)
     if followup_on:
-        followup.attach(applicants)
+        followup.attach(round_, applicants)
     if round_.followup_forms:
         followup_responses.attach(round_, applicants)
     screen.attach(round_, applicants)
