@@ -218,6 +218,8 @@ def size(
                 "measure_how": (p.get("measures_how") or {}).get(shown.measure) if shown else None,
                 "far_from_country": far,
                 "local_inputs": sorted((p.get("inputs") or {}).keys()) if place_risk else [],
+                # each local input's source and how it was made (``people.attach_risk``, ``Baselines.for_area``)
+                "local_how": (p.get("inputs_how") or {}) if place_risk else {},
                 **{c.field: (p.get("measures") or {}).get(c.field) for c in CAPS},
                 "births_vs_wpp": (p.get("measures") or {}).get("births_vs_wpp"),
                 "births_off": bool(p.get("births_off")),

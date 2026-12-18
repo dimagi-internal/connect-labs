@@ -408,11 +408,16 @@ def baseline_inputs(model: str, r: dict, after: dict, user: dict, base: dict) ->
                 **({"se": n["se"]} if n.get("se") is not None else {}),
             }
         elif k in (r.get("local_inputs") or []):
+            own = (r.get("local_how") or {}).get(k) or {}
             row = {
                 "source": "labs",
-                "release": None,
+                "release": own.get("source"),
                 "method": "place",
-                "how": "Labs' own figure for the place (baseline layer), levelled to the country",
+                "how": (
+                    f"Labs' own figure for {own.get('measured_at') or 'the place'}: {own['how']} ({own.get('source')})"
+                    if own.get("how")
+                    else "Labs' own figure for the place (baseline layer), levelled to the country"
+                ),
             }
         elif k in country:
             row = {
