@@ -15,14 +15,13 @@ import uuid
 from connect_labs.audit_trail import service
 from connect_labs.audit_trail.context import AuditContext, reset_audit_context, set_audit_context
 from connect_labs.audit_trail.models import Action, Outcome, Source
+from connect_labs.utils.client_ip import client_ip
 
 
 def _client_ip(request) -> str:
-    """Best client IP available: first X-Forwarded-For hop (ALB) or REMOTE_ADDR."""
-    forwarded = request.headers.get("x-forwarded-for", "")
-    if forwarded:
-        return forwarded.split(",")[0].strip()[:45]
-    return (request.META.get("REMOTE_ADDR") or "")[:45]
+    """The address the load balancer saw (its own, rightmost, X-Forwarded-For entry), else
+    REMOTE_ADDR. Never the leftmost entry: the caller writes that one."""
+    return client_ip(request)[:45]
 
 
 class AuditTrailMiddleware:

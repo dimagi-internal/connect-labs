@@ -12,7 +12,7 @@ def test_view_events_flushed_with_envelope_and_status(rf, user):
         service.record(Action.LIST, resource_type="task", record_count=2)
         return HttpResponse("ok")
 
-    request = rf.get("/labs/tasks/", HTTP_USER_AGENT="pytest-agent", HTTP_X_FORWARDED_FOR="10.1.2.3, 172.0.0.1")
+    request = rf.get("/labs/tasks/", HTTP_USER_AGENT="pytest-agent", HTTP_X_FORWARDED_FOR="203.0.113.99, 10.1.2.3")
     request.user = user
     response = AuditTrailMiddleware(view)(request)
     assert response.status_code == 200
@@ -22,6 +22,7 @@ def test_view_events_flushed_with_envelope_and_status(rf, user):
     assert event.user_id == user.pk
     assert event.username == user.username
     assert event.source == Source.WEB
+    # The load balancer's own (rightmost) entry, never the leftmost one the caller wrote.
     assert event.ip_address == "10.1.2.3"
     assert event.user_agent == "pytest-agent"
     assert event.path == "/labs/tasks/"

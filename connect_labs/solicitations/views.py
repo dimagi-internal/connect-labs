@@ -431,54 +431,106 @@ def _extract_file_text(uploaded_file, max_chars: int = 15000) -> str:
         return f"[Failed to read file: {e}]"
 
 
-def validate_url_safe(url: str) -> str | None:
-    """Validate that a URL does not point to a private/internal address.
+_BLOCKED_URL = "[Blocked: URL points to internal/private address]"
+#: Most of a page a solicitation reads; the text is cut far shorter than this.
+_FETCH_MAX_BYTES = 2 * 1024 * 1024
 
-    Returns None if the URL is safe, or an error message string if blocked.
-    Resolves the hostname before checking to prevent DNS rebinding attacks.
+
+def _checked_address(url: str) -> tuple[str, str, int]:
+    """(scheme, the address to connect to, port) for ``url``. Raises HostRefused.
+
+    The host is resolved and checked once, by ``hqdata.netguard.check_host`` (no loopback,
+    link-local / metadata, private, carrier-grade NAT, reserved, or labs-database addresses),
+    and the caller connects to the address returned, never to the name again, so the name
+    cannot be re-pointed between the check and the fetch.
     """
-    import ipaddress
     import socket
-    from urllib.parse import urlparse
+    from urllib.parse import urlsplit
+
+    from connect_labs.hqdata import netguard
+
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise netguard.HostRefused(_BLOCKED_URL)
+    if parts.username is not None or parts.password is not None:
+        raise netguard.HostRefused(_BLOCKED_URL)
+    try:
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+    except ValueError:
+        raise netguard.HostRefused(_BLOCKED_URL)
+    # socket.getaddrinfo looked up per call, so a test can stand in for DNS.
+    address = netguard.check_host(parts.hostname, resolver=socket.getaddrinfo)
+    return parts.scheme, address, port
+
+
+def validate_url_safe(url: str) -> str | None:
+    """None if labs may fetch ``url``, else the message to show in its place."""
+    from connect_labs.hqdata import netguard
 
     try:
-        parsed = urlparse(url)
-        hostname = parsed.hostname
-        if not hostname:
-            return "[Blocked: URL points to internal/private address]"
-
-        # Block loopback hostnames
-        if hostname in ("localhost", "localhost.localdomain", "127.0.0.1", "::1", "0.0.0.0"):
-            return "[Blocked: URL points to internal/private address]"
-
-        # Resolve hostname to IP addresses to prevent DNS rebinding
-        try:
-            addr_infos = socket.getaddrinfo(hostname, parsed.port or 80, proto=socket.IPPROTO_TCP)
-        except socket.gaierror:
-            return "[Blocked: URL points to internal/private address]"
-
-        for addr_info in addr_infos:
-            ip_str = addr_info[4][0]
-            try:
-                ip = ipaddress.ip_address(ip_str)
-            except ValueError:
-                return "[Blocked: URL points to internal/private address]"
-
-            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
-                return "[Blocked: URL points to internal/private address]"
-
+        _checked_address(url)
+    except netguard.HostRefused:
+        return _BLOCKED_URL
     except Exception:
-        return "[Blocked: URL points to internal/private address]"
-
+        return _BLOCKED_URL
     return None
 
 
-def _fetch_url_content(url: str, max_chars: int = 10000) -> str:
+def _pinned_get(url: str) -> tuple[int, dict, bytes]:
+    """(status, headers, body) for one hop, made to the address that was checked.
+
+    https still verifies the certificate against the host NAME (SNI and hostname check);
+    only the TCP connection goes to the pinned address. Redirects are never followed here.
+    """
+    from urllib.parse import urlsplit
+
+    import certifi
+    import urllib3
+
+    scheme, address, port = _checked_address(url)
+    parts = urlsplit(url)
+    host = parts.hostname.lower()
+    timeout = urllib3.Timeout(connect=5, read=15)
+    if scheme == "https":
+        pool = urllib3.HTTPSConnectionPool(
+            address,
+            port=port,
+            server_hostname=host,
+            assert_hostname=host,
+            cert_reqs="CERT_REQUIRED",
+            ca_certs=certifi.where(),
+            timeout=timeout,
+            retries=False,
+            maxsize=1,
+        )
+    else:
+        pool = urllib3.HTTPConnectionPool(address, port=port, timeout=timeout, retries=False, maxsize=1)
+    default_port = 443 if scheme == "https" else 80
+    host_header = host if port == default_port else f"{host}:{port}"
+    path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+    try:
+        r = pool.urlopen(
+            "GET",
+            path,
+            headers={"Host": host_header, "User-Agent": "Connect Labs", "Accept": "text/html, */*"},
+            redirect=False,
+            preload_content=False,
+        )
+        try:
+            body = r.read(_FETCH_MAX_BYTES)
+        finally:
+            r.release_conn()
+        return r.status, r.headers, body
+    finally:
+        pool.close()
+
+
+def _fetch_url_content(url: str, max_chars: int = 10000, *, get=_pinned_get) -> str:
     """Fetch a URL and return its text content, truncated."""
     import re
-    from urllib.parse import urlparse
+    from urllib.parse import urljoin
 
-    import httpx
+    from connect_labs.hqdata import netguard
 
     # Validate the URL is not pointing to an internal/private address
     block_reason = validate_url_safe(url)
@@ -486,23 +538,16 @@ def _fetch_url_content(url: str, max_chars: int = 10000) -> str:
         return block_reason
 
     try:
-        # Follow redirects manually and re-validate EVERY hop. httpx's built-in
-        # follow_redirects resolves and fetches redirect targets on its own, so a
-        # public URL that 302s to http://169.254.169.254/ (IMDS) or the ECS
-        # task-role creds endpoint would bypass the initial validate_url_safe check.
-        # Re-running validation per hop (which re-resolves the host each time) also
-        # closes the DNS-rebinding TOCTOU window. Only http/https are followed.
-        resp = None
+        # Follow redirects by hand: every hop is re-checked and pinned by ``get``, so a
+        # public URL that 302s to the metadata service is refused like a direct link.
         current = url
         for _ in range(5):  # cap redirect chain length
-            resp = httpx.get(current, follow_redirects=False, timeout=15.0)
-            if resp.is_redirect:
-                location = resp.headers.get("location", "")
+            status, headers, body = get(current)
+            if status in (301, 302, 303, 307, 308):
+                location = headers.get("location") or headers.get("Location") or ""
                 if not location:
                     break
-                current = str(resp.url.join(location))
-                if urlparse(current).scheme not in ("http", "https"):
-                    return "[Blocked: URL points to internal/private address]"
+                current = urljoin(current, location)
                 block_reason = validate_url_safe(current)
                 if block_reason:
                     return block_reason
@@ -510,14 +555,22 @@ def _fetch_url_content(url: str, max_chars: int = 10000) -> str:
             break
         else:
             return f"[Failed to fetch {url}: too many redirects]"
-        resp.raise_for_status()
-        html = resp.text
+        if status >= 400:
+            return f"[Failed to fetch {url}: HTTP {status}]"
+        content_type = headers.get("content-type") or headers.get("Content-Type") or ""
+        m = re.search(r"charset=([\w-]+)", content_type, re.I)
+        try:
+            html = body.decode(m.group(1) if m else "utf-8", errors="replace")
+        except LookupError:
+            html = body.decode("utf-8", errors="replace")
         # Strip HTML tags for a rough text extraction
         text = re.sub(r"<script[^>]*>.*?</script>", "", html, flags=re.DOTALL)
         text = re.sub(r"<style[^>]*>.*?</style>", "", text, flags=re.DOTALL)
         text = re.sub(r"<[^>]+>", " ", text)
         text = re.sub(r"\s+", " ", text).strip()
         return text[:max_chars]
+    except netguard.HostRefused:
+        return _BLOCKED_URL
     except Exception as e:
         return f"[Failed to fetch {url}: {e}]"
 
