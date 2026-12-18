@@ -21,6 +21,33 @@ from django.db import DatabaseError, InterfaceError, connections, transaction
 
 from connect_labs.hqdata.models import HQCase, HQForm
 
+# The scalar fields an upsert writes; with the JSON, what says a re-read form or case is the
+# one already stored (``Store._only_changed``).
+_FORM_SAME = (
+    "xmlns",
+    "app_id",
+    "build_id",
+    "received_on",
+    "server_modified_on",
+    "indexed_on",
+    "username",
+    "user_id",
+    "archived",
+    "deleted_at",
+)
+_CASE_SAME = (
+    "case_type",
+    "case_name",
+    "owner_id",
+    "external_id",
+    "closed",
+    "date_opened",
+    "last_modified",
+    "server_last_modified",
+    "indexed_on",
+    "deleted_at",
+)
+
 logger = logging.getLogger(__name__)
 
 # A schema that was ready a moment ago is not re-inspected on every call (three catalog queries over
@@ -115,7 +142,66 @@ class Store:
             return
         with self.atomic():
             self.write_lock(rows[0].project_id)
-            self._upsert_forms(rows)
+            rows = self._only_changed(HQForm, "form_id", _FORM_SAME, ("form_json",), rows)
+            if rows:
+                self._upsert_forms(rows)
+
+    def _only_changed(self, model, key: str, same: tuple[str, ...], json_fields: tuple[str, ...], rows: list) -> list:
+        """The rows to write in full; the rest only have ``synced_at`` moved, in place.
+
+        The weekly reconcile walks every form and case of a project again, and almost
+        none of them changed. Upserting them all rewrote every row -- and with it every
+        TOASTed ``form_json`` / ``properties`` value -- so each reconcile rewrote the whole
+        store: ~18M form rows in six weeks for a table of 4.5M, most of its 29 GB being
+        that JSON. A row is unchanged only when every field the upsert writes is equal
+        to what is stored: the scalars (``same``) compared here, the JSON (``json_fields``)
+        compared by Postgres against the batch's own values, so nothing rests on HQ's
+        timestamps. ``synced_at`` still moves on every row seen, because a reconcile's
+        sweep marks as deleted whatever it did not stamp. ``change_seq`` does not move on
+        an unchanged row: nothing changed for a reader of the changes to see. A stored
+        row with no ``change_seq`` yet, or any doubt (a value that will not serialise, a
+        failed comparison), is written exactly as before.
+        """
+        import json
+
+        project_id = rows[0].project_id
+        keys = [getattr(r, key) for r in rows]
+        try:
+            payloads = [[json.dumps(getattr(r, f)) for r in rows] for f in json_fields]
+        except (TypeError, ValueError):
+            return rows
+        table = model._meta.db_table
+        unnest = ", ".join(["%s::varchar[]"] + ["%s::jsonb[]"] * len(json_fields))
+        names = ", ".join(["k"] + [f"j{i}" for i in range(len(json_fields))])
+        same_json = " AND ".join(f't."{f}" = u.j{i}' for i, f in enumerate(json_fields))
+        sql = (
+            f'SELECT t."{key}" FROM "{table}" t JOIN UNNEST({unnest}) AS u({names}) ON t."{key}" = u.k '
+            f"WHERE t.project_id = %s AND t.change_seq IS NOT NULL AND {same_json}"
+        )
+        with connections[self.alias].cursor() as cursor:
+            cursor.execute(sql, [keys, *payloads, project_id])
+            same_json_keys = {row[0] for row in cursor.fetchall()}
+        if not same_json_keys:
+            return rows
+        stored = {
+            r[0]: r[1:]
+            for r in model.objects.using(self.alias)
+            .filter(project_id=project_id, **{f"{key}__in": list(same_json_keys)})
+            .values_list(key, *same)
+        }
+        changed, unchanged = [], []
+        for row in rows:
+            held = stored.get(getattr(row, key))
+            if held is not None and held == tuple(getattr(row, f) for f in same):
+                unchanged.append(row)
+            else:
+                changed.append(row)
+        if unchanged:
+            # Every row of a batch carries the same stamp (the run's start).
+            model.objects.using(self.alias).filter(
+                project_id=project_id, **{f"{key}__in": [getattr(r, key) for r in unchanged]}
+            ).update(synced_at=unchanged[0].synced_at)
+        return changed
 
     def _upsert_forms(self, rows: list[HQForm]) -> None:
         HQForm.objects.using(self.alias).bulk_create(
@@ -144,7 +230,9 @@ class Store:
             return
         with self.atomic():
             self.write_lock(rows[0].project_id)
-            self._upsert_cases(rows)
+            rows = self._only_changed(HQCase, "case_id", _CASE_SAME, ("properties", "indices"), rows)
+            if rows:
+                self._upsert_cases(rows)
 
     def _upsert_cases(self, rows: list[HQCase]) -> None:
         HQCase.objects.using(self.alias).bulk_create(
