@@ -270,9 +270,9 @@
     var max = Math.max(ranked.length ? ranked[0].x : 0, D.cutoffs[1]) * 1.05;
     put(
       controls,
-      [modelPicker(), sourcePicker(), grainPicker()].concat(
-        byRegion ? regionCountries() : [],
-      ),
+      [modelPicker(), sourcePicker(), grainPicker()]
+        .concat(byRegion ? regionCountries() : [])
+        .concat(D.scenarios_url ? scenarios() : []),
     );
     if (byRegion && !D.iso.length) {
       put(out, [
@@ -336,25 +336,103 @@
         sort.key === key ? (sort.dir > 0 ? 'ascending' : 'descending') : null;
       return h('th', { class: cls || null, 'aria-sort': now }, [b]);
     }
-    // The lowest result across every published source Labs holds for the country, with each source's beside it,
-    // so a country that clears the bar whatever the source is plain to see.
+    // Each published source in a column of its own (UN, IHME), then the lowest of them, so a place that clears the
+    // bar whatever the source is plain to see. The column heads carry each source's data year.
+    function figure(p, name) {
+      var s = (p.by_source || []).filter(function (f) {
+        return f.short === name;
+      })[0];
+      return s ? s.x : null;
+    }
+    function year(name) {
+      for (var i = 0; i < ranked.length; i++) {
+        var s = (ranked[i].by_source || []).filter(function (f) {
+          return f.short === name;
+        })[0];
+        if (s && s.year) return name + ' ' + s.year;
+      }
+      return name;
+    }
+    ranked.forEach(function (p) {
+      p.un = figure(p, 'UN');
+      p.ihme = figure(p, 'IHME');
+    });
+    var heads = { un: year('UN'), ihme: year('IHME') };
     function lowest(p) {
       if (p.lowest == null) return small('no published figure');
-      var each =
-        p.by_source.length === 1
-          ? p.by_source[0].short + ' only'
-          : p.by_source
-              .map(function (s) {
-                return s.short + (s.year ? ' ' + s.year : '') + ' ' + x(s.x);
-              })
-              .join(' · ');
       return [
         h('b', { text: x(p.lowest) }),
         p.lowest >= D.cutoffs[0]
           ? null
           : h('span', { class: 'eff-tag warn', text: 'below' }),
-        h('div', { class: 'each', text: each }),
       ];
+    }
+    // The list as a spreadsheet, with the data source and the IHME rule above it, so a copy never travels without them.
+    function download() {
+      var cell = function (v) {
+        var t = v == null ? '' : String(v);
+        return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+      };
+      var fixed = function (v) {
+        return v == null ? '' : v.toFixed(1);
+      };
+      var lines = [
+        [
+          D.models[D.model].label +
+            ', ' +
+            (byRegion ? 'by region' : 'by country') +
+            '. Connect Labs, ' +
+            new Date().toISOString().slice(0, 10) +
+            '.',
+        ],
+        ['Result uses: ' + D.source.label + '.'],
+        [
+          'Multiples of GiveWell’s benchmark; the bar is ' +
+            bar(D.cutoffs[0]) +
+            '. IHME figures are for use inside Dimagi only: never quote them outside.',
+        ],
+        [],
+        [
+          'Rank',
+          byRegion ? 'Region' : 'Country',
+          'Result',
+          heads.un,
+          heads.ihme,
+          'Lowest',
+          'Clears ' + bar(D.cutoffs[0]) + ' on every source',
+          'Cost for ' + bar(D.cutoffs[0]),
+          'Cost for ' + bar(D.cutoffs[1]),
+        ],
+      ].concat(
+        ranked.map(function (p) {
+          return [
+            p.rank,
+            p.name,
+            fixed(p.x),
+            fixed(p.un),
+            fixed(p.ihme),
+            fixed(p.lowest),
+            p.lowest != null && p.lowest >= D.cutoffs[0] ? 'Yes' : 'No',
+            most(p, D.cutoffs[0]).toFixed(2),
+            most(p, D.cutoffs[1]).toFixed(2),
+          ];
+        }),
+      );
+      var csv = lines
+        .map(function (l) {
+          return l.map(cell).join(',');
+        })
+        .join('\n');
+      var a = h('a', {
+        href: URL.createObjectURL(
+          new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }),
+        ),
+        download:
+          'rank-' + D.model + (byRegion ? '-regions' : '-countries') + '.csv',
+      });
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
     }
     function row(p) {
       var track = h('div', { class: 'track', 'aria-hidden': 'true' }, [
@@ -370,6 +448,8 @@
         td([named(p), ' '].concat(care(p))),
         td(track, 'bar'),
         td(h('b', { text: x(p.x) }), 'n'),
+        td(p.un == null ? small('n/a') : x(p.un), 'n'),
+        td(p.ihme == null ? small('n/a') : x(p.ihme), 'n'),
         td(lowest(p), 'n'),
         td(usd(most(p, D.cutoffs[0])), 'n wide'),
         td(usd(most(p, D.cutoffs[1])), 'n wide'),
@@ -418,20 +498,116 @@
         D.models[D.model].unit +
         '. "Cost for" is the most ' +
         (byRegion
-          ? 'each region could cost per person and still reach that level. "Lowest, any source" is the region at each published estimate Labs holds for it, with its data year, the lowest shown. A region opens Market size at its country’s regions.'
-          : 'each country could cost per person and still reach that level. "Lowest, any source" is the country at each published estimate Labs holds for it, with its data year, the lowest shown; "UN only" means Labs holds that one source for the country, and it counts as clearing under every source when that one does. Amber marks older data, or a typical value where the country has no figure of its own.');
+          ? 'each region could cost per person and still reach that level. The UN and IHME columns are the region on each published estimate, with its data year; "Lowest" is the lower. A region opens Market size at its country’s regions.'
+          : 'each country could cost per person and still reach that level. The UN and IHME columns are the country on each published estimate, with its data year; "Lowest" is the lowest Labs holds, and n/a means Labs holds no figure from that source. Amber marks older data, or a typical value where the country has no figure of its own.');
       var head = [
         th('Rank', 'n'),
         sorter('name', byRegion ? 'Region' : 'Country', 1),
         th('', 'bar'),
         sorter('x', 'Result', -1, 'n'),
-        sorter('lowest', 'Lowest, any source', -1, 'n'),
+        sorter('un', heads.un, -1, 'n'),
+        sorter('ihme', heads.ihme, -1, 'n'),
+        sorter('lowest', 'Lowest', -1, 'n'),
         th('Cost for ' + bar(D.cutoffs[0]), 'n wide'),
         th('Cost for ' + bar(D.cutoffs[1]), 'n wide'),
       ];
-      put(out, [card(title, note, [table(head, rows.map(row))])]);
+      put(out, [
+        card(title, note, [
+          h('p', { class: 'eff-sources' }, [
+            h('b', { text: 'Result uses: ' + D.source.label + '. ' }),
+            h('span', {
+              class: 'eff-inside',
+              text: 'IHME figures are for use inside Dimagi only.',
+            }),
+          ]),
+          h('div', { class: 'pick' }, [
+            button(
+              'Download (CSV)',
+              'Download this list as a spreadsheet',
+              download,
+            ),
+          ]),
+          table(head, rows.map(row)),
+        ]),
+      ]);
     }
     draw();
+  }
+
+  // ---- Saved scenarios on Rank countries: the same ones Market size keeps. Saving keeps the programme, the data
+  // source, Countries or Regions, and the countries picked; opening one draws it here.
+  function scenarios() {
+    var said = h('span', { class: 'note', 'aria-live': 'polite' });
+    function send(method, body) {
+      return fetch(D.scenarios_url, {
+        method: method,
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': D.csrf },
+        body: body ? JSON.stringify(body) : undefined,
+      }).then(function (r) {
+        return r.json().then(function (j) {
+          if (!r.ok) throw new Error(j.error || 'That did not save.');
+          return j;
+        });
+      });
+    }
+    function params() {
+      var q = { models: D.model };
+      if (D.grain === 'territory') q.grain = 'territory';
+      if (D.iso.length) q.iso = D.iso.join(',');
+      return Object.assign(q, (D.source && D.source.params) || {});
+    }
+    function save() {
+      var name = window.prompt('Save this ranking as a scenario. Name:');
+      if (!name) return;
+      send('POST', { name: name, params: params() })
+        .then(function () {
+          said.textContent = 'Saved as "' + name + '".';
+        })
+        .catch(function (e) {
+          said.textContent = e.message;
+        });
+    }
+    // A saved scenario opens here at its first programme, its data source, its grain and its countries.
+    function open(s) {
+      var p = s.params || {};
+      var q = {
+        model: String(p.models || D.model).split(',')[0],
+        grain: p.grain === 'territory' ? 'territory' : '',
+        iso: p.iso || '',
+      };
+      D.source.keys.forEach(function (k) {
+        q[k] = p[k] || '';
+      });
+      var u = new URLSearchParams();
+      Object.keys(q).forEach(function (k) {
+        if (q[k]) u.set(k, q[k]);
+      });
+      if (D.model_version) u.set('model_version', D.model_version);
+      location.href = location.pathname + '?' + u.toString();
+    }
+    var picker = h('select', {}, [
+      h('option', { value: '', text: 'Open a saved scenario' }),
+    ]);
+    var list = [];
+    send('GET')
+      .then(function (j) {
+        list = (j.mine || []).concat(j.shared || []);
+        list.forEach(function (s, i) {
+          picker.appendChild(h('option', { value: String(i), text: s.name }));
+        });
+      })
+      .catch(function () {
+        picker.disabled = true;
+      });
+    picker.addEventListener('change', function () {
+      if (picker.value !== '') open(list[Number(picker.value)]);
+    });
+    return [
+      button('Save as scenario', 'Save this ranking as a scenario', save),
+      h('label', {}, ['Saved', picker]),
+      said,
+    ];
   }
 
   // ---- What matters most

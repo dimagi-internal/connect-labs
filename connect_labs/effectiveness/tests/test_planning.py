@@ -97,6 +97,8 @@ class TestPages:
         assert xs and xs == sorted(xs, reverse=True)
         top = d["places"][0]
         assert top["x"] == pytest.approx(explore.run(model, top["inputs"])["headline"]["multiple"])
+        # saving and opening scenarios here uses the same saved scenarios as Market size
+        assert d["scenarios_url"] == reverse("cea:scenarios") and d["csrf"]
 
     def test_by_region_it_ranks_each_region_of_the_countries_picked_with_every_source_and_its_year(
         self, client_in, monkeypatch

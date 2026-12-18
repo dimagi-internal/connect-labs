@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.http import JsonResponse
+from django.middleware.csrf import get_token
 from django.shortcuts import render
 from django.urls import reverse
 from django.utils.decorators import method_decorator
@@ -97,6 +98,9 @@ class RankView(LoginRequiredMixin, ModelVersionMixin, View):
             "iso": [w for w in (request.GET.get("iso") or "").upper().split(",") if w],
             "regions": region_places(model, request.GET) if regions else [],
             "market_url": reverse("cea:market"),
+            # Save and open scenarios here: the same saved scenarios Market size keeps (``effectiveness.saved``)
+            "scenarios_url": reverse("cea:scenarios"),
+            "csrf": get_token(request),
         }
         return _page(request, "rank", "Rank countries", "Every country in order, for one programme.", data)
 
