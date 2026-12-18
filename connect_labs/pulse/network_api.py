@@ -42,15 +42,42 @@ WORKS_FLOOR = dt.datetime(2025, 1, 15, tzinfo=dt.timezone.utc)
 SANE_FLOOR = dt.datetime(2023, 1, 1, tzinfo=dt.timezone.utc)
 
 
+# Each partner's earliest sync, the same answer as
+#   SELECT org_slug, MIN(sync_ts) FROM pulse_pulseevent
+#   WHERE org_slug <> '' AND sync_ts >= floor GROUP BY org_slug
+# without reading every event: the GROUP BY scanned the whole table (~940 ms on
+# production, every time the marketplace spine was rebuilt). Instead the partners
+# are found by skipping through the org_slug index one value at a time, and each
+# one's first sync is a single probe of pulseevent_org_sync. Exact: a partner
+# whose events all predate the floor comes back NULL and is dropped.
+_FIRST_SYNC_SQL = f"""
+WITH RECURSIVE slugs AS (
+    (SELECT org_slug FROM {PulseEvent._meta.db_table} WHERE org_slug > '' ORDER BY org_slug LIMIT 1)
+    UNION ALL
+    SELECT (SELECT e.org_slug FROM {PulseEvent._meta.db_table} e
+            WHERE e.org_slug > s.org_slug ORDER BY e.org_slug LIMIT 1)
+    FROM slugs s WHERE s.org_slug IS NOT NULL
+)
+SELECT s.org_slug, m.v FROM slugs s
+CROSS JOIN LATERAL (
+    SELECT MIN(e.sync_ts) AS v FROM {PulseEvent._meta.db_table} e
+    WHERE e.org_slug = s.org_slug AND e.sync_ts >= %s
+) m
+WHERE s.org_slug IS NOT NULL AND m.v IS NOT NULL
+"""
+
+
+def _first_sync_by_org() -> dict:
+    from django.db import connection
+
+    with connection.cursor() as cursor:
+        cursor.execute(_FIRST_SYNC_SQL, [SANE_FLOOR])
+        return dict(cursor.fetchall())
+
+
 def first_service_by_partner() -> dict[str, dt.date]:
     """Earliest verified delivery per partner NAME, across all its workspaces."""
-    synced = {
-        row["org_slug"]: row["v"]
-        for row in PulseEvent.objects.exclude(org_slug="")
-        .filter(sync_ts__gte=SANE_FLOOR)
-        .values("org_slug")
-        .annotate(v=Min("sync_ts"))
-    }
+    synced = _first_sync_by_org()
     worked = {
         row["org_slug"]: row["v"]
         for row in PulseWork.objects.exclude(org_slug="")

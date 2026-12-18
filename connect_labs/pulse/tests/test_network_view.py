@@ -332,3 +332,37 @@ class TestCountriesTable:
         totals = build_payload()["totals"]
         assert totals["countries"] == 1  # partners are headquartered in one
         assert totals["countries_delivering"] == 1  # and delivery happens in another
+
+
+@pytest.mark.django_db
+def test_each_partners_first_sync_matches_the_full_scan_it_replaced():
+    # _first_sync_by_org skips through the index instead of grouping every event;
+    # it must give exactly the GROUP BY's answer, edge cases included.
+    from django.db.models import Min
+
+    from connect_labs.pulse.network_api import SANE_FLOOR, _first_sync_by_org
+
+    base = dt.datetime(2025, 6, 1, tzinfo=dt.timezone.utc)
+    rows = [
+        ("alpha", base),
+        ("alpha", base - dt.timedelta(days=30)),
+        ("beta", base + dt.timedelta(days=2)),
+        ("", base - dt.timedelta(days=400)),  # no partner: never reported
+        ("ancient", SANE_FLOOR - dt.timedelta(days=1)),  # only before the floor: dropped
+        ("mixed", SANE_FLOOR - dt.timedelta(days=5)),
+        ("mixed", SANE_FLOOR + dt.timedelta(days=5)),
+    ]
+    for i, (slug, ts) in enumerate(rows):
+        PulseEvent.objects.create(
+            connect_visit_id=900_000 + i, opportunity_id=1, org_slug=slug, field_ts=ts, sync_ts=ts, status="approved"
+        )
+    expected = {
+        r["org_slug"]: r["v"]
+        for r in PulseEvent.objects.exclude(org_slug="")
+        .filter(sync_ts__gte=SANE_FLOOR)
+        .values("org_slug")
+        .annotate(v=Min("sync_ts"))
+    }
+    assert _first_sync_by_org() == expected
+    assert set(expected) == {"alpha", "beta", "mixed"}
+    assert expected["mixed"] == SANE_FLOOR + dt.timedelta(days=5)

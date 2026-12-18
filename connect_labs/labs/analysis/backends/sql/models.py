@@ -133,6 +133,15 @@ class RawVisitCache(models.Model):
             models.Index(
                 fields=["opportunity_id", "pipeline_id", "changed_at", "visit_id"], name="raw_visit_slot_changed"
             ),
+            # ``slot_has_image_data`` asks whether a slot was fetched with images. A
+            # slot is fetched with them or without them as a whole, so the answer is
+            # usually "no" -- which, without this, meant reading every row of the
+            # slot to find none. Partial: only slots fetched with images are in it.
+            models.Index(
+                fields=["opportunity_id", "pipeline_id", "visit_count"],
+                condition=models.Q(images_fetched=True),
+                name="raw_visit_images_fetched",
+            ),
         ]
 
     @classmethod
