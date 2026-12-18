@@ -219,7 +219,8 @@ CHOICES: tuple[Choice, ...] = (
     ),
     Choice(
         # Labs' newest survey figures for the country coverage inputs, or the spec's copy (``labs_inputs``). The one
-        # listed input whose default is not the model's own: the owner's decision of 18 Dec 2026.
+        # listed input whose default is not the model's own figures (it sets no model input everywhere; it moves a
+        # country's coverage inputs per place, ``sizing_hooks.prepare_values``): the owner's decision of 18 Dec 2026.
         labs_inputs.KEY,
         "Inputs",
         "Where a country's coverage inputs come from (CHC ORS, vitamin A and deworming coverage; MBW exclusive "
@@ -229,7 +230,6 @@ CHOICES: tuple[Choice, ...] = (
             Option(
                 labs_inputs.LABS,
                 "Labs' newest data",
-                per_place="labs_inputs",
                 note="The newest DHS national survey Labs holds for each country (the spec's figure where Labs has "
                 "none, or where the spec's survey is newer), with its survey and year.",
             ),

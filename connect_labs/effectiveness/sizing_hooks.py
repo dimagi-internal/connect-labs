@@ -102,7 +102,7 @@ def prepare_values(chosen: dict, trust: float, model: str, run: dict) -> dict:
         # record each place's inputs before and after, for the spread and the inputs a freeze keeps
         got, more = _inner(place, inputs) if _inner else (inputs, [])
         record[(place["iso3"], place["name"])] = (dict(inputs), dict(got))
-        return got, [*notes, *more]
+        return got, [*more, *notes]
 
     out["adjust"] = adjust
     if model == "kc" and not sources.moves_nothing(base):
