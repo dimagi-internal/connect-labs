@@ -257,9 +257,37 @@
             </div>
         </form>
 
+        <!-- marked does NOT sanitize, and the coach's markdown is LLM output, so it is
+             passed through DOMPurify before innerHTML (same as the fund report page).
+             Without DOMPurify it renders as plain text, never raw HTML. -->
+        <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
         <script src="https://cdn.jsdelivr.net/npm/marked@12.0.0/marked.min.js"></script>
         <script>
         (function() {
+            function renderCoachMarkdown(el, text) {
+                if (typeof DOMPurify === 'undefined') {
+                    el.innerHTML = '';
+                    var pre = document.createElement('pre');
+                    pre.className = 'whitespace-pre-wrap';
+                    pre.textContent = text;
+                    el.appendChild(pre);
+                    return;
+                }
+                var html = (typeof marked !== 'undefined')
+                    ? marked.parse(text)
+                    : text.replace(/\n/g, '<br>');
+                el.innerHTML = DOMPurify.sanitize(html);
+            }
+
+            // Error strings come off the wire: textContent, never innerHTML.
+            function setCoachError(el, message) {
+                el.innerHTML = '';
+                var p = document.createElement('p');
+                p.className = 'text-red-600';
+                p.textContent = message;
+                el.appendChild(p);
+            }
+
             var btn = document.getElementById('coach-btn');
             if (!btn) return;
             var loadingEl = document.getElementById('coach-loading');
@@ -342,12 +370,10 @@
                                     var evt = JSON.parse(line.slice(6));
                                     if (evt.event_type === 'delta' && evt.message) {
                                         fullText += evt.message;
-                                        textEl.innerHTML = (typeof marked !== 'undefined')
-                                            ? marked.parse(fullText)
-                                            : fullText.replace(/\n/g, '<br>');
+                                        renderCoachMarkdown(textEl, fullText);
                                     }
                                     if (evt.event_type === 'error') {
-                                        textEl.innerHTML = '<p class="text-red-600">' + (evt.error || 'Coach failed') + '</p>';
+                                        setCoachError(textEl, evt.error || 'Coach failed');
                                         btn.disabled = false;
                                         btn.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles mr-2"></i> Try Again';
                                     }
@@ -360,7 +386,7 @@
                 }).catch(function(err) {
                     loadingEl.classList.add('hidden');
                     contentEl.classList.remove('hidden');
-                    textEl.innerHTML = '<p class="text-red-600">Failed: ' + err.message + '</p>';
+                    setCoachError(textEl, 'Failed: ' + err.message);
                     btn.disabled = false;
                     btn.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles mr-2"></i> Try Again';
                 });

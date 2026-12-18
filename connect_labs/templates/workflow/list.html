@@ -1173,11 +1173,14 @@
                                     runName: '{{ run.name|escapejs }}',
                                     originalRunName: '{{ run.name|escapejs }}',
                                     // Live job progress state
-                                    jobStatus: '{{ run.state.active_job.status|default:'' }}',
-                                    jobId: '{{ run.state.active_job.job_id|default:'' }}',
-                                    stageName: '{{ run.state.active_job.stage_name|default:'' }}',
-                                    processed: {{ run.state.active_job.processed|default:0 }},
-                                    total: {{ run.state.active_job.total|default:0 }},
+                                    // Run state is writable by opportunity members, so every value
+                                    // is emitted as an escapejs'd string; the counts are coerced
+                                    // back to numbers in JS so a non-number can't inject code.
+                                    jobStatus: '{{ run.state.active_job.status|default:''|escapejs }}',
+                                    jobId: '{{ run.state.active_job.job_id|default:''|escapejs }}',
+                                    stageName: '{{ run.state.active_job.stage_name|default:''|escapejs }}',
+                                    processed: Number('{{ run.state.active_job.processed|default:0|escapejs }}') || 0,
+                                    total: Number('{{ run.state.active_job.total|default:0|escapejs }}') || 0,
                                     eventSource: null,
                                     pollInterval: null,
                                     init() {

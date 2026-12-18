@@ -1838,6 +1838,9 @@ class WorkflowRunDetailView(LoginRequiredMixin, TemplateView):
                 context["run"] = run
                 # Template historically renders via `instance` — keep that working.
                 context["instance"] = run
+                # Pretty-printed for the "Instance State" panel; autoescaped there,
+                # because run state is writable by opportunity members.
+                context["state_json"] = json.dumps(run.state or {}, indent=2, default=str)
                 # Also get the definition
                 definition_id = run.data.get("definition_id")
                 if definition_id:

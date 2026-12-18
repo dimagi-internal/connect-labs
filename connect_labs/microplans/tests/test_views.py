@@ -2259,3 +2259,26 @@ def test_filter_demo_junk_opps_excludes_test_entries():
     ]
     kept = {o["id"] for o in _filter_demo_junk_opps(opps)}
     assert kept == {1, 6, 7}
+
+
+def test_program_group_map_plan_names_cannot_close_the_layers_script(client, django_user_model, monkeypatch):
+    """The layers JSON sits in a <script> block, so a plan name holding a closing
+    script tag must not end it early."""
+    from connect_labs.microplans.core import plan as plan_lib
+
+    _login(client, django_user_model)
+    hostile = "</script><script>alert(1)</script>"
+    plans = {
+        501: _FakeProgramPlan(
+            501, "sampling", plan_lib.materialize_work_areas("coverage", _EMPTY_FC, _HULL_FC), name=hostile
+        ),
+    }
+    groups = {7: _FakeGroup(7, "Study", [501], kind="study", arms={"501": "intervention"})}
+    _make_fake_program_da(monkeypatch, plans, groups)
+
+    resp = client.get(reverse("microplans:program_group_map", kwargs={"program_id": 25, "group_id": 7}))
+    assert resp.status_code == 200
+    body = resp.content.decode()
+    assert "<script>alert(1)</script>" not in body
+    data = body.split('<script id="plan-layers-data" type="application/json">', 1)[1].split("</script>", 1)[0]
+    assert json.loads(data)[0]["name"] == hostile
