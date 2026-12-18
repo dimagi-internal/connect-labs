@@ -234,6 +234,11 @@ export const NAVIGATE_PATTERNS = [
   // buttons POST); never connect-web's API, claim, release or payment pages.
   /^\/connect-web\/workers\/$/,
   /^\/connect-web\/inbox\/$/,
+  // labs Messaging's staff screens (the program team's side of a demo): the inbox, one
+  // conversation, and "message someone directly". GET screens; sending is their own POST.
+  /^\/labs\/messaging\/$/,
+  /^\/labs\/messaging\/direct\/$/,
+  /^\/labs\/messaging\/thread\/\d+\/$/,
 ];
 /** Where else a click in a WORKFLOW may lead: the audit, task and workflow screens
  * its rows link to, a visit photo, an indicator sheet, and the sign-in starts its
