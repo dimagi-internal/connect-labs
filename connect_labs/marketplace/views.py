@@ -505,6 +505,8 @@ def round_detail(request, slug):
             "can_read": can_read,
             "applicants": applicants,
             "table_rows": table_rows,
+            # Every applicant is drawn and these are the ones not hidden, so the page filters in place.
+            "shown_pks": {a["response"].pk for a in table_rows},
             "screen_on": screen_on,
             "screen_filter": filters["screen"],
             "screen_counts": screen.counts(applicants) if screen_on else {},

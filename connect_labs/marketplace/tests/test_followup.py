@@ -261,6 +261,29 @@ class TestRoundPage:
         assert "1 of 3 shown" in body
         assert 'data-testid="filter-chc"' in body and 'data-testid="filter-kc"' not in body
 
+    def test_a_filter_hides_rows_rather_than_leaving_them_out(self, client, user, chp_round):
+        """Every applicant is drawn, so the page's script can switch filters without reloading."""
+        body = self._get(client, user, form="poverty-graduation").content.decode()
+        rows = body.split('data-testid="applicants"', 1)[1].split("</table>", 1)[0].split("<tr ")[1:]
+        drawn = [r for r in rows if "data-href" in r]
+        assert len(drawn) == 3
+        assert [("hidden>" in r.split(">", 1)[0] + ">") for r in drawn].count(True) == 2
+        assert 'data-received="chc poverty-graduation "' in body and 'data-received="none"' in body
+        assert 'data-filter="form" data-value="poverty-graduation"' in body
+
+    def test_language_has_a_row_of_its_own(self, client, user, chp_round):
+        body = self._get(client, user).content.decode()
+        received = body.split('data-testid="filter-row-received"', 1)[1].split("</div>", 1)[0]
+        language = body.split('data-testid="filter-row-language"', 1)[1].split("</div>", 1)[0]
+        assert "Follow-up received" in received and "French" not in received
+        assert "French" in language and "English" in language
+
+    def test_the_table_scrolls_in_a_box_of_its_own(self, client, user, chp_round):
+        body = self._get(client, user).content.decode()
+        box = body.split('data-testid="applicants-scroll"', 1)[0].rsplit("<div", 1)[1]
+        assert "overflow-auto" in box and "max-h-" in box
+        assert "sticky top-0" in body.split('data-testid="applicants"', 1)[1].split("</thead>", 1)[0]
+
     def test_filters_by_language(self, client, user, chp_round):
         assert len(self._get(client, user, french="yes").context["table_rows"]) == 1
 
