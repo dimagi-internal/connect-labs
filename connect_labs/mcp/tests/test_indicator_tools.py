@@ -169,6 +169,7 @@ class TestScenario:
 
         assert got["units"] == 1000
         assert got["absorbable_usd"] == 60000
+        assert got["estimate"] == "non_model" and "non-model estimate" in got["estimate_note"]
         assert got["is_floor"] is True
         assert "floor" in got["caveat"]
 
