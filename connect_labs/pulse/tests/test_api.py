@@ -998,6 +998,39 @@ class TestSummaryCache:
         assert tasks.warm_summary_cache() == 4
         assert len(calls) == 8, "while watched, every beat refreshes every variant"
 
+    def test_watched_warms_share_the_full_history_scans(self, populated, settings, client, monkeypatch):
+        # While a display is open the warmer rebuilds every 60s; the works-spine and
+        # connectivity scans behind money and the weekly trends (~15s of database time)
+        # must not run on every one of those beats.
+        from django.core.cache import cache
+
+        from connect_labs.pulse import connectivity, tasks
+
+        settings.PULSE_SUMMARY_CACHE_SECONDS = 60
+        settings.PULSE_SUMMARY_IDLE_WARM_SECONDS = 900
+        settings.PULSE_SUMMARY_SLOW_SECONDS = 600
+        cache.clear()
+        passes = []
+        orig = connectivity.worker_weeks
+
+        def spy(events):
+            passes.append(1)
+            return orig(events)
+
+        monkeypatch.setattr(connectivity, "worker_weeks", spy)
+        client.get(reverse("pulse:api_summary"))  # a viewer: every beat warms
+        first = client.get(reverse("pulse:api_summary") + "?costs=spread").json()
+        assert tasks.warm_summary_cache() == 4
+        assert tasks.warm_summary_cache() == 4
+        assert len(passes) == 1, "one connectivity pass serves every warm inside the slow window"
+        again = client.get(reverse("pulse:api_summary") + "?costs=spread").json()
+        assert again["money"] == first["money"]
+        assert again["weekly"] == first["weekly"]
+
+        settings.PULSE_SUMMARY_SLOW_SECONDS = 0
+        tasks.warm_summary_cache()
+        assert len(passes) == 2, "0 turns the shared scans off"
+
 
 @pytest.mark.django_db
 class TestTrendSeries:
