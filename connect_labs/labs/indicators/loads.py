@@ -35,12 +35,14 @@ from connect_labs.labs.indicators.sources import (
     gsap,
     hapi,
     igme,
+    igme_cod,
     igme_subnational,
     malaria_atlas,
     rainfall,
     settlement,
     ucdp,
     unicef_lbw,
+    unicef_national,
     unicef_sdmx,
     worldbank,
     worldpop,
@@ -631,6 +633,30 @@ class IndicatorLoad:
                 )
                 ctx["rows"] = base.upsert(rows)
                 ctx["countries"] = len({r.boundary.iso_code for r in rows})
+
+    def _stage_cea_sources(self, codes, opts):
+        """The public sources behind the CEA models' country inputs that no other stage loads.
+
+        UNICEF's global database (each country's DHS, MICS and national survey figures for ORS, zinc, care-seeking and
+        exclusive breastfeeding; vitamin A two-dose as reported; WHO/UNICEF rotavirus coverage) and UN IGME / CA CODE
+        under-five diarrhoea deaths over UN WPP population. National, every year published; additive and
+        independent of every other stage. See sources/unicef_national.py and sources/igme_cod.py.
+        """
+        groups = (
+            (Source.UNICEF_SURVEY, unicef_national.SURVEY),
+            (Source.UNICEF_ADMIN, unicef_national.ADMIN),
+            (Source.WUENIC, unicef_national.WUENIC),
+        )
+        for source, measures in groups:
+            for measure in measures:
+                with self._run(source, measure) as ctx:
+                    rows = unicef_national.load(measure, iso_codes=codes)
+                    ctx["rows"] = base.upsert(rows)
+                    ctx["countries"] = len({r.boundary.iso_code for r in rows})
+        with self._run(Source.IGME_COD, igme_cod.MEASURE) as ctx:
+            rows = igme_cod.load(iso_codes=codes)
+            ctx["rows"] = base.upsert(rows)
+            ctx["countries"] = len({r.boundary.iso_code for r in rows})
 
     def _stage_malaria(self, codes, opts):
         """MAP's modelled surfaces, aggregated onto our own boundaries.

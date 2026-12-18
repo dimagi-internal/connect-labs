@@ -87,6 +87,19 @@ class Source(models.TextChoices):
     GSAP = "gsap", "World Bank GSAP (poverty)"
     # The UN's national births, kept only to check our derived births against.
     WPP = "wpp", "UN World Population Prospects"
+    # UNICEF's global database, national: each country's DHS, MICS and other national
+    # survey figures for the same child-health measures DHS publishes, with the survey
+    # named. The DHS Program's API carries DHS only, so a newer MICS was invisible to
+    # Labs (Benin's ORS: DHS 2017 22.2%, MICS 2021-22 14.8%). See sources/unicef_national.py.
+    UNICEF_SURVEY = "unicef_survey", "UNICEF global database (DHS, MICS, national surveys)"
+    # The same warehouse's programme-reported (administrative) figures: vitamin A
+    # two-dose coverage. A different claim from a survey, so a different code.
+    UNICEF_ADMIN = "unicef_admin", "UNICEF global database (administrative data)"
+    # WHO/UNICEF estimates of national immunization coverage, the annual series.
+    WUENIC = "wuenic", "WHO/UNICEF immunisation estimates (WUENIC)"
+    # UN IGME's cause-of-death estimates (CA CODE): under-five deaths by cause,
+    # over UN WPP's under-five population. See sources/igme_cod.py.
+    IGME_COD = "igme_cod", "UN IGME / CA CODE causes of death"
     DERIVED = "derived", "Derived"
 
 
