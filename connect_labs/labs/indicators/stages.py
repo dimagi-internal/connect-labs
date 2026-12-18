@@ -63,6 +63,11 @@ STAGES: tuple[Stage, ...] = (
     ),
     Stage("settlement", "rural and urban by DEGURBA, counted over people", ("population_raster",), heavy=True),
     Stage("unicef", "UNICEF's subnational SDMX warehouse: WASH and neonatal mortality where DHS never went"),
+    Stage(
+        "cea_sources",
+        "UNICEF's national DHS, MICS and survey figures, vitamin A (admin), WUENIC rotavirus and IGME / CA CODE "
+        "diarrhoea deaths: every source behind a CEA model's country inputs",
+    ),
     Stage("rainfall", "CHIRPS rainfall seasonality (120 files to one climatology)", heavy=True),
 )
 

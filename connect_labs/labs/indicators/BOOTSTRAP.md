@@ -359,25 +359,26 @@ read, so this table cannot disagree with what a rebuild runs):
 
 <!-- stages:start (rendered by stages.markdown_table; tests/test_stages.py checks it) -->
 
-| #   | stage                       | needs                            | what and why                                                                                          |
-| --- | --------------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| 1   | `mortality`                 | -                                | DHS surveys, the IGME national series, and IGME's subnational model                                   |
-| 2   | `calibrate`                 | mortality                        | re-levels the surveys to the IGME series, so it needs both                                            |
-| 3   | `fertility`                 | -                                | DHS TFR plus the World Bank national fallback                                                         |
-| 4   | `population` (heavy)        | -                                | HAPI first (minutes), then WorldPop (hours, quota-limited)                                            |
-| 5   | `conflict`                  | population                       | UCDP reported conflict deaths per territory, and the rate on population                               |
-| 6   | `births`                    | population, mortality, fertility | the UN's national births, then ours derived from population and mortality, and the audit between them |
-| 7   | `lbw`                       | births                           | UNICEF-WHO low birthweight and DHS place of delivery; the low-birthweight count needs births          |
-| 8   | `child_health`              | population, births               | diarrhoea, nutrition, immunisation, WASH and the gaps they imply (a gap needs a population)           |
-| 9   | `national_survey`           | -                                | the survey's own country figure for every survey indicator the policy admits it for                   |
-| 10  | `poverty`                   | -                                | World Bank GSAP poverty by region, joined to boundaries by name                                       |
-| 11  | `malaria` (heavy)           | -                                | MAP's modelled surfaces aggregated onto our boundaries                                                |
-| 12  | `population_raster` (heavy) | -                                | population summed from WorldPop's own grid, for the units its service refuses                         |
-| 13  | `population_agesex` (heavy) | population_raster                | age bands summed from WorldPop's grids                                                                |
-| 14  | `accessibility` (heavy)     | population_raster                | walking time to healthcare, weighted by where people are                                              |
-| 15  | `settlement` (heavy)        | population_raster                | rural and urban by DEGURBA, counted over people                                                       |
-| 16  | `unicef`                    | -                                | UNICEF's subnational SDMX warehouse: WASH and neonatal mortality where DHS never went                 |
-| 17  | `rainfall` (heavy)          | -                                | CHIRPS rainfall seasonality (120 files to one climatology)                                            |
+| #   | stage                       | needs                            | what and why                                                                                                                                                              |
+| --- | --------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `mortality`                 | -                                | DHS surveys, the IGME national series, and IGME's subnational model                                                                                                       |
+| 2   | `calibrate`                 | mortality                        | re-levels the surveys to the IGME series, so it needs both                                                                                                                |
+| 3   | `fertility`                 | -                                | DHS TFR plus the World Bank national fallback                                                                                                                             |
+| 4   | `population` (heavy)        | -                                | HAPI first (minutes), then WorldPop (hours, quota-limited)                                                                                                                |
+| 5   | `conflict`                  | population                       | UCDP reported conflict deaths per territory, and the rate on population                                                                                                   |
+| 6   | `births`                    | population, mortality, fertility | the UN's national births, then ours derived from population and mortality, and the audit between them                                                                     |
+| 7   | `lbw`                       | births                           | UNICEF-WHO low birthweight and DHS place of delivery; the low-birthweight count needs births                                                                              |
+| 8   | `child_health`              | population, births               | diarrhoea, nutrition, immunisation, WASH and the gaps they imply (a gap needs a population)                                                                               |
+| 9   | `national_survey`           | -                                | the survey's own country figure for every survey indicator the policy admits it for                                                                                       |
+| 10  | `poverty`                   | -                                | World Bank GSAP poverty by region, joined to boundaries by name                                                                                                           |
+| 11  | `malaria` (heavy)           | -                                | MAP's modelled surfaces aggregated onto our boundaries                                                                                                                    |
+| 12  | `population_raster` (heavy) | -                                | population summed from WorldPop's own grid, for the units its service refuses                                                                                             |
+| 13  | `population_agesex` (heavy) | population_raster                | age bands summed from WorldPop's grids                                                                                                                                    |
+| 14  | `accessibility` (heavy)     | population_raster                | walking time to healthcare, weighted by where people are                                                                                                                  |
+| 15  | `settlement` (heavy)        | population_raster                | rural and urban by DEGURBA, counted over people                                                                                                                           |
+| 16  | `unicef`                    | -                                | UNICEF's subnational SDMX warehouse: WASH and neonatal mortality where DHS never went                                                                                     |
+| 17  | `cea_sources`               | -                                | UNICEF's national DHS, MICS and survey figures, vitamin A (admin), WUENIC rotavirus and IGME / CA CODE diarrhoea deaths: every source behind a CEA model's country inputs |
+| 18  | `rainfall` (heavy)          | -                                | CHIRPS rainfall seasonality (120 files to one climatology)                                                                                                                |
 
 <!-- stages:end -->
 

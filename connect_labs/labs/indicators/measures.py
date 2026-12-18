@@ -603,6 +603,56 @@ _coverage(
     "Children given deworming medication in the last six months.",
 )
 
+# National figures the CHC cost-effectiveness model reads that no survey indicator above
+# carries. Country level only (``downscale`` off): a region never silently inherits them.
+# Not targetable, so no source policy: only the CEA reads them (effectiveness.labs_inputs).
+register(
+    Measure(
+        code="vitamin_a_two_dose",
+        label="Vitamin A two-dose coverage (administrative)",
+        kind=Kind.RATE,
+        unit="% of children 6-59 months",
+        agg=Agg.WEIGHTED_MEAN,
+        weight_by="pop_u5",
+        description=(
+            "Children 6-59 months given both of the year's vitamin A doses, as health ministries report it to "
+            "UNICEF (programme data, not a survey; it often reads higher than a survey). The CHC model's figure "
+            "where a country has no survey one. UNICEF global database, NT_VAS_TWODOSE."
+        ),
+    )
+)
+
+register(
+    Measure(
+        code="rotavirus_vaccination",
+        label="Rotavirus vaccination (WUENIC)",
+        kind=Kind.RATE,
+        unit="% of surviving infants",
+        agg=Agg.WEIGHTED_MEAN,
+        weight_by="births",
+        description=(
+            "Surviving infants given the last dose of a rotavirus vaccine, WHO/UNICEF's annual national estimate "
+            "(WUENIC, IM_ROTAC). The CHC model's rotavirus adjustment reads the year the vaccine came in and "
+            "today's coverage from it."
+        ),
+    )
+)
+
+register(
+    Measure(
+        code="u5_diarrhoea_mortality",
+        label="Under-five diarrhoea deaths (UN IGME / CA CODE)",
+        kind=Kind.RATE,
+        unit="per 100,000 children under 5",
+        agg=Agg.WEIGHTED_MEAN,
+        weight_by="pop_u5",
+        description=(
+            "Under-five deaths from diarrhoea per 100,000 children under five: UN IGME's cause-of-death estimates "
+            "(CA CODE) divided by UN WPP's under-five population for the same year. The CHC model's death rate."
+        ),
+    )
+)
+
 _coverage(
     "itn_use_children",
     "ITN use, under-5s",
