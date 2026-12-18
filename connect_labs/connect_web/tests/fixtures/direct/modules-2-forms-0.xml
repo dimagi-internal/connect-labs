@@ -1,0 +1,470 @@
+<h:html xmlns:h="http://www.w3.org/1999/xhtml" xmlns:orx="http://openrosa.org/jr/xforms" xmlns="http://www.w3.org/2002/xforms" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:jr="http://openrosa.org/javarosa" xmlns:vellum="http://commcarehq.org/xforms/vellum">
+  <h:head>
+    <h:title>Log contact</h:title>
+    <model>
+      <instance>
+        <data xmlns="http://openrosa.org/formdesigner/80A5AFD5-80E2-48A3-B907-F23FA3D0AD1A" xmlns:jrm="http://dev.commcarehq.org/jr/xforms" uiVersion="1" version="2" name="Log contact">
+          <nova_operations>
+            <contact_log>
+              <case xmlns="http://commcarehq.org/case/transaction/v2" case_id="" date_modified="" user_id="">
+                <create>
+                  <case_type/>
+                  <case_name/>
+                  <owner_id/>
+                </create>
+                <update>
+                  <contact_date/>
+                  <direction/>
+                  <contact_with/>
+                  <who/>
+                  <contact_method/>
+                  <reached/>
+                  <note/>
+                </update>
+                <index>
+                  <parent case_type="hearing_followup" relationship="child"/>
+                </index>
+              </case>
+            </contact_log>
+            <nova_condition_contact_log>
+              <nova_guard_contact_log_text>
+                <case xmlns="http://commcarehq.org/case/transaction/v2" case_id="" date_modified="" user_id="">
+                  <update>
+                    <case_type/>
+                  </update>
+                </case>
+              </nova_guard_contact_log_text>
+            </nova_condition_contact_log>
+          </nova_operations>
+          <contacted/>
+          <direction/>
+          <contact_with/>
+          <who/>
+          <contact_method/>
+          <contact_date/>
+          <reached/>
+          <note/>
+          <file_status/>
+          <next_action/>
+          <due_date/>
+          <next_owner/>
+          <last_contact_date/>
+          <last_contact_note/>
+          <contact_log_name/>
+          <followup_contact>
+            <deliver xmlns="http://commcareconnect.com/data/v1/learn" id="followup_contact">
+              <name>Follow-up contact</name>
+              <entity_id/>
+              <entity_name/>
+              <work_area_id/>
+            </deliver>
+          </followup_contact>
+          <case xmlns="http://commcarehq.org/case/transaction/v2" case_id="" date_modified="" user_id="">
+            <update>
+              <due_date/>
+              <file_status/>
+              <last_contact_date/>
+              <last_contact_note/>
+              <next_action/>
+              <next_owner/>
+            </update>
+          </case>
+          <orx:meta xmlns:cc="http://commcarehq.org/xforms">
+            <orx:deviceID/>
+            <orx:timeStart/>
+            <orx:timeEnd/>
+            <orx:username/>
+            <orx:userID/>
+            <orx:instanceID/>
+            <cc:appVersion/>
+            <orx:drift/>
+            <cc:location/>
+          </orx:meta>
+        </data>
+      </instance>
+      <instance src="jr://instance/casedb" id="casedb"/>
+      <instance src="jr://instance/session" id="commcaresession"/>
+      <bind type="xsd:string" nodeset="/data/contacted" required="true()"/>
+      <bind type="xsd:string" nodeset="/data/direction" required="true()" relevant="/data/contacted = 'yes'"/>
+      <bind type="xsd:string" nodeset="/data/contact_with" required="true()" relevant="/data/contacted = 'yes'"/>
+      <bind type="xsd:string" nodeset="/data/who" relevant="/data/contacted = 'yes'"/>
+      <bind type="xsd:string" nodeset="/data/contact_method" required="true()" relevant="/data/contacted = 'yes'"/>
+      <bind type="xsd:date" nodeset="/data/contact_date" required="true()" constraint=". &lt;= today()" jr:constraintMsg="jr:itext('contact_date-constraintMsg')" relevant="/data/contacted = 'yes'"/>
+      <bind type="xsd:string" nodeset="/data/reached" required="true()" relevant="/data/contacted = 'yes'"/>
+      <bind type="xsd:string" nodeset="/data/note"/>
+      <bind type="xsd:string" nodeset="/data/file_status" required="true()"/>
+      <bind type="xsd:string" nodeset="/data/next_action" required="true()"/>
+      <bind type="xsd:date" nodeset="/data/due_date" required="true()"/>
+      <bind type="xsd:string" nodeset="/data/next_owner" required="true()"/>
+      <bind type="xsd:date" nodeset="/data/last_contact_date" relevant="/data/contacted = 'yes'" calculate="/data/contact_date"/>
+      <bind type="xsd:string" nodeset="/data/last_contact_note" relevant="/data/contacted = 'yes'" calculate="/data/note"/>
+      <bind type="xsd:string" nodeset="/data/contact_log_name" relevant="/data/contacted = 'yes'" calculate="concat('Contact ', /data/contact_date)"/>
+      <bind nodeset="/data/followup_contact"/>
+      <bind nodeset="/data/followup_contact/deliver/entity_id" calculate="instance('casedb')/casedb/case[@case_id = instance('commcaresession')/session/data/case_id]/@case_id"/>
+      <bind nodeset="/data/followup_contact/deliver/entity_name" calculate="instance('casedb')/casedb/case[@case_id = instance('commcaresession')/session/data/case_id]/case_name"/>
+      <bind nodeset="/data/followup_contact/deliver/work_area_id"/>
+      <bind nodeset="/data/nova_operations/contact_log/case" relevant="/data/contacted = 'yes'"/>
+      <bind nodeset="/data/nova_operations/contact_log/case/create/case_type" calculate="'contact_log'"/>
+      <bind nodeset="/data/nova_operations/contact_log/case/create/case_name" calculate="replace(/data/contact_log_name, '^[\x00-\x20]+|[\x00-\x20]+$', '')"/>
+      <bind nodeset="/data/nova_operations/contact_log/case/create/owner_id" calculate="replace(/data/meta/userID, '^[\x00-\x20]+|[\x00-\x20]+$', '')"/>
+      <bind nodeset="/data/nova_operations/contact_log/case/update/contact_date" calculate="/data/contact_date"/>
+      <bind nodeset="/data/nova_operations/contact_log/case/update/direction" calculate="/data/direction"/>
+      <bind nodeset="/data/nova_operations/contact_log/case/update/contact_with" calculate="/data/contact_with"/>
+      <bind nodeset="/data/nova_operations/contact_log/case/update/who" calculate="/data/who"/>
+      <bind nodeset="/data/nova_operations/contact_log/case/update/contact_method" calculate="/data/contact_method"/>
+      <bind nodeset="/data/nova_operations/contact_log/case/update/reached" calculate="/data/reached"/>
+      <bind nodeset="/data/nova_operations/contact_log/case/update/note" calculate="/data/note"/>
+      <bind nodeset="/data/nova_operations/contact_log/case/index/parent" calculate="instance('commcaresession')/session/data/case_id"/>
+      <bind type="xsd:dateTime" nodeset="/data/nova_operations/contact_log/case/@date_modified" calculate="/data/meta/timeEnd"/>
+      <bind nodeset="/data/nova_operations/contact_log/case/@user_id" calculate="/data/meta/userID"/>
+      <bind nodeset="/data/nova_operations/nova_condition_contact_log" relevant="/data/contacted = 'yes'"/>
+      <bind nodeset="/data/nova_operations/nova_condition_contact_log/nova_guard_contact_log_text/case/update/case_type" calculate="'contact_log'"/>
+      <bind type="xsd:dateTime" nodeset="/data/nova_operations/nova_condition_contact_log/nova_guard_contact_log_text/case/@date_modified" calculate="/data/meta/timeEnd"/>
+      <bind nodeset="/data/nova_operations/nova_condition_contact_log/nova_guard_contact_log_text/case/@user_id" calculate="/data/meta/userID"/>
+      <bind nodeset="/data/nova_operations/nova_condition_contact_log/nova_guard_contact_log_text/case/@case_id" calculate="if(string-length(current()/../../../../contact_log/case/create/case_name) &gt; 0 and string-length(current()/../../../../contact_log/case/create/case_name) &lt;= 255 and string-length(current()/../../../../contact_log/case/create/owner_id) &gt; 0 and string-length(current()/../../../../contact_log/case/create/owner_id) &lt;= 255, current()/../../../../contact_log/case/@case_id, '')"/>
+      <setvalue event="xforms-ready" ref="/data/nova_operations/contact_log/case/@case_id" value="uuid()"/>
+      <setvalue event="xforms-ready" ref="/data/file_status" value="instance('casedb')/casedb/case[@case_id = instance('commcaresession')/session/data/case_id]/file_status"/>
+      <setvalue event="xforms-ready" ref="/data/next_action" value="instance('casedb')/casedb/case[@case_id = instance('commcaresession')/session/data/case_id]/next_action"/>
+      <setvalue event="xforms-ready" ref="/data/due_date" value="instance('casedb')/casedb/case[@case_id = instance('commcaresession')/session/data/case_id]/due_date"/>
+      <setvalue event="xforms-ready" ref="/data/next_owner" value="instance('casedb')/casedb/case[@case_id = instance('commcaresession')/session/data/case_id]/next_owner"/>
+      <itext>
+        <translation lang="en" default="">
+          <text id="contacted-label">
+            <value>Did you contact anyone?</value>
+            <value form="markdown">Did you contact anyone?</value>
+          </text>
+          <text id="contacted-opt0-label">
+            <value>Yes</value>
+            <value form="markdown">Yes</value>
+          </text>
+          <text id="contacted-opt1-label">
+            <value>No</value>
+            <value form="markdown">No</value>
+          </text>
+          <text id="direction-label">
+            <value>Who made the contact?</value>
+            <value form="markdown">Who made the contact?</value>
+          </text>
+          <text id="direction-opt0-label">
+            <value>We contacted them</value>
+            <value form="markdown">We contacted them</value>
+          </text>
+          <text id="direction-opt1-label">
+            <value>They contacted us</value>
+            <value form="markdown">They contacted us</value>
+          </text>
+          <text id="direction-opt2-label">
+            <value>Report from the care team</value>
+            <value form="markdown">Report from the care team</value>
+          </text>
+          <text id="contact_with-label">
+            <value>Contact with</value>
+            <value form="markdown">Contact with</value>
+          </text>
+          <text id="contact_with-opt0-label">
+            <value>Parent</value>
+            <value form="markdown">Parent</value>
+          </text>
+          <text id="contact_with-opt1-label">
+            <value>Guardian</value>
+            <value form="markdown">Guardian</value>
+          </text>
+          <text id="contact_with-opt2-label">
+            <value>Audiologist</value>
+            <value form="markdown">Audiologist</value>
+          </text>
+          <text id="contact_with-opt3-label">
+            <value>Primary care provider</value>
+            <value form="markdown">Primary care provider</value>
+          </text>
+          <text id="contact_with-opt4-label">
+            <value>Other</value>
+            <value form="markdown">Other</value>
+          </text>
+          <text id="who-label">
+            <value>Who</value>
+            <value form="markdown">Who</value>
+          </text>
+          <text id="contact_method-label">
+            <value>Contact method</value>
+            <value form="markdown">Contact method</value>
+          </text>
+          <text id="contact_method-opt0-label">
+            <value>Phone</value>
+            <value form="markdown">Phone</value>
+          </text>
+          <text id="contact_method-opt1-label">
+            <value>Text message</value>
+            <value form="markdown">Text message</value>
+          </text>
+          <text id="contact_method-opt2-label">
+            <value>Email</value>
+            <value form="markdown">Email</value>
+          </text>
+          <text id="contact_method-opt3-label">
+            <value>In person</value>
+            <value form="markdown">In person</value>
+          </text>
+          <text id="contact_method-opt4-label">
+            <value>Letter</value>
+            <value form="markdown">Letter</value>
+          </text>
+          <text id="contact_date-label">
+            <value>Contact date</value>
+            <value form="markdown">Contact date</value>
+          </text>
+          <text id="contact_date-constraintMsg">
+            <value>The contact date can't be in the future.</value>
+          </text>
+          <text id="reached-label">
+            <value>Did you reach them?</value>
+            <value form="markdown">Did you reach them?</value>
+          </text>
+          <text id="note-label">
+            <value>Note</value>
+            <value form="markdown">Note</value>
+          </text>
+          <text id="file_status-label">
+            <value>File status</value>
+            <value form="markdown">File status</value>
+          </text>
+          <text id="file_status-opt0-label">
+            <value>Open</value>
+            <value form="markdown">Open</value>
+          </text>
+          <text id="file_status-opt1-label">
+            <value>Awaiting diagnosis</value>
+            <value form="markdown">Awaiting diagnosis</value>
+          </text>
+          <text id="file_status-opt2-label">
+            <value>In early intervention</value>
+            <value form="markdown">In early intervention</value>
+          </text>
+          <text id="file_status-opt3-label">
+            <value>Closed</value>
+            <value form="markdown">Closed</value>
+          </text>
+          <text id="next_action-label">
+            <value>Next action</value>
+            <value form="markdown">Next action</value>
+          </text>
+          <text id="next_action-opt0-label">
+            <value>Call back</value>
+            <value form="markdown">Call back</value>
+          </text>
+          <text id="next_action-opt1-label">
+            <value>Send letter</value>
+            <value form="markdown">Send letter</value>
+          </text>
+          <text id="next_action-opt2-label">
+            <value>Book the evaluation</value>
+            <value form="markdown">Book the evaluation</value>
+          </text>
+          <text id="next_action-opt3-label">
+            <value>Refer to early intervention</value>
+            <value form="markdown">Refer to early intervention</value>
+          </text>
+          <text id="next_action-opt4-label">
+            <value>No further action</value>
+            <value form="markdown">No further action</value>
+          </text>
+          <text id="due_date-label">
+            <value>Due date</value>
+            <value form="markdown">Due date</value>
+          </text>
+          <text id="next_owner-label">
+            <value>Who does this next?</value>
+            <value form="markdown">Who does this next?</value>
+          </text>
+          <text id="next_owner-opt0-label">
+            <value>Parent consultant</value>
+            <value form="markdown">Parent consultant</value>
+          </text>
+          <text id="next_owner-opt2-label">
+            <value>EHDI coordinator</value>
+            <value form="markdown">EHDI coordinator</value>
+          </text>
+        </translation>
+      </itext>
+      <bind nodeset="/data/case/@date_modified" type="xsd:dateTime" calculate="/data/meta/timeEnd"/>
+      <bind nodeset="/data/case/@user_id" calculate="/data/meta/userID"/>
+      <bind nodeset="/data/case/@case_id" calculate="instance('commcaresession')/session/data/case_id"/>
+      <bind nodeset="/data/case/update/due_date" calculate="/data/due_date" relevant="count(/data/due_date) &gt; 0"/>
+      <bind nodeset="/data/case/update/file_status" calculate="/data/file_status" relevant="count(/data/file_status) &gt; 0"/>
+      <bind nodeset="/data/case/update/last_contact_date" calculate="/data/last_contact_date" relevant="count(/data/last_contact_date) &gt; 0"/>
+      <bind nodeset="/data/case/update/last_contact_note" calculate="/data/last_contact_note" relevant="count(/data/last_contact_note) &gt; 0"/>
+      <bind nodeset="/data/case/update/next_action" calculate="/data/next_action" relevant="count(/data/next_action) &gt; 0"/>
+      <bind nodeset="/data/case/update/next_owner" calculate="/data/next_owner" relevant="count(/data/next_owner) &gt; 0"/>
+      <setvalue ref="/data/meta/deviceID" value="instance('commcaresession')/session/context/deviceid" event="xforms-ready"/>
+      <setvalue ref="/data/meta/timeStart" value="now()" event="xforms-ready"/>
+      <bind nodeset="/data/meta/timeStart" type="xsd:dateTime"/>
+      <setvalue ref="/data/meta/timeEnd" value="now()" event="xforms-revalidate"/>
+      <bind nodeset="/data/meta/timeEnd" type="xsd:dateTime"/>
+      <setvalue ref="/data/meta/username" value="instance('commcaresession')/session/context/username" event="xforms-ready"/>
+      <setvalue ref="/data/meta/userID" value="instance('commcaresession')/session/context/userid" event="xforms-ready"/>
+      <setvalue ref="/data/meta/instanceID" value="uuid()" event="xforms-ready"/>
+      <setvalue ref="/data/meta/appVersion" value="instance('commcaresession')/session/context/appversion" event="xforms-ready"/>
+      <setvalue ref="/data/meta/drift" value="if(count(instance('commcaresession')/session/context/drift) = 1, instance('commcaresession')/session/context/drift, '')" event="xforms-revalidate"/>
+      <orx:pollsensor event="xforms-ready" ref="/data/meta/location"/>
+      <bind nodeset="/data/meta/location" type="geopoint"/>
+    </model>
+  </h:head>
+  <h:body>
+    <group ref="/data/nova_operations">
+      <group ref="/data/nova_operations/nova_condition_contact_log"/>
+    </group>
+    <select1 ref="/data/contacted">
+      <label ref="jr:itext('contacted-label')"/>
+      <item>
+        <label ref="jr:itext('contacted-opt0-label')"/>
+        <value>yes</value>
+      </item>
+      <item>
+        <label ref="jr:itext('contacted-opt1-label')"/>
+        <value>no</value>
+      </item>
+    </select1>
+    <select1 ref="/data/direction">
+      <label ref="jr:itext('direction-label')"/>
+      <item>
+        <label ref="jr:itext('direction-opt0-label')"/>
+        <value>we_contacted</value>
+      </item>
+      <item>
+        <label ref="jr:itext('direction-opt1-label')"/>
+        <value>they_contacted</value>
+      </item>
+      <item>
+        <label ref="jr:itext('direction-opt2-label')"/>
+        <value>care_team_report</value>
+      </item>
+    </select1>
+    <select1 ref="/data/contact_with">
+      <label ref="jr:itext('contact_with-label')"/>
+      <item>
+        <label ref="jr:itext('contact_with-opt0-label')"/>
+        <value>parent</value>
+      </item>
+      <item>
+        <label ref="jr:itext('contact_with-opt1-label')"/>
+        <value>guardian</value>
+      </item>
+      <item>
+        <label ref="jr:itext('contact_with-opt2-label')"/>
+        <value>audiologist</value>
+      </item>
+      <item>
+        <label ref="jr:itext('contact_with-opt3-label')"/>
+        <value>pcp</value>
+      </item>
+      <item>
+        <label ref="jr:itext('contact_with-opt4-label')"/>
+        <value>other</value>
+      </item>
+    </select1>
+    <input ref="/data/who">
+      <label ref="jr:itext('who-label')"/>
+    </input>
+    <select1 ref="/data/contact_method">
+      <label ref="jr:itext('contact_method-label')"/>
+      <item>
+        <label ref="jr:itext('contact_method-opt0-label')"/>
+        <value>phone</value>
+      </item>
+      <item>
+        <label ref="jr:itext('contact_method-opt1-label')"/>
+        <value>text</value>
+      </item>
+      <item>
+        <label ref="jr:itext('contact_method-opt2-label')"/>
+        <value>email</value>
+      </item>
+      <item>
+        <label ref="jr:itext('contact_method-opt3-label')"/>
+        <value>in_person</value>
+      </item>
+      <item>
+        <label ref="jr:itext('contact_method-opt4-label')"/>
+        <value>letter</value>
+      </item>
+    </select1>
+    <input ref="/data/contact_date">
+      <label ref="jr:itext('contact_date-label')"/>
+      <alert ref="jr:itext('contact_date-constraintMsg')"/>
+    </input>
+    <select1 ref="/data/reached">
+      <label ref="jr:itext('reached-label')"/>
+      <item>
+        <label ref="jr:itext('contacted-opt0-label')"/>
+        <value>yes</value>
+      </item>
+      <item>
+        <label ref="jr:itext('contacted-opt1-label')"/>
+        <value>no</value>
+      </item>
+    </select1>
+    <input ref="/data/note">
+      <label ref="jr:itext('note-label')"/>
+    </input>
+    <select1 ref="/data/file_status">
+      <label ref="jr:itext('file_status-label')"/>
+      <item>
+        <label ref="jr:itext('file_status-opt0-label')"/>
+        <value>open</value>
+      </item>
+      <item>
+        <label ref="jr:itext('file_status-opt1-label')"/>
+        <value>awaiting_diagnosis</value>
+      </item>
+      <item>
+        <label ref="jr:itext('file_status-opt2-label')"/>
+        <value>in_ei</value>
+      </item>
+      <item>
+        <label ref="jr:itext('file_status-opt3-label')"/>
+        <value>closed</value>
+      </item>
+    </select1>
+    <select1 ref="/data/next_action">
+      <label ref="jr:itext('next_action-label')"/>
+      <item>
+        <label ref="jr:itext('next_action-opt0-label')"/>
+        <value>call_back</value>
+      </item>
+      <item>
+        <label ref="jr:itext('next_action-opt1-label')"/>
+        <value>send_letter</value>
+      </item>
+      <item>
+        <label ref="jr:itext('next_action-opt2-label')"/>
+        <value>book_evaluation</value>
+      </item>
+      <item>
+        <label ref="jr:itext('next_action-opt3-label')"/>
+        <value>refer_ei</value>
+      </item>
+      <item>
+        <label ref="jr:itext('next_action-opt4-label')"/>
+        <value>none</value>
+      </item>
+    </select1>
+    <input ref="/data/due_date">
+      <label ref="jr:itext('due_date-label')"/>
+    </input>
+    <select1 ref="/data/next_owner">
+      <label ref="jr:itext('next_owner-label')"/>
+      <item>
+        <label ref="jr:itext('next_owner-opt0-label')"/>
+        <value>parent_consultant</value>
+      </item>
+      <item>
+        <label ref="jr:itext('contact_with-opt2-label')"/>
+        <value>audiologist</value>
+      </item>
+      <item>
+        <label ref="jr:itext('next_owner-opt2-label')"/>
+        <value>coordinator</value>
+      </item>
+    </select1>
+  </h:body>
+</h:html>

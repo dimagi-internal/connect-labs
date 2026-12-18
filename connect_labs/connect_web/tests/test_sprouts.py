@@ -317,6 +317,7 @@ def test_the_report_page_carries_its_case_and_an_explicit_opportunity(sprouts):
 #: Every Sprouts page: (url name, args, the path client.ts builds, the page name the bundle draws).
 SPROUTS_PAGES = [
     ("sprouts_child", ["c1"], "/connect-web/x/sprouts/child/c1/"),
+    ("sprouts_followup", ["f1"], "/connect-web/x/sprouts/followup/f1/"),
     ("sprouts_list", ["hearing"], "/connect-web/x/sprouts/list/hearing/"),
     ("sprouts_records", [], "/connect-web/x/sprouts/records/"),
     ("sprouts_reports", [], "/connect-web/x/sprouts/reports/"),
@@ -335,6 +336,7 @@ SPROUTS_PAGES = [
     "name, args, page, case_id, key",
     [
         ("sprouts_child", ["c1"], "child", "c1", ""),
+        ("sprouts_followup", ["f1"], "followup", "f1", ""),
         *[("sprouts_list", [k], "list", "", k) for k in ("hearing", "assignments", "early", "guides", "transfers")],
         ("sprouts_records", [], "records", "", ""),
         ("sprouts_reports", [], "reports", "", ""),
@@ -390,6 +392,11 @@ def test_the_routes_the_sprouts_bundle_builds_match_the_urls():
         reverse("connect_web:api_fill_form", args=["X", "deliver"])
         == "/connect-web/api/opportunities/X/deliver/fill-form/"
     )
+    for route in ("forms", "contract", "cases", "case", "submit"):
+        assert (
+            reverse(f"connect_web:api_direct_{route}", args=["X", "deliver"])
+            == f"/connect-web/api/opportunities/X/deliver/direct/{route}/"
+        )
     assert reverse("connect_web:sprouts") == "/connect-web/x/sprouts/"
     assert reverse("connect_web:sprouts_report", args=["C"]) == "/connect-web/x/sprouts/report/C/"
     for name, args, path in SPROUTS_PAGES:

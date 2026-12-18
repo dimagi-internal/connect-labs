@@ -29,7 +29,7 @@ from django.middleware.csrf import CsrfViewMiddleware
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 
-from . import aiki_strings, engine, family_cases, formplayer, headless, media, service, work_areas, worker_day
+from . import aiki_strings, direct, engine, family_cases, formplayer, headless, media, service, work_areas, worker_day
 from .access import can_use
 from .errors import (
     ENGINE_AUTH_FAILED,
@@ -525,6 +525,69 @@ class FamilyCaseView(_HeadlessView):
         if not isinstance(family, str) or (name is not None and not isinstance(name, str)):
             raise InvalidInput("Name the family to look for.")
         return {"case_id": family_cases.case_for_family(self.worker_session, opportunity_id, family, name or "")}
+
+
+class _DirectView(_EngineView):
+    """The direct submission path (`direct.py`): no Formplayer. Same scoping, CSRF, body limit and
+    errors as the engine routes; the deliver app only (Connect's deliveries are deliver forms)."""
+
+    def post(self, request, opportunity_id, app_kind):
+        if app_kind != "deliver":
+            return error_response("NOT_FOUND", "Direct submission is for the deliver app.", 404)
+        return JsonResponse(self.handle(self._body(request), opportunity_id))
+
+    def handle(self, data: dict, opportunity_id: str) -> dict:
+        raise NotImplementedError
+
+
+class DirectFormsView(_DirectView):
+    """``{}`` → ``{"forms": [{xmlns, name, case_type, direct, unsupported, contract}]}``: every form in
+    the worker's build and whether labs can submit it without Formplayer."""
+
+    def handle(self, data, opportunity_id):
+        return {"forms": direct.forms(self.worker_session, opportunity_id)}
+
+
+class DirectContractView(_DirectView):
+    """``{form: xmlns}`` → the form's submission contract (questions, choices, case operations,
+    deliver units), compiled from the released XForm. A UI binds to it."""
+
+    def handle(self, data, opportunity_id):
+        return direct.describe(self.worker_session, opportunity_id, data.get("form"))
+
+
+class DirectCasesView(_DirectView):
+    """``{case_types?: [..]}`` → ``{"cases": [{case_id, case_type, case_name, properties, index}]}``
+    from the worker's HQ restore (no Formplayer)."""
+
+    def handle(self, data, opportunity_id):
+        return direct.cases(self.worker_session, opportunity_id, data.get("case_types"))
+
+
+class DirectCaseView(_DirectView):
+    """``{case_id}`` → ``{case, parents, children}`` from the worker's restore."""
+
+    def handle(self, data, opportunity_id):
+        return direct.case_with_family(self.worker_session, opportunity_id, data.get("case_id"))
+
+
+class DirectSubmitView(_DirectView):
+    """``{form: xmlns, case_id?, answers: {question id: value}, contract?, meta_location?,
+    tz_offset_minutes?}`` → ``{submitted, message, form_id, case_transactions}`` or
+    ``{submitted: false, errors: {question id: why}, message}``. Checked against the form's
+    contract, then POSTed to HQ's receiver as the worker."""
+
+    def handle(self, data, opportunity_id):
+        return direct.submit(
+            self.worker_session,
+            opportunity_id,
+            data.get("form"),
+            data.get("answers"),
+            case_id=data.get("case_id"),
+            contract_id=data.get("contract"),
+            meta_location=data.get("meta_location"),
+            tz_offset_minutes=data.get("tz_offset_minutes"),
+        )
 
 
 class AikiAsksView(_JSONView):

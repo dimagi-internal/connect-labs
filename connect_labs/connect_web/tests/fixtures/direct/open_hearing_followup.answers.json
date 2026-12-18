@@ -1,0 +1,12 @@
+{
+  "answers": {
+    "assigned_to": "Rosa Delgado",
+    "due_date": "2026-12-01",
+    "family_json": "{\"contacts\":[{\"name\":\"Elena Ruiz\",\"relation\":\"Mother\",\"phone\":\"(317) 555-0142\",\"primary\":true},{\"name\":\"Daniel Ruiz\",\"relation\":\"Father\",\"phone\":\"(317) 555-0187\",\"primary\":false},{\"name\":\"Rosa Ruiz\",\"relation\":\"Grandmother\",\"phone\":\"(317) 555-0119\",\"primary\":false}],\"address\":\"2215 Maple Grove Dr, Indianapolis, IN 46220\",\"providers\":[{\"name\":\"Dr. Priya Nair\",\"role\":\"Primary care\",\"org\":\"Northside Pediatrics\",\"phone\":\"(317) 555-0160\"},{\"name\":\"Circle City Audiology\",\"role\":\"Diagnostic audiology\",\"org\":\"\",\"phone\":\"(317) 555-0175\"}]}",
+    "file_status": "open",
+    "next_action": "call_back",
+    "next_owner": "parent_consultant",
+    "screens_json": "[{\"date\":\"2026-11-21\",\"screen\":\"AABR\",\"left\":\"refer\",\"right\":\"refer\",\"where\":\"Parkview, inpatient\"},{\"date\":\"2026-11-22\",\"screen\":\"AABR\",\"left\":\"refer\",\"right\":\"pass\",\"where\":\"Parkview, inpatient rescreen\"},{\"date\":\"2026-11-24\",\"screen\":\"OAE\",\"left\":\"refer\",\"right\":\"refer\",\"where\":\"Parkview outpatient clinic\"}]"
+  },
+  "case_id": "39070151-5907-43c0-a412-8109a047a6e8"
+}

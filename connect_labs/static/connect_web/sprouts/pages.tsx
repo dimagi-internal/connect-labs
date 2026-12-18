@@ -26,6 +26,7 @@ import {
   settingsUrl,
 } from './client';
 import { CACHE_MS, forget, useSproutsData } from './data';
+import { FollowupLink } from './followup';
 import {
   type Contact,
   DEFAULT_SORT,
@@ -322,6 +323,7 @@ export function ChildPage({ config }: { config: SproutsConfig }) {
         <div className="sp-child-follow">
           <span className="sp-eyebrow sp-eyebrow-sm">Open follow-up</span>
           <FollowupChip text={hasFollowup(baby) ? baby.followup : ''} />
+          <FollowupLink config={config} babyId={baby.id} />
         </div>
       </section>
 
