@@ -416,3 +416,18 @@ def test_the_country_page_names_the_rule_and_every_survey_it_chose_from():
     assert (
         "Benin MICS 2021-22 14.8% ±1.9 (used)" in text and "Benin DHS 2017-18 22.2%" in text and "(not used)" in text
     )
+
+
+def test_a_regions_own_figure_names_its_source_and_how_it_was_made():
+    how = {"source": "espen 2024 (sth_prevalence)", "how": "the country's worm burden x ...", "measured_at": "Kwara"}
+    place = {
+        "name": "Kwara",
+        "country": "Nigeria",
+        "iso3": "NGA",
+        "units": 1000.0,
+        "measures": {},
+        "inputs": {"worm": 0.47},
+        "inputs_how": {"worm": how},
+    }
+    row = market.size("chc", {"k": place}, {}, 6.0)["rows"][0]
+    assert row["local_inputs"] == ["worm"] and row["local_how"] == {"worm": how}

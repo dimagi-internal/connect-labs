@@ -146,6 +146,17 @@ _INPUT_PROPERTIES = {
             "figures, as connect-cea-models vendored them (GiveWell-comparable). Mortality follows `baseline_method`."
         ),
     },
+    "input_rule": {
+        "type": "string",
+        "enum": ["newest", "confident", "blend"],
+        "description": (
+            "With `model`, under `inputs_from=labs`: how a survey input (CHC ors, vas, dw_cov; MBW ebf) is chosen "
+            "when Labs holds several national surveys for it. `newest` (default): the newest survey. `confident`: of "
+            "the surveys within 5 years of the newest, the one with the smallest standard error (published interval, "
+            "else sample size). `blend`: the surveys within 3 years of the newest, inverse-variance weighted. Each "
+            "value's note (`input_notes`, `cea_country_inputs`) carries `rule` and every candidate survey."
+        ),
+    },
     "range_pct": {
         "type": "number",
         "minimum": 0,
@@ -230,7 +241,7 @@ _INPUT_PROPERTIES = {
                     + " Here it acts on `places` (include it): each country carries `baseline`, its result under the "
                     "method, every source's result and the bracket line.",
                 }
-                for k in ("baseline_method", "sources", "baseline_year", "source", "inputs_from")
+                for k in ("baseline_method", "sources", "baseline_year", "source", "inputs_from", "input_rule")
             },
         },
         "additionalProperties": False,
@@ -253,6 +264,7 @@ def cea_model_run(
     baseline_year=None,
     source=None,
     inputs_from=None,
+    input_rule=None,
 ):
     baseline = {
         "baseline_method": baseline_method,
@@ -260,6 +272,7 @@ def cea_model_run(
         "baseline_year": baseline_year,
         "source": source,
         "inputs_from": inputs_from,
+        "input_rule": input_rule,
     }
     with _at_version(model_version):
         sections = {"effectiveness": effectiveness, "counterfactual": counterfactual}
