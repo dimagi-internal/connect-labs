@@ -141,6 +141,41 @@ export function checkNavigate(
   return parsed.href;
 }
 
+/**
+ * The one address outside labs a WORKFLOW may open, and only in a new tab: a
+ * Google Drive folder (e.g. a report's "Upload CSV" button, pointing at the folder
+ * its Drive pipeline reads). https on drive.google.com exactly, a folder path and
+ * no query beyond Drive's own `usp`; the parsed address is what opens, and the host
+ * opens it with noopener. Returns null for anything else.
+ */
+export function checkDriveFolder(url: unknown): string | null {
+  if (typeof url !== 'string' || !url || url.length > LIMITS.urlLength) {
+    return null;
+  }
+  if (/[\u0000-\u001f\u007f\\]/.test(url)) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (
+    parsed.protocol !== 'https:' ||
+    parsed.hostname !== 'drive.google.com' ||
+    parsed.port ||
+    parsed.username ||
+    parsed.password ||
+    parsed.hash ||
+    !/^\/drive\/(u\/\d{1,2}\/)?folders\/[A-Za-z0-9_-]{10,100}\/?$/.test(
+      parsed.pathname,
+    ) ||
+    Array.from(parsed.searchParams.keys()).some((k) => k !== 'usp')
+  ) {
+    return null;
+  }
+  return parsed.href;
+}
+
 /** Sign-in starts whose `next` may name where to come back to. */
 export const SIGN_IN_STARTS = [
   '/labs/ocs/initiate/',
@@ -1181,12 +1216,13 @@ export function createDispatcher(
       }
       case 'navigate': {
         if (!full) needsActivation('navigate');
-        const href = checkNavigate(
-          params.url,
-          options.labsOrigin,
-          full ? 'full' : 'page',
-        );
-        await navigateTo(href, params.newTab === true);
+        const newTab = params.newTab === true;
+        // A workflow may also open a Google Drive folder, in a new tab only.
+        const drive = full && newTab ? checkDriveFolder(params.url) : null;
+        const href =
+          drive ||
+          checkNavigate(params.url, options.labsOrigin, full ? 'full' : 'page');
+        await navigateTo(href, newTab);
         return true;
       }
       case 'shareSelection':
