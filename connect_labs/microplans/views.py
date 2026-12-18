@@ -27,6 +27,7 @@ from connect_labs.microplans.view_helpers import (
     _queued,
     _sd_urls,
 )
+from connect_labs.utils.json_safe import safe_json_for_script
 
 logger = logging.getLogger(__name__)
 
@@ -1379,7 +1380,7 @@ class ProgramGroupMapView(_LabsContextSyncMixin, LoginRequiredMixin, TemplateVie
             context["group_name"] = group.name
             context["is_study"] = group.kind == "study"
             context["plan_layers"] = layers
-            context["plan_layers_json"] = json.dumps(layers)
+            context["plan_layers_json"] = safe_json_for_script(layers)
         except Exception:  # noqa: BLE001
             logger.exception("microplans group map failed (program=%s group=%s)", program_id, group_id)
             context["error"] = "Could not load the group map."
