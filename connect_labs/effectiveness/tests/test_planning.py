@@ -107,9 +107,10 @@ class TestPages:
 
         seen = []
         made_up = {"people": 1234.0, "people_partial": False}
-        monkeypatch.setattr(planning, "people_counts", lambda m: seen.append(m) or {"ZZZ": made_up})
+        monkeypatch.setattr(planning, "people_counts", lambda m, isos: seen.append((m, isos)) or {"ZZZ": made_up})
         d = _data(client_in.get(reverse("cea:rank"), {"model": model}).content.decode())
-        assert seen == [model]
+        # counted for exactly the countries ranked, wherever they are (a scenario alone would count Africa only)
+        assert seen == [(model, [p["iso3"] for p in d["places"]])]
         assert noun in d["counts"]["noun"] and d["counts"]["how"] and d["counts"]["short"]
         # a country with no count says so, rather than leaving the column out
         assert all(p["people"] is None and p["people_partial"] is False for p in d["places"] if p["iso3"] != "ZZZ")
@@ -118,7 +119,10 @@ class TestPages:
         from connect_labs.effectiveness.views import planning
 
         found = {"places": {}}
-        monkeypatch.setattr(planning.people, "people_by_place", lambda q, grain, everywhere: found)
+        asked = []
+        monkeypatch.setattr(
+            planning.people, "people_by_place", lambda q, grain, everywhere: asked.append(q.iso_codes) or found
+        )
         monkeypatch.setattr(
             planning.people,
             "for_model",
@@ -127,7 +131,11 @@ class TestPages:
                 "BBB": {"iso3": "BBB", "units": None, "partial": False},
             },
         )
-        assert planning.people_counts("chc") == {"AAA": {"people": 500.0, "people_partial": True}}
+        got = planning.people_counts("chc", ["IND", "BEN", "IND"])
+        assert got == {"AAA": {"people": 500.0, "people_partial": True}}
+        # the countries named are the ones counted, India included
+        assert [sorted(c.upper() for c in a) for a in asked] == [["BEN", "IND"]]
+        assert planning.people_counts("chc", []) == {}
 
     @pytest.mark.parametrize("model", engine.MODELS)
     def test_the_ranking_is_the_results_pages_countries_best_first(self, client_in, model):

@@ -10,8 +10,8 @@ from __future__ import annotations
 import logging
 
 from django.conf import settings
-from django.db import DatabaseError
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.db import DatabaseError
 from django.http import JsonResponse
 from django.middleware.csrf import get_token
 from django.shortcuts import render
@@ -65,12 +65,16 @@ def _page(request, active: str, title: str, lede: str, data: dict, **extra):
 COUNT_WORDS = {"chc": "people", "mbw": "births", "kc": "lbw"}
 
 
-def people_counts(model: str) -> dict[str, dict]:
-    """Each country's whole eligible population for the model (``market.UNITS``: children under 5, births, or
+def people_counts(model: str, isos: list[str]) -> dict[str, dict]:
+    """Each named country's whole eligible population for the model (``market.UNITS``: children under 5, births, or
     low-birthweight births), by ISO3: Market size's count at 100% reach, before any share reached is assumed.
+    ``isos`` are the countries ranked, named so a country outside Africa (a scenario's default) is counted too.
     ``partial`` when some of the country's regions have no count, so the figure is a floor. Empty when the counts
     cannot be read: the ranking still shows, its people column n/a."""
-    question, everywhere = people.question_for(Scenario.from_params({"models": model, "indicator": EVERYWHERE}))
+    if not isos:
+        return {}
+    asked = {"models": model, "indicator": EVERYWHERE, "iso": ",".join(sorted(set(isos)))}
+    question, everywhere = people.question_for(Scenario.from_params(asked))
     try:
         found = people.people_by_place(question, "country", everywhere=everywhere)
     except DatabaseError:
@@ -126,7 +130,7 @@ class RankView(LoginRequiredMixin, ModelVersionMixin, View):
         places = results.with_sources(model, results.country_places(model, sources.from_params(request.GET)))
         regions = request.GET.get("grain") == "territory"
         if not regions:
-            counts = people_counts(model)
+            counts = people_counts(model, [p["iso3"] for p in places])
             places = [{**p, **counts.get(p["iso3"], {"people": None, "people_partial": False})} for p in places]
         data = {
             **_common(request, "rank"),

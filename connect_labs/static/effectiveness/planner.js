@@ -604,7 +604,9 @@
             Noun +
             (got.national ? ' (whole country)' : '') +
             ': ' +
-            (p.people == null ? 'n/a' : U.num(p.people)),
+            (p.people == null
+              ? 'n/a'
+              : (p.people_partial ? 'at least ' : '') + U.num(p.people)),
         }),
         line('Result', p.x),
         line(heads.un, p.un),
