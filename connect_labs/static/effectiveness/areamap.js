@@ -111,7 +111,14 @@
           text: 'The map needs a map token, which this site has not been given. The table beside it has the same figures.',
         }),
       ]);
-      return { available: false, load: noop, paint: noop, select: noop };
+      return {
+        available: false,
+        load: noop,
+        paint: noop,
+        select: noop,
+        fit: noop,
+        resize: noop,
+      };
     }
     function noop() {}
 
@@ -135,7 +142,8 @@
       shapes = null,
       drawn = null,
       painted = null,
-      chosen = null;
+      chosen = null,
+      fitTo = null;
     var popup = new mapboxgl.Popup({ closeButton: false, closeOnClick: false });
 
     function addLayers() {
@@ -223,6 +231,11 @@
           { source: 'places', id: chosen },
           Object.assign({}, painted && painted[chosen], { sel: true }),
         );
+      if (fitTo) {
+        var box = bounds(shapes, fitTo);
+        fitTo = null;
+        if (box) map.fitBounds(box, { padding: 24, duration: 0 });
+      }
     }
 
     map.on('load', function () {
@@ -248,12 +261,45 @@
         chosen = key;
         apply();
       },
+      // Zoom to these places (keys of the outlines loaded), once the map can.
+      fit: function (keys) {
+        fitTo = keys;
+        apply();
+      },
+      // After the map's box was taken out of the page and put back (a page redrawn around it).
+      resize: function () {
+        map.resize();
+      },
     };
+  }
+
+  // The [[west, south], [east, north]] box around the outlines with these keys; null when none of them is loaded.
+  function bounds(geojson, keys) {
+    var want = {};
+    keys.forEach(function (k) {
+      want[String(k)] = true;
+    });
+    var box = null;
+    function walk(c) {
+      if (typeof c[0] === 'number') {
+        if (!box) box = [c.slice(0, 2), c.slice(0, 2)];
+        box[0][0] = Math.min(box[0][0], c[0]);
+        box[0][1] = Math.min(box[0][1], c[1]);
+        box[1][0] = Math.max(box[1][0], c[0]);
+        box[1][1] = Math.max(box[1][1], c[1]);
+      } else c.forEach(walk);
+    }
+    ((geojson && geojson.features) || []).forEach(function (f) {
+      if (want[String(f.properties.key)] && f.geometry)
+        walk(f.geometry.coordinates);
+    });
+    return box;
   }
 
   window.EffMap = {
     create: create,
     ramp: ramp,
+    bounds: bounds,
     legend: legend,
     NONE: NONE,
     SEQUENTIAL: SEQUENTIAL,

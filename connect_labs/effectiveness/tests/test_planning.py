@@ -90,6 +90,15 @@ class TestPages:
         body = resp.content.decode()
         assert resp.status_code == 200 and 'data-testid="cea-tabs"' in body and _data(body)["page"] == name
 
+    @pytest.mark.parametrize("name", PAGES)
+    def test_only_rank_countries_draws_a_map(self, client_in, name):
+        body = client_in.get(reverse(f"cea:{name}")).content.decode()
+        on_rank = name == "rank"
+        assert ("mapbox-gl.js" in body) is on_rank and ("effectiveness/areamap" in body) is on_rank
+        assert ("shapes_url" in _data(body)) is on_rank
+        if on_rank:
+            assert _data(body)["shapes_url"] == reverse("cea:workspace_shapes")
+
     @pytest.mark.parametrize("model", engine.MODELS)
     def test_the_ranking_is_the_results_pages_countries_best_first(self, client_in, model):
         d = _data(client_in.get(reverse("cea:rank"), {"model": model}).content.decode())
