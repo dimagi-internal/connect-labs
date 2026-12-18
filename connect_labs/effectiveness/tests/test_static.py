@@ -14,7 +14,8 @@ TEMPLATES = ROOT / "templates" / "effectiveness"
 PAGES = {
     "models.html": ["ui.js", "choices.js", "inputpanel.js", "models.js"],
     "results.html": ["ui.js", "inputpanel.js", "results.js"],
-    "planner.html": ["ui.js", "inputpanel.js", "planner.js"],
+    # areamap.js on Rank countries only (the template loads it inside an if)
+    "planner.html": ["ui.js", "inputpanel.js", "areamap.js", "planner.js"],
     "sources.html": ["ui.js", "inputpanel.js", "sources.js"],
     "market.html": [
         "ui.js",
