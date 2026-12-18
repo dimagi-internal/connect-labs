@@ -1264,6 +1264,12 @@ PULSE_SUMMARY_CACHE_SECONDS = env.int("PULSE_SUMMARY_CACHE_SECONDS", default=180
 # 0 restores the unconditional 60s warm.
 PULSE_SUMMARY_WATCHED_SECONDS = env.int("PULSE_SUMMARY_WATCHED_SECONDS", default=900)
 PULSE_SUMMARY_IDLE_WARM_SECONDS = env.int("PULSE_SUMMARY_IDLE_WARM_SECONDS", default=900)
+# The summary's full-history scans (the works spine and the connectivity window pass,
+# ~15s of database time) are shared across warms for this long, so a watched display's
+# 60s warm stops re-running them every minute. Money and the weekly trends can be this
+# much older than the poller; live event counts and the hourly strip are not affected.
+# 0 computes them on every build (tests).
+PULSE_SUMMARY_SLOW_SECONDS = env.int("PULSE_SUMMARY_SLOW_SECONDS", default=600)
 
 # Seconds to wait between pages of a history backfill. A full walk is ~1.6M rows
 # off a production export endpoint that serialises every visit's form JSON, so

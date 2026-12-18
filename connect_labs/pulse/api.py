@@ -1040,6 +1040,32 @@ def _shared_key(request, sc) -> str:
     return urlencode(sorted((k, v) for k, v in request.GET.items() if k not in drop))
 
 
+def _slow_cached(scope_key: str, fill):
+    """``fill()`` for a summary scope, shared across workers for ``PULSE_SUMMARY_SLOW_SECONDS``.
+
+    The summary's full-history scans of the works spine and the connectivity window
+    pass were ~15s of database time per warm, and the warmer runs every 60s while a
+    wall display is open: a third of a core on the shared labs database for figures
+    that move when the poller ingests (works every two minutes, connectivity by the
+    week). 0 computes them every time (tests). The caller deep-copies before changing
+    anything, so a cached value is never mutated.
+    """
+    import hashlib
+
+    from django.core.cache import cache
+
+    seconds = getattr(settings, "PULSE_SUMMARY_SLOW_SECONDS", 600)
+    if not seconds:
+        return fill()
+    key = "pulse:summary:slow:v1:" + hashlib.md5(scope_key.encode()).hexdigest()
+    hit = cache.get(key)
+    if hit is not None:
+        return hit
+    value = fill()
+    cache.set(key, value, seconds)
+    return value
+
+
 class SummaryView(View):
     """Scalars, rollups, scope and ingest health — everything a card needs at load.
 
@@ -1190,120 +1216,148 @@ class SummaryView(View):
             for o in sc["opps"].order_by("-lifetime_visit_count")[:600]
         ]
 
-        # Money comes from the works spine, which carries full history at ~53
-        # B/row — not from visits, which are only a rolling window.
-        money = sc["works"].aggregate(
-            to_workers=Sum("usd_to_worker"),
-            to_orgs=Sum("usd_to_org"),
-            works=Count("id"),
-        )
-        # The headline figure is everything verified delivery has moved: the
-        # worker's payout AND the delivery organisation's share. Showing only
-        # the worker side understated the platform by 47% on real data -- the
-        # org share is $422,889 against the workers' $480,144, not a rounding
-        # error.
-        #
-        # These two are ADDITIVE, which is the one thing worth being sure of
-        # before summing them -- an inclusive figure would double-count. Two
-        # independent confirmations from Connect's own source
-        # (opportunity/utils/completed_work.py):
-        #
-        #   1. They are computed from separate payment-unit fields --
-        #      `approved_count * payment_unit.amount` for the worker,
-        #      `approved_count * payment_unit.org_amount` for the org.
-        #   2. Connect's invoice generator defines the billed total as exactly
-        #      this sum: `"total_amount_usd": flw_usd + org_usd`.
-        #
-        # So this is not our interpretation of the money; it is the arithmetic
-        # Connect invoices on. Note org_amount is only set for *managed*
-        # opportunities, so `to_orgs` covers a subset of the portfolio -- which
-        # is why the split stays on screen beside the total rather than being
-        # folded away into one number.
-        total_paid = float(money["to_workers"] or 0) + float(money["to_orgs"] or 0)
-        approved_works = sc["works"].filter(status="approved").count()
-        by_work_status = {
-            row["status"]: row["n"] for row in sc["works"].values("status").annotate(n=Count("id")).order_by("-n")
-        }
-        money_by_country = [
-            {
-                "country": row["country"],
-                "name": COUNTRY_NAMES.get(row["country"], row["country"]),
-                "works": row["n"],
-                "usd": float(row["usd"] or 0),
-                "usd_org": float(row["usd_org"] or 0),
-                "usd_total": float(row["usd"] or 0) + float(row["usd_org"] or 0),
-            }
-            for row in sc["works"]
-            .exclude(country="")
-            .values("country")
-            .annotate(n=Count("id"), usd=Sum("usd_to_worker"), usd_org=Sum("usd_to_org"))
-        ]
-        money_by_country.sort(key=lambda r: -r["usd_total"])
-        # Country comes from the opportunity, and Connect leaves it blank on
-        # most of them -- `pulse_backfill --countries` resolves it by sampling a
-        # visit's GPS, but any opportunity with no ingested visit stays blank.
-        # The excluded rows used to just vanish, so the panel rendered
-        # full-width bars over 6% of the money and read as the whole picture.
-        # Report the remainder instead: a consumer can then say what the
-        # breakdown covers rather than implying it covers everything.
-        country_usd = sum(r["usd"] for r in money_by_country)
-        country_total = sum(r["usd_total"] for r in money_by_country)
-        country_works = sum(r["works"] for r in money_by_country)
-        money_country_unattributed = {
-            "works": (money["works"] or 0) - country_works,
-            "usd": float(money["to_workers"] or 0) - country_usd,
-            "usd_share": (country_usd / float(money["to_workers"]) if money["to_workers"] else 0),
-            "usd_total": total_paid - country_total,
-            "usd_total_share": (country_total / total_paid if total_paid else 0),
-        }
-        # Rate per service is VOLUME-WEIGHTED, computed from money actually
-        # accrued over approved work. Averaging each opportunity's own rate
-        # instead lets a two-row test opportunity count as much as a
-        # 106,719-work program -- which put "Malaria rapid test" at $17.03
-        # when the real program pays $1.08.
-        money_by_service = [
-            {
-                "service": row["service_slug"],
-                "name": service_label(row["service_slug"]),
-                "works": row["n"],
-                "approved": row["approved"],
-                "usd": float(row["usd"] or 0),
-                "usd_org": float(row["usd_org"] or 0),
-                "usd_total": float(row["usd"] or 0) + float(row["usd_org"] or 0),
-                # Worker payout per approved unit -- what the unit-economics
-                # card ranks. The all-in figure per unit is total_rate.
-                "rate": (float(row["usd"] or 0) / row["approved"]) if row["approved"] else None,
-                "total_rate": (
-                    (float(row["usd"] or 0) + float(row["usd_org"] or 0)) / row["approved"]
-                    if row["approved"]
-                    else None
-                ),
-            }
-            for row in sc["works"]
-            .exclude(service_slug="")
-            .values("service_slug")
-            .annotate(
-                n=Count("id"),
-                approved=Count("id", filter=Q(status="approved")),
-                usd=Sum("usd_to_worker"),
-                usd_org=Sum("usd_to_org"),
+        # The full-history scans -- the works spine and the connectivity window pass, ~15s
+        # together -- move on poller ticks, not per minute. They are computed at most once
+        # per PULSE_SUMMARY_SLOW_SECONDS for a scope (``_slow_cached``), so a watched wall
+        # display's 60s warm stops re-running all of them every minute.
+        def slow_parts():
+            # Money comes from the works spine, which carries full history at ~53
+            # B/row — not from visits, which are only a rolling window.
+            money = sc["works"].aggregate(
+                to_workers=Sum("usd_to_worker"),
+                to_orgs=Sum("usd_to_org"),
+                works=Count("id"),
             )
-        ]
-        # Fixed costs (custom invoices, costs entered in labs): the slice's
-        # share by approved units, shown alongside per-service pay or spread
-        # into it, per `?costs=`. See pulse/costs.py. Applied per variant in
-        # `_build`; here each row only carries its share.
-        fixed_total = costs.fixed_for(sc["works"])
-        fixed_by_service = costs.fixed_for(sc["works"], "service_slug")
-        for row in money_by_service:
-            row["_fixed"] = fixed_by_service.get(row["service"], 0.0)
-        fixed_by_country = costs.fixed_for(sc["works"], "country")
-        for row in money_by_country:
-            row["_fixed"] = fixed_by_country.get(row["country"], 0.0)
+            # The headline figure is everything verified delivery has moved: the
+            # worker's payout AND the delivery organisation's share. Showing only
+            # the worker side understated the platform by 47% on real data -- the
+            # org share is $422,889 against the workers' $480,144, not a rounding
+            # error.
+            #
+            # These two are ADDITIVE, which is the one thing worth being sure of
+            # before summing them -- an inclusive figure would double-count. Two
+            # independent confirmations from Connect's own source
+            # (opportunity/utils/completed_work.py):
+            #
+            #   1. They are computed from separate payment-unit fields --
+            #      `approved_count * payment_unit.amount` for the worker,
+            #      `approved_count * payment_unit.org_amount` for the org.
+            #   2. Connect's invoice generator defines the billed total as exactly
+            #      this sum: `"total_amount_usd": flw_usd + org_usd`.
+            #
+            # So this is not our interpretation of the money; it is the arithmetic
+            # Connect invoices on. Note org_amount is only set for *managed*
+            # opportunities, so `to_orgs` covers a subset of the portfolio -- which
+            # is why the split stays on screen beside the total rather than being
+            # folded away into one number.
+            total_paid = float(money["to_workers"] or 0) + float(money["to_orgs"] or 0)
+            approved_works = sc["works"].filter(status="approved").count()
+            by_work_status = {
+                row["status"]: row["n"] for row in sc["works"].values("status").annotate(n=Count("id")).order_by("-n")
+            }
+            money_by_country = [
+                {
+                    "country": row["country"],
+                    "name": COUNTRY_NAMES.get(row["country"], row["country"]),
+                    "works": row["n"],
+                    "usd": float(row["usd"] or 0),
+                    "usd_org": float(row["usd_org"] or 0),
+                    "usd_total": float(row["usd"] or 0) + float(row["usd_org"] or 0),
+                }
+                for row in sc["works"]
+                .exclude(country="")
+                .values("country")
+                .annotate(n=Count("id"), usd=Sum("usd_to_worker"), usd_org=Sum("usd_to_org"))
+            ]
+            money_by_country.sort(key=lambda r: -r["usd_total"])
+            # Country comes from the opportunity, and Connect leaves it blank on
+            # most of them -- `pulse_backfill --countries` resolves it by sampling a
+            # visit's GPS, but any opportunity with no ingested visit stays blank.
+            # The excluded rows used to just vanish, so the panel rendered
+            # full-width bars over 6% of the money and read as the whole picture.
+            # Report the remainder instead: a consumer can then say what the
+            # breakdown covers rather than implying it covers everything.
+            country_usd = sum(r["usd"] for r in money_by_country)
+            country_total = sum(r["usd_total"] for r in money_by_country)
+            country_works = sum(r["works"] for r in money_by_country)
+            money_country_unattributed = {
+                "works": (money["works"] or 0) - country_works,
+                "usd": float(money["to_workers"] or 0) - country_usd,
+                "usd_share": (country_usd / float(money["to_workers"]) if money["to_workers"] else 0),
+                "usd_total": total_paid - country_total,
+                "usd_total_share": (country_total / total_paid if total_paid else 0),
+            }
+            # Rate per service is VOLUME-WEIGHTED, computed from money actually
+            # accrued over approved work. Averaging each opportunity's own rate
+            # instead lets a two-row test opportunity count as much as a
+            # 106,719-work program -- which put "Malaria rapid test" at $17.03
+            # when the real program pays $1.08.
+            money_by_service = [
+                {
+                    "service": row["service_slug"],
+                    "name": service_label(row["service_slug"]),
+                    "works": row["n"],
+                    "approved": row["approved"],
+                    "usd": float(row["usd"] or 0),
+                    "usd_org": float(row["usd_org"] or 0),
+                    "usd_total": float(row["usd"] or 0) + float(row["usd_org"] or 0),
+                    # Worker payout per approved unit -- what the unit-economics
+                    # card ranks. The all-in figure per unit is total_rate.
+                    "rate": (float(row["usd"] or 0) / row["approved"]) if row["approved"] else None,
+                    "total_rate": (
+                        (float(row["usd"] or 0) + float(row["usd_org"] or 0)) / row["approved"]
+                        if row["approved"]
+                        else None
+                    ),
+                }
+                for row in sc["works"]
+                .exclude(service_slug="")
+                .values("service_slug")
+                .annotate(
+                    n=Count("id"),
+                    approved=Count("id", filter=Q(status="approved")),
+                    usd=Sum("usd_to_worker"),
+                    usd_org=Sum("usd_to_org"),
+                )
+            ]
+            # Fixed costs (custom invoices, costs entered in labs): the slice's
+            # share by approved units, shown alongside per-service pay or spread
+            # into it, per `?costs=`. See pulse/costs.py. Applied per variant in
+            # `_build`; here each row only carries its share.
+            fixed_total = costs.fixed_for(sc["works"])
+            fixed_by_service = costs.fixed_for(sc["works"], "service_slug")
+            for row in money_by_service:
+                row["_fixed"] = fixed_by_service.get(row["service"], 0.0)
+            fixed_by_country = costs.fixed_for(sc["works"], "country")
+            for row in money_by_country:
+                row["_fixed"] = fixed_by_country.get(row["country"], 0.0)
 
-        # One window-function pass serves both the weekly connectivity trend
-        # and the lifetime distribution across workers.
-        conn_rows = connectivity.worker_weeks(sc["events"])
+            # One window-function pass serves both the weekly connectivity trend
+            # and the lifetime distribution across workers.
+            conn_rows = connectivity.worker_weeks(sc["events"])
+            return {
+                "money": money,
+                "total_paid": total_paid,
+                "approved_works": approved_works,
+                "by_work_status": by_work_status,
+                "money_by_country": money_by_country,
+                "money_country_unattributed": money_country_unattributed,
+                "money_by_service": money_by_service,
+                "fixed_total": fixed_total,
+                "weekly": _weekly_rows(sc),
+                "trends": _trend_series(sc, conn_rows),
+                "connectivity": connectivity.distribution(connectivity.per_worker(conn_rows)),
+            }
+
+        slow = _slow_cached(_shared_key(request, sc), slow_parts)
+        money = slow["money"]
+        total_paid = slow["total_paid"]
+        approved_works = slow["approved_works"]
+        by_work_status = slow["by_work_status"]
+        money_by_country = slow["money_by_country"]
+        money_country_unattributed = slow["money_country_unattributed"]
+        money_by_service = slow["money_by_service"]
+        fixed_total = slow["fixed_total"]
 
         return {
             "generated_at": timezone.now().isoformat(),
@@ -1321,9 +1375,9 @@ class SummaryView(View):
             "service": ({"slug": sc["service"], "name": service_label(sc["service"])} if sc["service"] else None),
             "programs": _program_menu(),
             "services": _service_menu(),
-            "weekly": _weekly_rows(sc),
-            "trends": _trend_series(sc, conn_rows),
-            "connectivity": connectivity.distribution(connectivity.per_worker(conn_rows)),
+            "weekly": slow["weekly"],
+            "trends": slow["trends"],
+            "connectivity": slow["connectivity"],
             "activity": _activity_strip(sc),
             "retention_days": visit_history_days(),
             "money": {
