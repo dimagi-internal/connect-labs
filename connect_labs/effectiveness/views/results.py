@@ -61,7 +61,7 @@ def kc_places(base: Mapping[str, str] | None = None) -> list[dict]:
     out = []
     for iso3, p in (engine.spec(sources._spec_model("kc")).get("places") or {}).items():
         fig = sources._figure("igme", "kc", iso3)
-        nmr = (fig or {}).get("values", {}).get(risk.measure)
+        nmr = place_risk.national_nmr(iso3)
         if not nmr:
             continue
         value = place_risk.scaled("kc", default, nmr, iso3)
@@ -70,8 +70,8 @@ def kc_places(base: Mapping[str, str] | None = None) -> list[dict]:
         if iso3 in own_figures:
             how = f"The published model's own figure for {name} (one of its own cases)"
         elif got:
-            value = default * nmr * got["factor"] / got["reference"]
             moved = nmr * got["factor"]
+            value = place_risk.at("kc", default, moved, got["reference"])
             how = f"{place_risk.KC_RISK_MULTIPLE:g} x newborn mortality {moved:.1f} per 1,000 ({got['how']})"
         else:
             how = f"{place_risk.KC_RISK_MULTIPLE:g} x newborn mortality {nmr:.1f} per 1,000 ({fig.get('release')})"

@@ -176,7 +176,10 @@ def evaluate(
             local_nmr = a["inputs"][risk.input].value * ref / engine.defaults(model)[risk.input]
             got = sources.kc_risk(base, iso3, place_name=a.get("adm1") or a.get("name"), local_nmr=local_nmr)
             if got is not None:
-                overrides[risk.input] = overrides[risk.input] * got["factor"] * ref / got["reference"]
+                # the area's risk re-read on the family's newborn mortality, against that family's own reference
+                overrides[risk.input] = place_risk.at(
+                    model, overrides[risk.input], got["factor"] * ref, got["reference"]
+                )
                 notes.append({"kind": "source", "input": risk.input, "value": overrides[risk.input], "how": got["how"],
                               "source": got["family"], "reference": got["reference"],
                               "area": bool(got.get("area"))})  # fmt: skip

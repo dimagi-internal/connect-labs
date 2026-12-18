@@ -10,7 +10,10 @@ pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture
-def country():
+def country(monkeypatch):
+    from connect_labs.effectiveness.tests.conftest import pin_published_nmr
+
+    pin_published_nmr(monkeypatch, {"NGA": 30.0})
     ng = boundary(0, "Nigeria", "NGA", 0, 0, size=2)
     kano, lagos = boundary(1, "Kano", "NGA-KN", 0, 0), boundary(1, "Lagos", "NGA-LA", 1, 0)
     value(ng, "nmr", 30.0, source=Source.IGME)
@@ -51,8 +54,12 @@ def test_a_selection_of_one_state_is_levelled_on_the_whole_country_not_on_itself
     )
 
 
-def test_a_large_adjustment_is_applied_and_said_to_be_large(country):
+def test_a_large_adjustment_is_applied_and_said_to_be_large(country, monkeypatch):
+    from connect_labs.effectiveness.tests.conftest import pin_published_nmr
+
+    # the national figure the territories are levelled to is the published one (``place_risk.national_nmr``)
     country["ng"].indicator_values.filter(indicator="nmr").update(value=60.0)
+    pin_published_nmr(monkeypatch, {"NGA": 60.0})
     got = nmr(country, "kano")
     assert got.level == pytest.approx(60 / 28) and "disagree a lot" in got.how
 

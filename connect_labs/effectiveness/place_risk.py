@@ -42,6 +42,35 @@ PLACE_RISK = {"kc": PlaceRisk("post_ref", "nmr", 0.13 * 1000 / KC_RISK_MULTIPLE,
 MODEL_SETS = {"kc": {"UGA": 0.096}}
 
 
+def _published_nmr(iso3: str) -> float | None:
+    """The published models' own national newborn mortality (UN IGME, vendored in MBW's spec), or None."""
+    from connect_labs.effectiveness import sources
+
+    fig = sources._figure("igme", "kc", iso3 or "")
+    return (fig or {}).get("values", {}).get("nmr") or None
+
+
+def national_nmr(iso3: str, held: float | None = None, *, from_store: bool = False) -> float | None:
+    """A country's newborn mortality (per 1,000 live births): the one accessor every surface reads it through.
+
+    Two stores hold national UN IGME newborn mortality: the vendored model spec (what Rank, Results and Compare read)
+    and the Labs indicators database (what Market size, the Workspace and Implementation read, ``baseline``). The
+    vendored spec wins: it is the figure the published model runs at, the one Uganda's own risk is read against
+    (``reference``), and the one a reader can check in connect-cea-models; the database is fresher (it can hold a
+    later year of the same series), but a fresher figure is the data source picker's job (``sources``: newest,
+    projected), named as such, not something a page picks up silently. So a country's Kangaroo Care multiple is the
+    same on Rank countries and on Market size.
+
+    ``held`` is the database's figure, None where the caller reads none. A caller that reads the database
+    (``baseline``) passes it with ``from_store=True``: the published figure then replaces it, and a country the
+    database holds nothing for keeps nothing (sized at the model's own risk and saying so, as before), so the switch of
+    store moves a figure but never adds or drops a country. Without ``from_store`` the published figure, else
+    ``held``."""
+    if from_store and held is None:
+        return None
+    return _published_nmr(iso3) or held
+
+
 def reference(model: str, iso3: str | None = None, family: str = "igme") -> float | None:
     """The measure at which the model's own input holds, at a place in ``iso3``. For a country the model sets, it
     is the country's newborn mortality on ``family`` (the models' own UN IGME figure by default) x the model's
@@ -62,10 +91,22 @@ def reference(model: str, iso3: str | None = None, family: str = "igme") -> floa
     return engine.defaults(model)[risk.input] * national / own
 
 
+def at(model: str, default: float, measure_value: float, reference_value: float) -> float:
+    """THE rule, the one place it is written: the model's risk input at a place is its own input (``default``) x the
+    place's measure / the reference that measure is read against. With the reference ``reference`` gives, that is the
+    published model's own figure where it sets the country and 4 x newborn mortality elsewhere. Every page and tool
+    that values Kangaroo Care at a place (Results, Rank, Compare, Market size, Implementation, the MCP tools) asks
+    this; ``test_one_kc_rule`` fails if one works it out inline. ``reference_value`` is a source's own reference
+    (``sources.kc_reference``) when the measure is on another source."""
+    if model not in PLACE_RISK:
+        raise ValueError(f"{model} has no risk by place")
+    return default * measure_value / reference_value
+
+
 def scaled(model: str, default: float, measure_value: float | None, iso3: str | None = None) -> float | None:
     """The model's risk input at a place in ``iso3`` whose ``PLACE_RISK`` measure is ``measure_value``; None when
     there is no figure (the caller then keeps the model's own risk)."""
     ref = reference(model, iso3)
     if ref is None or not measure_value:
         return None
-    return default * measure_value / ref
+    return at(model, default, measure_value, ref)

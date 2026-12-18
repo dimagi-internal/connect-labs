@@ -68,6 +68,15 @@ KC the same way** (owner decision, 2026-12-02): `Baselines.for_area` returns the
 is valued at the newborn mortality of the places its visits fell in, or of its country when it has no placed visits, and the
 model's flat 13% only where Labs holds no newborn mortality at all.
 
+**One rule, one national figure (Dec 2026).** The rule is written once, `place_risk.at`; Results, Rank, Compare, Market
+size, Implementation and the MCP tools all call it, and `test_one_kc_rule` fails if a module works it out inline again.
+A country's newborn mortality is read through one accessor, `place_risk.national_nmr`: the published model's UN IGME
+figure (the vendored spec) wins over the Labs indicators database. The spec is what the model runs at, what Uganda's own
+risk is read against and what a reader can check upstream; the database can hold a fresher year of the same series, but a
+fresher figure is the data source picker's job (`newest`, `projected`), named, not something one page picks up silently.
+So a country's Kangaroo Care multiple is the same on Rank countries and Market size. A country the database holds no
+newborn mortality for still has none on Market size (the switch moves figures, it never adds or drops a country).
+
 **Implementations under the scenario's inputs** (owner, 2026-12-02). The ranking, its page, `cea_opportunities` and each
 opportunity's page take every input Market size takes, section by section, in the link or the tool's
 arguments. They act per area of a delivery exactly as on a market's place (`result.evaluate`: `choices.place_adjuster`
