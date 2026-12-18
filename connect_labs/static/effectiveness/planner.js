@@ -549,14 +549,31 @@
       });
       return s;
     }
+    // The outlines on the map, by key, each with its country's ISO code (a region's row may be the country's own).
+    var isoOf = {};
+    // The row an outline shows: its own, or, by region where Labs holds only the country's figures (Somalia, South
+    // Sudan), the country's row, keyed ``country:ISO``; then every region of it carries the country's figure.
+    function rowFor(key) {
+      var own = byKey[String(key)];
+      if (own || !byRegion) return { p: own, national: false };
+      var p = byKey['country:' + isoOf[String(key)]];
+      return { p: p, national: !!p };
+    }
     function tip(key, name) {
-      var p = byKey[String(key)];
+      var got = rowFor(key);
+      var p = got.p;
       if (!p) return name + ': not in this list';
       var line = function (label, v) {
         return h('div', { text: label + ': ' + (v == null ? 'n/a' : x(v)) });
       };
       return h('div', null, [
-        h('b', { text: p.name }),
+        h('b', { text: got.national ? name : p.name }),
+        got.national
+          ? h('div', {
+              class: 'muted',
+              text: 'Country figure: Labs has no figures by region here.',
+            })
+          : null,
         line('Result', p.x),
         line(heads.un, p.un),
         line(heads.ihme, p.ihme),
@@ -567,8 +584,9 @@
       if (!map) return;
       var L = LENSES[lens];
       var fills = {};
-      Object.keys(byKey).forEach(function (k) {
-        var c = band(L.value(byKey[k]));
+      Object.keys(isoOf).forEach(function (k) {
+        var p = rowFor(k).p;
+        var c = p && band(L.value(p));
         if (c) fills[k] = { fill: c };
       });
       map.paint(fills);
@@ -592,25 +610,39 @@
       if (!mapCard) return;
       if (map) return map.resize();
       map = window.EffMap.create(mapEl, { tooltip: tip });
-      if (!map.available) return;
+      if (map.available) loadOutlines();
+    }
+    function loadOutlines() {
+      put(legendEl, [h('span', { class: 'muted', text: 'Loading the map…' })]);
       fetch(D.shapes_url + (byRegion ? '?grain=territory' : ''), {
         credentials: 'same-origin',
       })
         .then(function (r) {
+          if (!r.ok) throw new Error('HTTP ' + r.status);
           return r.json();
         })
         .then(function (g) {
           // by region, only the regions of the countries picked, and the map zoomed to them
-          if (byRegion)
-            g = {
-              type: 'FeatureCollection',
-              features: (g.features || []).filter(function (f) {
-                return D.iso.indexOf(f.properties.iso) >= 0;
-              }),
-            };
-          map.load(g);
+          var features = (g.features || []).filter(function (f) {
+            return !byRegion || D.iso.indexOf(f.properties.iso) >= 0;
+          });
+          isoOf = {};
+          features.forEach(function (f) {
+            isoOf[String(f.properties.key)] = f.properties.iso;
+          });
+          map.load({ type: 'FeatureCollection', features: features });
           paintMap();
-          if (byRegion) map.fit(Object.keys(byKey));
+          if (byRegion) map.fit(Object.keys(isoOf));
+        })
+        .catch(function () {
+          // the list below still works; the map can be asked for again
+          put(legendEl, [
+            h('span', {
+              class: 'muted',
+              text: 'The map’s outlines did not load. The list below has every figure. ',
+            }),
+            button('Try again', 'Load the map again', loadOutlines),
+          ]);
         });
     }
     // The list as a spreadsheet, with the data source and the IHME rule above it, so a copy never travels without them.
