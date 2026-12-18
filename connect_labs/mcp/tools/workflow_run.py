@@ -604,7 +604,7 @@ def workflow_indicator_explain(
     indicators: list[str] | None = None,
     scope: str = "programme",
 ) -> dict[str, Any]:
-    from connect_labs.semantic.explain import UnknownIndicator, english, explain
+    from connect_labs.semantic.explain import UnknownIndicator, english, explainer
     from connect_labs.semantic.runtime import SemanticRuntimeError
     from connect_labs.semantic.workflow_binding import resolve_registry_for
     from connect_labs.workflow.data_access import SemanticRegistryDataAccess
@@ -640,19 +640,17 @@ def workflow_indicator_explain(
                 )
             return {"registry": source, "indicators": index}
 
+        explain_one = explainer(
+            props_doc,
+            full_registry,
+            scope=scope,
+            llo_map=llo_map or None,
+            settings=reg_settings or None,
+        )
         out = []
         for ind in indicators:
             try:
-                out.append(
-                    explain(
-                        props_doc,
-                        full_registry,
-                        ind,
-                        scope=scope,
-                        llo_map=llo_map or None,
-                        settings=reg_settings or None,
-                    )
-                )
+                out.append(explain_one(ind))
             except UnknownIndicator:
                 raise MCPToolError("NOT_FOUND", f"No indicator or measure named {ind!r} in this run's registry")
         compiled_sql = out[0].pop("compiled_sql", None) if out else None

@@ -4799,7 +4799,7 @@ def explain_definitions_response(request, definition_id, *, program_hint: int | 
     when the session's scope cannot see it. The caller validates the hint (``_run_program_hint``,
     or a scope its own server-side config names, as audit reviews do for the report it follows)."""
     from connect_labs.labs.integrations.connect.api_client import LabsAPIError
-    from connect_labs.semantic.explain import UnknownIndicator, explain, to_markdown, to_sql
+    from connect_labs.semantic.explain import UnknownIndicator, explainer, to_markdown, to_sql
     from connect_labs.semantic.legacy import DEFAULT_REGISTRY_NAME
     from connect_labs.semantic.runtime import RegistryNotFound, SemanticRuntimeError
     from connect_labs.semantic.workflow_binding import resolve_registry_for
@@ -4862,19 +4862,19 @@ def explain_definitions_response(request, definition_id, *, program_hint: int | 
                 for m in full_registry.get("measures") or []
                 if (m.get("meta") or {}).get("indicator")
             ]
+        # One explainer for the whole request: the compiled statement is registry-wide,
+        # and compiling it per indicator pinned the web tier (connect-labs#3726).
+        explain_one = explainer(
+            props_doc,
+            full_registry,
+            scope=scope,
+            llo_map=llo_map or None,
+            settings=reg_settings or None,
+        )
         out = []
         for ind in wanted:
             try:
-                out.append(
-                    explain(
-                        props_doc,
-                        full_registry,
-                        ind,
-                        scope=scope,
-                        llo_map=llo_map or None,
-                        settings=reg_settings or None,
-                    )
-                )
+                out.append(explain_one(ind))
             except UnknownIndicator:
                 return JsonResponse({"error": f"No indicator or measure named {ind!r}"}, status=404)
             except Exception as exc:
