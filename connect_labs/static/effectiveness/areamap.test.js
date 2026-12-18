@@ -53,3 +53,36 @@ describe('ramp', () => {
     });
   });
 });
+
+describe('bounds', () => {
+  const { bounds } = window.EffMap;
+  const square = (key, x, y) => ({
+    properties: { key },
+    geometry: {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [x, y],
+          [x + 1, y],
+          [x + 1, y + 1],
+          [x, y + 1],
+          [x, y],
+        ],
+      ],
+    },
+  });
+  const shapes = {
+    features: [square(1, 0, 0), square(2, 5, 2), square('ZZZ', 40, 40)],
+  };
+
+  it('boxes only the places asked for, so a map of one country zooms to that country', () => {
+    expect(bounds(shapes, ['1', 2])).toEqual([
+      [0, 0],
+      [6, 3],
+    ]);
+  });
+
+  it('gives nothing when none of the places is on the map', () => {
+    expect(bounds(shapes, ['nowhere'])).toBeNull();
+  });
+});

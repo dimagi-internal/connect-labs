@@ -6,6 +6,7 @@
 {% block css %}{{ block.super }}<link rel="stylesheet" href="{% static 'effectiveness/market.css' %}">
 <link rel="stylesheet" href="{% static 'effectiveness/inputpanel.css' %}">
 <link rel="stylesheet" href="{% static 'effectiveness/planner.css' %}">
+{% if data.page == 'rank' %}<link href="https://api.mapbox.com/mapbox-gl-js/v3.4.0/mapbox-gl.css" rel="stylesheet">{% endif %}
 {% endblock %}
 {% block content %}
 {% include 'effectiveness/tabs.html' %}
@@ -18,5 +19,10 @@
 {{ data|json_script:"planner-data" }}
 <script src="{% static 'effectiveness/ui.js' %}"></script>
 <script src="{% static 'effectiveness/inputpanel.js' %}"></script>
+{% if data.page == 'rank' %}{# Rank countries draws a map above its list, as Market size does #}
+<script>window.MAPBOX_TOKEN = "{{ mapbox_token|escapejs }}";</script>
+<script src="https://api.mapbox.com/mapbox-gl-js/v3.4.0/mapbox-gl.js"></script>
+<script src="{% static 'effectiveness/areamap.js' %}"></script>
+{% endif %}
 <script src="{% static 'effectiveness/planner.js' %}"></script>
 {% endblock %}

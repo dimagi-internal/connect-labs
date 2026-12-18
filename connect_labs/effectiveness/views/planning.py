@@ -7,6 +7,7 @@ They share one template and one script (``static/effectiveness/planner.js``), wh
 
 from __future__ import annotations
 
+from django.conf import settings
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.http import JsonResponse
 from django.middleware.csrf import get_token
@@ -47,9 +48,11 @@ def _model(request) -> str:
     return asked if asked in engine.MODELS else results.DEFAULT_MODEL
 
 
-def _page(request, active: str, title: str, lede: str, data: dict):
+def _page(request, active: str, title: str, lede: str, data: dict, **extra):
     return render(
-        request, "effectiveness/planner.html", {"active": active, "title": title, "lede": lede, "data": data}
+        request,
+        "effectiveness/planner.html",
+        {"active": active, "title": title, "lede": lede, "data": data, **extra},
     )
 
 
@@ -101,8 +104,12 @@ class RankView(LoginRequiredMixin, ModelVersionMixin, View):
             # Save and open scenarios here: the same saved scenarios Market size keeps (``effectiveness.saved``)
             "scenarios_url": reverse("cea:scenarios"),
             "csrf": get_token(request),
+            # the map above the list: the outlines Market size draws (countries, or states and provinces)
+            "shapes_url": reverse("cea:workspace_shapes"),
         }
-        return _page(request, "rank", "Rank countries", "Every country in order, for one programme.", data)
+        token = getattr(settings, "MAPBOX_TOKEN", "") or ""
+        lede = "Every country in order, for one programme."
+        return _page(request, "rank", "Rank countries", lede, data, mapbox_token=token)
 
 
 @CONTEXT_NOT_USED

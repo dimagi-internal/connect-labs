@@ -450,8 +450,168 @@
               where +
               ' has no figure of its own.',
           ),
+          item(
+            'Map',
+            'each ' +
+              where +
+              ' coloured by the column picked beside the map, in fixed bands around the bar; grey means no figure, or not in this list.',
+          ),
         ]),
       ]);
+    }
+    // ---- The map above the list: each country, or region of the countries picked, coloured by one column in fixed
+    // bands around GiveWell's bar, so a colour means the same thing whichever places are shown.
+    var close = (D.cutoffs[0] * 4) / 3; // 8x when the bar is 6x: clears it, but not by much
+    var BANDS = [
+      {
+        below: D.cutoffs[0],
+        color: '#f19999',
+        label: 'below ' + bar(D.cutoffs[0]),
+      },
+      {
+        below: close,
+        color: '#ffe599',
+        label: bar(D.cutoffs[0]) + ' to ' + bar(close),
+      },
+      {
+        below: D.cutoffs[1],
+        color: '#a8d8cf',
+        label: bar(close) + ' to ' + bar(D.cutoffs[1]),
+      },
+      {
+        below: Infinity,
+        color: '#2a8f82',
+        label: bar(D.cutoffs[1]) + ' and above',
+      },
+    ];
+    function band(v) {
+      if (v == null || !isFinite(v)) return null;
+      for (var i = 0; i < BANDS.length; i++)
+        if (v < BANDS[i].below) return BANDS[i].color;
+      return null;
+    }
+    var LENSES = {
+      x: {
+        label: 'Result',
+        value: function (p) {
+          return p.x;
+        },
+      },
+      un: {
+        label: heads.un,
+        value: function (p) {
+          return p.un;
+        },
+      },
+      ihme: {
+        label: heads.ihme,
+        value: function (p) {
+          return p.ihme;
+        },
+      },
+      lowest: {
+        label: 'Lowest',
+        value: function (p) {
+          return p.lowest;
+        },
+      },
+    };
+    var lens = 'x';
+    // a place's key on the outlines: a region's boundary id, a country's ISO code
+    var byKey = {};
+    ranked.forEach(function (p) {
+      byKey[byRegion ? String(p.key) : p.iso3] = p;
+    });
+    var mapEl = h('div', { class: 'map' });
+    var legendEl = h('div', { class: 'legend' });
+    var map = null;
+    var mapCard = window.EffMap
+      ? h('div', { class: 'card' }, [
+          h('div', { class: 'head' }, [
+            h('h2', { text: 'Map' }),
+            h('label', { class: 'note' }, ['Colour by ', lensPicker()]),
+          ]),
+          mapEl,
+          legendEl,
+        ])
+      : null;
+    function lensPicker() {
+      var s = h(
+        'select',
+        { 'aria-label': 'Colour the map by' },
+        Object.keys(LENSES).map(function (k) {
+          return h('option', { value: k, text: LENSES[k].label });
+        }),
+      );
+      s.addEventListener('change', function () {
+        lens = s.value;
+        paintMap();
+      });
+      return s;
+    }
+    function tip(key, name) {
+      var p = byKey[String(key)];
+      if (!p) return name + ': not in this list';
+      var line = function (label, v) {
+        return h('div', { text: label + ': ' + (v == null ? 'n/a' : x(v)) });
+      };
+      return h('div', null, [
+        h('b', { text: p.name }),
+        line('Result', p.x),
+        line(heads.un, p.un),
+        line(heads.ihme, p.ihme),
+        line('Lowest', p.lowest),
+      ]);
+    }
+    function paintMap() {
+      if (!map) return;
+      var L = LENSES[lens];
+      var fills = {};
+      Object.keys(byKey).forEach(function (k) {
+        var c = band(L.value(byKey[k]));
+        if (c) fills[k] = { fill: c };
+      });
+      map.paint(fills);
+      put(
+        legendEl,
+        BANDS.map(function (b) {
+          return h('span', { class: 'lg' }, [
+            h('i', { css: { background: b.color } }),
+            b.label,
+          ]);
+        }).concat([
+          h('span', { class: 'lg' }, [
+            h('i', { css: { background: window.EffMap.NONE } }),
+            'no figure, or not in this list',
+          ]),
+        ]),
+      );
+    }
+    // The map is made once, when its box is first on the page; a redraw (a column sorted) puts the same box back.
+    function showMap() {
+      if (!mapCard) return;
+      if (map) return map.resize();
+      map = window.EffMap.create(mapEl, { tooltip: tip });
+      if (!map.available) return;
+      fetch(D.shapes_url + (byRegion ? '?grain=territory' : ''), {
+        credentials: 'same-origin',
+      })
+        .then(function (r) {
+          return r.json();
+        })
+        .then(function (g) {
+          // by region, only the regions of the countries picked, and the map zoomed to them
+          if (byRegion)
+            g = {
+              type: 'FeatureCollection',
+              features: (g.features || []).filter(function (f) {
+                return D.iso.indexOf(f.properties.iso) >= 0;
+              }),
+            };
+          map.load(g);
+          paintMap();
+          if (byRegion) map.fit(Object.keys(byKey));
+        });
     }
     // The list as a spreadsheet, with the data source and the IHME rule above it, so a copy never travels without them.
     function download() {
@@ -604,6 +764,7 @@
         th('Cost for ' + bar(D.cutoffs[1]), 'n wide'),
       ];
       put(out, [
+        mapCard,
         card(title, note, [
           h('p', { class: 'eff-sources' }, [
             h('b', { text: 'Result uses: ' + D.source.label + '. ' }),
@@ -623,6 +784,7 @@
           table(head, rows.map(row)),
         ]),
       ]);
+      showMap();
     }
     draw();
   }
