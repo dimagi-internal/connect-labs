@@ -25,7 +25,7 @@ from django.views.generic import TemplateView
 
 from connect_labs.utils.dimagi_user import is_dimagi_staff
 
-from . import aiki_strings, api, canopy_lease, formplayer, journey, pool, service, surfaces, worker_day
+from . import aiki_strings, api, canopy_lease, formplayer, journey, messaging, pool, service, surfaces, worker_day
 from .access import ConnectWebAccessMixin
 from .errors import ConnectWebError, user_message
 from .models import PoolWorker, WorkerSession
@@ -142,8 +142,24 @@ class WorkerPickerView(ConnectWebAccessMixin, TemplateView):
                     ),
                 }
             )
-        ctx.update({"rows": rows, "worker_session": mine, "next": _safe_next(self.request)})
-        if is_dimagi_staff(self.request.user):
+        # A demo launcher's one-tap stop: ?worker=<name> shows only that worker, and
+        # ?then=messages[&channel=<name>] sends them on to Messages (that channel) once picked.
+        # `then` is a word, not an address: a labs page may not carry a redirect target.
+        focus = (self.request.GET.get("worker") or "").strip()
+        if focus:
+            focused = [r for r in rows if r["worker"].display_name.lower() == focus.lower()]
+            if focused:
+                rows = focused
+                ctx["focus"] = focused[0]["worker"].display_name
+        ctx.update(
+            {
+                "rows": rows,
+                "worker_session": mine,
+                "next": _safe_next(self.request) or _demo_then(self.request),
+                "demo": self.request.GET.get("from") == "demo",
+            }
+        )
+        if is_dimagi_staff(self.request.user) and not ctx["demo"] and not ctx.get("focus"):
             # The scheduled journey check (journey.py): the last run, for staff.
             ctx["journey_check"] = journey.latest()
         return ctx
@@ -174,6 +190,17 @@ def _canopy_row(worker, listing) -> dict | None:
     if view and view["reservation"]:
         view["reservation"]["until"] = parse_datetime(view["reservation"]["expires_at"] or "")
     return view
+
+
+def _demo_then(request) -> str:
+    """Where a demo stop goes after the picker: ``then=messages`` is the Inbox, or one channel of it
+    with ``channel=<name>``. Only these; anything else stays on the picker's own default."""
+    if (request.GET.get("then") or "").strip() != "messages":
+        return ""
+    channel = (request.GET.get("channel") or "").strip()[:200]
+    if channel:
+        return reverse("connect_web:inbox_channel", args=[channel])
+    return reverse("connect_web:inbox")
 
 
 def _safe_next(request) -> str:
@@ -890,6 +917,19 @@ class InboxPageView(_InboxPage):
 
 
 class ChannelPageView(_InboxPage):
+    def get(self, request, *args, **kwargs):
+        # A link may name the channel ("NTD Campaign Coach") rather than carry its id, which
+        # differs per worker: send it on to the channel's own address.
+        if self.worker_session is not None:
+            asked = kwargs.get("channel_id") or ""
+            try:
+                channel = messaging.get_channel(self.worker_session, asked)
+            except ConnectWebError:
+                channel = None
+            if channel is not None and channel.channel_id != asked:
+                return redirect("connect_web:inbox_channel", channel_id=channel.channel_id)
+        return super().get(request, *args, **kwargs)
+
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx.update(self.shell_context())

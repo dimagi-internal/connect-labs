@@ -503,3 +503,48 @@ def test_the_aiki_surface_draws_the_same_player_and_inbox_bundles(acting, mocked
     assert inbox.context["inbox_config"]["surface"] == "aiki"
     assert "connect-web-inbox-bundle.js" in page and "connect_web/aiki/messages.css" in page
     assert 'aria-label="Aiki"' in page  # the bottom navigation, with Messages current
+
+
+# -- a demo launcher's one-tap stop ---------------------------------------------------------
+
+
+def test_a_demo_stop_shows_only_its_worker_and_goes_on_to_the_channel(client, staff, pool_worker):
+    from connect_labs.connect_web.models import PoolWorker
+
+    PoolWorker.objects.create(phone_number="+74260000002", display_name="Test Worker 2", backup_code="1")
+    client.force_login(staff)
+    url = reverse("connect_web:workers")
+    response = client.get(url, {"from": "demo", "worker": "test worker 1", "then": "messages", "channel": "NTD Coach"})
+    body = response.content.decode()
+    assert "Start as Test Worker 1" in body and "Test Worker 2" not in body
+    channel = reverse("connect_web:inbox_channel", args=["NTD Coach"])
+    assert f'name="next" value="{channel}"' in body
+    # Picking the worker goes straight to that channel.
+    picked = client.post(url, {"pool_worker": pool_worker.pk, "next": channel})
+    assert picked["Location"] == channel
+
+
+def test_a_demo_stop_for_an_unknown_worker_shows_them_all(client, staff, pool_worker):
+    client.force_login(staff)
+    body = client.get(reverse("connect_web:workers"), {"worker": "nobody"}).content.decode()
+    assert "Pick a test worker" in body and "Test Worker 1" in body
+
+
+def test_then_is_a_word_not_an_address(client, staff, pool_worker):
+    client.force_login(staff)
+    body = client.get(reverse("connect_web:workers"), {"then": "https://evil.example/"}).content.decode()
+    assert 'name="next"' not in body
+    body = client.get(reverse("connect_web:workers"), {"then": "messages"}).content.decode()
+    assert f'name="next" value="{reverse("connect_web:inbox")}"' in body
+
+
+def test_the_health_check_is_not_shown_on_a_demo(client, staff, pool_worker):
+    from django.utils import timezone
+
+    from connect_labs.connect_web.models import JourneyCheck
+
+    JourneyCheck.objects.create(started_at=timezone.now(), status="skipped")
+    client.force_login(staff)
+    url = reverse("connect_web:workers")
+    assert 'data-testid="cw-health"' in client.get(url).content.decode()
+    assert 'data-testid="cw-health"' not in client.get(url, {"from": "demo"}).content.decode()

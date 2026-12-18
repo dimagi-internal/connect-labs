@@ -195,6 +195,66 @@ describe('navigate', () => {
   });
 });
 
+describe('navigateMany (actions.openTabs)', () => {
+  it('opens every link in a new tab on one click', async () => {
+    const h = handlers();
+    const out = await dispatcher(h)({
+      id: 1,
+      method: 'navigateMany',
+      params: { urls: ['/labs/marketplace/', '/labs/pulse/v/nightmap/'] },
+    });
+    expect(out.result).toBe(2);
+    expect(h.navigate.mock.calls).toEqual([
+      [`${LABS}/labs/marketplace/`, true],
+      [`${LABS}/labs/pulse/v/nightmap/`, true],
+    ]);
+  });
+
+  it('needs the person’s click', async () => {
+    const h = handlers();
+    const out = await dispatcher(
+      h,
+      false,
+    )({
+      id: 1,
+      method: 'navigateMany',
+      params: { urls: ['/labs/marketplace/'] },
+    });
+    expect(out.error).toMatch(/needs a click/);
+    expect(h.navigate).not.toHaveBeenCalled();
+  });
+
+  it('one refused link opens none', async () => {
+    const h = handlers();
+    const out = await dispatcher(h)({
+      id: 1,
+      method: 'navigateMany',
+      params: {
+        urls: ['/labs/marketplace/', '/connect-web/workers/?next=%2Fx'],
+      },
+    });
+    expect(out.error).toBeTruthy();
+    expect(h.navigate).not.toHaveBeenCalled();
+  });
+
+  it('refuses none, or more than the limit', async () => {
+    const h = handlers();
+    const none = await dispatcher(h)({
+      id: 1,
+      method: 'navigateMany',
+      params: { urls: [] },
+    });
+    expect(none.error).toMatch(/1 to 12/);
+    const many = await dispatcher(h)({
+      id: 2,
+      method: 'navigateMany',
+      params: { urls: Array.from({ length: 13 }, () => '/labs/marketplace/') },
+    });
+    expect(many.error).toMatch(/1 to 12/);
+    expect(h.navigate).not.toHaveBeenCalled();
+  });
+});
+
 describe('what the host passes on', () => {
   it('queries are this page’s: no ids from the frame reach the query', async () => {
     const h = handlers();
