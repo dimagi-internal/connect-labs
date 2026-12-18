@@ -24,7 +24,8 @@ AWSTemplateFormatVersion: '2010-09-09'
 #
 # Who. labs-read is FENCED on canopy-web (2026-11-24): Ada and Hal hold it
 # standing for devops, any other agent needs a passkey-approved grant. So the
-# trust names canopy-web's task role, the sealed labs-read user and SSO users,
+# trust names the sealed labs-read user and SSO users (canopy-web's own task
+# role is no longer trusted: it carries the sealed key but cannot use it),
 # plus the runner fleet's role (2026-12-10): on a fleet machine each agent's
 # turns run as a user of their own, and the machine's root broker hands this
 # role only to Ada's or Hal's, with Jonathan's signature over the fleet's key
@@ -60,9 +61,8 @@ AWSTemplateFormatVersion: '2010-09-09'
 Description: >-
   Labs read-only role (labs-jj-observe-readonly, canopy labs-read): AWS
   ReadOnlyAccess (raw logs, objects, task definitions, CloudTrail included)
-  with denies on secret values, KMS decrypt and exec. Assumable by canopy
-  runners (cloud + fleet), the canopy-web credential broker and SSO users. No
-  writes.
+  with denies on secret values, KMS decrypt and exec. Assumable by the
+  runner fleet's broker, the role's sealed key user and SSO users. No writes.
 
 Parameters:
   RoleName:
@@ -91,11 +91,11 @@ Parameters:
 
   BrokerRoleName:
     Type: String
-    Default: canopy-web-task-role
+    Default: ''
     Description: >-
-      canopy-web's own ECS task role. Trusting it lets canopy-web vend one-hour
-      observe credentials to an authenticated agent (laptop or cloud) with no
-      SSO approval. Empty = do not trust canopy-web.
+      A role trusted to assume this one on agents' behalf. Empty (the default):
+      canopy-web holds no AWS role over this one; an agent's session is made with
+      the role's own sealed key (canopy-sealed-keys.yml).
 
   AllowSsoUsers:
     Type: String
