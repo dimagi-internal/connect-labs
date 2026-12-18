@@ -8,6 +8,7 @@ import {
   isAsked,
   nextStepText,
   oneThreeSix,
+  savedSummary,
   visibleAnswers,
 } from './followup';
 
@@ -104,5 +105,25 @@ describe('the follow-up screen', () => {
       { ...fu({}), case_id: 'c', case_type: 'other' },
     ];
     expect(historyOf(kids).map((h) => h.id)).toEqual(['b', 'a']);
+  });
+
+  it('counts a new case once, though its guard block updates it again', () => {
+    // Log contact, live 2026-12-18: the follow-up updated, a contact_log created + its guard update.
+    const tx = [
+      {
+        case_id: 'log',
+        create: { case_type: 'contact_log' },
+        update: { note: 'x' },
+        close: false,
+      },
+      { case_id: 'log', update: { case_type: 'contact_log' }, close: false },
+      { case_id: 'fu', update: { due_date: '2026-12-30' }, close: false },
+    ];
+    expect(savedSummary(tx)).toBe('1 case updated · 1 new contact_log');
+    expect(
+      savedSummary([
+        { case_id: 'fu', update: { file_status: 'closed' }, close: true },
+      ]),
+    ).toBe('1 case closed');
   });
 });

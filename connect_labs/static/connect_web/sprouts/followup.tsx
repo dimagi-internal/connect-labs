@@ -815,10 +815,37 @@ function useDirectForm(
   return { answers, setAnswers, errors, state, byId, submit };
 }
 
+/** What a save did, by case: a new case's guard block (an update on the same id) isn't a second case. */
+export function savedSummary(
+  tx: NonNullable<SubmitResult['case_transactions']>,
+): string {
+  const created = new Map<string, string>();
+  for (const t of tx)
+    if (t.create) created.set(t.case_id, t.create.case_type || 'case');
+  const updated = new Set(
+    tx
+      .filter(
+        (t) =>
+          !created.has(t.case_id) && !t.close && Object.keys(t.update).length,
+      )
+      .map((t) => t.case_id),
+  );
+  const closed = new Set(tx.filter((t) => t.close).map((t) => t.case_id));
+  const n = (k: number, one: string, many: string) =>
+    `${k} ${k === 1 ? one : many}`;
+  return [
+    updated.size ? n(updated.size, 'case updated', 'cases updated') : '',
+    created.size
+      ? `${created.size} new ${[...new Set(created.values())].join(', ')}`
+      : '',
+    closed.size ? n(closed.size, 'case closed', 'cases closed') : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 function Saved({ r }: { r: SubmitResult }) {
-  const tx = r.case_transactions || [];
-  const created = tx.filter((t) => t.create).map((t) => t.create!.case_type);
-  const closed = tx.filter((t) => t.close).length;
+  const summary = savedSummary(r.case_transactions || []);
   return (
     <div className="sp-fu-saved" role="status" data-testid="sp-fu-saved">
       <I.CheckCircle size={18} />
@@ -828,15 +855,8 @@ function Saved({ r }: { r: SubmitResult }) {
           and read back.
         </b>
         <span>
-          Form {r.form_id?.slice(0, 8)}… ·{' '}
-          {[
-            `${tx.filter((t) => !t.create && Object.keys(t.update).length).length} case updated`,
-            created.length ? `${created.length} new ${created.join(', ')}` : '',
-            closed ? `${closed} case closed` : '',
-          ]
-            .filter(Boolean)
-            .join(' · ')}{' '}
-          · Connect counts it as a delivery within a minute or so.
+          Form {r.form_id?.slice(0, 8)}… · {summary} · Connect counts it as a
+          delivery within a minute or so.
         </span>
       </div>
     </div>
