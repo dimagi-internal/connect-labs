@@ -208,3 +208,23 @@
   font-size: 12px;
   color: #6b7280;
 }
+/* Rank countries: how each column is made, folded away under the source line. */
+.eff-how {
+  margin: 6px 0 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #374151;
+}
+.eff-how > summary {
+  cursor: pointer;
+  color: #4338ca;
+  font-weight: 600;
+}
+.eff-how ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  max-width: 900px;
+}
+.eff-how li {
+  margin-bottom: 4px;
+}
