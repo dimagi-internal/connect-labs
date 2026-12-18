@@ -135,8 +135,10 @@ class TestBaseline:
         v = baseline.Baselines([nigeria["kano"]]).for_area("chc", "NGA", nigeria["kano"])
         assert v["vas"].value == engine.country("chc", "NGA")["inputs"]["vas"]
         assert v["vas"].level == "model country figure"
-        # An input with no recipe at all says so.
-        assert "no area figure" in v["worm"].how
+        # An input with no recipe at all says so (worm burden has one since Dec 2026: ESPEN's prevalence pattern).
+        assert "no area figure" in v["rota_gain"].how
+        # worm burden's recipe with no ESPEN figure for the area: the country's figure, said plainly
+        assert v["worm"].level == "model country figure"
 
     def test_mbw_scales_the_countrys_newborn_mortality_by_the_areas(self, nigeria):
         v = baseline.Baselines([nigeria["kano"]]).for_area("mbw", "NGA", nigeria["kano"])
