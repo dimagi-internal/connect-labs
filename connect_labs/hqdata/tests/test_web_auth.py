@@ -108,7 +108,7 @@ def test_signing_in_again_reuses_the_user_and_restamps_memberships(client, arriv
     HQProjectMember.objects.create(project=project, user=user, verified_at=timezone.now() - timedelta(days=3))
     gone = HQProject.objects.create(domain="left")
     HQProjectMember.objects.create(project=gone, user=user)
-    client.get("/commcare/logout/")
+    client.post("/commcare/logout/")
     client.get("/commcare/login/initiate/")
     with mock.patch(
         "connect_labs.labs.integrations.commcare.api_client.CommCareDataAccess.verify_hq_access", return_value=True
@@ -167,7 +167,7 @@ def test_a_deactivated_account_is_not_signed_in(client, arrived):
 
 def test_the_state_cannot_be_replayed(client, arrived):
     call_back(client, arrived)
-    client.get("/commcare/logout/")
+    client.post("/commcare/logout/")
     assert call_back(client, arrived).status_code == 400
 
 

@@ -1774,12 +1774,23 @@ function WorkflowRunner({
                                         Authorize button so they can sign in
                                         with the right account. */}
                                     {svc.key === 'commcare_hq' && (
-                                      <a
-                                        href="/labs/commcare/logout/"
-                                        className="px-3 py-1.5 bg-white border border-red-400 text-red-800 text-sm rounded hover:bg-red-50 no-underline"
+                                      <form
+                                        method="post"
+                                        action="/labs/commcare/logout/"
+                                        className="inline"
                                       >
-                                        Log out of CommCare HQ
-                                      </a>
+                                        <input
+                                          type="hidden"
+                                          name="csrfmiddlewaretoken"
+                                          value={csrfToken}
+                                        />
+                                        <button
+                                          type="submit"
+                                          className="px-3 py-1.5 bg-white border border-red-400 text-red-800 text-sm rounded hover:bg-red-50"
+                                        >
+                                          Log out of CommCare HQ
+                                        </button>
+                                      </form>
                                     )}
                                   </>
                                 ) : svc.authorize_url ? (

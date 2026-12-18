@@ -8,7 +8,6 @@ from django.views import defaults as default_views
 from django.views.generic import RedirectView, TemplateView
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from oauth2_provider.views import TokenView
-from rest_framework.authtoken.views import obtain_auth_token
 
 from connect_labs.hqdata.web.legacy import hq_legacy_redirect
 from connect_labs.labs.indicators import legacy as indicators_legacy
@@ -130,8 +129,6 @@ urlpatterns += [
     path("api/export/", include("connect_labs.labs.export_api.urls")),
     # API base url
     path("api/", include("config.api_router")),
-    # DRF auth token
-    path("auth-token/", obtain_auth_token),
     path("api/schema/", SpectacularAPIView.as_view(), name="api-schema"),
     path(
         "api/docs/",

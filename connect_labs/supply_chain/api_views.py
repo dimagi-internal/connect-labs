@@ -29,6 +29,7 @@ from django.views.decorators.csrf import csrf_exempt
 from connect_labs.labs.access.scopes import Caller
 from connect_labs.supply_chain.data_access import SupplyDataAccess
 from connect_labs.supply_chain.operations import agent_operations, call_operation
+from connect_labs.utils.sandbox_guard import require_same_origin
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +82,7 @@ class OperationListView(View):
 
 
 @method_decorator(csrf_exempt, name="dispatch")
+@method_decorator(require_same_origin, name="dispatch")
 @method_decorator(login_required, name="dispatch")
 class OperationDispatchView(View):
     def post(self, request, name):

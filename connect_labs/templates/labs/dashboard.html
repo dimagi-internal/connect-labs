@@ -47,7 +47,10 @@
     <p><strong>Username:</strong> {{ user.username }}</p>
     <p><strong>Email:</strong> {{ user.email }}</p>
     <p><strong>Name:</strong> {{ user.get_full_name }}</p>
-    <a href="{% url 'labs:logout' %}" class="text-blue-600 hover:underline">Logout to refresh data</a>
+    <form method="post" action="{% url 'labs:logout' %}" class="inline">
+      {% csrf_token %}
+      <button type="submit" class="cursor-pointer text-blue-600 hover:underline">Logout to refresh data</button>
+    </form>
   </div>
 
   <div class="bg-white shadow rounded-lg p-6 mb-6">

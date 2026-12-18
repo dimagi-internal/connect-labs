@@ -23,6 +23,7 @@ from django.shortcuts import render as django_render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.http import require_POST
 
 from connect_labs.hqdata.identity import (
     IdentityError,
@@ -157,7 +158,9 @@ def login_callback(request: HttpRequest) -> HttpResponse:
     return redirect(_safe_next(nxt))
 
 
+@require_POST
 def logout_view(request: HttpRequest) -> HttpResponse:
+    """POST only, so another site cannot sign someone out with a GET."""
     request.session.pop("hq_auth", None)
     logout(request)
     return redirect("hq:login")

@@ -19,6 +19,7 @@ from django.views.decorators.csrf import csrf_exempt
 
 from connect_labs.ai.types import UserDependencies
 from connect_labs.labs.analysis.sse_streaming import stream_sse
+from connect_labs.utils.sandbox_guard import require_same_origin
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +58,7 @@ HEARTBEAT_INTERVAL = 20
 
 
 @method_decorator(csrf_exempt, name="dispatch")
+@method_decorator(require_same_origin, name="dispatch")
 class AIStreamView(LoginRequiredMixin, View):
     """
     SSE streaming endpoint for AI chat.

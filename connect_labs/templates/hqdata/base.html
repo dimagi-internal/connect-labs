@@ -13,7 +13,10 @@ like any other labs page; a person who reaches labs through CommCare alone gets 
           <div class="text-sm text-gray-600">
             {{ request.user.name|default:request.user.username }}
             <a class="ml-3 underline" href="{% url 'hq:tokens' %}">Access tokens</a>
-            <a class="ml-3 underline" href="{% url 'hq:logout' %}">Sign out</a>
+            <form method="post" action="{% url 'hq:logout' %}" class="ml-3 inline">
+              {% csrf_token %}
+              <button type="submit" class="cursor-pointer underline">Sign out</button>
+            </form>
           </div>
         {% endif %}
       </header>

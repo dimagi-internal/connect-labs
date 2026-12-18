@@ -19,6 +19,7 @@ from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.http import require_POST
 
 from connect_labs.labs.models import UserCCHQToken
 from connect_labs.utils.safe_redirect import referer_or
@@ -191,9 +192,12 @@ def labs_commcare_callback(request: HttpRequest) -> HttpResponseRedirect:
         return redirect("/audit/")
 
 
+@require_POST
 def labs_commcare_logout(request: HttpRequest) -> HttpResponseRedirect:
     """
     Log out of CommCare HQ by clearing CommCare OAuth session data.
+
+    POST only, so another site cannot disconnect someone with a GET.
 
     Redirects back to the referring page or labs overview.
     """
