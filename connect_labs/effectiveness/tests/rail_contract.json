@@ -28,6 +28,7 @@
       "settings": [
         "trust",
         "place_risk",
+        "inputs_from",
         "baseline_method",
         "sources",
         "baseline_year"

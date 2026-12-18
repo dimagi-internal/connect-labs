@@ -39,13 +39,13 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
-from connect_labs.effectiveness import engine, groups, ranges, sources
+from connect_labs.effectiveness import engine, groups, labs_inputs, ranges, sources
 
 #: An older link spelled each input here ``st.<key>``; it is read, never written.
 LEGACY_PREFIX = "st."
 #: An old link's data-source key, read as a baseline method (``sources.LEGACY``); never written.
 SOURCE_KEY = sources.LEGACY_KEY
-BASELINE_KEYS = (sources.METHOD_KEY, sources.SOURCES_KEY, sources.YEAR_KEY)
+BASELINE_KEYS = (sources.METHOD_KEY, sources.SOURCES_KEY, sources.YEAR_KEY, labs_inputs.KEY)
 RANGE_KEY = "range"
 REPEAT_KEY = "repeat_enrol"
 DEFAULT_REPEAT = 0.5
@@ -217,6 +217,36 @@ CHOICES: tuple[Choice, ...] = (
         "Not decided.",
         section="counterfactual",
     ),
+    Choice(
+        # Labs' newest survey figures for the country coverage inputs, or the spec's copy (``labs_inputs``). The one
+        # listed input whose default is not the model's own: the owner's decision of 18 Dec 2026.
+        labs_inputs.KEY,
+        "Inputs",
+        "Where a country's coverage inputs come from (CHC ORS, vitamin A and deworming coverage; MBW exclusive "
+        "breastfeeding): Labs' newest national survey figure for each, or the figures the published model was run "
+        "at. Mortality follows the data source above either way.",
+        (
+            Option(
+                labs_inputs.LABS,
+                "Labs' newest data",
+                per_place="labs_inputs",
+                note="The newest DHS national survey Labs holds for each country (the spec's figure where Labs has "
+                "none, or where the spec's survey is newer), with its survey and year.",
+            ),
+            Option(
+                labs_inputs.MODEL,
+                "The published model's figures",
+                note="The country figures connect-cea-models vendored: what reproduces the published, "
+                "GiveWell-comparable results.",
+            ),
+        ),
+        labs_inputs.DEFAULT,
+        ("chc", "mbw"),
+        "Jon, 18 Dec 2026: apply the models to the best and newest data Labs holds",
+        'Jon, 18 Dec 2026: "The CEA system in labs should be applying the models to the best data inputs and dials '
+        'we are [using]". The published figures stay one choice away.',
+        section="baseline",
+    ),
 )
 BY_KEY = {s.key: s for s in CHOICES}
 
@@ -297,7 +327,7 @@ def link_keys() -> list[str]:
         keys.append(s.key)
         if s.key == "later":
             keys.append(REPEAT_KEY)  # Richmond's rule's repeat-enrolment share, beside later children
-    return [*keys, *BASELINE_KEYS, RANGE_KEY]
+    return list(dict.fromkeys([*keys, *BASELINE_KEYS, RANGE_KEY]))
 
 
 def section_of(key: str) -> str:

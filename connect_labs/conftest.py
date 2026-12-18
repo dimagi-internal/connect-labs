@@ -103,6 +103,18 @@ def user(db) -> User:
 
 
 @pytest.fixture(autouse=True)
+def _labs_national_off(request, monkeypatch):
+    """The CEA sizing holds no Labs national coverage figures unless a test says so (``labs_national`` marker, or its
+    own patch of ``sizing_hooks.national_figures``): every other CEA test then runs the models on the specs' own
+    country figures, as it was written against, and needs no database to do it (``effectiveness/labs_inputs.py``)."""
+    if request.node.get_closest_marker("labs_national"):
+        return
+    from connect_labs.effectiveness import sizing_hooks
+
+    monkeypatch.setattr(sizing_hooks, "national_figures", lambda: {})
+
+
+@pytest.fixture(autouse=True)
 def fake_canopy(monkeypatch):
     """canopy's site agents API, faked: by default it agrees with labs' ticks
     (``connect_labs/testing/fake_canopy.py``); ``fake_canopy.set(...)`` to say otherwise."""

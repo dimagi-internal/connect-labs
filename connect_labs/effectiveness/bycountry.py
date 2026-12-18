@@ -76,7 +76,7 @@ def compact(payload: dict) -> dict:
                     {
                         **{k: r.get(k) for k in ROW_FIELDS},
                         "input_notes": [
-                            {k: n.get(k) for k in ("kind", "fallback", "derived", "input")}
+                            {k: n.get(k) for k in ("kind", "fallback", "derived", "input", "release", "year")}
                             for n in r.get("input_notes") or []
                         ],
                         "source_bracket": (
@@ -421,10 +421,19 @@ def build(cols: list[dict], *, additive: bool) -> dict:
 
     weak_cache: dict = {}
 
-    def weak(model, iso3):
-        if (model, iso3) not in weak_cache:
-            weak_cache[(model, iso3)] = footnotes.for_inputs(model, register.fallbacks(model, iso3))
-        return weak_cache[(model, iso3)]
+    def weak(model, iso3, mine):
+        # an input the sizing ran on Labs' newest survey is judged on that survey, not the spec's (``labs_inputs``)
+        replaced = {
+            n["input"]: {"source": n.get("release"), "year": n.get("year"), "basis": "survey", "note": None}
+            for r in mine
+            for n in r.get("input_notes") or []
+            if n.get("kind") == "labs_input" and not n.get("fallback")
+        }
+        key = (model, iso3, tuple(sorted((k, v["source"], v["year"]) for k, v in replaced.items())))
+        if key not in weak_cache:
+            got = register.fallbacks(model, iso3, replaced=replaced) if replaced else register.fallbacks(model, iso3)
+            weak_cache[key] = footnotes.for_inputs(model, got)
+        return weak_cache[key]
 
     shorts = short_labels(cols, shared_choices(cols))
     code_of = {c["key"]: c["code"] for c in cols}
@@ -451,7 +460,7 @@ def build(cols: list[dict], *, additive: bool) -> dict:
             if len(mine) > 1:
                 got = _over_places(c, mine, got, cells[c["key"]])
             if cells[c["key"]]["modelled"]:
-                got.extend(weak(c["model"], iso3))
+                got.extend(weak(c["model"], iso3, mine))
             notes[c["key"]] = [n for n in got if n.scope == "cell"]
             row_notes.extend(n for n in got if n.scope == "row")
         valued = [(k, v) for k, v in cells.items() if v and not v.get("missing") and v.get("multiple") is not None]

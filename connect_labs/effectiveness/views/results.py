@@ -72,8 +72,23 @@ def place_of(model: str, row: dict) -> dict:
         used = [
             n for n in row.get("input_notes") or [] if n.get("kind") == "source" and n["input"] in row["inputs_run"]
         ]
-        inputs = {**own, **{n["input"]: row["inputs_run"][n["input"]] for n in used}}
+        # coverage on Labs' newest national survey (``labs_inputs``): the figure the model ran at, and that survey
+        labs = [
+            n
+            for n in row.get("input_notes") or []
+            if n.get("kind") == "labs_input" and not n.get("fallback") and n["input"] in row["inputs_run"]
+        ]
+        inputs = {**own, **{n["input"]: row["inputs_run"][n["input"]] for n in [*labs, *used]}}
         from_ = dict(engine.place_input_sources(model, iso3))
+        for n in labs:
+            from_[n["input"]] = {
+                "value": row["inputs_run"][n["input"]],
+                "source": n.get("release") or "",
+                "year": n.get("year"),
+                "basis": "survey",
+                "note": n.get("how"),
+                "labs": True,
+            }
         for n in used:
             from_[n["input"]] = {
                 "value": row["inputs_run"][n["input"]],

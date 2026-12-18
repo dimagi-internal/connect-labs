@@ -107,7 +107,9 @@ MARKET = "market"
 IMPLEMENTATION = "implementation"
 LEAVES_OUT: dict[str, tuple[str, ...]] = {
     MARKET: ("dial.counted",),
-    IMPLEMENTATION: (PLACES, PLAN, "trust", "place_risk", "cost_basis", "dial.reach"),
+    # Implementations value a delivery at its areas' own figures (``baseline.Baselines.for_area``); where its
+    # country's coverage inputs come from (``labs_inputs``) is a Market size and country-table setting
+    IMPLEMENTATION: (PLACES, PLAN, "trust", "place_risk", "cost_basis", "dial.reach", "inputs_from"),
 }
 
 

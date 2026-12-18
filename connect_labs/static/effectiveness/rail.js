@@ -25,6 +25,7 @@
     baseline_method: 'baseline',
     sources: 'baseline',
     baseline_year: 'baseline',
+    inputs_from: 'choice',
     place_risk: 'risk',
     trust: 'trust',
     'dial.extra': 'dial',
