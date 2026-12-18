@@ -449,6 +449,12 @@ class TestEveryTargetableIndicatorIsReachable:
             Source.HAPI,
             Source.WORLDBANK,
             Source.WPP,  # a national count held to audit our births against; resolves through policy
+            # national figures the CEA models' country inputs read (effectiveness.baseline.labs_national),
+            # never selected on by a method; no targeting policy admits them
+            Source.UNICEF_SURVEY,
+            Source.UNICEF_ADMIN,
+            Source.WUENIC,
+            Source.IGME_COD,
         }
         orphans = {s for s in Source.values if s not in declared and s not in exempt}
         assert not orphans, (
