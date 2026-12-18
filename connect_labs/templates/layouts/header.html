@@ -58,11 +58,12 @@
                             {% endif %}
                         </li>
                         <li class="p-2">
-                          <a class="cursor-pointer" href="{% url 'labs:logout' %}">
-                            <div class="bg-brand-indigo text-white px-8 py-2 rounded-lg shadow-md hover:bg-blue-800 transition">
+                          <form method="post" action="{% url 'labs:logout' %}">
+                            {% csrf_token %}
+                            <button type="submit" class="w-full cursor-pointer bg-brand-indigo text-white px-8 py-2 rounded-lg shadow-md hover:bg-blue-800 transition">
                               {% translate "Logout" %}
-                            </div>
-                          </a>
+                            </button>
+                          </form>
                         </li>
                     </ul>
                 </div>

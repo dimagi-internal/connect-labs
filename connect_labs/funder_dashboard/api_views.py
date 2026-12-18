@@ -8,6 +8,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
 from connect_labs.funder_dashboard.data_access import FunderDashboardDataAccess
+from connect_labs.utils.sandbox_guard import require_same_origin
 
 logger = logging.getLogger(__name__)
 
@@ -17,6 +18,7 @@ def _serialize_fund(fund):
 
 
 @csrf_exempt
+@require_same_origin
 @require_http_methods(["GET", "POST"])
 def api_funds_list(request):
     try:
@@ -37,6 +39,7 @@ def api_funds_list(request):
 
 
 @csrf_exempt
+@require_same_origin
 @require_http_methods(["GET", "PUT"])
 def api_fund_detail(request, pk):
     try:

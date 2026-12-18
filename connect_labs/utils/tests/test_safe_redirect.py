@@ -27,3 +27,36 @@ def test_another_site_is_not_redirected_to():
 
 def test_no_referer_is_the_default():
     assert referer_or(_req(), "/d/") == "/d/"
+
+
+def test_the_hq_token_error_handler_does_not_follow_an_off_site_referer():
+    """CustomErrorHandlingMiddleware sends the person back after a CommCare token
+    error; an off-site Referer must not be where it sends them."""
+    from django.contrib.messages.storage.fallback import FallbackStorage
+
+    from connect_labs.utils.commcarehq_api import CommCareTokenException
+    from connect_labs.utils.middleware import CustomErrorHandlingMiddleware
+
+    middleware = CustomErrorHandlingMiddleware(lambda r: None)
+    for referer, expected in [
+        ("https://evil.example/x", "/"),
+        ("https://labs.example/labs/a/", "https://labs.example/labs/a/"),
+    ]:
+        request = _req(referer)
+        request.session = {}
+        request._messages = FallbackStorage(request)
+        response = middleware.process_exception(request, CommCareTokenException("no token"))
+        assert response["Location"] == expected, referer
+
+
+def test_the_hq_token_error_handler_without_a_referer_goes_home():
+    from django.contrib.messages.storage.fallback import FallbackStorage
+
+    from connect_labs.utils.commcarehq_api import CommCareTokenException
+    from connect_labs.utils.middleware import CustomErrorHandlingMiddleware
+
+    request = _req()
+    request.session = {}
+    request._messages = FallbackStorage(request)
+    response = CustomErrorHandlingMiddleware(lambda r: None).process_exception(request, CommCareTokenException("x"))
+    assert response["Location"] == "/"

@@ -5,6 +5,7 @@ from pghistory.middleware import HistoryMiddleware
 from rest_framework.settings import api_settings
 
 from connect_labs.utils.commcarehq_api import CommCareTokenException
+from connect_labs.utils.safe_redirect import referer_or
 
 API_KEY_ERROR = """
     Unable to retrieve applications from CommCare HQ.<br>
@@ -23,7 +24,7 @@ class CustomErrorHandlingMiddleware:
         if isinstance(exception, CommCareTokenException):
             api_url = "#"  # TODO: make this a real URL
             messages.error(request, mark_safe(API_KEY_ERROR.format(url=api_url)))
-            return HttpResponseRedirect(request.headers["referer"])
+            return HttpResponseRedirect(referer_or(request, "/"))
 
 
 class NoIndexMiddleware:

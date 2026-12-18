@@ -22,6 +22,7 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.http import require_POST
 
 from connect_labs.labs.canopy import is_probe_username
 from connect_labs.labs.integrations.connect.oauth import fetch_user_organization_data, introspect_token
@@ -354,9 +355,13 @@ def labs_oauth_callback(request: HttpRequest) -> HttpResponse:
     return redirect(next_url)
 
 
+@require_POST
 def labs_logout(request: HttpRequest) -> HttpResponse:
     """
     Log out by clearing OAuth session data.
+
+    POST only: a GET that signs someone out can be fired by any other site
+    (an image tag), so logging out is a form submit with a CSRF token.
 
     Redirects to labs login page.
     """

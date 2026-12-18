@@ -100,5 +100,5 @@ def test_a_refresh_from_the_session_writes_the_row_and_the_session(user):
 def test_disconnecting_forgets_the_stored_token(user, client):
     _row(user)
     client.force_login(user)
-    client.get("/labs/ocs/logout/")
+    client.post("/labs/ocs/logout/")
     assert not UserOCSToken.objects.filter(user=user).exists()

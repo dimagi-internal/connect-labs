@@ -107,7 +107,7 @@
         <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-green-100 text-green-700">
           <i class="fa-solid fa-check-circle mr-1"></i>Authorized
         </span>
-        <a href="{% url 'labs:logout' %}" class="text-red-600 hover:text-red-700 hover:underline">Logout</a>
+        <form method="post" action="{% url 'labs:logout' %}" class="inline">{% csrf_token %}<button type="submit" class="cursor-pointer text-red-600 hover:text-red-700 hover:underline">Logout</button></form>
         {% else %}
         <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-gray-200 text-gray-600">
           <i class="fa-solid fa-times-circle mr-1"></i>Not authorized
@@ -125,7 +125,7 @@
         <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-green-100 text-green-700">
           <i class="fa-solid fa-check-circle mr-1"></i>Authorized
         </span>
-        <a href="{% url 'labs:commcare_logout' %}" class="text-red-600 hover:text-red-700 hover:underline">Logout</a>
+        <form method="post" action="{% url 'labs:commcare_logout' %}" class="inline">{% csrf_token %}<button type="submit" class="cursor-pointer text-red-600 hover:text-red-700 hover:underline">Logout</button></form>
         {% else %}
         <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-gray-200 text-gray-600">
           <i class="fa-solid fa-times-circle mr-1"></i>Not authorized
@@ -143,7 +143,7 @@
         <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-green-100 text-green-700">
           <i class="fa-solid fa-check-circle mr-1"></i>Authorized
         </span>
-        <a href="{% url 'labs:ocs_logout' %}" class="text-red-600 hover:text-red-700 hover:underline">Logout</a>
+        <form method="post" action="{% url 'labs:ocs_logout' %}" class="inline">{% csrf_token %}<button type="submit" class="cursor-pointer text-red-600 hover:text-red-700 hover:underline">Logout</button></form>
         {% else %}
         <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-gray-200 text-gray-600">
           <i class="fa-solid fa-times-circle mr-1"></i>Not authorized
