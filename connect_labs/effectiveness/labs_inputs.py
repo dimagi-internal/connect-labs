@@ -310,8 +310,8 @@ def admin_figure(key: str, held: Mapping | None, spec_value) -> dict | None:
 
 def _deaths(held: Mapping, spec_value) -> dict | None:
     got = held.get("u5_diarrhoea_mortality")
-    if not got or got.get("value") is None:
-        return None
+    if not got or not got.get("value") or got["value"] <= 0:
+        return None  # IGME estimates no deaths (a small island state): no rate the model can divide by
     return _labs(
         "deaths",
         float(got["value"]),
@@ -511,7 +511,10 @@ def apply(
                 labs_fallback(key, spec_inputs.get(key)) if key in MEDIANS else note
             )
         notes.append(note)
-    notes.extend(n for n in own(model, iso3, held, spec_inputs, spec_sources) if n["input"] not in local)
+    if spec_inputs:
+        # a country the published model values: its other place inputs from Labs. One it leaves unvalued (no place in
+        # the spec, so no multiple) keeps the defaults it is counted at, as before.
+        notes.extend(n for n in own(model, iso3, held, spec_inputs, spec_sources) if n["input"] not in local)
     for i, note in enumerate(notes):
         if note["fallback"]:
             continue

@@ -267,3 +267,10 @@ def test_worm_is_givewells_area_mean_and_the_median_never_overrides_a_figure_of_
             assert spec == labs_inputs.MEDIANS["worm"][0], iso
     assert labs_inputs.MEDIANS["dw_cov"][0] == engine.defaults("chc")["dw_cov"]
     assert labs_inputs.MEDIANS["worm"][0] == engine.defaults("chc")["worm"]
+
+
+def test_a_zero_death_rate_or_a_country_the_model_does_not_value_is_never_run_on_labs_own_figures():
+    zero = {"u5_diarrhoea_mortality": _fig(0.0, 2024, "UN IGME / CA CODE 2024", "igme_cod")}
+    assert not [n for n in labs_inputs.own("chc", "SYC", zero, {"deaths": 3.5}) if n["input"] == "deaths"]
+    got, notes = labs_inputs.apply("chc", {"deaths": 50.0}, BENIN, {}, {}, iso3="DZA")
+    assert got["deaths"] == 50.0 and not [n for n in notes if n["input"] == "deaths"]
