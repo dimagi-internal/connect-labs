@@ -1,0 +1,261 @@
+<h:html xmlns:h="http://www.w3.org/1999/xhtml" xmlns:orx="http://openrosa.org/jr/xforms" xmlns="http://www.w3.org/2002/xforms" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:jr="http://openrosa.org/javarosa" xmlns:vellum="http://commcarehq.org/xforms/vellum">
+  <h:head>
+    <h:title>Open hearing follow-up</h:title>
+    <model>
+      <instance>
+        <data xmlns="http://openrosa.org/formdesigner/E71971C5-0AC5-4E75-8B06-FC83C5C90868" xmlns:jrm="http://dev.commcarehq.org/jr/xforms" uiVersion="1" version="2" name="Open hearing follow-up">
+          <child_name/>
+          <nova_trimmed_child_name/>
+          <pid/>
+          <dob/>
+          <county/>
+          <file_status/>
+          <next_action/>
+          <due_date/>
+          <next_owner/>
+          <assigned_to/>
+          <screens_json/>
+          <family_json/>
+          <subcase_0>
+            <case xmlns="http://commcarehq.org/case/transaction/v2" case_id="" date_modified="" user_id="">
+              <create>
+                <case_name/>
+                <owner_id/>
+                <case_type>hearing_followup</case_type>
+              </create>
+              <update>
+                <assigned_to/>
+                <child_name/>
+                <county/>
+                <dob/>
+                <due_date/>
+                <family_json/>
+                <file_status/>
+                <next_action/>
+                <next_owner/>
+                <pid/>
+                <screens_json/>
+              </update>
+              <index>
+                <parent case_type="baby"/>
+              </index>
+            </case>
+          </subcase_0>
+          <case xmlns="http://commcarehq.org/case/transaction/v2" case_id="" date_modified="" user_id=""/>
+          <orx:meta xmlns:cc="http://commcarehq.org/xforms">
+            <orx:deviceID/>
+            <orx:timeStart/>
+            <orx:timeEnd/>
+            <orx:username/>
+            <orx:userID/>
+            <orx:instanceID/>
+            <cc:appVersion/>
+            <orx:drift/>
+            <cc:location/>
+          </orx:meta>
+        </data>
+      </instance>
+      <instance src="jr://instance/casedb" id="casedb"/>
+      <instance src="jr://instance/session" id="commcaresession"/>
+      <bind type="xsd:string" nodeset="/data/child_name" calculate="instance('casedb')/casedb/case[@case_id = instance('commcaresession')/session/data/case_id]/case_name"/>
+      <bind nodeset="/data/nova_trimmed_child_name" calculate="replace(/data/child_name, '^[\x00-\x20]+|[\x00-\x20]+$', '')" relevant="count(/data/child_name) &gt; 0" required="true()"/>
+      <bind type="xsd:string" nodeset="/data/pid" calculate="instance('casedb')/casedb/case[@case_id = instance('commcaresession')/session/data/case_id]/pid"/>
+      <bind type="xsd:string" nodeset="/data/dob" calculate="instance('casedb')/casedb/case[@case_id = instance('commcaresession')/session/data/case_id]/dob"/>
+      <bind type="xsd:string" nodeset="/data/county" calculate="instance('casedb')/casedb/case[@case_id = instance('commcaresession')/session/data/case_id]/county"/>
+      <bind type="xsd:string" nodeset="/data/file_status" required="true()"/>
+      <bind type="xsd:string" nodeset="/data/next_action" required="true()"/>
+      <bind type="xsd:date" nodeset="/data/due_date" required="true()"/>
+      <bind type="xsd:string" nodeset="/data/next_owner" required="true()"/>
+      <bind type="xsd:string" nodeset="/data/assigned_to"/>
+      <bind type="xsd:string" nodeset="/data/screens_json"/>
+      <bind type="xsd:string" nodeset="/data/family_json"/>
+      <itext>
+        <translation lang="en" default="">
+          <text id="file_status-label">
+            <value>File status</value>
+            <value form="markdown">File status</value>
+          </text>
+          <text id="file_status-opt0-label">
+            <value>Open</value>
+            <value form="markdown">Open</value>
+          </text>
+          <text id="file_status-opt1-label">
+            <value>Awaiting diagnosis</value>
+            <value form="markdown">Awaiting diagnosis</value>
+          </text>
+          <text id="file_status-opt2-label">
+            <value>In early intervention</value>
+            <value form="markdown">In early intervention</value>
+          </text>
+          <text id="file_status-opt3-label">
+            <value>Closed</value>
+            <value form="markdown">Closed</value>
+          </text>
+          <text id="next_action-label">
+            <value>Next action</value>
+            <value form="markdown">Next action</value>
+          </text>
+          <text id="next_action-opt0-label">
+            <value>Call back</value>
+            <value form="markdown">Call back</value>
+          </text>
+          <text id="next_action-opt1-label">
+            <value>Send letter</value>
+            <value form="markdown">Send letter</value>
+          </text>
+          <text id="next_action-opt2-label">
+            <value>Book the evaluation</value>
+            <value form="markdown">Book the evaluation</value>
+          </text>
+          <text id="next_action-opt3-label">
+            <value>Refer to early intervention</value>
+            <value form="markdown">Refer to early intervention</value>
+          </text>
+          <text id="next_action-opt4-label">
+            <value>No further action</value>
+            <value form="markdown">No further action</value>
+          </text>
+          <text id="due_date-label">
+            <value>Due date</value>
+            <value form="markdown">Due date</value>
+          </text>
+          <text id="next_owner-label">
+            <value>Who does this next?</value>
+            <value form="markdown">Who does this next?</value>
+          </text>
+          <text id="next_owner-opt0-label">
+            <value>Parent consultant</value>
+            <value form="markdown">Parent consultant</value>
+          </text>
+          <text id="next_owner-opt1-label">
+            <value>Audiologist</value>
+            <value form="markdown">Audiologist</value>
+          </text>
+          <text id="next_owner-opt2-label">
+            <value>EHDI coordinator</value>
+            <value form="markdown">EHDI coordinator</value>
+          </text>
+          <text id="assigned_to-label">
+            <value>Assigned to</value>
+            <value form="markdown">Assigned to</value>
+          </text>
+          <text id="screens_json-label">
+            <value>Hearing screens (JSON)</value>
+            <value form="markdown">Hearing screens (JSON)</value>
+          </text>
+          <text id="screens_json-hint">
+            <value>A JSON list of the hearing screen rows.</value>
+          </text>
+          <text id="family_json-label">
+            <value>Family contacts, address and providers (JSON)</value>
+            <value form="markdown">Family contacts, address and providers (JSON)</value>
+          </text>
+        </translation>
+      </itext>
+      <bind nodeset="/data/case/@date_modified" type="xsd:dateTime" calculate="/data/meta/timeEnd"/>
+      <bind nodeset="/data/case/@user_id" calculate="/data/meta/userID"/>
+      <bind nodeset="/data/case/@case_id" calculate="instance('commcaresession')/session/data/case_id"/>
+      <bind nodeset="/data/subcase_0/case/@date_modified" type="xsd:dateTime" calculate="/data/meta/timeEnd"/>
+      <bind nodeset="/data/subcase_0/case/@user_id" calculate="/data/meta/userID"/>
+      <setvalue ref="/data/subcase_0/case/@case_id" value="instance('commcaresession')/session/data/case_id_new_hearing_followup_0" event="xforms-ready"/>
+      <bind nodeset="/data/subcase_0/case/create/case_name" calculate="/data/nova_trimmed_child_name"/>
+      <bind nodeset="/data/subcase_0/case/create/owner_id" calculate="/data/meta/userID"/>
+      <bind nodeset="/data/subcase_0/case/update/assigned_to" calculate="/data/assigned_to" relevant="count(/data/assigned_to) &gt; 0"/>
+      <bind nodeset="/data/subcase_0/case/update/child_name" calculate="/data/child_name" relevant="count(/data/child_name) &gt; 0"/>
+      <bind nodeset="/data/subcase_0/case/update/county" calculate="/data/county" relevant="count(/data/county) &gt; 0"/>
+      <bind nodeset="/data/subcase_0/case/update/dob" calculate="/data/dob" relevant="count(/data/dob) &gt; 0"/>
+      <bind nodeset="/data/subcase_0/case/update/due_date" calculate="/data/due_date" relevant="count(/data/due_date) &gt; 0"/>
+      <bind nodeset="/data/subcase_0/case/update/family_json" calculate="/data/family_json" relevant="count(/data/family_json) &gt; 0"/>
+      <bind nodeset="/data/subcase_0/case/update/file_status" calculate="/data/file_status" relevant="count(/data/file_status) &gt; 0"/>
+      <bind nodeset="/data/subcase_0/case/update/next_action" calculate="/data/next_action" relevant="count(/data/next_action) &gt; 0"/>
+      <bind nodeset="/data/subcase_0/case/update/next_owner" calculate="/data/next_owner" relevant="count(/data/next_owner) &gt; 0"/>
+      <bind nodeset="/data/subcase_0/case/update/pid" calculate="/data/pid" relevant="count(/data/pid) &gt; 0"/>
+      <bind nodeset="/data/subcase_0/case/update/screens_json" calculate="/data/screens_json" relevant="count(/data/screens_json) &gt; 0"/>
+      <bind nodeset="/data/subcase_0/case/index/parent" calculate="/data/case/@case_id"/>
+      <setvalue ref="/data/meta/deviceID" value="instance('commcaresession')/session/context/deviceid" event="xforms-ready"/>
+      <setvalue ref="/data/meta/timeStart" value="now()" event="xforms-ready"/>
+      <bind nodeset="/data/meta/timeStart" type="xsd:dateTime"/>
+      <setvalue ref="/data/meta/timeEnd" value="now()" event="xforms-revalidate"/>
+      <bind nodeset="/data/meta/timeEnd" type="xsd:dateTime"/>
+      <setvalue ref="/data/meta/username" value="instance('commcaresession')/session/context/username" event="xforms-ready"/>
+      <setvalue ref="/data/meta/userID" value="instance('commcaresession')/session/context/userid" event="xforms-ready"/>
+      <setvalue ref="/data/meta/instanceID" value="uuid()" event="xforms-ready"/>
+      <setvalue ref="/data/meta/appVersion" value="instance('commcaresession')/session/context/appversion" event="xforms-ready"/>
+      <setvalue ref="/data/meta/drift" value="if(count(instance('commcaresession')/session/context/drift) = 1, instance('commcaresession')/session/context/drift, '')" event="xforms-revalidate"/>
+      <orx:pollsensor event="xforms-ready" ref="/data/meta/location"/>
+      <bind nodeset="/data/meta/location" type="geopoint"/>
+    </model>
+  </h:head>
+  <h:body>
+    <select1 ref="/data/file_status">
+      <label ref="jr:itext('file_status-label')"/>
+      <item>
+        <label ref="jr:itext('file_status-opt0-label')"/>
+        <value>open</value>
+      </item>
+      <item>
+        <label ref="jr:itext('file_status-opt1-label')"/>
+        <value>awaiting_diagnosis</value>
+      </item>
+      <item>
+        <label ref="jr:itext('file_status-opt2-label')"/>
+        <value>in_ei</value>
+      </item>
+      <item>
+        <label ref="jr:itext('file_status-opt3-label')"/>
+        <value>closed</value>
+      </item>
+    </select1>
+    <select1 ref="/data/next_action">
+      <label ref="jr:itext('next_action-label')"/>
+      <item>
+        <label ref="jr:itext('next_action-opt0-label')"/>
+        <value>call_back</value>
+      </item>
+      <item>
+        <label ref="jr:itext('next_action-opt1-label')"/>
+        <value>send_letter</value>
+      </item>
+      <item>
+        <label ref="jr:itext('next_action-opt2-label')"/>
+        <value>book_evaluation</value>
+      </item>
+      <item>
+        <label ref="jr:itext('next_action-opt3-label')"/>
+        <value>refer_ei</value>
+      </item>
+      <item>
+        <label ref="jr:itext('next_action-opt4-label')"/>
+        <value>none</value>
+      </item>
+    </select1>
+    <input ref="/data/due_date">
+      <label ref="jr:itext('due_date-label')"/>
+    </input>
+    <select1 ref="/data/next_owner">
+      <label ref="jr:itext('next_owner-label')"/>
+      <item>
+        <label ref="jr:itext('next_owner-opt0-label')"/>
+        <value>parent_consultant</value>
+      </item>
+      <item>
+        <label ref="jr:itext('next_owner-opt1-label')"/>
+        <value>audiologist</value>
+      </item>
+      <item>
+        <label ref="jr:itext('next_owner-opt2-label')"/>
+        <value>coordinator</value>
+      </item>
+    </select1>
+    <input ref="/data/assigned_to">
+      <label ref="jr:itext('assigned_to-label')"/>
+    </input>
+    <input ref="/data/screens_json">
+      <label ref="jr:itext('screens_json-label')"/>
+      <hint ref="jr:itext('screens_json-hint')"/>
+    </input>
+    <input ref="/data/family_json">
+      <label ref="jr:itext('family_json-label')"/>
+    </input>
+  </h:body>
+</h:html>

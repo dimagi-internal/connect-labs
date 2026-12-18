@@ -45,6 +45,8 @@ urlpatterns = [
         for route, page, name in (
             ("report/<str:case_id>/", "report", "sprouts_report"),
             ("child/<str:case_id>/", "child", "sprouts_child"),
+            # A child's hearing follow-up: reads and saves without Formplayer (direct.py).
+            ("followup/<str:case_id>/", "followup", "sprouts_followup"),
             ("list/<str:key>/", "list", "sprouts_list"),
             ("records/", "records", "sprouts_records"),
             ("reports/", "reports", "sprouts_reports"),
@@ -98,6 +100,12 @@ urlpatterns = [
             ("fill-form", api.FillFormView, "fill_form"),
             # Aiki's "Start visit": a Connect family's CommCare case (family_cases.py).
             ("family-case", api.FamilyCaseView, "family_case"),
+            # The direct path (direct.py): no Formplayer; the app's XForm compiled to a contract.
+            ("direct/forms", api.DirectFormsView, "direct_forms"),
+            ("direct/contract", api.DirectContractView, "direct_contract"),
+            ("direct/cases", api.DirectCasesView, "direct_cases"),
+            ("direct/case", api.DirectCaseView, "direct_case"),
+            ("direct/submit", api.DirectSubmitView, "direct_submit"),
         )
     ],
 ]

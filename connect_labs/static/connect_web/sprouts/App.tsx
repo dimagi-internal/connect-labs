@@ -19,6 +19,7 @@ import {
   reportsUrl,
 } from './client';
 import { forget, useSproutsData } from './data';
+import { FollowupPage } from './followup';
 import { SearchForm } from './search';
 import {
   type Baby,
@@ -912,6 +913,8 @@ export function App({ config }: { config: SproutsConfig }) {
       return <Report config={config} />;
     case 'child':
       return <ChildPage config={config} />;
+    case 'followup':
+      return <FollowupPage config={config} />;
     case 'list':
       return <ListPage config={config} />;
     case 'records':

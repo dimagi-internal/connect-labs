@@ -1,0 +1,143 @@
+<h:html xmlns:h="http://www.w3.org/1999/xhtml" xmlns:orx="http://openrosa.org/jr/xforms" xmlns="http://www.w3.org/2002/xforms" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:jr="http://openrosa.org/javarosa" xmlns:vellum="http://commcarehq.org/xforms/vellum">
+  <h:head>
+    <h:title>Close follow-up</h:title>
+    <model>
+      <instance>
+        <data xmlns="http://openrosa.org/formdesigner/155A9BDF-98DC-4723-B64A-E406248A0A98" xmlns:jrm="http://dev.commcarehq.org/jr/xforms" uiVersion="1" version="2" name="Close follow-up">
+          <close_reason/>
+          <close_note/>
+          <close_date/>
+          <file_status/>
+          <followup_closed>
+            <deliver xmlns="http://commcareconnect.com/data/v1/learn" id="followup_closed">
+              <name>Follow-up closed</name>
+              <entity_id/>
+              <entity_name/>
+              <work_area_id/>
+            </deliver>
+          </followup_closed>
+          <case xmlns="http://commcarehq.org/case/transaction/v2" case_id="" date_modified="" user_id="">
+            <update>
+              <close_date/>
+              <close_note/>
+              <close_reason/>
+              <file_status/>
+            </update>
+            <close/>
+          </case>
+          <orx:meta xmlns:cc="http://commcarehq.org/xforms">
+            <orx:deviceID/>
+            <orx:timeStart/>
+            <orx:timeEnd/>
+            <orx:username/>
+            <orx:userID/>
+            <orx:instanceID/>
+            <cc:appVersion/>
+            <orx:drift/>
+            <cc:location/>
+          </orx:meta>
+        </data>
+      </instance>
+      <instance src="jr://instance/casedb" id="casedb"/>
+      <instance src="jr://instance/session" id="commcaresession"/>
+      <bind type="xsd:string" nodeset="/data/close_reason" required="true()"/>
+      <bind type="xsd:string" nodeset="/data/close_note"/>
+      <bind type="xsd:date" nodeset="/data/close_date" required="true()" constraint=". &lt;= today()" jr:constraintMsg="jr:itext('close_date-constraintMsg')"/>
+      <bind type="xsd:string" nodeset="/data/file_status" calculate="'closed'"/>
+      <bind nodeset="/data/followup_closed"/>
+      <bind nodeset="/data/followup_closed/deliver/entity_id" calculate="instance('casedb')/casedb/case[@case_id = instance('commcaresession')/session/data/case_id]/@case_id"/>
+      <bind nodeset="/data/followup_closed/deliver/entity_name" calculate="instance('casedb')/casedb/case[@case_id = instance('commcaresession')/session/data/case_id]/case_name"/>
+      <bind nodeset="/data/followup_closed/deliver/work_area_id"/>
+      <itext>
+        <translation lang="en" default="">
+          <text id="close_reason-label">
+            <value>Why is this file closing?</value>
+            <value form="markdown">Why is this file closing?</value>
+          </text>
+          <text id="close_reason-opt0-label">
+            <value>Diagnosed: normal hearing</value>
+            <value form="markdown">Diagnosed: normal hearing</value>
+          </text>
+          <text id="close_reason-opt1-label">
+            <value>Diagnosed: hearing loss, in early intervention</value>
+            <value form="markdown">Diagnosed: hearing loss, in early intervention</value>
+          </text>
+          <text id="close_reason-opt2-label">
+            <value>Moved out of state</value>
+            <value form="markdown">Moved out of state</value>
+          </text>
+          <text id="close_reason-opt3-label">
+            <value>Family declined</value>
+            <value form="markdown">Family declined</value>
+          </text>
+          <text id="close_reason-opt4-label">
+            <value>Other</value>
+            <value form="markdown">Other</value>
+          </text>
+          <text id="close_note-label">
+            <value>Close note</value>
+            <value form="markdown">Close note</value>
+          </text>
+          <text id="close_date-label">
+            <value>Close date</value>
+            <value form="markdown">Close date</value>
+          </text>
+          <text id="close_date-constraintMsg">
+            <value>The close date can't be in the future.</value>
+          </text>
+        </translation>
+      </itext>
+      <bind nodeset="/data/case/@date_modified" type="xsd:dateTime" calculate="/data/meta/timeEnd"/>
+      <bind nodeset="/data/case/@user_id" calculate="/data/meta/userID"/>
+      <bind nodeset="/data/case/@case_id" calculate="instance('commcaresession')/session/data/case_id"/>
+      <bind nodeset="/data/case/update/close_date" calculate="/data/close_date" relevant="count(/data/close_date) &gt; 0"/>
+      <bind nodeset="/data/case/update/close_note" calculate="/data/close_note" relevant="count(/data/close_note) &gt; 0"/>
+      <bind nodeset="/data/case/update/close_reason" calculate="/data/close_reason" relevant="count(/data/close_reason) &gt; 0"/>
+      <bind nodeset="/data/case/update/file_status" calculate="/data/file_status" relevant="count(/data/file_status) &gt; 0"/>
+      <setvalue ref="/data/meta/deviceID" value="instance('commcaresession')/session/context/deviceid" event="xforms-ready"/>
+      <setvalue ref="/data/meta/timeStart" value="now()" event="xforms-ready"/>
+      <bind nodeset="/data/meta/timeStart" type="xsd:dateTime"/>
+      <setvalue ref="/data/meta/timeEnd" value="now()" event="xforms-revalidate"/>
+      <bind nodeset="/data/meta/timeEnd" type="xsd:dateTime"/>
+      <setvalue ref="/data/meta/username" value="instance('commcaresession')/session/context/username" event="xforms-ready"/>
+      <setvalue ref="/data/meta/userID" value="instance('commcaresession')/session/context/userid" event="xforms-ready"/>
+      <setvalue ref="/data/meta/instanceID" value="uuid()" event="xforms-ready"/>
+      <setvalue ref="/data/meta/appVersion" value="instance('commcaresession')/session/context/appversion" event="xforms-ready"/>
+      <setvalue ref="/data/meta/drift" value="if(count(instance('commcaresession')/session/context/drift) = 1, instance('commcaresession')/session/context/drift, '')" event="xforms-revalidate"/>
+      <orx:pollsensor event="xforms-ready" ref="/data/meta/location"/>
+      <bind nodeset="/data/meta/location" type="geopoint"/>
+    </model>
+  </h:head>
+  <h:body>
+    <select1 ref="/data/close_reason">
+      <label ref="jr:itext('close_reason-label')"/>
+      <item>
+        <label ref="jr:itext('close_reason-opt0-label')"/>
+        <value>normal_hearing</value>
+      </item>
+      <item>
+        <label ref="jr:itext('close_reason-opt1-label')"/>
+        <value>hearing_loss_in_ei</value>
+      </item>
+      <item>
+        <label ref="jr:itext('close_reason-opt2-label')"/>
+        <value>moved</value>
+      </item>
+      <item>
+        <label ref="jr:itext('close_reason-opt3-label')"/>
+        <value>declined</value>
+      </item>
+      <item>
+        <label ref="jr:itext('close_reason-opt4-label')"/>
+        <value>other</value>
+      </item>
+    </select1>
+    <input ref="/data/close_note">
+      <label ref="jr:itext('close_note-label')"/>
+    </input>
+    <input ref="/data/close_date">
+      <label ref="jr:itext('close_date-label')"/>
+      <alert ref="jr:itext('close_date-constraintMsg')"/>
+    </input>
+  </h:body>
+</h:html>

@@ -1,0 +1,190 @@
+<h:html xmlns:h="http://www.w3.org/1999/xhtml" xmlns:orx="http://openrosa.org/jr/xforms" xmlns="http://www.w3.org/2002/xforms" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:jr="http://openrosa.org/javarosa" xmlns:vellum="http://commcarehq.org/xforms/vellum">
+  <h:head>
+    <h:title>Update screens</h:title>
+    <model>
+      <instance>
+        <data xmlns="http://openrosa.org/formdesigner/24AE94A5-4094-41F8-B4F8-07FB729B8A35" xmlns:jrm="http://dev.commcarehq.org/jr/xforms" uiVersion="1" version="2" name="Update screens">
+          <report_month/>
+          <heel_result/>
+          <heel_status/>
+          <heel_note/>
+          <pulse_result/>
+          <pulse_status/>
+          <hearing_result/>
+          <hearing_status/>
+          <hearing_note/>
+          <followup/>
+          <last_updated/>
+          <screening_update>
+            <deliver xmlns="http://commcareconnect.com/data/v1/learn" id="screening_update">
+              <name>Screening update</name>
+              <entity_id/>
+              <entity_name/>
+              <work_area_id/>
+            </deliver>
+          </screening_update>
+          <case xmlns="http://commcarehq.org/case/transaction/v2" case_id="" date_modified="" user_id="">
+            <update>
+              <followup/>
+              <hearing_note/>
+              <hearing_result/>
+              <hearing_status/>
+              <heel_note/>
+              <heel_result/>
+              <heel_status/>
+              <last_updated/>
+              <pulse_result/>
+              <pulse_status/>
+            </update>
+          </case>
+          <orx:meta xmlns:cc="http://commcarehq.org/xforms">
+            <orx:deviceID/>
+            <orx:timeStart/>
+            <orx:timeEnd/>
+            <orx:username/>
+            <orx:userID/>
+            <orx:instanceID/>
+            <cc:appVersion/>
+            <orx:drift/>
+            <cc:location/>
+          </orx:meta>
+        </data>
+      </instance>
+      <instance src="jr://instance/casedb" id="casedb"/>
+      <instance src="jr://instance/session" id="commcaresession"/>
+      <bind type="xsd:string" nodeset="/data/report_month"/>
+      <bind type="xsd:string" nodeset="/data/heel_result"/>
+      <bind type="xsd:string" nodeset="/data/heel_status"/>
+      <bind type="xsd:string" nodeset="/data/heel_note"/>
+      <bind type="xsd:string" nodeset="/data/pulse_result"/>
+      <bind type="xsd:string" nodeset="/data/pulse_status"/>
+      <bind type="xsd:string" nodeset="/data/hearing_result"/>
+      <bind type="xsd:string" nodeset="/data/hearing_status"/>
+      <bind type="xsd:string" nodeset="/data/hearing_note"/>
+      <bind type="xsd:string" nodeset="/data/followup"/>
+      <bind type="xsd:string" nodeset="/data/last_updated"/>
+      <bind nodeset="/data/screening_update"/>
+      <bind nodeset="/data/screening_update/deliver/entity_id" calculate="instance('casedb')/casedb/case[@case_id = instance('commcaresession')/session/data/case_id]/@case_id"/>
+      <bind nodeset="/data/screening_update/deliver/entity_name" calculate="instance('casedb')/casedb/case[@case_id = instance('commcaresession')/session/data/case_id]/case_name"/>
+      <bind nodeset="/data/screening_update/deliver/work_area_id"/>
+      <setvalue event="xforms-ready" ref="/data/heel_result" value="instance('casedb')/casedb/case[@case_id = instance('commcaresession')/session/data/case_id]/heel_result"/>
+      <setvalue event="xforms-ready" ref="/data/heel_status" value="instance('casedb')/casedb/case[@case_id = instance('commcaresession')/session/data/case_id]/heel_status"/>
+      <setvalue event="xforms-ready" ref="/data/heel_note" value="instance('casedb')/casedb/case[@case_id = instance('commcaresession')/session/data/case_id]/heel_note"/>
+      <setvalue event="xforms-ready" ref="/data/pulse_result" value="instance('casedb')/casedb/case[@case_id = instance('commcaresession')/session/data/case_id]/pulse_result"/>
+      <setvalue event="xforms-ready" ref="/data/pulse_status" value="instance('casedb')/casedb/case[@case_id = instance('commcaresession')/session/data/case_id]/pulse_status"/>
+      <setvalue event="xforms-ready" ref="/data/hearing_result" value="instance('casedb')/casedb/case[@case_id = instance('commcaresession')/session/data/case_id]/hearing_result"/>
+      <setvalue event="xforms-ready" ref="/data/hearing_status" value="instance('casedb')/casedb/case[@case_id = instance('commcaresession')/session/data/case_id]/hearing_status"/>
+      <setvalue event="xforms-ready" ref="/data/hearing_note" value="instance('casedb')/casedb/case[@case_id = instance('commcaresession')/session/data/case_id]/hearing_note"/>
+      <setvalue event="xforms-ready" ref="/data/followup" value="instance('casedb')/casedb/case[@case_id = instance('commcaresession')/session/data/case_id]/followup"/>
+      <setvalue event="xforms-ready" ref="/data/last_updated" value="instance('casedb')/casedb/case[@case_id = instance('commcaresession')/session/data/case_id]/last_updated"/>
+      <itext>
+        <translation lang="en" default="">
+          <text id="report_month-label">
+            <value>Report month</value>
+            <value form="markdown">Report month</value>
+          </text>
+          <text id="heel_result-label">
+            <value>Heel stick result</value>
+            <value form="markdown">Heel stick result</value>
+          </text>
+          <text id="heel_status-label">
+            <value>Heel stick status</value>
+            <value form="markdown">Heel stick status</value>
+          </text>
+          <text id="heel_note-label">
+            <value>Heel stick note</value>
+            <value form="markdown">Heel stick note</value>
+          </text>
+          <text id="pulse_result-label">
+            <value>Pulse oximetry result</value>
+            <value form="markdown">Pulse oximetry result</value>
+          </text>
+          <text id="pulse_status-label">
+            <value>Pulse oximetry status</value>
+            <value form="markdown">Pulse oximetry status</value>
+          </text>
+          <text id="hearing_result-label">
+            <value>Hearing result</value>
+            <value form="markdown">Hearing result</value>
+          </text>
+          <text id="hearing_status-label">
+            <value>Hearing status</value>
+            <value form="markdown">Hearing status</value>
+          </text>
+          <text id="hearing_note-label">
+            <value>Hearing note</value>
+            <value form="markdown">Hearing note</value>
+          </text>
+          <text id="followup-label">
+            <value>Open follow-up</value>
+            <value form="markdown">Open follow-up</value>
+          </text>
+          <text id="last_updated-label">
+            <value>Last updated (YYYY-MM-DD)</value>
+            <value form="markdown">Last updated (YYYY-MM-DD)</value>
+          </text>
+        </translation>
+      </itext>
+      <bind nodeset="/data/case/@date_modified" type="xsd:dateTime" calculate="/data/meta/timeEnd"/>
+      <bind nodeset="/data/case/@user_id" calculate="/data/meta/userID"/>
+      <bind nodeset="/data/case/@case_id" calculate="instance('commcaresession')/session/data/case_id"/>
+      <bind nodeset="/data/case/update/followup" calculate="/data/followup" relevant="count(/data/followup) &gt; 0"/>
+      <bind nodeset="/data/case/update/hearing_note" calculate="/data/hearing_note" relevant="count(/data/hearing_note) &gt; 0"/>
+      <bind nodeset="/data/case/update/hearing_result" calculate="/data/hearing_result" relevant="count(/data/hearing_result) &gt; 0"/>
+      <bind nodeset="/data/case/update/hearing_status" calculate="/data/hearing_status" relevant="count(/data/hearing_status) &gt; 0"/>
+      <bind nodeset="/data/case/update/heel_note" calculate="/data/heel_note" relevant="count(/data/heel_note) &gt; 0"/>
+      <bind nodeset="/data/case/update/heel_result" calculate="/data/heel_result" relevant="count(/data/heel_result) &gt; 0"/>
+      <bind nodeset="/data/case/update/heel_status" calculate="/data/heel_status" relevant="count(/data/heel_status) &gt; 0"/>
+      <bind nodeset="/data/case/update/last_updated" calculate="/data/last_updated" relevant="count(/data/last_updated) &gt; 0"/>
+      <bind nodeset="/data/case/update/pulse_result" calculate="/data/pulse_result" relevant="count(/data/pulse_result) &gt; 0"/>
+      <bind nodeset="/data/case/update/pulse_status" calculate="/data/pulse_status" relevant="count(/data/pulse_status) &gt; 0"/>
+      <setvalue ref="/data/meta/deviceID" value="instance('commcaresession')/session/context/deviceid" event="xforms-ready"/>
+      <setvalue ref="/data/meta/timeStart" value="now()" event="xforms-ready"/>
+      <bind nodeset="/data/meta/timeStart" type="xsd:dateTime"/>
+      <setvalue ref="/data/meta/timeEnd" value="now()" event="xforms-revalidate"/>
+      <bind nodeset="/data/meta/timeEnd" type="xsd:dateTime"/>
+      <setvalue ref="/data/meta/username" value="instance('commcaresession')/session/context/username" event="xforms-ready"/>
+      <setvalue ref="/data/meta/userID" value="instance('commcaresession')/session/context/userid" event="xforms-ready"/>
+      <setvalue ref="/data/meta/instanceID" value="uuid()" event="xforms-ready"/>
+      <setvalue ref="/data/meta/appVersion" value="instance('commcaresession')/session/context/appversion" event="xforms-ready"/>
+      <setvalue ref="/data/meta/drift" value="if(count(instance('commcaresession')/session/context/drift) = 1, instance('commcaresession')/session/context/drift, '')" event="xforms-revalidate"/>
+      <orx:pollsensor event="xforms-ready" ref="/data/meta/location"/>
+      <bind nodeset="/data/meta/location" type="geopoint"/>
+    </model>
+  </h:head>
+  <h:body>
+    <input ref="/data/report_month">
+      <label ref="jr:itext('report_month-label')"/>
+    </input>
+    <input ref="/data/heel_result">
+      <label ref="jr:itext('heel_result-label')"/>
+    </input>
+    <input ref="/data/heel_status">
+      <label ref="jr:itext('heel_status-label')"/>
+    </input>
+    <input ref="/data/heel_note">
+      <label ref="jr:itext('heel_note-label')"/>
+    </input>
+    <input ref="/data/pulse_result">
+      <label ref="jr:itext('pulse_result-label')"/>
+    </input>
+    <input ref="/data/pulse_status">
+      <label ref="jr:itext('pulse_status-label')"/>
+    </input>
+    <input ref="/data/hearing_result">
+      <label ref="jr:itext('hearing_result-label')"/>
+    </input>
+    <input ref="/data/hearing_status">
+      <label ref="jr:itext('hearing_status-label')"/>
+    </input>
+    <input ref="/data/hearing_note">
+      <label ref="jr:itext('hearing_note-label')"/>
+    </input>
+    <input ref="/data/followup">
+      <label ref="jr:itext('followup-label')"/>
+    </input>
+    <input ref="/data/last_updated">
+      <label ref="jr:itext('last_updated-label')"/>
+    </input>
+  </h:body>
+</h:html>

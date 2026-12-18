@@ -1,0 +1,319 @@
+<h:html xmlns:h="http://www.w3.org/1999/xhtml" xmlns:orx="http://openrosa.org/jr/xforms" xmlns="http://www.w3.org/2002/xforms" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:jr="http://openrosa.org/javarosa" xmlns:vellum="http://commcarehq.org/xforms/vellum">
+  <h:head>
+    <h:title>Register baby</h:title>
+    <model>
+      <instance>
+        <data xmlns="http://openrosa.org/formdesigner/7547D3F7-4657-475F-BE5B-56F05877064E" xmlns:jrm="http://dev.commcarehq.org/jr/xforms" uiVersion="1" version="2" name="Register baby">
+          <child_name/>
+          <nova_trimmed_child_name/>
+          <dob/>
+          <sex/>
+          <mrn/>
+          <pid/>
+          <mother_name/>
+          <mother_phone/>
+          <county/>
+          <birth_facility/>
+          <nicu/>
+          <twin_label/>
+          <transfer_note/>
+          <heel_status/>
+          <heel_note/>
+          <heel_result/>
+          <pulse_status/>
+          <pulse_result/>
+          <hearing_status/>
+          <hearing_note/>
+          <hearing_result/>
+          <followup/>
+          <recent_event/>
+          <recent_event_at/>
+          <last_updated/>
+          <case xmlns="http://commcarehq.org/case/transaction/v2" case_id="" date_modified="" user_id="">
+            <create>
+              <case_name/>
+              <owner_id/>
+              <case_type>baby</case_type>
+            </create>
+            <update>
+              <birth_facility/>
+              <county/>
+              <dob/>
+              <followup/>
+              <hearing_note/>
+              <hearing_result/>
+              <hearing_status/>
+              <heel_note/>
+              <heel_result/>
+              <heel_status/>
+              <last_updated/>
+              <mother_name/>
+              <mother_phone/>
+              <mrn/>
+              <nicu/>
+              <pid/>
+              <pulse_result/>
+              <pulse_status/>
+              <recent_event/>
+              <recent_event_at/>
+              <sex/>
+              <transfer_note/>
+              <twin_label/>
+            </update>
+          </case>
+          <orx:meta xmlns:cc="http://commcarehq.org/xforms">
+            <orx:deviceID/>
+            <orx:timeStart/>
+            <orx:timeEnd/>
+            <orx:username/>
+            <orx:userID/>
+            <orx:instanceID/>
+            <cc:appVersion/>
+            <orx:drift/>
+            <cc:location/>
+          </orx:meta>
+        </data>
+      </instance>
+      <instance id="commcaresession" src="jr://instance/session"/>
+      <bind type="xsd:string" nodeset="/data/child_name" required="true()" constraint="string-length(replace(., '^[\x00-\x20]+|[\x00-\x20]+$', '')) &gt; 0 and string-length(replace(., '^[\x00-\x20]+|[\x00-\x20]+$', '')) &lt;= 255"/>
+      <bind nodeset="/data/nova_trimmed_child_name" calculate="replace(/data/child_name, '^[\x00-\x20]+|[\x00-\x20]+$', '')" relevant="count(/data/child_name) &gt; 0" required="true()"/>
+      <bind type="xsd:string" nodeset="/data/dob"/>
+      <bind type="xsd:string" nodeset="/data/sex"/>
+      <bind type="xsd:string" nodeset="/data/mrn"/>
+      <bind type="xsd:string" nodeset="/data/pid"/>
+      <bind type="xsd:string" nodeset="/data/mother_name"/>
+      <bind type="xsd:string" nodeset="/data/mother_phone"/>
+      <bind type="xsd:string" nodeset="/data/county"/>
+      <bind type="xsd:string" nodeset="/data/birth_facility"/>
+      <bind type="xsd:string" nodeset="/data/nicu"/>
+      <bind type="xsd:string" nodeset="/data/twin_label"/>
+      <bind type="xsd:string" nodeset="/data/transfer_note"/>
+      <bind type="xsd:string" nodeset="/data/heel_status"/>
+      <bind type="xsd:string" nodeset="/data/heel_note"/>
+      <bind type="xsd:string" nodeset="/data/heel_result"/>
+      <bind type="xsd:string" nodeset="/data/pulse_status"/>
+      <bind type="xsd:string" nodeset="/data/pulse_result"/>
+      <bind type="xsd:string" nodeset="/data/hearing_status"/>
+      <bind type="xsd:string" nodeset="/data/hearing_note"/>
+      <bind type="xsd:string" nodeset="/data/hearing_result"/>
+      <bind type="xsd:string" nodeset="/data/followup"/>
+      <bind type="xsd:string" nodeset="/data/recent_event"/>
+      <bind type="xsd:string" nodeset="/data/recent_event_at"/>
+      <bind type="xsd:string" nodeset="/data/last_updated"/>
+      <itext>
+        <translation lang="en" default="">
+          <text id="child_name-label">
+            <value>Child name</value>
+            <value form="markdown">Child name</value>
+          </text>
+          <text id="dob-label">
+            <value>Date of birth (YYYY-MM-DD)</value>
+            <value form="markdown">Date of birth (YYYY-MM-DD)</value>
+          </text>
+          <text id="sex-label">
+            <value>Sex (female / male)</value>
+            <value form="markdown">Sex (female / male)</value>
+          </text>
+          <text id="mrn-label">
+            <value>MRN</value>
+            <value form="markdown">MRN</value>
+          </text>
+          <text id="pid-label">
+            <value>PID</value>
+            <value form="markdown">PID</value>
+          </text>
+          <text id="mother_name-label">
+            <value>Mother's name</value>
+            <value form="markdown">Mother's name</value>
+          </text>
+          <text id="mother_phone-label">
+            <value>Mother's phone</value>
+            <value form="markdown">Mother's phone</value>
+          </text>
+          <text id="county-label">
+            <value>County</value>
+            <value form="markdown">County</value>
+          </text>
+          <text id="birth_facility-label">
+            <value>Birth facility</value>
+            <value form="markdown">Birth facility</value>
+          </text>
+          <text id="nicu-label">
+            <value>In the NICU (yes / no)</value>
+            <value form="markdown">In the NICU (yes / no)</value>
+          </text>
+          <text id="twin_label-label">
+            <value>Twin label</value>
+            <value form="markdown">Twin label</value>
+          </text>
+          <text id="transfer_note-label">
+            <value>Transfer note</value>
+            <value form="markdown">Transfer note</value>
+          </text>
+          <text id="heel_status-label">
+            <value>Heel stick status</value>
+            <value form="markdown">Heel stick status</value>
+          </text>
+          <text id="heel_note-label">
+            <value>Heel stick note</value>
+            <value form="markdown">Heel stick note</value>
+          </text>
+          <text id="heel_result-label">
+            <value>Heel stick result</value>
+            <value form="markdown">Heel stick result</value>
+          </text>
+          <text id="pulse_status-label">
+            <value>Pulse oximetry status</value>
+            <value form="markdown">Pulse oximetry status</value>
+          </text>
+          <text id="pulse_result-label">
+            <value>Pulse oximetry result</value>
+            <value form="markdown">Pulse oximetry result</value>
+          </text>
+          <text id="hearing_status-label">
+            <value>Hearing status</value>
+            <value form="markdown">Hearing status</value>
+          </text>
+          <text id="hearing_note-label">
+            <value>Hearing note</value>
+            <value form="markdown">Hearing note</value>
+          </text>
+          <text id="hearing_result-label">
+            <value>Hearing result</value>
+            <value form="markdown">Hearing result</value>
+          </text>
+          <text id="followup-label">
+            <value>Open follow-up</value>
+            <value form="markdown">Open follow-up</value>
+          </text>
+          <text id="recent_event-label">
+            <value>Recent event</value>
+            <value form="markdown">Recent event</value>
+          </text>
+          <text id="recent_event_at-label">
+            <value>Recent event at</value>
+            <value form="markdown">Recent event at</value>
+          </text>
+          <text id="last_updated-label">
+            <value>Last updated (YYYY-MM-DD)</value>
+            <value form="markdown">Last updated (YYYY-MM-DD)</value>
+          </text>
+        </translation>
+      </itext>
+      <bind nodeset="/data/case/@date_modified" type="xsd:dateTime" calculate="/data/meta/timeEnd"/>
+      <bind nodeset="/data/case/@user_id" calculate="/data/meta/userID"/>
+      <setvalue ref="/data/case/@case_id" value="instance('commcaresession')/session/data/case_id_new_baby_0" event="xforms-ready"/>
+      <bind nodeset="/data/case/create/case_name" calculate="/data/nova_trimmed_child_name"/>
+      <bind nodeset="/data/case/create/owner_id" calculate="/data/meta/userID"/>
+      <bind nodeset="/data/case/update/birth_facility" calculate="/data/birth_facility" relevant="count(/data/birth_facility) &gt; 0"/>
+      <bind nodeset="/data/case/update/county" calculate="/data/county" relevant="count(/data/county) &gt; 0"/>
+      <bind nodeset="/data/case/update/dob" calculate="/data/dob" relevant="count(/data/dob) &gt; 0"/>
+      <bind nodeset="/data/case/update/followup" calculate="/data/followup" relevant="count(/data/followup) &gt; 0"/>
+      <bind nodeset="/data/case/update/hearing_note" calculate="/data/hearing_note" relevant="count(/data/hearing_note) &gt; 0"/>
+      <bind nodeset="/data/case/update/hearing_result" calculate="/data/hearing_result" relevant="count(/data/hearing_result) &gt; 0"/>
+      <bind nodeset="/data/case/update/hearing_status" calculate="/data/hearing_status" relevant="count(/data/hearing_status) &gt; 0"/>
+      <bind nodeset="/data/case/update/heel_note" calculate="/data/heel_note" relevant="count(/data/heel_note) &gt; 0"/>
+      <bind nodeset="/data/case/update/heel_result" calculate="/data/heel_result" relevant="count(/data/heel_result) &gt; 0"/>
+      <bind nodeset="/data/case/update/heel_status" calculate="/data/heel_status" relevant="count(/data/heel_status) &gt; 0"/>
+      <bind nodeset="/data/case/update/last_updated" calculate="/data/last_updated" relevant="count(/data/last_updated) &gt; 0"/>
+      <bind nodeset="/data/case/update/mother_name" calculate="/data/mother_name" relevant="count(/data/mother_name) &gt; 0"/>
+      <bind nodeset="/data/case/update/mother_phone" calculate="/data/mother_phone" relevant="count(/data/mother_phone) &gt; 0"/>
+      <bind nodeset="/data/case/update/mrn" calculate="/data/mrn" relevant="count(/data/mrn) &gt; 0"/>
+      <bind nodeset="/data/case/update/nicu" calculate="/data/nicu" relevant="count(/data/nicu) &gt; 0"/>
+      <bind nodeset="/data/case/update/pid" calculate="/data/pid" relevant="count(/data/pid) &gt; 0"/>
+      <bind nodeset="/data/case/update/pulse_result" calculate="/data/pulse_result" relevant="count(/data/pulse_result) &gt; 0"/>
+      <bind nodeset="/data/case/update/pulse_status" calculate="/data/pulse_status" relevant="count(/data/pulse_status) &gt; 0"/>
+      <bind nodeset="/data/case/update/recent_event" calculate="/data/recent_event" relevant="count(/data/recent_event) &gt; 0"/>
+      <bind nodeset="/data/case/update/recent_event_at" calculate="/data/recent_event_at" relevant="count(/data/recent_event_at) &gt; 0"/>
+      <bind nodeset="/data/case/update/sex" calculate="/data/sex" relevant="count(/data/sex) &gt; 0"/>
+      <bind nodeset="/data/case/update/transfer_note" calculate="/data/transfer_note" relevant="count(/data/transfer_note) &gt; 0"/>
+      <bind nodeset="/data/case/update/twin_label" calculate="/data/twin_label" relevant="count(/data/twin_label) &gt; 0"/>
+      <setvalue ref="/data/meta/deviceID" value="instance('commcaresession')/session/context/deviceid" event="xforms-ready"/>
+      <setvalue ref="/data/meta/timeStart" value="now()" event="xforms-ready"/>
+      <bind nodeset="/data/meta/timeStart" type="xsd:dateTime"/>
+      <setvalue ref="/data/meta/timeEnd" value="now()" event="xforms-revalidate"/>
+      <bind nodeset="/data/meta/timeEnd" type="xsd:dateTime"/>
+      <setvalue ref="/data/meta/username" value="instance('commcaresession')/session/context/username" event="xforms-ready"/>
+      <setvalue ref="/data/meta/userID" value="instance('commcaresession')/session/context/userid" event="xforms-ready"/>
+      <setvalue ref="/data/meta/instanceID" value="uuid()" event="xforms-ready"/>
+      <setvalue ref="/data/meta/appVersion" value="instance('commcaresession')/session/context/appversion" event="xforms-ready"/>
+      <setvalue ref="/data/meta/drift" value="if(count(instance('commcaresession')/session/context/drift) = 1, instance('commcaresession')/session/context/drift, '')" event="xforms-revalidate"/>
+      <orx:pollsensor event="xforms-ready" ref="/data/meta/location"/>
+      <bind nodeset="/data/meta/location" type="geopoint"/>
+    </model>
+  </h:head>
+  <h:body>
+    <input ref="/data/child_name">
+      <label ref="jr:itext('child_name-label')"/>
+    </input>
+    <input ref="/data/dob">
+      <label ref="jr:itext('dob-label')"/>
+    </input>
+    <input ref="/data/sex">
+      <label ref="jr:itext('sex-label')"/>
+    </input>
+    <input ref="/data/mrn">
+      <label ref="jr:itext('mrn-label')"/>
+    </input>
+    <input ref="/data/pid">
+      <label ref="jr:itext('pid-label')"/>
+    </input>
+    <input ref="/data/mother_name">
+      <label ref="jr:itext('mother_name-label')"/>
+    </input>
+    <input ref="/data/mother_phone">
+      <label ref="jr:itext('mother_phone-label')"/>
+    </input>
+    <input ref="/data/county">
+      <label ref="jr:itext('county-label')"/>
+    </input>
+    <input ref="/data/birth_facility">
+      <label ref="jr:itext('birth_facility-label')"/>
+    </input>
+    <input ref="/data/nicu">
+      <label ref="jr:itext('nicu-label')"/>
+    </input>
+    <input ref="/data/twin_label">
+      <label ref="jr:itext('twin_label-label')"/>
+    </input>
+    <input ref="/data/transfer_note">
+      <label ref="jr:itext('transfer_note-label')"/>
+    </input>
+    <input ref="/data/heel_status">
+      <label ref="jr:itext('heel_status-label')"/>
+    </input>
+    <input ref="/data/heel_note">
+      <label ref="jr:itext('heel_note-label')"/>
+    </input>
+    <input ref="/data/heel_result">
+      <label ref="jr:itext('heel_result-label')"/>
+    </input>
+    <input ref="/data/pulse_status">
+      <label ref="jr:itext('pulse_status-label')"/>
+    </input>
+    <input ref="/data/pulse_result">
+      <label ref="jr:itext('pulse_result-label')"/>
+    </input>
+    <input ref="/data/hearing_status">
+      <label ref="jr:itext('hearing_status-label')"/>
+    </input>
+    <input ref="/data/hearing_note">
+      <label ref="jr:itext('hearing_note-label')"/>
+    </input>
+    <input ref="/data/hearing_result">
+      <label ref="jr:itext('hearing_result-label')"/>
+    </input>
+    <input ref="/data/followup">
+      <label ref="jr:itext('followup-label')"/>
+    </input>
+    <input ref="/data/recent_event">
+      <label ref="jr:itext('recent_event-label')"/>
+    </input>
+    <input ref="/data/recent_event_at">
+      <label ref="jr:itext('recent_event_at-label')"/>
+    </input>
+    <input ref="/data/last_updated">
+      <label ref="jr:itext('last_updated-label')"/>
+    </input>
+  </h:body>
+</h:html>

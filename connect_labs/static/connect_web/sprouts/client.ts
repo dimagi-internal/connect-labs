@@ -8,6 +8,7 @@ export type SproutsPage =
   | 'home'
   | 'report'
   | 'child'
+  | 'followup'
   | 'list'
   | 'records'
   | 'reports'
@@ -95,6 +96,14 @@ export function childUrl(
   return pageUrl(`child/${enc(caseId)}/`, opportunityId, {
     from: from || undefined,
   });
+}
+
+/** A child's hearing follow-up (followup.tsx): read and saved without Formplayer. */
+export function followupUrl(
+  caseId: string,
+  opportunityId: string | null = null,
+): string {
+  return pageUrl(`followup/${enc(caseId)}/`, opportunityId);
 }
 
 export function listUrl(

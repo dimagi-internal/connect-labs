@@ -38,6 +38,11 @@ MEDIA_FILES = {
 
 
 WORK_AREA_RESTORE = (Path(__file__).parent / "fixtures" / "work_area_restore.xml").read_text()
+#: The Sprouts app's released build (eu connect-demo, 2026-12-18): suite.xml and every form, for the
+#: direct path (`direct.py`). Served for any build id, as HQ serves a build's files without auth.
+DIRECT_FIXTURES = Path(__file__).parent / "fixtures" / "direct"
+#: HQ's OpenRosa answer to a submission.
+OPENROSA = b'<OpenRosaResponse xmlns="http://openrosa.org/http/response">%s</OpenRosaResponse>'
 
 EVIL_FILE = "https://evil.example/hq/multimedia/file/CommCareImage/cc0011223344556677889900aabbccdd/elsewhere.png"
 
@@ -198,6 +203,10 @@ class FakeServers:
         self.restore_status = 200
         self.restores_served = 0
         self.valid_hq_tokens: set[str] = set()
+        #: Form submissions HQ's secure receiver took (raw multipart bodies' XML), and its answer.
+        self.submissions: list[bytes] = []
+        self.receiver_status = 201
+        self.build_files_served = 0
         #: host -> handler, for extra servers a test plugs in (e.g. labs' own key endpoint)
         self.extra_hosts: dict = {}
 
@@ -372,6 +381,40 @@ class FakeServers:
                 return httpx.Response(404, text="Not found")
             self.media_suites_served += 1
             return httpx.Response(200, content=media_suite().encode(), headers={"Content-Type": "application/xml"})
+        if (
+            len(parts) in (6, 7)
+            and parts[0] == "a"
+            and parts[2:4] == ["apps", "download"]
+            and (parts[5] == "suite.xml" or (len(parts) == 7 and parts[5].startswith("modules-")))
+        ):
+            # A build's suite and forms: unauthenticated on HQ.
+            if request.method != "GET" or parts[4] not in BUILD_IDS.values():
+                return httpx.Response(404, text="Not found")
+            name = "suite.xml" if parts[5] == "suite.xml" else f"{parts[5]}-{parts[6]}"
+            file = DIRECT_FIXTURES / name
+            if not file.exists():
+                return httpx.Response(404, text="Not found")
+            self.build_files_served += 1
+            return httpx.Response(200, content=file.read_bytes(), headers={"Content-Type": "application/xml"})
+        if len(parts) == 5 and parts[0] == "a" and parts[2:4] == ["receiver", "secure"]:
+            # HQ's secure receiver: the worker's own token, the form as xml_submission_file.
+            auth = request.headers.get("Authorization", "")
+            if request.method != "POST" or not auth.startswith("Bearer ") or auth[7:] not in self.valid_hq_tokens:
+                return httpx.Response(401, text="")
+            body = request.read()
+            assert b'name="xml_submission_file"' in body
+            start = body.index(b"<?xml")
+            end = body.index(b"</data>", start) + len(b"</data>") if b"</data>" in body else body.rindex(b">") + 1
+            self.submissions.append(body[start:end])
+            if self.receiver_status != 201:
+                return httpx.Response(
+                    self.receiver_status,
+                    content=OPENROSA % b'<message nature="processing_failure">InvalidCaseIndex</message>',
+                )
+            return httpx.Response(
+                201,
+                content=OPENROSA % '<message nature="submit_success">   \u221a   </message>'.encode(),
+            )
         if len(parts) == 6 and parts[:3] == ["hq", "multimedia", "file"]:
             # Public on HQ: no credential may be sent.
             assert "authorization" not in request.headers
