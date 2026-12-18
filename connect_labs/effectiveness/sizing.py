@@ -19,7 +19,10 @@ from connect_labs.effectiveness import (
     sizing_hooks,
     valuation,
 )
-from connect_labs.effectiveness.scenario import Scenario
+from connect_labs.effectiveness.scenario import KNOB_DEFAULT, Scenario
+
+#: A country row (``country_market``) counts this many people, so its ``deaths_averted`` is per 100,000.
+PER = 100_000
 
 
 def observed_costs() -> dict:
@@ -97,6 +100,48 @@ def overall(sized: list[dict]) -> dict:
         "clearing_places": sum(m["totals"]["clearing_countries"] for m in sized),
         "is_floor": any(m["totals"]["is_floor"] for m in sized),
     }
+
+
+def country_market(model: str, base: dict | None = None, overrides: dict | None = None) -> list[dict]:
+    """The one per-country table: each country the model publishes figures for, built as Market size builds a place
+    (``market.size`` with the same hooks, ``sizing_hooks.prepare_values`` and ``spread_rows``), at the country's
+    published figures under the baseline method ``base`` (``sources.from_params``; the models' own when empty) and the
+    caller's ``overrides``. Results by country, Rank countries, Compare, the every-source line and ``cea_model_run``'s
+    places are views over these rows, so a country's multiple is the same on each of them and on Market size.
+
+    Kangaroo Care's countries are those the published models hold newborn mortality for (``place_risk.national_nmr``),
+    at the agreed risk rule. Each row counts ``PER`` people at full reach, so ``deaths_averted`` is per 100,000; and
+    carries ``inputs_run`` (the inputs the model ran at). Best multiple first."""
+    from connect_labs.effectiveness import engine, place_risk, sources
+
+    places = {}
+    for iso3, p in (engine.spec(sources._spec_model(model)).get("places") or {}).items():
+        name = p.get("name") or iso3
+        if model == "kc":
+            nmr = place_risk.national_nmr(iso3)
+            if not nmr:
+                continue
+            places[iso3] = {"name": name, "iso3": iso3, "units": PER, "measures": {"nmr": nmr, "nmr_country": nmr}}
+        elif p.get("inputs"):
+            places[iso3] = {"name": name, "iso3": iso3, "units": PER}
+    run = dict(
+        places=places,
+        overrides=dict(overrides or {}),
+        bar=valuation.bar(),
+        dials={**KNOB_DEFAULT, "reach": 100},
+        place_risk=True,
+        target=None,
+        limits=None,
+    )
+    run = sizing_hooks.prepare_values(dict(base or {}), 1.0, model, run)
+    out = _size(model, 1.0, run)
+    sizing_hooks.spread_rows(model, out, run)
+    record = run["_record"]
+    for r in out["rows"]:
+        after = record.get((r["iso3"], r["name"]), ({}, {}))[1]
+        r["inputs_run"] = {**after, **run["overrides"], **({"post_ref": r["risk"]} if model == "kc" else {})}
+    out["rows"].sort(key=lambda r: -(r["multiple"] or 0))
+    return out["rows"]
 
 
 def market_of(scenario: Scenario) -> dict:

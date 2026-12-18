@@ -18,12 +18,11 @@ from django.utils.decorators import method_decorator
 from django.views import View
 
 from connect_labs.effectiveness import (
-    choices,
     engine,
     explore,
     groups,
     place_risk,
-    result,
+    sizing,
     sizing_hooks,
     sources,
     valuation,
@@ -48,79 +47,61 @@ DEATHS_LABEL = {
 SCENARIO_NOTE = "Your numbers are for exploring only. Check them before you share any figure from them."
 
 
-def kc_places(base: Mapping[str, str] | None = None) -> list[dict]:
-    """Kangaroo Care at each country: the model holds no country figures of its own, so a country is the model with
-    its baseline risk set by the agreed rule (``place_risk``): the published model's own figure where it sets the
-    country (Uganda), otherwise 4 times the country's newborn mortality. The countries are the
-    ones MBW publishes newborn mortality for, as on Market size (``sizing_hooks.country_rows``). Under a baseline
-    method (``base``, ``sources.from_params``) the newborn mortality is the method's (``sources.kc_risk``), as
-    Market size moves it."""
-    risk = place_risk.PLACE_RISK["kc"]
-    default = engine.defaults("kc")[risk.input]
-    own_figures = place_risk.MODEL_SETS.get("kc", {})
-    out = []
-    for iso3, p in (engine.spec(sources._spec_model("kc")).get("places") or {}).items():
-        fig = sources._figure("igme", "kc", iso3)
-        nmr = place_risk.national_nmr(iso3)
-        if not nmr:
-            continue
-        value = place_risk.scaled("kc", default, nmr, iso3)
-        name = p.get("name") or iso3
-        got = sources.kc_risk(base, iso3) if base and iso3 not in own_figures else None
-        if iso3 in own_figures:
-            how = f"The published model's own figure for {name} (one of its own cases)"
-        elif got:
-            moved = nmr * got["factor"]
-            value = place_risk.at("kc", default, moved, got["reference"])
-            how = f"{place_risk.KC_RISK_MULTIPLE:g} x newborn mortality {moved:.1f} per 1,000 ({got['how']})"
-        else:
-            how = f"{place_risk.KC_RISK_MULTIPLE:g} x newborn mortality {nmr:.1f} per 1,000 ({fig.get('release')})"
-        head = explore.run("kc", {risk.input: value})["headline"]
-        out.append(
-            {
-                "iso3": iso3,
-                "name": name,
-                "inputs": {risk.input: value},
-                "input_sources": {risk.input: {"value": value, "source": how}},
-                "x": head["multiple"],
-                "price": head["price_per_person"],
-                "deaths_per_100k": head["deaths_per_100k"],
-            }
-        )
-    out.sort(key=lambda r: -r["x"])
-    return out
+def _kc_how(row: dict, name: str) -> str:
+    """How a country's Kangaroo Care risk was made, as Results by country says it beside the input."""
+    if row["iso3"] in place_risk.MODEL_SETS.get("kc", {}):
+        return f"The published model's own figure for {name} (one of its own cases)"
+    note = next((n for n in row.get("input_notes") or [] if n.get("kind") == "source"), None)
+    if note:
+        return f"{place_risk.KC_RISK_MULTIPLE:g} x newborn mortality {row['measure']:.1f} per 1,000 ({note['how']})"
+    fig = sources._figure("igme", "kc", row["iso3"]) or {}
+    return f"{place_risk.KC_RISK_MULTIPLE:g} x newborn mortality {row['measure']:.1f} per 1,000 ({fig.get('release')})"
 
 
-def country_places(model: str, base: Mapping[str, str] | None = None) -> list[dict]:
-    """The model at each country, best multiple first, under the baseline method ``base`` (``sources.from_params``;
-    the models' own figures when it is empty). A country's death rates are the method's, as Market size and a
-    scenario put them (``choices.place_adjuster``), and its sources say so."""
+def place_of(model: str, row: dict) -> dict:
+    """One country row of the one builder (``sizing.country_market``) as Results by country, Rank and Compare show it:
+    the model's inputs there with where each came from, its multiple, price and deaths per 100,000 for the unit the
+    model counts (``result.OUTPUTS``), and its result under every source (``source_spread``, ``source_bracket``)."""
+    iso3, name = row["iso3"], row["name"]
     if model == "kc":
-        return kc_places(base)
-    places = explore.places(model)
-    adjust = choices.place_adjuster(base, model) if base and not sources.moves_nothing(base) else None
-    if adjust is None:
-        return places
-    out = []
-    for p in places:
-        moved, notes = adjust({"iso3": p["iso3"], "name": p["name"]}, {**engine.defaults(model), **p["inputs"]})
-        used = [n for n in notes if n.get("kind") == "source" and n["input"] in moved]
-        if not used:
-            out.append(p)
-            continue
-        inputs = {**p["inputs"], **{n["input"]: moved[n["input"]] for n in used}}
-        x, price, deaths = result.OUTPUTS[model](engine.run(model, inputs))
-        from_ = dict(p["input_sources"])
+        risk = place_risk.PLACE_RISK["kc"]
+        inputs = {risk.input: row["risk"]}
+        from_ = {risk.input: {"value": row["risk"], "source": _kc_how(row, name)}}
+    else:
+        own = (engine.country(model, iso3) or {}).get("inputs") or {}
+        used = [
+            n for n in row.get("input_notes") or [] if n.get("kind") == "source" and n["input"] in row["inputs_run"]
+        ]
+        inputs = {**own, **{n["input"]: row["inputs_run"][n["input"]] for n in used}}
+        from_ = dict(engine.place_input_sources(model, iso3))
         for n in used:
             from_[n["input"]] = {
-                "value": moved[n["input"]],
+                "value": row["inputs_run"][n["input"]],
                 "source": n.get("how") or n.get("release") or "",
                 "year": n.get("year"),
                 "basis": "modelled",
             }
-        out.append({**p, "inputs": inputs, "input_sources": from_, "x": x, "price": price, "deaths_per_100k": deaths})
-    out.sort(key=lambda r: -r["x"])
-    return out
+    return {
+        "iso3": iso3,
+        "name": name,
+        "inputs": inputs,
+        "input_sources": from_,
+        "x": row["multiple"],
+        "price": row["price_per_unit"],
+        "deaths_per_100k": row["deaths_per_100k_unit"],
+        "source_spread": row.get("source_spread"),
+        "source_bracket": row.get("source_bracket"),
+    }
+
+
+def country_places(
+    model: str, base: Mapping[str, str] | None = None, overrides: Mapping[str, float] | None = None
+) -> list[dict]:
+    """The model at each country, best multiple first, under the baseline method ``base`` (``sources.from_params``;
+    the models' own figures when it is empty): the one per-country table (``sizing.country_market``, built as Market
+    size builds a place), so a country's figure is the same here, on Rank, on Compare and on Market size. Kangaroo
+    Care's risk is the agreed rule (``place_risk``) on the method's newborn mortality."""
+    return [place_of(model, r) for r in sizing.country_market(model, dict(base or {}), dict(overrides or {}))]
 
 
 #: How a page names a source beside a place's figure: short, as a reader says it.
@@ -178,9 +159,11 @@ def source_summary(got: dict | None, bar: float) -> dict | None:
 
 
 def with_sources(model: str, places: list[dict]) -> list[dict]:
-    """``places`` (``country_places``) with each country's result under every source beside it (``every_source``)."""
-    spread = every_source(model)
-    return [{**p, **spread.get(p["iso3"], {})} for p in places]
+    """``places`` (``country_places``) with each country's result under every source beside it, from the same row
+    its headline came from (``source_spread``), so the headline and its "on each data source / lowest" line cannot
+    come from two builders."""
+    spread = ("source_spread", "source_bracket")
+    return [{**{k: v for k, v in p.items() if k not in spread}, **by_source(p.get("source_spread"))} for p in places]
 
 
 def moved_inputs(model: str) -> list[str]:

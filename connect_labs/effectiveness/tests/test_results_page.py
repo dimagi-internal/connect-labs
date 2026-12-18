@@ -8,7 +8,7 @@ import pytest
 from django.urls import reverse
 
 from connect_labs.effectiveness import engine, explore, place_risk
-from connect_labs.effectiveness.views.results import TOP_INPUTS, kc_places
+from connect_labs.effectiveness.views.results import TOP_INPUTS, country_places
 
 
 def _data(body: str) -> dict:
@@ -57,7 +57,7 @@ class TestResultsPage:
 
 class TestKcCountries:
     def test_the_agreed_rule_sets_each_countrys_risk(self):
-        rows = {r["iso3"]: r for r in kc_places()}
+        rows = {r["iso3"]: r for r in country_places("kc")}
         for iso in ("NGA", "LBR"):
             assert "4 x newborn mortality" in rows[iso]["input_sources"]["post_ref"]["source"]
         assert rows["UGA"]["inputs"]["post_ref"] == pytest.approx(place_risk.MODEL_SETS["kc"]["UGA"])
@@ -162,5 +162,8 @@ class TestDataSource:
         d = _data(client_in.get(reverse("cea:results"), {"model": "chc"}).content.decode())
         # each country also carries its result on every source (``results.with_sources``), beside the model's own
         own = [{k: v for k, v in p.items() if k not in ("by_source", "lowest")} for p in d["places"]]
-        assert d["source"]["params"] == {} and own == explore.places("chc")
+        listed = [
+            {k: v for k, v in p.items() if k not in ("source_spread", "source_bracket")} for p in country_places("chc")
+        ]
+        assert d["source"]["params"] == {} and own == json.loads(json.dumps(listed))
         assert any(p.get("by_source") for p in d["places"])

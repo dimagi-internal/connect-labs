@@ -294,12 +294,18 @@ def _model_run(model, overrides, include, grid, sensitivity_inputs, sections=Non
         if "scenarios" in include:
             out["scenarios"] = explore.scenarios(model)
         if "places" in include:
-            from connect_labs.effectiveness import sizing_hooks
+            from connect_labs.effectiveness import sizing
+            from connect_labs.effectiveness.views import results as results_view
 
-            by_place = {r["iso3"]: r for r in sizing_hooks.country_rows(model, choices_mod.baseline(chosen), clean)}
+            # the one per-country table Results by country, Rank, Compare and Market size read (KC included), at these
+            # inputs and this baseline method: each place's figures and its ``baseline`` row are the same row
+            rows = sizing.country_market(model, choices_mod.baseline(chosen), clean)
             out["places"] = [
-                {**{k: v for k, v in p.items() if k != "inputs"}, "baseline": by_place.get(p.get("iso3"))}
-                for p in explore.places(model)
+                {
+                    **{k: v for k, v in results_view.place_of(model, r).items() if k != "inputs"},
+                    "baseline": {k: v for k, v in r.items() if k != "inputs_run"},
+                }
+                for r in rows
             ]
             out["baseline"] = sources_mod.describe(choices_mod.baseline(chosen))
         if "inputs" in include:

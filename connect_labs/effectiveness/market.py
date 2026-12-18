@@ -166,7 +166,7 @@ def size(
         # the risk the model ran at, whether or not it was scaled: what a reader needs to see beside the multiple
         used = inputs.get(shown.input, engine.defaults(model)[shown.input]) if shown else None
         o = engine.run(model, inputs)
-        model_x = result.OUTPUTS[model](o)[0]
+        model_x, unit_price, unit_deaths = result.OUTPUTS[model](o)
         price = unit.annual_cost(o)
         seen = (observed or {}).get(p["iso3"])
         used_price = blend(price, seen)
@@ -192,6 +192,10 @@ def size(
                 "units_all": p["units"],
                 "cost_per_person": per_person,
                 "price_model": price,
+                # the model's own price and deaths per 100,000 for the unit Results by country counts (``result.
+                # OUTPUTS``: a CHC child per campaign), at the model's own effect
+                "price_per_unit": unit_price,
+                "deaths_per_100k_unit": unit_deaths,
                 "price_observed": seen.cost_per_person if seen else None,
                 "price_observed_n": seen.opportunities if seen else 0,
                 "price_observed_people": seen.people if seen else 0,
