@@ -2103,6 +2103,24 @@ class AuditDataAccess(BaseDataAccess):
     # =========================================================================
 
     def get_opportunity_details(self, opportunity_id: int) -> dict | None:
+        # The session already holds this user's org tree: OAuth login stored the
+        # same /export/opp_org_program_list/ answer (labs.context.get_org_data).
+        # Read it first. The live call returns the WHOLE tree, so a program
+        # manager waits on it: 14.7s on average, 26s at most, for 260 bulk-data
+        # loads on 2026-12-18. Those loads used it only to show the
+        # opportunity's name, and each one paged labs-jj-alb-latency-high.
+        # Fall through to the live call only when the session has no entry
+        # (no request, or an opportunity created after login).
+        if self.request is not None:
+            from connect_labs.labs.context import get_org_data
+
+            try:
+                for opp in get_org_data(self.request).get("opportunities", []):
+                    if opp.get("id") == opportunity_id:
+                        return opp
+            except Exception:  # noqa: BLE001 — a context read must never break the page
+                logger.exception("[Audit] Reading session org data for opportunity %s failed", opportunity_id)
+
         url = f"{self.production_url}/export/opp_org_program_list/"
         try:
             response = self.http_client.get(url)
