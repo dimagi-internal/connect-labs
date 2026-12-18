@@ -206,16 +206,33 @@ DEFAULT_TTL_HOURS = 1
 # repeat: each pipeline of a workflow holds the opportunity's one shared visits slot,
 # and each batch of a history rebuild holds them all. Aiming at exactly now + minutes
 # made every repeat a full rewrite that bought seconds.
+#
+# The slack is half the hold (between HOLD_SLACK and HOLD_SLACK_MAX), not a flat 15
+# minutes: with 15, a 90-minute hold repeated every 20 minutes still rewrote the whole
+# slot on every repeat, and the two TTL UPDATEs were the heaviest statements on the
+# shared labs database (2026-12: ~1s each, tens of calls a minute, ~1.7M rows an hour).
 HOLD_SLACK = timedelta(minutes=15)
+HOLD_SLACK_MAX = timedelta(minutes=60)
 # Shorter extensions (the shrink guard's re-check, lending to a peer's rebuild) are short
-# on purpose and land exactly where they were asked to.
+# on purpose and never land past where they were asked to. They still must not rewrite
+# the slot on every call: lending runs once per request that arrives while a rebuild is
+# in flight, and aiming at exactly now + minutes moved every row again on each of them.
+# So a row that still has half the window left is left alone.
 HOLD_SLACK_FROM_MINUTES = 60
 
 
 def _hold_window(now, minutes: int):
-    """``(needed, write)``: rows expiring before ``needed`` are moved to ``write``."""
-    needed = now + timedelta(minutes=minutes)
-    return needed, needed + HOLD_SLACK if minutes >= HOLD_SLACK_FROM_MINUTES else needed
+    """``(needed, write)``: rows expiring before ``needed`` are moved to ``write``.
+
+    A long hold (``HOLD_SLACK_FROM_MINUTES`` or more) guarantees the full window and
+    writes past it, so repeating it inside the slack writes nothing. A short one never
+    writes past ``now + minutes`` and guarantees at least half of it.
+    """
+    asked = now + timedelta(minutes=minutes)
+    if minutes >= HOLD_SLACK_FROM_MINUTES:
+        slack = min(max(timedelta(minutes=minutes) / 2, HOLD_SLACK), HOLD_SLACK_MAX)
+        return asked, asked + slack
+    return now + timedelta(minutes=minutes) / 2, asked
 
 
 def _parse_date(value) -> date | None:

@@ -151,18 +151,37 @@ class TestExtendRawCacheTtl:
         start = timezone.now()
         assert manager.extend_raw_cache_ttl(minutes=90) == 10
         sibling = SQLCacheManager(opportunity_id=OPP_ID, pipeline_id=9999)
-        monkeypatch.setattr(timezone, "now", lambda: start + timedelta(minutes=14))
+        # A 90-minute hold writes 45 minutes past the window, so a repeat inside that writes nothing...
+        monkeypatch.setattr(timezone, "now", lambda: start + timedelta(minutes=44))
         assert sibling.extend_raw_cache_ttl(minutes=90) == 0
         # ...and the window asked for is still met when the write is skipped.
-        assert not RawVisitCache.objects.filter(expires_at__lt=start + timedelta(minutes=14 + 90)).exists()
-        monkeypatch.setattr(timezone, "now", lambda: start + timedelta(minutes=16))
+        assert not RawVisitCache.objects.filter(expires_at__lt=start + timedelta(minutes=44 + 90)).exists()
+        monkeypatch.setattr(timezone, "now", lambda: start + timedelta(minutes=46))
         assert sibling.extend_raw_cache_ttl(minutes=90) == 10
+
+    def test_the_slack_is_capped(self):
+        manager = _seed_expired_cache(1)
+        manager.extend_raw_cache_ttl(minutes=180)
+        row = RawVisitCache.objects.get(opportunity_id=OPP_ID, pipeline_id=SLOT)
+        assert row.expires_at <= timezone.now() + timedelta(minutes=180 + 60)
 
     def test_a_short_extension_lands_exactly_where_asked(self):
         manager = _seed_expired_cache(1)
         manager.extend_raw_cache_ttl(minutes=10)
         row = RawVisitCache.objects.get(opportunity_id=OPP_ID, pipeline_id=SLOT)
         assert row.expires_at <= timezone.now() + timedelta(minutes=10)
+
+    def test_repeating_a_short_extension_rewrites_nothing_while_half_the_window_is_left(self, monkeypatch):
+        """Lending to a peer's rebuild runs once per request that arrives during it: only the first writes."""
+        manager = _seed_expired_cache(10)
+        start = timezone.now()
+        assert manager.extend_raw_cache_ttl(minutes=5) == 10
+        monkeypatch.setattr(timezone, "now", lambda: start + timedelta(minutes=2))
+        assert manager.extend_raw_cache_ttl(minutes=5) == 0
+        assert not RawVisitCache.objects.filter(expires_at__lt=start + timedelta(minutes=2 + 2.5)).exists()
+        monkeypatch.setattr(timezone, "now", lambda: start + timedelta(minutes=3))
+        assert manager.extend_raw_cache_ttl(minutes=5) == 10
+        assert not RawVisitCache.objects.filter(expires_at__gt=start + timedelta(minutes=3 + 5)).exists()
 
     def test_does_not_touch_sentinel_rows(self):
         manager = SQLCacheManager(opportunity_id=OPP_ID, pipeline_id=PIPELINE_ID)

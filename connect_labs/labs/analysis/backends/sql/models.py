@@ -14,6 +14,31 @@ Cache invalidation is based on visit_count changes.
 from django.db import models
 from django.utils import timezone
 
+# One expired-row purge used to be a single DELETE of everything past its expiry: on
+# the raw visit cache that was ~70k wide rows (each with TOASTed form JSON) in one
+# statement, mean 12.8s and up to 190s, holding one transaction and one WAL burst on
+# the database every other labs app shares. Batches keep each statement short.
+PURGE_BATCH_SIZE = 2000
+
+
+def delete_expired_in_batches(model, batch_size: int = PURGE_BATCH_SIZE) -> int:
+    """Delete ``model``'s rows that expired before now, ``batch_size`` at a time.
+
+    The cut-off is read once, so rows that expire while the purge runs wait for the
+    next one rather than keeping this loop going. Each batch is its own statement
+    (autocommit), picked through the ``expires_at`` index.
+    """
+    cutoff = timezone.now()
+    total = 0
+    while True:
+        ids = list(model.objects.filter(expires_at__lt=cutoff).values_list("pk", flat=True)[:batch_size])
+        if not ids:
+            return total
+        deleted, _ = model.objects.filter(pk__in=ids, expires_at__lt=cutoff).delete()
+        total += deleted
+        if len(ids) < batch_size:
+            return total
+
 
 class RawVisitCache(models.Model):
     """
@@ -112,9 +137,8 @@ class RawVisitCache(models.Model):
 
     @classmethod
     def cleanup_expired(cls):
-        """Delete all expired cache entries."""
-        deleted, _ = cls.objects.filter(expires_at__lt=timezone.now()).delete()
-        return deleted
+        """Delete all expired cache entries (in batches: see ``delete_expired_in_batches``)."""
+        return delete_expired_in_batches(cls)
 
     @classmethod
     def invalidate_opportunity(cls, opportunity_id: int):
@@ -184,9 +208,8 @@ class ComputedVisitCache(models.Model):
 
     @classmethod
     def cleanup_expired(cls):
-        """Delete all expired cache entries."""
-        deleted, _ = cls.objects.filter(expires_at__lt=timezone.now()).delete()
-        return deleted
+        """Delete all expired cache entries (in batches: see ``delete_expired_in_batches``)."""
+        return delete_expired_in_batches(cls)
 
     @classmethod
     def invalidate_opportunity_config(cls, opportunity_id: int, config_hash: str):
@@ -257,9 +280,8 @@ class ComputedEntityCache(models.Model):
 
     @classmethod
     def cleanup_expired(cls):
-        """Delete all expired cache entries."""
-        deleted, _ = cls.objects.filter(expires_at__lt=timezone.now()).delete()
-        return deleted
+        """Delete all expired cache entries (in batches: see ``delete_expired_in_batches``)."""
+        return delete_expired_in_batches(cls)
 
     @classmethod
     def invalidate_opportunity_config(cls, opportunity_id: int, config_hash: str):
@@ -320,9 +342,8 @@ class ComputedFLWCache(models.Model):
 
     @classmethod
     def cleanup_expired(cls):
-        """Delete all expired cache entries."""
-        deleted, _ = cls.objects.filter(expires_at__lt=timezone.now()).delete()
-        return deleted
+        """Delete all expired cache entries (in batches: see ``delete_expired_in_batches``)."""
+        return delete_expired_in_batches(cls)
 
     @classmethod
     def invalidate_opportunity_config(cls, opportunity_id: int, config_hash: str):
