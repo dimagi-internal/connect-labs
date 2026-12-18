@@ -125,6 +125,9 @@ describe('navigate', () => {
     '/connect-web/workers/release/',
     '/connect-web/opportunities/12/claim/',
     '/connect-web/workers/?next=%2Fconnect-web%2Finbox%2F',
+    // labs Messaging's screens may be opened; its other routes never.
+    '/labs/messaging/thread/117/close/',
+    '/labs/messaging/api/threads/',
   ];
   for (const url of refused) {
     it(`refuses ${JSON.stringify(url)}`, () => {
@@ -153,6 +156,15 @@ describe('navigate', () => {
     );
     expect(checkNavigate('/connect-web/inbox/', LABS, 'page')).toBe(
       `${LABS}/connect-web/inbox/`,
+    );
+    expect(checkNavigate('/labs/messaging/?program=538&state=all', LABS)).toBe(
+      `${LABS}/labs/messaging/?program=538&state=all`,
+    );
+    expect(checkNavigate('/labs/messaging/direct/?program=538', LABS)).toBe(
+      `${LABS}/labs/messaging/direct/?program=538`,
+    );
+    expect(checkNavigate('/labs/messaging/thread/117/', LABS)).toBe(
+      `${LABS}/labs/messaging/thread/117/`,
     );
   });
 
