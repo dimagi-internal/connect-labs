@@ -472,6 +472,19 @@ export function createActionHandlers(csrfToken: string): ActionHandlers {
       window.open(`/tasks/new/?${urlParams.toString()}`, '_blank');
     },
 
+    openTabs: (urls: string[]): void => {
+      // Same-origin paths only, at most 12, as the sandbox's navigateMany allows.
+      for (const url of (urls || []).slice(0, 12)) {
+        if (
+          typeof url === 'string' &&
+          url.startsWith('/') &&
+          !url.startsWith('//')
+        ) {
+          window.open(url, '_blank', 'noopener');
+        }
+      }
+    },
+
     // --- Generic task management handlers (reusable by any workflow template) ---
 
     getTaskDetail: async (taskId: number): Promise<Record<string, unknown>> => {

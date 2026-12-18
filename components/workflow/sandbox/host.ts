@@ -1189,6 +1189,28 @@ export function createDispatcher(
         await navigateTo(href, params.newTab === true);
         return true;
       }
+      case 'navigateMany': {
+        // Always on a click, page or workflow: a page may not open a burst of tabs
+        // on its own. Every link is checked before any opens, so one refused link
+        // opens none. The browser lets one click open one pop-up unless the person
+        // allows pop-ups for labs; the page says so beside its button.
+        needsActivation('navigateMany');
+        const urls = params.urls;
+        if (
+          !Array.isArray(urls) ||
+          urls.length === 0 ||
+          urls.length > LIMITS.openTabs
+        ) {
+          throw new BridgeError(
+            `navigateMany: urls must be 1 to ${LIMITS.openTabs} links`,
+          );
+        }
+        const hrefs = urls.map((u) =>
+          checkNavigate(u, options.labsOrigin, full ? 'full' : 'page'),
+        );
+        for (const href of hrefs) handlers.navigate(href, true);
+        return hrefs.length;
+      }
       case 'shareSelection':
         handlers.shareSelection(sanitizeSelection(params));
         return true;

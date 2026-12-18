@@ -1,10 +1,19 @@
 {% extends "connect_web/base.html" %}
 {% block title %}Pick a worker{% endblock %}
 {% block content %}
-  <h1 class="mb-1 text-xl font-bold">Pick a test worker</h1>
-  <p class="mb-4 text-sm text-slate-600">
-    You act as the worker you pick: everything you do lands in their real Connect opportunities.
-  </p>
+  {% if focus %}
+    {# A demo stop (?worker=): only this worker, one tap to start #}
+    <h1 class="mb-1 text-xl font-bold" data-testid="cw-focus">Start as {{ focus }}</h1>
+    <p class="mb-4 text-sm text-slate-600">
+      You act as {{ focus }}{% if next %}, then go straight to Messages{% endif %}.
+      <a href="{% url 'connect_web:workers' %}" class="font-medium text-indigo-700 underline">Show all workers</a>
+    </p>
+  {% else %}
+    <h1 class="mb-1 text-xl font-bold">Pick a test worker</h1>
+    <p class="mb-4 text-sm text-slate-600">
+      You act as the worker you pick: everything you do lands in their real Connect opportunities.
+    </p>
+  {% endif %}
 
   {% if journey_check %}
     {# Staff only: the scheduled journey check (connect_web/journey.py), every six hours #}

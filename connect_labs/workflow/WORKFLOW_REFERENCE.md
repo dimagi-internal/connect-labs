@@ -1236,6 +1236,12 @@ actions.openTaskCreator({
 });
 // Returns: void (opens new browser tab)
 
+// Open several labs pages at once, each in a new tab, from ONE click
+// (a demo launcher's "Open all"). At most 12; any link a page may not open
+// refuses the whole set. Browsers allow one pop-up per click unless the person
+// allows pop-ups for labs: say so beside the button.
+actions.openTabs(['/labs/marketplace/', '/labs/pulse/v/nightmap/']);
+
 // Get task details
 var task = await actions.getTaskDetail(taskId);
 // Returns: task object or { success: false, error: string }

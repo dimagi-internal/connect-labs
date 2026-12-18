@@ -74,6 +74,9 @@ export const PHASE1_METHODS = [
   'querySupply',
   'queryWorkflow',
   'navigate',
+  // One click, several labs pages each in a new tab (actions.openTabs): a demo's
+  // "open all". Checked link by link as `navigate` is; at most LIMITS.openTabs.
+  'navigateMany',
   'shareSelection',
   // Ask the page's agent panel a question, as if the person typed it.
   'askAgent',
@@ -141,6 +144,8 @@ export const LIMITS = {
   inFlightQueries: 6,
   aliasLength: 100,
   urlLength: 2048,
+  /** Tabs one `navigateMany` click may open. */
+  openTabs: 12,
   visibleIds: 400,
   idLength: 200,
   drilledKeys: 20,

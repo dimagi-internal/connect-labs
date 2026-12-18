@@ -847,6 +847,8 @@ export interface ActionHandlers {
     params?: CompleteRunParams,
   ): Promise<CompleteRunResponse>;
   openTaskCreator(params: TaskUrlParams): void;
+  /** Open several labs pages, each in a new tab, on one click. */
+  openTabs?(urls: string[]): Promise<unknown> | void;
 
   // Generic Task Management (reusable by any workflow template)
   getTaskDetail(taskId: number): Promise<Record<string, unknown>>;

@@ -554,6 +554,13 @@ export function workflowActions(
         url: resolveHref(String(url), pageUrl()) || String(url),
         newTab: Boolean(opts?.newTab),
       }),
+    // Several labs pages, each in a new tab, on one click (a demo's "open all").
+    openTabs: (urls: string[]) =>
+      bridge.request('navigateMany', {
+        urls: (Array.isArray(urls) ? urls : []).map(
+          (u) => resolveHref(String(u), pageUrl()) || String(u),
+        ),
+      }),
     reload: () => bridge.request('navigate', { url: pageUrl(), newTab: false }),
   } as unknown as WorkflowProps['actions'];
 }

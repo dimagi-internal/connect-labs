@@ -790,3 +790,15 @@ def test_a_reply_shows_on_the_next_poll_while_the_worker_waits_for_it(session, f
     messaging.refresh_for_reply(session)
     texts = [m["text"] for m in messaging.conversation(session, channel_id)["messages"]]
     assert texts[-1] == "Too soon"
+
+
+def test_a_channel_named_in_the_address_goes_to_its_own(browser, session):
+    from connect_labs.connect_web.models import MessageChannel
+
+    MessageChannel.objects.create(pool_worker=session.pool_worker, channel_id="ch-42", name="NTD Campaign Coach")
+    response = browser.get(reverse("connect_web:inbox_channel", args=["ntd campaign coach"]))
+    assert response.status_code == 302
+    assert response["Location"] == reverse("connect_web:inbox_channel", args=["ch-42"])
+    # Its own id, or one this worker has not got, is drawn as before.
+    assert browser.get(reverse("connect_web:inbox_channel", args=["ch-42"])).status_code == 200
+    assert browser.get(reverse("connect_web:inbox_channel", args=["abc"])).status_code == 200
