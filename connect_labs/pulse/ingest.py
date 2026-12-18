@@ -761,25 +761,50 @@ def _store_works(rows, opp) -> int:
     deduped: dict[str, dict] = {}
     for row in fields:
         deduped[row["work_key"]] = row
-    fields = list(deduped.values())
+    fields = _changed_works(list(deduped.values()))
+    if not fields:
+        return 0
     created = PulseWork.objects.bulk_create(
         [PulseWork(**f) for f in fields],
         # Works mutate; a re-seen row should update its status and payment date
         # rather than be discarded, or "approved" would never arrive.
         update_conflicts=True,
-        update_fields=[
-            "status",
-            "status_ts",
-            "payment_date",
-            "approved_count",
-            "usd_to_worker",
-            "usd_to_org",
-            "beneficiary_key",
-        ],
+        update_fields=list(_WORK_UPDATE_FIELDS),
         unique_fields=["work_key"],
         batch_size=500,
     )
     return len(created)
+
+
+# What a re-seen work may change (the upsert's update_fields).
+_WORK_UPDATE_FIELDS = (
+    "status",
+    "status_ts",
+    "payment_date",
+    "approved_count",
+    "usd_to_worker",
+    "usd_to_org",
+    "beneficiary_key",
+)
+
+
+def _changed_works(fields: list[dict]) -> list[dict]:
+    """The rows that are new, or differ from what is stored in an updatable field.
+
+    Most of what the works stream returns is unchanged: the nightly reconcile re-reads
+    the whole spine, and the poll re-reads its tail. An upsert with no condition
+    rewrote every one of those rows anyway -- a new tuple plus an entry in each of the
+    table's indexes (``status`` among them, so never a HOT update) -- ~100M row writes
+    in six weeks for a table of 2M rows. One indexed read of the batch's keys decides.
+    A value that compares unequal for any reason is simply written, as before.
+    """
+    stored = {
+        row[0]: row[1:]
+        for row in PulseWork.objects.filter(work_key__in=[f["work_key"] for f in fields]).values_list(
+            "work_key", *_WORK_UPDATE_FIELDS
+        )
+    }
+    return [f for f in fields if stored.get(f["work_key"]) != tuple(f[name] for name in _WORK_UPDATE_FIELDS)]
 
 
 # ---------------------------------------------------------------------------

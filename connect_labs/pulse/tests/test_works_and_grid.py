@@ -9,6 +9,7 @@ geography as counts-per-cell after the visit rows expire.
 from __future__ import annotations
 
 from datetime import timedelta
+from decimal import Decimal
 
 import pytest
 from django.utils import timezone
@@ -125,6 +126,19 @@ class TestWorkStorage:
         assert row.status == "approved"
         assert row.payment_date is not None
         assert PulseWork.objects.count() == 1
+
+    def test_an_unchanged_reread_writes_nothing(self, opp):
+        """The nightly reconcile re-reads the whole spine: unchanged works must not be rewritten."""
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        assert ingest._store_works([WORK], opp) == 1
+        with CaptureQueriesContext(connection) as ctx:
+            assert ingest._store_works([dict(WORK)], opp) == 0
+        assert not [q for q in ctx.captured_queries if "INSERT" in q["sql"].upper()]
+        # ...while a change to any updatable field is still written.
+        assert ingest._store_works([{**WORK, "saved_payment_accrued_usd": "99.5"}], opp) == 1
+        assert PulseWork.objects.get().usd_to_worker == Decimal("99.5")
 
     def test_cursor_is_recovered_from_the_next_link(self):
         """completed_works omits `id` from rows but keysets on it internally,
