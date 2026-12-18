@@ -68,6 +68,11 @@ STAGES: tuple[Stage, ...] = (
         "UNICEF's national DHS, MICS and survey figures, vitamin A (admin), WUENIC rotavirus and IGME / CA CODE "
         "diarrhoea deaths: every source behind a CEA model's country inputs",
     ),
+    Stage(
+        "deworming",
+        "WHO ESPEN worm surveys placed by coordinates and school-age treatment by state; WHO's national pre-school "
+        "deworming as reported: the CHC model's worm burden and deworming below and beside the survey",
+    ),
     Stage("rainfall", "CHIRPS rainfall seasonality (120 files to one climatology)", heavy=True),
 )
 

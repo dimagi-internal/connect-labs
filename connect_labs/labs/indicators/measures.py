@@ -653,6 +653,58 @@ register(
     )
 )
 
+# Worms and deworming (sources/espen.py, sources/who_pct.py). Not targetable and not downscaled: a district with no
+# survey sites of its own has no figure, never its province's. The CEA reads the prevalence as a place's worm pattern
+# (effectiveness.baseline) and the programme-reported pre-school figure where no survey has one (labs_inputs).
+register(
+    Measure(
+        code="sth_prevalence",
+        label="Soil-transmitted helminth prevalence (ESPEN survey sites)",
+        kind=Kind.RATE,
+        unit="% of children examined",
+        agg=Agg.WEIGHTED_MEAN,
+        weight_by="pop_total",
+        description=(
+            "Children examined at WHO ESPEN's STH survey sites inside the place who carried hookworm, roundworm or "
+            "whipworm, pooled over the country's last ten years of surveys, sites placed by their coordinates. "
+            "Mostly school-age children. The CHC model's worm burden below the country is its country figure times "
+            "this place's prevalence over the country's."
+        ),
+    )
+)
+
+register(
+    Measure(
+        code="sth_mda_coverage_sac",
+        label="STH treatment of school-age children (ESPEN, programme-reported)",
+        kind=Kind.RATE,
+        unit="% of school-age children requiring treatment",
+        agg=Agg.WEIGHTED_MEAN,
+        weight_by="pop_total",
+        description=(
+            "School-age children treated in the national STH programme's latest mass drug administration over "
+            "those requiring it, by state or province, as reported to WHO AFRO's ESPEN. Programme data, capped at "
+            "100%."
+        ),
+    )
+)
+
+register(
+    Measure(
+        code="deworming_presac_admin",
+        label="Deworming of pre-school children (WHO PCT, programme-reported)",
+        kind=Kind.RATE,
+        unit="% of pre-school children requiring treatment",
+        agg=Agg.WEIGHTED_MEAN,
+        weight_by="pop_u5",
+        description=(
+            "Pre-school children treated for soil-transmitted helminths in the year over all pre-school children "
+            "requiring it, national, as programmes report it to WHO (PCT databank). The CHC model's deworming "
+            "coverage where a country has no survey figure, as vitamin A takes its programme-reported figure."
+        ),
+    )
+)
+
 _coverage(
     "itn_use_children",
     "ITN use, under-5s",

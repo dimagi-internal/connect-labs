@@ -455,6 +455,9 @@ class TestEveryTargetableIndicatorIsReachable:
             Source.UNICEF_ADMIN,
             Source.WUENIC,
             Source.IGME_COD,
+            # worms and deworming the CEA reads (effectiveness.baseline, labs_inputs); not targetable
+            Source.ESPEN,
+            Source.WHO_PCT,
         }
         orphans = {s for s in Source.values if s not in declared and s not in exempt}
         assert not orphans, (

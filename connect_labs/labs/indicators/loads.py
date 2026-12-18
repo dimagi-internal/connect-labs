@@ -32,6 +32,7 @@ from connect_labs.labs.indicators.sources import (
     calibrate,
     derive,
     dhs,
+    espen,
     gsap,
     hapi,
     igme,
@@ -44,6 +45,7 @@ from connect_labs.labs.indicators.sources import (
     unicef_lbw,
     unicef_national,
     unicef_sdmx,
+    who_pct,
     worldbank,
     worldpop,
     worldpop_agesex,
@@ -655,6 +657,21 @@ class IndicatorLoad:
                     ctx["countries"] = len({r.boundary.iso_code for r in rows})
         with self._run(Source.IGME_COD, igme_cod.MEASURE) as ctx:
             rows = igme_cod.load(iso_codes=codes)
+            ctx["rows"] = base.upsert(rows)
+            ctx["countries"] = len({r.boundary.iso_code for r in rows})
+
+    def _stage_deworming(self, codes, opts):
+        """Worms and deworming below the country: WHO ESPEN's STH survey sites, placed on our boundaries by their
+        coordinates (prevalence at every level), and its school-age treatment programme by state; WHO's national
+        programme-reported pre-school deworming. Additive and independent of every other stage. See
+        sources/espen.py and sources/who_pct.py.
+        """
+        with self._run(Source.ESPEN, "") as ctx:
+            rows = espen.load(iso_codes=codes)
+            ctx["rows"] = base.upsert(rows)
+            ctx["countries"] = len({r.boundary.iso_code for r in rows})
+        with self._run(Source.WHO_PCT, who_pct.MEASURE) as ctx:
+            rows = who_pct.load(iso_codes=codes)
             ctx["rows"] = base.upsert(rows)
             ctx["countries"] = len({r.boundary.iso_code for r in rows})
 
