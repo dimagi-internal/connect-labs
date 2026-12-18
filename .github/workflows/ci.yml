@@ -148,7 +148,9 @@ jobs:
           key: npm-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}
 
       - name: Install dependencies
-        run: npm ci --no-audit --no-fund
+        # --ignore-scripts: no dependency's install script runs. None is needed
+        # (only @parcel/watcher and fsevents have one; both ship prebuilt binaries).
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       # vitest (7 files) + the node --test files, which is what `npm test` is.
       - name: Run the JavaScript tests
