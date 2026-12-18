@@ -6,7 +6,7 @@ from decimal import Decimal
 import pytest
 from django.urls import reverse
 
-from connect_labs.effectiveness import explore
+from connect_labs.effectiveness import engine, explore
 from connect_labs.effectiveness import implementation as cea
 from connect_labs.pulse import costs
 from connect_labs.pulse.models import PulseCostEntry, PulseEvent, PulseOpportunity, PulseProgram, PulseWork
@@ -71,7 +71,8 @@ class TestValue:
     def test_twice_the_price_halves_the_multiple(self):
         ke = cea.models()["countries"]["KE"]["kc"]
         out = cea.value("kmc", "KE", total_usd=ke["unit_cost"] * 2 * 50, reached=50)
-        assert out["x"] == pytest.approx(ke["x"] / 2)
+        # valued at the model's 13% (no newborn mortality in this database), not Kenya's figure in the summary
+        assert out["x"] == pytest.approx(engine.run("kc")["x"] / 2)
         assert out["model"] == "kc"
 
     def test_deaths_and_cost_per_death(self):
