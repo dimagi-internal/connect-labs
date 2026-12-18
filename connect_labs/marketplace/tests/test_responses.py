@@ -68,6 +68,19 @@ class TestParseTimestamp:
     def test_falls_back_to_day_first_when_month_first_is_impossible(self):
         assert parse_timestamp("25/11/2025") == dt.datetime(2025, 11, 25)
 
+    def test_reads_a_year_first_stamp_with_am_pm_and_a_zone(self):
+        assert parse_timestamp("2026/11/24 2:32:35 AM EST") == dt.datetime(2026, 11, 24, 2, 32, 35)
+        assert parse_timestamp("2026/11/24 9:14:09 PM EST") == dt.datetime(2026, 11, 24, 21, 14, 9)
+        assert parse_timestamp("2026/11/24 12:05:00 AM") == dt.datetime(2026, 11, 24, 0, 5)
+        assert parse_timestamp("2026/11/24 12:05:00 PM") == dt.datetime(2026, 11, 24, 12, 5)
+
+    def test_reads_am_pm_on_a_month_first_stamp(self):
+        assert parse_timestamp("11/24/2026 3:02:16 PM") == dt.datetime(2026, 11, 24, 15, 2, 16)
+
+    def test_an_impossible_year_first_date_is_none(self):
+        assert parse_timestamp("2026/13/24 2:32:35 AM") is None
+        assert parse_timestamp("2026/11/24 13:00:00 PM") is None
+
     def test_an_unreadable_stamp_is_none_rather_than_a_guess(self):
         assert parse_timestamp("last Tuesday") is None
 
