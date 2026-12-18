@@ -286,6 +286,7 @@ def test_status_reports_only_the_callers_runs_on_this_run(user, wda):
         via="page",
         definition_id=7,
         run_id=70,
+        program_id=25,
         action_key="k",
         action_type="create_task",
         arguments={"workers": []},
@@ -296,6 +297,7 @@ def test_status_reports_only_the_callers_runs_on_this_run(user, wda):
         via="page",
         definition_id=7,
         run_id=70,
+        program_id=25,
         action_key="k",
         action_type="create_task",
         arguments={"workers": []},
@@ -313,6 +315,7 @@ def test_dimagi_staff_see_everyones_runs_on_this_run_with_who_ran_them(wda):
         via="canopy",
         definition_id=7,
         run_id=70,
+        program_id=25,
         action_key="k",
         action_type="create_task",
         arguments={"workers": []},
@@ -321,6 +324,41 @@ def test_dimagi_staff_see_everyones_runs_on_this_run_with_who_ran_them(wda):
     assert [(e["id"], e["by"]) for e in out["executions"]] == [(theirs.pk, "jj@dimagi.com")]
     by_id = _call("workflow_action_status", staff, run_id=70, program_id=25, execution_id=theirs.pk)
     assert by_id["executions"][0]["id"] == theirs.pk
+
+
+def test_status_never_returns_another_scopes_run_with_the_same_id(user, wda):
+    """Labs-local and production run ids overlap: run 70 of a labs-only opp is not run 70
+    of program 25, for any caller -- not only a restricted one. The person who started an
+    action on THIS run still sees it."""
+    mine = WorkflowActionExecution.objects.create(
+        user=user,
+        via="page",
+        definition_id=7,
+        run_id=70,
+        program_id=25,
+        action_key="k",
+        action_type="create_task",
+        arguments={"workers": []},
+    )
+    elsewhere = WorkflowActionExecution.objects.create(
+        user=user,
+        via="page",
+        definition_id=8,
+        run_id=70,
+        opportunity_id=10_050,
+        action_key="k",
+        action_type="create_task",
+        arguments={"workers": []},
+    )
+    out = _call("workflow_action_status", user, run_id=70, program_id=25)
+    assert [e["id"] for e in out["executions"]] == [mine.pk]
+    by_id = _call("workflow_action_status", user, run_id=70, program_id=25, execution_id=elsewhere.pk)
+    assert by_id["executions"] == []
+
+    staff = get_user_model().objects.create_user(username="ace2", email="ace2@dimagi-ai.com", password="p")
+    assert [e["id"] for e in _call("workflow_action_status", staff, run_id=70, program_id=25)["executions"]] == [
+        mine.pk
+    ]
 
 
 def test_a_live_run_is_graded_now_and_reread_from_a_short_cache(user, wda, monkeypatch):

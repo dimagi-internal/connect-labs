@@ -18,6 +18,7 @@ from django.views.decorators.http import require_POST
 from django.views.generic import CreateView, DeleteView, ListView, UpdateView
 
 from connect_labs.labs.synthetic import registry
+from connect_labs.labs.synthetic.access import real_opp_fixtures_denied_reason
 from connect_labs.labs.synthetic.forms import LabsOnlySyntheticOpportunityForm, SyntheticOpportunityForm
 from connect_labs.labs.synthetic.gdrive import DriveAPIError, DriveAuthError, DriveClient
 from connect_labs.labs.synthetic.invalidation import invalidate_synthetic_caches
@@ -104,6 +105,11 @@ class SyntheticCreateView(LoginRequiredMixin, CreateView):
                 "Select an opportunity from the context selector before creating a synthetic entry.",
             )
             return HttpResponseRedirect(reverse("labs:synthetic:list"))
+        refused = real_opp_fixtures_denied_reason(request.user, opp_id)
+        if refused:
+            # A wrapped real opp is served these fixtures for every one of its users.
+            messages.warning(request, refused)
+            return HttpResponseRedirect(reverse("labs:synthetic:list"))
         self._context_opp_id = opp_id
         return super().dispatch(request, *args, **kwargs)
 
@@ -143,12 +149,26 @@ class SyntheticCreateView(LoginRequiredMixin, CreateView):
         return super().form_valid(form)
 
 
+def _manageable(qs, request):
+    """The rows ``request.user`` may change: opps they can access, and a REAL opp's only for staff.
+
+    A row wrapping a real Connect opportunity is served to every user of it
+    (``real_opp_fixtures_denied_reason``), so editing, deleting or reloading one is for
+    Dimagi staff; labs-only rows keep their own access model.
+    """
+    from connect_labs.utils.dimagi_user import is_dimagi_staff
+
+    qs = qs.filter(opportunity_id__in=registry.accessible_opp_ids(request))
+    if not is_dimagi_staff(request.user):
+        qs = qs.filter(labs_only=True)
+    return qs
+
+
 class _AccessScopedMixin:
-    """Restrict the queryset to opportunities the current user has Connect access to."""
+    """Restrict the queryset to rows the current user may change (``_manageable``)."""
 
     def get_queryset(self):
-        opp_ids = registry.accessible_opp_ids(self.request)
-        return super().get_queryset().filter(opportunity_id__in=opp_ids)
+        return _manageable(super().get_queryset(), self.request)
 
 
 class SyntheticUpdateView(LoginRequiredMixin, _AccessScopedMixin, UpdateView):
@@ -300,8 +320,7 @@ def toggle_view_synthetic_opps_view(request):
 @require_POST
 def reload_fixtures_view(request, pk: int):
     """Drop the in-process fixture cache for one opp so the next call re-pulls from GDrive."""
-    opp_ids = registry.accessible_opp_ids(request)
-    opp = get_object_or_404(SyntheticOpportunity, pk=pk, opportunity_id__in=opp_ids)
+    opp = get_object_or_404(_manageable(SyntheticOpportunity.objects.all(), request), pk=pk)
     # Not just the fixture store: the analysis rows a pipeline reads are keyed on
     # (opportunity_id, config_hash) and survive a fixture reload, so a dashboard
     # would keep serving the previous dataset and look perfectly healthy doing it

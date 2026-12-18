@@ -10,6 +10,8 @@ total built on partial data is labelled a floor.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from connect_labs.labs.indicators.models import Source
@@ -653,6 +655,26 @@ class TestRankingControls:
         assert rows["Bong"]["small_sample"] is False
 
 
+#: A Labs Admin (Dimagi) caller: research notes are global, so only they may write one.
+_RESEARCHER = SimpleNamespace(email="researcher@dimagi.com", username="researcher", is_authenticated=True)
+
+
+class TestResearchWriteIsForLabsAdminOnly:
+    """A note is global (one per indicator and topic, shown with every figure to every
+    labs user) and a write overwrites it in place, so a partner's account must not."""
+
+    @pytest.mark.parametrize(
+        "caller",
+        [None, SimpleNamespace(email="someone@partner.org", username="partner", is_authenticated=True)],
+    )
+    def test_anyone_else_is_refused_before_anything_is_written(self, caller):
+        from connect_labs.mcp.tools import indicators as indicator_tools
+
+        with pytest.raises(MCPToolError) as excinfo:
+            indicator_tools.indicators_research_write(caller, topic="a-topic", summary="s", body="b")
+        assert excinfo.value.code == "PERMISSION_DENIED"
+
+
 class TestResearchWriteRefusesWhatTheColumnCannotHold:
     """An overlong summary used to surface as a psycopg2 traceback.
 
@@ -668,7 +690,7 @@ class TestResearchWriteRefusesWhatTheColumnCannotHold:
 
         with pytest.raises(MCPToolError) as excinfo:
             indicator_tools.indicators_research_write(
-                None,
+                _RESEARCHER,
                 topic="a-topic",
                 summary="x" * 301,
                 body="the reasoning",
@@ -682,7 +704,7 @@ class TestResearchWriteRefusesWhatTheColumnCannotHold:
         from connect_labs.mcp.tools import indicators as indicator_tools
 
         got = indicator_tools.indicators_research_write(
-            None,
+            _RESEARCHER,
             topic="a-topic",
             summary="x" * 300,
             body="the reasoning",

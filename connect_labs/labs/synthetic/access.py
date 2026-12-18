@@ -122,3 +122,29 @@ def labs_only_target_denied_reason(user, opportunity_id) -> str | None:
     if is_labs_only_program_id(opp_id) and not user_can_access_labs_only_program(user, opp_id):
         return f"labs-only id {opp_id} is a program that is not accessible to your account"
     return None
+
+
+def real_opp_fixtures_denied_reason(user, opportunity_id) -> str | None:
+    """Why ``user`` may not point ``opportunity_id``'s data at fixtures (or change that), or None.
+
+    A registered ``SyntheticOpportunity`` is served in place of the export for EVERY
+    user of that opportunity (``integrations.connect.factory.get_export_client``). For a
+    labs-only opp that is the point, and its own access model already decides who may
+    touch it. For a REAL Connect opportunity it replaces what every member of that
+    opportunity sees, so membership is not enough: only Dimagi staff
+    (``is_dimagi_staff``) may register, repoint, reload or turn off fixtures for one.
+    Callers still check access to the opportunity themselves; this only adds the staff
+    rule for real targets.
+    """
+    from connect_labs.utils.dimagi_user import is_dimagi_staff
+
+    opp_id = _safe_int(opportunity_id)
+    if opp_id is not None and SyntheticOpportunity.objects.filter(opportunity_id=opp_id, labs_only=True).exists():
+        return None
+    if is_dimagi_staff(user):
+        return None
+    return (
+        f"opportunity_id {opportunity_id} is a real Connect opportunity: serving fixtures in place of its "
+        "data changes what every member of it sees, so only Dimagi staff may do that. Use a labs-only "
+        "opportunity (synthetic_create_labs_only / synthetic_clone_to_labs_only) instead."
+    )

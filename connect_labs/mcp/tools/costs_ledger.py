@@ -10,7 +10,7 @@ sheet holding invoices only):
 * ``costs_reconstructed_invoices`` reads them back.
 
 They say what was paid to whom, so like ``cea_opportunities`` they are for full tokens only (in
-none of ``token_scopes``' restricted sets), and the two that write are for Dimagi members and
+none of ``token_scopes``' restricted sets), and every one of them is for Dimagi members and
 platform support.
 """
 
@@ -122,7 +122,7 @@ def _invoice(inv) -> dict[str, Any]:
         "the programme (Connect has no object for it yet). Each carries Connect's invoice fields (number, "
         "amount, dates, title, description), whether it counts and what was pushed to Connect. "
         "Select by `opportunity_ids`, `program_id` or `org_slug`, "
-        "or none for all."
+        "or none for all. For Dimagi members and platform support."
     ),
     input_schema={
         "type": "object",
@@ -138,6 +138,9 @@ def costs_reconstructed_invoices(user, opportunity_ids=None, program_id=None, or
     from connect_labs.pulse import ledger
     from connect_labs.pulse.models import PulseOpportunity, PulseReconstructedInvoice
 
+    # What Dimagi paid whom: for Dimagi members and platform support, like the sheet,
+    # the import and costs_build_inputs.
+    _refuse_unless_dimagi(user)
     qs = PulseReconstructedInvoice.objects.all()
     if opportunity_ids:
         qs = qs.filter(opportunity_id__in=opportunity_ids)

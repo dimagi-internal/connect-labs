@@ -657,6 +657,18 @@ def indicators_research_write(
 
     from connect_labs.labs.indicators import measures, research
     from connect_labs.labs.indicators.models import ResearchNote
+    from connect_labs.utils.feature_access import user_has_feature_access
+
+    # Research notes are global: one note per (indicator, topic), read back with every
+    # figure by every labs user, and this overwrites in place. So writing one is gated
+    # like the other global reference-data write (data_load_run): Labs Admin, i.e.
+    # Dimagi staff and Dimagi's agents (feature "admin").
+    if user is None or not getattr(user, "is_authenticated", False) or not user_has_feature_access(user, "admin"):
+        raise MCPToolError(
+            "PERMISSION_DENIED",
+            "Research notes are shared with every labs user and overwritten in place, so only Labs Admin "
+            "(Dimagi staff) may write them. Read them with indicators_research.",
+        )
 
     if indicator:
         try:
