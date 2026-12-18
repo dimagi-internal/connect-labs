@@ -289,6 +289,7 @@
     if (changed())
       where.push(h('span', { class: 'muted', text: ' With your changes.' }));
     put($('where'), where);
+    drawSources();
     var was = $('was');
     was.hidden = !changed();
     if (changed())
@@ -343,6 +344,41 @@
       h('b', { text: money(most) }),
       ' per ' + M.unit,
       (up ? ' and still clear the bar (' : ' to clear the bar (') + bar + ').',
+    ]);
+  }
+  // A country's published result on every data source, under the one shown, and a word when the source picked gives
+  // the same figure as the UN estimate there (GiveWell's own figure, for one, exists for Nigeria only).
+  function drawSources() {
+    var p = place && byIso[place];
+    if (!p || !p.by_source) {
+      put($('sources'), []);
+      return;
+    }
+    var un = p.by_source.filter(function (s) {
+      return s.short === 'UN';
+    })[0];
+    var picked = D.source.options.filter(function (o) {
+      return o.key === D.source.key;
+    })[0];
+    var same =
+      Object.keys(D.source.params).length &&
+      D.source.key !== 'latest|igme|' &&
+      un &&
+      Math.abs(un.x - p.x) < 0.05;
+    put($('sources'), [
+      U.sourceLine(p, D.bar),
+      same
+        ? h('p', {
+            class: 'muted',
+            css: { fontSize: '13px', margin: '6px 0 0' },
+            text:
+              'For ' +
+              p.name +
+              ', "' +
+              (picked ? picked.label : D.source.label) +
+              '" gives the same figure as the UN estimate.',
+          })
+        : null,
     ]);
   }
   // the data source, said wherever a country's figure is, when it is not the page's default

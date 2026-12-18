@@ -76,7 +76,8 @@ class ModelExplorerView(LoginRequiredMixin, ModelVersionMixin, View):
             except investigations.LinkedModelError as exc:
                 error = exc.message
             model = DEFAULT_MODEL
-        places = results.country_places(model, choices.baseline(calls))
+        # each country under the link's data source, with its result under every source beside it
+        places = results.with_sources(model, results.country_places(model, choices.baseline(calls)))
         try:
             overrides = explore.clean_overrides(model, raw)
             overrides = results.swap_source_inputs(model, overrides, places, request.GET.get("swap"))

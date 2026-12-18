@@ -355,6 +355,10 @@
         ', ' +
         pub.deaths_per_100k.toFixed(1) +
         ' deaths averted per 100,000.';
+    // a country opened from the list: its published result on every data source, under the figures above
+    var pv = $('preset').value,
+      at = pv && pv[0] === 'p' ? D.places[+pv.slice(1)] : null;
+    put($('h-sources'), at ? [U.sourceLine(at, D.bar)] : []);
     // the stated range (ranges.py): the same rule as Market size and the workspace, at the model's own inputs
     var R = D.range;
     if (R) {
@@ -517,6 +521,20 @@
     ),
   ]);
   if (!D.places.length) $('places-card').hidden = true;
+  // The lowest of a country's results across the published sources, with each one in its tooltip and a mark where
+  // they disagree enough to check (EffUI.sourceFacts).
+  function lowestCell(p) {
+    var f = U.sourceFacts(p, D.bar);
+    if (!f) return h('td', { class: 'n muted', text: '–' });
+    return h(
+      'td',
+      { class: 'n', title: f.text + (f.warn ? '. ' + f.warn : '') },
+      [
+        mult(f.lowest) + 'x',
+        f.warn ? h('span', { class: 'eff-tag warn', text: 'check' }) : null,
+      ],
+    );
+  }
   function drawPlaces() {
     var q = ($('place-q').value || '').toLowerCase();
     var rows = D.places
@@ -530,6 +548,7 @@
       head([
         ['Country'],
         ['Multiple', 'n'],
+        ['Lowest, any source', 'n'],
         ['Price', 'n'],
         ['Deaths / 100k', 'n'],
         [''],
@@ -542,6 +561,7 @@
           return h('tr', {}, [
             h('td', { text: p.name }),
             h('td', { class: 'n', text: mult(p.x) + 'x' }),
+            lowestCell(p),
             h('td', { class: 'n', text: '$' + p.price.toFixed(2) }),
             h('td', { class: 'n', text: p.deaths_per_100k.toFixed(1) }),
             h('td', {}, [

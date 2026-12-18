@@ -158,11 +158,17 @@
       var o = D.source.options.filter(function (c) {
         return c.key === key;
       })[0];
-      var q = { model: D.model, place: place };
-      // the picked option's keys replace the current ones; the default has none, so clear them
-      Object.keys(D.source.params).forEach(function (k) {
+      // the page's other settings stay (Deploy funding's budget and limits); the picked option's keys replace the
+      // current ones, and the default has none, so every source key is cleared first
+      var q = {};
+      new URLSearchParams(location.search).forEach(function (v, k) {
+        q[k] = v;
+      });
+      D.source.keys.forEach(function (k) {
         q[k] = '';
       });
+      if (D.model) q.model = D.model;
+      if (place) q.place = place;
       Object.assign(q, o.params);
       location.href = location.pathname + query(q);
     });
@@ -435,7 +441,7 @@
       byKey[i.key] = i;
     });
     var seq = 0;
-    put(controls, [modelPicker(), placePicker(D.places, load)]);
+    put(controls, [modelPicker(), sourcePicker(), placePicker(D.places, load)]);
     function load() {
       var at = find(D.places, place),
         mine = ++seq;
@@ -533,6 +539,7 @@
       }
       put(out, [
         card(D.models[D.model].label + ', ' + name + ': ' + x(s.base), note, [
+          at ? U.sourceLine(at, D.bar) : null,
           h('div', { class: 'key' }, [
             key('#8a7bd1', 'Low case'),
             key('#2a78d6', 'High case'),
@@ -567,6 +574,7 @@
     });
     if (!all[place]) place = '';
     put(controls, [
+      sourcePicker(),
       placePicker(
         Object.keys(all).map(function (k) {
           return all[k];
@@ -627,6 +635,22 @@
             small(v.x >= D.bar ? 'Clears the bar' : 'Below the bar'),
           ];
         }),
+        row('On each data source', function (v) {
+          var f = U.sourceFacts(v, D.bar);
+          return f
+            ? [
+                h('b', { text: 'Lowest ' + x(f.lowest) }),
+                small(f.text),
+                f.warn
+                  ? h('span', {
+                      class: 'eff-tag warn',
+                      title: f.warn,
+                      text: 'check',
+                    })
+                  : null,
+              ]
+            : small(place ? 'no published figure' : 'pick a country');
+        }),
         row('Price per person', function (v, m) {
           return [usd(v.price), small('per ' + D.models[m].unit)];
         }),
@@ -659,7 +683,7 @@
         }),
       );
       var note = place
-        ? 'Some deaths averted may be counted under more than one programme, so do not add them up.'
+        ? 'Some deaths averted may be counted under more than one programme, so do not add them up. IHME figures are for use inside Dimagi only.'
         : 'Pick a country to add people, yearly cost and deaths averted.';
       put(out, [
         card(place ? all[place].name : 'Typical country', note, [
@@ -737,6 +761,7 @@
       return h('label', {}, [c, D.models[m].label]);
     }
     put(controls, [
+      sourcePicker(),
       box('Budget a year, $ million', 'budget', 1e6),
       h('fieldset', { 'aria-label': 'Programmes' }, ids.map(tick)),
       box('Most people reached in a country, %', 'share', 1),
@@ -767,11 +792,25 @@
       if (out_) S.exclude.push(iso);
       load();
     }
-    function line(l, nouns) {
+    function line(l, nouns, spread) {
+      var f = U.sourceFacts((spread[l.model] || {})[l.iso3], D.bar);
       return h('tr', {}, [
         td(result(l.model, l.iso3, l.country)),
         td([D.models[l.model].label, l.full ? null : small('Partly funded')]),
-        td(x(l.multiple), 'n'),
+        td(
+          [
+            x(l.multiple),
+            f ? small(f.text) : null,
+            f && f.warn
+              ? h('span', {
+                  class: 'eff-tag warn',
+                  title: f.warn,
+                  text: 'check',
+                })
+              : null,
+          ],
+          'n',
+        ),
         td(big(l.cost), 'n'),
         td([whole(l.reached), small(nouns[l.model])], 'n wide'),
         td(whole(l.deaths_averted), 'n'),
@@ -869,7 +908,7 @@
                 th('', 'wide'),
               ],
               p.lines.map(function (l) {
-                return line(l, p.nouns);
+                return line(l, p.nouns, p.by_source || {});
               }),
             ),
           ],
@@ -886,6 +925,13 @@
           ),
         ]),
         card('About these estimates', '', [
+          h('p', {
+            class: 'note',
+            text:
+              'Results use: ' +
+              D.source.label +
+              '. Each line shows its result on every data source; IHME figures are for use inside Dimagi only.',
+          }),
           h('p', {
             class: 'note',
             text: 'Where a country has more than one programme, some deaths averted may be counted under both.',
