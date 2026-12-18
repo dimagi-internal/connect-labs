@@ -99,6 +99,36 @@ class TestPages:
         if on_rank:
             assert _data(body)["shapes_url"] == reverse("cea:workspace_shapes")
 
+    @pytest.mark.parametrize(
+        "model, noun", [("chc", "children under 5"), ("mbw", "births"), ("kc", "low-birthweight")]
+    )
+    def test_each_country_carries_everyone_the_programme_is_for(self, client_in, monkeypatch, model, noun):
+        from connect_labs.effectiveness.views import planning
+
+        seen = []
+        made_up = {"people": 1234.0, "people_partial": False}
+        monkeypatch.setattr(planning, "people_counts", lambda m: seen.append(m) or {"ZZZ": made_up})
+        d = _data(client_in.get(reverse("cea:rank"), {"model": model}).content.decode())
+        assert seen == [model]
+        assert noun in d["counts"]["noun"] and d["counts"]["how"] and d["counts"]["short"]
+        # a country with no count says so, rather than leaving the column out
+        assert all(p["people"] is None and p["people_partial"] is False for p in d["places"] if p["iso3"] != "ZZZ")
+
+    def test_people_counts_are_market_sizes_whole_count_by_country(self, monkeypatch):
+        from connect_labs.effectiveness.views import planning
+
+        found = {"places": {}}
+        monkeypatch.setattr(planning.people, "people_by_place", lambda q, grain, everywhere: found)
+        monkeypatch.setattr(
+            planning.people,
+            "for_model",
+            lambda f, m: {
+                "AAA": {"iso3": "AAA", "units": 500.0, "partial": True},
+                "BBB": {"iso3": "BBB", "units": None, "partial": False},
+            },
+        )
+        assert planning.people_counts("chc") == {"AAA": {"people": 500.0, "people_partial": True}}
+
     @pytest.mark.parametrize("model", engine.MODELS)
     def test_the_ranking_is_the_results_pages_countries_best_first(self, client_in, model):
         d = _data(client_in.get(reverse("cea:rank"), {"model": model}).content.decode())
@@ -129,6 +159,8 @@ class TestPages:
                 "modelled": True,
                 "cost_per_person": 3.68,
                 "source_spread": spread,
+                "units_all": 1000.0 if name == "Alibori" else None,
+                "partial": name == "Alibori",
             }
 
         asked = []
@@ -142,6 +174,9 @@ class TestPages:
         assert [r["name"] for r in d["regions"]] == ["Alibori, Benin", "Littoral, Benin"]
         top = d["regions"][0]
         assert top["x"] == 11.6 and top["price"] == 3.68 and top["lowest"] == 8.1
+        # each region's whole eligible population (100%), and whether it is only a floor
+        assert (top["people"], top["people_partial"]) == (1000.0, True)
+        assert (d["regions"][1]["people"], d["regions"][1]["people_partial"]) == (None, False)
         # the figure shown beside only is left out; each source carries its data year
         assert top["by_source"] == [
             {"short": "UN", "x": 11.6, "year": 2024},
