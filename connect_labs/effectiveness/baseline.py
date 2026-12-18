@@ -500,8 +500,9 @@ class Baselines:
         return max(igme, key=lambda r: r.year) if igme else None
 
     def _national_nmr(self, iso3: str) -> float | None:
+        """The country's newborn mortality, the published model's where it holds one (``place_risk.national_nmr``)."""
         latest = self._latest_nmr(iso3)
-        return latest.value if latest else None
+        return place_risk.national_nmr(iso3, latest.value if latest else None, from_store=True)
 
     def newborn_mortality(self, iso3: str, boundary: AdminBoundary | None) -> Nmr | None:
         """Neonatal deaths per 1,000 live births for a place, how the figure was made, and how sure it is. None when
@@ -513,7 +514,7 @@ class Baselines:
         uncertainty is what the published interval says (``mortality.se_ln``), None where Labs kept none.
         """
         latest = self._latest_nmr(iso3)
-        national = latest.value if latest else None
+        national = self._national_nmr(iso3)
         national_se = mortality.se_ln(latest.ci_low, latest.ci_high, latest.level) if latest else None
         if boundary is not None and self._resolver is not None:
             ctx = _Ctx(self._resolver, boundary, {}, self._country_rows.get(iso3, {}))

@@ -13,9 +13,18 @@ def un_default(monkeypatch):
     monkeypatch.setattr(sources, "DEFAULT_METHOD", "latest")
 
 
+def pin_published_nmr(monkeypatch, figures: dict) -> None:
+    """The published models' national newborn mortality (``place_risk.national_nmr``) set to ``figures``, for a
+    fixture whose database states its own national figure: in production the two are the same series."""
+    from connect_labs.effectiveness import place_risk
+
+    monkeypatch.setattr(place_risk, "_published_nmr", lambda iso3: figures.get((iso3 or "").upper()))
+
+
 @pytest.fixture
-def nigeria(db):
+def nigeria(db, monkeypatch):
     """A country of two states side by side: Kano (high mortality, low ORS) and Lagos."""
+    pin_published_nmr(monkeypatch, {"NGA": 30.0})
     ng = boundary(0, "Nigeria", "NGA", 0, 0, size=2)
     kano = boundary(1, "Kano", "NGA-KN", 0, 0)
     lagos = boundary(1, "Lagos", "NGA-LA", 1, 0)

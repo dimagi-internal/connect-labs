@@ -134,7 +134,7 @@ def _kc_risk_at(r: dict, fig: dict, trust: float, post_ref: float) -> float:
     factor = fig["values"]["nmr"] / own["values"]["nmr"] if own else 1.0
     ref = sources.kc_reference(fig["source"], r["iso3"])[0]
     believed = market._pull(local * factor, (country * factor) if country else ref, trust)
-    return post_ref * believed / ref
+    return place_risk.at("kc", post_ref, believed, ref)
 
 
 def _using(r: dict, base: dict) -> str:
@@ -431,12 +431,12 @@ def country_rows(model: str, base: dict, overrides: dict | None = None) -> list[
     for iso3, p in places.items():
         own = {**engine.defaults(model), **((engine.country(model, iso3) or {}).get("inputs") or {})}
         if model == "kc":
-            nmr = sources._figure("igme", "kc", iso3)
-            if nmr is None:
+            nmr = place_risk.national_nmr(iso3)
+            if not nmr:
                 continue
             got = sources.kc_risk(base, iso3)
             factor, ref = (got["factor"], got["reference"]) if got else (1.0, place_risk.reference("kc", iso3))
-            risk = own["post_ref"] * nmr["values"]["nmr"] * factor / ref
+            risk = place_risk.at("kc", own["post_ref"], nmr * factor, ref)
             inputs = {**own, **overrides, "post_ref": overrides.get("post_ref", risk)}
             notes = [{"kind": "source", "input": "nmr", **_brief(got)}] if got else []
             row = {"iso3": iso3, "name": p.get("name") or iso3, "risk": inputs["post_ref"], "input_notes": notes}
@@ -444,7 +444,9 @@ def country_rows(model: str, base: dict, overrides: dict | None = None) -> list[
             figs = sources.spread(model, iso3)
             spread = []
             for f in figs:
-                r_f = own["post_ref"] * f["values"]["nmr"] / sources.kc_reference(f["source"], iso3)[0]
+                r_f = place_risk.at(
+                    "kc", own["post_ref"], f["values"]["nmr"], sources.kc_reference(f["source"], iso3)[0]
+                )
                 x, _ = _x_and_d(model, {**own, **overrides, "post_ref": r_f})
                 spread.append({**_spread_entry(f), "multiple": x, "risk": r_f})
         else:

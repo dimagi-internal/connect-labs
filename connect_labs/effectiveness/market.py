@@ -27,7 +27,9 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from connect_labs.effectiveness import engine, explore, groups, mortality, reliability, result
+from connect_labs.effectiveness import engine, explore, groups, mortality
+from connect_labs.effectiveness import place_risk as risk_rule
+from connect_labs.effectiveness import reliability, result
 from connect_labs.effectiveness.observed import blend
 from connect_labs.effectiveness.place_risk import PLACE_RISK, PlaceRisk  # noqa: F401  (re-exported)
 from connect_labs.effectiveness.place_risk import reference as risk_reference
@@ -156,7 +158,9 @@ def size(
             if local:
                 believed = _pull(local, country or reference, trust)
                 scale = believed / reference
-                inputs[risk.input] = inputs.get(risk.input, engine.defaults(model)[risk.input]) * scale
+                inputs[risk.input] = risk_rule.at(
+                    model, inputs.get(risk.input, engine.defaults(model)[risk.input]), believed, reference
+                )
                 se = (p.get("measures_se") or {}).get(risk.measure)
                 shared = (p.get("measures_shared_se") or {}).get(risk.measure)
         # the risk the model ran at, whether or not it was scaled: what a reader needs to see beside the multiple

@@ -69,8 +69,12 @@ class TestTheMarketsRange:
 
 
 class TestAPublishedFigureIsUsedAsItStands:
-    def test_a_places_figure_does_not_depend_on_which_others_were_selected(self, db):
+    def test_a_places_figure_does_not_depend_on_which_others_were_selected(self, db, monkeypatch):
         from types import SimpleNamespace
+
+        from connect_labs.effectiveness.tests.conftest import pin_published_nmr
+
+        pin_published_nmr(monkeypatch, {"NGA": 30.0})
 
         country = boundary(0, "Nigeria", "NGA", 0, 0, size=10)
         value(country, "nmr", 30.0, source="igme", ci=(26.0, 35.0), extra={"interval_level": 0.9})
