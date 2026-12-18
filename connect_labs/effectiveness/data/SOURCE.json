@@ -1,6 +1,6 @@
 {
  "repo": "dimagi-internal/connect-cea-models",
- "commit": "9bd692aebe0e775ccae7f123008aa1bd3f9ae497",
+ "commit": "6a1f5542f5555c5c4662149f5f9fb279de3865c8",
  "branch": "main",
  "files": [
   "models/chc/spec.json",

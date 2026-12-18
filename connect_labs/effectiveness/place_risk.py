@@ -30,16 +30,42 @@ class PlaceRisk:
     label: str
 
 
-#: The agreed rule's multiple: a small baby's risk is this many times the place's newborn mortality.
-KC_RISK_MULTIPLE = 4.0
+#: What Labs falls back to when the vendored KC spec carries no ``place_rule`` (a draft version, or a spec from before
+#: connect-cea-models#17): the owner's rule as of 15 Dec 2026.
+_FALLBACK_RULE = {"input": "post_ref", "measure": "nmr", "multiple": 4.0, "per": 1000, "model_sets": {"UGA": 0.096}}
+
+
+def _kc_rule() -> dict:
+    """The KC risk-by-place rule as the published model states it (``place_rule`` in kc/spec.json, written by the KC
+    builder in connect-cea-models since #17), else the fallback. The model is the source; Labs keeps no copy."""
+    from connect_labs.effectiveness import engine
+
+    try:
+        rule = engine.spec("kc").get("place_rule")
+    except (KeyError, OSError, ValueError):
+        rule = None
+    return {**_FALLBACK_RULE, **(rule or {})}
+
+
+_RULE = _kc_rule()
+
+#: The agreed rule's multiple: a small baby's risk is this many times the place's newborn mortality (per ``per``).
+KC_RISK_MULTIPLE = float(_RULE["multiple"])
 
 #: Kangaroo Care's ``post_ref`` (13%) at 4 times the newborn mortality holds where the mortality is 13 / 4 x 10 =
 #: 32.5 per 1,000, so ``0.13 x NMR / 32.5`` is ``4 x NMR / 1,000`` everywhere the model sets no figure.
-PLACE_RISK = {"kc": PlaceRisk("post_ref", "nmr", 0.13 * 1000 / KC_RISK_MULTIPLE, "newborn mortality")}
+PLACE_RISK = {
+    "kc": PlaceRisk(
+        _RULE["input"],
+        _RULE["measure"],
+        float(_RULE.get("reference") or 0.13 * float(_RULE["per"]) / KC_RISK_MULTIPLE),
+        "newborn mortality",
+    )
+}
 
-#: The countries whose risk the published model sets itself, from the scenarios that name one: 9.6% for Uganda
+#: The countries whose risk the published model sets itself, read from the model's ``place_rule``: 9.6% for Uganda
 #: (babies under 2,000 g after going home, Nsubuga 2024). KC 1.0 also named Nigeria (18%) and Liberia (15.2%).
-MODEL_SETS = {"kc": {"UGA": 0.096}}
+MODEL_SETS = {"kc": {k: float(v) for k, v in _RULE["model_sets"].items()}}
 
 
 def _published_nmr(iso3: str) -> float | None:

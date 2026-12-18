@@ -879,5 +879,20 @@
    "cpd": 2505.4466075372593
   }
  },
- "places": {}
+ "places": {},
+ "place_rule": {
+  "input": "post_ref",
+  "measure": "nmr",
+  "measure_source": "newborn mortality per 1,000 live births (UN IGME), as in the MBW model's places",
+  "multiple": 4.0,
+  "per": 1000,
+  "reference": 32.5,
+  "model_sets": {
+   "UGA": 0.096
+  },
+  "model_sets_scenarios": {
+   "UGA": "Lower burden, under 2,000 g only, lower cost (approximately like Uganda)"
+  },
+  "note": "Risk at a place = model_sets[country] where the model sets the country's own figure, else multiple x the place's newborn mortality / per. reference is the newborn mortality at which the rule gives the model's own base risk. Not on the Sheet: a rule for tools that value places (owner decisions 9 and 15 Dec 2026)."
+ }
 }
