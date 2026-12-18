@@ -367,6 +367,92 @@
           : h('span', { class: 'eff-tag warn', text: 'below' }),
       ];
     }
+    // How each column is made, and which figures come straight from a source: every "x" here is calculated.
+    var WORDS = {
+      chc: {
+        rate: 'under-five diarrhoea death rate',
+        mort: 'under-five mortality',
+        cover: 'ORS, vitamin A and deworming coverage',
+      },
+      mbw: {
+        rate: 'newborn and infant death rates',
+        mort: 'newborn mortality',
+        cover: 'exclusive breastfeeding',
+      },
+      kc: {
+        rate: 'newborn death rate',
+        mort: 'newborn mortality',
+        cover: null,
+      },
+    };
+    function method() {
+      var w = WORDS[D.model] || WORDS.chc;
+      var item = function (head, text) {
+        return h('li', null, [h('b', { text: head + ': ' }), text]);
+      };
+      var where = byRegion ? 'region' : 'country';
+      return h('details', { class: 'eff-how' }, [
+        h('summary', { text: 'How these figures are calculated' }),
+        h('ul', null, [
+          item(
+            'Straight from published sources',
+            'the ' +
+              w.rate +
+              ' (UN IGME / CA CODE, or IHME GBD)' +
+              (w.cover ? ', ' + w.cover + ' (DHS and MICS surveys)' : '') +
+              ' and the number of people (WorldPop). Every figure in the table is calculated from these.',
+          ),
+          item(
+            'Result',
+            'calculated: the ' +
+              D.models[D.model].label +
+              ' model run on each ' +
+              where +
+              '’s own inputs, as a multiple of GiveWell’s benchmark (the bar is ' +
+              bar(D.cutoffs[0]) +
+              '). It uses the data source picked above.',
+          ),
+          item(
+            heads.un,
+            byRegion
+              ? 'calculated: the same model on the UN’s ' +
+                  w.rate +
+                  '. The UN publishes it for the whole country only, so Labs moves it to each region by how the region’s ' +
+                  w.mort +
+                  ' compares with the country’s (UN regional estimates, or a DHS survey brought up to the UN’s current national figure), keeping the regions together equal to the country.'
+              : 'calculated: the same model on the UN’s ' +
+                  w.rate +
+                  ' for the country, as published.',
+          ),
+          item(
+            heads.ihme,
+            byRegion
+              ? 'calculated: the same model on IHME’s ' +
+                  w.rate +
+                  '. Nigeria’s states use IHME’s own state figure; elsewhere IHME’s national figure is moved to each region the same way as the UN’s. For use inside Dimagi only.'
+              : 'calculated: the same model on IHME’s ' +
+                  w.rate +
+                  ' for the country, as published. For use inside Dimagi only.',
+          ),
+          item(
+            'Lowest',
+            byRegion
+              ? 'the lower of the UN and IHME results.'
+              : 'the lowest result across every source Labs holds for the country.',
+          ),
+          item(
+            'Cost for ' + bar(D.cutoffs[0]) + ' and ' + bar(D.cutoffs[1]),
+            'the most reaching one person for a year could cost and still reach that level: today’s cost a year × the result ÷ the level.',
+          ),
+          item(
+            'Amber tags',
+            'an old survey, or a typical value used where the ' +
+              where +
+              ' has no figure of its own.',
+          ),
+        ]),
+      ]);
+    }
     // The list as a spreadsheet, with the data source and the IHME rule above it, so a copy never travels without them.
     function download() {
       var cell = function (v) {
@@ -390,6 +476,12 @@
           'Multiples of GiveWell’s benchmark; the bar is ' +
             bar(D.cutoffs[0]) +
             '. IHME figures are for use inside Dimagi only: never quote them outside.',
+        ],
+        [
+          'Every result is calculated: the model run on each ' +
+            (byRegion
+              ? 'region. The UN and IHME death rates are national (except Nigeria’s states on IHME) and moved to each region by its child mortality.'
+              : 'country, on each source’s published national figures.'),
         ],
         [],
         [
@@ -520,6 +612,7 @@
               text: 'IHME figures are for use inside Dimagi only.',
             }),
           ]),
+          method(),
           h('div', { class: 'pick' }, [
             button(
               'Download (CSV)',
