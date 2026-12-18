@@ -148,9 +148,10 @@ class Command(BaseCommand):
                     if r is None:
                         raise CommandError(f"{m} has no figures for {c['iso3']}")
                     c[m] = {"x": r["x"], "unit_cost": r["price"], "deaths_per_100k": r["deaths_per_100k"]}
-            summary["models"]["kc"][
-                "variant"
-            ] = "home visits after discharge; risk = the model's 13% for enrolled small babies"
+            summary["models"]["kc"]["variant"] = (
+                "home visits after discharge; risk = the model's own figure where it sets the country (Uganda), "
+                "otherwise 4 x its newborn mortality"
+            )
             summary["source"] = (
                 f"connect_labs/effectiveness/data (connect-cea-models @ {engine.source()['commit'][:7]})"
             )

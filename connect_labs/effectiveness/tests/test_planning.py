@@ -7,7 +7,9 @@ import re
 import pytest
 from django.urls import reverse
 
-from connect_labs.effectiveness import engine, explore, funding, market
+from connect_labs.effectiveness import budget, engine, explore, funding, market
+from connect_labs.effectiveness.scenario import PlanLimits
+from connect_labs.effectiveness.views import planning, results
 
 PEOPLE = {
     "NGA": {"name": "Nigeria", "iso3": "NGA", "units": 2_000_000, "measures": {"nmr": 39.0}},
@@ -62,6 +64,57 @@ def test_more_money_never_buys_less_and_this_budget_is_marked(sized):
     assert deaths == sorted(deaths)
     assert [s["budget"] for s in steps if s["mine"]] == [20e6] and steps[-1]["most"]
     assert funding.steps([], 20e6) == []
+
+
+def _lopsided(model: str) -> dict:
+    # the best country can take only a few people, so "the first country by multiple" and "the country the best plan
+    # leans on most" differ: the two allocators once disagreed exactly here
+    people = {k: {**v, "units": 5_000_000} for k, v in PEOPLE.items()}
+    best = max(market.size(model, people, {}, 6.0)["rows"], key=lambda r: r["multiple"])["iso3"]
+    people[best] = {**people[best], "units": 1_000}
+    return market.size(model, people, {}, 6.0, {"reach": 50.0})
+
+
+@pytest.mark.parametrize("model", engine.MODELS)
+@pytest.mark.parametrize("lopsided", [False, True])
+@pytest.mark.parametrize("budget_usd,most", [(20e6, None), (20e6, 1), (1e12, None), (5e6, 2)])
+def test_one_programmes_funding_plan_is_market_sizes_budget_plan(sized, model, lopsided, budget_usd, most):
+    # Deploy funding and Market size answer "what does this budget buy" with one allocator (budget.plan ->
+    # market.plan): the same places, in the same order, the same people and dollars, under the same most-countries
+    # rule.
+    m = _lopsided(model) if lopsided else next(s for s in sized if s["model"] == model)
+    mine = funding.plan([m], budget_usd, funding.Limits(max_countries=most))
+    theirs = budget.plan([dict(r) for r in m["rows"]], budget_usd, PlanLimits(max_countries=most))
+    assert [(line["key"], line["model"]) for line in mine["lines"]] == [(p["key"], model) for p in theirs["places"]]
+    for line, p in zip(mine["lines"], theirs["places"]):
+        assert line["reached"] == pytest.approx(p["reached"]) and line["cost"] == pytest.approx(p["cost"])
+    for k in ("cost", "people", "deaths_averted", "countries"):
+        assert mine["totals"][k] == pytest.approx(theirs["totals"][k])
+    assert mine["unspent"] == pytest.approx(theirs["budget"]["unspent"])
+
+
+def test_several_programmes_share_one_plan_and_a_country_can_carry_each(sized):
+    p = funding.plan(sized, 1e12)
+    assert {line["model"] for line in p["lines"]} == set(engine.MODELS)
+    assert len({(line["model"], line["iso3"]) for line in p["lines"]}) == len(p["lines"])
+
+
+def test_a_chc_place_is_priced_in_one_unit_at_country_and_region_grain(monkeypatch):
+    # Rank countries quotes CHC per child per campaign (result.OUTPUTS); Market size's rows carry it per child a year
+    # (market.UNITS). By region the rows came from Market size, so a region's price, and its "Cost for", read twice a
+    # country's at two campaigns a year. A place at its country's own figures is priced the same at either grain.
+    whole_country = {"NGA": {"name": "Nigeria", "iso3": "NGA", "country": "Nigeria", "units": 1_000_000}}
+    monkeypatch.setattr(
+        planning.sizing,
+        "market_of",
+        lambda scenario: {"models": [market.size("chc", whole_country, {}, 6.0)]},
+    )
+    region = planning.region_places("chc", {"iso": "NGA"})[0]
+    country = next(p for p in results.country_places("chc") if p["iso3"] == "NGA")
+    assert region["price"] == pytest.approx(country["price"])
+    assert region["x"] == pytest.approx(country["x"])
+    assert planning.per_counted_person("chc") == pytest.approx(1 / engine.defaults("chc")["campaigns"])
+    assert planning.per_counted_person("kc") == planning.per_counted_person("mbw") == 1
 
 
 def _data(body: str) -> dict:
@@ -181,7 +234,9 @@ class TestPages:
         assert d["grain"] == "territory" and d["iso"] == ["BEN"]
         assert [r["name"] for r in d["regions"]] == ["Alibori, Benin", "Littoral, Benin"]
         top = d["regions"][0]
-        assert top["x"] == 11.6 and top["price"] == 3.68 and top["lowest"] == 8.1
+        # Market size's $3.68 a child a year, quoted per child per campaign as the country rows are
+        assert top["x"] == 11.6 and top["price"] == pytest.approx(3.68 / engine.defaults("chc")["campaigns"])
+        assert top["lowest"] == 8.1
         # each region's whole eligible population (100%), and whether it is only a floor
         assert (top["people"], top["people_partial"]) == (1000.0, True)
         assert (d["regions"][1]["people"], d["regions"][1]["people_partial"]) == (None, False)

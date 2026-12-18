@@ -62,6 +62,19 @@ class TestEngine:
                 assert r["price"] == pytest.approx(c[m]["unit_cost"], rel=1e-12)
                 assert r["deaths_per_100k"] == pytest.approx(c[m]["deaths_per_100k"], rel=1e-12)
 
+    def test_kangaroo_care_by_country_follows_the_place_risk_rule_not_one_flat_figure(self):
+        # The summary once gave KC 10.31x in every country (the model's 13% everywhere). Under the default rule
+        # (choices.PLACE_RISK, owner 9 and 15 Dec 2026) it is 4 x the country's newborn mortality, so it varies.
+        kc = {c["iso3"]: c["kc"]["x"] for c in SUMMARY["countries"].values()}
+        assert len({round(v, 6) for v in kc.values()}) > len(kc) // 2
+        # Uganda is the model's own case: its 9.6% risk, at the model's other inputs
+        own = place_risk.MODEL_SETS["kc"]["UGA"]
+        assert kc["UGA"] == pytest.approx(engine.run("kc", {"post_ref": own})["x"], rel=1e-12)
+        # Nigeria: 4 x its UN IGME newborn mortality (per 1,000), the figure Results by country shows
+        nmr = engine.country("mbw", "NGA")["inputs"]["nmr"]
+        assert kc["NGA"] == pytest.approx(engine.run("kc", {"post_ref": 4 * nmr / 1000})["x"], rel=1e-12)
+        assert kc["NGA"] != pytest.approx(engine.run("kc")["x"])
+
     def test_india_and_pakistan_are_places_beside_the_45(self):
         # connect-cea-models 3f012ac adds IND and PAK (its EXTRA_PLACES) to the CHC and MBW specs, from the same
         # sources and scripts as the 45. Their multiples are not pinned here: connect-cea-models publishes them in
@@ -89,9 +102,8 @@ class TestEngine:
         assert engine.place_input_sources("chc", "IND")["worm"]["basis"] == "median"
         assert engine.place_input_sources("kc", "NGA") == {} and engine.place_input_sources("chc", "XXX") == {}
 
-    def test_kc_risk_is_the_models_13_percent_everywhere(self):
-        xs = {c["kc"]["x"] for c in SUMMARY["countries"].values()}
-        assert len(xs) == 1
+    def test_kc_risk_in_the_model_itself_is_one_13_percent(self):
+        # the spec's own default; a country's figure scales it (place_risk), see the test above
         assert engine.defaults("kc")["post_ref"] == 0.13
 
     def test_a_formula_can_only_do_arithmetic(self):
@@ -317,7 +329,7 @@ class TestEndToEnd:
             _work(4, 60.0, f"baby-{i}")
         places.refresh({4: "NGA"})
         row = next(r for r in cea.ranking()["rows"] if r["id"] == 4)
-        flat = result.model_country_result("kc", "NGA")
+        flat = {"x": engine.run("kc")["x"]}  # the model's one 13%, which NGA_REF scales
         # Kano's newborn mortality (40) is above the reference (NGA_REF, 32.5): worth more than at the
         # flat 13%.
         assert row["model_x"] == pytest.approx(flat["x"] * 40 / NGA_REF, rel=0.02)
@@ -333,7 +345,7 @@ class TestEndToEnd:
         for i in range(10):
             _work(5, 60.0, f"baby-{i}")
         row = next(r for r in cea.ranking()["rows"] if r["id"] == 5)
-        flat = result.model_country_result("kc", "NGA")
+        flat = {"x": engine.run("kc")["x"]}  # the model's one 13%, which NGA_REF scales
         assert row["model_x"] == pytest.approx(flat["x"] * 30 / NGA_REF, rel=0.02)
         assert row["baseline_level"] == "country"
 

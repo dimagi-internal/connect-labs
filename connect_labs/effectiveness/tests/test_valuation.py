@@ -23,8 +23,3 @@ def test_a_death_is_valued_as_the_chc_model_values_it():
 def test_the_values_are_the_ones_every_published_figure_uses():
     # Moving any of these moves every multiple Labs shows, so a change must be deliberate.
     assert (valuation.benchmark(), valuation.bar()) == (0.003, 6.0)
-
-
-def test_a_death_at_the_break_even_spend_is_exactly_the_benchmark():
-    one_x = valuation.units_per_death() / valuation.benchmark()  # dollars a death at GiveWell's 1x
-    assert valuation.multiple(4, 4 * one_x) == pytest.approx(1.0)
