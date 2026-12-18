@@ -284,23 +284,30 @@ def _inputs(model: str, scenario, rows: list[dict], applied: dict) -> list[dict]
             elif kinds & {"labs"}:
                 changed_by = "Labs' own place figure"
             elif kinds & {"labs_national"}:
-                changed_by = "Labs' newest national survey figure"
+                changed_by = "Labs' own figure"
+            elif kinds & {"labs_fallback"}:
+                changed_by = "Labs' fallback"
             elif model == "kc" and k == "post_ref" and any(b.get("method") != "model" for b in how):
                 changed_by = "risk by place (Labs)"
             elif kinds - {"model"}:
                 b = next(b for b in how if b.get("source") != "model")
                 changed_by = f"baseline method: {b.get('method')} ({b.get('release') or b.get('source')})"
         src = sources_by_key.get(k) or {}
-        labs = next((b for b in how if b.get("source") == "labs_national"), None)
+        labs = next((b for b in how if b.get("source") in ("labs_national", "labs_fallback")), None)
         if labs:
-            # the figure ran at is Labs' newest survey, so that is the source a reader checks (``labs_inputs``)
+            # the figure ran at is Labs' own (its newest survey, its own store, or its labelled fallback), so that is
+            # the source a reader checks (``labs_inputs``)
             src = {
                 **src,
                 "source": labs.get("release"),
-                "year": _year(labs.get("release") or "") or src.get("year"),
-                "basis": "survey",
+                "year": (
+                    labs.get("year")
+                    if labs.get("year") is not None or labs["source"] == "labs_fallback"
+                    else _year(labs.get("release") or "") or src.get("year")
+                ),
+                "basis": labs.get("basis") or "survey",
                 "note": labs.get("how"),
-                "read_from": "labs",
+                "read_from": "labs_fallback" if labs["source"] == "labs_fallback" else "labs",
             }
         moved = changed_by is not None and not (one is not None and _same(one, model_value))
         out.append(
@@ -356,7 +363,12 @@ def _counts(model: str, rows: list[dict], dials: dict) -> dict:
 def _replaced(rows: list[dict]) -> dict:
     """The inputs a country's rows ran on Labs' newest survey for (``labs_inputs``), in ``fallbacks``' shape."""
     return {
-        n["input"]: {"source": n.get("release"), "year": n.get("year"), "basis": "survey", "note": None}
+        n["input"]: {
+            "source": n.get("release"),
+            "year": n.get("year"),
+            "basis": n.get("basis") or "survey",
+            "note": n.get("how") if n.get("labs_fallback") else None,
+        }
         for r in rows
         for n in r.get("input_notes") or []
         if n.get("kind") == "labs_input" and not n.get("fallback")

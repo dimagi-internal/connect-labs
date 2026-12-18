@@ -50,12 +50,14 @@ def test_each_place_says_where_its_figures_come_from():
     for iso3 in ("NGA", "SOM", "IND", "PAK"):
         assert set(got[iso3]["input_sources"]) == {"ors", "deaths", "vas", "mort659", "rota_gain", "dw_cov", "worm"}
     assert got["SOM"]["input_sources"]["vas"]["basis"] == "admin"
+    # read from Labs' own copy of GiveWell's worm burden table (``labs_inputs.worm_table``), the same figure
     assert got["PAK"]["input_sources"]["worm"] == {
         "value": 0.0291,
-        "source": "GiveWell SCI worm workbook (Jan 2022)",
+        "source": "GiveWell worm burden, SCI grant workbook (January 2022)",
         "year": 2022,
         "basis": "modelled",
         "note": got["PAK"]["input_sources"]["worm"]["note"],
+        "labs": True,
     }
 
 

@@ -80,7 +80,7 @@ def prepare_values(chosen: dict, trust: float, model: str, run: dict) -> dict:
         out["dials"] = {**run["dials"], "effect": run["dials"]["effect"] * factor}
     record: dict = {}
     inner = choices.place_adjuster(chosen, model, out["overrides"])
-    labs = labs_inputs.keys_for(model) and labs_inputs.on(base)
+    labs = labs_inputs.reads(model) and labs_inputs.on(base)
     held = national_figures() if labs else {}
     local_on = bool(run.get("place_risk", True))
 
@@ -98,6 +98,7 @@ def prepare_values(chosen: dict, trust: float, model: str, run: dict) -> dict:
                 engine.place_input_sources(model, place["iso3"]) or {},
                 local=set(place.get("inputs") or {}) if local_on else set(),
                 trust=trust,
+                iso3=place["iso3"],
             )
         # record each place's inputs before and after, for the spread and the inputs a freeze keeps
         got, more = _inner(place, inputs) if _inner else (inputs, [])
@@ -394,7 +395,14 @@ def baseline_inputs(model: str, r: dict, after: dict, user: dict, base: dict) ->
             row = {"source": n["source"], "release": n["release"], "method": n["method"], "how": n["how"]}
         elif k in labs and not labs[k]["fallback"]:
             n = labs[k]
-            row = {"source": "labs_national", "release": n["release"], "method": "labs_newest", "how": n["how"]}
+            row = {
+                "source": "labs_fallback" if n.get("labs_fallback") else "labs_national",
+                "release": n["release"],
+                "method": "labs_fallback" if n.get("labs_fallback") else "labs_newest",
+                "how": n["how"],
+                "year": n.get("year"),
+                "basis": n.get("basis") or "survey",
+            }
         elif k in (r.get("local_inputs") or []):
             row = {
                 "source": "labs",

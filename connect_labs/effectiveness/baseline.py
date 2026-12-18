@@ -554,17 +554,20 @@ LABS_NATIONAL_TTL = 6 * 60 * 60
 
 
 def labs_national() -> dict[str, dict[str, dict]]:
-    """Labs' newest national figure for each coverage indicator a model input maps to (``labs_inputs.MAPPED``), by
-    country: ``{iso3: {indicator: {"value" (percent, as stored), "year", "source", "release", "survey_id", "url"}}}``.
+    """Labs' newest national figure for every indicator a model's place input reads (``labs_inputs.INDICATORS``), by
+    country: ``{iso3: {indicator: {"value" (as stored), "year", "source", "release", "survey_id", "url"}}}``.
 
-    The newest year wins; at the same year the DHS Program's own country figure (``dhs_national``) is preferred. Read
-    once per data version (one query over the ADM0 rows), so every sizing, page and tool shares it."""
+    The newest year wins across every source that holds the indicator (the DHS Program's ``dhs_national`` and UNICEF's
+    ``unicef_survey`` together, so a newer MICS beats an older DHS); at the same year the DHS Program's own country
+    figure is preferred. A mortality rate is read from UN IGME only (``labs_inputs.ONLY_FROM``). Rotavirus coverage
+    also carries ``first_year``, the first year WUENIC has any coverage (when the vaccine came in). Read once per data
+    version (one query over the ADM0 rows), so every sizing, page and tool shares it."""
     from django.core.cache import cache
 
     from connect_labs.effectiveness import labs_inputs
     from connect_labs.labs.indicators import response_cache
 
-    key = f"cea:labs_national:{response_cache.data_version()}"
+    key = f"cea:labs_national:v2:{response_cache.data_version()}"
     got = cache.get(key)
     if got is not None:
         return got
@@ -572,14 +575,21 @@ def labs_national() -> dict[str, dict[str, dict]]:
         "iso_code", "indicator", "source", "year", "value", "source_ref", "source_url", "extra"
     )
     out: dict[str, dict[str, dict]] = {}
+    first: dict[tuple[str, str], int] = {}
     for iso, ind, src, year, value, ref, url, extra in rows:
         if value is None:
             continue
+        only = labs_inputs.ONLY_FROM.get(ind)
+        if only and src not in only:
+            continue
+        iso = (iso or "").upper()
+        if value > 0:
+            first[(iso, ind)] = min(first.get((iso, ind), int(year)), int(year))
         rank = (int(year), src == "dhs_national")
-        held = out.setdefault((iso or "").upper(), {}).get(ind)
+        held = out.setdefault(iso, {}).get(ind)
         if held is not None and held["_rank"] >= rank:
             continue
-        out[(iso or "").upper()][ind] = {
+        out[iso][ind] = {
             "_rank": rank,
             "value": float(value),
             "year": int(year),
@@ -588,9 +598,11 @@ def labs_national() -> dict[str, dict[str, dict]]:
             "survey_id": (extra or {}).get("survey_id"),
             "url": url or None,
         }
-    for by in out.values():
-        for v in by.values():
+    for iso, by in out.items():
+        for ind, v in by.items():
             v.pop("_rank", None)
+            if ind in labs_inputs.FIRST_YEAR_OF:
+                v["first_year"] = first.get((iso, ind))
     cache.set(key, out, LABS_NATIONAL_TTL)
     return out
 
