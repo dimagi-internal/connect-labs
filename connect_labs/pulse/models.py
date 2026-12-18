@@ -335,6 +335,19 @@ class PulseEvent(models.Model):
         indexes = [
             models.Index(fields=["field_ts", "opportunity_id"]),
             models.Index(fields=["sync_ts"]),
+            # The connectivity pairs (connectivity._pair_counts) read every event in
+            # worker order: LEAD(field_ts) OVER (PARTITION BY worker_hash ORDER BY
+            # field_ts). Their date bound keeps nearly every row, so no range index
+            # helps; this hands the window its rows already sorted, from the index
+            # alone, instead of an external sort of the whole table on every call.
+            models.Index(
+                fields=["worker_hash", "field_ts"],
+                include=["sync_ts", "lon", "country", "opportunity_id"],
+                name="pulseevent_worker_seq",
+            ),
+            # Each partner's first sync (network_api.first_service_by_partner): one
+            # index probe per partner instead of a scan of every event.
+            models.Index(fields=["org_slug", "sync_ts"], name="pulseevent_org_sync"),
         ]
 
     def __str__(self) -> str:
