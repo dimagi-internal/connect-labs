@@ -22,6 +22,9 @@ def _allow_opp_access(monkeypatch):
     from connect_labs.mcp.tools import synthetic as syn
 
     monkeypatch.setattr(syn, "_require_opportunity_access", lambda user, opportunity_id: None)
+    # The Dimagi-staff rule for fixtures on a REAL opportunity is tested on its own in
+    # test_synthetic_hardening.py; here every caller passes it.
+    monkeypatch.setattr(syn, "real_opp_fixtures_denied_reason", lambda user, opportunity_id: None)
 
 
 @pytest.mark.django_db

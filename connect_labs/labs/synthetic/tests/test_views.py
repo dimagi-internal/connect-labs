@@ -17,7 +17,9 @@ def _clear_cache():
 
 @pytest.fixture
 def user(db):
-    return get_user_model().objects.create_user(username="tester", password="pw")
+    # This page wraps REAL Connect opps, which is for Dimagi staff; the non-staff
+    # refusals are tested at the end with their own user.
+    return get_user_model().objects.create_user(username="tester", password="pw", is_staff=True)
 
 
 @pytest.fixture
@@ -250,3 +252,44 @@ def test_create_context_panel_shows_opp_name_and_org(authed_client_with_context)
     assert "Registering synthetic version of" in content
     assert "Demo A" in content
     assert "id" in content and "42" in content
+
+
+# ---- a member who is not Dimagi staff may not wrap or change a REAL opportunity ----
+
+
+@pytest.fixture
+def member_client(client, db):
+    member = get_user_model().objects.create_user(username="member", password="pw", email="m@partner.org")
+    client.force_login(member)
+    session = client.session
+    session["labs_oauth"] = {
+        "access_token": "tok",
+        "organization_data": {"opportunities": [{"id": 42, "name": "Demo A"}]},
+    }
+    session["labs_context"] = {"opportunity_id": 42}
+    session.save()
+    return client
+
+
+@pytest.mark.django_db
+@override_settings(**LABS_SETTINGS)
+def test_a_member_who_is_not_staff_cannot_wrap_a_real_opp(member_client):
+    resp = member_client.post(
+        reverse("labs:synthetic:new"), {"label": "x", "gdrive_folder_id": "mine", "enabled": "on", "notes": ""}
+    )
+    assert resp.status_code == 302 and resp["Location"].endswith(reverse("labs:synthetic:list"))
+    assert not SyntheticOpportunity.objects.filter(opportunity_id=42).exists()
+
+
+@pytest.mark.django_db
+@override_settings(**LABS_SETTINGS)
+@pytest.mark.parametrize("route", ["edit", "delete", "reload"])
+def test_a_member_who_is_not_staff_cannot_change_a_real_opps_row(member_client, route):
+    row = SyntheticOpportunity.objects.create(opportunity_id=42, gdrive_folder_id="f", enabled=True)
+    resp = member_client.post(
+        reverse(f"labs:synthetic:{route}", args=[row.pk]),
+        {"opportunity_id": 42, "label": "x", "gdrive_folder_id": "mine", "enabled": "on", "notes": ""},
+    )
+    assert resp.status_code == 404
+    row.refresh_from_db()
+    assert row.gdrive_folder_id == "f"

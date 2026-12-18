@@ -103,7 +103,7 @@ def test_reload_tool_returns_what_it_cleared(layers):
     from connect_labs.mcp.tool_registry import get_tool
     from connect_labs.users.models import User
 
-    SyntheticOpportunity.objects.create(opportunity_id=10038, gdrive_folder_id="f1", visit_count=5)
+    SyntheticOpportunity.objects.create(opportunity_id=10038, gdrive_folder_id="f1", visit_count=5, labs_only=True)
     user = User.objects.create(username="reload-tester")
 
     with (

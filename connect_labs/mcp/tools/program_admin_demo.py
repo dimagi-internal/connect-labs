@@ -122,13 +122,15 @@ def program_admin_demo_seed(
     current_week: str | None = None,
     program_id: int | None = None,
 ) -> dict[str, Any]:
-    from connect_labs.labs.synthetic.access import labs_only_scope_denied_reason
+    from connect_labs.labs.synthetic.access import labs_only_target_denied_reason
 
     # The opportunities are nested in opps[], where the dispatcher's labs-only gate
     # (top-level opportunity_id / program_id) cannot see them, and cleanup_first
-    # deletes their runs, audits and tasks.
+    # deletes their runs, audits and tasks and writes invented ones. So each must be a
+    # labs-only opp the caller may write: a real Connect opportunity id is refused, the
+    # same rule the synthetic generate tools apply (labs_only_target_denied_reason).
     for opp in opps or []:
-        reason = labs_only_scope_denied_reason(user, opportunity_id=(opp or {}).get("opportunity_id"))
+        reason = labs_only_target_denied_reason(user, (opp or {}).get("opportunity_id"))
         if reason:
             raise MCPToolError("PERMISSION_DENIED", reason)
     return _seed(

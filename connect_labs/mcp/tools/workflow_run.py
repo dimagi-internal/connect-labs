@@ -1433,8 +1433,6 @@ def workflow_action_status(
     with _Run(user, run_id, opportunity_id, program_id) as r:
         from connect_labs.utils.dimagi_user import is_dimagi_user
 
-        from ..visit_access import caller_restricted
-
         # Dimagi staff (people, and ACE as the support agent) see everyone's runs on a run
         # they can open, to debug a send another person made (2026-10-09: ACE could not
         # see the owner's execution 13). Everyone else sees only their own.
@@ -1442,12 +1440,13 @@ def workflow_action_status(
         qs = WorkflowActionExecution.objects.filter(run_id=r.run.id)
         if not staff:
             qs = qs.filter(user=user)
-        if caller_restricted():
-            # Labs-local and production run ids are separate sequences and overlap, so
-            # without visit access an execution must also match the run's own
-            # opportunity/program (what actions.py records), or a real run's
-            # executions -- worker keys, statuses, errors -- could come back.
-            qs = qs.filter(opportunity_id=r.run.opportunity_id, program_id=getattr(r.run, "program_id", None))
+        # Labs-local and production run ids are separate sequences and overlap, so an
+        # execution must also match the run's own opportunity/program (what actions.py
+        # records), or another scope's run with the same id -- its worker keys, statuses,
+        # errors, and for staff who ran it -- could come back. Every caller, not only a
+        # restricted one: a person who opened run 12 of their opp has not opened run 12
+        # of someone else's.
+        qs = qs.filter(opportunity_id=r.run.opportunity_id, program_id=getattr(r.run, "program_id", None))
         if execution_id is not None:
             qs = qs.filter(pk=execution_id)
         executions = []

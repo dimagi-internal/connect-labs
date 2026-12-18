@@ -15,7 +15,11 @@ import httpx
 from django.conf import settings
 
 from connect_labs.labs.integrations.connect.api_client import LabsRecordAPIClient
-from connect_labs.labs.synthetic.access import labs_only_program_denied_reason, labs_only_target_denied_reason
+from connect_labs.labs.synthetic.access import (
+    labs_only_program_denied_reason,
+    labs_only_target_denied_reason,
+    real_opp_fixtures_denied_reason,
+)
 from connect_labs.labs.synthetic.bundle import read_bundle
 from connect_labs.labs.synthetic.clone_from_prod import (
     _streams_profiles,
@@ -306,6 +310,19 @@ def _require_labs_only_target(user, opportunity_id) -> None:
         raise MCPToolError("PERMISSION_DENIED", reason)
 
 
+def _require_fixture_target(user, opportunity_id) -> None:
+    """Access to ``opportunity_id``, and Dimagi staff when it is a real Connect opportunity.
+
+    Registering, repointing, reloading or turning off fixtures for a REAL opp changes what
+    every member of it is served (``real_opp_fixtures_denied_reason``); membership alone
+    lets one member do that to everyone else.
+    """
+    _require_opportunity_access(user, opportunity_id)
+    reason = real_opp_fixtures_denied_reason(user, opportunity_id)
+    if reason:
+        raise MCPToolError("PERMISSION_DENIED", reason)
+
+
 def _require_labs_only_program(user, program_id) -> None:
     """Refuse to file an opp under a labs-only program the caller cannot already see."""
     reason = labs_only_program_denied_reason(user, program_id)
@@ -526,7 +543,7 @@ def synthetic_register(
     enabled: bool = True,
     label: str | None = None,
 ) -> dict[str, Any]:
-    _require_opportunity_access(user, opportunity_id)
+    _require_fixture_target(user, opportunity_id)
     defaults: dict[str, Any] = {
         "gdrive_folder_id": gdrive_folder_id,
         "enabled": enabled,
@@ -592,7 +609,7 @@ def synthetic_reload_fixtures(user, *, opportunity_id: int) -> dict[str, Any]:
     (the normal way to iterate a synthetic dataset) had no way to invoke it, and
     #1034 burned an afternoon rediscovering that.
     """
-    _require_opportunity_access(user, opportunity_id)
+    _require_fixture_target(user, opportunity_id)
     try:
         row = SyntheticOpportunity.objects.get(opportunity_id=opportunity_id)
     except SyntheticOpportunity.DoesNotExist:
@@ -624,7 +641,7 @@ def synthetic_reload_fixtures(user, *, opportunity_id: int) -> dict[str, Any]:
     is_write=True,
 )
 def synthetic_disable(user, *, opportunity_id: int) -> dict[str, Any]:
-    _require_opportunity_access(user, opportunity_id)
+    _require_fixture_target(user, opportunity_id)
     try:
         row = SyntheticOpportunity.objects.get(opportunity_id=opportunity_id)
     except SyntheticOpportunity.DoesNotExist:
@@ -693,7 +710,7 @@ def synthetic_repoint_by_source(
             f"Multiple synthetic opportunities cloned from source_opportunity_id={source_opportunity_id}; "
             "repoint by opportunity_id with synthetic_register instead",
         )
-    _require_opportunity_access(user, row.opportunity_id)
+    _require_fixture_target(user, row.opportunity_id)
     previous = row.gdrive_folder_id
     row.gdrive_folder_id = gdrive_folder_id
     row.enabled = enabled
@@ -847,7 +864,7 @@ def synthetic_generate_from_manifest(
         # without access to user visit data.
         _require_labs_only_target(user, opportunity_id)
     else:
-        _require_opportunity_access(user, opportunity_id)
+        _require_fixture_target(user, opportunity_id)
     try:
         manifest = Manifest.from_yaml(manifest_yaml)
     except ManifestValidationError as exc:

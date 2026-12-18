@@ -371,3 +371,72 @@ def test_generate_from_bundle_asks_the_authorizer_before_writing_over_an_existin
         )
     assert asked == [21_700]
     assert SyntheticOpportunity.objects.get(opportunity_id=21_700).gdrive_folder_id == "old"
+
+
+# ------------------------------------- fixtures on a REAL opportunity: Dimagi staff only
+#
+# A registered SyntheticOpportunity is served in place of the export to every user of
+# that opportunity (integrations/connect/factory.py), so membership of a real opp is not
+# enough to register, repoint, reload or turn off its fixtures.
+
+
+@pytest.fixture
+def member_of_everything(monkeypatch):
+    """Clear the Connect-membership half of the check, so only the staff rule is tested."""
+    monkeypatch.setattr(connect_labs.mcp.tools.synthetic, "_require_opportunity_access", lambda u, o: None)
+
+
+def _real_backed(opportunity_id, **extra):
+    return SyntheticOpportunity.objects.create(opportunity_id=opportunity_id, gdrive_folder_id="real-wrap", **extra)
+
+
+def test_a_member_who_is_not_staff_cannot_point_a_real_opp_at_fixtures(partner, member_of_everything):
+    with pytest.raises(MCPToolError) as exc:
+        get_tool("synthetic_register").handler(partner, opportunity_id=4242, gdrive_folder_id="mine")
+    assert exc.value.code == "PERMISSION_DENIED"
+    assert not SyntheticOpportunity.objects.filter(opportunity_id=4242).exists()
+
+
+@pytest.mark.parametrize("tool", ["synthetic_disable", "synthetic_reload_fixtures"])
+def test_a_member_who_is_not_staff_cannot_change_a_real_opps_fixtures(partner, member_of_everything, tool):
+    _real_backed(4243)
+    with pytest.raises(MCPToolError) as exc:
+        get_tool(tool).handler(partner, opportunity_id=4243)
+    assert exc.value.code == "PERMISSION_DENIED"
+    assert SyntheticOpportunity.objects.get(opportunity_id=4243).enabled is True
+
+
+def test_a_member_who_is_not_staff_cannot_repoint_a_real_backed_row(partner, member_of_everything):
+    _real_backed(4244, cloned_from_opportunity_id=524)
+    with pytest.raises(MCPToolError) as exc:
+        get_tool("synthetic_repoint_by_source").handler(partner, source_opportunity_id=524, gdrive_folder_id="mine")
+    assert exc.value.code == "PERMISSION_DENIED"
+    assert SyntheticOpportunity.objects.get(opportunity_id=4244).gdrive_folder_id == "real-wrap"
+
+
+def test_a_member_who_is_not_staff_cannot_generate_onto_a_real_opp(partner, member_of_everything):
+    with pytest.raises(MCPToolError) as exc:
+        get_tool("synthetic_generate_from_manifest").handler(partner, opportunity_id=4245, manifest_yaml="x: 1")
+    assert exc.value.code == "PERMISSION_DENIED"
+
+
+def test_staff_may_still_point_a_real_opp_at_fixtures(partner, member_of_everything):
+    partner.is_staff = True
+    partner.save()
+    get_tool("synthetic_register").handler(partner, opportunity_id=4246, gdrive_folder_id="staff-folder")
+    assert SyntheticOpportunity.objects.get(opportunity_id=4246).gdrive_folder_id == "staff-folder"
+
+
+def test_a_partner_keeps_managing_its_own_labs_only_opp(partner):
+    SyntheticOpportunity.objects.create(
+        opportunity_id=21_500,
+        gdrive_folder_id="theirs-old",
+        labs_only=True,
+        allowed_domains=["@partner.org"],
+        cloned_from_opportunity_id=525,
+    )
+    get_tool("synthetic_register").handler(partner, opportunity_id=21_500, gdrive_folder_id="new")
+    get_tool("synthetic_repoint_by_source").handler(partner, source_opportunity_id=525, gdrive_folder_id="newer")
+    get_tool("synthetic_disable").handler(partner, opportunity_id=21_500)
+    row = SyntheticOpportunity.objects.get(opportunity_id=21_500)
+    assert row.gdrive_folder_id == "newer" and row.enabled is False

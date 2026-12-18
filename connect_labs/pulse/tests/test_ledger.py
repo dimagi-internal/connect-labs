@@ -126,7 +126,8 @@ class TestImport:
     def test_the_read_tool_returns_the_invoices(self):
         self._world()
         self._run()
-        got = tools.costs_reconstructed_invoices(None, opportunity_ids=[1])
+        with mock.patch.object(tools, "_may_import", return_value=True):
+            got = tools.costs_reconstructed_invoices(None, opportunity_ids=[1])
         assert got["counted_usd"] == 3750.0 and got["sheet"].endswith("/d/sheet-1/edit")
         llo = next(i for i in got["invoices"] if i["kind"] == "llo_payment")
         assert llo["service_delivery"] is False and "sources" not in llo
@@ -140,6 +141,13 @@ class TestImport:
         assert b"$10.00 \xe2\x86\x92 $22.50" in page.content  # opp 1: 3,000 -> 6,750 over 300 people
         csv = client.get(reverse("pulse:costs_reconstructed") + "?format=csv")
         assert csv.content.decode().splitlines()[0].startswith("invoice_number,opportunity_id")
+
+
+@pytest.mark.django_db
+def test_only_dimagi_may_read_the_reconstructed_invoices():
+    with mock.patch.object(tools, "_may_import", return_value=False), pytest.raises(MCPToolError) as e:
+        tools.costs_reconstructed_invoices(None)
+    assert e.value.code == "PERMISSION_DENIED"
 
 
 @pytest.mark.django_db
