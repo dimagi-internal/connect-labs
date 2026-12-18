@@ -226,15 +226,96 @@
         location.pathname +
         query({ model: D.model, grain: 'territory', iso: iso.join(',') });
     };
-    var options = D.places
+    // A checklist of every country, found by typing, ticked in any number and shown in one go (one reload, not one per
+    // country). It opens by itself while no country is picked.
+    var boxes = D.places
       .slice()
       .sort(byName)
-      .filter(function (p) {
-        return D.iso.indexOf(p.iso3) < 0;
-      })
       .map(function (p) {
-        return [p.iso3, p.name];
+        var cb = h('input', { type: 'checkbox', value: p.iso3 });
+        cb.checked = D.iso.indexOf(p.iso3) >= 0;
+        return {
+          p: p,
+          cb: cb,
+          row: h('label', { class: 'item' }, [cb, ' ' + p.name]),
+        };
       });
+    var count = h('span', { class: 'note', 'aria-live': 'polite' });
+    function ticked() {
+      return boxes.filter(function (b) {
+        return b.cb.checked;
+      });
+    }
+    function recount() {
+      count.textContent = ticked().length + ' ticked';
+    }
+    boxes.forEach(function (b) {
+      b.cb.addEventListener('change', recount);
+    });
+    recount();
+    var search = h('input', {
+      type: 'search',
+      placeholder: 'Find a country',
+      'aria-label': 'Find a country',
+    });
+    function shown() {
+      return boxes.filter(function (b) {
+        return b.row.style.display !== 'none';
+      });
+    }
+    search.addEventListener('input', function () {
+      var q = search.value.trim().toLowerCase();
+      boxes.forEach(function (b) {
+        b.row.style.display =
+          !q || b.p.name.toLowerCase().indexOf(q) >= 0 ? '' : 'none';
+      });
+    });
+    function tickAll(on, list) {
+      list.forEach(function (b) {
+        b.cb.checked = on;
+      });
+      recount();
+    }
+    var show = h('button', {
+      type: 'button',
+      class: 'btn primary',
+      text: 'Show regions',
+    });
+    show.addEventListener('click', function () {
+      go(
+        ticked().map(function (b) {
+          return b.p.iso3;
+        }),
+      );
+    });
+    var picker = h('details', { class: 'eff-picker' }, [
+      h('summary', {
+        text: D.iso.length
+          ? 'Countries: ' + D.iso.length + ' picked (change)'
+          : 'Pick countries',
+      }),
+      h('div', { class: 'panel' }, [
+        search,
+        h('div', { class: 'tools' }, [
+          button('Select all shown', 'Tick every country shown', function () {
+            tickAll(true, shown());
+          }),
+          button('Clear all', 'Untick every country', function () {
+            tickAll(false, boxes);
+          }),
+          count,
+        ]),
+        h(
+          'div',
+          { class: 'list' },
+          boxes.map(function (b) {
+            return b.row;
+          }),
+        ),
+        h('div', { class: 'tools' }, [show]),
+      ]),
+    ]);
+    picker.open = !D.iso.length;
     var chips = D.iso.map(function (iso) {
       return button(
         (names[iso] || iso) + ' ×',
@@ -248,16 +329,13 @@
         },
       );
     });
-    return [
-      select(
-        D.iso.length ? 'Add a country' : 'Country',
-        [['', 'Pick a country']].concat(options),
-        '',
-        function (v) {
-          if (v) go(D.iso.concat([v]));
-        },
-      ),
-    ].concat(chips);
+    if (chips.length > 1)
+      chips.push(
+        button('Clear all', 'Remove every country picked', function () {
+          go([]);
+        }),
+      );
+    return [picker].concat(chips);
   }
 
   // ---- Rank countries

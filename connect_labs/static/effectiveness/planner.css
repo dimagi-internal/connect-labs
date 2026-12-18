@@ -203,3 +203,70 @@
   font-weight: 400;
   white-space: normal;
 }
+
+/* Rank countries by region: the country checklist, a panel over the page below it */
+.pl .eff-picker {
+  position: relative;
+  align-self: flex-end;
+}
+.pl .eff-picker > summary {
+  cursor: pointer;
+  padding: 7px 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background: #fff;
+  color: #1f2937;
+  font-size: 13px;
+}
+.pl .eff-picker .panel {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  left: 0;
+  width: min(340px, 90vw);
+  background: #fff;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  padding: 10px;
+}
+.pl .eff-picker input[type='search'] {
+  width: 100%;
+  box-sizing: border-box;
+}
+.pl .eff-picker .tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 0;
+}
+.pl .eff-picker .list {
+  max-height: 260px;
+  overflow-y: auto;
+  border-top: 1px solid #f3f4f6;
+  border-bottom: 1px solid #f3f4f6;
+}
+.pl .eff-picker .item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 2px;
+  font-size: 13px;
+  color: var(--ink);
+  cursor: pointer;
+}
+@media (max-width: 700px) {
+  /* on a phone the panel spans the controls' width, under the button, instead of running off the screen */
+  .pl .pick {
+    position: relative;
+  }
+  .pl .eff-picker {
+    position: static;
+  }
+  .pl .eff-picker .panel {
+    top: auto;
+    left: 0;
+    right: 0;
+    width: auto;
+  }
+}
