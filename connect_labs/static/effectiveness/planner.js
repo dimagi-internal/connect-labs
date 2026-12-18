@@ -358,6 +358,24 @@
       p.ihme = figure(p, 'IHME');
     });
     var heads = { un: year('UN'), ihme: year('IHME') };
+    // The people column: everyone the programme is for in the place (children under 5, births or low-birthweight
+    // births), 100% of them, as Market size counts them before any share reached is assumed.
+    var counts = D.counts || { noun: 'people', short: '', how: '' };
+    var Noun = counts.noun.charAt(0).toUpperCase() + counts.noun.slice(1);
+    function people(p) {
+      if (p.people == null) return small('n/a');
+      if (!p.people_partial) return U.num(p.people);
+      return h('span', {
+        title:
+          'Some of its regions have no count, so this is at least the figure shown',
+        text: 'at least ' + U.num(p.people),
+      });
+    }
+    function total(list) {
+      return list.reduce(function (s, p) {
+        return s + (p.people || 0);
+      }, 0);
+    }
     function lowest(p) {
       if (p.lowest == null) return small('no published figure');
       return [
@@ -401,6 +419,13 @@
               ' (UN IGME / CA CODE, or IHME GBD)' +
               (w.cover ? ', ' + w.cover + ' (DHS and MICS surveys)' : '') +
               ' and the number of people (WorldPop). Every figure in the table is calculated from these.',
+          ),
+          item(
+            Noun,
+            'all of them in the ' +
+              where +
+              ' (100%: no share reached is assumed), the base Market size counts. ' +
+              counts.how,
           ),
           item(
             'Result',
@@ -574,6 +599,15 @@
               text: 'Country figure: Labs has no figures by region here.',
             })
           : null,
+        h('div', {
+          text:
+            Noun +
+            (got.national ? ' (whole country)' : '') +
+            ': ' +
+            (p.people == null
+              ? 'n/a'
+              : (p.people_partial ? 'at least ' : '') + U.num(p.people)),
+        }),
         line('Result', p.x),
         line(heads.un, p.un),
         line(heads.ihme, p.ihme),
@@ -675,10 +709,16 @@
               ? 'region. The UN and IHME death rates are national (except Nigeria’s states on IHME) and moved to each region by its child mortality.'
               : 'country, on each source’s published national figures.'),
         ],
+        [
+          Noun +
+            ': all of them (100%), no share reached assumed. ' +
+            counts.how,
+        ],
         [],
         [
           'Rank',
           byRegion ? 'Region' : 'Country',
+          Noun + ' (all, 100%)',
           'Result',
           heads.un,
           heads.ihme,
@@ -692,6 +732,9 @@
           return [
             p.rank,
             p.name,
+            p.people == null
+              ? ''
+              : (p.people_partial ? 'at least ' : '') + Math.round(p.people),
             fixed(p.x),
             fixed(p.un),
             fixed(p.ihme),
@@ -730,6 +773,7 @@
       return h('tr', { class: !byRegion && p.iso3 === place ? 'sel' : null }, [
         td(String(p.rank), 'n'),
         td([named(p), ' '].concat(care(p))),
+        td(people(p), 'n'),
         td(track, 'bar'),
         td(h('b', { text: x(p.x) }), 'n'),
         td(p.un == null ? small('n/a') : x(p.un), 'n'),
@@ -784,9 +828,49 @@
         (byRegion
           ? 'each region could cost per person and still reach that level. The UN and IHME columns are the region on each published estimate, with its data year; "Lowest" is the lower. A region opens Market size at its country’s regions.'
           : 'each country could cost per person and still reach that level. The UN and IHME columns are the country on each published estimate, with its data year; "Lowest" is the lowest Labs holds, and n/a means Labs holds no figure from that source. Amber marks older data, or a typical value where the country has no figure of its own.');
+      // the whole market (TAM): 100% of the people, in every place listed and in those that clear the bar
+      var where = byRegion ? 'regions' : 'countries';
+      var clearing = ranked.filter(function (p) {
+        return p.x >= D.cutoffs[0];
+      });
+      var safe = ranked.filter(function (p) {
+        return p.lowest != null && p.lowest >= D.cutoffs[0];
+      });
+      var floors = ranked.some(function (p) {
+        return p.people_partial || p.people == null;
+      });
+      var sizes = h('p', { class: 'eff-sources' }, [
+        h('b', {
+          text:
+            'Total market (TAM, all ' +
+            counts.noun +
+            ', 100%): ' +
+            U.num(total(ranked)) +
+            ' in these ' +
+            ranked.length +
+            ' ' +
+            where +
+            '. ',
+        }),
+        U.num(total(clearing)) +
+          ' in the ' +
+          clearing.length +
+          ' that clear ' +
+          bar(D.cutoffs[0]) +
+          '; ' +
+          U.num(total(safe)) +
+          ' in the ' +
+          safe.length +
+          ' that clear it on every source. ' +
+          (floors
+            ? 'Some counts are missing or partial, so these are at least. '
+            : '') +
+          (counts.short ? 'Counts: ' + counts.short + '.' : ''),
+      ]);
       var head = [
         th('Rank', 'n'),
         sorter('name', byRegion ? 'Region' : 'Country', 1),
+        sorter('people', Noun, -1, 'n'),
         th('', 'bar'),
         sorter('x', 'Result', -1, 'n'),
         sorter('un', heads.un, -1, 'n'),
@@ -798,6 +882,7 @@
       put(out, [
         mapCard,
         card(title, note, [
+          sizes,
           h('p', { class: 'eff-sources' }, [
             h('b', { text: 'Result uses: ' + D.source.label + '. ' }),
             h('span', {

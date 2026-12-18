@@ -7,8 +7,11 @@ They share one template and one script (``static/effectiveness/planner.js``), wh
 
 from __future__ import annotations
 
+import logging
+
 from django.conf import settings
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.db import DatabaseError
 from django.http import JsonResponse
 from django.middleware.csrf import get_token
 from django.shortcuts import render
@@ -16,11 +19,13 @@ from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.views import View
 
-from connect_labs.effectiveness import engine, explore, funding, sizing, sources, valuation
+from connect_labs.effectiveness import engine, explore, funding, market, people, sizing, sources, valuation
 from connect_labs.effectiveness.scenario import EVERYWHERE, Scenario, number
 from connect_labs.effectiveness.versions import ModelVersionMixin
 from connect_labs.effectiveness.views import results
 from connect_labs.labs.chrome import NOT_USED, page_chrome
+
+logger = logging.getLogger(__name__)
 
 CONTEXT_NOT_USED = method_decorator(page_chrome(labs_context=NOT_USED), name="dispatch")
 
@@ -56,6 +61,38 @@ def _page(request, active: str, title: str, lede: str, data: dict, **extra):
     )
 
 
+#: Which of ``people.counts_sources()``'s sentences says where a model's count of people comes from.
+COUNT_WORDS = {"chc": "people", "mbw": "births", "kc": "lbw"}
+
+
+def people_counts(model: str, isos: list[str]) -> dict[str, dict]:
+    """Each named country's whole eligible population for the model (``market.UNITS``: children under 5, births, or
+    low-birthweight births), by ISO3: Market size's count at 100% reach, before any share reached is assumed.
+    ``isos`` are the countries ranked, named so a country outside Africa (a scenario's default) is counted too.
+    ``partial`` when some of the country's regions have no count, so the figure is a floor. Empty when the counts
+    cannot be read: the ranking still shows, its people column n/a."""
+    if not isos:
+        return {}
+    asked = {"models": model, "indicator": EVERYWHERE, "iso": ",".join(sorted(set(isos)))}
+    question, everywhere = people.question_for(Scenario.from_params(asked))
+    try:
+        found = people.people_by_place(question, "country", everywhere=everywhere)
+    except DatabaseError:
+        logger.exception("Rank countries: no people counts for %s", model)
+        return {}
+    return {
+        p["iso3"]: {"people": p["units"], "people_partial": p["partial"]}
+        for p in people.for_model(found, model).values()
+        if p["units"] is not None
+    }
+
+
+def count_basis(model: str) -> dict:
+    """What the people column counts for the model, and where the count comes from, in Market size's words."""
+    said = people.counts_sources()
+    return {"noun": market.UNITS[model].noun, "short": said["short"], "how": said[COUNT_WORDS[model]]}
+
+
 def region_places(model: str, params) -> list[dict]:
     """Every region of the countries a Rank countries link names (``iso``), best multiple first, under its baseline
     method: each row as a country row reads (``name``, ``x``, ``price``), with its result under every source beside
@@ -74,6 +111,9 @@ def region_places(model: str, params) -> list[dict]:
             "name": r["name"] + ", " + r["country"],
             "x": r["multiple"],
             "price": r["cost_per_person"],
+            # the region's whole eligible population (100%, before any share reached)
+            "people": r.get("units_all"),
+            "people_partial": bool(r.get("partial")),
             **results.by_source(r.get("source_spread")),
         }
         for r in rows
@@ -89,6 +129,9 @@ class RankView(LoginRequiredMixin, ModelVersionMixin, View):
         model = _model(request)
         places = results.with_sources(model, results.country_places(model, sources.from_params(request.GET)))
         regions = request.GET.get("grain") == "territory"
+        if not regions:
+            counts = people_counts(model, [p["iso3"] for p in places])
+            places = [{**p, **counts.get(p["iso3"], {"people": None, "people_partial": False})} for p in places]
         data = {
             **_common(request, "rank"),
             "model": model,
@@ -106,6 +149,8 @@ class RankView(LoginRequiredMixin, ModelVersionMixin, View):
             "csrf": get_token(request),
             # the map above the list: the outlines Market size draws (countries, or states and provinces)
             "shapes_url": reverse("cea:workspace_shapes"),
+            # the people column: what it counts and where the count comes from
+            "counts": count_basis(model),
         }
         token = getattr(settings, "MAPBOX_TOKEN", "") or ""
         lede = "Every country in order, for one programme."
