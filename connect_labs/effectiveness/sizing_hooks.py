@@ -59,7 +59,12 @@ def _kc_hook(base: dict):
 
 def prepare(scenario, model: str, run: dict) -> dict:
     """``run`` (``sizing``'s keyword set for ``market.size``) with the scenario's chosen inputs on it."""
-    chosen = scenario.values()
+    return prepare_values(scenario.values(), scenario.baseline.trust / 100, model, run)
+
+
+def prepare_values(chosen: dict, trust: float, model: str, run: dict) -> dict:
+    """``prepare`` from a scenario's values (``Scenario.values()``, or a baseline method alone) and its trust (0-1):
+    what ``sizing.country_market`` uses, so a country row is built exactly as a market's place is."""
     base = choices.baseline(chosen)
     out = dict(run)
     out["overrides"] = {**choices.model_overrides(chosen, model), **(run.get("overrides") or {})}
@@ -79,7 +84,7 @@ def prepare(scenario, model: str, run: dict) -> dict:
     if model == "kc" and not sources.moves_nothing(base):
         out["risk_source"] = _kc_hook(base)
     out["_record"] = record
-    out["_trust"] = scenario.baseline.trust / 100
+    out["_trust"] = trust
     out["_baseline"] = base
     return out
 
@@ -421,60 +426,12 @@ def finish(scenario, payload: dict) -> dict:
 
 
 def country_rows(model: str, base: dict, overrides: dict | None = None) -> list[dict]:
-    """Each country the model publishes figures for, at its own figures: its result under the scenario's baseline
-    method (``multiple``, with how each moved input was made), its result under every published source Labs holds
-    (``source_spread``) and the bracket line (``source_bracket``). KC's countries are MBW's (its risk by place is
-    13% x the country's newborn mortality / the reference, risk by place on, believed fully)."""
-    overrides = overrides or {}
-    places = engine.spec(sources._spec_model(model)).get("places") or {}
-    out = []
-    for iso3, p in places.items():
-        own = {**engine.defaults(model), **((engine.country(model, iso3) or {}).get("inputs") or {})}
-        if model == "kc":
-            nmr = place_risk.national_nmr(iso3)
-            if not nmr:
-                continue
-            got = sources.kc_risk(base, iso3)
-            factor, ref = (got["factor"], got["reference"]) if got else (1.0, place_risk.reference("kc", iso3))
-            risk = place_risk.at("kc", own["post_ref"], nmr * factor, ref)
-            inputs = {**own, **overrides, "post_ref": overrides.get("post_ref", risk)}
-            notes = [{"kind": "source", "input": "nmr", **_brief(got)}] if got else []
-            row = {"iso3": iso3, "name": p.get("name") or iso3, "risk": inputs["post_ref"], "input_notes": notes}
-            row["multiple"], row["deaths_averted"] = _x_and_d(model, inputs)
-            figs = sources.spread(model, iso3)
-            spread = []
-            for f in figs:
-                r_f = place_risk.at(
-                    "kc", own["post_ref"], f["values"]["nmr"], sources.kc_reference(f["source"], iso3)[0]
-                )
-                x, _ = _x_and_d(model, {**own, **overrides, "post_ref": r_f})
-                spread.append({**_spread_entry(f), "multiple": x, "risk": r_f})
-        else:
-            if not (p.get("inputs") or {}):
-                continue
-            adjust = choices.place_adjuster(base, model, overrides)
-            inputs, notes = adjust({"iso3": iso3, "name": p.get("name")}, dict(own)) if adjust else (own, [])
-            row = {"iso3": iso3, "name": p.get("name") or iso3, "input_notes": notes}
-            row["multiple"], row["deaths_averted"] = _x_and_d(model, {**inputs, **overrides})
-            figs = sources.spread(model, iso3)
-            spread = []
-            for f in figs:
-                x, _ = _x_and_d(model, {**_alt_inputs(model, iso3, own, f), **overrides})
-                entry = {**_spread_entry(f), "multiple": x}
-                if f.get("interval") and len(f["values"]) == 1:
-                    k = next(iter(f["values"]))
-                    if k in f["interval"]:
-                        entry["multiple_low"], entry["multiple_high"] = (
-                            _x_and_d(model, {**_alt_inputs(model, iso3, own, f, {k: v}), **overrides})[0]
-                            for v in f["interval"][k]
-                        )
-                spread.append(entry)
-        row["source_spread"] = spread
-        if spread:
-            row["source_bracket"] = _bracket(row, spread, base, figs)
-        out.append(row)
-    out.sort(key=lambda r: -(r["multiple"] or 0))
-    return out
+    """Each country the model publishes figures for, as Market size builds a place (``sizing.country_market``): its
+    result under the baseline method ``base`` (``multiple``, with how each moved input was made), its result under
+    every published source Labs holds (``source_spread``) and the bracket line (``source_bracket``). Best first."""
+    from connect_labs.effectiveness import sizing
+
+    return sizing.country_market(model, base, overrides)
 
 
 def _brief(got: dict) -> dict:
