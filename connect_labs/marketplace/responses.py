@@ -139,12 +139,28 @@ def parse_timestamp(raw: str) -> dt.datetime | None:
             return dt.datetime.strptime(value, fmt)
         except ValueError:
             pass
-    match = re.match(r"(\d{1,2})/(\d{1,2})/(\d{4})(?:[ ,]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?", value)
+    # Typed by hand rather than by Forms: "2026/11/24 2:32:35 AM EST". Year
+    # first is never ambiguous; the zone is dropped, like every other stamp's.
+    match = re.match(r"(\d{4})/(\d{1,2})/(\d{1,2})(?:[ ,]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp][Mm])?)?", value)
+    if match:
+        year, month, day = (int(match.group(i)) for i in (1, 2, 3))
+        return _stamp(year, month, day, match)
+    match = re.match(r"(\d{1,2})/(\d{1,2})/(\d{4})(?:[ ,]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp][Mm])?)?", value)
     if not match:
         return None
     a, b, year = int(match.group(1)), int(match.group(2)), int(match.group(3))
-    hour, minute, second = (int(match.group(i)) if match.group(i) else 0 for i in (4, 5, 6))
     month, day = (a, b) if a <= 12 else (b, a)
+    return _stamp(year, month, day, match)
+
+
+def _stamp(year: int, month: int, day: int, match: re.Match) -> dt.datetime | None:
+    """The date with the time groups 4-6 and an optional AM/PM in group 7; None if impossible."""
+    hour, minute, second = (int(match.group(i)) if match.group(i) else 0 for i in (4, 5, 6))
+    meridiem = (match.group(7) or "").lower()
+    if meridiem:
+        if not 1 <= hour <= 12:
+            return None
+        hour = hour % 12 + (12 if meridiem == "pm" else 0)
     try:
         return dt.datetime(year, month, day, hour, minute, second)
     except ValueError:
