@@ -15,7 +15,8 @@ WORKDIR /app
 
 # Install npm deps first (layer cache on package files)
 COPY package.json package-lock.json /app/
-RUN npm install
+# Exactly the lockfile, and no dependency's install script runs (none is needed).
+RUN npm ci --ignore-scripts --no-audit --no-fund
 
 # Copy files webpack + tailwind need
 COPY webpack/ /app/webpack/

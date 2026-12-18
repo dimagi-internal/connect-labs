@@ -17,6 +17,11 @@ updates:
       python-patch-and-minor:
         patterns: ['*']
         update-types: ['minor', 'patch']
+    # Wait a week after a release before proposing it, so a hijacked or broken
+    # release is usually yanked before it reaches a PR. Security updates are not
+    # delayed by this.
+    cooldown:
+      default-days: 7
     labels: ['dependencies']
 
   - package-ecosystem: npm
@@ -29,6 +34,8 @@ updates:
       js-patch-and-minor:
         patterns: ['*']
         update-types: ['minor', 'patch']
+    cooldown:
+      default-days: 7
     labels: ['dependencies']
     ignore:
       # The runtime JS alerts (dompurify, mermaid, lodash-es) all sit behind
@@ -42,4 +49,6 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
     labels: ['github_actions']

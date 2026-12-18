@@ -26,7 +26,8 @@ jobs:
           python-version: '3.13'
 
       - name: Install script dependencies
-        run: pip install anthropic requests
+        # Pinned to the versions requirements/base.txt pins: this job holds secrets.
+        run: pip install anthropic==1.17.0 requests==2.34.2
 
       - name: Fetch merged PRs (last 7 days)
         env:

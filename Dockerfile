@@ -19,7 +19,7 @@ WORKDIR /app
 
 # Install npm deps only if not already present (pre-built image has them)
 COPY package.json package-lock.json /app/
-RUN [ -d /app/node_modules ] || npm install
+RUN [ -d /app/node_modules ] || npm ci --ignore-scripts --no-audit --no-fund
 
 # Copy source and build only if bundles don't exist (pre-built image has them)
 COPY . /app
