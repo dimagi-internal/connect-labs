@@ -57,6 +57,7 @@
 
     {% for p in reg.programmes %}
     <h3 data-testid="country-programme">{{ p.programme }}: the inputs it ran at</h3>
+    <p class="muted" style="font-size:12px;margin:0 0 4px"><a href="{% url 'cea:sources' %}#how-labs-picks" data-testid="country-rules-link">How Labs picks each input</a></p>
     {% if not p.inputs %}<p class="muted">Not in this scenario's places here.</p>{% endif %}
     {% for sec in p.sections %}
     <details{% if sec.open %} open{% endif %}><summary>{{ sec.title }} ({{ sec.inputs|length }})</summary>
