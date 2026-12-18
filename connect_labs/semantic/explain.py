@@ -25,6 +25,7 @@ Pure: no database, no request. `semantic_registry_explain` wraps it for MCP.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import Any
 
 from connect_labs.semantic.compiler import (
@@ -100,11 +101,77 @@ def explain(
     settings: dict[str, dict[Any, bool]] | None = None,
     as_of: str = "CURRENT_DATE",
 ) -> dict[str, Any]:
+    """One indicator. To explain several, use `explainer` -- this compiles the whole
+    registry on every call."""
+    return explainer(props_doc, registry, scope=scope, llo_map=llo_map, settings=settings, as_of=as_of)(indicator)
+
+
+def explainer(
+    props_doc: dict[str, Any],
+    registry: dict[str, Any],
+    *,
+    scope: str = "programme",
+    llo_map: dict[Any, str] | None = None,
+    settings: dict[str, dict[Any, bool]] | None = None,
+    as_of: str = "CURRENT_DATE",
+) -> Callable[[str], dict[str, Any]]:
+    """`explain` for many indicators of one registry at one scope: call the result once
+    per indicator.
+
+    The compiled statement is the whole scope's SELECT -- `compile_indicator_sql` never
+    sees the indicator -- and compiling it validates the entire registry (thousands of
+    sqlglot parses). Per indicator, that made "explain every indicator" N full compiles
+    returning one string: ~80s of CPU on a 1-vCPU web task for registry 28030, which
+    pinned labs web on 2026-12-18 (connect-labs#3726). Here it is compiled once, on
+    first use, so a caller's per-indicator error handling still sees a compile failure
+    on the indicator it was explaining."""
+    shared: dict[str, Any] = {}
+
+    def _once(key: str, build: Callable[[], Any]) -> Any:
+        if key not in shared:
+            shared[key] = build()
+        return shared[key]
+
+    def one(indicator: str) -> dict[str, Any]:
+        return _explain_one(
+            props_doc,
+            registry,
+            indicator,
+            scope=scope,
+            as_of=as_of,
+            compiled=_once("compiled", lambda: compile_measures(registry)),
+            model=_once("model", lambda: resolve_model(props_doc)),
+            compiled_sql=lambda: _once(
+                "compiled_sql",
+                lambda: compile_indicator_sql(
+                    props_doc,
+                    registry,
+                    PLACEHOLDER_VISIT_SQL,
+                    scope=scope,
+                    as_of=as_of,
+                    llo_map=llo_map,
+                    settings=settings,
+                ),
+            ),
+        )
+
+    return one
+
+
+def _explain_one(
+    props_doc: dict[str, Any],
+    registry: dict[str, Any],
+    indicator: str,
+    *,
+    scope: str,
+    as_of: str,
+    compiled: dict[str, str],
+    model: RegistryModel,
+    compiled_sql: Callable[[], str],
+) -> dict[str, Any]:
     top = _resolve_indicator(registry, indicator)
     by_name = _measure_index(registry)
     components = _referenced_measures(top, by_name)
-    compiled = compile_measures(registry)
-    model = resolve_model(props_doc)
 
     constants = props_doc.get("constants") or {}
     props = {p["name"]: p for p in props_doc.get("properties") or []}
@@ -188,15 +255,7 @@ def explain(
         },
         "constants": {k: constants[k] for k in sorted(const_used) if k in constants},
         "scope": scope,
-        "compiled_sql": compile_indicator_sql(
-            props_doc,
-            registry,
-            PLACEHOLDER_VISIT_SQL,
-            scope=scope,
-            as_of=as_of,
-            llo_map=llo_map,
-            settings=settings,
-        ),
+        "compiled_sql": compiled_sql(),
         "layer1": (
             f"Visit rows come from the workflow's pipelines ({_pipeline_aliases(model)}), whose schema is the "
             "Layer-1 definition: read it with pipeline_get on the workflow's pipeline_sources."

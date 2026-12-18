@@ -15,7 +15,7 @@ of a broken dashboard.
 import copy
 import logging
 
-from connect_labs.semantic.explain import UnknownIndicator, english, explain
+from connect_labs.semantic.explain import UnknownIndicator, english, explainer
 from connect_labs.semantic.runtime import normalise_deployment_facts
 from connect_labs.semantic.seed import registry_payload
 from connect_labs.semantic.validation import RegistryInvalid, validate_registry
@@ -815,19 +815,17 @@ def semantic_registry_explain(
                 ),
             }
 
+        explain_one = explainer(
+            record.properties_doc,
+            record.indicators_doc,
+            scope=scope,
+            llo_map=facts.get("llo_map") or None,
+            settings=facts.get("settings") or None,
+        )
         out = []
         for ind in indicators:
             try:
-                out.append(
-                    explain(
-                        record.properties_doc,
-                        record.indicators_doc,
-                        ind,
-                        scope=scope,
-                        llo_map=facts.get("llo_map") or None,
-                        settings=facts.get("settings") or None,
-                    )
-                )
+                out.append(explain_one(ind))
             except UnknownIndicator:
                 raise MCPToolError("NOT_FOUND", f"No indicator or measure named {ind!r} in registry {registry_id}")
 

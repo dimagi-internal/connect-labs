@@ -51,7 +51,7 @@ def _get(client, django_user_model, qs):
             side_effect=lambda **kw: registry_scopes.append(kw),
         ),
         patch("connect_labs.semantic.workflow_binding.resolve_registry_for", _resolve),
-        patch("connect_labs.semantic.explain.explain", return_value={"indicator": "SF_P1"}),
+        patch("connect_labs.semantic.explain.explainer", return_value=lambda ind: {"indicator": ind}),
     ):
         resp = client.get(reverse("labs:workflow:api_indicator_definitions", args=[6371]) + qs)
     return resp, constructed, registry_scopes
