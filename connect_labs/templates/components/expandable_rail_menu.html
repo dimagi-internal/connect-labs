@@ -4,7 +4,9 @@ sidebar, that slides in and out. Takes `standalone` (true on a full-screen page 
 [{label, url, active}]}]}, built by connect_labs.labs.rail_menu.build. base.html includes it for
 any page a section's menu lists (marketplace/menu.py), so no page template changes to join.
 
-The open/closed choice is remembered in this browser (localStorage "railMenu:<key>"). Below
+The open/closed choice is remembered in this browser (localStorage "railMenu:<key>"); a link can
+set it for that one visit with ?menu=closed or ?menu=open (a demo launcher), without changing what
+is remembered. Below
 768px the rail is not drawn; the Labs sidebar still reaches every section. Plain CSS rather than
 utilities, so nothing waits on the stylesheet being rebuilt. The look follows Supply's rail
 (supply_chain/_rail.html), which this generalises.
@@ -73,7 +75,10 @@ utilities, so nothing waits on the stylesheet being rebuilt. The look follows Su
 <script>
   (function () {
     var rail = document.getElementById("{{ menu.key|escapejs }}-rail"), KEY = "railMenu:" + rail.getAttribute("data-rail-key");
-    try { rail.setAttribute("data-state", localStorage.getItem(KEY) === "closed" ? "closed" : "open"); } catch (e) {}
+    var asked = null;
+    try { asked = new URLSearchParams(window.location.search).get("menu"); } catch (e) {}
+    if (asked === "closed" || asked === "open") rail.setAttribute("data-state", asked);
+    else try { rail.setAttribute("data-state", localStorage.getItem(KEY) === "closed" ? "closed" : "open"); } catch (e) {}
     function sync() {
       var open = rail.getAttribute("data-state") === "open";
       document.querySelectorAll("[data-erm-toggle]").forEach(function (b) { b.setAttribute("aria-expanded", open ? "true" : "false"); });

@@ -156,6 +156,15 @@ def test_the_rail_carries_the_sidebar_hook(client, django_user_model):
     assert f'data-sidebar-url="{reverse("marketplace:home")}"' in page
 
 
+@pytest.mark.django_db
+def test_a_link_can_open_the_page_with_the_rail_closed(client, django_user_model):
+    """?menu=closed (or open) sets the rail for that visit; the remembered choice is untouched."""
+    client.force_login(django_user_model.objects.create(username="rail-param"))
+    page = client.get(reverse("solicitations:public_list"), {"menu": "closed"}).content.decode()
+    assert '.get("menu")' in page
+    assert 'asked === "closed" || asked === "open"' in page
+
+
 def test_live_delivery_opens_the_night_map_and_stays_lit_on_its_root():
     menu = build(MARKETPLACE_MENU, _req("/labs/pulse/"))
     item = next(i for g in menu["groups"] for i in g["items"] if i["label"] == "Live delivery")
