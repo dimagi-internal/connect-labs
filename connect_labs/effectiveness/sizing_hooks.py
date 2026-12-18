@@ -15,7 +15,7 @@ The listed inputs themselves are ``choices``; the figures behind a baseline meth
 
 from __future__ import annotations
 
-from connect_labs.effectiveness import choices, engine, place_risk, ranges, result, sources
+from connect_labs.effectiveness import choices, engine, labs_inputs, place_risk, ranges, result, sources
 
 #: Above this many places, a place's spread is worked out at its country's figures rather than its own (a territory
 #: grain can hold hundreds of places, and the spread is a reading aid, not a result).
@@ -57,6 +57,13 @@ def _kc_hook(base: dict):
     return risk_source
 
 
+def national_figures() -> dict:
+    """Labs' newest national coverage figures by country (``baseline.labs_national``), read once per data version."""
+    from connect_labs.effectiveness import baseline
+
+    return baseline.labs_national()
+
+
 def prepare(scenario, model: str, run: dict) -> dict:
     """``run`` (``sizing``'s keyword set for ``market.size``) with the scenario's chosen inputs on it."""
     return prepare_values(scenario.values(), scenario.baseline.trust / 100, model, run)
@@ -73,12 +80,29 @@ def prepare_values(chosen: dict, trust: float, model: str, run: dict) -> dict:
         out["dials"] = {**run["dials"], "effect": run["dials"]["effect"] * factor}
     record: dict = {}
     inner = choices.place_adjuster(chosen, model, out["overrides"])
+    labs = labs_inputs.keys_for(model) and labs_inputs.on(base)
+    held = national_figures() if labs else {}
+    local_on = bool(run.get("place_risk", True))
 
     def adjust(place, inputs, _inner=inner):
+        notes: list = []
+        if labs:
+            # the country's coverage inputs on Labs' newest national figure (``labs_inputs``), beneath the baseline
+            # method's moves and the person's own inputs; a territory's own survey figure is kept
+            spec = (engine.country(model, place["iso3"]) or {}).get("inputs") or {}
+            inputs, notes = labs_inputs.apply(
+                model,
+                inputs,
+                held.get(place["iso3"]),
+                spec,
+                engine.place_input_sources(model, place["iso3"]) or {},
+                local=set(place.get("inputs") or {}) if local_on else set(),
+                trust=trust,
+            )
         # record each place's inputs before and after, for the spread and the inputs a freeze keeps
-        got, notes = _inner(place, inputs) if _inner else (inputs, [])
+        got, more = _inner(place, inputs) if _inner else (inputs, [])
         record[(place["iso3"], place["name"])] = (dict(inputs), dict(got))
-        return got, notes
+        return got, [*more, *notes]
 
     out["adjust"] = adjust
     if model == "kc" and not sources.moves_nothing(base):
@@ -330,6 +354,7 @@ def baseline_inputs(model: str, r: dict, after: dict, user: dict, base: dict) ->
     """Every location input a place ran at: ``{"key", "value", "source", "release", "method", "how"}`` (the review's
     section 4.8 shape, ``baseline.Value.as_dict`` in spirit), so a frozen scenario can show and reproduce them."""
     notes = {n["input"]: n for n in r.get("input_notes") or [] if n.get("kind") == "source"}
+    labs = {n["input"]: n for n in r.get("input_notes") or [] if n.get("kind") == "labs_input"}
     meth = sources.method(base)
     spec = engine.spec(model)
     version = spec.get("version")
@@ -367,6 +392,9 @@ def baseline_inputs(model: str, r: dict, after: dict, user: dict, base: dict) ->
         elif k in notes:
             n = notes[k]
             row = {"source": n["source"], "release": n["release"], "method": n["method"], "how": n["how"]}
+        elif k in labs and not labs[k]["fallback"]:
+            n = labs[k]
+            row = {"source": "labs_national", "release": n["release"], "method": "labs_newest", "how": n["how"]}
         elif k in (r.get("local_inputs") or []):
             row = {
                 "source": "labs",
@@ -379,7 +407,7 @@ def baseline_inputs(model: str, r: dict, after: dict, user: dict, base: dict) ->
                 "source": "model",
                 "release": f"connect-cea-models {version}",
                 "method": "latest",
-                "how": "the model's own country figure",
+                "how": labs[k]["how"] if k in labs else "the model's own country figure",
             }
         else:
             row = {

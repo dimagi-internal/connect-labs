@@ -549,6 +549,52 @@ class Baselines:
         return Nmr(national, "the country's IGME estimate", national_se) if national is not None else None
 
 
+#: How long Labs' national coverage figures are kept (keyed by the data version: a load or a deploy re-reads them).
+LABS_NATIONAL_TTL = 6 * 60 * 60
+
+
+def labs_national() -> dict[str, dict[str, dict]]:
+    """Labs' newest national figure for each coverage indicator a model input maps to (``labs_inputs.MAPPED``), by
+    country: ``{iso3: {indicator: {"value" (percent, as stored), "year", "source", "release", "survey_id", "url"}}}``.
+
+    The newest year wins; at the same year the DHS Program's own country figure (``dhs_national``) is preferred. Read
+    once per data version (one query over the ADM0 rows), so every sizing, page and tool shares it."""
+    from django.core.cache import cache
+
+    from connect_labs.effectiveness import labs_inputs
+    from connect_labs.labs.indicators import response_cache
+
+    key = f"cea:labs_national:{response_cache.data_version()}"
+    got = cache.get(key)
+    if got is not None:
+        return got
+    rows = IndicatorValue.objects.filter(admin_level=0, indicator__in=labs_inputs.INDICATORS).values_list(
+        "iso_code", "indicator", "source", "year", "value", "source_ref", "source_url", "extra"
+    )
+    out: dict[str, dict[str, dict]] = {}
+    for iso, ind, src, year, value, ref, url, extra in rows:
+        if value is None:
+            continue
+        rank = (int(year), src == "dhs_national")
+        held = out.setdefault((iso or "").upper(), {}).get(ind)
+        if held is not None and held["_rank"] >= rank:
+            continue
+        out[(iso or "").upper()][ind] = {
+            "_rank": rank,
+            "value": float(value),
+            "year": int(year),
+            "source": src,
+            "release": ref or f"{src} {year}",
+            "survey_id": (extra or {}).get("survey_id"),
+            "url": url or None,
+        }
+    for by in out.values():
+        for v in by.values():
+            v.pop("_rank", None)
+    cache.set(key, out, LABS_NATIONAL_TTL)
+    return out
+
+
 def national_series(iso3: str, measure: str, source: str = "igme") -> tuple[tuple[int, float], ...]:
     """One source's national series for a measure, oldest first, as ``((year, value), ...)``: what the baseline
     method's ``projected`` reads a trend from (``sources.project``). Empty where Labs holds none."""

@@ -135,6 +135,17 @@ _INPUT_PROPERTIES = {
             "arithmetic mean of every figure held). Use baseline_method and sources."
         ),
     },
+    "inputs_from": {
+        "type": "string",
+        "enum": ["labs", "model"],
+        "description": (
+            "With `model`: where a country's coverage inputs come from (CHC ors, vas, dw_cov; MBW ebf). `labs` "
+            "(default): Labs' newest national survey figure for each (DHS Program, newest survey per country), the "
+            "published model's own where Labs holds none or its survey is newer; each row's `input_notes` "
+            "(kind `labs_input`) and `baseline_inputs` say which survey and year. `model`: the published model's "
+            "figures, as connect-cea-models vendored them (GiveWell-comparable). Mortality follows `baseline_method`."
+        ),
+    },
     "range_pct": {
         "type": "number",
         "minimum": 0,
@@ -219,7 +230,7 @@ _INPUT_PROPERTIES = {
                     + " Here it acts on `places` (include it): each country carries `baseline`, its result under the "
                     "method, every source's result and the bracket line.",
                 }
-                for k in ("baseline_method", "sources", "baseline_year", "source")
+                for k in ("baseline_method", "sources", "baseline_year", "source", "inputs_from")
             },
         },
         "additionalProperties": False,
@@ -241,12 +252,14 @@ def cea_model_run(
     sources=None,
     baseline_year=None,
     source=None,
+    inputs_from=None,
 ):
     baseline = {
         "baseline_method": baseline_method,
         "sources": sources,
         "baseline_year": baseline_year,
         "source": source,
+        "inputs_from": inputs_from,
     }
     with _at_version(model_version):
         sections = {"effectiveness": effectiveness, "counterfactual": counterfactual}
@@ -726,6 +739,12 @@ def _input_params(given: dict) -> dict:
         raise MCPToolError(
             "BAD_REQUEST",
             f"baseline_method is one of {', '.join(sources.METHODS)}, not {asked[sources.METHOD_KEY]!r}.",
+        )
+    from connect_labs.effectiveness import labs_inputs
+
+    if asked.get(labs_inputs.KEY) is not None and str(asked[labs_inputs.KEY]) not in labs_inputs.OPTIONS:
+        raise MCPToolError(
+            "BAD_REQUEST", f"inputs_from is one of {', '.join(labs_inputs.OPTIONS)}, not {asked[labs_inputs.KEY]!r}."
         )
     if asked.get(sources.SOURCES_KEY) is not None:
         raw = asked[sources.SOURCES_KEY]

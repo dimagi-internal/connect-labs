@@ -165,12 +165,16 @@ def _labels_at(model: str, version: str) -> dict[str, dict]:
     return {i["key"]: {"label": i["label"]} for i in explore.inputs(model)}
 
 
-def fallbacks(model: str, iso3: str, today: datetime.date | None = None) -> list[dict]:
+def fallbacks(model: str, iso3: str, today: datetime.date | None = None, replaced: dict | None = None) -> list[dict]:
     """The model's place inputs for a country that rest on a fallback: ``[{"key", "label", "why", "note", "year",
-    "source", "basis"}]``, in the spec's order."""
+    "source", "basis"}]``, in the spec's order. ``replaced`` (``{key: {"source", "year", "basis", "note"}}``) are the
+    inputs the sizing ran on another figure for (Labs' newest survey, ``labs_inputs``): that figure is judged, not the
+    spec's."""
     labels = _labels(model)
     out = []
     for key, entry in place_input_sources(model, iso3).items():
+        if replaced and key in replaced:
+            entry = {**entry, **replaced[key]}
         why = why_weak(entry, today)
         if why:
             out.append(
@@ -279,12 +283,25 @@ def _inputs(model: str, scenario, rows: list[dict], applied: dict) -> list[dict]
                 changed_by = "this scenario"
             elif kinds & {"labs"}:
                 changed_by = "Labs' own place figure"
+            elif kinds & {"labs_national"}:
+                changed_by = "Labs' newest national survey figure"
             elif model == "kc" and k == "post_ref" and any(b.get("method") != "model" for b in how):
                 changed_by = "risk by place (Labs)"
             elif kinds - {"model"}:
                 b = next(b for b in how if b.get("source") != "model")
                 changed_by = f"baseline method: {b.get('method')} ({b.get('release') or b.get('source')})"
         src = sources_by_key.get(k) or {}
+        labs = next((b for b in how if b.get("source") == "labs_national"), None)
+        if labs:
+            # the figure ran at is Labs' newest survey, so that is the source a reader checks (``labs_inputs``)
+            src = {
+                **src,
+                "source": labs.get("release"),
+                "year": _year(labs.get("release") or "") or src.get("year"),
+                "basis": "survey",
+                "note": labs.get("how"),
+                "read_from": "labs",
+            }
         moved = changed_by is not None and not (one is not None and _same(one, model_value))
         out.append(
             {
@@ -336,6 +353,16 @@ def _counts(model: str, rows: list[dict], dials: dict) -> dict:
     }
 
 
+def _replaced(rows: list[dict]) -> dict:
+    """The inputs a country's rows ran on Labs' newest survey for (``labs_inputs``), in ``fallbacks``' shape."""
+    return {
+        n["input"]: {"source": n.get("release"), "year": n.get("year"), "basis": "survey", "note": None}
+        for r in rows
+        for n in r.get("input_notes") or []
+        if n.get("kind") == "labs_input" and not n.get("fallback")
+    }
+
+
 def country(scenario, iso3: str, *, label: str | None = None, sizing_of=None) -> dict:
     """The register of one country under a scenario (see the module's docstring). ``sizing_of`` is the sizing to use
     (``sizing.market_of`` by default; a test may pass its own)."""
@@ -379,7 +406,7 @@ def country(scenario, iso3: str, *, label: str | None = None, sizing_of=None) ->
                     **_counts(m["model"], rows, m.get("dials") or {}),
                     "words": _count_words(m["model"], words),
                 },
-                "fallbacks": fallbacks(m["model"], iso3),
+                "fallbacks": fallbacks(m["model"], iso3, replaced=_replaced(rows)),
                 "choices": col.get("choices") or [],
                 "column_notes": col.get("notes") or [],
             }

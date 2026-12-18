@@ -36,7 +36,8 @@ class TestEverySettingHasAPlace:
     def test_a_listed_input_is_held_in_its_own_section(self):
         for c in choices.CHOICES:
             v = next(o.key for o in c.options if o.key != c.default)
-            got = getattr(Scenario.from_params({c.key: v}), c.section).values
+            part = getattr(Scenario.from_params({c.key: v}), c.section)
+            got = part.method if c.section == "baseline" else part.values
             assert got == {c.key: v}, c.key
         assert Scenario.from_params({"baseline_method": "average"}).baseline.method == {"baseline_method": "average"}
         assert Scenario.from_params({"range": "10"}).other.range == "10"

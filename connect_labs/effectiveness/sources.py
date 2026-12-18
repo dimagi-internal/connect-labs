@@ -34,7 +34,8 @@ What the setting moves, as matched sets (review section 5): a set is chosen whol
 What it does not move, by the review's recommendation: cause and risk SHARES (``rota_share``, ``post_share``,
 ``neo_share``) stay the models' own GBD-based figures under every method (rule 4: shares may cross families; moving
 them to GBD 2023 is one later change); survey COVERAGE (``ors``, ``vas``,
-``dw_cov``, ``ebf``) is never projected (the review's back-test, section 4.2); CHC ``mort659`` stays the UN estimate.
+``dw_cov``, ``ebf``) is never projected (the review's back-test, section 4.2) and comes from Labs' newest survey by
+default (``labs_inputs``, the ``inputs_from`` key read here beside the method); CHC ``mort659`` stays the UN estimate.
 
 Each method (``resolve``):
 
@@ -65,7 +66,7 @@ from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
 
-from connect_labs.effectiveness import engine
+from connect_labs.effectiveness import engine, labs_inputs
 
 DATA = Path(__file__).with_name("data") / "alt_sources.json"
 GBD_DIR = Path(__file__).with_name("data") / "sources" / "ihme_gbd2023"
@@ -482,6 +483,8 @@ def from_params(params: Mapping[str, str]) -> dict[str, str]:
         out[METHOD_KEY] = method
     if year is not None:
         out[YEAR_KEY] = str(year)
+    # where the country coverage inputs come from (``labs_inputs``): the Baseline section's other half
+    out.update(labs_inputs.from_params(params))
     return out
 
 
@@ -588,7 +591,7 @@ def _choice_key(settings: Mapping[str, str]) -> str:
 
 def to_params(settings: Mapping[str, str]) -> dict[str, str]:
     """The link keys for the baseline settings (none at the default); every key is written so a link stands alone."""
-    return {k: settings[k] for k in (METHOD_KEY, SOURCES_KEY, YEAR_KEY) if k in settings}
+    return {k: settings[k] for k in (METHOD_KEY, SOURCES_KEY, YEAR_KEY, labs_inputs.KEY) if k in settings}
 
 
 def describe(settings: Mapping[str, str]) -> dict:
@@ -615,6 +618,16 @@ def describe(settings: Mapping[str, str]) -> dict:
             "projected; CHC's mort659 stays the UN estimate."
         ),
         "legacy_note": LEGACY_NOTE,
+        # where the country coverage inputs come from: Labs' newest survey (default) or the published model's
+        "inputs_from": {
+            "link_key": labs_inputs.KEY,
+            "current": labs_inputs.LABS if labs_inputs.on(settings) else labs_inputs.MODEL,
+            "default": labs_inputs.DEFAULT,
+            "label": labs_inputs.label(settings),
+            "options": [{"key": k, "label": v} for k, v in labs_inputs.LABELS.items()],
+            "mapped": {m: {k: v.indicator for k, v in by.items()} for m, by in labs_inputs.MAPPED.items()},
+            "left_on_spec": labs_inputs.LEFT_ON_SPEC,
+        },
     }
 
 
