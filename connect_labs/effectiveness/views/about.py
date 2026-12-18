@@ -11,7 +11,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.shortcuts import render
 from django.views import View
 
-from connect_labs.effectiveness import engine, explore, groups, guide, sources
+from connect_labs.effectiveness import engine, explore, groups, guide, labs_inputs, sources
 from connect_labs.effectiveness.versions import ModelVersionMixin
 from connect_labs.effectiveness.views import results
 
@@ -46,7 +46,11 @@ class SourcesView(LoginRequiredMixin, ModelVersionMixin, View):
         if model not in engine.MODELS:
             model = results.DEFAULT_MODEL
         data = _page(model, request.GET.get("place", ""))
-        return render(request, "effectiveness/sources.html", {"families": _families(), "data": data})
+        return render(
+            request,
+            "effectiveness/sources.html",
+            {"families": _families(), "data": data, "newer_by": labs_inputs.NEWER_BY, "inputs_key": labs_inputs.KEY},
+        )
 
 
 class GuideView(LoginRequiredMixin, View):

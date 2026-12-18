@@ -673,6 +673,11 @@ class TestPages:
         body = got.content.decode()
         assert got.status_code == 200 and 'data-testid="country-register"' in body
         assert "Children already receiving vitamin A supplements" in body and "dewormed in the last six months" in body
+        # each programme's inputs table points at the rules behind its sources
+        rules = reverse("cea:sources") + "#how-labs-picks"
+        assert 'data-testid="country-rules-link"' in body and rules in body
+        page = client.get(reverse("cea:sources")).content.decode()
+        assert 'id="how-labs-picks"' in page and "newest survey, across DHS and MICS" in page.replace("<b>", "")
         data = client.get(
             reverse("cea:country", args=["NGA"]),
             {"models": "chc", "indicator": "u5mr", "threshold": 80, "i.chc.cost": "2", "format": "json"},
