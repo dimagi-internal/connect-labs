@@ -61,11 +61,13 @@ def test_every_mapped_input_is_a_place_input_of_its_model_and_a_measure_the_base
             assert m.indicator in baseline.MEASURES_READ
             # the territory recipes read the same indicator for the same input, so a country and its regions agree
             assert baseline.RECIPES[model][key] is not None
-    # and every place input is either mapped or left on the spec with a reason
+    # and every place input is Labs' (a survey measure or its own figure) or left on the spec with a reason
     for model in ("chc", "mbw"):
-        assert set(engine.location_keys(model)) == set(labs_inputs.MAPPED[model]) | set(
+        assert set(engine.location_keys(model)) == set(labs_inputs.MAPPED[model]) | set(labs_inputs.OWN[model]) | set(
             labs_inputs.LEFT_ON_SPEC[model]
         )
+    # only the switches stay on the spec
+    assert set(labs_inputs.LEFT_ON_SPEC["chc"]) == {"scaling", "rota_on"} and not labs_inputs.LEFT_ON_SPEC["mbw"]
 
 
 def test_a_percent_in_the_database_is_a_share_in_the_model():
@@ -105,7 +107,9 @@ def test_the_published_option_reproduces_the_models_as_vendored_exactly(figures,
     for model in ("chc", "mbw", "kc"):
         published = _rows(model, PUBLISHED)
         monkeypatch.setattr(sizing_hooks, "national_figures", lambda: {})
+        monkeypatch.setattr(labs_inputs, "worm_table", lambda: {})
         before = _rows(model)  # no Labs figures at all: what the pages gave before this change
+        monkeypatch.undo()
         monkeypatch.setattr(sizing_hooks, "national_figures", lambda: FIGURES)
         assert {k: r["multiple"] for k, r in published.items()} == {k: r["multiple"] for k, r in before.items()}
         spec = {iso: (engine.country(model, iso) or {}).get("inputs") or {} for iso in published}
@@ -128,7 +132,7 @@ def test_the_default_runs_on_labs_newest_figure_and_names_the_survey(figures):
     cod = next(n for n in rows["COD"]["input_notes"] if n["kind"] == "labs_input" and n["input"] == "ors")
     assert cod["fallback"] and rows["COD"]["inputs_run"]["ors"] == engine.country("chc", "COD")["inputs"]["ors"]
     # a country the database holds nothing for keeps the spec's, labelled
-    eth = [n for n in rows["ETH"]["input_notes"] if n["kind"] == "labs_input"]
+    eth = [n for n in rows["ETH"]["input_notes"] if n["kind"] == "labs_input" and n["input"] in ("ors", "vas")]
     assert eth and all(n["fallback"] for n in eth)
 
 
@@ -191,3 +195,75 @@ def test_the_loader_takes_the_newest_national_figure_per_country():
     assert sizing_hooks.national_figures()["NGA"]["ors_coverage"]["value"] == 57.4
     rows = {r["iso3"]: r for r in sizing.country_market("chc")}
     assert rows["NGA"]["inputs_run"]["ors"] == pytest.approx(0.574)
+
+
+# ---------------------------------------------------------------------------------------------------- every input
+
+
+def _fig(value, year, release, source):
+    return {"value": value, "year": year, "source": source, "release": release, "survey_id": None, "url": None}
+
+
+#: Benin as Labs holds it after the cea_sources load (UNICEF, IGME, WUENIC, as published December 2026).
+BENIN = {
+    "ors_coverage": _fig(14.8, 2021, "Benin MICS 2021-22 (UNICEF MNCH_ORS)", "unicef_survey"),
+    "vitamin_a_coverage": _fig(52.2, 2017, "Benin DHS 2017", "dhs_national"),
+    "deworming_coverage": _fig(38.3, 2017, "Benin DHS 2017", "dhs_national"),
+    "exclusive_breastfeeding": _fig(44.9468, 2021, "Benin MICS 2021 (UNICEF NT_BF_EXBF)", "unicef_survey"),
+    "u5_diarrhoea_mortality": _fig(
+        2954 / 2_200_874 * 100_000, 2024, "UN IGME / CA CODE 2024 (deaths); UN WPP2024 (population)", "igme_cod"
+    ),
+    "u5mr": _fig(74.7495024695341, 2024, "UN IGME 2024 (national)", "igme"),
+    "imr": _fig(45.1851786369849, 2024, "UN IGME 2024 (national)", "igme"),
+    "nmr": _fig(27.2, 2024, "UN IGME 2024 (national)", "igme"),
+    "rotavirus_vaccination": {**_fig(64.0, 2025, "WUENIC 2025", "wuenic"), "first_year": 2020},
+}
+
+
+def test_every_country_input_is_read_from_labs_or_its_labelled_fallback(monkeypatch):
+    monkeypatch.setattr(sizing_hooks, "national_figures", lambda: {"BEN": BENIN})
+    sc = Scenario.from_params({"models": "chc,mbw"})
+    for model in ("chc", "mbw"):
+        # the register's input table, from the one per-country builder every surface reads
+        inputs = register._inputs(model, sc, [_rows(model)["BEN"]], {})
+        country = [i for i in inputs if i["model_value_is"] == "country"]
+        assert country
+        for i in country:
+            assert i["read_from"] in ("labs", "labs_fallback"), (model, i["key"], i["read_from"])
+        by = {i["key"]: i for i in inputs}
+        if model == "chc":
+            # the newer MICS over the 2017 DHS, the spec's own survey: nothing moves
+            assert by["ors"]["ran_at"] == pytest.approx(0.148) and "MICS 2021-22" in by["ors"]["source"]
+            assert by["deaths"]["ran_at"] == pytest.approx(134.22, abs=0.005)
+            assert by["mort659"]["ran_at"] == pytest.approx(0.007832, abs=5e-7)
+            assert by["rota_gain"]["ran_at"] == 0  # the vaccine came in 2020, before the 2024 death rate
+            # GiveWell has no Benin figure: Labs' fallback, the stated median, labelled
+            assert by["worm"]["read_from"] == "labs_fallback" and by["worm"]["ran_at"] == 0.093
+            assert by["worm"]["basis"] == "median" and "median" in by["worm"]["note"]
+        else:
+            assert by["ebf"]["ran_at"] == pytest.approx(0.449468) and by["nmr"]["ran_at"] == 27.2
+
+
+def test_mort659_is_the_models_formula_on_labs_igme_figures():
+    got = labs_inputs.own("chc", "BEN", BENIN, {"mort659": 0.007832})
+    m = next(n for n in got if n["input"] == "mort659")
+    assert m["value"] == pytest.approx(0.007832, abs=5e-7) and "UN IGME 2024" in m["release"]
+
+
+def test_rotavirus_gain_follows_the_models_rule_on_wuenic():
+    came_late = {"rotavirus_vaccination": {**_fig(48.0, 2025, "WUENIC 2025", "wuenic"), "first_year": 2025}}
+    assert labs_inputs.rota_gain_of(came_late, 2024)[0] == pytest.approx(0.48)
+    assert labs_inputs.rota_gain_of(BENIN, 2024)[0] == 0.0
+    assert labs_inputs.rota_gain_of({}, 2024)[0] == 0.0
+
+
+def test_worm_is_givewells_area_mean_and_the_median_never_overrides_a_figure_of_the_models_own():
+    table = labs_inputs.worm_table()
+    for iso, place in engine.spec("chc")["places"].items():
+        spec = place["inputs"]["worm"]
+        if iso in table:
+            assert table[iso]["value"] == spec, iso
+        else:
+            assert spec == labs_inputs.MEDIANS["worm"][0], iso
+    assert labs_inputs.MEDIANS["dw_cov"][0] == engine.defaults("chc")["dw_cov"]
+    assert labs_inputs.MEDIANS["worm"][0] == engine.defaults("chc")["worm"]

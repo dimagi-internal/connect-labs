@@ -122,29 +122,35 @@ province GBD estimates it is GBD 2023's own figure, where the UN estimate's is I
 (`IGME_AREA_YEAR`). `?baseline_method=latest` (the "UN estimate (IGME 2024)" choice) is the models as published
 everywhere (`sources.moves_nothing`); a link naming only `sources` still means `latest` on those sources.
 
-**Coverage inputs from Labs' newest data** (owner, Jon, 18 Dec 2026: "The CEA system in labs should be applying the
-models to the best data inputs and dials we are [using]"). The specs carry each country's place inputs as
-connect-cea-models last vendored them; Labs' indicators database holds the same survey measures, newest survey per
-country (`dhs_national`, `labs/indicators/sources/dhs.py`). By default (`inputs_from`, the Baseline section's "Inputs"
-choice, `labs_inputs.py`) every country's coverage input the database can supply runs at Labs' newest figure, with its
-survey and year, on every surface (Results by country, Rank, Compare, Market size, Deploy funding, the country
-register, the `cea_*` tools; all through `sizing_hooks.prepare_values`). `inputs_from=model` ("The published model's
-figures") runs the specs' own and reproduces the published, GiveWell-comparable results exactly.
+**Every country input from Labs' own data** (owner, Jon, 18 Dec 2026: "The CEA system in labs should be applying the
+models to the best data inputs and dials we are [using]"; "There should be no data the model has that labs doesn't also
+have ... If we lack that source in labs, go get it"). The specs carry each country's place inputs as connect-cea-models
+last vendored them; Labs holds every source behind them itself, and by default (`inputs_from`, the Baseline section's
+"Inputs" choice, `labs_inputs.py`) every country input runs at Labs' figure, with its source and year, on every surface
+(Results by country, Rank, Compare, Market size, Deploy funding, the country register, the `cea_*` tools; all through
+`sizing_hooks.prepare_values`). `inputs_from=model` ("The published model's figures") runs the specs' own and
+reproduces the published, GiveWell-comparable results exactly. The rules are on the CEA Sources page, "How Labs picks
+each input" (`/labs/cea/sources/#how-labs-picks`), linked from every country page.
 
-| Model input | Labs indicator (DHS Program id) | Units | Note |
-|---|---|---|---|
-| CHC `ors` | `ors_coverage` (CH_DIAT_C_ORS) | % to share | ORS given to children with diarrhoea; ORS alone, as the spec's (zinc is `zinc_coverage`, not used) |
-| CHC `vas` | `vitamin_a_coverage` (CN_MIAC_C_VAS) | % to share | 6-59 months, vitamin A in the last six months |
-| CHC `dw_cov` | `deworming_coverage` (CN_MIAC_C_DWM) | % to share | deworming medication in the last six months |
-| MBW `ebf` | `exclusive_breastfeeding` (CN_BFSS_C_EBF) | % to share | only acts when the breastfeeding gap is on (`gap_on` > 0) |
+| Model input | What Labs reads (loader) | Rule |
+|---|---|---|
+| CHC `ors` | `ors_coverage`: DHS Program national (`dhs.py`) and UNICEF's DHS, MICS and national surveys (`unicef_national.py`, `cea_sources` stage) | newest survey across them; % to share |
+| CHC `vas` | `vitamin_a_coverage` (DHS); with no survey, `vitamin_a_two_dose` (UNICEF, admin data) | as the model: admin only where no survey |
+| CHC `dw_cov` | `deworming_coverage` (DHS) | with none, Labs' fallback: the model's stated median, 46% |
+| CHC `deaths` | `u5_diarrhoea_mortality`: UN IGME / CA CODE deaths over UN WPP under-fives (`igme_cod.py`) | newest year held (2024); the baseline method still moves it to GBD etc. |
+| CHC `mort659` | Labs' UN IGME `u5mr` and `imr` (same year) | `1 - (1 - (U5MR - IMR)/(1000 - IMR))^(1/4)` |
+| CHC `rota_gain` | `rotavirus_vaccination` (WUENIC) | today's coverage if the vaccine came in after the death rate's year, else 0 |
+| CHC `worm` | GiveWell's worm burden table, January 2022 (`data/sources/givewell_worm_2022`), a country's areas averaged | with none, Labs' fallback: the model's stated median, 9.3% |
+| MBW `nmr`, `imr` | Labs' UN IGME national series | the newest year held, the pair from one year |
+| MBW `ebf` | `exclusive_breastfeeding`: DHS and UNICEF's surveys | newest survey across them |
 
-Left on the spec, on purpose: mortality (CHC `deaths`, `mort659`; MBW `nmr`, `imr`), which is the baseline method's
-(the data source picker); CHC `rota_gain` (the model's own rule) and `worm` (GiveWell's worm-burden workbook: Labs holds
-no equivalent); CHC `scaling` and `rota_on` (switches, not country figures). Newest wins: the spec's figure stands where
-the database has none, or where the spec's survey is at least two years newer (a MICS the DHS API does not carry), and
-the row says so (`input_notes` of kind `labs_input`, `baseline_inputs`). A territory with its own survey figure keeps
-it; one without takes its country's Labs figure. An input that ran on Labs' survey is judged on that survey for the
-"fallback" footnote, not on the spec's. Implementations still value a delivery at its areas' own figures, else the
+A survey is dated by the year its fieldwork began on both sources (UNICEF dates it by its end or middle), so the same DHS
+from both ties and the DHS Program's own figure is kept. Newest wins: the spec's figure stands only where Labs holds no
+figure, or where the spec's survey is at least two years newer than Labs' newest, and the row says so (`input_notes` of
+kind `labs_input`, `baseline_inputs`; the register's `read_from` is `labs`, `labs_fallback` or, there, `input_sources`).
+Left on the spec: CHC `scaling` and `rota_on` (switches, not country figures). A territory with its own figure keeps it;
+one without takes its country's Labs figure. An input that ran on Labs' figure is judged on it for the "fallback"
+footnote (a Labs median is still a fallback). Implementations still value a delivery at its areas' own figures, else the
 spec's (`Baselines.for_area`), so the Implementations rail does not offer the choice.
 
 **A delivery type set by hand.** Connect's programme delivery type picks the model. One recorded wrongly (a Child

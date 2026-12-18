@@ -85,7 +85,7 @@ def place_of(model: str, row: dict) -> dict:
                 "value": row["inputs_run"][n["input"]],
                 "source": n.get("release") or "",
                 "year": n.get("year"),
-                "basis": "survey",
+                "basis": n.get("basis") or "survey",
                 "note": n.get("how"),
                 "labs": True,
             }
