@@ -15,19 +15,12 @@ funging, all taken from that model's own rows."""
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
 from connect_labs.effectiveness import engine
 
 SUMMARY = Path(__file__).with_name("data") / "cea_models.json"
-
-
-@dataclass(frozen=True)
-class Parameter:
-    value: float
-    source: str
 
 
 @lru_cache(maxsize=1)
@@ -64,19 +57,3 @@ def bar() -> float:
     """The multiple of the benchmark a grant has to reach to clear GiveWell's bar."""
     with SUMMARY.open(encoding="utf-8") as f:
         return float(json.load(f)["bar_x"])
-
-
-MORAL_WEIGHT = Parameter(
-    value_per_death(), "Connect CHC model input `uv`: GiveWell moral weight, under-5 death averted (vendored spec)"
-)
-UNITS_PER_DEATH = Parameter(
-    units_per_death(),
-    "Connect CHC model: moral weight / mortality share of benefits x excluded effects x leveraging x funging",
-)
-BENCHMARK = Parameter(benchmark(), "Connect models' input `benchmark`: units of value per $ that is GiveWell's 1x")
-BAR = Parameter(bar(), "GiveWell's bar for new grants, as vendored in effectiveness/data/cea_models.json (`bar_x`)")
-
-
-def multiple(deaths_averted: float, spend: float) -> float:
-    """Multiple of GiveWell's benchmark for ``deaths_averted`` under-5 deaths bought with ``spend`` dollars."""
-    return UNITS_PER_DEATH.value * deaths_averted / spend / BENCHMARK.value

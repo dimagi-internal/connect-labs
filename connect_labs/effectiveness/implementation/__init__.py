@@ -3,13 +3,13 @@
 The models are Dimagi's own CEAs (dimagi-internal/connect-cea-models): CHC, MBW and
 kangaroo care, each a published GiveWell chain changed only where Connect differs. Each
 gives a multiple of GiveWell's benchmark per country, at the model's default price per
-person. ``data/cea_models.json`` vendors those per-country results (the file names the
-commit it came from); refresh it from that repo's ``planning/model_results.json``, never
-by hand.
+person. ``data/cea_models.json`` holds those per-country results (the file names the
+commit it came from); ``manage.py effectiveness_vendor`` works them out from the vendored
+specs (``result.model_country_result``), never by hand.
 
 What this module adds is the opportunity's OWN price. A model's multiple is benefit per
 person divided by cost per person, and every model here runs with GiveWell's leveraging
-adjustment at 1 (``model_results.js`` asserts it), so re-pricing is exact:
+adjustment at 1, so re-pricing is exact (``result.scale_multiple``):
 
     multiple at actual cost = model multiple x model cost per person / actual cost per person
 

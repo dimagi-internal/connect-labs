@@ -19,7 +19,7 @@ from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.views import View
 
-from connect_labs.effectiveness import engine, explore, funding, market, people, sizing, sources, valuation
+from connect_labs.effectiveness import engine, explore, funding, market, people, result, sizing, sources, valuation
 from connect_labs.effectiveness.scenario import EVERYWHERE, Scenario, number
 from connect_labs.effectiveness.versions import ModelVersionMixin
 from connect_labs.effectiveness.views import results
@@ -93,6 +93,15 @@ def count_basis(model: str) -> dict:
     return {"noun": market.UNITS[model].noun, "short": said["short"], "how": said[COUNT_WORDS[model]]}
 
 
+def per_counted_person(model: str) -> float:
+    """What turns Market size's price (``market.UNITS``: a person a year) into the price a country row quotes
+    (``result.OUTPUTS``: the person the model counts once, a child per campaign for CHC). 1 for KC and MBW; for CHC
+    one over the campaigns a year. Neither price depends on the place, so one ratio, at the model's own inputs, holds
+    for every region."""
+    o = engine.run(model)
+    return result.OUTPUTS[model](o)[1] / market.UNITS[model].annual_cost(o)
+
+
 def region_places(model: str, params) -> list[dict]:
     """Every region of the countries a Rank countries link names (``iso``), best multiple first, under its baseline
     method: each row as a country row reads (``name``, ``x``, ``price``), with its result under every source beside
@@ -104,13 +113,15 @@ def region_places(model: str, params) -> list[dict]:
     asked.update(sources.from_params(params))
     sized = sizing.market_of(Scenario.from_params(asked))["models"]
     rows = sized[0]["rows"] if sized else []
+    # the price in the country rows' unit, so "Cost for" means the same at either grain
+    per = per_counted_person(model)
     out = [
         {
             "iso3": r["iso3"],
             "key": r["key"],
             "name": r["name"] + ", " + r["country"],
             "x": r["multiple"],
-            "price": r["cost_per_person"],
+            "price": r["cost_per_person"] * per,
             # the region's whole eligible population (100%, before any share reached)
             "people": r.get("units_all"),
             "people_partial": bool(r.get("partial")),

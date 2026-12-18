@@ -105,12 +105,29 @@ def reprice(
 
 
 def model_country_result(model: str, iso3: str) -> dict | None:
-    """The model at a country's own figures: (x, price, deaths per 100k), or None outside the models' countries."""
+    """The model at a country's own figures: (x, price, deaths per 100k), or None outside the models' countries.
+
+    Kangaroo Care's risk follows the default place-risk rule (``place_risk``): the published model's own figure where
+    it sets the country (Uganda), otherwise 4 x the country's newborn mortality (UN IGME, the models' own figure). A
+    country with no newborn mortality keeps the model's one figure."""
     if model != "kc" and engine.country(model, iso3) is None:
         return None
-    o = engine.run(model, (engine.country(model, iso3) or {}).get("inputs") or {})
+    inputs = (engine.country(model, iso3) or {}).get("inputs") or {}
+    if model == "kc":
+        inputs = {**inputs, **_kc_country_risk(iso3)}
+    o = engine.run(model, inputs)
     x, price, d = OUTPUTS[model](o)
     return {"x": x, "price": price, "deaths_per_100k": d}
+
+
+def _kc_country_risk(iso3: str) -> dict:
+    """KC's risk input at a whole country under the default rule, or {} where the country has no newborn mortality."""
+    from connect_labs.effectiveness import place_risk, sources
+
+    risk = place_risk.PLACE_RISK["kc"]
+    nmr = (sources._figure("igme", "kc", iso3) or {}).get("values", {}).get(risk.measure)
+    value = place_risk.scaled("kc", engine.defaults("kc")[risk.input], nmr, iso3)
+    return {risk.input: value} if value is not None else {}
 
 
 def _row_labels(model: str) -> dict:
