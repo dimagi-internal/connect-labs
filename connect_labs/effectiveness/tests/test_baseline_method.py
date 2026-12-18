@@ -109,7 +109,7 @@ class TestSettingsAndOldLinks:
             "IHME estimate (GBD 2023)",
             "Blend of UN and IHME estimates",
             "Lowest published estimate (conservative)",
-            "UN estimate, carried to 2026",
+            "UN estimate, carried to 2026 (Mother Baby Wellness and Kangaroo Care only)",
         } <= labels
         assert sources.label({"baseline_method": "conservative"}).startswith("Lowest published estimate")
 
