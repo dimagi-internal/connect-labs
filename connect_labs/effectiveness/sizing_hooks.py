@@ -91,16 +91,36 @@ def _x_and_d(model: str, inputs: dict) -> tuple[float, float]:
     return result.OUTPUTS[model](o)[0], market.UNITS[model].deaths_per_100k(o)
 
 
-def _alt_inputs(model: str, iso3: str, before: dict, fig: dict, values: dict | None = None) -> dict:
-    """A place's inputs with one family's figures for the model's set (levelled by the country's ratio), CHC's
-    ``rota_gain`` worked out again for that family's year."""
+def _alt_inputs(
+    model: str, iso3: str, before: dict, fig: dict, values: dict | None = None, area_values: bool = False
+) -> dict:
+    """A place's inputs with one family's figures for the model's set (levelled by the country's ratio, or as they
+    are when ``area_values``: the figure is the place's own), CHC's ``rota_gain`` worked out again for that family's
+    year."""
     own = sources._own(model, iso3)
     alt = dict(before)
     for k, v in (values or fig["values"]).items():
-        alt[k] = before[k] * v / own[k] if own.get(k) and k in before else v
+        alt[k] = v if area_values else (before[k] * v / own[k] if own.get(k) and k in before else v)
     if model == "chc":
         alt["rota_gain"] = sources.rota_gain_for(iso3, fig["year"], own.get("rota_gain", 0.0))[0]
     return alt
+
+
+def _area_alt(model: str, r: dict, fig: dict) -> dict | None:
+    """IHME's own figure for the place a sizing row is (a state or province GBD splits out), standing in for the
+    country figure ``fig`` with the same source, release and flags; None where IHME holds none for it."""
+    if fig.get("source") != "gbd":
+        return None
+    area = sources._area_figure(
+        "gbd", model, r["iso3"], {"unit": sources.gbd_unit(r["iso3"], r["name"]), "name": r["name"]}
+    )
+    if not area:
+        return None
+    return {
+        **fig,
+        **{k: area[k] for k in ("values", "release", "citation", "interval", "year") if k in area},
+        "area": True,
+    }
 
 
 def _kc_risk_at(r: dict, fig: dict, trust: float, post_ref: float) -> float:
@@ -245,13 +265,26 @@ def spread_rows(model: str, sized: dict, run: dict) -> None:
             else:
                 now = _x_and_d(model, {**after, **user})
                 for f in figs:
-                    x, d = _x_and_d(model, {**_alt_inputs(model, r["iso3"], before, f), **user})
+                    # a state or province IHME publishes its own figure for is valued at that figure, as choosing
+                    # IHME values it (``sources.resolve``), not at the country's figure levelled by the place
+                    area = _area_alt(model, r, f) if exact else None
+                    if area:
+                        f = area
+                    x, d = _x_and_d(
+                        model, {**_alt_inputs(model, r["iso3"], before, f, area_values=bool(area)), **user}
+                    )
                     band = None
                     if f.get("interval") and len(f["values"]) == 1:
                         k = next(iter(f["values"]))
                         if k in f["interval"]:
                             lo, hi = (
-                                _x_and_d(model, {**_alt_inputs(model, r["iso3"], before, f, {k: v}), **user})[0]
+                                _x_and_d(
+                                    model,
+                                    {
+                                        **_alt_inputs(model, r["iso3"], before, f, {k: v}, area_values=bool(area)),
+                                        **user,
+                                    },
+                                )[0]
                                 for v in f["interval"][k]
                             )
                             band = (lo / now[0], hi / now[0]) if now[0] else None

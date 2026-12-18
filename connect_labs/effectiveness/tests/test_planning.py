@@ -98,6 +98,56 @@ class TestPages:
         top = d["places"][0]
         assert top["x"] == pytest.approx(explore.run(model, top["inputs"])["headline"]["multiple"])
 
+    def test_by_region_it_ranks_each_region_of_the_countries_picked_with_every_source_and_its_year(
+        self, client_in, monkeypatch
+    ):
+        from connect_labs.effectiveness.views import planning
+
+        def row(name, x, un, ihme):
+            spread = [
+                {"source": "igme", "short": "UN IGME", "multiple": un, "year": 2024},
+                {"source": "gbd", "short": "IHME GBD", "multiple": ihme, "year": 2023},
+                {"source": "who_ghe", "short": "WHO GHE", "multiple": 99.0, "year": 2021, "shown_only": True},
+            ]
+            return {
+                "iso3": "BEN",
+                "country": "Benin",
+                "key": name,
+                "name": name,
+                "multiple": x,
+                "modelled": True,
+                "cost_per_person": 3.68,
+                "source_spread": spread,
+            }
+
+        asked = []
+        rows = [row("Littoral", 6.5, 6.5, 4.1), row("Alibori", 11.6, 11.6, 8.1)]
+        monkeypatch.setattr(
+            planning.sizing, "market_of", lambda s: asked.append(s) or {"models": [{"model": "chc", "rows": rows}]}
+        )
+        q = {"model": "chc", "grain": "territory", "iso": "ben", "baseline_method": "latest"}
+        d = _data(client_in.get(reverse("cea:rank"), q).content.decode())
+        assert d["grain"] == "territory" and d["iso"] == ["BEN"]
+        assert [r["name"] for r in d["regions"]] == ["Alibori, Benin", "Littoral, Benin"]
+        top = d["regions"][0]
+        assert top["x"] == 11.6 and top["price"] == 3.68 and top["lowest"] == 8.1
+        # the figure shown beside only is left out; each source carries its data year
+        assert top["by_source"] == [
+            {"short": "UN", "x": 11.6, "year": 2024},
+            {"short": "IHME", "x": 8.1, "year": 2023},
+        ]
+        s = asked[0]
+        assert s.places.grain == "territory" and s.places.iso == ("BEN",) and s.models == ("chc",)
+
+    def test_by_region_with_no_country_picked_sizes_nothing(self, client_in, monkeypatch):
+        from connect_labs.effectiveness.views import planning
+
+        monkeypatch.setattr(planning.sizing, "market_of", lambda s: pytest.fail("sized with no country picked"))
+        d = _data(client_in.get(reverse("cea:rank"), {"model": "chc", "grain": "territory"}).content.decode())
+        assert d["grain"] == "territory" and d["regions"] == [] and d["iso"] == []
+        d = _data(client_in.get(reverse("cea:rank"), {"model": "chc", "iso": "BEN"}).content.decode())
+        assert d["grain"] == "country" and d["regions"] == []
+
     def test_the_plan_is_made_over_the_people_market_size_counts(self, client_in, monkeypatch, sized):
         from connect_labs.effectiveness.views import planning
 
