@@ -38,6 +38,7 @@ import re
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.utils.text import slugify
 
 from connect_labs.marketplace import responses as sheet_responses
 from connect_labs.marketplace.matching import normalise
@@ -299,19 +300,52 @@ def _label(followup, forms: dict) -> str:
     return followup.program or form.get("label") or followup.form_key
 
 
+def _filter_key(label: str) -> str:
+    """What the page's filter calls a follow-up it received: its label, as a link can carry it."""
+    return slugify(label) or "form"
+
+
 def attach(round_, applicants: list[dict]) -> None:
-    """Give each applicant `followups`: [{label, date}], from any of its organisation's submissions."""
+    """Give each applicant `followups`: [{label, key, date}], from any of its organisation's submissions."""
     forms = _forms(round_)
     by_response: dict = {}
     by_org: dict = {}
     for f in round_.followups.exclude(response=None).select_related("response"):
-        item = {"label": _label(f, forms), "date": f.submitted_at}
+        label = _label(f, forms)
+        item = {"label": label, "key": _filter_key(label), "date": f.submitted_at}
         by_response.setdefault(f.response_id, []).append(item)
         if f.response.llo_entity_id:
             by_org.setdefault(f.response.llo_entity_id, []).append(item)
     for a in applicants:
         org = a.get("org")
         a["followups"] = by_org.get(org.pk, []) if org else by_response.get(a["response"].pk, [])
+
+
+def form_counts(applicants: list[dict]) -> list[dict]:
+    """[{key, label, count}]: how many applicants answered each follow-up, most answered first.
+
+    An applicant that answered one form twice counts once under it; one that answered two is under both.
+    """
+    labels: dict[str, str] = {}
+    counts: dict[str, int] = {}
+    for a in applicants:
+        for key in {f["key"] for f in a.get("followups") or []}:
+            counts[key] = counts.get(key, 0) + 1
+        for f in a.get("followups") or []:
+            labels.setdefault(f["key"], f["label"])
+    return [
+        {"key": key, "label": labels[key], "count": counts[key]}
+        for key in sorted(counts, key=lambda k: (-counts[k], labels[k].lower()))
+    ]
+
+
+def filter_rows(applicants: list[dict], form: str = "") -> list[dict]:
+    """The applicants that answered this follow-up ("none": that answered none). Any other value filters nothing."""
+    if form == "none":
+        return [a for a in applicants if not a.get("followups")]
+    if form and form in {c["key"] for c in form_counts(applicants)}:
+        return [a for a in applicants if any(f["key"] == form for f in a.get("followups") or [])]
+    return applicants
 
 
 def by_applicant(round_, applicants: list[dict]) -> list[tuple[dict, list]]:

@@ -216,15 +216,12 @@ def attach(round_, applicants: list[dict]) -> None:
         lead = next((r for r in own_first if r["form"]), None)
         form = lead["form"] if lead else ""
         recommended = {r["form"] for r in rows if r["form"]}
-        sent = {_KEYS[r["sent"].lower()] for r in rows if r["sent"].lower() in _KEYS}
         a["followup"] = {
             "form": form,
             "label": FORMS.get(form, ""),
             "why": lead["why"] if lead else "",
             "others": sorted(FORMS[f] for f in recommended - {form}),
             "sent": _sent_of(rows),
-            # What the filter goes by: every form it was to get or was sent.
-            "forms": recommended | sent,
         }
 
 
@@ -236,22 +233,11 @@ def not_linked(round_) -> list[dict]:
     ]
 
 
-def filter_rows(applicants: list[dict], form: str = "", french: str = "") -> list[dict]:
-    """The rows for one form and/or one language. An unrecognised value filters nothing."""
-    rows = applicants
-    if form == "none":
-        rows = [a for a in rows if not a.get("followup")]
-    elif form in FORMS:
-        rows = [a for a in rows if a.get("followup") and form in a["followup"]["forms"]]
+def filter_rows(applicants: list[dict], french: str = "") -> list[dict]:
+    """The rows in one language ("yes": French, "no": English). Any other value filters nothing.
+
+    The page's form filter is by the follow-up an applicant answered (`followup_responses.filter_rows`).
+    """
     if french in ("yes", "no"):
-        rows = [a for a in rows if a.get("french", False) == (french == "yes")]
-    return rows
-
-
-def form_counts(applicants: list[dict]) -> list[dict]:
-    """How many rows each form has, in the filter's order. One sent two forms is in both."""
-    counts = {key: 0 for key in FORMS}
-    for a in applicants:
-        for key in (a.get("followup") or {}).get("forms", ()):
-            counts[key] += 1
-    return [{"key": key, "label": FORMS[key], "count": counts[key]} for key in FORMS]
+        return [a for a in applicants if a.get("french", False) == (french == "yes")]
+    return applicants

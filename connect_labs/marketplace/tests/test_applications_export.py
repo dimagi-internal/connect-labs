@@ -151,13 +151,13 @@ class TestWhatIsInIt:
 
 class TestFilters:
     def test_a_filter_keeps_its_organizations_duplicates(self, client, member, call):
-        book = _export(client, member, form="kc")
+        book = _export(client, member, form="kangaroocare")
         names = [r["Name on the application"] for r in _rows(book["Applications"])]
         assert names == ["Alder Health", "Alder Hlth"]
         # A follow-up linked to nobody is under no filter.
         assert len(_rows(book["Follow-up Kangaroo Care"])) == 1
         about = {row[0]: row[1] for row in book["About this export"].iter_rows(values_only=True)}
-        assert about["Filters"] == "Follow-up form: Kangaroo Care"
+        assert about["Filters"] == "Follow-up received: Kangaroo/Care"
         assert about["Of those, duplicates"] == 1
 
     def test_the_language_filter(self, client, member, call):
@@ -196,9 +196,9 @@ class TestFilters:
 
     def test_the_page_sends_its_filters(self, client, member, call):
         client.force_login(member)
-        body = client.get(reverse("marketplace:round", args=[SLUG]), {"form": "kc"}).content.decode()
+        body = client.get(reverse("marketplace:round", args=[SLUG]), {"form": "kangaroocare"}).content.decode()
         assert reverse("marketplace:round_applications_export", args=[SLUG]) in body
-        assert '<input type="hidden" name="form" value="kc">' in body
+        assert '<input type="hidden" name="form" value="kangaroocare">' in body
 
 
 class TestWhoMay:
@@ -208,6 +208,6 @@ class TestWhoMay:
         assert "Export to Excel" not in client.get(reverse("marketplace:round", args=[SLUG])).content.decode()
 
     def test_it_is_audited(self, client, member, call):
-        _export(client, member, form="kc")
+        _export(client, member, form="kangaroocare")
         event = AuditEvent.objects.get(resource_type="marketplace_round_applications")
         assert (event.action, event.resource_id, event.record_count) == ("export", SLUG, 2)

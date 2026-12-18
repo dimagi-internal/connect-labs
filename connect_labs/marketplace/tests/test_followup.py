@@ -5,9 +5,9 @@ import datetime as dt
 import pytest
 from django.urls import reverse
 
-from connect_labs.marketplace import directory, followup, importer
+from connect_labs.marketplace import directory, followup, followup_responses, importer
 from connect_labs.marketplace.testing import make_partner
-from connect_labs.solicitations.local_models import Solicitation, SolicitationResponse
+from connect_labs.solicitations.local_models import Solicitation, SolicitationFollowup, SolicitationResponse
 from connect_labs.supply_chain.runner import dimagi_org
 
 HEADER = [
@@ -179,31 +179,53 @@ class TestTheImport:
         assert importer._import_followups_sent({"another"}, lambda *a: None, []) is None
 
 
+def _received(chp_round):
+    """Answers to the round's follow-up forms: Org 1 answered two, Org 2 one, Org 0 none."""
+    chp_round.followup_forms = [{"key": "chc", "label": "CHC"}, {"key": "povgrad", "label": "PovGrad"}]
+    chp_round.save()
+    for n, (row, key, program) in enumerate([(3, "chc", ""), (3, "povgrad", "Poverty Graduation"), (4, "chc", "")]):
+        SolicitationFollowup.objects.create(
+            solicitation=chp_round,
+            response=chp_round.responses.get(source_row=row),
+            form_key=key,
+            program=program,
+            source_row=n + 2,
+            submitted_at=dt.datetime(2026, 11, 24, tzinfo=dt.UTC),
+        )
+
+
 @pytest.mark.django_db
 class TestFilter:
     @pytest.fixture
     def rows(self, chp_round):
         followup.ingest(chp_round, TRACKER[:3] + TRACKER[4:5])
-        return list(_applicants(chp_round).values())
+        _received(chp_round)
+        rows = list(_applicants(chp_round).values())
+        followup_responses.attach(chp_round, rows)
+        return rows
 
-    def test_by_form_finds_one_sent_it_second(self, rows):
-        assert [a["name"] for a in followup.filter_rows(rows, form="kc")] == ["Org 1"]
-        assert [a["name"] for a in followup.filter_rows(rows, form="chc")] == ["Org 1"]
+    def test_by_the_form_received(self, rows):
+        assert {a["name"] for a in followup_responses.filter_rows(rows, "chc")} == {"Org 1", "Org 2"}
+        assert [a["name"] for a in followup_responses.filter_rows(rows, "poverty-graduation")] == ["Org 1"]
+
+    def test_the_rows_that_received_none(self, rows):
+        assert [a["name"] for a in followup_responses.filter_rows(rows, "none")] == ["Org 0"]
+
+    def test_not_by_the_form_sent(self, rows):
+        # Org 0 was sent Kangaroo Care and answered nothing: that is no filter.
+        assert len(followup_responses.filter_rows(rows, "kc")) == 3
 
     def test_by_language_includes_those_not_on_the_tracker(self, rows):
         assert [a["name"] for a in followup.filter_rows(rows, french="yes")] == ["Org 1"]
         assert {a["name"] for a in followup.filter_rows(rows, french="no")} == {"Org 0", "Org 2"}
 
-    def test_the_rows_with_no_form(self, rows):
-        assert [a["name"] for a in followup.filter_rows(rows, form="none")] == ["Org 0"]
-
     def test_an_unrecognised_value_filters_nothing(self, rows):
-        assert len(followup.filter_rows(rows, form="bogus", french="maybe")) == 3
+        assert len(followup.filter_rows(rows, french="maybe")) == 3
+        assert len(followup_responses.filter_rows(rows, "bogus")) == 3
 
-    def test_counts_every_form_even_when_zero(self, rows):
-        counts = {c["key"]: c["count"] for c in followup.form_counts(rows)}
-        assert (counts["kc"], counts["chc"], counts["mbw"], counts["povgrad"]) == (1, 1, 1, 0)
-        assert list(counts) == list(followup.FORMS)
+    def test_counts_each_form_received_most_first(self, rows):
+        counts = [(c["key"], c["label"], c["count"]) for c in followup_responses.form_counts(rows)]
+        assert counts == [("chc", "CHC", 2), ("poverty-graduation", "Poverty Graduation", 1)]
 
 
 @pytest.mark.django_db
@@ -211,6 +233,7 @@ class TestRoundPage:
     @pytest.fixture(autouse=True)
     def _read(self, chp_round):
         followup.ingest(chp_round, TRACKER)
+        _received(chp_round)
 
     def _get(self, client, user, **params):
         client.force_login(user)
@@ -222,20 +245,31 @@ class TestRoundPage:
         assert "23 Nov 2026" in body and "15 Dec 2026" in body
         assert 'data-testid="sent-not-linked"' in body and "Nobody We Know" in body
 
-    def test_filters_by_form(self, client, user, chp_round):
-        response = self._get(client, user, form="mbw")
-        assert len(response.context["table_rows"]) == 1
-        assert "1 of 3 shown" in response.content.decode()
+    def test_the_columns_and_their_order(self, client, user, chp_round):
+        body = self._get(client, user).content.decode()
+        head = body.split('data-testid="applicants"', 1)[1].split("</thead>", 1)[0]
+        order = ["Follow-up form sent", "Date sent", "Follow-up received", "Language"]
+        assert [head.index(f">{h}</th>") for h in order] == sorted(head.index(f">{h}</th>") for h in order)
+        # Language is the last column: nothing after it but the row's end.
+        assert "<th" not in head.split(">Language</th>", 1)[1]
+        assert ">Follow-up form</th>" not in head and "French?" not in head and "Delivery on Connect" not in head
+
+    def test_filters_by_form_received(self, client, user, chp_round):
+        response = self._get(client, user, form="poverty-graduation")
+        assert [a["name"] for a in response.context["table_rows"]] == ["Org 1"]
+        body = response.content.decode()
+        assert "1 of 3 shown" in body
+        assert 'data-testid="filter-chc"' in body and 'data-testid="filter-kc"' not in body
 
     def test_filters_by_language(self, client, user, chp_round):
         assert len(self._get(client, user, french="yes").context["table_rows"]) == 1
 
     def test_a_filter_that_matches_nobody_says_so(self, client, user, chp_round):
-        body = self._get(client, user, form="lead").content.decode()
+        body = self._get(client, user, form="none", french="yes").content.decode()
         assert "No applicants match this filter" in body
 
     def test_the_header_counts_ignore_the_filter(self, client, user, chp_round):
-        response = self._get(client, user, form="kc")
+        response = self._get(client, user, form="chc")
         assert len(response.context["applicants"]) == 3
 
     def test_another_round_has_none_of_it(self, client, user, chp_round):

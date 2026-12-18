@@ -37,7 +37,7 @@ CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.shee
 _CELL_LIMIT = 32_000
 _CUT = " [cut here: longer than an Excel cell can hold. The full answer is in labs.]"
 
-# As the page's "Delivery on Connect" column words them.
+# As the round page's "Delivery on Connect" column words them (every round but the CHP RFI).
 _DELIVERY = {
     "after": "Started after this round",
     "before": "Already delivering",

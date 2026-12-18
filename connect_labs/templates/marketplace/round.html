@@ -211,18 +211,22 @@
         </div>
       </div>
 
-      {% if followup_on %}
-      {# The follow-up form each applicant gets (from the round's tracker sheet, marketplace/followup.py); filters are plain links, so a view can be shared. #}
+      {% if followup_on or received_on %}
+      {# The follow-up forms each applicant answered (marketplace/followup_responses.py) and the language it applied in; filters are plain links, so a view can be shared. #}
       <div class="px-4 sm:px-5 py-3 border-b border-brand-border-light bg-gray-50 flex flex-wrap items-center gap-2" data-testid="followup-filters">
-        <span class="text-[11px] font-semibold text-gray-500 uppercase tracking-wider mr-1">Follow-up form</span>
+        {% if received_on %}
+        <span class="text-[11px] font-semibold text-gray-500 uppercase tracking-wider mr-1" title="The follow-up forms applicants have answered">Follow-up received</span>
         <a href="?{% if french_filter %}french={{ french_filter }}{% endif %}{% if screen_filter %}&screen={{ screen_filter }}{% endif %}" class="px-2.5 py-1 rounded-full text-[12px] border {% if not form_filter %}bg-indigo-600 text-white border-indigo-600{% else %}bg-white text-gray-700 border-gray-300 hover:bg-gray-100{% endif %}">All</a>
         {% for f in followup_forms %}
           <a href="?form={{ f.key }}{% if french_filter %}&french={{ french_filter }}{% endif %}{% if screen_filter %}&screen={{ screen_filter }}{% endif %}" data-testid="filter-{{ f.key }}" class="px-2.5 py-1 rounded-full text-[12px] border {% if form_filter == f.key %}bg-indigo-600 text-white border-indigo-600{% else %}bg-white text-gray-700 border-gray-300 hover:bg-gray-100{% endif %}">{{ f.label }} <span class="tabular-nums opacity-75">{{ f.count }}</span></a>
         {% endfor %}
-        <span class="text-[11px] font-semibold text-gray-500 uppercase tracking-wider ml-3 mr-1">Language</span>
+        {% endif %}
+        {% if followup_on %}
+        <span class="text-[11px] font-semibold text-gray-500 uppercase tracking-wider {% if received_on %}ml-3 {% endif %}mr-1">Language</span>
         <a href="?{% if form_filter %}form={{ form_filter }}{% endif %}{% if screen_filter %}&screen={{ screen_filter }}{% endif %}" class="px-2.5 py-1 rounded-full text-[12px] border {% if not french_filter %}bg-indigo-600 text-white border-indigo-600{% else %}bg-white text-gray-700 border-gray-300 hover:bg-gray-100{% endif %}">Both</a>
         <a href="?french=yes{% if form_filter %}&form={{ form_filter }}{% endif %}{% if screen_filter %}&screen={{ screen_filter }}{% endif %}" data-testid="filter-french" class="px-2.5 py-1 rounded-full text-[12px] border {% if french_filter == 'yes' %}bg-indigo-600 text-white border-indigo-600{% else %}bg-white text-gray-700 border-gray-300 hover:bg-gray-100{% endif %}">French</a>
         <a href="?french=no{% if form_filter %}&form={{ form_filter }}{% endif %}{% if screen_filter %}&screen={{ screen_filter }}{% endif %}" class="px-2.5 py-1 rounded-full text-[12px] border {% if french_filter == 'no' %}bg-indigo-600 text-white border-indigo-600{% else %}bg-white text-gray-700 border-gray-300 hover:bg-gray-100{% endif %}">English</a>
+        {% endif %}
         <span class="text-[12px] text-gray-500 ml-auto" data-testid="followup-shown">{{ table_rows|length }} of {{ applicants|length }} shown</span>
       </div>
       {% endif %}
@@ -251,15 +255,19 @@
             {% endif %}
             <th data-sort="text" class="px-4 sm:px-5 py-2.5 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider" title="The latest person's review, else the AI's. Sorts recommended first.">Recommendation</th>
             {% if followup_on %}
-            <th data-sort="text" class="px-4 sm:px-5 py-2.5 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider" title="The program follow-up form recommended for this applicant on the round's tracker sheet.">Follow-up form</th>
-            <th data-sort="text" class="px-4 sm:px-5 py-2.5 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider" title="Follows the form the applicant filled in.">French?</th>
             <th data-sort="text" class="px-4 sm:px-5 py-2.5 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider" title="Every follow-up form sent to this organization, from the round's tracker sheet as of the last import.">Follow-up form sent</th>
             <th data-sort="text" class="px-4 sm:px-5 py-2.5 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider" title="The date each was sent, from the round's tracker sheet.">Date sent</th>
             {% endif %}
             {% if received_on %}
             <th data-sort="text" class="px-4 sm:px-5 py-2.5 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider" title="Follow-up forms this applicant has answered, and when. They add to the application and are never counted as submissions.">Follow-up received</th>
             {% endif %}
+            {% if followup_on %}
+            <th data-sort="text" class="px-4 sm:px-5 py-2.5 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider" title="The language of the form the applicant filled in.">Language</th>
+            {% endif %}
+            {# The CHP RFI's table is about its follow-ups; every other round says what became of each applicant. #}
+            {% if not followup_on %}
             <th data-sort="text" class="px-4 sm:px-5 py-2.5 text-right text-[11px] font-semibold text-gray-500 uppercase tracking-wider" title="Whether the organization first delivered on Connect before or after this round closed{% if since %} ({{ since|date:'j M Y' }}){% endif %}. It says which came first, not that one caused the other.">Delivery on Connect</th>
+            {% endif %}
           </tr>
         </thead>
         <tbody class="divide-y divide-gray-100">
@@ -307,13 +315,6 @@
                 {% endif %}
               </td>
               {% if followup_on %}
-              <td class="px-4 sm:px-5 py-3 text-[12.5px]" data-sort-value="{{ a.followup.label|default:'~' }}" data-testid="followup-form">
-                {% if a.followup.label %}
-                  <span class="font-medium text-gray-800" title="{{ a.followup.why }}">{{ a.followup.label }}</span>
-                  {% if a.followup.others %}<div class="text-[11px] text-amber-700" title="This organization submitted more than once and another submission was given a different form.">also: {{ a.followup.others|join:", " }}</div>{% endif %}
-                {% else %}<span class="text-gray-300">—</span>{% endif %}
-              </td>
-              <td class="px-4 sm:px-5 py-3 text-[12.5px] text-gray-600" data-sort-value="{% if a.french %}1{% else %}0{% endif %}" data-testid="followup-french">{% if a.french %}French{% else %}English{% endif %}</td>
               {# One line per form sent, in step across the two columns. #}
               <td class="px-4 sm:px-5 py-3 text-[12.5px]" data-sort-value="{{ a.followup.sent.0.label|default:'~' }}" data-testid="followup-sent">
                 {% for s in a.followup.sent %}<div class="whitespace-nowrap font-medium text-gray-800">{{ s.label }}</div>{% empty %}<span class="text-gray-300">—</span>{% endfor %}
@@ -329,6 +330,10 @@
                 {% empty %}<span class="text-gray-300">—</span>{% endfor %}
               </td>
               {% endif %}
+              {% if followup_on %}
+              <td class="px-4 sm:px-5 py-3 text-[12.5px] text-gray-600" data-sort-value="{% if a.french %}1{% else %}0{% endif %}" data-testid="followup-french">{% if a.french %}French{% else %}English{% endif %}</td>
+              {% endif %}
+              {% if not followup_on %}
               <td class="px-4 sm:px-5 py-3 text-right">
                 {% if a.outcome == 'after' %}
                   <span title="First verified service on Connect came after this round{% if since %}, which closed {{ since|date:'j M Y' }}{% endif %}"
@@ -344,6 +349,7 @@
                   <a href="{% url 'marketplace:unmatched' %}" title="Not matched to an organization in the directory yet; say who sent it" class="inline-flex items-center whitespace-nowrap px-2.5 py-0.5 rounded-full text-[11.5px] font-medium bg-red-50 text-red-800 hover:bg-red-100">not matched</a>
                 {% endif %}
               </td>
+              {% endif %}
             </tr>
           {% empty %}
             <tr><td colspan="{{ table_cols }}" class="px-4 sm:px-5 py-12 text-center text-sm text-gray-500">

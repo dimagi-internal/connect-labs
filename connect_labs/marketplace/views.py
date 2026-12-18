@@ -454,17 +454,19 @@ def _screen_rows(rows: list[dict], result: str) -> list[dict]:
     return [a for a in rows if (a.get("screen") or {}).get("result") == result]
 
 
-def _table_rows(params, applicants: list[dict], *, followup_on: bool) -> tuple[list[dict], dict]:
+def _table_rows(params, applicants: list[dict], *, followup_on: bool, received_on: bool) -> tuple[list[dict], dict]:
     """The rows "Who applied" lists under these filters, and the filters themselves ("" where not on).
 
+    The form filter is by the follow-up an applicant answered; the language, by the form it applied on.
     The page and its export both choose rows here, so the file holds what was on screen.
     """
     filters = {
-        "form": params.get("form", "") if followup_on else "",
+        "form": params.get("form", "") if received_on else "",
         "french": params.get("french", "") if followup_on else "",
         "screen": params.get("screen", "") if any("screen" in a for a in applicants) else "",
     }
-    rows = followup.filter_rows(applicants, filters["form"], filters["french"]) if followup_on else applicants
+    rows = followup_responses.filter_rows(applicants, filters["form"]) if received_on else applicants
+    rows = followup.filter_rows(rows, filters["french"]) if followup_on else rows
     return _screen_rows(rows, filters["screen"]), filters
 
 
@@ -480,7 +482,7 @@ def round_detail(request, slug):
     trend = queries.submission_trend(round_) if can_read else []
     mix = queries.round_mix(round_, applicants) if can_read else {}
     reviewed = queries.review_status(round_, applicants) if can_read else {}
-    # The CHP RFI's own columns: the follow-up form each applicant gets, its language, what was sent and when.
+    # The CHP RFI's own columns: what follow-up form was sent and when, and the language it applied in.
     followup_on = can_read and followup.applies_to(round_.slug)
     if followup_on:
         followup.attach(round_, applicants)
@@ -493,7 +495,7 @@ def round_detail(request, slug):
     if round_goals is not None:
         round_goals["can_decide_screen"] = access.can_set_round_criteria(request, round_)
     screen_on = any("screen" in a for a in applicants)
-    table_rows, filters = _table_rows(request.GET, applicants, followup_on=followup_on)
+    table_rows, filters = _table_rows(request.GET, applicants, followup_on=followup_on, received_on=received_on)
     return render(
         request,
         "marketplace/round.html",
@@ -511,8 +513,9 @@ def round_detail(request, slug):
             # Applied and answered a follow-up form: one per organisation, however many forms it sent.
             "full_applications": sum(1 for a in applicants if a["followups"]) if received_on else 0,
             "followups_not_linked": followup_responses.not_linked(round_) if received_on else [],
-            "table_cols": 4 + (4 if followup_on else 0) + (1 if received_on else 0) + (1 if screen_on else 0),
-            "followup_forms": followup.form_counts(applicants) if followup_on else [],
+            # Organization, country, recommendation; the CHP RFI's three in place of "Delivery on Connect".
+            "table_cols": 3 + (3 if followup_on else 1) + (1 if received_on else 0) + (1 if screen_on else 0),
+            "followup_forms": followup_responses.form_counts(applicants) if received_on else [],
             "sent_not_linked": followup.not_linked(round_) if followup_on else [],
             "form_filter": filters["form"],
             "french_filter": filters["french"],
@@ -576,15 +579,17 @@ def round_applications_export(request, slug):
     followup_on = followup.applies_to(round_.slug)
     if followup_on:
         followup.attach(round_, applicants)
-    if round_.followup_forms:
+    received_on = bool(round_.followup_forms)
+    if received_on:
         followup_responses.attach(round_, applicants)
     screen.attach(round_, applicants)
 
-    rows, filters = _table_rows(request.POST, applicants, followup_on=followup_on)
+    rows, filters = _table_rows(request.POST, applicants, followup_on=followup_on, received_on=received_on)
     said = []
-    # Only a value the page knows: any other form or language narrows nothing (`followup.filter_rows`).
-    if filters["form"] in followup.FORMS or filters["form"] == "none":
-        said.append(f"Follow-up form: {followup.FORMS.get(filters['form'], 'none')}")
+    # Only a value the page knows: any other form or language narrows nothing (`followup_responses.filter_rows`).
+    received = {c["key"]: c["label"] for c in followup_responses.form_counts(applicants)} if received_on else {}
+    if filters["form"] in received or filters["form"] == "none":
+        said.append(f"Follow-up received: {received.get(filters['form'], 'none')}")
     if filters["french"] in ("yes", "no"):
         said.append(f"Language: {'French' if filters['french'] == 'yes' else 'English'}")
     if filters["screen"]:
