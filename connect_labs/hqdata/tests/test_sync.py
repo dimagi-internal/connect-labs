@@ -355,3 +355,34 @@ def test_ids_longer_than_sixty_four_characters_are_stored(forms_source, cases_so
     sync_source(forms_source, FakeBackend([form(long_form)]))
     assert HQCase.objects.filter(case_id=long_case).count() == 1
     assert HQForm.objects.filter(form_id=long_form).count() == 1
+
+
+def test_a_reconcile_rewrites_only_what_changed_and_still_stamps_everything_it_saw(
+    forms_source, cases_source, monkeypatch
+):
+    # A weekly reconcile walks the whole project again; rewriting every unchanged row
+    # rewrote every stored JSON body with it.
+    from connect_labs.hqdata.stores import Store
+
+    sync_source(forms_source, FakeBackend([form("f1"), form("f2", text="old")]), now=T0)
+    sync_source(cases_source, FakeBackend([case("c1")]), now=T0)
+    written = []
+    for name in ("_upsert_forms", "_upsert_cases"):
+        orig = getattr(Store, name)
+
+        def spy(self, rows, _orig=orig):
+            written.extend(getattr(r, "form_id", None) or r.case_id for r in rows)
+            return _orig(self, rows)
+
+        monkeypatch.setattr(Store, name, spy)
+
+    later = T0 + timedelta(days=8)
+    run = sync_source(forms_source, FakeBackend([form("f1"), form("f2", text="new")]), now=later)
+    sync_source(cases_source, FakeBackend([case("c1")]), now=later)
+
+    assert run.mode == HQSyncRun.MODE_RECONCILE and run.deleted == 0
+    assert written == ["f2"], "only the changed form is rewritten; the unchanged form and case are not"
+    f1, f2 = HQForm.objects.get(form_id="f1"), HQForm.objects.get(form_id="f2")
+    assert f1.synced_at == later and f1.deleted_at is None, "but the reconcile still saw the unchanged one"
+    assert f2.form_json["form"]["q"] == "new"
+    assert HQCase.objects.get().synced_at == later
