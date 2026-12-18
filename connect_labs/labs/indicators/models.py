@@ -37,13 +37,18 @@ class License(models.TextChoices):
     # Distinct from CC BY: there is no attribution *requirement*, though the
     # method string names the source anyway because provenance is the point.
     PUBLIC_DOMAIN = "public-domain", "Public domain"
+    # WHO ESPEN's tables carry no licence of their own; its cartography page says "freely available for academic
+    # use and other non-commercial use. Redistribution or commercial use is not allowed without prior permission".
+    ESPEN_NC = "espen-nc", "WHO ESPEN, non-commercial, no redistribution"
+    # WHO's terms for datasets: use and reproduce for public health purposes, never to promote a commercial enterprise.
+    WHO_DATA = "who-data", "WHO datasets terms (public health use)"
     DERIVED = "derived", "Derived (inherits from inputs)"
 
 
 #: Licences that forbid commercial use. Values carrying one of these must not
 #: reach a commercially-framed surface. IHME's non-commercial agreement would
 #: land here too, if we ever licensed it — see the source research.
-NON_COMMERCIAL = frozenset({License.CC_BY_NC_SA_3_IGO})
+NON_COMMERCIAL = frozenset({License.CC_BY_NC_SA_3_IGO, License.ESPEN_NC, License.WHO_DATA})
 
 
 class Source(models.TextChoices):
@@ -100,6 +105,12 @@ class Source(models.TextChoices):
     # UN IGME's cause-of-death estimates (CA CODE): under-five deaths by cause,
     # over UN WPP's under-five population. See sources/igme_cod.py.
     IGME_COD = "igme_cod", "UN IGME / CA CODE causes of death"
+    # WHO AFRO's ESPEN: soil-transmitted helminth survey sites (placed by coordinates) and the
+    # school-age treatment programme by implementation unit. See sources/espen.py.
+    ESPEN = "espen", "WHO ESPEN (NTD surveys and treatment)"
+    # WHO's preventive chemotherapy databank: national pre-school deworming as programmes
+    # report it. See sources/who_pct.py.
+    WHO_PCT = "who_pct", "WHO PCT databank (programme-reported)"
     DERIVED = "derived", "Derived"
 
 
