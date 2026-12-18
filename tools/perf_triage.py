@@ -885,8 +885,15 @@ def judge(d: dict) -> dict:
     # The pager and SUSTAINED_MINUTES measure different things: the CPU page is 4 of 5
     # one-minute datapoints, so a real 4-minute pin pages and still never reaches 15
     # consecutive minutes. "healthy" over that window is a wrong answer, not a nuance.
+    # So is "slow_no_saturation" when the page is a CPU page: a pinned task makes every
+    # request on it slow, so latency rises WITH the pin, and "without CPU saturation ...
+    # a slow dependency" sends the reader to outbound_by_host for an in-process cost.
+    # 2026-12-18 13:15Z: two indicator-definitions requests spent 83s and 79s of CPU
+    # (1s outbound) and pinned web 6 minutes; the tool said slow_no_saturation
+    # (connect-labs#3726). A latency-only page keeps slow_no_saturation.
     paged = d.get("paged_in_window") or []
-    if verdict == "healthy" and paged:
+    cpu_paged = any(row["name"] in CPU_PAGE_ALARMS for row in paged)
+    if paged and (verdict == "healthy" or (verdict == "slow_no_saturation" and cpu_paged)):
         verdict = "paged_below_sustained"
         names = ", ".join(f"{row['name']} at {row['at']}" for row in paged[:5])
         more = f" (+{len(paged) - 5} more)" if len(paged) > 5 else ""

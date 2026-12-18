@@ -78,6 +78,32 @@ def test_a_page_does_not_mask_a_named_tier():
     assert verdict["verdict"] == "web_saturated"
 
 
+def test_a_cpu_page_with_slow_requests_is_not_a_slow_dependency():
+    """2026-12-18 13:15Z (#3726): a 6-minute pin from two 80s-of-CPU requests made the
+    web tier slow, and the tool said slow_no_saturation -> check outbound_by_host."""
+    verdict = perf_triage.judge(
+        _snapshot(
+            web_cpu_peak_pct=99.0,
+            alb_p95_peak_s=21.3,
+            alb_p95_slow_periods=3,
+            paged_in_window=[{"name": "labs-jj-web-cpu-high-actionable", "at": "2026-12-18T13:15:20Z"}],
+        )
+    )
+    assert verdict["verdict"] == "paged_below_sustained"
+    assert "slow dependency" not in verdict["next_step"]
+
+
+def test_a_latency_only_page_stays_a_slow_dependency():
+    verdict = perf_triage.judge(
+        _snapshot(
+            alb_p95_peak_s=21.3,
+            alb_p95_slow_periods=3,
+            paged_in_window=[{"name": "labs-jj-alb-latency-high", "at": "2026-12-18T12:05:00Z"}],
+        )
+    )
+    assert verdict["verdict"] == "slow_no_saturation"
+
+
 def test_no_page_and_no_saturation_stays_healthy():
     assert perf_triage.judge(_snapshot(paged_in_window=[]))["verdict"] == "healthy"
 
