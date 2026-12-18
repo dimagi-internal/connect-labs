@@ -167,6 +167,12 @@ function WorkflowUI({
   var excludeRegistrationVisits = _excludeRegistrationVisits[0];
   var setExcludeRegistrationVisits = _excludeRegistrationVisits[1];
 
+  // App version filter (all tabs). 'all' (default) / 'v1' / 'v2' / 'v3' -- see
+  // verificationWorkflowVersion() below for which builds fall in each.
+  var _appVersionFilter = React.useState('all');
+  var appVersionFilter = _appVersionFilter[0];
+  var setAppVersionFilter = _appVersionFilter[1];
+
   // UAT Comparison tab only -- default on ("filtered out"), since a visit
   // the FLW marked as not at the mother's home isn't comparable GPS
   // behavior (no fixed reference point to judge "did she travel far" or
@@ -229,6 +235,121 @@ function WorkflowUI({
     return !!motherEligibleForVerification[row.mother_case_id];
   }
 
+  // Which verification workflow a visit's app build carries. V1 = builds
+  // 26-27 (GPS, QR code, mother questions, ANC card + birth certificate
+  // photos). V2 = build 30 onward (one documents_verification photo block
+  // replaces the ANC card / birth certificate photos; adds the
+  // hide_verification rule). V3 = build 31 onward (MBW Deliver (September
+  // Cohort) version 31, released 18 Nov 2026, "releasing v3 visit
+  // verification"). Builds before 26 have no verification blocks.
+  var V2_MIN_APP_BUILD = 30;
+  var V3_MIN_APP_BUILD = 31;
+  // V4: build 32 onward (live; confirmed 12 Dec 2026).
+  var V4_MIN_APP_BUILD = 32;
+  function verificationWorkflowVersion(row) {
+    var build = Number(row.app_build_version);
+    if (!build) return null;
+    if (build >= V4_MIN_APP_BUILD) return 'v4';
+    if (build >= V3_MIN_APP_BUILD) return 'v3';
+    return build >= V2_MIN_APP_BUILD ? 'v2' : 'v1';
+  }
+
+  // True when the App version filter hides this visit. Only verification
+  // (UAT) visits are filtered -- pre-UAT history on the UAT Comparison tab
+  // has no verification workflow version and stays as the baseline.
+  function excludedByAppVersion(row) {
+    return (
+      appVersionFilter !== 'all' &&
+      hasVerificationData(row) &&
+      verificationWorkflowVersion(row) !== appVersionFilter
+    );
+  }
+
+  // --- Photo audit results (Labs photo audits of each visit's photos) ----
+  // pipelines.photo_audits_prod has one row per audited visit with the HUMAN
+  // reviewers' counts; xform_id is the CommCare form id, matched to a visit
+  // row's form_instance_id. A decided audit replaces the form's own
+  // "Pending Audit" photo outcome (see applyPhotoAudit).
+  var photoAuditRows =
+    (pipelines &&
+      pipelines.photo_audits_prod &&
+      pipelines.photo_audits_prod.rows) ||
+    [];
+  // Some audits (e.g. 31708, made outside this dashboard) store no xform_id,
+  // only the Connect visit id (row id). Fall back to the visit -> form id
+  // lookup from pipelines.pay_status_by_visit so their verdicts still match.
+  var xformByVisitRows =
+    (pipelines &&
+      pipelines.pay_status_by_visit &&
+      pipelines.pay_status_by_visit.rows) ||
+    [];
+  var xformByVisit = React.useMemo(
+    function () {
+      var m = {};
+      xformByVisitRows.forEach(function (r) {
+        if (r.id != null && r.xform_id) m[String(r.id)] = r.xform_id;
+      });
+      return m;
+    },
+    [xformByVisitRows],
+  );
+  function auditXform(r) {
+    return (
+      (r && (r.xform_id || (r.id != null && xformByVisit[String(r.id)]))) ||
+      null
+    );
+  }
+  var photoAuditByForm = React.useMemo(
+    function () {
+      var map = {};
+      photoAuditRows.forEach(function (r) {
+        var x = auditXform(r);
+        if (x) map[x] = r.xform_id ? r : Object.assign({}, r, { xform_id: x });
+      });
+      return map;
+    },
+    [photoAuditRows, xformByVisit],
+  );
+
+  function photoAuditVerdict(a) {
+    if (!a) return null;
+    if ((a.n_fail || 0) + (a.n_duplicate_fake || 0) > 0) return 'Fail';
+    if ((a.n_pending || 0) === 0 && (a.n_pass || 0) > 0) return 'Pass';
+    return null;
+  }
+
+  function photoAuditSummary(a) {
+    var parts = [];
+    if (a.n_fail) parts.push(a.n_fail + ' failed');
+    if (a.n_duplicate_fake) parts.push(a.n_duplicate_fake + ' duplicate/fake');
+    if (a.n_pass) parts.push(a.n_pass + ' passed');
+    if (a.n_pending) parts.push(a.n_pending + ' not yet reviewed');
+    return parts.join(', ');
+  }
+
+  // Overlay the audit result on a visit row: the document photo outcome
+  // becomes the reviewers' Pass/Fail. The Final verification outcome only
+  // changes when the form itself left it at Pending Audit -- the form gives
+  // Pass whenever GPS matched, whatever the photo, so a GPS pass is never
+  // overturned by a photo audit. On a Pending Audit visit the photo is the
+  // fallback for GPS: a failed photo makes it Fail, a passed photo makes it
+  // Pass (a failed GPS check does not hold it back -- the app only reaches
+  // Pending Audit when GPS did not match).
+  function applyPhotoAudit(row) {
+    var a = photoAuditByForm[row.form_instance_id];
+    if (!a) return row;
+    var out = Object.assign({}, row, {
+      photo_audit_summary: photoAuditSummary(a),
+    });
+    var verdict = photoAuditVerdict(a);
+    if (!verdict) return out;
+    out.photo_audit_verdict = verdict;
+    out.document_photo_outcome = verdict;
+    if (row.visit_verification_outcome !== 'Pending Audit') return out;
+    out.visit_verification_outcome = verdict;
+    return out;
+  }
+
   var enrichedRows = React.useMemo(
     function () {
       // Grouped by mother_case_id -- visit_number, the prior-pass-rate, and
@@ -249,7 +370,7 @@ function WorkflowUI({
       allVisitRows.forEach(function (row) {
         var key = row.mother_case_id || '';
         if (!byMother[key]) byMother[key] = [];
-        byMother[key].push(row);
+        byMother[key].push(applyPhotoAudit(row));
       });
 
       var result = [];
@@ -305,7 +426,7 @@ function WorkflowUI({
       });
       return result;
     },
-    [allVisitRows, motherRegistrationGps],
+    [allVisitRows, motherRegistrationGps, photoAuditByForm],
   );
 
   // --- Row filter: eligible FLW + verification block present + optional --
@@ -315,10 +436,12 @@ function WorkflowUI({
       return enrichedRows.filter(function (row) {
         if (!hasVerificationData(row) || !eligibleUsernames[row.username])
           return false;
+        if (excludedByAppVersion(row)) return false;
         if (
           excludeRegistrationVisits &&
-          row.visit_number === 1 &&
-          conductedAtRegistration[row.mother_case_id]
+          ((row.visit_number === 1 &&
+            conductedAtRegistration[row.mother_case_id]) ||
+            linkedToRegistration(row))
         ) {
           return false;
         }
@@ -330,10 +453,70 @@ function WorkflowUI({
       eligibleUsernames,
       excludeRegistrationVisits,
       conductedAtRegistration,
+      appVersionFilter,
     ],
   );
 
+  // --- Verification cohort per FLW (V1 / V2 / V3 / V4) -------------------
+  // When the FLW joined verification = the workflow version of their
+  // EARLIEST verification visit loaded (any app version, ignoring the App
+  // version filter). The visit pipelines only cover the last 90 days, so an
+  // FLW whose V1 visits have all dropped out of that window reads as V2.
+  var flwCohortInfo = React.useMemo(
+    function () {
+      var by = {};
+      enrichedRows.forEach(function (row) {
+        if (!hasVerificationData(row) || !eligibleUsernames[row.username])
+          return;
+        var v = verificationWorkflowVersion(row);
+        if (!v) return;
+        var d = String(row.visit_datetime || row.visit_date || '').slice(0, 10);
+        var e = by[row.username];
+        if (!e || v < e.cohort) by[row.username] = { cohort: v, first: d };
+        else if (v === e.cohort && d && (!e.first || d < e.first)) e.first = d;
+      });
+      return by;
+    },
+    [enrichedRows, eligibleUsernames, motherEligibleForVerification],
+  );
+  function flwCohort(username) {
+    var e = flwCohortInfo[username];
+    return e ? e.cohort.toUpperCase() : '--';
+  }
+
+  // --- Minimum visits per FLW (FLW tables and charts) ---------------------
+  // FLWs with very few visits otherwise top every "worst" list. Counts are
+  // of the visits in the current filters (displayRows).
+  var _minVisits = React.useState(5);
+  var minVisits = _minVisits[0];
+  var setMinVisits = _minVisits[1];
+  var flwVisitCounts = React.useMemo(
+    function () {
+      var c = {};
+      displayRows.forEach(function (row) {
+        if (row.username) c[row.username] = (c[row.username] || 0) + 1;
+      });
+      return c;
+    },
+    [displayRows],
+  );
+  function meetsMinVisits(username) {
+    return !minVisits || (flwVisitCounts[username] || 0) >= minVisits;
+  }
+
   // --- Per-row outcome helpers -------------------------------------------
+  // The ANC form's own form-linking rule: an ANC visit submitted the same
+  // day as registration (reg_date_equal_to_anc_date = '1') skips the whole
+  // verification block in the app, so no visit_verification_outcome is
+  // recorded. That happens even when conduct_visit_now wasn't answered
+  // 'yes' at registration, so it's checked separately from
+  // conductedAtRegistration.
+  function linkedToRegistration(row) {
+    return (
+      row.reg_date_equal_to_anc_date === '1' && !row.visit_verification_outcome
+    );
+  }
+
   function blankOrNA(value) {
     return value === null || value === undefined || value === '' ? 'NA' : value;
   }
@@ -358,6 +541,10 @@ function WorkflowUI({
     // not a structurally-absent block -- the original "GPS outcomes showing
     // as ERROR" report.
     if (!locType) return 'NA';
+    // The app skipped verification on purpose: a first visit linked to
+    // registration (see linkedToRegistration), or build 30+'s
+    // hide_verification switch. Nothing to evaluate, not an anomaly.
+    if (linkedToRegistration(row) || row.hide_verification === '1') return 'NA';
     // 'other' (neither the mother's home nor a health facility) has no
     // applicable prior-GPS field at all -- GPS verification doesn't apply
     // there, same as a missing prior GPS at home/health-facility.
@@ -371,6 +558,9 @@ function WorkflowUI({
           : null;
 
     if (hasPrevGps === 'no') return 'NA';
+    // Build 30+ answers 'unverifiable' when the mother has no usable
+    // registration point to compare with -- nothing to evaluate.
+    if (row.gps_visit_verification_matches === 'unverifiable') return 'NA';
     if (row.gps_visit_verification_matches === 'no') return 'Fail';
     if (row.gps_visit_verification_matches === 'yes') return 'Pass';
     return 'ERROR';
@@ -411,12 +601,34 @@ function WorkflowUI({
     return 'NA';
   }
 
-  function ancCardOutcome(row) {
-    return blankOrNA(row.capture_anc_card_visit_verification);
+  // Build 30+ asks for one document photo per visit (ANC card,
+  // immunization card, other...) in form.documents_verification; earlier
+  // builds had separate ANC card / birth certificate captures. The
+  // pipeline's document_photo_outcome reads whichever is present.
+  function documentPhotoOutcome(row) {
+    return blankOrNA(row.document_photo_outcome);
   }
 
-  function birthCertificateOutcome(row) {
-    return blankOrNA(row.capture_birth_certificate_visit_verification);
+  function documentUploaded(row) {
+    if (row.document_provided === 'yes') return 'Yes';
+    if (row.document_provided === 'no') return 'No';
+    return 'NA';
+  }
+
+  var DOCUMENT_TYPE_LABELS = {
+    anc_card: 'ANC card',
+    immunization_card: 'Immunization card',
+    birth_certificate: 'Birth certificate',
+  };
+
+  function documentType(row) {
+    var sel = row.document_selection;
+    if (!sel) return 'NA';
+    if (sel === 'other_document_specify')
+      return row.document_other_specify
+        ? 'Other: ' + row.document_other_specify
+        : 'Other';
+    return DOCUMENT_TYPE_LABELS[sel] || sel;
   }
 
   // Human-readable version of where_is_the_visit_being_conducted, for the
@@ -453,7 +665,69 @@ function WorkflowUI({
       return 'Mother has moved to a new home';
     if (value === 'app_or_gps_issue') return 'App or GPS issue';
     if (value === 'other_specify') return 'Other (specify)';
-    return value;
+    if (value === 'the_mother_lives_next_to_my_home')
+      return 'Mother lives next to my home';
+    if (value === 'my_saved_home_location_is_not_correct')
+      return 'My saved home location is not correct';
+    if (value === 'the_mother_came_to_my_home_for_visit')
+      return 'Mother came to my home for the visit';
+    // Any other raw option value: underscores to spaces, first letter capital.
+    var s = String(value || '')
+      .replace(/_/g, ' ')
+      .trim();
+    return s ? s.charAt(0).toUpperCase() + s.slice(1) : value;
+  }
+
+  // The FLW's reason for a failed home GPS check, from whichever question
+  // the build asked: V1 builds ask one question; V2 asks one when the visit
+  // was far from the mother's home and another when it was near the FLW's
+  // own home.
+  function gpsReasonValue(row) {
+    return (
+      row.home_gps_mismatch_reason ||
+      row.gps_far_reason ||
+      row.gps_near_reason ||
+      ''
+    );
+  }
+
+  // True when the FLW reported an app or GPS issue on this visit.
+  function reportedAppGpsIssue(row) {
+    return (
+      row.reported_app_gps_issue === '1' ||
+      row.gps_far_reason === 'app_or_gps_issue' ||
+      row.home_gps_mismatch_reason === 'app_or_gps_issue'
+    );
+  }
+
+  // Why a failed GPS check failed (V2 builds): the mother's home was not
+  // within 200m, the visit was within 20m of the FLW's own home, or both.
+  var GPS_FAIL_KINDS = [
+    {
+      key: 'far_mother_home',
+      label: 'Mother home not within 200m',
+      color: '#ef4444',
+    },
+    { key: 'near_flw_home', label: 'Within 20m of FLW home', color: '#8b5cf6' },
+    { key: 'both', label: 'Both', color: '#f59e0b' },
+    {
+      key: 'other',
+      label: 'Not classified (older app or health facility)',
+      color: '#9ca3af',
+    },
+  ];
+  function gpsFailKind(row) {
+    var far = row.home_gps_within_range === 'no';
+    var near = row.flw_home_gps_within_range === 'yes';
+    if (row.home_gps_within_range || row.gps_fail_category) {
+      if (far && near) return 'both';
+      if (near) return 'near_flw_home';
+      if (far) return 'far_mother_home';
+      if (row.gps_fail_category === 'far from mother home')
+        return 'far_mother_home';
+      if (row.gps_fail_category === 'near flw home') return 'near_flw_home';
+    }
+    return 'other';
   }
 
   // toLocaleString adds thousands separators (e.g. "1,234 m") -- these are
@@ -492,7 +766,7 @@ function WorkflowUI({
     return { arrow: null, className: '' };
   }
 
-  // Shared list of the 6 per-method outcomes -- drives both the "Final
+  // Shared list of the 5 per-method outcomes -- drives both the "Final
   // verification method(s)" column and the summary chart, so they can never
   // drift apart on what counts as a method.
   var METHODS = [
@@ -500,8 +774,7 @@ function WorkflowUI({
     { label: 'QR', getOutcome: qrOutcome },
     { label: 'Signature', getOutcome: signatureOutcome },
     { label: 'Mother Questions', getOutcome: motherQuestionsOutcome },
-    { label: 'ANC Card', getOutcome: ancCardOutcome },
-    { label: 'Birth Certificate', getOutcome: birthCertificateOutcome },
+    { label: 'Document Photo', getOutcome: documentPhotoOutcome },
   ];
 
   // 'Attempted' = the FLW provided information for that method AND it
@@ -540,8 +813,7 @@ function WorkflowUI({
     qr_outcome: true,
     signature_outcome: true,
     mother_questions_outcome: true,
-    anc_card_outcome: true,
-    birth_certificate_outcome: true,
+    document_photo_outcome: true,
     visit_verification_outcome: true,
   };
 
@@ -555,16 +827,18 @@ function WorkflowUI({
     { key: 'visit_number', label: 'Visit #' },
     { key: 'where_is_the_visit_being_conducted', label: 'GPS location' },
     { key: 'gps_outcome', label: 'GPS outcome' },
-    { key: 'gps_distance_meters', label: 'Distance from previous point (m)' },
+    { key: 'gps_distance_meters', label: 'Distance from mother home (m)' },
     {
       key: 'home_gps_mismatch_reason',
-      label: 'GPS mismatch reason (home)',
+      label: 'GPS mismatch reason',
     },
     { key: 'qr_outcome', label: 'QR outcome' },
     { key: 'signature_outcome', label: 'Signature outcome' },
     { key: 'mother_questions_outcome', label: 'Mother questions outcome' },
-    { key: 'anc_card_outcome', label: 'ANC card outcome' },
-    { key: 'birth_certificate_outcome', label: 'Birth certificate outcome' },
+    { key: 'document_photo_outcome', label: 'Document photo outcome' },
+    { key: 'photo_audit_summary', label: 'Photo audit' },
+    { key: 'document_uploaded', label: 'Document photo uploaded' },
+    { key: 'document_type', label: 'Document type' },
     {
       key: 'final_verification_methods',
       label: 'Final verification method(s)',
@@ -582,15 +856,17 @@ function WorkflowUI({
     if (key === 'gps_outcome') return gpsOutcome(row);
     if (key === 'gps_distance_meters') return gpsDistanceMeters(row);
     if (key === 'home_gps_mismatch_reason')
-      return row.home_gps_mismatch_reason
-        ? gpsMismatchReasonLabel(row.home_gps_mismatch_reason)
+      return gpsReasonValue(row)
+        ? gpsMismatchReasonLabel(gpsReasonValue(row))
         : 'NA';
+    if (key === 'photo_audit_summary')
+      return row.photo_audit_summary || 'Not audited';
     if (key === 'qr_outcome') return qrOutcome(row);
     if (key === 'signature_outcome') return signatureOutcome(row);
     if (key === 'mother_questions_outcome') return motherQuestionsOutcome(row);
-    if (key === 'anc_card_outcome') return ancCardOutcome(row);
-    if (key === 'birth_certificate_outcome')
-      return birthCertificateOutcome(row);
+    if (key === 'document_photo_outcome') return documentPhotoOutcome(row);
+    if (key === 'document_uploaded') return documentUploaded(row);
+    if (key === 'document_type') return documentType(row);
     if (key === 'final_verification_methods')
       return finalVerificationMethods(row);
     return row[key];
@@ -660,6 +936,9 @@ function WorkflowUI({
   var _gpsMapHomeOnlyFilter = React.useState(false);
   var gpsMapHomeOnlyFilter = _gpsMapHomeOnlyFilter[0];
   var setGpsMapHomeOnlyFilter = _gpsMapHomeOnlyFilter[1];
+  var _gpsMapHideCalibration = React.useState(false);
+  var gpsMapHideCalibration = _gpsMapHideCalibration[0];
+  var setGpsMapHideCalibration = _gpsMapHideCalibration[1];
 
   var allFlwUsernames = React.useMemo(
     function () {
@@ -887,7 +1166,7 @@ function WorkflowUI({
       var failCount = 0;
       var pendingCount = 0;
       // How many visits failed at least one individual method (GPS/QR/
-      // Signature/Mother Questions/ANC Card/Birth Certificate), regardless of what the
+      // Signature/Mother Questions/Document Photo), regardless of what the
       // visit's own Final verification outcome says -- the reconciling
       // number behind the "why don't the chart bars match this card"
       // question: Final verification outcome is a separately-recorded
@@ -895,11 +1174,48 @@ function WorkflowUI({
       // one or more methods while still being recorded Pass overall (a
       // reviewer override, or just not yet reconciled).
       var anyMethodFailCount = 0;
+      var pendingPhotoNoAudit = 0;
+      var pendingPhotoInAudit = 0;
+      var pendingPhotoReviewed = 0;
+      var pendingOther = 0;
+      var pendingOtherBy = {};
+      var pendingNoMethod = 0;
       summaryDisplayRows.forEach(function (row) {
         if (row.visit_verification_outcome === 'Pass') passCount += 1;
         else if (row.visit_verification_outcome === 'Fail') failCount += 1;
-        else if (row.visit_verification_outcome === 'Pending Audit')
+        else if (row.visit_verification_outcome === 'Pending Audit') {
           pendingCount += 1;
+          // Why is it pending? Split the photo backlog from everything else.
+          var pendingLabels = [];
+          METHODS.forEach(function (m) {
+            var v = m.getOutcome(row);
+            if (typeof v === 'string' && v.indexOf('Pending') !== -1)
+              pendingLabels.push(m.label);
+          });
+          // A visit with a document photo is waiting on the photo audit even
+          // when the form's photo outcome field is not one the pipeline reads
+          // (build 31+'s single document photo question), so count it by the
+          // document itself, the same rule the Audit Queue uses.
+          var photoPend =
+            pendingLabels.indexOf('Document Photo') !== -1 ||
+            row.document_provided === 'yes';
+          var otherPend = pendingLabels.filter(function (l) {
+            return l !== 'Document Photo';
+          });
+          if (photoPend) {
+            var pa = photoAuditByForm[row.form_instance_id];
+            if (pa && (Number(pa.n_pending) || 0) > 0) pendingPhotoInAudit += 1;
+            else if (pa) pendingPhotoReviewed += 1;
+            else pendingPhotoNoAudit += 1;
+          }
+          if (otherPend.length) {
+            pendingOther += 1;
+            otherPend.forEach(function (l) {
+              pendingOtherBy[l] = (pendingOtherBy[l] || 0) + 1;
+            });
+          }
+          if (!photoPend && !otherPend.length) pendingNoMethod += 1;
+        }
         var failedAnyMethod = METHODS.some(function (m) {
           return m.getOutcome(row) === 'Fail';
         });
@@ -930,9 +1246,17 @@ function WorkflowUI({
         failPct: pct(failCount),
         pendingPct: pct(pendingCount),
         anyMethodFailCount: anyMethodFailCount,
+        pendingPhotoNoAudit: pendingPhotoNoAudit,
+        pendingPhotoInAudit: pendingPhotoInAudit,
+        pendingPhotoReviewed: pendingPhotoReviewed,
+        pendingPhoto:
+          pendingPhotoNoAudit + pendingPhotoInAudit + pendingPhotoReviewed,
+        pendingOther: pendingOther,
+        pendingOtherBy: pendingOtherBy,
+        pendingNoMethod: pendingNoMethod,
       };
     },
-    [summaryDisplayRows],
+    [summaryDisplayRows, photoAuditByForm],
   );
 
   // --- Per-method Pass/Pending/Fail counts, for the summary chart --------
@@ -953,6 +1277,9 @@ function WorkflowUI({
         // could be scanned. Distinct from a plain 'NA' (which would mean no
         // data at all) and not a Fail -- it genuinely couldn't be attempted.
         var notAvailable = 0;
+        // Document Photo only: visits where no document was provided, so
+        // there is no photo to check (otherwise missing from the bar).
+        var noPhoto = 0;
         summaryDisplayRows.forEach(function (row) {
           var v = m.getOutcome(row);
           if (v === 'Pass') pass += 1;
@@ -961,6 +1288,7 @@ function WorkflowUI({
             pending += 1;
           else if (m.label === 'GPS' && v === 'NA') noMatch += 1;
           else if (m.label === 'QR' && v === 'Not available') notAvailable += 1;
+          else if (m.label === 'Document Photo') noPhoto += 1;
         });
         return {
           label: m.label,
@@ -969,6 +1297,7 @@ function WorkflowUI({
           fail: fail,
           noMatch: noMatch,
           notAvailable: notAvailable,
+          noPhoto: noPhoto,
         };
       });
     },
@@ -1025,11 +1354,22 @@ function WorkflowUI({
   var byFlwFailureStats = React.useMemo(
     function () {
       var byFlw = {};
+      var totals = {};
+      failedAnalysisDisplayRows.forEach(function (row) {
+        var u = row.username || '(unknown)';
+        totals[u] = (totals[u] || 0) + 1;
+      });
       failedAnalysisDisplayRows.forEach(function (row) {
         if (row.visit_verification_outcome !== 'Fail') return;
         var key = row.username || '(unknown)';
+        if (!meetsMinVisits(key)) return;
         if (!byFlw[key]) {
-          byFlw[key] = { username: key, failedVisits: 0, combos: {} };
+          byFlw[key] = {
+            username: key,
+            failedVisits: 0,
+            totalVisits: totals[key] || 0,
+            combos: {},
+          };
         }
         byFlw[key].failedVisits += 1;
         var combo = finalVerificationMethods(row);
@@ -1043,7 +1383,7 @@ function WorkflowUI({
           return b.failedVisits - a.failedVisits;
         });
     },
-    [failedAnalysisDisplayRows],
+    [failedAnalysisDisplayRows, minVisits, flwVisitCounts],
   );
 
   // Every distinct combo string appearing across all FLWs' failed visits,
@@ -1194,7 +1534,7 @@ function WorkflowUI({
   // --- Final verification pass rate by GPS distance (Failed Verification --
   // Analysis) -- tests whether a visit far from the reference point is less
   // likely to pass OVERALL (visit_verification_outcome -- which can pass via
-  // GPS, QR, signature, ANC card, or mother questions), not just whether it
+  // GPS, QR, signature, document photo, or mother questions), not just whether it
   // passes the GPS check itself. Bucketing by GPS outcome instead would be
   // circular: gps_visit_verification_matches is itself a hard <=200m
   // pass/>200m fail rule on this same distance, so plotting it against
@@ -1341,12 +1681,14 @@ function WorkflowUI({
     'mother_has_moved_to_a_new_home',
     'app_or_gps_issue',
     'other_specify',
+    'the_mother_lives_next_to_my_home',
+    'my_saved_home_location_is_not_correct',
   ];
   var homeGpsMismatchReasonStats = React.useMemo(
     function () {
       var counts = {};
       failedAnalysisDisplayRows.forEach(function (row) {
-        var v = row.home_gps_mismatch_reason;
+        var v = gpsReasonValue(row);
         if (!v) return;
         counts[v] = (counts[v] || 0) + 1;
       });
@@ -1401,6 +1743,70 @@ function WorkflowUI({
       hash = (hash * 31 + s.charCodeAt(i)) >>> 0;
     }
     return FLW_MAP_COLORS[hash % FLW_MAP_COLORS.length];
+  }
+
+  // --- FLW home GPS points (the "FLW Home GPS Calibration" form) ---------
+  // One row per submission of that form (pipelines.flw_calibration_prod).
+  // The FLW's INITIAL home-location capture has no calibration round
+  // counter; every calibration reading (after app/GPS issues were reported,
+  // or after repeated GPS fails) carries round_number_optional or
+  // round_number_required. A submission where the FLW said she was not at
+  // home is not a reading.
+  var calibrationRows =
+    (pipelines &&
+      pipelines.flw_calibration_prod &&
+      pipelines.flw_calibration_prod.rows) ||
+    [];
+  var flwHomePoints = React.useMemo(
+    function () {
+      var out = [];
+      calibrationRows.forEach(function (row) {
+        if (!row.username || row.at_own_home === 'no_i_am_not_at_home') return;
+        var pt = parseGpsLatLon(row.home_gps_point);
+        if (!pt) return;
+        var acc = parseGpsAccuracyMeters(row.home_gps_point);
+        if (acc === null && typeof row.gps_accuracy_m === 'number')
+          acc = row.gps_accuracy_m;
+        var round =
+          row.round_number_required || row.round_number_optional || '';
+        out.push({
+          username: row.username,
+          lat: pt.lat,
+          lon: pt.lon,
+          accuracy: acc,
+          submittedAt: row.submitted_at || '',
+          isCalibration: !!round,
+          round: round,
+        });
+      });
+      out.sort(function (a, b) {
+        return a.submittedAt.localeCompare(b.submittedAt);
+      });
+      return out;
+    },
+    [calibrationRows],
+  );
+
+  // Diagonal (m) of the smallest box around a set of points -- the same
+  // idea as the work-area metric in the semantic layer. Null under 2 points.
+  function pointsBoxDiagonalM(points) {
+    if (points.length < 2) return null;
+    var minLat = points[0].lat;
+    var maxLat = points[0].lat;
+    var minLon = points[0].lon;
+    var maxLon = points[0].lon;
+    points.forEach(function (p) {
+      minLat = Math.min(minLat, p.lat);
+      maxLat = Math.max(maxLat, p.lat);
+      minLon = Math.min(minLon, p.lon);
+      maxLon = Math.max(maxLon, p.lon);
+    });
+    var dy = (maxLat - minLat) * 111320;
+    var dx =
+      (maxLon - minLon) *
+      111320 *
+      Math.cos((((minLat + maxLat) / 2) * Math.PI) / 180);
+    return Math.sqrt(dx * dx + dy * dy);
   }
 
   var motherGpsChains = React.useMemo(
@@ -1505,6 +1911,25 @@ function WorkflowUI({
       return chains;
     },
     [motherGpsChains, gpsMapFlwFilter, gpsMapHomeOnlyFilter],
+  );
+
+  // FLW home points on the map: the map's own FLW filter applies, and the
+  // "Hide FLW home calibration results" toggle drops only calibration
+  // readings -- the FLW's initial home-location capture always stays.
+  var filteredHomePoints = React.useMemo(
+    function () {
+      return flwHomePoints.filter(function (p) {
+        if (!eligibleUsernames[p.username]) return false;
+        if (
+          gpsMapFlwFilter.length > 0 &&
+          gpsMapFlwFilter.indexOf(p.username) === -1
+        )
+          return false;
+        if (gpsMapHideCalibration && p.isCalibration) return false;
+        return true;
+      });
+    },
+    [flwHomePoints, eligibleUsernames, gpsMapFlwFilter, gpsMapHideCalibration],
   );
 
   // --- UAT Comparison tab: per-FLW GPS metrics, UAT vs. pre-UAT -----------
@@ -1664,6 +2089,7 @@ function WorkflowUI({
       var byFlwMother = {};
       enrichedRows.forEach(function (row) {
         if (!eligibleUsernames[row.username]) return;
+        if (excludedByAppVersion(row)) return;
         // where_is_the_visit_being_conducted is part of the verification
         // block -- it's simply ABSENT (not just blank) on every pre-UAT
         // submission, since that question didn't exist on the old form
@@ -1714,6 +2140,7 @@ function WorkflowUI({
       var rowsByFlwDay = {};
       enrichedRows.forEach(function (row) {
         if (!eligibleUsernames[row.username]) return;
+        if (excludedByAppVersion(row)) return;
         // See the identical guard + comment in Pass 1 above -- pre-UAT rows
         // have no where_is_the_visit_being_conducted answer at all, so only
         // an explicit non-home answer excludes a row here.
@@ -1839,7 +2266,7 @@ function WorkflowUI({
           };
         });
     },
-    [enrichedRows, eligibleUsernames, uatHomeOnlyFilter],
+    [enrichedRows, eligibleUsernames, uatHomeOnlyFilter, appVersionFilter],
   );
 
   // Reference-only count shown alongside the two metrics -- how many
@@ -1851,6 +2278,7 @@ function WorkflowUI({
       enrichedRows.forEach(function (row) {
         if (!eligibleUsernames[row.username]) return;
         if (!hasVerificationData(row)) return;
+        if (excludedByAppVersion(row)) return;
         var day = (row.visit_datetime || '').slice(0, 10);
         if (!day) return;
         if (!byFlw[row.username]) byFlw[row.username] = {};
@@ -1862,7 +2290,7 @@ function WorkflowUI({
       });
       return result;
     },
-    [enrichedRows, eligibleUsernames],
+    [enrichedRows, eligibleUsernames, appVersionFilter],
   );
 
   // --- Mother question fail rate (Failed Verification Analysis tab) ------
@@ -2024,13 +2452,18 @@ function WorkflowUI({
       else other += 1;
     });
     var attempted = pass + fail + pending;
+    // Pass rate is of DECIDED checks only (pass + fail). Pending audits are
+    // left out and shown separately, so a backlog of unaudited photos no
+    // longer drags the pass rate down.
+    var decided = pass + fail;
     return {
       pass: pass,
       fail: fail,
       pending: pending,
       other: other,
       attempted: attempted,
-      rate: attempted > 0 ? Math.round((pass / attempted) * 100) : null,
+      decided: decided,
+      rate: decided > 0 ? Math.round((pass / decided) * 100) : null,
     };
   }
 
@@ -2121,9 +2554,9 @@ function WorkflowUI({
         // "Home GPS mismatch reasons" chart breaks down program-wide.
         var reasonCounts = {};
         rows.forEach(function (row) {
-          if (row.home_gps_mismatch_reason) {
-            reasonCounts[row.home_gps_mismatch_reason] =
-              (reasonCounts[row.home_gps_mismatch_reason] || 0) + 1;
+          var reasonValue = gpsReasonValue(row);
+          if (reasonValue) {
+            reasonCounts[reasonValue] = (reasonCounts[reasonValue] || 0) + 1;
           }
         });
         var topReason = null;
@@ -2358,9 +2791,15 @@ function WorkflowUI({
         },
         {
           name: 'Exclude visits that happened with registration (default ON)',
-          def: "Some mothers' very first visit is conducted immediately at registration rather than as a separate follow-up -- the registration form's own \"Would you like to conduct the first visit now?\" question records this. When this checkbox is on (the default), a mother's visit #1 is dropped from every tab if that question was answered 'yes' at her registration. Unchecking it shows those visits like any other.",
+          def: "Some mothers' very first visit is conducted immediately at registration rather than as a separate follow-up -- the registration form's own \"Would you like to conduct the first visit now?\" question records this. When this checkbox is on (the default), a mother's visit #1 is dropped from every tab if that question was answered 'yes' at her registration. ANC visits the app itself linked to registration (submitted the same day, so the app skipped verification) are dropped too. Unchecking it shows those visits like any other.",
           field:
-            "excludeRegistrationVisits state (default true) -- drops a row when visit_number === 1 AND conductedAtRegistration[row.mother_case_id] is true. conductedAtRegistration is built from pipeline mother_registration_prod (cchq_cases, case_type='mother'). Fields: conduct_visit_now (case.properties.conduct_visit_now), entity_id (built-in, = the case's own @case_id). Joined to each visit row on mother_case_id === entity_id.",
+            "excludeRegistrationVisits state (default true) -- drops a row when visit_number === 1 AND conductedAtRegistration[row.mother_case_id] is true, or when linkedToRegistration(row): reg_date_equal_to_anc_date (form.show_verification_based_on_form_linking.reg_date_equal_to_anc_date) is '1' and no visit_verification_outcome was recorded. conductedAtRegistration is built from pipeline mother_registration_prod (cchq_cases, case_type='mother'). Fields: conduct_visit_now (case.properties.conduct_visit_now), entity_id (built-in, = the case's own @case_id). Joined to each visit row on mother_case_id === entity_id.",
+        },
+        {
+          name: 'App version (default: All versions)',
+          def: 'Applies to every tab. V1 verification workflow = app builds 26 and 27 (GPS, QR code, mother questions, ANC card and birth certificate photos). V2 verification workflow = app build 30 (one document photo question for any document type, plus the rule that can skip verification based on the FLW\'s home GPS). V3 verification workflow = app build 31 and later (MBW Deliver (September Cohort) version 31, released 18 Nov 2026 as \"releasing v3 visit verification\"). On the UAT Comparison tab only the UAT side is filtered; the pre-UAT baseline stays the same.',
+          field:
+            'appVersionFilter state (default all) -- verificationWorkflowVersion(row) maps app_build_version (form.meta.app_build_version) to v3 when >= 31, v2 when 30, otherwise v1. Applied in displayRows and in the UAT Comparison passes to hasVerificationData() rows only.',
         },
       ],
     },
@@ -2431,18 +2870,18 @@ function WorkflowUI({
       items: [
         {
           name: 'GPS outcome',
-          def: "NA if the location was 'other' (GPS verification doesn't apply there), or if there was no prior-visit GPS point on record for that location type to compare against. Otherwise Pass if the visit's GPS matched the prior point on file, Fail if it didn't. ERROR means the location was home/health-facility with a prior GPS point on record, but the match field itself was missing -- flags a data issue worth investigating.",
+          def: "NA if the location was 'other' (GPS verification doesn't apply there), or if there was no prior-visit GPS point on record for that location type to compare against. Otherwise Pass if the visit's GPS matched the prior point on file, Fail if it didn't. Also NA when the app skipped verification on purpose: an ANC visit linked to registration (submitted the same day, form-linking rule) or build 30+'s hide_verification switch. ERROR means the location was home/health-facility with a prior GPS point on record, but the match field itself was missing -- flags a data issue worth investigating.",
           field:
-            'where_is_the_visit_being_conducted (form.visit_location.where_is_the_visit_being_conducted); visit_location_has_prev_home_gps (form.gps_verification.location_check.visit_location_has_prev_home_gps); visit_location_has_prev_health_facility_gps (form.gps_verification.location_check.visit_location_has_prev_health_facility_gps); gps_visit_verification_matches (form.gps_verification.location_check.gps_visit_verification_matches)',
+            'where_is_the_visit_being_conducted (form.visit_location.where_is_the_visit_being_conducted); visit_location_has_prev_home_gps (form.gps_verification.location_check.visit_location_has_prev_home_gps); visit_location_has_prev_health_facility_gps (form.gps_verification.location_check.visit_location_has_prev_health_facility_gps); gps_visit_verification_matches (form.gps_verification.location_check.gps_visit_verification_matches); reg_date_equal_to_anc_date (form.show_verification_based_on_form_linking.reg_date_equal_to_anc_date); hide_verification (form.show_verification_based_on_flw_home_gps.hide_verification)',
         },
         {
-          name: 'Distance from previous point (m)',
+          name: 'Distance from mother home (m)',
           def: "The same distance CommCare's own gpsOutcome threshold is based on (≤200m = Pass), rounded to the nearest meter for display. Picks the field matching GPS location (home vs health facility), same as GPS outcome. NA when the location was 'other' or there was no prior point to measure against -- i.e. whenever GPS outcome is also NA.",
           field:
             "gpsDistanceMeters(row) -- picks gps_distance_from_home_meters or gps_distance_from_health_facility_meters by where_is_the_visit_being_conducted (same fields as the GPS Verification scatter plot's X axis on the Failed Verification Analysis tab).",
         },
         {
-          name: 'GPS mismatch reason (home)',
+          name: 'GPS mismatch reason',
           def: "The FLW's own single-select explanation for why a HOME GPS check failed -- NA otherwise. CommCare itself only asks this question for home-location visits where the GPS check failed and a prior point existed, so a non-blank value here already implies that. No equivalent question exists for health-facility mismatches.",
           field:
             'home_gps_mismatch_reason (form.gps_verification.location_check.select_the_reason_that_may_have_caused_the_home_location_mismatch), rendered via gpsMismatchReasonLabel() for plain words rather than the raw CommCare value.',
@@ -2466,22 +2905,28 @@ function WorkflowUI({
             'show_mother_questions (form.additional_visit_verification_block.show_mother_questions); mother_questions_visit_verification (form.additional_visit_verification_block.mother_questions_visit_verification)',
         },
         {
-          name: 'ANC card outcome',
-          def: "The FLW's direct answer for ANC card verification; NA if blank.",
+          name: 'Document photo outcome',
+          def: "The verification result for the visit's document photo (from build 30, one photo per visit of whichever document the mother has: ANC card, immunization card or other); NA if blank. On earlier builds, the separate ANC card or birth certificate photo result.",
           field:
-            'capture_anc_card_visit_verification (form.additional_visit_verification_block.capture_anc_card_visit_verification)',
+            'document_photo_outcome -- first non-blank of form.documents_verification.capture_anc_card_visit_verification / capture_immunization_card_visit_verification / capture_other_document_visit_verification / capture_birth_certificate_visit_verification (build 31+), then (earlier builds) form.additional_visit_verification_block.capture_anc_card_visit_verification / capture_birth_certificate_visit_verification',
         },
         {
-          name: 'Birth certificate outcome',
-          def: "The FLW's direct answer for birth certificate photo verification; NA if blank. Same question/verification shape as ANC card outcome above, just a different photo capture.",
+          name: 'Document photo uploaded',
+          def: "Yes if the FLW said a document was provided and photographed, No if not, NA when the question wasn't asked (earlier builds, or verification skipped).",
           field:
-            'capture_birth_certificate_visit_verification (form.additional_visit_verification_block.capture_birth_certificate_visit_verification)',
+            'document_provided (form.documents_verification.document_provided_verification)',
+        },
+        {
+          name: 'Document type',
+          def: "The document the FLW selected for the photo: ANC card, Immunization card, or Other (with the FLW's own description). NA when no document was selected.",
+          field:
+            'document_selection (form.documents_verification.document_selection); document_other_specify (form.documents_verification.specify_the_other_document)',
         },
         {
           name: 'Final verification method(s)',
-          def: "Lists every method above (GPS / QR / Signature / Mother Questions / ANC Card / Birth Certificate) that was 'attempted' for this visit -- meaning the FLW provided information for it AND it resolved to Pass, Fail, or a Pending outcome (NA / Not available / ERROR / blank don't count as an attempt). Shows 'NA' if no method was attempted.",
+          def: "Lists every method above (GPS / QR / Signature / Mother Questions / Document Photo) that was 'attempted' for this visit -- meaning the FLW provided information for it AND it resolved to Pass, Fail, or a Pending outcome (NA / Not available / ERROR / blank don't count as an attempt). Shows 'NA' if no method was attempted.",
           field:
-            'Computed client-side from the 6 outcome columns above (gpsOutcome/qrOutcome/signatureOutcome/motherQuestionsOutcome/ancCardOutcome/birthCertificateOutcome) -- no raw field of its own.',
+            'Computed client-side from the 5 outcome columns above (gpsOutcome/qrOutcome/signatureOutcome/motherQuestionsOutcome/documentPhotoOutcome) -- no raw field of its own.',
         },
         {
           name: 'Final verification outcome',
@@ -2540,9 +2985,9 @@ function WorkflowUI({
         },
         {
           name: 'Stacked bar chart',
-          def: "One bar per verification method (GPS, QR, Signature, Mother Questions, ANC Card, Birth Certificate), showing how many visits landed Pass (green) / Pending (yellow) / Fail (red) for that specific method -- independent of the overall Final verification outcome above. A single visit can fail one method and pass another (e.g. fail GPS but pass QR), so it's counted in more than one bar. That means these counts are NOT meant to add up to the % Passed/Pending/Failed totals above -- a bar's Fail count can be, and usually is, larger than the overall Failed Verification n= at the top, since one visit's failure can show up in several bars at once. The caption above the chart states the reconciling number directly: how many visits failed at least one method vs. how many are recorded Fail overall. Hovering a segment shows a percentage alongside its count -- of THAT METHOD'S OWN row total (its own Pass+Pending+Fail, plus its grey 4th segment if it has one), NOT of the overall visit count in the filter, so a bar's own segments always sum to 100% of each other. GPS and QR have a grey 4th segment counted into their own row total (\"No location to match on\", \"Not available (QR)\"); the other 4 methods don't, so a blank/NA answer for those simply isn't counted in either the numerator or that method's denominator.",
+          def: "One bar per verification method (GPS, QR, Signature, Mother Questions, Document Photo), showing how many visits landed Pass (green) / Pending (yellow) / Fail (red) for that specific method -- independent of the overall Final verification outcome above. A single visit can fail one method and pass another (e.g. fail GPS but pass QR), so it's counted in more than one bar. That means these counts are NOT meant to add up to the % Passed/Pending/Failed totals above -- a bar's Fail count can be, and usually is, larger than the overall Failed Verification n= at the top, since one visit's failure can show up in several bars at once. The caption above the chart states the reconciling number directly: how many visits failed at least one method vs. how many are recorded Fail overall. Hovering a segment shows a percentage alongside its count -- of THAT METHOD'S OWN row total (its own Pass+Pending+Fail, plus its grey 4th segment if it has one), NOT of the overall visit count in the filter, so a bar's own segments always sum to 100% of each other. GPS and QR have a grey 4th segment counted into their own row total (\"No location to match on\", \"Not available (QR)\"); the other 3 methods don't, so a blank/NA answer for those simply isn't counted in either the numerator or that method's denominator.",
           field:
-            'Per row, per method: gpsOutcome() / qrOutcome() / signatureOutcome() / motherQuestionsOutcome() / ancCardOutcome() / birthCertificateOutcome() (same functions and underlying fields as the Outcome Columns section above), tallied into Pass/Pending/Fail counts. The caption reconciling number is summary.anyMethodFailCount (summaryDisplayRows where METHODS.some(m => m.getOutcome(row) === "Fail")) vs. summary.failCount (visit_verification_outcome === "Fail").',
+            'Per row, per method: gpsOutcome() / qrOutcome() / signatureOutcome() / motherQuestionsOutcome() / documentPhotoOutcome() (same functions and underlying fields as the Outcome Columns section above), tallied into Pass/Pending/Fail counts. The caption reconciling number is summary.anyMethodFailCount (summaryDisplayRows where METHODS.some(m => m.getOutcome(row) === "Fail")) vs. summary.failCount (visit_verification_outcome === "Fail").',
         },
         {
           name: 'Stacked bar chart -- "No location to match on" (grey)',
@@ -2608,6 +3053,30 @@ function WorkflowUI({
           def: 'One bar per answer option the FLW could pick for why a home GPS check mismatched (Previously saved location was incorrect / Mother has moved to a new home / App or GPS issue / Other (specify)), counting how many failed home visits gave that reason. Only shown for home checks -- the form has no equivalent reason question for health-facility mismatches.',
           field:
             "homeGpsMismatchReasonStats -- failedAnalysisDisplayRows grouped by home_gps_mismatch_reason (presence of a value already implies 'home location, GPS check failed, prior point existed', per the form's own relevant condition on that question), counted per the 4 known option values in a stable order, with any unrecognized value appended rather than dropped.",
+        },
+        {
+          name: 'Document photo outcome -- photo audit',
+          def: "Where reviewers have audited the visit's photo(s) in the Labs photo audit, the document photo outcome is their decision (Fail if any photo failed or was marked duplicate/fake, Pass if every photo passed) instead of the form's own Pending Audit. The Final verification outcome changes only for visits the form left at Pending Audit: a visit that passed GPS is Pass whatever its photo audit says, because the form itself gives Pass whenever GPS matched. On a Pending Audit visit the photo is the fallback for GPS: a failed photo makes the Final verification outcome Fail, and a passed photo makes it Pass, even when the GPS check failed. Photos not yet reviewed leave the outcome as it was. The Photo audit column says what was found.",
+          field:
+            'pipeline photo_audits_prod (labs_audits source): xform_id matched to form_instance_id; n_pass, n_fail, n_duplicate_fake, n_pending. Human decisions only. Applied in applyPhotoAudit().',
+        },
+        {
+          name: 'Failed GPS visits per day -- charts',
+          def: 'First chart: one bar per day of visits whose GPS check failed, with the part where the FLW reported an app or GPS issue shown separately. Second chart: the same failed visits by reason -- mother home not within 200m, within 20m of the FLW home, or both (build 30 and later); older builds and health facility checks show as Not classified.',
+          field:
+            'gpsFailsByDay over failedAnalysisDisplayRows where gpsOutcome() = Fail. Issue reported = calibration_properties.reported_app_gps_issue = 1, or the reason question answered app_or_gps_issue. Reason from home_gps_within_range / flw_home_gps_within_range / gps_fail_category (form.gps_verification.location_check).',
+        },
+        {
+          name: 'GPS results and home calibration by FLW -- table',
+          def: "One row per FLW, sorted by GPS fail rate, highest first. GPS checks = visits where the form recorded a GPS result (pass, fail or unverifiable) and verification wasn't skipped on purpose. Unverifiable % and Failed % are of those checks. The three 'Fails' columns split that FLW's failed checks by reason: too close to the FLW's own home (within 20m), too far from the mother's home location (not within 200m), or both. Fails from older app versions and health facility checks have no recorded reason, so the three can total under 100%. Then the home calibration columns: Calibration on (Yes once the FLW has submitted a calibration reading, or any visit carries a calibration status), Forms with app/GPS issue reported, Calibration forms (calibration readings from the FLW Home GPS Calibration form, not the initial home-location capture) and Calibration area (diagonal in meters of the smallest box around those readings' GPS points, needs 2 or more).",
+          field:
+            'gpsFlwRows, merging gpsFailRateByFlw -- gps_visit_verification_matches (yes / no / unverifiable) over failedAnalysisDisplayRows, skipping linkedToRegistration() and hide_verification = 1; reason from gpsFailKind() (home_gps_within_range, flw_home_gps_within_range, gps_fail_category) -- and gpsCalibrationByFlw -- calib_status (form.calibration_properties.calib_status), reportedAppGpsIssue(), and the FLW Home GPS Calibration readings (flw_calibration_prod).',
+        },
+        {
+          name: 'GPS Map -- FLW home calibration points',
+          def: "A house marker per FLW home GPS capture, with a faint ring the size of its GPS accuracy, colored by FLW like the rest of the map. The larger house is the FLW's initial home-location capture; smaller ones are calibration readings. The 'Hide FLW home calibration results' checkbox removes the calibration readings only -- the initial capture always stays.",
+          field:
+            'pipeline flw_calibration_prod (cchq_forms, form FLW Home GPS Calibration): home_gps_point = form.gps_capture.normalized_location (lat lon altitude accuracy), submissions where confirm_that_you_are_at_your_own_home is not no_i_am_not_at_home. A reading is a calibration reading when form.capture_count.round_number_optional or round_number_required is filled; the initial capture has neither.',
         },
         {
           name: 'Mother question fail rate -- chart',
@@ -2731,7 +3200,7 @@ function WorkflowUI({
         },
         {
           name: 'Per-FLW Method Pass Rates -- table',
-          def: "Below the comparison table: one row per FLW, one column per verification method plus Overall, Revisit Dist, and Metres/Visit, meant to be read ACROSS a row -- an FLW who's red straight across is persistently weak everywhere (more suspicious), one who's red in a single column likely has an isolated, sporadic issue there. Sorted worst Overall pass rate first. Pass-rate color bands: green >75%, yellow 50-75%, red <50%, grey = no attempted visits for that method. QR/Signature/Mother Questions/ANC Card/Birth Certificate cells show their attempted-visit count in parentheses next to the rate (e.g. \"80% (n=10)\") -- not shown when the cell is NA, since there's nothing to count. GPS and Overall don't show n= inline (GPS's home/facility split is in its tooltip instead; Overall's n is just Visits).",
+          def: "Below the comparison table: one row per FLW, one column per verification method plus Overall, Revisit Dist, and Metres/Visit, meant to be read ACROSS a row -- an FLW who's red straight across is persistently weak everywhere (more suspicious), one who's red in a single column likely has an isolated, sporadic issue there. Sorted worst Overall pass rate first. Pass-rate color bands: green >75%, yellow 50-75%, red <50%, grey = no attempted visits for that method. QR/Signature/Mother Questions/Document Photo cells show their attempted-visit count in parentheses next to the rate (e.g. \"80% (n=10)\") -- not shown when the cell is NA, since there's nothing to count. GPS and Overall don't show n= inline (GPS's home/facility split is in its tooltip instead; Overall's n is just Visits).",
           field:
             "perFlwMethodStats -- displayRows (eligibility + exclude-registration-visits, same population as the Verification Summary/Table tabs) grouped by username, tallied per method via the shared tallyOutcomes() helper (same Pass/Fail/Pending/\"other\" categorization the Summary cards and per-method chart use). Revisit Dist/Metres per Visit columns read directly from uatComparisonStats via a username lookup (uatStatsByUsername), so they show the same FLW's UAT value as the table above -- but colored on the ABSOLUTE value itself (revisitDistColorClass()/metresPerVisitColorClass()), not on whether it moved up or down from that FLW's own pre-UAT baseline the way the table above does (uatVerdict()). No arrow here, since there's no before/after being compared, just a value against a fixed threshold.",
         },
@@ -2761,7 +3230,1453 @@ function WorkflowUI({
         },
       ],
     },
+    {
+      title: 'Audit Queue Tab',
+      body: "Visits that still need a reviewer: Final verification outcome = Pending Audit AFTER the Labs photo audit results are applied (a visit whose photos have all been reviewed in Labs moves to Pass or Fail and drops off this list). Same population as the Verification Summary tab (displayRows: eligible FLW + eligible mother + exclude-registration-visits + app version filter), so the Pending Audit count here matches the Summary tab's Pending Audit card.",
+      items: [
+        {
+          name: 'Days waiting',
+          def: "Whole days from the visit's own date/time to now (the viewer's clock). The visit pipelines only load the last 90 days, so a visit older than that can't appear here even if it was never audited.",
+          field:
+            'visitAgeDays(row) -- floor((now - Date.parse(visit_datetime || visit_date)) / 1 day)',
+        },
+        {
+          name: 'Age buckets',
+          def: '0-3, 4-7, 8-14 and 15+ days. Click a bucket to limit the visit list to it; click it again to clear.',
+        },
+        {
+          name: 'Photo audit status',
+          def: '"Photo not audited yet" = the document photo is pending and no Labs photo audit exists for this visit. "Partly reviewed" = an audit exists but at least one photo is still undecided (counts shown). "No photo to audit" = the visit is pending on another method (e.g. Signature), so a photo audit cannot clear it. A reviewer decision on every photo takes a photo-pending visit out of the queue.',
+          field:
+            'pipeline photo_audits_prod, matched on xform_id = form_instance_id (photoAuditByForm)',
+        },
+        {
+          name: 'Pending method(s)',
+          def: 'Which verification methods on the visit are themselves still Pending (usually Document Photo), i.e. why CommCare set the visit to Pending Audit.',
+          field: 'METHODS whose outcome contains "Pending"',
+        },
+        {
+          name: 'Audit document photos buttons',
+          def: "Creates a Labs photo audit of every document photo not yet in a Labs audit (visits from 2026-10-20, when document photos began, to today): one audit with every FLW's photos (All FLWs), or one per FLW. Same photo paths, CommCare HQ photo source and tag format as the Solina indicator report's per-worker photo audit button, plus app build 31's single document photo question (documents_verification/capture_document_photo). Photos already in an earlier Labs audit are skipped (exclude_prior_audited, the Create Audit page's \"Exclude images already audited\"), so a repeat click only builds new photos. The per-FLW table shows each FLW's backlog: photos not in any audit (document provided, no Labs audit record), photos in an audit but not yet reviewed (n_pending > 0), and visits still Pending Audit. Building runs in the background and can take a while.",
+          field:
+            'actions.createAudit -- granularity combined (all FLWs) or per_flw; audit_type date_range; image_audits = the 7 document photo paths (6 from earlier builds + build 31 capture_document_photo)',
+        },
+        {
+          name: 'By FLW table',
+          def: "One row per FLW with any pending visit, oldest wait first: pending count, oldest wait, how many are over 7 days, how many have a pending photo with no Labs photo audit, and the FLW's pending visits by visit type.",
+        },
+      ],
+    },
   ];
+
+  // --- Audit Queue tab ---------------------------------------------------
+  // Visits whose Final verification outcome is still Pending Audit after the
+  // Labs photo audit overlay (applyPhotoAudit) -- the reviewer backlog. Uses
+  // displayRows, the same population as the Verification Summary cards.
+  var AUDIT_AGE_BUCKETS = [
+    { key: 'd0_3', label: '0-3 days', min: 0, max: 3, color: '#22c55e' },
+    { key: 'd4_7', label: '4-7 days', min: 4, max: 7, color: '#eab308' },
+    { key: 'd8_14', label: '8-14 days', min: 8, max: 14, color: '#f97316' },
+    { key: 'd15', label: '15+ days', min: 15, max: Infinity, color: '#ef4444' },
+  ];
+  var AUDIT_LIST_LIMIT = 300;
+
+  function visitAgeDays(row) {
+    var iso = row.visit_datetime || row.visit_date;
+    if (!iso) return null;
+    var t = Date.parse(iso);
+    if (isNaN(t)) return null;
+    return Math.max(0, Math.floor((Date.now() - t) / 86400000));
+  }
+
+  function auditAgeBucketKey(age) {
+    if (age === null) return null;
+    for (var i = 0; i < AUDIT_AGE_BUCKETS.length; i++) {
+      var b = AUDIT_AGE_BUCKETS[i];
+      if (age >= b.min && age <= b.max) return b.key;
+    }
+    return null;
+  }
+
+  function pendingMethodLabels(row) {
+    var out = [];
+    METHODS.forEach(function (m) {
+      var v = m.getOutcome(row);
+      if (typeof v === 'string' && v.indexOf('Pending') !== -1)
+        out.push(m.label);
+    });
+    return out.length > 0 ? out.join(', ') : 'None flagged';
+  }
+
+  function visitTypeLabel(row) {
+    return (row.form_name || 'Unknown').trim();
+  }
+
+  var _auditBucket = React.useState(null);
+  var auditBucketFilter = _auditBucket[0];
+  var setAuditBucketFilter = _auditBucket[1];
+
+  var auditQueue = React.useMemo(
+    function () {
+      var verifiedTotal = 0;
+      var rows = [];
+      displayRows.forEach(function (row) {
+        var o = row.visit_verification_outcome;
+        if (o === 'Pass' || o === 'Fail' || o === 'Pending Audit')
+          verifiedTotal += 1;
+        if (o !== 'Pending Audit') return;
+        var age = visitAgeDays(row);
+        var audit = photoAuditByForm[row.form_instance_id];
+        var pm = pendingMethodLabels(row);
+        var photoPending = pm.indexOf('Document Photo') !== -1;
+        rows.push(
+          Object.assign({}, row, {
+            age_days: age,
+            age_bucket: auditAgeBucketKey(age),
+            audit_status: audit
+              ? 'Partly reviewed (' + (row.photo_audit_summary || '') + ')'
+              : photoPending
+                ? 'Photo not audited yet'
+                : 'No photo to audit',
+            has_audit: !!audit,
+            photo_needs_audit: photoPending && !audit,
+            not_photo: !photoPending && !audit,
+            pending_methods: pm,
+          }),
+        );
+      });
+      rows.sort(function (a, b) {
+        var aa = a.age_days === null ? -1 : a.age_days;
+        var bb = b.age_days === null ? -1 : b.age_days;
+        return bb - aa;
+      });
+
+      var bucketCounts = {};
+      AUDIT_AGE_BUCKETS.forEach(function (b) {
+        bucketCounts[b.key] = 0;
+      });
+      var byFlw = {};
+      var visitTypes = {};
+      var over7 = 0;
+      var notAudited = 0;
+      var notPhoto = 0;
+      rows.forEach(function (r) {
+        if (r.age_bucket) bucketCounts[r.age_bucket] += 1;
+        if (r.age_days !== null && r.age_days > 7) over7 += 1;
+        if (r.photo_needs_audit) notAudited += 1;
+        if (r.not_photo) notPhoto += 1;
+        var vt = visitTypeLabel(r);
+        visitTypes[vt] = true;
+        var u = r.username || 'Unknown';
+        if (!byFlw[u])
+          byFlw[u] = {
+            username: u,
+            count: 0,
+            oldest: null,
+            over7: 0,
+            notAudited: 0,
+            byType: {},
+          };
+        var f = byFlw[u];
+        f.count += 1;
+        if (r.age_days !== null && (f.oldest === null || r.age_days > f.oldest))
+          f.oldest = r.age_days;
+        if (r.age_days !== null && r.age_days > 7) f.over7 += 1;
+        if (r.photo_needs_audit) f.notAudited += 1;
+        f.byType[vt] = (f.byType[vt] || 0) + 1;
+      });
+      var flws = Object.keys(byFlw)
+        .map(function (k) {
+          return byFlw[k];
+        })
+        .sort(function (a, b) {
+          return (b.oldest || 0) - (a.oldest || 0) || b.count - a.count;
+        });
+
+      return {
+        rows: rows,
+        total: rows.length,
+        verifiedTotal: verifiedTotal,
+        oldest: rows.length > 0 ? rows[0].age_days : null,
+        over7: over7,
+        notAudited: notAudited,
+        notPhoto: notPhoto,
+        bucketCounts: bucketCounts,
+        flws: flws,
+        visitTypes: Object.keys(visitTypes).sort(),
+      };
+    },
+    [displayRows, photoAuditByForm],
+  );
+
+  var auditListRows = React.useMemo(
+    function () {
+      if (!auditBucketFilter) return auditQueue.rows;
+      return auditQueue.rows.filter(function (r) {
+        return r.age_bucket === auditBucketFilter;
+      });
+    },
+    [auditQueue, auditBucketFilter],
+  );
+
+  // --- Document photo audit buttons (Audit Queue tab) ----------------------
+  // Same request as the Solina indicator report's per-worker photo audit
+  // button (same photo paths plus build 31's capture_document_photo, CommCare
+  // HQ photo source and tag format), so a
+  // per-FLW audit made here lines up with the ones made there. The all-FLWs
+  // button sends granularity 'combined' -- the Create Audit page's "One audit
+  // for all selected opportunities". Both cover the chosen number of days
+  // ending today, and a reviewer passes or fails each photo under Audits.
+  var PHOTO_AUDIT_PATHS = [
+    'documents_verification/capture_photo_of_last_antenatal_care_visit_documentation',
+    'documents_verification/capture_photo_of_immunization_card',
+    'documents_verification/capture_photo_of_other_document',
+    'documents_verification/capture_birth_certificate_anc_visit',
+    'additional_visit_verification_block/capture_anc_card_anc_visit',
+    'additional_visit_verification_block/capture_birth_certificate_anc_visit',
+    // App build 31+ (V3): one photo question for every document type.
+    'documents_verification/capture_document_photo',
+  ];
+  var PHOTO_AUDIT_SOURCE = 'commcare_hq';
+  var PHOTO_AUDIT_TITLE = 'Document photo audit';
+  // Mother and baby name under each photo (Asana 1220782360458914). Visit
+  // forms keep the mother as entity_name = "Name - phone": keep_before_last
+  // shows the name only. display_baby_name is not on ANC visits.
+  var PHOTO_AUDIT_CONTEXT = [
+    {
+      label: 'Mother name',
+      field_path: 'entity_name',
+      keep_before_last: ' - ',
+    },
+    { label: 'Baby name', field_path: 'display_baby_name' },
+  ];
+  // Every document photo not yet in a Labs audit, from the start of photo
+  // verification on opp 765 to today. exclude_prior_audited keeps a repeat
+  // click to the new photos only.
+  // First document photo on opp 765 is 2026-10-24 (audited) / 2026-10-29
+  // (document_provided). A wider range made audit creation fail.
+  var PHOTO_AUDIT_START = '2026-10-20';
+  var PHOTO_AUDIT_ALL = '__all_flws__';
+  var canAuditPhotos = !!(actions && actions.createAudit);
+
+  var photoAuditDays = 'all';
+  var _paState = React.useState({});
+  var photoAuditState = _paState[0];
+  var setPhotoAuditState = _paState[1];
+  var photoAuditStreams = React.useRef({});
+  React.useEffect(function () {
+    return function () {
+      var open = photoAuditStreams.current;
+      photoAuditStreams.current = {};
+      Object.keys(open).forEach(function (k) {
+        if (typeof open[k] === 'function') open[k]();
+      });
+    };
+  }, []);
+
+  // --- Saved week audits (persist across refresh) --------------------------
+  // instance.state.photo_audit_weeks[weekStart] = {status, start, end, photos,
+  // tag, title, task_id, saved_at}. Written by startPhotoAudit for week
+  // audits; merged with any audit sessions already linked to this run.
+  var _swa = React.useState(
+    (instance && instance.state && instance.state.photo_audit_weeks) || {},
+  );
+  var savedWeekAudits = _swa[0];
+  var setSavedWeekAudits = _swa[1];
+  function saveWeekAudit(weekStart, info) {
+    setSavedWeekAudits(function (prev) {
+      var old = prev[weekStart] || {};
+      var merged = Object.assign({}, old, info);
+      if (!info.photos && old.photos) merged.photos = old.photos;
+      if (!info.session_id && old.session_id)
+        merged.session_id = old.session_id;
+      var next = Object.assign({}, prev);
+      next[weekStart] = merged;
+      if (typeof onUpdateState === 'function') {
+        try {
+          Promise.resolve(onUpdateState({ photo_audit_weeks: next })).catch(
+            function () {},
+          );
+        } catch (e) {}
+      }
+      return next;
+    });
+  }
+  var _runSessions = React.useState([]);
+  var runAuditSessions = _runSessions[0];
+  var setRunAuditSessions = _runSessions[1];
+  React.useEffect(
+    function () {
+      var runId = instance && instance.id;
+      if (!runId || !window.LabsAudit || !window.LabsAudit.fetchSessions)
+        return;
+      var alive = true;
+      var oppId = Number(instance && instance.opportunity_id) || 765;
+      Promise.resolve(window.LabsAudit.fetchSessions(runId, [oppId]))
+        .then(function (s) {
+          if (alive && Array.isArray(s)) setRunAuditSessions(s);
+        })
+        .catch(function () {});
+      return function () {
+        alive = false;
+      };
+    },
+    [instance && instance.id],
+  );
+  // Audited visits per week (Monday, UTC) from pipelines.audit_sessions_by_visit
+  // (labs_audits: each audited visit's audit session ids + visit date). This
+  // finds audits however they were made (this tab, the Solina report, the
+  // Create Audit page), so a week with any audited photos shows as audited.
+  var auditedByWeek = React.useMemo(
+    function () {
+      var rows =
+        (pipelines &&
+          pipelines.audit_sessions_by_visit &&
+          pipelines.audit_sessions_by_visit.rows) ||
+        [];
+      var by = {};
+      rows.forEach(function (r) {
+        var iso = String(r.audited_visit_date || r.visit_date || '').slice(
+          0,
+          10,
+        );
+        if (!iso) return;
+        var t = Date.parse(iso + 'T00:00:00Z');
+        if (isNaN(t)) return;
+        var d = new Date(t);
+        var ws = new Date(t - ((d.getUTCDay() + 6) % 7) * 86400000)
+          .toISOString()
+          .slice(0, 10);
+        if (!by[ws])
+          by[ws] = { visits: 0, sessions: {}, pending: 0, pendingSessions: {} };
+        by[ws].visits += 1;
+        // Photos in an audit but not yet reviewed (human n_pending).
+        var rx = auditXform(r);
+        var a = rx && photoAuditByForm[rx];
+        var np = a ? Number(a.n_pending) || 0 : 0;
+        if (np) {
+          by[ws].pending += np;
+          // Credit the unreviewed photo to the newest audit it is in, so the
+          // "Unaudited photos" link opens the audit that still needs work.
+          var newest = String(r.session_ids || '')
+            .split(',')
+            .map(function (s) {
+              return s.trim();
+            })
+            .filter(Boolean)
+            .sort(function (x, y) {
+              return Number(y) - Number(x);
+            })[0];
+          if (newest)
+            by[ws].pendingSessions[newest] =
+              (by[ws].pendingSessions[newest] || 0) + np;
+        }
+        String(r.session_ids || '')
+          .split(',')
+          .forEach(function (s) {
+            s = s.trim();
+            if (s) by[ws].sessions[s] = (by[ws].sessions[s] || 0) + 1;
+          });
+      });
+      return by;
+    },
+    [pipelines, photoAuditByForm],
+  );
+
+  // The audit for a week, if one exists: saved in this run's state, found in
+  // the audited-visit data above, or an audit session linked to this run
+  // whose title/tag names that week.
+  function weekAuditFor(weekStart) {
+    var oppId = Number(instance && instance.opportunity_id) || 765;
+    var listUrl = '/audit/?opportunity_id=' + oppId;
+    // Straight into one audit's photo review screen (same link Labs' own
+    // audit breakdown uses).
+    var runId = instance && instance.id;
+    function reviewUrl(sessionId) {
+      return (
+        '/audit/' +
+        sessionId +
+        '/bulk/?opportunity_id=' +
+        oppId +
+        (runId ? '&workflow_run_id=' + runId : '')
+      );
+    }
+    var aw = auditedByWeek[weekStart];
+    var saved = savedWeekAudits[weekStart];
+    if (aw) {
+      var ids = Object.keys(aw.sessions).sort(function (a, b) {
+        return aw.sessions[b] - aw.sessions[a];
+      });
+      return {
+        title: 'Audited',
+        url: ids.length ? reviewUrl(ids[0]) : listUrl,
+        sessionUrls: ids.map(reviewUrl),
+        photos: aw.visits,
+        status: 'found',
+        sessionIds: ids,
+        pending: aw.pending,
+        pendingUrl: (function () {
+          var ps = aw.pendingSessions || {};
+          var top = Object.keys(ps).sort(function (a, b) {
+            return ps[b] - ps[a];
+          })[0];
+          return top ? reviewUrl(top) : null;
+        })(),
+        reviewUrl: reviewUrl,
+        pendingSessions: aw.pendingSessions || {},
+      };
+    }
+    var matches = runAuditSessions.filter(function (s) {
+      var txt = '';
+      try {
+        txt = JSON.stringify(s);
+      } catch (e) {}
+      return (
+        txt.indexOf('-wk' + weekStart) !== -1 ||
+        txt.indexOf('(week ' + weekStart) !== -1
+      );
+    });
+    if (!saved && !matches.length) return null;
+    var m = matches[0] || {};
+    var url = m.id
+      ? reviewUrl(m.id)
+      : saved && saved.session_id
+        ? reviewUrl(saved.session_id)
+        : listUrl;
+    return {
+      title:
+        (saved && saved.title) ||
+        m.title ||
+        m.name ||
+        'Photo audit, week of ' + weekStart,
+      url: url,
+      photos:
+        (saved && saved.photos) || m.total_images || m.image_count || null,
+      status: saved ? saved.status : 'found',
+      savedAt: saved && saved.saved_at,
+      sessions: matches.length,
+    };
+  }
+
+  // A short, stable hash (djb2, base 36) -- same as the Solina report's.
+  function photoAuditHash(text) {
+    var h = 5381;
+    for (var i = 0; i < text.length; i++)
+      h = ((h << 5) + h + text.charCodeAt(i)) | 0;
+    return (h >>> 0).toString(36);
+  }
+
+  function photoAuditRange() {
+    var end = new Date().toISOString().slice(0, 10);
+    return { start: PHOTO_AUDIT_START, end: end };
+  }
+
+  function photoAuditOutcome(res) {
+    res = res || {};
+    if (res.error || res.success === false)
+      return {
+        status: 'error',
+        message: String(
+          res.error || (res.cancelled ? 'cancelled' : 'audit creation failed'),
+        ),
+      };
+    var sessions = Array.isArray(res.sessions) ? res.sessions : [];
+    var photos = Number(res.total_images) || 0;
+    if (!sessions.length || !photos) return { status: 'empty' };
+    var s0 = sessions[0];
+    var sid = s0 && typeof s0 === 'object' ? s0.id || s0.session_id : s0;
+    return { status: 'ready', photos: photos, session_id: sid || null };
+  }
+
+  // username: one FLW's audit; null: one audit for every FLW.
+  // week ({start, end}): limit the audit to that week's visits (all FLWs).
+  function startPhotoAudit(username, week) {
+    if (!canAuditPhotos) return;
+    var key = week ? 'week:' + week.start : username || PHOTO_AUDIT_ALL;
+    var days = photoAuditDays;
+    var range = week
+      ? { start: week.start, end: week.end }
+      : photoAuditRange(days);
+    var oppId = Number(instance && instance.opportunity_id) || 765;
+    var criteria = {
+      audit_type: 'date_range',
+      granularity: username ? 'per_flw' : 'combined',
+      start_date: range.start,
+      end_date: range.end,
+      tag:
+        'photo-audit:' +
+        photoAuditHash(PHOTO_AUDIT_PATHS.slice().sort().join('|')) +
+        '-' +
+        (username || 'all-flws') +
+        (week ? '-wk' + week.start : '') +
+        '@' +
+        PHOTO_AUDIT_SOURCE,
+      title:
+        PHOTO_AUDIT_TITLE +
+        (username ? '' : ' - all FLWs') +
+        (week
+          ? ' (week ' + range.start + ' to ' + range.end + ')'
+          : ' (all unaudited photos to ' + range.end + ')'),
+      image_source: PHOTO_AUDIT_SOURCE,
+      // Same as the Create Audit page's "Exclude images already audited":
+      // photos already in an earlier Labs audit are left out, so a repeat
+      // or longer window only builds the new photos.
+      exclude_prior_audited: true,
+    };
+    if (username) criteria.selected_flw_user_ids = [username];
+    var payload = {
+      opportunities: [{ id: oppId, name: 'Mother Baby Wellness (Nigeria)' }],
+      criteria: criteria,
+      image_audits: PHOTO_AUDIT_PATHS.map(function (p) {
+        return { image_path: p, reviewers: [] };
+      }),
+      // Shown under each photo so the reviewer can compare the name on the
+      // document (same fields as the Solina report's photo audit, Labs PR #3330).
+      context_fields: PHOTO_AUDIT_PATHS.reduce(function (all, p) {
+        return all.concat(
+          PHOTO_AUDIT_CONTEXT.map(function (f) {
+            return Object.assign({ image_path: p }, f);
+          }),
+        );
+      }, []),
+      workflow_run_id: (instance && instance.id) || undefined,
+    };
+    var base = {
+      days: days,
+      range: range,
+      name: week ? 'week of ' + week.start : username || 'all FLWs',
+    };
+    function set(extra) {
+      setPhotoAuditState(function (prev) {
+        var next = Object.assign({}, prev);
+        next[key] = Object.assign({}, base, extra);
+        return next;
+      });
+      // Week audits are saved to this run's state so the link survives a
+      // page refresh (see savedWeekAudits below).
+      if (
+        week &&
+        extra &&
+        (extra.status === 'created' ||
+          extra.status === 'ready' ||
+          extra.status === 'building')
+      ) {
+        saveWeekAudit(week.start, {
+          status: extra.status,
+          start: range.start,
+          end: range.end,
+          photos: extra.photos || null,
+          tag: criteria.tag,
+          title: criteria.title,
+          task_id: extra.task_id || null,
+          session_id: extra.session_id || null,
+          saved_at: new Date().toISOString(),
+        });
+      }
+    }
+    set({ status: 'running' });
+    Promise.resolve(actions.createAudit(payload))
+      .then(function (result) {
+        if (!result || !result.success)
+          throw new Error((result && result.error) || 'audit creation failed');
+        if (!actions.streamAuditProgress || !result.task_id) {
+          set({ status: 'created' });
+          return;
+        }
+        set({ status: 'building', task_id: result.task_id });
+        if (photoAuditStreams.current[key]) photoAuditStreams.current[key]();
+        var finished = false;
+        var stop = actions.streamAuditProgress(
+          result.task_id,
+          function (p) {
+            if (p && p.message)
+              set({ status: 'building', progress: String(p.message) });
+          },
+          function (res) {
+            finished = true;
+            delete photoAuditStreams.current[key];
+            set(photoAuditOutcome(res));
+          },
+          function (err) {
+            finished = true;
+            delete photoAuditStreams.current[key];
+            set({ status: 'error', message: String(err || 'failed') });
+          },
+        );
+        if (!finished) photoAuditStreams.current[key] = stop;
+      })
+      .catch(function (err) {
+        set({ status: 'error', message: String((err && err.message) || err) });
+      });
+  }
+
+  // Busy while creating; off once this window's audit exists (asking again
+  // in the same run returns the same audit rather than a second one).
+  function photoAuditButton(key) {
+    var st = photoAuditState[key];
+    var s = st ? st.status : null;
+    var busy = s === 'running' || s === 'building';
+    var done = (s === 'created' || s === 'ready') && st.days === photoAuditDays;
+    return {
+      disabled: !canAuditPhotos || busy || done,
+      label:
+        s === 'running'
+          ? 'Creating...'
+          : s === 'building'
+            ? 'Building...'
+            : done
+              ? s === 'ready'
+                ? 'Audit ready'
+                : 'Audit queued'
+              : 'Audit document photos',
+    };
+  }
+
+  function photoAuditNote(key) {
+    var st = photoAuditState[key];
+    if (!st || !st.status) return null;
+    var span = ' (visits ' + st.range.start + ' to ' + st.range.end + ')';
+    if (st.status === 'running')
+      return <span className="text-gray-600">Creating the audit...</span>;
+    if (st.status === 'building')
+      return (
+        <span className="text-gray-600">
+          {'Building' + span + (st.progress ? ': ' + st.progress : '...')}
+        </span>
+      );
+    if (st.status === 'error')
+      return (
+        <span className="text-red-700">
+          {'Could not create the audit: ' + st.message}
+        </span>
+      );
+    if (st.status === 'empty')
+      return (
+        <span className="text-gray-700">
+          {'No new document photos in this window (already-audited photos are skipped)' +
+            span +
+            '.'}
+        </span>
+      );
+    if (st.status === 'ready')
+      return (
+        <span className="text-gray-700">
+          {'Ready: ' +
+            st.photos +
+            (st.photos === 1 ? ' photo' : ' photos') +
+            span +
+            '. '}
+          <a
+            href={
+              '/audit/?opportunity_id=' +
+              (instance && instance.opportunity_id
+                ? instance.opportunity_id
+                : 765)
+            }
+            className="text-blue-600 hover:underline"
+          >
+            Open Audits
+          </a>
+        </span>
+      );
+    return (
+      <span className="text-gray-700">
+        {'Queued' + span + '; it appears under Audits once built. '}
+        <a
+          href={
+            '/audit/?opportunity_id=' +
+            (instance && instance.opportunity_id
+              ? instance.opportunity_id
+              : 765)
+          }
+          className="text-blue-600 hover:underline"
+        >
+          Open Audits
+        </a>
+      </span>
+    );
+  }
+
+  // Every FLW in the dashboard's population with an audit backlog: photos
+  // not yet in any Labs audit, photos in an audit but not reviewed, and
+  // visits whose Final verification outcome is still Pending Audit.
+  var photoAuditFlws = React.useMemo(
+    function () {
+      var by = {};
+      displayRows.forEach(function (row) {
+        var u = row.username;
+        if (!u) return;
+        if (!by[u])
+          by[u] = {
+            username: u,
+            notInAudit: 0,
+            notReviewed: 0,
+            pendingVisits: 0,
+          };
+        var f = by[u];
+        var a = photoAuditByForm[row.form_instance_id];
+        if (a) {
+          if ((a.n_pending || 0) > 0) f.notReviewed += 1;
+        } else if (row.document_provided === 'yes') {
+          f.notInAudit += 1;
+        }
+        if (row.visit_verification_outcome === 'Pending Audit')
+          f.pendingVisits += 1;
+      });
+      return Object.keys(by)
+        .map(function (k) {
+          return by[k];
+        })
+        .filter(function (f) {
+          return f.notInAudit + f.notReviewed + f.pendingVisits > 0;
+        })
+        .sort(function (a, b) {
+          return (
+            b.notInAudit + b.notReviewed - (a.notInAudit + a.notReviewed) ||
+            b.pendingVisits - a.pendingVisits ||
+            (a.username < b.username ? -1 : 1)
+          );
+        });
+    },
+    [displayRows, photoAuditByForm],
+  );
+  var photoAuditTotals = photoAuditFlws.reduce(
+    function (t, f) {
+      t.notInAudit += f.notInAudit;
+      t.notReviewed += f.notReviewed;
+      t.pendingVisits += f.pendingVisits;
+      return t;
+    },
+    { notInAudit: 0, notReviewed: 0, pendingVisits: 0 },
+  );
+
+  // --- Photo fail reasons ---------------------------------------------------
+  // Labs' audit screen records only Pass / Fail / Duplicate-Fake, so the
+  // reason a photo failed is picked here and kept in this run's state:
+  // instance.state.photo_fail_reasons[xform_id] = {reason, note, at}.
+  var PHOTO_FAIL_REASONS = [
+    'Not a document',
+    "Document photo doesn't contain details",
+    'Document photo is too blurry to see details',
+    'Other',
+  ];
+  var _pfr = React.useState(
+    (instance && instance.state && instance.state.photo_fail_reasons) || {},
+  );
+  var photoFailReasons = _pfr[0];
+  var setPhotoFailReasons = _pfr[1];
+  var _pfrOnlyMissing = React.useState(true);
+  var pfrOnlyMissing = _pfrOnlyMissing[0];
+  var setPfrOnlyMissing = _pfrOnlyMissing[1];
+  function savePhotoFailReason(xform, patch) {
+    setPhotoFailReasons(function (prev) {
+      var old = prev[xform] || {};
+      var entry = Object.assign({}, old, patch, {
+        at: new Date().toISOString(),
+      });
+      var next = Object.assign({}, prev);
+      if (!entry.reason) delete next[xform];
+      else next[xform] = entry;
+      if (typeof onUpdateState === 'function') {
+        try {
+          Promise.resolve(onUpdateState({ photo_fail_reasons: next })).catch(
+            function () {},
+          );
+        } catch (e) {}
+      }
+      return next;
+    });
+  }
+  // Every visit with at least one photo a reviewer marked Fail (not
+  // Duplicate/Fake, which is its own verdict), newest first, with the audit
+  // it was reviewed in so the reviewer can look at the photo again.
+  var photoFailList = React.useMemo(
+    function () {
+      var visitByForm = {};
+      (enrichedRows || []).forEach(function (row) {
+        if (row.form_instance_id) visitByForm[row.form_instance_id] = row;
+      });
+      var sessionByForm = {};
+      (
+        (pipelines &&
+          pipelines.audit_sessions_by_visit &&
+          pipelines.audit_sessions_by_visit.rows) ||
+        []
+      ).forEach(function (r) {
+        var x = auditXform(r);
+        if (!x) return;
+        var newest = String(r.session_ids || '')
+          .split(',')
+          .map(function (s) {
+            return s.trim();
+          })
+          .filter(Boolean)
+          .sort(function (a, b) {
+            return Number(b) - Number(a);
+          })[0];
+        if (newest) sessionByForm[x] = newest;
+      });
+      var oppId = Number(instance && instance.opportunity_id) || 765;
+      var list = [];
+      Object.keys(photoAuditByForm).forEach(function (x) {
+        var a = photoAuditByForm[x];
+        if (!a || !(Number(a.n_fail) > 0)) return;
+        var v = visitByForm[x] || {};
+        var sid = sessionByForm[x];
+        list.push({
+          xform: x,
+          username: v.username || a.username || '',
+          visit_date: String(v.visit_date || a.visit_date || '').slice(0, 10),
+          n_fail: Number(a.n_fail) || 0,
+          url: sid ? '/audit/' + sid + '/bulk/?opportunity_id=' + oppId : null,
+        });
+      });
+      list.sort(function (p, q) {
+        return p.visit_date < q.visit_date
+          ? 1
+          : p.visit_date > q.visit_date
+            ? -1
+            : 0;
+      });
+      return list;
+    },
+    [enrichedRows, pipelines, photoAuditByForm],
+  );
+  var photoFailReasonCounts = photoFailList.reduce(
+    function (c, p) {
+      var e = photoFailReasons[p.xform];
+      if (e && e.reason) c[e.reason] = (c[e.reason] || 0) + 1;
+      else c._missing += 1;
+      return c;
+    },
+    { _missing: 0 },
+  );
+  function downloadPhotoFailReasons() {
+    var esc = function (s) {
+      return '"' + String(s == null ? '' : s).replace(/"/g, '""') + '"';
+    };
+    var lines = [
+      ['visit_date', 'flw', 'form_id', 'photos_failed', 'reason', 'note'].join(
+        ',',
+      ),
+    ];
+    photoFailList.forEach(function (p) {
+      var e = photoFailReasons[p.xform] || {};
+      lines.push(
+        [
+          p.visit_date,
+          p.username,
+          p.xform,
+          p.n_fail,
+          e.reason || '',
+          e.note || '',
+        ]
+          .map(esc)
+          .join(','),
+      );
+    });
+    var blob = new Blob(['﻿' + lines.join('\n')], {
+      type: 'text/csv;charset=utf-8',
+    });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'photo_fail_reasons.csv';
+    a.click();
+  }
+
+  // Weeks (Monday to Sunday) that still have document photos not in any
+  // Labs audit, oldest first. Weeks with nothing to audit are left out.
+  function photoWeekStart(iso) {
+    var t = Date.parse(String(iso).slice(0, 10) + 'T00:00:00Z');
+    if (isNaN(t)) return null;
+    var d = new Date(t);
+    var dow = (d.getUTCDay() + 6) % 7; // Monday = 0
+    return new Date(t - dow * 86400000);
+  }
+  // Form ids that have a Connect visit (pipelines.pay_status_by_visit, from
+  // Connect's visit export). null when that pipeline has no rows, so the
+  // check is skipped rather than treating every form as missing.
+  var connectXforms = React.useMemo(
+    function () {
+      if (!xformByVisitRows.length) return null;
+      var m = {};
+      xformByVisitRows.forEach(function (r) {
+        if (r.xform_id) m[r.xform_id] = true;
+      });
+      return m;
+    },
+    [xformByVisitRows],
+  );
+  // Per week: document-photo forms in CommCare HQ with no Connect visit
+  // (so Labs cannot audit them).
+  var photoNotInConnectByWeek = React.useMemo(
+    function () {
+      var by = {};
+      if (!connectXforms) return by;
+      displayRows.forEach(function (row) {
+        if (row.document_provided !== 'yes') return;
+        if (photoAuditByForm[row.form_instance_id]) return;
+        if (connectXforms[row.form_instance_id]) return;
+        var iso = row.visit_date || row.visit_datetime;
+        if (!iso || String(iso).slice(0, 10) < PHOTO_AUDIT_START) return;
+        var ws = photoWeekStart(iso);
+        if (!ws) return;
+        var k = ws.toISOString().slice(0, 10);
+        by[k] = (by[k] || 0) + 1;
+      });
+      return by;
+    },
+    [displayRows, photoAuditByForm, connectXforms],
+  );
+  var photoAuditWeeks = React.useMemo(
+    function () {
+      var today = new Date().toISOString().slice(0, 10);
+      var by = {};
+      displayRows.forEach(function (row) {
+        if (row.document_provided !== 'yes') return;
+        if (photoAuditByForm[row.form_instance_id]) return;
+        // Labs audits are built from Connect visits. A form that is in
+        // CommCare HQ but has no Connect visit can never go into an audit,
+        // so it is counted separately (photoNotInConnectByWeek), not here.
+        if (connectXforms && !connectXforms[row.form_instance_id]) return;
+        var iso = row.visit_date || row.visit_datetime;
+        if (!iso || String(iso).slice(0, 10) < PHOTO_AUDIT_START) return;
+        var ws = photoWeekStart(iso);
+        if (!ws) return;
+        var start = ws.toISOString().slice(0, 10);
+        if (!by[start]) {
+          var end = new Date(ws.getTime() + 6 * 86400000)
+            .toISOString()
+            .slice(0, 10);
+          by[start] = {
+            start: start < PHOTO_AUDIT_START ? PHOTO_AUDIT_START : start,
+            weekStart: start,
+            end: end > today ? today : end,
+            photos: 0,
+            flws: {},
+          };
+        }
+        by[start].photos += 1;
+        if (row.username) by[start].flws[row.username] = true;
+      });
+      return Object.keys(by)
+        .sort()
+        .map(function (k) {
+          var w = by[k];
+          return Object.assign({}, w, { nFlws: Object.keys(w.flws).length });
+        })
+        .filter(function (w) {
+          return w.photos > 0;
+        });
+    },
+    [displayRows, photoAuditByForm, connectXforms],
+  );
+
+  // Weeks to list: those with photos left to audit, plus any week that
+  // already has an audit (saved or found), even once all its photos are in
+  // it -- so the audit link always shows.
+  var photoAuditWeekRows = (function () {
+    var by = {};
+    photoAuditWeeks.forEach(function (w) {
+      by[w.weekStart] = w;
+    });
+    var extraStarts = Object.keys(savedWeekAudits).concat(
+      Object.keys(auditedByWeek),
+    );
+    runAuditSessions.forEach(function (s) {
+      var txt = '';
+      try {
+        txt = JSON.stringify(s);
+      } catch (e) {}
+      var m =
+        txt.match(/-wk(\d{4}-\d{2}-\d{2})/) ||
+        txt.match(/\(week (\d{4}-\d{2}-\d{2})/);
+      if (m) extraStarts.push(m[1]);
+    });
+    var today = new Date().toISOString().slice(0, 10);
+    extraStarts.forEach(function (ws) {
+      if (
+        by[ws] ||
+        Object.keys(by).some(function (k) {
+          return by[k].start === ws;
+        })
+      )
+        return;
+      var saved = savedWeekAudits[ws] || {};
+      var endD = new Date(Date.parse(ws + 'T00:00:00Z') + 6 * 86400000)
+        .toISOString()
+        .slice(0, 10);
+      by[ws] = {
+        start: saved.start || (ws < PHOTO_AUDIT_START ? PHOTO_AUDIT_START : ws),
+        weekStart: ws,
+        end: saved.end || (endD > today ? today : endD),
+        photos: 0,
+        nFlws: 0,
+      };
+    });
+    return Object.keys(by)
+      .sort()
+      .map(function (k) {
+        return by[k];
+      });
+  })();
+
+  // --- Tab 1: version / cohort comparison ----------------------------------
+  // Same eligibility and registration-visit rules as displayRows, but NOT
+  // the App version filter (the comparison splits by version itself), and
+  // narrowed by the Summary tab's own FLW filter.
+  var comparisonBaseRows = React.useMemo(
+    function () {
+      return enrichedRows.filter(function (row) {
+        if (!hasVerificationData(row) || !eligibleUsernames[row.username])
+          return false;
+        if (
+          excludeRegistrationVisits &&
+          ((row.visit_number === 1 &&
+            conductedAtRegistration[row.mother_case_id]) ||
+            linkedToRegistration(row))
+        )
+          return false;
+        if (
+          summaryFlwFilter.length > 0 &&
+          summaryFlwFilter.indexOf(row.username) === -1
+        )
+          return false;
+        return true;
+      });
+    },
+    [
+      enrichedRows,
+      eligibleUsernames,
+      excludeRegistrationVisits,
+      conductedAtRegistration,
+      summaryFlwFilter,
+    ],
+  );
+
+  var relearnRowsAll =
+    (pipelines && pipelines.relearn_tasks && pipelines.relearn_tasks.rows) ||
+    [];
+  // Per FLW: photo relearn and GPS relearn tasks from Connect (assigned /
+  // completed, with dates), from Connect's assigned_tasks export.
+  var relearnByFlw = React.useMemo(
+    function () {
+      var by = {};
+      relearnRowsAll.forEach(function (t) {
+        var u = t.username;
+        if (!u) return;
+        var name = String(t.task_name || '').toLowerCase();
+        var kind =
+          name.indexOf('photo') !== -1
+            ? 'photo'
+            : name.indexOf('gps') !== -1
+              ? 'gps'
+              : null;
+        if (!kind) return;
+        if (!by[u]) by[u] = { photo: null, gps: null };
+        var prev = by[u][kind];
+        var created = String(t.date_created || '').slice(0, 10);
+        if (!prev || created > prev.assigned) {
+          by[u][kind] = {
+            assigned: created,
+            done:
+              t.status === 'completed'
+                ? String(t.completed_at || '').slice(0, 10) || 'yes'
+                : '',
+            status: t.status || '',
+          };
+        }
+      });
+      return by;
+    },
+    [relearnRowsAll],
+  );
+  function relearnLabel(u, kind) {
+    var e = relearnByFlw[u] && relearnByFlw[u][kind];
+    if (!e) return '--';
+    return (
+      'Assigned ' + e.assigned + (e.done ? ', done ' + e.done : ', not done')
+    );
+  }
+
+  var calibOnByFlw = React.useMemo(
+    function () {
+      var on = {};
+      enrichedRows.forEach(function (row) {
+        if (row.calib_status && row.username) on[row.username] = true;
+      });
+      flwHomePoints.forEach(function (p) {
+        if (p.isCalibration && p.username) on[p.username] = true;
+      });
+      return on;
+    },
+    [enrichedRows, flwHomePoints],
+  );
+
+  function comparisonStats(rows) {
+    var s = {
+      visits: rows.length,
+      flws: {},
+      first: null,
+      last: null,
+      combos: {},
+      pass: 0,
+      pending: 0,
+      fail: 0,
+      gpsPass: 0,
+      gpsFail: 0,
+      gpsNoLoc: 0,
+      gpsFar: 0,
+      gpsNear: 0,
+      photoPass: 0,
+      photoFail: 0,
+      photoPending: 0,
+      noDoc: 0,
+      issue: 0,
+    };
+    rows.forEach(function (row) {
+      s.flws[row.username] = true;
+      var d = String(row.visit_datetime || '').slice(0, 10);
+      if (d) {
+        if (!s.first || d < s.first) s.first = d;
+        if (!s.last || d > s.last) s.last = d;
+      }
+      var combo = finalVerificationMethods(row) || 'None';
+      s.combos[combo] = (s.combos[combo] || 0) + 1;
+      var o = row.visit_verification_outcome;
+      if (o === 'Pass') s.pass += 1;
+      else if (o === 'Fail') s.fail += 1;
+      else if (o === 'Pending Audit') s.pending += 1;
+      var g = gpsOutcome(row);
+      if (g === 'Pass') s.gpsPass += 1;
+      else if (g === 'Fail') {
+        s.gpsFail += 1;
+        var k = gpsFailKind(row);
+        if (k === 'far_mother_home' || k === 'both') s.gpsFar += 1;
+        if (k === 'near_flw_home' || k === 'both') s.gpsNear += 1;
+      } else if (g === 'NA') s.gpsNoLoc += 1;
+      var p = documentPhotoOutcome(row);
+      if (p === 'Pass') s.photoPass += 1;
+      else if (p === 'Fail') s.photoFail += 1;
+      else if (typeof p === 'string' && p.indexOf('Pending') !== -1)
+        s.photoPending += 1;
+      if (row.document_provided === 'no') s.noDoc += 1;
+      if (reportedAppGpsIssue(row)) s.issue += 1;
+    });
+    var users = Object.keys(s.flws);
+    s.nFlws = users.length;
+    s.calibOn = users.filter(function (u) {
+      return calibOnByFlw[u];
+    }).length;
+    s.relearnAssigned = users.filter(function (u) {
+      return relearnByFlw[u] && relearnByFlw[u].photo;
+    }).length;
+    s.relearnDone = users.filter(function (u) {
+      return (
+        relearnByFlw[u] && relearnByFlw[u].photo && relearnByFlw[u].photo.done
+      );
+    }).length;
+    s.topCombos = Object.keys(s.combos)
+      .sort(function (a, b) {
+        return s.combos[b] - s.combos[a];
+      })
+      .slice(0, 3)
+      .map(function (c) {
+        return { combo: c, n: s.combos[c] };
+      });
+    delete s.flws;
+    delete s.combos;
+    return s;
+  }
+
+  var _sameV2 = React.useState(false);
+  var sameV2Only = _sameV2[0];
+  var setSameV2Only = _sameV2[1];
+  function isOriginalFlw(u) {
+    var e = flwCohortInfo[u];
+    return !!e && (e.cohort === 'v1' || e.cohort === 'v2');
+  }
+  var versionComparison = React.useMemo(
+    function () {
+      var groups = { v1: [], v2: [], v3: [], v4: [] };
+      comparisonBaseRows.forEach(function (row) {
+        if (sameV2Only && !isOriginalFlw(row.username)) return;
+        var v = verificationWorkflowVersion(row);
+        if (v && groups[v]) groups[v].push(row);
+      });
+      var out = {};
+      Object.keys(groups).forEach(function (k) {
+        out[k] = comparisonStats(groups[k]);
+      });
+      return out;
+    },
+    [comparisonBaseRows, sameV2Only, flwCohortInfo, calibOnByFlw, relearnByFlw],
+  );
+  var cohortComparison = React.useMemo(
+    function () {
+      var orig = [];
+      var fresh = [];
+      displayRows.forEach(function (row) {
+        if (
+          summaryFlwFilter.length > 0 &&
+          summaryFlwFilter.indexOf(row.username) === -1
+        )
+          return;
+        if (isOriginalFlw(row.username)) orig.push(row);
+        else fresh.push(row);
+      });
+      return {
+        orig: comparisonStats(orig),
+        fresh: comparisonStats(fresh),
+        all: comparisonStats(orig.concat(fresh)),
+      };
+    },
+    [displayRows, summaryFlwFilter, flwCohortInfo, calibOnByFlw, relearnByFlw],
+  );
+
+  // Saved V1 / V2 snapshot (aggregates only), kept in this run's state so it
+  // survives the 90-day visit window. Saved with the button on Tab 1.
+  var _snap = React.useState(
+    (instance && instance.state && instance.state.vv_version_snapshot) || null,
+  );
+  var versionSnapshot = _snap[0];
+  var setVersionSnapshot = _snap[1];
+  function saveVersionSnapshot() {
+    var snap = {
+      saved_at: new Date().toISOString().slice(0, 10),
+      same_v2_only: sameV2Only,
+      v1: versionComparison.v1,
+      v2: versionComparison.v2,
+    };
+    setVersionSnapshot(snap);
+    if (typeof onUpdateState === 'function') {
+      try {
+        Promise.resolve(onUpdateState({ vv_version_snapshot: snap })).catch(
+          function () {},
+        );
+      } catch (e) {}
+    }
+  }
+
+  function cmpPct(n, d) {
+    if (!d) return '--';
+    return Math.round((n / d) * 1000) / 10 + '% (' + n + ')';
+  }
+  // Rows of the comparison tables: [label, function(stats) -> cell text].
+  var COMPARISON_ROWS = [
+    [
+      'Dates',
+      function (s) {
+        return s.first ? s.first + ' to ' + s.last : '--';
+      },
+    ],
+    [
+      'FLWs (#)',
+      function (s) {
+        return s.nFlws;
+      },
+    ],
+    [
+      'Visits (#)',
+      function (s) {
+        return s.visits;
+      },
+    ],
+    [
+      'Methods used (top 3)',
+      function (s) {
+        return (
+          (s.topCombos || [])
+            .map(function (c) {
+              return c.combo + ' ' + c.n;
+            })
+            .join('; ') || '--'
+        );
+      },
+    ],
+    [
+      'Overall: pass / pending / fail',
+      function (s) {
+        return (
+          cmpPct(s.pass, s.visits) +
+          ' / ' +
+          cmpPct(s.pending, s.visits) +
+          ' / ' +
+          cmpPct(s.fail, s.visits)
+        );
+      },
+    ],
+    [
+      'GPS: pass / fail / no location to match',
+      function (s) {
+        return (
+          cmpPct(s.gpsPass, s.visits) +
+          ' / ' +
+          cmpPct(s.gpsFail, s.visits) +
+          ' / ' +
+          cmpPct(s.gpsNoLoc, s.visits)
+        );
+      },
+    ],
+    [
+      "GPS fails: too far from mother's home / near FLW's home",
+      function (s) {
+        return cmpPct(s.gpsFar, s.visits) + ' / ' + cmpPct(s.gpsNear, s.visits);
+      },
+    ],
+    [
+      'Photo: pass / fail / pending',
+      function (s) {
+        return (
+          cmpPct(s.photoPass, s.visits) +
+          ' / ' +
+          cmpPct(s.photoFail, s.visits) +
+          ' / ' +
+          cmpPct(s.photoPending, s.visits)
+        );
+      },
+    ],
+    [
+      'No document',
+      function (s) {
+        return cmpPct(s.noDoc, s.visits);
+      },
+    ],
+    [
+      'App or GPS issue reports',
+      function (s) {
+        return cmpPct(s.issue, s.visits);
+      },
+    ],
+    [
+      'FLWs with calibration on',
+      function (s) {
+        return cmpPct(s.calibOn, s.nFlws);
+      },
+    ],
+    [
+      'Photo relearn: assigned / done (of FLWs)',
+      function (s) {
+        return (
+          cmpPct(s.relearnAssigned, s.nFlws) +
+          ' / ' +
+          cmpPct(s.relearnDone, s.nFlws)
+        );
+      },
+    ],
+  ];
+  function renderComparisonTable(cols) {
+    return (
+      <div className="overflow-x-auto">
+        <table className="min-w-full divide-y divide-gray-200 text-sm">
+          <thead className="bg-gray-50">
+            <tr>
+              <th className="whitespace-nowrap px-3 py-2 text-left font-medium text-gray-700">
+                Metric
+              </th>
+              {cols.map(function (c) {
+                return (
+                  <th
+                    key={c.label}
+                    className="whitespace-nowrap px-3 py-2 text-left font-medium text-gray-700"
+                  >
+                    {c.label}
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-gray-100 bg-white">
+            {COMPARISON_ROWS.map(function (r) {
+              return (
+                <tr key={r[0]}>
+                  <td className="whitespace-nowrap px-3 py-2 font-medium text-gray-800">
+                    {r[0]}
+                  </td>
+                  {cols.map(function (c) {
+                    return (
+                      <td key={c.label} className="px-3 py-2 text-gray-800">
+                        {c.stats && c.stats.visits
+                          ? r[1](c.stats)
+                          : r[0] === 'Visits (#)'
+                            ? 0
+                            : '--'}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
+  // Weekly chart: counts or % of that week's visits with an outcome.
+  var _weeklyPct = React.useState(false);
+  var weeklyPct = _weeklyPct[0];
+  var setWeeklyPct = _weeklyPct[1];
+
+  // --- Pay status by week: the app's Pay / Reject vs the visit's Connect
+  // status (pipelines.pay_status_by_visit), by week and verification version.
+  var payStatusRows =
+    (pipelines &&
+      pipelines.pay_status_by_visit &&
+      pipelines.pay_status_by_visit.rows) ||
+    [];
+  var versionByForm = React.useMemo(
+    function () {
+      var m = {};
+      enrichedRows.forEach(function (row) {
+        if (row.form_instance_id)
+          m[row.form_instance_id] = verificationWorkflowVersion(row);
+      });
+      return m;
+    },
+    [enrichedRows],
+  );
+  var payStatusByWeek = React.useMemo(
+    function () {
+      var by = {};
+      payStatusRows.forEach(function (r) {
+        var d = String(r.visit_date || '').slice(0, 10);
+        if (!d) return;
+        var v = versionByForm[r.xform_id] || '?';
+        if (appVersionFilter !== 'all' && v !== appVersionFilter) return;
+        var wk = weekStartLabel(d);
+        var key = wk + '|' + v;
+        if (!by[key])
+          by[key] = {
+            week: wk,
+            version: v,
+            pay: 0,
+            reject: 0,
+            rejApproved: 0,
+            rejRejected: 0,
+            rejOther: 0,
+            payRejected: 0,
+          };
+        var e = by[key];
+        if (r.app_pay_status === 'Reject') {
+          e.reject += 1;
+          if (r.status === 'approved') e.rejApproved += 1;
+          else if (r.status === 'rejected') e.rejRejected += 1;
+          else e.rejOther += 1;
+        } else if (r.app_pay_status === 'Pay') {
+          e.pay += 1;
+          if (r.status === 'rejected') e.payRejected += 1;
+        }
+      });
+      return Object.keys(by)
+        .sort()
+        .reverse()
+        .map(function (k) {
+          return by[k];
+        });
+    },
+    [payStatusRows, versionByForm, appVersionFilter],
+  );
 
   // --- Tabs ----------------------------------------------------------------
   var TABS = [
@@ -2770,21 +4685,258 @@ function WorkflowUI({
     { key: 'failed_analysis', label: 'Failed Verification Analysis' },
     { key: 'gps_map', label: 'GPS Map' },
     { key: 'uat_comparison', label: 'UAT Comparison' },
+    { key: 'audit_queue', label: 'Audit Queue' },
+    { key: 'limits', label: 'Visit & Registration Limits' },
     { key: 'definitions', label: 'Definitions' },
   ];
   var _tab = React.useState('summary');
   var activeTab = _tab[0];
   var setActiveTab = _tab[1];
 
+  // --- Refresh data button (tab bar) ---------------------------------------
+  // Pipeline data is cached for up to 1 hour. Refresh asks labs for a forced
+  // fill (pipeline-data stream with refresh=1), then reloads the page so
+  // every tab re-reads the fresh data. If the stream can't be opened from
+  // the sandbox, it just reloads the page.
+  var _refresh = React.useState('');
+  var refreshMsg = _refresh[0];
+  var setRefreshMsg = _refresh[1];
+  var doReload = function () {
+    if (actions && typeof actions.reload === 'function') actions.reload();
+    else window.location.reload();
+  };
+  var refreshData = function () {
+    if (refreshMsg) return;
+    setRefreshMsg('Refreshing data... this can take a few minutes');
+    var defId = (definition && definition.id) || 28590;
+    var url =
+      '/labs/workflow/api/' +
+      defId +
+      '/pipeline-data/stream/?opportunity_id=765&refresh=1';
+    var started = Date.now();
+    var tick = setInterval(function () {
+      var s = Math.round((Date.now() - started) / 1000);
+      setRefreshMsg('Refreshing data... ' + s + 's (can take a few minutes)');
+    }, 1000);
+    var fail = function (why) {
+      clearInterval(tick);
+      setRefreshMsg('Refresh failed: ' + String(why).slice(0, 160));
+      setTimeout(function () {
+        setRefreshMsg('');
+      }, 20000);
+    };
+    // A plain fetch: in the sandbox it waits as long as the fill takes, and
+    // the body is the stream's event text, read to the end.
+    fetch(url, { headers: { Accept: 'text/event-stream' } })
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.text();
+      })
+      .then(function (txt) {
+        clearInterval(tick);
+        var errMatch = String(txt || '').match(
+          /"(?:error|auth_error)"\s*:\s*"([^"]{1,200})"/,
+        );
+        if (errMatch) {
+          fail(errMatch[1]);
+          return;
+        }
+        setRefreshMsg('Done, reloading...');
+        doReload();
+      })
+      .catch(function (err) {
+        fail((err && err.message) || err || 'request refused');
+      });
+  };
+
+  // --- Visit & Registration Limits tab --------------------------------------
+  // Visit limits: pipelines.flw_limits (27519, Connect user_data claim_limits:
+  // limit_994 = MBW visits, limit_995 = Bonus). Visits used:
+  // pipelines.flw_visits_used (31326) -- every visit except over_limit, per
+  // deliver unit (1707 = MBW, 1708 = Bonus), which is what Connect counts
+  // against the limit (checked 9 Dec 2026: 5f83bca88a34a42f81de used 1,876 of
+  // 1,876). Registration limit/count: pipelines.flw_reg_limits (HQ
+  // commcare-user cases) with fields reg_limit and reg_count -- optional; the
+  // columns show a dash until that source is added.
+  var _limSearch = React.useState('');
+  var limSearch = _limSearch[0];
+  var setLimSearch = _limSearch[1];
+  var limitRows = React.useMemo(
+    function () {
+      var lim =
+        (pipelines && pipelines.flw_limits && pipelines.flw_limits.rows) || [];
+      var used =
+        (pipelines &&
+          pipelines.flw_visits_used &&
+          pipelines.flw_visits_used.rows) ||
+        [];
+      var reg =
+        (pipelines &&
+          pipelines.flw_reg_limits &&
+          pipelines.flw_reg_limits.rows) ||
+        [];
+      var num = function (v) {
+        if (v === null || v === undefined || v === '') return null;
+        var n = Number(v);
+        return isFinite(n) ? n : null;
+      };
+      var usedBy = {};
+      used.forEach(function (r) {
+        var u = r.flw || r.username;
+        if (u) usedBy[u] = r;
+      });
+      var motherRegs =
+        (pipelines &&
+          pipelines.mother_regs_by_flw &&
+          pipelines.mother_regs_by_flw.rows) ||
+        [];
+      var regsLoaded = motherRegs.length > 0;
+      var regsByOwner = {};
+      motherRegs.forEach(function (m) {
+        var d = String(m.registration_datetime || '').slice(0, 10);
+        if (!d || d < '2026-06-28') return;
+        var seen = {};
+        [m.mother_owner_id, m.mother_opened_by].forEach(function (id) {
+          if (id && !seen[id]) {
+            seen[id] = true;
+            regsByOwner[id] = (regsByOwner[id] || 0) + 1;
+          }
+        });
+      });
+      var regKey = function (v) {
+        if (v === null || v === undefined) return '';
+        return String(v).trim().toLowerCase().split('@')[0];
+      };
+      var regBy = {};
+      reg.forEach(function (r) {
+        [r.flw_username, r.entity_name, r.username, r.entity_id].forEach(
+          function (v) {
+            var k = regKey(v);
+            if (k && !regBy[k]) regBy[k] = r;
+          },
+        );
+      });
+      var names = {};
+      lim.forEach(function (r) {
+        if (r.flw_username) names[r.flw_username] = true;
+      });
+      Object.keys(usedBy).forEach(function (u) {
+        names[u] = true;
+      });
+      return Object.keys(names)
+        .sort()
+        .map(function (u) {
+          var l = lim.find(function (r) {
+            return r.flw_username === u;
+          });
+          var uRow = usedBy[u] || {};
+          var gRow = regBy[regKey(u)];
+          var vLimit = l ? num(l.limit_994) : null;
+          var vUsed = num(uRow.mbw_visits_used) || 0;
+          var rLimit = gRow ? num(gRow.reg_limit) : null;
+          var rUsed = gRow
+            ? num(gRow.reg_count) !== null
+              ? num(gRow.reg_count)
+              : num(gRow.reg_count_raw)
+            : null;
+          // Fallback: count mother cases this FLW registered on or after
+          // 28 June 2026 (count_reg_after_28_june doesn't reach Labs).
+          if (rUsed === null && gRow) {
+            var ids = [gRow.flw_owner_id, gRow.flw_hq_user_id].filter(Boolean);
+            var c = null;
+            ids.forEach(function (id) {
+              if (regsByOwner[id] !== undefined)
+                c = Math.max(c || 0, regsByOwner[id]);
+            });
+            rUsed = c === null ? (ids.length && regsLoaded ? 0 : null) : c;
+          }
+          return {
+            username: u,
+            visit_limit: vLimit,
+            visits_used: vUsed,
+            visit_pct: vLimit ? vUsed / vLimit : null,
+            visits_remaining:
+              vLimit === null ? null : Math.max(vLimit - vUsed, 0),
+            reg_limit: rLimit,
+            regs_used: rUsed,
+            reg_pct: rLimit && rUsed !== null ? rUsed / rLimit : null,
+            regs_remaining:
+              rLimit === null || rUsed === null
+                ? null
+                : Math.max(rLimit - rUsed, 0),
+          };
+        });
+    },
+    [pipelines],
+  );
+  var hasRegSource = !!(pipelines && pipelines.flw_reg_limits);
+  var regStatus = (function () {
+    var src = pipelines && pipelines.flw_reg_limits;
+    var rows = (src && src.rows) || [];
+    var withLimit = rows.filter(function (r) {
+      return (
+        r.reg_limit !== null && r.reg_limit !== undefined && r.reg_limit !== ''
+      );
+    }).length;
+    var withCount = rows.filter(function (r) {
+      return (
+        r.reg_count !== null && r.reg_count !== undefined && r.reg_count !== ''
+      );
+    }).length;
+    var matched = limitRows.filter(function (r) {
+      return r.reg_limit !== null || r.regs_used !== null;
+    }).length;
+    return (
+      'HQ data: ' +
+      (src ? 'connected' : 'not loaded') +
+      ' | HQ rows: ' +
+      rows.length +
+      ' | with reg limit: ' +
+      withLimit +
+      ' | with reg count: ' +
+      withCount +
+      ' | FLWs matched: ' +
+      matched +
+      ' of ' +
+      limitRows.length +
+      ' | mother cases loaded: ' +
+      (
+        (pipelines &&
+          pipelines.mother_regs_by_flw &&
+          pipelines.mother_regs_by_flw.rows) ||
+        []
+      ).length +
+      ' | FLWs with a registration count: ' +
+      limitRows.filter(function (r) {
+        return r.regs_used !== null;
+      }).length +
+      (src && src.error ? ' | error: ' + String(src.error).slice(0, 120) : '') +
+      (rows[0]
+        ? ' | fields: ' + Object.keys(rows[0]).slice(0, 15).join(', ')
+        : '')
+    );
+  })();
+
   // --- Stacked horizontal bar chart (Chart.js) ------------------------------
   var chartRef = React.useRef(null);
   var chartInstance = React.useRef(null);
+  // V3 and V4 dropped QR, Signature and Mother Questions: hide those bars
+  // when one of those versions is selected.
+  var shownMethodStats = methodStats.filter(function (m) {
+    if (appVersionFilter !== 'v3' && appVersionFilter !== 'v4') return true;
+    return (
+      m.label !== 'QR' &&
+      m.label !== 'Signature' &&
+      m.label !== 'Mother Questions'
+    );
+  });
 
   React.useEffect(
     function () {
       if (activeTab !== 'summary') return;
       if (!chartRef.current || !window.Chart) return;
       if (chartInstance.current) chartInstance.current.destroy();
+      var methodStats = shownMethodStats;
 
       chartInstance.current = new window.Chart(chartRef.current, {
         type: 'bar',
@@ -2828,6 +4980,13 @@ function WorkflowUI({
               }),
               backgroundColor: '#d1d5db',
             },
+            {
+              label: 'No photo (Document Photo)',
+              data: methodStats.map(function (m) {
+                return m.noPhoto || 0;
+              }),
+              backgroundColor: '#a78bfa',
+            },
           ],
         },
         options: {
@@ -2856,7 +5015,12 @@ function WorkflowUI({
                   var n = context.raw;
                   var m = methodStats[context.dataIndex];
                   var rowTotal =
-                    m.pass + m.pending + m.fail + m.noMatch + m.notAvailable;
+                    m.pass +
+                    m.pending +
+                    m.fail +
+                    m.noMatch +
+                    m.notAvailable +
+                    (m.noPhoto || 0);
                   var pct = rowTotal > 0 ? Math.round((n / rowTotal) * 100) : 0;
                   return context.dataset.label + ': ' + n + ' (' + pct + '%)';
                 },
@@ -2870,7 +5034,7 @@ function WorkflowUI({
         if (chartInstance.current) chartInstance.current.destroy();
       };
     },
-    [methodStats, activeTab],
+    [methodStats, activeTab, appVersionFilter],
   );
 
   // --- Visits over time chart (Verification Summary tab) -----------------
@@ -2883,6 +5047,12 @@ function WorkflowUI({
       if (!visitsOverTimeChartRef.current || !window.Chart) return;
       if (visitsOverTimeChartInstance.current)
         visitsOverTimeChartInstance.current.destroy();
+      // Count, or % of that week's visits with an outcome.
+      var wv = function (w, k) {
+        if (!weeklyPct) return w[k];
+        var t = w.pass + w.pending + w.fail;
+        return t ? Math.round((w[k] / t) * 1000) / 10 : 0;
+      };
 
       visitsOverTimeChartInstance.current = new window.Chart(
         visitsOverTimeChartRef.current,
@@ -2896,21 +5066,21 @@ function WorkflowUI({
               {
                 label: 'Passed',
                 data: visitsOverTimeStats.map(function (w) {
-                  return w.pass;
+                  return wv(w, 'pass');
                 }),
                 backgroundColor: '#22c55e',
               },
               {
                 label: 'Pending Audit',
                 data: visitsOverTimeStats.map(function (w) {
-                  return w.pending;
+                  return wv(w, 'pending');
                 }),
                 backgroundColor: '#eab308',
               },
               {
                 label: 'Failed',
                 data: visitsOverTimeStats.map(function (w) {
-                  return w.fail;
+                  return wv(w, 'fail');
                 }),
                 backgroundColor: '#ef4444',
               },
@@ -2924,15 +5094,32 @@ function WorkflowUI({
                 stacked: true,
                 title: { display: true, text: 'Week of (Mon, UTC)' },
               },
-              y: { stacked: true, beginAtZero: true, ticks: { precision: 0 } },
+              y: weeklyPct
+                ? {
+                    stacked: true,
+                    beginAtZero: true,
+                    max: 100,
+                    title: { display: true, text: '% of visits' },
+                  }
+                : { stacked: true, beginAtZero: true, ticks: { precision: 0 } },
             },
             plugins: {
               legend: { position: 'bottom' },
               tooltip: {
                 callbacks: {
+                  label: function (context) {
+                    return (
+                      context.dataset.label +
+                      ': ' +
+                      context.raw +
+                      (weeklyPct ? '%' : '')
+                    );
+                  },
                   footer: function (items) {
                     var w = visitsOverTimeStats[items[0].dataIndex];
-                    return 'Total: ' + (w.pass + w.pending + w.fail);
+                    return (
+                      'Total: ' + (w.pass + w.pending + w.fail) + ' visits'
+                    );
                   },
                 },
               },
@@ -2946,7 +5133,7 @@ function WorkflowUI({
           visitsOverTimeChartInstance.current.destroy();
       };
     },
-    [visitsOverTimeStats, activeTab],
+    [visitsOverTimeStats, activeTab, weeklyPct],
   );
 
   // --- By-FLW failed-visit chart (Failed Verification Analysis tab) ------
@@ -2963,7 +5150,16 @@ function WorkflowUI({
         type: 'bar',
         data: {
           labels: byFlwFailureStats.map(function (f) {
-            return f.username + ' (' + f.failedVisits + ')';
+            return (
+              flwCohort(f.username) +
+              ' ' +
+              f.username +
+              ' (' +
+              f.failedVisits +
+              ' failed of ' +
+              f.totalVisits +
+              ')'
+            );
           }),
           datasets: byFlwCombos.map(function (combo, i) {
             return {
@@ -3086,6 +5282,379 @@ function WorkflowUI({
       };
     },
     [facilityGpsScatter, activeTab],
+  );
+
+  // --- GPS fails over time + per-FLW GPS/calibration table (Failed ------
+  // Verification Analysis). Built from the same failedAnalysisDisplayRows.
+  function visitDay(row) {
+    var d = row.visit_datetime || row.visit_date || '';
+    return typeof d === 'string' && d.length >= 10 ? d.slice(0, 10) : '';
+  }
+
+  // One entry per calendar day from the first to the last day that had a
+  // failed GPS check (days without one included as zeros, so the time axis
+  // is even). Each entry counts failed GPS visits, those where the FLW
+  // reported an app or GPS issue, and the failures by reason.
+  var gpsFailsByDay = React.useMemo(
+    function () {
+      var byDay = {};
+      var minDay = null;
+      var maxDay = null;
+      // GPS checks per day (pass or fail), for the fail % of that day.
+      var checksByDay = {};
+      failedAnalysisDisplayRows.forEach(function (row) {
+        var g = gpsOutcome(row);
+        if (g !== 'Pass' && g !== 'Fail') return;
+        var d = visitDay(row);
+        if (d) checksByDay[d] = (checksByDay[d] || 0) + 1;
+      });
+      failedAnalysisDisplayRows.forEach(function (row) {
+        if (gpsOutcome(row) !== 'Fail') return;
+        var day = visitDay(row);
+        if (!day) return;
+        if (!byDay[day]) {
+          byDay[day] = { total: 0, issue: 0, kinds: {} };
+        }
+        byDay[day].total += 1;
+        if (reportedAppGpsIssue(row)) byDay[day].issue += 1;
+        var kind = gpsFailKind(row);
+        byDay[day].kinds[kind] = (byDay[day].kinds[kind] || 0) + 1;
+        if (minDay === null || day < minDay) minDay = day;
+        if (maxDay === null || day > maxDay) maxDay = day;
+      });
+      var days = [];
+      if (minDay === null) return days;
+      var cursor = new Date(minDay + 'T00:00:00Z');
+      var end = new Date(maxDay + 'T00:00:00Z');
+      while (cursor <= end) {
+        var key = cursor.toISOString().slice(0, 10);
+        var e = byDay[key] || { total: 0, issue: 0, kinds: {} };
+        var ck = checksByDay[key] || 0;
+        days.push({
+          day: key,
+          total: e.total,
+          issue: e.issue,
+          kinds: e.kinds,
+          checks: ck,
+          failPct: ck ? Math.round((e.total / ck) * 1000) / 10 : null,
+        });
+        cursor = new Date(cursor.getTime() + 86400000);
+      }
+      return days;
+    },
+    [failedAnalysisDisplayRows],
+  );
+
+  // One row per FLW with any visit in the current filter.
+  var gpsCalibrationByFlw = React.useMemo(
+    function () {
+      var by = {};
+      failedAnalysisDisplayRows.forEach(function (row) {
+        var u = row.username;
+        if (!u) return;
+        if (!by[u]) {
+          by[u] = {
+            username: u,
+            visits: 0,
+            gpsFails: 0,
+            issueForms: 0,
+            calibOn: false,
+            calibForms: 0,
+            calibPoints: [],
+          };
+        }
+        var e = by[u];
+        e.visits += 1;
+        if (gpsOutcome(row) === 'Fail') e.gpsFails += 1;
+        if (reportedAppGpsIssue(row)) e.issueForms += 1;
+        if (row.calib_status) e.calibOn = true;
+      });
+      // Calibration readings (not the FLW's initial home capture), for FLWs
+      // in the current filter -- including one with no visits in it.
+      flwHomePoints.forEach(function (p) {
+        if (!p.isCalibration || !eligibleUsernames[p.username]) return;
+        if (
+          failedFlwFilter.length > 0 &&
+          failedFlwFilter.indexOf(p.username) === -1
+        )
+          return;
+        if (!by[p.username]) {
+          by[p.username] = {
+            username: p.username,
+            visits: 0,
+            gpsFails: 0,
+            issueForms: 0,
+            calibOn: false,
+            calibForms: 0,
+            calibPoints: [],
+          };
+        }
+        by[p.username].calibOn = true;
+        by[p.username].calibForms += 1;
+        by[p.username].calibPoints.push(p);
+      });
+      return Object.keys(by)
+        .map(function (u) {
+          return by[u];
+        })
+        .sort(function (a, b) {
+          return (
+            b.gpsFails - a.gpsFails || a.username.localeCompare(b.username)
+          );
+        });
+    },
+    [
+      failedAnalysisDisplayRows,
+      flwHomePoints,
+      eligibleUsernames,
+      failedFlwFilter,
+    ],
+  );
+
+  // Per-FLW GPS check results: how many GPS checks came back unverifiable
+  // or failed, and why the failures failed. A GPS check is a visit where the
+  // form recorded a GPS result (yes / no / unverifiable) and verification
+  // was not skipped on purpose. Sorted highest fail rate first.
+  var gpsFailRateByFlw = React.useMemo(
+    function () {
+      var by = {};
+      failedAnalysisDisplayRows.forEach(function (row) {
+        var m = row.gps_visit_verification_matches;
+        if (m !== 'yes' && m !== 'no' && m !== 'unverifiable') return;
+        if (linkedToRegistration(row) || row.hide_verification === '1') return;
+        var u = row.username;
+        if (!u) return;
+        if (!by[u]) {
+          by[u] = {
+            username: u,
+            checks: 0,
+            unverifiable: 0,
+            fails: 0,
+            near: 0,
+            far: 0,
+            both: 0,
+            other: 0,
+          };
+        }
+        var e = by[u];
+        e.checks += 1;
+        if (m === 'unverifiable') e.unverifiable += 1;
+        if (m === 'no') {
+          e.fails += 1;
+          var kind = gpsFailKind(row);
+          if (kind === 'near_flw_home') e.near += 1;
+          else if (kind === 'far_mother_home') e.far += 1;
+          else if (kind === 'both') e.both += 1;
+          else e.other += 1;
+        }
+      });
+      return Object.keys(by)
+        .map(function (u) {
+          return by[u];
+        })
+        .sort(function (a, b) {
+          var ra = a.fails / a.checks;
+          var rb = b.fails / b.checks;
+          return (
+            rb - ra || b.fails - a.fails || a.username.localeCompare(b.username)
+          );
+        });
+    },
+    [failedAnalysisDisplayRows],
+  );
+
+  function pctWithN(n, d) {
+    if (!d) return '--';
+    return Math.round((n / d) * 1000) / 10 + '% (n=' + n + ')';
+  }
+
+  // One merged per-FLW GPS table: GPS check results plus home calibration.
+  // An FLW appears if they have GPS checks or visits in the filter, or a
+  // calibration reading; the GPS columns are blank when there are no checks.
+  var gpsFlwRows = React.useMemo(
+    function () {
+      var by = {};
+      gpsFailRateByFlw.forEach(function (g) {
+        by[g.username] = { username: g.username, g: g, c: null };
+      });
+      gpsCalibrationByFlw.forEach(function (c) {
+        if (!by[c.username])
+          by[c.username] = { username: c.username, g: null, c: c };
+        else by[c.username].c = c;
+      });
+      return Object.keys(by)
+        .map(function (u) {
+          return by[u];
+        })
+        .sort(function (a, b) {
+          var ra = a.g ? a.g.fails / a.g.checks : -1;
+          var rb = b.g ? b.g.fails / b.g.checks : -1;
+          return (
+            rb - ra ||
+            (b.g ? b.g.fails : 0) - (a.g ? a.g.fails : 0) ||
+            a.username.localeCompare(b.username)
+          );
+        });
+    },
+    [gpsFailRateByFlw, gpsCalibrationByFlw],
+  );
+
+  var gpsFailsByDayChartRef = React.useRef(null);
+  var gpsFailsByDayChartInstance = React.useRef(null);
+  var gpsFailReasonByDayChartRef = React.useRef(null);
+  var gpsFailReasonByDayChartInstance = React.useRef(null);
+
+  React.useEffect(
+    function () {
+      if (activeTab !== 'failed_analysis') return;
+      if (!gpsFailsByDayChartRef.current || !window.Chart) return;
+      if (gpsFailsByDayChartInstance.current)
+        gpsFailsByDayChartInstance.current.destroy();
+      gpsFailsByDayChartInstance.current = new window.Chart(
+        gpsFailsByDayChartRef.current,
+        {
+          type: 'bar',
+          data: {
+            labels: gpsFailsByDay.map(function (d) {
+              return d.day;
+            }),
+            datasets: [
+              {
+                label: 'Reported app or GPS issue',
+                data: gpsFailsByDay.map(function (d) {
+                  return d.issue;
+                }),
+                backgroundColor: '#f59e0b',
+                stack: 'fails',
+              },
+              {
+                label: 'Other failed GPS visits',
+                data: gpsFailsByDay.map(function (d) {
+                  return d.total - d.issue;
+                }),
+                backgroundColor: '#ef4444',
+                stack: 'fails',
+              },
+              {
+                type: 'line',
+                label: "Fail % of that day's GPS checks",
+                data: gpsFailsByDay.map(function (d) {
+                  return d.failPct;
+                }),
+                borderColor: '#111827',
+                backgroundColor: '#111827',
+                yAxisID: 'pct',
+                spanGaps: true,
+                pointRadius: 2,
+              },
+            ],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+              x: { stacked: true },
+              y: { stacked: true, beginAtZero: true, ticks: { precision: 0 } },
+              pct: {
+                position: 'right',
+                beginAtZero: true,
+                max: 100,
+                grid: { drawOnChartArea: false },
+                title: { display: true, text: 'Fail %' },
+              },
+            },
+            plugins: {
+              tooltip: {
+                callbacks: {
+                  footer: function (items) {
+                    var d = gpsFailsByDay[items[0].dataIndex];
+                    return 'Total failed GPS visits: ' + d.total;
+                  },
+                },
+              },
+            },
+          },
+        },
+      );
+      return function () {
+        if (gpsFailsByDayChartInstance.current)
+          gpsFailsByDayChartInstance.current.destroy();
+      };
+    },
+    [gpsFailsByDay, activeTab],
+  );
+
+  React.useEffect(
+    function () {
+      if (activeTab !== 'failed_analysis') return;
+      if (!gpsFailReasonByDayChartRef.current || !window.Chart) return;
+      if (gpsFailReasonByDayChartInstance.current)
+        gpsFailReasonByDayChartInstance.current.destroy();
+      gpsFailReasonByDayChartInstance.current = new window.Chart(
+        gpsFailReasonByDayChartRef.current,
+        {
+          type: 'bar',
+          data: {
+            labels: gpsFailsByDay.map(function (d) {
+              return d.day;
+            }),
+            datasets: GPS_FAIL_KINDS.map(function (k) {
+              return {
+                label: k.label,
+                data: gpsFailsByDay.map(function (d) {
+                  return d.kinds[k.key] || 0;
+                }),
+                backgroundColor: k.color,
+                stack: 'reasons',
+              };
+            }).concat([
+              {
+                type: 'line',
+                label: "Fail % of that day's GPS checks",
+                data: gpsFailsByDay.map(function (d) {
+                  return d.failPct;
+                }),
+                borderColor: '#111827',
+                backgroundColor: '#111827',
+                yAxisID: 'pct',
+                spanGaps: true,
+                pointRadius: 2,
+              },
+            ]),
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+              x: { stacked: true },
+              y: { stacked: true, beginAtZero: true, ticks: { precision: 0 } },
+              pct: {
+                position: 'right',
+                beginAtZero: true,
+                max: 100,
+                grid: { drawOnChartArea: false },
+                title: { display: true, text: 'Fail %' },
+              },
+            },
+            plugins: {
+              tooltip: {
+                callbacks: {
+                  footer: function (items) {
+                    var d = gpsFailsByDay[items[0].dataIndex];
+                    return 'Total failed GPS visits: ' + d.total;
+                  },
+                },
+              },
+            },
+          },
+        },
+      );
+      return function () {
+        if (gpsFailReasonByDayChartInstance.current)
+          gpsFailReasonByDayChartInstance.current.destroy();
+      };
+    },
+    [gpsFailsByDay, activeTab],
   );
 
   // --- Home GPS mismatch reasons chart (Failed Verification Analysis) ----
@@ -3486,6 +6055,46 @@ function WorkflowUI({
           });
         });
 
+        // FLW home points (the initial home-location capture and any
+        // calibration readings): a house marker with its GPS accuracy ring.
+        filteredHomePoints.forEach(function (p) {
+          var color = flwMapColor(p.username);
+          allPoints.push({
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
+          });
+          pushAccuracyCircle(p.lat, p.lon, p.accuracy, color);
+          var homeEl = document.createElement('div');
+          var size = p.isCalibration ? 20 : 26;
+          homeEl.style.cssText =
+            'width:' +
+            size +
+            'px;height:' +
+            size +
+            'px;border-radius:9999px;background:#fff;border:2px solid ' +
+            color +
+            ';display:flex;align-items:center;justify-content:center;font-size:' +
+            (size - 9) +
+            'px;line-height:1;cursor:pointer;box-shadow:0 0 0 1px rgba(0,0,0,0.25);';
+          homeEl.textContent = '\u{1F3E0}';
+          homeEl.title =
+            (p.isCalibration
+              ? 'FLW home calibration reading' + (p.round ? ' ' + p.round : '')
+              : 'FLW home location (initial capture)') +
+            '\nFLW: ' +
+            p.username +
+            '\n' +
+            formatVisitDateTime(p.submittedAt) +
+            (typeof p.accuracy === 'number'
+              ? '\nGPS accuracy: ~' + Math.round(p.accuracy) + 'm'
+              : '');
+          markers.push(
+            new window.mapboxgl.Marker({ element: homeEl, anchor: 'center' })
+              .setLngLat([p.lon, p.lat])
+              .addTo(map),
+          );
+        });
+
         CM.setSource(map, 'gps-map-accuracy', {
           type: 'FeatureCollection',
           features: accuracyFeatures,
@@ -3535,11 +6144,11 @@ function WorkflowUI({
         map.remove();
       };
     },
-    [activeTab, mapLibReady, filteredMotherGpsChains],
+    [activeTab, mapLibReady, filteredMotherGpsChains, filteredHomePoints],
   );
 
   var summaryCards = (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
       <div className="rounded-lg border border-green-200 bg-green-50 p-4 shadow-sm">
         <div className="text-3xl font-bold text-green-700">
           {summary.passPct}%
@@ -3548,12 +6157,43 @@ function WorkflowUI({
           Passed Verification (n={summary.passCount})
         </div>
       </div>
-      <div className="rounded-lg border border-yellow-200 bg-yellow-50 p-4 shadow-sm">
+      <div
+        className="rounded-lg border border-yellow-200 bg-yellow-50 p-4 shadow-sm"
+        title="Pending Audit visits whose document photo is NOT pending: another check (GPS, QR, Signature, Mother Questions) is pending, or no check is flagged."
+      >
         <div className="text-3xl font-bold text-yellow-700">
-          {summary.pendingPct}%
+          {(summary.verifiedTotal > 0
+            ? Math.round(
+                ((summary.pendingCount - summary.pendingPhoto) /
+                  summary.verifiedTotal) *
+                  100,
+              )
+            : 0) + '%'}
         </div>
         <div className="text-gray-600">
-          Pending Audit (n={summary.pendingCount})
+          Pending Audit other (n={summary.pendingCount - summary.pendingPhoto})
+        </div>
+      </div>
+      <div
+        className="rounded-lg border border-amber-200 bg-amber-50 p-4 shadow-sm"
+        title="Pending Audit visits whose document photo is still pending review."
+      >
+        <div className="text-3xl font-bold text-amber-700">
+          {(summary.verifiedTotal > 0
+            ? Math.round((summary.pendingPhoto / summary.verifiedTotal) * 100)
+            : 0) + '%'}
+        </div>
+        <div className="text-gray-600">
+          Pending Photo Audit (n={summary.pendingPhoto})
+        </div>
+        <div className="mt-1 text-xs text-gray-600">
+          {summary.pendingPhotoNoAudit +
+            ' not in an audit, ' +
+            summary.pendingPhotoInAudit +
+            ' in an audit, not reviewed' +
+            (summary.pendingPhotoReviewed > 0
+              ? ', ' + summary.pendingPhotoReviewed + ' reviewed, still pending'
+              : '')}
         </div>
       </div>
       <div className="rounded-lg border border-red-200 bg-red-50 p-4 shadow-sm">
@@ -3567,8 +6207,688 @@ function WorkflowUI({
     </div>
   );
 
+  // --- UAT tab: which method columns to show ------------------------------
+  // V3 and V4 dropped QR, Signature and Mother Questions, so those columns
+  // are hidden when V3 or V4 is selected, or when no FLW has a result.
+  function uatMethodShown(label) {
+    if (label !== 'QR' && label !== 'Signature' && label !== 'Mother Questions')
+      return true;
+    if (appVersionFilter === 'v3' || appVersionFilter === 'v4') return false;
+    return perFlwMethodStats.some(function (f) {
+      return f.methodTallies.some(function (mt) {
+        return mt.label === label && mt.attempted > 0;
+      });
+    });
+  }
+
+  // --- Tab 3: FLW results table (overall, GPS and calibration) -----------
+  var _gpsSort = React.useState({ key: 'overallFailRate', dir: -1 });
+  var gpsSort = _gpsSort[0];
+  var setGpsSort = _gpsSort[1];
+  var gpsFlwTable = React.useMemo(
+    function () {
+      var per = {};
+      failedAnalysisDisplayRows.forEach(function (row) {
+        var u = row.username;
+        if (!u) return;
+        if (!per[u]) per[u] = { visits: 0, overallFails: 0, reasons: {} };
+        per[u].visits += 1;
+        if (row.visit_verification_outcome === 'Fail') per[u].overallFails += 1;
+        if (gpsOutcome(row) === 'Fail') {
+          var r = gpsReasonValue(row);
+          if (r) per[u].reasons[r] = (per[u].reasons[r] || 0) + 1;
+        }
+      });
+      var rows = gpsFlwRows
+        .filter(function (r) {
+          return meetsMinVisits(r.username);
+        })
+        .map(function (r) {
+          var p = per[r.username] || {
+            visits: 0,
+            overallFails: 0,
+            reasons: {},
+          };
+          var g = r.g || {
+            checks: 0,
+            unverifiable: 0,
+            fails: 0,
+            near: 0,
+            far: 0,
+            both: 0,
+          };
+          var top = null;
+          Object.keys(p.reasons).forEach(function (k) {
+            if (!top || p.reasons[k] > p.reasons[top]) top = k;
+          });
+          var pts = (r.c && r.c.calibPoints) || [];
+          var calibFirst = pts.length
+            ? String(pts[0].submittedAt || '').slice(0, 10)
+            : '';
+          var calibLast = pts.length
+            ? String(pts[pts.length - 1].submittedAt || '').slice(0, 10)
+            : '';
+          return {
+            username: r.username,
+            cohort: flwCohort(r.username),
+            visits: p.visits,
+            overallFails: p.overallFails,
+            overallFailRate: p.visits ? p.overallFails / p.visits : -1,
+            checks: g.checks,
+            gpsFails: g.fails,
+            gpsFailRate: g.checks ? g.fails / g.checks : -1,
+            unverifiable: g.unverifiable,
+            near: g.near,
+            far: g.far,
+            both: g.both,
+            topReason: top
+              ? gpsMismatchReasonLabel(top) + ' (' + p.reasons[top] + ')'
+              : '--',
+            calibOn: !!(r.c && r.c.calibOn),
+            calibDates: calibFirst
+              ? calibFirst === calibLast
+                ? calibFirst
+                : calibFirst + ' to ' + calibLast
+              : '',
+            issueForms: r.c ? r.c.issueForms : 0,
+            calibForms: r.c ? r.c.calibForms : 0,
+            calibArea: r.c ? pointsBoxDiagonalM(r.c.calibPoints) : null,
+            gpsRelearn: relearnLabel(r.username, 'gps'),
+            photoRelearn: relearnLabel(r.username, 'photo'),
+          };
+        });
+      var tot = { overallFails: 0, gpsFails: 0, unverifiable: 0 };
+      rows.forEach(function (r) {
+        tot.overallFails += r.overallFails;
+        tot.gpsFails += r.gpsFails;
+        tot.unverifiable += r.unverifiable;
+      });
+      rows.forEach(function (r) {
+        r.shareOverall = tot.overallFails
+          ? r.overallFails / tot.overallFails
+          : 0;
+        r.shareGps = tot.gpsFails ? r.gpsFails / tot.gpsFails : 0;
+        r.shareUnverifiable = tot.unverifiable
+          ? r.unverifiable / tot.unverifiable
+          : 0;
+      });
+      var top5 = rows
+        .slice()
+        .sort(function (a, b) {
+          return b.gpsFails - a.gpsFails;
+        })
+        .slice(0, 5)
+        .reduce(function (s, r) {
+          return s + r.gpsFails;
+        }, 0);
+      var key = gpsSort.key;
+      var dir = gpsSort.dir;
+      rows.sort(function (a, b) {
+        var x = a[key];
+        var y = b[key];
+        if (typeof x === 'string' || typeof y === 'string')
+          return dir * String(x).localeCompare(String(y));
+        return (
+          dir * ((x === null ? -1 : x) - (y === null ? -1 : y)) ||
+          a.username.localeCompare(b.username)
+        );
+      });
+      return { rows: rows, totals: tot, top5GpsFails: top5 };
+    },
+    [
+      failedAnalysisDisplayRows,
+      gpsFlwRows,
+      gpsSort,
+      minVisits,
+      flwVisitCounts,
+      flwCohortInfo,
+      relearnByFlw,
+    ],
+  );
+  function shareTxt(x) {
+    return Math.round(x * 1000) / 10 + '%';
+  }
+  // [header, sort key, cell renderer]
+  var GPS_FLW_COLUMNS = [
+    [
+      'FLW',
+      'username',
+      function (r) {
+        return r.username;
+      },
+    ],
+    [
+      'Cohort',
+      'cohort',
+      function (r) {
+        return r.cohort;
+      },
+    ],
+    [
+      'Visits',
+      'visits',
+      function (r) {
+        return r.visits;
+      },
+    ],
+    [
+      'Overall fail rate',
+      'overallFailRate',
+      function (r) {
+        return pctWithN(r.overallFails, r.visits);
+      },
+    ],
+    [
+      'Share of all overall fails',
+      'shareOverall',
+      function (r) {
+        return shareTxt(r.shareOverall);
+      },
+    ],
+    [
+      'GPS checks',
+      'checks',
+      function (r) {
+        return r.checks;
+      },
+    ],
+    [
+      'GPS failed',
+      'gpsFailRate',
+      function (r) {
+        return pctWithN(r.gpsFails, r.checks);
+      },
+    ],
+    [
+      'Share of all GPS fails',
+      'shareGps',
+      function (r) {
+        return shareTxt(r.shareGps);
+      },
+    ],
+    [
+      'Unverifiable',
+      'unverifiable',
+      function (r) {
+        return pctWithN(r.unverifiable, r.checks);
+      },
+    ],
+    [
+      'Share of all unverifiable',
+      'shareUnverifiable',
+      function (r) {
+        return shareTxt(r.shareUnverifiable);
+      },
+    ],
+    [
+      'Fails: too close to FLW home',
+      'near',
+      function (r) {
+        return pctWithN(r.near, r.gpsFails);
+      },
+    ],
+    [
+      'Fails: too far from mother home',
+      'far',
+      function (r) {
+        return pctWithN(r.far, r.gpsFails);
+      },
+    ],
+    [
+      'Fails: both',
+      'both',
+      function (r) {
+        return pctWithN(r.both, r.gpsFails);
+      },
+    ],
+    [
+      'Most common mismatch reason',
+      'topReason',
+      function (r) {
+        return r.topReason;
+      },
+    ],
+    [
+      'Calibration on',
+      'calibOn',
+      function (r) {
+        return r.calibOn ? 'Yes' : 'No';
+      },
+    ],
+    [
+      'Calibration readings (dates)',
+      'calibDates',
+      function (r) {
+        return r.calibDates || '--';
+      },
+    ],
+    [
+      'Forms with app/GPS issue reported',
+      'issueForms',
+      function (r) {
+        return r.issueForms;
+      },
+    ],
+    [
+      'Calibration forms (excl. initial)',
+      'calibForms',
+      function (r) {
+        return r.calibForms;
+      },
+    ],
+    [
+      'Calibration area (m)',
+      'calibArea',
+      function (r) {
+        return r.calibArea !== null && r.calibArea !== undefined
+          ? Math.round(r.calibArea).toLocaleString()
+          : '--';
+      },
+    ],
+    [
+      'GPS relearn',
+      'gpsRelearn',
+      function (r) {
+        return r.gpsRelearn;
+      },
+    ],
+    [
+      'Photo relearn',
+      'photoRelearn',
+      function (r) {
+        return r.photoRelearn;
+      },
+    ],
+  ];
+
+  // --- Tab 3: failed GPS visits by distance band --------------------------
+  var GPS_DISTANCE_BANDS = [
+    { label: '200-500 m', min: 200, max: 500 },
+    { label: '500 m-1 km', min: 500, max: 1000 },
+    { label: '1-5 km', min: 1000, max: 5000 },
+    { label: '5 km+', min: 5000, max: Infinity },
+  ];
+  var gpsFailDistanceBands = React.useMemo(
+    function () {
+      var out = GPS_DISTANCE_BANDS.map(function (b) {
+        return {
+          label: b.label,
+          min: b.min,
+          max: b.max,
+          gpsFails: 0,
+          overallFails: 0,
+          issue: 0,
+        };
+      });
+      var noDist = {
+        label: 'No distance recorded',
+        gpsFails: 0,
+        overallFails: 0,
+        issue: 0,
+      };
+      failedAnalysisDisplayRows.forEach(function (row) {
+        if (gpsOutcome(row) !== 'Fail') return;
+        var d = gpsDistanceMeters(row);
+        var bucket = noDist;
+        if (typeof d === 'number') {
+          for (var i = 0; i < out.length; i++) {
+            if (d > out[i].min && d <= out[i].max) bucket = out[i];
+          }
+          if (d <= 200) bucket = out[0];
+        }
+        bucket.gpsFails += 1;
+        if (row.visit_verification_outcome === 'Fail') bucket.overallFails += 1;
+        if (reportedAppGpsIssue(row)) bucket.issue += 1;
+      });
+      if (noDist.gpsFails) out.push(noDist);
+      return out;
+    },
+    [failedAnalysisDisplayRows],
+  );
+
+  // --- Tab 3: document photos by FLW -------------------------------------
+  var docPhotosByFlw = React.useMemo(
+    function () {
+      var by = {};
+      failedAnalysisDisplayRows.forEach(function (row) {
+        var u = row.username;
+        if (!u || !meetsMinVisits(u)) return;
+        if (!by[u])
+          by[u] = {
+            username: u,
+            visits: 0,
+            docYes: 0,
+            docNo: 0,
+            pass: 0,
+            fail: 0,
+            pending: 0,
+          };
+        var e = by[u];
+        e.visits += 1;
+        if (row.document_provided === 'yes') e.docYes += 1;
+        else if (row.document_provided === 'no') e.docNo += 1;
+        var p = documentPhotoOutcome(row);
+        if (p === 'Pass') e.pass += 1;
+        else if (p === 'Fail') e.fail += 1;
+        else if (typeof p === 'string' && p.indexOf('Pending') !== -1)
+          e.pending += 1;
+      });
+      return Object.keys(by)
+        .map(function (u) {
+          return by[u];
+        })
+        .sort(function (a, b) {
+          var ra = a.pass + a.fail ? a.fail / (a.pass + a.fail) : -1;
+          var rb = b.pass + b.fail ? b.fail / (b.pass + b.fail) : -1;
+          return (
+            rb - ra || b.docNo - a.docNo || a.username.localeCompare(b.username)
+          );
+        });
+    },
+    [failedAnalysisDisplayRows, minVisits, flwVisitCounts],
+  );
+
+  // --- Tab 3: unverifiable GPS visits ------------------------------------
+  // The app marks a GPS check "unverifiable" when there is no saved GPS
+  // point for that place yet (it saves this visit's point instead), so the
+  // check cannot be made. Counted over visits with a GPS result (yes / no /
+  // unverifiable), skipping visits where verification was skipped on purpose.
+  var UNVERIF_LOCS = [
+    { key: 'mothers_home', label: "Mother's home", color: '#6366f1' },
+    { key: 'health_facility', label: 'Health facility', color: '#14b8a6' },
+    { key: 'other', label: 'Other location', color: '#f59e0b' },
+  ];
+  var unverifStats = React.useMemo(
+    function () {
+      var byDay = {};
+      var byFlw = {};
+      var byType = {};
+      var total = 0;
+      var checks = 0;
+      failedAnalysisDisplayRows.forEach(function (row) {
+        var m = row.gps_visit_verification_matches;
+        if (m !== 'yes' && m !== 'no' && m !== 'unverifiable') return;
+        if (linkedToRegistration(row) || row.hide_verification === '1') return;
+        checks += 1;
+        var day = visitDay(row);
+        var loc = row.where_is_the_visit_being_conducted || 'other';
+        if (loc !== 'mothers_home' && loc !== 'health_facility') loc = 'other';
+        var u = row.username || '(unknown)';
+        var vn = Number(row.visit_number) || 0;
+        var vtype =
+          (row.form_name || 'Visit') +
+          (vn === 1 ? ' (first visit)' : vn > 1 ? ' (later visit)' : '');
+        if (day) {
+          if (!byDay[day]) byDay[day] = { day: day, checks: 0, locs: {} };
+          byDay[day].checks += 1;
+        }
+        if (!byFlw[u])
+          byFlw[u] = { username: u, checks: 0, unverif: 0, locs: {}, later: 0 };
+        byFlw[u].checks += 1;
+        if (!byType[vtype])
+          byType[vtype] = { type: vtype, checks: 0, unverif: 0, locs: {} };
+        byType[vtype].checks += 1;
+        if (m !== 'unverifiable') return;
+        total += 1;
+        if (day) byDay[day].locs[loc] = (byDay[day].locs[loc] || 0) + 1;
+        byFlw[u].unverif += 1;
+        byFlw[u].locs[loc] = (byFlw[u].locs[loc] || 0) + 1;
+        if (vn > 1) byFlw[u].later += 1;
+        byType[vtype].unverif += 1;
+        byType[vtype].locs[loc] = (byType[vtype].locs[loc] || 0) + 1;
+      });
+      var days = Object.keys(byDay)
+        .sort()
+        .map(function (d) {
+          var e = byDay[d];
+          var n = UNVERIF_LOCS.reduce(function (s, l) {
+            return s + (e.locs[l.key] || 0);
+          }, 0);
+          e.unverif = n;
+          e.pct = e.checks ? Math.round((n / e.checks) * 1000) / 10 : null;
+          return e;
+        });
+      var flws = Object.keys(byFlw)
+        .map(function (k) {
+          return byFlw[k];
+        })
+        .filter(function (f) {
+          return f.unverif > 0 && meetsMinVisits(f.username);
+        })
+        .sort(function (a, b) {
+          return b.unverif - a.unverif || a.username.localeCompare(b.username);
+        });
+      var top5 = flws.slice(0, 5).reduce(function (s, f) {
+        return s + f.unverif;
+      }, 0);
+      var types = Object.keys(byType)
+        .map(function (k) {
+          return byType[k];
+        })
+        .sort(function (a, b) {
+          return b.unverif - a.unverif;
+        });
+      return {
+        days: days,
+        flws: flws,
+        types: types,
+        total: total,
+        checks: checks,
+        top5: top5,
+      };
+    },
+    [failedAnalysisDisplayRows, minVisits, flwVisitCounts],
+  );
+
+  var unverifDayChartRef = React.useRef(null);
+  var unverifDayChartInstance = React.useRef(null);
+  var unverifFlwChartRef = React.useRef(null);
+  var unverifFlwChartInstance = React.useRef(null);
+  React.useEffect(
+    function () {
+      if (activeTab !== 'failed_analysis' || !window.Chart) return;
+      if (unverifDayChartInstance.current)
+        unverifDayChartInstance.current.destroy();
+      if (unverifFlwChartInstance.current)
+        unverifFlwChartInstance.current.destroy();
+      var days = unverifStats.days;
+      if (unverifDayChartRef.current && days.length) {
+        unverifDayChartInstance.current = new window.Chart(
+          unverifDayChartRef.current,
+          {
+            type: 'bar',
+            data: {
+              labels: days.map(function (d) {
+                return d.day;
+              }),
+              datasets: UNVERIF_LOCS.map(function (l) {
+                return {
+                  label: l.label,
+                  data: days.map(function (d) {
+                    return d.locs[l.key] || 0;
+                  }),
+                  backgroundColor: l.color,
+                  stack: 'u',
+                };
+              }).concat([
+                {
+                  type: 'line',
+                  label: "Unverifiable % of that day's GPS checks",
+                  data: days.map(function (d) {
+                    return d.pct;
+                  }),
+                  borderColor: '#111827',
+                  backgroundColor: '#111827',
+                  yAxisID: 'pct',
+                  spanGaps: true,
+                  pointRadius: 2,
+                },
+              ]),
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              scales: {
+                x: { stacked: true },
+                y: {
+                  stacked: true,
+                  beginAtZero: true,
+                  ticks: { precision: 0 },
+                  title: { display: true, text: 'Unverifiable visits' },
+                },
+                pct: {
+                  position: 'right',
+                  beginAtZero: true,
+                  max: 100,
+                  grid: { drawOnChartArea: false },
+                  title: { display: true, text: '%' },
+                },
+              },
+              plugins: { legend: { position: 'bottom' } },
+            },
+          },
+        );
+      }
+      var flws = unverifStats.flws.slice(0, 20);
+      if (unverifFlwChartRef.current && flws.length) {
+        unverifFlwChartInstance.current = new window.Chart(
+          unverifFlwChartRef.current,
+          {
+            type: 'bar',
+            data: {
+              labels: flws.map(function (f) {
+                return (
+                  flwCohort(f.username) +
+                  ' ' +
+                  f.username +
+                  ' (' +
+                  f.unverif +
+                  ' of ' +
+                  f.checks +
+                  ' GPS checks)'
+                );
+              }),
+              datasets: UNVERIF_LOCS.map(function (l) {
+                return {
+                  label: l.label,
+                  data: flws.map(function (f) {
+                    return f.locs[l.key] || 0;
+                  }),
+                  backgroundColor: l.color,
+                };
+              }),
+            },
+            options: {
+              indexAxis: 'y',
+              responsive: true,
+              maintainAspectRatio: false,
+              scales: {
+                x: {
+                  stacked: true,
+                  beginAtZero: true,
+                  ticks: { precision: 0 },
+                },
+                y: { stacked: true },
+              },
+              plugins: { legend: { position: 'bottom' } },
+            },
+          },
+        );
+      }
+      return function () {
+        if (unverifDayChartInstance.current)
+          unverifDayChartInstance.current.destroy();
+        if (unverifFlwChartInstance.current)
+          unverifFlwChartInstance.current.destroy();
+      };
+    },
+    [unverifStats, activeTab],
+  );
+
+  // --- CSV download on every table ---------------------------------------
+  // After each render, every table in the dashboard without a CSV button
+  // gets one just above it. The CSV is what the table shows (current
+  // filters and sort). Added outside React's own elements, so it survives
+  // re-renders and covers tables added later.
+  React.useEffect(function () {
+    var root = document.querySelector('.vv-root');
+    if (!root) return;
+    var tables = root.querySelectorAll('table');
+    for (var i = 0; i < tables.length; i++) {
+      (function (table) {
+        var wrap = table.parentElement;
+        if (!wrap) return;
+        for (var k = 0; k < wrap.children.length; k++) {
+          if (
+            wrap.children[k].getAttribute &&
+            wrap.children[k].getAttribute('data-vv-csv')
+          )
+            return;
+        }
+        var btn = document.createElement('button');
+        btn.setAttribute('data-vv-csv', '1');
+        btn.textContent = 'Download CSV';
+        btn.className =
+          'vv-csv-btn mb-1 rounded border border-gray-300 bg-white px-2 py-0.5 text-xs text-gray-700 hover:bg-gray-50';
+        btn.onclick = function () {
+          var q = function (s) {
+            s = String(s == null ? '' : s)
+              .replace(/\s+/g, ' ')
+              .trim();
+            return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+          };
+          var lines = [];
+          var trs = table.querySelectorAll('tr');
+          for (var r = 0; r < trs.length; r++) {
+            var cells = trs[r].querySelectorAll('th,td');
+            var vals = [];
+            for (var c = 0; c < cells.length; c++)
+              vals.push(q(cells[c].innerText));
+            if (vals.length) lines.push(vals.join(','));
+          }
+          var box = table.closest('.rounded-lg') || wrap;
+          var h = box.querySelector('h3,h4,h5');
+          var name = ((h && h.innerText) || 'table')
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '_')
+            .replace(/^_|_$/g, '')
+            .slice(0, 60);
+          var blob = new Blob(['﻿' + lines.join('\n')], {
+            type: 'text/csv;charset=utf-8',
+          });
+          var a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download =
+            'mbw_' +
+            name +
+            '_' +
+            new Date().toISOString().slice(0, 10) +
+            '.csv';
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(function () {
+            URL.revokeObjectURL(a.href);
+            a.remove();
+          }, 1000);
+        };
+        wrap.insertBefore(btn, table);
+      })(tables[i]);
+    }
+  });
+
+  // Frozen header row and first (FLW) column on every table: the table's
+  // own box scrolls (up to 70% of the screen high) and the header and first
+  // column stay put.
+  var VV_TABLE_CSS =
+    '.vv-root div:has(> table){max-height:70vh;overflow:auto}' +
+    '.vv-root table thead th{position:sticky;top:0;z-index:3;background:#f9fafb}' +
+    '.vv-root table tbody td:first-child{position:sticky;left:0;z-index:2;background:#fff}' +
+    '.vv-root table thead th:first-child{left:0;z-index:4}' +
+    '.vv-root .vv-csv-btn{position:sticky;left:0}';
+
   return (
-    <div className="space-y-4">
+    <div className="vv-root space-y-4">
+      <style>{VV_TABLE_CSS}</style>
       <div>
         <h1 className="text-2xl font-bold">{definition.name}</h1>
         <p className="text-gray-600">{definition.description}</p>
@@ -3585,6 +6905,41 @@ function WorkflowUI({
           />
           Exclude visits that happened with registration
         </label>
+        <label className="ml-4 flex items-center gap-2 text-sm font-medium text-gray-700">
+          App version
+          <select
+            className="rounded border border-gray-300 px-2 py-1 text-sm"
+            value={appVersionFilter}
+            onChange={function (e) {
+              setAppVersionFilter(e.target.value);
+            }}
+          >
+            <option value="all">All versions</option>
+            <option value="v1">V1 verification workflow (builds 26-27)</option>
+            <option value="v2">V2 verification workflow (build 30)</option>
+            <option value="v3">V3 verification workflow (build 31)</option>
+            <option value="v4">V4 verification workflow (build 32+)</option>
+          </select>
+        </label>
+        <label className="ml-4 flex items-center gap-2 text-sm font-medium text-gray-700">
+          Min visits per FLW
+          <select
+            className="rounded border border-gray-300 px-2 py-1 text-sm"
+            value={minVisits}
+            onChange={function (e) {
+              setMinVisits(Number(e.target.value));
+            }}
+          >
+            <option value={0}>Any</option>
+            <option value={3}>3+</option>
+            <option value={5}>5+</option>
+            <option value={10}>10+</option>
+            <option value={20}>20+</option>
+          </select>
+        </label>
+        <span className="text-xs text-gray-500">
+          Min visits applies to the FLW tables and the By FLW chart.
+        </span>
       </div>
 
       {summary.total === 0 && (
@@ -3597,7 +6952,7 @@ function WorkflowUI({
         </div>
       )}
 
-      <div className="border-b border-gray-200">
+      <div className="flex items-end justify-between gap-4 border-b border-gray-200">
         <nav className="-mb-px flex gap-4">
           {TABS.map(function (t) {
             var isActive = activeTab === t.key;
@@ -3619,6 +6974,23 @@ function WorkflowUI({
             );
           })}
         </nav>
+        <div className="flex items-center gap-2 pb-2">
+          {refreshMsg && (
+            <span className="text-xs text-gray-500">{refreshMsg}</span>
+          )}
+          <button
+            onClick={refreshData}
+            disabled={!!refreshMsg}
+            className={
+              'whitespace-nowrap rounded border px-3 py-1 text-sm font-medium ' +
+              (refreshMsg
+                ? 'cursor-not-allowed border-gray-200 text-gray-400'
+                : 'border-blue-600 text-blue-700 hover:bg-blue-50')
+            }
+          >
+            {'↻'} Refresh data
+          </button>
+        </div>
       </div>
 
       {activeTab === 'summary' && (
@@ -3664,8 +7036,99 @@ function WorkflowUI({
           {summaryCards}
           <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
             <h3 className="text-sm font-semibold text-gray-900">
-              Visits Over Time
+              V1, V2, V3 and V4 comparison
             </h3>
+            <p className="mb-2 text-xs text-gray-500">
+              Visits split by the verification workflow of the app build they
+              were made on (ignores the App version filter above). Rates are %
+              of that column's visits, except calibration and relearn, which are
+              % of its FLWs. Visits only go back 90 days, so V1 thins out over
+              time: save a snapshot to keep the V1 and V2 numbers.
+            </p>
+            <div className="mb-2 flex flex-wrap items-center gap-4 text-sm">
+              <label className="flex cursor-pointer items-center gap-2 text-gray-700">
+                <input
+                  type="checkbox"
+                  checked={sameV2Only}
+                  onChange={function (e) {
+                    setSameV2Only(e.target.checked);
+                  }}
+                />
+                Same V2 FLWs only (original FLWs: cohort V1 or V2)
+              </label>
+              <button
+                onClick={saveVersionSnapshot}
+                className="rounded border border-gray-300 bg-white px-2 py-0.5 text-xs text-gray-700 hover:bg-gray-50"
+              >
+                {versionSnapshot
+                  ? 'Update saved V1/V2 snapshot'
+                  : 'Save V1/V2 snapshot'}
+              </button>
+              {versionSnapshot && (
+                <span className="text-xs text-gray-500">
+                  {'Snapshot saved ' +
+                    versionSnapshot.saved_at +
+                    (versionSnapshot.same_v2_only
+                      ? ' (same V2 FLWs only)'
+                      : '')}
+                </span>
+              )}
+            </div>
+            {renderComparisonTable(
+              [
+                { label: 'V1', stats: versionComparison.v1 },
+                { label: 'V2', stats: versionComparison.v2 },
+                { label: 'V3', stats: versionComparison.v3 },
+                { label: 'V4', stats: versionComparison.v4 },
+              ].concat(
+                versionSnapshot
+                  ? [
+                      {
+                        label: 'V1 (saved ' + versionSnapshot.saved_at + ')',
+                        stats: versionSnapshot.v1,
+                      },
+                      {
+                        label: 'V2 (saved ' + versionSnapshot.saved_at + ')',
+                        stats: versionSnapshot.v2,
+                      },
+                    ]
+                  : [],
+              ),
+            )}
+          </div>
+          <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+            <h3 className="text-sm font-semibold text-gray-900">
+              Original FLWs (V2) vs new FLWs (V3)
+            </h3>
+            <p className="mb-2 text-xs text-gray-500">
+              Original = FLWs whose verification cohort is V1 or V2; new =
+              cohort V3 or later (cohort = the version of the FLW's first
+              verification visit). Uses the filters above, including App
+              version. Rates are % of visits, except calibration and relearn (%
+              of FLWs).
+            </p>
+            {renderComparisonTable([
+              { label: 'Original FLWs (V2)', stats: cohortComparison.orig },
+              { label: 'New FLWs (V3)', stats: cohortComparison.fresh },
+              { label: 'All', stats: cohortComparison.all },
+            ])}
+          </div>
+          <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-gray-900">
+                Visits Over Time
+              </h3>
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-gray-700">
+                <input
+                  type="checkbox"
+                  checked={weeklyPct}
+                  onChange={function (e) {
+                    setWeeklyPct(e.target.checked);
+                  }}
+                />
+                Show as % of each week
+              </label>
+            </div>
             <p className="mb-2 text-xs text-gray-500">
               Weekly count of visits by Final verification outcome (Passed
               stacked at the bottom, then Pending Audit, then Failed on top). A
@@ -3710,6 +7173,88 @@ function WorkflowUI({
             <div style={{ height: '320px' }}>
               <canvas ref={chartRef}></canvas>
             </div>
+          </div>
+          <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+            <h3 className="text-sm font-semibold text-gray-900">
+              Pay status by week: app vs Connect
+            </h3>
+            <p className="mb-2 text-xs text-gray-500">
+              The app's pay status (Pay or Reject, set by verification) against
+              the visit's status in Connect, by week and verification version.
+              "Reject, paid" = the app said Reject but Connect approved it.
+              Follows the App version filter; choose V4 to see V4 only once V4
+              visits come in.
+            </p>
+            {payStatusByWeek.length === 0 ? (
+              <p className="text-xs text-gray-400">
+                No visits with an app pay status in this filter.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="min-w-full divide-y divide-gray-200 text-sm">
+                  <thead className="bg-gray-50">
+                    <tr>
+                      {[
+                        'Week of',
+                        'Version',
+                        'App: Pay',
+                        'App: Reject',
+                        'Reject, paid (approved in Connect)',
+                        'Reject, rejected in Connect',
+                        'Reject, other status',
+                        'Pay, rejected in Connect',
+                      ].map(function (h) {
+                        return (
+                          <th
+                            key={h}
+                            className="whitespace-nowrap px-3 py-2 text-left font-medium text-gray-700"
+                          >
+                            {h}
+                          </th>
+                        );
+                      })}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100 bg-white">
+                    {payStatusByWeek.map(function (r) {
+                      return (
+                        <tr key={r.week + r.version}>
+                          <td className="whitespace-nowrap px-3 py-2 text-gray-800">
+                            {r.week}
+                          </td>
+                          <td className="px-3 py-2 text-gray-800">
+                            {String(r.version).toUpperCase()}
+                          </td>
+                          <td className="px-3 py-2 text-gray-800">{r.pay}</td>
+                          <td className="px-3 py-2 text-gray-800">
+                            {r.reject}
+                          </td>
+                          <td
+                            className={
+                              'px-3 py-2 ' +
+                              (r.rejApproved
+                                ? 'font-medium text-red-700'
+                                : 'text-gray-800')
+                            }
+                          >
+                            {r.rejApproved}
+                          </td>
+                          <td className="px-3 py-2 text-gray-800">
+                            {r.rejRejected}
+                          </td>
+                          <td className="px-3 py-2 text-gray-800">
+                            {r.rejOther}
+                          </td>
+                          <td className="px-3 py-2 text-gray-800">
+                            {r.payRejected}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -3849,6 +7394,14 @@ function WorkflowUI({
                 Respects the eligibility filters above, plus this tab's own FLW
                 filter if set.
               </p>
+              <p className="mt-1 text-xs text-gray-700">
+                Each label reads "cohort, FLW, failed visits of total visits",
+                for example "V2 ... (26 failed of 28)". The colours show the
+                methods used on a failed visit, not which method failed. "NA"
+                means the form recorded no final verification method for that
+                visit (usually older builds, or verification skipped). FLWs
+                below the "Min visits per FLW" setting are left out.
+              </p>
             </div>
             <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
               {byFlwFailureStats.length > 0 ? (
@@ -3935,7 +7488,7 @@ function WorkflowUI({
                           homeGpsMismatchReasonStats.reduce(function (sum, s) {
                             return sum + s.count;
                           }, 0) +
-                          '.'
+                          " reasons. This can be more than the number of failed home GPS visits: V2 builds ask one question when the visit was far from the mother's home and another when it was near the FLW's home, so one visit can give two reasons."
                         : 'No home GPS mismatch reasons recorded in the current filter.'}
                     </p>
                     {homeGpsMismatchReasonStats.length > 0 && (
@@ -3953,6 +7506,294 @@ function WorkflowUI({
                     )}
                   </div>
                   <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+                    <h4 className="mb-1 text-sm font-medium text-gray-800">
+                      Failed GPS visits per day
+                    </h4>
+                    <p className="mb-2 text-xs text-gray-500">
+                      One bar per day. The full bar is every visit whose GPS
+                      check failed that day; the orange part is the visits where
+                      the FLW reported an app or GPS issue.
+                    </p>
+                    {gpsFailsByDay.length > 0 ? (
+                      <div style={{ height: '300px' }}>
+                        <canvas ref={gpsFailsByDayChartRef}></canvas>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-gray-400">
+                        No failed GPS visits in the current filter.
+                      </p>
+                    )}
+                  </div>
+                  <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+                    <h4 className="mb-1 text-sm font-medium text-gray-800">
+                      Failed GPS visits per day, by reason
+                    </h4>
+                    <p className="mb-2 text-xs text-gray-500">
+                      Why the GPS check failed: the mother's home was not within
+                      200m, the visit was within 20m of the FLW's own home, or
+                      both. Visits from older app versions, and health facility
+                      checks, don't record this and show as "Not classified".
+                    </p>
+                    {gpsFailsByDay.length > 0 ? (
+                      <div style={{ height: '300px' }}>
+                        <canvas ref={gpsFailReasonByDayChartRef}></canvas>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-gray-400">
+                        No failed GPS visits in the current filter.
+                      </p>
+                    )}
+                  </div>
+                  <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+                    <h4 className="mb-1 text-sm font-medium text-gray-800">
+                      FLW results: overall, GPS and calibration
+                    </h4>
+                    <p className="mb-2 text-xs text-gray-500">
+                      Click any column header to sort. Visits and overall fail
+                      rate are of all this FLW's visits in the filter; the
+                      "Share of all ..." columns are this FLW's fails divided by
+                      every FLW's fails in the table. Most common mismatch
+                      reason is the FLW's own explanation on failed GPS visits.
+                      Calibration readings shows the first and last calibration
+                      dates; GPS and photo relearn show when the relearn task
+                      was assigned in Connect and whether it is done. FLWs below
+                      "Min visits per FLW" are left out. One row per FLW. The
+                      unverifiable and failed percentages are of that FLW's GPS
+                      checks (visits where the form recorded a GPS result: pass,
+                      fail or unverifiable). The three reason columns are
+                      percentages of that FLW's failed checks: too far from the
+                      mother's home location (not within 200m), too close to the
+                      FLW's own home (within 20m), or both. Failures from older
+                      app versions, and health facility checks, don't record a
+                      reason, so the three can add up to less than 100%.
+                      Calibration turns on for an FLW after 3 app or GPS issue
+                      reports. "Calibration on" is Yes once the FLW has
+                      submitted a calibration reading, or any of their visits
+                      carries a calibration status. Calibration forms counts the
+                      FLW Home GPS Calibration submissions that are calibration
+                      readings (not the initial home-location capture).
+                      Calibration area is the diagonal, in meters, of the
+                      smallest box around those readings' GPS points (needs 2 or
+                      more).
+                    </p>
+                    {gpsFlwTable.rows.length > 0 && (
+                      <p className="mb-2 text-sm font-medium text-gray-900">
+                        {'Top 5 FLWs = ' +
+                          (gpsFlwTable.totals.gpsFails
+                            ? shareTxt(
+                                gpsFlwTable.top5GpsFails /
+                                  gpsFlwTable.totals.gpsFails,
+                              )
+                            : '--') +
+                          ' of GPS fails (' +
+                          gpsFlwTable.top5GpsFails +
+                          ' of ' +
+                          gpsFlwTable.totals.gpsFails +
+                          ').'}
+                      </p>
+                    )}
+                    {gpsFlwTable.rows.length > 0 ? (
+                      <div className="overflow-x-auto">
+                        <table className="min-w-full divide-y divide-gray-200 text-sm">
+                          <thead className="bg-gray-50">
+                            <tr>
+                              {GPS_FLW_COLUMNS.map(function (col) {
+                                var active = gpsSort.key === col[1];
+                                return (
+                                  <th
+                                    key={col[1]}
+                                    onClick={function () {
+                                      setGpsSort({
+                                        key: col[1],
+                                        dir: active ? -gpsSort.dir : -1,
+                                      });
+                                    }}
+                                    className="cursor-pointer select-none whitespace-nowrap px-3 py-2 text-left font-medium text-gray-700 hover:bg-gray-100"
+                                    title="Click to sort"
+                                  >
+                                    {col[0] +
+                                      (active
+                                        ? gpsSort.dir < 0
+                                          ? ' ▼'
+                                          : ' ▲'
+                                        : '')}
+                                  </th>
+                                );
+                              })}
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-gray-100 bg-white">
+                            {gpsFlwTable.rows.map(function (r) {
+                              return (
+                                <tr key={r.username}>
+                                  {GPS_FLW_COLUMNS.map(function (col) {
+                                    return (
+                                      <td
+                                        key={col[1]}
+                                        className="whitespace-nowrap px-3 py-2 text-gray-800"
+                                      >
+                                        {col[2](r)}
+                                      </td>
+                                    );
+                                  })}
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-gray-400">
+                        No GPS checks in the current filter.
+                      </p>
+                    )}
+                  </div>
+                  <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+                    <h4 className="mb-1 text-sm font-medium text-gray-800">
+                      Failed GPS visits by distance
+                    </h4>
+                    <p className="mb-2 text-xs text-gray-500">
+                      Every visit whose GPS check failed (more than 200 m from
+                      the saved point), by how far away it was. "Also failed
+                      overall" = the visit's final outcome was Fail too (it was
+                      not saved by another method).
+                    </p>
+                    {(function () {
+                      var tot = gpsFailDistanceBands.reduce(function (s, b) {
+                        return s + b.gpsFails;
+                      }, 0);
+                      return (
+                        <div className="overflow-x-auto">
+                          <table className="min-w-full divide-y divide-gray-200 text-sm">
+                            <thead className="bg-gray-50">
+                              <tr>
+                                {[
+                                  'Distance',
+                                  'Failed GPS visits',
+                                  '% of failed GPS visits',
+                                  'Also failed overall',
+                                  'App/GPS issue reported',
+                                ].map(function (h) {
+                                  return (
+                                    <th
+                                      key={h}
+                                      className="whitespace-nowrap px-3 py-2 text-left font-medium text-gray-700"
+                                    >
+                                      {h}
+                                    </th>
+                                  );
+                                })}
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-gray-100 bg-white">
+                              {gpsFailDistanceBands.map(function (b) {
+                                return (
+                                  <tr key={b.label}>
+                                    <td className="whitespace-nowrap px-3 py-2 text-gray-800">
+                                      {b.label}
+                                    </td>
+                                    <td className="px-3 py-2 text-gray-800">
+                                      {b.gpsFails}
+                                    </td>
+                                    <td className="px-3 py-2 text-gray-800">
+                                      {tot ? shareTxt(b.gpsFails / tot) : '--'}
+                                    </td>
+                                    <td className="px-3 py-2 text-gray-800">
+                                      {pctWithN(b.overallFails, b.gpsFails)}
+                                    </td>
+                                    <td className="px-3 py-2 text-gray-800">
+                                      {pctWithN(b.issue, b.gpsFails)}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                  <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+                    <h4 className="mb-1 text-sm font-medium text-gray-800">
+                      Document photos by FLW
+                    </h4>
+                    <p className="mb-2 text-xs text-gray-500">
+                      Per FLW: visits with and without a document, and the photo
+                      check results (after Labs audits). Photo fail rate is of
+                      decided photos (pass + fail); pending is shown separately.
+                      Highest photo fail rate first.
+                    </p>
+                    {docPhotosByFlw.length === 0 ? (
+                      <p className="text-xs text-gray-400">
+                        No visits in the current filter.
+                      </p>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="min-w-full divide-y divide-gray-200 text-sm">
+                          <thead className="bg-gray-50">
+                            <tr>
+                              {[
+                                'FLW',
+                                'Cohort',
+                                'Visits',
+                                'Document provided',
+                                'No document',
+                                'Photo pass',
+                                'Photo fail rate',
+                                'Photo pending',
+                                'Photo relearn',
+                              ].map(function (h) {
+                                return (
+                                  <th
+                                    key={h}
+                                    className="whitespace-nowrap px-3 py-2 text-left font-medium text-gray-700"
+                                  >
+                                    {h}
+                                  </th>
+                                );
+                              })}
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-gray-100 bg-white">
+                            {docPhotosByFlw.map(function (r) {
+                              return (
+                                <tr key={r.username}>
+                                  <td className="whitespace-nowrap px-3 py-2 text-gray-800">
+                                    {r.username}
+                                  </td>
+                                  <td className="px-3 py-2 text-gray-800">
+                                    {flwCohort(r.username)}
+                                  </td>
+                                  <td className="px-3 py-2 text-gray-800">
+                                    {r.visits}
+                                  </td>
+                                  <td className="whitespace-nowrap px-3 py-2 text-gray-800">
+                                    {pctWithN(r.docYes, r.visits)}
+                                  </td>
+                                  <td className="whitespace-nowrap px-3 py-2 text-gray-800">
+                                    {pctWithN(r.docNo, r.visits)}
+                                  </td>
+                                  <td className="px-3 py-2 text-gray-800">
+                                    {r.pass}
+                                  </td>
+                                  <td className="whitespace-nowrap px-3 py-2 font-medium text-gray-900">
+                                    {pctWithN(r.fail, r.pass + r.fail)}
+                                  </td>
+                                  <td className="px-3 py-2 text-gray-800">
+                                    {r.pending}
+                                  </td>
+                                  <td className="whitespace-nowrap px-3 py-2 text-gray-800">
+                                    {relearnLabel(r.username, 'photo')}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                  <div className="hidden">
                     <h4 className="mb-1 text-sm font-medium text-gray-800">
                       Final verification pass rate by GPS distance
                     </h4>
@@ -4044,7 +7885,11 @@ function WorkflowUI({
               drops just the non-home visit points from the map, keeping each
               mother's registration point and home visits. Respects the
               eligibility and exclude-registration-visits filters above, same
-              row set as every other tab.
+              row set as every other tab. A house marks an FLW's own home GPS
+              capture (with its accuracy ring): the initial home-location
+              capture and each calibration reading. "Hide FLW home calibration
+              results" drops the calibration readings but always keeps the
+              initial capture.
             </p>
           </div>
 
@@ -4075,9 +7920,20 @@ function WorkflowUI({
               />
               Hide visits not at mother's home
             </label>
+            <label className="ml-4 flex cursor-pointer items-center gap-2 text-sm font-medium text-gray-700">
+              <input
+                type="checkbox"
+                checked={gpsMapHideCalibration}
+                onChange={function (e) {
+                  setGpsMapHideCalibration(e.target.checked);
+                }}
+              />
+              Hide FLW home calibration results
+            </label>
           </div>
 
-          {filteredMotherGpsChains.length > 0 ? (
+          {filteredMotherGpsChains.length > 0 ||
+          filteredHomePoints.length > 0 ? (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-3 rounded-lg border border-gray-200 bg-white p-3 shadow-sm">
                 <span className="text-sm font-medium text-gray-700">
@@ -4401,11 +8257,17 @@ function WorkflowUI({
                     <th className="whitespace-nowrap border-r border-gray-200 px-3 py-2 text-left font-medium text-gray-700">
                       FLW
                     </th>
+                    <th className="whitespace-nowrap border-r border-gray-200 px-3 py-2 text-left font-medium text-gray-700">
+                      Cohort
+                    </th>
                     <th className="whitespace-nowrap border-r border-gray-200 px-3 py-2 text-right font-medium text-gray-700">
                       Visits
                     </th>
                     <th className="whitespace-nowrap border-r border-gray-200 px-3 py-2 text-right font-medium text-gray-700">
                       Overall
+                    </th>
+                    <th className="whitespace-nowrap border-r border-gray-200 px-3 py-2 text-right font-medium text-gray-700">
+                      Overall pending
                     </th>
                     <th className="whitespace-nowrap px-3 py-2 text-right font-medium text-gray-700">
                       GPS
@@ -4416,98 +8278,127 @@ function WorkflowUI({
                     <th className="whitespace-nowrap border-r border-gray-200 px-3 py-2 text-right font-medium text-gray-700">
                       Metres/Visit
                     </th>
-                    {METHODS.slice(1).map(function (m) {
-                      return (
-                        <th
-                          key={m.label}
-                          className="whitespace-nowrap px-3 py-2 text-right font-medium text-gray-700"
-                        >
-                          {m.label}
-                        </th>
-                      );
-                    })}
+                    {METHODS.slice(1)
+                      .filter(function (m) {
+                        return uatMethodShown(m.label);
+                      })
+                      .map(function (m) {
+                        return (
+                          <th
+                            key={m.label}
+                            className="whitespace-nowrap px-3 py-2 text-right font-medium text-gray-700"
+                          >
+                            {m.label}
+                          </th>
+                        );
+                      })}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-200">
-                  {perFlwMethodStats.map(function (f) {
-                    var u = f.uatStats;
-                    return (
-                      <tr key={f.username}>
-                        <td className="whitespace-nowrap border-r border-gray-200 px-3 py-2 font-medium text-gray-900">
-                          {f.username}
-                        </td>
-                        <td className="whitespace-nowrap border-r border-gray-200 px-3 py-2 text-right text-gray-700">
-                          {f.visitCount}
-                        </td>
-                        <td
-                          className={
-                            'whitespace-nowrap border-r border-gray-200 px-3 py-2 text-right ' +
-                            rateColorClass(f.overall.rate)
-                          }
-                          title={buildOverallTooltip(f)}
-                        >
-                          {f.overall.rate === null
-                            ? 'NA'
-                            : f.overall.rate + '%'}
-                        </td>
-                        <td
-                          className={
-                            'whitespace-nowrap px-3 py-2 text-right ' +
-                            rateColorClass(f.methodTallies[0].rate)
-                          }
-                          title={buildMethodCellTooltip(
-                            f,
-                            f.methodTallies[0].label,
-                            f.methodTallies[0],
-                          )}
-                        >
-                          {f.methodTallies[0].rate === null
-                            ? 'NA'
-                            : f.methodTallies[0].rate + '%'}
-                        </td>
-                        <td
-                          className={
-                            'whitespace-nowrap px-3 py-2 text-right ' +
-                            revisitDistColorClass(u ? u.revisitUatMean : null)
-                          }
-                          title={buildRevisitDistTooltip(f)}
-                        >
-                          {u && u.revisitUatMean !== null
-                            ? fmtM(u.revisitUatMean)
-                            : 'N/A'}
-                        </td>
-                        <td
-                          className={
-                            'whitespace-nowrap border-r border-gray-200 px-3 py-2 text-right ' +
-                            metresPerVisitColorClass(
-                              u ? u.visitUatMedian : null,
-                            )
-                          }
-                          title={buildMetresPerVisitTooltip(f)}
-                        >
-                          {u && u.visitUatMedian !== null
-                            ? fmtM(u.visitUatMedian)
-                            : 'N/A'}
-                        </td>
-                        {f.methodTallies.slice(1).map(function (mt) {
-                          return (
-                            <td
-                              key={mt.label}
-                              className={
-                                'whitespace-nowrap px-3 py-2 text-right ' +
-                                rateColorClass(mt.rate)
-                              }
-                              title={buildMethodCellTooltip(f, mt.label, mt)}
-                            >
-                              {mt.rate === null
-                                ? 'NA'
-                                : mt.rate + '% (n=' + mt.attempted + ')'}
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    );
-                  })}
+                  {perFlwMethodStats
+                    .filter(function (f) {
+                      return meetsMinVisits(f.username);
+                    })
+                    .map(function (f) {
+                      var u = f.uatStats;
+                      return (
+                        <tr key={f.username}>
+                          <td className="whitespace-nowrap border-r border-gray-200 px-3 py-2 font-medium text-gray-900">
+                            {f.username}
+                          </td>
+                          <td className="whitespace-nowrap border-r border-gray-200 px-3 py-2 text-gray-700">
+                            {flwCohort(f.username)}
+                          </td>
+                          <td className="whitespace-nowrap border-r border-gray-200 px-3 py-2 text-right text-gray-700">
+                            {f.visitCount}
+                          </td>
+                          <td
+                            className={
+                              'whitespace-nowrap border-r border-gray-200 px-3 py-2 text-right ' +
+                              rateColorClass(f.overall.rate)
+                            }
+                            title={buildOverallTooltip(f)}
+                          >
+                            {f.overall.rate === null
+                              ? 'NA'
+                              : f.overall.rate + '%'}
+                          </td>
+                          <td className="whitespace-nowrap border-r border-gray-200 px-3 py-2 text-right text-gray-700">
+                            {f.overall.pending}
+                          </td>
+                          <td
+                            className={
+                              'whitespace-nowrap px-3 py-2 text-right ' +
+                              rateColorClass(f.methodTallies[0].rate)
+                            }
+                            title={buildMethodCellTooltip(
+                              f,
+                              f.methodTallies[0].label,
+                              f.methodTallies[0],
+                            )}
+                          >
+                            {f.methodTallies[0].rate === null
+                              ? 'NA'
+                              : f.methodTallies[0].rate + '%'}
+                          </td>
+                          <td
+                            className={
+                              'whitespace-nowrap px-3 py-2 text-right ' +
+                              revisitDistColorClass(u ? u.revisitUatMean : null)
+                            }
+                            title={buildRevisitDistTooltip(f)}
+                          >
+                            {u && u.revisitUatMean !== null
+                              ? fmtM(u.revisitUatMean)
+                              : 'N/A'}
+                          </td>
+                          <td
+                            className={
+                              'whitespace-nowrap border-r border-gray-200 px-3 py-2 text-right ' +
+                              metresPerVisitColorClass(
+                                u ? u.visitUatMedian : null,
+                              )
+                            }
+                            title={buildMetresPerVisitTooltip(f)}
+                          >
+                            {u && u.visitUatMedian !== null
+                              ? fmtM(u.visitUatMedian)
+                              : 'N/A'}
+                          </td>
+                          {f.methodTallies
+                            .slice(1)
+                            .filter(function (mt) {
+                              return uatMethodShown(mt.label);
+                            })
+                            .map(function (mt) {
+                              return (
+                                <td
+                                  key={mt.label}
+                                  className={
+                                    'whitespace-nowrap px-3 py-2 text-right ' +
+                                    rateColorClass(mt.rate)
+                                  }
+                                  title={buildMethodCellTooltip(
+                                    f,
+                                    mt.label,
+                                    mt,
+                                  )}
+                                >
+                                  {mt.rate === null
+                                    ? 'NA'
+                                    : mt.rate +
+                                      '% (n=' +
+                                      mt.decided +
+                                      ')' +
+                                      (mt.pending
+                                        ? ', ' + mt.pending + ' pending'
+                                        : '')}
+                                </td>
+                              );
+                            })}
+                        </tr>
+                      );
+                    })}
                 </tbody>
               </table>
             </div>
@@ -4521,6 +8412,1024 @@ function WorkflowUI({
         </div>
       )}
 
+      {activeTab === 'audit_queue' && (
+        <div className="space-y-6">
+          <div>
+            <h3 className="text-base font-semibold text-gray-900">
+              Audit Queue
+            </h3>
+            <p className="text-xs text-gray-500">
+              Visits still at Pending Audit after Labs photo audit results are
+              applied, oldest first -- the reviewer backlog. A visit pending on
+              its document photo leaves this list once every photo has a
+              reviewer decision in Labs; one pending on another method (e.g.
+              Signature) won't be cleared by a photo audit. Same visit
+              population as the Verification Summary tab. Days waiting is
+              counted from the visit date; only the last 90 days of visits are
+              loaded.
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+            <h4 className="mb-1 text-sm font-medium text-gray-800">
+              Audit document photos
+            </h4>
+            <p className="mb-2 text-xs text-gray-500">
+              Creates a Labs photo audit of every document photo (ANC card,
+              immunization card, birth certificate, other document) that is not
+              yet in a Labs audit. "Audit this week" makes one audit with every
+              FLW's photos from that week (only weeks with photos left are
+              listed); the per-FLW buttons make one audit for that FLW. Building
+              can take a while -- click once and wait. Photos already in an
+              earlier Labs audit are skipped. Reviewers pass or fail each photo
+              under Audits.
+            </p>
+            {!canAuditPhotos ? (
+              <p className="text-sm text-gray-500">
+                Audit creation is not available on this page.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-sm text-gray-700">
+                  {photoAuditTotals.notInAudit +
+                    ' photos not in an audit yet, ' +
+                    photoAuditTotals.notReviewed +
+                    ' in an audit but not reviewed, ' +
+                    photoAuditTotals.pendingVisits +
+                    ' visits Pending Audit.'}
+                </p>
+                <div>
+                  <h5 className="mb-1 text-sm font-medium text-gray-800">
+                    By week
+                  </h5>
+                  {photoAuditWeekRows.length === 0 ? (
+                    <p className="text-sm text-gray-500">
+                      No week has photos left to audit.
+                    </p>
+                  ) : (
+                    <div className="overflow-x-auto rounded border border-gray-200">
+                      <table className="min-w-full divide-y divide-gray-200 text-sm">
+                        <thead className="bg-gray-50">
+                          <tr>
+                            <th className="whitespace-nowrap px-3 py-2 text-left font-medium text-gray-700">
+                              Week (visit dates)
+                            </th>
+                            <th className="whitespace-nowrap px-3 py-2 text-right font-medium text-gray-700">
+                              Photos not in an audit
+                            </th>
+                            <th className="whitespace-nowrap px-3 py-2 text-right font-medium text-gray-700">
+                              FLWs
+                            </th>
+                            <th className="whitespace-nowrap px-3 py-2 text-left font-medium text-gray-700">
+                              Photo audit
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-gray-200">
+                          {photoAuditWeekRows.map(function (w) {
+                            var wk = 'week:' + w.start;
+                            var b = photoAuditButton(wk);
+                            var existing =
+                              weekAuditFor(w.start) ||
+                              weekAuditFor(w.weekStart);
+                            var liveSt =
+                              photoAuditState[wk] && photoAuditState[wk].status;
+                            var busyNow =
+                              liveSt === 'running' || liveSt === 'building';
+                            if (existing && !busyNow) {
+                              return (
+                                <tr key={w.weekStart}>
+                                  <td className="whitespace-nowrap px-3 py-2 font-medium text-gray-900">
+                                    {w.start + ' to ' + w.end}
+                                  </td>
+                                  <td className="whitespace-nowrap px-3 py-2 text-right font-semibold text-gray-900">
+                                    {w.photos}
+                                    {photoNotInConnectByWeek[w.weekStart] >
+                                      0 && (
+                                      <div
+                                        className="text-xs font-normal text-amber-700"
+                                        title="Document photos in CommCare HQ with no Connect visit. Labs audits are built from Connect visits, so these cannot go into an audit."
+                                      >
+                                        {'+' +
+                                          photoNotInConnectByWeek[w.weekStart] +
+                                          ' not in Connect'}
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td className="whitespace-nowrap px-3 py-2 text-right text-gray-700">
+                                    {w.nFlws || '—'}
+                                  </td>
+                                  <td className="px-3 py-2">
+                                    <div className="flex flex-wrap items-center gap-3 text-sm">
+                                      <a
+                                        href={existing.url}
+                                        className="text-blue-600 hover:underline"
+                                        title="Every photo in this week's audit, reviewed or not"
+                                      >
+                                        {'Full audit' +
+                                          (existing.photos
+                                            ? ' (' +
+                                              existing.photos +
+                                              ' photos)'
+                                            : '')}
+                                      </a>
+                                      {(function () {
+                                        // "Unaudited photos" = photos with no verdict yet: photos in an
+                                        // audit but not reviewed, plus photos not in any audit. Labs'
+                                        // review page has no unreviewed-only filter, so photos not in
+                                        // any audit are first put in a new audit holding only them
+                                        // (exclude_prior_audited); the link then opens that audit.
+                                        var oppId =
+                                          Number(
+                                            instance && instance.opportunity_id,
+                                          ) || 765;
+                                        function bulkUrl(sid) {
+                                          return (
+                                            '/audit/' +
+                                            sid +
+                                            '/bulk/?opportunity_id=' +
+                                            oppId +
+                                            (instance && instance.id
+                                              ? '&workflow_run_id=' +
+                                                instance.id
+                                              : '')
+                                          );
+                                        }
+                                        var st = photoAuditState[wk];
+                                        var pend =
+                                          Number(existing.pending) || 0;
+                                        var n = (Number(w.photos) || 0) + pend;
+                                        var cls =
+                                          'text-blue-600 hover:underline';
+                                        // Three states, each with its own wording:
+                                        //   no audit yet  -> button "Create audit: N unaudited photos"
+                                        //   being built   -> "Creating audit..." (disabled)
+                                        //   audit exists  -> link "Open unaudited photos (N)"
+                                        // The audit just created from this row: link to it only
+                                        // while it still has unreviewed photos. Once its photos are
+                                        // in the audit data with no pending ones, it is done, so
+                                        // fall through to the other states.
+                                        var stSid =
+                                          st && st.session_id
+                                            ? String(st.session_id)
+                                            : null;
+                                        var stLoaded =
+                                          stSid &&
+                                          (existing.sessionIds || []).indexOf(
+                                            stSid,
+                                          ) !== -1;
+                                        var stDone =
+                                          stLoaded &&
+                                          !(
+                                            (existing.pendingSessions || {})[
+                                              stSid
+                                            ] > 0
+                                          );
+                                        if (
+                                          st &&
+                                          st.status === 'ready' &&
+                                          stSid &&
+                                          !stDone
+                                        ) {
+                                          return (
+                                            <a
+                                              href={bulkUrl(st.session_id)}
+                                              className={cls}
+                                              title="The new audit with only this week's unaudited photos"
+                                            >
+                                              {'Open unaudited photos (' +
+                                                (st.photos || n) +
+                                                ')'}
+                                            </a>
+                                          );
+                                        }
+                                        if (
+                                          st &&
+                                          (st.status === 'running' ||
+                                            st.status === 'building')
+                                        ) {
+                                          return (
+                                            <span className="text-gray-600">
+                                              Creating audit...
+                                            </span>
+                                          );
+                                        }
+                                        if (st && st.status === 'empty') {
+                                          return (
+                                            <span
+                                              className="text-gray-600"
+                                              title="Labs found no photo from this week that is not already in an audit. The count on the left comes from CommCare HQ forms; Labs audits Connect visits."
+                                            >
+                                              Labs: no new photos to audit
+                                            </span>
+                                          );
+                                        }
+                                        if (st && st.status === 'created') {
+                                          return (
+                                            <span className="text-gray-600">
+                                              Audit created: refresh the page to
+                                              open it
+                                            </span>
+                                          );
+                                        }
+                                        if (w.photos > 0) {
+                                          return (
+                                            <button
+                                              disabled={!canAuditPhotos}
+                                              onClick={function () {
+                                                startPhotoAudit(null, {
+                                                  start: w.start,
+                                                  end: w.end,
+                                                });
+                                              }}
+                                              className="rounded border border-gray-300 bg-white px-2 py-0.5 text-sm text-gray-800 hover:bg-gray-50"
+                                              title="Puts the photos not in any audit into a new audit of their own"
+                                            >
+                                              {'Create audit: ' +
+                                                w.photos +
+                                                ' unaudited photo' +
+                                                (w.photos === 1 ? '' : 's')}
+                                            </button>
+                                          );
+                                        }
+                                        if (pend > 0 && existing.pendingUrl) {
+                                          return (
+                                            <a
+                                              href={existing.pendingUrl}
+                                              className={cls}
+                                              title="The audit that still has photos without a verdict"
+                                            >
+                                              {'Open unaudited photos (' +
+                                                pend +
+                                                ')'}
+                                            </a>
+                                          );
+                                        }
+                                        return (
+                                          <span className="text-gray-500">
+                                            No unaudited photos
+                                          </span>
+                                        );
+                                      })()}
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            }
+                            return (
+                              <tr key={w.weekStart}>
+                                <td className="whitespace-nowrap px-3 py-2 font-medium text-gray-900">
+                                  {w.start + ' to ' + w.end}
+                                </td>
+                                <td className="whitespace-nowrap px-3 py-2 text-right font-semibold text-gray-900">
+                                  {w.photos}
+                                  {photoNotInConnectByWeek[w.weekStart] > 0 && (
+                                    <div
+                                      className="text-xs font-normal text-amber-700"
+                                      title="Document photos in CommCare HQ with no Connect visit. Labs audits are built from Connect visits, so these cannot go into an audit."
+                                    >
+                                      {'+' +
+                                        photoNotInConnectByWeek[w.weekStart] +
+                                        ' not in Connect'}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="whitespace-nowrap px-3 py-2 text-right text-gray-700">
+                                  {w.nFlws}
+                                </td>
+                                <td className="px-3 py-2">
+                                  <div className="flex flex-wrap items-center gap-3">
+                                    <button
+                                      disabled={b.disabled}
+                                      onClick={function () {
+                                        startPhotoAudit(null, {
+                                          start: w.start,
+                                          end: w.end,
+                                        });
+                                      }}
+                                      className={
+                                        'rounded border px-3 py-1 text-sm font-medium ' +
+                                        (b.disabled
+                                          ? 'border-gray-300 bg-gray-100 text-gray-600'
+                                          : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50')
+                                      }
+                                    >
+                                      {b.label === 'Audit document photos'
+                                        ? 'Audit this week'
+                                        : b.label}
+                                    </button>
+                                    <span className="text-xs">
+                                      {photoAuditNote(wk)}
+                                    </span>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+                {photoAuditFlws.length > 0 && (
+                  <div className="overflow-x-auto rounded border border-gray-200">
+                    <table className="min-w-full divide-y divide-gray-200 text-sm">
+                      <thead className="bg-gray-50">
+                        <tr>
+                          <th className="whitespace-nowrap px-3 py-2 text-left font-medium text-gray-700">
+                            FLW
+                          </th>
+                          <th className="whitespace-nowrap px-3 py-2 text-right font-medium text-gray-700">
+                            Photos not in an audit
+                          </th>
+                          <th className="whitespace-nowrap px-3 py-2 text-right font-medium text-gray-700">
+                            In audit, not reviewed
+                          </th>
+                          <th className="whitespace-nowrap px-3 py-2 text-right font-medium text-gray-700">
+                            Pending Audit visits
+                          </th>
+                          <th className="whitespace-nowrap px-3 py-2 text-left font-medium text-gray-700">
+                            Photo audit
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-200">
+                        {photoAuditFlws.map(function (f) {
+                          var b = photoAuditButton(f.username);
+                          return (
+                            <tr key={f.username}>
+                              <td className="whitespace-nowrap px-3 py-2 font-medium text-gray-900">
+                                {f.username}
+                              </td>
+                              <td
+                                className={
+                                  'whitespace-nowrap px-3 py-2 text-right ' +
+                                  (f.notInAudit > 0
+                                    ? 'font-semibold text-gray-900'
+                                    : 'text-gray-500')
+                                }
+                              >
+                                {f.notInAudit}
+                              </td>
+                              <td className="whitespace-nowrap px-3 py-2 text-right text-gray-700">
+                                {f.notReviewed}
+                              </td>
+                              <td className="whitespace-nowrap px-3 py-2 text-right text-gray-700">
+                                {f.pendingVisits}
+                              </td>
+                              <td className="px-3 py-2">
+                                <div className="flex flex-wrap items-center gap-3">
+                                  <button
+                                    disabled={b.disabled || f.notInAudit === 0}
+                                    onClick={function () {
+                                      startPhotoAudit(f.username);
+                                    }}
+                                    className={
+                                      'rounded border px-3 py-1 text-sm font-medium ' +
+                                      (b.disabled || f.notInAudit === 0
+                                        ? 'border-gray-300 bg-gray-100 text-gray-600'
+                                        : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50')
+                                    }
+                                  >
+                                    {b.label}
+                                  </button>
+                                  <span className="text-xs">
+                                    {photoAuditNote(f.username)}
+                                  </span>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+              gap: 16,
+            }}
+          >
+            {[
+              {
+                label: 'Pending Audit visits',
+                value: auditQueue.total,
+                sub:
+                  auditQueue.verifiedTotal > 0
+                    ? Math.round(
+                        (auditQueue.total / auditQueue.verifiedTotal) * 100,
+                      ) +
+                      '% of ' +
+                      auditQueue.verifiedTotal +
+                      ' visits with an outcome'
+                    : '',
+              },
+              {
+                label: 'Oldest wait',
+                value:
+                  auditQueue.oldest === null
+                    ? 'NA'
+                    : auditQueue.oldest + ' days',
+                sub: '',
+              },
+              {
+                label: 'Waiting more than 7 days',
+                value: auditQueue.over7,
+                sub: '',
+              },
+              {
+                label: 'Photo not audited yet',
+                value: auditQueue.notAudited,
+                sub: 'document photo pending, no Labs photo audit',
+              },
+              {
+                label: 'Pending on something other than a photo',
+                value: auditQueue.notPhoto,
+                sub: 'e.g. Signature -- a photo audit will not clear these',
+              },
+            ].map(function (c) {
+              return (
+                <div
+                  key={c.label}
+                  className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm"
+                >
+                  <div className="text-xs font-medium text-gray-500">
+                    {c.label}
+                  </div>
+                  <div className="text-2xl font-semibold text-gray-900">
+                    {c.value}
+                  </div>
+                  {c.sub && (
+                    <div className="text-xs text-gray-500">{c.sub}</div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+            <h4 className="mb-1 text-sm font-medium text-gray-800">
+              How long visits have been waiting
+            </h4>
+            <p className="mb-2 text-xs text-gray-500">
+              Click a bucket to show only those visits in the list below.
+            </p>
+            {auditQueue.total > 0 ? (
+              <div>
+                <div
+                  style={{
+                    display: 'flex',
+                    height: 24,
+                    borderRadius: 4,
+                    overflow: 'hidden',
+                  }}
+                >
+                  {AUDIT_AGE_BUCKETS.map(function (b) {
+                    var n = auditQueue.bucketCounts[b.key];
+                    if (!n) return null;
+                    return (
+                      <div
+                        key={b.key}
+                        title={b.label + ': ' + n}
+                        style={{
+                          width: (n / auditQueue.total) * 100 + '%',
+                          background: b.color,
+                          opacity:
+                            auditBucketFilter && auditBucketFilter !== b.key
+                              ? 0.35
+                              : 1,
+                          cursor: 'pointer',
+                        }}
+                        onClick={function () {
+                          setAuditBucketFilter(
+                            auditBucketFilter === b.key ? null : b.key,
+                          );
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+                <div className="mt-2 flex flex-wrap gap-3">
+                  {AUDIT_AGE_BUCKETS.map(function (b) {
+                    var isActive = auditBucketFilter === b.key;
+                    return (
+                      <button
+                        key={b.key}
+                        onClick={function () {
+                          setAuditBucketFilter(isActive ? null : b.key);
+                        }}
+                        className={
+                          'rounded border px-3 py-1 text-sm font-medium ' +
+                          (isActive
+                            ? 'border-blue-600 bg-blue-600 text-white'
+                            : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50')
+                        }
+                      >
+                        <span
+                          style={{
+                            display: 'inline-block',
+                            width: 10,
+                            height: 10,
+                            borderRadius: 2,
+                            background: b.color,
+                            marginRight: 6,
+                          }}
+                        />
+                        {b.label}: {auditQueue.bucketCounts[b.key]}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <p className="text-sm text-gray-500">
+                No visits are waiting for audit.
+              </p>
+            )}
+          </div>
+
+          {auditQueue.flws.length > 0 && (
+            <div>
+              <h4 className="mb-1 text-sm font-medium text-gray-800">By FLW</h4>
+              <p className="mb-2 text-xs text-gray-500">
+                One row per FLW with a pending visit, longest wait first.
+              </p>
+              <div className="overflow-x-auto rounded border border-gray-200">
+                <table className="min-w-full divide-y divide-gray-200 text-sm">
+                  <thead className="bg-gray-50">
+                    <tr>
+                      <th className="whitespace-nowrap px-3 py-2 text-left font-medium text-gray-700">
+                        FLW
+                      </th>
+                      <th className="whitespace-nowrap px-3 py-2 text-right font-medium text-gray-700">
+                        Pending
+                      </th>
+                      <th className="whitespace-nowrap px-3 py-2 text-right font-medium text-gray-700">
+                        Oldest (days)
+                      </th>
+                      <th className="whitespace-nowrap px-3 py-2 text-right font-medium text-gray-700">
+                        Over 7 days
+                      </th>
+                      <th className="whitespace-nowrap border-r border-gray-200 px-3 py-2 text-right font-medium text-gray-700">
+                        Photo not audited
+                      </th>
+                      {auditQueue.visitTypes.map(function (vt) {
+                        return (
+                          <th
+                            key={vt}
+                            className="whitespace-nowrap px-3 py-2 text-right font-medium text-gray-700"
+                          >
+                            {vt}
+                          </th>
+                        );
+                      })}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-200">
+                    {auditQueue.flws.map(function (f) {
+                      return (
+                        <tr key={f.username}>
+                          <td className="whitespace-nowrap px-3 py-2 font-medium text-gray-900">
+                            {f.username}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2 text-right text-gray-700">
+                            {f.count}
+                          </td>
+                          <td
+                            className={
+                              'whitespace-nowrap px-3 py-2 text-right ' +
+                              (f.oldest !== null && f.oldest > 7
+                                ? 'bg-red-100 text-red-800'
+                                : 'text-gray-700')
+                            }
+                          >
+                            {f.oldest === null ? 'NA' : f.oldest}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2 text-right text-gray-700">
+                            {f.over7}
+                          </td>
+                          <td className="whitespace-nowrap border-r border-gray-200 px-3 py-2 text-right text-gray-700">
+                            {f.notAudited}
+                          </td>
+                          {auditQueue.visitTypes.map(function (vt) {
+                            return (
+                              <td
+                                key={vt}
+                                className="whitespace-nowrap px-3 py-2 text-right text-gray-700"
+                              >
+                                {f.byType[vt] || ''}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {auditListRows.length > 0 && (
+            <div>
+              <h4 className="mb-1 text-sm font-medium text-gray-800">
+                Pending visits
+                {auditBucketFilter
+                  ? ' (' +
+                    AUDIT_AGE_BUCKETS.filter(function (b) {
+                      return b.key === auditBucketFilter;
+                    })[0].label +
+                    ')'
+                  : ''}
+              </h4>
+              <p className="mb-2 text-xs text-gray-500">
+                Oldest first.
+                {auditListRows.length > AUDIT_LIST_LIMIT
+                  ? ' Showing the oldest ' +
+                    AUDIT_LIST_LIMIT +
+                    ' of ' +
+                    auditListRows.length +
+                    '.'
+                  : ''}
+              </p>
+              <div className="overflow-x-auto rounded border border-gray-200">
+                <table className="min-w-full divide-y divide-gray-200 text-sm">
+                  <thead className="bg-gray-50">
+                    <tr>
+                      <th className="whitespace-nowrap px-3 py-2 text-right font-medium text-gray-700">
+                        Days waiting
+                      </th>
+                      <th className="whitespace-nowrap px-3 py-2 text-left font-medium text-gray-700">
+                        Visit date
+                      </th>
+                      <th className="whitespace-nowrap px-3 py-2 text-left font-medium text-gray-700">
+                        FLW
+                      </th>
+                      <th className="whitespace-nowrap px-3 py-2 text-left font-medium text-gray-700">
+                        Visit type
+                      </th>
+                      <th className="whitespace-nowrap px-3 py-2 text-left font-medium text-gray-700">
+                        Mother ID
+                      </th>
+                      <th className="whitespace-nowrap px-3 py-2 text-left font-medium text-gray-700">
+                        Visit ID
+                      </th>
+                      <th className="whitespace-nowrap px-3 py-2 text-left font-medium text-gray-700">
+                        Pending method(s)
+                      </th>
+                      <th className="whitespace-nowrap px-3 py-2 text-left font-medium text-gray-700">
+                        Document type
+                      </th>
+                      <th className="whitespace-nowrap px-3 py-2 text-left font-medium text-gray-700">
+                        Photo audit status
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-200">
+                    {auditListRows.slice(0, AUDIT_LIST_LIMIT).map(function (r) {
+                      return (
+                        <tr key={r.form_instance_id || r.id}>
+                          <td
+                            className={
+                              'whitespace-nowrap px-3 py-2 text-right ' +
+                              (r.age_days !== null && r.age_days > 7
+                                ? 'bg-red-100 text-red-800'
+                                : 'text-gray-700')
+                            }
+                          >
+                            {r.age_days === null ? 'NA' : r.age_days}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2 text-gray-700">
+                            {formatVisitDateTime(r.visit_datetime)}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2 text-gray-900">
+                            {r.username}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2 text-gray-700">
+                            {visitTypeLabel(r)}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-gray-600">
+                            {r.mother_case_id}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-gray-600">
+                            {r.form_instance_id}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2 text-gray-700">
+                            {r.pending_methods}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2 text-gray-700">
+                            {documentType(r)}
+                          </td>
+                          <td
+                            className={
+                              'whitespace-nowrap px-3 py-2 ' +
+                              (r.has_audit
+                                ? 'bg-yellow-100 text-yellow-800'
+                                : r.photo_needs_audit
+                                  ? 'bg-red-100 text-red-800'
+                                  : 'bg-gray-100 text-gray-600')
+                            }
+                          >
+                            {r.audit_status}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+          <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+            <h4 className="mb-1 text-sm font-medium text-gray-800">
+              Photo fail reasons
+            </h4>
+            <p className="mb-2 text-xs text-gray-500">
+              Visits with a document photo marked Fail in a Labs audit. Pick why
+              it failed; "Other" needs a note. Reasons are saved on this run as
+              soon as you pick one. Open the audit to see the photo again.
+            </p>
+            {photoFailList.length === 0 ? (
+              <p className="text-sm text-gray-500">No failed photos yet.</p>
+            ) : (
+              <div className="space-y-2">
+                <p className="text-sm text-gray-700">
+                  {photoFailList.length -
+                    photoFailReasonCounts._missing +
+                    ' of ' +
+                    photoFailList.length +
+                    ' failed photos have a reason (' +
+                    Math.round(
+                      ((photoFailList.length - photoFailReasonCounts._missing) *
+                        100) /
+                        photoFailList.length,
+                    ) +
+                    '%). ' +
+                    PHOTO_FAIL_REASONS.filter(function (r) {
+                      return photoFailReasonCounts[r];
+                    })
+                      .map(function (r) {
+                        return r + ': ' + photoFailReasonCounts[r];
+                      })
+                      .join(' · ')}
+                </p>
+                <div className="flex items-center gap-4 text-sm">
+                  <label className="flex items-center gap-1 text-gray-700">
+                    <input
+                      type="checkbox"
+                      checked={pfrOnlyMissing}
+                      onChange={function (e) {
+                        setPfrOnlyMissing(e.target.checked);
+                      }}
+                    />
+                    Only photos without a reason
+                  </label>
+                  <button
+                    type="button"
+                    className="rounded border border-gray-300 px-2 py-1 text-xs text-gray-700 hover:bg-gray-50"
+                    onClick={downloadPhotoFailReasons}
+                  >
+                    Download CSV
+                  </button>
+                </div>
+                <div className="max-h-96 overflow-auto rounded border border-gray-200">
+                  <table className="min-w-full divide-y divide-gray-200 text-sm">
+                    <thead className="sticky top-0 bg-gray-50">
+                      <tr>
+                        <th className="whitespace-nowrap px-3 py-2 text-left font-medium text-gray-700">
+                          Visit date
+                        </th>
+                        <th className="whitespace-nowrap px-3 py-2 text-left font-medium text-gray-700">
+                          FLW
+                        </th>
+                        <th className="whitespace-nowrap px-3 py-2 text-left font-medium text-gray-700">
+                          Photo
+                        </th>
+                        <th className="whitespace-nowrap px-3 py-2 text-left font-medium text-gray-700">
+                          Reason
+                        </th>
+                        <th className="whitespace-nowrap px-3 py-2 text-left font-medium text-gray-700">
+                          Note
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100">
+                      {photoFailList
+                        .filter(function (p) {
+                          var e = photoFailReasons[p.xform];
+                          return (
+                            !pfrOnlyMissing ||
+                            !(e && e.reason) ||
+                            (e.reason === 'Other' && !e.note)
+                          );
+                        })
+                        .slice(0, 300)
+                        .map(function (p) {
+                          var e = photoFailReasons[p.xform] || {};
+                          var needsNote = e.reason === 'Other' && !e.note;
+                          return (
+                            <tr key={p.xform}>
+                              <td className="whitespace-nowrap px-3 py-1.5 text-gray-800">
+                                {p.visit_date}
+                              </td>
+                              <td className="whitespace-nowrap px-3 py-1.5 text-gray-800">
+                                {p.username}
+                              </td>
+                              <td className="whitespace-nowrap px-3 py-1.5">
+                                {p.url ? (
+                                  <a
+                                    href={p.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-blue-600 hover:underline"
+                                  >
+                                    Open audit
+                                  </a>
+                                ) : (
+                                  <span className="text-gray-400">
+                                    No audit link
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-3 py-1.5">
+                                <select
+                                  className={
+                                    'rounded border px-2 py-1 text-sm ' +
+                                    (e.reason
+                                      ? 'border-gray-300'
+                                      : 'border-red-400')
+                                  }
+                                  value={e.reason || ''}
+                                  onChange={function (ev) {
+                                    savePhotoFailReason(p.xform, {
+                                      reason: ev.target.value,
+                                    });
+                                  }}
+                                >
+                                  <option value="">Pick a reason...</option>
+                                  {PHOTO_FAIL_REASONS.map(function (r) {
+                                    return (
+                                      <option key={r} value={r}>
+                                        {r}
+                                      </option>
+                                    );
+                                  })}
+                                </select>
+                              </td>
+                              <td className="px-3 py-1.5">
+                                {e.reason === 'Other' ? (
+                                  <input
+                                    type="text"
+                                    defaultValue={e.note || ''}
+                                    placeholder="Note required"
+                                    className={
+                                      'w-56 rounded border px-2 py-1 text-sm ' +
+                                      (needsNote
+                                        ? 'border-red-400'
+                                        : 'border-gray-300')
+                                    }
+                                    onBlur={function (ev) {
+                                      if (ev.target.value !== (e.note || ''))
+                                        savePhotoFailReason(p.xform, {
+                                          note: ev.target.value.trim(),
+                                        });
+                                    }}
+                                  />
+                                ) : (
+                                  <span className="text-gray-400">-</span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+      {activeTab === 'limits' && (
+        <div className="space-y-4">
+          <div className="rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-600 shadow-sm">
+            <p>
+              <span className="font-medium text-gray-800">Visits</span>: MBW
+              visit limit from Connect (payment unit 994). Used = every MBW
+              visit except over-limit ones (approved, pending, rejected and
+              duplicate all count), which is how Connect counts against the
+              limit.
+            </p>
+            <p className="mt-1">
+              <span className="font-medium text-gray-800">Registrations</span>:
+              mother registration limit and registrations counted from the FLW
+              user case in HQ.
+              {!hasRegSource && (
+                <span className="text-amber-700">
+                  {' '}
+                  Not connected yet: these columns show a dash until the HQ data
+                  source is added.
+                </span>
+              )}
+            </p>
+          </div>
+          <div className="flex items-center gap-3">
+            <input
+              type="text"
+              value={limSearch}
+              onChange={function (e) {
+                setLimSearch(e.target.value);
+              }}
+              placeholder="Search Connect ID"
+              className="w-64 rounded border border-gray-300 px-2 py-1 text-sm"
+            />
+            <span className="text-sm text-gray-500">
+              {limitRows.length} FLWs
+            </span>
+            <span className="text-xs text-gray-400">{regStatus}</span>
+          </div>
+          <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white shadow-sm">
+            <table className="min-w-full divide-y divide-gray-200 text-sm">
+              <thead className="bg-gray-50">
+                <tr>
+                  {[
+                    'Connect ID',
+                    'Visit limit',
+                    'Visits used',
+                    'Visit limit used',
+                    'Visits remaining',
+                    'Reg limit',
+                    'Registrations',
+                    'Reg limit used',
+                    'Registrations remaining',
+                  ].map(function (h) {
+                    return (
+                      <th
+                        key={h}
+                        className="px-3 py-2 text-left font-medium text-gray-700"
+                      >
+                        {h}
+                      </th>
+                    );
+                  })}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {limitRows
+                  .filter(function (r) {
+                    return (
+                      !limSearch || r.username.indexOf(limSearch.trim()) !== -1
+                    );
+                  })
+                  .map(function (r) {
+                    var dash = function (v) {
+                      return v === null || v === undefined
+                        ? '—'
+                        : v.toLocaleString();
+                    };
+                    var pct = function (p) {
+                      if (p === null || p === undefined) return '—';
+                      return Math.round(p * 100) + '%';
+                    };
+                    var pctClass = function (p) {
+                      if (p === null || p === undefined) return 'text-gray-400';
+                      if (p >= 1) return 'font-medium text-red-700';
+                      if (p >= 0.9) return 'font-medium text-amber-700';
+                      return 'text-gray-800';
+                    };
+                    return (
+                      <tr key={r.username}>
+                        <td className="px-3 py-2 font-mono text-xs">
+                          {r.username}
+                        </td>
+                        <td className="px-3 py-2">{dash(r.visit_limit)}</td>
+                        <td className="px-3 py-2">{dash(r.visits_used)}</td>
+                        <td className={'px-3 py-2 ' + pctClass(r.visit_pct)}>
+                          {pct(r.visit_pct)}
+                        </td>
+                        <td className="px-3 py-2">
+                          {dash(r.visits_remaining)}
+                        </td>
+                        <td className="px-3 py-2">{dash(r.reg_limit)}</td>
+                        <td className="px-3 py-2">{dash(r.regs_used)}</td>
+                        <td className={'px-3 py-2 ' + pctClass(r.reg_pct)}>
+                          {pct(r.reg_pct)}
+                        </td>
+                        <td className="px-3 py-2">{dash(r.regs_remaining)}</td>
+                      </tr>
+                    );
+                  })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
       {activeTab === 'definitions' && (
         <div className="max-w-3xl space-y-6">
           {DEFINITION_SECTIONS.map(function (section, i) {
