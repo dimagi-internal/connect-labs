@@ -45,7 +45,7 @@ from connect_labs.effectiveness import engine, groups, labs_inputs, ranges, sour
 LEGACY_PREFIX = "st."
 #: An old link's data-source key, read as a baseline method (``sources.LEGACY``); never written.
 SOURCE_KEY = sources.LEGACY_KEY
-BASELINE_KEYS = (sources.METHOD_KEY, sources.SOURCES_KEY, sources.YEAR_KEY, labs_inputs.KEY)
+BASELINE_KEYS = (sources.METHOD_KEY, sources.SOURCES_KEY, sources.YEAR_KEY, labs_inputs.KEY, labs_inputs.RULE_KEY)
 RANGE_KEY = "range"
 REPEAT_KEY = "repeat_enrol"
 DEFAULT_REPEAT = 0.5
@@ -245,6 +245,41 @@ CHOICES: tuple[Choice, ...] = (
         "Jon, 18 Dec 2026: apply the models to the best and newest data Labs holds",
         'Jon, 18 Dec 2026: "The CEA system in labs should be applying the models to the best data inputs and dials '
         'we are [using]". The published figures stay one choice away.',
+        section="baseline",
+    ),
+    Choice(
+        # How a survey input is chosen when Labs holds several national surveys for it (``labs_inputs.choose``).
+        labs_inputs.RULE_KEY,
+        "Survey rule",
+        "How a country's survey inputs (CHC ORS, vitamin A and deworming coverage; MBW exclusive breastfeeding) are "
+        "chosen when Labs holds several national surveys for one: the newest, the most confident recent one, or a "
+        "blend of the recent ones. Applies under Labs' data only; mortality follows the baseline method.",
+        (
+            Option(
+                labs_inputs.NEWEST,
+                labs_inputs.RULE_LABELS[labs_inputs.NEWEST],
+                note="The newest DHS or MICS for each country (the DHS Program's own at a tie): a programme starts "
+                "from today's coverage, and a newer survey is the best evidence of it.",
+            ),
+            Option(
+                labs_inputs.CONFIDENT,
+                labs_inputs.RULE_LABELS[labs_inputs.CONFIDENT],
+                note=f"Of the surveys within {labs_inputs.CONFIDENT_WITHIN} years of the newest, the one with the "
+                "smallest standard error (its published interval, else its sample size).",
+            ),
+            Option(
+                labs_inputs.BLEND,
+                labs_inputs.RULE_LABELS[labs_inputs.BLEND],
+                note=f"The surveys within {labs_inputs.BLEND_WITHIN} years of the newest, weighted by the inverse "
+                "of their variance (equally when one does not say how sure it is), each survey counted once.",
+            ),
+        ),
+        labs_inputs.DEFAULT_RULE,
+        ("chc", "mbw"),
+        "Jon, 18 Dec 2026: \"there will not be one rule of 'newest' but a variety of rules that includes the "
+        'latest data we have access to, confidence, blending"',
+        "Default newest (Labs' rule since 18 Dec 2026, which keeps today's figures); confident and blend one choice "
+        "away. The default is Jon's to change.",
         section="baseline",
     ),
 )

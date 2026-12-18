@@ -16,8 +16,10 @@ West Nigeria scenario does (connect-cea-models ``build_chc_model.py``): survey
 coverage for the zone, and the country's diarrhoea death rate scaled by the
 zone's child mortality.
 
-Inputs with no recipe (CHC's worm burden and rotavirus gain, for example) always
-take the country figure and say so. KC has no location inputs in the model: its risk is 13%
+Inputs with no recipe (CHC's rotavirus gain, for example) always take the country
+figure and say so. CHC's worm burden is the country's figure moved by the area's
+STH prevalence over the country's (WHO ESPEN survey sites), the same recipe.
+KC has no location inputs in the model: its risk is 13%
 for enrolled small babies in every place. Labs scales that risk to the place (``place_risk.PLACE_RISK``), from the
 newborn mortality ``Baselines.newborn_mortality`` returns, wherever a place is valued: Market size, the Workspace and,
 since the owner's decision of 2026-12-02 (superseding the 30 Oct 2026 note that KC is not scaled by place), the
@@ -246,6 +248,9 @@ RECIPES = {
         # and its child death rate, scaled by the area's under-five mortality.
         "deaths": _scaled("u5mr", "diarrhoea death rate"),
         "mort659": _scaled("u5mr", "child death rate"),
+        # the same recipe for worms: the country's worm burden (GiveWell's) moved by how the area's STH prevalence at
+        # WHO ESPEN's survey sites compares with the country's (sources/espen.py)
+        "worm": _scaled("sth_prevalence", "worm burden"),
     },
     "mbw": {
         # a pair: the model subtracts them, so both are made from one source's figures for the area
@@ -264,6 +269,7 @@ MEASURES = (
     "u5mr",
     "nmr",
     "exclusive_breastfeeding",
+    "sth_prevalence",
 )
 
 
@@ -284,10 +290,11 @@ MEASURES_READ = (
     "deworming_coverage",
     "exclusive_breastfeeding",
     "tfr",  # births per woman, for MBW's later children by Richmond's rule (choices.later_richmond)
+    "sth_prevalence",  # an area's worm pattern, for CHC's worm burden below the country (``deworming`` stage)
 )
 
 #: The country-level series ``Baselines`` prefetches for a whole country in one query.
-COUNTRY_MEASURES = ("u5mr", "imr", "nmr", "conflict_rate", "share_beyond_2h", "tfr")
+COUNTRY_MEASURES = ("u5mr", "imr", "nmr", "conflict_rate", "share_beyond_2h", "tfr", "sth_prevalence")
 
 
 @dataclass
@@ -567,16 +574,19 @@ def labs_national() -> dict[str, dict[str, dict]]:
     from connect_labs.effectiveness import labs_inputs
     from connect_labs.labs.indicators import response_cache
 
-    key = f"cea:labs_national:v2:{response_cache.data_version()}"
+    key = f"cea:labs_national:v3:{response_cache.data_version()}"
     got = cache.get(key)
     if got is not None:
         return got
     rows = IndicatorValue.objects.filter(admin_level=0, indicator__in=labs_inputs.INDICATORS).values_list(
-        "iso_code", "indicator", "source", "year", "value", "source_ref", "source_url", "extra"
+        "iso_code", "indicator", "source", "year", "value", "source_ref", "source_url", "extra", "ci_low", "ci_high"
     )
     out: dict[str, dict[str, dict]] = {}
     first: dict[tuple[str, str], int] = {}
-    for iso, ind, src, year, value, ref, url, extra in rows:
+    #: every survey figure of a survey input, for the rules that choose among them (``labs_inputs.choose``)
+    cands: dict[tuple[str, str], list[dict]] = {}
+    survey = {m.indicator for by in labs_inputs.MAPPED.values() for m in by.values()}
+    for iso, ind, src, year, value, ref, url, extra, lo, hi in rows:
         if value is None:
             continue
         only = labs_inputs.ONLY_FROM.get(ind)
@@ -585,6 +595,22 @@ def labs_national() -> dict[str, dict[str, dict]]:
         iso = (iso or "").upper()
         if value > 0:
             first[(iso, ind)] = min(first.get((iso, ind), int(year)), int(year))
+        if ind in survey:
+            ex = extra or {}
+            cands.setdefault((iso, ind), []).append(
+                {
+                    "value": float(value),
+                    "year": int(year),
+                    "source": src,
+                    "release": ref or f"{src} {year}",
+                    "survey": ex.get("survey"),
+                    "survey_id": ex.get("survey_id"),
+                    "url": url or None,
+                    "ci_low": lo,
+                    "ci_high": hi,
+                    "n": ex.get("sample_unweighted") or ex.get("sample_weighted"),
+                }
+            )
         rank = (int(year), src == "dhs_national")
         held = out.setdefault(iso, {}).get(ind)
         if held is not None and held["_rank"] >= rank:
@@ -603,6 +629,8 @@ def labs_national() -> dict[str, dict[str, dict]]:
             v.pop("_rank", None)
             if ind in labs_inputs.FIRST_YEAR_OF:
                 v["first_year"] = first.get((iso, ind))
+            if (iso, ind) in cands:
+                v["candidates"] = cands[(iso, ind)]
     cache.set(key, out, LABS_NATIONAL_TTL)
     return out
 

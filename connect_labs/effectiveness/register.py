@@ -24,6 +24,7 @@ from __future__ import annotations
 import dataclasses
 import datetime
 import re
+from collections.abc import Mapping
 from functools import lru_cache
 
 from connect_labs.effectiveness import engine, explore, market, people
@@ -308,6 +309,8 @@ def _inputs(model: str, scenario, rows: list[dict], applied: dict) -> list[dict]
                 "basis": labs.get("basis") or "survey",
                 "note": labs.get("how"),
                 "read_from": "labs_fallback" if labs["source"] == "labs_fallback" else "labs",
+                "rule": labs.get("rule"),
+                "candidates": labs.get("candidates"),
             }
         moved = changed_by is not None and not (one is not None and _same(one, model_value))
         out.append(
@@ -328,6 +331,12 @@ def _inputs(model: str, scenario, rows: list[dict], applied: dict) -> list[dict]
                 "basis": src.get("basis"),
                 "note": src.get("note"),
                 "read_from": src.get("read_from"),
+                # a survey input: the rule that picked it and the surveys it chose from (``labs_inputs.choose``)
+                **(
+                    {"rule": src["rule"], "candidates": src.get("candidates"), "rule_text": rule_text(src)}
+                    if src.get("rule")
+                    else {}
+                ),
                 "where": i.get("where"),
                 "weak": why_weak(src) if src else None,
                 "labs_changed": bool(moved),
@@ -358,6 +367,20 @@ def _counts(model: str, rows: list[dict], dials: dict) -> dict:
         "births_vs_wpp": next((r.get("births_vs_wpp") for r in rows if r.get("births_vs_wpp") is not None), None),
         "births_off": any(r.get("births_off") for r in rows),
     }
+
+
+def rule_text(src: Mapping) -> str:
+    """One line for the country page: the survey rule that picked a value and every survey it chose from."""
+    from connect_labs.effectiveness import labs_inputs
+
+    parts = []
+    for c in src.get("candidates") or []:
+        se = f" ±{1.96 * c['se']:.1f}" if c.get("se") is not None else ""
+        used = f", weight {c['weight']:.0%}" if c.get("used") and c.get("weight", 1) < 1 else ""
+        mark = "used" if c.get("used") else "not used"
+        parts.append(f"{c.get('release')} {100 * c['value']:.1f}%{se} ({mark}{used})")
+    rule = labs_inputs.RULE_LABELS.get(src.get("rule"), src.get("rule"))
+    return f"Rule: {rule}." + (f" Surveys held: {'; '.join(parts)}." if parts else "")
 
 
 def _replaced(rows: list[dict]) -> dict:

@@ -746,6 +746,11 @@ def _input_params(given: dict) -> dict:
         raise MCPToolError(
             "BAD_REQUEST", f"inputs_from is one of {', '.join(labs_inputs.OPTIONS)}, not {asked[labs_inputs.KEY]!r}."
         )
+    if asked.get(labs_inputs.RULE_KEY) is not None and str(asked[labs_inputs.RULE_KEY]) not in labs_inputs.RULES:
+        raise MCPToolError(
+            "BAD_REQUEST",
+            f"input_rule is one of {', '.join(labs_inputs.RULES)}, not {asked[labs_inputs.RULE_KEY]!r}.",
+        )
     if asked.get(sources.SOURCES_KEY) is not None:
         raw = asked[sources.SOURCES_KEY]
         items = raw if isinstance(raw, list) else str(raw).split(",")

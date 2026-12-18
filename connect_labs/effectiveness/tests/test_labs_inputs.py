@@ -274,3 +274,145 @@ def test_a_zero_death_rate_or_a_country_the_model_does_not_value_is_never_run_on
     assert not [n for n in labs_inputs.own("chc", "SYC", zero, {"deaths": 3.5}) if n["input"] == "deaths"]
     got, notes = labs_inputs.apply("chc", {"deaths": 50.0}, BENIN, {}, {}, iso3="DZA")
     assert got["deaths"] == 50.0 and not [n for n in notes if n["input"] == "deaths"]
+
+
+# ---------------------------------------------------------------------------------------------------- the rules
+
+
+def _cand(value, year, source, release, lo=None, hi=None, n=None, survey=None):
+    return {
+        "value": value,
+        "year": year,
+        "source": source,
+        "release": release,
+        "survey": survey,
+        "ci_low": lo,
+        "ci_high": hi,
+        "n": n,
+        "survey_id": None,
+        "url": None,
+    }
+
+
+#: Benin's ORS surveys (the figures as published; the intervals and sample size are made up for the arithmetic): the
+#: DHS Program's 2017-18 DHS, UNICEF's copy of it, the 2021-22 MICS and the 2014 MICS.
+BENIN_ORS = [
+    _cand(22.2, 2017, "dhs_national", "Benin DHS 2017-18", n=1600),
+    _cand(22.2, 2017, "unicef_survey", "Benin DHS 2017-18 (UNICEF)", survey="Demographic and Health Survey 2017-2018"),
+    _cand(14.8, 2021, "unicef_survey", "Benin MICS 2021-22", lo=12.9, hi=16.7),
+    _cand(25.4, 2014, "unicef_survey", "Benin MICS 2014", lo=22.0, hi=28.8),
+]
+
+
+def test_newest_is_the_default_and_keeps_todays_figure():
+    assert labs_inputs.DEFAULT_RULE == labs_inputs.NEWEST
+    got = labs_inputs.choose(BENIN_ORS, labs_inputs.NEWEST)
+    assert got["value"] == 14.8 and got["release"] == "Benin MICS 2021-22"
+    # every survey is listed once: UNICEF's copy of the DHS the DHS Program publishes is dropped
+    assert [c["release"] for c in got["candidates"]] == ["Benin MICS 2021-22", "Benin DHS 2017-18", "Benin MICS 2014"]
+    assert [c["used"] for c in got["candidates"]] == [True, False, False]
+
+
+def test_a_standard_error_comes_from_the_interval_else_the_sample_under_a_design_effect():
+    se, why = labs_inputs.se_of(BENIN_ORS[2])
+    assert se == pytest.approx((16.7 - 12.9) / (2 * labs_inputs.Z95)) and "interval" in why
+    se, why = labs_inputs.se_of(BENIN_ORS[0])
+    assert se == pytest.approx(100 * (0.222 * 0.778 / (1600 / 2)) ** 0.5) and "sample" in why
+    assert labs_inputs.se_of(_cand(30.0, 2020, "x", "x")) == (None, "")
+
+
+def test_most_confident_takes_the_narrowest_recent_survey_never_an_old_one():
+    got = labs_inputs.choose(BENIN_ORS, labs_inputs.CONFIDENT)
+    # the 2021 MICS (se 0.97) beats the 2017 DHS (se 1.47); the 2014 MICS is more than five years older than the newest
+    assert got["release"] == "Benin MICS 2021-22" and got["rule"] == labs_inputs.CONFIDENT
+    tight_old = BENIN_ORS + [_cand(30.0, 2010, "unicef_survey", "Benin MICS 2010", lo=29.9, hi=30.1)]
+    assert labs_inputs.choose(tight_old, labs_inputs.CONFIDENT)["release"] == "Benin MICS 2021-22"
+    tight_recent = [
+        _cand(14.8, 2021, "unicef_survey", "M", lo=10.0, hi=20.0),
+        _cand(20.0, 2019, "dhs_national", "D", n=9000),
+    ]
+    assert labs_inputs.choose(tight_recent, labs_inputs.CONFIDENT)["release"] == "D"
+
+
+def test_blend_weights_the_surveys_of_the_period_by_their_variance():
+    a = _cand(14.8, 2021, "unicef_survey", "MICS 2021", lo=12.9, hi=16.7)
+    b = _cand(20.0, 2019, "dhs_national", "DHS 2019", lo=17.0, hi=23.0)
+    old = _cand(40.0, 2012, "dhs_national", "DHS 2012", lo=38.0, hi=42.0)
+    got = labs_inputs.choose([a, b, old], labs_inputs.BLEND)
+    wa, wb = 1 / labs_inputs.se_of(a)[0] ** 2, 1 / labs_inputs.se_of(b)[0] ** 2
+    assert got["value"] == pytest.approx((14.8 * wa + 20.0 * wb) / (wa + wb))
+    assert got["year"] == 2021 and "(blend)" in got["release"]
+    assert [c["used"] for c in got["candidates"]] == [True, True, False]
+    assert sum(c["weight"] for c in got["candidates"]) == pytest.approx(1.0, abs=0.002)
+    # without an uncertainty for every survey, the period's surveys count equally
+    c = _cand(20.0, 2019, "dhs_national", "DHS 2019")
+    assert labs_inputs.choose([a, c], labs_inputs.BLEND)["value"] == pytest.approx(17.4)
+    # one survey in the period is that survey
+    assert labs_inputs.choose([a, old], labs_inputs.BLEND)["value"] == 14.8
+
+
+def test_the_rule_rides_the_link_and_the_published_figures_ignore_it():
+    assert labs_inputs.from_params({"input_rule": "blend"}) == {"input_rule": "blend"}
+    assert labs_inputs.from_params({"input_rule": "newest"}) == {}
+    assert labs_inputs.from_params({"input_rule": "nonsense"}) == {}
+    assert choices.from_params({"input_rule": "confident"})["input_rule"] == "confident"
+    assert labs_inputs.rule_of({}) == labs_inputs.NEWEST
+    note = labs_inputs.pick("chc", "ors", 0.2, {"year": 2018}, {**BENIN_ORS[2], "candidates": BENIN_ORS}, "blend")
+    assert note["rule"] == "blend" and note["candidates"] and not note["fallback"]
+    assert note["value"] == pytest.approx(0.148)  # one survey within three years of the newest
+
+
+def test_every_rule_records_what_picked_each_value_and_from_what(figures):
+    held = {"BEN": {"ors_coverage": {**BENIN_ORS[2], "candidates": BENIN_ORS}}}
+    spec = engine.country("chc", "BEN")["inputs"]
+    for rule in labs_inputs.RULES:
+        _, notes = labs_inputs.apply(
+            "chc", dict(spec), held["BEN"], spec, engine.place_input_sources("chc", "BEN") or {}, iso3="BEN", rule=rule
+        )
+        ors = next(n for n in notes if n["input"] == "ors")
+        assert ors["rule"] == rule and len(ors["candidates"]) == 3
+
+
+def test_deworming_with_no_survey_takes_whos_programme_figure_before_the_median():
+    held = {"deworming_presac_admin": {"value": 64.44, "year": 2024, "source": "who_pct", "release": "WHO PCT 2024"}}
+    spec = engine.country("chc", "BEN")["inputs"]
+    _, notes = labs_inputs.apply("chc", dict(spec), held, spec, {"dw_cov": {"basis": "median"}}, iso3="BEN")
+    dw = next(n for n in notes if n["input"] == "dw_cov")
+    assert (
+        dw["value"] == pytest.approx(0.6444) and dw["basis"] == "admin" and dw["indicator"] == "deworming_presac_admin"
+    )
+    _, notes = labs_inputs.apply("chc", dict(spec), {}, spec, {"dw_cov": {"basis": "median"}}, iso3="BEN")
+    assert next(n for n in notes if n["input"] == "dw_cov")["labs_fallback"]
+    # a programme figure at 100% (more treatments than children) or over ten years old is no coverage: the median
+    for bad in ({"value": 100.0, "year": 2020}, {"value": 60.0, "year": 2010}):
+        held = {"deworming_presac_admin": {**bad, "source": "who_pct", "release": "WHO PCT"}}
+        _, notes = labs_inputs.apply("chc", dict(spec), held, spec, {"dw_cov": {"basis": "median"}}, iso3="BEN")
+        assert next(n for n in notes if n["input"] == "dw_cov")["labs_fallback"], bad
+
+
+def test_an_areas_worm_burden_is_the_countrys_moved_by_its_worm_prevalence():
+    from types import SimpleNamespace
+
+    area_b = SimpleNamespace(admin_level=1, name="Alibori")
+    area = SimpleNamespace(value=30.0, year=2024, source="espen", measured_at=area_b, boundary=area_b, extra={})
+
+    class Ctx:
+        country_inputs = {"worm": 0.2}
+
+        def get(self, indicator):
+            return area if indicator == "sth_prevalence" else None
+
+        def country_row(self, indicator, source, year):
+            return SimpleNamespace(value=15.0) if (indicator, source) == ("sth_prevalence", "espen") else None
+
+    v = baseline.RECIPES["chc"]["worm"](Ctx(), "worm")
+    assert v.value == pytest.approx(0.4) and v.level == "state or province" and "sth_prevalence" in v.source
+
+
+def test_the_country_page_names_the_rule_and_every_survey_it_chose_from():
+    note = labs_inputs.pick("chc", "ors", 0.2, {"year": 2018}, {**BENIN_ORS[2], "candidates": BENIN_ORS}, "newest")
+    text = register.rule_text(note)
+    assert text.startswith("Rule: Newest survey.")
+    assert (
+        "Benin MICS 2021-22 14.8% ±1.9 (used)" in text and "Benin DHS 2017-18 22.2%" in text and "(not used)" in text
+    )

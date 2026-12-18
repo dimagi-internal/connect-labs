@@ -311,6 +311,13 @@ POLICY: dict[str, tuple[Eligible, ...]] = {
     "exclusive_breastfeeding": _survey("feeding practice"),
     "vitamin_a_coverage": _survey("supplementation"),
     "deworming_coverage": _survey("deworming"),
+    "sth_prevalence": (
+        Eligible(
+            Source.ESPEN,
+            "WHO ESPEN's STH survey sites, placed on our boundaries by their coordinates, are the one public "
+            "source of worm infection below the country. A place with too few sites has no figure.",
+        ),
+    ),
     "measles_vaccination": _survey("vaccination from cards and recall"),
     "dpt3_vaccination": _survey("vaccination from cards and recall"),
     "full_immunisation": _survey("the full schedule from cards and recall"),
