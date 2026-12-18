@@ -134,15 +134,15 @@ each input" (`/labs/cea/sources/#how-labs-picks`), linked from every country pag
 
 | Model input | What Labs reads (loader) | Rule |
 |---|---|---|
-| CHC `ors` | `ors_coverage`: DHS Program national (`dhs.py`) and UNICEF's DHS, MICS and national surveys (`unicef_national.py`, `cea_sources` stage) | newest survey across them; % to share |
+| CHC `ors` | `ors_coverage`: DHS Program national (`dhs.py`) and UNICEF's DHS, MICS and national surveys (`unicef_national.py`, `cea_sources` stage) | the survey rule across them (default newest; below); % to share |
 | CHC `vas` | `vitamin_a_coverage` (DHS); with no survey, `vitamin_a_two_dose` (UNICEF, admin data) | as the model: admin only where no survey |
-| CHC `dw_cov` | `deworming_coverage` (DHS) | with none, Labs' fallback: the model's stated median, 46% |
+| CHC `dw_cov` | `deworming_coverage` (DHS); with no survey, `deworming_presac_admin` (WHO PCT databank, programme-reported, `who_pct.py`, `deworming` stage) | the survey rule; with no survey, the programme figure (as vitamin A) if it is ten years old or less and under 100% (at 100% the programme counted more treatments than children); with neither, Labs' fallback: the model's stated median, 46% |
 | CHC `deaths` | `u5_diarrhoea_mortality`: UN IGME / CA CODE deaths over UN WPP under-fives (`igme_cod.py`) | newest year held (2024); the baseline method still moves it to GBD etc. |
 | CHC `mort659` | Labs' UN IGME `u5mr` and `imr` (same year) | `1 - (1 - (U5MR - IMR)/(1000 - IMR))^(1/4)` |
 | CHC `rota_gain` | `rotavirus_vaccination` (WUENIC) | today's coverage if the vaccine came in after the death rate's year, else 0 |
-| CHC `worm` | GiveWell's worm burden table, January 2022 (`data/sources/givewell_worm_2022`), a country's areas averaged | with none, Labs' fallback: the model's stated median, 9.3% |
+| CHC `worm` | GiveWell's worm burden table, January 2022 (`data/sources/givewell_worm_2022`), a country's areas averaged; below the country, `sth_prevalence` (WHO ESPEN survey sites, `espen.py`) | with none, Labs' fallback: the model's stated median, 9.3%; a region or district is the country's figure x its STH prevalence / the country's |
 | MBW `nmr`, `imr` | Labs' UN IGME national series | the newest year held, the pair from one year |
-| MBW `ebf` | `exclusive_breastfeeding`: DHS and UNICEF's surveys | newest survey across them |
+| MBW `ebf` | `exclusive_breastfeeding`: DHS and UNICEF's surveys | the survey rule across them (default newest) |
 
 A survey is dated by the year its fieldwork began on both sources (UNICEF dates it by its end or middle), so the same DHS
 from both ties and the DHS Program's own figure is kept. Newest wins: the spec's figure stands only where Labs holds no
@@ -152,6 +152,51 @@ Left on the spec: CHC `scaling` and `rota_on` (switches, not country figures). A
 one without takes its country's Labs figure. An input that ran on Labs' figure is judged on it for the "fallback"
 footnote (a Labs median is still a fallback). Implementations still value a delivery at its areas' own figures, else the
 spec's (`Baselines.for_area`), so the Implementations rail does not offer the choice.
+
+**Choosing among surveys: the survey rule** (`input_rule`, the Baseline section's "Survey rule"; Jon, 18 Dec 2026:
+"there will not be one rule of 'newest' but a variety of rules that includes the latest data we have access to,
+confidence, blending"). Labs holds every national survey of a survey input (the DHS Program's own and UNICEF's DHS,
+MICS and national surveys; UNICEF's copy of a DHS the DHS Program publishes is the same survey and counts once), and
+`labs_inputs.choose` picks among them by one of three rules:
+
+* `newest` (the default): the newest survey, the DHS Program's at a tie.
+* `confident`: of the surveys within 5 years of the newest (`CONFIDENT_WITHIN`), the one with the smallest standard
+  error: its published 95% interval, else its sample size with a design effect of 2 (`DESIGN_EFFECT`); the newest
+  where none says how sure it is. A tight survey from a decade earlier is precise about a different time, so it is
+  never considered.
+* `blend`: the surveys whose fieldwork began within 3 years of the newest (`BLEND_WITHIN`), weighted by the inverse
+  of their variance, or equally when one does not say how sure it is.
+
+Every candidate shares the input's definition (one indicator, one DHS / UNICEF measure), so only the period and the
+uncertainty decide. **Why newest is the default:** a programme starts from today's coverage, and coverage moves
+fast (Benin's ORS fell from 22.2% in the 2017-18 DHS to 14.8% in the 2021-22 MICS), so averaging in an older survey
+mostly drags the figure toward the past, and a confidence-only rule would let a large old survey outvote a newer
+one. Newest also keeps today's figures, so nothing moves until someone chooses otherwise. The other two are one choice
+away on every surface (Results, Rank, Compare, Market size, the country register, the `cea_*` tools); the default is
+Jon's to change. Each value's note records the rule (`rule`), every candidate with its standard error, whether it was
+used and its weight (`candidates`), and the figure's own standard error (`se`); the trust dial still pulls the chosen
+figure toward the published model's. `inputs_from=model` ignores the rule and reproduces the published model exactly.
+Mortality keeps its own choice, the baseline method.
+
+**Worms below the country** (`deworming` stage). WHO ESPEN's STH survey sites, placed on Labs' boundaries by their
+coordinates and pooled over each country's last ten years (`sth_prevalence`, with a 95% interval that treats each site
+as a cluster; a place needs 3 sites and 150 children), give each region and district its worm pattern; CHC's `worm`
+there is the country's figure x the place's prevalence / the country's (`baseline.RECIPES`), the models' own recipe
+for a subnational place, as for the death rates. ESPEN's school-age treatment coverage by state
+(`sth_mda_coverage_sac`) is loaded as context, not as `dw_cov`: ESPEN's pre-school rows count only the NTD
+programme's own treatment, and under-fives are dewormed in child health weeks (Nigeria and Benin report zero
+pre-school children treated every year since 2022 where DHS finds a third or more dewormed). Licence: ESPEN's tables
+are free for non-commercial use, never redistributed (`License.ESPEN_NC`); WHO's PCT databank is for public health
+use (`License.WHO_DATA`).
+
+**Sources looked for and not loaded** (18 Dec 2026). IHME's Local Burden of Disease estimates (under-five and
+newborn mortality, diarrhoea, ORS, breastfeeding by district) need an IHME account to download, and IHME's
+non-commercial agreement forbids letting others download them or building a similar dataset without written
+permission. The DHS Program's modelled 5 km surfaces publish no ORS, breastfeeding, vitamin A, deworming or mortality
+surface (vaccination, facility delivery and antenatal care only), and Labs already holds those by region from the
+same surveys. MICS publishes regional tables only inside its PDF reports (the data warehouse carries MICS nationally;
+the microdata need per-survey registration). WHO's sub-national immunisation coverage is not published as data
+(only counts of districts by coverage band).
 
 **A delivery type set by hand.** Connect's programme delivery type picks the model. One recorded wrongly (a Child
 Health Campaign under a "non-managed" legacy programme) is never valued, so a person records the right type with

@@ -99,6 +99,7 @@ def prepare_values(chosen: dict, trust: float, model: str, run: dict) -> dict:
                 local=set(place.get("inputs") or {}) if local_on else set(),
                 trust=trust,
                 iso3=place["iso3"],
+                rule=labs_inputs.rule_of(base),
             )
         # record each place's inputs before and after, for the spread and the inputs a freeze keeps
         got, more = _inner(place, inputs) if _inner else (inputs, [])
@@ -402,6 +403,9 @@ def baseline_inputs(model: str, r: dict, after: dict, user: dict, base: dict) ->
                 "how": n["how"],
                 "year": n.get("year"),
                 "basis": n.get("basis") or "survey",
+                # which rule picked it, from which surveys (``labs_inputs.choose``); survey inputs only
+                **({"rule": n["rule"], "candidates": n.get("candidates") or []} if n.get("rule") else {}),
+                **({"se": n["se"]} if n.get("se") is not None else {}),
             }
         elif k in (r.get("local_inputs") or []):
             row = {

@@ -591,7 +591,11 @@ def _choice_key(settings: Mapping[str, str]) -> str:
 
 def to_params(settings: Mapping[str, str]) -> dict[str, str]:
     """The link keys for the baseline settings (none at the default); every key is written so a link stands alone."""
-    return {k: settings[k] for k in (METHOD_KEY, SOURCES_KEY, YEAR_KEY, labs_inputs.KEY) if k in settings}
+    return {
+        k: settings[k]
+        for k in (METHOD_KEY, SOURCES_KEY, YEAR_KEY, labs_inputs.KEY, labs_inputs.RULE_KEY)
+        if k in settings
+    }
 
 
 def describe(settings: Mapping[str, str]) -> dict:
@@ -627,6 +631,13 @@ def describe(settings: Mapping[str, str]) -> dict:
             "options": [{"key": k, "label": v} for k, v in labs_inputs.LABELS.items()],
             "mapped": {m: {k: v.indicator for k, v in by.items()} for m, by in labs_inputs.MAPPED.items()},
             "left_on_spec": labs_inputs.LEFT_ON_SPEC,
+        },
+        # how a survey input is chosen among the national surveys Labs holds (``labs_inputs.choose``)
+        "input_rule": {
+            "link_key": labs_inputs.RULE_KEY,
+            "current": labs_inputs.rule_of(settings),
+            "default": labs_inputs.DEFAULT_RULE,
+            "options": [{"key": k, "label": v} for k, v in labs_inputs.RULE_LABELS.items()],
         },
     }
 

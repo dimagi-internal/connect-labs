@@ -44,6 +44,8 @@ Pure: no Django. The figures themselves are read by ``baseline.labs_national``.
 from __future__ import annotations
 
 import csv
+import datetime
+import math
 import statistics
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -62,6 +64,29 @@ OPTIONS = (LABS, MODEL)
 DEFAULT = LABS
 #: The spec's figure stands over Labs' only when its survey is at least this many years newer.
 NEWER_BY = 2
+
+#: How a survey input is chosen among the national figures Labs holds for it (``choose``), link key ``input_rule``.
+RULE_KEY = "input_rule"
+NEWEST = "newest"
+CONFIDENT = "confident"
+BLEND = "blend"
+RULES = (NEWEST, CONFIDENT, BLEND)
+DEFAULT_RULE = NEWEST
+RULE_LABELS = {
+    NEWEST: "Newest survey",
+    CONFIDENT: "Most confident recent survey",
+    BLEND: "Blend of recent surveys",
+}
+#: "Most confident" looks no further back than this many years before the newest survey: a large survey from a decade
+#: earlier is precise about a different time.
+CONFIDENT_WITHIN = 5
+#: "Blend" pools the surveys whose fieldwork began within this many years of the newest: the same period.
+BLEND_WITHIN = 3
+#: A survey with a sample size but no published interval: its standard error is the binomial one over the sample
+#: divided by this design effect (DHS's child-health indicators typically run 1.5 to 2.5; 2 is the usual planning
+#: figure).
+DESIGN_EFFECT = 2.0
+Z95 = 1.959964
 
 
 @dataclass(frozen=True)
@@ -120,8 +145,14 @@ OWN_INDICATORS = {
 ONLY_FROM = {"u5mr": ("igme",), "imr": ("igme",), "nmr": ("igme",)}
 #: Indicators whose first year with any coverage is carried (when a vaccine came in).
 FIRST_YEAR_OF = ("rotavirus_vaccination",)
-#: Vitamin A with no survey figure: the programme-reported figure, as the model takes it.
-ADMIN_FALLBACK = {"vas": "vitamin_a_two_dose"}
+#: A coverage input with no survey figure: the programme-reported figure, as the model takes vitamin A's. Deworming's
+#: is WHO's national pre-school figure (PCT databank, ``who_pct``), ahead of the stated median.
+ADMIN_FALLBACK = {"vas": "vitamin_a_two_dose", "dw_cov": "deworming_presac_admin"}
+#: Deworming's programme figure stands only when it is recent and a coverage at all: no older than this many years,
+#: and under 100% (WHO's figure is capped there; at 100% the programme counted more treatments than children, so it is
+#: not a share of them). Botswana's 2017, Sudan's 2010 and South Sudan's 2020 figures all read 100% and would say every
+#: child is already dewormed.
+ADMIN_GUARDED = {"dw_cov": 10}
 
 #: Labs' fallback where it holds no figure for a country: the median the model states, and its basis.
 MEDIANS = {
@@ -169,9 +200,22 @@ def reads(model: str) -> bool:
 
 
 def from_params(params: Mapping[str, str]) -> dict[str, str]:
-    """``{KEY: "model"}`` when a link asks for the published model's figures, else nothing (the default)."""
+    """``{KEY: "model"}`` when a link asks for the published model's figures, and ``{RULE_KEY: rule}`` when it asks for
+    a rule other than the default; else nothing (the defaults)."""
+    out = {}
     v = str(params.get(KEY) or "").strip().lower()
-    return {KEY: MODEL} if v == MODEL else {}
+    if v == MODEL:
+        out[KEY] = MODEL
+    r = str(params.get(RULE_KEY) or "").strip().lower()
+    if r in RULES and r != DEFAULT_RULE:
+        out[RULE_KEY] = r
+    return out
+
+
+def rule_of(settings: Mapping[str, str]) -> str:
+    """The rule a scenario picks survey inputs by (the default, newest, when it names none)."""
+    r = str(settings.get(RULE_KEY) or DEFAULT_RULE)
+    return r if r in RULES else DEFAULT_RULE
 
 
 def on(settings: Mapping[str, str]) -> bool:
@@ -189,6 +233,124 @@ def label(settings: Mapping[str, str]) -> str:
     return LABELS[LABS if on(settings) else MODEL]
 
 
+# ---------------------------------------------------------------------------------------------------- choosing
+
+
+def se_of(c: Mapping) -> tuple[float | None, str]:
+    """A candidate's standard error in percentage points, and where it came from: the published 95% interval, else
+    the sample size under ``DESIGN_EFFECT``; (None, "") when it has neither."""
+    lo, hi, v = c.get("ci_low"), c.get("ci_high"), c.get("value")
+    if lo is not None and hi is not None and hi > lo:
+        return (hi - lo) / (2 * Z95), "its published 95% interval"
+    n = c.get("n")
+    if n and v is not None and n > 0:
+        p = min(max(float(v) / 100, 0.0), 1.0)
+        if 0 < p < 1:
+            return (
+                100 * math.sqrt(p * (1 - p) / (n / DESIGN_EFFECT)),
+                f"its sample ({int(n):,} children, design effect 2)",
+            )
+    return None, ""
+
+
+def _same_survey(a: Mapping, b: Mapping) -> bool:
+    """UNICEF's copy of a DHS the DHS Program also publishes: dated alike (both by fieldwork's start), named DHS."""
+    named = str(b.get("release") or "") + " " + str(b.get("survey") or "")
+    return (
+        a.get("source") == "dhs_national"
+        and b.get("source") == "unicef_survey"
+        and a.get("year") == b.get("year")
+        and ("Demographic and Health" in named or "DHS" in named)
+    )
+
+
+def distinct(cands: list[Mapping]) -> list[dict]:
+    """Each survey once: UNICEF's copy of a DHS the DHS Program publishes is dropped (the DHS Program's is kept, as
+    the newest rule keeps it), newest first."""
+    cs = [dict(c) for c in cands if c.get("value") is not None]
+    keep = [c for c in cs if not any(_same_survey(o, c) for o in cs if o is not c)]
+    return sorted(keep, key=lambda c: (-(c.get("year") or 0), c.get("source") != "dhs_national"))
+
+
+def choose(cands: list[Mapping], rule: str) -> dict | None:
+    """The figure a rule gives from a country's national survey figures for one input (percent, as held).
+
+    * ``newest``: the newest survey (the DHS Program's at a tie), as Labs has always taken it.
+    * ``confident``: of the surveys within ``CONFIDENT_WITHIN`` years of the newest, the one with the smallest
+      standard error (``se_of``); the newest where none says how sure it is.
+    * ``blend``: the surveys within ``BLEND_WITHIN`` years of the newest, weighted by the inverse of their variance
+      when every one has a standard error, else equally. One survey in the period is that survey.
+
+    Every candidate shares the input's definition (one indicator, one DHS / UNICEF measure), so only the period and
+    the uncertainty decide. Returns ``{"value", "year", "source", "release", "survey_id", "url", "se", "rule",
+    "how", "candidates": [... each with "used" and "weight"]}``, or None with no candidate."""
+    cs = distinct(cands)
+    if not cs:
+        return None
+    for c in cs:
+        c["se"], c["se_from"] = se_of(c)
+    newest = cs[0]
+    used: list[tuple[dict, float]]
+    if rule == CONFIDENT:
+        pool = [c for c in cs if c["year"] >= newest["year"] - CONFIDENT_WITHIN and c["se"] is not None]
+        best = min(pool, key=lambda c: (c["se"], -c["year"])) if pool else newest
+        used = [(best, 1.0)]
+        how = (
+            f"the most confident survey within {CONFIDENT_WITHIN} years of the newest (standard error "
+            f"{best['se']:.1f} points, from {best['se_from']})"
+            if pool
+            else "the newest survey (no survey in the period says how sure it is, so none is more confident)"
+        )
+    elif rule == BLEND:
+        pool = [c for c in cs if c["year"] >= newest["year"] - BLEND_WITHIN]
+        if len(pool) == 1:
+            used, how = [(newest, 1.0)], f"the newest survey (the only one within {BLEND_WITHIN} years)"
+        elif all(c["se"] for c in pool):
+            ws = [1 / c["se"] ** 2 for c in pool]
+            used = [(c, w / sum(ws)) for c, w in zip(pool, ws)]
+            how = (
+                f"{len(pool)} surveys within {BLEND_WITHIN} years of the newest, weighted by the inverse of their "
+                "variance"
+            )
+        else:
+            used = [(c, 1 / len(pool)) for c in pool]
+            how = (
+                f"{len(pool)} surveys within {BLEND_WITHIN} years of the newest, weighted equally (not every one "
+                "says how sure it is)"
+            )
+    else:
+        used, how = [(newest, 1.0)], "the newest survey"
+    value = sum(c["value"] * w for c, w in used)
+    se = math.sqrt(sum((w * c["se"]) ** 2 for c, w in used)) if all(c["se"] is not None for c, _ in used) else None
+    lead = max((c for c, _ in used), key=lambda c: c["year"])
+    weights = {id(c): w for c, w in used}
+    return {
+        "value": value,
+        "year": lead["year"],
+        "source": lead.get("source"),
+        "release": (
+            lead.get("release") if len(used) == 1 else " + ".join(str(c.get("release")) for c, _ in used) + " (blend)"
+        ),
+        "survey_id": lead.get("survey_id") if len(used) == 1 else None,
+        "url": lead.get("url") if len(used) == 1 else None,
+        "se": se,
+        "rule": rule,
+        "how": how,
+        "candidates": [
+            {
+                "release": c.get("release"),
+                "source": c.get("source"),
+                "year": c.get("year"),
+                "value": c["value"],
+                "se": None if c["se"] is None else round(c["se"], 2),
+                "used": id(c) in weights,
+                "weight": round(weights[id(c)], 3) if id(c) in weights else 0.0,
+            }
+            for c in cs
+        ],
+    }
+
+
 # ---------------------------------------------------------------------------------------------------- deciding
 
 
@@ -196,13 +358,21 @@ def _pct(v: float) -> str:
     return f"{v * 100:.1f}%"
 
 
-def pick(model: str, key: str, spec_value: float | None, spec_source: Mapping | None, held: Mapping | None) -> dict:
+def pick(
+    model: str,
+    key: str,
+    spec_value: float | None,
+    spec_source: Mapping | None,
+    held: Mapping | None,
+    rule: str = DEFAULT_RULE,
+) -> dict:
     """The figure one input runs at in one country, and the note that says where it came from.
 
     ``spec_value`` / ``spec_source`` are the spec's figure and its ``input_sources`` entry; ``held`` is Labs' newest
     national figure for the input's indicator (``baseline.labs_national``: ``{"value" (percent), "year", "source",
-    "release", "survey_id", "url"}``) or None. Returns a note: ``{"kind": "labs_input", "input", "value", "fallback",
-    ...}``; ``fallback`` True means the spec's figure stands."""
+    "release", "survey_id", "url", "candidates"}``) or None. ``rule`` chooses among the candidates (``choose``); the
+    newest still decides whether the spec's survey is clearly newer. Returns a note: ``{"kind": "labs_input",
+    "input", "value", "fallback", "rule", "candidates", ...}``; ``fallback`` True means the spec's figure stands."""
     m = MAPPED[model][key]
     spec_year = (spec_source or {}).get("year")
     spec_from = (spec_source or {}).get("source") or "the published model"
@@ -222,7 +392,11 @@ def pick(model: str, key: str, spec_value: float | None, spec_source: Mapping | 
             "year": spec_year,
             "how": f"Labs holds no national survey figure for {m.what}: {model_words} is used.",
         }
-    value = float(held["value"]) * m.scale
+    chosen = choose(held.get("candidates") or [held], rule) or {
+        **held,
+        "rule": DEFAULT_RULE,
+        "how": "the newest survey",
+    }
     year = held.get("year")
     if spec_value is not None and spec_year and year and spec_year - year >= NEWER_BY:
         return {
@@ -232,25 +406,36 @@ def pick(model: str, key: str, spec_value: float | None, spec_source: Mapping | 
             "source": "model",
             "release": spec_from,
             "year": spec_year,
-            "labs_value": value,
+            "labs_value": float(held["value"]) * m.scale,
             "labs_year": year,
+            "rule": rule,
+            "candidates": [{**c, "value": c["value"] * m.scale} for c in chosen.get("candidates") or []],
             "how": f"The published model's survey is newer than Labs' ({held.get('release')}, {year}, "
-            f"{_pct(value)}): {model_words} is used.",
+            f"{_pct(float(held['value']) * m.scale)}): {model_words} is used.",
         }
+    value = float(chosen["value"]) * m.scale
     same = spec_value is not None and abs(value - spec_value) < 0.0005
+    picked_by = chosen.get("rule") or DEFAULT_RULE
+    words = (
+        f"Labs' newest national survey figure, {chosen.get('release')} ({m.dhs_id}): {_pct(value)}"
+        if picked_by == NEWEST
+        else f"Labs' national survey figure by the rule \"{RULE_LABELS[picked_by]}\" ({chosen.get('how')}), "
+        f"{chosen.get('release')} ({m.dhs_id}): {_pct(value)}"
+    )
     return {
         **base,
         "value": value,
         "fallback": False,
-        "source": held.get("source") or "dhs_national",
-        "release": held.get("release"),
-        "year": year,
-        "survey_id": held.get("survey_id"),
-        "url": held.get("url"),
+        "source": chosen.get("source") or "dhs_national",
+        "release": chosen.get("release"),
+        "year": chosen.get("year"),
+        "survey_id": chosen.get("survey_id"),
+        "url": chosen.get("url"),
         "basis": "survey",
-        "how": f"Labs' newest national survey figure, {held.get('release')} ({m.dhs_id}): {_pct(value)}"
-        + ("" if same else f"; {model_words}")
-        + ".",
+        "rule": picked_by,
+        "se": None if chosen.get("se") is None else chosen["se"] * m.scale,
+        "candidates": [{**c, "value": c["value"] * m.scale} for c in chosen.get("candidates") or []],
+        "how": words + ("" if same else f"; {model_words}") + ".",
     }
 
 
@@ -287,11 +472,16 @@ def labs_fallback(key: str, spec_value) -> dict:
 
 
 def admin_figure(key: str, held: Mapping | None, spec_value) -> dict | None:
-    """Vitamin A with no survey figure: the programme-reported two-dose coverage Labs holds (UNICEF), as the model
-    takes it where a country has no survey one."""
+    """A coverage input with no survey figure: the programme-reported figure Labs holds (vitamin A two-dose from
+    UNICEF, as the model takes it; deworming from WHO's PCT databank, within ``ADMIN_GUARDED``'s limits)."""
     ind = ADMIN_FALLBACK.get(key)
     got = (held or {}).get(ind) if ind else None
     if not got or got.get("value") is None:
+        return None
+    max_age = ADMIN_GUARDED.get(key)
+    if max_age is not None and (
+        float(got["value"]) >= 100 or (got.get("year") or 0) < datetime.date.today().year - max_age
+    ):
         return None
     v = float(got["value"]) / 100
     return _labs(
@@ -491,6 +681,7 @@ def apply(
     local: frozenset | set = frozenset(),
     trust: float = 1.0,
     iso3: str | None = None,
+    rule: str = DEFAULT_RULE,
 ) -> tuple[dict, list[dict]]:
     """``inputs`` with each of the model's place inputs on Labs' figure, and a note per input: a survey measure on
     Labs' newest national survey (``pick``; vitamin A with none on the programme-reported figure; deworming with none
@@ -503,7 +694,7 @@ def apply(
     for key, m in keys_for(model).items():
         if key in local:
             continue
-        note = pick(model, key, spec_inputs.get(key), spec_sources.get(key), (held or {}).get(m.indicator))
+        note = pick(model, key, spec_inputs.get(key), spec_sources.get(key), (held or {}).get(m.indicator), rule)
         spec_basis = (spec_sources.get(key) or {}).get("basis")
         if note["fallback"] and note.get("labs_value") is None and spec_basis != "survey":
             # no survey figure anywhere: the programme-reported one (vitamin A), else Labs' stated median

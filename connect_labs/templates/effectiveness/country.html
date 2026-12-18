@@ -73,7 +73,7 @@
         <td class="src">{{ i.source|default:"–" }}{% if i.weak %} <span class="lo">({{ i.weak }})</span>{% endif %}</td>
         <td>{{ i.year|default:"–" }}</td>
         <td>{{ i.basis|default:"–" }}</td>
-        <td class="note">{% if i.note %}{{ i.note }}{% elif i.how %}{{ i.how }}{% endif %}</td>
+        <td class="note">{% if i.note %}{{ i.note }}{% elif i.how %}{{ i.how }}{% endif %}{% if i.rule_text %}<br><span data-testid="country-input-rule">{{ i.rule_text }}</span>{% endif %}</td>
       </tr>
       {% endfor %}
       </tbody>
