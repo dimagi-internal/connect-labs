@@ -119,6 +119,23 @@ CASE_STATE_KEYS = frozenset({"tone", "priority", "date", "evidence", "facts", "p
 SERIES_FORMATS = ("number", "grams", "hours", "text")
 
 _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
+
+
+def _sql_ident(value: Any, what: str) -> str:
+    """``value`` if it is a bare column name, else raise.
+
+    Series names and columns are checked when a registry is saved
+    (``case_series_problems``), but a statement is built from whatever document it is
+    handed -- an older record, a document mid-edit, a caller that skipped validation --
+    so every identifier spliced into SQL is checked again here. Left unquoted on
+    purpose: the save check allows mixed case, and quoting would make ``Foo`` stop
+    matching the column Postgres folded to ``foo``.
+    """
+    if not isinstance(value, str) or not _IDENT.match(value):
+        raise ValueError(f"{what}: {value!r} is not a single column name")
+    return value
+
+
 _PLACEHOLDER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)((?:\|[a-z0-9]+)*)\}")
 FILTERS = ("int", "1dp", "abs", "signed", "date", "day", "days", "grams", "words", "list")
 
@@ -908,11 +925,15 @@ def case_visits_from_sql(
 
     series = case_series(props_doc)
     model = resolve_model(props_doc)
-    cols = ", ".join(f"v.{s['column']} AS {s['name']}" for s in series)
+    cols = ", ".join(
+        f"v.{_sql_ident(s.get('column'), 'case_series.column')} AS {_sql_ident(s.get('name'), 'case_series.name')}"
+        for s in series
+    )
+    key = _sql_ident(model.key, "entity.key")
     cut = "AND v.visit_date < (%s::date + 1)" if as_of else ""
     sql = (
         f"SELECT v.visit_date, v.visit_id{', ' + cols if cols else ''} FROM ({visit_sql}) v "
-        f"WHERE v.{model.key}::text = %s {cut} ORDER BY v.visit_date, v.visit_id"
+        f"WHERE v.{key}::text = %s {cut} ORDER BY v.visit_date, v.visit_id"
     )
     params: list[Any] = [str(entity_id)] + ([str(as_of)[:10]] if as_of else [])
     with connection.cursor() as cursor:
@@ -934,10 +955,12 @@ def _fill_seed_reading(rows, names, visit_sql, props_doc, model, *, entity_id, a
     seed_sql = seed_reading_sql(props_doc, as_of_sql=f"DATE '{as_of_iso}'" if as_of_iso else "CURRENT_DATE")
     if not seed_sql:
         return
+    key = _sql_ident(model.key, "entity.key")
+    value_column = _sql_ident(model.value_column, "weight_series.value_column")
     cut = "AND v.visit_date < (%s::date + 1)" if as_of_iso else ""
     sql = (
-        f"WITH visits AS (SELECT v.* FROM ({visit_sql}) v WHERE v.{model.key}::text = %s {cut}) "
-        f"SELECT s.day, s.{model.value_column} FROM ({seed_sql}) s"
+        f"WITH visits AS (SELECT v.* FROM ({visit_sql}) v WHERE v.{key}::text = %s {cut}) "
+        f"SELECT s.day, s.{value_column} FROM ({seed_sql}) s"
     )
     params: list[Any] = [str(entity_id)] + ([as_of_iso] if as_of_iso else [])
     with connection.cursor() as cursor:

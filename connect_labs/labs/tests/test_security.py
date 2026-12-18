@@ -5,7 +5,6 @@ and authentication requirements.
 
 from unittest.mock import MagicMock, patch
 
-import httpx
 import pytest
 from django.test import RequestFactory
 
@@ -50,44 +49,60 @@ class TestSSRFProtection:
         assert result == self.BLOCKED_MESSAGE
 
     def test_fetch_url_content_allows_public_url(self):
-        """A valid public URL should attempt the HTTP fetch (mocked)."""
-        mock_response = MagicMock()
-        mock_response.is_redirect = False  # not a redirect; return the body
-        mock_response.text = "<html><body>Hello world</body></html>"
-        mock_response.raise_for_status = MagicMock()
+        """A valid public URL is fetched (the one hop is stubbed)."""
+        get = MagicMock(return_value=(200, {"Content-Type": "text/html"}, b"<html><body>Hello world</body></html>"))
+        with patch("connect_labs.solicitations.views.validate_url_safe", return_value=None):
+            result = _fetch_url_content("https://example.com/page", get=get)
 
-        with (
-            patch(
-                "connect_labs.solicitations.views.validate_url_safe",
-                return_value=None,
-            ),
-            patch("httpx.get", return_value=mock_response) as mock_get,
-        ):
-            result = _fetch_url_content("https://example.com/page")
-
-        mock_get.assert_called_once()
+        get.assert_called_once_with("https://example.com/page")
         assert "Hello world" in result
 
     def test_fetch_url_content_revalidates_redirect_target(self):
         """A public URL that redirects to an internal address must be blocked:
         the redirect target is re-validated, not blindly followed (SSRF via
-        redirect bypass). validate_url_safe passes the first (public) URL and
-        blocks the second (internal) one."""
-        redirect = MagicMock()
-        redirect.is_redirect = True
-        redirect.headers = {"location": "http://169.254.169.254/latest/meta-data/"}
-        redirect.url = httpx.URL("https://example.com/page")
+        redirect bypass)."""
+        get = MagicMock(return_value=(302, {"Location": "http://169.254.169.254/latest/meta-data/"}, b""))
+        public = [(2, 1, 6, "", ("93.184.216.34", 443))]
+        with patch("socket.getaddrinfo", return_value=public):
+            result = _fetch_url_content("https://example.com/page", get=get)
 
+        assert result == self.BLOCKED_MESSAGE
+        get.assert_called_once()
+
+    @pytest.mark.parametrize("address", ["100.64.0.1", "100.127.255.254"])
+    def test_validate_url_safe_blocks_carrier_grade_nat(self, address):
+        """100.64.0.0/10 is neither private nor public; it is not somewhere labs fetches."""
+        with patch("socket.getaddrinfo", return_value=[(2, 1, 6, "", (address, 80))]):
+            assert validate_url_safe("https://cgnat.example.com/") == self.BLOCKED_MESSAGE
+        assert validate_url_safe(f"http://{address}/") == self.BLOCKED_MESSAGE
+
+    def test_the_fetch_connects_to_the_address_that_was_checked(self):
+        """The name is resolved ONCE; the connection goes to that address with the name
+        kept for Host and TLS, so a second (rebound) answer is never used."""
+        from connect_labs.solicitations.views import _pinned_get
+
+        answers = iter(
+            [
+                [(2, 1, 6, "", ("93.184.216.34", 443))],
+                [(2, 1, 6, "", ("169.254.169.254", 443))],  # the rebinding answer
+            ]
+        )
+        response = MagicMock(status=200, headers={"Content-Type": "text/html"})
+        response.read.return_value = b"<p>ok</p>"
         with (
-            patch(
-                "connect_labs.solicitations.views.validate_url_safe",
-                side_effect=[None, "[Blocked: URL points to internal/private address]"],
-            ),
-            patch("httpx.get", return_value=redirect),
+            patch("socket.getaddrinfo", side_effect=lambda *a, **k: next(answers)),
+            patch("urllib3.HTTPSConnectionPool") as pool_cls,
         ):
-            result = _fetch_url_content("https://example.com/page")
+            pool_cls.return_value.urlopen.return_value = response
+            status, _headers, body = _pinned_get("https://rebind.example.com/page?q=1")
 
-        assert "Blocked" in result
+        assert (status, body) == (200, b"<p>ok</p>")
+        args, kwargs = pool_cls.call_args
+        assert args[0] == "93.184.216.34"
+        assert kwargs["server_hostname"] == kwargs["assert_hostname"] == "rebind.example.com"
+        _, open_kwargs = pool_cls.return_value.urlopen.call_args
+        assert open_kwargs["headers"]["Host"] == "rebind.example.com"
+        assert open_kwargs["redirect"] is False
 
     def test_validate_url_safe_allows_public(self):
         """A public hostname resolving to a public IP should return None (safe)."""

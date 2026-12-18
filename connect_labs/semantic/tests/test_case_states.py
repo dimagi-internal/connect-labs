@@ -291,3 +291,26 @@ def test_a_seeded_series_needs_the_weight_series_seed_reading():
     assert case_series_problems(seeded) == []
     series[0]["seed"] = "yes"
     assert case_series_problems(seeded)[0].startswith("case_series[0].seed: must be true or false")
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda p: p["case_series"][0].update(column="visit_weight_g FROM pg_user --"),
+        lambda p: p["case_series"][0].update(name="w; DROP TABLE x"),
+        lambda p: p["entity"].update(key="baby_case_id::text = '' OR TRUE --"),
+    ],
+)
+def test_a_case_series_identifier_that_is_not_a_column_never_reaches_sql(kmc, mutate, monkeypatch):
+    # The save check refuses these, but the statement is built from whatever document
+    # it is handed: it must re-check every identifier it splices, before any SQL runs.
+    from django.db import connection
+
+    def _reached(*a, **k):
+        raise AssertionError("a statement with an unchecked identifier reached the database")
+
+    monkeypatch.setattr(connection, "cursor", _reached)
+    props = copy.deepcopy(kmc[0])
+    mutate(props)
+    with pytest.raises(ValueError, match="not a single column name"):
+        cs.case_visits_from_sql("SELECT 1", props, entity_id="x", as_of=None)
