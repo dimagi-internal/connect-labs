@@ -2,7 +2,7 @@
  "_doc": "Written by effectiveness.workforce_vendor from connect-cea-models; do not edit by hand.",
  "source": {
   "repo": "dimagi-internal/connect-cea-models",
-  "commit": "9bd692aebe0e775ccae7f123008aa1bd3f9ae497",
+  "commit": "6a1f5542f5555c5c4662149f5f9fb279de3865c8",
   "file": "app/engine/snapshots/workforce.json",
   "sheet_id": "1nmkkMkoWS_Tl0vHjHUDT6GObMMr8wCagnCUEgIcCnhc",
   "sheet_title": "Input sheet - workforce estimates and Country data ",
