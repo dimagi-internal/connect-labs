@@ -481,9 +481,12 @@ Marketplace (`connect_labs/mcp/tools/marketplace.py`):
 - Which follow-up form each applicant was **sent** (the CHP RFI only, `marketplace/followup.py`)
   is the team's own record: the tab "Form recommendations (English & French)" of the English
   form's response sheet. Every import of the round reads it, keeps it on
-  `Solicitation.followup_sent`, and shows it as "Follow-up form", "Follow-up form sent" and
-  "Date sent". Rows are matched by timestamp with email or name, never by position; a row
-  that matches nobody is listed under the table. To correct one, change the sheet.
+  `Solicitation.followup_sent`, and shows it as "Follow-up form sent" and "Date sent". Rows
+  are matched by timestamp with email or name, never by position; a row that matches nobody
+  is listed under the table. To correct one, change the sheet. That round's table ends with
+  "Follow-up received" and "Language" (the language of the form the applicant filled in) in
+  place of "Delivery on Connect". The round page's follow-up filter is by the follow-up forms
+  an applicant answered (`followup_responses.filter_rows`), on any round that has them.
 - `marketplace_round_area_choice_classify`: queue the AI labelling of the answers to
   "how did you choose the areas you work in" (`goals.area_choice_questions`) as
   `data` / `need` / `other`, each with a one-line reason, kept per submission
