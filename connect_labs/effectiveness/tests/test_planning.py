@@ -157,3 +157,43 @@ class TestPages:
         assert j["totals"]["cost"] == pytest.approx(20e6) and set(j["nouns"]) == set(engine.MODELS)
         assert asked[0].models == tuple(engine.MODELS)
         assert all(asked[0].dials_for(m)["reach"] == 30 for m in engine.MODELS)
+
+    @pytest.mark.parametrize("name", ["matters", "compare", "funding"])
+    def test_each_offers_the_data_source_and_keeps_the_one_picked(self, client_in, name):
+        d = _data(client_in.get(reverse(f"cea:{name}"), {"sources": "gbd"}).content.decode())
+        assert d["source"]["key"] == "latest|gbd|" and d["source"]["params"] == {"sources": "gbd"}
+        assert len(d["source"]["options"]) > 2
+
+    def test_compare_puts_each_programme_under_the_source_picked_with_every_sources_figure_beside(self, client_in):
+        un = _data(client_in.get(reverse("cea:compare")).content.decode())["by_model"]["chc"]
+        ihme = _data(client_in.get(reverse("cea:compare"), {"sources": "gbd"}).content.decode())["by_model"]["chc"]
+        nga_un, nga_ihme = (next(p for p in got if p["iso3"] == "NGA") for got in (un, ihme))
+        assert nga_ihme["x"] < nga_un["x"]  # the source picked moves the figure
+        shorts = [s["short"] for s in nga_un["by_source"]]
+        assert "UN" in shorts and "IHME" in shorts and nga_un["lowest"] == min(s["x"] for s in nga_un["by_source"])
+
+    def test_the_plan_is_made_on_the_source_picked_and_carries_every_sources_figure(
+        self, client_in, monkeypatch, sized
+    ):
+        from connect_labs.effectiveness.views import planning
+
+        asked = []
+        monkeypatch.setattr(planning.sizing, "market_of", lambda s: asked.append(s) or {"models": sized})
+        j = client_in.get(reverse("cea:funding_data"), {"budget": "20000000", "sources": "gbd"}).json()
+        assert asked[0].baseline.method == {"sources": "gbd"}
+        assert set(j["by_source"]) == set(engine.MODELS) and "NGA" in j["by_source"]["chc"]
+
+
+def test_a_countrys_sources_are_said_with_the_lowest_and_a_warning_where_they_disagree():
+    from connect_labs.effectiveness.views import results
+
+    def got(un, ihme):
+        return {"by_source": [{"short": "UN", "x": un, "year": 2024}, {"short": "IHME", "x": ihme, "year": 2023}]}
+
+    s = results.source_summary(got(12.0, 13.0), 6.0)
+    assert s["text"] == "UN 2024 12.0x · IHME 2023 13.0x · Lowest 12.0x" and s["warn"] == "" and s["ihme"]
+    assert results.source_summary(got(10.0, 6.0), 6.0)["warn"] == (
+        "The lowest is 40% below the highest. Check before quoting."
+    )
+    assert "whether it clears the 6.0x bar" in results.source_summary(got(6.5, 5.9), 6.0)["warn"]
+    assert results.source_summary({}, 6.0) is None

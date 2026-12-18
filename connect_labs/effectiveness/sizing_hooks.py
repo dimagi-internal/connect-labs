@@ -165,7 +165,8 @@ def disagreement(spread: list[dict], figs: list[dict]) -> dict | None:
 
     ``sentence`` says what disagrees ("Published estimates of under-five diarrhoea deaths differ by more than 2x
     (IHME GBD 2023 69.9, UN IGME / CA CODE 2024 134.2, WHO GHE 2021 142.5 per 100,000)."); ``result`` the multiple
-    across those same estimates ("the result moves from 6.4x to 10.1x across them"). The input estimates are what is
+    across those same estimates, each end named by its source ("the result moves from 5.0x (one release)
+    to 9.0x (another) across them", each named as it is published). The input estimates are what is
     more than 2x apart, never the results, which the rest of the model damps."""
     if not sources.disagree(figs):
         return None
@@ -191,10 +192,15 @@ def disagreement(spread: list[dict], figs: list[dict]) -> dict | None:
         "result": "",
     }
     used = {f["source"] for f in latest}
-    xs = [s["multiple"] for s in spread if s.get("multiple") is not None and s["source"] in used]
-    if xs:
-        out["low"], out["high"] = min(xs), max(xs)
-        out["result"] = f"the result moves from {_mult(out['low'])} to {_mult(out['high'])} across them"
+    got = [s for s in spread if s.get("multiple") is not None and s["source"] in used]
+    if got:
+        # each end named by its source, so a reader sees which estimate gives the lower figure
+        lo, hi = min(got, key=lambda s: s["multiple"]), max(got, key=lambda s: s["multiple"])
+        out["low"], out["high"] = lo["multiple"], hi["multiple"]
+        out["result"] = (
+            f"the result moves from {_mult(out['low'])} ({lo['release']}) to {_mult(out['high'])} ({hi['release']})"
+            " across them"
+        )
     return out
 
 

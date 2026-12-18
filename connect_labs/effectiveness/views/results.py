@@ -17,7 +17,17 @@ from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.views import View
 
-from connect_labs.effectiveness import choices, engine, explore, groups, place_risk, result, sources, valuation
+from connect_labs.effectiveness import (
+    choices,
+    engine,
+    explore,
+    groups,
+    place_risk,
+    result,
+    sizing_hooks,
+    sources,
+    valuation,
+)
 from connect_labs.effectiveness.versions import ModelVersionMixin
 from connect_labs.labs.chrome import NOT_USED, page_chrome
 
@@ -113,6 +123,66 @@ def country_places(model: str, base: Mapping[str, str] | None = None) -> list[di
     return out
 
 
+#: How a page names a source beside a place's figure: short, as a reader says it.
+SOURCE_NAMES = {"igme": "UN", "gbd": "IHME", "givewell": "GiveWell"}
+
+
+def by_source(spread: list[dict] | None) -> dict:
+    """``{"by_source": [{"short", "x", "year"}], "lowest"}`` from a row's ``source_spread``: a figure another release
+    supersedes, or one shown beside only (``shown_only``), is left out; empty when nothing is left."""
+    got = [
+        {"short": SOURCE_NAMES.get(f["source"], f["short"]), "x": f["multiple"], "year": f.get("year")}
+        for f in spread or []
+        if f.get("multiple") is not None and not f.get("superseded") and not f.get("shown_only")
+    ]
+    return {"by_source": got, "lowest": min(g["x"] for g in got)} if got else {}
+
+
+def every_source(model: str) -> dict[str, dict]:
+    """Each country's result under every published source Labs holds for it (``sizing_hooks.country_rows``), by ISO3:
+    ``{"by_source": [{"short", "x", "year"}], "lowest"}``, the lowest of them. A figure another release supersedes, or
+    one shown beside only (``shown_only``), is left out. A country with one source has that one; with none, no entry.
+    Every page that shows a country's figure shows these beside it, so no one reads one source's figure alone.
+    """
+    out = {}
+    for r in sizing_hooks.country_rows(model, {}):
+        if got := by_source(r.get("source_spread")):
+            out[r["iso3"]] = got
+    return out
+
+
+#: The sources disagree enough to check before quoting when the lowest is more than this share below the highest (or
+#: when one clears the bar and another does not). The pages' script (``EffUI.sourceFacts``) uses the same rule.
+DISAGREE = 0.2
+
+
+def source_summary(got: dict | None, bar: float) -> dict | None:
+    """One country's ``by_source`` (``every_source``) as a page says it under its figure: ``text`` ("UN 2024 12.0x ·
+    IHME 2023 13.0x · Lowest 12.0x", made-up figures), ``warn`` (why to check before quoting, or ""), ``lowest`` and
+    ``ihme`` (whether an IHME figure is among them, which stays inside Dimagi). None when Labs holds no published
+    figure."""
+    each = (got or {}).get("by_source") or []
+    if not each:
+        return None
+    lo, hi = min(s["x"] for s in each), max(s["x"] for s in each)
+    text = " · ".join(f"{s['short']}{' ' + str(s['year']) if s.get('year') else ''} {s['x']:.1f}x" for s in each)
+    text += f" · Lowest {lo:.1f}x" if len(each) > 1 else " (no other published estimate)"
+    below = 1 - lo / hi if hi > 0 else 0
+    if lo < bar <= hi:
+        warn = f"The sources disagree on whether it clears the {bar:.1f}x bar. Check before quoting."
+    elif below > DISAGREE:
+        warn = f"The lowest is {round(below * 100)}% below the highest. Check before quoting."
+    else:
+        warn = ""
+    return {"text": text, "warn": warn, "lowest": lo, "ihme": any(s["short"] == "IHME" for s in each)}
+
+
+def with_sources(model: str, places: list[dict]) -> list[dict]:
+    """``places`` (``country_places``) with each country's result under every source beside it (``every_source``)."""
+    spread = every_source(model)
+    return [{**p, **spread.get(p["iso3"], {})} for p in places]
+
+
 def moved_inputs(model: str) -> list[str]:
     """The model inputs a data source moves at a country: its death rates, and KC's risk by place."""
     return ["post_ref"] if model == "kc" else sources.inputs_for(model)
@@ -170,7 +240,8 @@ class ResultsView(LoginRequiredMixin, ModelVersionMixin, View):
             "deaths_label": DEATHS_LABEL[model],
             "published": explore.run(model, None, None),
             "scenarios": explore.scenarios(model),
-            "places": country_places(model, sources.from_params(request.GET)),
+            # each country under the data source the link picks, with its result under every source beside it
+            "places": with_sources(model, country_places(model, sources.from_params(request.GET))),
             # the Data source control: the countries above are under the one the link picks
             "source": source_choice(request.GET),
             "bar": valuation.bar(),

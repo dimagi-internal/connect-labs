@@ -95,6 +95,65 @@
           : String(Math.round(v));
   }
 
+  // A place's result under every published source Labs holds (`by_source`, from the server's `results.by_source`), so
+  // no one reads one source's figure alone. The sources disagree enough to check when the lowest is more than this
+  // share below the highest, or when one clears the bar and another does not.
+  var DISAGREE = 0.2;
+  function x1(v) {
+    return v.toFixed(1) + 'x';
+  }
+  function sourceFacts(p, bar) {
+    var each = (p && p.by_source) || [];
+    if (!each.length) return null;
+    var xs = each.map(function (s) {
+      return s.x;
+    });
+    var lo = Math.min.apply(null, xs),
+      hi = Math.max.apply(null, xs);
+    var text = each
+      .map(function (s) {
+        return s.short + (s.year ? ' ' + s.year : '') + ' ' + x1(s.x);
+      })
+      .join(' · ');
+    text +=
+      each.length > 1
+        ? ' · Lowest ' + x1(lo)
+        : ' (no other published estimate)';
+    var below = hi > 0 ? 1 - lo / hi : 0;
+    var warn =
+      bar != null && lo < bar && hi >= bar
+        ? 'The sources disagree on whether it clears the ' +
+          x1(bar) +
+          ' bar. Check before quoting.'
+        : below > DISAGREE
+          ? 'The lowest is ' +
+            Math.round(below * 100) +
+            '% below the highest. Check before quoting.'
+          : '';
+    return {
+      text: text,
+      warn: warn,
+      lowest: lo,
+      ihme: each.some(function (s) {
+        return s.short === 'IHME';
+      }),
+    };
+  }
+  function sourceLine(p, bar) {
+    var f = sourceFacts(p, bar);
+    if (!f) return null;
+    return h('div', { class: 'eff-sources', data: { testid: 'by-source' } }, [
+      h('span', { text: 'On each data source: ' + f.text + '.' }),
+      f.warn ? h('span', { class: 'eff-tag warn', text: f.warn }) : null,
+      f.ihme
+        ? h('span', {
+            class: 'eff-inside',
+            text: 'IHME figures are for use inside Dimagi only.',
+          })
+        : null,
+    ]);
+  }
+
   window.EffUI = {
     h: h,
     put: put,
@@ -104,5 +163,7 @@
     mult: mult,
     usd: usd,
     num: num,
+    sourceFacts: sourceFacts,
+    sourceLine: sourceLine,
   };
 })();

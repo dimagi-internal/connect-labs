@@ -190,3 +190,21 @@
   background: #fffbeb;
   color: #92400e;
 }
+/* A place's result on every data source, under its main figure (EffUI.sourceLine). */
+.eff-sources {
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #4b5563;
+}
+.eff-sources > span {
+  margin-right: 6px;
+}
+.eff-sources .eff-tag {
+  border-radius: 6px;
+}
+.eff-inside {
+  display: block;
+  font-size: 12px;
+  color: #6b7280;
+}

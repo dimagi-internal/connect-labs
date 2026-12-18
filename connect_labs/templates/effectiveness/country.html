@@ -37,7 +37,7 @@
 
     {% if reg.row_notes %}<p class="facts" data-testid="country-row-notes"><b>{{ reg.country }}</b><sup class="fn">{{ reg.row_notes|join:"," }}</sup>: {{ reg.row_note_shorts|join:"; " }}.</p>{% endif %}
     <div class="scroll"><table data-testid="country-results">
-      <thead><tr><th>Programme</th><th class="n">Multiple</th><th class="n">People reached</th><th class="n">Cost a year</th><th class="n">Deaths averted a year</th><th>Notes</th></tr></thead>
+      <thead><tr><th>Programme</th><th class="n">Multiple</th><th class="n">People reached</th><th class="n">Cost a year</th><th class="n">Deaths averted a year</th><th>On each data source (published inputs)</th><th>Notes</th></tr></thead>
       <tbody>
       {% for p in reg.programmes %}
         <tr><td>{{ p.programme }}{% if p.column_notes %}<sup>{{ p.column_notes|join:"," }}</sup>{% endif %}</td>
@@ -46,13 +46,14 @@
           <td class="n">{{ p.result.people|floatformat:"0g" }}{% if p.result.floor %}+{% endif %}</td>
           <td class="n">${{ p.result.cost|floatformat:"0g" }}</td>
           <td class="n">{{ p.result.deaths|floatformat:"0g" }}</td>
+          <td class="src" data-testid="country-by-source">{% if p.sources %}{{ p.sources.text }}{% if p.sources.warn %} <span class="lo">{{ p.sources.warn }}</span>{% endif %}{% else %}–{% endif %}</td>
           <td>{% if p.result.notes %}<sup>{{ p.result.notes|join:"," }}</sup>{% endif %}</td>
-          {% else %}<td class="n">–</td><td class="n">–</td><td class="n">–</td><td class="n">–</td><td>{% if p.result.notes %}<sup>{{ p.result.notes|join:"," }}</sup>{% endif %}</td>{% endif %}
+          {% else %}<td class="n">–</td><td class="n">–</td><td class="n">–</td><td class="n">–</td><td>–</td><td>{% if p.result.notes %}<sup>{{ p.result.notes|join:"," }}</sup>{% endif %}</td>{% endif %}
         </tr>
       {% endfor %}
       </tbody>
     </table></div>
-    <p class="muted" style="font-size:12px;margin:4px 0 0" data-testid="country-about">The bar is {{ reg.bar }}x GiveWell's benchmark.{% if reg.table_notes %} About these figures:<sup class="fn">{{ reg.table_notes|join:"," }}</sup>{% endif %}</p>
+    <p class="muted" style="font-size:12px;margin:4px 0 0" data-testid="country-about">The bar is {{ reg.bar }}x GiveWell's benchmark. IHME figures are for use inside Dimagi only.{% if reg.table_notes %} About these figures:<sup class="fn">{{ reg.table_notes|join:"," }}</sup>{% endif %}</p>
 
     {% for p in reg.programmes %}
     <h3 data-testid="country-programme">{{ p.programme }}: the inputs it ran at</h3>

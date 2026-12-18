@@ -97,7 +97,8 @@
   </div>
   {% endif %}
   {% comment %} On every signed-in page, until the numbers are cleared for use outside Dimagi: delete this line then. {% endcomment %}
-  <p class="ct-check" data-testid="cea-check-first"><b>These numbers are still being checked.</b> Please do not use or share them outside Dimagi without checking with the CEA team first.</p>
+  <p class="ct-check" data-testid="cea-check-first"><b>These numbers are still being checked.</b> Please do not use or share them outside Dimagi without checking with the CEA team first.
+    <span data-testid="cea-source-matters"><b>The data source matters.</b> Published death rates can differ by 2x or more between the UN and IHME, so choose the data source on purpose and say which one a figure uses. <b>IHME figures are for use inside Dimagi only:</b> never quote them outside.</span></p>
   {% comment %} Which model version this page reads (set by effectiveness.versions.ModelVersionMixin): a draft is said
      loudly, live only when there are drafts to review. {% endcomment %}
   {% with v=request.cea_model_version %}{% if v %}

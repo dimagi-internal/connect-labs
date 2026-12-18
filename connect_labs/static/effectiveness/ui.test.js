@@ -51,3 +51,42 @@ describe('put', () => {
     expect(kids).toEqual([a, b]);
   });
 });
+
+describe('sourceFacts', () => {
+  const { sourceFacts } = window.EffUI;
+  const at = (un, ihme) => ({
+    by_source: [
+      { short: 'UN', x: un, year: 2024 },
+      { short: 'IHME', x: ihme, year: 2023 },
+    ],
+  });
+
+  it('says each source, then the lowest, and that IHME is among them', () => {
+    const f = sourceFacts(at(12.0, 13.0), 6);
+    expect(f.text).toBe('UN 2024 12.0x · IHME 2023 13.0x · Lowest 12.0x');
+    expect(f.lowest).toBe(12.0);
+    expect(f.ihme).toBe(true);
+    expect(f.warn).toBe('');
+  });
+
+  it('warns when the lowest is more than a fifth below the highest', () => {
+    expect(sourceFacts(at(10.0, 6.0), 6).warn).toBe(
+      'The lowest is 40% below the highest. Check before quoting.',
+    );
+  });
+
+  it('warns when one source clears the bar and another does not', () => {
+    expect(sourceFacts(at(6.5, 5.9), 6).warn).toBe(
+      'The sources disagree on whether it clears the 6.0x bar. Check before quoting.',
+    );
+  });
+
+  it('says when there is only one published figure, and nothing when there is none', () => {
+    const one = { by_source: [{ short: 'UN', x: 9.7, year: 2024 }] };
+    expect(sourceFacts(one, 6).text).toBe(
+      'UN 2024 9.7x (no other published estimate)',
+    );
+    expect(sourceFacts(one, 6).ihme).toBe(false);
+    expect(sourceFacts({}, 6)).toBe(null);
+  });
+});

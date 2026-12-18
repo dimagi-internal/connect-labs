@@ -36,3 +36,4 @@ def test_the_pages_render(client, django_user_model, name, mark):
     body = client.get(reverse(name)).content.decode()
     assert f'data-testid="{mark}"' in body and 'data-testid="cea-tabs"' in body
     assert 'data-testid="cea-check-first"' in body  # no number leaves Dimagi unchecked
+    assert 'data-testid="cea-source-matters"' in body and "inside Dimagi only" in body  # IHME stays inside

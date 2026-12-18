@@ -125,8 +125,8 @@ class TestFootnotes:
         note = next(n for n in got if n.key == "sources_disagree")
         assert note.text == (
             "CHC: published estimates of under-five diarrhoea deaths differ by more than 2x (IHME GBD 2023 69.9, "
-            "UN IGME / CA CODE 2024 134.2, WHO GHE 2021 142.5 per 100,000); the result moves from 6.4x to 10.1x "
-            "across them."
+            "UN IGME / CA CODE 2024 134.2, WHO GHE 2021 142.5 per 100,000); the result moves from 6.4x "
+            "(IHME GBD 2023) to 10.1x (WHO GHE 2021) across them."
         )
         d = ben["source_bracket"]["disagreement"]
         assert d["ratio"] > 2 and d["high"] / d["low"] < 2  # what the note says is 2x apart is the inputs, not results

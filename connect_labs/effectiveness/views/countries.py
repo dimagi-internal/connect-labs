@@ -16,7 +16,8 @@ from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.views import View
 
-from connect_labs.effectiveness import explore, groups, place_set, register, saved, scenario_groups
+from connect_labs.effectiveness import explore, groups, place_set, register, saved, scenario_groups, valuation
+from connect_labs.effectiveness.views import results
 from connect_labs.effectiveness.views.scenario_page import ScenarioPageGate, scenario_or_default
 from connect_labs.labs.chrome import NOT_USED, page_chrome
 
@@ -121,6 +122,13 @@ class CountryView(ScenarioPageGate, View):
         for r in registers:
             if r.get("places"):
                 r["places_json"] = json.dumps(r["places"])
+        # each programme's published result here on every data source, beside the scenario's own
+        spread = {}
+        for r in registers:
+            for p in r.get("programmes") or []:
+                if p.get("model") not in spread:
+                    spread[p.get("model")] = results.every_source(p["model"]).get(iso3) if p.get("model") else None
+                p["sources"] = results.source_summary(spread[p.get("model")], valuation.bar())
         return render(
             request,
             "effectiveness/country.html",

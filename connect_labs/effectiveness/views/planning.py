@@ -14,7 +14,7 @@ from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.views import View
 
-from connect_labs.effectiveness import engine, explore, funding, sizing, sizing_hooks, sources, valuation
+from connect_labs.effectiveness import engine, explore, funding, sizing, sources, valuation
 from connect_labs.effectiveness.scenario import EVERYWHERE, Scenario, number
 from connect_labs.effectiveness.versions import ModelVersionMixin
 from connect_labs.effectiveness.views import results
@@ -52,21 +52,6 @@ def _page(request, active: str, title: str, lede: str, data: dict):
     )
 
 
-#: How Rank countries names a source beside a country's figure: short, as a reader says it.
-SOURCE_NAMES = {"igme": "UN", "gbd": "IHME", "givewell": "GiveWell"}
-
-
-def _by_source(spread: list[dict] | None) -> dict:
-    """``{"by_source": [{"short", "x", "year"}], "lowest"}`` from a row's ``source_spread``: a figure another release
-    supersedes, or one shown beside only (``shown_only``), is left out; empty when nothing is left."""
-    got = [
-        {"short": SOURCE_NAMES.get(f["source"], f["short"]), "x": f["multiple"], "year": f.get("year")}
-        for f in spread or []
-        if f.get("multiple") is not None and not f.get("superseded") and not f.get("shown_only")
-    ]
-    return {"by_source": got, "lowest": min(g["x"] for g in got)} if got else {}
-
-
 def region_places(model: str, params) -> list[dict]:
     """Every region of the countries a Rank countries link names (``iso``), best multiple first, under its baseline
     method: each row as a country row reads (``name``, ``x``, ``price``), with its result under every source beside
@@ -85,7 +70,7 @@ def region_places(model: str, params) -> list[dict]:
             "name": r["name"] + ", " + r["country"],
             "x": r["multiple"],
             "price": r["cost_per_person"],
-            **_by_source(r.get("source_spread")),
+            **results.by_source(r.get("source_spread")),
         }
         for r in rows
         if r.get("modelled") and r.get("multiple") is not None
@@ -94,26 +79,11 @@ def region_places(model: str, params) -> list[dict]:
     return out
 
 
-def every_source(model: str) -> dict[str, dict]:
-    """Each country's result under every published source Labs holds for it (``sizing_hooks.country_rows``), by ISO3:
-    ``{"by_source": [{"short", "x"}], "lowest"}``, the lowest of them. A figure another release supersedes, or one
-    shown beside only (``shown_only``), is left out. A country with one source has that one; with none, no entry.
-    """
-    out = {}
-    for r in sizing_hooks.country_rows(model, {}):
-        if got := _by_source(r.get("source_spread")):
-            out[r["iso3"]] = got
-    return out
-
-
 @CONTEXT_NOT_USED
 class RankView(LoginRequiredMixin, ModelVersionMixin, View):
     def get(self, request):
         model = _model(request)
-        spread = every_source(model)
-        places = [
-            {**p, **spread.get(p["iso3"], {})} for p in results.country_places(model, sources.from_params(request.GET))
-        ]
+        places = results.with_sources(model, results.country_places(model, sources.from_params(request.GET)))
         regions = request.GET.get("grain") == "territory"
         data = {
             **_common(request, "rank"),
@@ -139,7 +109,9 @@ class MattersView(LoginRequiredMixin, ModelVersionMixin, View):
             **_common(request, "matters"),
             "model": model,
             "inputs": explore.inputs(model),
-            "places": results.country_places(model),
+            # each country's inputs under the data source the link picks, its result under every source beside it
+            "places": results.with_sources(model, results.country_places(model, sources.from_params(request.GET))),
+            "source": results.source_choice(request.GET),
             "run_url": reverse("cea:models_run"),
         }
         lede = "Each input moved to its low and high case, one at a time. The longest bars matter most."
@@ -149,11 +121,19 @@ class MattersView(LoginRequiredMixin, ModelVersionMixin, View):
 @CONTEXT_NOT_USED
 class CompareProgramsView(LoginRequiredMixin, ModelVersionMixin, View):
     def get(self, request):
-        keep = ("iso3", "name", "x", "price", "deaths_per_100k")
+        keep = ("iso3", "name", "x", "price", "deaths_per_100k", "by_source", "lowest")
+        base = sources.from_params(request.GET)
         data = {
             **_common(request, "compare"),
             "typical": {m: explore.run(m)["headline"] for m in engine.MODELS},
-            "by_model": {m: [{k: p[k] for k in keep} for p in results.country_places(m)] for m in engine.MODELS},
+            # each programme at each country under the data source the link picks, with every source's result beside
+            "by_model": {
+                m: [
+                    {k: p[k] for k in keep if k in p} for p in results.with_sources(m, results.country_places(m, base))
+                ]
+                for m in engine.MODELS
+            },
+            "source": results.source_choice(request.GET),
             "market_api": reverse("cea:market_data"),
         }
         return _page(request, "compare", "Compare programs", "The programmes side by side in one country.", data)
@@ -166,6 +146,7 @@ class FundingView(LoginRequiredMixin, ModelVersionMixin, View):
             **_common(request, "funding"),
             "api": reverse("cea:funding_data"),
             "defaults": {**FUNDING_DEFAULTS, "floor": valuation.bar()},
+            "source": results.source_choice(request.GET),
         }
         lede = "Enter a yearly budget. The best results are funded first, across programmes and countries."
         return _page(request, "funding", "Deploy funding", lede, data)
@@ -186,8 +167,12 @@ def funding_answer(params) -> dict:
         exclude=frozenset(w for w in (params.get("exclude") or "").upper().split(",") if w),
     )
     asked = {"models": ",".join(named), "indicator": EVERYWHERE, **{f"{m}_reach": str(share) for m in named}}
+    asked.update(sources.from_params(params))  # the data source the link picks
     sized = sizing.market_of(Scenario.from_params(asked))["models"]
+    # each country's result under every source, by programme, for the plan's rows to show beside its own
+    spread = {m: results.every_source(m) for m in named}
     return {
+        "by_source": spread,
         **funding.plan(sized, budget, limits),
         "steps": funding.steps(sized, budget, limits),
         "nouns": {m["model"]: m["noun"] for m in sized},

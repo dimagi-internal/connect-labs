@@ -160,4 +160,7 @@ class TestDataSource:
 
     def test_the_default_moves_nothing(self, client_in):
         d = _data(client_in.get(reverse("cea:results"), {"model": "chc"}).content.decode())
-        assert d["source"]["params"] == {} and d["places"] == explore.places("chc")
+        # each country also carries its result on every source (``results.with_sources``), beside the model's own
+        own = [{k: v for k, v in p.items() if k not in ("by_source", "lowest")} for p in d["places"]]
+        assert d["source"]["params"] == {} and own == explore.places("chc")
+        assert any(p.get("by_source") for p in d["places"])
