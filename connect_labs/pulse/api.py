@@ -600,49 +600,67 @@ def _org_menu(request):
     # now counts real delivery only, so a test program's 9,035 visits cannot
     # inflate it, and an org whose only work is a test falls out for free by
     # summing to zero.
-    real_opps = PulseOpportunity.objects.exclude(org_slug="").filter(is_test=False)
+    # The grouped scans behind the menu (every partner's works, money, fixed costs and
+    # sparkline) are the same for every caller and every cost view, and the summary
+    # warmer asks for them on every 60s beat while a display is open: shared for
+    # PULSE_SUMMARY_SLOW_SECONDS, like the summary's own full-history scans.
+    def heavy():
+        real_opps = PulseOpportunity.objects.exclude(org_slug="").filter(is_test=False)
 
-    rows = (
-        real_opps.values("org_slug")
-        .annotate(visits=Sum("lifetime_visit_count"), opps=Count("id"))
-        .filter(visits__gt=0)
-    )
-    by_slug = {r["org_slug"]: r for r in rows}
+        rows = (
+            real_opps.values("org_slug")
+            .annotate(visits=Sum("lifetime_visit_count"), opps=Count("id"))
+            .filter(visits__gt=0)
+        )
+        by_slug = {r["org_slug"]: r for r in rows}
+
+        recent = {
+            r["org_slug"]: r["n"]
+            for r in PulseEvent.objects.exclude(org_slug="").values("org_slug").annotate(n=Count("id"))
+        }
+        # Modal country per partner, so the menu can say where a partner works.
+        country_of = {r["org_slug"]: r["country"] for r in real_opps.exclude(country="").values("org_slug", "country")}
+
+        # Money and delivery per partner, carried on the menu row rather than
+        # fetched when one is pointed at. The card this feeds appears on hover, and a
+        # request per hover would put a query behind a mouse movement -- so each row
+        # arrives complete enough to draw the whole card. Two grouped queries against
+        # the now-indexed org_slug, both bounded by the number of partners.
+        money_of = {
+            r["org_slug"]: r
+            for r in PulseWork.objects.exclude(org_slug="")
+            .exclude(opportunity_id__in=PulseOpportunity.objects.filter(is_test=True).values("opportunity_id"))
+            .values("org_slug")
+            .annotate(
+                works=Count("id"),
+                approved=Count("id", filter=Q(status="approved")),
+                usd=Sum("usd_to_worker"),
+                usd_org=Sum("usd_to_org"),
+            )
+        }
+        spark_of = _weekly_spark_by()
+        fixed_of = costs.fixed_for(
+            PulseWork.objects.exclude(org_slug="").exclude(
+                opportunity_id__in=PulseOpportunity.objects.filter(is_test=True).values("opportunity_id")
+            ),
+            "org_slug",
+        )
+        return {
+            "by_slug": by_slug,
+            "recent": recent,
+            "country_of": country_of,
+            "money_of": money_of,
+            "spark_of": spark_of,
+            "fixed_of": fixed_of,
+        }
+
+    parts = _slow_cached("menu:orgs", heavy)
+    by_slug = parts["by_slug"]
     if not by_slug:
         return []
-
-    recent = {
-        r["org_slug"]: r["n"]
-        for r in PulseEvent.objects.exclude(org_slug="").values("org_slug").annotate(n=Count("id"))
-    }
-    # Modal country per partner, so the menu can say where a partner works.
-    country_of = {r["org_slug"]: r["country"] for r in real_opps.exclude(country="").values("org_slug", "country")}
-
-    # Money and delivery per partner, carried on the menu row rather than
-    # fetched when one is pointed at. The card this feeds appears on hover, and a
-    # request per hover would put a query behind a mouse movement -- so each row
-    # arrives complete enough to draw the whole card. Two grouped queries against
-    # the now-indexed org_slug, both bounded by the number of partners.
-    money_of = {
-        r["org_slug"]: r
-        for r in PulseWork.objects.exclude(org_slug="")
-        .exclude(opportunity_id__in=PulseOpportunity.objects.filter(is_test=True).values("opportunity_id"))
-        .values("org_slug")
-        .annotate(
-            works=Count("id"),
-            approved=Count("id", filter=Q(status="approved")),
-            usd=Sum("usd_to_worker"),
-            usd_org=Sum("usd_to_org"),
-        )
-    }
-    spark_of = _weekly_spark_by()
+    recent, country_of, money_of = parts["recent"], parts["country_of"], parts["money_of"]
+    spark_of, fixed_of = parts["spark_of"], parts["fixed_of"]
     view = costs.parse_view(request.GET.get("costs"))
-    fixed_of = costs.fixed_for(
-        PulseWork.objects.exclude(org_slug="").exclude(
-            opportunity_id__in=PulseOpportunity.objects.filter(is_test=True).values("opportunity_id")
-        ),
-        "org_slug",
-    )
 
     # Built from who actually DELIVERS, with names joined on where Connect gave
     # us one. Iterating PulseOrganization instead would list only the 10

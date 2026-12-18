@@ -1031,6 +1031,30 @@ class TestSummaryCache:
         tasks.warm_summary_cache()
         assert len(passes) == 2, "0 turns the shared scans off"
 
+    def test_watched_warms_share_the_partner_menu_scans(self, populated, settings, client, monkeypatch):
+        # The entitled variants each built the partner menu from grouped scans of the
+        # whole works spine, on every 60s beat.
+        from django.core.cache import cache
+
+        from connect_labs.pulse import api, tasks
+
+        settings.PULSE_SUMMARY_CACHE_SECONDS = 60
+        settings.PULSE_SUMMARY_IDLE_WARM_SECONDS = 900
+        settings.PULSE_SUMMARY_SLOW_SECONDS = 600
+        cache.clear()
+        scans = []
+        orig = api._weekly_spark_by
+
+        def spy(*a, **kw):
+            scans.append(1)
+            return orig(*a, **kw)
+
+        monkeypatch.setattr(api, "_weekly_spark_by", spy)
+        client.get(reverse("pulse:api_summary"))  # a viewer: every beat warms
+        assert tasks.warm_summary_cache() == 4
+        assert tasks.warm_summary_cache() == 4
+        assert len(scans) == 1, "the menu's scans are shared across variants and beats"
+
 
 @pytest.mark.django_db
 class TestTrendSeries:
