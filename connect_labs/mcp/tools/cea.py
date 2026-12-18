@@ -753,7 +753,9 @@ def _is_off(switch) -> bool:
         "Size a market: what it would cost to reach everyone a selection of places holds. With `model` (chc, mbw "
         "or kc) it prices them at that Connect model's own cost per person per year, runs the model at each "
         "country's published figures and says where it clears GiveWell's bar: the Market size page's answer, with "
-        "a link to it. Without `model` it takes a unit cost you set. For the unit-cost mode two things must be "
+        "a link to it. Without `model` it takes a unit cost you set: a NON-MODEL ESTIMATE (spend = units x your "
+        "price), with no multiple, no deaths averted and none of the models' figures behind it; the answer says so "
+        "in `estimate`. Use `model` for any figure a CEA page shows. For the unit-cost mode two things must be "
         "fixed and neither can be inferred from the "
         "data: what one unit costs, and what a unit IS — a birth, a child under 5, a "
         "person, a household, or a case of disease. Which applies is a property of the "
@@ -927,6 +929,15 @@ def cea_market_size(
         return out
 
 
+#: Said on every unit-cost answer (``basis`` + ``unit_cost``), so no one quotes it as a model's figure.
+NON_MODEL_NOTE = (
+    "A non-model estimate: the units counted times the unit cost you gave. No CEA model ran, so there is no multiple, "
+    "no deaths averted and nothing that says whether it clears the bar; it can differ from Market size for the same "
+    "places (Market size prices each programme at its model's own cost and counts its own people). Use `model` for a "
+    "figure to share."
+)
+
+
 def _market_size(
     *,
     indicator,
@@ -1058,6 +1069,9 @@ def _market_size(
             "until they are explained."
         )
     return {
+        # the unit-cost mode is arithmetic on a price you set, not a cost-effectiveness model's answer
+        "estimate": "non_model",
+        "estimate_note": NON_MODEL_NOTE,
         "indicator": indicator,
         "threshold": selection.threshold,
         "method": chosen,

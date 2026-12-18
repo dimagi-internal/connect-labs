@@ -108,3 +108,10 @@ def test_a_saved_scenario_keeps_its_stances(django_user_model):
 
     sc = saved.scenario_of(saved.get(user, got["id"]))
     assert sc.values() == {"later": "1", "gap": "on", "sources": "gbd"}
+
+
+def test_the_unit_cost_mode_says_it_is_not_a_model():
+    from connect_labs.mcp.tool_registry import get_tool
+
+    described = get_tool("cea_market_size").description
+    assert "NON-MODEL ESTIMATE" in described and "`estimate`" in described

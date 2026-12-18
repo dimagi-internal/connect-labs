@@ -984,8 +984,12 @@
     draw();
   }
 
-  // ---- Saved scenarios on Rank countries: the same ones Market size keeps. Saving keeps the programme, the data
-  // source, Countries or Regions, and the countries picked; opening one draws it here.
+  // ---- Saved scenarios on Rank countries: the same ones Market size keeps. Rank draws a scenario's programme, data
+  // source, Countries or Regions and countries; every other setting the scenario holds (delivery confidence, funging,
+  // the dials, typed inputs, trust, its other programmes) rides along in the link when it is opened here and is saved
+  // back with it, so opening and saving a scenario on Rank never drops what Market size set.
+  // Link keys Rank itself sets, or that only say how this page was opened: not carried as scenario settings.
+  var OWN_KEYS = ['model', 'models', 'grain', 'iso', 'place', 'model_version'];
   function scenarios() {
     var said = h('span', { class: 'note', 'aria-live': 'polite' });
     function send(method, body) {
@@ -1001,8 +1005,22 @@
         });
       });
     }
+    // The scenario's own settings this page was opened with (``open`` below), read once as the page is drawn (the
+    // page rewrites its own link as it is used), kept as they were.
+    var opened = new URLSearchParams(location.search),
+      kept = {};
+    opened.forEach(function (v, k) {
+      if (OWN_KEYS.indexOf(k) < 0 && D.source.keys.indexOf(k) < 0) kept[k] = v;
+    });
+    function carried() {
+      return Object.assign({}, kept);
+    }
     function params() {
-      var q = { models: D.model };
+      var was = opened.get('models') || '';
+      // a scenario of several programmes keeps them all when Rank shows its first
+      var q = Object.assign(carried(), {
+        models: was.split(',')[0] === D.model ? was : D.model,
+      });
       if (D.grain === 'territory') q.grain = 'territory';
       if (D.iso.length) q.iso = D.iso.join(',');
       return Object.assign(q, (D.source && D.source.params) || {});
@@ -1012,20 +1030,32 @@
       if (!name) return;
       send('POST', { name: name, params: params() })
         .then(function () {
-          said.textContent = 'Saved as "' + name + '".';
+          said.textContent =
+            'Saved as "' +
+            name +
+            '".' +
+            (Object.keys(carried()).length
+              ? ' Its other settings were kept; this page shows the programme, data source and countries.'
+              : '');
         })
         .catch(function (e) {
           said.textContent = e.message;
         });
     }
-    // A saved scenario opens here at its first programme, its data source, its grain and its countries.
+    // A saved scenario opens here at its first programme, its data source, its grain and its countries, with every
+    // other setting it holds carried in the link (``carried``), so saving it again keeps them.
     function open(s) {
       var p = s.params || {};
-      var q = {
+      var q = {};
+      Object.keys(p).forEach(function (k) {
+        if (OWN_KEYS.indexOf(k) < 0) q[k] = p[k] == null ? '' : String(p[k]);
+      });
+      Object.assign(q, {
         model: String(p.models || D.model).split(',')[0],
+        models: p.models ? String(p.models) : '',
         grain: p.grain === 'territory' ? 'territory' : '',
         iso: p.iso || '',
-      };
+      });
       D.source.keys.forEach(function (k) {
         q[k] = p[k] || '';
       });
