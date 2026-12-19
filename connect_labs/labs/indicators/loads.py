@@ -684,6 +684,9 @@ class IndicatorLoad:
             rows = ihme_lbd.load(iso_codes=codes)
             ctx["rows"] = base.upsert(rows)
             ctx["countries"] = len({r.boundary.iso_code for r in rows})
+            doomed = ihme_lbd.stale(rows, sorted({r.boundary.iso_code for r in rows}))
+            IndicatorValue.objects.filter(pk__in=doomed).delete()
+            ctx["removed"] = len(doomed)
 
     def _stage_malaria(self, codes, opts):
         """MAP's modelled surfaces, aggregated onto our own boundaries.
