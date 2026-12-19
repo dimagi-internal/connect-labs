@@ -214,13 +214,7 @@ def export(iso_codes: list[str] | None = None, include_geometry: bool = True) ->
     else:
         boundary_rows, geometry, boundaries = [], b"", b""
 
-    licenses = sorted(
-        set(
-            _exportable(iso_codes)
-            .values_list("license_code", flat=True)
-            .distinct()
-        )
-    )
+    licenses = sorted(set(_exportable(iso_codes).values_list("license_code", flat=True).distinct()))
 
     manifest = {
         "schema_version": SCHEMA_VERSION,
@@ -229,10 +223,7 @@ def export(iso_codes: list[str] | None = None, include_geometry: bool = True) ->
         "counts": {
             "boundaries": len(boundary_rows),
             "values": _exportable(iso_codes).count(),
-            "indicators": _exportable(iso_codes)
-            .values("indicator")
-            .distinct()
-            .count(),
+            "indicators": _exportable(iso_codes).values("indicator").distinct().count(),
         },
         "licenses": licenses,
         # Loud, because a snapshot is the easiest way to accidentally pass on

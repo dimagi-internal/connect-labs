@@ -217,10 +217,10 @@ def _sources_used(selection: Selection) -> list[IndicatorValue]:
         wanted += ["births_lbw", "lbw_rate"]
     seen: dict[tuple, IndicatorValue] = {}
     # never a value whose licence keeps it inside Labs (IHME LBD: internal testing only, owner 19 Dec 2026)
-    for v in IndicatorValue.objects.filter(boundary_id__in=boundary_ids, indicator__in=wanted).exclude(
-        license_code__in=INTERNAL_ONLY
-    ).order_by(
-        "indicator", "source"
+    for v in (
+        IndicatorValue.objects.filter(boundary_id__in=boundary_ids, indicator__in=wanted)
+        .exclude(license_code__in=INTERNAL_ONLY)
+        .order_by("indicator", "source")
     ):
         seen.setdefault((v.indicator, v.source, v.source_ref, v.license_code), v)
     return list(seen.values())
