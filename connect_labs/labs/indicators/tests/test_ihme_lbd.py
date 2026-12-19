@@ -59,3 +59,11 @@ def test_the_vendored_file_reads_and_names_every_indicator():
     assert abs(float(kano["value"]) - 50.49) < 0.5 and float(kano["lower"]) < float(kano["value"]) < float(
         kano["upper"]
     )
+
+
+def test_diarrhoea_deaths_are_2019_except_nigeria_whose_2019_layer_is_prevalence():
+    recs = [r for r in ihme_lbd.read() if r["indicator"] == "u5_diarrhoea_mortality"]
+    years = {r["iso3"]: r["year"] for r in recs if r["admin_level"] == "0"}
+    assert years["NGA"] == "2015" and years["BEN"] == "2019" and years["KEN"] == "2019"
+    zou = next(r for r in recs if r["shape_name"] == "Zou" and r["admin_level"] == "1")
+    assert abs(float(zou["value"]) - 104.1) < 5  # IHME's own 2019 table: 104.1 per 100,000

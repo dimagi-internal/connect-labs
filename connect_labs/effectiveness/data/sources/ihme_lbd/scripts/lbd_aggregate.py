@@ -19,6 +19,7 @@ import rasterio.windows
 import shapely.geometry
 
 RAS, GB, OUT = sys.argv[1:4]
+ONLY = set(sys.argv[4].split(",")) if len(sys.argv) > 4 else None  # indicators to run (default: all)
 
 
 def tif(folder, year=None, band_year=None):
@@ -77,6 +78,19 @@ SPECS = {
         scale=100,
         year=2015,
     ),
+    # Global 2000-2019 release (IHME cloud share linked from the GHDx record's info sheet): band 20 is 2019, a rate
+    # per child a year, so x 100,000. No count layer: weighted by births, as breastfeeding is. Its Nigeria, Pakistan
+    # and Philippines files carry the prevalence values in the mortality layer (a release defect), so Nigeria keeps
+    # the Africa 2015 layer (see the README).
+    "u5_diarrhoea_mortality_2019": dict(
+        v=[tif(f"IHME_GLOBAL_DIARRHEA_2000_2019_MORT_RT_A1_S3_{x}") for x in ("MEAN", "LOWER", "UPPER")],
+        band=20,
+        cnt=tif(U + "D_UNDER5_MEAN"),
+        rate=tif(U + "Q_UNDER5_MEAN"),
+        cnt_band=18,
+        scale=100_000,
+        year=2019,
+    ),
     # no count layer: weighted by births (LBD's under-five deaths over its probability of death, 2017)
     "exclusive_breastfeeding": dict(
         v=[tif(f"IHME_AFRICA_EBF_2000_2017_PREV_{x}", 2017) for x in ("MEAN", "LOWER", "UPPER")],
@@ -134,6 +148,8 @@ for iso in isos:
         continue
     bounds = country_bounds([x[3] for x in feats if x[0] == 0] or [x[3] for x in feats])
     for ind, s in SPECS.items():
+        if ONLY and ind not in ONLY:
+            continue
         vals = [read(p, s["band"], bounds)[0] for p in s["v"]]
         cnt, transform = read(s["cnt"], s.get("cnt_band", s["band"]), bounds)
         rate, _ = read(s["rate"], s.get("cnt_band", s["band"]), bounds)

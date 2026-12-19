@@ -61,9 +61,11 @@ MEASURES = {
         "IHME LBD LMIC oral rehydration therapy 2000-2017",
         "children under five with diarrhoea given ORS, percent",
     ),
+    # Global 2000-2019 (2019) everywhere but Nigeria, which keeps Africa 2000-2015 (2015): the 2019 release's Nigeria
+    # mortality layer carries its prevalence values (README). The row's year says which.
     "u5_diarrhoea_mortality": (
         "lbd_u5_diarrhoea_mortality",
-        "IHME LBD Africa under-5 diarrhoea 2000-2015",
+        "IHME LBD under-5 diarrhoea (Global 2000-2019; Nigeria Africa 2000-2015)",
         "under-five diarrhoea deaths per 100,000 children a year",
     ),
     "exclusive_breastfeeding": (
@@ -131,6 +133,18 @@ def rows_for(records: list[dict], boundaries: list, matchers: dict | None = None
             )
         )
     return out, misses
+
+
+def stale(rows: list[Row], isos: list[str]):
+    """This source's rows in ``isos`` that the file no longer carries (a release replaced by a newer one, so its year
+    changed): deleted after the load, so an old year never lingers beside the new one."""
+    from connect_labs.labs.indicators.models import IndicatorValue
+
+    keep = {(r.indicator, r.boundary.pk, r.year) for r in rows}
+    qs = IndicatorValue.objects.filter(source=Source.IHME_LBD, iso_code__in=isos).values_list(
+        "pk", "indicator", "boundary_id", "year"
+    )
+    return [pk for pk, ind, bid, year in qs if (ind, bid, year) not in keep]
 
 
 def load(iso_codes: list[str] | None = None, path: Path = CSV) -> list[Row]:
