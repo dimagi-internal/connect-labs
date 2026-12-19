@@ -11,6 +11,10 @@ import type { WorkflowProps } from './types';
 /** The pinned Babel the frame's CSP names in full (workflow/sandbox.py BABEL_URL). */
 export const BABEL_URL =
   'https://unpkg.com/@babel/standalone@7.23.5/babel.min.js';
+/** Its Subresource Integrity hash (workflow/sandbox.py INTEGRITY; a test pins that
+ * the two agree): the browser refuses any other bytes from the CDN. */
+export const BABEL_INTEGRITY =
+  'sha384-1qlE7MZPM2pHD/pBZCU/yB8UCP52RYL8bge/qNdfNBCWToySp8/M+JL2waXU4hjJ';
 
 declare global {
   interface Window {
@@ -34,6 +38,8 @@ export function useBabel(): boolean {
     }
     const script = document.createElement('script');
     script.src = BABEL_URL;
+    script.integrity = BABEL_INTEGRITY;
+    script.crossOrigin = 'anonymous';
     script.async = true;
     script.onload = () => setLoaded(true);
     script.onerror = () => console.error('Failed to load Babel');

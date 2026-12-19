@@ -18,13 +18,15 @@ frame document itself (workflow/sandbox_frame.html), not here.
      WORKFLOW_REFERENCE.md "Shared runner UI primitives". -->
 <script src="{% static 'js/labs_audit_breakdown.js' %}?v=2" defer></script>
 <script src="{% static 'bundles/js/workflow-runner-bundle.js' %}?v=4" defer></script>
+<!-- Every CDN file carries the integrity hash workflow/sandbox.py INTEGRITY holds for
+     its exact URL (pinned by test_sandbox_integrity.py). -->
 <!-- Chart.js for workflow visualizations -->
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" integrity="sha384-e6nUZLBkQ86NJ6TVVKAeSaK8jWa3NhkYWZFomE39AvDbQWeie9PlQqM3pmYW5d1g" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js" integrity="sha384-cVMg8E3QFwTvGCDuK+ET4PD341jF3W8nO1auiXfuZNQkzbUUiBGLsIQUE+b1mxws" crossorigin="anonymous"></script>
 <!-- Leaflet for map visualizations -->
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
 <!-- Mapbox GL + the shared Connect map module (real admin boundaries, basemap) -->
-<script src="https://api.mapbox.com/mapbox-gl-js/v3.13.0/mapbox-gl.js"></script>
+<script src="https://api.mapbox.com/mapbox-gl-js/v3.13.0/mapbox-gl.js" integrity="sha384-E5i+69HOiAu8ZGzCDa1qU61SoOm94gY7Rj3AZlh2ORr1O83V2YRFGm23D4BweX1U" crossorigin="anonymous"></script>
 <script>
     window.MAPBOX_TOKEN = "{{ mapbox_token|escapejs }}";
     window.BOUNDARY_VIEWPORT_URL = "/microplans/boundaries/viewport/";
