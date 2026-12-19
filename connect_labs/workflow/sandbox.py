@@ -72,6 +72,23 @@ LEAFLET_PREFIX = "https://unpkg.com/leaflet@1.9.4/"
 MARKERCLUSTER_PREFIX = "https://unpkg.com/leaflet.markercluster@1.5.3/"
 MAPBOX_GL_JS_URL = "https://api.mapbox.com/mapbox-gl-js/v3.13.0/mapbox-gl.js"
 MAPBOX_GL_CSS_URL = "https://api.mapbox.com/mapbox-gl-js/v3.13.0/mapbox-gl.css"
+#: Subresource Integrity for every pinned library a render runs with: the browser refuses
+#: a file whose bytes are not exactly these, so a CDN (or anyone between it and the
+#: viewer) cannot change what runs in the frame or on the run page. Each URL above is an
+#: exact version, and a version's bytes never change; bumping a version means
+#: recomputing its hash (``python tools/sri_hashes.py``, which fetches each URL and prints
+#: this table) -- a test pins that every pinned URL has one. Google Fonts' CSS is not
+#: here: it is generated per browser, so it has no fixed bytes to pin, and it carries
+#: no script.
+INTEGRITY = {
+    BABEL_URL: "sha384-1qlE7MZPM2pHD/pBZCU/yB8UCP52RYL8bge/qNdfNBCWToySp8/M+JL2waXU4hjJ",
+    CHART_JS_URL: "sha384-e6nUZLBkQ86NJ6TVVKAeSaK8jWa3NhkYWZFomE39AvDbQWeie9PlQqM3pmYW5d1g",
+    CHART_ADAPTER_URL: "sha384-cVMg8E3QFwTvGCDuK+ET4PD341jF3W8nO1auiXfuZNQkzbUUiBGLsIQUE+b1mxws",
+    LEAFLET_JS_URL: "sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH",
+    LEAFLET_CSS_URL: "sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H",
+    MAPBOX_GL_JS_URL: "sha384-E5i+69HOiAu8ZGzCDa1qU61SoOm94gY7Rj3AZlh2ORr1O83V2YRFGm23D4BweX1U",
+    MAPBOX_GL_CSS_URL: "sha384-Sdx78Z6nqVgiCnAlgCe5s/P74CeyLMH/hI61WTXUO7kbN/HJ81e3MAkMTz1jxsm+",
+}
 GOOGLE_FONTS_CSS = "https://fonts.googleapis.com/css2"
 GOOGLE_FONTS_FILES = "https://fonts.gstatic.com"
 GOOGLE_FONTS_CSS_URL = f"{GOOGLE_FONTS_CSS}?family=Work+Sans:wght@400;500;600;700&display=swap"
@@ -288,6 +305,13 @@ def shell_html(origin: str) -> str:
             "mapbox_gl_js_url": MAPBOX_GL_JS_URL,
             "mapbox_gl_css_url": MAPBOX_GL_CSS_URL,
             "google_fonts_css_url": GOOGLE_FONTS_CSS_URL,
+            "babel_sri": INTEGRITY[BABEL_URL],
+            "chart_js_sri": INTEGRITY[CHART_JS_URL],
+            "chart_adapter_sri": INTEGRITY[CHART_ADAPTER_URL],
+            "leaflet_js_sri": INTEGRITY[LEAFLET_JS_URL],
+            "leaflet_css_sri": INTEGRITY[LEAFLET_CSS_URL],
+            "mapbox_gl_js_sri": INTEGRITY[MAPBOX_GL_JS_URL],
+            "mapbox_gl_css_sri": INTEGRITY[MAPBOX_GL_CSS_URL],
         },
     )
 

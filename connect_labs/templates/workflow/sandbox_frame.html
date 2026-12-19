@@ -13,8 +13,11 @@ Everything a page draws arrives over the bridge from the host page around it
   <title>Page</title>
   <link rel="stylesheet" href="{% static 'bundles/css/tailwind.css' %}">
   <link rel="stylesheet" href="{{ google_fonts_css_url }}">
-  <link rel="stylesheet" href="{{ leaflet_css_url }}">
-  <link rel="stylesheet" href="{{ mapbox_gl_css_url }}">
+  {% comment %} integrity: workflow/sandbox.py INTEGRITY. crossorigin="anonymous" is what
+     makes the browser check it on a cross-origin file (the CDNs answer with
+     Access-Control-Allow-Origin: *, which an opaque origin satisfies). {% endcomment %}
+  <link rel="stylesheet" href="{{ leaflet_css_url }}" integrity="{{ leaflet_css_sri }}" crossorigin="anonymous">
+  <link rel="stylesheet" href="{{ mapbox_gl_css_url }}" integrity="{{ mapbox_gl_css_sri }}" crossorigin="anonymous">
   {% comment %} The frame is as tall as its content and never scrolls: the page around
      it does. The body is moved to the part the person can see (the slice the host's
      window shows, set by the frame runtime, components/workflow/sandbox/viewport.ts)
@@ -54,11 +57,11 @@ Everything a page draws arrives over the bridge from the host page around it
 </head>
 <body class="font-work-sans">
   <div id="sandbox-clip"><div id="sandbox-root"></div></div>
-  <script src="{{ babel_url }}"></script>
-  <script src="{{ chart_js_url }}"></script>
-  <script src="{{ chart_adapter_url }}"></script>
-  <script src="{{ leaflet_js_url }}"></script>
-  <script src="{{ mapbox_gl_js_url }}"></script>
+  <script src="{{ babel_url }}" integrity="{{ babel_sri }}" crossorigin="anonymous"></script>
+  <script src="{{ chart_js_url }}" integrity="{{ chart_js_sri }}" crossorigin="anonymous"></script>
+  <script src="{{ chart_adapter_url }}" integrity="{{ chart_adapter_sri }}" crossorigin="anonymous"></script>
+  <script src="{{ leaflet_js_url }}" integrity="{{ leaflet_js_sri }}" crossorigin="anonymous"></script>
+  <script src="{{ mapbox_gl_js_url }}" integrity="{{ mapbox_gl_js_sri }}" crossorigin="anonymous"></script>
   <script src="{% static 'js/labs_audit_breakdown.js' %}"></script>
   <script src="{% static 'maps/connect_map.js' %}"></script>
   <script src="{% static 'maps/plan_layers.js' %}"></script>
