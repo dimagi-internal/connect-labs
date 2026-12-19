@@ -67,3 +67,16 @@ def test_diarrhoea_deaths_are_2019_except_nigeria_whose_2019_layer_is_prevalence
     assert years["NGA"] == "2015" and years["BEN"] == "2019" and years["KEN"] == "2019"
     zou = next(r for r in recs if r["shape_name"] == "Zou" and r["admin_level"] == "1")
     assert abs(float(zou["value"]) - 104.1) < 5  # IHME's own 2019 table: 104.1 per 100,000
+
+
+def test_every_upsert_sets_the_provenance_columns_from_the_row_its_extra_and_its_source():
+    from connect_labs.labs.indicators.sources import base
+
+    survey = base.Row("ors_coverage", SimpleNamespace(), 2017, 22.2, "dhs", extra={"sample_unweighted": "1600"})
+    assert base.provenance_columns(survey) == {"estimate_kind": "survey", "sample_size": 1600, "interval_level": None}
+    lbd = base.Row("lbd_nmr", SimpleNamespace(), 2017, 30.0, "ihme_lbd", ci_low=20.0, ci_high=40.0)
+    assert base.provenance_columns(lbd) == {"estimate_kind": "modelled", "sample_size": None, "interval_level": 0.95}
+    igme = base.Row("nmr", SimpleNamespace(), 2024, 30.0, "igme", ci_low=1, ci_high=2, extra={"interval_level": 0.9})
+    assert base.provenance_columns(igme)["interval_level"] == 0.9
+    espen_cov = base.Row("sth_mda_coverage_sac", SimpleNamespace(), 2023, 80.0, "espen", estimate_kind="admin")
+    assert base.provenance_columns(espen_cov)["estimate_kind"] == "admin"

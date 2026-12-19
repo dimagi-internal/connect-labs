@@ -52,7 +52,7 @@
     <p class="sub">Every country input of a model runs at a figure Labs holds itself, from the public source the model names, so each one can be checked and defended. The country page lists, for every input, the figure it ran at, its source and year, and whether it is Labs' figure (<code>labs</code>), Labs' fallback (<code>labs_fallback</code>) or the published model's (<code>input_sources</code>).</p>
     <ol class="rules">
       <li><b>The newest survey, across DHS and MICS.</b> Survey coverage (CHC ORS, vitamin A, deworming; MBW exclusive breastfeeding) is each country's newest national survey figure Labs holds: the DHS Program's own, and UNICEF's global database, which carries MICS and other national surveys with the survey named. A survey is dated by the year its fieldwork began, so the same DHS from both ties and the DHS Program's figure is kept; a newer MICS wins (Benin's ORS: MICS 2021-22, 14.8%, over DHS 2017-18, 22.2%). The database holds a percent; the model takes a share.</li>
-      <li><b>Several surveys, one rule.</b> Where Labs holds several national surveys for one input, the Baseline section's "Survey rule" (link key <code>input_rule</code>) picks among them: <b>newest</b> (the default), <b>most confident</b> (of the surveys within 5 years of the newest, the one with the smallest standard error, from its published interval or its sample size), or <b>blend</b> (the surveys within 3 years of the newest, weighted by the inverse of their variance). UNICEF's copy of a DHS counts once. Newest is the default because a programme starts from today's coverage and coverage moves fast; it also keeps today's figures. Each value's note names the rule and lists every candidate survey, its uncertainty, and whether it was used.</li>
+      <li><b>Several surveys, one rule.</b> Where Labs holds several national surveys for one input, the Baseline section's "Survey rule" (link key <code>input_rule</code>) picks among them: <b>newest</b> (the default), <b>most confident</b> (of the surveys within 5 years of the newest, the one with the smallest standard error, from its published interval or its sample size), or <b>blend</b> (the surveys within 3 years of the newest, weighted by the inverse of their variance). UNICEF's copy of a DHS counts once. Newest is the default because a programme starts from today's coverage and coverage moves fast; it also keeps today's figures. Each value names the rule (and its version) that picked it, every candidate with its uncertainty and whether it was used, what each other rule would give, and the assumptions applied to it (see <a href="#rules-and-assumptions">Rules and assumptions</a> below).</li>
       <li><b>A published model's survey must be at least {{ newer_by }} years newer to stand.</b> The published model's figure is kept over Labs' only where its survey is {{ newer_by }} or more years newer than Labs' newest (a survey's fieldwork spans two years and the two sides can date it a year apart, so one year is the same survey). The row then says so and names both.</li>
       <li><b>Mortality through the data-source picker.</b> The death rates (CHC under-five diarrhoea deaths; MBW newborn and infant mortality, always as a pair) start from Labs' own UN figures: UN IGME / CA CODE under-five diarrhoea deaths over UN WPP's under-five population, and UN IGME's national series. The baseline method below (newest, latest, average, conservative, projected) then chooses among the published families (UN IGME, IHME GBD 2023; WHO GHE shown beside). CHC's child death rate at ages 1 to 4 is the model's formula, 1 - (1 - (U5MR - IMR) / (1000 - IMR))^(1/4), on Labs' UN IGME figures, and the rotavirus gain is the model's rule on WHO/UNICEF's coverage series (WUENIC): today's coverage where the vaccine came in after the death rate's year, else 0.</li>
       <li><b>Fallbacks, always labelled.</b> Vitamin A with no survey figure takes the programme-reported two-dose coverage (UNICEF, admin data, which often reads higher than a survey), as the model does. Deworming coverage with no survey takes WHO's programme-reported pre-school deworming (PCT databank), likewise, if it is ten years old or less and under 100% (a programme that counted more treatments than children has not measured a share of them). Deworming coverage with neither, and worm burden with no GiveWell figure (from GiveWell's January 2022 worm burden workbook, a country's areas averaged), take the median the model states (46% and 9.3%), marked as Labs' fallback with the median's basis and footnoted on every page. A country Labs holds nothing for keeps the published model's figure, and says so.</li>
@@ -60,6 +60,29 @@
       <li><b>Worms below the country.</b> A region's or district's worm burden is its country's figure times its soil-transmitted helminth prevalence over the country's, from WHO ESPEN's survey sites placed on Labs' boundaries by their coordinates (the last ten years of surveys; a place needs 3 sites and 150 children examined). The same recipe the models use for a region's death rate.</li>
       <li><b>The published model's figures, one choice away.</b> The Baseline section's "Inputs" choice (link key <code>{{ inputs_key }}=model</code>) runs every country at the figures connect-cea-models vendored, and reproduces the published, GiveWell-comparable results exactly.</li>
     </ol>
+  </div>
+
+  <div class="card" id="rules-and-assumptions" data-testid="rules-and-assumptions">
+    <h2>Rules and assumptions</h2>
+    <p class="sub">Every input value names the rule that picked it (with its version), the figures it chose from, what each other rule would give, and the assumptions applied to it. This is the registry they come from (<code>effectiveness/provenance.py</code>); a new rule or assumption appears here when it is registered. The default rule is <b>{{ registry.default_rule }}</b>.</p>
+    <div class="scrollx">
+    <table class="st" data-testid="registry-rules">
+      <thead><tr><th>Rule</th><th>Version</th><th>What it does</th></tr></thead>
+      <tbody>
+      {% for r in registry.rules %}
+        <tr><td class="lbl">{{ r.label }} <code>{{ r.key }}</code></td><td>v{{ r.version }}</td><td>{{ r.summary }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <table class="st" data-testid="registry-assumptions">
+      <thead><tr><th>Assumption</th><th>Version</th><th>What it does</th><th>Where</th></tr></thead>
+      <tbody>
+      {% for a in registry.assumptions %}
+        <tr><td class="lbl">{{ a.label }} <code>{{ a.key }}</code></td><td>v{{ a.version }}</td><td>{{ a.summary }}</td><td><code>{{ a.where }}</code></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
   </div>
 
   <div class="card">

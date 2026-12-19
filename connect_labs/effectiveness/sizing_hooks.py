@@ -410,8 +410,19 @@ def baseline_inputs(model: str, r: dict, after: dict, user: dict, base: dict) ->
                 "how": n["how"],
                 "year": n.get("year"),
                 "basis": n.get("basis") or "survey",
-                # which rule picked it, from which surveys (``labs_inputs.choose``); survey inputs only
-                **({"rule": n["rule"], "candidates": n.get("candidates") or []} if n.get("rule") else {}),
+                # which rule (and its version) picked it, from which candidates, what each other rule would give, and
+                # the registered assumptions applied (``provenance``)
+                **(
+                    {
+                        "rule": n["rule"],
+                        "rule_version": n.get("rule_version"),
+                        "candidates": n.get("candidates") or [],
+                        "alternatives": n.get("alternatives") or {},
+                    }
+                    if n.get("rule")
+                    else {}
+                ),
+                "assumptions": n.get("assumptions") or [],
                 **({"se": n["se"]} if n.get("se") is not None else {}),
             }
         elif k in (r.get("local_inputs") or []) and k in places:
@@ -423,7 +434,10 @@ def baseline_inputs(model: str, r: dict, after: dict, user: dict, base: dict) ->
                 "how": f"Labs' own figures for the place: {n['how']}",
                 "year": n.get("year"),
                 "rule": n["rule"],
+                "rule_version": n.get("rule_version"),
                 "candidates": n.get("candidates") or [],
+                "alternatives": n.get("alternatives") or {},
+                "assumptions": n.get("assumptions") or [],
             }
         elif k in (r.get("local_inputs") or []):
             own = (r.get("local_how") or {}).get(k) or {}
@@ -436,6 +450,7 @@ def baseline_inputs(model: str, r: dict, after: dict, user: dict, base: dict) ->
                     if own.get("how")
                     else "Labs' own figure for the place (baseline layer), levelled to the country"
                 ),
+                "assumptions": own.get("assumptions") or [],
             }
         elif k in country:
             row = {

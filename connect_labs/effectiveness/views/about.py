@@ -11,7 +11,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.shortcuts import render
 from django.views import View
 
-from connect_labs.effectiveness import engine, explore, groups, guide, labs_inputs, sources
+from connect_labs.effectiveness import engine, explore, groups, guide, labs_inputs, provenance, sources
 from connect_labs.effectiveness.versions import ModelVersionMixin
 from connect_labs.effectiveness.views import results
 
@@ -49,7 +49,14 @@ class SourcesView(LoginRequiredMixin, ModelVersionMixin, View):
         return render(
             request,
             "effectiveness/sources.html",
-            {"families": _families(), "data": data, "newer_by": labs_inputs.NEWER_BY, "inputs_key": labs_inputs.KEY},
+            {
+                "families": _families(),
+                "data": data,
+                "newer_by": labs_inputs.NEWER_BY,
+                "inputs_key": labs_inputs.KEY,
+                # every selection rule and assumption Labs can apply to a value, with its version (``provenance``)
+                "registry": provenance.describe(),
+            },
         )
 
 

@@ -130,6 +130,55 @@ class Source(models.TextChoices):
 SMALL_SAMPLE_UNWEIGHTED = 50
 
 
+class EstimateKind(models.TextChoices):
+    """What kind of claim a value is, so a rule choosing among candidates can treat a survey, a model and a
+    programme's own report differently (``effectiveness.provenance``)."""
+
+    SURVEY = "survey", "Household or facility survey"
+    MODELLED = "modelled", "Modelled estimate"
+    ADMIN = "admin", "Programme-reported (administrative) figure"
+    ESTIMATE = "estimate", "Official or demographic estimate"
+    DERIVED = "derived", "Derived in Labs"
+
+
+#: Each source's kind of claim, where every row it writes is the same kind; a loader whose rows differ sets
+#: ``Row.estimate_kind`` itself (ESPEN: survey prevalence, programme-reported treatment).
+KIND_OF_SOURCE: dict[str, str] = {
+    Source.DHS: EstimateKind.SURVEY,
+    Source.DHS_NATIONAL: EstimateKind.SURVEY,
+    Source.UNICEF_SURVEY: EstimateKind.SURVEY,
+    Source.ESPEN: EstimateKind.SURVEY,
+    Source.UNICEF_SDMX: EstimateKind.ESTIMATE,
+    Source.IGME: EstimateKind.MODELLED,
+    Source.IGME_SUBNATIONAL: EstimateKind.MODELLED,
+    Source.IGME_COD: EstimateKind.MODELLED,
+    Source.IHME_LBD: EstimateKind.MODELLED,
+    Source.MAP: EstimateKind.MODELLED,
+    Source.WUENIC: EstimateKind.ESTIMATE,
+    Source.UNICEF_LBW: EstimateKind.MODELLED,
+    Source.UNICEF_LBW_REGIONAL: EstimateKind.MODELLED,
+    Source.GSAP: EstimateKind.MODELLED,
+    Source.UNICEF_ADMIN: EstimateKind.ADMIN,
+    Source.WHO_PCT: EstimateKind.ADMIN,
+    Source.WORLDPOP: EstimateKind.ESTIMATE,
+    Source.WORLDPOP_RASTER: EstimateKind.ESTIMATE,
+    Source.HAPI: EstimateKind.ESTIMATE,
+    Source.WORLDBANK: EstimateKind.ESTIMATE,
+    Source.WPP: EstimateKind.ESTIMATE,
+    Source.UCDP: EstimateKind.ESTIMATE,
+    Source.DHS_CALIBRATED: EstimateKind.DERIVED,
+    Source.MAP_WORLDPOP: EstimateKind.DERIVED,
+    Source.GHSL: EstimateKind.DERIVED,
+    Source.CHIRPS: EstimateKind.DERIVED,
+    Source.DERIVED: EstimateKind.DERIVED,
+}
+
+
+def kind_of(source: str, stored: str = "") -> str:
+    """A value's kind: as stored, else its source's (rows written before the column existed carry none)."""
+    return stored or KIND_OF_SOURCE.get(source, "")
+
+
 class IndicatorValue(models.Model):
     """A single measured or derived number, for one boundary, in one year."""
 
@@ -166,6 +215,16 @@ class IndicatorValue(models.Model):
     method = models.TextField(
         blank=True,
         help_text="For derived values, the formula and inputs used. Shown verbatim in the methodology panel.",
+    )
+    # How sure the figure is and what kind of claim it is, first-class rather than in ``extra``, so the CEA's rules
+    # (``effectiveness.provenance``) can weigh candidates: a survey's sample, the coverage of the published interval
+    # (surveys 95%, IGME 90%), and survey / modelled / programme-reported. Set on every upsert (``sources.base``).
+    estimate_kind = models.CharField(max_length=12, choices=EstimateKind, blank=True, default="")
+    sample_size = models.PositiveIntegerField(
+        null=True, blank=True, help_text="Unweighted number of respondents (or examined) the figure rests on"
+    )
+    interval_level = models.FloatField(
+        null=True, blank=True, help_text="Coverage of the published interval (0.95, 0.90); null with no interval"
     )
     retrieved_at = models.DateTimeField(help_text="When this value was fetched from its source")
     extra = models.JSONField(default=dict, blank=True, help_text="Source-specific metadata kept verbatim")

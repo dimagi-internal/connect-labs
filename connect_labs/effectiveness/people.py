@@ -250,7 +250,12 @@ def attach_risk(found: dict) -> dict:
                     local[model] = own
                     # where each came from (source, release and how it was made), for the place's input list
                     how[model] = {
-                        k: {"source": values[k].source, "how": values[k].how, "measured_at": values[k].measured_at}
+                        k: {
+                            "source": values[k].source,
+                            "how": values[k].how,
+                            "measured_at": values[k].measured_at,
+                            "assumptions": list(values[k].assumptions),
+                        }
                         for k in own
                     }
                     # a survey input's figures for the area (survey and modelled), for the survey rules
@@ -288,7 +293,7 @@ def people_by_place(question: Question, grain: str = "country", everywhere: bool
     indicator with a threshold) never does that: a country with no figure cannot be judged above or below it, so it
     is reported in ``not_sized``, not sized."""
     key = (
-        "market:people:v10:"
+        "market:people:v11:"
         + hashlib.sha1(
             f"{response_cache.data_version()}|{grain}|{everywhere}|{question.cache_key()}".encode()
         ).hexdigest()

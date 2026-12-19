@@ -136,6 +136,31 @@ class Row:
     ci_low: float | None = None
     ci_high: float | None = None
     extra: dict = field(default_factory=dict)
+    #: First-class provenance columns (``IndicatorValue``); left None, they are read from ``extra`` and the source.
+    estimate_kind: str | None = None
+    sample_size: int | None = None
+    interval_level: float | None = None
+
+
+def provenance_columns(r: Row) -> dict:
+    """The row's first-class provenance columns: as the loader set them, else from what it already keeps in
+    ``extra`` (``sample_unweighted``, ``interval_level``) and its source's kind (``models.KIND_OF_SOURCE``)."""
+    from connect_labs.labs.indicators.models import kind_of
+
+    extra = r.extra or {}
+    n = r.sample_size if r.sample_size is not None else extra.get("sample_unweighted")
+    try:
+        n = int(n) if n is not None and int(n) >= 0 else None
+    except (TypeError, ValueError):
+        n = None
+    level = r.interval_level if r.interval_level is not None else extra.get("interval_level")
+    if level is None and r.ci_low is not None and r.ci_high is not None:
+        level = 0.95  # a published interval with no stated coverage: surveys and IHME publish 95%
+    return {
+        "estimate_kind": r.estimate_kind or kind_of(r.source),
+        "sample_size": n,
+        "interval_level": float(level) if level is not None else None,
+    }
 
 
 def upsert(rows: list[Row]) -> int:
@@ -166,6 +191,7 @@ def upsert(rows: list[Row]) -> int:
                 "method": r.method,
                 "retrieved_at": now,
                 "extra": r.extra,
+                **provenance_columns(r),
             },
         )
         written += 1
