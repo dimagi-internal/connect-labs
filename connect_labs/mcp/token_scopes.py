@@ -194,6 +194,9 @@ NO_USERVISIT_DATA_TOOLS: frozenset[str] = frozenset(
         # Workflow definitions: config, statuses, render code, pipeline wiring.
         "workflow_list",
         "workflow_get",
+        # A workflow's render_code version history: code, authors, notes. No visit data.
+        "workflow_render_code_history",
+        "personal_page_history",
         "workflow_authoring_guide",
         # Personal pages: addresses, share lists, definition and render code. They read no data.
         "personal_page_list",
@@ -378,6 +381,7 @@ DEFINITION_WRITE_TOOLS: frozenset[str] = frozenset(
         "workflow_clone",
         "workflow_update_render_code",
         "workflow_patch_render_code",
+        "workflow_rollback_render_code",
         "workflow_add_pipeline_source",
         "workflow_remove_pipeline_source",
         "workflow_sync_from_deployed_template",
@@ -385,6 +389,7 @@ DEFINITION_WRITE_TOOLS: frozenset[str] = frozenset(
         # Personal pages (returns the page's address, share list and name): no data of its own.
         "personal_page_create",
         "personal_page_update",
+        "personal_page_rollback",
         "personal_page_share",
         "personal_page_delete",
         "pipeline_create",

@@ -1707,6 +1707,13 @@ class WorkflowRunView(LoginRequiredMixin, TemplateView):
                 "opportunity_ids": effective_opp_ids,
                 "multi_opp": definition.multi_opp,
                 "render_code": context.get("render_code"),
+                # The stored version the editor loaded: its Save sends it back as
+                # expected_version, so a save over someone else's newer one is refused.
+                "render_code_version": (
+                    (context.get("render_source") or {}).get("version")
+                    if (context.get("render_source") or {}).get("source") == "stored"
+                    else None
+                ),
                 "instance": run_data,
                 "is_edit_mode": is_edit_mode,
                 "workers": workers,
@@ -4451,14 +4458,36 @@ def _page_write_refused(request, definition):
 @login_required
 @require_POST
 def save_render_code_api(request, definition_id):
-    """API endpoint to save render code for a workflow definition."""
+    """API endpoint to save render code for a workflow definition, as a new version.
+
+    Body: ``component_code``; optional ``expected_version`` (the version the editor loaded --
+    a save based on an older one is refused with 409 instead of overwriting someone's
+    work), ``note`` (why, kept in the history) and ``definition``. The code passes the same
+    write-time check as every other save (``render_code_problem``: empty, oversized).
+    """
+    from connect_labs.workflow.render_code_lint import render_code_problem
+    from connect_labs.workflow.render_code_versions import RenderCodeVersionConflict
+
     try:
         data = json.loads(request.body)
         component_code = data.get("component_code")
         definition_data = data.get("definition")
+        expected_version = data.get("expected_version")
+        note = data.get("note") or ""
 
         if not component_code:
             return JsonResponse({"error": "component_code is required"}, status=400)
+        if not isinstance(component_code, str):
+            return JsonResponse({"error": "component_code must be text"}, status=400)
+        problem = render_code_problem(component_code)
+        if problem:
+            return JsonResponse({"error": problem}, status=400)
+        if expected_version is not None and (
+            isinstance(expected_version, bool) or not isinstance(expected_version, int)
+        ):
+            return JsonResponse({"error": "expected_version must be an integer"}, status=400)
+        if not isinstance(note, str):
+            return JsonResponse({"error": "note must be text"}, status=400)
 
         data_access = WorkflowDataAccess(request=request)
 
@@ -4475,12 +4504,26 @@ def save_render_code_api(request, definition_id):
         except RenderFollowsTemplate as exc:
             return JsonResponse({"error": str(exc)}, status=409)
 
-        # Save render code
-        render_code_record = data_access.save_render_code(
-            definition_id=definition_id,
-            component_code=component_code,
-            version=1,  # TODO: implement versioning
-        )
+        try:
+            render_code_record = data_access.save_render_code(
+                definition_id=definition_id,
+                component_code=component_code,
+                expected_version=expected_version,
+                author=getattr(request.user, "username", "") or "",
+                note=note,
+                source="web",
+            )
+        except RenderCodeVersionConflict as exc:
+            return JsonResponse(
+                {
+                    "error": f"This render code was changed (now version {exc.current}) since you opened it. "
+                    "Reload to see the change, then apply yours again.",
+                    "code": "VERSION_CONFLICT",
+                    "server_version": exc.current,
+                    "expected": exc.expected,
+                },
+                status=409,
+            )
 
         # Optionally update definition if provided
         if definition_data:
@@ -4491,6 +4534,8 @@ def save_render_code_api(request, definition_id):
             "definition_id": definition_id,
             "render_code_id": render_code_record.id,
         }
+        if isinstance(getattr(render_code_record, "version", None), int):
+            payload["version"] = render_code_record.version
         # Non-blocking: name any CSS class the deployed bundles don't define, so
         # the author hears about it now instead of shipping an invisible panel
         # (labs#1294). The record is ALREADY written at this point, and this
@@ -4512,6 +4557,113 @@ def save_render_code_api(request, definition_id):
     except Exception:
         logger.exception("Failed to save render code for definition %s", definition_id)
         return JsonResponse({"error": "An internal error occurred"}, status=500)
+
+
+@login_required
+@require_GET
+def render_code_versions_api(request, definition_id):
+    """GET: this workflow's render code versions, newest first (no code). ``?number=N``: one, with code.
+
+    Whoever can read the workflow can read its history: the LabsRecord ACL decides, as for the code.
+    """
+    from connect_labs.workflow.render_code_versions import describe
+
+    data_access = None
+    try:
+        data_access = WorkflowDataAccess(request=request)
+        definition = data_access.get_definition(definition_id)
+        if definition is None:
+            return JsonResponse({"error": "Workflow not found"}, status=404)
+        number = request.GET.get("number")
+        if number is not None:
+            if not str(number).isdigit():
+                return JsonResponse({"error": "number must be a version number"}, status=400)
+            record = data_access.get_render_code_version(definition_id, int(number))
+            if record is None:
+                return JsonResponse({"error": f"No version {number}"}, status=404)
+            return JsonResponse({"definition_id": definition_id, "version": describe(record, with_code=True)})
+        head = data_access.get_render_code(definition_id)
+        return JsonResponse(
+            {
+                "definition_id": definition_id,
+                "current_version": head.version if head else None,
+                "versions": [describe(r) for r in data_access.list_render_code_versions(definition_id)],
+            }
+        )
+    except Exception:
+        logger.exception("Failed to list render code versions for definition %s", definition_id)
+        return JsonResponse({"error": "An internal error occurred"}, status=500)
+    finally:
+        if data_access:
+            data_access.close()
+
+
+@login_required
+@require_POST
+def rollback_render_code_api(request, definition_id):
+    """POST ``{to_version, expected_version?, note?}``: make an earlier version live again, as a NEW
+    version that copies it. Refused like a save: a page the viewer may not edit, a workflow that
+    follows its template, a stale ``expected_version`` (409), code the save gate refuses."""
+    from connect_labs.workflow.render_code_lint import render_code_problem
+    from connect_labs.workflow.render_code_versions import RenderCodeVersionConflict
+    from connect_labs.workflow.render_source import RenderFollowsTemplate, refuse_edit_if_following
+
+    data_access = None
+    try:
+        try:
+            data = json.loads(request.body or b"{}")
+        except json.JSONDecodeError:
+            return JsonResponse({"error": "Invalid JSON"}, status=400)
+        to_version, expected_version = data.get("to_version"), data.get("expected_version")
+        if isinstance(to_version, bool) or not isinstance(to_version, int):
+            return JsonResponse({"error": "to_version is the version number to restore"}, status=400)
+        if expected_version is not None and (
+            isinstance(expected_version, bool) or not isinstance(expected_version, int)
+        ):
+            return JsonResponse({"error": "expected_version must be an integer"}, status=400)
+        data_access = WorkflowDataAccess(request=request)
+        definition = data_access.get_definition(definition_id)
+        if definition is None:
+            return JsonResponse({"error": "Workflow not found"}, status=404)
+        refused = _page_write_refused(request, definition)
+        if refused is not None:
+            return refused
+        try:
+            refuse_edit_if_following(definition)
+        except RenderFollowsTemplate as exc:
+            return JsonResponse({"error": str(exc)}, status=409)
+        source = data_access.get_render_code_version(definition_id, to_version)
+        if source is None:
+            return JsonResponse({"error": f"No version {to_version}"}, status=404)
+        problem = render_code_problem(source.component_code)
+        if problem:
+            return JsonResponse({"error": f"Version {to_version} cannot be restored: {problem}"}, status=400)
+        try:
+            record = data_access.rollback_render_code(
+                definition_id,
+                to_version,
+                expected_version=expected_version,
+                author=getattr(request.user, "username", "") or "",
+                note=str(data.get("note") or ""),
+            )
+        except RenderCodeVersionConflict as exc:
+            return JsonResponse(
+                {"error": str(exc), "code": "VERSION_CONFLICT", "server_version": exc.current}, status=409
+            )
+        return JsonResponse(
+            {
+                "success": True,
+                "definition_id": definition_id,
+                "restored_version": to_version,
+                "version": record.version,
+            }
+        )
+    except Exception:
+        logger.exception("Failed to roll back render code for definition %s", definition_id)
+        return JsonResponse({"error": "An internal error occurred"}, status=500)
+    finally:
+        if data_access:
+            data_access.close()
 
 
 @login_required
@@ -4571,7 +4723,9 @@ def sync_template_render_code_api(request, definition_id):
         render_code_record = data_access.save_render_code(
             definition_id=definition_id,
             component_code=template["render_code"],
-            version=1,
+            author=getattr(request.user, "username", "") or "",
+            note=f"synced from the deployed template {template_key!r}",
+            source="template_sync",
         )
 
         return JsonResponse(

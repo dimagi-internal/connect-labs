@@ -102,6 +102,8 @@ const shareSelection = createAgentSelection(window, document);
 // Extended data type
 interface ExtendedWorkflowData extends WorkflowDataFromDjango {
   render_code?: string;
+  /** The stored render code version this page loaded (null when it follows a template). */
+  render_code_version?: number | null;
   opportunity_id?: number;
   // Program-owned workflows (record has program_id, no owning opportunity)
   // carry their program scope + the opportunities they SPAN. The runner uses
@@ -864,6 +866,14 @@ function WorkflowRunner({
     setRenderError(errorMsg);
   }, []);
 
+  // The render code version the editor is based on: sent with Save, so a save over a
+  // newer version someone else made is refused (409) rather than overwriting it.
+  const renderCodeVersion = React.useRef<number | null>(
+    typeof initialData.render_code_version === 'number'
+      ? initialData.render_code_version
+      : null,
+  );
+
   // Save changes to backend
   const handleSave = useCallback(async () => {
     setIsSaving(true);
@@ -881,16 +891,29 @@ function WorkflowRunner({
           body: JSON.stringify({
             component_code: renderCode,
             definition: definition,
+            ...(renderCodeVersion.current !== null
+              ? { expected_version: renderCodeVersion.current }
+              : {}),
           }),
         },
       );
 
       if (!response.ok) {
-        throw new Error('Failed to save changes');
+        let message = 'Failed to save changes';
+        try {
+          const body = await response.json();
+          if (body && typeof body.error === 'string') message = body.error;
+        } catch {
+          // not JSON: keep the generic message
+        }
+        throw new Error(message);
       }
 
       const result = await response.json();
       if (result.success) {
+        if (typeof result.version === 'number') {
+          renderCodeVersion.current = result.version;
+        }
         // Classes this render code uses that no deployed stylesheet defines.
         // They fail silently in the browser (a missing colour paints nothing, a
         // missing size collapses the element), so surface them here rather than

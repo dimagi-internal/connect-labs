@@ -169,13 +169,28 @@ def personal_page_get(user, slug=None, owner=None):
             "description": {"type": "string"},
             "new_slug": {"type": "string"},
             "render_code": {"type": "string"},
+            "note": {"type": "string", "description": "Why the render_code changed: kept in its version history."},
+            "expected_version": {
+                "type": "integer",
+                "description": "The render code version you read (personal_page_history): a stale change is refused.",
+            },
         },
         "required": ["slug"],
         "additionalProperties": False,
     },
     is_write=True,
 )
-def personal_page_update(user, slug=None, owner=None, name=None, description=None, new_slug=None, render_code=None):
+def personal_page_update(
+    user,
+    slug=None,
+    owner=None,
+    name=None,
+    description=None,
+    new_slug=None,
+    render_code=None,
+    note="",
+    expected_version=None,
+):
     token = _token(user)
     page = _page(user, slug, owner, token)
 
@@ -187,12 +202,66 @@ def personal_page_update(user, slug=None, owner=None, name=None, description=Non
             description=description,
             slug=new_slug,
             render_code=render_code,
+            note=note,
+            expected_version=expected_version,
             access_token=token,
         )
         loaded = personal_pages.load(user, page, access_token=token)
         return _describe(page, loaded[0] if loaded else None)
 
     return _guard(run)
+
+
+@register(
+    name="personal_page_history",
+    description=(
+        "A personal page's render code version history, newest first: number, author, time, note, source, sha256. "
+        "Every change of its code is a new version; none is overwritten. Pass `number` for one version's code."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {"slug": _SLUG, "owner": _OWNER, "number": {"type": "integer"}},
+        "required": ["slug"],
+        "additionalProperties": False,
+    },
+)
+def personal_page_history(user, slug=None, owner=None, number=None):
+    token = _token(user)
+    page = _page(user, slug, owner, token)
+    return _guard(lambda: personal_pages.history(user, page, number=number, access_token=token))
+
+
+@register(
+    name="personal_page_rollback",
+    description=(
+        "Make an earlier version of a personal page's render code live again (personal_page_history), as a NEW "
+        "version that copies it. expected_version: the current version, as you read it."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "slug": _SLUG,
+            "owner": _OWNER,
+            "to_version": {"type": "integer"},
+            "expected_version": {"type": "integer"},
+            "note": {"type": "string"},
+        },
+        "required": ["slug", "to_version"],
+        "additionalProperties": False,
+    },
+    is_write=True,
+)
+def personal_page_rollback(user, slug=None, owner=None, to_version=None, expected_version=None, note=""):
+    token = _token(user)
+    page = _page(user, slug, owner, token)
+    if not isinstance(to_version, int):
+        raise MCPToolError("INVALID_SCHEMA", "to_version is the version number to restore.")
+    new_version = _guard(
+        lambda: personal_pages.rollback(
+            user, page, to_version=to_version, expected_version=expected_version, note=note, access_token=token
+        )
+    )
+    return {**_describe(page), "restored_version": to_version, "new_version": new_version}
 
 
 @register(

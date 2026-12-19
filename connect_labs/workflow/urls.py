@@ -99,6 +99,16 @@ urlpatterns = [
     path("api/<int:definition_id>/chat/clear/", views.clear_chat_history_api, name="api_chat_clear"),
     # API endpoints - Render code
     path("api/<int:definition_id>/render-code/", views.save_render_code_api, name="api_save_render_code"),
+    path(
+        "api/<int:definition_id>/render-code/versions/",
+        views.render_code_versions_api,
+        name="api_render_code_versions",
+    ),
+    path(
+        "api/<int:definition_id>/render-code/rollback/",
+        views.rollback_render_code_api,
+        name="api_render_code_rollback",
+    ),
     path("api/<int:definition_id>/sync-template/", views.sync_template_render_code_api, name="api_sync_template"),
     # API endpoints - OCS integration
     path("api/ocs/status/", views.ocs_status_api, name="api_ocs_status"),

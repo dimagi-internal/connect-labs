@@ -863,6 +863,16 @@ function WorkflowUI({ definition, instance, workers, pipelines, links, actions, 
 - **A successful render_code write is not a compile check.** The server only rejects empty or oversized code (`_validate_render_code`); Babel compiles it in the browser, so a syntax error shows up as a blank "Render error" page, not as a failed write. Load the page after every write. A classic: a JSX comment `{/* ... */}` placed directly inside a ternary's parenthesised branch, before the single root element, parses as an object literal — comments are only legal in JSX children position.
 - All React hooks are accessed via `React.useState`, `React.useEffect`, `React.useMemo`, `React.useRef`, `React.useCallback`
 
+### Saving render code: versions, history, rollback
+
+Every save of a workflow's or a page's render code is a **version** (`workflow/render_code_versions.py`): an immutable `workflow_render_code_version` record with its number, author, time, note (why), source (which path saved it) and sha256, beside the `workflow_render_code` record the runner reads. Nothing is overwritten; a workflow saved before history existed records its live code as a `baseline` version on its first save.
+
+- **Every save names the version it was based on** (`expected_version`): the run page's editor, `workflow_update_render_code`, `workflow_patch_render_code`, `personal_page_update`. A save based on an older version is refused (`VERSION_CONFLICT`, HTTP 409), never written over someone else's change. Re-read, apply your change again.
+- **Say why** with `note`: it is kept in the history.
+- **History:** `workflow_render_code_history` (`number` for one version's code), `personal_page_history`, or `GET /labs/workflow/api/<id>/render-code/versions/[?number=N]`.
+- **Rollback** makes an earlier version live as a NEW version that copies it (`restores_version` says which), so a rollback can itself be rolled back: `workflow_rollback_render_code`, `personal_page_rollback`, or `POST /labs/workflow/api/<id>/render-code/rollback/ {to_version, expected_version, note}`. It passes the same write-time check as a save.
+- A workflow that FOLLOWS a template renders the template, so its stored copy is neither saved nor rolled back here: edit and publish the template (§12, which has its own versions).
+
 ### Props Reference
 
 | Prop            | Type                             | Description                                                                          |
