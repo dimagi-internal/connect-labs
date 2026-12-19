@@ -32,7 +32,7 @@ from connect_labs.workflow.data_access import WorkflowDataAccess
 from connect_labs.workflow.templates import TEMPLATES
 
 KEY = "__tv_template_workflow__"
-TEMPLATE_RENDER = "function R(){return 'published v1'}"
+TEMPLATE_RENDER = "function WorkflowUI(){return 'published v1'}"
 
 TEMPLATE_SCOPE = {"program_id": 77}
 FOLLOWER_SCOPE = {"opportunity_id": 523}
@@ -301,7 +301,7 @@ def _follower(store, wid=19778, scope=FOLLOWER_SCOPE, **config):
         "config": {"templateType": KEY, "showFilters": False, "chart_order": ["a", "b"], **config},
         "snapshot_inputs": {"builder": "semantic_snapshot", "scopes": ["programme"], "series": ["KMC"]},
     }
-    store.put_definition(wid, scope, data, render="function S(){return 'stored copy'}")
+    store.put_definition(wid, scope, data, render="function WorkflowUI(){return 'stored copy'}")
     return wid
 
 
@@ -574,7 +574,7 @@ class TestPermissions:
             )
         )
         _, code, source = _page(store, "tok-tmpl_follower", 900, OTHER_PROGRAM_OPP)
-        assert code == "function S(){return 'stored copy'}" and "not readable here" in source["warning"]
+        assert code == "function WorkflowUI(){return 'stored copy'}" and "not readable here" in source["warning"]
 
     def test_a_reader_sees_the_published_template_never_the_draft(self, store, owner, follower_only):
         _, raw = owner
@@ -709,8 +709,8 @@ class TestExport:
         assert out["base"]["version"] == 1 and out["target"] == "v3"
         assert [c["note"] for c in out["changes"]] == ["first fix", "second fix"]
         assert out["base_code"] == TEMPLATE_RENDER and "fix two" in out["code"]
-        assert "-function R(){return 'published v1'}" in out["diff"]
-        assert "+function R(){return 'fix two'}" in out["diff"]
+        assert "-function WorkflowUI(){return 'published v1'}" in out["diff"]
+        assert "+function WorkflowUI(){return 'fix two'}" in out["diff"]
         # An inline code template has no file to merge into.
         assert out["code_template"] == {"path": None, "deployed_equals_base": None}
         # Without include_code the payload carries the diff only.
@@ -723,7 +723,10 @@ class TestExport:
         tid = _create(raw, public=True)["template_workflow_id"]
         self._publish(raw, tid, 1, "published v1", "shared fix", "fix")
         args = {"template_workflow_id": tid, **TEMPLATE_SCOPE}
-        assert "+function R(){return 'shared fix'}" in _ok(call_tool(f_raw, "workflow_template_export", args))["diff"]
+        assert (
+            "+function WorkflowUI(){return 'shared fix'}"
+            in _ok(call_tool(f_raw, "workflow_template_export", args))["diff"]
+        )
         assert (
             _err(call_tool(f_raw, "workflow_template_export", {**args, "draft": True}))["code"] == "PERMISSION_DENIED"
         )

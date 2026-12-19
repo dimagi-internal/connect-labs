@@ -207,15 +207,113 @@ MAX_RENDER_CODE_BYTES = 512 * 1024  # 512 KB
 
 def render_code_problem(source) -> str | None:
     """Why ``source`` cannot be kept as render code, or None. The write-time check every
-    render shares (a workflow's, a page's, a data space artifact's): only the obvious
-    non-submissions, empty or oversized. The browser's Babel is the syntax check, in the
-    frame that draws it, with a clearer error than anything here could give."""
+    render shares (a workflow's, a page's, a data space artifact's, a template publish):
+    not empty, not oversized, it PARSES, and it defines ``WorkflowUI``.
+
+    Until this gate, the browser's Babel was the only syntax check, so a save that did not
+    parse was accepted and the workflow drew a blank page for every viewer until someone
+    noticed. The parse is tree-sitter's JavaScript grammar (JSX included), over the code
+    wrapped exactly as ``compileRenderCode`` (components/workflow/renderCode.tsx) wraps it,
+    so what the runner accepts -- a top-level ``return`` included -- is what this accepts.
+    Every render labs ships parses under it (``test_render_code_gate.py`` pins that), and
+    the error names the line and column. It is a gate on what is obviously broken, never a
+    policy check: Babel at render time still has the last word."""
     if not isinstance(source, str) or not source.strip():
         return "render_code is empty"
     if len(source.encode("utf-8")) > MAX_RENDER_CODE_BYTES:
         return (
             f"render_code exceeds {MAX_RENDER_CODE_BYTES // 1024} KB. Split it into helper "
             "workflows or move data to pipelines."
+        )
+    return render_code_parse_problem(source)
+
+
+# How compileRenderCode wraps render code before Babel sees it: the code is a function
+# BODY, which must leave `WorkflowUI` in scope. One line of prefix, so a reported line is
+# the parser's line minus one.
+_WRAP_PREFIX = "(function(React) {\n"
+_WRAP_SUFFIX = "\nreturn WorkflowUI;\n})"
+_DEFINES = ("function_declaration", "generator_function_declaration", "class_declaration")
+_DECLARES = ("lexical_declaration", "variable_declaration")
+
+
+def _parser():
+    import tree_sitter_javascript
+    from tree_sitter import Language, Parser
+
+    global _PARSER
+    if _PARSER is None:
+        _PARSER = Parser(Language(tree_sitter_javascript.language()))
+    return _PARSER
+
+
+_PARSER = None
+
+
+def _first_error(node):
+    if node.type == "ERROR" or node.is_missing:
+        return node
+    if not node.has_error:
+        return None
+    for child in node.children:
+        found = _first_error(child)
+        if found is not None:
+            return found
+    return node
+
+
+def _body_statements(root):
+    """The top-level statements of the wrapped code: the wrapper function's body."""
+    node = root
+    for _ in range(4):  # program > expression_statement > parenthesized_expression > function
+        if node is None:
+            return []
+        if node.type in ("function_expression", "function"):
+            body = node.child_by_field_name("body")
+            return list(body.named_children) if body is not None else []
+        node = node.named_children[0] if node.named_children else None
+    return []
+
+
+def _defines_workflow_ui(statements) -> bool:
+    for stmt in statements:
+        if stmt.type in _DEFINES:
+            name = stmt.child_by_field_name("name")
+            if name is not None and name.text == b"WorkflowUI":
+                return True
+        elif stmt.type in _DECLARES:
+            for declarator in stmt.named_children:
+                if declarator.type != "variable_declarator":
+                    continue
+                name = declarator.child_by_field_name("name")
+                if name is not None and name.type == "identifier" and name.text == b"WorkflowUI":
+                    return True
+    return False
+
+
+def render_code_parse_problem(source: str) -> str | None:
+    """Why ``source`` does not parse as render code, or does not define WorkflowUI; or None."""
+    wrapped = (_WRAP_PREFIX + source + _WRAP_SUFFIX).encode("utf-8")
+    tree = _parser().parse(wrapped)
+    if tree.root_node.has_error:
+        error = _first_error(tree.root_node)
+        row, col = error.start_point
+        line = max(row, 1)  # row 0 is the wrapper's own line
+        if error.is_missing:
+            what = f"missing `{error.type}`"
+        else:
+            snippet = wrapped[error.start_byte : min(error.end_byte, error.start_byte + 40)]
+            snippet = " ".join(snippet.decode("utf-8", "replace").split())
+            what = f"unexpected `{snippet}`" if snippet else "unexpected end of code"
+        if row >= _WRAP_PREFIX.count("\n") + source.count("\n") + 1:
+            where = "at the end of the code (something opened is never closed)"
+        else:
+            where = f"at line {line}, column {col + 1}"
+        return f"render_code does not parse {where}: {what}"
+    if not _defines_workflow_ui(_body_statements(tree.root_node)):
+        return (
+            "render_code must define its component at the top level as `function WorkflowUI(props) {...}` "
+            "(or `const WorkflowUI = ...`)"
         )
     return None
 

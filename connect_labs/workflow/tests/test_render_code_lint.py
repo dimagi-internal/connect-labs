@@ -210,7 +210,7 @@ class TestWriteBoundaryWiring:
 
         request = rf.post(
             "/labs/workflow/api/5230/render-code/",
-            data=json.dumps({"component_code": "<div />"}),
+            data=json.dumps({"component_code": "function WorkflowUI() { return <div />; }"}),
             content_type="application/json",
         )
         request.user = MagicMock(is_authenticated=True)

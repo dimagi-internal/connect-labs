@@ -2117,7 +2117,12 @@ def test_update_render_code_is_refused_for_a_follower(mock_wda_cls, client, auth
         client,
         raw,
         "workflow_update_render_code",
-        {"workflow_id": 19778, "opportunity_id": 523, "component_code": "function X(){}", "expected_version": 3},
+        {
+            "workflow_id": 19778,
+            "opportunity_id": 523,
+            "component_code": "function WorkflowUI(){}",
+            "expected_version": 3,
+        },
     )
     err = data["result"]["structuredContent"]["error"]
     assert err["code"] == "CONFLICT" and "follows the deployed" in err["message"]
