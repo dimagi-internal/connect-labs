@@ -88,7 +88,11 @@ rather than whatever the setting's default happens to be. `all` sandboxes every 
 with no exemptions; `opt_in` only checked templates' followers and opted-in copies; `off`
 no workflow (pages still are). `LABS_PAGE_SANDBOX=false` switches pages and workflows
 alike back to the unsandboxed render. Both are emergency switches back, not rollout
-stages: read `connect_labs/workflow/sandbox.py` before changing either. Only the web service draws workflows, and `run-labs-command.yml` runs on the web
+stages: read `connect_labs/workflow/sandbox.py` before changing either. **Outside DEBUG,
+switching either one off does nothing unless `LABS_SANDBOX_OFF_EMERGENCY` is also set to a
+reason** (who, when, why): the sandbox stays on, the refusal is logged, and
+`manage.py check` (run by `migrate`) fails with `workflow.E001`. Set both together in an
+emergency, and remove both when it is over. Only the web service draws workflows, and `run-labs-command.yml` runs on the web
 task definition, so `worker.json` does not carry it.
 
 ## `TELEMETRY_SAMPLE_RATE` / `TELEMETRY_SAMPLE_PATH_PREFIX` — the unbiased sample
