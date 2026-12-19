@@ -280,7 +280,7 @@ def record(
     source=None,
     release=None,
     year=None,
-    rule: "str | Mapping | None" = None,
+    rule: str | Mapping | None = None,
     candidates: list | None = None,
     assumptions: Sequence[str] = (),
     alternatives: Mapping[str, float] | None = None,
