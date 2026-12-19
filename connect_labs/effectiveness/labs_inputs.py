@@ -46,6 +46,7 @@ from __future__ import annotations
 import csv
 import datetime
 import math
+import re
 import statistics
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -408,7 +409,13 @@ def pick(
         "how": "the newest survey",
     }
     year = held.get("year")
-    if spec_value is not None and spec_year and year and spec_year - year >= NEWER_BY:
+    if (
+        spec_value is not None
+        and spec_year
+        and year
+        and spec_year - year >= NEWER_BY
+        and not same_survey(spec_from, year, held.get("survey_id"))
+    ):
         return {
             **base,
             "value": spec_value,
@@ -447,6 +454,20 @@ def pick(
         "candidates": [{**c, "value": c["value"] * m.scale} for c in chosen.get("candidates") or []],
         "how": words + ("" if same else f"; {model_words}") + ".",
     }
+
+
+def same_survey(spec_from: str | None, labs_year: int | None, survey_id: str | None) -> bool:
+    """True when the spec's source names the survey Labs holds, however the two date it: the same DHS survey id, or a
+    fieldwork range that starts in Labs' year (Gabon's 2019-21 DHS: Labs dates it 2019, by fieldwork's start, and the
+    spec 2021, by its end; a three-year fieldwork beat the one-year tolerance, so the spec kept its copy of the same
+    survey)."""
+    text = str(spec_from or "")
+    if survey_id and survey_id in text:
+        return True
+    for start, _end in re.findall(r"\b((?:19|20)\d\d)\s*[-–/]\s*((?:19|20)?\d\d)\b", text):
+        if labs_year and int(start) == int(labs_year):
+            return True
+    return False
 
 
 def _labs(key: str, value: float, spec_value, *, release, year, basis, how, indicator=None, source=None) -> dict:
@@ -577,7 +598,20 @@ def rota_gain_of(held: Mapping, death_year: int | None) -> tuple[float, str, int
 
 def _rota(held: Mapping, spec_value, death_year) -> dict | None:
     if "rotavirus_vaccination" not in held:
-        return None
+        if "u5_diarrhoea_mortality" not in held:
+            return None  # the stage that loads WUENIC has not run for this country: Labs cannot say
+        # WUENIC was loaded for the country and records no rotavirus coverage: no vaccine, so the model's rule gives 0
+        return _labs(
+            "rota_gain",
+            0.0,
+            spec_value,
+            release="WUENIC (no rotavirus coverage recorded)",
+            year=None,
+            basis="modelled",
+            indicator="rotavirus_vaccination",
+            source="wuenic",
+            how="0: WUENIC records no rotavirus vaccine coverage for this country (no vaccine in use).",
+        )
     v, how, year = rota_gain_of(held, death_year)
     return _labs(
         "rota_gain",

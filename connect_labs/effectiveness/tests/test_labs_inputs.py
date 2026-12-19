@@ -464,3 +464,28 @@ def test_a_regions_survey_inputs_follow_the_rule_and_newest_moves_nothing():
     assert 0.222 < moved["ors"] < 0.251 and notes[0]["kind"] == "labs_place"
     half, _ = labs_inputs.place_rule("chc", inputs, cands, {"ors": 0.148}, labs_inputs.BLEND, trust=0.5)
     assert half["ors"] == pytest.approx(0.148 + 0.5 * (moved["ors"] - 0.148))
+
+
+def test_the_same_survey_dated_by_its_start_and_by_its_end_is_one_survey():
+    held = {
+        "value": 20.1,
+        "year": 2019,
+        "source": "dhs_national",
+        "release": "Gabon DHS 2019",
+        "survey_id": "GA2019DHS",
+    }
+    note = labs_inputs.pick(
+        "chc", "ors", 0.2, {"year": 2021, "source": "Demographic and Health Survey 2019-2021"}, held
+    )
+    assert not note["fallback"] and note["value"] == pytest.approx(0.201)
+    by_id = {"year": 2021, "source": "Gabon DHS 2019-21 (GA2019DHS), DHS Program Indicator Data API"}
+    assert not labs_inputs.pick("chc", "vas", 0.195, by_id, {**held, "value": 19.5})["fallback"]
+    newer = labs_inputs.pick("chc", "ors", 0.2, {"year": 2021, "source": "Gabon MICS 2021"}, held)
+    assert newer["fallback"]  # a genuinely newer survey still stands
+
+
+def test_no_wuenic_coverage_is_labs_own_zero_once_the_stage_has_run_for_the_country():
+    ran = {"u5_diarrhoea_mortality": {"value": 120.0, "year": 2024, "source": "igme_cod", "release": "x"}}
+    note = labs_inputs._rota(ran, 0.0, 2024)
+    assert note["value"] == 0.0 and note["source"] == "wuenic" and "no rotavirus" in note["how"]
+    assert labs_inputs._rota({}, 0.0, 2024) is None
