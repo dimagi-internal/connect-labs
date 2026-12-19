@@ -38,6 +38,7 @@ from connect_labs.labs.indicators.sources import (
     igme,
     igme_cod,
     igme_subnational,
+    ihme_lbd,
     malaria_atlas,
     rainfall,
     settlement,
@@ -672,6 +673,15 @@ class IndicatorLoad:
             ctx["countries"] = len({r.boundary.iso_code for r in rows})
         with self._run(Source.WHO_PCT, who_pct.MEASURE) as ctx:
             rows = who_pct.load(iso_codes=codes)
+            ctx["rows"] = base.upsert(rows)
+            ctx["countries"] = len({r.boundary.iso_code for r in rows})
+
+    def _stage_ihme_lbd(self, codes, opts):
+        """IHME's Local Burden of Disease estimates, already aggregated on our boundaries (the vendored file in
+        effectiveness/data/sources/ihme_lbd; the rasters need a signed-in IHME download the server cannot make).
+        Internal testing only. See sources/ihme_lbd.py."""
+        with self._run(Source.IHME_LBD, "") as ctx:
+            rows = ihme_lbd.load(iso_codes=codes)
             ctx["rows"] = base.upsert(rows)
             ctx["countries"] = len({r.boundary.iso_code for r in rows})
 

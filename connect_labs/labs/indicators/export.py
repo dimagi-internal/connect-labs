@@ -15,7 +15,7 @@ import zipfile
 from datetime import UTC, datetime
 
 from connect_labs.labs.indicators import defence, measures
-from connect_labs.labs.indicators.models import NON_COMMERCIAL, IndicatorValue
+from connect_labs.labs.indicators.models import INTERNAL_ONLY, NON_COMMERCIAL, IndicatorValue
 from connect_labs.labs.indicators.resolve import CARRIED_COUNTS, Selection
 
 COLUMNS = [
@@ -216,7 +216,10 @@ def _sources_used(selection: Selection) -> list[IndicatorValue]:
     if any(a.counts.get("births_lbw") is not None for a in selection.areas):
         wanted += ["births_lbw", "lbw_rate"]
     seen: dict[tuple, IndicatorValue] = {}
-    for v in IndicatorValue.objects.filter(boundary_id__in=boundary_ids, indicator__in=wanted).order_by(
+    # never a value whose licence keeps it inside Labs (IHME LBD: internal testing only, owner 19 Dec 2026)
+    for v in IndicatorValue.objects.filter(boundary_id__in=boundary_ids, indicator__in=wanted).exclude(
+        license_code__in=INTERNAL_ONLY
+    ).order_by(
         "indicator", "source"
     ):
         seen.setdefault((v.indicator, v.source, v.source_ref, v.license_code), v)

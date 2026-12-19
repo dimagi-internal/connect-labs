@@ -42,13 +42,19 @@ class License(models.TextChoices):
     ESPEN_NC = "espen-nc", "WHO ESPEN, non-commercial, no redistribution"
     # WHO's terms for datasets: use and reproduce for public health purposes, never to promote a commercial enterprise.
     WHO_DATA = "who-data", "WHO datasets terms (public health use)"
+    # IHME's Free-of-Charge Non-commercial User Agreement, and the owner's decision (Jon, 19 Dec 2026) that Labs uses
+    # IHME's LBD estimates for internal testing only: never exported, never presented as cleared for external use.
+    IHME_INTERNAL = "ihme-internal", "IHME non-commercial agreement; internal testing only"
     DERIVED = "derived", "Derived (inherits from inputs)"
 
 
 #: Licences that forbid commercial use. Values carrying one of these must not
 #: reach a commercially-framed surface. IHME's non-commercial agreement would
 #: land here too, if we ever licensed it — see the source research.
-NON_COMMERCIAL = frozenset({License.CC_BY_NC_SA_3_IGO, License.ESPEN_NC, License.WHO_DATA})
+NON_COMMERCIAL = frozenset({License.CC_BY_NC_SA_3_IGO, License.ESPEN_NC, License.WHO_DATA, License.IHME_INTERNAL})
+#: Licences whose values never leave Labs: kept out of the indicator export, the methodology's source list and the
+#: published snapshot (``export.py``, ``snapshot.py``).
+INTERNAL_ONLY = frozenset({License.IHME_INTERNAL})
 
 
 class Source(models.TextChoices):
@@ -111,6 +117,9 @@ class Source(models.TextChoices):
     # WHO's preventive chemotherapy databank: national pre-school deworming as programmes
     # report it. See sources/who_pct.py.
     WHO_PCT = "who_pct", "WHO PCT databank (programme-reported)"
+    # IHME's Local Burden of Disease 5 km estimates aggregated on our boundaries. Internal
+    # testing only (owner, 19 Dec 2026). See sources/ihme_lbd.py.
+    IHME_LBD = "ihme_lbd", "IHME Local Burden of Disease (internal testing only)"
     DERIVED = "derived", "Derived"
 
 

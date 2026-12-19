@@ -311,6 +311,23 @@ POLICY: dict[str, tuple[Eligible, ...]] = {
     "exclusive_breastfeeding": _survey("feeding practice"),
     "vitamin_a_coverage": _survey("supplementation"),
     "deworming_coverage": _survey("deworming"),
+    **{
+        code: (
+            Eligible(
+                Source.IHME_LBD,
+                "IHME's Local Burden of Disease surface read on our boundaries: the one modelled source below the "
+                "country with an interval on every place. Internal testing only (owner, 19 Dec 2026).",
+            ),
+        )
+        for code in (
+            "lbd_nmr",
+            "lbd_imr",
+            "lbd_u5mr",
+            "lbd_ors_coverage",
+            "lbd_u5_diarrhoea_mortality",
+            "lbd_exclusive_breastfeeding",
+        )
+    },
     "sth_prevalence": (
         Eligible(
             Source.ESPEN,

@@ -73,6 +73,11 @@ STAGES: tuple[Stage, ...] = (
         "WHO ESPEN worm surveys placed by coordinates and school-age treatment by state; WHO's national pre-school "
         "deworming as reported: the CHC model's worm burden and deworming below and beside the survey",
     ),
+    Stage(
+        "ihme_lbd",
+        "IHME Local Burden of Disease mortality, ORS, diarrhoea deaths and breastfeeding, aggregated on our "
+        "boundaries from the vendored file (internal testing only)",
+    ),
     Stage("rainfall", "CHIRPS rainfall seasonality (120 files to one climatology)", heavy=True),
 )
 
