@@ -31,70 +31,32 @@
  * previews and confirms itself).
  */
 
-export type Gate = 'read' | 'own' | 'effect';
+// The check itself is the shared workspace core's (components/workspace_core/sandbox/
+// routeEngine.ts); this file is LABS' allowlist for it: the routes, how each id kind
+// binds, and labs' wording. Another host (the CommCare HQ fork) supplies its own.
+import {
+  checkFetchWith,
+  cleanHeaders,
+  PASS_HEADERS,
+  RouteError,
+  type CheckedRequest,
+  type Gate,
+  type Route as EngineRoute,
+  type RoutePolicy,
+} from '../../workspace_core/sandbox/routeEngine';
 
-export interface Route {
-  /** Methods this route answers. */
-  methods: readonly string[];
-  /** Matched against the URL's pathname. Named groups bind ids (see `bound`). */
-  path: RegExp;
-  gate: Gate;
-  /** For `effect`: how the host names it when it asks ("create a task"). */
-  label?: string;
-  /**
-   * When the request's body decides how far the write reaches: return the gate
-   * for this body (or null to keep `gate`).
-   */
-  bodyGate?: (body: Record<string, unknown>, ctx: RouteContext) => Gate | null;
-  /** Ids a request names in its BODY, bound like path ids: throws when one is not
-   * this workflow's. */
-  bodyCheck?: (body: Record<string, unknown>, ctx: RouteContext) => void;
-  /**
-   * An effect on ONE existing record (delete this audit, update this task, message
-   * this worker): asked every time, naming the record; a yes is never reused.
-   */
-  perRecord?: boolean;
-  /** The path's token must be a job this host started (or the run's own). */
-  ownJob?: boolean;
-  /** With `perRecord`: a yes holds for THAT record a while (a screen that saves one
-   * audit's results again and again), never for another. */
-  recordGrant?: boolean;
-  /** The answer starts a job whose token later routes name (`ownJob`). */
-  startsJob?: boolean;
-  /** A search across everything the viewer has: the host cuts the answer's
-   * `opportunities` to this workflow's own. */
-  filterOpportunities?: boolean;
-  /** The answer lists pipelines (`{pipelines: [{id}]}`) the viewer may attach: the
-   * host remembers their ids, which `pipe` then binds to. */
-  remembersPipelines?: boolean;
-  /** For `effect`: what the host's question says, in labs' words, built from the
-   * CHECKED body (for a write whose reach the body decides). Replaces `label`. */
-  describe?: (body: Record<string, unknown>, ctx: RouteContext) => string;
-}
+export { cleanHeaders, PASS_HEADERS, RouteError };
+export type { CheckedRequest, Gate, RoutePolicy };
+
+/** A labs route: see the engine's `Route` for what each field does. */
+export type Route = EngineRoute<RouteContext>;
 
 /**
- * A body a route inspects must be a JSON object, parsed HERE; the host then sends
- * `JSON.stringify` of what it checked, never the frame's own bytes, so the server
- * reads exactly what was checked (bytes, a byte-order mark or UTF-16 would
+ * A body a route inspects must be a JSON object, parsed by the engine; the host then
+ * sends `JSON.stringify` of what it checked, never the frame's own bytes, so the
+ * server reads exactly what was checked (bytes, a byte-order mark or UTF-16 would
  * otherwise be read one way by this check and another by Django).
  */
-function jsonObjectBody(body: unknown): Record<string, unknown> {
-  if (body === undefined || body === null || body === '') return {};
-  if (typeof body !== 'string') {
-    throw new RouteError('fetch: this request takes a JSON body, as text');
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(body);
-  } catch {
-    throw new RouteError('fetch: this request takes a JSON body');
-  }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new RouteError('fetch: this request takes a JSON object');
-  }
-  return parsed as Record<string, unknown>;
-}
-
 function refuseOpportunity(o: unknown): never {
   throw new RouteError(
     `fetch: that request names opportunity ${String(o).slice(0, 20)}, which this workflow does not cover`,
@@ -361,35 +323,11 @@ export interface RouteContext {
   defaultScope: { name: 'opportunity_id' | 'program_id'; value: string } | null;
 }
 
-export interface CheckedRequest {
-  href: string;
-  method: string;
-  gate: Gate;
-  /** The route's kind, the key a yes is remembered under. */
-  kind: string;
-  label: string;
-  /** The body to send, when the route checked one (its canonical JSON). */
-  body?: string;
-  /** Asked every time, naming `recordId`. */
-  perRecord?: boolean;
-  recordId?: string;
-  /** A yes holds a while for `recordId` alone. */
-  recordGrant?: boolean;
-  /** The host cuts the answer's `opportunities` to this workflow's. */
-  filterOpportunities?: boolean;
-  /** A job start: the host remembers the job it started. */
-  startsJob?: boolean;
-  /** The host remembers the pipelines the answer lists. */
-  remembersPipelines?: boolean;
-  /** Labs' own words for the question, when the route builds them from the body. */
-  question?: string;
-  /** Stamped on the request as `X-Labs-Sandbox-For`: the definition it is made for,
-   * so the server binds the runs it reads to the ones that definition declares. */
-  sandboxFor: string;
-  /** Stamped as `X-Labs-Sandbox-Scope`: where that definition lives
-   * (`program_id=25`), so the server reads it there whatever the session holds. */
-  sandboxScope: string;
-}
+// CheckedRequest.sandboxFor is stamped on the request as `X-Labs-Sandbox-For`: the
+// definition it is made for, so the server binds the runs it reads to the ones that
+// definition declares. sandboxScope is stamped as `X-Labs-Sandbox-Scope`: where that
+// definition lives (`program_id=25`), so the server reads it there whatever the
+// session holds.
 
 const ID = '(\\d+)';
 const RUN = '(?<run>\\d+)';
@@ -846,8 +784,6 @@ const BODY_SCOPE_PARAMS = {
   storage_opportunity_id: 'opp',
 } as const;
 
-export class RouteError extends Error {}
-
 function bound(name: string, value: string, ctx: RouteContext): boolean {
   if (name === 'rec') return true; // named in the question, checked by the server
   if (name === 'job') return ctx.jobIds.includes(value);
@@ -896,129 +832,16 @@ const NOUNS: Record<string, string> = {
   job: 'a job',
 };
 
-/**
- * Whether a request from the frame may be made, and as what. Returns the URL to
- * use (always the parsed, absolute labs URL -- never the string the frame sent) and,
- * when the route reads its body, the body to send; or throws a RouteError saying
- * why not.
- */
-export function checkFetch(
-  url: unknown,
-  method: unknown,
-  ctx: RouteContext,
-  body?: unknown,
-): CheckedRequest {
-  if (typeof url !== 'string' || !url || url.length > 4096) {
-    throw new RouteError('fetch: the address must be a short string');
-  }
-  if (/[\u0000-\u001f\u007f\\]/.test(url)) {
-    throw new RouteError('fetch: that address is not a labs address');
-  }
-  const m = (typeof method === 'string' ? method : 'GET').toUpperCase();
-  let base: URL;
-  let parsed: URL;
-  try {
-    base = new URL(ctx.labsOrigin);
-    parsed = new URL(url, base.origin);
-  } catch {
-    throw new RouteError('fetch: that address is not a labs address');
-  }
-  if (
-    parsed.origin !== base.origin ||
-    parsed.protocol !== base.protocol ||
-    parsed.username ||
-    parsed.password
-  ) {
-    throw new RouteError(
-      'fetch: this code can only reach labs, and only through the page around it',
-    );
-  }
-  const path = parsed.pathname;
-  if (FETCH_DENIED.some((d) => path.startsWith(d))) {
-    throw new RouteError(`fetch: ${path} cannot be reached from here`);
-  }
-  // The first route the request satisfies: its path, its method and every id it
-  // binds. (This run's state is an `own` write; another run's is an `effect`.)
-  const candidates = ROUTES.filter((r) => r.path.test(path));
-  if (!candidates.length) {
-    throw new RouteError(`fetch: ${path} cannot be reached from here`);
-  }
-  const byMethod = candidates.filter((r) => r.methods.includes(m));
-  if (!byMethod.length) {
-    throw new RouteError(`fetch: ${m} ${path} cannot be made from here`);
-  }
-  let route: Route | null = null;
-  let groups: Record<string, string> = {};
-  let unbound = '';
-  for (const r of byMethod) {
-    const g = r.path.exec(path)?.groups || {};
-    const miss = Object.entries(g).find(
-      ([name, value]) => value !== undefined && !bound(name, value, ctx),
-    );
-    if (!miss) {
-      route = r;
-      groups = g;
-      break;
-    }
-    if (!unbound) unbound = miss[0];
-  }
-  if (!route) {
-    throw new RouteError(
-      `fetch: ${path} names ${NOUNS[unbound] || 'something'} this workflow does not cover`,
-    );
-  }
-  // The scope a request names in its query is bound on EVERY request, reads
-  // included: the context middleware both answers in that scope and saves it to
-  // the viewer's session, so an unbound one would read another scope and move the
-  // viewer's other tabs into it.
-  for (const [param, name] of Object.entries({
-    ...SCOPE_PARAMS,
-    ...BOUND_PARAMS,
-  })) {
-    for (const value of parsed.searchParams.getAll(param)) {
-      if (!bound(name, value, ctx)) {
-        throw new RouteError(
-          `fetch: ${path} names ${param}=${value.slice(0, 20)}, which this workflow does not cover`,
-        );
-      }
-    }
-  }
-  if (route.ownJob && !groups.job) {
-    throw new RouteError("fetch: that job is not this run's");
-  }
-  let canonical: string | undefined;
-  let gate: Gate = route.gate;
-  let question: string | undefined;
-  if (route.bodyCheck || route.bodyGate || route.describe) {
-    const obj = jsonObjectBody(body);
-    if (route.bodyCheck) route.bodyCheck(obj, ctx);
-    gate = (route.bodyGate && route.bodyGate(obj, ctx)) || route.gate;
-    if (route.describe) question = route.describe(obj, ctx);
-    canonical = JSON.stringify(obj);
-  }
-  // A write that names no scope lands in THIS workflow's, not in whatever the
-  // viewer's session last pointed at.
-  if (
-    gate !== 'read' &&
-    ctx.defaultScope &&
-    !Object.keys(SCOPE_PARAMS).some((k) => parsed.searchParams.has(k))
-  ) {
-    parsed.searchParams.set(ctx.defaultScope.name, ctx.defaultScope.value);
-  }
-  return {
-    href: parsed.href,
-    method: m,
-    gate,
-    kind: route.path.source,
-    label: route.label || '',
-    body: canonical,
-    perRecord: route.perRecord === true,
-    recordId: groups.rec ?? groups.xrun,
-    recordGrant: route.recordGrant === true,
-    filterOpportunities: route.filterOpportunities === true,
-    startsJob: route.startsJob === true || /\/job\/start\/$/.test(path),
-    remembersPipelines: route.remembersPipelines === true,
-    question,
+/** Labs' allowlist, as the shared core's route engine takes it. */
+export const LABS_ROUTE_POLICY: RoutePolicy<RouteContext> = {
+  routes: ROUTES,
+  denied: FETCH_DENIED,
+  origin: (ctx) => ctx.labsOrigin,
+  bind: bound,
+  queryBindings: { ...SCOPE_PARAMS, ...BOUND_PARAMS },
+  scopeParams: Object.keys(SCOPE_PARAMS),
+  defaultScope: (ctx) => ctx.defaultScope,
+  stamp: (ctx) => ({
     sandboxFor:
       ctx.definitionId !== null && Number.isSafeInteger(ctx.definitionId)
         ? String(ctx.definitionId)
@@ -1026,23 +849,28 @@ export function checkFetch(
     sandboxScope: ctx.defaultScope
       ? `${ctx.defaultScope.name}=${ctx.defaultScope.value}`
       : '',
-  };
-}
+  }),
+  nouns: NOUNS,
+  subject: 'this workflow',
+  site: 'labs',
+  jobRefusal: "fetch: that job is not this run's",
+  // An effect names its record; another run's state names that run.
+  recordGroups: ['rec', 'xrun'],
+  jobGroup: 'job',
+  startsJobPath: /\/job\/start\/$/,
+};
 
-/** Request headers a workflow may set; the host adds its own CSRF token. */
-export const PASS_HEADERS = ['content-type', 'accept'];
-
-export function cleanHeaders(headers: unknown): Record<string, string> {
-  const out: Record<string, string> = {};
-  if (!headers || typeof headers !== 'object') return out;
-  const entries: [string, unknown][] = Array.isArray(headers)
-    ? (headers as [string, unknown][])
-    : Object.entries(headers as Record<string, unknown>);
-  for (const [k, v] of entries) {
-    const key = String(k).toLowerCase();
-    if (PASS_HEADERS.includes(key) && typeof v === 'string' && v.length < 200) {
-      out[key] = v;
-    }
-  }
-  return out;
+/**
+ * Whether a request from the frame may be made, and as what. Returns the URL to
+ * use (always the parsed, absolute labs URL -- never the string the frame sent) and,
+ * when the route reads its body, the body to send; or throws a RouteError saying
+ * why not. (The engine's `checkFetchWith` over labs' policy.)
+ */
+export function checkFetch(
+  url: unknown,
+  method: unknown,
+  ctx: RouteContext,
+  body?: unknown,
+): CheckedRequest {
+  return checkFetchWith(LABS_ROUTE_POLICY, url, method, ctx, body);
 }

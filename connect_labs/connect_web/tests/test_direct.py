@@ -1,4 +1,5 @@
-"""The direct submission path (`direct.py`, `contract.py`, `xpath.py`): a form submitted to HQ's
+"""The direct submission path (labs' `direct.py` adapter over the shared core's `direct.py`,
+`contract.py`, `xpath.py` in connect_labs/workspace_core): a form submitted to HQ's
 receiver without Formplayer.
 
 Three kinds of test:
@@ -19,7 +20,8 @@ from pathlib import Path
 import pytest
 from django.urls import reverse
 
-from connect_labs.connect_web import contract, direct, service, xpath
+from connect_labs.connect_web import direct, service
+from connect_labs.workspace_core import contract, xpath
 
 from . import fakes
 

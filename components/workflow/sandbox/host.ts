@@ -48,12 +48,14 @@ import {
   type Warming,
 } from '../warming';
 import {
+  LABS_ROUTE_POLICY,
   RouteError,
-  checkFetch,
   cleanHeaders,
   type CheckedRequest,
   type RouteContext,
+  type RoutePolicy,
 } from './routes';
+import { checkFetchWith } from '../../workspace_core/sandbox/routeEngine';
 
 /** 'page' / 'workflow': what the frame draws (a page has no run). */
 export type SandboxMode = 'page' | 'workflow';
@@ -790,6 +792,9 @@ export interface DispatchOptions {
   mode?: SandboxMode;
   /** The ids a fetch may name (routes.ts). With `workflow`, the full method set. */
   routeContext?: RouteContext;
+  /** The allowlist a fetch is checked against: labs' (routes.ts) unless another
+   * host supplies its own (the shared workspace core's route engine). */
+  routePolicy?: RoutePolicy<RouteContext>;
   workflow?: WorkflowHandlers;
   /** The host page's query now (setLocation keeps its scope and run). */
   currentSearch?: () => string;
@@ -1326,7 +1331,8 @@ export function createDispatcher(
         const w = workflow();
         let checked: CheckedRequest;
         try {
-          checked = checkFetch(
+          checked = checkFetchWith(
+            options.routePolicy ?? LABS_ROUTE_POLICY,
             params.url,
             params.method,
             options.routeContext as RouteContext,
@@ -1469,7 +1475,8 @@ export function createDispatcher(
         workflow();
         let checked: CheckedRequest;
         try {
-          checked = checkFetch(
+          checked = checkFetchWith(
+            options.routePolicy ?? LABS_ROUTE_POLICY,
             params.url,
             'GET',
             options.routeContext as RouteContext,
@@ -1618,6 +1625,8 @@ export interface SandboxHostOptions {
   /** 'workflow' to answer the phase-2 methods (routeContext and workflow needed). */
   mode?: SandboxMode;
   routeContext?: RouteContext;
+  /** See DispatchOptions.routePolicy (default: labs'). */
+  routePolicy?: RoutePolicy<RouteContext>;
   workflow?: WorkflowHandlers;
   /** Appended to the shell's path so `location.search` in the frame reads the
    * host's query, as render code did before the frame (the shell ignores it). */
@@ -2003,6 +2012,7 @@ export function createSandboxHost(options: SandboxHostOptions): SandboxHost {
       hasActivation: options.hasActivation || defaultActivation(win),
       mode: options.mode,
       routeContext: options.routeContext,
+      routePolicy: options.routePolicy,
       workflow: options.workflow,
       currentSearch: () => win.location.search,
       push: (message) => {
