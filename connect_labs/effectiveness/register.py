@@ -320,11 +320,12 @@ def _inputs(model: str, scenario, rows: list[dict], applied: dict) -> list[dict]
         steps = [a for b in how for a in (b.get("assumptions") or [])]
         if src.get("read_from") not in ("labs", "labs_fallback") and k in country_inputs and not steps:
             steps = ["spec_figure"]
+        method = next((b["rule_ref"] for b in how if b.get("rule_ref")), None)  # a mortality input's baseline method
         prov = provenance.record(
             value=one,
             source=src.get("source"),
             year=src.get("year"),
-            rule=src.get("rule"),
+            rule=src.get("rule") or method,
             candidates=src.get("candidates"),
             assumptions=[a for a in steps if a in provenance.ASSUMPTIONS],
             alternatives=src.get("alternatives"),

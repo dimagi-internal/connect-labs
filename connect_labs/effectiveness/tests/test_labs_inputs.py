@@ -546,3 +546,18 @@ def test_a_new_rule_is_one_registration_and_every_surface_lists_it(monkeypatch):
     got = labs_inputs.choose(BENIN_ORS, "oldest")
     assert got["rule"] == "oldest" and got["value"] == 25.4  # the 2014 MICS, the oldest distinct survey
     assert "oldest" in got["alternatives"] and "oldest" in {r["key"] for r in provenance.describe()["rules"]}
+
+
+def test_mortality_values_name_their_baseline_method_from_the_same_registry():
+    from connect_labs.effectiveness import provenance, sources
+
+    assert set(provenance.METHODS) == set(sources.METHODS)
+    ref = provenance.method_ref("average")
+    assert ref == {
+        "family": "baseline_method",
+        "key": "average",
+        "version": 1,
+        "label": "Geometric blend of the families",
+    }
+    assert provenance.record(value=30.0, rule=ref)["rule"]["family"] == "baseline_method"
+    assert {m["key"] for m in provenance.describe()["baseline_methods"]} == set(sources.METHODS)
