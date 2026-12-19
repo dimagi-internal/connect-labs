@@ -60,7 +60,7 @@ from connect_labs.labs.indicators import boundaries as boundary_set
 # that left them out would let a restore-from-snapshot rebuild quietly lose them. Pruning is per (indicator,
 # country), so an older Africa-only snapshot still cannot touch them.
 from connect_labs.labs.indicators.africa import SCOPE_CODES
-from connect_labs.labs.indicators.models import NON_COMMERCIAL, IndicatorValue
+from connect_labs.labs.indicators.models import INTERNAL_ONLY, NON_COMMERCIAL, IndicatorValue
 
 #: Bump when a column changes so an old snapshot fails loudly rather than
 #: importing into the wrong shape.
@@ -177,8 +177,14 @@ def _boundary_rows(iso_codes: list[str] | None):
     return rows, bytes(geometry)
 
 
+def _exportable(iso_codes: list[str] | None):
+    """The values a snapshot may carry: never one whose licence keeps it inside Labs (``INTERNAL_ONLY``: IHME's LBD
+    estimates, internal testing only, owner decision 19 Dec 2026). A restore leaves those rows as they are."""
+    return IndicatorValue.objects.filter(iso_code__in=iso_codes or SCOPE_CODES).exclude(license_code__in=INTERNAL_ONLY)
+
+
 def _value_rows(iso_codes: list[str] | None):
-    qs = IndicatorValue.objects.filter(iso_code__in=iso_codes or SCOPE_CODES)
+    qs = _exportable(iso_codes)
     for v in qs.select_related("boundary").iterator(chunk_size=2000):
         yield {
             "boundary_source": v.boundary.source,
@@ -208,13 +214,7 @@ def export(iso_codes: list[str] | None = None, include_geometry: bool = True) ->
     else:
         boundary_rows, geometry, boundaries = [], b"", b""
 
-    licenses = sorted(
-        set(
-            IndicatorValue.objects.filter(iso_code__in=iso_codes or SCOPE_CODES)
-            .values_list("license_code", flat=True)
-            .distinct()
-        )
-    )
+    licenses = sorted(set(_exportable(iso_codes).values_list("license_code", flat=True).distinct()))
 
     manifest = {
         "schema_version": SCHEMA_VERSION,
@@ -222,11 +222,8 @@ def export(iso_codes: list[str] | None = None, include_geometry: bool = True) ->
         "countries": sorted(iso_codes or SCOPE_CODES),
         "counts": {
             "boundaries": len(boundary_rows),
-            "values": IndicatorValue.objects.filter(iso_code__in=iso_codes or SCOPE_CODES).count(),
-            "indicators": IndicatorValue.objects.filter(iso_code__in=iso_codes or SCOPE_CODES)
-            .values("indicator")
-            .distinct()
-            .count(),
+            "values": _exportable(iso_codes).count(),
+            "indicators": _exportable(iso_codes).values("indicator").distinct().count(),
         },
         "licenses": licenses,
         # Loud, because a snapshot is the easiest way to accidentally pass on

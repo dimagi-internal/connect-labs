@@ -235,7 +235,7 @@ def attach_risk(found: dict) -> dict:
         if tfr:
             p["measures"]["tfr"], p["measures_how"]["tfr"] = tfr
         if territory:
-            local, how = {}, {}
+            local, how, candidates = {}, {}, {}
             for model in engine.MODELS:
                 values = baselines.for_area(model, p["iso3"], boundary)
                 # a place's risk input is scaled by ``market.size`` from ``measures`` (``place_risk``), with
@@ -253,8 +253,13 @@ def attach_risk(found: dict) -> dict:
                         k: {"source": values[k].source, "how": values[k].how, "measured_at": values[k].measured_at}
                         for k in own
                     }
+                    # a survey input's figures for the area (survey and modelled), for the survey rules
+                    cands = {k: values[k].candidates for k in own if values[k].candidates}
+                    if cands:
+                        candidates[model] = cands
             p["inputs"] = local
             p["inputs_how"] = how
+            p["inputs_candidates"] = candidates
     return found
 
 
@@ -283,7 +288,7 @@ def people_by_place(question: Question, grain: str = "country", everywhere: bool
     indicator with a threshold) never does that: a country with no figure cannot be judged above or below it, so it
     is reported in ``not_sized``, not sized."""
     key = (
-        "market:people:v9:"
+        "market:people:v10:"
         + hashlib.sha1(
             f"{response_cache.data_version()}|{grain}|{everywhere}|{question.cache_key()}".encode()
         ).hexdigest()
@@ -487,6 +492,7 @@ def for_model(found: dict, model: str) -> dict:
             "measures_how": p.get("measures_how", {}),
             "inputs": p.get("inputs", {}).get(model, {}),
             "inputs_how": p.get("inputs_how", {}).get(model, {}),
+            "inputs_candidates": p.get("inputs_candidates", {}).get(model, {}),
             "measures_se": p.get("measures_se", {}),
             "measures_shared_se": p.get("measures_shared_se", {}),
             "measures_raw": p.get("measures_raw", {}),

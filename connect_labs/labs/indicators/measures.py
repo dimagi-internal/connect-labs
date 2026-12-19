@@ -689,6 +689,54 @@ register(
     )
 )
 
+# IHME Local Burden of Disease (sources/ihme_lbd.py): modelled 5 km estimates on our boundaries, INTERNAL TESTING
+# ONLY (owner, 19 Dec 2026). Their own codes, so nothing reading a survey indicator picks them up unasked; the CEA
+# reads them as a second, modelled candidate beside the survey (effectiveness.baseline, labs_inputs).
+#: Not "per 1,000 live births": that unit is the explorer's signal for a targetable mortality rate (table.js), and
+#: these are never targetable.
+_LBD_RATE = "per 1,000 live births (modelled, IHME LBD)"
+for _code, _label, _unit, _weight, _desc in (
+    ("lbd_nmr", "Neonatal mortality (IHME LBD, internal)", _LBD_RATE, "births", "neonatal mortality"),
+    ("lbd_imr", "Infant mortality (IHME LBD, internal)", _LBD_RATE, "births", "infant mortality"),
+    ("lbd_u5mr", "Under-five mortality (IHME LBD, internal)", _LBD_RATE, "births", "under-5 mortality"),
+    (
+        "lbd_ors_coverage",
+        "ORS coverage (IHME LBD, internal)",
+        "% of children under 5 with diarrhoea",
+        "pop_u5",
+        "children under five with diarrhoea given ORS",
+    ),
+    (
+        "lbd_u5_diarrhoea_mortality",
+        "Under-five diarrhoea deaths (IHME LBD, internal)",
+        "per 100,000 children under 5",
+        "pop_u5",
+        "under-five diarrhoea deaths a year",
+    ),
+    (
+        "lbd_exclusive_breastfeeding",
+        "Exclusive breastfeeding (IHME LBD, internal)",
+        "% of infants under 6 months",
+        "births",
+        "infants under six months exclusively breastfed",
+    ),
+):
+    register(
+        Measure(
+            code=_code,
+            label=_label,
+            kind=Kind.RATE,
+            unit=_unit,
+            agg=Agg.WEIGHTED_MEAN,
+            weight_by=_weight,
+            description=(
+                f"IHME Local Burden of Disease estimate of {_desc}: the 5 km surface's population-weighted mean over "
+                "the place, with IHME's 95% interval. Modelled (2017; diarrhoea deaths 2015). Internal testing only "
+                "(owner decision, 19 Dec 2026): never exported or presented as cleared for external use."
+            ),
+        )
+    )
+
 register(
     Measure(
         code="deworming_presac_admin",

@@ -101,6 +101,12 @@ def prepare_values(chosen: dict, trust: float, model: str, run: dict) -> dict:
                 iso3=place["iso3"],
                 rule=labs_inputs.rule_of(base),
             )
+            if local_on and place.get("inputs_candidates"):
+                # a region's own survey inputs by the same rule, among its survey's and its modelled figures
+                inputs, local_notes = labs_inputs.place_rule(
+                    model, inputs, place["inputs_candidates"], spec, labs_inputs.rule_of(base), trust
+                )
+                notes = [*notes, *local_notes]
         # record each place's inputs before and after, for the spread and the inputs a freeze keeps
         got, more = _inner(place, inputs) if _inner else (inputs, [])
         record[(place["iso3"], place["name"])] = (dict(inputs), dict(got))
@@ -357,6 +363,7 @@ def baseline_inputs(model: str, r: dict, after: dict, user: dict, base: dict) ->
     section 4.8 shape, ``baseline.Value.as_dict`` in spirit), so a frozen scenario can show and reproduce them."""
     notes = {n["input"]: n for n in r.get("input_notes") or [] if n.get("kind") == "source"}
     labs = {n["input"]: n for n in r.get("input_notes") or [] if n.get("kind") == "labs_input"}
+    places = {n["input"]: n for n in r.get("input_notes") or [] if n.get("kind") == "labs_place"}
     meth = sources.method(base)
     spec = engine.spec(model)
     version = spec.get("version")
@@ -406,6 +413,17 @@ def baseline_inputs(model: str, r: dict, after: dict, user: dict, base: dict) ->
                 # which rule picked it, from which surveys (``labs_inputs.choose``); survey inputs only
                 **({"rule": n["rule"], "candidates": n.get("candidates") or []} if n.get("rule") else {}),
                 **({"se": n["se"]} if n.get("se") is not None else {}),
+            }
+        elif k in (r.get("local_inputs") or []) and k in places:
+            n = places[k]
+            row = {
+                "source": "labs",
+                "release": n.get("release"),
+                "method": "place",
+                "how": f"Labs' own figures for the place: {n['how']}",
+                "year": n.get("year"),
+                "rule": n["rule"],
+                "candidates": n.get("candidates") or [],
             }
         elif k in (r.get("local_inputs") or []):
             own = (r.get("local_how") or {}).get(k) or {}

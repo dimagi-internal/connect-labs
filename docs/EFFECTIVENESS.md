@@ -178,6 +178,18 @@ used and its weight (`candidates`), and the figure's own standard error (`se`); 
 figure toward the published model's. `inputs_from=model` ignores the rule and reproduces the published model exactly.
 Mortality keeps its own choice, the baseline method.
 
+**A second, modelled figure for each place: IHME's Local Burden of Disease, internal testing only** (`ihme_lbd`
+stage; owner decision, Jon, 19 Dec 2026: "we are only using it for internal testing"). IHME's 5 km estimates of
+newborn, infant and under-five mortality, ORS coverage (2017), under-five diarrhoea deaths (2015) and exclusive
+breastfeeding (2017), downloaded from GHDx as ACE's IHME account and aggregated on Labs' geoBoundaries places outside
+Labs (population-weighted, IHME's 95% interval kept; `data/sources/ihme_lbd/README.md`), stored under their own
+`lbd_*` codes with `License.IHME_INTERNAL`: never exported, never in the snapshot, never presented as cleared for
+external use. ORS and breastfeeding are candidates beside the survey at country and region level
+(`labs_inputs.MODELLED`, `baseline` recipes, `labs_inputs.place_rule`): `newest` is the newest SURVEY and never takes
+them, so no default figure moved; `confident` and `blend` may, a region's figure then pulled toward its country's by
+the trust dial as any of its own figures is. A region with no survey figure of its own keeps its country's figure
+under every rule. The mortality and diarrhoea-death figures are held but no model input reads them yet.
+
 **Worms below the country** (`deworming` stage). WHO ESPEN's STH survey sites, placed on Labs' boundaries by their
 coordinates and pooled over each country's last ten years (`sth_prevalence`, with a 95% interval that treats each site
 as a cluster; a place needs 3 sites and 150 children), give each region and district its worm pattern; CHC's `worm`

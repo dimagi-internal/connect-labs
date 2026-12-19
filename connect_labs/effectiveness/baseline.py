@@ -31,7 +31,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import NamedTuple
 
-from connect_labs.effectiveness import engine, mortality, place_risk
+from connect_labs.effectiveness import engine, labs_inputs, mortality, place_risk
 from connect_labs.labs.admin_boundaries.models import AdminBoundary
 from connect_labs.labs.indicators import boundaries as boundary_set
 from connect_labs.labs.indicators.models import IndicatorValue
@@ -52,6 +52,9 @@ class Value:
     source: str  # e.g. "dhs 2018", "igme_subnational 2021; country rate scaled", "connect-cea-models"
     how: str  # one line: how the number was made
     country_value: float | None  # the model's own figure for the country, to compare
+    #: A survey input's figures for the area, for the CEA's survey rules (``labs_inputs.choose``): the survey's, and
+    #: its modelled counterpart's (IHME LBD, internal) where Labs holds one for the same area. Percent, as held.
+    candidates: list | None = None
 
     def as_dict(self) -> dict:
         return {
@@ -99,7 +102,26 @@ def _pct(indicator: str):
         if r is None:
             return None
         lvl, where = _level(r)
-        return Value(key, r.value / 100.0, lvl, where, _src(r), f"Labs {indicator}, as a share", None)
+        survey = {
+            "value": r.value,
+            "year": r.measured_year,
+            "source": r.source,
+            "release": r.source_ref or _src(r),
+            "n": r.sample_unweighted,
+            "ci_low": r.ci_low,
+            "ci_high": r.ci_high,
+        }
+        modelled = ctx.modelled(labs_inputs.MODELLED.get(indicator))
+        return Value(
+            key,
+            r.value / 100.0,
+            lvl,
+            where,
+            _src(r),
+            f"Labs {indicator}, as a share",
+            None,
+            candidates=[survey, *([modelled] if modelled else [])],
+        )
 
     return recipe
 
@@ -336,6 +358,7 @@ class _Ctx:
 
     def __init__(self, resolver: BulkResolver, boundary: AdminBoundary, country_inputs: dict, country_rows: dict):
         self._resolver, self._boundary = resolver, boundary
+        self._modelled: dict = {}
         self.country_inputs = country_inputs
         self._country_rows = country_rows
         # the country's current IGME newborn mortality and the factor that levels its territories to it
@@ -348,6 +371,11 @@ class _Ctx:
             return self._resolver.get(indicator, self._boundary)
         except KeyError:  # a measure this database has not registered yet
             return None
+
+    def modelled(self, code: str | None) -> dict | None:
+        """The area's own modelled figure for ``code`` (IHME LBD, internal testing only), as a candidate."""
+        got = (self._modelled or {}).get((self._boundary.pk, code)) if code else None
+        return dict(got) if got else None
 
     def country_row(self, indicator: str, source: str, year: int):
         rows = [r for r in self._country_rows.get(indicator, ()) if r.source == source]
@@ -368,6 +396,21 @@ class Baselines:
         self._births_audit: dict[str, dict] | None = None
         self._levels: dict[str, float | None] = {}
         self._country_rows: dict[str, dict[str, list]] = {}
+        #: each area's own modelled figures (IHME LBD, internal), candidates beside its survey's
+        self._modelled: dict[tuple[int, str], dict] = {}
+        if boundaries:
+            for bid, ind, src, year, value, low, high, ref in IndicatorValue.objects.filter(
+                boundary_id__in=[b.pk for b in boundaries], indicator__in=tuple(labs_inputs.MODELLED.values())
+            ).values_list("boundary_id", "indicator", "source", "year", "value", "ci_low", "ci_high", "source_ref"):
+                self._modelled[(bid, ind)] = {
+                    "value": value,
+                    "year": year,
+                    "source": src,
+                    "release": ref or f"{src} {year}",
+                    "ci_low": low,
+                    "ci_high": high,
+                    "modelled": True,
+                }
         isos = {b.iso_code for b in boundaries} | {c for c in countries if c}
         if not isos:  # the models' country figures only: no database needed
             return
@@ -392,6 +435,8 @@ class Baselines:
             if (boundary is not None and self._resolver is not None)
             else None
         )
+        if ctx is not None:
+            ctx._modelled = self._modelled
         if ctx is not None and model == "mbw":
             national = self._national_nmr(iso3)
             ctx.nmr_national, ctx.nmr_level = national, self.level_factor(iso3, national)
@@ -586,6 +631,8 @@ def labs_national() -> dict[str, dict[str, dict]]:
     #: every survey figure of a survey input, for the rules that choose among them (``labs_inputs.choose``)
     cands: dict[tuple[str, str], list[dict]] = {}
     survey = {m.indicator for by in labs_inputs.MAPPED.values() for m in by.values()}
+    #: a modelled counterpart (IHME LBD, internal) is filed as a candidate of the survey indicator it estimates
+    counterpart_of = {v: k for k, v in labs_inputs.MODELLED.items()}
     for iso, ind, src, year, value, ref, url, extra, lo, hi in rows:
         if value is None:
             continue
@@ -595,6 +642,19 @@ def labs_national() -> dict[str, dict[str, dict]]:
         iso = (iso or "").upper()
         if value > 0:
             first[(iso, ind)] = min(first.get((iso, ind), int(year)), int(year))
+        if ind in counterpart_of:
+            cands.setdefault(((iso or "").upper(), counterpart_of[ind]), []).append(
+                {
+                    "value": float(value),
+                    "year": int(year),
+                    "source": src,
+                    "release": ref or f"{src} {year}",
+                    "ci_low": lo,
+                    "ci_high": hi,
+                    "modelled": True,
+                }
+            )
+            continue
         if ind in survey:
             ex = extra or {}
             cands.setdefault((iso, ind), []).append(

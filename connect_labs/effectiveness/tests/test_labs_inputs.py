@@ -431,3 +431,36 @@ def test_a_regions_own_figure_names_its_source_and_how_it_was_made():
     }
     row = market.size("chc", {"k": place}, {}, 6.0)["rows"][0]
     assert row["local_inputs"] == ["worm"] and row["local_how"] == {"worm": how}
+
+
+# ---------------------------------------------------------------------------------------------------- modelled figures
+
+
+LBD = {"value": 25.1, "year": 2017, "source": "ihme_lbd", "release": "IHME LBD ORT 2017", "ci_low": 11.95,
+       "ci_high": 40.8, "modelled": True}  # fmt: skip
+
+
+def test_newest_is_the_newest_survey_never_a_modelled_figure():
+    older_survey = _cand(22.2, 2014, "dhs", "Benin DHS 2014", n=300)
+    got = labs_inputs.choose([older_survey, LBD], labs_inputs.NEWEST)
+    assert got["release"] == "Benin DHS 2014"
+    assert [c.get("modelled", False) for c in got["candidates"]] == [True, False]
+
+
+def test_blend_and_confident_may_take_the_modelled_figure_in_the_period():
+    survey = _cand(22.2, 2017, "dhs", "Benin DHS 2017 (Alibori)", n=120)
+    blend = labs_inputs.choose([survey, LBD], labs_inputs.BLEND)
+    assert all(c["used"] for c in blend["candidates"]) and 22.2 < blend["value"] < 25.1
+    tight = {**LBD, "ci_low": 24.0, "ci_high": 26.2}
+    assert labs_inputs.choose([survey, tight], labs_inputs.CONFIDENT)["release"] == "IHME LBD ORT 2017"
+
+
+def test_a_regions_survey_inputs_follow_the_rule_and_newest_moves_nothing():
+    cands = {"ors": [_cand(22.2, 2017, "dhs", "Benin DHS 2017 (Alibori)", n=120), LBD]}
+    inputs = {"ors": 0.222}
+    same, notes = labs_inputs.place_rule("chc", inputs, cands, {"ors": 0.148}, labs_inputs.NEWEST)
+    assert same["ors"] == 0.222 and notes[0]["rule"] == "newest" and len(notes[0]["candidates"]) == 2
+    moved, notes = labs_inputs.place_rule("chc", inputs, cands, {"ors": 0.148}, labs_inputs.BLEND, trust=1.0)
+    assert 0.222 < moved["ors"] < 0.251 and notes[0]["kind"] == "labs_place"
+    half, _ = labs_inputs.place_rule("chc", inputs, cands, {"ors": 0.148}, labs_inputs.BLEND, trust=0.5)
+    assert half["ors"] == pytest.approx(0.148 + 0.5 * (moved["ors"] - 0.148))

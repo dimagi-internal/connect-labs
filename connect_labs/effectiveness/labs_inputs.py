@@ -142,7 +142,7 @@ OWN_INDICATORS = {
     "nmr": ("nmr", "imr"),
     "imr": ("nmr", "imr"),
 }
-ONLY_FROM = {"u5mr": ("igme",), "imr": ("igme",), "nmr": ("igme",)}
+ONLY_FROM = {"u5mr": ("igme",), "imr": ("igme",), "nmr": ("igme",), "u5_diarrhoea_mortality": ("igme_cod",)}
 #: Indicators whose first year with any coverage is carried (when a vaccine came in).
 FIRST_YEAR_OF = ("rotavirus_vaccination",)
 #: A coverage input with no survey figure: the programme-reported figure, as the model takes vitamin A's. Deworming's
@@ -178,10 +178,16 @@ LEFT_ON_SPEC: dict[str, dict[str, str]] = {
     "kc": {},
 }
 
+#: A survey input's modelled counterpart: IHME's Local Burden of Disease estimate of the same measure, a candidate
+#: beside the surveys (``choose``) with an interval of its own. INTERNAL TESTING ONLY (owner, 19 Dec 2026). "Newest"
+#: never takes it (it is the newest SURVEY); "most confident" and "blend" may.
+MODELLED = {"ors_coverage": "lbd_ors_coverage", "exclusive_breastfeeding": "lbd_exclusive_breastfeeding"}
+
 INDICATORS = tuple(
     dict.fromkeys(
         [m.indicator for by in MAPPED.values() for m in by.values()]
         + list(ADMIN_FALLBACK.values())
+        + list(MODELLED.values())
         + [i for inds in OWN_INDICATORS.values() for i in inds]
     )
 )
@@ -275,7 +281,8 @@ def distinct(cands: list[Mapping]) -> list[dict]:
 def choose(cands: list[Mapping], rule: str) -> dict | None:
     """The figure a rule gives from a country's national survey figures for one input (percent, as held).
 
-    * ``newest``: the newest survey (the DHS Program's at a tie), as Labs has always taken it.
+    * ``newest``: the newest survey (the DHS Program's at a tie), as Labs has always taken it; a modelled candidate
+      (``MODELLED``, ``"modelled": True``) is never the newest survey.
     * ``confident``: of the surveys within ``CONFIDENT_WITHIN`` years of the newest, the one with the smallest
       standard error (``se_of``); the newest where none says how sure it is.
     * ``blend``: the surveys within ``BLEND_WITHIN`` years of the newest, weighted by the inverse of their variance
@@ -319,7 +326,9 @@ def choose(cands: list[Mapping], rule: str) -> dict | None:
                 "says how sure it is)"
             )
     else:
-        used, how = [(newest, 1.0)], "the newest survey"
+        surveys = [c for c in cs if not c.get("modelled")]
+        pick = surveys[0] if surveys else newest
+        used, how = [(pick, 1.0)], ("the newest survey" if surveys else "the only figure held (modelled)")
     value = sum(c["value"] * w for c, w in used)
     se = math.sqrt(sum((w * c["se"]) ** 2 for c, w in used)) if all(c["se"] is not None for c, _ in used) else None
     lead = max((c for c, _ in used), key=lambda c: c["year"])
@@ -345,6 +354,7 @@ def choose(cands: list[Mapping], rule: str) -> dict | None:
                 "se": None if c["se"] is None else round(c["se"], 2),
                 "used": id(c) in weights,
                 "weight": round(weights[id(c)], 3) if id(c) in weights else 0.0,
+                **({"modelled": True} if c.get("modelled") else {}),
             }
             for c in cs
         ],
@@ -715,4 +725,47 @@ def apply(
             v = anchor + trust * (v - anchor)
             notes[i] = note = {**note, "value": v}
         out[key] = v
+    return out, notes
+
+
+def place_rule(
+    model: str,
+    inputs: dict,
+    candidates: Mapping[str, list] | None,
+    spec_inputs: Mapping[str, float],
+    rule: str = DEFAULT_RULE,
+    trust: float = 1.0,
+) -> tuple[dict, list[dict]]:
+    """A region's survey inputs by the scenario's rule, from the area's own figures (``baseline`` recipes: its
+    survey's and, where Labs holds one, its modelled counterpart's, IHME LBD, internal testing only).
+
+    ``newest`` keeps the region's survey figure as it stands (a modelled figure is never the newest survey), so the
+    default moves nothing; ``confident`` and ``blend`` choose among the area's figures (``choose``), pulled toward
+    the country figure by ``trust`` as any of a region's own figures is. Every one records its rule and candidates
+    (note kind ``labs_place``)."""
+    out, notes = dict(inputs), []
+    for key, cands in (candidates or {}).items():
+        m = MAPPED.get(model, {}).get(key)
+        got = choose(cands, rule) if m and cands else None
+        if got is None:
+            continue
+        share = got["value"] * m.scale
+        if rule != NEWEST:
+            anchor = spec_inputs.get(key)
+            out[key] = share if anchor is None else anchor + trust * (share - anchor)
+        notes.append(
+            {
+                "kind": "labs_place",
+                "input": key,
+                "value": out.get(key),
+                "rule": got["rule"],
+                "release": got.get("release"),
+                "year": got.get("year"),
+                "candidates": [{**c, "value": c["value"] * m.scale} for c in got["candidates"]],
+                "how": (
+                    f"the region's own figures by the rule \"{RULE_LABELS[got['rule']]}\" ({got['how']}): "
+                    f"{_pct(share)}, {got.get('release')}"
+                ),
+            }
+        )
     return out, notes

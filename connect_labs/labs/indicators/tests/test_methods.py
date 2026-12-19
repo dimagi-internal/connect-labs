@@ -458,6 +458,7 @@ class TestEveryTargetableIndicatorIsReachable:
             # worms and deworming the CEA reads (effectiveness.baseline, labs_inputs); not targetable
             Source.ESPEN,
             Source.WHO_PCT,
+            Source.IHME_LBD,  # internal-only candidates the CEA reads (labs_inputs, baseline)
         }
         orphans = {s for s in Source.values if s not in declared and s not in exempt}
         assert not orphans, (
