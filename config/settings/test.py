@@ -19,6 +19,11 @@ SECRET_KEY = env(
 )
 TEST_RUNNER = "django.test.runner.DiscoverRunner"
 
+# Tests run with DEBUG off, and many describe what the sandbox switches do when they are
+# used (workflow/tests/test_workflow_sandbox.py). The production guard that refuses them
+# without an emergency reason has its own tests, which clear this.
+LABS_SANDBOX_OFF_EMERGENCY = "tests exercise the sandbox switches"
+
 # PASSWORDS
 # ------------------------------------------------------------------------------
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
