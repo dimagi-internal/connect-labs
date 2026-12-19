@@ -46,6 +46,7 @@ the frame): ``config.sandbox: false`` means nothing.
 
 from __future__ import annotations
 
+import logging
 from urllib.parse import urlsplit
 
 from django.conf import settings
@@ -53,6 +54,8 @@ from django.http import HttpResponse
 from django.template.loader import render_to_string
 from django.views.decorators.clickjacking import xframe_options_exempt
 from django.views.decorators.http import require_http_methods
+
+logger = logging.getLogger(__name__)
 
 SHELL_PATH = "/labs/sandbox/render/"
 
@@ -114,17 +117,96 @@ MAPBOX_PATHS = (
 )
 
 
+# --- The production guard -----------------------------------------------------------
+#
+# Switched off, render code runs on labs' own origin, in the viewer's session, behind
+# only the site's report-only CSP: any author's code can then act as whoever opens it.
+# The switches exist for an emergency (the frame itself broken), so outside DEBUG they
+# take effect ONLY with LABS_SANDBOX_OFF_EMERGENCY set to a reason (who, when, why),
+# which is logged at every use. Without it a switched-off setting is ignored -- the
+# sandbox stays on, fail closed -- and logged as an error; `manage.py check` (which
+# `migrate` runs on deploy) reports it as an error too, so the deploy says so.
+
+
+def _emergency_reason() -> str:
+    return str(getattr(settings, "LABS_SANDBOX_OFF_EMERGENCY", "") or "").strip()
+
+
+def sandbox_off_permitted() -> bool:
+    """Whether a switch that takes render code out of the frame may take effect here."""
+    return bool(getattr(settings, "DEBUG", False)) or bool(_emergency_reason())
+
+
+def _off_refused(switch: str) -> None:
+    logger.error(
+        "%s takes render code out of the sandbox, which outside DEBUG needs LABS_SANDBOX_OFF_EMERGENCY "
+        "(a reason); it is not set, so the sandbox stays ON",
+        switch,
+    )
+
+
+def _off_used(switch: str) -> None:
+    if not getattr(settings, "DEBUG", False):
+        logger.warning(
+            "SANDBOX EMERGENCY OVERRIDE: %s is in effect, render code runs unsandboxed (reason: %s)",
+            switch,
+            _emergency_reason(),
+        )
+
+
 def sandbox_enabled() -> bool:
-    return bool(getattr(settings, "LABS_PAGE_SANDBOX", True))
+    if bool(getattr(settings, "LABS_PAGE_SANDBOX", True)):
+        return True
+    if not sandbox_off_permitted():
+        _off_refused("LABS_PAGE_SANDBOX=false")
+        return True
+    _off_used("LABS_PAGE_SANDBOX=false")
+    return False
 
 
 WORKFLOW_SANDBOX_MODES = ("off", "opt_in", "all")
 
 
-def workflow_sandbox_mode() -> str:
+def _configured_workflow_mode() -> str:
     mode = str(getattr(settings, "LABS_WORKFLOW_SANDBOX", "all") or "all").strip().lower()
     # An unknown value is read as the default, never as "off".
     return mode if mode in WORKFLOW_SANDBOX_MODES else "all"
+
+
+def workflow_sandbox_mode() -> str:
+    mode = _configured_workflow_mode()
+    if mode == "all":
+        return mode
+    # "off" and "opt_in" both leave workflows out of the frame.
+    if not sandbox_off_permitted():
+        _off_refused(f"LABS_WORKFLOW_SANDBOX={mode}")
+        return "all"
+    _off_used(f"LABS_WORKFLOW_SANDBOX={mode}")
+    return mode
+
+
+def check_sandbox_settings(app_configs=None, **kwargs):
+    """System check: a switched-off sandbox without the emergency override is an error."""
+    from django.core.checks import Error
+
+    if sandbox_off_permitted():
+        return []
+    off = []
+    if not bool(getattr(settings, "LABS_PAGE_SANDBOX", True)):
+        off.append("LABS_PAGE_SANDBOX=false")
+    if _configured_workflow_mode() != "all":
+        off.append(f"LABS_WORKFLOW_SANDBOX={_configured_workflow_mode()}")
+    if not off:
+        return []
+    return [
+        Error(
+            f"{', '.join(off)} would run render code unsandboxed on labs' origin; it is ignored "
+            "(the sandbox stays on).",
+            hint="For a real emergency, also set LABS_SANDBOX_OFF_EMERGENCY to a reason (who, when, why). "
+            "Otherwise remove the setting.",
+            id="workflow.E001",
+        )
+    ]
 
 
 def _template_is_sandboxed(key) -> bool:

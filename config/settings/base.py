@@ -747,6 +747,10 @@ LABS_SYNTHETIC_DATA_AGENT = env("LABS_SYNTHETIC_DATA_AGENT", default="labsdata-n
 # default) | "opt_in" (a checked template, or config.sandbox: true) | "off" (the
 # emergency switch back). See workflow/sandbox.py.
 LABS_WORKFLOW_SANDBOX = env("LABS_WORKFLOW_SANDBOX", default="all")
+# Outside DEBUG, either switch above takes render code out of the sandbox ONLY when this
+# names a reason (who, when, why); otherwise it is ignored, logged and reported by
+# `manage.py check` (workflow/sandbox.py, "The production guard").
+LABS_SANDBOX_OFF_EMERGENCY = env("LABS_SANDBOX_OFF_EMERGENCY", default="")
 
 # Connect Production OAuth (for audit data extraction)
 CONNECT_PRODUCTION_URL = env("CONNECT_PRODUCTION_URL", default="https://connect.dimagi.com")
