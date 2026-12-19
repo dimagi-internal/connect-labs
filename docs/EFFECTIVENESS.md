@@ -159,6 +159,9 @@ about its assumptions and options in each and every case"). Three parts:
 
 1. **A registry** (`effectiveness/provenance.py`). *Rules* (`RULES`) pick one figure among the candidates Labs holds
    (`newest`, `confident`, `blend`); each is a registered function with a key, a version, a label and a description.
+   *Baseline methods* (`METHODS`: `newest`, `latest`, `average`, `conservative`, `projected`) are the second family
+   of rules, for the mortality inputs; computed in `sources`, registered here so a death rate names its method and
+   version (`method_ref`) as a coverage input names its rule.
    *Assumptions* (`ASSUMPTIONS`) are the named steps that change or qualify a value: `spec_figure`,
    `same_survey_dating`, `survey_counted_once`, `admin_fallback`, `median_fallback`, `modelled_candidate`,
    `trust_pull`, `area_survey`, `area_pattern_scaling`, `levelled_to_country`, `country_figure`, each with where it

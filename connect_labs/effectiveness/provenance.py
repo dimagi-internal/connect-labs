@@ -280,7 +280,7 @@ def record(
     source=None,
     release=None,
     year=None,
-    rule: str | None = None,
+    rule: "str | Mapping | None" = None,
     candidates: list | None = None,
     assumptions: Sequence[str] = (),
     alternatives: Mapping[str, float] | None = None,
@@ -295,7 +295,7 @@ def record(
         "source": source,
         "release": release,
         "year": year,
-        "rule": rule_ref(rule) if rule else None,
+        "rule": (rule if isinstance(rule, Mapping) else rule_ref(rule)) if rule else None,
         "candidates": list(candidates or []),
         "assumptions": list(dict.fromkeys(assumptions)),
         "alternatives": dict(alternatives or {}),
@@ -306,6 +306,9 @@ def describe() -> dict:
     """The registry for a page, a tool or an agent: every rule and assumption, with its version and description."""
     return {
         "default_rule": DEFAULT_RULE,
+        "baseline_methods": [
+            {"key": r.key, "version": r.version, "label": r.label, "summary": r.summary} for r in METHODS.values()
+        ],
         "rules": [
             {"key": r.key, "version": r.version, "label": r.label, "summary": r.summary, "params": dict(r.params)}
             for r in RULES.values()
@@ -319,3 +322,58 @@ def describe() -> dict:
 
 def labels(keys: Sequence[str]) -> list[str]:
     return [ASSUMPTIONS[k].label for k in keys if k in ASSUMPTIONS]
+
+
+# ---------------------------------------------------------------------------------------------------- baseline methods
+
+#: The second family of rules: how a place's MORTALITY inputs are taken from the published source families (UN IGME,
+#: IHME GBD 2023). Implemented in ``sources`` (one place, as before); registered here so a mortality value names its
+#: method and version as a survey value names its rule.
+METHODS: dict[str, Rule] = {}
+
+
+def _not_here(cs, params):  # the computation lives in ``sources``; the registry carries the description
+    raise NotImplementedError("baseline methods are computed in effectiveness.sources")
+
+
+for _key, _label, _summary in (
+    (
+        "newest",
+        "Most recent estimate per place",
+        "For each place, the most recent estimate held: UN IGME 2024 for a country, GBD 2023's own figure for a state "
+        "or province GBD estimates. The default.",
+    ),
+    (
+        "latest",
+        "One pinned release everywhere",
+        "The first source family holding the place, one release everywhere; with UN IGME alone this is the models as "
+        "published.",
+    ),
+    (
+        "average",
+        "Geometric blend of the families",
+        "The geometric mean of the families' figures, one vote per family, latest release each.",
+    ),
+    (
+        "conservative",
+        "Lowest result",
+        "Per place, the family whose figure gives the lowest result.",
+    ),
+    (
+        "projected",
+        "Carried to the baseline year",
+        "The latest figure carried to the baseline year on the same source's own trend, capped at 5% a year and five "
+        "years.",
+    ),
+):
+    METHODS[_key] = Rule(_key, 1, _label, _summary, _not_here)
+
+
+def method_ref(key: str) -> dict:
+    m = METHODS.get(key)
+    return {
+        "family": "baseline_method",
+        "key": key,
+        "version": m.version if m else None,
+        "label": m.label if m else key,
+    }

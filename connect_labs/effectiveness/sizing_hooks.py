@@ -15,7 +15,7 @@ The listed inputs themselves are ``choices``; the figures behind a baseline meth
 
 from __future__ import annotations
 
-from connect_labs.effectiveness import choices, engine, labs_inputs, place_risk, ranges, result, sources
+from connect_labs.effectiveness import choices, engine, labs_inputs, place_risk, provenance, ranges, result, sources
 
 #: Above this many places, a place's spread is worked out at its country's figures rather than its own (a territory
 #: grain can hold hundreds of places, and the spread is a reading aid, not a result).
@@ -369,6 +369,9 @@ def baseline_inputs(model: str, r: dict, after: dict, user: dict, base: dict) ->
     version = spec.get("version")
     country = (engine.country(model, r["iso3"]) or {}).get("inputs") or {}
     keys = [i["key"] for i in spec["inputs"] if i["block"] == "location"]
+    # a place below the country (its name is not its country's)
+    territory = bool(r.get("country")) and r.get("name") != r.get("country")
+    local = set(r.get("local_inputs") or [])
     if model == "kc":
         keys = ["post_ref"]
     out = []
@@ -400,7 +403,16 @@ def baseline_inputs(model: str, r: dict, after: dict, user: dict, base: dict) ->
             row = {"source": "scenario", "release": None, "method": "set", "how": "set in this scenario"}
         elif k in notes:
             n = notes[k]
-            row = {"source": n["source"], "release": n["release"], "method": n["method"], "how": n["how"]}
+            # a mortality input moved by the baseline method: the method is its rule (``provenance.METHODS``)
+            row = {
+                "source": n["source"],
+                "release": n["release"],
+                "method": n["method"],
+                "how": n["how"],
+                "rule": n["method"],
+                "rule_ref": provenance.method_ref(n["method"]),
+                "assumptions": [],
+            }
         elif k in labs and not labs[k]["fallback"]:
             n = labs[k]
             row = {
@@ -458,6 +470,7 @@ def baseline_inputs(model: str, r: dict, after: dict, user: dict, base: dict) ->
                 "release": f"connect-cea-models {version}",
                 "method": "latest",
                 "how": labs[k]["how"] if k in labs else "the model's own country figure",
+                "assumptions": ["spec_figure"],
             }
         else:
             row = {
@@ -465,7 +478,11 @@ def baseline_inputs(model: str, r: dict, after: dict, user: dict, base: dict) ->
                 "release": f"connect-cea-models {version}",
                 "method": "default",
                 "how": "the model's default (no country figure)",
+                "assumptions": ["spec_figure"],
             }
+        # a region (or district) on a figure of its country's, not one of its own, says so
+        if territory and k not in local and row["source"] not in ("scenario", "labs"):
+            row = {**row, "assumptions": [*(row.get("assumptions") or []), "country_figure"]}
         out.append({"key": k, "value": v, **row})
     return out
 
