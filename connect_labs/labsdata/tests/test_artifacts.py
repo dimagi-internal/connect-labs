@@ -29,7 +29,7 @@ connect = test_spaces.connect
 
 pytestmark = pytest.mark.django_db
 
-CODE = "function Artifact({ pipelines }) { return <div>{pipelines.by_month.rows.length}</div>; }"
+CODE = "function WorkflowUI({ pipelines }) { return <div>{pipelines.by_month.rows.length}</div>; }"
 QUERIES = [{"name": "by_month", "sql": "SELECT 1 AS n FROM visits", "max_rows": 100}]
 
 

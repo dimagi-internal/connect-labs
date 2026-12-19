@@ -15,7 +15,7 @@ from connect_labs.mcp.tools import workflow_edit
 from connect_labs.mcp.ui import RESOURCES, WORKFLOW_EDIT_CONFIRM_URI
 from connect_labs.users.models import User
 
-CODE = "function Workflow() {\n  return <div>Old title</div>;\n}\n"
+CODE = "function WorkflowUI() {\n  return <div>Old title</div>;\n}\n"
 PATCH = {
     "workflow_id": 42,
     "opportunity_id": 100,

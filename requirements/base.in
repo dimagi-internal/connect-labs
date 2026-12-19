@@ -77,3 +77,9 @@ sqlglot
 # and a chart's look must not move under a resolver bump. abi3 wheels for
 # manylinux x86_64/aarch64 and macOS.
 vl-convert-python==1.9.0.post1
+# The render-code save gate parses JSX server-side (connect_labs/workflow/render_code_lint.py
+# render_code_problem): tree-sitter's JavaScript grammar, JSX included. Exact pins: a
+# grammar change could change what a save accepts. Wheels for manylinux x86_64/aarch64
+# and macOS; no build step.
+tree-sitter==0.27.0
+tree-sitter-javascript==0.25.0

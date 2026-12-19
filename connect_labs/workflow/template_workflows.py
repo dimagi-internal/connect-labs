@@ -668,6 +668,16 @@ def publish_draft(home, template: Template, *, user, note="", restores_version=N
         content = dict((draft.data if draft else None) or {})
         if not (content.get("render_code") or "").strip():
             raise TemplateWorkflowError("INVALID_SCHEMA", "the draft has no render code to publish")
+        # The same gate every save passes (render_code_lint): a draft that does not parse
+        # would blank every follower on its next load. A rollback (`source`) restores a
+        # version that was published once, so it is not re-gated.
+        from connect_labs.workflow.render_code_lint import render_code_problem
+
+        problem = render_code_problem(content.get("render_code"))
+        if problem:
+            raise TemplateWorkflowError(
+                "INVALID_JSX", problem.replace("render_code", "the draft's render code", 1) + "; nothing was published"
+            )
     existing = list_versions(home.labs_api, template)
     number = max([int((r.data or {}).get("number") or 0) for r in existing] or [0]) + 1
     version_data = {
