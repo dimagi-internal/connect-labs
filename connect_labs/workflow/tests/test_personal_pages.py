@@ -89,7 +89,11 @@ def test_a_personal_scope_meets_no_opportunity_programme_or_commcare_project():
 
 def test_a_new_page_is_kept_in_labs_under_its_own_scope_and_shared_with_no_one(page):
     rows = LabsLocalRecord.objects.filter(opportunity_id=pp.personal_scope_id(page.pk))
-    assert sorted(rows.values_list("type", flat=True)) == ["workflow_definition", "workflow_render_code"]
+    assert sorted(rows.values_list("type", flat=True)) == [
+        "workflow_definition",
+        "workflow_render_code",
+        "workflow_render_code_version",  # its first version (workflow/render_code_versions.py)
+    ]
     definition = rows.get(type="workflow_definition")
     assert definition.id == page.definition_id and definition.data["kind"] == "page"
     assert definition.data["page"] == {"slug": "demo"} and definition.data["name"] == "Demo launcher"
@@ -282,3 +286,37 @@ def test_the_mcp_tools_make_share_and_read_a_page(owner, monkeypatch):
     assert [p["slug"] for p in tools.personal_page_list(owner)["mine"]] == ["demo"]
     tools.personal_page_delete(owner, slug="demo")
     assert pp.find("amina", "demo") is None
+
+
+# -- render code versions (workflow/render_code_versions.py) ------------------------------------------
+
+
+def test_every_change_of_a_pages_code_is_a_version_that_can_be_rolled_back(owner, page):
+    """On labs' own records (LabsLocalRecord), end to end: the server-side lookup, history, rollback."""
+    first = pp.history(owner, page)
+    assert first["current_version"] == 1 and [v["number"] for v in first["versions"]] == [1]
+
+    pp.update(owner, page, render_code="function WorkflowUI() { return 'two'; }", note="second")
+    with pytest.raises(pp.PageProblem):  # based on version 1, but the page is at 2 now
+        pp.update(owner, page, render_code="function WorkflowUI() { return 'x'; }", expected_version=1)
+
+    listed = pp.history(owner, page)
+    assert listed["current_version"] == 2
+    assert [(v["number"], v["note"], v["author"]) for v in listed["versions"]][0] == (2, "second", "amina")
+
+    assert pp.rollback(owner, page, to_version=1, expected_version=2) == 3
+    assert pp.load(owner, page)[1] == LINKS
+    restored = pp.history(owner, page, number=3)["version"]
+    assert restored["restores_version"] == 1 and restored["component_code"] == LINKS
+
+
+def test_only_the_owner_rolls_a_page_back_but_a_viewer_may_read_its_history(owner, page):
+    viewer = _user("bilal")
+    pp.set_sharing(owner, page, people=["bilal"])
+    pp.update(owner, page, render_code="function WorkflowUI() { return 'two'; }")
+
+    assert [v["number"] for v in pp.history(viewer, page)["versions"]] == [2, 1]
+    with pytest.raises(PermissionError):
+        pp.rollback(viewer, page, to_version=1)
+    with pytest.raises(pp.PageNotFound):
+        pp.rollback(owner, page, to_version=9)

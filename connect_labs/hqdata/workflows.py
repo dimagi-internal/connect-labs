@@ -492,8 +492,9 @@ def update_page(user, project: HQProject, workflow_id: int, **changes):
                 data["config"] = {**(data.get("config") or {}), **flags}
             dao.update_definition(definition.id, data)
             if code is not None:
-                stored = dao.get_render_code(definition.id)
-                dao.save_render_code(definition.id, code, version=(stored.version + 1) if stored else 1)
+                from connect_labs.workflow.render_code_versions import author_of
+
+                dao.save_render_code(definition.id, code, author=author_of(user), source="page")
     finally:
         dao.close()
     return int(workflow_id)

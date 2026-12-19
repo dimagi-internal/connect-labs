@@ -347,6 +347,30 @@ def _validate_render_code(jsx: str) -> None:
         raise MCPToolError("INVALID_JSX", problem)
 
 
+def _save_versioned(wda, user, workflow_id, code, *, expected_version, note="", source=""):
+    """Save render code as a new version (workflow/render_code_versions.py), refusing a stale write.
+
+    `version` is still passed for readers of the call; the DAO numbers versions itself."""
+    from connect_labs.workflow.render_code_versions import RenderCodeVersionConflict, author_of
+
+    try:
+        return wda.save_render_code(
+            definition_id=workflow_id,
+            component_code=code,
+            version=expected_version + 1,
+            expected_version=expected_version,
+            author=author_of(user),
+            note=note or "",
+            source=source,
+        )
+    except RenderCodeVersionConflict as exc:
+        raise MCPToolError(
+            "VERSION_CONFLICT",
+            f"render_code is at version {exc.current}, not {exc.expected}. Call workflow_get to re-read and retry.",
+            details={"server_version": exc.current, "expected": exc.expected},
+        ) from None
+
+
 def _attach_render_code_warning(result: dict, jsx: str) -> dict:
     """Name any CSS class the deployed stylesheet bundles don't define.
 
@@ -1872,6 +1896,7 @@ def workflow_clone(
             },
             "component_code": {"type": "string"},
             "expected_version": {"type": "integer"},
+            "note": {"type": "string", "description": "Why this change: kept in the version history."},
         },
         "required": ["workflow_id", "component_code", "expected_version"],
         "additionalProperties": False,
@@ -1885,6 +1910,7 @@ def workflow_update_render_code(
     expected_version: int,
     opportunity_id: int = None,
     program_id: int = None,
+    note: str = "",
 ):
     _validate_render_code(component_code)
     if (opportunity_id is None) == (program_id is None):
@@ -1908,10 +1934,14 @@ def workflow_update_render_code(
                 "Call workflow_get to re-read and retry.",
                 details={"server_version": current.version, "expected": expected_version},
             )
-        new_record = wda.save_render_code(
-            definition_id=workflow_id,
-            component_code=component_code,
-            version=expected_version + 1,
+        new_record = _save_versioned(
+            wda,
+            user,
+            workflow_id,
+            component_code,
+            expected_version=expected_version,
+            note=note,
+            source="mcp:workflow_update_render_code",
         )
         return _attach_render_code_warning(
             {
@@ -1959,6 +1989,7 @@ def workflow_update_render_code(
                 "description": "Replacement string (can be empty to delete).",
             },
             "expected_version": {"type": "integer"},
+            "note": {"type": "string", "description": "Why this change: kept in the version history."},
         },
         "required": ["workflow_id", "search", "replace", "expected_version"],
         "additionalProperties": False,
@@ -1973,6 +2004,7 @@ def workflow_patch_render_code(
     expected_version: int,
     opportunity_id: int = None,
     program_id: int = None,
+    note: str = "",
 ):
     if not search:
         raise MCPToolError("INVALID_JSX", "search must not be empty")
@@ -2013,10 +2045,14 @@ def workflow_patch_render_code(
         patched = existing.replace(search, replace, 1)
         _validate_render_code(patched)
 
-        new_record = wda.save_render_code(
-            definition_id=workflow_id,
-            component_code=patched,
-            version=expected_version + 1,
+        new_record = _save_versioned(
+            wda,
+            user,
+            workflow_id,
+            patched,
+            expected_version=expected_version,
+            note=note,
+            source="mcp:workflow_patch_render_code",
         )
         return _attach_render_code_warning(
             {
@@ -2029,6 +2065,137 @@ def workflow_patch_render_code(
             },
             patched,
         )
+    finally:
+        if hasattr(wda, "close"):
+            wda.close()
+
+
+@register(
+    name="workflow_render_code_history",
+    description=(
+        "A workflow's (or page's) render_code version history, newest first: number, author, time, note "
+        "(why), source (which path saved it), sha256, size, and which version a rollback restored. Every save "
+        "appends a version; none is ever overwritten. Pass `number` to get that one version's code too."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "workflow_id": {"type": "integer"},
+            "opportunity_id": {"type": "integer", "description": "Scope by owning opportunity. This OR program_id."},
+            "program_id": {"type": "integer", "description": "Scope by owning program. This OR opportunity_id."},
+            "number": {"type": "integer", "description": "One version, with its code."},
+            "limit": {"type": "integer", "description": "At most this many versions (default 50)."},
+        },
+        "required": ["workflow_id"],
+        "additionalProperties": False,
+    },
+)
+def workflow_render_code_history(
+    user, workflow_id: int, opportunity_id: int = None, program_id: int = None, number: int = None, limit: int = 50
+):
+    from connect_labs.workflow.render_code_versions import describe
+
+    if (opportunity_id is None) == (program_id is None):
+        raise MCPToolError("INVALID_SCHEMA", "Provide exactly one of opportunity_id / program_id.")
+    token = require_connect_token(user)
+    wda = WorkflowDataAccess(access_token=token, opportunity_id=opportunity_id, program_id=program_id)
+    try:
+        head = wda.get_render_code(workflow_id)
+        if number is not None:
+            record = wda.get_render_code_version(workflow_id, number)
+            if record is None:
+                raise MCPToolError("NOT_FOUND", f"workflow {workflow_id} has no render_code version {number}.")
+            return {"workflow_id": workflow_id, "version": describe(record, with_code=True)}
+        versions = wda.list_render_code_versions(workflow_id)
+        limit = max(1, min(int(limit or 50), 500))
+        return {
+            "workflow_id": workflow_id,
+            "current_version": head.version if head else None,
+            "versions": [describe(r) for r in versions[:limit]],
+            "total": len(versions),
+            "note": (
+                "No history yet: it begins with the next save, which records the live code first."
+                if head is not None and not versions
+                else ""
+            ),
+        }
+    finally:
+        if hasattr(wda, "close"):
+            wda.close()
+
+
+@register(
+    name="workflow_rollback_render_code",
+    description=(
+        "Make an earlier render_code version live again. Done as a NEW version that copies it (history only "
+        "grows), so a rollback can itself be rolled back. Uses expected_version (the CURRENT version) for "
+        "optimistic concurrency, like workflow_update_render_code. See workflow_render_code_history."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "workflow_id": {"type": "integer"},
+            "opportunity_id": {"type": "integer", "description": "Scope by owning opportunity. This OR program_id."},
+            "program_id": {"type": "integer", "description": "Scope by owning program. This OR opportunity_id."},
+            "to_version": {"type": "integer", "description": "The version to restore."},
+            "expected_version": {"type": "integer", "description": "The current version, as you read it."},
+            "note": {"type": "string", "description": "Why: kept in the version history."},
+        },
+        "required": ["workflow_id", "to_version", "expected_version"],
+        "additionalProperties": False,
+    },
+    is_write=True,
+)
+def workflow_rollback_render_code(
+    user,
+    workflow_id: int,
+    to_version: int,
+    expected_version: int,
+    opportunity_id: int = None,
+    program_id: int = None,
+    note: str = "",
+):
+    from connect_labs.workflow.render_code_versions import (
+        RenderCodeVersionConflict,
+        RenderCodeVersionNotFound,
+        author_of,
+    )
+
+    if (opportunity_id is None) == (program_id is None):
+        raise MCPToolError("INVALID_SCHEMA", "Provide exactly one of opportunity_id / program_id.")
+    token = require_connect_token(user)
+    wda = WorkflowDataAccess(access_token=token, opportunity_id=opportunity_id, program_id=program_id)
+    try:
+        _refuse_if_render_follows(wda, workflow_id)
+        source = wda.get_render_code_version(workflow_id, to_version)
+        if source is None:
+            raise MCPToolError("NOT_FOUND", f"workflow {workflow_id} has no render_code version {to_version}.")
+        from connect_labs.workflow.render_code_lint import render_code_problem
+
+        problem = render_code_problem(source.component_code)
+        if problem:
+            # The save gate rejects code that could not draw anyway; restoring it would only
+            # trade one broken render for another.
+            raise MCPToolError("INVALID_JSX", f"version {to_version} cannot be restored: {problem}")
+        try:
+            new_record = wda.rollback_render_code(
+                workflow_id, to_version, expected_version=expected_version, author=author_of(user), note=note
+            )
+        except RenderCodeVersionConflict as exc:
+            raise MCPToolError(
+                "VERSION_CONFLICT",
+                f"render_code is at version {exc.current}, not {exc.expected}. Re-read and retry.",
+                details={"server_version": exc.current, "expected": exc.expected},
+            ) from None
+        except RenderCodeVersionNotFound as exc:
+            raise MCPToolError("NOT_FOUND", str(exc)) from None
+        return {
+            "workflow_id": workflow_id,
+            "restored_version": int(to_version),
+            "new_version": new_record.version,
+            "_version_before": expected_version,
+            "_version_after": new_record.version,
+        }
     finally:
         if hasattr(wda, "close"):
             wda.close()
@@ -2182,10 +2349,14 @@ def workflow_sync_from_deployed_template(
             return result
 
         _validate_render_code(deployed)
-        new_record = wda.save_render_code(
-            definition_id=workflow_id,
-            component_code=deployed,
-            version=expected_version + 1,
+        new_record = _save_versioned(
+            wda,
+            user,
+            workflow_id,
+            deployed,
+            expected_version=expected_version,
+            note=f"synced from the deployed template {key!r}",
+            source="template_sync",
         )
         result["new_version"] = new_record.version
         result["_version_before"] = expected_version

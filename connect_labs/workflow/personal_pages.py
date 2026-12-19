@@ -381,8 +381,23 @@ def create(user, *, slug, name, description="", render_code=None, request=None, 
     return page
 
 
-def update(user, page, *, name=None, description=None, slug=None, render_code=None, request=None, access_token=None):
-    """Change a page's title, description, address or render code. ``None`` leaves a field alone."""
+def update(
+    user,
+    page,
+    *,
+    name=None,
+    description=None,
+    slug=None,
+    render_code=None,
+    note="",
+    expected_version=None,
+    request=None,
+    access_token=None,
+):
+    """Change a page's title, description, address or render code. ``None`` leaves a field alone.
+
+    A render code change is a new version (workflow/render_code_versions.py); ``expected_version``,
+    when given, refuses it if the page's code has moved on since it was read."""
     _require_edit(user, page)
     name = _clean_name(name) if name is not None else None
     slug = _clean_slug(page.owner, slug, page=page) if slug is not None else None
@@ -405,14 +420,86 @@ def update(user, page, *, name=None, description=None, slug=None, render_code=No
             if name is not None or description is not None or slug is not None:
                 dao.update_definition(definition.id, data)
             if code is not None:
-                stored = dao.get_render_code(definition.id)
-                dao.save_render_code(definition.id, code, version=(stored.version + 1) if stored else 1)
+                from connect_labs.workflow.render_code_versions import RenderCodeVersionConflict, author_of
+
+                try:
+                    dao.save_render_code(
+                        definition.id,
+                        code,
+                        expected_version=expected_version,
+                        author=author_of(user),
+                        note=note,
+                        source="page",
+                    )
+                except RenderCodeVersionConflict as exc:
+                    raise PageProblem(str(exc)) from None
         finally:
             dao.close()
         if slug is not None:
             page.slug = slug
             page.save(update_fields=["slug", "updated_at"])
     return page
+
+
+def history(user, page, *, number=None, request=None, access_token=None) -> dict:
+    """The page's render code versions, newest first (``number``: that one, with its code). Anyone who may
+    open the page may read its history: it holds nothing the page's code does not."""
+    from connect_labs.workflow.render_code_versions import describe
+
+    if page.definition_id is None:
+        raise PageNotFound("This page has no definition.")
+    dao = personal_dao(user, page, request=request, access_token=access_token)
+    try:
+        if number is not None:
+            record = dao.get_render_code_version(page.definition_id, number)
+            if record is None:
+                raise PageNotFound(f"This page has no version {number}.")
+            return {"version": describe(record, with_code=True)}
+        head = dao.get_render_code(page.definition_id)
+        return {
+            "current_version": head.version if head else None,
+            "versions": [describe(r) for r in dao.list_render_code_versions(page.definition_id)],
+        }
+    finally:
+        dao.close()
+
+
+def rollback(user, page, *, to_version, expected_version=None, note="", request=None, access_token=None) -> int:
+    """Make an earlier version of the page's code live again, as a new version. Returns the new number."""
+    from connect_labs.workflow.render_code_versions import (
+        RenderCodeVersionConflict,
+        RenderCodeVersionNotFound,
+        author_of,
+    )
+
+    _require_edit(user, page)
+    if page.definition_id is None:
+        raise PageNotFound("This page has no definition.")
+    with transaction.atomic():
+        dao = personal_dao(user, page, request=request, access_token=access_token)
+        try:
+            source = dao.get_render_code_version(page.definition_id, to_version)
+            if source is None:
+                raise PageNotFound(f"This page has no version {to_version}.")
+            try:
+                _check_render_code(source.component_code)
+            except PageProblem as exc:
+                raise PageProblem(f"Version {to_version} cannot be restored: {exc}") from None
+            try:
+                record = dao.rollback_render_code(
+                    page.definition_id,
+                    to_version,
+                    expected_version=expected_version,
+                    author=author_of(user),
+                    note=note,
+                )
+            except RenderCodeVersionConflict as exc:
+                raise PageProblem(str(exc)) from None
+            except RenderCodeVersionNotFound as exc:
+                raise PageNotFound(str(exc)) from None
+            return record.version
+        finally:
+            dao.close()
 
 
 def _clean_people(people) -> list[str]:

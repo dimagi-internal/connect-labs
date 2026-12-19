@@ -388,6 +388,25 @@ class WorkflowRenderCodeRecord(LocalLabsRecord):
         return self.data.get("version", 1)
 
 
+class WorkflowRenderCodeVersionRecord(LocalLabsRecord):
+    """One saved version of a workflow's (or page's) render code. Append-only: never updated.
+
+    See ``workflow/render_code_versions.py`` for the shape and why it exists.
+    """
+
+    @property
+    def definition_id(self):
+        return self.data.get("definition_id")
+
+    @property
+    def number(self) -> int:
+        return int(self.data.get("number") or 0)
+
+    @property
+    def component_code(self):
+        return self.data.get("component_code", "")
+
+
 # Workflow run status enum. Two states only — abandoned runs are
 # indistinguishable from in-progress, so the user explicitly marking a run
 # completed is the only terminal transition. See docs/plans/2026-05-04-run-state-final.md.
@@ -1141,20 +1160,59 @@ class WorkflowDataAccess(BaseDataAccess):
     # Workflow Render Code Methods
     # -------------------------------------------------------------------------
 
-    def get_render_code(self, definition_id: int) -> WorkflowRenderCodeRecord | None:
-        """Get render code for a workflow definition."""
-        records = self.labs_api.get_records(
-            experiment=self.EXPERIMENT,
-            type="workflow_render_code",
-            model_class=WorkflowRenderCodeRecord,
-        )
-        for record in records:
-            if record.data.get("definition_id") == definition_id:
-                return record
-        return None
+    def _records_for_definition(self, type_: str, definition_id: int, model_class) -> list:
+        """This definition's records of one type, filtered by the SERVER where it can.
 
-    def save_render_code(self, definition_id: int, component_code: str, version: int = 1) -> WorkflowRenderCodeRecord:
-        """Save render code for a workflow definition.
+        Was: every render-code record in the scope, downloaded on every load and scanned
+        here. The same JSON text lookup `_get_run_records` uses (`definition_id__iexact`)
+        makes it one workflow's records; if the server refuses the lookup the whole list is
+        fetched, and the filter below still applies: slower, never wrong.
+        """
+        kwargs = {"experiment": self.EXPERIMENT, "type": type_, "model_class": model_class}
+        try:
+            records = self.labs_api.get_records(**kwargs, definition_id__iexact=str(int(definition_id)))
+        except Exception:  # noqa: BLE001 -- fall back to the full list, filtered locally
+            logger.warning("server-side %s filter refused for workflow %s; listing all", type_, definition_id)
+            records = self.labs_api.get_records(**kwargs)
+        return [r for r in records or [] if r.data.get("definition_id") == definition_id]
+
+    def get_render_code(self, definition_id: int) -> WorkflowRenderCodeRecord | None:
+        """Get render code for a workflow definition (the head: what the runner draws)."""
+        records = self._records_for_definition("workflow_render_code", definition_id, WorkflowRenderCodeRecord)
+        return records[0] if records else None
+
+    def list_render_code_versions(self, definition_id: int) -> list[WorkflowRenderCodeVersionRecord]:
+        """Every saved version of this workflow's render code, newest first."""
+        from connect_labs.workflow.render_code_versions import VERSION_TYPE
+
+        records = self._records_for_definition(VERSION_TYPE, definition_id, WorkflowRenderCodeVersionRecord)
+        return sorted(records, key=lambda r: r.number, reverse=True)
+
+    def get_render_code_version(self, definition_id: int, number: int) -> WorkflowRenderCodeVersionRecord | None:
+        return next((r for r in self.list_render_code_versions(definition_id) if r.number == int(number)), None)
+
+    def save_render_code(
+        self,
+        definition_id: int,
+        component_code: str,
+        version: int | None = None,
+        *,
+        expected_version: int | None = None,
+        author: str | None = None,
+        note: str = "",
+        source: str = "",
+        restores_version: int | None = None,
+    ) -> WorkflowRenderCodeRecord:
+        """Save render code for a workflow definition, as a new version.
+
+        Every save appends an immutable ``workflow_render_code_version`` record (number,
+        author, time, note, sha256, the code) and then moves the head record the runner
+        reads (``workflow/render_code_versions.py``). The number is always one past the
+        highest already recorded: ``version`` is accepted for old callers and ignored, because
+        a caller-chosen number is how the web editor kept resetting it to 1.
+
+        ``expected_version``: the head's version the caller read. When given and the head
+        has moved, nothing is written and ``RenderCodeVersionConflict`` is raised.
 
         After writing the render_code record, repoints the workflow
         definition's `render_code_id` at it. Without that step, repeated
@@ -1162,12 +1220,62 @@ class WorkflowDataAccess(BaseDataAccess):
         code — exactly the bug that hit MBW v3 when push-render appeared
         to succeed but the dashboard kept rendering blank.
         """
+        from connect_labs.workflow import render_code_versions as rcv
+
+        del version  # see the docstring: the number is the history's, not the caller's
         existing = self.get_render_code(definition_id)
+        current = existing.version if existing else 0
+        if expected_version is not None and int(expected_version) != int(current or 0):
+            raise rcv.RenderCodeVersionConflict(int(current or 0), int(expected_version))
+
+        if author is None:
+            author = rcv.author_of(
+                getattr(self, "user", None) or getattr(getattr(self, "request", None), "user", None)
+            )
+        history = self.list_render_code_versions(definition_id)
+        if existing and not history and existing.component_code:
+            # Saved before history began: keep what is live now as the first version, so
+            # the first edit after this change can still be rolled back.
+            self.labs_api.create_record(
+                experiment=self.EXPERIMENT,
+                type=rcv.VERSION_TYPE,
+                data=rcv.version_data(
+                    definition_id=definition_id,
+                    number=int(current or 1),
+                    code=existing.component_code,
+                    author="",
+                    note="the code that was live when version history began",
+                    source="baseline",
+                ),
+            )
+            history_numbers = [int(current or 1)]
+        else:
+            history_numbers = [r.number for r in history]
+        number = rcv.next_number(current, history_numbers)
+
+        version_data = rcv.version_data(
+            definition_id=definition_id,
+            number=number,
+            code=component_code,
+            author=author,
+            note=note,
+            source=source,
+            restores_version=restores_version,
+        )
+        version_record = self.labs_api.create_record(
+            experiment=self.EXPERIMENT,
+            type=rcv.VERSION_TYPE,
+            data=version_data,
+        )
 
         data = {
             "definition_id": definition_id,
             "component_code": component_code,
-            "version": version,
+            "version": number,
+            "sha256": version_data["sha256"],
+            "updated_by": version_data["author"],
+            "updated_at": version_data["created_at"],
+            "version_record_id": getattr(version_record, "id", None),
         }
 
         if existing:
@@ -1206,6 +1314,31 @@ class WorkflowDataAccess(BaseDataAccess):
                 "data": result.data,
                 "opportunity_id": result.opportunity_id,
             }
+        )
+
+    def rollback_render_code(
+        self,
+        definition_id: int,
+        to_version: int,
+        *,
+        expected_version: int | None = None,
+        author: str | None = None,
+        note: str = "",
+    ) -> WorkflowRenderCodeRecord:
+        """Make version ``to_version`` live again, as a NEW version that copies it. History only grows."""
+        from connect_labs.workflow import render_code_versions as rcv
+
+        source = self.get_render_code_version(definition_id, to_version)
+        if source is None:
+            raise rcv.RenderCodeVersionNotFound(f"workflow {definition_id} has no render code version {to_version}")
+        return self.save_render_code(
+            definition_id,
+            source.component_code,
+            expected_version=expected_version,
+            author=author,
+            note=note or f"rollback to v{int(to_version)}",
+            source="rollback",
+            restores_version=int(to_version),
         )
 
     # -------------------------------------------------------------------------
