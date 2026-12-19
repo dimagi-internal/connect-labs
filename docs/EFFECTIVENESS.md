@@ -153,6 +153,35 @@ one without takes its country's Labs figure. An input that ran on Labs' figure i
 footnote (a Labs median is still a fallback). Implementations still value a delivery at its areas' own figures, else the
 spec's (`Baselines.for_area`), so the Implementations rail does not offer the choice.
 
+**Every value explains itself: rules, assumptions and the record** (owner, Jon, 19 Dec 2026: "we are going to have
+an evolving set of algorithms and different approaches and different sources ... a system that can be extremely clear
+about its assumptions and options in each and every case"). Three parts:
+
+1. **A registry** (`effectiveness/provenance.py`). *Rules* (`RULES`) pick one figure among the candidates Labs holds
+   (`newest`, `confident`, `blend`); each is a registered function with a key, a version, a label and a description.
+   *Assumptions* (`ASSUMPTIONS`) are the named steps that change or qualify a value: `spec_figure`,
+   `same_survey_dating`, `survey_counted_once`, `admin_fallback`, `median_fallback`, `modelled_candidate`,
+   `trust_pull`, `area_survey`, `area_pattern_scaling`, `levelled_to_country`, `country_figure`, each with where it
+   is made in the code. Adding a rule is `provenance.register_rule(Rule(...))`: the Baseline choice, the `cea_*`
+   tools' `input_rule`, the Sources page and every value's alternatives list it from there. Bump a rule's or an
+   assumption's `version` when what it computes changes.
+2. **One record per value** (`provenance.record`), the same wherever a value is shown (the country page's input
+   rows as `provenance`, `cea_country_inputs`, Market size's `baseline_inputs` and `input_notes`): `value`,
+   `source`, `year`, `rule` (key, version, label), `candidates` (each with its value, year, standard error, kind,
+   whether it was used and its weight), `assumptions` (registered keys; an unregistered key is refused) and
+   `alternatives` (what each other registered rule gives from the same candidates). The country page prints the rule
+   line ("Rule: Newest survey (v1). Figures held: ... Other rules would give: ...") and the assumptions by name.
+3. **First-class columns on every stored figure** (`IndicatorValue.estimate_kind`, `sample_size`,
+   `interval_level`; migration `0023`). What a rule weighs (is it a survey, a model or a programme's report; how many
+   respondents; how wide an interval is) was in free-form `extra`; it is now a column, set on every upsert from the
+   loader's row, else its `extra`, else its source's kind (`models.KIND_OF_SOURCE`, `kind_of`). The migration
+   backfills `sample_size` and `interval_level` only for rows that carry them, so a deploy never rewrites the whole
+   table; `estimate_kind` fills as each stage reloads, and readers fall back to the source's kind meanwhile.
+
+What is not stored: the value a scenario ran at, with its rule and candidates. It is computed per request from the
+scenario's settings (its rule, baseline method, trust), so it is recorded in the answer, not in a table; a saved or
+frozen scenario keeps the settings that reproduce it.
+
 **Choosing among surveys: the survey rule** (`input_rule`, the Baseline section's "Survey rule"; Jon, 18 Dec 2026:
 "there will not be one rule of 'newest' but a variety of rules that includes the latest data we have access to,
 confidence, blending"). Labs holds every national survey of a survey input (the DHS Program's own and UNICEF's DHS,

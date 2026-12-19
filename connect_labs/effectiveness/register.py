@@ -27,7 +27,7 @@ import re
 from collections.abc import Mapping
 from functools import lru_cache
 
-from connect_labs.effectiveness import engine, explore, market, people
+from connect_labs.effectiveness import engine, explore, market, people, provenance
 
 #: How a model input was arrived at, in the models' own vocabulary.
 BASES = ("survey", "admin", "modelled", "median", "default", "regional")
@@ -310,9 +310,25 @@ def _inputs(model: str, scenario, rows: list[dict], applied: dict) -> list[dict]
                 "note": labs.get("how"),
                 "read_from": "labs_fallback" if labs["source"] == "labs_fallback" else "labs",
                 "rule": labs.get("rule"),
+                "rule_version": labs.get("rule_version"),
                 "candidates": labs.get("candidates"),
+                "alternatives": labs.get("alternatives"),
             }
         moved = changed_by is not None and not (one is not None and _same(one, model_value))
+        # every value's provenance in the one shape (``provenance.record``): source, rule, candidates, the registered
+        # assumptions applied to it and what each other rule would give
+        steps = [a for b in how for a in (b.get("assumptions") or [])]
+        if src.get("read_from") not in ("labs", "labs_fallback") and k in country_inputs and not steps:
+            steps = ["spec_figure"]
+        prov = provenance.record(
+            value=one,
+            source=src.get("source"),
+            year=src.get("year"),
+            rule=src.get("rule"),
+            candidates=src.get("candidates"),
+            assumptions=[a for a in steps if a in provenance.ASSUMPTIONS],
+            alternatives=src.get("alternatives"),
+        )
         out.append(
             {
                 "key": k,
@@ -337,6 +353,8 @@ def _inputs(model: str, scenario, rows: list[dict], applied: dict) -> list[dict]
                     if src.get("rule")
                     else {}
                 ),
+                "provenance": prov,
+                "assumption_labels": provenance.labels(prov["assumptions"]),
                 "where": i.get("where"),
                 "weak": why_weak(src) if src else None,
                 "labs_changed": bool(moved),
@@ -370,7 +388,8 @@ def _counts(model: str, rows: list[dict], dials: dict) -> dict:
 
 
 def rule_text(src: Mapping) -> str:
-    """One line for the country page: the survey rule that picked a value and every survey it chose from."""
+    """One line for the country page: the rule (and its version) that picked a value, every candidate it chose from,
+    and what each other registered rule would give."""
     from connect_labs.effectiveness import labs_inputs
 
     parts = []
@@ -378,9 +397,20 @@ def rule_text(src: Mapping) -> str:
         se = f" ±{1.96 * c['se']:.1f}" if c.get("se") is not None else ""
         used = f", weight {c['weight']:.0%}" if c.get("used") and c.get("weight", 1) < 1 else ""
         mark = "used" if c.get("used") else "not used"
-        parts.append(f"{c.get('release')} {100 * c['value']:.1f}%{se} ({mark}{used})")
+        kind = ", modelled" if c.get("modelled") else ""
+        parts.append(f"{c.get('release')} {100 * c['value']:.1f}%{se} ({mark}{used}{kind})")
     rule = labs_inputs.RULE_LABELS.get(src.get("rule"), src.get("rule"))
-    return f"Rule: {rule}." + (f" Surveys held: {'; '.join(parts)}." if parts else "")
+    version = f" (v{src['rule_version']})" if src.get("rule_version") else ""
+    alts = [
+        f"{labs_inputs.RULE_LABELS.get(k, k)} {100 * v:.1f}%"
+        for k, v in (src.get("alternatives") or {}).items()
+        if k != src.get("rule")
+    ]
+    return (
+        f"Rule: {rule}{version}."
+        + (f" Figures held: {'; '.join(parts)}." if parts else "")
+        + (f" Other rules would give: {', '.join(alts)}." if alts else "")
+    )
 
 
 def _replaced(rows: list[dict]) -> dict:

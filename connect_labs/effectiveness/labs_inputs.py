@@ -53,6 +53,8 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
+from connect_labs.effectiveness import provenance
+
 #: GiveWell's worm burden table, extracted from the workbook the published model reads (see its README).
 WORM_CSV = Path(__file__).with_name("data") / "sources" / "givewell_worm_2022" / "worm_burden.csv"
 WORM_RELEASE = "GiveWell worm burden, SCI grant workbook (January 2022)"
@@ -66,23 +68,18 @@ DEFAULT = LABS
 #: The spec's figure stands over Labs' only when its survey is at least this many years newer.
 NEWER_BY = 2
 
-#: How a survey input is chosen among the national figures Labs holds for it (``choose``), link key ``input_rule``.
+#: How a survey input is chosen among the figures Labs holds for it (``choose``), link key ``input_rule``. The rules
+#: themselves are registered in ``provenance.RULES`` (key, version, label, description, function): these names are
+#: kept for the callers that spell a rule.
 RULE_KEY = "input_rule"
-NEWEST = "newest"
-CONFIDENT = "confident"
-BLEND = "blend"
-RULES = (NEWEST, CONFIDENT, BLEND)
-DEFAULT_RULE = NEWEST
-RULE_LABELS = {
-    NEWEST: "Newest survey",
-    CONFIDENT: "Most confident recent survey",
-    BLEND: "Blend of recent surveys",
-}
-#: "Most confident" looks no further back than this many years before the newest survey: a large survey from a decade
-#: earlier is precise about a different time.
-CONFIDENT_WITHIN = 5
-#: "Blend" pools the surveys whose fieldwork began within this many years of the newest: the same period.
-BLEND_WITHIN = 3
+NEWEST = provenance.NEWEST.key
+CONFIDENT = provenance.CONFIDENT.key
+BLEND = provenance.BLEND.key
+RULES = tuple(provenance.RULES)
+DEFAULT_RULE = provenance.DEFAULT_RULE
+RULE_LABELS = {k: r.label for k, r in provenance.RULES.items()}
+CONFIDENT_WITHIN = provenance.CONFIDENT.params["within_years"]
+BLEND_WITHIN = provenance.BLEND.params["within_years"]
 #: A survey with a sample size but no published interval: its standard error is the binomial one over the sample
 #: divided by this design effect (DHS's child-health indicators typically run 1.5 to 2.5; 2 is the usual planning
 #: figure).
@@ -297,41 +294,13 @@ def choose(cands: list[Mapping], rule: str) -> dict | None:
         return None
     for c in cs:
         c["se"], c["se_from"] = se_of(c)
-    newest = cs[0]
-    used: list[tuple[dict, float]]
-    if rule == CONFIDENT:
-        pool = [c for c in cs if c["year"] >= newest["year"] - CONFIDENT_WITHIN and c["se"] is not None]
-        best = min(pool, key=lambda c: (c["se"], -c["year"])) if pool else newest
-        used = [(best, 1.0)]
-        how = (
-            f"the most confident survey within {CONFIDENT_WITHIN} years of the newest (standard error "
-            f"{best['se']:.1f} points, from {best['se_from']})"
-            if pool
-            else "the newest survey (no survey in the period says how sure it is, so none is more confident)"
-        )
-    elif rule == BLEND:
-        pool = [c for c in cs if c["year"] >= newest["year"] - BLEND_WITHIN]
-        if len(pool) == 1:
-            used, how = [(newest, 1.0)], f"the newest survey (the only one within {BLEND_WITHIN} years)"
-        elif all(c["se"] for c in pool):
-            ws = [1 / c["se"] ** 2 for c in pool]
-            used = [(c, w / sum(ws)) for c, w in zip(pool, ws)]
-            how = (
-                f"{len(pool)} surveys within {BLEND_WITHIN} years of the newest, weighted by the inverse of their "
-                "variance"
-            )
-        else:
-            used = [(c, 1 / len(pool)) for c in pool]
-            how = (
-                f"{len(pool)} surveys within {BLEND_WITHIN} years of the newest, weighted equally (not every one "
-                "says how sure it is)"
-            )
-    else:
-        surveys = [c for c in cs if not c.get("modelled")]
-        pick = surveys[0] if surveys else newest
-        used, how = [(pick, 1.0)], ("the newest survey" if surveys else "the only figure held (modelled)")
-    value = sum(c["value"] * w for c, w in used)
-    se = math.sqrt(sum((w * c["se"]) ** 2 for c, w in used)) if all(c["se"] is not None for c, _ in used) else None
+    used, how, chosen_rule = provenance.apply_rule(rule, cs)
+    rule = chosen_rule.key
+    value, se = provenance.combine(used)
+    dropped = len([c for c in cands if c.get("value") is not None]) - len(cs)
+    assumptions = (["survey_counted_once"] if dropped else []) + (
+        ["modelled_candidate"] if any(c.get("modelled") for c in cs) else []
+    )
     lead = max((c for c, _ in used), key=lambda c: c["year"])
     weights = {id(c): w for c, w in used}
     return {
@@ -345,7 +314,10 @@ def choose(cands: list[Mapping], rule: str) -> dict | None:
         "url": lead.get("url") if len(used) == 1 else None,
         "se": se,
         "rule": rule,
+        "rule_version": chosen_rule.version,
         "how": how,
+        "assumptions": assumptions,
+        "alternatives": provenance.alternatives(cs),
         "candidates": [
             {
                 "release": c.get("release"),
@@ -401,6 +373,7 @@ def pick(
             "source": "model",
             "release": spec_from,
             "year": spec_year,
+            "assumptions": ["spec_figure"],
             "how": f"Labs holds no national survey figure for {m.what}: {model_words} is used.",
         }
     chosen = choose(held.get("candidates") or [held], rule) or {
@@ -409,13 +382,9 @@ def pick(
         "how": "the newest survey",
     }
     year = held.get("year")
-    if (
-        spec_value is not None
-        and spec_year
-        and year
-        and spec_year - year >= NEWER_BY
-        and not same_survey(spec_from, year, held.get("survey_id"))
-    ):
+    spec_newer = bool(spec_value is not None and spec_year and year and spec_year - year >= NEWER_BY)
+    dated_apart = spec_newer and same_survey(spec_from, year, held.get("survey_id"))
+    if spec_newer and not dated_apart:
         return {
             **base,
             "value": spec_value,
@@ -426,6 +395,9 @@ def pick(
             "labs_value": float(held["value"]) * m.scale,
             "labs_year": year,
             "rule": rule,
+            "rule_version": chosen.get("rule_version"),
+            "assumptions": ["spec_figure"],
+            "alternatives": {k: v * m.scale for k, v in (chosen.get("alternatives") or {}).items()},
             "candidates": [{**c, "value": c["value"] * m.scale} for c in chosen.get("candidates") or []],
             "how": f"The published model's survey is newer than Labs' ({held.get('release')}, {year}, "
             f"{_pct(float(held['value']) * m.scale)}): {model_words} is used.",
@@ -450,6 +422,9 @@ def pick(
         "url": chosen.get("url"),
         "basis": "survey",
         "rule": picked_by,
+        "rule_version": chosen.get("rule_version"),
+        "assumptions": [*(chosen.get("assumptions") or []), *(["same_survey_dating"] if dated_apart else [])],
+        "alternatives": {k: v * m.scale for k, v in (chosen.get("alternatives") or {}).items()},
         "se": None if chosen.get("se") is None else chosen["se"] * m.scale,
         "candidates": [{**c, "value": c["value"] * m.scale} for c in chosen.get("candidates") or []],
         "how": words + ("" if same else f"; {model_words}") + ".",
@@ -470,7 +445,9 @@ def same_survey(spec_from: str | None, labs_year: int | None, survey_id: str | N
     return False
 
 
-def _labs(key: str, value: float, spec_value, *, release, year, basis, how, indicator=None, source=None) -> dict:
+def _labs(
+    key: str, value: float, spec_value, *, release, year, basis, how, indicator=None, source=None, assumptions=()
+) -> dict:
     return {
         "kind": "labs_input",
         "input": key,
@@ -484,6 +461,7 @@ def _labs(key: str, value: float, spec_value, *, release, year, basis, how, indi
         "year": year,
         "basis": basis,
         "how": how,
+        "assumptions": list(assumptions),
     }
 
 
@@ -498,6 +476,7 @@ def labs_fallback(key: str, spec_value) -> dict:
         year=None,
         basis="median",
         how=f"Labs holds no figure for this country, so its fallback is used: {_pct(value)}, {basis}.",
+        assumptions=["median_fallback"],
     )
     return {**note, "labs_fallback": True}
 
@@ -522,6 +501,7 @@ def admin_figure(key: str, held: Mapping | None, spec_value) -> dict | None:
         release=got.get("release"),
         year=got.get("year"),
         basis="admin",
+        assumptions=["admin_fallback"],
         indicator=ind,
         source=got.get("source"),
         how=f"No national survey figure; the programme-reported figure Labs holds, {got.get('release')}: "
@@ -757,7 +737,7 @@ def apply(
         anchor = spec_inputs.get(key)
         if anchor is not None and trust < 1.0:
             v = anchor + trust * (v - anchor)
-            notes[i] = note = {**note, "value": v}
+            notes[i] = note = {**note, "value": v, "assumptions": [*(note.get("assumptions") or []), "trust_pull"]}
         out[key] = v
     return out, notes
 
@@ -793,8 +773,15 @@ def place_rule(
                 "input": key,
                 "value": out.get(key),
                 "rule": got["rule"],
+                "rule_version": got.get("rule_version"),
                 "release": got.get("release"),
                 "year": got.get("year"),
+                "assumptions": [
+                    "area_survey",
+                    *(got.get("assumptions") or []),
+                    *(["trust_pull"] if rule != NEWEST and trust < 1.0 and spec_inputs.get(key) is not None else []),
+                ],
+                "alternatives": {k: v * m.scale for k, v in (got.get("alternatives") or {}).items()},
                 "candidates": [{**c, "value": c["value"] * m.scale} for c in got["candidates"]],
                 "how": (
                     f"the region's own figures by the rule \"{RULE_LABELS[got['rule']]}\" ({got['how']}): "

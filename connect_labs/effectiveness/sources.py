@@ -66,7 +66,7 @@ from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
 
-from connect_labs.effectiveness import engine, labs_inputs
+from connect_labs.effectiveness import engine, labs_inputs, provenance
 
 DATA = Path(__file__).with_name("data") / "alt_sources.json"
 GBD_DIR = Path(__file__).with_name("data") / "sources" / "ihme_gbd2023"
@@ -638,6 +638,9 @@ def describe(settings: Mapping[str, str]) -> dict:
             "current": labs_inputs.rule_of(settings),
             "default": labs_inputs.DEFAULT_RULE,
             "options": [{"key": k, "label": v} for k, v in labs_inputs.RULE_LABELS.items()],
+            # the registry the options come from: each rule's version and description, and every assumption a value
+            # can cite (``provenance``)
+            "registry": provenance.describe(),
         },
     }
 

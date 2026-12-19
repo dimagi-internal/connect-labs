@@ -412,7 +412,8 @@ def test_an_areas_worm_burden_is_the_countrys_moved_by_its_worm_prevalence():
 def test_the_country_page_names_the_rule_and_every_survey_it_chose_from():
     note = labs_inputs.pick("chc", "ors", 0.2, {"year": 2018}, {**BENIN_ORS[2], "candidates": BENIN_ORS}, "newest")
     text = register.rule_text(note)
-    assert text.startswith("Rule: Newest survey.")
+    assert text.startswith("Rule: Newest survey (v1).")
+    assert "Other rules would give:" in text
     assert (
         "Benin MICS 2021-22 14.8% ±1.9 (used)" in text and "Benin DHS 2017-18 22.2%" in text and "(not used)" in text
     )
@@ -489,3 +490,59 @@ def test_no_wuenic_coverage_is_labs_own_zero_once_the_stage_has_run_for_the_coun
     note = labs_inputs._rota(ran, 0.0, 2024)
     assert note["value"] == 0.0 and note["source"] == "wuenic" and "no rotavirus" in note["how"]
     assert labs_inputs._rota({}, 0.0, 2024) is None
+
+
+# ---------------------------------------------------------------------------------------------------- provenance
+
+
+def test_every_rule_is_registered_with_a_version_and_the_names_callers_use_still_resolve():
+    from connect_labs.effectiveness import provenance
+
+    assert set(labs_inputs.RULES) == set(provenance.RULES) >= {"newest", "confident", "blend"}
+    assert labs_inputs.DEFAULT_RULE == "newest"
+    for r in provenance.RULES.values():
+        assert r.version >= 1 and r.label and r.summary
+    d = provenance.describe()
+    assert d["default_rule"] == "newest" and {a["key"] for a in d["assumptions"]} >= {"trust_pull", "spec_figure"}
+
+
+def test_a_value_records_its_rule_version_alternatives_and_assumptions():
+    note = labs_inputs.pick("chc", "ors", 0.2, {"year": 2018}, {**BENIN_ORS[2], "candidates": BENIN_ORS}, "newest")
+    assert note["rule"] == "newest" and note["rule_version"] == 1
+    assert set(note["alternatives"]) == {"newest", "confident", "blend"}
+    assert note["alternatives"]["newest"] == pytest.approx(note["value"])
+    assert "survey_counted_once" in note["assumptions"]  # UNICEF's copy of the DHS was dropped
+
+
+def test_fallbacks_and_the_trust_dial_name_themselves():
+    none = labs_inputs.pick("chc", "ors", 0.2, {"year": 2018, "source": "x"}, None)
+    assert none["assumptions"] == ["spec_figure"]
+    assert labs_inputs.labs_fallback("dw_cov", 0.46)["assumptions"] == ["median_fallback"]
+    held = {"vitamin_a_two_dose": {"value": 60.0, "year": 2023, "source": "unicef_admin", "release": "x"}}
+    assert labs_inputs.admin_figure("vas", held, 0.5)["assumptions"] == ["admin_fallback"]
+    spec = engine.country("chc", "BEN")["inputs"]
+    held = {"ors_coverage": {**BENIN_ORS[2], "candidates": BENIN_ORS}}
+    _, notes = labs_inputs.apply("chc", dict(spec), held, spec, {}, iso3="BEN", trust=0.5)
+    assert "trust_pull" in next(n for n in notes if n["input"] == "ors")["assumptions"]
+
+
+def test_a_record_never_cites_an_unregistered_assumption():
+    from connect_labs.effectiveness import provenance
+
+    with pytest.raises(KeyError):
+        provenance.record(value=1.0, assumptions=["made_up"])
+    rec = provenance.record(value=0.2, rule="blend", assumptions=["trust_pull", "trust_pull"])
+    assert rec["rule"] == {"key": "blend", "version": 1, "label": "Blend of recent figures"}
+    assert rec["assumptions"] == ["trust_pull"]
+
+
+def test_a_new_rule_is_one_registration_and_every_surface_lists_it(monkeypatch):
+    from connect_labs.effectiveness import provenance
+
+    monkeypatch.setattr(provenance, "RULES", dict(provenance.RULES))
+    provenance.register_rule(
+        provenance.Rule("oldest", 1, "Oldest survey", "For a test.", lambda cs, p: ([(cs[-1], 1.0)], "the oldest"))
+    )
+    got = labs_inputs.choose(BENIN_ORS, "oldest")
+    assert got["rule"] == "oldest" and got["value"] == 25.4  # the 2014 MICS, the oldest distinct survey
+    assert "oldest" in got["alternatives"] and "oldest" in {r["key"] for r in provenance.describe()["rules"]}

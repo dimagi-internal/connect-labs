@@ -283,6 +283,7 @@ def _coverage_row(boundary, year: int, required: float, treated: float, how: str
         source_ref=f"WHO ESPEN STH treatment, {year}",
         source_url=PORTAL,
         license_code=License.ESPEN_NC,
+        estimate_kind="admin",
         method=(
             f"School-age children treated in the national STH programme's {year} mass drug administration over "
             f"those requiring it (endemic implementation units), as reported to WHO AFRO's ESPEN; {how}. "

@@ -34,7 +34,7 @@ from typing import NamedTuple
 from connect_labs.effectiveness import engine, labs_inputs, mortality, place_risk
 from connect_labs.labs.admin_boundaries.models import AdminBoundary
 from connect_labs.labs.indicators import boundaries as boundary_set
-from connect_labs.labs.indicators.models import IndicatorValue
+from connect_labs.labs.indicators.models import IndicatorValue, kind_of
 from connect_labs.labs.indicators.resolve import BulkResolver, Resolved
 from connect_labs.labs.indicators.sources import derive
 
@@ -55,6 +55,8 @@ class Value:
     #: A survey input's figures for the area, for the CEA's survey rules (``labs_inputs.choose``): the survey's, and
     #: its modelled counterpart's (IHME LBD, internal) where Labs holds one for the same area. Percent, as held.
     candidates: list | None = None
+    #: The registered steps that made it (``provenance.ASSUMPTIONS`` keys), e.g. ``area_pattern_scaling``.
+    assumptions: tuple = ()
 
     def as_dict(self) -> dict:
         return {
@@ -65,6 +67,7 @@ class Value:
             "source": self.source,
             "how": self.how,
             "country_value": self.country_value,
+            "assumptions": list(self.assumptions),
         }
 
 
@@ -121,6 +124,7 @@ def _pct(indicator: str):
             f"Labs {indicator}, as a share",
             None,
             candidates=[survey, *([modelled] if modelled else [])],
+            assumptions=("area_survey",),
         )
 
     return recipe
@@ -171,6 +175,7 @@ def _scaled(indicator: str, what: str):
             f"{_src(area)} ({indicator})",
             f"the country's {what} x the area's {indicator} / the country's ({ratio:.2f})",
             None,
+            assumptions=("area_pattern_scaling",),
         )
 
     return recipe
@@ -220,6 +225,7 @@ def _levelled_newborn(ctx, key):
         f"the country's newborn death rate x the area's nmr, levelled to the country's current IGME figure"
         f" (x{level:.2f}), / the country's ({ratio:.2f})",
         None,
+        assumptions=("area_pattern_scaling", "levelled_to_country"),
     )
 
 
@@ -258,6 +264,7 @@ def _infant(ctx, key):
             else f"the area's newborn death rate + the country's deaths after the first month ({why})"
         ),
         None,
+        assumptions=(*newborn.assumptions, "area_pattern_scaling"),
     )
 
 
@@ -459,6 +466,7 @@ class Baselines:
                         else "the model's figure for the country (Labs has no area figure for this input)"
                     ),
                     None,
+                    assumptions=("country_figure",),
                 )
             v.country_value = country
             out[key] = v
@@ -624,7 +632,18 @@ def labs_national() -> dict[str, dict[str, dict]]:
     if got is not None:
         return got
     rows = IndicatorValue.objects.filter(admin_level=0, indicator__in=labs_inputs.INDICATORS).values_list(
-        "iso_code", "indicator", "source", "year", "value", "source_ref", "source_url", "extra", "ci_low", "ci_high"
+        "iso_code",
+        "indicator",
+        "source",
+        "year",
+        "value",
+        "source_ref",
+        "source_url",
+        "extra",
+        "ci_low",
+        "ci_high",
+        "sample_size",
+        "estimate_kind",
     )
     out: dict[str, dict[str, dict]] = {}
     first: dict[tuple[str, str], int] = {}
@@ -633,7 +652,7 @@ def labs_national() -> dict[str, dict[str, dict]]:
     survey = {m.indicator for by in labs_inputs.MAPPED.values() for m in by.values()}
     #: a modelled counterpart (IHME LBD, internal) is filed as a candidate of the survey indicator it estimates
     counterpart_of = {v: k for k, v in labs_inputs.MODELLED.items()}
-    for iso, ind, src, year, value, ref, url, extra, lo, hi in rows:
+    for iso, ind, src, year, value, ref, url, extra, lo, hi, n_held, kind_held in rows:
         if value is None:
             continue
         only = labs_inputs.ONLY_FROM.get(ind)
@@ -651,6 +670,7 @@ def labs_national() -> dict[str, dict[str, dict]]:
                     "release": ref or f"{src} {year}",
                     "ci_low": lo,
                     "ci_high": hi,
+                    "kind": kind_of(src, kind_held),
                     "modelled": True,
                 }
             )
@@ -668,7 +688,9 @@ def labs_national() -> dict[str, dict[str, dict]]:
                     "url": url or None,
                     "ci_low": lo,
                     "ci_high": hi,
-                    "n": ex.get("sample_unweighted") or ex.get("sample_weighted"),
+                    "n": n_held or ex.get("sample_unweighted") or ex.get("sample_weighted"),
+                    "kind": kind_of(src, kind_held),
+                    "modelled": kind_of(src, kind_held) == "modelled",
                 }
             )
         rank = (int(year), src == "dhs_national")
