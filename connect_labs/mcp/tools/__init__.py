@@ -8,6 +8,7 @@ from connect_labs.connect_web import mcp_tools as _connect_web_tools  # noqa: E4
 from connect_labs.hqdata import mcp_semantic_tools as _hq_semantic_tools  # noqa: E402,F401  -- commcare_registry_*
 from connect_labs.hqdata import mcp_tools as _hq_tools  # noqa: E402,F401  -- registers commcare_* (CommCare projects)
 from connect_labs.hqdata import mcp_workflow_tools as _hq_workflow_tools  # noqa: E402,F401  -- commcare_workflow_*
+from connect_labs.map_views import mcp_tools as _map_view_tools  # noqa: E402,F401  -- map_view_set/get/list
 from connect_labs.messaging import mcp_tools as _messaging_tools  # noqa: E402,F401  -- messaging_* (labs Messaging)
 from connect_labs.ops import mcp_tools as _ops_tools  # noqa: E402,F401  -- ops_* (Labs Admin diagnosis reads)
 from connect_labs.workers import mcp_tools as _worker_tools  # noqa: E402,F401  -- worker_get, worker_sync

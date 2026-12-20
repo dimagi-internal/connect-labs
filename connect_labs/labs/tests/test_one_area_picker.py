@@ -36,6 +36,13 @@ PICKING_PAGES = [
     "templates/microplans/add_from_map.html",
 ]
 
+#: Pages that SHOW areas read-only, each on the picker (no map of their own).
+SHOWING_PAGES = [
+    "templates/solicitations/targeting_map.html",
+    # A saved map view: its layers drawn on the picker's read-only map (AreaPicker layers).
+    "templates/map_views/map_view.html",
+]
+
 
 def _sources():
     for path in list(ROOT.glob("static/**/*.js")) + list(ROOT.glob("templates/**/*.html")):
@@ -67,3 +74,14 @@ def test_the_boundary_endpoints_are_named_once():
         if 'reverse("microplans:boundary_places")' in text or 'reverse("microplans:boundary_match")' in text:
             offenders.append(path.relative_to(ROOT).as_posix())
     assert not offenders, f"{offenders} build the picker's endpoints themselves: use labs.area_picker.boundary_urls()"
+
+
+def test_every_showing_page_draws_on_the_picker_and_makes_no_map_of_its_own():
+    own_map = re.compile(r"new\s+mapboxgl\.Map\(")
+    for rel in SHOWING_PAGES:
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        assert "labs/_area_picker.html" in text and "_area_picker_scripts.html" in text, rel
+        assert not own_map.search(text), f"{rel} makes a map of its own: draw layers on AreaPicker"
+    # The map view's own script only toggles the picker's layers.
+    script = (ROOT / "static/labs/map_view.js").read_text(encoding="utf-8")
+    assert not own_map.search(script) and "setLayerVisible" in script

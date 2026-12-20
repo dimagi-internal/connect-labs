@@ -1,0 +1,137 @@
+"""Map views: who may see and change one, and saving one (the page and the MCP atoms both come here)."""
+
+from __future__ import annotations
+
+import re
+
+from django.conf import settings
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
+from django.urls import reverse
+
+from connect_labs.utils.dimagi_user import is_dimagi_staff
+
+from . import layers as layers_mod
+from .models import VISIBILITIES, VISIBILITY_PRIVATE, MapView
+
+SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,79}$")
+
+
+def may_view(user, view: MapView) -> bool:
+    """Signed in; a private view only its owner and Dimagi staff. Internal layers are filtered per reader after."""
+    if user is None or not getattr(user, "is_authenticated", False):
+        return False
+    if view.visibility == VISIBILITY_PRIVATE:
+        return view.owner_id == user.pk or is_dimagi_staff(user)
+    return True
+
+
+def may_edit(user, view: MapView) -> bool:
+    return bool(user and getattr(user, "is_authenticated", False)) and (
+        view.owner_id == user.pk or is_dimagi_staff(user)
+    )
+
+
+def get(user, slug: str) -> MapView:
+    view = MapView.objects.filter(slug=slug).first()
+    if view is None or not may_view(user, view):
+        raise MapView.DoesNotExist(f"No map view {slug}")
+    return view
+
+
+def visible_to(user):
+    return [v for v in MapView.objects.all() if may_view(user, v)]
+
+
+def url(view: MapView, **query) -> str:
+    from urllib.parse import urlencode
+
+    base = (getattr(settings, "LABS_PUBLIC_URL", "") or "").rstrip("/")
+    path = reverse("map_views:view", args=[view.slug])
+    return f"{base}{path}" + (f"?{urlencode(query)}" if query else "")
+
+
+@transaction.atomic
+def save(
+    user,
+    slug: str,
+    *,
+    title: str | None = None,
+    country: str | None = None,
+    description: str | None = None,
+    visibility: str | None = None,
+    layers=None,
+    merge: bool = False,
+    remove_layers=(),
+) -> tuple[MapView, bool]:
+    """Create a map view, or change one the caller may edit. `merge` replaces layers by id and appends new ones."""
+    if not user or not getattr(user, "is_authenticated", False):
+        raise PermissionDenied("Sign in to save a map view.")
+    if not isinstance(slug, str) or not SLUG.match(slug):
+        raise ValidationError({"slug": "lower-case letters, digits and hyphens, 2-80 characters"})
+    view = MapView.objects.select_for_update().filter(slug=slug).first()
+    created = view is None
+    if created:
+        if not title:
+            raise ValidationError({"title": "a new map view needs a title"})
+        view = MapView(slug=slug, owner=user)
+    elif not may_edit(user, view):
+        raise PermissionDenied("Only this map view's owner or Dimagi staff can change it.")
+    if title is not None:
+        view.title = str(title).strip()[:200]
+    if description is not None:
+        view.description = str(description).strip()[:4000]
+    if country is not None:
+        country = str(country).strip().upper()
+        if country and not re.match(r"^[A-Z]{3}$", country):
+            raise ValidationError({"country": "an ISO alpha-3 code, e.g. SOM"})
+        view.country = country
+    if visibility is not None:
+        if visibility not in dict(VISIBILITIES):
+            raise ValidationError({"visibility": f"one of {', '.join(dict(VISIBILITIES))}"})
+        view.visibility = visibility
+    if layers is not None or remove_layers:
+        new = layers_mod.clean_layers(layers or [])
+        if merge:
+            clean = layers_mod.merge_layers(view.layers or [], new, remove_layers)
+        else:
+            base = new if layers is not None else (view.layers or [])
+            clean = [layer for layer in base if layer["id"] not in set(remove_layers)]
+        if len(clean) > layers_mod.MAX_LAYERS:
+            raise ValidationError({"layers": f"a map view has at most {layers_mod.MAX_LAYERS} layers"})
+        view.layers = clean
+    view.updated_by = user
+    view.save()
+    return view, created
+
+
+def describe(view: MapView, user, *, geometry: bool = False) -> dict:
+    """A view as an MCP result: its layers as stored, internal ones withheld from a reader who may not see them."""
+    caller = _caller(user)
+    out_layers = []
+    for layer in view.layers or []:
+        if not layers_mod.may_see_layer(layer, caller, user):
+            out_layers.append(
+                {"id": layer["id"], "kind": layer["kind"], "title": layer["title"], "internal": True, "withheld": True}
+            )
+            continue
+        out_layers.append(layer if geometry else layers_mod.summary(layer))
+    return {
+        "slug": view.slug,
+        "title": view.title,
+        "description": view.description,
+        "country": view.country,
+        "visibility": view.visibility,
+        "owner": getattr(view.owner, "username", None),
+        "updated_at": view.updated_at.isoformat() if view.updated_at else None,
+        "may_edit": may_edit(user, view),
+        "layers": out_layers,
+        "url": url(view),
+        "print_url": url(view, present=1),
+    }
+
+
+def _caller(user):
+    from connect_labs.solicitations.access import caller_for
+
+    return caller_for(user)

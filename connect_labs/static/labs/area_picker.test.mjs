@@ -209,3 +209,32 @@ test('chips names a country from the picker countries list too', () => {
   assert.equal(c.all, false);
   assert.equal(c.hidden, 0);
 });
+
+test('a map view layer becomes one collection of outlines and points, each with its colour and hover text', () => {
+  const fc = P.layerCollection({
+    areas: [
+      {
+        geometry: square([0, 0, 1, 1]),
+        colour: '#123456',
+        name: 'Bay',
+        tip: 'South West State',
+      },
+      { name: 'no outline' },
+    ],
+    points: [
+      { lon: 45.3, lat: 2.0, colour: '#16a34a', name: 'WA 1' },
+      { lon: null, lat: 2 },
+    ],
+  });
+  assert.equal(fc.features.length, 2);
+  assert.deepEqual(fc.features[0].properties, {
+    colour: '#123456',
+    name: 'Bay',
+    tip: 'South West State',
+  });
+  assert.deepEqual(fc.features[1].geometry, {
+    type: 'Point',
+    coordinates: [45.3, 2.0],
+  });
+  assert.equal(P.layerCollection(null).features.length, 0);
+});
