@@ -81,10 +81,25 @@ A targeting link (`/solicitations/g/<token>/`, no login) asks which programme, t
 shared area picker with a grade list beside it: a grade per picked area (a native select, usable
 on a phone), "set all to", an optional note per area, and, against the current submission,
 "same as last time" / "changed: was X on <date>" / "new since last time" / "not in this answer".
-Below, the history of submissions with what changed in each.
+Below, the history of submissions with what changed in each. As each area is graded, the map paints it
+that grade's colour.
+
+**One picker everywhere.** Every page where labs picks or shows areas uses the shared `AreaPicker`
+(`static/labs/area_picker.js`, `templates/labs/_area_picker.html`): an organisation's areas, a
+call's limits, the geography link, responses and round pages, microplans' add-wards-from-map
+(folded in by #3780) and the targeting link and map. `labs/tests/test_one_area_picker.py` keeps it
+that way. The plan editor (`microplans/review.js`) is the one host of the boundary layer that does
+not have the finder yet.
+
+## The targeting map
+
+`/solicitations/targeting/map/?orgs=a,b` (or `?solicitation=<id>` for a call's respondents), with
+`programme`, `synthetic=1` and a grade filter. Signed in; only organisations whose grades the reader
+may see. Every current submission's areas are shown on the read-only shared picker, each painted its
+grade's colour. Below the map are each organisation's areas, notes and what changed since its previous
+submission. `targeting_current` returns its `map_url`.
 
 ## Next
 
-- Colour the map by grade (the list carries it today).
 - Feed `targeting_current(geometry=true)` straight into `microplans_bulk_create_plans`.
 - Turn an EOI's free-text area answer into a first `eoi_response` submission (AI-drafted, marked).
