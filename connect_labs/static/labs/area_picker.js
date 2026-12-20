@@ -70,6 +70,8 @@
  *     levelLabels: { default: {0: 'Country', 1: '...'}, NGA: {1: 'State', ...} },
  *     emptyText: 'No areas picked yet.',
  *     onChange: (count, value) => {},  // value as AreaPicker.normalise gives it
+ *     onPicked: (areas) => {},      // every pick as a descriptor + geometry (null until fetched)
+ *     map, panel,                   // a host's own mapboxgl.Map and MicroplansMapPanel (no mapEl/token)
  *     countryFirst: false,          // ask which countries, then where in each: area_countries.js,
  *     countriesEl, headEl, nextEl, remindEl,  // drawn in these, beside AreaFinder's
  *   })
@@ -534,6 +536,16 @@
       if (finder) finder.refresh();
       if (finder && step) finder.loadAhead(step.list());
       onChange(selected.size, value());
+      if (opts.onPicked) opts.onPicked(picked());
+    }
+    // Every picked area as a descriptor with its outline (null while it is fetched):
+    // for a host that acts on the picks itself (microplans' "add wards from map").
+    function picked() {
+      return Array.from(selected.entries()).map(([key, v]) => ({
+        ...v.desc,
+        key,
+        geometry: v.geometry || null,
+      }));
     }
 
     // ---- picks named in a list, not clicked on the map -------------------------
@@ -597,6 +609,7 @@
         } else {
           held.geometry = geometry;
           drawPicked();
+          if (opts.onPicked) opts.onPicked(picked());
         }
       }
       if (awaited.delete(desc.key) && !awaited.size) frame();
@@ -913,7 +926,12 @@
 
     // The list and the search work without the map, so a page need not wait for Mapbox
     // (labs/_mapbox_async.html): the map is drawn when it arrives.
-    if (opts.mapEl && opts.token) {
+    if (opts.map) {
+      // A host that owns its map (and its panel) hands it over: the picker draws on it.
+      map = opts.map;
+      if (map.isStyleLoaded && map.isStyleLoaded()) drawMap();
+      else map.once('load', drawMap);
+    } else if (opts.mapEl && opts.token) {
       if (global.mapboxgl) startMap();
       else if (global.mapboxReady) {
         mapNote('Loading the map…');
@@ -1199,11 +1217,13 @@
       // search. Picking areas needs the boundaries drawn, so the row has no
       // on/off switch, and no Source dropdown: the server draws each level from
       // a source that has it (Niger's Level 2 is Overture's, not Enriched).
-      const panel = MicroplansMapPanel.create({
-        map,
-        mount: opts.wrap,
-        tabs: ['layers'],
-      });
+      const panel =
+        opts.panel ||
+        MicroplansMapPanel.create({
+          map,
+          mount: opts.wrap,
+          tabs: ['layers'],
+        });
       adminLayer = MicroplansAdminBoundaries.register({
         panel,
         map,
@@ -1268,6 +1288,7 @@
     return {
       count: () => selected.size,
       value,
+      picked,
       map: () => map,
       level: () => level,
       setLevel,
