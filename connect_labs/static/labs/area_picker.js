@@ -62,7 +62,7 @@
  *     token, csrf,
  *     searchEl, treeEl, pasteEl,            // where AreaFinder draws, when its urls are given
  *     urls: { viewport, areas, geometry, levels, places, tree, match },  // omit for a read-only map
- *     initial: [area],              // stored areas (with geometry)
+ *     initial: [area],              // stored areas (with geometry; `colour` paints one its own colour)
  *     limits: [area],               // the call's limits, drawn dashed
  *     minLevel: 0,                  // coarsest level allowed (0 = whole countries)
  *     level: 0,                     // the level the map starts on
@@ -163,7 +163,8 @@
         .map((a) => ({
           type: 'Feature',
           geometry: a.geometry,
-          properties: {},
+          // A picked area may carry its own colour (a targeting grade); else the picker's.
+          properties: a.colour ? { colour: a.colour } : {},
         })),
     };
   }
@@ -508,7 +509,7 @@
         const items = [];
         selected.forEach((v) => {
           if (Number((v.desc || {}).level) !== 0)
-            items.push({ geometry: v.geometry });
+            items.push({ geometry: v.geometry, colour: (v.desc || {}).colour });
         });
         map.getSource('sap-picked').setData(featureCollection(items));
       }
@@ -1183,13 +1184,19 @@
         id: 'sap-picked-fill',
         type: 'fill',
         source: 'sap-picked',
-        paint: { 'fill-color': PICK, 'fill-opacity': 0.25 },
+        paint: {
+          'fill-color': ['coalesce', ['get', 'colour'], PICK],
+          'fill-opacity': 0.3,
+        },
       });
       map.addLayer({
         id: 'sap-picked-line',
         type: 'line',
         source: 'sap-picked',
-        paint: { 'line-color': PICK, 'line-width': 1.6 },
+        paint: {
+          'line-color': ['coalesce', ['get', 'colour'], PICK],
+          'line-width': 1.6,
+        },
       });
       drawPicked();
       fit();
@@ -1289,6 +1296,17 @@
       count: () => selected.size,
       value,
       picked,
+      // Paint picked areas by key ({key: '#hex'}), e.g. by the grade each was given.
+      colour(byKey) {
+        selected.forEach((v, key) => {
+          if (byKey && byKey[key]) v.desc = { ...v.desc, colour: byKey[key] };
+          else if (v.desc && v.desc.colour) {
+            const { colour, ...rest } = v.desc;
+            v.desc = rest;
+          }
+        });
+        drawPicked();
+      },
       map: () => map,
       level: () => level,
       setLevel,
