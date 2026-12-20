@@ -110,6 +110,7 @@ def test_submit_supersede_compare_and_read_back(world):
     current = ok(call_tool(world["member_pat"], "targeting_current", {"org": "bay-partners"}))
     assert [s["id"] for s in current["current"]] == [second["id"]]
     assert "geometry" not in current["current"][0]["areas"][0]
+    assert "/solicitations/targeting/map/?orgs=bay-partners" in current["map_url"]
     with_shapes = ok(call_tool(world["member_pat"], "targeting_current", {"org": "bay-partners", "geometry": True}))
     assert with_shapes["current"][0]["areas"][0]["geometry"]["type"] == "Polygon"
     diff = ok(call_tool(world["member_pat"], "targeting_compare", {"submission_id": second["id"]}))

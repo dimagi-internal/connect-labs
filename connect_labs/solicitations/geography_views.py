@@ -583,3 +583,79 @@ __all__ = [
     "OrgAreasView",
     "CallAreaLinksView",
 ]
+
+
+class TargetingMapView(SignedInPage):
+    """Where organisations say they can work for a programme, graded, on one map (the shared AreaPicker).
+
+    ``?orgs=a,b`` (slugs) or ``?solicitation=<id>`` (its respondents); ``programme`` (default every one);
+    ``synthetic=1`` reads the simulated chain. Each area is painted its grade's colour; below the map,
+    each organisation's areas and what changed since its previous submission. Only organisations the
+    person may read appear (grades such as "unsafe" are sensitive).
+    """
+
+    template_name = "solicitations/targeting_map.html"
+    MAX_ORGS = 40
+
+    def get(self, request):
+        from connect_labs.solicitations.targeting_models import ANY_PROGRAMME
+
+        caller = self.da().caller
+        vocab = targeting.vocabulary()
+        grades = {g["key"]: g for g in vocab["grades"]}
+        raw_programme = (request.GET.get("programme") or "").strip().lower()
+        programme = None if not raw_programme else (ANY_PROGRAMME if raw_programme == "any" else raw_programme)
+        synthetic = request.GET.get("synthetic") == "1"
+        shown = set(request.GET.getlist("grade")) or set(grades)
+
+        solicitation, orgs = None, None
+        if request.GET.get("solicitation"):
+            solicitation = _solicitation_or_404(request.GET["solicitation"])
+        else:
+            slugs = [s.strip() for s in (request.GET.get("orgs") or "").split(",") if s.strip()][: self.MAX_ORGS]
+            orgs = [_org_or_404(s) for s in slugs]
+        subs = []
+        if solicitation is not None or orgs:
+            subs = [
+                s
+                for s in targeting.current_views(
+                    orgs=orgs, programme=programme, solicitation=solicitation, synthetic=synthetic
+                )
+                if targeting.may_read(caller, s.org)
+            ]
+        if orgs and not subs and not any(targeting.may_read(caller, o) for o in orgs):
+            access.require(
+                False, "Only an organisation's members, platform support or Dimagi staff can see its grades."
+            )
+
+        areas, blocks, counts = [], [], {}
+        for sub in subs:
+            rows = []
+            for row in sub.areas.all():
+                grade = grades.get(row.grade, {})
+                counts[row.grade] = counts.get(row.grade, 0) + 1
+                rows.append({"row": row, "grade": grade})
+                if row.grade in shown and row.area.get("geometry"):
+                    areas.append({**row.area, "colour": grade.get("colour"), "name": f"{sub.org.name}: {row.name}"})
+            rows.sort(key=lambda r: (r["grade"].get("rank", 99), r["row"].name))
+            blocks.append(
+                {
+                    "sub": sub,
+                    "programme_label": targeting.programme_label(sub.programme, vocab),
+                    "rows": rows,
+                    "changes": targeting.compare(sub.supersedes, sub) if sub.supersedes_id else None,
+                    "previous": sub.supersedes,
+                }
+            )
+        legend = [{**g, "count": counts.get(g["key"], 0), "shown": g["key"] in shown} for g in vocab["grades"]]
+        ctx = self.get_context_data(
+            vocab=vocab,
+            legend=legend,
+            blocks=blocks,
+            solicitation=solicitation,
+            orgs_param=request.GET.get("orgs", ""),
+            programme=raw_programme,
+            synthetic=synthetic,
+            picker=_area_picker(request, "targeting", initial=areas, empty_text="No graded areas to show."),
+        )
+        return _private(self.render_to_response(ctx))

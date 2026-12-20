@@ -192,7 +192,8 @@ def targeting_history(user, org: str, programme=None, include_synthetic: bool = 
     description=(
         "The current targeting view, one per organisation and programme (its newest submission): for one "
         "organisation (`org`), or for every organisation that responded to a call (`solicitation_id`). "
-        "`geometry` adds each area's outline (for a map or a microplan). `synthetic` reads the simulated chain."
+        "`geometry` adds each area's outline (for a map or a microplan). `synthetic` reads the simulated chain. "
+        "`map_url` is the signed-in page that maps these areas coloured by grade."
     ),
     input_schema={
         "type": "object",
@@ -219,15 +220,19 @@ def targeting_current(
         except PermissionDenied as exc:
             raise _mcp_error(exc) from exc
         subs = targeting.current_views(orgs=[target], programme=programme, synthetic=synthetic)
+        url = targeting.map_url([target], programme, synthetic=synthetic)
     else:
+        call = _call(user, solicitation_id)
         subs = [
             s
-            for s in targeting.current_views(
-                solicitation=_call(user, solicitation_id), programme=programme, synthetic=synthetic
-            )
+            for s in targeting.current_views(solicitation=call, programme=programme, synthetic=synthetic)
             if targeting.may_read(caller, s.org)
         ]
-    return {"current": [targeting.serialize(s, geometry=geometry) for s in subs]}
+        url = targeting.map_url([], programme, synthetic=synthetic, solicitation=call)
+    return {
+        "current": [targeting.serialize(s, geometry=geometry) for s in subs],
+        "map_url": url,
+    }
 
 
 @register(

@@ -326,3 +326,46 @@ def test_existing_service_areas_become_a_first_submission(org):
     # And the derived list is the one that was there.
     targeting.refresh_service_areas(org)
     assert [a["name"] for a in geography.org_areas(org)] == ["Baidoa"]
+
+
+# -- the targeting map --------------------------------------------------------------------
+
+
+def test_the_map_paints_each_area_its_grade_and_shows_what_changed(client, caller, org, member):
+    _submit(caller, org, graded(("Baidoa", "b-baidoa", "not_confident"), ("Dinsoor", "b-dinsoor", "unsafe")))
+    _submit(caller, org, graded(("Baidoa", "b-baidoa", "confident"), ("Hiraan", "b-hiraan", "could_expand")))
+    client.force_login(member)
+    page = client.get(reverse("solicitations:targeting_map"), {"orgs": org.slug, "programme": "chc"})
+    assert page.status_code == 200 and "no-store" in page["Cache-Control"]
+    body = page.content.decode()
+    picker = page.context["picker"]
+    colours = {a["name"]: a["colour"] for a in picker["initial"]}
+    vocab = {g["key"]: g["colour"] for g in targeting.vocabulary()["grades"]}
+    assert colours == {f"{org.name}: Baidoa": vocab["confident"], f"{org.name}: Hiraan": vocab["could_expand"]}
+    assert "input_id" not in picker  # read-only: the shared picker with no urls
+    assert 'data-testid="tm-changes"' in body
+    assert "Baidoa: Not confident" in body and "Hiraan" in body and "Dinsoor" in body  # + added, − removed
+
+
+def test_the_map_filters_by_grade_and_keeps_simulated_apart(client, caller, org, member):
+    _submit(caller, org, graded(("Baidoa", "b-baidoa", "confident"), ("Dinsoor", "b-dinsoor", "unsafe")))
+    _submit(caller, org, graded(("Hiraan", "b-hiraan", "working")), synthetic=True)
+    client.force_login(member)
+    url = reverse("solicitations:targeting_map")
+    only_unsafe = client.get(url, {"orgs": org.slug, "grade": "unsafe"}).context["picker"]["initial"]
+    assert [a["name"] for a in only_unsafe] == [f"{org.name}: Dinsoor"]
+    simulated = client.get(url, {"orgs": org.slug, "synthetic": "1"})
+    assert [a["name"] for a in simulated.context["picker"]["initial"]] == [f"{org.name}: Hiraan"]
+    assert 'data-testid="tm-simulated"' in simulated.content.decode()
+
+
+def test_a_stranger_cannot_see_an_organisations_grades(client, caller, org, member, django_user_model):
+    _submit(caller, org, graded(("Dinsoor", "b-dinsoor", "unsafe")))
+    stranger = django_user_model.objects.create_user(username="stranger", email="s@elsewhere.example")
+    client.force_login(stranger)
+    assert client.get(reverse("solicitations:targeting_map"), {"orgs": org.slug}).status_code == 403
+
+
+def test_map_url_names_the_organisations_and_programme(org):
+    url = targeting.map_url([org], "chc", synthetic=True)
+    assert url.endswith(f"{reverse('solicitations:targeting_map')}?orgs={org.slug}&programme=chc&synthetic=1")

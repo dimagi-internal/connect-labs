@@ -32,6 +32,7 @@ from __future__ import annotations
 import copy
 from datetime import datetime
 
+from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
@@ -564,3 +565,22 @@ def current_views(*, orgs=None, programme: str | None = None, solicitation=None,
         org_ids = solicitation.responses.exclude(llo_entity=None).values_list("llo_entity_id", flat=True)
         qs = qs.filter(org_id__in=list(org_ids))
     return qs.prefetch_related("areas").order_by("org__name", "programme")
+
+
+def map_url(orgs, programme: str | None = None, *, synthetic: bool = False, solicitation=None) -> str:
+    """The signed-in map of these organisations' current graded areas (geography_views.TargetingMapView)."""
+    from urllib.parse import urlencode
+
+    from django.urls import reverse
+
+    query = {}
+    if solicitation is not None:
+        query["solicitation"] = solicitation.pk
+    else:
+        query["orgs"] = ",".join(o.slug for o in orgs)
+    if programme is not None:
+        query["programme"] = programme or "any"
+    if synthetic:
+        query["synthetic"] = "1"
+    base = (getattr(settings, "LABS_PUBLIC_URL", "") or "").rstrip("/")
+    return f"{base}{reverse('solicitations:targeting_map')}?{urlencode(query)}"

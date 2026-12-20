@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block css %}
+  {{ block.super }}
+  <link href="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.css" rel="stylesheet">
+{% endblock css %}
+
+{% block title %}Targeting map · Solicitations{% endblock %}
+
+{% block content %}
+<div class="max-w-screen-xl mx-auto px-0 sm:px-4 py-4 sm:py-6 space-y-6">
+  <div class="bg-white rounded-xl shadow-sm p-5 sm:p-8">
+    <h1 class="text-2xl font-semibold text-brand-deep-purple mb-2"><i class="fa-solid fa-map-location-dot mr-2"></i>Where organisations say they can work</h1>
+    <p class="text-sm text-gray-600 mb-4">
+      Each organisation's current targeting submission{% if solicitation %} for the respondents to &ldquo;{{ solicitation.title }}&rdquo;{% endif %}, every area painted by its grade.
+      {% if synthetic %}<span class="ml-1 rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800" data-testid="tm-simulated">Simulated</span>{% endif %}
+    </p>
+
+    <form method="get" class="flex flex-wrap items-end gap-3 mb-4 text-sm" data-testid="tm-filters">
+      {% if solicitation %}<input type="hidden" name="solicitation" value="{{ solicitation.pk }}">
+      {% else %}
+      <label class="flex flex-col">Organisations (slugs, comma-separated)
+        <input type="text" name="orgs" value="{{ orgs_param }}" class="mt-1 rounded border-gray-300 text-sm w-72 max-w-full">
+      </label>
+      {% endif %}
+      <label class="flex flex-col">Programme
+        <select name="programme" class="mt-1 rounded border-gray-300 text-sm">
+          <option value=""{% if not programme %} selected{% endif %}>Every programme</option>
+          {% for p in vocab.programmes %}<option value="{{ p.key }}"{% if programme == p.key %} selected{% endif %}>{{ p.label }}</option>{% endfor %}
+          <option value="any"{% if programme == "any" %} selected{% endif %}>Where it works (no programme)</option>
+        </select>
+      </label>
+      <label class="flex items-center gap-1"><input type="checkbox" name="synthetic" value="1"{% if synthetic %} checked{% endif %}> Simulated</label>
+      <fieldset class="flex flex-wrap gap-2" data-testid="tm-legend">
+        {% for g in legend %}
+        <label class="flex items-center gap-1 rounded border border-gray-200 px-2 py-1">
+          <input type="checkbox" name="grade" value="{{ g.key }}"{% if g.shown %} checked{% endif %}>
+          <span class="inline-block h-3 w-3 rounded-sm" style="background: {{ g.colour }}"></span>{{ g.label }} <span class="text-gray-500">({{ g.count }})</span>
+        </label>
+        {% endfor %}
+      </fieldset>
+      <button type="submit" class="button button-sm primary-dark">Show</button>
+    </form>
+
+    {% include "labs/_area_picker.html" with picker=picker %}
+  </div>
+
+  {% for b in blocks %}
+  <div class="bg-white rounded-xl shadow-sm p-5 sm:p-6" data-testid="tm-org">
+    <h2 class="text-lg font-semibold text-gray-900">{{ b.sub.org.name }}{% if b.sub.synthetic %} <span class="text-xs font-medium text-amber-700">(simulated)</span>{% endif %}</h2>
+    <p class="text-xs text-gray-500 mb-3">
+      {{ b.programme_label }} · {{ b.sub.get_source_display }} · {{ b.sub.submitted_at|date:"j M Y" }}{% if b.sub.submitted_by_name %} · by {{ b.sub.submitted_by_name }}{% endif %}
+      {% if b.previous %} · replaces the submission of {{ b.previous.submitted_at|date:"j M Y" }}{% endif %}
+    </p>
+    {% if b.sub.note %}<p class="text-sm text-gray-700 mb-3">{{ b.sub.note }}</p>{% endif %}
+    <ul class="divide-y divide-gray-100 text-sm">
+      {% for r in b.rows %}
+      <li class="flex flex-wrap items-baseline gap-2 py-1.5">
+        <span class="inline-block h-3 w-3 rounded-sm" style="background: {{ r.grade.colour }}"></span>
+        <span class="font-medium">{{ r.row.name }}</span>
+        <span class="text-gray-600">{{ r.grade.label|default:r.row.grade }}</span>
+        {% if r.row.carried %}<span class="text-xs text-gray-400">(carried from before)</span>{% endif %}
+        {% if r.row.evidence.population %}<span class="text-xs text-gray-500">population {{ r.row.evidence.population }}</span>{% endif %}
+        {% if r.row.note %}<span class="w-full text-xs text-gray-500 pl-5">{{ r.row.note }}</span>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% if b.changes %}
+    <div class="mt-3 text-xs" data-testid="tm-changes">
+      <span class="font-medium text-gray-700">Since the previous submission:</span>
+      {% for c in b.changes.changed %}<span class="mr-2 {% if c.direction == 'worse' %}text-amber-700{% else %}text-green-700{% endif %}">{{ c.name }}: {{ c.from_label }} → {{ c.to_label }}</span>{% endfor %}
+      {% for a in b.changes.added %}<span class="mr-2 text-sky-700">+ {{ a.name }} ({{ a.grade_label }})</span>{% endfor %}
+      {% for r in b.changes.removed %}<span class="mr-2 text-gray-500">− {{ r.name }}</span>{% endfor %}
+      {% if b.changes.same %}<span class="text-gray-500">{{ b.changes.same }} unchanged</span>{% endif %}
+    </div>
+    {% endif %}
+  </div>
+  {% empty %}
+  <p class="text-sm text-gray-600" data-testid="tm-empty">No targeting submissions to show. Name organisations above, or a call's respondents with <code>?solicitation=&lt;id&gt;</code>.</p>
+  {% endfor %}
+</div>
+{% endblock %}
+
+{% block javascript %}
+  {{ block.super }}
+  <script src="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.js"></script>
+  {% include "labs/_area_picker_scripts.html" %}
+{% endblock javascript %}
