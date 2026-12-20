@@ -3291,7 +3291,24 @@ def _resolve_pipeline_rows_pipeline(request, definition_id: int, params: dict, w
     pipeline_access_box.append(pipeline_access)
     # A referenced pipeline is read where it lives (its source's home_scope).
     pipeline_access.use_sources(definition.pipeline_sources)
-    pdef = pipeline_access.get_definition(pipeline_id)
+    try:
+        pdef = pipeline_access.get_definition(pipeline_id)
+    except LabsAPIError as exc:
+        # The client RAISES on Connect's 404 rather than returning None, so without
+        # this the not-found check below is unreachable and every transport answers
+        # its catch-all 500. Connect's 404 also means "this user may not read it":
+        # a program-homed pipeline, opened by someone with only the opportunity
+        # (#3783: one user's reloads paged labs-jj-alb-target-5xx-high).
+        if exc.status_code != 404:
+            raise
+        home = pipeline_access.pipeline_homes.get(pipeline_id) or record_scope
+        where = ", ".join(f"{k.removesuffix('_id')} {v}" for k, v in home.items() if k != "public" and v is not None)
+        raise PipelineRowsError(
+            f"pipeline {pipeline_id} was not found or is not readable from your account"
+            + (f" (it lives in {where})" if where else "")
+            + "; ask the workflow's owner to share that pipeline with you",
+            status=404,
+        ) from exc
     if not pdef or not pdef.schema:
         raise PipelineRowsError(f"pipeline {pipeline_id} not found", status=404)
     return pipeline_id, pipeline_access._schema_to_config(pdef.schema, pipeline_id)

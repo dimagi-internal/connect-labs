@@ -155,6 +155,75 @@ class TestASyntheticOpportunityLabsIsNotServing:
         assert status == 200
 
 
+class TestAPipelineTheUserCannotRead:
+    """Connect answers 404 for a pipeline record this user may not read -- one homed in a
+    program they are not a member of, opened through an opportunity they are. The client
+    RAISES that rather than returning None, so it reached each view's catch-all as a 500
+    and paged labs-jj-alb-target-5xx-high (#3783). It is the caller's 404."""
+
+    SOURCES = [{"pipeline_id": 19776, "alias": "children", "home_scope": {"program_id": 46}}]
+
+    @staticmethod
+    def _unreadable(status_code=404):
+        from connect_labs.labs.integrations.connect.api_client import LabsAPIError
+
+        return LabsAPIError("Failed to fetch record 19776", status_code=status_code)
+
+    def _pda(self, error):
+        from connect_labs.workflow.data_access import pipeline_homes_for
+
+        pda = MagicMock()
+        pda.get_definition.side_effect = error
+        pda.pipeline_homes = pipeline_homes_for(self.SOURCES)
+        return pda
+
+    def _rows(self, error):
+        from connect_labs.workflow import views
+
+        wda = MagicMock()
+        wda.get_definition.return_value = _definition(sources=self.SOURCES)
+        with (
+            patch.object(views, "WorkflowDataAccess", return_value=wda),
+            patch.object(views, "PipelineDataAccess", return_value=self._pda(error)),
+        ):
+            response = views.pipeline_rows_api(_request(alias="children", opportunity_id=523), DEF_ID)
+        return response.status_code, json.loads(response.content)
+
+    def _query(self, error):
+        from connect_labs.workflow import views
+
+        request = RequestFactory().post(
+            f"/labs/workflow/api/{DEF_ID}/pipeline-query/?opportunity_id=523",
+            data=json.dumps({"alias": "children"}),
+            content_type="application/json",
+        )
+        request.user = MagicMock(is_authenticated=True)
+        request.session = {"labs_oauth": {"access_token": "t"}}
+        request.labs_context = {"opportunity_id": 523}
+        wda = MagicMock()
+        wda.get_definition.return_value = _definition(sources=self.SOURCES)
+        with (
+            patch.object(views, "WorkflowDataAccess", return_value=wda),
+            patch.object(views, "PipelineDataAccess", return_value=self._pda(error)),
+        ):
+            response = views.pipeline_query_api(request, DEF_ID)
+        return response.status_code, json.loads(response.content)
+
+    def test_the_rows_read_is_a_404_that_names_the_pipeline_and_where_it_lives(self):
+        status, body = self._rows(self._unreadable())
+        assert status == 404
+        assert "pipeline 19776" in body["error"] and "program 46" in body["error"]
+
+    def test_the_query_read_is_a_404_too(self):
+        status, body = self._query(self._unreadable())
+        assert status == 404 and body["status"] == "error"
+        assert "pipeline 19776" in body["error"] and "program 46" in body["error"]
+
+    def test_any_other_upstream_failure_is_still_the_servers_500(self):
+        status, body = self._query(self._unreadable(status_code=503))
+        assert status == 500 and body["error"] == "An internal error occurred"
+
+
 class TestTheStreamRelaysTheSameRead:
     """`PipelineRowsStreamView`, for the renders that open it. It does no work: it waits
     on the same read as the JSON view, says what the fill says, and sends the same rows."""
