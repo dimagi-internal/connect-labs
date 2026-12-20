@@ -153,7 +153,10 @@ def test_layers_in_the_address_choose_what_is_on_and_present_hides_the_chrome(cl
     page = client.get(url, {"layers": "need", "present": "1"})
     assert {la["id"]: la["visible"] for la in page.context["picker"]["layers"]} == {"fms": False, "need": True}
     assert page.context["present_mode"] is True
-    assert 'data-present="1"' in page.content.decode()
+    body = page.content.decode()
+    assert 'data-present="1"' in body
+    # A screenshot shows only what the link switched on.
+    assert 'data-mv-toggle="need"' in body and 'data-mv-toggle="fms"' not in body
     assert client.get(url, {"print": "1"}).context["present_mode"] is True
 
 
