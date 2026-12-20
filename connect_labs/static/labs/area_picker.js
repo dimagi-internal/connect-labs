@@ -72,6 +72,9 @@
  *     onChange: (count, value) => {},  // value as AreaPicker.normalise gives it
  *     onPicked: (areas) => {},      // every pick as a descriptor + geometry (null until fetched)
  *     map, panel,                   // a host's own mapboxgl.Map and MicroplansMapPanel (no mapEl/token)
+ *     layers: [{id, visible, opacity, line,  // a read-only map of named layers (map_views), each drawn on
+ *               areas: [{geometry, colour, name, tip}], points: [{lon, lat, colour, name, tip}]}],
+ *                                   // its own source, toggled with setLayerVisible(id, on); hover shows `tip`
  *     countryFirst: false,          // ask which countries, then where in each: area_countries.js,
  *     countriesEl, headEl, nextEl, remindEl,  // drawn in these, beside AreaFinder's
  *   })
@@ -167,6 +170,42 @@
           properties: a.colour ? { colour: a.colour } : {},
         })),
     };
+  }
+  // One map layer (a saved map view's) as a FeatureCollection: its areas' outlines and
+  // its points, each feature carrying its colour, name and hover text.
+  function layerCollection(layer) {
+    const props = (a) => ({
+      colour: a.colour || PICK,
+      name: a.name || '',
+      tip: a.tip || '',
+    });
+    const features = [];
+    ((layer && layer.areas) || []).forEach((a) => {
+      if (a && a.geometry)
+        features.push({
+          type: 'Feature',
+          geometry: a.geometry,
+          properties: props(a),
+        });
+    });
+    ((layer && layer.points) || []).forEach((p) => {
+      const lon = Number(p && p.lon),
+        lat = Number(p && p.lat);
+      if (
+        !p ||
+        !isFinite(lon) ||
+        !isFinite(lat) ||
+        p.lon == null ||
+        p.lat == null
+      )
+        return;
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [lon, lat] },
+        properties: props(p),
+      });
+    });
+    return { type: 'FeatureCollection', features };
   }
   // A whole country as an area descriptor. Its identity is its code, so a pick
   // made on the map and the stored area compare equal (service_areas.area_key).
@@ -283,6 +322,17 @@
           (c) => '&#' + c.charCodeAt(0) + ';',
         ));
 
+    // A read-only map of named layers (a saved map view): id -> {layer, visible}.
+    const layerDefs =
+      readOnly && Array.isArray(opts.layers) ? opts.layers : null;
+    const layerState = new Map();
+    (layerDefs || []).forEach((l) => {
+      if (l && l.id)
+        layerState.set(String(l.id), {
+          layer: l,
+          visible: l.visible !== false,
+        });
+    });
     // key -> { desc, geometry }
     const selected = new Map();
     (opts.initial || []).forEach((a) => {
@@ -404,7 +454,7 @@
     }
 
     function renderList(message) {
-      if (!listEl) return;
+      if (!listEl || layerDefs) return; // a layered map has its own legend
       listEl.innerHTML = '';
       if (message) {
         const warn = document.createElement('p');
@@ -1043,6 +1093,7 @@
     }
 
     function fit() {
+      if (layerDefs) return fitLayers();
       const here = step && step.current();
       const items = limits.length
         ? limits
@@ -1159,6 +1210,132 @@
       map.once('idle', refreshLevels);
     }
 
+    // ---- a layered, read-only map (a saved map view) ---------------------------
+    const layerIds = (id) =>
+      ['fill', 'line', 'point'].map((k) => 'sap-layer-' + id + '-' + k);
+    function drawLayers() {
+      let popup = null;
+      layerState.forEach((st, id) => {
+        const l = st.layer;
+        const src = 'sap-layer-' + id;
+        map.addSource(src, { type: 'geojson', data: layerCollection(l) });
+        const [fillId, lineId, pointId] = layerIds(id);
+        const vis = st.visible ? 'visible' : 'none';
+        const opacity = l.opacity == null ? 0.45 : Number(l.opacity);
+        map.addLayer({
+          id: fillId,
+          type: 'fill',
+          source: src,
+          filter: ['!=', ['geometry-type'], 'Point'],
+          layout: { visibility: vis },
+          paint: { 'fill-color': ['get', 'colour'], 'fill-opacity': opacity },
+        });
+        map.addLayer({
+          id: lineId,
+          type: 'line',
+          source: src,
+          filter: ['!=', ['geometry-type'], 'Point'],
+          layout: { visibility: vis },
+          paint: {
+            'line-color': l.line_colour || ['get', 'colour'],
+            'line-width': l.line == null ? 1.2 : Number(l.line),
+          },
+        });
+        map.addLayer({
+          id: pointId,
+          type: 'circle',
+          source: src,
+          filter: ['==', ['geometry-type'], 'Point'],
+          layout: { visibility: vis },
+          paint: {
+            'circle-color': ['get', 'colour'],
+            'circle-radius': 5,
+            'circle-stroke-color': '#ffffff',
+            'circle-stroke-width': 1,
+          },
+        });
+        if (!global.mapboxgl || !global.mapboxgl.Popup) return;
+        [fillId, pointId].forEach((lid) => {
+          map.on('mousemove', lid, (e) => {
+            // The topmost visible layer under the pointer speaks.
+            const hits = map.queryRenderedFeatures(e.point, {
+              layers: visibleHitLayers(),
+            });
+            const f = hits[0];
+            if (!f) return;
+            const p = f.properties || {};
+            if (!popup)
+              popup = new mapboxgl.Popup({
+                closeButton: false,
+                closeOnClick: false,
+                maxWidth: '22rem',
+              });
+            popup
+              .setLngLat(e.lngLat)
+              .setHTML(
+                '<div class="text-xs"><div class="font-semibold">' +
+                  esc(p.name) +
+                  '</div>' +
+                  (p.tip
+                    ? '<div class="text-gray-600 whitespace-pre-line">' +
+                      esc(p.tip) +
+                      '</div>'
+                    : '') +
+                  '</div>',
+              )
+              .addTo(map);
+            map.getCanvas().style.cursor = 'default';
+          });
+          map.on('mouseleave', lid, () => {
+            if (popup) popup.remove();
+          });
+        });
+      });
+    }
+    function visibleHitLayers() {
+      const out = [];
+      Array.from(layerState.entries())
+        .reverse()
+        .forEach(([id, st]) => {
+          if (!st.visible) return;
+          const [fillId, , pointId] = layerIds(id);
+          out.push(pointId, fillId);
+        });
+      return out.filter((lid) => map.getLayer(lid));
+    }
+    function setLayerVisible(id, on) {
+      const st = layerState.get(String(id));
+      if (!st) return false;
+      st.visible = !!on;
+      if (map && map.getLayer && map.getLayer(layerIds(id)[0]))
+        layerIds(id).forEach((lid) =>
+          map.setLayoutProperty(
+            lid,
+            'visibility',
+            st.visible ? 'visible' : 'none',
+          ),
+        );
+      return true;
+    }
+    function fitLayers() {
+      const shown = Array.from(layerState.values()).filter((st) => st.visible);
+      const pick = (shown.length ? shown : Array.from(layerState.values())).map(
+        (st) => st.layer,
+      );
+      const features = [];
+      pick.forEach((l) => features.push(...layerCollection(l).features));
+      if (!features.length || !M || !M.fitTo) return;
+      try {
+        M.fitTo(
+          map,
+          { type: 'FeatureCollection', features },
+          { padding: 24, maxZoom: 9, duration: 0 },
+        );
+      } catch (e) {
+        /* unusable geometry: framing is a nicety */
+      }
+    }
+
     function drawMap() {
       addCountries();
       map.addSource('sap-limits', {
@@ -1204,6 +1381,7 @@
         },
       });
       drawPicked();
+      if (layerDefs) drawLayers();
       fit();
 
       if (
@@ -1320,6 +1498,13 @@
       map: () => map,
       level: () => level,
       setLevel,
+      // A layered map's layers: show or hide one, and which are shown.
+      setLayerVisible,
+      visibleLayers: () =>
+        Array.from(layerState.entries())
+          .filter(([, st]) => st.visible)
+          .map(([id]) => id),
+      fitLayers: () => map && layerDefs && fitLayers(),
     };
   }
 
@@ -1883,6 +2068,7 @@
         countries: cfg.countries,
         minLevel: cfg.min_level,
         level: cfg.level,
+        layers: cfg.layers,
       });
     });
   }
@@ -1912,6 +2098,7 @@
     mapKey,
     matchCountries,
     bounds,
+    layerCollection,
   };
   global.AreaPicker = AreaPicker;
   // The name the solicitations pages first knew it by: the same object.

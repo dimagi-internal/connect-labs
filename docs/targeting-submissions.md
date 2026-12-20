@@ -99,6 +99,8 @@ may see. Every current submission's areas are shown on the read-only shared pick
 grade's colour. Below the map are each organisation's areas, notes and what changed since its previous
 submission. `targeting_current` returns its `map_url`.
 
+A targeting layer on a saved map view (`docs/map-views.md`) draws the same current submissions beside other layers, with a display label per organisation.
+
 ## Next
 
 - Feed `targeting_current(geometry=true)` straight into `microplans_bulk_create_plans`.
