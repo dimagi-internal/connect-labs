@@ -2,10 +2,11 @@
  * BoundaryBulkPicker — pick MULTIPLE admin boundaries on a map and create one
  * boundary-only ward-plan per selection, filed into a study (group).
  *
- * Reuses the existing standalone layers wholesale — it does NOT re-implement map
+ * Reuses the existing standalone pieces wholesale — it does NOT re-implement map
  * interaction:
- *   - MicroplansAdminBoundaries (multi-select; renders its own soft highlight via
- *     its SEL_FILL/SEL_LINE layers; calls back onAreaAdd/onAreaRemove).
+ *   - AreaPicker (labs/area_picker.js), labs' one area picker, on this page's map:
+ *     search at every level, the country checklist, a pasted list, clicking
+ *     (it hosts MicroplansAdminBoundaries itself); reports picks via onPicked.
  *   - MicroplansServiceDelivery (one-or-more opps' delivery points, visual context).
  *   - MicroplansMapPanel (the Layers/Inspect registry both layers mount into).
  *
@@ -19,9 +20,11 @@
  *     mount,            // element to render the footer into
  *     csrf,             // CSRF token string
  *     sdPickerEl,       // the #sd-picker element (Alpine multi-opp picker) or null
+ *     pickerEls: { wrap, list, tools, search, tree, paste },  // where the picker draws
+ *     token, countries, levelLabels, level,                   // as AreaPicker takes them
  *     urls: {
  *       bulk_create,                       // POST target
- *       boundary_viewport, geometry, areas,// admin-boundaries layer urls
+ *       viewport, levels, areas, geometry, places, tree, match, // the picker's boundary urls
  *       sd_preview, sd_pipelines, sd_derive// service-delivery layer urls (optional)
  *     },
  *     getCountryIso,    // () => iso|null (optional; helps boundary fetch)
@@ -77,51 +80,77 @@
         n === 0
           ? 'No wards selected'
           : n + ' ward' + (n === 1 ? '' : 's') + ' selected';
-      createBtn.disabled = n === 0;
+      createBtn.disabled = n === 0 || pending > 0;
+      if (pending)
+        statusEl.textContent =
+          'Fetching ' + pending + ' outline' + (pending === 1 ? '' : 's') + '…';
+      else if (/^Fetching/.test(statusEl.textContent))
+        statusEl.textContent = '';
       createBtn.textContent =
         n === 0
           ? 'Create plans'
           : 'Create ' + n + ' plan' + (n === 1 ? '' : 's');
     }
 
-    // ---- register the layers (reuse — do not re-implement) -------------------
-    let adminLayer = null;
-    if (global.MicroplansAdminBoundaries && urls.boundary_viewport) {
-      adminLayer = global.MicroplansAdminBoundaries.register({
-        panel: panel,
-        map: map,
-        csrf: csrf,
-        urls: {
-          viewport: urls.boundary_viewport,
-          geometry: urls.geometry,
-          areas: urls.areas,
-        },
-        getCountryIso: getCountryIso,
-        // This surface is always in the area-selection phase.
-        isAreaPhase: () => true,
-        onAreaAdd: (boundaryId, geometry, desc) => {
-          const { name, lga, state } = labelsFromDesc(desc);
-          selected.set(boundaryId, {
-            name,
-            lga,
-            state,
-            geometry,
-            boundary_id: String(boundaryId),
-          });
-          refresh();
-        },
-        onAreaRemove: (boundaryId) => {
-          selected.delete(boundaryId);
-          refresh();
-        },
+    // ---- the picking: labs' one area picker (labs/area_picker.js) -------------
+    // The same picker as every other labs page that names areas: search at every
+    // level, a checklist of the country's regions, a pasted list, and clicking on
+    // the map. It draws on this page's own map and panel; this file keeps only the
+    // selection it reports and the "Create N plans" bar.
+    let picker = null;
+    let pending = 0;
+    function fromPicker(areas) {
+      selected.clear();
+      pending = 0;
+      (areas || []).forEach((a) => {
+        if (Number(a.level || 0) === 0) return; // a whole country is not a ward
+        if (!a.geometry) {
+          pending += 1;
+          return;
+        }
+        const { name, lga, state } = labelsFromDesc(a);
+        const boundaryId = String((a.ref && a.ref.boundary_id) || a.key);
+        selected.set(boundaryId, {
+          name,
+          lga,
+          state,
+          geometry: a.geometry,
+          boundary_id: boundaryId,
+        });
       });
-      // Auto-open the Boundaries layer on entry. This surface exists to pick admin
-      // boundaries, so loading them immediately (rather than making the user hunt
-      // for the toggle) is the right default — and it loads the viewport's
-      // boundaries so the layer detects the country, which makes the name search
-      // return selectable wards right away instead of falling back to a geocoder.
-      if (adminLayer && typeof adminLayer.enable === 'function')
-        adminLayer.enable();
+      refresh();
+    }
+    if (global.AreaPicker && urls.viewport && opts.pickerEls) {
+      const el = opts.pickerEls;
+      picker = global.AreaPicker.createMap({
+        map: map,
+        panel: panel,
+        token: opts.token || '',
+        csrf: csrf,
+        wrap: el.wrap || null,
+        listEl: el.list || null,
+        toolsEl: el.tools || null,
+        searchEl: el.search || null,
+        treeEl: el.tree || null,
+        pasteEl: el.paste || null,
+        urls: {
+          viewport: urls.viewport,
+          levels: urls.levels,
+          areas: urls.areas,
+          geometry: urls.geometry,
+          places: urls.places,
+          tree: urls.tree,
+          match: urls.match,
+        },
+        country: getCountryIso(),
+        countries: opts.countries || [],
+        levelLabels: opts.levelLabels || {},
+        // Wards and their like: never a whole country.
+        minLevel: 1,
+        level: opts.level || 3,
+        emptyText: 'No wards picked yet.',
+        onPicked: fromPicker,
+      });
     }
 
     if (
@@ -181,8 +210,8 @@
       destroy() {
         createBtn.removeEventListener('click', createPlans);
         if (bar.parentNode) bar.parentNode.removeChild(bar);
-        if (adminLayer && typeof adminLayer.destroy === 'function')
-          adminLayer.destroy();
+        // The picker draws on the host's map, which the host tears down.
+        picker = null;
       },
     };
   }

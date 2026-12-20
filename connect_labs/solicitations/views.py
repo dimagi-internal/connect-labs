@@ -280,6 +280,7 @@ def _area_picker(request, name, *, initial=(), limits=(), input_id="", empty_tex
         "empty_text": empty_text,
     }
     if input_id:
+        from connect_labs.labs.area_picker import boundary_urls
         from connect_labs.microplans.core import iso
 
         min_level = service_areas.min_pick_level(limits)
@@ -295,16 +296,7 @@ def _area_picker(request, name, *, initial=(), limits=(), input_id="", empty_tex
                 "input_id": input_id,
                 "csrf": get_token(request),
                 # A page behind a geography link passes its own token-scoped endpoints.
-                "urls": urls
-                or {
-                    "viewport": reverse("microplans:boundary_viewport"),
-                    "levels": reverse("microplans:boundary_levels"),
-                    "areas": reverse("microplans:boundary_areas"),
-                    "geometry": reverse("microplans:boundary_geometry"),
-                    "places": reverse("microplans:boundary_places"),
-                    "tree": reverse("microplans:boundary_tree"),
-                    "match": reverse("microplans:boundary_match"),
-                },
+                "urls": urls or boundary_urls(),
             }
         )
     return picker
