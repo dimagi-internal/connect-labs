@@ -66,7 +66,7 @@ area at a time, so a region and a district inside it can sit in the same layer).
 
 - **`?layers=fms,need`** chooses which layers are on, and the address follows the
   checkboxes (`static/labs/map_view.js`). A deck can link to exactly one state of the map.
-- **`?present=1`** (or `?print=1`) hides labs' chrome and the page's own text, leaving the
+- **`?present=1`** (or `?print=1`) hides labs' chrome, the page's own text and every layer that is off, leaving the
   title, the map and the layer panel, for a screenshot.
 - **Hovering an area shows its name and tip.**
 
