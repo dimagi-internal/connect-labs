@@ -62,7 +62,7 @@
  *     token, csrf,
  *     searchEl, treeEl, pasteEl,            // where AreaFinder draws, when its urls are given
  *     urls: { viewport, areas, geometry, levels, places, tree, match },  // omit for a read-only map
- *     initial: [area],              // stored areas (with geometry)
+ *     initial: [area],              // stored areas (with geometry; `colour` paints one its own colour)
  *     limits: [area],               // the call's limits, drawn dashed
  *     minLevel: 0,                  // coarsest level allowed (0 = whole countries)
  *     level: 0,                     // the level the map starts on
@@ -70,6 +70,8 @@
  *     levelLabels: { default: {0: 'Country', 1: '...'}, NGA: {1: 'State', ...} },
  *     emptyText: 'No areas picked yet.',
  *     onChange: (count, value) => {},  // value as AreaPicker.normalise gives it
+ *     onPicked: (areas) => {},      // every pick as a descriptor + geometry (null until fetched)
+ *     map, panel,                   // a host's own mapboxgl.Map and MicroplansMapPanel (no mapEl/token)
  *     countryFirst: false,          // ask which countries, then where in each: area_countries.js,
  *     countriesEl, headEl, nextEl, remindEl,  // drawn in these, beside AreaFinder's
  *   })
@@ -161,7 +163,8 @@
         .map((a) => ({
           type: 'Feature',
           geometry: a.geometry,
-          properties: {},
+          // A picked area may carry its own colour (a targeting grade); else the picker's.
+          properties: a.colour ? { colour: a.colour } : {},
         })),
     };
   }
@@ -511,7 +514,7 @@
         const items = [];
         selected.forEach((v) => {
           if (Number((v.desc || {}).level) !== 0)
-            items.push({ geometry: v.geometry });
+            items.push({ geometry: v.geometry, colour: (v.desc || {}).colour });
         });
         map.getSource('sap-picked').setData(featureCollection(items));
       }
@@ -539,6 +542,16 @@
       if (finder) finder.refresh();
       if (finder && step) finder.loadAhead(step.list());
       onChange(selected.size, value());
+      if (opts.onPicked) opts.onPicked(picked());
+    }
+    // Every picked area as a descriptor with its outline (null while it is fetched):
+    // for a host that acts on the picks itself (microplans' "add wards from map").
+    function picked() {
+      return Array.from(selected.entries()).map(([key, v]) => ({
+        ...v.desc,
+        key,
+        geometry: v.geometry || null,
+      }));
     }
 
     // ---- picks named in a list, not clicked on the map -------------------------
@@ -602,6 +615,7 @@
         } else {
           held.geometry = geometry;
           drawPicked();
+          if (opts.onPicked) opts.onPicked(picked());
         }
       }
       if (awaited.delete(desc.key) && !awaited.size) frame();
@@ -918,7 +932,12 @@
 
     // The list and the search work without the map, so a page need not wait for Mapbox
     // (labs/_mapbox_async.html): the map is drawn when it arrives.
-    if (opts.mapEl && opts.token) {
+    if (opts.map) {
+      // A host that owns its map (and its panel) hands it over: the picker draws on it.
+      map = opts.map;
+      if (map.isStyleLoaded && map.isStyleLoaded()) drawMap();
+      else map.once('load', drawMap);
+    } else if (opts.mapEl && opts.token) {
       if (global.mapboxgl) startMap();
       else if (global.mapboxReady) {
         mapNote('Loading the map…');
@@ -1170,13 +1189,19 @@
         id: 'sap-picked-fill',
         type: 'fill',
         source: 'sap-picked',
-        paint: { 'fill-color': PICK, 'fill-opacity': 0.25 },
+        paint: {
+          'fill-color': ['coalesce', ['get', 'colour'], PICK],
+          'fill-opacity': 0.3,
+        },
       });
       map.addLayer({
         id: 'sap-picked-line',
         type: 'line',
         source: 'sap-picked',
-        paint: { 'line-color': PICK, 'line-width': 1.6 },
+        paint: {
+          'line-color': ['coalesce', ['get', 'colour'], PICK],
+          'line-width': 1.6,
+        },
       });
       drawPicked();
       fit();
@@ -1204,11 +1229,13 @@
       // search. Picking areas needs the boundaries drawn, so the row has no
       // on/off switch, and no Source dropdown: the server draws each level from
       // a source that has it (Niger's Level 2 is Overture's, not Enriched).
-      const panel = MicroplansMapPanel.create({
-        map,
-        mount: opts.wrap,
-        tabs: ['layers'],
-      });
+      const panel =
+        opts.panel ||
+        MicroplansMapPanel.create({
+          map,
+          mount: opts.wrap,
+          tabs: ['layers'],
+        });
       adminLayer = MicroplansAdminBoundaries.register({
         panel,
         map,
@@ -1273,6 +1300,18 @@
     return {
       count: () => selected.size,
       value,
+      picked,
+      // Paint picked areas by key ({key: '#hex'}), e.g. by the grade each was given.
+      colour(byKey) {
+        selected.forEach((v, key) => {
+          if (byKey && byKey[key]) v.desc = { ...v.desc, colour: byKey[key] };
+          else if (v.desc && v.desc.colour) {
+            const { colour, ...rest } = v.desc;
+            v.desc = rest;
+          }
+        });
+        drawPicked();
+      },
       map: () => map,
       level: () => level,
       setLevel,

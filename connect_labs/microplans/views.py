@@ -1417,10 +1417,11 @@ class ProgramGroupAddFromMapView(_LabsContextSyncMixin, LoginRequiredMixin, Temp
         # Service-delivery layer endpoints (opp_id is a routing placeholder — the POST
         # body's opp_ids drive the fetch, validated against the user's opportunities).
         context.update(_sd_urls())
-        # Admin-boundaries layer endpoints.
-        context["boundary_viewport_url"] = reverse("microplans:boundary_viewport")
-        context["admin_area_geometry_url"] = reverse("microplans:admin_area_geometry", args=[123])
-        context["admin_areas_url"] = reverse("microplans:admin_areas", args=[123])
+        # Labs' one area picker (labs/area_picker.js) on this page's map: the same
+        # boundary endpoints, levels and words as every other page that names areas.
+        from connect_labs.labs.area_picker import area_picker_config
+
+        context["picker_config"] = area_picker_config(level=3, min_level=1)
         # The bulk create-into-study endpoint + where to return on success.
         context["bulk_create_url"] = reverse(
             "microplans:program_group_bulk_create_from_boundaries", args=[program_id, group_id]

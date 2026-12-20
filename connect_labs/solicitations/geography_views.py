@@ -38,6 +38,7 @@ from django.views import View
 from django.views.decorators.cache import never_cache
 
 from connect_labs.audit_trail.context import get_audit_context
+from connect_labs.labs.area_picker import boundary_urls
 from connect_labs.microplans import views as microplans_views
 from connect_labs.microplans.core import iso
 from connect_labs.solicitations import access, geography, service_areas, targeting
@@ -540,7 +541,7 @@ class WhoWorksWhereView(SignedInPage):
             include_country=include_country,
             error=error,
             search={
-                "urls": {"places": reverse("microplans:boundary_places")},
+                "urls": {"places": boundary_urls()["places"]},
                 "countries": iso.all_countries(),
             },
         )
