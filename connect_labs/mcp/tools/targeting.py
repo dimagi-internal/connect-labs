@@ -74,6 +74,32 @@ def targeting_vocabulary(user, solicitation_id=None) -> dict:
     return {**targeting.vocabulary(owner), "sources": [{"key": k, "label": v} for k, v in SOURCES]}
 
 
+def _submission_call(user, solicitation_id, response):
+    """The call a submission answers: a labs call, or a directory (EOI) round, which `_call` leaves out.
+
+    A round is linked by its public id like any call; a caller who may read it (its owner, platform
+    support or Dimagi staff, who run the rounds) may link it. With a response the call defaults to the
+    response's own, and must be it.
+    """
+    if solicitation_id in (None, ""):
+        return None
+    from connect_labs.solicitations import geography
+    from connect_labs.solicitations.data_access import by_public_id
+    from connect_labs.solicitations.local_models import SOURCE_DIRECTORY, Solicitation
+
+    found = by_public_id(Solicitation.objects.select_related("owner_org"), solicitation_id)
+    caller = _caller(user)
+    if found is None or not (
+        (response is not None and response.solicitation_id == found.pk)
+        or _da(user).get_solicitation_by_id(_coerce_id(solicitation_id)) is not None
+        or (found.source == SOURCE_DIRECTORY and geography.may_ask_many(caller))
+    ):
+        raise MCPToolError("NOT_FOUND", f"Solicitation {solicitation_id} not found")
+    if response is not None and response.solicitation_id != found.pk:
+        raise MCPToolError("INVALID_ARGUMENT", f"Response {response.pk} answers another call, not {solicitation_id}")
+    return found
+
+
 @register(
     name="targeting_submit",
     is_write=True,
@@ -119,7 +145,6 @@ def targeting_submit(
     synthetic: bool = False,
 ) -> dict:
     target = _org(org)
-    solicitation = _call(user, solicitation_id) if solicitation_id not in (None, "") else None
     response = None
     if response_id not in (None, ""):
         response = (
@@ -127,6 +152,7 @@ def targeting_submit(
         )
         if response is None:
             raise MCPToolError("NOT_FOUND", f"No response {response_id}")
+    solicitation = _submission_call(user, solicitation_id, response)
     when = None
     if submitted_at:
         try:

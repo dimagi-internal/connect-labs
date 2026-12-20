@@ -148,3 +148,30 @@ def test_a_targeting_link_is_issued_for_one_programme(world):
         )
     )
     assert out["link"]["targeting"] is True and out["link"]["programme"] == "chc"
+
+
+def test_a_submission_links_to_a_directory_round(world):
+    """An EOI round is outside `_calls()`, but a submission answering it may still name it (somalia-chc, 1000007)."""
+    from connect_labs.solicitations.local_models import SOURCE_DIRECTORY, Solicitation
+    from connect_labs.solicitations.tests.factories import make_response
+
+    rnd = Solicitation.objects.create(title="CHP RFI 2026", source=SOURCE_DIRECTORY, status="active")
+    answer = make_response(rnd, llo_entity=world["org"])
+    args = {
+        "org": "bay-partners",
+        "programme": "chc",
+        "source": "eoi_response",
+        "areas": [area("Baidoa", "b-baidoa", "working")],
+        "solicitation_id": rnd.pk,
+    }
+    # With its response: the round is the response's own call.
+    linked = ok(call_tool(world["member_pat"], "targeting_submit", {**args, "response_id": answer.pk}))
+    assert linked["solicitation_id"] == rnd.pk and linked["response_id"] == answer.pk
+    # Dimagi staff (who run the rounds) may name the round alone; an organisation's member may not.
+    staff = pat(make_user("runner", staff=True))
+    assert ok(call_tool(staff, "targeting_submit", args))["solicitation_id"] == rnd.pk
+    assert err(call_tool(world["member_pat"], "targeting_submit", args)) == "NOT_FOUND"
+    # A response must answer the call named.
+    other = Solicitation.objects.create(title="Another round", source=SOURCE_DIRECTORY, status="active")
+    mismatch = call_tool(staff, "targeting_submit", {**args, "solicitation_id": other.pk, "response_id": answer.pk})
+    assert err(mismatch) == "INVALID_ARGUMENT"
