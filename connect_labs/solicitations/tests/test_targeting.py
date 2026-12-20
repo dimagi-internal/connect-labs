@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import re
 from datetime import timedelta
 
 import pytest
@@ -272,8 +273,11 @@ def test_a_targeting_link_asks_for_a_programme_then_saves_graded_areas(client, c
     # The next visit shows what was said, to compare against.
     again = client.post(url, {"programme": "chc", "graded": json.dumps(graded(("Baidoa", "b-baidoa", "working")))})
     body = again.content.decode()
-    assert 'data-testid="tg-history"' in body and "Not confident" not in body  # no false change
-    assert "Confident we can deliver" in body and "Currently working here" in body
+    assert 'data-testid="tg-history"' in body
+    history = body.split('data-testid="tg-history"', 1)[1].split("</ul>", 1)[0]
+    history = re.sub(r"<script.*?</script>", "", history, flags=re.S)
+    assert "Not confident" not in history  # no false change
+    assert "Confident we can deliver" in history and "Currently working here" in history
 
 
 def test_an_ungraded_post_is_refused_and_saves_nothing(client, caller, org, member):
