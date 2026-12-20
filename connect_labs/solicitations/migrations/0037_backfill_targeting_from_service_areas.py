@@ -57,4 +57,4 @@ def backwards(apps, schema_editor):
 class Migration(migrations.Migration):
     dependencies = [("solicitations", "0036_targeting_submissions")]
 
-    operations = [migrations.RunPython(forwards, backwards)]
+    operations = [migrations.RunPython(forwards, backwards, hints={"run_on_secondary": False})]
