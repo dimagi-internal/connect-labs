@@ -25,6 +25,8 @@ history and access logs.
 
 from __future__ import annotations
 
+import json
+
 from django.contrib import messages
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -38,7 +40,7 @@ from django.views.decorators.cache import never_cache
 from connect_labs.audit_trail.context import get_audit_context
 from connect_labs.microplans import views as microplans_views
 from connect_labs.microplans.core import iso
-from connect_labs.solicitations import access, geography, service_areas
+from connect_labs.solicitations import access, geography, service_areas, targeting
 from connect_labs.solicitations.geography_models import KIND_CALL, GeographyLink
 from connect_labs.solicitations.views import SignedInPage, _area_picker, _org_or_404, _solicitation_or_404
 
@@ -140,10 +142,112 @@ class GeographyLinkPage(_LinkGate):
         return _private(render(request, self.template_name, context, status=status))
 
     def get(self, request):
+        if self.link.targeting:
+            return self._targeting_page(request, programme=self._programme(request.GET))
         return self._page(request, areas=geography.current_areas(self.link))
 
+    # -- a targeting link: graded areas for one programme ----------------------------
+
+    def _programme(self, data) -> str | None:
+        """The programme this page is for: the link's own, else the one chosen; None until one is."""
+        if self.link.programme:
+            return self.link.programme
+        chosen = (data.get("programme") or "").strip().lower()
+        known = {p["key"] for p in targeting.vocabulary()["programmes"]}
+        return chosen if chosen in known or chosen == "any" else None
+
+    def _targeting_page(self, request, *, programme, saved=None, error="", posted=None, name="", status=200):
+        from connect_labs.solicitations.targeting_models import ANY_PROGRAMME
+
+        vocab = targeting.vocabulary()
+        org = self.link.org
+        context = {"link": self.link, "target_name": org.name, "vocab": vocab, "error": error, "saved": saved}
+        if programme is None:
+            context["choose_programme"] = True
+            return _private(render(request, "solicitations/targeting_link.html", context, status=status))
+        key = ANY_PROGRAMME if programme == "any" else programme
+        now = targeting.current(org, key)
+        history = list(targeting.history(org, key))
+        previous = {}
+        if now is not None:
+            for row in now.areas.all():
+                grade = next((g for g in vocab["grades"] if g["key"] == row.grade), {})
+                previous[row.key] = {
+                    "grade": row.grade,
+                    "grade_label": grade.get("label", row.grade),
+                    "note": row.note,
+                    "name": row.name,
+                }
+        initial = posted if posted is not None else [row.area for row in now.areas.all()] if now else []
+        context.update(
+            {
+                "programme": programme,
+                "programme_label": targeting.programme_label(key, vocab),
+                "fixed_programme": bool(self.link.programme),
+                "current": now,
+                "history": [
+                    {
+                        "sub": targeting.serialize(sub, areas=False),
+                        "changes": targeting.compare(sub.supersedes, sub) if sub.supersedes_id else None,
+                    }
+                    for sub in history[:6]
+                ],
+                "submitted_by_name": name or (now.submitted_by_name if now else ""),
+                "picker": _link_picker(request, self.token, initial=initial, country_first=True),
+                "tg_config": {
+                    "grades": [{k: g[k] for k in ("key", "label", "colour")} for g in vocab["grades"]],
+                    "previous": previous,
+                    "submitted_at": f"{now.submitted_at:%-d %b %Y}" if now else "",
+                    "picker_input": "geo-areas-input",
+                    "output": "tg-graded-input",
+                    "mount": "tg-grades",
+                    "submit": "tg-save",
+                    "initial": service_areas.without_geometry(initial),
+                },
+            }
+        )
+        return _private(render(request, "solicitations/targeting_link.html", context, status=status))
+
+    def _targeting_post(self, request):
+        programme = self._programme(request.POST)
+        if programme is None:
+            return self._targeting_page(request, programme=None, error="Choose a programme first.", status=400)
+        from connect_labs.solicitations.targeting_models import ANY_PROGRAMME
+
+        raw = request.POST.get("graded", "")
+        name = (request.POST.get("submitted_by_name") or "").strip()
+        try:
+            graded = json.loads(raw) if raw else []
+            sub = geography.save_targeting_through_link(
+                self.link,
+                graded,
+                programme=ANY_PROGRAMME if programme == "any" else programme,
+                submitted_by_name=name,
+                note=request.POST.get("note", ""),
+            )
+        except (ValidationError, json.JSONDecodeError) as exc:
+            message = (
+                " ".join(m for msgs in exc.message_dict.values() for m in msgs)
+                if isinstance(exc, ValidationError) and hasattr(exc, "message_dict")
+                else "Grade every area you picked, then save."
+            )
+            return self._targeting_page(request, programme=programme, error=message, name=name, status=400)
+        except PermissionDenied:
+            return _not_valid(request)
+        return self._targeting_page(request, programme=programme, saved=sub, name=name)
+
     def post(self, request):
-        if _count(f"solicitations:geo-link:save:{self.link.pk}", SAVE_WINDOW) > SAVE_LIMIT:
+        too_many = _count(f"solicitations:geo-link:save:{self.link.pk}", SAVE_WINDOW) > SAVE_LIMIT
+        if self.link.targeting:
+            if too_many:
+                return self._targeting_page(
+                    request,
+                    programme=self._programme(request.POST),
+                    error="Too many saves through this link in the last hour. Try again later.",
+                    status=429,
+                )
+            return self._targeting_post(request)
+        if too_many:
             return self._page(
                 request,
                 areas=geography.current_areas(self.link),

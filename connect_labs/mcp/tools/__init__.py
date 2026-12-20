@@ -42,6 +42,7 @@ from . import solicitations  # noqa: F401
 from . import supply_chain  # noqa: F401  -- registers supply_* from the operation registry
 from . import synthetic  # noqa: F401  -- registers synthetic_*, incl. synthetic_env_{list,get,ensure}
 from . import synthetic_tasks  # noqa: F401  -- registers task_create_synthetic
+from . import targeting  # noqa: F401  -- targeting_* (graded areas per programme, with history)
 from . import templates  # noqa: F401
 from . import workflow_create_run  # noqa: F401  -- registers workflow_create_run
 from . import workflow_edit  # noqa: F401  -- workflow_edit_* (an agent's edit, confirmed in chat)

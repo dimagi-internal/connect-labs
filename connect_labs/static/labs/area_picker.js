@@ -392,7 +392,12 @@
         const c = countries.find((x) => x.alpha3 === iso) || {};
         out.push({ ...countryDesc(iso, c.alpha2, c.name), no_detail: true });
       });
-      input.value = JSON.stringify(out);
+      const next = JSON.stringify(out);
+      const changed = next !== input.value;
+      input.value = next;
+      // For a page that builds on the picked list (targeting_grades.js grades each area).
+      if (changed && typeof Event === 'function')
+        input.dispatchEvent(new Event('change'));
     }
 
     function renderList(message) {

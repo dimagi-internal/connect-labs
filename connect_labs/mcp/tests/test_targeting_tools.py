@@ -1,0 +1,149 @@
+"""The targeting_* MCP tools, run as the caller: submit, history, current, compare, vocabulary.
+
+Standing and the rules themselves are pinned in solicitations/tests/test_targeting.py;
+these pin the tool contract: names, write flags, what each returns, and that an
+outsider sees nothing.
+"""
+
+import pytest
+
+from connect_labs.mcp.testing import call_tool, mint_token
+from connect_labs.mcp.tool_registry import get_tool
+from connect_labs.solicitations.tests.factories import grant, make_org, make_user
+
+pytestmark = pytest.mark.django_db
+
+SHAPES = {
+    "b-baidoa": {
+        "type": "Polygon",
+        "coordinates": [[[43.5, 2.5], [43.7, 2.5], [43.7, 2.7], [43.5, 2.7], [43.5, 2.5]]],
+    },
+    "b-dinsoor": {
+        "type": "Polygon",
+        "coordinates": [[[43.1, 2.1], [43.3, 2.1], [43.3, 2.3], [43.1, 2.3], [43.1, 2.1]]],
+    },
+}
+
+
+def area(name, bid, grade, **extra):
+    return {
+        "name": name,
+        "level": 2,
+        "source": "labs",
+        "country": "SOM",
+        "ref": {"boundary_id": bid},
+        "grade": grade,
+        **extra,
+    }
+
+
+@pytest.fixture(autouse=True)
+def boundaries(monkeypatch):
+    monkeypatch.setattr(
+        "connect_labs.solicitations.service_areas._resolve_geometry",
+        lambda desc: SHAPES.get((desc.get("ref") or {}).get("boundary_id")),
+    )
+
+
+def pat(user):
+    _, raw = mint_token(user, name="t")
+    return raw
+
+
+def ok(envelope):
+    assert envelope["result"]["isError"] is False, envelope
+    return envelope["result"]["structuredContent"]
+
+
+def err(envelope):
+    return envelope["result"]["structuredContent"]["error"]["code"]
+
+
+@pytest.fixture
+def world(db):
+    org = make_org("bay-partners", name="Bay Partners")
+    member = make_user("member")
+    grant(member, org)
+    return {"org": org, "member_pat": pat(member), "outsider_pat": pat(make_user("outsider"))}
+
+
+def test_registered_with_write_flags():
+    assert get_tool("targeting_submit").is_write is True
+    for name in ("targeting_vocabulary", "targeting_history", "targeting_current", "targeting_compare"):
+        assert get_tool(name).is_write is False, name
+    assert "targeting" in get_tool("geography_link_issue").input_schema["properties"]
+
+
+def test_submit_supersede_compare_and_read_back(world):
+    first = ok(
+        call_tool(
+            world["member_pat"],
+            "targeting_submit",
+            {
+                "org": "bay-partners",
+                "programme": "chc",
+                "source": "eoi_response",
+                "areas": [area("Baidoa", "b-baidoa", "not_confident"), area("Dinsoor", "b-dinsoor", "unsafe")],
+            },
+        )
+    )
+    assert first["is_current"] and first["grade_counts"] == {"not_confident": 1, "unsafe": 1}
+    second = ok(
+        call_tool(
+            world["member_pat"],
+            "targeting_submit",
+            {
+                "org": "bay-partners",
+                "programme": "chc",
+                "source": "followup_form",
+                "areas": [area("Baidoa", "b-baidoa", "confident", evidence={"population": 52000})],
+                "carry_forward": True,
+            },
+        )
+    )
+    assert second["supersedes_id"] == first["id"]
+    assert [(c["name"], c["direction"]) for c in second["changes"]["changed"]] == [("Baidoa", "better")]
+    assert {a["name"]: a["carried"] for a in second["areas"]} == {"Baidoa": False, "Dinsoor": True}
+
+    history = ok(call_tool(world["member_pat"], "targeting_history", {"org": "bay-partners", "programme": "chc"}))
+    assert [s["id"] for s in history["submissions"]] == [second["id"], first["id"]]
+    current = ok(call_tool(world["member_pat"], "targeting_current", {"org": "bay-partners"}))
+    assert [s["id"] for s in current["current"]] == [second["id"]]
+    assert "geometry" not in current["current"][0]["areas"][0]
+    with_shapes = ok(call_tool(world["member_pat"], "targeting_current", {"org": "bay-partners", "geometry": True}))
+    assert with_shapes["current"][0]["areas"][0]["geometry"]["type"] == "Polygon"
+    diff = ok(call_tool(world["member_pat"], "targeting_compare", {"submission_id": second["id"]}))
+    assert diff["older_id"] == first["id"]
+
+
+def test_an_outsider_reads_and_writes_nothing(world):
+    refused = call_tool(
+        world["outsider_pat"],
+        "targeting_submit",
+        {
+            "org": "bay-partners",
+            "programme": "chc",
+            "source": "conversation",
+            "areas": [area("Baidoa", "b-baidoa", "working")],
+        },
+    )
+    assert err(refused) == "PERMISSION_DENIED"
+    assert err(call_tool(world["outsider_pat"], "targeting_history", {"org": "bay-partners"})) == "PERMISSION_DENIED"
+
+
+def test_the_vocabulary_lists_grades_best_first_and_sources(world):
+    vocab = ok(call_tool(world["member_pat"], "targeting_vocabulary", {}))
+    assert vocab["grades"][0]["key"] == "working" and vocab["grades"][0]["works_here"] is True
+    assert {p["key"] for p in vocab["programmes"]} >= {"chc", "mbw", "kc"}
+    assert "geography_link" in {s["key"] for s in vocab["sources"]}
+
+
+def test_a_targeting_link_is_issued_for_one_programme(world):
+    out = ok(
+        call_tool(
+            world["member_pat"],
+            "geography_link_issue",
+            {"org": "bay-partners", "targeting": True, "programme": "chc", "label": "for the programme lead"},
+        )
+    )
+    assert out["link"]["targeting"] is True and out["link"]["programme"] == "chc"
