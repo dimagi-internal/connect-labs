@@ -28,7 +28,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
 
-from connect_labs.solicitations import access, service_areas
+from connect_labs.solicitations import access, service_areas, targeting
 from connect_labs.solicitations.geography_models import (
     KIND_CALL,
     KIND_ORG,
@@ -129,11 +129,8 @@ def set_org_areas(caller, org, raw, *, user=None) -> OrgServiceAreas:
     """A signed-in member (or support) sets where their organisation works."""
     _require_org(caller, org)
     areas = _resolve(raw, "service_areas", country_only=True)
-    record, _ = OrgServiceAreas.objects.update_or_create(
-        org=org,
-        defaults={"areas": areas, "updated_at": timezone.now(), "updated_by": user, "updated_via": None},
-    )
-    return record
+    # Kept as a submission (every area "working"), so the list it replaces is not lost.
+    return targeting.record_service_areas(org, areas, user=user)
 
 
 def record_from_response(caller, response, *, user=None) -> OrgServiceAreas | None:
@@ -156,16 +153,13 @@ def record_from_response(caller, response, *, user=None) -> OrgServiceAreas | No
         or not access.caller_for(caller).is_member(org)
     ):
         return None
-    record, _ = OrgServiceAreas.objects.update_or_create(
-        org=org,
-        defaults={
-            "areas": list(response.service_areas),
-            "updated_at": timezone.now(),
-            "updated_by": user,
-            "updated_via": None,
-        },
+    from connect_labs.solicitations.local_models import SOURCE_DIRECTORY
+    from connect_labs.solicitations.targeting_models import SOURCE_CALL, SOURCE_EOI
+
+    source = SOURCE_EOI if response.solicitation.source == SOURCE_DIRECTORY else SOURCE_CALL
+    return targeting.record_service_areas(
+        org, list(response.service_areas), response=response, user=user, source=source
     )
-    return record
 
 
 def may_ask_many(caller) -> bool:
@@ -189,15 +183,26 @@ def issue_link(
     label: str = "",
     days: int | None = None,
     user=None,
+    targeting_mode: bool = False,
+    programme: str = "",
     _for_directory: bool = False,
 ):
     """A new link and its raw token -- the only time the token exists.
 
     Pass ``org`` for a link that sets that organisation's service areas, or
-    ``solicitation`` for one that sets that call's area limits.
+    ``solicitation`` for one that sets that call's area limits. ``targeting_mode``
+    makes an org link ask for graded areas per programme (`targeting`) instead of a
+    plain list; ``programme`` fixes the programme (blank: the person chooses).
     """
     if (org is None) == (solicitation is None):
         raise ValidationError({"target": "name an organisation or a call, not both"})
+    programme = (programme or "").strip().lower()
+    if programme and not targeting_mode:
+        raise ValidationError({"programme": "a programme is for a targeting link"})
+    if targeting_mode and solicitation is not None:
+        raise ValidationError({"targeting": "a targeting link is for an organisation, not a call's limits"})
+    if programme and programme not in {p["key"] for p in targeting.vocabulary()["programmes"]}:
+        raise ValidationError({"programme": f"{programme!r} is not a programme (targeting_vocabulary)"})
     days = DEFAULT_DAYS if days in (None, "") else int(days)
     if not 1 <= days <= MAX_DAYS:
         raise ValidationError({"days": f"a link lasts between 1 and {MAX_DAYS} days"})
@@ -217,6 +222,8 @@ def issue_link(
         org=target_org,
         solicitation=solicitation,
         label=(label or "").strip()[:MAX_LABEL],
+        targeting=bool(targeting_mode),
+        programme=programme,
         token_hash=hash_token(raw),
         token_hint=_tokens.hint(raw),
         expires_at=timezone.now() + timedelta(days=days),
@@ -252,15 +259,47 @@ def save_through_link(link: GeographyLink, raw) -> list[dict]:
         solicitation.save(update_fields=["service_area_limits"])
     else:
         areas = _resolve(raw, "service_areas", country_only=True)
-        OrgServiceAreas.objects.update_or_create(
-            org=link.org, defaults={"areas": areas, "updated_at": now, "updated_by": None, "updated_via": link}
-        )
+        targeting.record_service_areas(link.org, areas, link=link)
     link.last_used_at = now
     link.save(update_fields=["last_used_at"])
     GeographyLinkSave.objects.create(
         link=link, saved_at=now, area_count=len(areas), summary="\n".join(service_areas.describe(areas))
     )
     return areas
+
+
+@transaction.atomic
+def save_targeting_through_link(link: GeographyLink, graded, *, programme: str, submitted_by_name: str = "", note=""):
+    """Record a targeting submission through a targeting link. Returns it."""
+    link = GeographyLink.objects.select_for_update(of=("self",)).select_related("org").get(pk=link.pk)
+    if not link.is_usable or not link.targeting:
+        raise PermissionDenied("This link can no longer be used.")
+    if link.programme and programme != link.programme:
+        raise ValidationError({"programme": "this link is for another programme"})
+    from connect_labs.solicitations.targeting_models import SOURCE_LINK
+
+    sub = targeting.submit(
+        None,
+        link.org,
+        programme=programme,
+        source=SOURCE_LINK,
+        areas=graded,
+        link=link,
+        submitted_by_name=submitted_by_name,
+        note=note,
+        _checked=True,
+    )
+    now = timezone.now()
+    link.last_used_at = now
+    link.save(update_fields=["last_used_at"])
+    rows = list(sub.areas.all())
+    GeographyLinkSave.objects.create(
+        link=link,
+        saved_at=now,
+        area_count=len(rows),
+        summary="\n".join(f"{r.name}: {r.grade}" for r in rows),
+    )
+    return sub
 
 
 def link_url(request_or_none, raw: str) -> str:
@@ -283,6 +322,8 @@ def serialize_link(link: GeographyLink) -> dict:
         "solicitation_id": link.solicitation.public_id if link.solicitation_id else None,
         "solicitation_title": link.solicitation.title if link.solicitation_id else None,
         "label": link.label,
+        "targeting": link.targeting,
+        "programme": link.programme,
         "token_hint": link.token_hint,
         "state": link.state,
         "created_at": link.created_at.isoformat(),

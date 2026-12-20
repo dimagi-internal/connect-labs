@@ -131,9 +131,9 @@ class TestURLResolution:
         """Ensure we have exactly the expected number of URL patterns (the JSON API is gone: MCP is the API)."""
         from connect_labs.solicitations.urls import urlpatterns
 
-        # The latest: who works where, and a geography link's places, tree and match. Before them the call's
-        # Review tab: steps, summary, the AI review run, a response and its form.
-        assert len(urlpatterns) == 38
+        # The latest: the targeting map. Before it who works where, and a geography link's places, tree and
+        # match; before them the call's Review tab: steps, summary, the AI review run, a response and its form.
+        assert len(urlpatterns) == 39
 
     def test_bulk_area_links_reverse(self):
         assert reverse("solicitations:bulk_area_links") == "/solicitations/area-links/"

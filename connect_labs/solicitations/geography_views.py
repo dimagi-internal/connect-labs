@@ -25,6 +25,8 @@ history and access logs.
 
 from __future__ import annotations
 
+import json
+
 from django.contrib import messages
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -39,7 +41,7 @@ from connect_labs.audit_trail.context import get_audit_context
 from connect_labs.labs.area_picker import boundary_urls
 from connect_labs.microplans import views as microplans_views
 from connect_labs.microplans.core import iso
-from connect_labs.solicitations import access, geography, service_areas
+from connect_labs.solicitations import access, geography, service_areas, targeting
 from connect_labs.solicitations.geography_models import KIND_CALL, GeographyLink
 from connect_labs.solicitations.views import SignedInPage, _area_picker, _org_or_404, _solicitation_or_404
 
@@ -141,10 +143,113 @@ class GeographyLinkPage(_LinkGate):
         return _private(render(request, self.template_name, context, status=status))
 
     def get(self, request):
+        if self.link.targeting:
+            return self._targeting_page(request, programme=self._programme(request.GET))
         return self._page(request, areas=geography.current_areas(self.link))
 
+    # -- a targeting link: graded areas for one programme ----------------------------
+
+    def _programme(self, data) -> str | None:
+        """The programme this page is for: the link's own, else the one chosen; None until one is."""
+        if self.link.programme:
+            return self.link.programme
+        chosen = (data.get("programme") or "").strip().lower()
+        known = {p["key"] for p in targeting.vocabulary()["programmes"]}
+        return chosen if chosen in known or chosen == "any" else None
+
+    def _targeting_page(self, request, *, programme, saved=None, error="", posted=None, name="", status=200):
+        from connect_labs.solicitations.targeting_models import ANY_PROGRAMME
+
+        vocab = targeting.vocabulary()
+        org = self.link.org
+        context = {"link": self.link, "target_name": org.name, "vocab": vocab, "error": error, "saved": saved}
+        if programme is None:
+            context["choose_programme"] = True
+            return _private(render(request, "solicitations/targeting_link.html", context, status=status))
+        key = ANY_PROGRAMME if programme == "any" else programme
+        now = targeting.current(org, key)
+        history = list(targeting.history(org, key))
+        previous = {}
+        if now is not None:
+            for row in now.areas.all():
+                grade = next((g for g in vocab["grades"] if g["key"] == row.grade), {})
+                previous[row.key] = {
+                    "grade": row.grade,
+                    "grade_label": grade.get("label", row.grade),
+                    "note": row.note,
+                    "name": row.name,
+                }
+        initial = posted if posted is not None else [row.area for row in now.areas.all()] if now else []
+        context.update(
+            {
+                "programme": programme,
+                "programme_label": targeting.programme_label(key, vocab),
+                "fixed_programme": bool(self.link.programme),
+                "current": now,
+                "history": [
+                    {
+                        "sub": targeting.serialize(sub, areas=False),
+                        "changes": targeting.compare(sub.supersedes, sub) if sub.supersedes_id else None,
+                    }
+                    for sub in history[:6]
+                ],
+                "submitted_by_name": name or (now.submitted_by_name if now else ""),
+                "picker": _link_picker(request, self.token, initial=initial, country_first=True),
+                "tg_config": {
+                    "grades": [{k: g[k] for k in ("key", "label", "colour")} for g in vocab["grades"]],
+                    "previous": previous,
+                    "submitted_at": f"{now.submitted_at:%-d %b %Y}" if now else "",
+                    "picker_id": "geo",
+                    "picker_input": "geo-areas-input",
+                    "output": "tg-graded-input",
+                    "mount": "tg-grades",
+                    "submit": "tg-save",
+                    "initial": service_areas.without_geometry(initial),
+                },
+            }
+        )
+        return _private(render(request, "solicitations/targeting_link.html", context, status=status))
+
+    def _targeting_post(self, request):
+        programme = self._programme(request.POST)
+        if programme is None:
+            return self._targeting_page(request, programme=None, error="Choose a programme first.", status=400)
+        from connect_labs.solicitations.targeting_models import ANY_PROGRAMME
+
+        raw = request.POST.get("graded", "")
+        name = (request.POST.get("submitted_by_name") or "").strip()
+        try:
+            graded = json.loads(raw) if raw else []
+            sub = geography.save_targeting_through_link(
+                self.link,
+                graded,
+                programme=ANY_PROGRAMME if programme == "any" else programme,
+                submitted_by_name=name,
+                note=request.POST.get("note", ""),
+            )
+        except (ValidationError, json.JSONDecodeError) as exc:
+            message = (
+                " ".join(m for msgs in exc.message_dict.values() for m in msgs)
+                if isinstance(exc, ValidationError) and hasattr(exc, "message_dict")
+                else "Grade every area you picked, then save."
+            )
+            return self._targeting_page(request, programme=programme, error=message, name=name, status=400)
+        except PermissionDenied:
+            return _not_valid(request)
+        return self._targeting_page(request, programme=programme, saved=sub, name=name)
+
     def post(self, request):
-        if _count(f"solicitations:geo-link:save:{self.link.pk}", SAVE_WINDOW) > SAVE_LIMIT:
+        too_many = _count(f"solicitations:geo-link:save:{self.link.pk}", SAVE_WINDOW) > SAVE_LIMIT
+        if self.link.targeting:
+            if too_many:
+                return self._targeting_page(
+                    request,
+                    programme=self._programme(request.POST),
+                    error="Too many saves through this link in the last hour. Try again later.",
+                    status=429,
+                )
+            return self._targeting_post(request)
+        if too_many:
             return self._page(
                 request,
                 areas=geography.current_areas(self.link),
@@ -479,3 +584,79 @@ __all__ = [
     "OrgAreasView",
     "CallAreaLinksView",
 ]
+
+
+class TargetingMapView(SignedInPage):
+    """Where organisations say they can work for a programme, graded, on one map (the shared AreaPicker).
+
+    ``?orgs=a,b`` (slugs) or ``?solicitation=<id>`` (its respondents); ``programme`` (default every one);
+    ``synthetic=1`` reads the simulated chain. Each area is painted its grade's colour; below the map,
+    each organisation's areas and what changed since its previous submission. Only organisations the
+    person may read appear (grades such as "unsafe" are sensitive).
+    """
+
+    template_name = "solicitations/targeting_map.html"
+    MAX_ORGS = 40
+
+    def get(self, request):
+        from connect_labs.solicitations.targeting_models import ANY_PROGRAMME
+
+        caller = self.da().caller
+        vocab = targeting.vocabulary()
+        grades = {g["key"]: g for g in vocab["grades"]}
+        raw_programme = (request.GET.get("programme") or "").strip().lower()
+        programme = None if not raw_programme else (ANY_PROGRAMME if raw_programme == "any" else raw_programme)
+        synthetic = request.GET.get("synthetic") == "1"
+        shown = set(request.GET.getlist("grade")) or set(grades)
+
+        solicitation, orgs = None, None
+        if request.GET.get("solicitation"):
+            solicitation = _solicitation_or_404(request.GET["solicitation"])
+        else:
+            slugs = [s.strip() for s in (request.GET.get("orgs") or "").split(",") if s.strip()][: self.MAX_ORGS]
+            orgs = [_org_or_404(s) for s in slugs]
+        subs = []
+        if solicitation is not None or orgs:
+            subs = [
+                s
+                for s in targeting.current_views(
+                    orgs=orgs, programme=programme, solicitation=solicitation, synthetic=synthetic
+                )
+                if targeting.may_read(caller, s.org)
+            ]
+        if orgs and not subs and not any(targeting.may_read(caller, o) for o in orgs):
+            access.require(
+                False, "Only an organisation's members, platform support or Dimagi staff can see its grades."
+            )
+
+        areas, blocks, counts = [], [], {}
+        for sub in subs:
+            rows = []
+            for row in sub.areas.all():
+                grade = grades.get(row.grade, {})
+                counts[row.grade] = counts.get(row.grade, 0) + 1
+                rows.append({"row": row, "grade": grade})
+                if row.grade in shown and row.area.get("geometry"):
+                    areas.append({**row.area, "colour": grade.get("colour"), "name": f"{sub.org.name}: {row.name}"})
+            rows.sort(key=lambda r: (r["grade"].get("rank", 99), r["row"].name))
+            blocks.append(
+                {
+                    "sub": sub,
+                    "programme_label": targeting.programme_label(sub.programme, vocab),
+                    "rows": rows,
+                    "changes": targeting.compare(sub.supersedes, sub) if sub.supersedes_id else None,
+                    "previous": sub.supersedes,
+                }
+            )
+        legend = [{**g, "count": counts.get(g["key"], 0), "shown": g["key"] in shown} for g in vocab["grades"]]
+        ctx = self.get_context_data(
+            vocab=vocab,
+            legend=legend,
+            blocks=blocks,
+            solicitation=solicitation,
+            orgs_param=request.GET.get("orgs", ""),
+            programme=raw_programme,
+            synthetic=synthetic,
+            picker=_area_picker(request, "targeting", initial=areas, empty_text="No graded areas to show."),
+        )
+        return _private(self.render_to_response(ctx))

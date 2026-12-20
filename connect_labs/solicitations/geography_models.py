@@ -63,6 +63,10 @@ class GeographyLink(models.Model):
         "solicitations.Solicitation", null=True, blank=True, on_delete=models.CASCADE, related_name="geography_links"
     )
     label = models.CharField(max_length=255, blank=True, default="")
+    # An org link that asks for graded areas per programme (`targeting`), not a plain list.
+    # `programme` fixes the programme; blank lets the person choose one on the page.
+    targeting = models.BooleanField(default=False)
+    programme = models.CharField(max_length=40, blank=True, default="")
 
     token_hash = models.CharField(max_length=64, unique=True)
     # The first characters of the raw token, so two links can be told apart on a list.
@@ -86,7 +90,11 @@ class GeographyLink(models.Model):
                 condition=models.Q(kind=KIND_ORG, solicitation__isnull=True)
                 | models.Q(kind=KIND_CALL, solicitation__isnull=False),
                 name="geography_link_kind_matches_target",
-            )
+            ),
+            models.CheckConstraint(
+                condition=models.Q(targeting=False) | models.Q(kind=KIND_ORG),
+                name="geography_link_targeting_is_org",
+            ),
         ]
 
     def __str__(self) -> str:

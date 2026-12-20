@@ -48,8 +48,9 @@ def _target(user, org, solicitation_id):
 @register(
     name="org_service_areas_get",
     description=(
-        "Where an organisation says it works: the admin areas set by its members or through a geography link. "
-        "Returns each area's name, level and parent (no outlines)."
+        "Where an organisation says it works: the admin areas set by its members or through a geography link, "
+        "plus every area its current targeting submissions grade as working there (targeting_current for the "
+        "grades). Returns each area's name, level and parent (no outlines)."
     ),
     input_schema={
         "type": "object",
@@ -77,7 +78,8 @@ def org_service_areas_get(user, org: str) -> dict:
     is_write=True,
     description=(
         "Set where an organisation works (members of that organisation, or platform support). Replaces the whole "
-        "list. Find each area with solicitation_area_search and pass it through unchanged."
+        "plain list, keeping the one it replaces in the targeting history; for graded areas per programme use "
+        "targeting_submit. Find each area with solicitation_area_search and pass it through unchanged."
     ),
     input_schema={
         "type": "object",
@@ -117,15 +119,42 @@ def org_service_areas_set(user, org: str, areas: list) -> dict:
             "solicitation_id": {"type": ["string", "integer"], "description": "The call's id (call link)."},
             "label": {"type": "string", "description": "Who the link is for, shown on the links list."},
             "days": {"type": "integer", "minimum": 1, "maximum": geography.MAX_DAYS},
+            "targeting": {
+                "type": "boolean",
+                "default": False,
+                "description": (
+                    "Org links only: ask for graded areas per programme (targeting_submit), with the "
+                    "organisation's earlier submissions shown to compare, instead of a plain list."
+                ),
+            },
+            "programme": {
+                "type": "string",
+                "description": "With targeting: fix the programme (targeting_vocabulary); omit to let them choose.",
+            },
         },
         "additionalProperties": False,
     },
 )
-def geography_link_issue(user, org=None, solicitation_id=None, label: str = "", days: int | None = None) -> dict:
+def geography_link_issue(
+    user,
+    org=None,
+    solicitation_id=None,
+    label: str = "",
+    days: int | None = None,
+    targeting: bool = False,
+    programme: str = "",
+) -> dict:
     target_org, solicitation = _target(user, org, solicitation_id)
     try:
         link, raw = geography.issue_link(
-            _da(user).caller, org=target_org, solicitation=solicitation, label=label, days=days, user=user
+            _da(user).caller,
+            org=target_org,
+            solicitation=solicitation,
+            label=label,
+            days=days,
+            user=user,
+            targeting_mode=targeting,
+            programme=programme,
         )
     except (ValidationError, PermissionDenied) as exc:
         raise _mcp_error(exc) from exc

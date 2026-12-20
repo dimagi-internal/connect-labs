@@ -395,7 +395,12 @@
         const c = countries.find((x) => x.alpha3 === iso) || {};
         out.push({ ...countryDesc(iso, c.alpha2, c.name), no_detail: true });
       });
-      input.value = JSON.stringify(out);
+      const next = JSON.stringify(out);
+      const changed = next !== input.value;
+      input.value = next;
+      // For a page that builds on the picked list (targeting_grades.js grades each area).
+      if (changed && typeof Event === 'function')
+        input.dispatchEvent(new Event('change'));
     }
 
     function renderList(message) {
@@ -1296,10 +1301,15 @@
       count: () => selected.size,
       value,
       picked,
-      // Paint picked areas by key ({key: '#hex'}), e.g. by the grade each was given.
+      // Paint picked areas by key ({key: '#hex'}), or by a function (desc, key) -> '#hex' | null,
+      // e.g. by the grade each was given.
       colour(byKey) {
         selected.forEach((v, key) => {
-          if (byKey && byKey[key]) v.desc = { ...v.desc, colour: byKey[key] };
+          const hex =
+            typeof byKey === 'function'
+              ? byKey(v.desc || {}, key)
+              : byKey && byKey[key];
+          if (hex) v.desc = { ...v.desc, colour: hex };
           else if (v.desc && v.desc.colour) {
             const { colour, ...rest } = v.desc;
             v.desc = rest;
@@ -1833,6 +1843,8 @@
 
   // Start every map the page declares (_area_picker.html renders a
   // <script id="sap-config-<id>"> per map).
+  // The maps boot started, by their config id (_area_picker.html's picker.id).
+  const maps = {};
   function boot() {
     if (typeof document === 'undefined') return;
     document.querySelectorAll('script[id^="sap-config-"]').forEach((el) => {
@@ -1846,7 +1858,7 @@
       }
       const byId = (suffix) =>
         document.getElementById('sap-' + cfg.id + '-' + suffix);
-      createMap({
+      maps[cfg.id] = createMap({
         wrap: byId('wrap'),
         mapEl: byId('map'),
         listEl: byId('list'),
@@ -1885,6 +1897,7 @@
     createMap,
     createList,
     boot,
+    maps,
     normalise,
     fromAreas,
     chips,

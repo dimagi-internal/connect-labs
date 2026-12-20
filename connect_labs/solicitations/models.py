@@ -16,3 +16,4 @@ from connect_labs.solicitations.local_models import (  # noqa: F401
     SolicitationResponse,
     SolicitationReview,
 )
+from connect_labs.solicitations.targeting_models import TargetingArea, TargetingSubmission  # noqa: F401,E402
