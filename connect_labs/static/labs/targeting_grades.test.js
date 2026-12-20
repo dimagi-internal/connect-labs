@@ -116,4 +116,25 @@ describe('TargetingGrades', () => {
       document.querySelector('[data-testid="tg-was"]').textContent,
     ).toContain('was “Currently working here”');
   });
+  it("paints each graded area its grade's colour on the page's map", () => {
+    const calls = [];
+    window.AreaPicker = { maps: { geo: { colour: (fn) => calls.push(fn) } } };
+    document.body.innerHTML = `
+      <input id="pick" value=""><input id="out" value="">
+      <div id="mount"></div><button id="save"></button>`;
+    T.create({
+      grades: GRADES,
+      previous: { b1: { grade: 'unsafe', grade_label: 'Unsafe to work' } },
+      picker_id: 'geo',
+      picker_input: 'pick',
+      output: 'out',
+      mount: 'mount',
+      submit: 'save',
+    });
+    pick([area('b1', 'Baidoa'), area('b2', 'Dinsoor')]);
+    const paint = calls[calls.length - 1];
+    expect(paint(area('b1', 'Baidoa'))).toBe('#b91c1c');
+    expect(paint(area('b2', 'Dinsoor'))).toBe(null); // not graded yet
+    delete window.AreaPicker;
+  });
 });

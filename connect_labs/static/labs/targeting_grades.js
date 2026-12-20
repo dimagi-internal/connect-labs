@@ -236,6 +236,23 @@
         );
       }
       write(list);
+      paint(list);
+    }
+
+    // Paint each picked area on the page's map its grade's colour (AreaPicker.maps[cfg.picker_id]).
+    function paint(list) {
+      const picker =
+        cfg.picker_id &&
+        typeof window !== 'undefined' &&
+        window.AreaPicker &&
+        window.AreaPicker.maps &&
+        window.AreaPicker.maps[cfg.picker_id];
+      if (!picker || typeof picker.colour !== 'function') return;
+      const byArea = {};
+      list.forEach((r) => {
+        if (r.grade && byKey[r.grade]) byArea[r.key] = byKey[r.grade].colour;
+      });
+      picker.colour((desc) => byArea[areaKey(desc)] || null);
     }
 
     function fromPicker() {

@@ -199,6 +199,7 @@ class GeographyLinkPage(_LinkGate):
                     "grades": [{k: g[k] for k in ("key", "label", "colour")} for g in vocab["grades"]],
                     "previous": previous,
                     "submitted_at": f"{now.submitted_at:%-d %b %Y}" if now else "",
+                    "picker_id": "geo",
                     "picker_input": "geo-areas-input",
                     "output": "tg-graded-input",
                     "mount": "tg-grades",
