@@ -235,7 +235,7 @@ def test_strangers_may_not_write_or_read_but_dimagi_staff_may(org, stranger, dja
 def test_a_response_must_be_the_organisations_own(caller, org):
     from connect_labs.solicitations.tests.factories import make_call, make_org, make_response
 
-    call = make_call(owner_org=make_org("owner"))
+    call = make_call(owner=make_org("owner"))
     theirs = make_response(call, llo_entity=make_org("someone-else"))
     with pytest.raises(ValidationError, match="not this organisation"):
         _submit(caller, org, graded(("Baidoa", "b-baidoa", "confident")), response=theirs)
