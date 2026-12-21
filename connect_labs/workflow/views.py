@@ -4480,13 +4480,16 @@ def save_render_code_api(request, definition_id):
     Body: ``component_code``; optional ``expected_version`` (the version the editor loaded --
     a save based on an older one is refused with 409 instead of overwriting someone's
     work), ``note`` (why, kept in the history) and ``definition``. The code passes the same
-    write-time check as every other save (``render_code_problem``: empty, oversized).
+    write-time check as every other save (``render_code_problem``: not empty, not oversized,
+    it parses, it defines ``WorkflowUI``).
     """
     from connect_labs.workflow.render_code_lint import render_code_problem
     from connect_labs.workflow.render_code_versions import RenderCodeVersionConflict
 
     try:
         data = json.loads(request.body)
+        if not isinstance(data, dict):
+            return JsonResponse({"error": "The body must be a JSON object"}, status=400)
         component_code = data.get("component_code")
         definition_data = data.get("definition")
         expected_version = data.get("expected_version")
@@ -4513,6 +4516,9 @@ def save_render_code_api(request, definition_id):
         from connect_labs.workflow.render_source import RenderFollowsTemplate, refuse_edit_if_following
 
         definition = data_access.get_definition(definition_id)
+        if definition is None:
+            # Not one this user can read: never write render code (and history) for it.
+            return JsonResponse({"error": "Workflow not found"}, status=404)
         refused = _page_write_refused(request, definition)
         if refused is not None:
             return refused
@@ -4593,7 +4599,7 @@ def render_code_versions_api(request, definition_id):
             return JsonResponse({"error": "Workflow not found"}, status=404)
         number = request.GET.get("number")
         if number is not None:
-            if not str(number).isdigit():
+            if not (number.isascii() and number.isdigit()):
                 return JsonResponse({"error": "number must be a version number"}, status=400)
             record = data_access.get_render_code_version(definition_id, int(number))
             if record is None:
@@ -4622,7 +4628,7 @@ def rollback_render_code_api(request, definition_id):
     version that copies it. Refused like a save: a page the viewer may not edit, a workflow that
     follows its template, a stale ``expected_version`` (409), code the save gate refuses."""
     from connect_labs.workflow.render_code_lint import render_code_problem
-    from connect_labs.workflow.render_code_versions import RenderCodeVersionConflict
+    from connect_labs.workflow.render_code_versions import RenderCodeVersionConflict, RenderCodeVersionNotFound
     from connect_labs.workflow.render_source import RenderFollowsTemplate, refuse_edit_if_following
 
     data_access = None
@@ -4631,6 +4637,8 @@ def rollback_render_code_api(request, definition_id):
             data = json.loads(request.body or b"{}")
         except json.JSONDecodeError:
             return JsonResponse({"error": "Invalid JSON"}, status=400)
+        if not isinstance(data, dict):
+            return JsonResponse({"error": "The body must be a JSON object"}, status=400)
         to_version, expected_version = data.get("to_version"), data.get("expected_version")
         if isinstance(to_version, bool) or not isinstance(to_version, int):
             return JsonResponse({"error": "to_version is the version number to restore"}, status=400)
@@ -4667,6 +4675,8 @@ def rollback_render_code_api(request, definition_id):
             return JsonResponse(
                 {"error": str(exc), "code": "VERSION_CONFLICT", "server_version": exc.current}, status=409
             )
+        except RenderCodeVersionNotFound:
+            return JsonResponse({"error": f"No version {to_version}"}, status=404)
         return JsonResponse(
             {
                 "success": True,
