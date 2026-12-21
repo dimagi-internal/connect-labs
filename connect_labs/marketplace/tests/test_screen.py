@@ -65,7 +65,7 @@ class TestReal:
             ("No, we are not registered and have no fiscal sponsor", "", "person"),
             ("Registration in progress", "", "pass"),
             ("Nous n'avons pas actuellement d'enregistrement ni de parrain", "", "fail"),
-            ("We do not currently have registration or a sponsor", "acacia.example.org", "person"),
+            ("We do not currently have registration or a sponsor", "acacia.example.org", "pass"),
             ("", "acacia.example.org", "pass"),
             ("", "linkedin.com/in/someone", "person"),
             ("", "", "person"),
@@ -76,27 +76,32 @@ class TestReal:
         result, _ = screen.check_real(_response(answers, website=website), _settings())
         assert result == expected
 
-    def test_unmatched_goes_to_a_person_unless_the_name_is_an_email(self):
+    def test_matching_the_directory_is_not_itself_a_pass(self):
+        """Matched or not, the same evidence decides; only an email for a name fails unmatched."""
         unmatched = SolicitationResponse.MATCH_UNMATCHED
-        assert screen.check_real(_response(GOOD, match=unmatched), _settings())[0] == "person"
+        assert screen.check_real(_response(GOOD, match=unmatched), _settings())[0] == "pass"
         assert screen.check_real(_response(GOOD, name="a@b.invalid", match=unmatched), _settings())[0] == "fail"
+        silent = {**GOOD, "registered": ""}
+        assert screen.check_real(_response(silent, match=unmatched), _settings())[0] == "person"
+        assert screen.check_real(_response(silent), _settings())[0] == "person"
 
     @pytest.mark.parametrize(
         "registration, website, expected",
         [
             ("Yes, registered", "www.acacia.example.org", "pass"),
             ("Oui enregistrée", "https://www.facebook.com/acacia", "pass"),
-            ("Yes, registered", "", "person"),
-            ("Yes, registered", "Acacia Health", "person"),  # the name typed where the site goes
-            ("Yes, registered", "linkedin.com/in/someone", "person"),
-            ("Registration in progress", "www.acacia.example.org", "person"),
-            ("We do not currently have registration or a sponsor", "www.acacia.example.org", "person"),
+            ("Yes, registered", "", "pass"),
+            ("Yes, registered", "Acacia Health", "pass"),  # the name typed where the site goes
+            ("Registration in progress", "", "pass"),
+            ("No, we operate through a fiscal sponsor or parent organization", "", "pass"),
+            ("We do not currently have registration or a sponsor", "www.acacia.example.org", "pass"),
+            ("We do not currently have registration or a sponsor", "", "fail"),
+            ("", "linkedin.com/in/someone", "person"),
         ],
     )
-    def test_unmatched_but_registered_with_a_website_passes(self, registration, website, expected):
-        response = _response(
-            {**GOOD, "registered": registration}, match=SolicitationResponse.MATCH_UNMATCHED, website=website
-        )
+    def test_unmatched_is_judged_like_everyone_else(self, registration, website, expected):
+        answers = {**GOOD, "registered": registration}
+        response = _response(answers, match=SolicitationResponse.MATCH_UNMATCHED, website=website)
         assert screen.check_real(response, _settings())[0] == expected
 
     def test_an_email_for_a_name_still_fails_with_a_website(self):
@@ -141,8 +146,9 @@ class TestType:
         [
             ("Acacia Health", "Non-Governmental Organization (NGO)", "pass"),
             ("Acacia Santé", "Organisation non gouvernementale (ONG)", "pass"),
-            ("Acacia Women", "Women-led", "pass"),
-            ("Acacia Femmes", "Organisation dirigée par des femmes", "pass"),
+            ("Acacia Women", "Women-led", "person"),
+            ("Acacia Femmes", "Organisation dirigée par des femmes", "person"),
+            ("Acacia Health", "Women-led; Non-Governmental Organization (NGO)", "pass"),
             ("Acacia Health", "Private company", "fail"),
             ("Acacia Health", "Hospital", "fail"),
             ("Acacia Health", "Government", "fail"),

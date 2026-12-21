@@ -2,10 +2,10 @@
 
 Three checks, and an organisation passes only if it passes all three:
 
-    real      a named organisation we can find: matched to the directory, and
-              registered (or registering, or under a fiscal sponsor), with a
-              website, or already delivering on Connect; or, not in the
-              directory yet, registered AND with a website
+    real      registered (or registering, or under a fiscal sponsor), with a
+              website, or already delivering on Connect, whether or not it is
+              matched to the directory; matching only groups an organisation's
+              submissions
     answers   its open answers are its own: at least `min_answers` of the
               round's open questions answered in `min_words` words or more, not
               blank, "No", copied from the question or repeated from another
@@ -75,7 +75,8 @@ _BUSINESS = re.compile(
 _NOT_A_BUSINESS = re.compile(
     r"foundation|fondation|initiative|\bngo\b|\bong\b|association|asbl|non-profit|social enterprise|charity"
 )
-# The form's own descriptions that name no type; they pass (decided 2026-12-09).
+# The form's own descriptions that name no type. They say nothing about whether it
+# is a business, so a person decides (2026-12-21; they passed from 2026-12-09).
 _DESCRIPTIONS = re.compile(r"women-led|founder|less than 10|dirigee par des femmes|fondat|moins de 10")
 # A type the Screen exists to keep out, said in the answer rather than the name.
 _DISALLOWED_TYPES = re.compile(
@@ -148,21 +149,13 @@ def check_real(response, settings: dict, *, delivered: bool = False, website: st
     site = _fold(website or response.website_as_submitted)
     has_site = bool(_WEBSITE.search(site)) and "linkedin.com/in/" not in site
     reg = _fold(_answer(response, settings.get("registration", []))[0])
-    if response.match_state == SolicitationResponse.MATCH_UNMATCHED:
-        if "@" in (response.org_name or ""):
-            return FAIL, "not matched to the directory, and the name given is an email address"
-        # The round's reviewer passed every unmatched applicant that said it was
-        # registered and gave a website (chp-rfi-2026, December 2026): that pair is
-        # what they checked by hand, so it need not wait for a person.
-        if has_site and reg.startswith(("yes", "oui")):
-            return PASS, "not in the directory yet, but registered and gave a website"
-        return PERSON, "not matched to an organisation in the directory yet"
+    # Being in the directory is not itself a reason to pass (decided 2026-12-21):
+    # matched or not, an applicant passes on the same evidence. Matching still
+    # groups an organisation's submissions, so it is screened on its best one.
+    if response.match_state == SolicitationResponse.MATCH_UNMATCHED and "@" in (response.org_name or ""):
+        return FAIL, "not matched to the directory, and the name given is an email address"
     if delivered:
         return PASS, "has delivered on Connect"
-    if "do not currently have" in reg or "n'avons pas actuellement" in reg:
-        if has_site:
-            return PERSON, "says it is not registered and has no fiscal sponsor, but has a website"
-        return FAIL, "says it is not registered, has no fiscal sponsor and gave no website"
     if reg.startswith(("yes", "oui")):
         return PASS, "registered"
     if _SPONSORED.search(reg):
@@ -171,6 +164,8 @@ def check_real(response, settings: dict, *, delivered: bool = False, website: st
         return PASS, "registration in progress"
     if has_site:
         return PASS, "has a website"
+    if "do not currently have" in reg or "n'avons pas actuellement" in reg:
+        return FAIL, "says it is not registered, has no fiscal sponsor and gave no website"
     if not settings.get("registration"):
         return PERSON, "gave no website"
     return PERSON, f"registration unclear ({reg[:40] or 'not answered'}) and no website"
@@ -227,7 +222,7 @@ def check_type(response, settings: dict, name: str) -> tuple[str, str]:
     if community:
         return PASS, "a community organisation (NGO, CBO, non-profit, social or faith-based)"
     if _DESCRIPTIONS.search(said):
-        return PASS, "described itself without a type (women-led, founder-led or small)"
+        return PERSON, "ticked only descriptions that name no type (women-led, founder-led or small)"
     if said:
         return PERSON, f"described itself in its own words ({said[:40]})"
     if not settings.get("org_type"):
