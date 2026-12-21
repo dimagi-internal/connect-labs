@@ -1,0 +1,80 @@
+AWSTemplateFormatVersion: '2010-09-09'
+
+# What the encrypted labs Postgres needs before it exists: its KMS key and its parameter
+# group. Both are inputs to the RDS blue/green deployment that replaces labs-jj-postgres's
+# unencrypted storage with encrypted storage (runbook: infra/rds-bluegreen.md, tool:
+# tools/rds_bluegreen.py). They live in their own stack, not labs-core, because they must
+# exist BEFORE the green instance is created, and labs-core's Database only starts naming
+# them after switchover (re-imported, see the runbook's "Reconcile labs-core" step).
+#
+# The key is customer managed, not `aws/rds`:
+#   - a snapshot encrypted with `aws/rds` can never be shared with another account, and the
+#     tenant split (a tenant's database moving to an account the client owns) needs that;
+#   - its policy and rotation are ours to read and change;
+#   - deleting it is a 30-day pending window, and Retain keeps it if the stack goes.
+#
+# The parameter group is `default.postgres18` (what labs-jj-postgres runs on today) plus
+# one change: rds.logical_replication = 1. It is static, so on the live instance it would
+# need a reboot; the green instance is created WITH it, so switchover turns it on and no
+# separate reboot is ever needed. It is there so later moves (a tenant's database to its own
+# instance, a cross-account copy) can use native logical replication without a restart.
+# Its cost: WAL carries a little more for logical decoding, and a replication slot nobody
+# consumes holds WAL until the disk fills. labs-monitoring watches FreeStorageSpace, and
+# the runbook's last step is dropping every slot a migration made.
+#
+#   aws cloudformation deploy --profile labs-readwrite --region us-east-1 \
+#     --stack-name labs-jj-db-encryption \
+#     --template-file infra/labs-db-encryption.yml
+
+Description: >-
+  KMS key and parameter group for the encrypted labs Postgres (labs-jj-postgres after its
+  blue/green encryption cutover). Retained on delete.
+
+Resources:
+  DatabaseKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: labs-jj-postgres storage, snapshots and automated backups
+      EnableKeyRotation: true
+      PendingWindowInDays: 30
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          # The account's IAM policies decide who uses the key (the AWS default policy),
+          # so the agent roles' guardrails in labs-agent-readwrite.yml apply unchanged.
+          - Sid: AccountIamDecides
+            Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root'
+            Action: 'kms:*'
+            Resource: '*'
+      Tags:
+        - Key: Name
+          Value: labs-jj-rds
+
+  DatabaseKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties:
+      AliasName: alias/labs-jj-rds
+      TargetKeyId: !Ref DatabaseKey
+
+  Postgres18Parameters:
+    Type: AWS::RDS::DBParameterGroup
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      DBParameterGroupName: labs-jj-postgres18
+      Family: postgres18
+      Description: default.postgres18 plus rds.logical_replication (labs-jj-postgres)
+      Parameters:
+        rds.logical_replication: '1'
+
+Outputs:
+  DatabaseKeyArn:
+    Value: !GetAtt DatabaseKey.Arn
+    Export: { Name: labs-jj-rds-key-arn }
+  ParameterGroupName:
+    Value: !Ref Postgres18Parameters
+    Export: { Name: labs-jj-postgres18-parameter-group }
