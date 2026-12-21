@@ -49,6 +49,8 @@ import httpx
 from django.conf import settings
 from django.views.decorators.debug import sensitive_variables
 
+from connect_labs.workspace_core import direct as direct_core
+
 from . import cache as lcache
 from . import http, service
 from .errors import (
@@ -522,10 +524,6 @@ SESSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{7,63}$")
 SELECTION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:\- ]{0,127}$")
 TZ_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_+\-]{0,30}(?:/[A-Za-z0-9_+\-]{1,30}){0,2}$")
 LOCALE_RE = re.compile(r"^[A-Za-z0-9_\-]{1,32}$")
-_NUM = r"-?\d{1,3}(?:\.\d{1,12})?"
-META_LOCATION_RE = re.compile(
-    rf"^({_NUM}) ({_NUM})(?: (-?\d{{1,6}}(?:\.\d{{1,6}})?)(?: (\d{{1,7}}(?:\.\d{{1,6}})?))?)?$"
-)
 
 MAX_SELECTIONS = 30
 MAX_TEXT_ANSWER = 20_000
@@ -616,18 +614,12 @@ def clean_search(value: Any) -> str | None:
 
 
 def clean_meta_location(value: Any) -> str | None:
-    """``"lat lon [altitude [accuracy]]"`` (an XForms geopoint), range-checked; None when absent."""
-    if value in (None, ""):
-        return None
-    if not isinstance(value, str):
-        raise InvalidInput("The location isn't valid.")
-    match = META_LOCATION_RE.match(value.strip())
-    if not match:
-        raise InvalidInput("The location isn't valid.")
-    lat, lon = float(match.group(1)), float(match.group(2))
-    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
-        raise InvalidInput("The location isn't valid.")
-    return value.strip()
+    """``"lat lon [altitude [accuracy]]"`` (an XForms geopoint), range-checked; None when absent.
+    The same check the direct path makes (`workspace_core.direct.clean_meta_location`)."""
+    try:
+        return direct_core.clean_meta_location(value)
+    except direct_core.InvalidInput as exc:
+        raise InvalidInput(exc.message) from None
 
 
 def clean_timezone(offset: Any, name: Any) -> tuple[int | None, str | None]:

@@ -1,11 +1,7 @@
-// Labs' allowlist runs on the shared workspace core's route engine
-// (components/workspace_core/sandbox/routeEngine.ts): one RouteError class, so
-// host.ts's catch still turns every refusal into a BridgeError.
+// Labs' allowlist runs on the route engine (routeEngine.ts): one RouteError class,
+// so host.ts's catch still turns every refusal into a BridgeError.
 import { describe, it, expect } from 'vitest';
-import {
-  RouteError,
-  checkFetchWith,
-} from '../../workspace_core/sandbox/routeEngine';
+import { RouteError, checkFetchWith } from './routeEngine';
 import {
   LABS_ROUTE_POLICY,
   RouteError as LabsRouteError,
@@ -24,7 +20,7 @@ const CTX = {
   defaultScope: { name: 'opportunity_id', value: '1' },
 };
 
-describe("labs' route policy on the core engine", () => {
+describe("labs' route policy on the route engine", () => {
   it('re-exports the engine RouteError', () => {
     expect(LabsRouteError).toBe(RouteError);
   });

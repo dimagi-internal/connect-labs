@@ -1,11 +1,10 @@
 /**
- * The sandbox bridge's request check, with the ALLOWLIST SUPPLIED BY THE HOST APP.
+ * The sandbox bridge's request check, with the ALLOWLIST SUPPLIED AS A POLICY.
  *
- * Part of the shared workspace core (connect_labs/workspace_core/VENDORING.md): labs is the
- * canonical copy and other systems (the CommCare HQ fork) vendor this file unchanged. It
- * knows nothing of any host's URLs: everything that names a path, an id kind or a header
- * value comes in as a `RoutePolicy`. Labs' policy is components/workflow/sandbox/routes.ts
- * (`LABS_ROUTE_POLICY`); a consumer writes its own, as narrow as it likes.
+ * The engine knows nothing of labs' URLs: everything that names a path, an id kind or a
+ * header value comes in as a `RoutePolicy`. Labs' policy is `LABS_ROUTE_POLICY` in
+ * routes.ts, which host.ts checks every frame request against (`checkFetch`). Keeping the
+ * guarantees below apart from the list of routes means a new route cannot weaken them.
  *
  * What the engine guarantees, whatever the policy:
  *

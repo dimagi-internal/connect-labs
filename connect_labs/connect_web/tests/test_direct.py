@@ -1,6 +1,5 @@
-"""The direct submission path (labs' `direct.py` adapter over the shared core's `direct.py`,
-`contract.py`, `xpath.py` in connect_labs/workspace_core): a form submitted to HQ's
-receiver without Formplayer.
+"""The direct submission path (labs' `direct.py` over `direct.py`, `contract.py` and `xpath.py` in
+connect_labs/workspace_core): a form submitted to HQ's receiver without Formplayer.
 
 Three kinds of test:
 
@@ -20,8 +19,10 @@ from pathlib import Path
 import pytest
 from django.urls import reverse
 
-from connect_labs.connect_web import direct, service
-from connect_labs.workspace_core import contract, xpath
+from connect_labs.connect_web import service
+from connect_labs.workspace_core import contract
+from connect_labs.workspace_core import direct as core
+from connect_labs.workspace_core import xpath
 
 from . import fakes
 
@@ -39,12 +40,12 @@ def _contract(name: str) -> contract.Contract:
     return contract.compile_xform((FIX / f"{name}.xml").read_bytes())
 
 
-def _restore() -> direct.Restore:
-    return direct.parse_restore((FIX / "restore.xml").read_bytes())
+def _restore() -> core.Restore:
+    return core.parse_restore((FIX / "restore.xml").read_bytes())
 
 
-def _entries() -> dict[str, direct.FormEntry]:
-    return direct.parse_suite((FIX / "suite.xml").read_bytes())
+def _entries() -> dict[str, core.FormEntry]:
+    return core.parse_suite((FIX / "suite.xml").read_bytes())
 
 
 # -- xpath: JavaRosa's semantics ---------------------------------------------------------------

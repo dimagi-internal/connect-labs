@@ -19,7 +19,7 @@ with binds, so they come out of the same evaluation, exactly as commcore makes t
 a lookup table, an upload, an unknown function, an event other than ``xforms-ready`` /
 ``xforms-revalidate`` -- is listed in ``Contract.unsupported``, and `direct.py` refuses such a
 form. The proof that "reproduce exactly" holds is the differential test
-(``tests/test_direct_differential.py``): Formplayer's instance for the same answers, captured
+(``connect_web/tests/test_direct.py``): Formplayer's instance for the same answers, captured
 live, must equal this module's, node for node.
 """
 
