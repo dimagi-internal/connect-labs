@@ -416,6 +416,8 @@ scripts/walkthroughs/**/scenes.json
 .canopy/ddd/*
 !.canopy/ddd/config.yaml
 !.canopy/ddd/context.md
+# The product areas canopy reads (and ops/area_usage.py maps usage with): written by hand, kept.
+!.canopy/product-areas.yaml
 
 # Botched redirect target (CLI token accidentally written to "-")
 /-

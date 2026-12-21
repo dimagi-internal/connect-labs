@@ -1,0 +1,242 @@
+# The product areas of Connect Labs: the parts of labs a person would name.
+#
+# The contract this file keeps is canopy's product-area contract: canopy reads it to group
+# what labs is used for, and labs reads it too -- GET /api/analytics/area-usage and the
+# ops_area_usage MCP tool (connect_labs/ops/area_usage.py) map every request and tool call to
+# an area with THIS file, so there is one list, not two.
+#
+# Rules (connect_labs/ops/tests/test_product_areas.py holds every one):
+#   * key: stable kebab-case. Never reuse a retired key; retire it by deleting the area.
+#   * code: globs of files that exist. An area nobody can point at in code is not an area.
+#   * routes: URL path prefixes labs serves. The LONGEST matching prefix wins, so an area may
+#     claim a sub-path of another's prefix.
+#   * mcp_tools: MCP tool names or prefix* patterns. Each pattern matches a registered tool,
+#     and no tool matches two areas.
+#   * A tool or path nobody claims shows up in the endpoint's `unmapped`; fix it here.
+product: connect-labs
+name: Connect Labs
+areas:
+  - key: workflows
+    name: Workflows
+    description: >-
+      Build and run workflows over opportunity data: pipelines, run pages with their
+      indicators, snapshots and history, and workflow templates.
+    code: [connect_labs/workflow/**]
+    docs: [docs/WORKFLOW_EDITOR_QUICKSTART.md, user_docs/workflow-engine.md, user_docs/shared-report-templates.md]
+    routes: [/labs/workflow/, /labs/sandbox/]
+    mcp_tools: [workflow_*, pipeline_*, list_templates, get_sample_ids]
+
+  - key: pages
+    name: Pages
+    description: >-
+      Personal and shared pages: a person's own pages and the pages kept for an
+      organisation, programme or opportunity.
+    code: [connect_labs/workflow/page_views.py]
+    docs: [user_docs/reports-with-claude.md]
+    routes: [/labs/p/]
+    mcp_tools: [personal_page_*, page_context]
+
+  - key: data-workspace
+    name: Data workspace
+    description: >-
+      Query the data a person holds: data spaces, saved queries and artifacts, data
+      loads, and the semantic layer that defines indicators.
+    code: [connect_labs/labsdata/**, connect_labs/semantic/**]
+    docs: [user_docs/data-spaces.md, user_docs/semantic-layer.md]
+    routes: [/labs/data/, /labs/explorer/]
+    mcp_tools: [data_*, explorer_*, semantic_registry_*]
+
+  - key: commcare
+    name: CommCare projects
+    description: >-
+      Register CommCare projects, sync their forms and cases, and build pipelines and
+      workflows over them.
+    code: [connect_labs/hqdata/**]
+    docs: [user_docs/commcare-projects.md]
+    routes: [/commcare/, /hq/]
+    mcp_tools: [commcare_*]
+
+  - key: cea
+    name: Cost-effectiveness (CEA)
+    description: >-
+      Model cost-effectiveness: country inputs, scenarios and model runs, market sizing,
+      and the costs ledger behind them.
+    code: [connect_labs/effectiveness/**]
+    docs: [docs/EFFECTIVENESS.md, docs/COSTS_LEDGER.md]
+    routes: [/labs/cea/]
+    mcp_tools: [cea_*, costs_*]
+
+  - key: indicators
+    name: Health indicators and targeting
+    description: >-
+      Explore health indicators by administrative area, research and compare them, and
+      submit targeting choices.
+    code: [connect_labs/labs/indicators/**]
+    docs: [docs/indicators-data-acquisition.md, docs/targeting-submissions.md]
+    routes: [/labs/indicators/, /labs/targeting/]
+    mcp_tools: [indicators_*, targeting_*]
+
+  - key: microplanning
+    name: Microplanning
+    description: >-
+      Plan field work: microplans, work areas and assignment, coverage checks, follow-up
+      studies, and the work-area revisit (WA Revisit) flow.
+    code: [connect_labs/microplans/**, connect_labs/mopup/**]
+    docs: [docs/microplans-design.md, user_docs/simple-microplan.md]
+    routes: [/microplans/, /rooftop-surveys/, /wa-revisit/, /mopup/]
+    mcp_tools: [microplans_*]
+
+  - key: supply-chain
+    name: Supply chain
+    description: >-
+      Run a supply chain: items and suppliers, tenders and quotes, contracts, shipments,
+      stock and distribution, and the supplier marketplace.
+    code: [connect_labs/supply_chain/**]
+    routes: [/supply/]
+    mcp_tools: [supply_chain_*]
+
+  - key: marketplace
+    name: Marketplace
+    description: >-
+      The programme marketplace: programmes and partners, marketplace rounds with their
+      criteria, screening and scores.
+    code: [connect_labs/marketplace/**]
+    docs: [docs/marketplace-round-review.md, docs/marketplace-hq-sweep.md]
+    routes: [/labs/marketplace/]
+    mcp_tools: [marketplace_*]
+
+  - key: solicitations
+    name: Solicitations and funds
+    description: >-
+      Calls for partners: publish a solicitation, collect and review responses, award,
+      manage funds, and the geography links respondents answer through.
+    code: [connect_labs/solicitations/**, connect_labs/mcp/tools/funds.py]
+    docs: [user_docs/solicitations.md]
+    routes: [/solicitations/]
+    mcp_tools:
+      - "*solicitation*"
+      - "*_response"
+      - list_responses
+      - "*_review"
+      - list_reviews
+      - "*fund*"
+      - geography_link_*
+      - org_service_areas_*
+
+  - key: pulse
+    name: Pulse
+    description: >-
+      Programme insight across Connect: live delivery, where we work, network growth,
+      connectivity, cost data and donor reports.
+    code: [connect_labs/pulse/**]
+    routes: [/labs/pulse/]
+
+  - key: funder-dashboard
+    name: Funder dashboard
+    description: What a funder sees of the programmes they fund.
+    code: [connect_labs/funder_dashboard/**]
+    routes: [/funder/]
+
+  - key: audits
+    name: Audits
+    description: >-
+      Data-quality audits of delivered work: audit sessions, bulk review, and audit
+      reviews with their call notes.
+    code: [connect_labs/audit/**, connect_labs/audit_reviews/**]
+    docs: [user_docs/audit.md]
+    routes: [/audit/, /labs/audit-reviews/]
+
+  - key: tasks
+    name: Tasks
+    description: Follow-up tasks raised on workers and opportunities, and their timelines.
+    code: [connect_labs/tasks/**]
+    docs: [user_docs/task-management.md]
+    routes: [/tasks/]
+    mcp_tools: [task_*]
+
+  - key: messaging
+    name: Messaging and workers
+    description: >-
+      The Inbox: conversations with Connect Workers over PersonalID messaging, messaging
+      playbooks, and the worker directory.
+    code: [connect_labs/messaging/**, connect_labs/workers/**]
+    routes: [/labs/messaging/, /labs/workers/, /messaging/]
+    mcp_tools: [messaging_*, worker_*]
+
+  - key: communications
+    name: Communications
+    description: Drafted and sent communications to organisations, by kind.
+    code: [connect_labs/communications/**]
+    docs: [docs/OUTBOUND_EMAIL.md]
+    routes: [/communications/]
+    mcp_tools: [communications_*]
+
+  - key: benchmarks
+    name: Benchmarks
+    description: Cohorts of opportunities compared against each other, and the published reports.
+    code: [connect_labs/benchmarks/**]
+    docs: [user_docs/benchmarks.md]
+    routes: [/labs/benchmarks/]
+    mcp_tools: [benchmarks_*]
+
+  - key: maps
+    name: Maps
+    description: Saved layered maps on the shared area picker.
+    code: [connect_labs/map_views/**]
+    docs: [docs/map-views.md]
+    routes: [/labs/maps/]
+    mcp_tools: [map_view_*]
+
+  - key: synthetic-data
+    name: Synthetic data
+    description: >-
+      Labs-only synthetic opportunities and programmes: profile a real one, generate a
+      synthetic copy, and manage demo environments.
+    code: [connect_labs/labs/synthetic/**]
+    docs: [docs/SYNTHETIC_OPPS.md, user_docs/synthetic-data.md]
+    routes: [/labs/synthetic/]
+    mcp_tools: [synthetic_*, program_admin_demo_seed]
+
+  - key: connect-web
+    name: Connect on the web
+    description: >-
+      The Connect worker experience in a browser: opportunities, learning, forms, claims
+      and messages.
+    code: [connect_labs/connect_web/**]
+    routes: [/connect-web/]
+    mcp_tools: [connect_web_*]
+
+  - key: home
+    name: Home, help and settings
+    description: >-
+      The labs overview, the help site and docs, status, and the settings kept for an
+      organisation, programme or opportunity.
+    code: [connect_labs/labs/views.py, connect_labs/labs/help_site.py, connect_labs/scope_config/**]
+    docs: [user_docs/index.md]
+    routes: [/labs/overview/, /labs/docs/, /labs/status/, /labs/settings/]
+
+  - key: sign-in
+    name: Sign-in
+    description: Signing in to labs through Connect, and connecting CommCare and Open Chat Studio.
+    code: [connect_labs/labs/integrations/*/oauth_views.py]
+    routes: [/labs/login/, /labs/initiate/, /labs/callback/, /labs/logout/, /labs/commcare/, /labs/ocs/]
+
+  - key: agent-access
+    name: Agent access (MCP)
+    description: >-
+      Connecting an agent to labs: personal access tokens, the MCP sign-in, and the
+      long-running jobs an agent follows.
+    code: [connect_labs/mcp/*.py]
+    docs: [docs/MCP_SETUP.md, user_docs/connect-mcp.md]
+    routes: [/labs/mcp/, /mcp/, /o/]
+    mcp_tools: [job_*, labs_context]
+
+  - key: labs-admin
+    name: Labs admin
+    description: >-
+      Running labs: the admin pages, the audit-trail review, usage analytics, labs
+      configuration and the ops diagnosis reads.
+    code: [connect_labs/labs/admin/**, connect_labs/audit_trail/**, connect_labs/ops/**]
+    docs: [docs/AUDIT_LOGGING.md, docs/PERFORMANCE_RUNBOOK.md]
+    routes: [/labs/admin/, /labs/audit-trail/, /api/analytics/]
+    mcp_tools: [ops_*, labs_config_*]
