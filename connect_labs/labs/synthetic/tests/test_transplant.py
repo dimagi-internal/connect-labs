@@ -366,8 +366,10 @@ transplant:
 
 
 @pytest.fixture
-def transplant_job(monkeypatch, django_user_model, tmp_path):
+def transplant_job(monkeypatch, django_user_model, tmp_path, settings):
     import json as _json
+
+    settings.LABS_SYNTHETIC_GDRIVE_PARENT_FOLDER_ID = "parent"
 
     from connect_labs.labs.synthetic import clone_from_prod, tasks
     from connect_labs.labs.synthetic.bundle import write_bundle
