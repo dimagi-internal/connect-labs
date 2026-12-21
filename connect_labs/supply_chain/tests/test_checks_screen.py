@@ -205,3 +205,16 @@ class TestACheckSaysWhatItsAgeCountsFrom:
         assert check_audience(self._check("award_not_contracted")) == "Ours to answer"
         assert check_audience(self._check("shipment_overdue")) == "Ours to chase"
         assert check_audience(self._check("shipment_overdue", audience="supplier")) == ("Only the supplier can answer")
+
+
+def test_the_checks_page_viewed_as_of_a_past_day_ages_each_check_from_that_day(client_in_programme, monkeypatch):
+    """A synthetic programme's past (history/rewind.py) showed "27 days past the expected date" on 25 Nov."""
+    from datetime import date
+
+    from connect_labs.supply_chain import checks
+
+    seen = []
+    monkeypatch.setattr(checks, "run_checks", lambda *a, **kw: seen.append(kw.get("as_of")) or [])
+    client_in_programme.get(reverse("supply_chain:checks") + "?as_of=12 Mar 2026")
+    client_in_programme.get(reverse("supply_chain:checks"))
+    assert seen == [date(2026, 3, 12), None]

@@ -1107,9 +1107,14 @@ def supplier_market_invite(access, supplier_id, email=""):
     ),
 )
 def checks_list(access, opportunity_id=None, kinds=None, categories=None):
+    return checks_payload(access, opportunity_id=opportunity_id, kinds=kinds, categories=categories)
+
+
+def checks_payload(access, *, opportunity_id=None, kinds=None, categories=None, as_of=None):
+    """checks_list's answer, on a given day: a page viewed as of a past day ages each check from that day."""
     from connect_labs.supply_chain.checks import CATEGORIES, KIND_CATEGORIES, run_checks
 
-    found = run_checks(access, opportunity_id=opportunity_id, kinds=kinds, categories=categories)
+    found = run_checks(access, opportunity_id=opportunity_id, kinds=kinds, categories=categories, as_of=as_of)
     return {
         "kinds": KIND_CATEGORIES,
         "categories": list(CATEGORIES),
