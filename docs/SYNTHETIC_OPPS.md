@@ -160,6 +160,24 @@ accuracy are the generator's defaults.
 The code: `labs/synthetic/transplant.py` (the mapping, pure), `transplant_resolve.py` (the
 reads, as the person), `transplant_build.py` (the job's step 2).
 
+#### Sources an agent cannot read: the person starts it, on the page
+
+An agent (ACE, a fleet agent) usually cannot read the real opportunities it is asked to
+measure. **Never ask the person for a labs token to run the clone.** Instead:
+
+1. Save the definition on a labs-only programme without running it:
+   `synthetic_programme_definition_set(program_id, definition_yaml, target_app_json?)`.
+   It validates the definition and, for a transplant, keeps a copy of the target app
+   (`target_app_json`) so the run does not depend on the person's HQ access.
+2. Send the person ONE link, `/labs/synthetic/`, and say which programme's **Regenerate**
+   button to press and what it generates. The button runs under their signed-in session
+   (`regenerate_programme_from_page`, sources authorized from the session's org data,
+   connect-labs#3481); the job keeps running after they leave the page.
+
+(A first build from a repo template, `cohorts/<name>.yaml`, is the clone page
+`/labs/synthetic/clone/`, `clone_opp_from_page`, also as the person.) A temporary
+token is for reads only, never for starting a clone.
+
 #### Which token
 
 Profiling reads the real opportunities' visits **on the server, with your Connect login
