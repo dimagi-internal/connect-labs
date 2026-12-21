@@ -376,6 +376,7 @@ def _assert_equal(actual, expected):
     assert actual == expected
 
 
+@pytest.mark.django_db
 class TestRewindByEvidenceDay:
     """A synthetic program's history counts from its evidence day; a real one's from when it was recorded."""
 
