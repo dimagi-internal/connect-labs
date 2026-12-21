@@ -53,6 +53,9 @@ def rated(**ratings):
     return json.dumps([{"key": k, "reach": v} for k, v in ratings.items()])
 
 
+_REAL_REGIONS = reach._regions
+
+
 @pytest.fixture(autouse=True)
 def boundaries(monkeypatch):
     monkeypatch.setattr(service_areas, "_resolve_geometry", lambda desc: SHAPES.get(desc["name"]))
@@ -277,3 +280,28 @@ def test_only_members_see_ratings_through_mcp(world):
     geography.set_org_areas(access.Caller(user=member), org, [KANO], reach_raw=rated(Kano="moderate"))
     assert [r["reach"] for r in tools.org_service_areas_get(member, org=org.slug)["reach"]] == ["moderate"]
     assert tools.org_service_areas_get(world["owner"], org=org.slug)["reach"] is None
+
+
+def test_a_draft_save_during_a_regions_outage_keeps_the_ratings(world, call, monkeypatch):
+    """End to end: a level that fails to load makes the index incomplete, and a draft resave keeps the ratings."""
+    from connect_labs.microplans.core import place_index
+
+    da = SolicitationsDataAccess(user=world["member"])
+    response = da.create_response(
+        call.public_id,
+        llo_entity_id="firm-org",
+        data={
+            "responses": {},
+            "status": "draft",
+            "service_areas": [NIGERIA],
+            "service_area_reach": rated(Kano="easy", Lagos="hard"),
+        },
+    )
+    assert [r["key"] for r in response.service_area_reach] == ["Kano", "Lagos"]
+
+    monkeypatch.setattr(reach, "_regions", _REAL_REGIONS)  # the real lookup, over an index that is cold...
+    monkeypatch.setattr(place_index, "_load", lambda iso3: ([], False))  # ...and built while a level is down
+    place_index._MEMORY.clear()
+    monkeypatch.setattr(place_index.cache, "get", lambda *a, **kw: None)
+    again = da.update_response(response.pk, {"service_areas": [NIGERIA]})
+    assert [(r["key"], r["reach"]) for r in again.service_area_reach] == [("Kano", "easy"), ("Lagos", "hard")]

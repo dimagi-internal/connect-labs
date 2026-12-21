@@ -81,6 +81,9 @@ def _regions(country: str) -> list[dict]:
         raise RegionsUnavailable(country) from exc
     if index is None:
         return []
+    if not getattr(index, "complete", True):
+        # A level failed to load (a cold list built during an outage): its regions are unknown, not absent.
+        raise RegionsUnavailable(country)
     regions = [p.descriptor() for p in index.places.values() if p.level == 1]
     return sorted(regions, key=lambda d: str(d.get("name") or "").lower())
 
