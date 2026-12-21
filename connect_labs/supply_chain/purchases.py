@@ -66,6 +66,16 @@ def _line_phrase(tender) -> str:
     return " and ".join(quantity_phrase(ln["quantity"], ln.get("quantity_unit") or "") for ln in lines)
 
 
+def planned_order_count(splits, awards) -> int:
+    """How many orders a purchase should end with: one per LLO of a split tender, else one per awarded product.
+
+    A tender for two products awarded line by line ends with two orders, so "2 of 1 ordered" must never show.
+    """
+    if splits:
+        return len(splits)
+    return max(1, len({a.get("commodity_slug") or a.get("id") for a in awards or []}))
+
+
 def order_rows(*, tender_id, contracts, orgs, suppliers, shipments, invoices, words, today) -> list[dict]:
     """One row per live order of this purchase: who it is for, how far it has got, what is owed, where to act."""
     rows = []
