@@ -304,7 +304,13 @@ def test_targeting_is_for_organisation_links_only(caller, org, member):
 def test_a_plain_link_still_saves_a_plain_list(client, caller, org, member):
     _, raw = geography.issue_link(caller, org=org, user=member)
     url = reverse("solicitations:geography_link", kwargs={"token": raw})
-    client.post(url, {"areas": json.dumps([_desc("Baidoa", "b-baidoa")])})
+    client.post(
+        url,
+        {
+            "areas": json.dumps([_desc("Baidoa", "b-baidoa")]),
+            "reach": json.dumps([{"key": "b-baidoa", "reach": "moderate"}]),
+        },
+    )
     assert [a["name"] for a in geography.org_areas(org)] == ["Baidoa"]
     assert targeting.current(org, "").source == "geography_link"
 

@@ -43,7 +43,13 @@ from connect_labs.microplans import views as microplans_views
 from connect_labs.microplans.core import iso
 from connect_labs.solicitations import access, geography, service_areas, targeting
 from connect_labs.solicitations.geography_models import KIND_CALL, GeographyLink
-from connect_labs.solicitations.views import SignedInPage, _area_picker, _org_or_404, _solicitation_or_404
+from connect_labs.solicitations.views import (
+    SignedInPage,
+    _area_picker,
+    _org_or_404,
+    _posted_reach,
+    _solicitation_or_404,
+)
 
 BAD_TOKEN_LIMIT = 30
 BAD_TOKEN_WINDOW = 10 * 60
@@ -109,7 +115,12 @@ class _LinkGate(View):
         return View.dispatch(self, request, *args, **kwargs)
 
 
-def _link_picker(request, token, *, initial, country_first):
+def _org_reach(stored) -> dict:
+    """An organisation's "how easy is each place to reach" question: required on every page that asks it."""
+    return {"name": "reach", "stored": stored or [], "required": True}
+
+
+def _link_picker(request, token, *, initial, country_first, reach=None):
     urls = {
         name: reverse(f"solicitations:geography_link_{name}", kwargs={"token": token})
         for name in ("viewport", "levels", "areas", "geometry", "places", "tree", "match")
@@ -122,6 +133,7 @@ def _link_picker(request, token, *, initial, country_first):
         urls=urls,
         empty_text="Nothing picked yet.",
         country_first=country_first,
+        reach=reach,
     )
 
 
@@ -129,14 +141,26 @@ def _link_picker(request, token, *, initial, country_first):
 class GeographyLinkPage(_LinkGate):
     template_name = "solicitations/geography_link.html"
 
-    def _page(self, request, *, areas, saved=False, error="", status=200):
+    def _page(self, request, *, areas, saved=False, error="", status=200, posted_reach=None):
+        is_org = self.link.kind != KIND_CALL
+        stored = []
+        if is_org:
+            record = geography.org_areas_record(self.link.org)
+            stored = posted_reach if posted_reach is not None else (list(record.reach or []) if record else [])
         context = {
             "link": self.link,
-            "is_call": self.link.kind == KIND_CALL,
+            "is_call": not is_org,
             "target_name": self.link.target_name,
             "areas": areas,
             "area_names": service_areas.describe(areas),
-            "picker": _link_picker(request, self.token, initial=areas, country_first=self.link.kind != KIND_CALL),
+            "reach_count": len(stored) if is_org else 0,
+            "picker": _link_picker(
+                request,
+                self.token,
+                initial=areas,
+                country_first=is_org,
+                reach=_org_reach(stored) if is_org else None,
+            ),
             "saved": saved,
             "error": error,
         }
@@ -257,11 +281,18 @@ class GeographyLinkPage(_LinkGate):
                 status=429,
             )
         raw = request.POST.get("areas", "")
+        reach_raw = request.POST.get("reach", "")
         try:
-            areas = geography.save_through_link(self.link, raw)
+            areas = geography.save_through_link(self.link, raw, reach_raw, require_reach=self.link.kind != KIND_CALL)
         except ValidationError as exc:
             message = " ".join(m for msgs in exc.message_dict.values() for m in msgs)
-            return self._page(request, areas=service_areas_or_current(self.link, raw), error=message, status=400)
+            return self._page(
+                request,
+                areas=service_areas_or_current(self.link, raw),
+                error=message,
+                status=400,
+                posted_reach=_posted_reach(reach_raw),
+            )
         except PermissionDenied:
             return _not_valid(request)
         self.link.refresh_from_db()
@@ -338,9 +369,12 @@ class OrgAreasView(SignedInPage):
         )
         return org
 
-    def _render(self, request, org, *, new_link=None, new_url=None, error="", posted=None, status=200):
+    def _render(
+        self, request, org, *, new_link=None, new_url=None, error="", posted=None, posted_reach=None, status=200
+    ):
         record = geography.org_areas_record(org)
         areas = posted if posted is not None else (list(record.areas) if record else [])
+        stored = posted_reach if posted_reach is not None else (list(record.reach or []) if record else [])
         ctx = self.get_context_data(
             org=org,
             record=record,
@@ -353,6 +387,7 @@ class OrgAreasView(SignedInPage):
                 input_id="org-areas-input",
                 empty_text="Nothing picked yet.",
                 country_first=True,
+                reach=_org_reach(stored),
             ),
             links=list(geography.links_for(org=org)),
             new_link=new_link,
@@ -370,13 +405,34 @@ class OrgAreasView(SignedInPage):
         org = self._org(org_slug)
         try:
             if request.POST.get("action") == "save":
-                geography.set_org_areas(self.da().caller, org, request.POST.get("areas", ""), user=request.user)
+                geography.set_org_areas(
+                    self.da().caller,
+                    org,
+                    request.POST.get("areas", ""),
+                    user=request.user,
+                    reach_raw=request.POST.get("reach", ""),
+                    require_reach=True,
+                )
                 messages.success(request, f"Saved where {org.name} works.")
                 return redirect("solicitations:org_areas", org_slug=org.slug)
             new_link, new_url = _issue_or_revoke(self, request, org=org)
         except ValidationError as exc:
             message = " ".join(m for msgs in exc.message_dict.values() for m in msgs)
-            return self._render(request, org, error=message, status=400)
+            if request.POST.get("action") != "save":
+                return self._render(request, org, error=message, status=400)
+            # A refused save keeps what was picked and rated, so nothing has to be done again.
+            try:
+                posted = service_areas.normalise(request.POST.get("areas", ""), field="areas", country_only=True)
+            except ValidationError:
+                posted = None
+            return self._render(
+                request,
+                org,
+                error=message,
+                posted=posted or None,
+                posted_reach=_posted_reach(request.POST.get("reach", "")),
+                status=400,
+            )
         if new_link is None:
             return redirect("solicitations:org_areas", org_slug=org.slug)
         return self._render(request, org, new_link=new_link, new_url=new_url)

@@ -180,6 +180,22 @@ def test_a_rebuilt_list_reaches_a_process_that_holds_the_old_one(nigeria, monkey
     assert districts("Kano") == ["Gwale", "Jere"]
 
 
+def test_an_index_built_while_a_level_fails_says_it_is_incomplete(nigeria, monkeypatch):
+    real = place_index._labs_rows
+
+    def regions_down(source, iso3, level, replaced):
+        if level == 1:
+            raise OSError("down")
+        return real(source, iso3, level, replaced)
+
+    monkeypatch.setattr(place_index, "_labs_rows", regions_down)
+    index = place_index.country_index("NGA")
+    assert index.complete is False and not any(p.level == 1 for p in index.places.values())
+    assert place_index._MEMORY == {}  # not held, so the next ask reads again
+    monkeypatch.setattr(place_index, "_labs_rows", real)
+    assert place_index.country_index("NGA").complete is True
+
+
 def test_preparing_keeps_nothing_from_a_source_that_fails(monkeypatch):
     def fails(*a, **kw):
         raise OSError("down")

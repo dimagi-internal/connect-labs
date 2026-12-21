@@ -50,7 +50,8 @@ def _target(user, org, solicitation_id):
     description=(
         "Where an organisation says it works: the admin areas set by its members or through a geography link, "
         "plus every area its current targeting submissions grade as working there (targeting_current for the "
-        "grades). Returns each area's name, level and parent (no outlines)."
+        "grades). Returns each area's name, level and parent (no outlines), and, for its members and Dimagi staff "
+        "only, how easy each place is to reach (`reach`; null for anyone else)."
     ),
     input_schema={
         "type": "object",
@@ -63,11 +64,24 @@ def org_service_areas_get(user, org: str) -> dict:
     target = _org(org)
     record = geography.org_areas_record(target)
     areas = list(record.areas) if record else []
+    # How easy each place is to reach is the organisation's own operating knowledge: shown to its
+    # members, platform support and Dimagi staff (who ask for it), and to no one else.
+    caller = _da(user).caller
+    may_see_reach = access.can_manage_org(caller, target) or geography.may_ask_many(caller)
     return {
         "org": target.slug,
         "org_name": target.name,
         "areas": service_areas.without_geometry(areas),
         "described": service_areas.describe(areas),
+        # How easy each place is to reach: a whole country is rated region by region (`reach`).
+        "reach": (
+            [
+                {k: r.get(k) for k in ("key", "name", "level", "country", "whole_country", "reach")}
+                for r in (record.reach if record else [])
+            ]
+            if may_see_reach
+            else None
+        ),
         "updated_at": record.updated_at.isoformat() if record else None,
         "updated_via_link_id": record.updated_via_id if record else None,
     }
@@ -79,27 +93,35 @@ def org_service_areas_get(user, org: str) -> dict:
     description=(
         "Set where an organisation works (members of that organisation, or platform support). Replaces the whole "
         "plain list, keeping the one it replaces in the targeting history; for graded areas per programme use "
-        "targeting_submit. Find each area with solicitation_area_search and pass it through unchanged."
+        "targeting_submit. Find each area with solicitation_area_search and pass it through unchanged. "
+        "Optionally `reach`: how easy each place is to reach (easy, moderate, hard), keyed by the place's key; "
+        "a whole country is rated by its first-level regions. Only pass ratings the organisation gave."
     ),
     input_schema={
         "type": "object",
         "properties": {
             "org": {"type": "string", "description": "Organisation slug, Connect slug or id."},
             "areas": {"type": "array", "items": _AREA_DESCRIPTOR, "minItems": 1},
+            "reach": {
+                "type": "object",
+                "description": "{place key: easy|moderate|hard}, as the organisation said it.",
+                "additionalProperties": {"type": "string", "enum": ["easy", "moderate", "hard"]},
+            },
         },
         "required": ["org", "areas"],
         "additionalProperties": False,
     },
 )
-def org_service_areas_set(user, org: str, areas: list) -> dict:
+def org_service_areas_set(user, org: str, areas: list, reach: dict | None = None) -> dict:
     target = _org(org)
     try:
-        record = geography.set_org_areas(_da(user).caller, target, areas, user=user)
+        record = geography.set_org_areas(_da(user).caller, target, areas, user=user, reach_raw=reach)
     except (ValidationError, PermissionDenied) as exc:
         raise _mcp_error(exc) from exc
     return {
         "org": target.slug,
         "described": service_areas.describe(record.areas),
+        "reach_rated": len(record.reach or []),
         "updated_at": record.updated_at.isoformat(),
     }
 

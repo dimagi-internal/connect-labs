@@ -34,11 +34,11 @@ from datetime import datetime
 
 from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import transaction
+from django.db import connection, transaction
 from django.utils import timezone
 
 from connect_labs.scope_config.namespaces import Namespace, register_namespace
-from connect_labs.solicitations import access, service_areas
+from connect_labs.solicitations import access, reach, service_areas
 from connect_labs.solicitations.targeting_models import (
     ANY_PROGRAMME,
     SOURCE_SERVICE_AREAS,
@@ -357,15 +357,29 @@ def submit(
             if old.key not in said
         ]
     TargetingArea.objects.bulk_create(rows)
+    if programme == ANY_PROGRAMME and previous is not None and previous.reach:
+        # This asks nothing about reach: keep what the organisation said for the places still named.
+        submission.reach = reach.carried(previous.reach, [row.area for row in rows])
+        submission.save(update_fields=["reach"])
     if not synthetic:
         refresh_service_areas(org, link=link, user=user)
     return submission
+
+
+#: The first key of the advisory lock `refresh_service_areas` takes per organisation.
+_REFRESH_LOCK = 74_310
 
 
 def refresh_service_areas(org, *, link=None, user=None):
     """Rebuild the organisation's service areas from its current real submissions (every programme)."""
     from connect_labs.solicitations.geography_models import OrgServiceAreas
 
+    # One rebuild per organisation at a time: submissions lock per programme, but this record is the
+    # organisation's, so a rebuild must read only after any other one has committed (else an older
+    # snapshot can be written over a newer one). Released when the transaction ends.
+    if connection.in_atomic_block:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_xact_lock(%s, %s)", [_REFRESH_LOCK, org.pk])
     areas, seen = [], set()
     currents = list(
         TargetingSubmission.objects.filter(org=org, synthetic=False, superseded_by__isnull=True)
@@ -386,18 +400,28 @@ def refresh_service_areas(org, *, link=None, user=None):
     # A country only named stays only named while a place in it is named elsewhere: as `normalise` does.
     said = {a["country"] for a in areas if not a.get("no_detail")}
     areas = [a for a in areas if not (a.get("no_detail") and a["country"] in said)]
+    # How easy each place is to reach is said with the plain list, so it is that list's.
+    plain = next((s for s in currents if s.programme == ANY_PROGRAMME), None)
+    reach = list(plain.reach or []) if plain is not None else []
     record, _ = OrgServiceAreas.objects.update_or_create(
         org=org,
-        defaults={"areas": areas, "updated_at": timezone.now(), "updated_by": user, "updated_via": link},
+        defaults={
+            "areas": areas,
+            "reach": reach,
+            "updated_at": timezone.now(),
+            "updated_by": user,
+            "updated_via": link,
+        },
     )
     return record
 
 
-def record_service_areas(org, areas: list[dict], *, link=None, user=None, response=None, source=None):
+def record_service_areas(org, areas: list[dict], *, link=None, user=None, response=None, source=None, reach=None):
     """The plain "where do you work" list, as a submission for no programme (every area ``working``).
 
-    ``areas`` are already resolved (`service_areas.normalise`); the caller has
-    already decided who may write. Returns the rebuilt `OrgServiceAreas`.
+    ``areas`` are already resolved (`service_areas.normalise`); ``reach`` already
+    checked against them (`reach.clean`); the caller has already decided who may
+    write. Returns the rebuilt `OrgServiceAreas`.
     """
     from connect_labs.solicitations import targeting_models as tm
 
@@ -422,6 +446,7 @@ def record_service_areas(org, areas: list[dict], *, link=None, user=None, respon
             entered_by=user,
             submitted_at=max(timezone.now(), previous.submitted_at) if previous else timezone.now(),
             supersedes=previous,
+            reach=list(reach or []),
         )
         TargetingArea.objects.bulk_create(
             TargetingArea(

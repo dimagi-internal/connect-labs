@@ -72,7 +72,12 @@ def _signature(iso3: str) -> str:
 
 
 def country_index(country: str) -> PlaceIndex | None:
-    """The country's places, or None for a code that is not a country."""
+    """The country's places, or None for a code that is not a country.
+
+    ``index.complete`` is False when a source could not be read just now, so some levels
+    are missing rather than absent: a caller that must tell "no regions" from "regions
+    not read" (`solicitations/reach.py`) checks it. Only complete lists are cached or held.
+    """
     iso3 = iso.to_alpha3(country or "")
     if not iso3:
         return None
@@ -81,10 +86,12 @@ def country_index(country: str) -> PlaceIndex | None:
     if held is not None and time.monotonic() - held[0] < _MEMORY_SECONDS:
         return held[1]
     places = cache.get(key)
+    complete = True
     if places is None:
-        places, _ = _build(iso3, key)
+        places, _, complete = _build(iso3, key)
     index = PlaceIndex(iso3, iso.country_name(iso3) or iso3, places)
-    if places:
+    index.complete = complete
+    if places and complete:
         _MEMORY.pop(key, None)
         while len(_MEMORY) >= _MEMORY_SIZE:
             _MEMORY.pop(next(iter(_MEMORY)))
@@ -92,17 +99,17 @@ def country_index(country: str) -> PlaceIndex | None:
     return index
 
 
-def _build(iso3: str, key: str) -> tuple[list[Place], bool]:
-    """The country's places read from their sources, and whether they were kept."""
+def _build(iso3: str, key: str) -> tuple[list[Place], bool, bool]:
+    """The country's places read from their sources, whether they were kept, and whether every source was read."""
     places, complete = _load(iso3)
     if not (complete and places):  # a source outage is not the country's answer for a month
-        return places, False
+        return places, False, complete
     cache.set(key, places, CACHE_SECONDS)
     # The cache hides its own errors, so a write can fail quietly and leave last week's list there.
     kept = cache.get(key) == places
     if kept:
         cache.set(_recent(key), True, REBUILD_SECONDS)
-    return places, kept
+    return places, kept, complete
 
 
 def _recent(key: str) -> str:

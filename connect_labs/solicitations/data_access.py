@@ -26,7 +26,7 @@ from django.db.models import Q
 from django.http import HttpRequest
 from django.utils import timezone
 
-from connect_labs.solicitations import access, demo, service_areas, vocabulary
+from connect_labs.solicitations import access, demo, reach, service_areas, vocabulary
 from connect_labs.solicitations.local_models import (
     AWARD_STAGES,
     OUTCOMES,
@@ -75,6 +75,8 @@ _RESPONDENT_FIELDS = (
     "selected_plan_ids",
     "selected_plan_names",
     "service_areas",
+    # After `service_areas`: the ratings are checked against the areas just set.
+    "service_area_reach",
 )
 _RESPONDENT_STATUSES = ("draft", "submitted")
 _OWNER_RESPONSE_STATUSES = ("submitted", "under_review", "rejected")
@@ -134,6 +136,12 @@ def _require_areas_to_submit(response) -> None:
         response.service_areas
     ):
         raise ValidationError({"service_areas": "Pick at least one area you would work in to submit."})
+
+
+def _require_reach_to_submit(response) -> None:
+    """Every place a response names is rated for how easy it is to reach (`reach`); pages ask this."""
+    if response.service_areas:
+        reach.clean(response.service_area_reach, response.service_areas, required=True, field="service_areas")
 
 
 def _parse_date(value):
@@ -800,13 +808,14 @@ class SolicitationsDataAccess:
             .order_by("-solicitation__application_deadline", "-submission_date", "-pk")
         )
 
-    def amend_response(self, response_id: int, data: dict) -> SolicitationResponse:
+    def amend_response(self, response_id: int, data: dict, *, require_reach: bool = False) -> SolicitationResponse:
         """Change a submitted response while its call is open (`access.can_amend_response`).
 
         On a directory round only `service_areas`: its answers came from the
         Google Form and the next import from the sheet writes them again (it
         never touches the areas). On a call, the answers and the areas. Never
-        who it is from, its status, or its plans.
+        who it is from, its status, or its plans. ``require_reach``: every place
+        must be rated for how easy it is to reach (a page asks this).
         """
         response = self._response_or_missing(response_id)
         access.require(
@@ -814,7 +823,8 @@ class SolicitationsDataAccess:
             "Only the organisation that sent this response can change it, and only while its call is open.",
         )
         solicitation = response.solicitation
-        allowed = {"service_areas"} if access.is_directory_round(solicitation) else {"responses", "service_areas"}
+        areas_fields = {"service_areas", "service_area_reach"}
+        allowed = areas_fields if access.is_directory_round(solicitation) else {"responses", *areas_fields}
         refused = sorted(set(data) - allowed)
         if refused:
             raise ValidationError({name: "cannot be changed on a submitted response" for name in refused})
@@ -829,6 +839,14 @@ class SolicitationsDataAccess:
             service_areas.check_response_areas(solicitation, value)
             response.service_areas = value
             changed.append("service_areas")
+        if "service_areas" in data or "service_area_reach" in data:
+            sent = data.get("service_area_reach", response.service_area_reach)
+            response.service_area_reach = reach.clean(
+                sent, response.service_areas, required=False, field="service_areas"
+            )
+            changed.append("service_area_reach")
+        if require_reach:
+            _require_reach_to_submit(response)
         if not access.is_directory_round(solicitation):
             _require_areas_to_submit(response)
         if changed:
@@ -843,6 +861,7 @@ class SolicitationsDataAccess:
         data: dict | None = None,
         *,
         on_behalf: bool = False,
+        require_reach: bool = False,
     ) -> SolicitationResponse:
         """Respond to a call, as the caller and the organisation they name.
 
@@ -855,6 +874,9 @@ class SolicitationsDataAccess:
         organisation, and ignores the deadline. Such a response may be marked
         `synthetic` (invented, for a demonstration) -- only then, only on an
         unlisted call, and only here: the mark is never changed afterwards.
+
+        `require_reach`: to submit, every place named must be rated for how easy
+        it is to reach (`reach`). The respond page asks this; a draft never does.
         """
         data = dict(data or {})
         synthetic = bool(data.pop("synthetic", False))
@@ -910,6 +932,8 @@ class SolicitationsDataAccess:
                             response.synthetic = True
                     if status == "submitted":
                         _require_areas_to_submit(response)
+                        if require_reach:
+                            _require_reach_to_submit(response)
                     response.status = status
                     if status == "submitted" or data.get("submission_date"):
                         response.submission_date = _parse_datetime(data.get("submission_date")) or timezone.now()
@@ -1014,9 +1038,16 @@ class SolicitationsDataAccess:
                 elif name == "service_areas":
                     value = service_areas.normalise(value, field="service_areas", country_only=True)
                     service_areas.check_response_areas(response.solicitation, value)
+                elif name == "service_area_reach":
+                    value = reach.clean(value, response.service_areas, required=False, field="service_areas")
                 else:
                     value = (value or "").strip()
                 setattr(response, name, value)
+        if "service_areas" in data and "service_area_reach" not in data:
+            # New areas: keep only the ratings for places still asked about.
+            response.service_area_reach = reach.clean(
+                response.service_area_reach, response.service_areas, required=False, field="service_areas"
+            )
         if self.user is not None and not on_behalf:
             response.submitted_by_email = response.submitted_by_email or (self.user.email or "")
             response.submitted_by_name = response.submitted_by_name or (

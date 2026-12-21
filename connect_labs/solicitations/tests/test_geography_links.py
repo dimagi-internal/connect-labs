@@ -175,7 +175,9 @@ def test_the_link_page_needs_no_login_and_saves(client, org, member):
     # The map reads boundaries through the token, not the sign-in-only endpoints.
     config = page.content.decode()
     assert f"/solicitations/g/{raw}/boundaries/viewport/" in config
-    saved = client.post(url, {"areas": json.dumps([_desc()])})
+    saved = client.post(
+        url, {"areas": json.dumps([_desc()]), "reach": json.dumps([{"key": "b-kano", "reach": "easy"}])}
+    )
     assert saved.status_code == 200 and 'data-testid="geo-saved"' in saved.content.decode()
     assert [a["name"] for a in geography.org_areas(org)] == ["Kano"]
 

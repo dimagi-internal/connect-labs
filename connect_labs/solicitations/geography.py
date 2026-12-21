@@ -28,7 +28,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
 
-from connect_labs.solicitations import access, service_areas, targeting
+from connect_labs.solicitations import access, reach, service_areas, targeting
 from connect_labs.solicitations.geography_models import (
     KIND_CALL,
     KIND_ORG,
@@ -125,12 +125,17 @@ def _resolve(raw, field: str, **kw) -> list[dict]:
     return areas
 
 
-def set_org_areas(caller, org, raw, *, user=None) -> OrgServiceAreas:
-    """A signed-in member (or support) sets where their organisation works."""
+def set_org_areas(caller, org, raw, *, user=None, reach_raw=None, require_reach=False) -> OrgServiceAreas:
+    """A signed-in member (or support) sets where their organisation works.
+
+    ``reach_raw`` says how easy each place is to reach (`reach.clean`); a page
+    passes ``require_reach`` so every place must be rated before anything is saved.
+    """
     _require_org(caller, org)
     areas = _resolve(raw, "service_areas", country_only=True)
+    rated = reach.clean(reach_raw, areas, required=require_reach)
     # Kept as a submission (every area "working"), so the list it replaces is not lost.
-    return targeting.record_service_areas(org, areas, user=user)
+    return targeting.record_service_areas(org, areas, user=user, reach=rated)
 
 
 def record_from_response(caller, response, *, user=None) -> OrgServiceAreas | None:
@@ -158,7 +163,12 @@ def record_from_response(caller, response, *, user=None) -> OrgServiceAreas | No
 
     source = SOURCE_EOI if response.solicitation.source == SOURCE_DIRECTORY else SOURCE_CALL
     return targeting.record_service_areas(
-        org, list(response.service_areas), response=response, user=user, source=source
+        org,
+        list(response.service_areas),
+        response=response,
+        user=user,
+        source=source,
+        reach=list(response.service_area_reach or []),
     )
 
 
@@ -245,8 +255,13 @@ def revoke_link(caller, link: GeographyLink, *, user=None) -> GeographyLink:
 
 
 @transaction.atomic
-def save_through_link(link: GeographyLink, raw) -> list[dict]:
-    """Set the link's target to the areas posted. Returns the stored areas."""
+def save_through_link(link: GeographyLink, raw, reach_raw=None, *, require_reach=False) -> list[dict]:
+    """Set the link's target to the areas posted. Returns the stored areas.
+
+    An organisation's areas carry how easy each place is to reach (``reach_raw``,
+    `reach.clean`); the link's page passes ``require_reach`` so every place must be
+    rated. A call's limits are not rated.
+    """
     link = GeographyLink.objects.select_for_update(of=("self",)).select_related("org", "solicitation").get(pk=link.pk)
     if not link.is_usable:
         raise PermissionDenied("This link can no longer be used.")
@@ -259,7 +274,8 @@ def save_through_link(link: GeographyLink, raw) -> list[dict]:
         solicitation.save(update_fields=["service_area_limits"])
     else:
         areas = _resolve(raw, "service_areas", country_only=True)
-        targeting.record_service_areas(link.org, areas, link=link)
+        rated = reach.clean(reach_raw, areas, required=require_reach)
+        targeting.record_service_areas(link.org, areas, link=link, reach=rated)
     link.last_used_at = now
     link.save(update_fields=["last_used_at"])
     GeographyLinkSave.objects.create(
