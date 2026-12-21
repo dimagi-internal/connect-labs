@@ -114,8 +114,7 @@ def test_exception_still_flushes_buffer(rf, user):
     with pytest.raises(RuntimeError):
         AuditTrailMiddleware(view)(request)
 
-    event = AuditEvent.objects.get()
-    assert event.action == Action.READ
+    event = AuditEvent.objects.get(action=Action.READ)
     assert event.status_code == 500
 
 
@@ -147,4 +146,126 @@ def test_page_view_carries_the_labs_context_it_was_viewed_in(rf, user):
 
     event = AuditEvent.objects.get(action=Action.PAGE_VIEW)
     assert (event.opportunity_id, event.program_id) == (812, 25)
-    assert event.metadata == {"organization_slug": "acme"}
+    assert event.metadata["organization_slug"] == "acme"
+    assert set(event.metadata) == {"organization_slug", "duration_ms"}
+
+
+# --- submit / error / duration: every app's use is counted, not only LabsRecord touches ---
+
+
+@pytest.mark.django_db
+def test_page_view_carries_its_duration(rf, user):
+    request = rf.get("/labs/overview/")
+    request.user = user
+    AuditTrailMiddleware(lambda r: HttpResponse("ok"))(request)
+
+    event = AuditEvent.objects.get(action=Action.PAGE_VIEW)
+    assert isinstance(event.metadata["duration_ms"], int)
+    assert event.metadata["duration_ms"] >= 0
+
+
+@pytest.mark.django_db
+def test_a_write_no_choke_point_saw_is_a_submit(rf, user):
+    """An app with its own tables (supply chain, CEA ...) writes without LabsRecordAPIClient."""
+    request = rf.post("/supply/items/new/", {"name": "x"})
+    request.user = user
+    AuditTrailMiddleware(lambda r: HttpResponse("ok"))(request)
+
+    event = AuditEvent.objects.get(action=Action.SUBMIT)
+    assert event.outcome == Outcome.SUCCESS
+    assert event.status_code == 200
+    assert event.path == "/supply/items/new/"
+    assert event.metadata["method"] == "POST"
+    assert "duration_ms" in event.metadata
+    # The form's values are never recorded.
+    assert "name" not in event.metadata and "x" not in str(event.metadata.values())
+
+
+@pytest.mark.django_db
+def test_a_refused_write_is_a_failed_submit(rf, user):
+    request = rf.post("/supply/items/new/")
+    request.user = user
+    AuditTrailMiddleware(lambda r: HttpResponse("bad", status=400))(request)
+
+    event = AuditEvent.objects.get(action=Action.SUBMIT)
+    assert (event.outcome, event.status_code) == (Outcome.FAILURE, 400)
+
+
+@pytest.mark.django_db
+def test_a_write_the_choke_point_recorded_is_not_also_a_submit(rf, user):
+    def view(request):
+        service.record(Action.UPDATE, resource_type="task")
+        return HttpResponse("ok")
+
+    request = rf.post("/tasks/7/")
+    request.user = user
+    AuditTrailMiddleware(view)(request)
+
+    assert AuditEvent.objects.filter(action=Action.UPDATE).count() == 1
+    assert not AuditEvent.objects.filter(action=Action.SUBMIT).exists()
+
+
+@pytest.mark.django_db
+def test_a_403_write_is_access_denied_only(rf, user):
+    request = rf.post("/supply/items/new/")
+    request.user = user
+    AuditTrailMiddleware(lambda r: HttpResponseForbidden("no"))(request)
+
+    assert AuditEvent.objects.filter(action=Action.ACCESS_DENIED).count() == 1
+    assert not AuditEvent.objects.filter(action=Action.SUBMIT).exists()
+
+
+@pytest.mark.django_db
+def test_an_anonymous_write_is_not_recorded(rf):
+    from django.contrib.auth.models import AnonymousUser
+
+    request = rf.post("/messaging/personalid/callback/")
+    request.user = AnonymousUser()
+    AuditTrailMiddleware(lambda r: HttpResponse("ok"))(request)
+
+    assert not AuditEvent.objects.exists()
+
+
+@pytest.mark.django_db
+def test_gets_are_not_submits(rf, user):
+    request = rf.get("/labs/workflow/api/1/rows/")
+    request.user = user
+    AuditTrailMiddleware(lambda r: HttpResponse("{}", content_type="application/json"))(request)
+
+    assert not AuditEvent.objects.exists()
+
+
+@pytest.mark.django_db
+def test_a_server_error_records_the_class_never_the_message(rf, user):
+    middleware = AuditTrailMiddleware(lambda r: None)
+
+    def view(request):
+        # What Django's handler does: process_exception, then a 500 response.
+        middleware.process_exception(request, KeyError("a patient name"))
+        return HttpResponse("oops", status=500)
+
+    middleware.get_response = view
+    request = rf.post("/labs/cea/scenarios/save/")
+    request.user = user
+    middleware(request)
+
+    event = AuditEvent.objects.get(action=Action.ERROR)
+    assert (event.outcome, event.status_code) == (Outcome.FAILURE, 500)
+    assert event.metadata["error_class"] == "KeyError"
+    assert "patient" not in str(event.metadata)
+    assert not AuditEvent.objects.filter(action=Action.SUBMIT).exists()
+
+
+@pytest.mark.django_db
+def test_an_escaped_exception_records_an_error_too(rf, user):
+    def view(request):
+        raise RuntimeError("view blew up")
+
+    request = rf.get("/labs/pulse/")
+    request.user = user
+    with pytest.raises(RuntimeError):
+        AuditTrailMiddleware(view)(request)
+
+    event = AuditEvent.objects.get(action=Action.ERROR)
+    assert event.metadata["error_class"] == "RuntimeError"
+    assert "blew" not in str(event.metadata)

@@ -56,6 +56,7 @@ ACTIVITY_ACTIONS = (
     Action.CREATE,
     Action.UPDATE,
     Action.DELETE,
+    Action.SUBMIT,
 )
 
 # Activity kinds, in display order.
@@ -144,7 +145,7 @@ def _kind_expression():
     return Case(
         When(source=Source.MCP, then=Value(AGENT)),
         When(action=Action.PAGE_VIEW, then=Value(VIEW)),
-        When(action__in=(Action.CREATE, Action.UPDATE, Action.DELETE), then=Value(CHANGE)),
+        When(action__in=(Action.CREATE, Action.UPDATE, Action.DELETE, Action.SUBMIT), then=Value(CHANGE)),
         When(action=Action.EXPORT, then=Value(EXPORT)),
         default=Value(READ),
         output_field=CharField(),

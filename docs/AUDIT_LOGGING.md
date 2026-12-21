@@ -19,10 +19,20 @@ request id, path), **scope** (opportunity/program/organization ids), and
 | `export` | `ExportAPIClient.paginate` — the bulk PHI path (visit form JSON, worker identities); one event per crawl, counting rows actually **transferred** (not the size of the dataset available — a partial read counts only what it received). A caller that samples rather than exports everything passes `partial_ok=True`, and its early stop is recorded as a **success** tagged `metadata.terminated = "early"`; an undeclared mid-stream teardown (client disconnect, timeout) stays a failure. See below. |
 | `read` / `list` / `create` / `update` / `access_denied` on `commcare_project` | CommCare project use (`hqdata/audit.py`): a pipeline or MCP read of a project's stored rows, registering a project, changing where it is kept, a sync that newly fails, and any refused attempt. Opaque project id, a `kind` (`pipeline`, `forms`, `cases`, `sync`, `storage`, `page`) and a row count only; never a domain's data. |
 | `page_view` | Every authenticated HTML page render (middleware; htmx partials excluded) — makes a user's session fully reconstructable, including pages that touch no data. Hidden by default on the dashboard |
+| `submit` | A signed-in person's POST/PUT/PATCH/DELETE that no data choke point above recorded (middleware) — the writes of apps with their own tables (supply chain, CEA, maps, marketplace, messaging …), which otherwise left only page views. Carries the method and `duration_ms`; a 4xx is a `failure`. A 403 stays `access_denied` only |
+| `error` | A signed-in person's request that ended in a 5xx (middleware). Carries `error_class`, the exception's **class name** (never its message), the method and `duration_ms` |
 | `login` / `logout` / `login_failed` | Django auth signals (OAuth callback calls `auth.login`) |
 | `access_denied` | Any 403 response (middleware) — repeated 403s against one scope are the classic snooping signature |
 | `review` | The "Mark reviewed" action on the dashboard — reviews are themselves audit events |
 | `canary` | Every 30 min from Celery beat — proves the pipeline is alive |
+
+`page_view`, `submit` and `error` also carry `metadata.duration_ms`, the request's server
+time: what per-area p95 latency is read from.
+
+**Weekly usage per product area.** `GET /api/analytics/area-usage?week=YYYY-MM-DD` and the
+`ops_area_usage` MCP tool (`connect_labs/ops/area_usage.py`) roll this table and `MCPAuditLog`
+(plus Umami page views) up per area of `.canopy/product-areas.yaml`, for canopy. Counts only:
+no user, organisation, opportunity, query string or free text leaves it. Labs Admin only.
 
 MCP tool calls are additionally logged to `MCPAuditLog` (tool-level); their
 data touches flow through the same client choke points and land here too,

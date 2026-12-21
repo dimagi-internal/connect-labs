@@ -26,6 +26,7 @@ OPS_TOOLS = {
     "ops_ai_review_tally": {"job_id": 1},
     "ops_warehouse_status": {},
     "ops_explain_data_query": {"opportunity_ids": [901], "sql": "SELECT COUNT(*) FROM visits"},
+    "ops_area_usage": {},
 }
 
 T0 = datetime(2026, 11, 20, 14, 0, tzinfo=UTC)

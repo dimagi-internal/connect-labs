@@ -10,6 +10,7 @@ view's ATOMIC_REQUESTS transaction — audit rows survive request rollbacks and
 carry the final status code.
 """
 
+import time
 import uuid
 
 from connect_labs.audit_trail import service
@@ -24,11 +25,30 @@ def _client_ip(request) -> str:
     return client_ip(request)[:45]
 
 
+#: Methods that change something. A signed-in person's request with one of these that no
+#: data choke point recorded is a ``submit`` event, so every app's writes are counted.
+MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+#: Actions a data choke point records for a write; a request that has one needs no ``submit``.
+WRITE_ACTIONS = frozenset({Action.CREATE, Action.UPDATE, Action.DELETE, Action.EXPORT})
+
+
 class AuditTrailMiddleware:
     def __init__(self, get_response):
         self.get_response = get_response
 
+    def process_exception(self, request, exception):
+        """Keep the class name of the exception a view raised, for the ``error`` event.
+
+        Django turns the exception into a 500 response before ``__call__`` sees it, so this
+        hook is the one place its class is known. The message is never kept: it can quote
+        data. Returns None, so Django's own handling goes on unchanged.
+        """
+        request._audit_error_class = type(exception).__name__
+        return None
+
     def __call__(self, request):
+        started = time.monotonic()
         ctx = AuditContext(
             source=Source.WEB,
             ip_address=_client_ip(request),
@@ -42,9 +62,12 @@ class AuditTrailMiddleware:
         token = set_audit_context(ctx)
         try:
             response = self.get_response(request)
-        except Exception:
+        except Exception as exc:
             # The exception escaped the view (500). Flush what we have so the
             # attempted access is still on record, then re-raise.
+            if self._is_known_actor(request):
+                request._audit_error_class = type(exc).__name__
+                self._record_error(request, 500, started)
             service.flush_buffer(ctx, status_code=500)
             reset_audit_context(token)
             raise
@@ -57,16 +80,64 @@ class AuditTrailMiddleware:
                     status_code=403,
                 )
             if self._is_page_view(request, response):
+                scope = self._page_scope(request)
                 service.record(
                     Action.PAGE_VIEW,
                     resource_type="page",
                     status_code=response.status_code,
-                    **self._page_scope(request),
+                    metadata={**scope.pop("metadata", {}), "duration_ms": _elapsed_ms(started)},
+                    **scope,
+                )
+            elif response.status_code >= 500 and self._is_known_actor(request):
+                self._record_error(request, response.status_code, started)
+            elif self._is_submit(request, response, ctx):
+                scope = self._page_scope(request)
+                service.record(
+                    Action.SUBMIT,
+                    resource_type="http",
+                    outcome=Outcome.FAILURE if response.status_code >= 400 else Outcome.SUCCESS,
+                    status_code=response.status_code,
+                    metadata={
+                        **scope.pop("metadata", {}),
+                        "method": request.method,
+                        "duration_ms": _elapsed_ms(started),
+                    },
+                    **scope,
                 )
             service.flush_buffer(ctx, status_code=response.status_code)
         finally:
             reset_audit_context(token)
         return response
+
+    def _record_error(self, request, status_code: int, started: float) -> None:
+        """A signed-in person's request that failed on the server: its class, never its message."""
+        scope = self._page_scope(request)
+        metadata = {**scope.pop("metadata", {}), "method": request.method, "duration_ms": _elapsed_ms(started)}
+        error_class = getattr(request, "_audit_error_class", "")
+        if error_class:
+            metadata["error_class"] = error_class
+        service.record(
+            Action.ERROR,
+            resource_type="http",
+            outcome=Outcome.FAILURE,
+            status_code=status_code,
+            metadata=metadata,
+            **scope,
+        )
+
+    def _is_submit(self, request, response, ctx) -> bool:
+        """A signed-in person's write that no data choke point recorded.
+
+        Apps that keep their own tables (supply chain, CEA, maps, marketplace, messaging ...)
+        write without passing ``LabsRecordAPIClient``, so before ``submit`` their use left no
+        trace beyond page views. A 403 is already an ``access_denied`` event; a request that
+        recorded a create/update/delete/export needs nothing more.
+        """
+        if request.method not in MUTATING_METHODS or response.status_code == 403:
+            return False
+        if not self._is_known_actor(request):
+            return False
+        return not any(event.get("action") in WRITE_ACTIONS for event in ctx.buffer or ())
 
     @staticmethod
     def _is_known_actor(request) -> bool:
@@ -121,3 +192,8 @@ class AuditTrailMiddleware:
             return False
         content_type = response.headers.get("Content-Type", "") if hasattr(response, "headers") else ""
         return content_type.startswith("text/html")
+
+
+def _elapsed_ms(started: float) -> int:
+    """Wall time since ``started`` in whole milliseconds: the request's server time so far."""
+    return round((time.monotonic() - started) * 1000)
