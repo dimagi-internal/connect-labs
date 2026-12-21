@@ -209,7 +209,7 @@ class PurchaseView(_Base):
         orgs = {o["id"]: o for o in self.op("org_list")}
         suppliers = {s["id"]: s for s in self.op("supplier_list")}
         splits = [s for s in tender.get("partner_splits") or [] if isinstance(s, dict)]
-        planned = len(splits) or 1
+        planned = purchases.planned_order_count(splits, awards)
 
         orders = purchases.order_rows(
             tender_id=tender_id,

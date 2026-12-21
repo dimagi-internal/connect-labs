@@ -400,3 +400,10 @@ def test_after_the_award_only_the_winner_is_asked_for_papers(client_in_programme
     )
     assert "Dabs Nutritional Products Ltd" in gaps  # the winner is still asked (so this checks something)
     assert "Ariel Nutrition" not in gaps
+
+
+def test_a_two_product_tender_plans_one_order_per_awarded_product():
+    awards = [{"id": 1, "commodity_slug": "ors"}, {"id": 2, "commodity_slug": "zinc"}]
+    assert purchases.planned_order_count([], awards) == 2
+    assert purchases.planned_order_count([], []) == 1
+    assert purchases.planned_order_count([{"org_id": 5}, {"org_id": 6}, {"org_id": 7}], awards) == 3

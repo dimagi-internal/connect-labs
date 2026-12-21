@@ -374,3 +374,58 @@ def test_rewind_outside_a_transaction_is_refused():
 
 def _assert_equal(actual, expected):
     assert actual == expected
+
+
+@pytest.mark.django_db
+class TestRewindByEvidenceDay:
+    """A synthetic program's history counts from its evidence day; a real one's from when it was recorded."""
+
+    def _commodity(self, da, when, sent_on, slug="ors"):
+        source = {"ref": f"test:{slug}:{sent_on}", "sent_on": sent_on, "excerpt": "Simulated."}
+        with seed_overrides(PROGRAM, channel="command", recorded_at=when):
+            return call_operation(
+                "commodity_upsert", da, {"data": {"slug": slug, "name": slug.upper()}, "source": source}
+            )
+
+    def test_synthetic_write_recorded_later_shows_from_its_evidence_day(self, da):
+        # Recorded at T2 (one sitting, after the fact), evidence dated in January.
+        self._commodity(da, T2, "2026-01-05")
+        from connect_labs.supply_chain.models import Commodity
+
+        def present():
+            assert Commodity.objects.filter(slug="ors").exists()
+
+        def absent():
+            assert not Commodity.objects.filter(slug="ors").exists()
+
+        assert rewound(BETWEEN_T0_T1, present) == 0
+        assert rewound(T0, absent) == 1
+
+    def test_evidence_day_never_moves_a_write_later(self, da):
+        # Evidence dated after the recording: the recording time stands.
+        self._commodity(da, T0, "2026-03-20", slug="zinc")
+        from connect_labs.supply_chain.models import Commodity
+
+        def present():
+            assert Commodity.objects.filter(slug="zinc").exists()
+
+        assert rewound(BETWEEN_T0_T1, present) == 0
+
+    def test_real_program_rewinds_by_recording_time(self):
+        real = SupplyDataAccess(program_id=OTHER_PROGRAM, caller=SYSTEM)
+        call_operation(
+            "commodity_upsert",
+            real,
+            {
+                "data": {"slug": "ors", "name": "ORS"},
+                "source": {"ref": "test:real:ors", "sent_on": "2026-01-05", "excerpt": "An email."},
+            },
+        )
+        from connect_labs.supply_chain.models import Commodity
+
+        yesterday = datetime.datetime.now(tz=datetime.UTC) - datetime.timedelta(days=1)
+
+        def absent():
+            assert not Commodity.objects.filter(slug="ors").exists()
+
+        assert rewound(yesterday, absent, program_id=OTHER_PROGRAM) == 1
