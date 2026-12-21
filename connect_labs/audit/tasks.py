@@ -1107,6 +1107,7 @@ def _run_ai_review_on_sessions(
     # comparison field rather than an empty dataset, so it is surfaced at ERROR
     # with the exact field paths involved instead of being left to be discovered
     # by a human opening the audit and finding it blank.
+    worst_missing = sorted(missing_reading_fields.items(), key=lambda kv: -kv[1]["count"])[:_MAX_LOGGED_MISSING_FIELDS]
     if total_reviewed == 0 and total_skipped > 0:
         # The same breakdown as a metric (Labs/AIReview EmptyAuditSkips by reason),
         # so whoever the alarm pages can read the cause without SSO or the job record.
@@ -1115,18 +1116,14 @@ def _run_ai_review_on_sessions(
             f"{tag} NO IMAGES REVIEWED: all {total_skipped} image(s) were skipped "
             f"({_breakdown(skip_reason_counts)}). This audit will be empty."
         )
-        for (image_qid, wanted), info in sorted(missing_reading_fields.items(), key=lambda kv: -kv[1]["count"])[
-            :_MAX_LOGGED_MISSING_FIELDS
-        ]:
+        for (image_qid, wanted), info in worst_missing:
             logger.error(
                 f"{tag}   image={image_qid!r} needs reading field {wanted!r} "
                 f"-> not present on {info['count']} image(s); fields with values: {info['present'] or 'none'}"
             )
     elif missing_reading_fields:
         # Partial misconfiguration: some images reviewed, others silently dropped.
-        for (image_qid, wanted), info in sorted(missing_reading_fields.items(), key=lambda kv: -kv[1]["count"])[
-            :_MAX_LOGGED_MISSING_FIELDS
-        ]:
+        for (image_qid, wanted), info in worst_missing:
             logger.warning(
                 f"{tag} Skipped {info['count']} image(s) for image={image_qid!r}: "
                 f"reading field {wanted!r} had no value; fields with values: {info['present'] or 'none'}"
@@ -1156,8 +1153,56 @@ def _run_ai_review_on_sessions(
         # it was in CloudWatch.
         "error_kinds": dict(error_kind_counts),
         "skip_reasons": dict(skip_reason_counts),
+        # The misconfigured field paths themselves, on the job record and not only
+        # in the worker log: the job record is what the person who ran the audit
+        # sees (via ai_review_note) and, for a real opportunity, the only copy outside AWS.
+        "missing_reading_fields": [
+            {"image": image_qid, "field": wanted, "images": info["count"], "present": info["present"]}
+            for (image_qid, wanted), info in worst_missing
+        ],
         "elapsed_seconds": round(elapsed, 1),
     }
+
+
+def _ai_review_note(ai_review: dict | None) -> str:
+    """One sentence for the run summary when the AI review did not check every image.
+
+    A run whose images were all skipped completes as "Audit creation complete" and
+    leaves an audit with no AI verdicts, so without this the person who ran it has
+    no way to learn that the reviewer's comparison field matched nothing. Empty
+    when every image was attempted.
+    """
+    if not ai_review:
+        return ""
+    if ai_review.get("error"):
+        return f"AI review failed: {ai_review['error']}"
+    skipped = ai_review.get("total_skipped") or 0
+    if not skipped:
+        return ""
+
+    if (ai_review.get("total_reviewed") or 0) == 0:
+        head = f"AI review checked no images: all {skipped} were skipped"
+    else:
+        head = f"AI review skipped {skipped} image(s)"
+
+    parts = []
+    missing = ai_review.get("missing_reading_fields") or []
+    for m in missing:
+        present = ", ".join(m.get("present") or []) or "none"
+        parts.append(
+            f"{m['images']} at {m['image']} have no value for the reading field {m['field']} "
+            f"(fields with values: {present})"
+        )
+    reasons = ai_review.get("skip_reasons") or {}
+    if reasons.get(SKIP_IMAGE_DOWNLOAD_FAILED):
+        parts.append(f"{reasons[SKIP_IMAGE_DOWNLOAD_FAILED]} could not be downloaded")
+    if reasons.get(SKIP_IMAGE_EMPTY):
+        parts.append(f"{reasons[SKIP_IMAGE_EMPTY]} had an empty photo file")
+
+    note = head + (": " + "; ".join(parts) if parts else "") + "."
+    if missing:
+        note += " Check the AI reviewer's comparison field."
+    return note
 
 
 def _run_duplicate_detection_on_sessions(
@@ -2249,7 +2294,13 @@ def run_audit_creation(
         if dd_note:
             result["visit_cluster_duplicate_detection_note"] = dd_note
 
+        ai_review_note = _ai_review_note(ai_review_results)
+        if ai_review_note:
+            result["ai_review_note"] = ai_review_note
+
         completion_message = "Audit creation complete"
+        if ai_review_note:
+            completion_message += f" · {ai_review_note}"
         if duplicate_note:
             completion_message += f" · {duplicate_note}"
         if dd_note:
