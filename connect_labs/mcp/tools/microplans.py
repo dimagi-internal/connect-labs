@@ -120,10 +120,11 @@ def microplans_list_plans(user, *, program_id):
 @register(
     name="microplans_plan_work_areas",
     description=(
-        "Return a plan's sampled work areas in a compact form: per work area the "
+        "Return a plan's work areas in a compact form: per work area the "
         "centroid (lon/lat), sample_type (primary|alternate), cluster, "
-        "order_in_cluster, stratum, and arm. Read-only. Use to ground synthetic "
-        "survey data on the real sampled footprints."
+        "order_in_cluster, stratum, arm, and for coverage plans building_count, "
+        "expected_visit_count, work_area_group, worker and status. Read-only. Use to "
+        "ground synthetic data on the real footprints or to size a campaign."
     ),
     input_schema={
         "type": "object",
@@ -156,6 +157,12 @@ def microplans_plan_work_areas(user, *, program_id, plan_id):
                     "order_in_cluster": props.get("order_in_cluster"),
                     "stratum": props.get("stratum"),
                     "arm": w.get("arm"),
+                    # Coverage plans: what a campaign is sized and assigned on.
+                    "building_count": w.get("building_count"),
+                    "expected_visit_count": w.get("expected_visit_count"),
+                    "work_area_group": w.get("work_area_group") or "",
+                    "worker": w.get("opportunity_access"),
+                    "status": w.get("status"),
                 }
             )
         return {
@@ -303,6 +310,95 @@ def microplans_transition_plan(user, *, program_id, plan_id, to, opportunity_id=
             "plan_id": plan.id,
             "plan_status": plan.status,
             "opportunity_id": plan.data.get("opportunity_id"),
+        }
+    finally:
+        da.close()
+
+
+_GROUPING_STRATEGIES = ("bfs_adjacency", "barrier_aware", "bbox")
+
+
+@register(
+    name="microplans_group_and_assign",
+    description=(
+        "Group a coverage plan's work areas into worker territories and/or assign those "
+        "groups to workers -- the two planning passes the plan editor runs, headless. "
+        "grouping (GroupingConfig, see microplans_coverage_param_schema: strategy, "
+        "target_buildings, ...) re-buckets every active work area into work_area_group; "
+        "assignment (AssignmentConfig: strategy minimax_spread|round_robin|manual, workers "
+        "= worker ids) sets each group's worker. Give either or both (grouping runs first). "
+        "Each changed work area gets an audit entry. Works for labs-only synthetic programs."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "program_id": {"type": "integer"},
+            "plan_id": {"type": "integer"},
+            "grouping": {"type": ["object", "null"], "additionalProperties": True},
+            "assignment": {"type": ["object", "null"], "additionalProperties": True},
+        },
+        "required": ["program_id", "plan_id"],
+        "additionalProperties": False,
+    },
+    is_write=True,
+)
+def microplans_group_and_assign(user, *, program_id, plan_id, grouping=None, assignment=None):
+    from collections import Counter
+
+    from connect_labs.microplans.core.data_access import RecordNotInProgramError, StalePlanError
+
+    if not grouping and not assignment:
+        raise MCPToolError("INVALID_SCHEMA", "give `grouping`, `assignment`, or both")
+    if grouping and grouping.get("strategy", "bfs_adjacency") not in _GROUPING_STRATEGIES:
+        raise MCPToolError("INVALID_SCHEMA", f"grouping.strategy must be one of {', '.join(_GROUPING_STRATEGIES)}")
+    _require_program_access(user, program_id)
+    da = _data_access(user, program_id)
+    try:
+        actor = user.get_username() if hasattr(user, "get_username") else str(user)
+        if da.workspace is not None:
+            # Workspace programs plan in Simple Microplan, with team roles this tool does not model.
+            raise MCPToolError(
+                "PERMISSION_DENIED", "workspace programs are planned in Simple Microplan, not by this tool"
+            )
+        plan = da.get_plan(int(plan_id))
+        if plan is None:
+            raise MCPToolError("NOT_FOUND", f"plan {plan_id} is not in program {program_id}")
+        if plan.mode != "coverage":
+            raise MCPToolError("INVALID_SCHEMA", "grouping and assignment apply to coverage plans")
+        try:
+            if grouping:
+                plan = da.regroup_plan(int(plan_id), dict(grouping), actor)
+            if assignment:
+                plan = da.reassign_plan(int(plan_id), dict(assignment), actor)
+        except RecordNotInProgramError as e:
+            raise MCPToolError("NOT_FOUND", str(e))
+        except StalePlanError as e:
+            raise MCPToolError("CONFLICT", f"stale plan: {e}")
+        except ValueError as e:
+            raise MCPToolError("INVALID_SCHEMA", str(e))
+        active = [w for w in plan.work_areas if w.get("status") != "EXCLUDED"]
+        groups = Counter(w.get("work_area_group") or "" for w in active)
+        per_worker: dict[str, dict] = {}
+        for w in active:
+            key = w.get("opportunity_access") or ""
+            if not key:
+                continue
+            row = per_worker.setdefault(key, {"work_areas": 0, "buildings": 0, "expected_visits": 0, "groups": set()})
+            row["work_areas"] += 1
+            row["buildings"] += int(w.get("building_count") or 0)
+            row["expected_visits"] += int(w.get("expected_visit_count") or 0)
+            row["groups"].add(w.get("work_area_group") or "")
+        return {
+            "program_id": int(program_id),
+            "plan_id": plan.id,
+            "work_areas": len(active),
+            "groups": len([g for g in groups if g]),
+            "ungrouped_work_areas": groups.get("", 0),
+            "workers": {
+                k: {**{kk: vv for kk, vv in v.items() if kk != "groups"}, "groups": len(v["groups"])}
+                for k, v in sorted(per_worker.items())
+            },
+            "unassigned_work_areas": sum(1 for w in active if not w.get("opportunity_access")),
         }
     finally:
         da.close()

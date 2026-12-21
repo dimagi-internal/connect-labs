@@ -242,3 +242,66 @@ def test_coverage_capture_round_trips_through_read_tools(user):
 
     listed = get_tool("microplans_list_plans").handler(user=user, program_id=PROG)
     assert listed["plans"][0]["run_id"] == "bulk-rt"
+
+
+_TOWN = {"type": "Polygon", "coordinates": [[[43.6, 3.1], [43.7, 3.1], [43.7, 3.2], [43.6, 3.2], [43.6, 3.1]]]}
+
+
+@pytest.mark.django_db
+def test_bulk_create_takes_drawn_areas(user, synthetic_opp, monkeypatch):
+    from connect_labs.microplans import tasks
+
+    captured = {}
+    monkeypatch.setattr(
+        tasks.bulk_create_plans_task,
+        "delay",
+        lambda *a, **k: captured.update(args=a, kwargs=k) or SimpleNamespace(id="t-d"),
+    )
+    out = get_tool("microplans_bulk_create_plans").handler(
+        user=user, program_id=PROG, areas=[{"name": "Baidoa town", "geometry": _TOWN, "population": 5000}]
+    )
+    assert out["n_wards"] == 1 and out["n_drawn"] == 1
+    assert captured["args"][1] == [{"name": "Baidoa town", "geometry": _TOWN, "population": 5000}]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "area",
+    [
+        {"name": "x", "geometry": {"type": "Point", "coordinates": [1, 2]}},
+        {"name": "", "geometry": _TOWN},
+        {"name": "x", "geometry": _TOWN, "population": -1},
+        {"name": "x", "geometry": {"type": "Polygon", "coordinates": [[[400, 3], [401, 3], [401, 4], [400, 3]]]}},
+    ],
+)
+def test_bulk_create_refuses_bad_drawn_areas(user, synthetic_opp, area):
+    with pytest.raises(MCPToolError) as exc:
+        get_tool("microplans_bulk_create_plans").handler(user=user, program_id=PROG, areas=[area])
+    assert exc.value.code == "INVALID_SCHEMA"
+
+
+@pytest.mark.django_db
+def test_bulk_task_plans_a_drawn_area(monkeypatch):
+    """The worker grids an inline geometry (no AdminBoundary) and stores it as a drawn input area."""
+    from connect_labs.microplans import tasks
+
+    seen = {}
+
+    def fake_create(da, **kw):
+        seen.update(kw)
+        return SimpleNamespace(id=99, work_areas=[1, 2])
+
+    monkeypatch.setattr(tasks, "create_boundary_plan", fake_create)
+    monkeypatch.setattr(tasks, "set_task_progress", lambda *a, **k: None)
+
+    class _DA:
+        def close(self):
+            pass
+
+    monkeypatch.setattr("connect_labs.microplans.core.data_access.ProgramPlanDataAccess", lambda *a, **k: _DA())
+    out = tasks.bulk_create_plans_task.run(
+        PROG, [{"name": "Baidoa town", "geometry": _TOWN, "population": 5000}], "coverage", {}, 100.0, "labs-local"
+    )
+    assert out["created"] == 1, out
+    assert seen["geometry"] == _TOWN and seen["population"] == 5000
+    assert seen["kind"] == "draw" and seen["boundary_id"] == ""
