@@ -89,6 +89,7 @@ class TestTheRubric:
         "change",
         [
             lambda r: r["capability"]["parts"][0].update(weight=50),  # weights add to 90
+            lambda r: r["capability"]["parts"][0].update(weight=60.5),  # not a whole number
             lambda r: r["quality"]["parts"][1].update(id="flw"),  # an id used twice
             lambda r: r["quality"].update({"pass": 7}),
             lambda r: r["quality"]["parts"][0].update(strong=""),
@@ -188,6 +189,24 @@ class TestRunning:
         assert "`supplies`" in seen[0] and "Asked only on some follow-up forms" in seen[0]
         assert FOLLOWUP_ANSWER in seen[0] and "Women-led" in seen[0]
 
+    def test_a_question_asked_and_left_blank_is_marked(self, scored_round, member, monkeypatch):
+        scored_round.followup_forms[0]["questions"].append({"id": "risks", "text": "What could go wrong?"})
+        scored_round.save()
+        seen = []
+
+        def read_text(prompt):
+            seen.append(prompt)
+            return _stub({"flw": 3})(prompt)
+
+        monkeypatch.setattr(credibility, "read_text", read_text)
+        credibility.run(member, scored_round)
+        assert "### What could go wrong?\n(left blank)" in seen[0]
+
+    def test_a_follow_up_flag_change_asks_for_a_rescore(self):
+        flipped = credibility.normalise(RUBRIC)
+        flipped["capability"]["parts"][1]["followup"] = False
+        assert credibility.rubric_hash(flipped) != credibility.rubric_hash(credibility.normalise(RUBRIC))
+
 
 class TestCredibleOnTheGoals:
     def _goals(self, round_):
@@ -202,6 +221,14 @@ class TestCredibleOnTheGoals:
         row = next(r for r in progress["rows"] if r["key"] == "credible")
         assert progress["by_scores"] and row["value"] == 1 and row["no_followup"] == 2
         assert progress["credible_rule"] == "answered a follow-up, Capability 2+ and Quality 3+"
+        assert [x["name"] for x in row["applicants"]] == ["Fenwick Trust"]
+
+    def test_the_overview_draws_with_scores_on(self, client, scored_round, member, monkeypatch):
+        monkeypatch.setattr(credibility, "read_text", _stub({"flw": 2, "plan": 3, "original": 3}))
+        credibility.run(member, scored_round)
+        client.force_login(member)
+        page = client.get(reverse("marketplace:round", args=["battery-2026"]))
+        assert page.status_code == 200 and 'data-testid="credible-by-scores"' in page.content.decode()
 
     def test_short_on_quality_is_not_credible(self, scored_round, member, monkeypatch):
         monkeypatch.setattr(credibility, "read_text", _stub({"flw": 5, "plan": 2, "original": 3}))
@@ -282,6 +309,17 @@ class TestTheCredibleStep:
     def test_a_round_without_scores_keeps_its_four_steps(self, client, round_, member):
         assert review_steps.steps_for(round_) is review_steps.STEPS
         assert _page(client, member, "credible").status_code == 404
+
+
+def test_the_export_never_writes_a_formula(scored_round):
+    rubric = credibility.normalise(RUBRIC)
+    blank = {"scored": False, "parts": [], "capability": None, "quality": None, "properties": [], "scored_at": None}
+    row = {"name": "=HYPERLINK(1)", "home_country": "", "followups": [], "credibility": blank, "response": None}
+    book = openpyxl.load_workbook(
+        io.BytesIO(credibility.workbook(scored_round, rubric, [row], [], lambda a: [], lambda a: ""))
+    )
+    cell = book.active.cell(row=5, column=1)
+    assert cell.value == "=HYPERLINK(1)" and cell.data_type == "s"
 
 
 class TestTheReadTool:

@@ -573,7 +573,8 @@ def progress(round_, applicants: list[dict]) -> dict | None:
         if by_scores:
             from connect_labs.marketplace import credibility
 
-            row.update(credibility.summary(applicants))
+            # The summary's own "applicants" is a count: the row keeps its list of who is credible.
+            row.update({k: v for k, v in credibility.summary(applicants).items() if k != "applicants"})
         out["rows"].append(row)
         out["tiles"].append({"label": "Rated credible", "value": len(credible), "of": target, "status": row["status"]})
 

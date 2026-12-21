@@ -49,6 +49,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from functools import lru_cache
 
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
 from django.utils import timezone
 from pydantic import BaseModel, Field
 
@@ -141,10 +142,13 @@ def normalise(raw) -> dict:
             strong = str(p.get("strong") or "").strip()
             if not name or not strong:
                 raise ValidationError(f"{label} part {pid!r} needs a name and what a 5 looks like (strong).")
+            raw_weight = p.get("weight")
             try:
-                weight = int(p.get("weight"))
+                weight = int(raw_weight)
             except (TypeError, ValueError):
                 raise ValidationError(f"{label} part {pid!r}: weight must be a whole number.") from None
+            if isinstance(raw_weight, bool) or float(raw_weight) != weight:
+                raise ValidationError(f"{label} part {pid!r}: weight must be a whole number.")
             if weight <= 0:
                 raise ValidationError(f"{label} part {pid!r}: weight must be above 0.")
             clean.append(
@@ -179,12 +183,13 @@ def rubric_of(round_) -> dict | None:
 
 
 def rubric_hash(rubric: dict) -> str:
-    """What a score was given on: a change to a part, a weight or a property asks for a re-score.
+    """What a score was given on: a change to a part, a weight, a follow-up flag or a property asks for a re-score.
 
     Pass marks are left out: credible is decided when read, so changing one needs no re-score.
     """
     scored = {
-        k: [{x: p[x] for x in ("id", "name", "weight", "strong")} for p in rubric[k]["parts"]] for k, _ in SCORES
+        k: [{x: p[x] for x in ("id", "name", "weight", "strong", "followup")} for p in rubric[k]["parts"]]
+        for k, _ in SCORES
     }
     scored["properties"] = rubric.get("properties") or []
     return hashlib.sha256(json.dumps(scored, sort_keys=True).encode()).hexdigest()[:16]
@@ -234,8 +239,11 @@ def read_text(prompt: str) -> Reading:
     return _agent(model_name()).run_sync(prompt).output
 
 
-def _answers(round_, response) -> list[tuple[str, str]]:
-    """The application's answered questions, contact details left out."""
+BLANK = "(left blank)"
+
+
+def _answers(round_, response, blanks: bool = False) -> list[tuple[str, str]]:
+    """The application's answered questions, contact details left out; `blanks` keeps those asked and left blank."""
     from connect_labs.marketplace import responses as sheet_responses
     from connect_labs.solicitations.answers import answer_text
 
@@ -247,9 +255,22 @@ def _answers(round_, response) -> list[tuple[str, str]]:
         if q.get("id") in personal:
             continue
         text = str(answer_text(answers.get(q.get("id"), "")) or "").strip()
-        if text:
-            out.append((str(q.get("text") or q.get("question_text") or q.get("id")), text))
+        if text or blanks:
+            out.append((str(q.get("text") or q.get("question_text") or q.get("id")), text or BLANK))
     return out
+
+
+def _left_blank(round_, followup: dict) -> list[str]:
+    """The follow-up form's questions this applicant was asked and left blank (contact details left out)."""
+    from connect_labs.marketplace import responses as sheet_responses
+
+    form = next((f for f in round_.followup_forms or [] if f.get("key") == followup.get("form")), None)
+    if not form:
+        return []
+    questions = (form.get("questions") or [])[1:]
+    personal = sheet_responses.personal_question_ids(questions)
+    answered = {a["question"] for a in followup["answers"]}
+    return [q["text"] for q in questions if q["id"] not in personal and q.get("text") not in answered]
 
 
 def build_prompt(round_, rubric: dict, response, followups: list[dict]) -> str:
@@ -265,12 +286,15 @@ def build_prompt(round_, rubric: dict, response, followups: list[dict]) -> str:
     for p in rubric.get("properties") or []:
         lines.append(f"- `{p['key']}`: {p['label']}" + (f". {p['means']}" if p["means"] else ""))
     lines += ["- `other`: anything else that stands out, with a short label", "", "## The application"]
-    for question, text in _answers(round_, response):
+    # A question asked and left blank is marked, so it scores low rather than dropping out as never asked.
+    for question, text in _answers(round_, response, blanks=True):
         lines += [f"### {question}", text, ""]
     for f in followups:
         lines += [f"## Follow-up form answered after applying: {f['program']}", ""]
         for a in f["answers"]:
             lines += [f"### {a['question']}", a["answer"], ""]
+        for question in _left_blank(round_, f):
+            lines += [f"### {question}", BLANK, ""]
     return "\n".join(lines)
 
 
@@ -327,6 +351,34 @@ def _applicants(round_) -> list[dict]:
     return applicants
 
 
+def _save(round_, response, record: dict, digest: str, model: str, user):
+    """Replace the organisation's standing score with this one, all or nothing.
+
+    The response row is locked first, so two runs scoring the same applicant take turns
+    instead of both superseding and then colliding on the one-standing-score constraint.
+    """
+    from connect_labs.solicitations.local_models import CredibilityScore, SolicitationResponse
+
+    with transaction.atomic():
+        SolicitationResponse.objects.select_for_update().filter(pk=response.pk).first()
+        now = timezone.now()
+        standing = CredibilityScore.objects.filter(solicitation=round_)
+        if response.llo_entity_id:
+            standing = standing.filter(response__llo_entity_id=response.llo_entity_id)
+        else:
+            standing = standing.filter(response=response)
+        standing.update(superseded_at=now)
+        return CredibilityScore.objects.create(
+            solicitation=round_,
+            response=response,
+            rubric_hash=digest,
+            model=model,
+            scored_by=user if getattr(user, "pk", None) else None,
+            scored_at=now,
+            **record,
+        )
+
+
 def run(user, round_, response_ids=None, replace: bool = False, limit: int | None = None) -> dict:
     """Score every applicant with a follow-up that has no current score (or those in `response_ids`).
 
@@ -336,7 +388,6 @@ def run(user, round_, response_ids=None, replace: bool = False, limit: int | Non
     """
     from connect_labs.marketplace import followup_responses
     from connect_labs.solicitations import access
-    from connect_labs.solicitations.local_models import CredibilityScore
 
     if not access.can_set_round_criteria(user, round_):
         raise PermissionDenied("Only those who review this round may score it.")
@@ -390,22 +441,12 @@ def run(user, round_, response_ids=None, replace: bool = False, limit: int | Non
                 logger.exception("credibility reading failed on response %s", response.pk)
                 out["failed"].append({"response_id": response.pk, "error": f"{type(e).__name__}: {e}"[:300]})
                 continue
-            now = timezone.now()
-            standing = CredibilityScore.objects.filter(solicitation=round_)
-            if response.llo_entity_id:
-                standing = standing.filter(response__llo_entity_id=response.llo_entity_id)
-            else:
-                standing = standing.filter(response=response)
-            standing.update(superseded_at=now)
-            score = CredibilityScore.objects.create(
-                solicitation=round_,
-                response=response,
-                rubric_hash=digest,
-                model=model,
-                scored_by=user if getattr(user, "pk", None) else None,
-                scored_at=now,
-                **record,
-            )
+            try:
+                score = _save(round_, response, record, digest, model, user)
+            except Exception as e:  # noqa: BLE001 -- the old score stands; report it and go on
+                logger.exception("credibility save failed on response %s", response.pk)
+                out["failed"].append({"response_id": response.pk, "error": f"{type(e).__name__}: {e}"[:300]})
+                continue
             out["scored"].append(
                 {
                     "response_id": response.pk,
@@ -617,6 +658,9 @@ def workbook(round_, rubric: dict, rows: list[dict], said: list[str], counts_for
         if isinstance(value, str):
             value = ILLEGAL_CHARACTERS_RE.sub("", value)[:32000]
         c = WriteOnlyCell(sheet, value=value)
+        if isinstance(value, str) and value:
+            # An applicant's words (and the AI's) are never a formula, whatever they start with.
+            c.data_type = "s"
         if bold:
             c.font = Font(bold=True)
         return c

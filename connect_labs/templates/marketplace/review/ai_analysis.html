@@ -12,6 +12,15 @@ finding here is a reason to revise the criteria: back to step 1.
   <div class="bg-white border border-brand-border-light rounded-lg px-4 sm:px-5 py-10 text-center text-sm text-gray-500 mb-4.5" data-testid="analysis-empty">
     Nothing to analyse yet: nobody has been scored on these criteria.
     {% if not criteria_in_analysis %}<a href="{{ review_urls.ai_review }}" class="text-brand-indigo hover:text-brand-deep-purple ml-1">Go to AI Review →</a>{% endif %}
+    {% if criteria_in_analysis and canopy_panel and round.evaluation_criteria %}
+      {% comment %}With no AI Review step, its run action lives here.{% endcomment %}
+      <div class="mt-3">
+        <button type="button" id="round-ai-review" class="hidden inline-flex items-center px-3.5 py-2 bg-indigo-600 text-white text-[13px] font-medium rounded-lg hover:bg-indigo-700"
+                data-testid="start-ai-review" data-ask="{{ ai_review_ask }}" title="{{ ai_review_hint }}">
+          <i class="fa-solid fa-wand-magic-sparkles mr-2 text-[11px]"></i>Run the AI review
+        </button>
+      </div>
+    {% endif %}
   </div>
 {% else %}
   <div class="bg-white border border-brand-border-light rounded-lg mb-4.5" data-testid="observations">
