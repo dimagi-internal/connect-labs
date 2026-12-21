@@ -25,6 +25,8 @@ const STORE_KEY = 'sprouts:cases:v1';
 export const CACHE_MS = 2 * 60_000;
 
 interface Stored {
+  /** The worker the lists were read as: another worker's are never shown. */
+  worker: string;
   opportunityId: string;
   at: number;
   babies: CaseList;
@@ -38,6 +40,7 @@ function readStore(config: SproutsConfig): Stored | null {
     const s = JSON.parse(raw) as Stored;
     if (!s || !s.babies || Date.now() - s.at > CACHE_MS || s.at > Date.now())
       return null;
+    if (s.worker !== workerOf(config)) return null;
     // Only an opportunity this page may use (the explicit one, else one of the claimed).
     const allowed = config.explicit
       ? config.candidates[0]?.id === s.opportunityId
@@ -46,6 +49,10 @@ function readStore(config: SproutsConfig): Stored | null {
   } catch {
     return null;
   }
+}
+
+function workerOf(config: SproutsConfig): string {
+  return config.worker?.name || '';
 }
 
 function writeStore(s: Stored) {
@@ -92,6 +99,7 @@ export function useSproutsData(config: SproutsConfig): SproutsData {
   const [reportsError, setReportsError] = useState<unknown>(null);
   const [readAt, setReadAt] = useState<Date | null>(null);
   const [fromCache, setFromCache] = useState(false);
+  const worker = workerOf(config);
 
   const readReports = useCallback(
     async (c: Sprouts, babies: CaseList, at: number) => {
@@ -108,9 +116,15 @@ export function useSproutsData(config: SproutsConfig): SproutsData {
         }
       }
       setReportList(reports);
-      writeStore({ opportunityId: c.opportunityId, at, babies, reports });
+      writeStore({
+        worker,
+        opportunityId: c.opportunityId,
+        at,
+        babies,
+        reports,
+      });
     },
-    [],
+    [worker],
   );
 
   const reload = useCallback(

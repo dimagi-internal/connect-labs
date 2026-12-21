@@ -296,7 +296,17 @@ def fill_form(
             f'"{form}" has no question {", ".join(sorted(missing))} (shown now).', error_code=QUESTION_NOT_FOUND
         )
     for qid, value in answers.items():
-        q = by_id[qid]
+        q = by_id.get(qid)
+        if q is None:
+            # An earlier answer hid it (relevance). Nothing to send when there is nothing to say;
+            # otherwise the answers don't fit the form, which is the caller's to fix.
+            if screens.is_empty(value):
+                continue
+            return {
+                "submitted": False,
+                "errors": {qid: "This question isn't asked for these answers."},
+                "message": "Some answers need attention; nothing was saved.",
+            }
         if _same(q.get("answer"), screens.coerce_answer(q, value)):
             continue
         result, tree = engine.answer(ws, session_id, q["ix"], value)

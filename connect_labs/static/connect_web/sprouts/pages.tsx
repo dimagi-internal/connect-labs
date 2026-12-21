@@ -293,6 +293,7 @@ export function ChildPage({ config }: { config: SproutsConfig }) {
         done: `Saved to CommCare and read back: ${plan.update.summary.join(', ')}.`,
       });
     } catch (e) {
+      forget(); // the screen may be saved even if the report count isn't
       setSave({
         busy: false,
         error: e instanceof Error ? e.message : String(e),
