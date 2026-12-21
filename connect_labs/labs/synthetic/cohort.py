@@ -57,6 +57,11 @@ class CohortSpec:
     # generator/fixtures/person_names.LOCALES), with an optional ``default_locale``.
     # A Phase-2 CHOICE, like image_config: no real name is ever read or copied.
     person_names: dict | None = None
+    # A transplant (transplant.py): generate the measured programme into a DIFFERENT app,
+    # in other places, at a declared size -- one clone per ``transplant.clones`` entry
+    # instead of one per source. Phase-2 CHOICES, like image_config; Phase 1 measures as
+    # always. Needs case_timelines off (a real case belongs to its own app and place).
+    transplant: dict | None = None
 
     @classmethod
     def from_dict(cls, data: dict) -> CohortSpec:
@@ -74,6 +79,7 @@ class CohortSpec:
             mirror=bool(data.get("case_timelines", False) or data.get("mirror", False)),
             image_config=data.get("image_config") or None,
             person_names=data.get("person_names") or None,
+            transplant=data.get("transplant") or None,
         )
 
     @classmethod
@@ -96,6 +102,7 @@ class CohortSpec:
                 "case_timelines": self.mirror,
                 **({"image_config": self.image_config} if self.image_config else {}),
                 **({"person_names": self.person_names} if self.person_names else {}),
+                **({"transplant": self.transplant} if self.transplant else {}),
                 "opportunity_ids": self.opportunity_ids,
             },
             sort_keys=False,

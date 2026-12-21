@@ -367,6 +367,7 @@ def run_synthetic_programme_generate(
     oauth_token: str,
     user_id: int,
     restricted: bool,
+    transplant_resolved: dict | None = None,
 ) -> dict[str, Any]:
     """Generate a synthetic programme from its definition: measure every source, then build.
 
@@ -383,10 +384,13 @@ def run_synthetic_programme_generate(
         oauth_token=oauth_token,
         user_id=user_id,
         restricted=restricted,
+        transplant_resolved=transplant_resolved,
     )
 
 
-def _generate_programme(self, *, definition, program_id, oauth_token, user_id, restricted) -> dict[str, Any]:
+def _generate_programme(
+    self, *, definition, program_id, oauth_token, user_id, restricted, transplant_resolved=None
+) -> dict[str, Any]:
     """One job, so a person asks once and follows one page.
 
     Access to every source was checked when the job was queued; the clones are
@@ -429,18 +433,38 @@ def _generate_programme(self, *, definition, program_id, oauth_token, user_id, r
             # program id that holds no clone (and that the next clone then reuses).
             raise CloneJobFailed(_failure_message(failures, len(spec.opportunity_ids)))
         progress(1, 2, f"Step 2 of 2: {'regenerating' if regenerate else 'generating'} the clones")
-        spec, results = generate_cohort(
-            spec,
-            drive=drive,
-            # Regenerating rebuilds each source's clone in THIS programme in place; a first
-            # build makes new ones (never an older clone of the same source elsewhere).
-            fresh=regenerate,
-            new_opportunities=not regenerate,
-            authorize=authorize,
-            created_by=user,
-            progress=progress,
-            failures=failures,
-        )
+        transplant_reports = None
+        if spec.transplant:
+            # A transplant: one clone per declared clone, in the target app and places
+            # (transplant_build.py), from what the person's request resolved.
+            from connect_labs.labs.synthetic.transplant_build import generate_transplant_cohort, report_summary
+
+            if not transplant_resolved:
+                raise CloneJobFailed("This transplant was queued without its target app and places; queue it again.")
+            spec, results = generate_transplant_cohort(
+                spec,
+                drive=drive,
+                resolved=transplant_resolved,
+                regenerate=regenerate,
+                authorize=authorize,
+                created_by=user,
+                progress=progress,
+                failures=failures,
+            )
+            transplant_reports = [report_summary(r.report) for r in results]
+        else:
+            spec, results = generate_cohort(
+                spec,
+                drive=drive,
+                # Regenerating rebuilds each source's clone in THIS programme in place; a first
+                # build makes new ones (never an older clone of the same source elsewhere).
+                fresh=regenerate,
+                new_opportunities=not regenerate,
+                authorize=authorize,
+                created_by=user,
+                progress=progress,
+                failures=failures,
+            )
     clones = [
         {"source_opportunity_id": r.source_opportunity_id, "opportunity_id": r.opportunity_id}
         for r in results
@@ -459,6 +483,8 @@ def _generate_programme(self, *, definition, program_id, oauth_token, user_id, r
             "opportunities": clones,
             "failed": [dataclasses.asdict(f) for f in failures],
             "bundles": spec.bundle_root,
+            # A transplant's provenance: what each clone measured, remapped, authored, where.
+            **({"transplant": transplant_reports} if transplant_reports is not None else {}),
         },
         # A first build keeps what it was built from; a regeneration was built FROM the stored one.
         definition=None if regenerate else definition,
@@ -482,6 +508,7 @@ def _generate_programme(self, *, definition, program_id, oauth_token, user_id, r
         # so a partly failed job says which and why on its own page.
         "failed": [dataclasses.asdict(f) for f in failures],
         "profile_bundles": spec.bundle_root,
+        **({"transplant": transplant_reports} if transplant_reports is not None else {}),
         "how_to_open": (
             f"Open {labs}/labs/overview/ and pick the clone in the opportunity selector, under program "
             f"'{spec.program_name}'. Synthetic opportunities are now shown in your labs lists."

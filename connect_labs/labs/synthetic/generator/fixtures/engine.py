@@ -171,13 +171,35 @@ def _households_around_workers(geography, cohort_size: int, rng: random.Random, 
     centers = geography.persona_centers
     names = sorted(centers)
     spread = float(geography.settlement_spread_km)
+    shapes = _area_shapes(geography)
     locations: dict[int, tuple[float, float]] = {}
     for bidx in range(1, cohort_size + 1):
-        lon, lat = centers.get(owners.get(bidx, "")) or centers[names[rng.randrange(len(names))]]
+        owner = owners.get(bidx, "")
+        lon, lat = centers.get(owner) or centers[names[rng.randrange(len(names))]]
         dlat = rng.gauss(0.0, spread) / 111.0
         dlon = rng.gauss(0.0, spread) / (111.0 * max(0.1, math.cos(math.radians(lat))))
-        locations[bidx] = (lon + dlon, lat + dlat)
+        point = (lon + dlon, lat + dlat)
+        area = shapes.get(geography.persona_areas.get(owner, ""))
+        if area is not None:
+            from shapely.geometry import Point
+
+            if not area.contains(Point(*point)):
+                point = (lon, lat)  # wandered outside the worker's area: the worker's own point
+        locations[bidx] = point
     return locations
+
+
+def _area_shapes(geography) -> dict:
+    """The geography's named areas as shapely shapes ({} when it has none)."""
+    if not getattr(geography, "areas", None):
+        return {}
+    from shapely.geometry import shape
+
+    return {name: shape(geom) for name, geom in geography.areas.items()}
+
+
+def _follows_workers(geography) -> bool:
+    return bool(geography and geography.households_follow_workers and geography.persona_centers)
 
 
 def _packed_location(locations, bidx: int, geography, rng: random.Random) -> str:
@@ -426,8 +448,19 @@ def generate(
             rng=rng,
         )
 
+    # A transplant ties each household to one worker, and each worker visits only their own.
+    follow = _follows_workers(manifest.geography)
+    owner_of: dict[int, str] = {}
+    own_households: dict[str, list[int]] = {}
+    if follow:
+        for bidx in range(1, cohort.size + 1):
+            owner = personas[(bidx - 1) % len(personas)].id
+            owner_of[bidx] = owner
+            own_households.setdefault(owner, []).append(bidx)
     household_locations = (
-        _build_household_locations(manifest.geography, cohort.size, rng) if manifest.geography else None
+        _build_household_locations(manifest.geography, cohort.size, rng, owner_of or None)
+        if manifest.geography
+        else None
     )
 
     slots = expand_visit_schedule(
@@ -492,7 +525,10 @@ def generate(
         # Under a synthetic trajectory the index was already drawn above (to drive
         # the entity's series), so don't draw a second one — keeps legacy draw order.
         if not traj:
-            beneficiary_idx = rng.randint(1, cohort.size)
+            if follow and own_households.get(persona.id):
+                beneficiary_idx = rng.choice(own_households[persona.id])
+            else:
+                beneficiary_idx = rng.randint(1, cohort.size)
         location = _packed_location(household_locations, beneficiary_idx, manifest.geography, rng)
         # The service-delivery GPS pipeline (SERVICE_DELIVERY_GPS_SCHEMA) reads the
         # device location from form_json.metadata.location (packed "lat lon alt acc"),
