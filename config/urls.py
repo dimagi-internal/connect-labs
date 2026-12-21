@@ -15,6 +15,7 @@ from connect_labs.mcp.admin_views import create_token_browser
 from connect_labs.mcp.oauth import MCPAuthorizationView
 from connect_labs.mcp.oauth import register_client as mcp_register_client
 from connect_labs.messaging.canopy_bridge import webhook as canopy_bridge_webhook
+from connect_labs.ops import views as ops_views
 
 from . import views
 
@@ -129,6 +130,8 @@ urlpatterns += [
     # Synthetic-opportunity export API — must precede the "api/" router include
     # below, since include() does not backtrack to later patterns on a miss.
     path("api/export/", include("connect_labs.labs.export_api.urls")),
+    # Weekly usage per product area (.canopy/product-areas.yaml), counts only: canopy's pull.
+    path("api/analytics/area-usage", ops_views.area_usage_view, name="area_usage"),
     # API base url
     path("api/", include("config.api_router")),
     path("api/schema/", SpectacularAPIView.as_view(), name="api-schema"),

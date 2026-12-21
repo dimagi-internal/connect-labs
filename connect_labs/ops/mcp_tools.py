@@ -1028,3 +1028,43 @@ def ops_explain_data_query(user, opportunity_ids, sql, max_rows=None, include_pl
     if include_plan:
         out["plan"] = plan
     return out
+
+
+# ---------------------------------------------------------------------------
+# ops_area_usage
+# ---------------------------------------------------------------------------
+
+
+@register(
+    name="ops_area_usage",
+    description=(
+        "Labs Admin (Dimagi staff) only. One week's usage of labs per product area "
+        "(.canopy/product-areas.yaml): requests, actions, distinct people, errors with their "
+        "exception/class names or status codes, p95 milliseconds, and Umami page views when "
+        "labs can read Umami. Counts only: no user, organisation, opportunity, query string or "
+        "free text. `week` is the Monday the week starts on (UTC), default the last complete "
+        "week. `unmapped` shows the path prefixes and tools no area claims. The same document "
+        "as GET /api/analytics/area-usage?week=YYYY-MM-DD."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "week": {
+                "type": "string",
+                "description": "The Monday the week starts on, YYYY-MM-DD (UTC). Default: the last complete week.",
+            }
+        },
+        "additionalProperties": False,
+    },
+)
+def ops_area_usage(user, week: str | None = None) -> dict[str, Any]:
+    from . import area_usage
+
+    require_ops(user)
+    try:
+        monday = area_usage.parse_week(week)
+    except ValueError as e:
+        raise MCPToolError("INVALID_ARGUMENT", str(e)) from e
+    result = area_usage.weekly_usage(monday)
+    record_ops_read("ops_area_usage", asked={"week": monday.isoformat()})
+    return result

@@ -32,6 +32,13 @@ class Action(models.TextChoices):
     # Navigation (authenticated HTML page renders — makes the trail a complete
     # per-user click-path even for pages that touch no data)
     PAGE_VIEW = "page_view", "Page view"
+    # A signed-in person's POST/PUT/PATCH/DELETE that none of the data choke points above
+    # recorded -- the writes of apps that keep their own tables (supply chain, CEA, maps,
+    # marketplace, messaging ...), which would otherwise leave no trace of being used.
+    SUBMIT = "submit", "Form or API submission"
+    # A signed-in person's request that ended in an unhandled exception (a 500). Carries the
+    # exception's class name, never its message.
+    ERROR = "error", "Server error"
     # Authentication / authorization
     LOGIN = "login", "Login"
     LOGIN_FAILED = "login_failed", "Login failed"
