@@ -384,7 +384,11 @@ def _posted_reach(raw) -> list[dict]:
         value = json.loads(raw) if isinstance(raw, str) and raw else raw
     except json.JSONDecodeError:
         return []
-    return [r for r in value if isinstance(r, dict)] if isinstance(value, list) else []
+    if not isinstance(value, list):
+        return []
+    return [
+        r for r in value if isinstance(r, dict) and isinstance(r.get("key"), str) and isinstance(r.get("reach"), str)
+    ]
 
 
 def _response_reach(stored, *, required=True) -> dict:

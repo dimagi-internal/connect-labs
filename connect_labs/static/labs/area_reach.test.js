@@ -33,7 +33,11 @@ const RATINGS = [
   { key: 'hard', label: 'Hard', hint: 'Never, or a barrier.' },
 ];
 
-function mountPage({ required = true, initial = {} } = {}) {
+function mountPage({
+  required = true,
+  initial = {},
+  getJson = () => Promise.resolve({ regions: REGIONS }),
+} = {}) {
   document.body.innerHTML = `
     <form id="f">
       <input type="hidden" id="picked" value="">
@@ -50,7 +54,7 @@ function mountPage({ required = true, initial = {} } = {}) {
     reach: { ratings: RATINGS, initial, required },
     treeUrl: '/tree/',
     countryNames: { SOM: 'Somalia', UGA: 'Uganda' },
-    getJson: () => Promise.resolve({ regions: REGIONS }),
+    getJson,
   });
   const pick = (list) => {
     picked.value = JSON.stringify(list);
@@ -100,9 +104,15 @@ describe('which places are rated', () => {
     expect(g.rows.map((r) => r.key)).toEqual(['r-bay', 'r-gedo']);
   });
 
-  it('rates the country itself when its regions cannot be had', () => {
-    const [g] = R.groups([SOMALIA], { SOM: 'failed' });
+  it('rates the country itself only when it has no regions', () => {
+    const [g] = R.groups([SOMALIA], { SOM: [] });
     expect(g.rows.map((r) => r.key)).toEqual(['country:SOM']);
+  });
+
+  it('does not rate a country whose regions failed to load', () => {
+    const [g] = R.groups([SOMALIA], { SOM: 'failed' });
+    expect(g.failed).toBe(true);
+    expect(g.rows).toEqual([]);
   });
 });
 
@@ -169,5 +179,34 @@ describe('the list on the page', () => {
     const { pick } = mountPage({ required: false });
     pick([place('d-1', 'Baidoa')]);
     expect(submitWith('send')).toBe(false);
+  });
+
+  it('holds the form when regions fail to load, and loads them on "Try again"', async () => {
+    let fail = true;
+    const { pick } = mountPage({
+      getJson: () =>
+        fail
+          ? Promise.reject(new Error('503'))
+          : Promise.resolve({ regions: REGIONS }),
+    });
+    pick([SOMALIA]);
+    await flush();
+    expect(rows()).toEqual([]);
+    expect(submitWith('send')).toBe(true);
+    fail = false;
+    document.querySelector('[data-testid="reach-retry"]').click();
+    await flush();
+    expect(rows()).toEqual(['r-bay', 'r-gedo']);
+  });
+
+  it('keeps keyboard focus on the choice just made', () => {
+    const { pick } = mountPage();
+    pick([place('d-1', 'Baidoa'), place('d-2', 'Dinsoor')]);
+    const sel =
+      '[data-key="d-2"] [data-testid="reach-choice"][data-reach="hard"]';
+    document.querySelector(sel).focus();
+    document.querySelector(sel).click();
+    expect(document.activeElement).toBe(document.querySelector(sel));
+    expect(document.activeElement.getAttribute('aria-pressed')).toBe('true');
   });
 });

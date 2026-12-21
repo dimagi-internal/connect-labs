@@ -6,8 +6,10 @@
  * for the organisation to reach. A place it picked is rated as itself. A whole
  * country (all of it, or named with no places in it) is rated one level down,
  * region by region, from the same list of regions the picker's checklist shows
- * (`urls.tree`); a country with no regions there is rated as itself. The server
- * asks for exactly the same places (solicitations/reach.py `to_rate`).
+ * (`urls.tree`); a country with no regions there is rated as itself. If the regions
+ * cannot be loaded, the country waits (with a "Try again") rather than being rated
+ * as itself, since the server would still ask for its regions. The server asks for
+ * exactly the same places (solicitations/reach.py `to_rate`).
  *
  * It listens to the picker's hidden input (re-sent on every change), keeps each
  * rating across changes, and writes [{key, reach}] to its own hidden input, which
@@ -32,8 +34,9 @@
 
   /*
    * The places to rate, grouped by country in the order the countries were picked:
-   * [{country, name, whole, loading, rows: [{key, desc}]}]. `trees` holds each
-   * country's regions once loaded ({iso: [desc] | 'loading' | 'failed'}).
+   * [{country, name, whole, loading, failed, rows: [{key, desc}]}]. `trees` holds
+   * each country's regions once loaded ({iso: [desc] | 'loading' | 'failed'}); an
+   * empty list (the country has no regions) rates the country itself.
    */
   function groups(picked, trees, countryNames) {
     const out = [];
@@ -47,6 +50,7 @@
           name: (countryNames || {})[iso] || iso,
           whole: false,
           loading: false,
+          failed: false,
           rows: [],
         };
         out.push(byIso[iso]);
@@ -58,6 +62,9 @@
         const tree = (trees || {})[iso];
         if (tree === 'loading' || tree === undefined) {
           group.loading = true;
+          rows = [];
+        } else if (tree === 'failed') {
+          group.failed = true;
           rows = [];
         } else if (Array.isArray(tree) && tree.length) {
           group.whole = true;
@@ -140,8 +147,9 @@
     let showMissing = false;
 
     function loadRegions(iso) {
-      if (trees[iso] !== undefined || !opts.treeUrl) {
-        if (!opts.treeUrl) trees[iso] = 'failed';
+      if (trees[iso] !== undefined) return;
+      if (!opts.treeUrl) {
+        trees[iso] = []; // nowhere to ask: rate the country itself
         return;
       }
       trees[iso] = 'loading';
@@ -204,6 +212,19 @@
       const rows = allRows(list);
       const left = missing(list, state);
       output.value = JSON.stringify(payload(list, state));
+      // Rebuilding drops the focused button: note which it was, to focus its new copy after.
+      const active = document.activeElement;
+      let refocus = null;
+      if (active && mount.contains(active) && active.dataset) {
+        const li = active.closest('[data-key]');
+        const box = active.closest('[data-country]');
+        refocus = {
+          testid: active.dataset.testid,
+          reach: active.dataset.reach,
+          key: li ? li.dataset.key : null,
+          country: box ? box.dataset.country : null,
+        };
+      }
       // Each country's list keeps where it was scrolled to: rating Mudug must not jump back to Awdal.
       const scrolled = {};
       mount.querySelectorAll('[data-reach-list]').forEach((u) => {
@@ -252,6 +273,7 @@
       mount.appendChild(cards);
 
       const loading = list.some((g) => g.loading);
+      const failed = list.filter((g) => g.failed);
       mount.appendChild(
         el(
           'p',
@@ -262,7 +284,10 @@
           },
           loading
             ? 'Loading regions…'
-            : `${rows.length - left.length} of ${rows.length} rated`,
+            : `${rows.length - left.length} of ${rows.length} rated` +
+                (failed.length
+                  ? ` · regions of ${failed.map((g) => g.name).join(', ')} not loaded`
+                  : ''),
         ),
       );
 
@@ -284,13 +309,32 @@
         title.appendChild(
           el(
             'span',
-            { class: 'text-gray-500' },
+            { class: g.failed ? 'text-red-700' : 'text-gray-500' },
             g.loading
               ? ' · loading its regions…'
-              : `${g.whole ? ' · all of it: rate each region' : ''} · ${rated} of ${g.rows.length} rated`,
+              : g.failed
+                ? ' · its regions could not be loaded'
+                : `${g.whole ? ' · all of it: rate each region' : ''} · ${rated} of ${g.rows.length} rated`,
           ),
         );
         head.appendChild(title);
+        if (g.failed) {
+          const retry = el(
+            'button',
+            {
+              type: 'button',
+              class:
+                'px-2 py-0.5 text-xs rounded border border-gray-300 bg-white hover:bg-gray-100',
+              'data-testid': 'reach-retry',
+            },
+            'Try again',
+          );
+          retry.addEventListener('click', () => {
+            delete trees[g.country];
+            render();
+          });
+          head.appendChild(retry);
+        }
         if (g.rows.length > 1) {
           const all = el('span', { class: 'text-xs text-gray-600' });
           all.appendChild(document.createTextNode(`Set all in ${g.name} to `));
@@ -346,6 +390,23 @@
         if (scrolled[g.country]) ul.scrollTop = scrolled[g.country];
       });
 
+      if (refocus) {
+        let sel = `[data-testid="${refocus.testid}"]`;
+        if (refocus.reach) sel += `[data-reach="${refocus.reach}"]`;
+        let scope = mount;
+        if (refocus.key) {
+          scope = [...mount.querySelectorAll('[data-key]')].find(
+            (n) => n.dataset.key === refocus.key,
+          );
+        } else if (refocus.country !== null) {
+          scope = [...mount.querySelectorAll('[data-country]')].find(
+            (n) => n.dataset.country === refocus.country,
+          );
+        }
+        const again = scope && scope.querySelector(sel);
+        if (again) again.focus({ preventScroll: true });
+      }
+
       if (showMissing && left.length) {
         const names = left.slice(0, 5).map((r) => r.desc.name || 'a place');
         mount.appendChild(
@@ -378,7 +439,7 @@
         const by = event.submitter;
         if (by && by.name === 'save_draft') return;
         const list = groups(picked, trees, opts.countryNames);
-        const waiting = list.some((g) => g.loading);
+        const waiting = list.some((g) => g.loading || g.failed);
         if (!picked.length || (!waiting && !missing(list, state).length))
           return;
         event.preventDefault();

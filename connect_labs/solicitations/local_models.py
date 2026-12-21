@@ -480,7 +480,7 @@ class SolicitationResponse(models.Model):
     # call's limits by `service_areas`. Not used on a call that offers plans.
     service_areas = models.JSONField(default=list, blank=True)
     # How easy each of those places is to reach (`reach.clean`), required to submit.
-    service_area_reach = models.JSONField(default=list, blank=True)
+    service_area_reach = models.JSONField(default=list, db_default=[], blank=True)
     # Invented by the call's owner to exercise the call end to end (an agent's
     # test run): never a real firm's answer. Set only when the owner enters the
     # response on an unlisted call, at creation, and never changed after. Only

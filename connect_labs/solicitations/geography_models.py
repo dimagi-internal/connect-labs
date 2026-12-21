@@ -37,7 +37,7 @@ class OrgServiceAreas(models.Model):
     # Resolved areas (`service_areas.normalise`), each with a simplified outline.
     areas = models.JSONField(default=list, blank=True)
     # How easy each place is to reach (`reach.clean`): the current plain submission's.
-    reach = models.JSONField(default=list, blank=True)
+    reach = models.JSONField(default=list, db_default=[], blank=True)
     updated_at = models.DateTimeField(default=timezone.now)
     # Who saved them: a signed-in person, or the link they came through (never both).
     updated_by = models.ForeignKey(

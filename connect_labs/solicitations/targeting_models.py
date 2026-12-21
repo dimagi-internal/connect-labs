@@ -92,7 +92,7 @@ class TargetingSubmission(models.Model):
     )
     note = models.TextField(blank=True, default="")
     # How easy each place is to reach, as said with it (`reach.clean`); plain service-area submissions only.
-    reach = models.JSONField(default=list, blank=True)
+    reach = models.JSONField(default=list, db_default=[], blank=True)
     # Invented for a demonstration or a simulation: never feeds an organisation's service areas.
     synthetic = models.BooleanField(default=False)
 

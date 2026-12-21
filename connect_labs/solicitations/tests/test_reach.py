@@ -230,3 +230,50 @@ def test_the_api_can_still_respond_without_ratings(world, call):
         data={"responses": {}, "status": "submitted", "service_areas": [KANO]},
     )
     assert response.status == "submitted" and response.service_area_reach == []
+
+
+# -- review follow-ups -------------------------------------------------------------------
+
+
+def _down(iso):
+    raise reach.RegionsUnavailable(iso)
+
+
+def test_a_place_index_outage_never_drops_stored_ratings(monkeypatch):
+    kept = reach.clean(rated(Kano="easy", Lagos="hard"), stored(NIGERIA), required=False)
+    monkeypatch.setattr(reach, "_regions", _down)
+    # Stored rows (as a response's re-clean sends them) are kept as they were.
+    assert reach.clean(kept, stored(NIGERIA), required=False) == kept
+    # A bare {key: rating} cannot be checked against regions nobody can list: refused, not emptied.
+    with pytest.raises(ValidationError, match="could not be loaded"):
+        reach.clean(rated(Kano="easy"), stored(NIGERIA), required=False)
+    with pytest.raises(ValidationError, match="could not be loaded"):
+        reach.clean(kept, stored(NIGERIA), required=True)
+
+
+def test_a_rating_key_must_be_text_and_a_page_skips_malformed_rows():
+    with pytest.raises(ValidationError, match="key"):
+        reach.clean(json.dumps([{"key": ["Kano"], "reach": "easy"}]), stored(KANO), required=True)
+    assert reach.initial([{"key": ["Kano"], "reach": "easy"}, {"key": "Lagos", "reach": "hard"}]) == {"Lagos": "hard"}
+
+
+def test_a_targeting_save_for_no_programme_keeps_the_ratings(world):
+    org, member = world["org"], world["member"]
+    geography.set_org_areas(access.Caller(user=member), org, [NIGERIA], reach_raw=rated(Kano="easy", Lagos="hard"))
+    targeting.submit(
+        access.Caller(user=member),
+        org,
+        programme="",
+        source="eoi_response",
+        areas=[{**NIGERIA, "grade": "working"}],
+    )
+    assert reach.initial(geography.org_areas_record(org).reach) == {"Kano": "easy", "Lagos": "hard"}
+
+
+def test_only_members_see_ratings_through_mcp(world):
+    from connect_labs.mcp.tools import geography as tools
+
+    org, member = world["org"], world["member"]
+    geography.set_org_areas(access.Caller(user=member), org, [KANO], reach_raw=rated(Kano="moderate"))
+    assert [r["reach"] for r in tools.org_service_areas_get(member, org=org.slug)["reach"]] == ["moderate"]
+    assert tools.org_service_areas_get(world["owner"], org=org.slug)["reach"] is None

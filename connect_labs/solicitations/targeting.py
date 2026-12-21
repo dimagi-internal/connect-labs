@@ -34,11 +34,11 @@ from datetime import datetime
 
 from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import transaction
+from django.db import connection, transaction
 from django.utils import timezone
 
 from connect_labs.scope_config.namespaces import Namespace, register_namespace
-from connect_labs.solicitations import access, service_areas
+from connect_labs.solicitations import access, reach, service_areas
 from connect_labs.solicitations.targeting_models import (
     ANY_PROGRAMME,
     SOURCE_SERVICE_AREAS,
@@ -357,15 +357,29 @@ def submit(
             if old.key not in said
         ]
     TargetingArea.objects.bulk_create(rows)
+    if programme == ANY_PROGRAMME and previous is not None and previous.reach:
+        # This asks nothing about reach: keep what the organisation said for the places still named.
+        submission.reach = reach.carried(previous.reach, [row.area for row in rows])
+        submission.save(update_fields=["reach"])
     if not synthetic:
         refresh_service_areas(org, link=link, user=user)
     return submission
+
+
+#: The first key of the advisory lock `refresh_service_areas` takes per organisation.
+_REFRESH_LOCK = 74_310
 
 
 def refresh_service_areas(org, *, link=None, user=None):
     """Rebuild the organisation's service areas from its current real submissions (every programme)."""
     from connect_labs.solicitations.geography_models import OrgServiceAreas
 
+    # One rebuild per organisation at a time: submissions lock per programme, but this record is the
+    # organisation's, so a rebuild must read only after any other one has committed (else an older
+    # snapshot can be written over a newer one). Released when the transaction ends.
+    if connection.in_atomic_block:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_xact_lock(%s, %s)", [_REFRESH_LOCK, org.pk])
     areas, seen = [], set()
     currents = list(
         TargetingSubmission.objects.filter(org=org, synthetic=False, superseded_by__isnull=True)
