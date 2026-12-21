@@ -250,3 +250,61 @@ def test_the_list_offers_regenerate_and_the_button_runs_the_tool_as_the_clicker(
     (user,), kwargs = regenerate.call_args
     # Its sources are authorized from the session's org data, not a production fetch (#3481).
     assert user.pk == staff.pk and kwargs == {"program_id": PROGRAM, "session_opp_ids": {523}}
+
+
+# --- saving a definition without running it (the person starts it on the page) ---
+
+
+_TRANSPLANT_YAML = """
+program_name: Somalia CHC campaign (simulated)
+org_name: Labs Synthetic
+case_timelines: false
+opportunity_ids: [2364]
+transplant:
+  target_app: {domain: connect-ace-prod, app_id: abc, version: 3}
+  clones:
+    - name: IDIL — Buur Hakaba
+      areas:
+        - admin_area: {country: SOM, level: 2, name: Buur Hakaba}
+      size: {beneficiaries: 5000, workers: 91, start_date: 2027-01-09, days: 7, max_visits_per_worker_day: 10}
+"""
+
+
+@pytest.mark.django_db
+def test_a_definition_can_be_saved_without_running_it(staff, queued):
+    out = get_tool("synthetic_programme_definition_set").handler(
+        user=staff, program_id=PROGRAM, definition_yaml=_TRANSPLANT_YAML
+    )
+
+    assert queued == []
+    assert out["saved"] is True and out["ran"] is False and out["sources"] == [2364]
+    assert out["start_it_here"].endswith("/labs/synthetic/")
+    stored = definitions.definition_for(PROGRAM)
+    assert stored["opportunity_ids"] == [2364] and stored["transplant"]["target_app"]["app_id"] == "abc"
+    change = ScopeConfigChange.objects.get(config__namespace="synthetic", config__scope_key=str(PROGRAM))
+    assert change.changed_by == "jo" and change.via == "mcp:synthetic_programme_definition_set"
+
+
+@pytest.mark.django_db
+def test_a_saved_definition_keeps_the_supplied_target_app_for_the_regeneration(staff, queued, monkeypatch):
+    from connect_labs.labs.synthetic import transplant_resolve
+
+    monkeypatch.setattr(transplant_resolve, "keep_supplied_app", lambda app: "drive-123")
+    out = get_tool("synthetic_programme_definition_set").handler(
+        user=staff, program_id=PROGRAM, definition_yaml=_TRANSPLANT_YAML, target_app_json='{"modules": [{}]}'
+    )
+
+    assert out["target_app_kept"] is True
+    assert definitions.definition_for(PROGRAM)["transplant"]["target_app"]["drive_file_id"] == "drive-123"
+
+
+@pytest.mark.django_db
+def test_saving_refuses_an_app_json_without_a_transplant(staff, queued):
+    with pytest.raises(MCPToolError, match="transplant"):
+        get_tool("synthetic_programme_definition_set").handler(
+            user=staff,
+            program_id=PROGRAM,
+            definition_yaml="opportunity_ids: [523]",
+            target_app_json='{"modules": [{}]}',
+        )
+    assert definitions.definition_for(PROGRAM) is None
