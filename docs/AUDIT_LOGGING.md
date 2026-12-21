@@ -34,6 +34,13 @@ time: what per-area p95 latency is read from.
 (plus Umami page views) up per area of `.canopy/product-areas.yaml`, for canopy. Counts only:
 no user, organisation, opportunity, query string or free text leaves it. Labs Admin only.
 
+labs sends canopy the same numbers itself (`connect_labs/ops/canopy_report.py`): Mondays at
+05:25 UTC the worker posts the manifest and the last four complete weeks to
+`CANOPY_PRODUCT_API_URL`, with `CANOPY_PRODUCT_KEY`, a key that belongs to labs alone and opens
+nothing else. Sending a week again replaces it, so a failed week goes with the next run. Without
+the key the job skips. `manage.py send_area_usage [--week YYYY-MM-DD | --since YYYY-MM-DD]
+[--dry-run]` sends chosen weeks by hand.
+
 MCP tool calls are additionally logged to `MCPAuditLog` (tool-level); their
 data touches flow through the same client choke points and land here too,
 attributed via the PAT user with `source="mcp"`.

@@ -173,6 +173,7 @@ THIRD_PARTY_APPS = [
 
 LOCAL_APPS = [
     "connect_labs.effectiveness",
+    "connect_labs.ops",
     "connect_labs.ai",
     "connect_labs.tasks",
     "connect_labs.audit",
@@ -962,6 +963,12 @@ CANOPY_ACCEPTED_JWS_ALGORITHMS = env.list("CANOPY_ACCEPTED_JWS_ALGORITHMS", defa
 # id (the grant) is derived from CANOPY_BASE_URL there.
 CANOPY_HOST = "connect_labs.labs.canopy.host_settings"
 
+# labs' weekly area usage, reported to canopy as labs itself (connect_labs/ops/canopy_report.py).
+# The key (cprk_...) is a secret that belongs to this one product and opens nothing but this API;
+# without it the job skips.
+CANOPY_PRODUCT_API_URL = env("CANOPY_PRODUCT_API_URL", default="https://canopy.dimagi.com/api/product/v1")
+CANOPY_PRODUCT_KEY = env("CANOPY_PRODUCT_KEY", default="").strip()
+
 # Audit trail (HIPAA-bar access/change logging — see docs/AUDIT_LOGGING.md)
 # ------------------------------------------------------------------------------
 # S3 bucket for the immutable long-term archive (Object Lock, 6-year
@@ -988,6 +995,12 @@ PRIOR_AUDIT_ASYNC_STALE_REFRESH = env.bool("PRIOR_AUDIT_ASYNC_STALE_REFRESH", de
 # Periodic audit-pipeline jobs. django_celery_beat's DatabaseScheduler syncs
 # these entries into its DB-backed schedule at beat startup.
 CELERY_BEAT_SCHEDULE = {
+    # The area manifest and the last complete weeks of area usage, sent to canopy (ops/canopy_report.py).
+    # Mondays, once the week has closed (UTC) and the nightly warehouse jobs are done. Skips without a key.
+    "canopy-area-usage": {
+        "task": "connect_labs.ops.tasks.report_to_canopy",
+        "schedule": crontab(day_of_week=1, hour=5, minute=25),
+    },
     # Messaging (connect_labs/messaging): queue again what a lost task left behind -- connect-id's
     # posts not yet processed, messages still queued. Returns at once while MESSAGING_ENABLED is off.
     "messaging-sweep": {
