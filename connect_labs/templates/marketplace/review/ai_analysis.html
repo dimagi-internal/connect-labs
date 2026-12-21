@@ -4,10 +4,14 @@ last revision changed (the shown version against the one before it; ?compare=
 picks another, ?compare=none turns it off) and how each criterion scored. A
 finding here is a reason to revise the criteria: back to step 1.
 {% endcomment %}
+{% if criteria_in_analysis %}
+  {% comment %}A round that scores credible on its follow-ups has no Criteria step: the AI's criteria head this one.{% endcomment %}
+  {% include "marketplace/review/criteria.html" %}
+{% endif %}
 {% if not step_reviewed.people and not step_reviewed.ai_only %}
   <div class="bg-white border border-brand-border-light rounded-lg px-4 sm:px-5 py-10 text-center text-sm text-gray-500 mb-4.5" data-testid="analysis-empty">
     Nothing to analyse yet: nobody has been scored on these criteria.
-    <a href="{{ review_urls.ai_review }}" class="text-brand-indigo hover:text-brand-deep-purple ml-1">Go to AI Review →</a>
+    {% if not criteria_in_analysis %}<a href="{{ review_urls.ai_review }}" class="text-brand-indigo hover:text-brand-deep-purple ml-1">Go to AI Review →</a>{% endif %}
   </div>
 {% else %}
   <div class="bg-white border border-brand-border-light rounded-lg mb-4.5" data-testid="observations">

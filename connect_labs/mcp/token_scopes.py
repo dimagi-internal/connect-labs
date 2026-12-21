@@ -244,6 +244,8 @@ NO_USERVISIT_DATA_TOOLS: frozenset[str] = frozenset(
         "marketplace_rounds_list",
         # An organisation's answers to a round (owner-gated in the tool).
         "marketplace_round_responses",
+        # Its Capability and Quality scores, read from those answers (owner-gated likewise).
+        "marketplace_round_credibility",
         # Targeting: population and burden data, not visits.
         "indicators_list",
         "indicators_select",

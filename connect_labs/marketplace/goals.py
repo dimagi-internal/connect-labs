@@ -24,6 +24,11 @@ The keys, all optional:
                      credible (["pick", "backup"]: Recommended and Recommended
                      backup), read from the applicant's latest review, a
                      person's ahead of the AI's
+    credible_scores  instead of the review: two scores read from the follow-up
+                     forms, Capability and Quality, each with a pass mark;
+                     credible is both at or above it, and only an applicant
+                     that answered a follow-up can be. The rubric's shape and
+                     how it is scored are `marketplace.credibility`'s
     amber_from       the share of a target (percent) from which a goal is amber
                      rather than red; 60 if not set
     programs         the programs the form asked applicants to rank, each
@@ -96,6 +101,7 @@ KEYS = frozenset(
         "credible",
         "credible_score",
         "credible_outcomes",
+        "credible_scores",
         "amber_from",
         "programs",
         "focus",
@@ -161,6 +167,12 @@ def normalise(
         if "credible_score" in out:
             raise ValidationError("Give credible_score or credible_outcomes, not both.")
         out["credible_outcomes"] = list(dict.fromkeys(outcomes))
+    if raw.get("credible_scores"):
+        from connect_labs.marketplace import credibility
+
+        if "credible_score" in out or "credible_outcomes" in out:
+            raise ValidationError("Give one of credible_score, credible_outcomes or credible_scores.")
+        out["credible_scores"] = credibility.normalise(raw["credible_scores"])
 
     if raw.get("country_submissions") is not None:
         out["country_submissions"] = _country_submissions(raw["country_submissions"], priority_countries or [])
@@ -481,17 +493,25 @@ def progress(round_, applicants: list[dict]) -> dict | None:
 
         screen.attach(round_, applicants)
 
+    by_scores = goals.get("credible_scores")
+    if by_scores and not any("credibility" in a for a in applicants):
+        from connect_labs.marketplace import credibility
+
+        credibility.attach(round_, applicants, by_scores)
     for a in applicants:
         a["goal_ranks"] = ranks(a["response"], programs) if programs else {}
         review = a.get("review") or {}
-        if by_outcome:
+        if by_scores:
+            a["credible"] = bool((a.get("credibility") or {}).get("credible"))
+        elif by_outcome:
             a["credible"] = review.get("outcome", "") in by_outcome
         else:
             a["credible"] = review.get("score") is not None and review["score"] >= cutoff
 
     out: dict = {
         "credible_score": cutoff,
-        "credible_rule": _credible_rule(by_outcome, cutoff),
+        "credible_rule": _credible_rule(by_outcome, cutoff, by_scores),
+        "by_scores": bool(by_scores),
         "amber_from": amber_from,
         "tiles": [],
         "rows": [],
@@ -528,11 +548,13 @@ def progress(round_, applicants: list[dict]) -> dict | None:
         out["rows"].append(row)
         out["tiles"].append({"label": "Submissions", "value": submitted, "of": target, "status": row["status"]})
 
-    # Credible: the latest review's score, a person's ahead of the AI's.
+    # Credible: the latest review's score, a person's ahead of the AI's; or the two scores.
     if goals.get("credible"):
         credible = sorted(
             (a for a in applicants if a["credible"]), key=lambda a: -((a.get("review") or {}).get("score") or 0)
         )
+        if by_scores:
+            credible.sort(key=lambda a: -(a["credibility"]["capability"] + a["credibility"]["quality"]))
         checked = sum(1 for a in credible if a["review"].get("by_person"))
         target = goals["credible"]
         row = {
@@ -548,6 +570,10 @@ def progress(round_, applicants: list[dict]) -> dict | None:
             "reviewed": sum(1 for a in applicants if (a.get("review") or {}).get("score") is not None),
             "applicants": credible,
         }
+        if by_scores:
+            from connect_labs.marketplace import credibility
+
+            row.update(credibility.summary(applicants))
         out["rows"].append(row)
         out["tiles"].append({"label": "Rated credible", "value": len(credible), "of": target, "status": row["status"]})
 
@@ -559,10 +585,9 @@ def progress(round_, applicants: list[dict]) -> dict | None:
         per = []
         for key in focus:
             top = by_key[key].get("top_choices", 1)
-            countries = by_key[key].get("countries") or priority
-            ranked = [a for a in applicants if a["credible"] and (a["goal_ranks"].get(key) or top + 1) <= top]
+            ranked = [a for a in applicants if a["credible"] and _ranked_high(a, by_key[key])]
             passed = [a for a in ranked if not _failed_screen(a)]
-            chosen = [a for a in passed if not countries or _home_country(a) in countries]
+            chosen = [a for a in passed if _in_countries(a, by_key[key], priority)]
             by_country: dict[str, list] = {}
             for a in chosen:
                 by_country.setdefault(_home_country(a), []).append(a)
@@ -753,6 +778,37 @@ def _profile_figure(item: dict, applicants: list[dict]) -> dict:
     }
 
 
+def _ranked_high(applicant: dict, program: dict) -> bool:
+    """Whether it ranked the program within the program's `top_choices`."""
+    top = program.get("top_choices", 1)
+    return (applicant["goal_ranks"].get(program["key"]) or top + 1) <= top
+
+
+def _in_countries(applicant: dict, program: dict, priority: list[str]) -> bool:
+    """Whether it is based in one of the program's priority countries (its own, else the round's; any when neither)."""
+    countries = program.get("countries") or priority
+    return not countries or _home_country(applicant) in countries
+
+
+def programs_counted(round_, applicant: dict) -> list[str]:
+    """The focus programs an applicant could count for, credible or not: ranked high enough, from its
+    countries, not failed by the Screen. What the per-program goal counts once it is credible.
+    """
+    goals = round_.goals or {}
+    programs = goals.get("programs", [])
+    if "goal_ranks" not in applicant:
+        applicant["goal_ranks"] = ranks(applicant["response"], programs) if programs else {}
+    by_key = {p["key"]: p for p in programs}
+    priority = list(round_.priority_countries or [])
+    if _failed_screen(applicant):
+        return []
+    return [
+        k
+        for k in goals.get("focus", [])
+        if k in by_key and _ranked_high(applicant, by_key[k]) and _in_countries(applicant, by_key[k], priority)
+    ]
+
+
 def _failed_screen(applicant: dict) -> bool:
     """Whether the Screen failed it; False on a round that does not screen."""
     from connect_labs.marketplace import screen
@@ -857,8 +913,12 @@ def _first_answer(response, question_ids: list[str]) -> str:
     return ""
 
 
-def _credible_rule(outcomes: list[str], cutoff: int) -> str:
+def _credible_rule(outcomes: list[str], cutoff: int, scores: dict | None = None) -> str:
     """What "credible" means on this round, in the words the page shows."""
+    if scores:
+        from connect_labs.marketplace import credibility
+
+        return credibility.rule(scores)
     if not outcomes:
         return f"latest review score {cutoff}+"
     from connect_labs.solicitations import vocabulary

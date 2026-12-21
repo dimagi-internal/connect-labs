@@ -59,7 +59,13 @@ SCOPE_TOOLS: dict[str, frozenset[str]] = {
     # Owner-gated in the tools themselves (the round's owner organisation only), so what
     # the agent reads is what the person who sent may read.
     "reviews:read": frozenset(
-        {"marketplace_round_responses", "list_reviews", "get_review", "marketplace_round_scores"}
+        {
+            "marketplace_round_responses",
+            "list_reviews",
+            "get_review",
+            "marketplace_round_scores",
+            "marketplace_round_credibility",
+        }
     ),
     # Write reviews on a round -- by proposal only, the same card as ``workflow:edit``. The
     # agent proposes the whole batch (workflow_edit_propose, tool marketplace_reviews_write);

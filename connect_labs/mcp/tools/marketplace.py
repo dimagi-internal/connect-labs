@@ -765,6 +765,12 @@ def marketplace_round_priorities_set(user, slug: str, countries: list) -> dict[s
         "credible (applicants rated credible), "
         "credible_score (the review score 1-100 that counts as credible, default 50), "
         "credible_outcomes (instead of a score: the review outcomes that count as credible, e.g. ['pick', 'backup']), "
+        "credible_scores (instead of the review: {capability: {pass, parts}, quality: {pass, parts}, properties} -- "
+        "two 1-5 scores the AI reads from the application and follow-up forms; credible is both at or above their "
+        "pass marks, and only applicants that answered a follow-up are scored. Each part is {id, name, weight, "
+        "strong: what a 5 looks like, followup: asked only on follow-ups}; each score's weights add up to 100. "
+        "properties: [{key, label, means}] distinctive properties noted, never scored. Score with "
+        "`marketplace_round_credibility_run`), "
         "amber_from (percent of a target "
         "that turns red to amber, default 60), programs ([{key, label, questions, countries?, top_choices?}] -- "
         "questions: the ids of the "
@@ -1155,3 +1161,138 @@ def marketplace_import(
         return run_import(eoi_rounds=eoi, dry_run=dry_run, open_only=open_only, rounds=rounds)
     except ImportFailed as e:
         raise MCPToolError(e.code, str(e)) from e
+
+
+@register(
+    name="marketplace_round_credibility_run",
+    description=(
+        "Score a marketplace round's follow-up applicants on Capability and Quality (1-5 each), on a round whose "
+        "goals set `credible_scores`: labs' model reads each applicant's application and follow-up forms and "
+        "gives every rubric part 1-5 with a reason and the applicant's own words, or no score when nothing it "
+        "was asked bears on the part, and notes distinctive properties. Credible is both scores at or above their "
+        "pass marks; applicants with no follow-up form are not scored. The same run as the Credible step's "
+        "button. An applicant already scored on the rubric as it stands is skipped unless `replace`; one scored "
+        "on an earlier rubric is scored again. `response_ids` limits it to those submissions; `limit` to the "
+        "first N to score. Only those who review the round may run it. Get the requester's approval first: it "
+        "makes one model call per applicant. Runs as a background job: poll `job_status`."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "slug": {"type": "string", "description": "The round's slug."},
+            "response_ids": {"type": "array", "items": {"type": "integer"}},
+            "replace": {"type": "boolean", "default": False},
+            "limit": {"type": "integer", "minimum": 1},
+        },
+        "required": ["slug"],
+        "additionalProperties": False,
+    },
+    is_write=True,
+    long_running=True,
+)
+def marketplace_round_credibility_run(
+    user, slug: str, response_ids: list | None = None, replace: bool = False, limit: int | None = None
+) -> dict[str, Any]:
+    from django.core.exceptions import PermissionDenied
+
+    from connect_labs.marketplace import credibility
+    from connect_labs.solicitations import access
+    from connect_labs.solicitations.local_models import Solicitation
+
+    round_ = Solicitation.objects.filter(slug=slug).first()
+    if round_ is None or not access.can_read_round_responses(user, round_):
+        raise MCPToolError("NOT_FOUND", f"No round {slug!r} that you can read.")
+    try:
+        return credibility.run(user, round_, response_ids=response_ids, replace=replace, limit=limit)
+    except PermissionDenied as e:
+        raise MCPToolError("PERMISSION_DENIED", str(e)) from e
+    except ValueError as e:
+        raise MCPToolError("BAD_REQUEST", str(e)) from e
+
+
+@register(
+    name="marketplace_round_credibility",
+    description=(
+        "Read a marketplace round's Capability and Quality scores (a round whose goals set `credible_scores`): "
+        "per applicant with a follow-up form, both scores, credible yes/no and what it is short on, and with "
+        "`parts` each rubric part's score, reason and the applicant's own words; plus the counts and the "
+        "distinctive properties with how many of each are credible. Filters as the Credible step's: credible "
+        "('yes', 'no', 'waiting'), short ('capability', 'quality'), program (a focus program key), country, q "
+        "(name contains). Only those who may read the round's responses."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "slug": {"type": "string"},
+            "credible": {"type": "string", "enum": ["", "yes", "no", "waiting"]},
+            "short": {"type": "string", "enum": ["", "capability", "quality"]},
+            "program": {"type": "string"},
+            "country": {"type": "string"},
+            "q": {"type": "string"},
+            "parts": {"type": "boolean", "default": False, "description": "Include each part's score, why and quote."},
+        },
+        "required": ["slug"],
+        "additionalProperties": False,
+    },
+)
+def marketplace_round_credibility(user, slug: str, parts: bool = False, **filters) -> dict[str, Any]:
+    from connect_labs.marketplace import credibility, goals, queries, screen
+    from connect_labs.solicitations import access
+    from connect_labs.solicitations.local_models import Solicitation
+
+    round_ = Solicitation.objects.filter(slug=slug).first()
+    if round_ is None or not access.can_read_round_responses(user, round_):
+        raise MCPToolError("NOT_FOUND", f"No round {slug!r} that you can read.")
+    rubric = credibility.rubric_of(round_)
+    if not rubric:
+        raise MCPToolError("BAD_REQUEST", "This round does not set credible_scores in its goals.")
+    applicants = queries.round_applicants(round_, queries.first_service_by_org_name())
+    credibility.attach(round_, applicants, rubric)
+    if (round_.goals or {}).get("screen"):
+        screen.attach(round_, applicants)
+    for a in applicants:
+        a["counts_for"] = goals.programs_counted(round_, a)
+    rows = credibility.table(applicants, credibility.filters_from(filters), lambda a: a["counts_for"])
+    distinctive = credibility.properties(applicants, rubric)
+
+    def one(a):
+        c = a["credibility"]
+        out = {
+            "response_id": a["response"].pk,
+            "organization": a.get("name"),
+            "org_slug": a["org"].slug if a.get("org") else None,
+            "country": a.get("home_country"),
+            "followups": sorted({f["label"] for f in a.get("followups") or []}),
+            "counts_for": a["counts_for"],
+            "scored": c["scored"],
+            "credible": c["credible"],
+            "short_on": c["short_on"],
+            "capability": c["capability"],
+            "quality": c["quality"],
+            "stale": c["stale"],
+            "properties": [p["label"] for p in c["properties"]],
+        }
+        if parts:
+            out["parts"] = [{k: p[k] for k in ("score", "id", "name", "value", "why", "quote")} for p in c["parts"]]
+        return out
+
+    return {
+        "slug": round_.slug,
+        "credible_rule": credibility.rule(rubric),
+        "summary": credibility.summary(applicants),
+        "applicants": [one(a) for a in rows],
+        "distinctive": {
+            "scored": distinctive["scored"],
+            "base_rate": distinctive["base_rate"],
+            "properties": [
+                {
+                    "label": g["label"],
+                    "found": g["found"],
+                    "count": g["count"],
+                    "credible": g["credible"],
+                    "rate": g["rate"],
+                }
+                for g in distinctive["rows"]
+            ],
+        },
+    }
