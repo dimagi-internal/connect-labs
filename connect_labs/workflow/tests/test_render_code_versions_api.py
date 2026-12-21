@@ -150,3 +150,49 @@ def test_rollback_needs_a_version_number(rf, wda):
 
     assert rollback_render_code_api(_req(rf, "/x/", {"to_version": "3"}), 5230).status_code == 400
     assert rollback_render_code_api(_req(rf, "/x/", {}), 5230).status_code == 400
+
+
+def _raw(rf, body: str):
+    request = rf.post("/x/", data=body, content_type="application/json")
+    request.user = SimpleNamespace(is_authenticated=True, username="amina")
+    return request
+
+
+@pytest.mark.parametrize("body", ['["component_code"]', '"x"', "7", "null"])
+def test_a_body_that_is_not_a_json_object_is_a_400_not_a_500(rf, wda, body):
+    from connect_labs.workflow.views import rollback_render_code_api, save_render_code_api
+
+    assert save_render_code_api(_raw(rf, body), 5230).status_code == 400
+    assert rollback_render_code_api(_raw(rf, body), 5230).status_code == 400
+    wda.save_render_code.assert_not_called()
+    wda.rollback_render_code.assert_not_called()
+
+
+def test_saving_render_code_for_a_workflow_the_user_cannot_read_writes_nothing(rf, wda):
+    from connect_labs.workflow.views import save_render_code_api
+
+    wda.get_definition.return_value = None
+    response = save_render_code_api(_req(rf, "/x/", {"component_code": GOOD}), 5230)
+
+    assert response.status_code == 404
+    wda.save_render_code.assert_not_called()
+
+
+@pytest.mark.parametrize("number", ["²", "1.5", "-1", "one"])
+def test_a_version_number_that_is_not_ascii_digits_is_a_400(rf, wda, number):
+    from connect_labs.workflow.views import render_code_versions_api
+
+    response = render_code_versions_api(_req(rf, "/x/", {"number": number}, method="get"), 5230)
+    assert response.status_code == 400
+    wda.get_render_code_version.assert_not_called()
+
+
+def test_a_version_gone_between_the_check_and_the_rollback_is_a_404(rf, wda):
+    from connect_labs.workflow.render_code_versions import RenderCodeVersionNotFound
+    from connect_labs.workflow.views import rollback_render_code_api
+
+    wda.get_render_code_version.return_value = SimpleNamespace(component_code=GOOD)
+    wda.rollback_render_code.side_effect = RenderCodeVersionNotFound("gone")
+    response = rollback_render_code_api(_req(rf, "/x/", {"to_version": 3}), 5230)
+
+    assert response.status_code == 404

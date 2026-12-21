@@ -331,11 +331,11 @@ def workflow_get(
 
 
 def _validate_render_code(jsx: str) -> None:
-    """Minimal validation for render_code. The browser runs the real syntax
-    check via Babel standalone at render time, so the server's job is just
-    to reject obvious non-submissions (empty / oversized) and let everything
-    else through. Policy constraints like `var`-only or naming conventions
-    used to live here but were removed — they block valid modern JS (``let``,
+    """Minimal validation for render_code: reject what is obviously broken (empty,
+    oversized, doesn't parse, defines no ``WorkflowUI``) and let everything else
+    through; Babel in the browser still has the last word at render time. Policy
+    constraints like `var`-only or naming conventions used to live here but were
+    removed — they block valid modern JS (``let``,
     ``const``, arrow-function components) and give no benefit the client
     can't provide at render time with a clearer error. The check is shared with
     a data space's artifacts (``render_code_lint.render_code_problem``).
