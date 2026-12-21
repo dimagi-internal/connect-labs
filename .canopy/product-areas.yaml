@@ -24,7 +24,7 @@ areas:
     code: [connect_labs/workflow/**]
     docs: [docs/WORKFLOW_EDITOR_QUICKSTART.md, user_docs/workflow-engine.md, user_docs/shared-report-templates.md]
     routes: [/labs/workflow/, /labs/sandbox/]
-    mcp_tools: [workflow_*, pipeline_*, list_templates, get_sample_ids]
+    mcp_tools: [workflow_*, pipeline_*, list_templates, get_sample_ids, get_opportunity_apps, learn_content]
 
   - key: pages
     name: Pages
@@ -238,5 +238,6 @@ areas:
       configuration and the ops diagnosis reads.
     code: [connect_labs/labs/admin/**, connect_labs/audit_trail/**, connect_labs/ops/**]
     docs: [docs/AUDIT_LOGGING.md, docs/PERFORMANCE_RUNBOOK.md]
-    routes: [/labs/admin/, /labs/audit-trail/, /api/analytics/]
+    # /admin/ is Django admin (DJANGO_ADMIN_URL, default admin/).
+    routes: [/labs/admin/, /labs/audit-trail/, /api/analytics/, /admin/]
     mcp_tools: [ops_*, labs_config_*]
