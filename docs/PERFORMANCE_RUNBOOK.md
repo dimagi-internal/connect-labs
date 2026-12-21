@@ -705,6 +705,23 @@ These say a background job failed. The site is usually fine.
   Which run and opportunity: `ops_audit_events` with `resource_type=AuditCreationJob` over the
   window. The same breakdown is on the job record (`result.ai_review.skip_reasons`), which
   `ops_ai_review_tally` reads only for a labs-only opportunity; a real one's is on Connect.
+
+  **Which field, for `no_reviewer_reading`:** the job record carries it as
+  `result.ai_review.missing_reading_fields` and in the run's completion message
+  (`result.ai_review_note`, which the person who ran the audit sees). From AWS, still with no
+  SSO: the run's celery `request_id` in `ops_audit_events` is `celery:<task-id>`, and its first
+  8 hex characters tag every worker line:
+
+  ```bash
+  aws logs filter-log-events --profile labs-observe --region us-east-1 \
+    --log-group-name /ecs/labs-jj-worker --filter-pattern '"AIReview:<first 8 hex>"' \
+    --start-time <run start in ms> --end-time <page in ms>
+  ```
+
+  The `needs reading field` lines name the image path, the configured comparison field, and the
+  fields that did carry values. "fields with values: none" on every image means the comparison
+  field is either not a path on that opportunity's form or was never filled in. Either way the
+  fix is in the audit's configuration, made by whoever ran it, not in code.
 - **`labs-jj-ai-classifier-saturation`**: `Labs/AIReview` `ClassifierTimeout` (Sum,
   `--period 300`) says burst or sustained. Then `python3 tools/classifier_outcomes.py`
   (`labs` SSO) counts runs in flight: two or more overlapping is #1231; one run means the gateway

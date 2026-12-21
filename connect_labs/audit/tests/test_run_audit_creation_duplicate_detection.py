@@ -218,3 +218,56 @@ def test_cancelled_visit_cluster_duplicate_detection_surfaces_in_completion_mess
 
     note = result["visit_cluster_duplicate_detection_note"]
     assert "stopped by user before all groupings were checked" in note
+
+
+def test_all_skipped_ai_review_surfaces_in_completion_message(monkeypatch):
+    """A run whose AI review skipped every image used to finish as a plain
+    "Audit creation complete" with an audit holding no AI verdicts. The person
+    who ran it has to be told which reviewer field matched nothing."""
+    created_sessions = []
+    fake_da = _fake_data_access(
+        visit_ids=[111],
+        all_visit_images={
+            "111": [{"blob_id": "a", "name": "a.jpg", "question_id": "form/muac", "username": "flw1"}],
+        },
+        meta_visits=[{"id": "111", "visit_date": "2026-06-22T10:00:00Z", "location": None}],
+        created_sessions=created_sessions,
+    )
+    monkeypatch.setattr(
+        tasks,
+        "_run_ai_review_on_sessions",
+        MagicMock(
+            return_value={
+                "total_reviewed": 0,
+                "total_skipped": 1,
+                "cancelled": False,
+                "skip_reasons": {tasks.SKIP_NO_REVIEWER_READING: 1},
+                "missing_reading_fields": [
+                    {"image": "form/muac", "field": "weight_visit", "images": 1, "present": []},
+                ],
+            }
+        ),
+    )
+    monkeypatch.setattr(tasks, "AuditDataAccess", MagicMock(return_value=fake_da))
+
+    result = tasks.run_audit_creation.apply(
+        kwargs={
+            "access_token": "tok",
+            "username": "nm1",
+            "opportunities": [{"id": 1973, "name": "ISODAF"}],
+            "criteria": _criteria(),
+            "ai_agent_id": "scale_validation",
+        }
+    ).result
+
+    assert result["success"] is True
+    note = result["ai_review_note"]
+    assert note.startswith("AI review checked no images: all 1 were skipped")
+    assert "weight_visit" in note
+    # The job record's progress message is what the person polling the run reads.
+    completed = [
+        c.kwargs for c in fake_da.update_audit_creation_job.call_args_list if c.kwargs.get("status") == "completed"
+    ]
+    assert len(completed) == 1, completed
+    assert completed[0]["progress"]["message"] == f"Audit creation complete · {note}"
+    assert completed[0]["result"]["ai_review"]["missing_reading_fields"][0]["field"] == "weight_visit"

@@ -217,6 +217,68 @@ def test_all_skipped_run_is_logged_at_error_with_the_field_names(patched_registr
     assert "form/photo" in detail
 
 
+def test_all_skipped_run_carries_the_field_names_on_its_result(patched_registry):
+    # The job record is where a real opportunity's run summary lives; the worker
+    # log is AWS-only, so the field paths have to be on the result too.
+    data_access = _FakeDataAccess(_session([_image_with_other_field("b1"), _image_with_other_field("b2")]))
+
+    result = _run(data_access, _misconfigured_reviewers())
+
+    assert result["missing_reading_fields"] == [
+        {"image": "form/photo", "field": "form/expected_weight", "images": 2, "present": ["form/actual_weight"]}
+    ]
+
+
+def test_all_skipped_run_tells_the_person_which_field_matched_nothing(patched_registry):
+    data_access = _FakeDataAccess(_session([_image_with_other_field("b1"), _image_with_other_field("b2")]))
+
+    note = tasks._ai_review_note(_run(data_access, _misconfigured_reviewers()))
+
+    assert note.startswith("AI review checked no images: all 2 were skipped")
+    assert "form/expected_weight" in note
+    assert "form/actual_weight" in note
+    assert "comparison field" in note
+
+
+def test_partial_run_note_says_how_many_were_skipped(patched_registry):
+    good = _image("b1", related_fields=[{"path": "form/expected_weight", "value": "1535"}])
+    data_access = _FakeDataAccess(_session([good, _image_with_other_field("b2")]))
+
+    note = tasks._ai_review_note(_run(data_access, _misconfigured_reviewers()))
+
+    assert note.startswith("AI review skipped 1 image(s)")
+    assert "checked no images" not in note
+
+
+def test_fully_reviewed_run_has_no_note(patched_registry):
+    good = _image("b1", related_fields=[{"path": "form/expected_weight", "value": "1535"}])
+    data_access = _FakeDataAccess(_session([good]))
+
+    result = _run(data_access, _misconfigured_reviewers())
+
+    assert result["missing_reading_fields"] == []
+    assert tasks._ai_review_note(result) == ""
+
+
+def test_note_names_download_failures_without_blaming_the_config(patched_registry):
+    good = _image("b1", related_fields=[{"path": "form/expected_weight", "value": "1535"}])
+
+    def _download(blob_id):
+        raise RuntimeError("connection reset")
+
+    data_access = _FakeDataAccess(_session([good]), download=_download)
+
+    note = tasks._ai_review_note(_run(data_access, _misconfigured_reviewers()))
+
+    assert "1 could not be downloaded" in note
+    assert "comparison field" not in note
+
+
+def test_note_for_a_failed_or_absent_review():
+    assert tasks._ai_review_note(None) == ""
+    assert tasks._ai_review_note({"error": "gateway down"}) == "AI review failed: gateway down"
+
+
 def test_partial_misconfiguration_warns_without_claiming_the_run_was_empty(patched_registry, caplog):
     caplog.set_level(logging.INFO, logger="connect_labs.audit.tasks")
     good = _image("b1", related_fields=[{"path": "form/expected_weight", "value": "1535"}])
