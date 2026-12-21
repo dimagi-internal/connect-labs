@@ -183,3 +183,44 @@ def test_the_compact_layout_keeps_the_menu_it_chose(monkeypatch):
     assert navigation.LLO_TABS <= navigation.hidden_tabs(request)
     monkeypatch.setattr(navigation, "compact_layout", lambda request: False)
     assert not navigation.LLO_TABS & navigation.hidden_tabs(request)
+
+
+def test_a_store_holding_two_products_shows_each_rather_than_nothing(client_in_programme, da, world):
+    """Packs of one product cannot be added to another's; the store still holds both, and says so."""
+    op(
+        da,
+        "commodity_upsert",
+        data={
+            "slug": "albendazole",
+            "name": "Albendazole",
+            "base_unit": "tablet",
+            "pack_unit": "jar",
+            "base_per_pack": 100,
+        },
+    )
+    item = op(
+        da,
+        "item_upsert",
+        data={
+            "sku": "alb-jar-100",
+            "commodity_slug": "albendazole",
+            "base_unit": "tablet",
+            "pack_unit": "jar",
+            "base_per_pack": 100,
+        },
+    )
+    op(
+        da,
+        "receipt_record",
+        data={
+            "commodity_slug": "albendazole",
+            "supply_point_id": world["places"]["north"]["id"],
+            "received_on": date.today().isoformat(),
+            "source": "partner_reported",
+            "lines": [{"item_id": item["id"], "quantity_accepted": "44", "quantity_unit": "jar"}],
+        },
+    )
+    body = client_in_programme.get(reverse("supply_chain:stock_by_llo")).content.decode()
+    north = body.split('data-testid="llo-table"')[1].split('data-testid="llo-row"')[1]
+    assert "no stock recorded" not in north
+    assert "carton" in north and "44 jar" in north

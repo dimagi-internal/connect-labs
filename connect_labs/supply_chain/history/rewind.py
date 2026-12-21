@@ -18,10 +18,12 @@ Nothing here is ever kept: the caller renders the page inside the same
 would commit on its own and rewrite live data.
 """
 
+import datetime
 from functools import cache
 
 from django.db import connection
-from django.db.models import Q
+from django.db.models import DateTimeField, ExpressionWrapper, F, Q
+from django.db.models.functions import Cast, Coalesce, Least
 
 from connect_labs.supply_chain.history.context import capture_suspended
 from connect_labs.supply_chain.history.models import Revision
@@ -82,9 +84,33 @@ def _timestamps(model, rev, values):
     return values
 
 
+def _when(program_id):
+    """When each revision counts as having happened, for ordering and cutting off a rewind.
+
+    On a real program: when it was recorded, always. On a registered synthetic
+    (labs-only) program: the day its evidence was sent (`source.sent_on`, noon)
+    when that is earlier than the day it was recorded. A simulated history is
+    written in one sitting and dated by its evidence -- a quote "received 4
+    Nov", a shipment "overdue from 25 Nov" -- so a rewind by recording time
+    alone would hide all of it from every past day. Only ever earlier, never
+    later, and never on a real program: there a record means what it says
+    about when we learned it.
+    """
+    from connect_labs.supply_chain.scopes import is_synthetic
+
+    if not is_synthetic(program_id):
+        return F("recorded_at")
+    evidence = ExpressionWrapper(
+        Cast(F("call__source_sent_on"), DateTimeField()) + datetime.timedelta(hours=12),
+        output_field=DateTimeField(),
+    )
+    return Least(F("recorded_at"), Coalesce(evidence, F("recorded_at")))
+
+
 def rewind(program_id, as_of):
     """Undo this program's revisions after `as_of`, newest first. The caller must roll back.
 
+    A synthetic program's revisions count from their evidence day (`_when`).
     Returns the number of revisions undone.
     """
     # This proves only that a transaction is open, not that the caller will
@@ -92,9 +118,11 @@ def rewind(program_id, as_of):
     if not connection.in_atomic_block:
         raise RuntimeError("rewind() must run inside a transaction the caller rolls back")
     later = (
-        Revision.objects.filter(program_id=program_id, recorded_at__gt=as_of)
+        Revision.objects.filter(program_id=program_id)
+        .annotate(happened_at=_when(program_id))
+        .filter(happened_at__gt=as_of)
         .select_related("content_type")
-        .order_by("-recorded_at", "-id")
+        .order_by("-happened_at", "-id")
     )
     undone = 0
     with capture_suspended():

@@ -19,7 +19,7 @@ from django.urls import reverse
 
 from connect_labs.supply_chain import weekly
 from connect_labs.supply_chain.models import Contract, Distribution, Shipment, StockIssue, SupplyPoint
-from connect_labs.supply_chain.partners.status import partner_places, partner_status
+from connect_labs.supply_chain.partners.status import held_by_point, held_text, partner_places, partner_status
 from connect_labs.supply_chain.stock.services import issues as issue_services
 from connect_labs.supply_chain.stock.services import network
 from connect_labs.supply_chain.values import Quantity, day_text
@@ -132,7 +132,9 @@ def llo_detail(program_id, org_id, *, visible=None, today=None, memo=None) -> di
     if not mine:
         return None
     name = _names({org_id}).get(org_id) or f"Organization {org_id}"
-    stock = {r["supply_point_id"]: r for r in network.network_stock(program_id) if r["supply_point_id"] in mine}
+    all_rows = network.network_stock(program_id)
+    stock = {r["supply_point_id"]: r for r in all_rows if r["supply_point_id"] in mine}
+    held = held_by_point(program_id, all_rows)
     kinds = dict(SupplyPoint.objects.filter(program_id=program_id, pk__in=mine).values_list("pk", "kind"))
     # One run-out figure per store and per FLW: the plan's (weekly.py), never a second one from months of stock.
     plan_stores = weekly.store_runs_dry(program_id, memo=memo)
@@ -147,7 +149,7 @@ def llo_detail(program_id, org_id, *, visible=None, today=None, memo=None) -> di
                 "id": place["id"],
                 "name": place["name"],
                 "kind": place["kind"],
-                "holds": _stock_text(row) if row else "no stock recorded",
+                "holds": held_text(held.get(place["id"])) if row else "no stock recorded",
                 "runs_dry": plan.get("runs_dry_text") or "",
                 "keeper": place["custodian"].name if place["custodian"] is not None else "",
                 "send_url": reverse("supply_chain:consignment_dispatch") + f"?from_supply_point={place['id']}",

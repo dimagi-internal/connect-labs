@@ -26,6 +26,47 @@ def _stock_text(totals: dict) -> str:
     return " and ".join(f"{amount:,.0f} {unit}".strip() for unit, amount in sorted(totals.items()))
 
 
+def held_by_point(program_id, rows=None) -> dict:
+    """{supply point id: {unit: amount}}: what each point holds, one figure per product it holds.
+
+    `network_stock` with no item gives one figure per point, and for a point
+    holding two products (ORS co-packs and albendazole) that figure is
+    unconfirmed -- packs of one cannot be added to tablets of the other -- so
+    the point read as holding nothing. Those points are read again item by
+    item, each in its own pack unit.
+    """
+    from connect_labs.supply_chain.models import Item, Movement
+
+    rows = network.network_stock(program_id) if rows is None else rows
+    held: dict = {}
+    mixed = set()
+    for row in rows:
+        if isinstance(row["on_hand"], Quantity):
+            held[row["supply_point_id"]] = {row["on_hand"].unit or "": row["on_hand"].amount}
+        else:
+            mixed.add(row["supply_point_id"])
+    if not mixed:
+        return held
+    item_ids = (
+        Movement.objects.filter(program_id=program_id, item_id__isnull=False)
+        .values_list("item_id", flat=True)
+        .distinct()
+    )
+    for item in Item.objects.filter(pk__in=list(item_ids)).select_related("commodity"):
+        for row in network.network_stock(program_id, item=item):
+            point = row["supply_point_id"]
+            if point in mixed and isinstance(row["on_hand"], Quantity) and row["on_hand"].amount:
+                units = held.setdefault(point, {})
+                unit = row["on_hand"].unit or ""
+                units[unit] = units.get(unit, Decimal(0)) + row["on_hand"].amount
+    return held
+
+
+def held_text(units: dict | None) -> str:
+    """'110 carton and 44 jar', or 'no stock recorded'."""
+    return _stock_text(units or {})
+
+
 def partner_status(program_id, *, memo=None) -> dict:
     """{org id: {"stock_text", "workers_running_out", "workers", "open_issues"}} for every partner with a place."""
     owner = issues.partner_by_point(program_id)
@@ -33,14 +74,17 @@ def partner_status(program_id, *, memo=None) -> dict:
     running_out: dict = defaultdict(int)
     workers: dict = defaultdict(int)
     kinds = {p["id"]: p["kind"] for p in SupplyPoint.objects.filter(program_id=program_id).values("id", "kind")}
-    for row in network.network_stock(program_id):
+    rows = network.network_stock(program_id)
+    held = held_by_point(program_id, rows)
+    for row in rows:
         org = owner.get(row["supply_point_id"])
         if org is None:
             continue
         if kinds.get(row["supply_point_id"]) == "user_held":
             workers[org] += 1
-        elif isinstance(row["on_hand"], Quantity):
-            totals[org][row["on_hand"].unit or ""] += row["on_hand"].amount
+        else:
+            for unit, amount in held.get(row["supply_point_id"], {}).items():
+                totals[org][unit] += amount
     # "Running out" is the weekly-cycle rule (weekly.py): an FLW who cannot cover the visits due before their next
     # handout. Months of stock flagged every FLW every weekend.
     from connect_labs.supply_chain import weekly
