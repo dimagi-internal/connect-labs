@@ -243,16 +243,51 @@ def _microplan(user, area: AreaSpec) -> list[dict]:
             rows.append(
                 {
                     "name": f"{plan.name} · WA {wa.get('id')}",
-                    "geometry": _simplified(geom),
+                    "geometry": geom,
                     "source": f"microplan {plan_id} ({plan.name}) work area {wa.get('id')}",
                     "workers": None,
+                    "group": wa.get("work_area_group") or "",
                 }
             )
     finally:
         da.close()
     if not rows:
         raise ResolveError(f"plan {plan_id} has no work areas to place visits in")
-    return rows
+    return _group_work_areas(rows, plan_label=f"microplan {plan_id} ({plan.name})", plan_name=plan.name)
+
+
+def _group_work_areas(rows: list[dict], *, plan_label: str, plan_name: str) -> list[dict]:
+    """A microplan's work areas as the areas a transplant places workers in.
+
+    A coverage plan groups its work areas into one group per worker
+    (microplans_group_and_assign). When it has, each group is ONE area -- the union of its
+    work areas -- so a plan of 773 work areas in 91 groups needs 91 workers, not 773.
+    Work areas no group holds become one more area together. A plan with no groups keeps
+    one area per work area, as before.
+    """
+    from shapely.geometry import mapping, shape
+    from shapely.ops import unary_union
+
+    if not any(r["group"] for r in rows):
+        return [{k: (_simplified(v) if k == "geometry" else v) for k, v in r.items() if k != "group"} for r in rows]
+    by_group: dict[str, list[dict]] = {}
+    for r in rows:
+        by_group.setdefault(r["group"], []).append(r)
+    out = []
+    for group in sorted(by_group, key=lambda g: (g == "", g)):
+        members = by_group[group]
+        shapes = [shape(m["geometry"]) for m in members]
+        geom = mapping(unary_union([g if g.is_valid else g.buffer(0) for g in shapes]))
+        label = f"group {group}" if group else "ungrouped work areas"
+        out.append(
+            {
+                "name": f"{plan_name} · {label}",
+                "geometry": _simplified(geom),
+                "source": f"{plan_label} {label} ({len(members)} work areas)",
+                "workers": None,
+            }
+        )
+    return out
 
 
 def resolve_area(user, area: AreaSpec) -> list[dict]:
