@@ -24,6 +24,7 @@ the bundle root (each generation measures afresh into a new Drive folder).
 from __future__ import annotations
 
 import copy
+import datetime as dt
 from pathlib import Path
 
 import yaml
@@ -66,6 +67,17 @@ def spec_from_definition(definition: dict, program_id: int | None = None) -> Coh
             ImageConfig(**spec.image_config)
         except ValidationError as exc:
             raise ValueError(f"image_config: {exc}") from None
+    if spec.transplant:
+        from connect_labs.labs.synthetic.transplant import parse_spec
+
+        if spec.mirror:
+            raise ValueError(
+                "a transplant replays no case timelines (a real case belongs to its own app and place): "
+                "set case_timelines: false"
+            )
+        if spec.image_config:
+            raise ValueError("a transplant takes no image_config (its photo cases belong to the source app)")
+        parse_spec(spec.transplant, opportunity_ids=spec.opportunity_ids)
     spec.program_id = program_id
     spec.bundle_root = "gdrive:"
     return spec
@@ -84,6 +96,9 @@ def _json_keys(value):
         return {str(k): _json_keys(v) for k, v in value.items()}
     if isinstance(value, list):
         return [_json_keys(v) for v in value]
+    if isinstance(value, dt.date):
+        # YAML reads `start_date: 2027-01-10` as a date; a definition is stored as JSON.
+        return value.isoformat()
     return value
 
 

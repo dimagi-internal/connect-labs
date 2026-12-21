@@ -62,6 +62,123 @@ live.
 These two are the cloning tools on the safe MCP address (`/mcp/no_user_visit/`). The
 step-by-step tools below stay on the full address.
 
+### Transplant: same programme, new app, new place
+
+**Asked to "simulate programme X in country Y", or to show a programme that already runs
+in another app or another place? This is the path.** Do not hand-write a manifest, and do
+not copy an existing clone: a clone keeps its source's app and its source's map. A
+transplant MEASURES the real programme and generates NEW data into a different (mutated)
+app, in named target places, at a declared size. The tool is the same one call,
+`synthetic_clone_opp`, with a `transplant` block in `definition_yaml`; it runs on the
+no-user-visit address (below, "Which token").
+
+```yaml
+program_name: Somalia CHC campaign (simulated)
+org_name: Labs Synthetic
+case_timelines: false            # required: a real case belongs to its own app and place
+opportunity_ids: [2364, 2365]    # the real opportunities to MEASURE (you need access to each)
+transplant:
+  # The app the clones fill: an HQ app (read with your CommCare HQ login in labs) ...
+  target_app: {domain: connect-ace-prod, app_id: 2426ff0cf1d4428cbab1a803845dbe03, version: 3}
+  # ... or {opportunity_id: N} for a Connect opportunity's deliver app. If labs cannot read
+  # the HQ app as you, pass its JSON (HQ's application API response) as target_app_json.
+  field_map:                     # every change to a MEASURED question, declared with a reason
+    - from: form.vaccines.old_slot          # a question the target app renamed
+      to: form.vaccines.new_slot
+      note: "why the target app changed it (cite the schedule or decision)"
+    - from: form.referral_next_steps        # same question, options renamed or merged
+      options: {refer_to_nutrition_centre: refer_to_otp}
+      note: "the target programme's referral option for this"
+    - from: form.vaccination_card_available # declared shares replace the measured ones
+      weights: {"yes": 0.35, "no": 0.65}
+      note: "a cited figure, or 'assumption'"
+  authored:                      # a NEW question nobody measured: figures someone chose, cited
+    form.new_question: {distribution: {distribution: categorical, values: {"a": 0.7, "b": 0.3}}, note: "source or 'assumption'"}
+  undeclared_option_changes: error   # or trim: drop options the target app no longer offers
+  person_names: {child: [form.child_name], sex: [form.child_gender]}
+  clones:                        # one per partner, each in its own places
+    - name: IDIL — Buur Hakaba + Diinsoor      # "(simulated)" is added to every name
+      source_opportunity_id: 2364              # whose measurements (default: the first id)
+      person_names_locale: so
+      areas:
+        - admin_area: {country: SOM, level: 2, name: Buur Hakaba}   # or a solicitation_area_search row
+        - admin_area: {country: SOM, level: 2, name: Diinsoor}
+      size: {beneficiaries: 5000, workers: 84, start_date: 2027-01-10, days: 7, max_visits_per_worker_day: 10}
+    - name: SAMA — Baydhaba
+      areas:
+        - targeting: {org: <org slug>, programme: chc}   # that submission's "works here" areas
+      size: {beneficiaries: 5000, workers: 84, start_date: 2027-01-10, days: 7, max_visits_per_worker_day: 10}
+    - name: JVDC — Kahda + Daynile
+      areas:
+        - microplan: {program_id: 10264, plan_id: 7}    # each work area becomes an area
+        - {name: Daynile, geometry: {type: Polygon, coordinates: [...]}}
+```
+
+What happens to each measured question, matched to the target app by path:
+
+| Measured question | In the clone | Counted as |
+|---|---|---|
+| Same path, same options | the measured distribution | measured |
+| Options the target app dropped, undeclared | refused (lists them), or trimmed with `trim` | measured (options trimmed) |
+| In `field_map` with `options` / a new path | measured shares, options and path renamed | measured, remapped |
+| In `field_map` with `weights` | the declared shares | re-weighted by declaration |
+| Not in the target app | dropped | dropped |
+| New in the target app, in `authored` | the authored distribution | authored |
+| New in the target app, not authored | **left blank**, never invented | left blank |
+
+The places and the size are choices, not measurements: each worker is assigned to one
+area (declared `workers` per area, else an even spread) and keeps its households inside
+it; the visits per worker-week follow from `beneficiaries`, `workers` and `days`; no
+worker makes more than `max_visits_per_worker_day` visits in a day (a visit over the cap
+moves to the nearest day with room). A size the cap cannot carry is refused, naming the
+workers it needs. Worker personas, timing and answer distributions stay measured;
+case timelines, demo photo cases, seeded anomalies and the source's GPS are not carried.
+`size.days` is whole weeks.
+
+Every target reference is read **when you queue the job, as you**: the HQ app with your
+CommCare HQ login in labs, a Connect opportunity's app with your Connect login, a
+targeting submission and a microplan through their own access checks. The job works only
+from what was read.
+
+**Provenance on every clone.** Each clone's name carries "(simulated)"; its opportunity
+description says, in one line, what was measured from which real opportunity and when,
+which app and places it was changed to, and how many fields were measured, remapped,
+re-weighted, authored or left blank. The whole record (every path by category, each
+area's source and workers, the day load, a coverage check of every visit's GPS against
+its worker's area, and a fidelity summary of the measured fields) is written beside the
+fixtures as `transplant_provenance.json`, and a summary per clone is kept on the
+programme's `synthetic` settings (`last_generation.transplant`; `labs_config_get`) and in
+the job's result (`synthetic_job_status`). So a deck can say "answer distributions
+measured from N real Nigerian CHC opportunities; app and places changed", and point at
+the record. `synthetic_programme_regenerate` re-measures and rebuilds every clone in place.
+
+Not modelled yet, said so: the day plan does not follow a microplan's order of work areas
+(workers are spread over them); each visit fills every measured question of the app's
+forms together, as a profiled clone always has (not one visit per form); GPS altitude and
+accuracy are the generator's defaults.
+
+The code: `labs/synthetic/transplant.py` (the mapping, pure), `transplant_resolve.py` (the
+reads, as the person), `transplant_build.py` (the job's step 2).
+
+#### Which token
+
+Profiling reads the real opportunities' visits **on the server, with your Connect login
+in labs**: what labs checks is that you can access each source opportunity, not the
+level of the MCP token you called with. The profile is aggregate statistics, nothing
+generated is real, and the clone job's response carries ids, counts and the provenance
+summary. So **the no-user-visit token (or the `/mcp/no_user_visit/` address) is enough**
+for the whole transplant: `synthetic_clone_opp`, `synthetic_programme_regenerate`,
+`synthetic_job_status` and `synthetic_fidelity_vs_source` are on it
+(`mcp/token_scopes.py`, `SYNTHETIC_TOOLS`), and the generated clones are then readable on
+it too (`GENERATED_ONLY_TOOLS`). Do not ask for a full-access token to profile or to read
+an app's structure (`get_opportunity_apps` is on the no-user-visit address).
+
+The step-by-step tools (`synthetic_profile_opp`, `synthetic_clone_profile`,
+`synthetic_generate_*`, `synthetic_fidelity_report`) stay full-access on purpose: they
+take server paths and Drive folders a caller names (`synthetic_fidelity_report` reads a
+bundle at any path), which the one-call flow never exposes. Decided 2026-12-21: no
+widening; the one-call flow covers everything they do for a transplant.
+
 ### Where the work runs, and limits
 
 **All synthetic work runs on the background worker, never in the web request.** That

@@ -53,6 +53,15 @@ LOCALES: dict[str, dict[str, list[str]]] = {
         "boy": "Kato Wasswa Mugisha Ssenyonga Okello Tumusiime Isaac Brian Joel Ivan Opio Mukisa".split(),
         "girl": "Nakato Babirye Nankya Namata Atim Akello Patience Faith Shamim Mirembe Nabukenya Joy".split(),
     },
+    # Somalia: a person is known by their own name and their father's.
+    "so": {
+        "mother": "Fadumo Khadra Halima Asha Sahra Hodan Maryan Deqa Nimco Ubah Hawa Ilhan Sagal Shukri "
+        "Zamzam Ruqiya".split(),
+        "family": "Mohamed Ahmed Hassan Abdi Ali Omar Warsame Farah Jama Yusuf Nur Osman Aden Hussein Ismail "
+        "Mohamud".split(),
+        "boy": "Abdi Mohamed Ahmed Hassan Ali Omar Yusuf Abdirahman Ibrahim Mahad Bashir Ismail".split(),
+        "girl": "Hodan Fadumo Amina Hawa Sahra Ifrah Asha Nasra Ayan Farhia Hibo Muna".split(),
+    },
     # Kenya: Kikuyu, Luo, Luhya and Kalenjin names.
     "ke": {
         "mother": "Wanjiru Achieng Njeri Atieno Wambui Chebet Nyambura Akinyi Wairimu Jepkosgei Muthoni "

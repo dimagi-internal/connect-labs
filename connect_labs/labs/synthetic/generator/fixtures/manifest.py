@@ -773,6 +773,14 @@ class Geography(BaseModel):
     # worker's households cluster around their point, so the clone keeps the
     # programme's spread without carrying any real household.
     persona_centers: dict[str, list[float]] = Field(default_factory=dict)
+    # A transplant's places (labs/synthetic/transplant.py): named target areas as GeoJSON
+    # geometries, and the area each worker persona works in. A household of a worker
+    # with an area is kept inside that area's outline.
+    areas: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    persona_areas: dict[str, str] = Field(default_factory=dict)
+    # Each worker visits only their own households (the i.i.d. path; a modelled pool
+    # already ties every case to its owner). Off keeps every older manifest's draws.
+    households_follow_workers: bool = False
     # How many settlement clusters to scatter households across the polygon.
     settlements: PositiveInt = 6
     # Village radius (km) — households are gaussian-offset from a settlement center.
@@ -790,6 +798,9 @@ class Geography(BaseModel):
             for persona, point in self.persona_centers.items():
                 if len(point) != 2 or not (-180 <= point[0] <= 180 and -90 <= point[1] <= 90):
                     raise ValueError(f"geography.persona_centers[{persona!r}] must be [lon, lat]")
+            for persona, area in self.persona_areas.items():
+                if area not in self.areas:
+                    raise ValueError(f"geography.persona_areas[{persona!r}] names no area in geography.areas")
             if self.accuracy_m_max < self.accuracy_m_min:
                 raise ValueError("geography.accuracy_m_max must be >= accuracy_m_min")
             return self

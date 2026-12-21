@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import json
 import logging
 import os
 import re
@@ -830,6 +831,8 @@ def _load_app_structure_for_opp(opportunity_id: int, user) -> dict:
 @register(
     name="synthetic_generate_from_manifest",
     description=(
+        "To simulate a programme that already runs on Connect in another app or country, do not hand-write "
+        "a manifest: use synthetic_clone_opp with a `transplant` block (docs/SYNTHETIC_OPPS.md). "
         "Generate the five fixture JSON files from a YAML manifest, upload "
         "them to a fresh GDrive folder, and register the opportunity as "
         "synthetic. Returns the new folder_id, a human-openable folder_url, "
@@ -1808,7 +1811,8 @@ def synthetic_env_ensure(user, *, env: str, fresh: bool = False) -> dict[str, An
     name="synthetic_profile_opp",
     description=(
         "ADVANCED -- most people want synthetic_clone_opp, which does this and the next step in one "
-        "call. Step 1 of 2 of a clone: measures one real opportunity on the server (reads production; "
+        "call (and, with a `transplant` block, moves a real programme onto another app and places). "
+        "Step 1 of 2 of a clone: measures one real opportunity on the server (reads production; "
         "runs in the background, poll synthetic_job_status) into a "
         "self-contained bundle (manifest.yaml + app_structure.json + scrubbed "
         "opportunity.json) on a Celery worker; returns a task_id immediately. Poll with "
@@ -2500,7 +2504,16 @@ _STATE_WORDS = {
         "opportunity. The program keeps what it was built from (its definition, in the program's "
         "'synthetic' settings), so later synthetic_programme_regenerate rebuilds it in place from "
         "fresh measurements. Name a template (e.g. 'kmc') or pass definition_yaml to build a "
-        "program with more than a plain clone (curation, invented names, demo photo cases)."
+        "program with more than a plain clone (curation, invented names, demo photo cases). "
+        "SIMULATING A PROGRAMME THAT ALREADY RUNS, IN ANOTHER APP OR COUNTRY (e.g. 'simulate programme X in "
+        "country Y'): this is the tool -- do not hand-write a manifest or copy an existing clone. Pass "
+        "definition_yaml with a `transplant` block: the real opportunities to measure, the target (mutated) "
+        "app, each partner's target areas (an admin area, a targeting submission, microplan work areas or a "
+        "geometry) and its size (beneficiaries, workers, start date, days, most visits a worker-day). Each "
+        "clone keeps the MEASURED answer distributions, is generated into the target app's questions and "
+        "places, and carries a provenance record of what was measured, remapped, authored or left blank "
+        "(docs/SYNTHETIC_OPPS.md, 'Transplant'). Works on the no-user-visit address: the profile is "
+        "aggregate and nothing generated is real."
     ),
     input_schema={
         "type": "object",
@@ -2536,7 +2549,16 @@ _STATE_WORDS = {
                 "type": "string",
                 "description": (
                     "Build from a definition you write: a cohort spec (opportunity_ids, program_name, org_name, "
-                    "curate, case_timelines, person_names, image_config). source_opportunity_ids may then be left out."
+                    "curate, case_timelines, person_names, image_config, transplant). source_opportunity_ids may "
+                    "then be left out."
+                ),
+            },
+            "target_app_json": {
+                "type": "string",
+                "description": (
+                    "Transplant only, optional: the target app as JSON (CommCare HQ's application API response, "
+                    "GET /a/<domain>/api/application/v1/<app_id>/), when labs cannot read it from HQ as you. "
+                    "Labs keeps a copy so a regeneration reads the same app."
                 ),
             },
         },
@@ -2552,6 +2574,7 @@ def synthetic_clone_opp(
     case_timelines: bool = True,
     template: str | None = None,
     definition_yaml: str | None = None,
+    target_app_json: str | None = None,
 ) -> dict[str, Any]:
     definition = _clone_definition(
         source_opportunity_ids=source_opportunity_ids,
@@ -2560,7 +2583,9 @@ def synthetic_clone_opp(
         template=template,
         definition_yaml=definition_yaml,
     )
-    return _queue_programme_generation(user, definition=definition, program_id=None, kind="clone_opp")
+    return _queue_programme_generation(
+        user, definition=definition, program_id=None, kind="clone_opp", target_app_json=target_app_json
+    )
 
 
 def clone_opp_from_page(
@@ -2630,8 +2655,43 @@ def _clone_definition(
     return definition
 
 
+def _resolve_transplant(user, definition: dict, target_app_json: str | None) -> dict | None:
+    """A transplant's target app and places, read as `user` now (transplant_resolve.py), or None."""
+    transplant = definition.get("transplant")
+    if not transplant:
+        if target_app_json:
+            raise MCPToolError("INVALID_SCHEMA", "target_app_json is for a transplant; the definition has none.")
+        return None
+    from connect_labs.labs.synthetic import transplant_resolve
+
+    app_json = None
+    if target_app_json:
+        try:
+            app_json = json.loads(target_app_json)
+        except ValueError as exc:
+            raise MCPToolError("INVALID_SCHEMA", f"target_app_json is not JSON: {exc}")
+        if not isinstance(app_json, dict) or not app_json.get("modules"):
+            raise MCPToolError("INVALID_SCHEMA", "target_app_json is an HQ application (an object with modules).")
+    try:
+        resolved = transplant_resolve.resolve(
+            user, transplant, opportunity_ids=[int(x) for x in definition["opportunity_ids"]], app_json=app_json
+        )
+        if app_json is not None:
+            # Kept, so a regeneration (which has no JSON to hand) reads the same app.
+            transplant.setdefault("target_app", {})["drive_file_id"] = transplant_resolve.keep_supplied_app(app_json)
+    except ValueError as exc:
+        raise MCPToolError("INVALID_SCHEMA", str(exc))
+    return resolved
+
+
 def _queue_programme_generation(
-    user, *, definition: dict, program_id: int | None, kind: str, session_opp_ids: set[int] | None = None
+    user,
+    *,
+    definition: dict,
+    program_id: int | None,
+    kind: str,
+    session_opp_ids: set[int] | None = None,
+    target_app_json: str | None = None,
 ) -> dict[str, Any]:
     """Queue the one generation job (first build or regeneration), as `user`, after checking access.
 
@@ -2653,6 +2713,7 @@ def _queue_programme_generation(
         token = require_connect_token(user)
     except MCPToolError:
         raise MCPToolError("PERMISSION_DENIED", "No Connect token -- cannot read the real opportunities.")
+    transplant_resolved = _resolve_transplant(user, definition, target_app_json)
     limit_args = {"opportunity_ids": sorted(opp_ids), "program_id": program_id, "definition": definition}
     running = _admit_profile(user, kind=kind, opportunity_ids=opp_ids, args=limit_args)
     if running:
@@ -2671,6 +2732,7 @@ def _queue_programme_generation(
             "oauth_token": token,
             "user_id": user.pk,
             "restricted": caller_restricted(),
+            **({"transplant_resolved": transplant_resolved} if transplant_resolved else {}),
         },
         task_id=task_id,
     )
@@ -2697,7 +2759,8 @@ def _queue_programme_generation(
         "each source opportunity. Returns a task_id; follow it with synthetic_job_status (anyone who can "
         "use the program can follow it). To change what it makes, pass definition_yaml (or a template) "
         "-- saved to the program first, attributed and undoable -- or edit it with labs_config_set "
-        "(namespace 'synthetic'). The same thing as the Regenerate button on /labs/synthetic/."
+        "(namespace 'synthetic'). The same thing as the Regenerate button on /labs/synthetic/. A "
+        "transplant programme re-reads its target app and places as you and rebuilds each clone in place."
     ),
     input_schema={
         "type": "object",
