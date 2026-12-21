@@ -36,6 +36,8 @@ class OrgServiceAreas(models.Model):
     org = models.OneToOneField(LabsOrg, on_delete=models.CASCADE, related_name="service_areas_record")
     # Resolved areas (`service_areas.normalise`), each with a simplified outline.
     areas = models.JSONField(default=list, blank=True)
+    # How easy each place is to reach (`reach.clean`): the current plain submission's.
+    reach = models.JSONField(default=list, blank=True)
     updated_at = models.DateTimeField(default=timezone.now)
     # Who saved them: a signed-in person, or the link they came through (never both).
     updated_by = models.ForeignKey(

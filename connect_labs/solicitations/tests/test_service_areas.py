@@ -302,7 +302,13 @@ def test_the_respond_page_draws_the_calls_limits_and_saves_the_picked_areas(clie
     assert reverse("microplans:boundary_levels") in page
     resp = client.post(
         reverse("solicitations:respond", kwargs={"pk": call.public_id}),
-        {"org": "firm-org", "question_q1": "x", "service_areas": json.dumps([GWALE]), "submit": "1"},
+        {
+            "org": "firm-org",
+            "question_q1": "x",
+            "service_areas": json.dumps([GWALE]),
+            "service_area_reach": json.dumps([{"key": "Gwale", "reach": "hard"}]),
+            "submit": "1",
+        },
     )
     assert resp.status_code == 302
     response = SolicitationResponse.objects.get(submitted_by=world["applicant"])

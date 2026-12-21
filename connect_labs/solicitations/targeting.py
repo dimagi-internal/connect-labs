@@ -386,18 +386,28 @@ def refresh_service_areas(org, *, link=None, user=None):
     # A country only named stays only named while a place in it is named elsewhere: as `normalise` does.
     said = {a["country"] for a in areas if not a.get("no_detail")}
     areas = [a for a in areas if not (a.get("no_detail") and a["country"] in said)]
+    # How easy each place is to reach is said with the plain list, so it is that list's.
+    plain = next((s for s in currents if s.programme == ANY_PROGRAMME), None)
+    reach = list(plain.reach or []) if plain is not None else []
     record, _ = OrgServiceAreas.objects.update_or_create(
         org=org,
-        defaults={"areas": areas, "updated_at": timezone.now(), "updated_by": user, "updated_via": link},
+        defaults={
+            "areas": areas,
+            "reach": reach,
+            "updated_at": timezone.now(),
+            "updated_by": user,
+            "updated_via": link,
+        },
     )
     return record
 
 
-def record_service_areas(org, areas: list[dict], *, link=None, user=None, response=None, source=None):
+def record_service_areas(org, areas: list[dict], *, link=None, user=None, response=None, source=None, reach=None):
     """The plain "where do you work" list, as a submission for no programme (every area ``working``).
 
-    ``areas`` are already resolved (`service_areas.normalise`); the caller has
-    already decided who may write. Returns the rebuilt `OrgServiceAreas`.
+    ``areas`` are already resolved (`service_areas.normalise`); ``reach`` already
+    checked against them (`reach.clean`); the caller has already decided who may
+    write. Returns the rebuilt `OrgServiceAreas`.
     """
     from connect_labs.solicitations import targeting_models as tm
 
@@ -422,6 +432,7 @@ def record_service_areas(org, areas: list[dict], *, link=None, user=None, respon
             entered_by=user,
             submitted_at=max(timezone.now(), previous.submitted_at) if previous else timezone.now(),
             supersedes=previous,
+            reach=list(reach or []),
         )
         TargetingArea.objects.bulk_create(
             TargetingArea(

@@ -258,7 +258,18 @@ def _with_response_counts(calls):
     return calls
 
 
-def _area_picker(request, name, *, initial=(), limits=(), input_id="", empty_text="", urls=None, country_first=False):
+def _area_picker(
+    request,
+    name,
+    *,
+    initial=(),
+    limits=(),
+    input_id="",
+    empty_text="",
+    urls=None,
+    country_first=False,
+    reach=None,
+):
     """One service-area map for `_service_area_picker.html`.
 
     With `input_id` it is a picker writing to that hidden input, searching and
@@ -269,6 +280,10 @@ def _area_picker(request, name, *, initial=(), limits=(), input_id="", empty_tex
     `country_first` is for asking an organisation where it works: which countries,
     then where in each. A call's owner setting its limits picks from one map instead,
     because a whole country is an ordinary limit and not an answer short of detail.
+
+    `reach` (with `country_first`) also asks how easy each place is to reach:
+    ``{"name": <posted field>, "stored": [ratings to start from], "required": bool}``
+    (`solicitations.reach`, `static/labs/area_reach.js`).
     """
     picker = {
         "id": name,
@@ -299,6 +314,14 @@ def _area_picker(request, name, *, initial=(), limits=(), input_id="", empty_tex
                 "urls": urls or boundary_urls(),
             }
         )
+        if country_first and reach is not None:
+            from connect_labs.solicitations import reach as reach_rules
+
+            picker["reach"] = {
+                "name": reach.get("name", "reach"),
+                "required": bool(reach.get("required", True)),
+                **reach_rules.picker_config(reach.get("stored") or ()),
+            }
     return picker
 
 
@@ -353,6 +376,20 @@ def _question_fields(solicitation, form, questions) -> list[dict]:
             }
         )
     return rows
+
+
+def _posted_reach(raw) -> list[dict]:
+    """Ratings a form posted ([{key, reach}]), to start a re-rendered page from; [] if unreadable."""
+    try:
+        value = json.loads(raw) if isinstance(raw, str) and raw else raw
+    except json.JSONDecodeError:
+        return []
+    return [r for r in value if isinstance(r, dict)] if isinstance(value, list) else []
+
+
+def _response_reach(stored, *, required=True) -> dict:
+    """The respond / update page's reach question (`_area_picker`'s `reach`)."""
+    return {"name": "service_area_reach", "stored": stored or [], "required": required}
 
 
 def _posted_areas(raw) -> list[dict]:
@@ -1379,15 +1416,18 @@ class RespondView(SignedInPage):
                 input_id="id_service_areas",
                 empty_text="No areas picked yet.",
                 country_first=True,
+                reach=_response_reach([], required=False),
             )
         if not solicitation.can_accept_responses:
             return None
         if form.is_bound:
             initial = _posted_areas(form.data.get("service_areas"))
+            stored = _posted_reach(form.data.get("service_area_reach"))
         elif my_response is not None and my_response.status == "draft":
             initial = my_response.service_areas or []
+            stored = my_response.service_area_reach or []
         else:
-            initial = self._areas_on_record(solicitation)
+            initial, stored = self._areas_on_record(solicitation)
         return _area_picker(
             self.request,
             "respond",
@@ -1396,17 +1436,19 @@ class RespondView(SignedInPage):
             input_id="id_service_areas",
             empty_text="No areas picked yet.",
             country_first=True,
+            reach=_response_reach(stored),
         )
 
-    def _areas_on_record(self, solicitation) -> list[dict]:
-        """Where the respondent's organisation already says it works, to start the map from.
+    def _areas_on_record(self, solicitation) -> tuple[list[dict], list[dict]]:
+        """Where the respondent's organisation already says it works, and how easy each place is to reach.
 
         Only where the call asks that question (no area limits), and only for someone
         in one organisation: with several, whose areas these are is not known yet."""
         if service_areas.area_mode(solicitation) != service_areas.AREA_MODE_ANY:
-            return []
+            return [], []
         orgs = access.member_orgs(self.da().caller)
-        return geography.org_areas(orgs[0]) if len(orgs) == 1 else []
+        record = geography.org_areas_record(orgs[0]) if len(orgs) == 1 else None
+        return (list(record.areas), list(record.reach or [])) if record else ([], [])
 
     def get(self, request, *args, **kwargs):
         solicitation, my_response, orgs = self._load(kwargs["pk"])
@@ -1446,8 +1488,11 @@ class RespondView(SignedInPage):
                 data["selected_plan_names"] = selected_names
             elif "service_areas" in form.fields and "service_areas" in request.POST:
                 data["service_areas"] = form.cleaned_data.get("service_areas") or []
+                data["service_area_reach"] = request.POST.get("service_area_reach", "")
             try:
-                response = self.da().create_response(solicitation.public_id, llo_entity_id=org_slug, data=data)
+                response = self.da().create_response(
+                    solicitation.public_id, llo_entity_id=org_slug, data=data, require_reach=True
+                )
                 geography.record_from_response(self.da().caller, response, user=request.user)
             except ValidationError as e:
                 _attach_errors(form, e)
@@ -1652,7 +1697,11 @@ class AmendResponseView(SignedInPage):
         question_fields = [] if is_round else _question_fields(solicitation, form, solicitation.questions)
         picker = None
         if "service_areas" in form.fields:
-            initial = _posted_areas(form.data.get("service_areas")) if form.is_bound else response.service_areas
+            if form.is_bound:
+                initial = _posted_areas(form.data.get("service_areas"))
+                stored = _posted_reach(form.data.get("service_area_reach"))
+            else:
+                initial, stored = response.service_areas, response.service_area_reach
             picker = _area_picker(
                 self.request,
                 "update",
@@ -1661,6 +1710,7 @@ class AmendResponseView(SignedInPage):
                 input_id="id_service_areas",
                 empty_text="No areas picked yet.",
                 country_first=True,
+                reach=_response_reach(stored),
             )
         ctx = self.get_context_data(
             response=response,
@@ -1695,8 +1745,9 @@ class AmendResponseView(SignedInPage):
                 data["responses"] = form.get_responses_dict()
             if "service_areas" in form.fields:
                 data["service_areas"] = form.cleaned_data.get("service_areas") or []
+                data["service_area_reach"] = request.POST.get("service_area_reach", "")
             try:
-                response = self.da().amend_response(response.pk, data)
+                response = self.da().amend_response(response.pk, data, require_reach=True)
                 geography.record_from_response(self.da().caller, response, user=request.user)
             except ValidationError as e:
                 _attach_errors(form, e)

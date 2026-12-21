@@ -479,6 +479,8 @@ class SolicitationResponse(models.Model):
     # them (a whole state, or a few wards), resolved and checked against the
     # call's limits by `service_areas`. Not used on a call that offers plans.
     service_areas = models.JSONField(default=list, blank=True)
+    # How easy each of those places is to reach (`reach.clean`), required to submit.
+    service_area_reach = models.JSONField(default=list, blank=True)
     # Invented by the call's owner to exercise the call end to end (an agent's
     # test run): never a real firm's answer. Set only when the owner enters the
     # response on an unlisted call, at creation, and never changed after. Only
@@ -651,6 +653,7 @@ class SolicitationResponse(models.Model):
             "selected_plan_ids": self.selected_plan_ids or [],
             "selected_plan_names": self.selected_plan_names or [],
             "service_areas": self.service_areas or [],
+            "service_area_reach": self.service_area_reach or [],
             "reward_budget": self.reward_budget,
             "award_stage": self.award_stage,
             "awarded_at": _iso(self.awarded_at),

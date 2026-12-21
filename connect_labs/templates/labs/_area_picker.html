@@ -5,6 +5,8 @@
   can drag taller, and a box to paste a list in: labs/area_finder.js), without one
   a read-only map of the areas. With `country_first` it asks which countries,
   then where in each, the list and the map side by side (labs/area_countries.js).
+  With `reach` it then asks how easy each place is to reach (labs/area_reach.js),
+  posted as `picker.reach.name`.
 {% endcomment %}
 {% if picker.country_first %}
 <div id="sap-{{ picker.id }}-countries" class="mb-6 scroll-mt-4"></div>
@@ -50,4 +52,8 @@
 {% endif %}
 <div id="sap-{{ picker.id }}-list" aria-live="polite"></div>
 {% if picker.country_first %}<div id="sap-{{ picker.id }}-remind"></div>{% endif %}
+{% if picker.reach %}
+<div id="sap-{{ picker.id }}-reach" data-testid="reach"></div>
+<input type="hidden" name="{{ picker.reach.name }}" id="sap-{{ picker.id }}-reach-input" value="">
+{% endif %}
 {{ picker|json_script:picker.script_id }}

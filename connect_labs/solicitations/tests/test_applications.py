@@ -203,7 +203,13 @@ def test_updating_a_rounds_areas_on_the_page(client, world):
     page = reverse("solicitations:response_update", args=[world["imported"].pk])
     body = client.get(page).content.decode()
     assert 'data-testid="update-areas"' in body and "Kano and Jigawa." in body
-    response = client.post(page, {"service_areas": json.dumps([area("Kano")])})
+    response = client.post(
+        page,
+        {
+            "service_areas": json.dumps([area("Kano")]),
+            "service_area_reach": json.dumps([{"key": "Kano", "reach": "easy"}]),
+        },
+    )
     assert response.status_code == 302 and response.url.startswith(reverse("solicitations:applications"))
     world["imported"].refresh_from_db()
     assert world["imported"].service_areas[0]["name"] == "Kano"
