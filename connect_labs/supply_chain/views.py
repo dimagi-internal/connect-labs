@@ -495,10 +495,15 @@ class ChecksView(OperationBase):
             return context
         kind = self.request.GET.get("kind") or None
         category = self.request.GET.get("category") or None
-        checks = self.op(
-            "checks_list",
+        # Viewed as of a past day, each check is aged from that day, not from today:
+        # "1 day past the expected date" on 25 Nov, never "27 days" read back on 21 Dec.
+        from connect_labs.supply_chain.operations import checks_payload
+
+        checks = checks_payload(
+            _access(self.request),
             kinds=[kind] if kind else None,
             categories=[category] if category else None,
+            as_of=getattr(self.request, "supply_as_of", None),
         )
         groups: dict[str, list] = {}
         for check in checks["checks"]:
