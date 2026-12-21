@@ -749,6 +749,14 @@ plain-language errors (404 for a menu, form or question the app doesn't have):
 | `cases/` `{module, form?, fresh?}`                                                      | Walks the menus by label to the module's case list (through the follow-up `form` when the module shows forms first), reads every page (100 a page, at most 50) and returns `{title, columns, cases: [{case_id, <header>: value}]}`. `fresh` resyncs from HQ first.                                                                                                                       |
 | `fill-form/` `{module, form, case_id?, answers: {question id: answer}, meta_location?}` | Opens the form on the case (or a registration form, also as a case-list action), answers by question id (the last segment of the question's binding; a select by label or number), only what changes, one at a time so the form's logic runs, then submits with every answer the form holds. `{submitted, message, errors?}`; a submit drops what it changes (`service.form_submitted`). |
 
+A second path saves **without Formplayer** (deliver app only): `direct/forms`, `direct/contract`,
+`direct/cases`, `direct/case` and `direct/submit` (`api.Direct*View` → `direct.py`). The released
+XForm is compiled into a submission contract, the answers are checked by the form's own binds, and
+the instance is POSTed to HQ's secure receiver as the worker. The rules live in
+`connect_labs/workspace_core/` (`contract.py`, `xpath.py`, `direct.py`; standard library only,
+tested without a database); `direct.py` here is labs' `Source` for them (HQ over HTTP, build files
+cached a day). `tests/test_direct.py` holds the contract to Formplayer, instance for instance.
+
 **Sprouts** (`/connect-web/x/sprouts/`, `/connect-web/x/sprouts/report/<facility_month case id>/`;
 `views.SproutsPageView`, `templates/connect_web/sprouts.html`, `static/connect_web/sprouts/`, entry
 `static/js/connect-web-sprouts.tsx`) is the first such page: a newborn-screening coordinator's home

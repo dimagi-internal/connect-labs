@@ -1,17 +1,11 @@
 """Submitting a form without Formplayer, checked by the form's own contract.
 
-THE CANONICAL COPY (connect-labs ``connect_labs/workspace_core/``; see VENDORING.md there). The
-rules (ACE's design doc "Submitting CommCare forms without Formplayer", §6; labs PRs #3756, #3759)
-run over a `Source`, which is all that differs between the systems that use them:
+The rules (ACE's design doc "Submitting CommCare forms without Formplayer", §6) run over a
+`Source`: where the build's files and the user's cases come from, and where the form goes. Labs'
+is ``connect_web/direct.py`` (``LabsSource``): CommCare HQ over HTTP, the form POSTed to HQ's
+``/receiver/secure/``. The tests use a fake one over captured fixtures.
 
-* labs (``connect_web/direct.py``, ``LabsSource``): the build's files and the worker's restore come
-  from CommCare HQ over HTTP, and the form is POSTed to HQ's ``/receiver/secure/``;
-* the CommCare HQ fork (``corehq/apps/workspace/hq.py``, ``HQSource``): the released build's own
-  files, the cases restore would give the acting user, and ``submit_form_locally``.
-
-This refactor over a `Source` was first written in the HQ fork and adopted here as canonical.
-
-What keeps it honest, unchanged from labs:
+What keeps it honest:
 
 * **The form is the app's own.** The XForm is read from the released build and compiled into a
   `contract.Contract`. A form the compiler can't reproduce exactly is refused
@@ -37,29 +31,35 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Protocol
 
-from . import contract
+from . import contract, xpath
 
-DEVICE_ID = "commcare-workspace-direct"
-APP_VERSION = "CommCare workspace direct submission"
+#: What a submission's ``meta`` names as its device and app version, so HQ's data shows which forms
+#: came this way.
+DEVICE_ID = "connect-web-direct"
+APP_VERSION = "Connect Web direct submission (labs)"
 MAX_ANSWERS = 500
 
 FORM_NOT_DIRECT = "FORM_NOT_DIRECT"
 CONTRACT_CHANGED = "CONTRACT_CHANGED"
 CASE_NOT_YOURS = "CASE_NOT_YOURS"
 FORM_UNKNOWN = "FORM_UNKNOWN"
-INVALID = "INVALID"
 
 XMLNS_RE = re.compile(r"^https?://[\w.\-/:]{1,200}$")
 CASE_ID_RE = re.compile(r"^[A-Za-z0-9\-_]{1,64}$")
 CASE_TYPE_DATUM_RE = re.compile(r"^instance\('casedb'\)/casedb/case\[@case_type='([\w\-]+)'\](?:\[@status='open'\])?$")
 NS_SUITE_SESSION_VALUE = "instance('commcaresession')/session/data/"
-META_LOCATION_RE = re.compile(r"^-?\d{1,3}(\.\d+)? -?\d{1,3}(\.\d+)?( -?\d+(\.\d+)?){0,2}$")
+_NUM = r"-?\d{1,3}(?:\.\d{1,12})?"
+#: ``lat lon [altitude [accuracy]]``; `clean_meta_location` range-checks lat and lon.
+META_LOCATION_RE = re.compile(
+    rf"^({_NUM}) ({_NUM})(?: (-?\d{{1,6}}(?:\.\d{{1,6}})?)(?: (\d{{1,7}}(?:\.\d{{1,6}})?))?)?$"
+)
 
 
 class InvalidInput(ValueError):
-    """A request this path refuses; ``code`` is the API's error code (HTTP 400)."""
+    """A request this path refuses (HTTP 400); ``code`` is one of the codes above, or "" for a
+    plain invalid input."""
 
-    def __init__(self, message: str, error_code: str = INVALID):
+    def __init__(self, message: str, error_code: str = ""):
         super().__init__(message)
         self.message = message
         self.code = error_code
@@ -90,7 +90,6 @@ class Restore:
 class Submitted:
     accepted: bool
     message: str = ""
-    form_id: str = ""
 
 
 class Source(Protocol):
@@ -106,10 +105,6 @@ class Source(Protocol):
     def restore(self) -> Restore: ...
 
     def submit(self, xml: bytes) -> Submitted: ...
-
-    def form_names(self) -> dict[tuple[str, str], str]:
-        """``{(module name, form name): xmlns}``, in the app's default language."""
-        ...
 
 
 # ---------------------------------------------------------------------------
@@ -130,7 +125,10 @@ class FormEntry:
 def _safe_xml(content: bytes, what: str) -> ET.Element:
     if b"<!DOCTYPE" in content[:4096].upper() or b"<!ENTITY" in content:
         raise SourceError(f"{what} isn't readable.")
-    return ET.fromstring(content)
+    try:
+        return ET.fromstring(content)
+    except ET.ParseError:
+        raise SourceError(f"{what} isn't readable.") from None
 
 
 def parse_suite(content: bytes) -> dict[str, FormEntry]:
@@ -214,7 +212,12 @@ def form_contract(src: Source, entry: FormEntry) -> contract.Contract:
     key = (src.build_key, entry.location)
     if key in _CONTRACTS:
         return _CONTRACTS[key]
-    return _remember(_CONTRACTS, key, contract.compile_xform(src.xform(entry.location)))
+    try:
+        compiled = contract.compile_xform(src.xform(entry.location))
+    except (ValueError, ET.ParseError):
+        # Not an XForm at all (a DTD, no model, not XML): the build is broken, not the request.
+        raise SourceError(f"The form {entry.location} isn't readable.") from None
+    return _remember(_CONTRACTS, key, compiled)
 
 
 def _entry(src: Source, xmlns) -> FormEntry:
@@ -230,7 +233,24 @@ def forms(src: Source) -> list[dict]:
     """Every form in the build, and whether it can be submitted directly."""
     out = []
     for xmlns, entry in suite(src).items():
-        c = form_contract(src, entry)
+        try:
+            c = form_contract(src, entry)
+        except (InvalidInput, SourceError) as exc:
+            # One form that can't be read or compiled is listed as not direct; the rest still are.
+            reason = exc.message if isinstance(exc, InvalidInput) else str(exc)
+            out.append(
+                {
+                    "xmlns": xmlns,
+                    "name": "",
+                    "command": entry.command,
+                    "case_type": entry.case_type,
+                    "creates_new_ids": list(entry.new_ids),
+                    "direct": False,
+                    "unsupported": [*entry.unsupported, reason],
+                    "contract": "",
+                }
+            )
+            continue
         reasons = [*entry.unsupported, *c.unsupported]
         out.append(
             {
@@ -267,8 +287,7 @@ def _local(tag) -> str:
 
 def parse_restore(content: bytes) -> Restore:
     """A restore payload's user (``Registration``) and every case, with properties, owner and
-    indices. HQSource builds `Restore` from the case store directly; this reads a captured
-    restore (the tests' fixture)."""
+    indices."""
     root = _safe_xml(content, "The restore")
     user_id = username = ""
     cases = []
@@ -368,40 +387,6 @@ def case_with_family(src: Source, case_id) -> dict:
         if not c["closed"] and any(r["case_id"] == case_id for r in (c.get("index") or {}).values())
     ]
     return {"case": public_case(case), "parents": parents, "children": children}
-
-
-# ---------------------------------------------------------------------------
-# The Sprouts screens' case-list and fill routes, by module and form name
-# ---------------------------------------------------------------------------
-
-
-def _xmlns_by_name(src: Source, module, form) -> str:
-    if not isinstance(module, str) or not isinstance(form, str):
-        raise InvalidInput("Name the module and the form.")
-    xmlns = src.form_names().get((module, form))
-    if not xmlns:
-        raise InvalidInput(f"The app has no form '{form}' in '{module}'.", error_code=FORM_UNKNOWN)
-    return xmlns
-
-
-def case_list(src: Source, module, form) -> dict:
-    """``{title, columns, cases: [{case_id, case_name, <property>: value, ...}]}``: the open cases a
-    form in `module` opens on, read from the case store (not a Formplayer case list). A row is
-    the case's properties, which is what the Sprouts screens read."""
-    entry = _entry(src, _xmlns_by_name(src, module, form))
-    if not entry.case_type:
-        raise InvalidInput(f"'{form}' doesn't open on a case.", error_code=FORM_UNKNOWN)
-    data = src.restore()
-    rows, columns = [], []
-    for c in data.cases:
-        if c["closed"] or c["case_type"] != entry.case_type:
-            continue
-        row = {**c["properties"], "case_id": c["case_id"], "case_name": c["case_name"]}
-        for parent_key, ref in (c.get("index") or {}).items():
-            row[f"{parent_key}_case_id"] = ref["case_id"]
-        rows.append(row)
-        columns.extend(k for k in c["properties"] if k not in columns)
-    return {"title": module, "columns": ["case_name", *columns], "cases": rows}
 
 
 # ---------------------------------------------------------------------------
@@ -511,6 +496,14 @@ def submit(
         form = build(c, entry, data, answers, case_id=case_id, now=now(), tz=tz, meta_location=location)
     except contract.ContractError as exc:
         return {"submitted": False, "errors": exc.errors, "message": exc.message}
+    except xpath.EvalError:
+        # The form's own logic failed on these answers (a calculate given something it can't
+        # read): refused like any other answer the form won't take, never sent.
+        return {
+            "submitted": False,
+            "errors": {},
+            "message": "The form's logic couldn't be worked out for these answers; nothing was saved.",
+        }
     result = src.submit(form.xml())
     if not result.accepted:
         return {
@@ -518,18 +511,10 @@ def submit(
             "errors": {},
             "message": result.message or "CommCare refused the form; nothing was saved.",
         }
-    form_id = result.form_id or next((n.text for n in contract._walk(form.doc) if n.name == "instanceID"), "")
+    form_id = next((n.text for n in contract._walk(form.doc) if n.name == "instanceID"), "")
     return {
         "submitted": True,
         "message": result.message or f"'{c.name}' saved.",
         "form_id": form_id,
         "case_transactions": form.case_transactions(),
     }
-
-
-def fill(src: Source, module, form, answers, *, case_id=None, tz_offset_minutes=None) -> dict:
-    """The Sprouts screens' fill-form route (``{module, form, case_id, answers}``), which on labs
-    went through Formplayer. Here it is `submit` on the form named, so it gets the same contract
-    check. ``{submitted, message, errors?}``."""
-    out = submit(src, _xmlns_by_name(src, module, form), answers, case_id=case_id, tz_offset_minutes=tz_offset_minutes)
-    return {k: v for k, v in out.items() if k in ("submitted", "message", "errors", "form_id")}

@@ -1,9 +1,9 @@
 """Submitting a form straight to CommCare HQ's receiver, without Formplayer: labs' `Source`.
 
 The rules -- which forms a build has and what each needs, the contract check, the user's own
-open case, the stale-contract check, the request and response shapes -- are the shared workspace
-core's (`connect_labs/workspace_core/direct.py`, the canonical copy the CommCare HQ fork
-vendors). This module is only where labs gets things from:
+open case, the stale-contract check, the request and response shapes -- are in
+`connect_labs/workspace_core/` (stdlib only, tested without Django). This module is where labs
+gets things from, and the API's entry point (`api.py`'s ``Direct*View``):
 
 * **Identity is the server's**, as on every Connect Web route: the opportunity must be in the
   checked-out worker's own list (a deliver app needs a claim), and the HQ server, domain, build,
@@ -30,7 +30,6 @@ from urllib.parse import quote, urlsplit
 
 from django.views.decorators.debug import sensitive_variables
 
-from connect_labs.workspace_core import contract
 from connect_labs.workspace_core import direct as core
 
 from . import cache as lcache
@@ -46,17 +45,6 @@ BUILD_FILES_TTL = 24 * 3600
 #: The submission's own budget (HQ processes the form before answering).
 SUBMIT_BUDGET = 60
 
-# The core's names, for callers and tests that reach them through this module.
-FORM_NOT_DIRECT = core.FORM_NOT_DIRECT
-CONTRACT_CHANGED = core.CONTRACT_CHANGED
-CASE_NOT_YOURS = core.CASE_NOT_YOURS
-FORM_UNKNOWN = core.FORM_UNKNOWN
-FormEntry = core.FormEntry
-Restore = core.Restore
-parse_suite = core.parse_suite
-parse_restore = core.parse_restore
-build = core.build
-
 
 def _labs_errors(fn):
     """The core's errors as Connect Web's: `InvalidInput` keeps its code, a source failure is HQ's."""
@@ -66,9 +54,7 @@ def _labs_errors(fn):
         try:
             return fn(*args, **kwargs)
         except core.InvalidInput as exc:
-            # The core's generic code is INVALID; labs' API has always said INVALID_INPUT.
-            code = "" if exc.code == core.INVALID else exc.code
-            raise InvalidInput(exc.message, error_code=code) from None
+            raise InvalidInput(exc.message, error_code=exc.code) from None
         except core.SourceError as exc:
             raise HQError(str(exc)) from None
 
@@ -130,10 +116,6 @@ class LabsSource:
                 message=message or f"CommCare HQ refused the form (HTTP {status}); nothing was saved.",
             )
         return core.Submitted(accepted=True, message=message)
-
-    def form_names(self) -> dict[tuple[str, str], str]:
-        # Labs' screens name forms by xmlns; the by-name routes are the HQ fork's.
-        return {}
 
 
 def _source(session, opportunity_id: str, app_kind: str) -> LabsSource:
@@ -235,7 +217,6 @@ def submit(
 
 __all__ = [
     "LabsSource",
-    "contract",
     "forms",
     "describe",
     "cases",

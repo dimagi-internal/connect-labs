@@ -1,5 +1,5 @@
-// The shared core's route engine with a host-supplied allowlist: it knows no host's
-// URLs, so a policy that is not labs' gets exactly what it declares and no more.
+// The route engine with a policy that is not labs': it knows no URLs of its own, so a
+// policy gets exactly what it declares and no more.
 import { describe, it, expect } from 'vitest';
 import { checkFetchWith, RouteError } from './routeEngine';
 

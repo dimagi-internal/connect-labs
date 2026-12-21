@@ -1,16 +1,17 @@
-"""The shared workspace core: the parts of labs' custom-screen workspace that another system
-(the CommCare HQ fork, ``dimagi-internal/commcare-hq-workspace``) runs unchanged.
+"""Connect Web's direct-submission engine: compile a released XForm into a submission contract,
+check a worker's answers against it, and build the instance HQ's receiver takes, without
+Formplayer.
 
-Labs is the canonical home. A consumer COPIES these files at a pinned labs commit (no live
-dependency); ``VENDORING.md`` says exactly which, and ``python tools/workspace_core_manifest.py``
-prints their sha256s so a consumer can check its copy against that commit.
+* ``xpath.py``: the XPath subset (CommCare's semantics) a contract evaluates.
+* ``contract.py``: XForm -> `Contract`; a `Form` run over answers gives the submission.
+* ``direct.py``: the rules (which forms a build has, the user's own open case, the stale-contract
+  check, the request and response shapes) over a `direct.Source`.
 
-Rules for anything in here:
+Labs' `Source` is ``connect_web/direct.py`` (``LabsSource``: the build's files and the worker's
+restore from CommCare HQ over HTTP, the form POSTed to HQ's receiver); the API routes call that
+module, never this package directly.
 
-* Standard library only. No Django, no labs or HQ imports, no settings: what differs between
-  hosts is passed in (a ``direct.Source``, a route policy), never reached for.
-* Relative imports between core modules only (``from . import contract``), so the package can
-  sit at any import path in the consumer.
-* A change here is a change to every consumer's next re-vendor: keep the interface in
-  VENDORING.md stable, and say in the PR when it is not.
+The package is standard library only and imports nothing from Django or the rest of labs, so
+its tests (``tests/test_core.py``) run without a database over a fake `Source`. Keep it that
+way: what is labs-specific goes in the `Source`.
 """

@@ -31,9 +31,8 @@
  * previews and confirms itself).
  */
 
-// The check itself is the shared workspace core's (components/workspace_core/sandbox/
-// routeEngine.ts); this file is LABS' allowlist for it: the routes, how each id kind
-// binds, and labs' wording. Another host (the CommCare HQ fork) supplies its own.
+// The check itself is the route engine's (routeEngine.ts), which knows no URLs; this
+// file is labs' allowlist for it: the routes, how each id kind binds, and the wording.
 import {
   checkFetchWith,
   cleanHeaders,
@@ -43,7 +42,7 @@ import {
   type Gate,
   type Route as EngineRoute,
   type RoutePolicy,
-} from '../../workspace_core/sandbox/routeEngine';
+} from './routeEngine';
 
 export { cleanHeaders, PASS_HEADERS, RouteError };
 export type { CheckedRequest, Gate, RoutePolicy };
@@ -832,7 +831,7 @@ const NOUNS: Record<string, string> = {
   job: 'a job',
 };
 
-/** Labs' allowlist, as the shared core's route engine takes it. */
+/** Labs' allowlist, as the route engine takes it. */
 export const LABS_ROUTE_POLICY: RoutePolicy<RouteContext> = {
   routes: ROUTES,
   denied: FETCH_DENIED,

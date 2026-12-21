@@ -1,17 +1,17 @@
-"""The shared workspace core on its own: no Django, no database, no labs imports.
+"""The direct-submission engine on its own: no Django, no database, no labs imports.
 
 A fake `direct.Source` over labs' captured Sprouts fixtures (the same build the differential
-tests use), so these tests describe the core every consumer vendors, not labs' plumbing.
+tests in connect_web/tests/test_direct.py use), so these tests describe the rules, not labs'
+HTTP plumbing.
 """
 
 import ast
-import json
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
-from connect_labs.workspace_core import bindings, contract, direct
+from connect_labs.workspace_core import direct
 
 CORE = Path(__file__).resolve().parents[1]
 FIX = CORE.parent / "connect_web" / "tests" / "fixtures" / "direct"
@@ -48,9 +48,6 @@ class FakeSource:
         self.submitted.append(xml)
         return direct.Submitted(accepted=self.accept, message="" if self.accept else "refused by receiver")
 
-    def form_names(self):
-        return {("Follow-Up", "Log Contact"): LOG_CONTACT}
-
 
 @pytest.fixture(autouse=True)
 def fixed_clock(monkeypatch):
@@ -78,9 +75,7 @@ _STDLIB = {
     "dataclasses",
     "datetime",
     "hashlib",
-    "json",
     "math",
-    "pathlib",
     "re",
     "typing",
     "uuid",
@@ -149,23 +144,42 @@ def test_forms_cases_and_family():
     assert family["parents"][0]["case_id"] == BABY
 
 
-def test_bindings_check_a_screen_against_the_forms_contracts(tmp_path):
+def test_the_submission_names_labs_direct_path_as_its_device():
     src = FakeSource()
-    entry = direct.suite(src)[LOG_CONTACT]
-    desc = direct.form_contract(src, entry).describe()
-    forms = {LOG_CONTACT: (desc, entry.case_type)}
-    required = [q["id"] for q in desc["questions"] if q.get("required") not in (False, None)]
-    binding = {
-        "case_type": "hearing_followup",
-        "forms": {"log": LOG_CONTACT},
-        "sections": [{"id": "contact", "form": "log", "fields": required}],
-        "actions": [],
-    }
-    definition = tmp_path / "definition.json"
-    definition.write_text(json.dumps({"bindings": {"followup": binding}}))
-    assert bindings.check(bindings.load(definition, "followup"), forms) == []
-    broken = {**binding, "sections": [{"id": "contact", "form": "log", "fields": ["no_such_question"]}]}
-    problems = bindings.check(broken, forms)
-    assert any("no_such_question" in p for p in problems)
-    assert any("can be required but isn't on the screen" in p for p in problems)
-    assert isinstance(contract.Contract, type)
+    direct.submit(src, LOG_CONTACT, GOOD, case_id=FOLLOW_UP)
+    (xml,) = src.submitted
+    assert b">connect-web-direct<" in xml and b"Connect Web direct submission (labs)" in xml
+
+
+class BrokenFormSource(FakeSource):
+    """A build where one form's file isn't an XForm (an HTML error page, say)."""
+
+    build_key = "test:sprouts:broken-form"  # the contract cache is keyed by build
+
+    def xform(self, location):
+        if location.endswith("modules-0/forms-0.xml"):
+            return b"<html><body>Server Error"
+        return super().xform(location)
+
+
+def test_an_unreadable_form_is_listed_as_not_direct_and_the_rest_still_are():
+    forms = direct.forms(BrokenFormSource())
+    broken = [f for f in forms if not f["direct"]]
+    assert len(forms) == 7 and len(broken) == 1
+    assert "isn't readable" in broken[0]["unsupported"][-1]
+
+
+def test_an_unreadable_form_or_suite_is_a_source_error_not_a_crash():
+    src = BrokenFormSource()
+    entry = next(e for e in direct.suite(src).values() if e.location.endswith("modules-0/forms-0.xml"))
+    with pytest.raises(direct.SourceError):
+        direct.describe(src, entry.xmlns)
+
+    class BadSuite(FakeSource):
+        build_key = "test:bad-suite"
+
+        def suite_xml(self):
+            return b"not xml at all"
+
+    with pytest.raises(direct.SourceError):
+        direct.forms(BadSuite())
