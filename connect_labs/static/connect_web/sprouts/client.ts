@@ -33,7 +33,6 @@ export interface SproutsConfig {
 
 export const API_ROUTE = '/connect-web/api/opportunities/';
 export const SPROUTS_ROUTE = '/connect-web/x/sprouts/';
-export const WORKERS_ROUTE = '/connect-web/workers/';
 
 const enc = (s: string) => encodeURIComponent(String(s || ''));
 
@@ -258,7 +257,7 @@ export class Sprouts {
   }
 }
 
-/** The app's names (the CommCare contract: /tmp/sprouts/CONTRACT.md in the build that made it). */
+/** The Sprouts app's own menu and form names, which the headless API finds by label. */
 export const APP = {
   babies: 'Babies',
   updateScreens: 'Update screens',

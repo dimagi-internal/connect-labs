@@ -376,6 +376,7 @@ function Report({ config }: { config: SproutsConfig }) {
         done: `Saved to CommCare and read back (${total} ${total === 1 ? 'form' : 'forms'}).`,
       });
     } catch (e) {
+      forget(); // forms before the failed one are saved: the kept lists are out of date
       setSave({
         busy: false,
         step: 0,

@@ -211,6 +211,31 @@ def test_an_unknown_question_id_is_refused_before_anything_is_answered(sprouts, 
     assert servers.formplayer.body_for("answer") == [] and servers.formplayer.body_for("submit-all") == []
 
 
+@pytest.mark.parametrize("hidden_answer, submitted", [("complete", False), ("", True)])
+def test_an_answer_that_hides_a_later_question_is_reported_not_a_500(
+    sprouts, servers, monkeypatch, hidden_answer, submitted
+):
+    # Answering heel_result makes heel_status non-relevant: Formplayer's next tree leaves it out.
+    tree = _update_screens()["tree"]
+    tree[0]["children"] = [q for q in tree[0]["children"] if q["question_id"] != "heel_status"]
+    monkeypatch.setattr(headless.engine, "answer", lambda ws, sid, ix, value: ({"status": "accepted"}, tree))
+    response = post(
+        sprouts,
+        "fill_form",
+        {
+            "module": "Babies",
+            "form": "Update screens",
+            "case_id": BABIES[0],
+            "answers": {"heel_result": "Screened, passed", "heel_status": hidden_answer},
+        },
+    )
+    assert response.status_code == 200, response.content
+    assert response.json()["submitted"] is submitted
+    if not submitted:
+        assert "heel_status" in response.json()["errors"]
+        assert servers.formplayer.body_for("submit-all") == []
+
+
 def test_hq_refusing_the_form_is_reported_not_raised(sprouts, servers):
     servers.formplayer.responses["submit-all"] = "submit_error"
     response = post(

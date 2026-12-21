@@ -6,7 +6,7 @@
  * contact log from the worker's HQ restore (`direct/case`), binds its form to the app's own
  * submission contract (`direct/contract`, compiled on labs from the released XForm) and saves with
  * `direct/submit`, which checks the answers against that contract and POSTs the form to CommCare
- * HQ's receiver as the worker. See connect_web/direct.py and connect_web/contract.py.
+ * HQ's receiver as the worker. See connect_web/direct.py and connect_labs/workspace_core/.
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
@@ -19,6 +19,7 @@ import {
   post,
   recordsUrl,
 } from './client';
+import { forget } from './data';
 import { parseDate, usDate } from './model';
 import {
   COORDINATOR,
@@ -806,13 +807,20 @@ function useDirectForm(
         return;
       }
       setState({ busy: true, done: r });
+      forget(); // the other pages' kept case lists predate this save
       await onSaved();
       setState({ done: r });
     } catch (e) {
       setState({ error: e instanceof Error ? e.message : String(e) });
     }
   }
-  return { answers, setAnswers, errors, state, byId, submit };
+  // A saved form stays saved until an answer changes: the same answers again would be a
+  // second, identical form in CommCare.
+  const editAnswers: typeof setAnswers = (next) => {
+    setAnswers(next);
+    setState((s) => (s.done && !s.busy ? {} : s));
+  };
+  return { answers, setAnswers: editAnswers, errors, state, byId, submit };
 }
 
 /** What a save did, by case: a new case's guard block (an update on the same id) isn't a second case. */
@@ -928,7 +936,7 @@ function ContactForm({
         <button
           type="button"
           className="sp-btn sp-btn-primary"
-          disabled={!!f.state.busy}
+          disabled={!!f.state.busy || !!f.state.done}
           onClick={() => f.submit({ csrfToken: csrf() })}
           data-testid="sp-fu-save"
         >
