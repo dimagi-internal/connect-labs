@@ -121,6 +121,10 @@
       "volumesFrom": [],
       "secrets": [
         {
+          "name": "CANOPY_PRODUCT_KEY",
+          "valueFrom": "arn:aws:secretsmanager:us-east-1:858923557655:secret:labs-jj-app-canopy-product-key-h2gUq9"
+        },
+        {
           "name": "CONNECT_WEB_FORMPLAYER_KEY",
           "valueFrom": "arn:aws:secretsmanager:us-east-1:858923557655:secret:labs-jj-app-formplayer-labs-auth-key-iHPHzi"
         },
