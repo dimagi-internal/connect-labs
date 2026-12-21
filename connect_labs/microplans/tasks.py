@@ -430,28 +430,41 @@ def bulk_create_plans_task(
         boundary_id = (spec.get("boundary_id") or "").strip()
         row = {"index": index, "name": name, "boundary_id": boundary_id}
 
-        boundary = boundary_by_id.get(boundary_id) if boundary_id else None
-        if not boundary:
+        # A drawn area (an inline GeoJSON geometry) instead of an AdminBoundary: for a
+        # place with no boundary small enough to plan (a town inside a district bigger
+        # than the bbox ceiling, or a country with no ward layer).
+        drawn = spec.get("geometry") if isinstance(spec.get("geometry"), dict) else None
+        boundary = boundary_by_id.get(boundary_id) if (boundary_id and not drawn) else None
+        if not drawn and not boundary:
             results.append(
                 {**row, "status": "error", "detail": "boundary not found" if boundary_id else "missing boundary_id"}
             )
             _emit(f"{index + 1}/{total}")
             continue
 
-        display_name = name or boundary.name
+        if drawn:
+            display_name = name or f"Area {index + 1}"
+            geometry = drawn
+            raw_pop = spec.get("population")
+            population = int(raw_pop) if isinstance(raw_pop, (int, float)) and raw_pop > 0 else None
+        else:
+            display_name = name or boundary.name
+            geometry = json.loads(boundary.geometry.geojson)
+            population = int(boundary.population) if boundary.population is not None else None
         row["name"] = display_name
         try:
             plan = create_boundary_plan(
                 da,
                 mode=mode,
                 name=display_name,
-                geometry=json.loads(boundary.geometry.geojson),
-                boundary_id=boundary_id,
-                population=int(boundary.population) if boundary.population is not None else None,
+                geometry=geometry,
+                boundary_id="" if drawn else boundary_id,
+                population=population,
                 cell_size_m=cell_size_m,
                 grouping=grouping,
                 coverage_config=coverage_config,
                 run_meta={**run_meta, "index": index},
+                kind="draw" if drawn else "admin_boundary",
             )
             ok += 1
             if group_id is not None:
@@ -532,6 +545,7 @@ def create_boundary_plan(
     coverage_config=None,
     run_meta=None,
     team=None,
+    kind="admin_boundary",
 ):
     """Create one boundary plan from an admin boundary — the shared core of BOTH
     bulk-create-from-boundaries paths (the sync study "add wards from map" view and
@@ -555,7 +569,7 @@ def create_boundary_plan(
 
         b = AdminBoundary.lookup_one(boundary_id)
         population = int(b.population) if (b is not None and b.population is not None) else None
-    input_area = {"kind": "admin_boundary", "geometry": geometry}
+    input_area = {"kind": kind, "geometry": geometry}
     if boundary_id:
         input_area["boundary_id"] = boundary_id
     if name:

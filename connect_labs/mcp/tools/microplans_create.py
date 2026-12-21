@@ -43,11 +43,41 @@ def _restricted_call() -> bool:
     return server.restricted_call(server.get_access_token())
 
 
+def _drawn_area(area, index: int) -> dict:
+    """One drawn area as a plans_input row, refused unless its geometry is a valid
+    lon/lat Polygon or MultiPolygon (shapely), so a bad shape fails here, not on the worker."""
+    from shapely.geometry import shape
+
+    if not isinstance(area, dict) or not isinstance(area.get("geometry"), dict):
+        raise MCPToolError("INVALID_SCHEMA", f"areas[{index}] needs a GeoJSON `geometry` object")
+    geom = area["geometry"]
+    if geom.get("type") not in ("Polygon", "MultiPolygon"):
+        raise MCPToolError("INVALID_SCHEMA", f"areas[{index}].geometry must be a Polygon or MultiPolygon")
+    try:
+        shp = shape(geom)
+    except Exception as e:  # noqa: BLE001
+        raise MCPToolError("INVALID_SCHEMA", f"areas[{index}].geometry is not valid GeoJSON: {e}") from e
+    minx, miny, maxx, maxy = shp.bounds
+    if shp.is_empty or not shp.is_valid or minx < -180 or maxx > 180 or miny < -90 or maxy > 90:
+        raise MCPToolError("INVALID_SCHEMA", f"areas[{index}].geometry is empty, invalid or not lon/lat")
+    name = str(area.get("name") or "").strip()[:255]
+    if not name:
+        raise MCPToolError("INVALID_SCHEMA", f"areas[{index}] needs a `name`")
+    row = {"name": name, "geometry": geom}
+    pop = area.get("population")
+    if pop is not None:
+        if not isinstance(pop, (int, float)) or pop <= 0:
+            raise MCPToolError("INVALID_SCHEMA", f"areas[{index}].population must be a positive number")
+        row["population"] = pop
+    return row
+
+
 @register(
     name="microplans_bulk_create_plans",
     description=(
         "Create one draft plan per ward, in bulk, on the Celery worker — the headless "
-        "equivalent of the bulk-create page. Give the ward AdminBoundary ids; coverage "
+        "equivalent of the bulk-create page. Give the ward AdminBoundary ids, and/or drawn "
+        "`areas` (inline GeoJSON) where no boundary is small enough; coverage "
         "plans are gridded into work areas at creation (Overture fetch + clustering), "
         "sampling plans start boundary-only. Pass the full coverage parameter surface "
         "via coverage_config (see microplans_coverage_param_schema) and Phase-1 bucketing "
@@ -64,6 +94,24 @@ def _restricted_call() -> bool:
                 "type": "array",
                 "items": {"type": "string"},
                 "description": "AdminBoundary ids of the wards to run through creation (one plan each).",
+            },
+            "areas": {
+                "type": "array",
+                "description": "Drawn areas instead of (or as well as) boundary_ids, one plan each: "
+                "{name, geometry (GeoJSON Polygon or MultiPolygon, lon/lat), population?}. For a place "
+                "with no AdminBoundary small enough to plan, e.g. a town inside a district over the "
+                "bounding-box ceiling. population weights expected_visit_count (e.g. the area's "
+                "under-five count, from a cited source).",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string"},
+                        "geometry": {"type": "object"},
+                        "population": {"type": ["number", "null"]},
+                    },
+                    "required": ["name", "geometry"],
+                    "additionalProperties": False,
+                },
             },
             "mode": {
                 "type": "string",
@@ -99,7 +147,7 @@ def _restricted_call() -> bool:
                 "Program Managers only. Plans filed into a group take the group's team.",
             },
         },
-        "required": ["program_id", "boundary_ids"],
+        "required": ["program_id"],
         "additionalProperties": False,
     },
     is_write=True,
@@ -108,7 +156,8 @@ def microplans_bulk_create_plans(
     user,
     *,
     program_id,
-    boundary_ids,
+    boundary_ids=None,
+    areas=None,
     mode="coverage",
     cell_size_m=100.0,
     coverage_config=None,
@@ -121,10 +170,15 @@ def microplans_bulk_create_plans(
     from connect_labs.microplans.tasks import bulk_create_plans_task
 
     _require_program_access(user, program_id)
-    if not isinstance(boundary_ids, list) or not boundary_ids:
-        raise MCPToolError("INVALID_SCHEMA", "`boundary_ids` must be a non-empty list of AdminBoundary ids")
+    boundary_ids = boundary_ids or []
+    areas = areas or []
+    if not isinstance(boundary_ids, list) or not isinstance(areas, list) or not (boundary_ids or areas):
+        raise MCPToolError(
+            "INVALID_SCHEMA", "give `boundary_ids` (AdminBoundary ids) and/or `areas` (drawn geometries)"
+        )
     mode = "coverage" if mode != "sampling" else "sampling"
     plans_input = [{"boundary_id": str(b).strip()} for b in boundary_ids if str(b).strip()]
+    plans_input += [_drawn_area(a, i) for i, a in enumerate(areas)]
     if not plans_input:
         raise MCPToolError("INVALID_SCHEMA", "`boundary_ids` contained no non-empty ids")
 
@@ -174,6 +228,7 @@ def microplans_bulk_create_plans(
         "run_id": run_id,
         "mode": mode,
         "n_wards": len(plans_input),
+        "n_drawn": len(areas),
         "poll_with": "microplans_bulk_create_status",
         "message": f"Enqueued {len(plans_input)} ward(s). Poll microplans_bulk_create_status with task_id={task.id!r}",
     }
