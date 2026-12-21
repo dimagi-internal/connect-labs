@@ -269,9 +269,7 @@ def _group_work_areas(rows: list[dict], *, plan_label: str, plan_name: str) -> l
     from shapely.ops import unary_union
 
     if not any(r["group"] for r in rows):
-        return [
-            {k: (_simplified(v) if k == "geometry" else v) for k, v in r.items() if k != "group"} for r in rows
-        ]
+        return [{k: (_simplified(v) if k == "geometry" else v) for k, v in r.items() if k != "group"} for r in rows]
     by_group: dict[str, list[dict]] = {}
     for r in rows:
         by_group.setdefault(r["group"], []).append(r)
