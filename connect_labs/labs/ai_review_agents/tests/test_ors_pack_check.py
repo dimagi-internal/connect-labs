@@ -7,8 +7,12 @@ validation) that a live model call can't exercise deterministically.
 
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from connect_labs.labs.ai_review_agents.agents.ors_pack_check import ORSPackCheckAgent
 from connect_labs.labs.ai_review_agents.types import ReviewContext
+
+pytestmark = pytest.mark.django_db  # the agent asks `ai.claude` for the API key
 
 
 def _mock_response(text: str):

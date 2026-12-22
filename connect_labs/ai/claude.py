@@ -44,14 +44,22 @@ class Key(NamedTuple):
 
 def api_key() -> Key:
     """The key in force: Labs Admin's when one is saved, else the environment's, else empty."""
+    from django.db import connection
+
     from connect_labs.labs.models import ClaudeAPIKey
     from connect_labs.utils.encrypted_fields import EncryptionKeyError
 
+    # The audit image reviewers call this from short-lived pool threads, where nothing else
+    # would close a connection this read opened.
+    opened_here = connection.connection is None
     try:
         row = ClaudeAPIKey.load()
     except EncryptionKeyError:
         logger.error("claude: the saved API key cannot be decrypted; falling back to the environment's")
         row = None
+    finally:
+        if opened_here:
+            connection.close()
     if row and row.key:
         return Key(row.key, DB)
     value = os.environ.get("ANTHROPIC_API_KEY", "")

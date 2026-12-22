@@ -39,6 +39,18 @@ def test_a_saved_key_reaches_both_kinds_of_call(env_key):
 
 
 @pytest.mark.django_db
+def test_a_pool_thread_is_left_with_no_open_connection(env_key):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from django.db import connection
+
+    with ThreadPoolExecutor(1) as pool:
+        assert pool.submit(claude.api_key).result().source == claude.ENV
+        assert pool.submit(lambda: connection.connection).result() is None
+    assert connection.connection is not None  # one that was already open is left alone
+
+
+@pytest.mark.django_db
 def test_neither_the_key_nor_the_model_prints_it():
     ClaudeAPIKey.objects.create(pk=1, key=SAVED)
     assert SAVED not in f"{claude.api_key()!r} {claude.api_key()} {claude.model(NAME)!r} {ClaudeAPIKey.load()!r}"
