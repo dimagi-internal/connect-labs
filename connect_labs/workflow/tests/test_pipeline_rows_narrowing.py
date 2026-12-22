@@ -134,6 +134,14 @@ def test_an_unfiltered_read_builds_no_more_than_the_limit(built):
     assert len(built) == 2
 
 
+@pytest.mark.parametrize("limit", [0, -1])
+def test_a_limit_below_one_reads_one_row(limit, built):
+    config = _config()
+    _seed_visits(config)
+    assert len(_rows(config, limit=limit)["rows"]) == 1
+    assert len(built) == 1
+
+
 def test_the_limit_does_not_cut_before_cases_are_matched():
     config = _config()
     _seed_visits(config)

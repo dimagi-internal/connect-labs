@@ -3220,7 +3220,7 @@ def _parse_pipeline_rows_params(request) -> dict:
     if len(case_ids) > MAX_ROWS_CASE_IDS:
         raise PipelineRowsError(f"at most {MAX_ROWS_CASE_IDS} case_ids")
     try:
-        limit = min(int(request.GET.get("limit") or MAX_ROWS_DEFAULT_LIMIT), MAX_ROWS_HARD_LIMIT)
+        limit = max(1, min(int(request.GET.get("limit") or MAX_ROWS_DEFAULT_LIMIT), MAX_ROWS_HARD_LIMIT))
     except ValueError:
         raise PipelineRowsError("limit must be a number") from None
     # Which row column `case_ids` match. Default: the KMC pair (`baby_case_id`,
