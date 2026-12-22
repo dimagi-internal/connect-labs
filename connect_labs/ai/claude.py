@@ -12,6 +12,10 @@ is in force at once on the web and worker tiers. That makes both functions synch
 reads, so call them BEFORE entering an event loop, not inside a coroutine.
 
 The key never goes into a log line, an exception message or a page.
+
+A saved key that stops working is logged as `REFUSED`, the line the `labs-jj-claude-key-refused`
+alarm counts (`infra/labs-synthetic-jobs.yml`). Callers catch and retry their own failures, so
+without it a dead key is silent: from 2026-12-10 one went twelve days unnoticed.
 """
 
 from __future__ import annotations
@@ -21,11 +25,15 @@ from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
     import anthropic
+    import httpx2
     from pydantic_ai.models import Model
 
 logger = logging.getLogger(__name__)
 
 PREFIX = "anthropic:"
+
+#: Logged on every 401 or 403 from Anthropic to a call made with the saved key.
+REFUSED = "claude: Anthropic refused the saved API key"
 
 
 class NoClaudeKey(RuntimeError):
@@ -62,7 +70,9 @@ def client() -> anthropic.Anthropic:
     """An Anthropic SDK client on the key in force."""
     import anthropic
 
-    return anthropic.Anthropic(api_key=api_key())
+    sdk = anthropic.Anthropic(api_key=api_key())
+    sdk._client.event_hooks["response"].append(_log_refusal)
+    return sdk
 
 
 def model(name: str) -> Model | str:
@@ -75,7 +85,18 @@ def model(name: str) -> Model | str:
     from pydantic_ai.models.anthropic import AnthropicModel
     from pydantic_ai.providers.anthropic import AnthropicProvider
 
-    return AnthropicModel(name.removeprefix(PREFIX), provider=AnthropicProvider(api_key=api_key()))
+    provider = AnthropicProvider(api_key=api_key())
+    provider.client._client.event_hooks["response"].append(_log_refusal_async)
+    return AnthropicModel(name.removeprefix(PREFIX), provider=provider)
+
+
+def _log_refusal(response: httpx2.Response) -> None:
+    if response.status_code in (401, 403):
+        logger.error("%s (HTTP %s)", REFUSED, response.status_code)
+
+
+async def _log_refusal_async(response: httpx2.Response) -> None:
+    _log_refusal(response)
 
 
 #: What `check` can say about a key.

@@ -110,7 +110,7 @@ the section below to continue in. This table is the same routing, in one place:
 | `labs-jj-alb-5xx-high` | §10 | ALB cannot get a usable response from some service |
 | `labs-jj-alb-target-5xx-high`, `-canopy-web-…`, `-ace-web-target-5xx-high` | §10 | that service's app returned errors |
 | `labs-jj-web-worker-crash-loop`, `-web-worker-kill-rate-actionable` | §8 | gunicorn workers being OOM-killed |
-| `labs-jj-ai-review-empty-audit`, `-ai-classifier-saturation`, `-synthetic-job-*` | §9 | a background job failed; the site is fine |
+| `labs-jj-ai-review-empty-audit`, `-ai-classifier-saturation`, `-synthetic-job-*`, `-claude-key-refused` | §9 | a background job failed; the site is fine |
 | nothing | §2 | confirm there is a problem at all before digging |
 
 `<page>` in a description's command is the alarm's UTC time, from the alarm history (not your
@@ -691,6 +691,20 @@ These say a background job failed. The site is usually fine.
   absence on 2026-12-16 was Celery reading the `CELERY_BROKER_URL` env var before the setting
   (#3690). A timeout or refused connection means the node, its security group, or a failover.
   Once it clears, jobs enqueued during the outage were never queued: re-run them.
+
+- **`labs-jj-claude-key-refused`**: Anthropic answered 401 or 403 to the Claude API key labs has
+  saved, so every AI feature fails, on web and worker alike. The line carries the status, never
+  the key:
+
+  ```bash
+  aws logs filter-log-events --profile labs-observe --region us-east-1 \
+    --log-group-name /ecs/labs-jj-worker --filter-pattern '"refused the saved API key"' \
+    --start-time <page-1h in ms> --max-items 5
+  ```
+
+  The fix is a person's: Dimagi staff save a working key at Labs Admin › Claude API key. It is
+  checked on save and in force at once, with no deploy. Then re-run what failed meanwhile. The
+  weekly changelog (GitHub Actions) uses its own copy of a key, which this does not cover.
 
 - **`labs-jj-ai-review-empty-audit`**: `Labs/AIReview` `EmptyAudit` (Sum, `--period 300`) says
   how many runs and when. **Why, with no SSO and no job record:** `EmptyAuditSkips` by `reason`

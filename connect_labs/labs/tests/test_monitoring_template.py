@@ -285,3 +285,19 @@ def test_latency_alarm_takes_agents_tool_calls_out_and_never_mutes():
     assert queries["web"]["Expression"].replace(" ", "") == "slow-FILL(agent,0)"
     # The app's bound must be the alarm's TC(10:) bound, or the two counts disagree.
     assert queries["slow"]["MetricStat"]["Stat"] == f"TC({request_telemetry.SLOW_TOOL_CALL_MS // 1000}:)"
+
+
+def test_the_claude_key_alarm_counts_the_line_the_app_logs():
+    """Reword the line without the filter and a refused key is silent again (2026-12-10: 12 days)."""
+    from connect_labs.ai.claude import REFUSED
+
+    doc = yaml.load((TEMPLATE_PATH.parent / "labs-synthetic-jobs.yml").read_text(), Loader=_CfnLoader)
+    alarm = doc["Resources"]["ClaudeKeyRefusedAlarm"]["Properties"]
+    patterns = [
+        props["FilterPattern"]
+        for resource in doc["Resources"].values()
+        if resource["Type"] == "AWS::Logs::MetricFilter"
+        for props in [resource["Properties"]]
+        if props["MetricTransformations"][0]["MetricName"] == alarm["MetricName"]
+    ]
+    assert patterns == [f'"{REFUSED}"'] * 2  # the worker's log group and the web's

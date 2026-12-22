@@ -1,6 +1,9 @@
 """One Claude key for all of labs: `ai.claude` reads it, and nothing goes around it."""
 
+import logging
 import re
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import anthropic
@@ -119,6 +122,56 @@ def test_check_reads_anthropics_answer(monkeypatch, status, verdict):
     said = claude.check(SAVED)
     assert said.verdict == verdict
     assert said.reason == ("" if status == 200 else f"no to [key] (HTTP {status})")
+
+
+@pytest.fixture
+def anthropic_answers(monkeypatch):
+    """Point both kinds of client at a local server that answers every call with `status`."""
+
+    class Handler(BaseHTTPRequestHandler):
+        status = 401
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers["content-length"]))
+            body = b'{"type": "error", "error": {"type": "invented", "message": "no"}}'
+            self.send_response(self.status)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", f"http://127.0.0.1:{server.server_port}")
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    monkeypatch.setattr(claude, "api_key", lambda: SAVED)
+    yield lambda status: setattr(Handler, "status", status)
+    server.shutdown()
+    server.server_close()
+
+
+def _call_the_sdk():
+    messages = [{"role": "user", "content": "hi"}]
+    claude.client().messages.create(model="claude-sonnet-4-6", max_tokens=1, messages=messages)
+
+
+def _call_an_agent():
+    Agent().run_sync("hi", model=claude.model(NAME))
+
+
+@pytest.mark.parametrize("call", [_call_the_sdk, _call_an_agent])
+@pytest.mark.parametrize("status, logged", [(401, True), (403, True), (400, False)])
+def test_a_refused_key_logs_the_line_the_alarm_counts(anthropic_answers, caplog, call, status, logged):
+    """2026-12-10: a dead key failed every AI feature for twelve days and nothing said so."""
+    anthropic_answers(status)
+    with caplog.at_level(logging.ERROR, logger=claude.__name__), pytest.raises(Exception):
+        call()
+    lines = [r.getMessage() for r in caplog.records if r.name == claude.__name__]
+    assert lines == ([f"{claude.REFUSED} (HTTP {status})"] if logged else [])
+    assert SAVED not in caplog.text
 
 
 def test_nothing_builds_its_own_anthropic_client():
