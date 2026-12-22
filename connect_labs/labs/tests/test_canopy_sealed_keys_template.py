@@ -138,3 +138,19 @@ def test_readwrite_cannot_reach_the_runner_fleet():
         statements["NoRunnerSecrets"]["Action"]
     )
     assert statements["NoRunnerSecrets"]["Resource"].endswith(":secret:canopy/cloud-runner/*")
+
+
+def test_canopy_web_itself_is_not_trusted_by_any_agent_role():
+    """canopy-web carries the roles' keys only sealed; its own task role assumes none of them."""
+    for _user, _role, template in USERS.values():
+        doc = _doc(template)
+        default = doc.get("Parameters", {}).get("BrokerRoleName", {}).get("Default", "")
+        statements = [
+            r["Properties"]["AssumeRolePolicyDocument"]["Statement"]
+            for r in doc["Resources"].values()
+            if r["Type"] == "AWS::IAM::Role" and "AssumeRolePolicyDocument" in r["Properties"]
+        ]
+        principals = " ".join(str(s.get("Condition", {})) for group in statements for s in group)
+        assert "canopy-web-task-role" not in principals, template
+        if "${BrokerRoleName}" in principals:  # only behind an empty-by-default parameter
+            assert default == "", template
