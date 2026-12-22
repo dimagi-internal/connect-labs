@@ -728,8 +728,9 @@ def fidelity_summary(manifest: Manifest, visits: list[dict], report: dict) -> di
         "within_0_05": sum(1 for t in tvds if t <= 0.05),
         "worst": [{"path": p, "tvd": t} for p, t in worst],
         "how": "total variation distance between each measured question's source shares and the clone's "
-        "(0 = identical); answers are drawn independently, so conditional patterns hold only where a "
-        "relevance rule or correlation was carried",
+        "(0 = identical); answers are drawn independently and then run through the target form's own "
+        "conditions and calculations, so a pattern the form does not enforce holds only where a correlation "
+        "was carried",
     }
 
 

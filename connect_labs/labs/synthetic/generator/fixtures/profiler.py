@@ -267,6 +267,8 @@ def _profile_field_distributions(
                 "stddev": round(std, 3),
                 "lo": lo,
                 "hi": hi,
+                # A count or an age in months is never 2.8: say so, so a draw isn't either.
+                **({"integer": True} if all(x.is_integer() for x in values) else {}),
             }
         else:
             # Too few samples for a Normal, or near-constant: still model the field as

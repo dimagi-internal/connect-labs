@@ -479,3 +479,19 @@ def test_the_transplant_path_is_on_the_no_user_visit_address():
     from connect_labs.mcp.token_scopes import SYNTHETIC_TOOLS
 
     assert "synthetic_clone_opp" in SYNTHETIC_TOOLS and "synthetic_programme_regenerate" in SYNTHETIC_TOOLS
+
+
+@pytest.mark.django_db
+def test_a_rebuild_finds_the_opportunity_that_is_its_own_programme():
+    """The first opp of a programme has no program_id: it IS the programme. Not matching it
+    gave Somalia's IDIL a second opportunity on Regenerate and left the first with no visits."""
+    from connect_labs.labs.synthetic.models import SyntheticOpportunity
+    from connect_labs.labs.synthetic.transplant_build import _existing
+
+    SyntheticOpportunity.objects.create(opportunity_id=19264, label="IDIL (simulated)", labs_only=True)
+    SyntheticOpportunity.objects.create(
+        opportunity_id=19268, program_id=19264, label="IDIL (simulated)", labs_only=True
+    )
+    SyntheticOpportunity.objects.create(opportunity_id=19300, label="IDIL (simulated)", labs_only=True)
+    assert _existing(19264, "IDIL (simulated)") == 19264
+    assert _existing(19301, "IDIL (simulated)") is None

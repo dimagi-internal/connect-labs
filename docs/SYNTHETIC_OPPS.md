@@ -157,6 +157,13 @@ Not modelled yet, said so: the day plan does not follow a microplan's order of w
 forms together, as a profiled clone always has (not one visit per form); GPS altitude and
 accuracy are the generator's defaults.
 
+**The target form's own rules hold in every visit** (`labs/synthetic/form_logic.py`). Answers
+are drawn one by one, so after the draw each visit is run through the form's conditions and
+calculations: an answer the form would not have asked for is removed, a required one it would
+have asked for is drawn, a computed value is computed, and a child's age in months, date of
+birth and age in days agree. What cannot be run without the real phone (another case, GPS
+distance, photo links) stays as drawn and is named under `form_logic` in the report.
+
 The code: `labs/synthetic/transplant.py` (the mapping, pure), `transplant_resolve.py` (the
 reads, as the person), `transplant_build.py` (the job's step 2).
 

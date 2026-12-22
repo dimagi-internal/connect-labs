@@ -16,9 +16,12 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any
 
+from django.db.models import Q
+
 from ..progress import NULL_PROGRESS, safe_call
 from .bundle import make_bundle_store
 from .cohort import CohortSpec
+from .form_logic import apply_form_logic
 from .generator.fixtures.engine import generate as _generate
 from .generator.fixtures.manifest import Manifest
 from .generator.fixtures.user_data import build_user_data
@@ -55,7 +58,16 @@ class TransplantResult:
 
 
 def _existing(program_id: int, label: str) -> int | None:
-    row = SyntheticOpportunity.objects.filter(program_id=program_id, label=label).order_by("id").first()
+    # An opp with no program_id IS its own program (models.SyntheticOpportunity.program_id), so
+    # the one a programme was first created with carries no program_id to match on. Missing it
+    # gave the Somalia programme a second IDIL opportunity on a rebuild, and left the first empty.
+    row = (
+        SyntheticOpportunity.objects.filter(
+            Q(program_id=program_id) | Q(program_id__isnull=True, opportunity_id=program_id), label=label
+        )
+        .order_by("id")
+        .first()
+    )
     return row.opportunity_id if row else None
 
 
@@ -118,6 +130,7 @@ def build_one(
         app_structure=target_app,
     )
     visits = fixtures["user_visits"]
+    report["form_logic"] = apply_form_logic(visits, manifest, target_app, seed=manifest.random_seed)
     cap = clone.size.max_visits_per_worker_day if clone.size else None
     if cap:
         tl = manifest.timeline
@@ -249,6 +262,7 @@ def report_summary(report: dict) -> dict:
         ],
         "fields": report.get("counts"),
         "generated": report.get("generated"),
+        "form_logic": report.get("form_logic"),
         "coverage_inside_areas": (report.get("coverage") or {}).get("share_inside_worker_area"),
         "fidelity_mean_tvd": (report.get("fidelity") or {}).get("mean_tvd"),
         "description": report.get("description"),
