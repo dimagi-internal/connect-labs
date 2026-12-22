@@ -12,6 +12,8 @@
 #     claim a sub-path of another's prefix.
 #   * mcp_tools: MCP tool names or prefix* patterns. Each pattern matches a registered tool,
 #     and no tool matches two areas.
+#   * kind: foundation on what the other areas stand on (sign-in, agent access). canopy judges
+#     those on whether they fail, never on how much they are used. Left out, it is a feature.
 #   * A tool or path nobody claims shows up in the endpoint's `unmapped`; fix it here.
 product: connect-labs
 name: Connect Labs
@@ -208,6 +210,7 @@ areas:
 
   - key: home
     name: Home, help and settings
+    kind: foundation
     description: >-
       The labs overview, the help site and docs, status, and the settings kept for an
       organisation, programme or opportunity.
@@ -217,12 +220,14 @@ areas:
 
   - key: sign-in
     name: Sign-in
+    kind: foundation
     description: Signing in to labs through Connect, and connecting CommCare and Open Chat Studio.
     code: [connect_labs/labs/integrations/*/oauth_views.py]
     routes: [/labs/login/, /labs/initiate/, /labs/callback/, /labs/logout/, /labs/commcare/, /labs/ocs/]
 
   - key: agent-access
     name: Agent access (MCP)
+    kind: foundation
     description: >-
       Connecting an agent to labs: personal access tokens, the MCP sign-in, and the
       long-running jobs an agent follows.
@@ -233,6 +238,7 @@ areas:
 
   - key: labs-admin
     name: Labs admin
+    kind: foundation
     description: >-
       Running labs: the admin pages, the audit-trail review, usage analytics, labs
       configuration and the ops diagnosis reads.

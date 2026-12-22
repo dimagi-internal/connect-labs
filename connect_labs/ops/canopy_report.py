@@ -4,8 +4,8 @@ labs is a site connected to canopy (``labs/canopy.py``), so each request is sign
 that site already has, through ``canopy_sdk.products``. canopy holds only the public half: there
 is no shared key to hand over, and nobody outside labs needs a labs token to read these numbers.
 
-* ``propose_areas``: the text of ``.canopy/product-areas.yaml``. canopy proposes what changed
-  and its owners confirm it; sending the same text again does nothing.
+* ``propose_areas``: the text of ``.canopy/product-areas.yaml``. canopy applies what changed
+  at once, except what a person changed there; sending the same text again does nothing.
 * ``report_week``: one week of ``area_usage.weekly_usage``. Sending a week again replaces ALL of
   it, so every area goes each time, with its zeros, and a week whose page views cannot be read is
   not sent at all (``ViewsUnavailable``): it would take away the page views canopy holds.
