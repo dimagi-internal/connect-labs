@@ -181,6 +181,26 @@ class TestRunning:
         got = credibility.run(member, scored_round)
         assert got["failed"] and not CredibilityScore.objects.exists()
 
+    def test_a_reading_has_a_time_limit(self):
+        # A call Anthropic never answers must fail, not hold a worker for the whole run.
+        credibility._agent.cache_clear()
+        assert credibility._agent().model_settings["timeout"] == credibility.CALL_TIMEOUT
+
+    def test_a_timed_out_reading_is_reported_and_the_rest_are_scored(self, scored_round, member, monkeypatch):
+        calls = []
+
+        def slow_then_fine(prompt):
+            calls.append(prompt)
+            if len(calls) == 1:
+                raise TimeoutError("Request timed out.")
+            return _stub({"flw": 4, "plan": 3, "original": 3})(prompt)
+
+        monkeypatch.setattr(credibility, "WORKERS", 1)
+        monkeypatch.setattr(credibility, "read_text", slow_then_fine)
+        got = credibility.run(member, scored_round)
+        assert len(got["failed"]) == 1 and "TimeoutError" in got["failed"][0]["error"]
+        assert len(got["scored"]) == len(calls) - 1
+
     def test_only_its_reviewers_may_run_it(self, scored_round, outsider):
         from django.core.exceptions import PermissionDenied
 
