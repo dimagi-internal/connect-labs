@@ -144,7 +144,10 @@ class _Applicants:
     def __init__(self, round_):
         from connect_labs.marketplace.models import OrgContact
 
-        rows = list(round_.responses.select_related("llo_entity").order_by("-submission_date", "source_row"))
+        # Matching reads names, emails and rows, never the answers: by far the largest column.
+        rows = list(
+            round_.responses.select_related("llo_entity").defer("responses").order_by("-submission_date", "source_row")
+        )
         # The round page's ordering: an organisation's first row here is the one it shows.
         self.lead: dict = {}
         for r in rows:
@@ -310,7 +313,9 @@ def attach(round_, applicants: list[dict]) -> None:
     forms = _forms(round_)
     by_response: dict = {}
     by_org: dict = {}
-    for f in round_.followups.exclude(response=None).select_related("response"):
+    # Only the form, the date and whose it is: neither row's answers.
+    linked = round_.followups.exclude(response=None).select_related("response")
+    for f in linked.defer("answers", "response__responses"):
         label = _label(f, forms)
         item = {"label": label, "key": _filter_key(label), "date": f.submitted_at}
         by_response.setdefault(f.response_id, []).append(item)
@@ -356,7 +361,7 @@ def by_applicant(round_, applicants: list[dict]) -> list[tuple[dict, list]]:
     by_response: dict = {}
     by_org: dict = {}
     named = round_.followups.filter(form_key__in=list(_forms(round_)))
-    for f in named.exclude(response=None).select_related("response"):
+    for f in named.exclude(response=None).select_related("response").defer("response__responses"):
         if f.response.llo_entity_id:
             by_org.setdefault(f.response.llo_entity_id, []).append(f)
         else:
@@ -378,7 +383,7 @@ def not_linked(round_) -> list[dict]:
     forms = _forms(round_)
     return [
         {"org_name": f.org_name or "(organization name not given)", "label": _label(f, forms), "date": f.submitted_at}
-        for f in round_.followups.filter(response=None)
+        for f in round_.followups.filter(response=None).defer("answers")
     ]
 
 
@@ -475,7 +480,7 @@ def area_extras(round_) -> dict:
     applicants = _Applicants(round_)
     out: dict = {}
     rows = round_.followups.exclude(response=None).filter(form_key__in=list(asking)).select_related("response")
-    for f in rows.order_by("submitted_at", "form_key", "source_row"):
+    for f in rows.defer("response__responses").order_by("submitted_at", "form_key", "source_row"):
         texts = [answer_text(f.answers.get(q)).strip() for q in asking[f.form_key]]
         text = "\n".join(t for t in texts if t)
         if text:
