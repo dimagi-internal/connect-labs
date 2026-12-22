@@ -174,6 +174,35 @@ def test_a_refused_key_logs_the_line_the_alarm_counts(anthropic_answers, caplog,
     assert SAVED not in caplog.text
 
 
+def test_the_canopy_client_signs_as_labs_and_sends_no_anthropic_key(settings, env_key, monkeypatch):
+    from canopy_sdk.claude import base_url, verify_token
+    from canopy_sdk.keys import generate_private_key, private_pem
+
+    key = generate_private_key("PS256")
+    settings.CANOPY_SIGNING_KEY = private_pem(key)
+    settings.CANOPY_APP_NAME = "connect-labs"
+    settings.CANOPY_BASE_URL = "https://canopy.example"
+    settings.LABS_PUBLIC_URL = "https://labs.example"
+    monkeypatch.setattr("connect_labs.messaging.canopy_bridge.conf.workspace", lambda: "connect")
+    seen = []
+
+    def answer(request):
+        seen.append(request)
+        return httpx2.Response(400, json={"type": "error", "error": {"type": "invalid_request_error", "message": "x"}})
+
+    real = anthropic.Anthropic
+    http = httpx2.Client(transport=httpx2.MockTransport(answer))
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: real(**kw, http_client=http))
+    with pytest.raises(anthropic.BadRequestError):
+        claude.canopy_client().messages.create(model="m", max_tokens=1, messages=[{"role": "user", "content": "hi"}])
+    [request] = seen
+    assert str(request.url) == "https://canopy.example/api/sites/anthropic/v1/messages"
+    assert "x-api-key" not in request.headers
+    token = request.headers["authorization"].removeprefix("Bearer ")
+    claims = verify_token(token, [key.public_key()], audiences=[base_url("https://canopy.example")])
+    assert claims["iss"] == "connect-labs"
+
+
 def test_nothing_builds_its_own_anthropic_client():
     """A call that does would miss the key saved at Labs Admin."""
     root = Path(connect_labs.__file__).parent
