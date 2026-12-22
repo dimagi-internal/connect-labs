@@ -62,6 +62,10 @@ MAX_PARTS = 12
 MAX_PROPERTIES = 16
 # How many applicants the model reads at once.
 WORKERS = 6
+# Seconds one reading may take before it is given up and reported as failed. A reading takes
+# about 30 seconds; without a limit a call Anthropic never answers holds its worker for the
+# SDK's ten minutes, times its retries, and a run of hundreds stalls on its last few.
+CALL_TIMEOUT = 120
 _ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 
 INSTRUCTIONS = """You read one organisation's application to a call for partners, and the follow-up forms it
@@ -230,7 +234,7 @@ def _agent():
     return Agent(
         output_type=Reading,
         instructions=INSTRUCTIONS,
-        model_settings=ModelSettings(max_tokens=3500, temperature=0),
+        model_settings=ModelSettings(max_tokens=3500, temperature=0, timeout=CALL_TIMEOUT),
     )
 
 
