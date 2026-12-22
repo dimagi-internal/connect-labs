@@ -24,6 +24,8 @@ Two meanings of a past day, one per kind of page (#2343):
 """
 
 import datetime
+import logging
+import time
 from functools import wraps
 
 from django.db import OperationalError, connection, transaction
@@ -31,18 +33,42 @@ from django.http import HttpResponse, HttpResponseBadRequest, HttpResponseNotAll
 from django.utils import timezone
 
 from connect_labs.supply_chain.history.rewind import rewind
+from connect_labs.utils.request_telemetry import emit_handled_exception_metric
+
+logger = logging.getLogger(__name__)
 
 READ_ONLY = "Viewing a past date is read-only."
 NO_PAST_DOWNLOAD = "This download is not available for a past date."
 BUSY = "This past view is busy — try again in a moment."
+TOO_LONG = "This past view takes too long to build. Try a more recent date."
 
 # A rewind takes row locks on everything the program changed since the date,
 # and holds them while the page renders. Bounded, so a past view waits a
 # moment for a live write rather than stalling it, and never runs long.
 LOCK_TIMEOUT = "2s"
 STATEMENT_TIMEOUT = "15s"
+# Both of those bound ONE statement. A rewind is as many statements as the
+# program has history, so this bounds the whole of it: past the limit, no
+# further statement starts, the block rolls back and its locks are released.
+# Without it one past view of a large program held them for over nine minutes
+# (2026-12-22) and every other past view of it answered "busy" meanwhile.
+TOTAL_SECONDS = 30
+
+
+class PastViewLocked(Exception):
+    """Another transaction holds a row this rewind needs (lock_timeout)."""
+
+
+class PastViewStatementTimeout(Exception):
+    """One statement of the rewind or the render ran past statement_timeout."""
+
+
+class PastViewTooLong(Exception):
+    """The rewind and render together ran past TOTAL_SECONDS."""
+
+
 # lock_not_available, query_canceled (what statement_timeout raises).
-_TIMEOUT_CODES = {"55P03", "57014"}
+_TIMEOUTS = {"55P03": PastViewLocked, "57014": PastViewStatementTimeout}
 
 
 def parse_as_of(value: str | None) -> datetime.date | None:
@@ -100,7 +126,9 @@ def as_of_view(view_func, *, rewind=True):
       With ATOMIC_REQUESTS on, that block is a savepoint inside the request's
       transaction, and rolling it back undoes exactly the rewind. On Postgres
       the block sets a lock and a statement timeout (rolled back with it); a
-      rewind or render that hits either is answered 503 "busy".
+      rewind or render that hits either is answered 503 "busy", and one that
+      runs past TOTAL_SECONDS in all is stopped and answered 503 "too long".
+      Each 503 is logged and counted with its reason (`_unavailable`).
 
     Rendering happens inside the block because a TemplateResponse renders
     lazily; left to Django it would render after the rollback, against live
@@ -142,12 +170,16 @@ def as_of_view(view_func, *, rewind=True):
 
         _pinned(request)
 
+        started = time.monotonic()
         try:
             return _rewound(request, view_func, int(program_id), as_of, args, kwargs)
+        except PastViewTooLong as error:
+            return _unavailable(request, error, TOO_LONG, program_id, as_of, started)
         except OperationalError as error:
-            if _code(error) not in _TIMEOUT_CODES:
+            reason = _TIMEOUTS.get(_code(error))
+            if reason is None:
                 raise
-            return HttpResponse(BUSY, status=503, content_type="text/plain; charset=utf-8")
+            return _unavailable(request, reason(), BUSY, program_id, as_of, started)
 
     wrapped.supply_as_of_wrapped = True
     return wrapped
@@ -169,6 +201,39 @@ def _code(error) -> str | None:
     return getattr(cause, "sqlstate", None) or getattr(cause, "pgcode", None)
 
 
+def _unavailable(request, reason, message, program_id, as_of, started):
+    """The 503 for a past view that could not be built, saying why where an operator will look.
+
+    A bare 503 reads the same whether this request was slow or was waiting on
+    another one, and those need opposite fixes.
+    """
+    logger.warning(
+        "past view refused: reason=%s program=%s as_of=%s after_ms=%d",
+        type(reason).__name__,
+        program_id,
+        as_of,
+        (time.monotonic() - started) * 1000,
+    )
+    emit_handled_exception_metric(request, reason)
+    return HttpResponse(message, status=503, content_type="text/plain; charset=utf-8")
+
+
+def _stop_after(seconds):
+    """A `connection.execute_wrapper` that starts no statement once `seconds` have passed.
+
+    Savepoint statements always run: a nested `atomic()` has to be able to
+    unwind while PastViewTooLong is on its way out.
+    """
+    deadline = time.monotonic() + seconds
+
+    def wrapper(execute, sql, params, many, context):
+        if time.monotonic() > deadline and not str(sql).startswith(("SAVEPOINT", "RELEASE", "ROLLBACK")):
+            raise PastViewTooLong(f"past view ran over {seconds}s")
+        return execute(sql, params, many, context)
+
+    return wrapper
+
+
 def _rewound(request, view_func, program_id, as_of, args, kwargs):
     """Rewind, run the view and render it, inside a block that is always rolled back."""
     with transaction.atomic():
@@ -177,17 +242,18 @@ def _rewound(request, view_func, program_id, as_of, args, kwargs):
                 with connection.cursor() as cursor:
                     cursor.execute(f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT}'")
                     cursor.execute(f"SET LOCAL statement_timeout = '{STATEMENT_TIMEOUT}'")
-            rewind(program_id, end_of_day(as_of))
-            response = view_func(request, *args, **kwargs)
-            if getattr(response, "streaming", False):
-                # Its body is produced after we return -- after the
-                # rollback, against live rows. Refuse rather than serve
-                # today's data under a past date's banner. Not close()d:
-                # that fires request_finished, which closes the DB
-                # connection mid-request.
-                response = HttpResponseBadRequest(NO_PAST_DOWNLOAD)
-            elif hasattr(response, "render") and not response.is_rendered:
-                response.render()
+            with connection.execute_wrapper(_stop_after(TOTAL_SECONDS)):
+                rewind(program_id, end_of_day(as_of))
+                response = view_func(request, *args, **kwargs)
+                if getattr(response, "streaming", False):
+                    # Its body is produced after we return -- after the
+                    # rollback, against live rows. Refuse rather than serve
+                    # today's data under a past date's banner. Not close()d:
+                    # that fires request_finished, which closes the DB
+                    # connection mid-request.
+                    response = HttpResponseBadRequest(NO_PAST_DOWNLOAD)
+                elif hasattr(response, "render") and not response.is_rendered:
+                    response.render()
         finally:
             transaction.set_rollback(True)
     return response
