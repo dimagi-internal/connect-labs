@@ -282,6 +282,23 @@ def pipeline_homes_for(sources) -> dict[int, dict]:
     return homes
 
 
+class PipelineNotReadable(LabsAPIError):
+    """Connect answered 404 for a pipeline record: it is gone, or this user may not read
+    it (one homed in a program they are not a member of, opened through an opportunity
+    they are). The message is written for that user."""
+
+    def __init__(self, pipeline_id: int, home: dict | None = None):
+        where = ", ".join(
+            f"{k.removesuffix('_id')} {v}" for k, v in (home or {}).items() if k != "public" and v is not None
+        )
+        super().__init__(
+            f"pipeline {pipeline_id} was not found or is not readable from your account"
+            + (f" (it lives in {where})" if where else "")
+            + "; ask the workflow's owner to share that pipeline with you",
+            status_code=404,
+        )
+
+
 class PipelineCacheMiss(Exception):
     """Raised by the cached-only pipeline read when a required pipeline has no
     usable processed cache for an opportunity. Callers (run completion) should

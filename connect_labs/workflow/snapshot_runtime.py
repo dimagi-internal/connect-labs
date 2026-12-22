@@ -34,8 +34,8 @@ class SnapshotBuildError(Exception):
     manifest was at fault, and `missing` for `not_staged`.
 
     codes: no_definition_id, definition_not_found, no_contract, unknown_template,
-           template_not_saved_runs, no_opportunity, cache_miss, not_staged,
-           too_large, non_dict
+           template_not_saved_runs, no_opportunity, cache_miss, pipeline_not_readable,
+           not_staged, too_large, non_dict
     """
 
     def __init__(self, code: str, message: str, *, contract: dict | None = None, missing: list | None = None):
@@ -85,7 +85,7 @@ def build_snapshot_for_run(
     multi-minute batch job (102k visits, an OOM-killed worker). Only the aliases the
     contract captures are read; hook contracts get all of them.
     """
-    from connect_labs.workflow.data_access import PipelineCacheMiss, in_project_scope
+    from connect_labs.workflow.data_access import PipelineCacheMiss, PipelineNotReadable, in_project_scope
     from connect_labs.workflow.templates import (
         SnapshotStateNotStagedError,
         SnapshotTooLargeError,
@@ -168,6 +168,8 @@ def build_snapshot_for_run(
                 "then retry",
                 contract=contract,
             ) from e
+        except PipelineNotReadable as e:
+            raise SnapshotBuildError("pipeline_not_readable", str(e), contract=contract) from e
 
     workers: list[dict] = []
     # A CommCare project has no Connect workers: its scope id is not an opportunity.
