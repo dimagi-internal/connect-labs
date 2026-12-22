@@ -298,7 +298,9 @@ def _campaign(by_day, **extra):
 @pytest.fixture
 def plan_7(monkeypatch):
     """Plan 7: two work areas, whose own coverage is the campaign's last."""
-    work_areas = [{"id": i, "geometry": _square(43 + i, 2), "properties": {"coverage": "covered"}} for i in ("a", "b")]
+    work_areas = [
+        {"id": w, "geometry": _square(x, 2), "properties": {"coverage": "covered"}} for w, x in (("a", 43), ("b", 44))
+    ]
     plan = SimpleNamespace(name="Baidoa", work_areas=work_areas)
     monkeypatch.setattr("connect_labs.mcp.tools.microplans._require_program_access", lambda user, pid: None)
     monkeypatch.setattr(
