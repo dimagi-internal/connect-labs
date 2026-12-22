@@ -410,7 +410,9 @@ program, country, search, sort; open a row for every part), an Excel export of t
 rows as filtered (`/review/credible/export/`, audited), and last the **distinctive
 properties**: the rubric's list and up to three per applicant the AI found, each
 with the words that show it, never scored, with how many of each group are credible
-against everyone scored. Every goal that counts credible (the credible row and the
+against everyone scored. The round's table of applicants gets a **Credibility** column
+(both scores) and filter chips (credible, not credible, not scored yet, no follow-up),
+and its Excel export the same three columns. Every goal that counts credible (the credible row and the
 per-program counts) reads the two scores.
 
 AI Observations, outcome rules as their own field and the agreement figure are

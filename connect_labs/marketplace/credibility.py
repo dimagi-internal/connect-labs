@@ -553,7 +553,40 @@ def attach(round_, applicants: list[dict], rubric: dict | None = None) -> None:
                     ],
                 }
             )
+        c["state"] = _state(c)
+        c["sort"] = _sort(c)
         a["credibility"] = c
+
+
+# What the round's table says of an applicant, and its filter offers, in this order.
+STATES = {"yes": "Credible", "no": "Not credible", "waiting": "Not scored yet", "none": "No follow-up"}
+
+
+def _state(c: dict) -> str:
+    if not c["eligible"]:
+        return "none"
+    if not c["scored"]:
+        return "waiting"
+    return "yes" if c["credible"] else "no"
+
+
+def _sort(c: dict) -> str:
+    """Sorts credible first, then not credible, not scored and no follow-up; the higher scores first in each."""
+    total = (c["capability"] or 0) + (c["quality"] or 0)
+    return f"{list(STATES).index(c['state'])}-{10 - total:05.2f}"
+
+
+def state_counts(applicants: list[dict]) -> list[dict]:
+    """The table's credible filter: each state, its label and how many applicants are in it."""
+    found = [a["credibility"]["state"] for a in applicants if "credibility" in a]
+    return [{"key": key, "label": label, "count": found.count(key)} for key, label in STATES.items()]
+
+
+def filter_rows(applicants: list[dict], state: str = "") -> list[dict]:
+    """The applicants in one of `STATES`. Any other value filters nothing."""
+    if state not in STATES:
+        return applicants
+    return [a for a in applicants if (a.get("credibility") or {}).get("state") == state]
 
 
 def summary(applicants: list[dict]) -> dict:

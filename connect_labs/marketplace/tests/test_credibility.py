@@ -247,6 +247,65 @@ class TestCredibleOnTheGoals:
         assert row["value"] == 0
 
 
+class TestTheRoundTable:
+    """The Credibility column and chips on "Who applied": Fenwick is scored, the other two have no follow-up."""
+
+    def _open(self, client, user, **params):
+        client.force_login(user)
+        return client.get(reverse("marketplace:round", args=["battery-2026"]), params)
+
+    def _export(self, client, user, **data):
+        client.force_login(user)
+        response = client.post(reverse("marketplace:round_applications_export", args=["battery-2026"]), data)
+        return openpyxl.load_workbook(io.BytesIO(response.content))
+
+    def test_shows_both_scores_and_a_chip_for_each_state(self, client, scored_round, member, monkeypatch):
+        monkeypatch.setattr(credibility, "read_text", _stub({"flw": 4, "plan": 3, "original": 3}))
+        credibility.run(member, scored_round)
+        page = self._open(client, member)
+        body = page.content.decode()
+        assert "Capability 4.0 · Quality 3.0" in body
+        counts = {c["key"]: c["count"] for c in page.context["credible_states"]}
+        assert counts == {"yes": 1, "no": 0, "waiting": 0, "none": 2}
+        for key in counts:
+            assert f'data-testid="credible-filter-{key}"' in body
+
+    @pytest.mark.parametrize("quality, state", [(3, "yes"), (2, "no")])
+    def test_the_chip_filters_by_state(self, client, scored_round, member, monkeypatch, quality, state):
+        monkeypatch.setattr(credibility, "read_text", _stub({"flw": 4, "plan": quality, "original": quality}))
+        credibility.run(member, scored_round)
+        shown = self._open(client, member, credible=state).context["table_rows"]
+        assert [a["name"] for a in shown] == ["Fenwick Trust"]
+        assert len(self._open(client, member, credible="none").context["table_rows"]) == 2
+        assert len(self._open(client, member, credible="bogus").context["table_rows"]) == 3
+
+    def test_an_applicant_not_scored_yet_is_waiting(self, client, scored_round, member):
+        page = self._open(client, member, credible="waiting")
+        assert [a["name"] for a in page.context["table_rows"]] == ["Fenwick Trust"]
+
+    def test_sorts_credible_first_and_higher_scores_first(self):
+        def key(state, capability=None, quality=None):
+            return credibility._sort({"state": state, "capability": capability, "quality": quality})
+
+        order = [key("yes", 5, 5), key("yes", 3, 3.5), key("no", 5, 1), key("no", 1, 1), key("waiting"), key("none")]
+        assert order == sorted(order)
+
+    def test_the_export_carries_the_scores_and_takes_the_filter(self, client, scored_round, member, monkeypatch):
+        monkeypatch.setattr(credibility, "read_text", _stub({"flw": 4, "plan": 3, "original": 3}))
+        credibility.run(member, scored_round)
+        book = self._export(client, member, credible="yes")
+        head, *rows = book["Applications"].iter_rows(values_only=True)
+        row = dict(zip(head, rows[0]))
+        assert len(rows) == 1
+        assert (row["Credibility"], row["Capability"], row["Quality"]) == ("Credible", 4, 3)
+        about = {r[0]: r[1] for r in book["About this export"].iter_rows(values_only=True)}
+        assert about["Filters"] == "Credibility: Credible"
+
+    def test_a_round_without_the_scores_has_neither(self, client, round_, member):
+        body = self._open(client, member).content.decode()
+        assert 'data-testid="credible-filters"' not in body and 'data-testid="applicant-credible"' not in body
+
+
 def _page(client, user, step, **params):
     client.force_login(user)
     return client.get(reverse("marketplace:round_review_step", args=["battery-2026", step]), params)
