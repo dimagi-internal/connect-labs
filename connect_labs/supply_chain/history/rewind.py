@@ -1,8 +1,8 @@
 """Rewind a program's supply records to a past instant, inside a transaction
 the caller rolls back (design doc §3.5).
 
-Every revision this program recorded after `as_of` is undone, newest first,
-as a plain ORM write with capture suspended:
+Every revision this program recorded after `as_of` is undone, newest first
+(in batches: see `_Batch`), as a plain ORM write with capture suspended:
 
 - `update` puts back the old value of each changed field;
 - `create` deletes the row -- rows created later go first, so a child (or an
@@ -19,10 +19,21 @@ would commit on its own and rewrite live data.
 """
 
 import datetime
+import json
 from functools import cache
 
-from django.db import connection
-from django.db.models import DateTimeField, ExpressionWrapper, F, Q
+from django.core.serializers.json import DjangoJSONEncoder
+from django.db import connection, transaction
+from django.db.models import (
+    CheckConstraint,
+    DateTimeField,
+    ExpressionWrapper,
+    F,
+    ProtectedError,
+    Q,
+    RestrictedError,
+    UniqueConstraint,
+)
 from django.db.models.functions import Cast, Coalesce, Least
 
 from connect_labs.supply_chain.history.context import capture_suspended
@@ -107,8 +118,97 @@ def _when(program_id):
     return Least(F("recorded_at"), Coalesce(evidence, F("recorded_at")))
 
 
+@cache
+def _unique(model):
+    """(attnames that are unique on their own or together, whether a constraint needs row-by-row care).
+
+    The second is True for a constraint this module does not reason about: one
+    with a condition or an expression, one where nulls collide, an exclusion.
+    """
+    attname = {f.name: f.attname for f in model._meta.concrete_fields}
+    names = {f.attname for f in model._meta.concrete_fields if f.unique and not f.primary_key}
+    for together in model._meta.unique_together:
+        names.update(attname[n] for n in together)
+    special = False
+    for constraint in model._meta.constraints:
+        if isinstance(constraint, CheckConstraint):
+            continue
+        if (
+            not isinstance(constraint, UniqueConstraint)
+            or constraint.condition is not None
+            or constraint.expressions
+            or constraint.nulls_distinct is False
+        ):
+            special = True
+        else:
+            names.update(attname[n] for n in constraint.fields)
+    return names, special
+
+
+class _Batch:
+    """A stretch of updates and creates, undone together in a few statements.
+
+    A simulated campaign records thousands of stock issues, and undoing each
+    row on its own (with its own cascade lookups) ran for minutes while holding
+    the locks that answer every other past view "busy".
+
+    Undoing all the updates before all the creates gives the same rows as
+    undoing them newest first: a value an update puts back was there before any
+    row created later, so it cannot point at one. The one way the order shows is
+    a unique value a later row is still holding, so `add_update` refuses an
+    update that could collide and the caller undoes it in its place.
+    """
+
+    def __init__(self):
+        self.updates = {}  # {(model, pk): {attname: old value, as stored}}
+        self.creates = {}  # {model: [pk]}, models in the order their newest row was made
+        self.rows = []  # [(model, pk)] of the creates, newest first
+
+    def add_update(self, model, pk, old):
+        names, special = _unique(model)
+        if special or any(k in names and v is not None for k, v in old.items()):
+            return False
+        # Revisions come newest first, so an older one's value is the one to keep.
+        self.updates.setdefault((model, pk), {}).update(old)
+        return True
+
+    def add_create(self, model, pk):
+        self.creates.setdefault(model, []).append(pk)
+        self.rows.append((model, pk))
+
+    def undo(self):
+        same = {}  # rows that go back to the same values share one statement
+        for (model, pk), old in self.updates.items():
+            key = (model, json.dumps(old, sort_keys=True, cls=DjangoJSONEncoder))
+            same.setdefault(key, (model, old, []))[2].append(pk)
+        for model, old, pks in same.values():
+            _put_back(model, pks, old)
+        if self.rows:
+            try:
+                with transaction.atomic():
+                    # Newest-made model first: an award leaves before the quote it PROTECTs.
+                    for model, pks in self.creates.items():
+                        model._base_manager.filter(pk__in=pks).delete()
+            except (ProtectedError, RestrictedError):
+                # Two models protect each other's rows: undo them in recorded order.
+                for model, pk in self.rows:
+                    model._base_manager.filter(pk=pk).delete()
+        self.__init__()
+
+
+def _put_back(model, pks, old):
+    # `updated_at` is left at its live value: QuerySet.update() does not touch
+    # auto_now, and nothing rewinds it here.
+    old = _known(model, old)
+    if old:
+        model._base_manager.filter(pk__in=pks).update(**old)
+
+
 def rewind(program_id, as_of):
-    """Undo this program's revisions after `as_of`, newest first. The caller must roll back.
+    """Undo this program's revisions after `as_of`. The caller must roll back.
+
+    The result is what undoing them one at a time, newest first, would leave;
+    `_Batch` says why they need not be undone one at a time.
 
     A synthetic program's revisions count from their evidence day (`_when`).
     Returns the number of revisions undone.
@@ -125,22 +225,23 @@ def rewind(program_id, as_of):
         .order_by("-happened_at", "-id")
     )
     undone = 0
+    batch = _Batch()
     with capture_suspended():
         for rev in later.iterator():
             model = rev.content_type.model_class()
             if model is None:  # the model has since been removed
                 continue
-            manager = model._base_manager
-            if rev.action == "update":
-                # `updated_at` is left at its live value: QuerySet.update()
-                # does not touch auto_now, and nothing rewinds it here.
-                old = _known(model, {k: old for k, (old, _new) in rev.changes.items()})
-                if old:
-                    manager.filter(pk=rev.object_id).update(**old)
-            elif rev.action == "create":
-                manager.filter(pk=rev.object_id).delete()
+            undone += 1
+            if rev.action == "create":
+                batch.add_create(model, rev.object_id)
+            elif rev.action == "update":
+                old = {k: old for k, (old, _new) in rev.changes.items()}
+                if not batch.add_update(model, rev.object_id, old):
+                    batch.undo()
+                    _put_back(model, [rev.object_id], old)
             elif rev.action == "delete":
+                batch.undo()
                 values = _timestamps(model, rev, _known(model, rev.changes))
                 model(**values).save_base(raw=True, force_insert=True)
-            undone += 1
+        batch.undo()
     return undone
