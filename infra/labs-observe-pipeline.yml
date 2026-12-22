@@ -72,10 +72,8 @@ Parameters:
     Description: Empty = no canopy-web ERROR filter.
   AceWebLogGroupName:
     Type: String
-    Default: ''
-    Description: >-
-      ace-web's log group, if its lines use the `LEVEL date time logger ...`
-      shape. Empty = no ace-web ERROR filter.
+    Default: /ecs/labs-jj-ace-web
+    Description: ace-web's log group. Empty = no ace-web ERROR filter.
   UmamiLogGroupName:
     Type: String
     Default: /ecs/labs-jj-umami
@@ -743,8 +741,9 @@ Resources:
       SourceArn: !GetAtt AlbObjectRule.Arn
 
   # ── count-only metric filters (no content leaves the raw groups) ─────────
-  # Root formatter: `LEVEL YYYY-MM-DD HH:MM:SS,mmm logger message` (labs and
-  # canopy-web alike); JSON lines start with `{` and never match.
+  # A pattern that matches nothing reads as "no errors", so each tier's must be the shape
+  # that tier writes (connect_labs/utils/tests/test_error_line_filters.py). The labs web tier:
+  # `LEVEL YYYY-MM-DD HH:MM:SS,mmm logger message`; JSON lines start with `{` and never match.
   WebErrorLines:
     Type: AWS::Logs::MetricFilter
     Properties:
@@ -759,19 +758,20 @@ Resources:
             Unit: Count,
             Dimensions: [{ Key: logger, Value: $logger }],
           }
+  # Celery writes its own shape, `[YYYY-MM-DD HH:MM:SS,mmm: ERROR/ForkPoolWorker-4] message`:
+  # the bracket is one field, and no logger name is in the line, so there is no dimension.
   WorkerErrorLines:
     Type: AWS::Logs::MetricFilter
     Properties:
       LogGroupName: !Ref WorkerLogGroupName
       FilterName: labs-jj-observe-error-lines
-      FilterPattern: '[level="ERROR", date, time, logger, ...]'
+      FilterPattern: '[head="*: ERROR/*", ...]'
       MetricTransformations:
         - {
             MetricNamespace: Labs/Worker,
             MetricName: ErrorLines,
             MetricValue: '1',
             Unit: Count,
-            Dimensions: [{ Key: logger, Value: $logger }],
           }
   # canopy-web is NOT the root-formatter shape above: production.py logs one JSON
   # object per line (`severity`, `logger`, ... apps/common/log_format.py), which the
@@ -955,20 +955,21 @@ Resources:
       FilterName: labs-jj-observe-canopy-web-errors
       FilterPattern: '{ $.severity = "ERROR" || $.severity = "CRITICAL" }'
       DestinationArn: !GetAtt CanopyWebErrorsFunction.Arn
+  # ace-web logs one JSON object per line (`level`, `name`: its config/settings/production.py).
   AceWebErrorLines:
     Type: AWS::Logs::MetricFilter
     Condition: HasAceWeb
     Properties:
       LogGroupName: !Ref AceWebLogGroupName
       FilterName: labs-jj-observe-error-lines
-      FilterPattern: '[level="ERROR", date, time, logger, ...]'
+      FilterPattern: '{ $.level = "ERROR" && $.name = * }'
       MetricTransformations:
         - {
             MetricNamespace: Labs/AceWeb,
             MetricName: ErrorLines,
             MetricValue: '1',
             Unit: Count,
-            Dimensions: [{ Key: logger, Value: $logger }],
+            Dimensions: [{ Key: logger, Value: $.name }],
           }
   # Audit events (connect_labs/audit_trail/service.py, one JSON line each): the
   # bounded enums only — never resource ids, paths, users or IPs.

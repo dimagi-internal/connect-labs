@@ -520,7 +520,7 @@ staff account's — everyone else arrives already hashed as `u:<hmac>`) and ever
 identifying segments as `{id}`, statuses, latencies, target, bytes; never client
 IP, user agent or query). It also owns the account's management-events trail
 (`labs-jj-management`, private bucket) and count-only metric filters: ERROR
-lines by logger (`Labs/Web`, `Labs/Worker`, `Labs/CanopyWeb`), audit events by
+lines (`Labs/Web`, `Labs/CanopyWeb` and `Labs/AceWeb` by logger; `Labs/Worker` in total), audit events by
 action/outcome/source (`Labs/Audit EventCount`) and Umami P2002s.
 
 The scrubbers live in `infra/observe_pipeline/` and are tested in
