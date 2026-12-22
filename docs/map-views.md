@@ -37,7 +37,7 @@ There are four kinds. Nothing in any of them is specific to one country.
 | `areas` | admin areas, by `category` (`style: categorical`, `categories: [{key, label, colour, note}]`) or by numeric `value` (`style: choropleth`, `scale: {label, palette, format, breaks?}`) | inline. Each area is exactly as `solicitation_area_search` returns it, plus `label`, `tip` and `cite` (that value's citation; `source` on an area is its boundary source) |
 | `targeting` | the current targeting submissions (`docs/targeting-submissions.md`) of named organisations for one `programme`, real or `synthetic`, each area painted its grade's colour | read live. `orgs: [{org, label}]`: the label ("Baidoa partner") is shown wherever the layer names the organisation, so a map that leaves labs need not name partners |
 | `respondent_area_counts` | how many organisations that answered a call (`solicitation`) say they work in each area | inline `areas` with a `count` each (counted by an agent from the answers, when most respondents gave no structured areas), else counted live from the respondents' current targeting and `OrgServiceAreas` |
-| `microplan_work_areas` | the work areas of microplans (`program_id`, `plan_ids`), coloured covered / partly / not reached | read live through the microplans data access, as the reader. `coverage` maps a work-area id (or `plan:wa`) to `covered` / `partly` / `not_reached`, or to a share from 0 to 1 (0.8 or more is covered). Without it, the work area's own `coverage` property is used. `plan_ids` may be empty until the plans exist |
+| `microplan_work_areas` | the work areas of microplans (`program_id`, `plan_ids`), coloured covered / partly / not reached | read live through the microplans data access, as the reader. `coverage` maps a work-area id (or `plan:wa`) to `covered` / `partly` / `not_reached`, or to a share from 0 to 1 (0.8 or more is covered). Without it, the work area's own `coverage` property is used. `plan_ids` may be empty until the plans exist. `coverage_by_day` (`YYYY-MM-DD` -> that same mapping as it stood at the end of that day) adds a day picker, so one map shows a campaign filling in; an area a day leaves out has no coverage yet |
 
 Choropleth bands come from `breaks` when given. Otherwise they are quantiles of the values,
 up to 5 bands, from one of the sequential palettes `orange`, `blue`, `purple` or `green`.
@@ -69,6 +69,8 @@ area at a time, so a region and a district inside it can sit in the same layer).
 - **`?at=lat,lng,zoom`** opens the map at a place (`?at=3.1144,43.6485,15`), and moving the map
   writes it. Use it to link to a town's microplan work areas, which are too small to see when
   the whole country is framed.
+- **`?day=YYYY-MM-DD`** shows a microplans layer with `coverage_by_day` as it stood that day (a day with
+  no record shows the last one before it). Without it, the last day.
 - **`?present=1`** (or `?print=1`) hides labs' chrome, the page's own text and every layer that is off, leaving the
   title, the map and the layer panel, for a screenshot.
 - **Hovering an area shows its name and tip.**

@@ -10,6 +10,8 @@ staff change a view; and the MCP atoms say the same as the page.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.urls import reverse
@@ -279,6 +281,84 @@ def test_a_microplans_layer_with_no_plans_yet_is_a_legend_and_a_note():
     ]
     assert layers._coverage_key(0.85, "x") == "covered" and layers._coverage_key(0.3, "x") == "partly"
     assert layers._coverage_key(0, "x") == "not_reached"
+
+
+def _campaign(by_day, **extra):
+    return {
+        "id": "microplans",
+        "kind": "microplan_work_areas",
+        "provenance": "simulated",
+        "program_id": 10,
+        "plan_ids": [7],
+        "coverage_by_day": by_day,
+        **extra,
+    }
+
+
+@pytest.fixture
+def plan_7(monkeypatch):
+    """Plan 7: two work areas, whose own coverage is the campaign's last."""
+    work_areas = [
+        {"id": w, "geometry": _square(x, 2), "properties": {"coverage": "covered"}} for w, x in (("a", 43), ("b", 44))
+    ]
+    plan = SimpleNamespace(name="Baidoa", work_areas=work_areas)
+    monkeypatch.setattr("connect_labs.mcp.tools.microplans._require_program_access", lambda user, pid: None)
+    monkeypatch.setattr(
+        "connect_labs.mcp.tools.microplans._data_access",
+        lambda user, pid: SimpleNamespace(get_plan=lambda i: plan, close=lambda: None),
+    )
+
+
+BY_DAY = {"2026-12-07": {"7:a": "covered", "7:b": "not_reached"}, "2026-12-05": {"7:a": "partly"}}
+
+
+def _counts(body):
+    return {c["label"]: c["count"] for c in body["legend"] if c["count"]}
+
+
+def test_a_day_shows_the_coverage_of_that_day_and_nothing_later(plan_7):
+    [layer] = layers.clean_layers([_campaign(BY_DAY, coverage={"7:a": "covered"})])
+    # b is not named on the 5th: not reached yet, though the plan itself says covered since.
+    assert _counts(layers._render_microplans(layer, None, "2026-12-05")) == {
+        "Partly covered": 1,
+        "No coverage yet": 1,
+    }
+    last = layers._render_microplans(layer, None)
+    assert last["day"] == "2026-12-07" and last["days"] == ["2026-12-05", "2026-12-07"]
+    assert _counts(last) == {"Covered": 1, "Not reached": 1}
+    # A day with no record of its own is the last one before it; before the first, the first.
+    assert [layers.coverage_day(layer, d) for d in ("2026-12-06", "2026-12-01", "junk")] == [
+        "2026-12-05",
+        "2026-12-05",
+        "2026-12-07",
+    ]
+
+
+def test_a_layer_without_days_is_as_it_was(plan_7):
+    layer = _campaign({}, coverage={"7:a": "partly"})
+    [layer] = layers.clean_layers([layer])
+    body = layers._render_microplans(layer, None, "2026-12-05")
+    assert "coverage_by_day" not in layer and "days" not in body
+    assert _counts(body) == {"Partly covered": 1, "Covered": 1}
+
+
+@pytest.mark.parametrize(
+    "bad", [{"5 Dec": {}}, {"20261205": {}}, {"2026-12-05": ["a"]}, {"2026-12-05": {"a": "done"}}, ["2026-12-05"]]
+)
+def test_days_that_are_not_dates_or_not_coverage_are_refused(bad):
+    with pytest.raises(ValidationError):
+        layers.clean_layers([_campaign(bad)])
+
+
+def test_the_page_steps_through_the_days_and_keeps_the_rest_of_the_address(client, owner, plan_7):
+    _save(owner, [_campaign(BY_DAY)])
+    client.force_login(owner)
+    url = reverse("map_views:view", args=["test-map"])
+    page = client.get(url + "?layers=microplans&at=3.1,43.6,14&day=2026-12-05&present=1").content.decode()
+    assert page.count("data-mv-day=") == 2 and 'data-mv-day="2026-12-05" aria-current="date"' in page
+    assert "day=2026-12-07" in page and "at=3.1%2C43.6%2C14" in page
+    assert "mv-days" not in client.get(url + "?layers=").content.decode()
+    assert layers.summary(service.get(owner, "test-map").layers[0])["coverage_days"] == sorted(BY_DAY)
 
 
 # -- the MCP atoms -------------------------------------------------------------------
