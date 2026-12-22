@@ -5,7 +5,7 @@ for the caching/shape tests — we assert the cache behavior (mirrors
 microplans/tests/test_footprints.py's pattern for the same reason: a miss
 fetches once and persists rows, a hit reads from Postgres with zero network
 calls) and the ward-boundary spatial filter (real shapely, not mocked). The
-S2-shard-count guard is exercised against real `s2sphere` math (a genuinely
+S2-shard-count guard is exercised against real `s2geometry` math (a genuinely
 huge bounding box), not mocked, since that's the one thing actually worth
 testing end to end without a network call."""
 
@@ -147,6 +147,19 @@ class TestS2CoveringTokens:
     def test_small_bbox_returns_a_few_tokens(self):
         tokens = open_buildings._s2_covering_tokens((8.4, 11.8, 8.7, 12.1))  # ~Kano-area bbox
         assert 1 <= len(tokens) <= open_buildings.MAX_SHARDS_PER_WARD
+
+    @pytest.mark.parametrize(
+        ("bounds", "tokens"),
+        [
+            # The Kano shards were matched against real files in Google's bucket.
+            ((8.4, 11.9, 8.7, 12.1), ["11ad", "11af"]),
+            # A box beside a cell it does not touch: the library this replaced
+            # (s2sphere) also listed "203d", a ~100MB download with no points in it.
+            ((48.18886646097127, -32.25830858882789, 48.39031459067405, -32.16258651794914), ["2017"]),
+        ],
+    )
+    def test_covering_names_exactly_the_shards_the_bbox_touches(self, bounds, tokens):
+        assert open_buildings._s2_covering_tokens(bounds) == tokens
 
     def test_oversized_bbox_raises_value_error(self):
         # Roughly half of Africa -- genuinely spans far more than
