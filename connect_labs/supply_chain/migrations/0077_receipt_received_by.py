@@ -1,0 +1,16 @@
+from django.db import migrations, models
+
+
+class Migration(migrations.Migration):
+
+    dependencies = [
+        ("supply_chain", "0076_document_consignment"),
+    ]
+
+    operations = [
+        migrations.AddField(
+            model_name="receipt",
+            name="received_by",
+            field=models.CharField(blank=True, db_default="", default="", max_length=120),
+        ),
+    ]

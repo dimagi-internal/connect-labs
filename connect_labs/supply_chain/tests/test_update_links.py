@@ -14,13 +14,16 @@ place in the domain that authenticates nobody. What must hold:
   - the raw token is never stored.
 """
 
+import io
 import re
 from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from django.utils import timezone
+from PIL import Image
 
 from connect_labs.labs.access.scopes import SYSTEM
 from connect_labs.supply_chain.data_access import SupplyDataAccess
@@ -658,10 +661,12 @@ class TestThePublicPage:
                 "record_receipt-rejection_reason": "crushed",
                 "record_receipt-unit_basis": "pack",
                 "record_receipt-batch": "B-1",
+                "record_receipt-received_by": "Test Receiver",
             },
             follow=True,
         )
         body = response.content.decode()
+        assert "signed for by Test Receiver" in body
         assert "96 cartons accepted" in body
         assert "4 rejected (crushed)" in body
         assert "B-1" in body and "EHA warehouse" in body
@@ -683,6 +688,39 @@ class TestThePublicPage:
         # The read-back names what was released, not only how many.
         item_name = Item.objects.get(pk=world["item"]["id"]).name
         assert f"to LLO store ({item_name})" in body
+
+    def _sign(self, client, issued, world, **extra):
+        fields = {
+            "contract": world["contract"]["id"],
+            "supply_point": world["warehouse"]["id"],
+            "received_on": "2026-09-20",
+            "quantity_accepted": "10",
+            "unit_basis": "pack",
+            **extra,
+        }
+        return client.post(
+            _url(issued["token"]),
+            {"action": "record_receipt", **{f"record_receipt-{k}": v for k, v in fields.items()}},
+        )
+
+    def test_goods_cannot_be_received_without_somebody_signing_for_them(self, client, issued, world):
+        assert "This field is required" in self._sign(client, issued, world).content.decode()
+        assert not Receipt.objects.exists()
+
+    def test_signing_with_a_photo_keeps_the_name_and_the_picture_on_the_receipt(self, client, issued, world):
+        picture = io.BytesIO()
+        Image.new("RGB", (8, 8), "white").save(picture, "JPEG")
+        photo = SimpleUploadedFile("cartons.jpg", picture.getvalue(), content_type="text/html")
+        self._sign(client, issued, world, received_by="Test Receiver", photo=photo)
+        receipt = Receipt.objects.get()
+        assert receipt.received_by == "Test Receiver"
+        document = receipt.documents.get()
+        assert (document.kind, document.content_type) == ("photo", "image/jpeg")
+
+    def test_a_file_that_is_not_a_picture_is_refused_and_nothing_is_received(self, client, issued, world):
+        fake = SimpleUploadedFile("cartons.jpg", b"<html>", content_type="image/jpeg")
+        self._sign(client, issued, world, received_by="Test Receiver", photo=fake)
+        assert not Receipt.objects.exists()
 
     def test_posting_an_action_writes_and_redirects_back(self, client, issued, world):
         response = client.post(

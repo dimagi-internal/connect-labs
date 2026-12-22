@@ -27,6 +27,7 @@ FIELD_LABELS = {
     ("Shipment", "expected_on"): "ETA",
     ("Shipment", "dispatched_on"): "Dispatched",
     ("Receipt", "received_on"): "Received",
+    ("Receipt", "received_by"): "Signed for by",
     ("Quote", "received_on"): "Received",
     ("Payment", "paid_on"): "Paid",
     ("Quote", "voided"): "Voided",

@@ -100,7 +100,7 @@ own prefix so seven of them cannot collide.
       {% endfor %}
     </div>
     <div class="px-5 py-4">
-      <h3 class="text-xs uppercase tracking-wide text-gray-600 mb-2">RUTF stock locations</h3>
+      <h3 class="text-xs uppercase tracking-wide text-gray-600 mb-2">Stores</h3>
       {% for point in supply_points %}
         <div class="text-sm text-gray-900 mb-1">{{ point.name }}{% if point.holding %} <span class="text-gray-600">— holds {{ point.holding }}</span>{% endif %}</div>
       {% empty %}
