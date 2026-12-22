@@ -110,7 +110,7 @@ transplant:
       size: {beneficiaries: 5000, workers: 84, start_date: 2027-01-10, days: 7, max_visits_per_worker_day: 10}
     - name: JVDC — Kahda + Daynile
       areas:
-        - microplan: {program_id: 10264, plan_id: 7}    # each work area becomes an area
+        - microplan: {program_id: 10264, plan_id: 7}    # one area per worker group (else per work area)
         - {name: Daynile, geometry: {type: Polygon, coordinates: [...]}}
 ```
 
@@ -134,6 +134,12 @@ moves to the nearest day with room). A size the cap cannot carry is refused, nam
 workers it needs. Worker personas, timing and answer distributions stay measured;
 case timelines, demo photo cases, seeded anomalies and the source's GPS are not carried.
 `size.days` is whole weeks.
+
+With a microplan whose work areas are grouped, each group is one worker's area and that
+worker walks its work areas one by one, nearest next, seeing as many children in each as
+the plan expects (`plan_walk.py`). A worker who runs out of visits leaves the last areas
+short, so coverage against the plan varies by area; the record's `plan_walk` counts the
+areas reached in full, in part and not at all.
 
 Every target reference is read **when you queue the job, as you**: the HQ app with your
 CommCare HQ login in labs, a Connect opportunity's app with your Connect login, a

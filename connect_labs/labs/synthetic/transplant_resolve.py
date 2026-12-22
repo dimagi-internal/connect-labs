@@ -31,6 +31,10 @@ class ResolveError(ValueError):
     """A reference that could not be read, in words the person can act on."""
 
 
+def _plain(geometry: dict) -> dict:
+    return json.loads(json.dumps(geometry))  # tuples -> lists
+
+
 def _simplified(geometry: dict) -> dict:
     from shapely.geometry import mapping, shape
 
@@ -40,8 +44,7 @@ def _simplified(geometry: dict) -> dict:
     small = geom.simplify(SIMPLIFY_DEGREES, preserve_topology=True)
     if small.is_empty:
         small = geom
-    out = mapping(small)
-    return json.loads(json.dumps(out))  # tuples -> lists
+    return _plain(mapping(small))
 
 
 # --- the target app ----------------------------------------------------------------
@@ -247,6 +250,7 @@ def _microplan(user, area: AreaSpec) -> list[dict]:
                     "source": f"microplan {plan_id} ({plan.name}) work area {wa.get('id')}",
                     "workers": None,
                     "group": wa.get("work_area_group") or "",
+                    "expected": props.get("expected_visit_count", wa.get("expected_visit_count")),
                 }
             )
     finally:
@@ -264,12 +268,19 @@ def _group_work_areas(rows: list[dict], *, plan_label: str, plan_name: str) -> l
     work areas -- so a plan of 773 work areas in 91 groups needs 91 workers, not 773.
     Work areas no group holds become one more area together. A plan with no groups keeps
     one area per work area, as before.
+
+    A group also keeps its work areas apart as ``parts`` (``{id, geometry, expected}``), so the
+    build can walk its worker through each one (plan_walk.py) instead of leaving every visit
+    in whichever work area the worker's own point fell in.
     """
     from shapely.geometry import mapping, shape
     from shapely.ops import unary_union
 
     if not any(r["group"] for r in rows):
-        return [{k: (_simplified(v) if k == "geometry" else v) for k, v in r.items() if k != "group"} for r in rows]
+        return [
+            {k: (_simplified(v) if k == "geometry" else v) for k, v in r.items() if k not in ("group", "expected")}
+            for r in rows
+        ]
     by_group: dict[str, list[dict]] = {}
     for r in rows:
         by_group.setdefault(r["group"], []).append(r)
@@ -285,6 +296,10 @@ def _group_work_areas(rows: list[dict], *, plan_label: str, plan_name: str) -> l
                 "geometry": _simplified(geom),
                 "source": f"{plan_label} {label} ({len(members)} work areas)",
                 "workers": None,
+                "parts": [
+                    {"id": m["source"], "geometry": _plain(m["geometry"]), "expected": m.get("expected")}
+                    for m in members
+                ],
             }
         )
     return out

@@ -29,6 +29,7 @@ from .generator.fixtures.works import build_works_and_modules
 from .generator.io.uploader import upload_fixtures
 from .invalidation import invalidate_synthetic_caches
 from .models import SyntheticOpportunity
+from .plan_walk import walk_the_plan
 from .provenance import mark_generated
 from .provisioning import allocate_shared_program_id, register_labs_only_opp
 from .transplant import (
@@ -141,6 +142,10 @@ def build_one(
         works, modules = build_works_and_modules(visits, fixtures["opportunity"].get("payment_units") or [])
         fixtures["completed_works"], fixtures["completed_module"] = works, modules
         fixtures["user_data"] = build_user_data(manifest.flw_personas, visits)
+    # After the day cap, which moves visits between days: a worker walks their areas in day order.
+    walked = walk_the_plan(visits, manifest, areas, seed=manifest.random_seed)
+    if walked:
+        report["plan_walk"] = walked
     report["generated"] = {
         "visits": len(visits),
         "workers": len(manifest.flw_personas),
