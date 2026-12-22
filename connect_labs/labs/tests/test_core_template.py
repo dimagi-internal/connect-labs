@@ -57,6 +57,13 @@ def test_deletion_protection_and_header_hygiene_stay_on():
     assert resources["Database"]["Properties"]["PubliclyAccessible"] is False
 
 
+def test_database_stays_encrypted():
+    """Encrypted 2026-12-22 by blue/green. Flipping it back would REPLACE the instance."""
+    props = _resources()["Database"]["Properties"]
+    assert props["StorageEncrypted"] is True
+    assert "KmsKeyId" in props
+
+
 def test_data_stores_only_admit_the_task_security_group():
     resources = _resources()
     for sg in ("DatabaseSecurityGroup", "RedisSecurityGroup"):

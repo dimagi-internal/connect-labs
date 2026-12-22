@@ -788,13 +788,13 @@ CloudFormation treats as create-only (`StorageEncrypted`, `DBName`,
 and Retain would then leave the old one running beside an empty new one. Never
 execute a change set that replaces `Database`.
 
+**Postgres encrypted at rest since 2026-12-22**, by an RDS blue/green switchover to
+the KMS key in `labs-db-encryption.yml`, then removed from this stack (Retain) and
+imported back: [`rds-bluegreen.md`](rds-bluegreen.md), `tools/rds_bluegreen.py`.
+
 **Known gaps, recorded not hidden** (each needs a window or a decision, not a
 template edit):
 
-- **Postgres is not encrypted at rest** (`StorageEncrypted: false`). RDS cannot
-  encrypt in place; the fix is an RDS blue/green deployment with a KMS key, whose
-  only outage is the switchover (typically under a minute, same endpoint, no app
-  changes): [`rds-bluegreen.md`](rds-bluegreen.md), `tools/rds_bluegreen.py`.
 - **Everything sits in public subnets** and Fargate tasks get public IPs; the
   security groups are what keep RDS, Redis and the tasks closed. Moving to
   private subnets needs a NAT gateway (a running cost).
