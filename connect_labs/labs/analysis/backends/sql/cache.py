@@ -485,6 +485,10 @@ class SQLCacheManager:
             )
         ).count()
 
+    def get_stored_visits_queryset(self):
+        """The slot's live generation whether or not its TTL has lapsed (see ``get_raw_visits_queryset``)."""
+        return self._one_generation(RawVisitCache.objects.filter(**self._raw_filter(), visit_count__gt=0))
+
     def _raw_fetch_anomaly_cache_key(self) -> str:
         return f"raw_fetch_anomaly:{self.opportunity_id}:{self.raw_slot_id}"
 

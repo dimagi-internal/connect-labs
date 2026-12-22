@@ -209,6 +209,28 @@ class AnalysisPipeline:
     # Raw Data Access (replaces api_cache.py)
     # -------------------------------------------------------------------------
 
+    #: The largest opportunity a page may read whole just to label the visits it shows.
+    DISPLAY_FETCH_MAX_VISITS = 20_000
+
+    def visits_for_display(self, opportunity_id: int, visit_ids: set[int], skip_form_json: bool = False) -> list[dict]:
+        """These visits, from the stored copy even when it is out of date. For labelling visits a page already holds.
+
+        ``fetch_raw_visits`` serves a copy only while it is unexpired and reaches Connect's visit count, so on a
+        busy opportunity an audit page of 11 photos waited for, or did, a re-read of 154,000 visits, and timed out.
+        With no copy stored, a small opportunity is still read; a large one (or one of unknown size) gets no
+        labels this time rather than a page that never opens. ``?refresh=1`` still fetches.
+        """
+        if self.request is None or self.request.GET.get("refresh") != "1":
+            stored = self.backend.stored_visits_by_id(opportunity_id, visit_ids, skip_form_json)
+            if stored is not None:
+                return stored
+            if not 0 < (self.expected_visits_for(opportunity_id) or 0) <= self.DISPLAY_FETCH_MAX_VISITS:
+                logger.info("[Display] opp %s has no stored visits and is too large to read here", opportunity_id)
+                return []
+        return self.fetch_raw_visits(
+            opportunity_id=opportunity_id, filter_visit_ids=visit_ids, skip_form_json=skip_form_json
+        )
+
     def fetch_raw_visits(
         self,
         opportunity_id: int | None = None,
