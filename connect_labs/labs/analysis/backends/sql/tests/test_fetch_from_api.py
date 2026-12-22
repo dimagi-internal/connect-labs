@@ -15,11 +15,21 @@ because the fill no longer returns rows.
 See `test_raw_fill_is_bounded.py` for the memory bound itself.
 """
 
+import logging
+from unittest import mock
+
 import pytest
 from django.test import override_settings
 
 from connect_labs.labs.analysis.backends.sql.backend import SQLBackend
 from connect_labs.labs.analysis.backends.sql.cache import SQLCacheManager
+from connect_labs.labs.analysis.config import AnalysisPipelineConfig, CacheStage
+from connect_labs.labs.analysis.pipeline import EVENT_ERROR, AnalysisPipeline
+from connect_labs.labs.integrations.connect.export_client import (
+    ExportAPIError,
+    OpportunityNotServedError,
+    export_failure_level,
+)
 
 # get_export_client queries SyntheticOpportunity to route real vs fixture reads,
 # so these tests need DB access even though they mock HTTP.
@@ -165,3 +175,25 @@ def test_xform_id_survives_the_cache_round_trip(httpx_mock):
     # record_to_visit_dict clears it for the same reason. The two must agree.
     slim = backend._load_from_cache(cache_manager, skip_form_json=True, filter_visit_ids=None)
     assert slim[0]["xform_id"] is None
+
+
+def test_an_opportunity_labs_is_not_serving_is_an_answer_not_an_error(caplog):
+    """The refusal reaches the reader; nothing is logged at ERROR, which Sentry and canopy count.
+
+    Both layers that report a failed fill are under it: the backend and the pipeline.
+    """
+    config = AnalysisPipelineConfig(grouping_key="username", fields=[], terminal_stage=CacheStage.VISIT_LEVEL)
+
+    with caplog.at_level(logging.WARNING), mock.patch("sentry_sdk.capture_exception") as captured:
+        events = list(AnalysisPipeline(access_token="tok").stream_analysis(config, 10019))
+
+    assert events[-1][0] == EVENT_ERROR
+    assert isinstance(events[-1][1]["exception"], OpportunityNotServedError)
+    assert "10019 is a synthetic" in events[-1][1]["message"]
+    captured.assert_not_called()
+    assert [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR] == []
+
+
+def test_only_labs_own_refusal_is_logged_below_error():
+    assert export_failure_level(OpportunityNotServedError("off")) == logging.WARNING
+    assert export_failure_level(ExportAPIError("500")) == logging.ERROR

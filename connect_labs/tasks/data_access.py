@@ -396,7 +396,7 @@ class TaskDataAccess(BaseDataAccess):
         """
         import logging
 
-        from connect_labs.labs.integrations.connect.export_client import ExportAPIError
+        from connect_labs.labs.integrations.connect.export_client import ExportAPIError, export_failure_level
         from connect_labs.labs.integrations.connect.factory import get_export_client
 
         logger = logging.getLogger(__name__)
@@ -410,7 +410,7 @@ class TaskDataAccess(BaseDataAccess):
             ) as client:
                 records = client.fetch_all(endpoint)
         except ExportAPIError as e:
-            logger.error(f"Failed to fetch users for opp {opportunity_id}: {e}")
+            logger.log(export_failure_level(e), f"Failed to fetch users for opp {opportunity_id}: {e}")
             return []
 
         logger.info(f"Fetched {len(records)} users for opportunity {opportunity_id}")
@@ -476,7 +476,7 @@ class TaskDataAccess(BaseDataAccess):
         """
         import logging
 
-        from connect_labs.labs.integrations.connect.export_client import ExportAPIError
+        from connect_labs.labs.integrations.connect.export_client import ExportAPIError, export_failure_level
         from connect_labs.labs.integrations.connect.factory import get_export_client
 
         logger = logging.getLogger(__name__)
@@ -493,7 +493,7 @@ class TaskDataAccess(BaseDataAccess):
             ) as client:
                 records = client.fetch_all(endpoint, params=params)
         except ExportAPIError as e:
-            logger.error(f"Failed to fetch completed modules for opp {opportunity_id}: {e}")
+            logger.log(export_failure_level(e), f"Failed to fetch completed modules for opp {opportunity_id}: {e}")
             return []
 
         logger.info(f"Fetched {len(records)} completed modules for opportunity {opportunity_id}")

@@ -3130,7 +3130,7 @@ class OpportunityImageTypesAPIView(LoginRequiredMixin, View):
         if cached is not None:
             return JsonResponse(cached, safe=False)
 
-        from connect_labs.labs.integrations.connect.export_client import ExportAPIError
+        from connect_labs.labs.integrations.connect.export_client import ExportAPIError, export_failure_level
         from connect_labs.labs.integrations.connect.factory import get_export_client
 
         endpoint = f"/export/opportunity/{opp_id}/user_visits/"
@@ -3191,7 +3191,7 @@ class OpportunityImageTypesAPIView(LoginRequiredMixin, View):
                         break
 
         except ExportAPIError as e:
-            logger.error(f"[ImageTypes] Connect export API failure for opp {opp_id}: {e}")
+            logger.log(export_failure_level(e), f"[ImageTypes] Connect export API failure for opp {opp_id}: {e}")
             return JsonResponse({"error": "Connect API error"}, status=502)
         except Exception:
             logger.exception("[ImageTypes] Failed to discover image types for opp %s", opp_id)
@@ -3227,7 +3227,7 @@ class OpportunityFieldQuestionsAPIView(LoginRequiredMixin, View):
             return JsonResponse(cached, safe=False)
 
         from connect_labs.audit.analysis_config import extract_field_paths
-        from connect_labs.labs.integrations.connect.export_client import ExportAPIError
+        from connect_labs.labs.integrations.connect.export_client import ExportAPIError, export_failure_level
         from connect_labs.labs.integrations.connect.factory import get_export_client
 
         endpoint = f"/export/opportunity/{opp_id}/user_visits/"
@@ -3269,7 +3269,7 @@ class OpportunityFieldQuestionsAPIView(LoginRequiredMixin, View):
                         break
 
         except ExportAPIError as e:
-            logger.error(f"[FieldTypes] Connect export API failure for opp {opp_id}: {e}")
+            logger.log(export_failure_level(e), f"[FieldTypes] Connect export API failure for opp {opp_id}: {e}")
             return JsonResponse({"error": "Connect API error"}, status=502)
         except Exception:
             logger.exception("[FieldTypes] Failed to discover field types for opp %s", opp_id)

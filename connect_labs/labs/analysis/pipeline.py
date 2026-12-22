@@ -1610,10 +1610,12 @@ class AnalysisPipeline:
 
         except Exception as e:
             from connect_labs.labs.analysis.backends.sql.gdrive_fetcher import GDriveSourceError
+            from connect_labs.labs.integrations.connect.export_client import OpportunityNotServedError
 
-            if isinstance(e, GDriveSourceError):
-                # Unauthorized / unshared / unparseable Drive input: the user's to fix,
-                # reported to them -- not an engine failure for Sentry.
+            if isinstance(e, GDriveSourceError | OpportunityNotServedError):
+                # Unauthorized / unshared / unparseable Drive input, or a synthetic opportunity
+                # labs is not serving: the user's to fix, reported to them -- not an engine
+                # failure for Sentry.
                 logger.warning(f"[Pipeline/{self.backend_name}] {e}")
             else:
                 logger.error(f"[Pipeline/{self.backend_name}] Error: {e}", exc_info=True)

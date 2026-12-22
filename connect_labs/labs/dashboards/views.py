@@ -99,7 +99,7 @@ def fetch_flws(request: HttpRequest, opp_id: int) -> JsonResponse:
 
     # Call production API
     try:
-        from connect_labs.labs.integrations.connect.export_client import ExportAPIError
+        from connect_labs.labs.integrations.connect.export_client import ExportAPIError, export_failure_level
         from connect_labs.labs.integrations.connect.factory import get_export_client
 
         with get_export_client(
@@ -113,5 +113,5 @@ def fetch_flws(request: HttpRequest, opp_id: int) -> JsonResponse:
         return JsonResponse({"flws": flw_data, "opportunity_id": opp_id})
 
     except ExportAPIError as e:
-        logger.error(f"Failed to fetch FLWs for opp {opp_id}: {e}")
+        logger.log(export_failure_level(e), f"Failed to fetch FLWs for opp {opp_id}: {e}")
         return JsonResponse({"error": str(e)}, status=502)

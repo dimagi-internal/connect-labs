@@ -152,7 +152,14 @@ class OpportunityNotServedError(ExportAPIError):
     """A labs-only (synthetic) opportunity labs is not serving, so there is nowhere to read it.
 
     An `ExportAPIError` so every caller that already handles a failed export handles this.
+    Labs' own answer, not a failure: log it at `export_failure_level`, never at ERROR, which
+    Sentry and canopy both count as a defect.
     """
+
+
+def export_failure_level(exc: BaseException) -> int:
+    """The level to log a failed export read at: WARNING when labs itself refused it, else ERROR."""
+    return logging.WARNING if isinstance(exc, OpportunityNotServedError) else logging.ERROR
 
 
 class ExportAPIClient:

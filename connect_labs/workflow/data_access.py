@@ -2408,7 +2408,7 @@ class WorkflowDataAccess(BaseDataAccess):
             serializer; it will default to 0 unless the serializer is
             extended on the production side.
         """
-        from connect_labs.labs.integrations.connect.export_client import ExportAPIError
+        from connect_labs.labs.integrations.connect.export_client import ExportAPIError, export_failure_level
         from connect_labs.labs.integrations.connect.factory import get_export_client
 
         endpoint = f"/export/opportunity/{opportunity_id}/user_data/"
@@ -2420,7 +2420,7 @@ class WorkflowDataAccess(BaseDataAccess):
             ) as client:
                 records = client.fetch_all(endpoint)
         except ExportAPIError as e:
-            logger.error(f"Failed to fetch workers for opp {opportunity_id}: {e}")
+            logger.log(export_failure_level(e), f"Failed to fetch workers for opp {opportunity_id}: {e}")
             return []
 
         workers = []

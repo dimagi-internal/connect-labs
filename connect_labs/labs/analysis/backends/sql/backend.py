@@ -1147,7 +1147,7 @@ class SQLBackend:
         re-downloads the whole opportunity.
         """
         from connect_labs.labs.analysis.backends.visit_record import record_to_visit_dict
-        from connect_labs.labs.integrations.connect.export_client import ExportAPIError
+        from connect_labs.labs.integrations.connect.export_client import ExportAPIError, OpportunityNotServedError
         from connect_labs.labs.integrations.connect.factory import get_export_client
 
         endpoint = f"/export/opportunity/{opportunity_id}/user_visits/"
@@ -1192,6 +1192,12 @@ class SQLBackend:
 
                         yield ("progress", rows_so_far, expected_visit_count or 0)
 
+            except OpportunityNotServedError as e:
+                # Labs' own refusal, before any request: nothing failed, so it is not reported,
+                # and it is raised as itself so the callers above can tell.
+                cache_manager.store_raw_visits_abort()
+                logger.warning(f"[SQL] {e}")
+                raise
             except ExportAPIError as e:
                 cache_manager.store_raw_visits_abort()
                 logger.error(f"[SQL] Export API failure for opp {opportunity_id}: {e}")
@@ -1326,7 +1332,7 @@ class SQLBackend:
         today's behaviour.
         """
         from connect_labs.labs.analysis.backends.visit_record import record_to_visit_dict
-        from connect_labs.labs.integrations.connect.export_client import ExportAPIError
+        from connect_labs.labs.integrations.connect.export_client import ExportAPIError, export_failure_level
         from connect_labs.labs.integrations.connect.factory import get_export_client
 
         if not expected_visit_count:
@@ -1392,7 +1398,7 @@ class SQLBackend:
                         )
                         return False
         except ExportAPIError as e:
-            logger.error("[SQL] delta fetch failed for opp %s: %s", opportunity_id, e)
+            logger.log(export_failure_level(e), "[SQL] delta fetch failed for opp %s: %s", opportunity_id, e)
             return False
 
         if not new_dicts:
