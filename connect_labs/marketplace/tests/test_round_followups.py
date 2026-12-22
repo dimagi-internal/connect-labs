@@ -348,3 +348,14 @@ class TestTheImport:
         out = importer._import_followups(None, lambda level, text: None, [])
         assert out[0]["followups"] == 0
         assert not SolicitationFollowup.objects.filter(solicitation=imported).exists()
+
+
+def test_the_round_page_reads_followups_without_every_applicants_answers(imported, django_assert_num_queries):
+    """One query for the round's follow-ups, and none of the answer columns it does not show."""
+    applicants = queries.round_applicants(imported, {})
+    with django_assert_num_queries(1) as captured:
+        followup_responses.attach(imported, applicants)
+    sql = captured.captured_queries[0]["sql"]
+    assert '"solicitations_solicitationresponse"."responses"' not in sql
+    assert '"solicitations_solicitationfollowup"."answers"' not in sql
+    assert any(a["followups"] for a in applicants)

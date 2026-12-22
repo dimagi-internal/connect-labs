@@ -195,16 +195,27 @@ _ALIASES = {
 }
 
 
+@lru_cache(maxsize=1)
+def _countries_by_key() -> dict[str, str]:
+    """{name key: alpha3} for every ISO 3166 country, built once per process.
+
+    A round page looks a country up for every applicant, several times each.
+    Folding all 249 names on each lookup cost about a millisecond, which on a
+    round of 880 applicants was seconds of every page load.
+    """
+    out: dict[str, str] = {}
+    for row in iso_codes.all_countries():
+        out.setdefault(_name_key(row["name"]), row["alpha3"])
+    return out
+
+
 def country_to_iso3(name: str) -> str | None:
     """The directory's country dropdown uses ISO 3166 names, so this mostly is a
     lookup -- but it carries the few spellings the sheet actually contains."""
     folded = _name_key(name)
     if not folded:
         return None
-    for row in iso_codes.all_countries():
-        if _name_key(row["name"]) == folded:
-            return row["alpha3"]
-    return _ALIASES.get(folded)
+    return _countries_by_key().get(folded) or _ALIASES.get(folded)
 
 
 # Countries the boundary tables do not carry. ``labs.admin_boundaries`` is

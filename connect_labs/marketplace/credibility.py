@@ -498,7 +498,8 @@ def attach(round_, applicants: list[dict], rubric: dict | None = None) -> None:
     digest = rubric_hash(rubric)
     by_org: dict = {}
     by_response: dict = {}
-    for s in CredibilityScore.objects.filter(solicitation=round_).select_related("response").order_by("scored_at"):
+    scores = CredibilityScore.objects.filter(solicitation=round_).select_related("response")
+    for s in scores.defer("response__responses").order_by("scored_at"):
         by_response[s.response_id] = s
         if s.response.llo_entity_id:
             by_org[s.response.llo_entity_id] = s
