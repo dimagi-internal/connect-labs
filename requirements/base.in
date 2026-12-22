@@ -9,7 +9,6 @@ django-oauth-toolkit
 quickcache
 tablib[xlsx]  # django-tables2 needs it for table exports; its xlsx extra brings openpyxl
 geopy
-gevent
 sentry-sdk
 
 # Django
@@ -31,7 +30,7 @@ django-pghistory
 
 # Deployment
 # ------------------------------------------------------------------------------
-gunicorn[gevent]
+gunicorn
 psycopg2-binary
 django-storages[boto3]
 django-anymail[amazon-ses]

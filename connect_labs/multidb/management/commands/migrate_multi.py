@@ -1,19 +1,9 @@
 import sys
 import traceback
-from copy import copy
 
-import gevent
 from django.conf import settings
 from django.core.management import call_command
 from django.core.management.base import BaseCommand
-
-
-def get_traceback_string():
-    from io import StringIO
-
-    f = StringIO()
-    traceback.print_exc(file=f)
-    return f.getvalue()
 
 
 class Command(BaseCommand):
@@ -51,27 +41,19 @@ class Command(BaseCommand):
         if migration_name is not None:
             args.append(migration_name)
 
-        def migrate_db(db_alias, options=options):
-            call_options = copy(options)
-            call_options["database"] = db_alias
-            call_command("migrate", *args, **call_options)
-
-        dbs_to_migrate = settings.DATABASES.keys()
+        dbs_to_migrate = list(settings.DATABASES)
         print("\nThe following databases will be migrated:\n * {}\n".format("\n * ".join(dbs_to_migrate)))
 
-        jobs = [gevent.spawn(migrate_db, db_alias) for db_alias in dbs_to_migrate]
-
-        gevent.joinall(jobs)
-
-        migration_error_occured = False
-        for job in jobs:
+        # One at a time, in order. A failure on one database does not stop the
+        # others: every database is tried, and the exit code reports any failure.
+        failed = False
+        for db_alias in dbs_to_migrate:
             try:
-                job.get()
+                call_command("migrate", *args, **{**options, "database": db_alias})
             except Exception:
-                print("\n======================= Error During Migration =======================")
-                print(repr(job))
-                print(get_traceback_string())
-                migration_error_occured = True
+                print(f"\n======================= Error During Migration: {db_alias} =======================")
+                print(traceback.format_exc())
+                failed = True
 
-        if migration_error_occured:
+        if failed:
             sys.exit(1)
