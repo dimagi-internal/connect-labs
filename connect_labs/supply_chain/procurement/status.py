@@ -693,17 +693,21 @@ def comparison_grid(
     awarded=(),
     draft_anchors=(),
     waiver_on_file=True,
+    commodity_slug=None,
 ):
     """{"quotes": [...columns], "rows": [...facts]} from a tender_compare snapshot and the quotes themselves.
 
     `sources` ({quote id: {attname: (version, source)}}, from `quote_sources`)
     marks each value by the version that last changed it; a quote without it
     falls back to `ai_quotes`, whole quote at a time.
+
+    `commodity_slug` is the product compared: on a tender that buys several, it picks the line whose
+    quantity freight is spread over.
     """
     from connect_labs.supply_chain.procurement.services.pricing import buyer_imports
     from connect_labs.supply_chain.records import freight_and_duties_for_incoterm
 
-    line_qty, line_unit = _tender_line(tender)
+    line_qty, line_unit = _tender_line(tender, commodity_slug)
     # Cheapest first: every quote a landed price could be computed for, lowest first, then the rest
     # by supplier. The landed price is the one the Landed column shows, so the order is the column's
     # order. No quote is held out of it for a verdict: the figures are shown, the buyer judges them.
@@ -1074,9 +1078,14 @@ def comparison_grid(
     }
 
 
-def _tender_line(tender) -> tuple:
-    """(quantity, unit) of the tender's line when it buys one product, else (None, None)."""
+def _tender_line(tender, commodity_slug=None) -> tuple:
+    """(quantity, unit) of the tender's line for the product compared, else (None, None).
+
+    With no product named, the tender's only line; several lines and no product is no line.
+    """
     lines = [line for line in getattr(tender, "lines", None) or [] if isinstance(line, dict)]
+    if commodity_slug and len(lines) > 1:
+        lines = [line for line in lines if line.get("commodity_slug") == commodity_slug]
     if len(lines) != 1:
         return None, None
     try:

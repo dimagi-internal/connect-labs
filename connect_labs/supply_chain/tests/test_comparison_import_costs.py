@@ -289,3 +289,21 @@ def test_our_estimates_are_asked_for_only_when_a_quote_leaves_them_out(da, world
     assert not needed()  # the supplier imports and clears
     _quote(da, world, "cpt", "CPT Kano", freight_basis="included")
     assert needed()  # we import, so clearing is ours to estimate
+
+
+def test_lump_sum_freight_counts_on_a_tender_that_buys_two_products(da, world):
+    """A cheap price with freight on top is not "lowest" just because the tender has a second line."""
+    tender_id = world["tender"]["id"]
+    _quote(da, world, "ddp", "DDP Kano", freight_basis="included", duties_basis="included")
+    _quote(da, world, "cpt", "FCA Accra", as_quoted_amount="48.00", freight_basis="excluded", freight_amount="8000")
+    Tender.objects.filter(pk=tender_id).update(
+        lines=[
+            {"commodity_slug": "rutf", "quantity": "2000", "quantity_unit": "carton"},
+            {"commodity_slug": "albendazole", "quantity": "176", "quantity_unit": "jar"},
+        ]
+    )
+    tender, quotes, compared, _ = _rows(world)
+    grid = comparison_grid(tender, compared.to_snapshot(), {q.pk: q for q in quotes}, commodity_slug="rutf")
+    assert [c["name"] for c in grid["quotes"]] == ["Kanem Foods Ltd", "Harmattan Therapeutics"]
+    landed = next(r for r in grid["rows"] if r["key"] == "landed")
+    assert [cell["v"] for cell in landed["cells"]] == ["USD 50.00", "USD 52.00"]
