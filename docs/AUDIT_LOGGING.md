@@ -210,6 +210,15 @@ included. It is the one place labs keeps a copy of what an MCP tool returned, so
   User-Agent/Content-Type/Content-Length/Accept/Host, Celery task args, and
   payload-named `extra` keys. Scrubbing fails closed: an event the scrubber
   cannot process is dropped. Tests: `connect_labs/utils/tests/test_sentry.py`.
+- **canopy gets a count of each kind of error, and less than Sentry does**
+  (`connect_labs/ops/error_reports.py`, on `canopy_sdk.errors`): the
+  exception's class, where in the code (file, function, line), how often and
+  when, the release, the product area and this context's `request_id`. Never a
+  message, a path, a user, frame variables or a request. canopy refuses any
+  other field, and gives a new problem to the agent responsible for labs. Every
+  ERROR log line counts, caught or not, in web requests, tasks and MCP calls, so
+  log an expected refusal below ERROR. Off switch: `CANOPY_REPORT_ERRORS=false`.
+  `manage.py canopy_test_error` proves the connection.
 - Settings: `AUDIT_TRAIL_ARCHIVE_BUCKET` (unset ⇒ archive task no-ops),
   `AUDIT_TRAIL_HOT_RETENTION_DAYS` (default 400).
 - Hygiene: never put identifiers in logged URLs or exception messages; Sentry

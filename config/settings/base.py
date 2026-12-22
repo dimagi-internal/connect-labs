@@ -965,6 +965,9 @@ CANOPY_ACCEPTED_JWS_ALGORITHMS = env.list("CANOPY_ACCEPTED_JWS_ALGORITHMS", defa
 # settings) as they are NOW, plus labs' page and scope registries. canopy's client
 # id (the grant) is derived from CANOPY_BASE_URL there.
 CANOPY_HOST = "connect_labs.labs.canopy.host_settings"
+# Tell canopy which errors labs has, by class and place only (connect_labs/ops/error_reports.py).
+# On in labs_aws, off elsewhere; CANOPY_REPORT_ERRORS=false is the off switch.
+CANOPY_REPORT_ERRORS = env.bool("CANOPY_REPORT_ERRORS", default=False)
 
 # Audit trail (HIPAA-bar access/change logging — see docs/AUDIT_LOGGING.md)
 # ------------------------------------------------------------------------------
