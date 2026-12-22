@@ -15,6 +15,7 @@ from django.core.cache import cache
 from django.core.management import call_command
 from django.test import Client
 from django.urls import reverse
+from django.utils.html import conditional_escape
 from django_celery_beat.models import CrontabSchedule, PeriodicTask
 
 from connect_labs.audit_trail.context import audit_context
@@ -35,6 +36,7 @@ SITE_KEY = private_pem(generate_private_key("EdDSA"))
 
 
 def _document(week):
+    zero = {"requests": 0, "actions": 0, "people": 0, "errors": 0}
     metrics = {
         "requests": 1234,
         "actions": 5,
@@ -45,10 +47,21 @@ def _document(week):
     }
     return {
         "week_start": week.isoformat(),
-        "source": ["audit_trail"],
+        "generated_at": f"{(week + timedelta(days=7)).isoformat()}T05:25:00Z",
+        "source": ["audit_trail", "mcp_audit_log", "umami"],
+        "complete": week > LAST - timedelta(weeks=4),
+        "definitions": area_usage.DEFINITIONS,
+        "areas_version": "a" * 64,
         "areas": [
-            {"key": "workflows", "metrics": metrics},
-            {"key": "audits", "metrics": {"requests": 0, "actions": 0, "people": 0, "errors": 0, "error_classes": {}}},
+            {
+                "key": "workflows",
+                "metrics": metrics,
+                "by_actor": {
+                    "person": {"requests": 800, "actions": 4, "people": 2, "errors": 2},
+                    "agent": {"requests": 400, "actions": 1, "people": 2, "errors": 0},
+                },
+            },
+            {"key": "audits", "metrics": {**zero, "error_classes": {}}, "by_actor": {"person": zero, "agent": zero}},
         ],
         "unmapped": {"requests": 7, "top_prefixes": [{"prefix": "/never-shown/", "requests": 7}]},
     }
@@ -85,8 +98,13 @@ class _Canopy:
             return json.dumps({"areas": areas})
         weeks = [LAST - timedelta(weeks=1), LAST, LAST + timedelta(weeks=1)]
 
+        split = {"person": {"requests": 4000}, "agent": {"requests": 321}}
+
         def series(*metrics):
-            return [{"week_start": w.isoformat(), "metrics": m} for w, m in zip(weeks, metrics, strict=True)]
+            return [
+                {"week_start": w.isoformat(), "metrics": m, "by_actor": split if m else {}}
+                for w, m in zip(weeks, metrics, strict=True)
+            ]
 
         return json.dumps(
             {
@@ -97,7 +115,8 @@ class _Canopy:
                         "weeks": series({}, {"requests": 4321, "errors": 1}, {}),
                     },
                     {"key": "_unmapped", "status": "unmapped", "weeks": series({}, {"requests": 9999}, {})},
-                ]
+                ],
+                "reports": [{"week_start": LAST.isoformat(), "state": "partial"}],
             }
         )
 
@@ -259,6 +278,7 @@ def test_what_canopy_holds_is_its_complete_weeks_and_areas_waiting(client, staff
     assert "2 areas waiting for an owner" in html and "Audits, Tasks" in html
     assert "4,321" in html and "nothing received" in html
     assert "9,999" not in html and "Old area" not in html
+    assert "4,000" in html and "321" in html and html.count("(incomplete)") == 1
     assert (LAST + timedelta(weeks=1)).strftime("%-d %b %Y") not in html
 
 
@@ -284,6 +304,9 @@ def test_the_preview_is_the_last_complete_week_and_sends_nothing(client, staff, 
     html = page(client, "_preview")
     assert LAST.strftime("%-d %b %Y") in html
     assert "1,234 requests, 5 actions, 2 errors, in 1 of 2 areas; 7 requests in no area" in html
+    assert "Requests by people: 800. By agents: 400. Not known: 34." in html
+    assert ">800</td>" in html and ">400</td>" in html and ">1,234</td>" in html
+    assert "incomplete" not in html
     assert "KeyError 2" in html and "Send 1 week to canopy" in html
     assert "never-shown" not in html and staff.username not in html
     assert canopy.posts == []
@@ -298,10 +321,24 @@ def test_a_range_is_counted_a_week_at_a_time_and_send_comes_last(client, staff):
     assert client.get(url("_preview"), {"at": "9"}).status_code == 400
 
 
-def test_a_week_pages_were_only_partly_counted_in_says_so(client, staff):
-    assert "this week is incomplete" in page(
-        client, "_preview", first=LAST - timedelta(weeks=4), last=LAST - timedelta(weeks=4)
-    )
+def test_a_week_only_partly_recorded_says_so_and_why(client, staff):
+    first = LAST - timedelta(weeks=4)
+    html = page(client, "_preview", first=first, last=first)
+    assert "Canopy will be told this week is incomplete: pages were recorded only from" in html
+
+
+def test_a_week_whose_page_views_cannot_be_read_cannot_be_sent(client, staff):
+    without = {"source": ["audit_trail", "mcp_audit_log"]}
+    with patch.object(area_usage, "weekly_usage", side_effect=lambda week: _document(week) | without):
+        html = page(client, "_preview")
+    assert "could not read page views from Umami" in html and "Send 1 week" not in html
+
+
+def test_the_page_says_what_each_number_counts(client, staff):
+    html = page(client)
+    for said in area_usage.DEFINITIONS.values():
+        assert conditional_escape(said["means"]) in html
+    assert set(views.NAMES) == {*area_usage.DEFINITIONS, "error_classes"}
 
 
 def test_a_week_that_cannot_be_counted_cannot_be_sent(client, staff):

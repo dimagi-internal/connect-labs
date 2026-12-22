@@ -6,7 +6,9 @@ is no shared key to hand over, and nobody outside labs needs a labs token to rea
 
 * ``propose_areas``: the text of ``.canopy/product-areas.yaml``. canopy proposes what changed
   and its owners confirm it; sending the same text again does nothing.
-* ``report_week``: one week of ``area_usage.weekly_usage``. Sending a week again replaces it.
+* ``report_week``: one week of ``area_usage.weekly_usage``. Sending a week again replaces ALL of
+  it, so every area goes each time, with its zeros, and a week whose page views cannot be read is
+  not sent at all (``ViewsUnavailable``): it would take away the page views canopy holds.
 
 The manifest goes first, because canopy keeps numbers only for areas it has heard of. Both
 sends repeat safely, so nothing tracks what is still owed: each weekly run sends the last
@@ -54,6 +56,9 @@ WEEKS_PER_RUN = 4
 
 #: The counts canopy takes for an area, beside ``error_classes``.
 METRICS = ("requests", "actions", "people", "sessions", "errors", "p95_ms", "views", "top_share_pct")
+
+#: The counts canopy takes for each side of an area's ``by_actor``.
+SPLIT_METRICS = ("requests", "actions", "people", "sessions", "errors", "views")
 
 #: canopy keeps this many error classes per area and week, the biggest first.
 MOST_ERROR_CLASSES = 20
@@ -124,14 +129,44 @@ def _contract_metrics(metrics: dict) -> dict:
     return out
 
 
+def _contract_area(area: dict) -> dict:
+    metrics = _contract_metrics(area["metrics"])
+    split = {
+        actor: {name: n for name, n in area["by_actor"][actor].items() if name in SPLIT_METRICS and name in metrics}
+        for actor in (area_usage.PERSON, area_usage.AGENT)
+    }
+    return {**metrics, "by_actor": split}
+
+
 def contract_report(document: dict) -> dict:
-    """What ``ProductClient.report_week`` takes for one ``weekly_usage`` document: counts, and nothing else."""
+    """What ``ProductClient.report_week`` takes for one ``weekly_usage`` document: counts, what they count and
+    how they were counted, and nothing else."""
     return {
         "week_start": document["week_start"],
-        "areas": {area["key"]: _contract_metrics(area["metrics"]) for area in document["areas"]},
+        "areas": {area["key"]: _contract_area(area) for area in document["areas"]},
         "unmapped_requests": document["unmapped"]["requests"],
         "source": list(document["source"]),
+        "definitions": {
+            name: {"version": said["version"], "means": said["means"]}
+            for name, said in document["definitions"].items()
+            if name in METRICS
+        },
+        "areas_version": document["areas_version"],
+        "counted_at": datetime.fromisoformat(document["generated_at"]),
+        "complete": document["complete"],
     }
+
+
+class ViewsUnavailable(Exception):
+    """Umami could not be read, so the week was counted without its page views and must not be sent."""
+
+
+def week_report(week: date) -> dict:
+    """The report ``week`` would send. ``ViewsUnavailable`` when it may not be sent."""
+    document = area_usage.weekly_usage(week)
+    if "umami" not in document["source"]:
+        raise ViewsUnavailable
+    return contract_report(document)
 
 
 # ---------------------------------------------------------------------------
@@ -195,7 +230,7 @@ def send_manifest(to: ProductClient) -> Sent:
 def send_week(to: ProductClient, week: date) -> Sent:
     return _send(
         week.isoformat(),
-        lambda: to.report_week(**contract_report(area_usage.weekly_usage(week))),
+        lambda: to.report_week(**week_report(week)),
     )
 
 
@@ -343,6 +378,9 @@ class HeldWeek:
     requests: int
     actions: int
     errors: int
+    by_people: int | None  # of the requests; None where canopy holds no split
+    by_agents: int | None
+    partial: bool  # labs said part of the week was not recorded
 
 
 @dataclass(frozen=True)
@@ -355,27 +393,37 @@ class Held:
     weeks: tuple[HeldWeek, ...]
 
 
+def _part_of_requests(got: list[tuple[str, dict, dict]], actor: str) -> int | None:
+    parts = [split[actor]["requests"] for _, _, split in got if "requests" in split.get(actor, {})]
+    return sum(parts) if parts else None
+
+
 def _held(canopy_client: ProductClient) -> Held:
     areas = [a for a in canopy_client.areas()["areas"] if a["status"] != "retired"]
     last = area_usage.last_complete_week()
-    weeks: dict[date, list[tuple[str, dict]]] = {}
+    weeks: dict[date, list[tuple[str, dict, dict]]] = {}
     # One more than shown: canopy counts the week in progress too.
-    for area in canopy_client.usage(weeks=HELD_WEEKS + 1)["areas"]:
+    usage = canopy_client.usage(weeks=HELD_WEEKS + 1)
+    partial = {r["week_start"] for r in usage.get("reports") or () if r["state"] == "partial"}
+    for area in usage["areas"]:
         for held in area["weeks"]:
             monday = date.fromisoformat(held["week_start"])
             if monday <= last:
                 mine = weeks.setdefault(monday, [])
                 if held["metrics"] and area["status"] != "unmapped":
-                    mine.append((area["key"], held["metrics"]))
+                    mine.append((area["key"], held["metrics"], held.get("by_actor") or {}))
     return Held(
         areas=len(areas),
-        reporting=len({key for got in weeks.values() for key, _ in got}),
+        reporting=len({key for got in weeks.values() for key, _, _ in got}),
         waiting=tuple(a["name"] for a in areas if a["status"] == "proposed" or a["pending"]),
         weeks=tuple(
             HeldWeek(
                 week=monday,
                 areas=len(got),
-                **{name: sum(m.get(name, 0) for _, m in got) for name in ("requests", "actions", "errors")},
+                **{name: sum(m.get(name, 0) for _, m, _ in got) for name in ("requests", "actions", "errors")},
+                by_people=_part_of_requests(got, area_usage.PERSON),
+                by_agents=_part_of_requests(got, area_usage.AGENT),
+                partial=monday.isoformat() in partial,
             )
             for monday, got in sorted(weeks.items(), reverse=True)
         ),

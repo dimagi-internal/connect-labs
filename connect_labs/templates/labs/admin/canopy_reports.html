@@ -47,6 +47,18 @@
     </div>
   </div>
 
+  <div class="bg-white rounded-xl shadow-sm p-6 mb-6" data-testid="meanings">
+    <h2 class="text-lg font-bold text-gray-900 mb-2">What each number counts</h2>
+    <p class="text-sm text-gray-600 mb-4">
+      <strong>People</strong> are those using labs themselves, in a browser. <strong>Agents</strong> are AI agents and other software using labs, including one working for a person. An agent driving an ordinary browser as a person is counted as that person. A request labs cannot place is only in the total.
+    </p>
+    <dl class="grid grid-cols-1 md:grid-cols-4 gap-x-4 gap-y-3 text-sm">
+      {% for name, means in meanings %}
+      <dt class="text-gray-500">{{ name }}</dt><dd class="md:col-span-3">{{ means }}</dd>
+      {% endfor %}
+    </dl>
+  </div>
+
   <div class="bg-white rounded-xl shadow-sm p-6">
     <h2 class="text-lg font-bold text-gray-900 mb-1">Send now</h2>
     {% if not configured %}
@@ -55,7 +67,7 @@
     <p class="text-sm text-gray-600">Labs has no complete week of data yet.</p>
     {% else %}
     <p class="text-sm text-gray-600 mb-4">
-      The list of areas goes first, then each week. Sending a week again replaces it.
+      The list of areas goes first, then each week. Sending a week again replaces all of it.
       {% if since.web and since.tools and since.tools < since.web %}Pages have been counted since {{ since.web|date:"j M Y" }}; earlier weeks hold only calls made through labs' tools.{% endif %}
     </p>
     <form class="flex flex-wrap items-end gap-4 mb-4 text-sm" data-testid="choose"

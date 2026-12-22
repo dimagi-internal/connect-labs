@@ -15,7 +15,7 @@ from connect_labs.ops import area_usage, canopy_report
 class Command(BaseCommand):
     help = (
         "Send canopy the area manifest and one or more complete weeks of area usage "
-        "(default: the last complete week). Sending a week again replaces it."
+        "(default: the last complete week). Sending a week again replaces all of it."
     )
 
     def add_arguments(self, parser):
@@ -32,7 +32,13 @@ class Command(BaseCommand):
         weeks = self._weeks(week, since)
         if dry_run:
             for monday in weeks:
-                self.stdout.write(json.dumps(canopy_report.contract_report(area_usage.weekly_usage(monday)), indent=2))
+                try:
+                    report = canopy_report.week_report(monday)
+                except canopy_report.ViewsUnavailable as e:
+                    raise CommandError(
+                        f"{monday.isoformat()} would not be sent: its page views could not be read from Umami."
+                    ) from e
+                self.stdout.write(json.dumps(report, indent=2, default=str))
             return
         with audit_context(source=Source.SCRIPT, request_id=f"script:{uuid4().hex}", path="send_area_usage"):
             results = canopy_report.send(weeks)

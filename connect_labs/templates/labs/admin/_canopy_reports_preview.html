@@ -6,19 +6,30 @@
   <summary class="cursor-pointer px-3 py-2">
     <strong>Week of {{ week|date:"j M Y" }}</strong>:
     {{ totals.requests|intcomma }} requests, {{ totals.actions|intcomma }} actions, {{ totals.errors|intcomma }} errors, in {{ used }} of {{ areas|length }} areas{% if unmapped %}; {{ unmapped|intcomma }} requests in no area{% endif %}
-    {% if no_web %}<span class="block text-yellow-800">Only calls made through labs' tools: pages were not counted yet.</span>
-    {% elif part_web %}<span class="block text-yellow-800">Pages were counted only from {{ part_web|date:"j M" }}, so this week is incomplete.</span>{% endif %}
+    <span class="block text-gray-600">Requests by people: {{ by_people|intcomma }}. By agents: {{ by_agents|intcomma }}.{% if by_unknown %} Not known: {{ by_unknown|intcomma }}.{% endif %}</span>
+    {% if not complete %}<span class="block text-yellow-800">Canopy will be told this week is incomplete:
+      {% if no_web %}only agents' tool calls were recorded, not pages.
+      {% elif part_web %}pages were recorded only from {{ part_web|date:"j M" }}.
+      {% elif no_submissions %}submissions to parts of labs that keep their own data were not recorded yet.
+      {% elif part_submissions %}submissions to parts of labs that keep their own data were recorded only from {{ part_submissions|date:"j M" }}.
+      {% else %}tool calls or page views were not recorded for all of it.{% endif %}</span>{% endif %}
   </summary>
   <div class="overflow-x-auto px-3 pb-3">
   <table class="w-full">
-    <thead><tr class="text-gray-500 border-b">
-      <th class="py-1 text-left font-medium">Area</th><th class="text-right font-medium">Requests</th><th class="text-right font-medium">Actions</th><th class="text-right font-medium">People</th><th class="text-right font-medium">Errors</th><th class="text-right font-medium">Page views</th><th class="text-right font-medium">95th percentile (ms)</th><th class="pl-4 text-left font-medium">Kinds of error</th>
+    <thead class="text-gray-500">
+    <tr>
+      <th rowspan="2" class="py-1 text-left align-bottom font-medium border-b">Area</th>
+      {% for name in split_names %}<th colspan="3" scope="colgroup" class="pl-4 text-center font-medium">{{ name }}</th>{% endfor %}
+      <th rowspan="2" class="pl-4 text-right align-bottom font-medium border-b">Page views</th><th rowspan="2" class="pl-4 text-right align-bottom font-medium border-b">95th percentile (ms)</th><th rowspan="2" class="pl-4 text-left align-bottom font-medium border-b">Kinds of error</th>
+    </tr>
+    <tr class="border-b">
+      {% for name in split_names %}<th class="pl-4 text-right font-normal">people</th><th class="pl-2 text-right font-normal">agents</th><th class="pl-2 text-right font-normal">all</th>{% endfor %}
     </tr></thead>
     <tbody>
       {% for a in areas %}
       <tr class="border-b border-gray-100">
         <td class="py-1">{{ a.name }}</td>
-        <td class="text-right">{{ a.requests|intcomma }}</td><td class="text-right">{{ a.actions|intcomma }}</td><td class="text-right">{{ a.people|intcomma }}</td><td class="text-right">{{ a.errors|intcomma }}</td>
+        {% for n in a.sides %}<td class="pl-4 text-right">{{ n.people|intcomma }}</td><td class="pl-2 text-right">{{ n.agents|intcomma }}</td><td class="pl-2 text-right font-semibold">{{ n.all|intcomma }}</td>{% endfor %}
         <td class="text-right">{% if a.views is None %}–{% else %}{{ a.views|intcomma }}{% endif %}</td><td class="text-right">{% if a.p95_ms is None %}–{% else %}{{ a.p95_ms|intcomma }}{% endif %}</td>
         <td class="pl-4">{% for name, n in a.error_classes.items %}{{ name }} {{ n }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
       </tr>

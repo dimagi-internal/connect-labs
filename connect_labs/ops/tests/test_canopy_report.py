@@ -4,7 +4,7 @@ import json
 import logging
 import re
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from io import StringIO
 from unittest.mock import patch
 
@@ -30,7 +30,19 @@ MANIFEST, USAGE = (products.endpoint_url(CANOPY, call) for call in (products.MAN
 pytestmark = pytest.mark.django_db  # labs' site config reads the saved canopy settings
 
 # What canopy takes (its AreaUsageIn schema and vocabulary), restated: one miss refuses the report.
-TOP = {"product", "week_start", "source", "areas", "unmapped"}
+TOP = {
+    "product",
+    "week_start",
+    "generated_at",
+    "source",
+    "areas",
+    "unmapped",
+    "definitions",
+    "areas_version",
+    "complete",
+}
+SPLIT = {"requests", "actions", "people", "sessions", "errors", "views"}
+ADDS_UP = {"requests", "actions", "errors", "views"}
 METRICS = {"requests", "actions", "people", "sessions", "errors", "error_classes", "p95_ms", "views", "top_share_pct"}
 CLASS = re.compile(r"^(?:[a-z_][a-z0-9_]{0,40}\.){0,5}[A-Z][A-Za-z0-9]{1,63}$")
 
@@ -40,7 +52,13 @@ def _document(week=WEEK, **metrics):
         "product": "connect-labs",
         "week_start": week.isoformat(),
         "generated_at": "2026-11-23T05:25:00Z",
-        "source": ["audit_trail", "mcp_audit_log"],
+        "source": ["audit_trail", "mcp_audit_log", "umami"],
+        "complete": True,
+        "definitions": {
+            name: {"version": 1, "means": "What it counts.", "note": "never sent"}
+            for name in ("requests", "actions", "people", "errors", "p95_ms")
+        },
+        "areas_version": "a" * 64,
         "internal_note": "never sent",
         "areas": [
             {
@@ -55,6 +73,11 @@ def _document(week=WEEK, **metrics):
                     "p95_ms": 120,
                     "user_ids": [1, 2],
                     **metrics,
+                },
+                "by_actor": {
+                    "person": {"requests": 5, "actions": 0, "people": 2, "errors": 2, "user_ids": [1]},
+                    "agent": {"requests": 3, "actions": 0, "people": 1, "errors": 4},
+                    "somebody": {"requests": 1},
                 },
             }
         ],
@@ -73,11 +96,20 @@ def _document(week=WEEK, **metrics):
 def _assert_contract(body):
     assert set(body) == TOP
     for area in body["areas"]:
-        assert set(area) == {"key", "metrics"}
+        assert set(area) == {"key", "metrics", "by_actor"}
         assert set(area["metrics"]) <= METRICS
+        parts = area["by_actor"]
+        assert set(parts) == {"person", "agent"}
+        for name in set().union(*parts.values()):
+            assert name in SPLIT
+            held = [part[name] for part in parts.values()]
+            assert (sum(held) if name in ADDS_UP else max(held)) <= area["metrics"][name], name
         for name in area["metrics"]["error_classes"]:
             assert CLASS.match(name), name
     assert set(body["unmapped"]) == {"requests"}
+    sent = {name for area in body["areas"] for name in area["metrics"]}
+    assert set(body["definitions"]) == sent - {"error_classes"}
+    assert all(set(said) == {"version", "means"} for said in body["definitions"].values())
 
 
 class _Canopy:
@@ -128,17 +160,50 @@ def test_the_report_is_counts_and_nothing_else(canopy):
     # Two spellings of one class are one count; what is not measured is left out, not sent as 0.
     assert metrics["error_classes"] == {"UpstreamError": 4, "HTTP502": 1, "KeyerrorError": 1}
     assert "sessions" not in metrics and "views" not in metrics
+    assert body["areas"][0]["by_actor"] == {
+        "person": {"requests": 5, "actions": 0, "people": 2, "errors": 2},
+        "agent": {"requests": 3, "actions": 0, "people": 1, "errors": 4},
+    }
+    # When it was counted, not when it was sent; and with which list of areas.
+    assert datetime.fromisoformat(body["generated_at"]) == datetime(2026, 11, 23, 5, 25, tzinfo=UTC)
+    assert body["areas_version"] == "a" * 64 and body["complete"] is True
 
 
 def test_a_real_week_is_the_contract_too(canopy):
     cache.clear()
-    with patch.object(area_usage, "weekly_usage", WEEKLY_USAGE):
+    with (
+        patch.object(area_usage, "weekly_usage", WEEKLY_USAGE),
+        patch("connect_labs.utils.umami_api.is_configured", return_value=True),
+        patch("connect_labs.utils.umami_api.metrics", return_value=[{"x": "/supply/", "y": 4}]),
+    ):
         _run("--week", WEEK.isoformat())
     cache.clear()
 
     (body,) = canopy.bodies(USAGE)
     _assert_contract(body)
-    assert body["areas"]
+    # Every area goes every time, with its zeros: one left out loses its numbers.
+    assert [a["key"] for a in body["areas"]] == [a.key for a in area_usage.load_manifest().areas]
+    assert all({"requests", "actions", "people", "errors", "views"} <= set(a["metrics"]) for a in body["areas"])
+    # Counted with the very list of areas sent just before it, and partial: this database's logs hold nothing.
+    (manifest,) = canopy.bodies(MANIFEST)
+    assert body["areas_version"] == products.manifest_version(manifest["manifest"])
+    assert body["complete"] is False
+
+
+def test_a_week_whose_page_views_cannot_be_read_is_not_sent_and_says_so(canopy, caplog):
+    last = area_usage.last_complete_week()
+
+    def usage(week):
+        document = _document(week)
+        return {**document, "source": ["audit_trail", "mcp_audit_log"]} if week == last else document
+
+    with patch.object(area_usage, "weekly_usage", side_effect=usage):
+        results = report_to_canopy()
+        with pytest.raises(CommandError, match="page views could not be read"):
+            _run("--dry-run")
+
+    assert last.isoformat() not in canopy.weeks() and len(canopy.weeks()) == canopy_report.WEEKS_PER_RUN - 1
+    assert results[f"area usage {last.isoformat()}"] == "ViewsUnavailable" and "ViewsUnavailable" in caplog.text
 
 
 def test_every_request_is_signed_as_labs_site_for_its_own_url_and_body(canopy):
@@ -150,7 +215,9 @@ def test_every_request_is_signed_as_labs_site_for_its_own_url_and_body(canopy):
     for url, body, headers in canopy.posts:
         scheme, _, token = headers["Authorization"].partition(" ")
         assert scheme == "Bearer" and not token.startswith("cprk_")
-        claims = products.verify_request(token, [SITE_KEY.public_key()], audiences=[url], body=body)
+        claims = products.verify_request(
+            token, [SITE_KEY.public_key()], audiences=[url], body=body, method="POST", require_bound=True
+        )
         assert claims["iss"] == claims["product"] == "connect-labs"
         assert claims["canopy_workspace"] == "connect"
         seen.add(claims["jti"])
@@ -274,5 +341,5 @@ def test_a_dry_run_shows_the_counts_and_sends_nothing(canopy, settings):
     settings.CANOPY_SIGNING_KEY = ""
 
     shown = json.loads(_run("--week", "2026-11-16", "--dry-run"))
-    assert shown == json.loads(json.dumps(canopy_report.contract_report(_document())))
+    assert shown == json.loads(json.dumps(canopy_report.contract_report(_document()), default=str))
     assert canopy.posts == []

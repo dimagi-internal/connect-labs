@@ -33,6 +33,14 @@ MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 WRITE_ACTIONS = frozenset({Action.CREATE, Action.UPDATE, Action.DELETE, Action.EXPORT})
 
 
+def _is_recorded_write(event: dict) -> bool:
+    """Whether a choke point's ``event`` says what the person did. Labs fetching from Connect on the way is
+    an ``export`` event too, told by the ``endpoint`` it names (``export_client.py``), and does not."""
+    if event.get("action") == Action.EXPORT and "endpoint" in (event.get("metadata") or {}):
+        return False
+    return event.get("action") in WRITE_ACTIONS
+
+
 class AuditTrailMiddleware:
     def __init__(self, get_response):
         self.get_response = get_response
@@ -131,13 +139,14 @@ class AuditTrailMiddleware:
         Apps that keep their own tables (supply chain, CEA, maps, marketplace, messaging ...)
         write without passing ``LabsRecordAPIClient``, so before ``submit`` their use left no
         trace beyond page views. A 403 is already an ``access_denied`` event; a request that
-        recorded a create/update/delete/export needs nothing more.
+        recorded a create/update/delete/export needs nothing more, unless the export was only
+        labs fetching from Connect.
         """
         if request.method not in MUTATING_METHODS or response.status_code == 403:
             return False
         if not self._is_known_actor(request):
             return False
-        return not any(event.get("action") in WRITE_ACTIONS for event in ctx.buffer or ())
+        return not any(_is_recorded_write(event) for event in ctx.buffer or ())
 
     @staticmethod
     def _is_known_actor(request) -> bool:
