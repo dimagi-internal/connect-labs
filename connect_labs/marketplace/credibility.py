@@ -246,8 +246,11 @@ def _answers(round_, response, blanks: bool = False) -> list[tuple[str, str]]:
     """The application's answered questions, contact details left out; `blanks` keeps those asked and left blank."""
     from connect_labs.marketplace import responses as sheet_responses
     from connect_labs.solicitations.answers import answer_text
+    from connect_labs.solicitations.past_calls import form_questions
 
-    questions = round_.questions or []
+    # Only the questions this applicant's own form asked: a round that ran several forms
+    # holds every form's questions, and another form's are not blanks of this one.
+    questions = form_questions(round_, response)
     personal = sheet_responses.personal_question_ids(questions)
     answers = response.responses or {}
     out = []
@@ -351,22 +354,26 @@ def _applicants(round_) -> list[dict]:
     return applicants
 
 
-def _save(round_, response, record: dict, digest: str, model: str, user):
+def _save(round_, response, record: dict, digest: str, model: str, user, replace: bool = False):
     """Replace the organisation's standing score with this one, all or nothing.
 
-    The response row is locked first, so two runs scoring the same applicant take turns
-    instead of both superseding and then colliding on the one-standing-score constraint.
+    The round row is locked first, so two runs take turns: the second sees the first's
+    score, whichever of the organisation's submissions either scored. Without `replace`,
+    a score already standing on this rubric (saved by a run that got there first) is kept
+    and None returned.
     """
-    from connect_labs.solicitations.local_models import CredibilityScore, SolicitationResponse
+    from connect_labs.solicitations.local_models import CredibilityScore, Solicitation
 
     with transaction.atomic():
-        SolicitationResponse.objects.select_for_update().filter(pk=response.pk).first()
+        Solicitation.objects.select_for_update().filter(pk=round_.pk).first()
         now = timezone.now()
         standing = CredibilityScore.objects.filter(solicitation=round_)
         if response.llo_entity_id:
             standing = standing.filter(response__llo_entity_id=response.llo_entity_id)
         else:
             standing = standing.filter(response=response)
+        if not replace and standing.filter(rubric_hash=digest).exists():
+            return None
         standing.update(superseded_at=now)
         return CredibilityScore.objects.create(
             solicitation=round_,
@@ -442,10 +449,13 @@ def run(user, round_, response_ids=None, replace: bool = False, limit: int | Non
                 out["failed"].append({"response_id": response.pk, "error": f"{type(e).__name__}: {e}"[:300]})
                 continue
             try:
-                score = _save(round_, response, record, digest, model, user)
+                score = _save(round_, response, record, digest, model, user, replace=replace)
             except Exception as e:  # noqa: BLE001 -- the old score stands; report it and go on
                 logger.exception("credibility save failed on response %s", response.pk)
                 out["failed"].append({"response_id": response.pk, "error": f"{type(e).__name__}: {e}"[:300]})
+                continue
+            if score is None:
+                out["skipped"].append({"response_id": response.pk, "why": "scored by another run meanwhile"})
                 continue
             out["scored"].append(
                 {

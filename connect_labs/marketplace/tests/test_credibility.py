@@ -163,6 +163,15 @@ class TestRunning:
         assert CredibilityScore.objects.count() == 1 and CredibilityScore.all_versions.count() == 2
         assert CredibilityScore.objects.get().capability == 1.0
 
+    def test_a_score_saved_meanwhile_is_kept_without_replace(self, scored_round, member, monkeypatch):
+        monkeypatch.setattr(credibility, "read_text", _stub({"flw": 4, "plan": 3, "original": 3}))
+        fenwick = scored_round.responses.get(org_name="Fenwick Trust")
+        rubric = credibility.rubric_of(scored_round)
+        record = credibility._record(rubric, _stub({"flw": 2})(""), "")
+        first = credibility._save(scored_round, fenwick, record, credibility.rubric_hash(rubric), "m", member)
+        assert credibility._save(scored_round, fenwick, record, credibility.rubric_hash(rubric), "m", member) is None
+        assert CredibilityScore.objects.get() == first
+
     def test_a_model_failure_is_reported_not_raised(self, scored_round, member, monkeypatch):
         def broken(prompt):
             raise RuntimeError("model down")
