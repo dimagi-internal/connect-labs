@@ -407,13 +407,16 @@ DISCUSS_ASK = (
 )
 
 
+_COMPARE_WORDS = "against the version before it (or on their own for a first version)"
 OBSERVE_ASK = (
     "Write the AI Observations for this EOI round's criteria version shown on this page: read its AI scores "
-    "against the version before it (or on their own for a first version), say what stands out (criteria that "
+    f"{_COMPARE_WORDS}, say what stands out (criteria that "
     "did not separate applicants, scores that track answer length, recommendations that moved and why, rules "
     "that placed nobody), each with the change to the criteria it suggests, and save them on that version for "
     "me to approve."
 )
+# A round that shows its current version alone: its observations must not bring an earlier one back.
+OBSERVE_ASK_CURRENT_ONLY = OBSERVE_ASK.replace(_COMPARE_WORDS, "on their own, with no mention of earlier versions")
 
 
 def _ai_review_button(round_):
@@ -922,6 +925,14 @@ def review_page(request, round_, step=""):
     is_round = access.is_directory_round(round_)
 
     history = queries.version_history(round_)
+    next_version = max([queries.version_number(v["version"]) for v in history] + [0]) + 1
+    # A round that scores credible on its follow-ups shows its current criteria alone: no earlier
+    # version, no comparison, whatever the address asks for. Earlier versions stay stored.
+    current_only = steps is review_steps.SCORED_STEPS
+    # How the current version was chosen is told against the one before it, so it goes with it.
+    hide_basis = current_only and len(history) > 1
+    if current_only:
+        history = [v for v in history if v["current"]]
     names = [v["version"] for v in history]
     current_at = names.index(round_.rubric_version) if round_.rubric_version in names else len(names)
     previous = names[current_at - 1] if current_at >= 1 else None
@@ -938,7 +949,7 @@ def review_page(request, round_, step=""):
         reviewed, header_summary = step_reviewed, summary
     _applicant_hrefs(round_, applicants)
     progress = queries.review_progress(round_, applicants)
-    progress["next_version"] = max([queries.version_number(n) for n in names] + [0]) + 1
+    progress["next_version"] = next_version
 
     ctx = {
         "round": round_,
@@ -998,6 +1009,8 @@ def review_page(request, round_, step=""):
     else:
         # A round whose criteria predate kept versions: the round's own basis.
         shown_basis, shown_rules = queries.outcome_rules_of(round_.criteria_basis)
+    if hide_basis:
+        shown_basis = ""
     ctx.update(
         {
             "step": current,
@@ -1010,7 +1023,7 @@ def review_page(request, round_, step=""):
             "shown_basis": shown_basis,
             "shown_outcome_rules": shown_rules,
             "shown_record": shown_record,
-            "observe_ask": OBSERVE_ASK,
+            "observe_ask": OBSERVE_ASK_CURRENT_ONLY if current_only else OBSERVE_ASK,
             "discuss_ask": DISCUSS_ASK,
             "shown_version": shown,
             "is_current": shown == round_.rubric_version,
@@ -1076,7 +1089,7 @@ def review_page(request, round_, step=""):
     if current.key == "credible":
         ctx.update(_credible_context(request, round_, applicants, rubric))
     # On a round that scores credible on follow-ups, the AI's criteria head AI Analysis.
-    ctx["criteria_in_analysis"] = steps is review_steps.SCORED_STEPS
+    ctx["criteria_in_analysis"] = current_only
     if current.extra:
         ctx.update(current.extra(ctx))
     ctx["steps"] = review_steps.tab_bar(ctx, current)

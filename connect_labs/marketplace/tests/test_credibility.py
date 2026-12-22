@@ -12,6 +12,7 @@ from django.core.exceptions import ValidationError
 from django.urls import reverse
 
 from connect_labs.marketplace import credibility, followup_responses, goals, queries, review_steps
+from connect_labs.marketplace.tests.round_fixtures import CRITERIA
 from connect_labs.mcp.tools import marketplace as tools
 from connect_labs.solicitations.local_models import CredibilityScore, SolicitationFollowup
 
@@ -266,6 +267,27 @@ class TestTheCredibleStep:
     def test_ai_analysis_carries_the_criteria(self, client, scored_round, member):
         page = _page(client, member, "ai-analysis").content.decode()
         assert 'data-testid="criteria"' in page
+
+    @pytest.mark.parametrize("params", [{}, {"version": "v1"}, {"compare": "v1"}])
+    def test_ai_analysis_shows_the_current_version_alone(self, client, scored_round, scored, member, ace, params):
+        from connect_labs.solicitations.data_access import SolicitationsDataAccess
+
+        da = SolicitationsDataAccess(user=ace)
+        da.set_round_criteria("battery-2026", CRITERIA, "v2 of the v1 criteria.")
+        da.set_round_observations("battery-2026", "v2", "Cost did not separate anyone.", "v1")
+        response = _page(client, member, "ai-analysis", **params)
+        page = response.content.decode()
+        assert response.context["shown_version"] == "v2" and response.context["comparison"] is None
+        for gone in ("comparison", "no-comparison", "compare-picker", "versions", "basis", "earlier-version"):
+            assert f'data-testid="{gone}"' not in page
+        assert "version 1" not in page.lower() and "v1 criteria" not in page
+        assert response.context["progress"]["next_version"] == 3
+        assert "no mention of earlier versions" in response.context["observe_ask"]
+
+    def test_the_analysis_status_line_compares_with_nothing(self, scored_round):
+        scored_round.rubric_version, scored_round.evaluation_criteria = "v2", CRITERIA
+        ctx = {"round": scored_round, "progress": {"ai_on_current": 2, "applicants": 3}, "previous_version": None}
+        assert review_steps._ai_analysis_status(ctx) == "2 of 3 on version 2"
 
     def test_a_bare_review_opens_on_credible(self, client, scored_round, member):
         client.force_login(member)

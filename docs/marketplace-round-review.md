@@ -400,7 +400,10 @@ Applicants with no follow-up form are not scored and are never credible. Scores 
 
 Such a round's Review tab is **Credible → AI Analysis → Human Review**
 (`review_steps.steps_for`): there is no AI Review step, and the AI's criteria head
-AI Analysis (`/review/criteria/` and `/review/ai-review/` redirect there). The
+AI Analysis (`/review/criteria/` and `/review/ai-review/` redirect there). It shows
+the current criteria version alone: no earlier version, comparison or version list,
+and `?version=` / `?compare=` are ignored. Earlier versions stay stored and readable
+through `marketplace_round_versions` and `marketplace_round_scores`. The
 Credible step is a short header (counts and the score button), the rubric folded
 away, the applicants (filters on the server: credible, short on, counts for a
 program, country, search, sort; open a row for every part), an Excel export of the

@@ -27,7 +27,7 @@ finding here is a reason to revise the criteria: back to step 1.
     <div class="px-4 sm:px-5 py-3.5 flex flex-wrap items-start justify-between gap-3 {% if shown_record.observations %}border-b border-brand-border-light{% endif %}">
       <div>
         <span class="text-sm font-semibold text-brand-deep-purple">AI Observations</span>
-        <span class="text-[12px] text-gray-500 ml-1">on the version {{ shown_version|slice:"1:" }} scores{% if shown_record.observations_compared_with %}, compared with version {{ shown_record.observations_compared_with|slice:"1:" }}{% endif %}</span>
+        <span class="text-[12px] text-gray-500 ml-1">on the version {{ shown_version|slice:"1:" }} scores{% if shown_record.observations_compared_with and not criteria_in_analysis %}, compared with version {{ shown_record.observations_compared_with|slice:"1:" }}{% endif %}</span>
         {% if shown_record.observations %}
           <div class="text-[11.5px] text-gray-400 mt-0.5">{% if shown_record.observations_by %}{{ shown_record.observations_by }} · {% endif %}{{ shown_record.observations_at|date:"j M Y, H:i" }} · each one can become a revision of the criteria</div>
         {% else %}
@@ -57,7 +57,8 @@ finding here is a reason to revise the criteria: back to step 1.
       {% endif %}
     {% endif %}
   </div>
-  {% if not comparison %}
+  {% comment %}A round with the criteria at the head of this step shows its current version alone: nothing to compare.{% endcomment %}
+  {% if not comparison and not criteria_in_analysis %}
     <div class="bg-white border border-brand-border-light rounded-lg px-4 sm:px-5 py-3 mb-4.5 flex flex-wrap items-center gap-3 text-[12.5px] text-gray-600" data-testid="no-comparison">
       {% if history|length > 1 %}
         <span>Version {{ shown_version|slice:"1:" }} on its own.</span>
