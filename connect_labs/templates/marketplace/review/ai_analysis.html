@@ -23,11 +23,15 @@ finding here is a reason to revise the criteria: back to step 1.
     {% endif %}
   </div>
 {% else %}
+  {% if criteria_in_analysis and summary.stale %}
+    {% comment %}The figures below count these, and this page has no version picker to tell them apart: say so.{% endcomment %}
+    <div class="text-[12.5px] text-amber-800 bg-amber-50 rounded-lg px-3 py-2 mb-4.5" data-testid="analysis-stale">{{ summary.stale }} of the {{ summary.scored }} scores below {{ summary.stale|pluralize:"was,were" }} given on earlier criteria, not the current ones. Run the AI review again before judging the criteria by these figures.</div>
+  {% endif %}
   <div class="bg-white border border-brand-border-light rounded-lg mb-4.5" data-testid="observations">
     <div class="px-4 sm:px-5 py-3.5 flex flex-wrap items-start justify-between gap-3 {% if shown_record.observations %}border-b border-brand-border-light{% endif %}">
       <div>
         <span class="text-sm font-semibold text-brand-deep-purple">AI Observations</span>
-        <span class="text-[12px] text-gray-500 ml-1">on the version {{ shown_version|slice:"1:" }} scores{% if shown_record.observations_compared_with and not criteria_in_analysis %}, compared with version {{ shown_record.observations_compared_with|slice:"1:" }}{% endif %}</span>
+        <span class="text-[12px] text-gray-500 ml-1">on the version {{ shown_version|slice:"1:" }} scores{% if shown_record.observations_compared_with %}, compared with version {{ shown_record.observations_compared_with|slice:"1:" }}{% endif %}</span>
         {% if shown_record.observations %}
           <div class="text-[11.5px] text-gray-400 mt-0.5">{% if shown_record.observations_by %}{{ shown_record.observations_by }} · {% endif %}{{ shown_record.observations_at|date:"j M Y, H:i" }} · each one can become a revision of the criteria</div>
         {% else %}

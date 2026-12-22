@@ -342,6 +342,17 @@ class TestTheCredibleStep:
         assert "version 1" not in page.lower() and "v1 criteria" not in page
         assert response.context["progress"]["next_version"] == 3
         assert "no mention of earlier versions" in response.context["observe_ask"]
+        assert "compare" not in response.context["revise_ask"]
+        assert "Cost did not separate anyone." not in page, "written against v1: withheld"
+        # The one AI review is still on v1, and the page says so.
+        assert response.context["summary"]["stale"] == 1 and 'data-testid="analysis-stale"' in page
+
+    def test_observations_written_on_their_own_are_shown(self, client, scored_round, scored, member, ace):
+        from connect_labs.solicitations.data_access import SolicitationsDataAccess
+
+        SolicitationsDataAccess(user=ace).set_round_observations("battery-2026", "v1", "Reach decides.")
+        page = _page(client, member, "ai-analysis").content.decode()
+        assert "Reach decides." in page and 'data-testid="analysis-stale"' not in page
 
     def test_the_analysis_status_line_compares_with_nothing(self, scored_round):
         scored_round.rubric_version, scored_round.evaluation_criteria = "v2", CRITERIA

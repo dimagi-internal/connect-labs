@@ -391,10 +391,13 @@ CRITERIA_ASK = (
 # What the Review tab's "Revise the criteria" button sends: the person's own
 # words are appended (round_review.js, data-ask-input). A revision is always a
 # new version, proposed for approval, and scored again before it is judged.
+_COMPARE_AFTER = " so the AI Analysis can compare it with the current version"
 REVISE_ASK = (
     "Revise this EOI round's evaluation criteria as a new version, for me to approve, "
-    "then score every response on it so the AI Analysis can compare it with the current version. The change:"
+    f"then score every response on it{_COMPARE_AFTER}. The change:"
 )
+# A round that shows its current version alone has no comparison to score towards.
+REVISE_ASK_CURRENT_ONLY = REVISE_ASK.replace(_COMPARE_AFTER, "")
 
 
 # What AI Analysis' "Discuss and act on these" sends: acting on the AI Observations is a
@@ -1026,6 +1029,9 @@ def review_page(request, round_, step=""):
         shown_basis, shown_rules = queries.outcome_rules_of(round_.criteria_basis)
     if hide_basis:
         shown_basis = ""
+    if current_only and shown_record and shown_record["observations_compared_with"]:
+        # Written against an earlier version: withheld here (they stay stored) until some are written on their own.
+        shown_record = {**shown_record, "observations": "", "observations_compared_with": ""}
     ctx.update(
         {
             "step": current,
@@ -1083,7 +1089,7 @@ def review_page(request, round_, step=""):
             ),
             "next_href": next((a["href"] for a in applicants if a["response"].pk == reviewed["next_pk"]), ""),
             **_ai_review_button(round_),
-            "revise_ask": REVISE_ASK,
+            "revise_ask": REVISE_ASK_CURRENT_ONLY if current_only else REVISE_ASK,
         }
     )
     if current.key == "human-review":
