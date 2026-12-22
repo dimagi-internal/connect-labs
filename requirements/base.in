@@ -1,4 +1,3 @@
-python-slugify
 Pillow
 argon2-cffi
 whitenoise
@@ -7,10 +6,8 @@ hiredis
 httpx[http2]>=0.27
 celery
 django-oauth-toolkit
-jsonpath-ng
 quickcache
-tablib[xlsx]
-flatten-dict
+tablib[xlsx]  # django-tables2 needs it for table exports; its xlsx extra brings openpyxl
 geopy
 gevent
 sentry-sdk
@@ -19,7 +16,6 @@ sentry-sdk
 # ------------------------------------------------------------------------------
 django
 django-environ
-django-model-utils
 django-celery-beat
 django-crispy-forms
 crispy-tailwind
@@ -30,8 +26,6 @@ django-cors-headers
 # DRF-spectacular for api documentation
 drf-spectacular
 django-tables2
-django-filter
-django-autocomplete-light
 django-htmx
 django-pghistory
 
@@ -52,7 +46,7 @@ cryptography>=50
 pandas
 pydantic-ai>=2.53.0  # floor: security fix (2026-11-18 audit)
 shapely>=2.0.0  # For coverage maps WKT parsing
-geopandas>=1.1.4  # For coverage maps spatial operations
+pyproj  # Metre-accurate distances for microplans (core/geo.py, clustering.py)
 markdown  # For solicitation markdown rendering
 nh3  # HTML sanitizer for user-authored markdown output (XSS defense)
 mcp>=1.0.0  # MCP protocol library (low-level; pulled in by fastmcp)

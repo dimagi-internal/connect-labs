@@ -75,7 +75,6 @@ certifi==2026.10.23
     #   httpcore
     #   httpx
     #   logfire-sdk
-    #   pyogrio
     #   pyproj
     #   requests
     #   sentry-sdk
@@ -124,13 +123,10 @@ django==6.0.11
     #   crispy-tailwind
     #   dimagi-canopy
     #   django-anymail
-    #   django-autocomplete-light
     #   django-celery-beat
     #   django-cors-headers
     #   django-crispy-forms
-    #   django-filter
     #   django-htmx
-    #   django-model-utils
     #   django-oauth-toolkit
     #   django-pghistory
     #   django-pgtrigger
@@ -142,8 +138,6 @@ django==6.0.11
     #   drf-spectacular
 django-anymail[amazon-ses]==15.1
     # via -r requirements/base.in
-django-autocomplete-light==5.0.0
-    # via -r requirements/base.in
 django-celery-beat==2.9.0
     # via -r requirements/base.in
 django-cors-headers==4.9.0
@@ -154,11 +148,7 @@ django-crispy-forms==2.7
     #   crispy-tailwind
 django-environ==0.14.0
     # via -r requirements/base.in
-django-filter==26.1
-    # via -r requirements/base.in
 django-htmx==1.29.0
-    # via -r requirements/base.in
-django-model-utils==5.0.0
     # via -r requirements/base.in
 django-oauth-toolkit==3.4.1
     # via -r requirements/base.in
@@ -202,16 +192,12 @@ fastmcp-slim[client,server]==4.2.1
     # via
     #   fastmcp
     #   pydantic-ai-slim
-flatten-dict==0.5.0
-    # via -r requirements/base.in
 future==1.0.0
     # via s2sphere
 genai-prices==0.2.4
     # via pydantic-ai-slim
 geographiclib==2.1
     # via geopy
-geopandas==1.1.4
-    # via -r requirements/base.in
 geopy==2.5.0
     # via -r requirements/base.in
 gevent==26.9.0
@@ -289,8 +275,6 @@ joserfc==1.8.0
     # via
     #   authlib
     #   fastmcp-slim
-jsonpath-ng==1.8.0
-    # via -r requirements/base.in
 jsonref==1.1.0
     # via fastmcp-slim
 jsonschema==4.26.0
@@ -336,11 +320,9 @@ nh3==0.3.7
     # via -r requirements/base.in
 numpy==2.5.3
     # via
-    #   geopandas
     #   k-means-constrained
     #   ortools
     #   pandas
-    #   pyogrio
     #   scikit-learn
     #   scipy
     #   shapely
@@ -403,15 +385,12 @@ ortools==9.15.6755
 packaging==26.3
     # via
     #   fastmcp-slim
-    #   geopandas
     #   gunicorn
     #   kombu
     #   opentelemetry-instrumentation
-    #   pyogrio
 pandas==3.0.6
     # via
     #   -r requirements/base.in
-    #   geopandas
     #   ortools
 pathable==0.6.0
     # via jsonschema-path
@@ -476,14 +455,12 @@ pyjwt[crypto]==2.15.1
     #   -r requirements/base.in
     #   dimagi-canopy
     #   mcp
-pyogrio==0.13.0
-    # via geopandas
 pyperclip==1.11.0
     # via
     #   fastmcp-slim
     #   pydantic-ai-slim
 pyproj==3.8.0
-    # via geopandas
+    # via -r requirements/base.in
 python-crontab==3.4.0
     # via django-celery-beat
 python-dateutil==2.9.0.post0
@@ -499,8 +476,6 @@ python-multipart==0.0.32
     # via
     #   fastmcp-slim
     #   mcp
-python-slugify==9.0.0
-    # via -r requirements/base.in
 pyyaml==6.0.3
     # via
     #   drf-spectacular
@@ -559,9 +534,7 @@ scipy==1.18.1
 sentry-sdk==2.69.2
     # via -r requirements/base.in
 shapely==2.1.2
-    # via
-    #   -r requirements/base.in
-    #   geopandas
+    # via -r requirements/base.in
 six==1.17.0
     # via
     #   k-means-constrained
@@ -588,8 +561,6 @@ tablib[xlsx]==3.10.0
     # via -r requirements/base.in
 tenacity==9.1.4
     # via google-genai
-text-unidecode==1.3
-    # via python-slugify
 threadpoolctl==3.7.0
     # via scikit-learn
 tiktoken==0.14.0
