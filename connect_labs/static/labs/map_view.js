@@ -4,6 +4,7 @@
  * address keeps up (?layers=a,b), so a deck can link to exactly what is on screen.
  * ?at=lat,lng,zoom opens the map there, and moving the map writes it: a microplan's work
  * areas are 25-50 m across, so at a whole country's zoom they cannot be seen at all.
+ * ?day=2026-12-07 shows a microplans layer's coverage at the end of that day.
  */
 (function (global) {
   'use strict';
@@ -33,6 +34,13 @@
       [at.lat.toFixed(5), at.lng.toFixed(5), at.zoom.toFixed(1)].join(','),
     );
     return url.toString();
+  }
+
+  // The same view on another day of a microplans layer's coverage.
+  function withDay(href, day) {
+    const url = new URL(href);
+    url.searchParams.set('day', day);
+    return url.pathname + url.search;
   }
 
   function shownIds(root) {
@@ -65,6 +73,10 @@
       url.searchParams.set('present', '1');
       print.setAttribute('href', url.pathname + url.search);
     }
+    // Stepping to another day keeps the layers and the place on screen now.
+    root.querySelectorAll('[data-mv-day]').forEach((el) => {
+      el.setAttribute('href', withDay(href, el.getAttribute('data-mv-day')));
+    });
   }
 
   // The picker makes its map after this script runs, then frames its layers: wait for that
@@ -88,7 +100,7 @@
     });
   }
 
-  global.MapView = { withLayers, readAt, withAt, shownIds };
+  global.MapView = { withLayers, readAt, withAt, withDay, shownIds };
   if (typeof document !== 'undefined') {
     if (document.readyState === 'loading')
       document.addEventListener('DOMContentLoaded', start);

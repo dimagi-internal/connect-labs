@@ -1,10 +1,13 @@
 """The map view page: `/labs/maps/<slug>/`, a saved layered map drawn read-only on the shared AreaPicker.
 
 `?layers=a,b` chooses which layers start switched on (so a deck can link to one state);
+`?day=2026-12-07` shows a microplans layer's coverage as it stood that day;
 `?present=1` (or `?print=1`) hides labs' chrome and the page's own text for a screenshot.
 """
 
 from __future__ import annotations
+
+from datetime import date
 
 from django.conf import settings
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -31,6 +34,20 @@ def _print_mode(request) -> bool:
     return is_present_mode(request) or str(request.GET.get("print", "")).lower() in ("1", "true", "yes", "on")
 
 
+def _days(request, panel: list[dict]) -> list[dict]:
+    """The day picker: one link per recorded day, keeping the rest of the address."""
+    layers = [layer for layer in panel if layer.get("days") and layer["visible"]]
+    if not layers:
+        return []
+    chosen = layers[0]["day"]
+    out = []
+    for iso in sorted({d for layer in layers for d in layer["days"]}):
+        query = request.GET.copy()
+        query["day"] = iso
+        out.append({"iso": iso, "date": date.fromisoformat(iso), "url": f"?{query.urlencode()}", "on": iso == chosen})
+    return out
+
+
 class MapViewListView(_SignedIn, TemplateView):
     template_name = "map_views/list.html"
 
@@ -48,7 +65,9 @@ class MapViewPage(_SignedIn, TemplateView):
             raise Http404("No such map view")
         raw = self.request.GET.get("layers")
         shown = None if raw is None else {s.strip() for s in raw.split(",") if s.strip()}
-        drawn = layers_mod.render(view, caller_for(self.request), self.request.user, shown_ids=shown)
+        drawn = layers_mod.render(
+            view, caller_for(self.request), self.request.user, shown_ids=shown, day=self.request.GET.get("day")
+        )
         picker = {
             "id": "mapview",
             "script_id": "sap-config-mapview",
@@ -63,6 +82,7 @@ class MapViewPage(_SignedIn, TemplateView):
         return super().get_context_data(
             view=view,
             panel=panel,
+            days=_days(self.request, panel),
             withheld=drawn["withheld"],
             picker=picker,
             present_mode=_print_mode(self.request),

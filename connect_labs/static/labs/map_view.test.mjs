@@ -54,3 +54,13 @@ test('a place written to the address reads back, other parameters kept', () => {
   assert.equal(new URL(out).searchParams.get('layers'), 'a');
   assert.deepEqual(MV.readAt(out), { lat: 3.1144, lng: 43.6485, zoom: 15 });
 });
+
+test('another day keeps the layers and the place on screen', () => {
+  const href =
+    'https://labs.example/labs/maps/x/?layers=microplans&at=3.1,43.6,14&day=2026-12-05';
+  const url = new URL('https://labs.example' + MV.withDay(href, '2026-12-07'));
+  assert.equal(url.pathname, '/labs/maps/x/');
+  assert.equal(url.searchParams.get('day'), '2026-12-07');
+  assert.equal(url.searchParams.get('layers'), 'microplans');
+  assert.equal(url.searchParams.get('at'), '3.1,43.6,14');
+});

@@ -33,7 +33,10 @@ _LAYER = {
         "computed from the answers; else counted from the respondents' targeting and service areas), "
         "`names_list` (default false: a names-by-area list for those readers), `scale`.\n"
         "kind 'microplan_work_areas': `program_id`, `plan_ids` [plan id] (may be empty until the plans "
-        "exist), `coverage` {work-area id or 'plan:wa': 'covered'|'partly'|'not_reached' or a share 0-1}."
+        "exist), `coverage` {work-area id or 'plan:wa': 'covered'|'partly'|'not_reached' or a share 0-1}; "
+        "`coverage_by_day` {'YYYY-MM-DD': that same mapping as it stood at the end of that day} puts a day "
+        "picker on the page (`?day=` links to one day; the last day shows by default; an area a day leaves "
+        "out has no coverage yet). map_view_get lists its dates as `coverage_days`."
     ),
     "properties": {
         "id": {"type": "string"},

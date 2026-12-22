@@ -18,7 +18,9 @@ picker (`static/labs/area_picker.js`). Every layer says whether it is **real** o
   ``names_list: true``, and only for those readers).
 * ``microplan_work_areas`` -- the work areas of microplans (``program_id`` + ``plan_ids``),
   each coloured by its coverage (``coverage`` inline, keyed by work-area id, else the work
-  area's own ``coverage`` property): covered / partly / not reached.
+  area's own ``coverage`` property): covered / partly / not reached. ``coverage_by_day``
+  (ISO date -> the same mapping as it stood at the end of that day) adds a day picker, so
+  one map plays a campaign filling in; ``?day=`` chooses, else the last day shows.
 
 `clean_layers` checks and stores what a caller gave (resolving each area's outline once,
 at save time); `render` builds what one reader sees. Nothing here is country-specific.
@@ -29,6 +31,7 @@ from __future__ import annotations
 import logging
 import math
 import re
+from datetime import date
 
 from django.core.exceptions import ValidationError
 
@@ -39,6 +42,7 @@ PROVENANCES = {"real": "Real", "simulated": "Simulated"}
 STYLES = ("categorical", "choropleth")
 MAX_LAYERS = 12
 MAX_LAYER_AREAS = 300
+MAX_COVERAGE_DAYS = 62
 MAX_TEXT = 600
 LAYER_ID = re.compile(r"^[a-z][a-z0-9_-]{0,39}$")
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -255,7 +259,43 @@ def _clean_one(raw, i: int) -> dict:
         for k, v in coverage.items():
             _coverage_key(v, f"{what} coverage of {k}")
         layer.update({"program_id": pid if pid not in ("",) else None, "plan_ids": plan_ids, "coverage": coverage})
+        by_day = _clean_coverage_by_day(raw.get("coverage_by_day"), what)
+        if by_day:
+            layer["coverage_by_day"] = by_day
     return layer
+
+
+def _clean_coverage_by_day(raw, what: str) -> dict:
+    """ISO date -> coverage at the end of that day, in date order."""
+    if raw in (None, "", {}):
+        return {}
+    if not isinstance(raw, dict):
+        raise _bad(f"{what}: coverage_by_day maps a date (YYYY-MM-DD) to that day's coverage")
+    if len(raw) > MAX_COVERAGE_DAYS:
+        raise _bad(f"{what}: coverage_by_day has at most {MAX_COVERAGE_DAYS} days")
+    for day, coverage in raw.items():
+        try:
+            ok = date.fromisoformat(day).isoformat() == day
+        except (TypeError, ValueError):
+            ok = False
+        if not ok:
+            raise _bad(f"{what}: {day} is not a date (YYYY-MM-DD)")
+        if not isinstance(coverage, dict):
+            raise _bad(f"{what}: coverage on {day} maps a work-area id to its coverage")
+        for k, v in coverage.items():
+            _coverage_key(v, f"{what} coverage of {k} on {day}")
+    return {day: raw[day] for day in sorted(raw)}
+
+
+def coverage_day(layer: dict, day: str | None) -> str | None:
+    """The recorded day a layer shows for ``day``: that day, else the last one before it, else the last."""
+    days = sorted(layer.get("coverage_by_day") or {})
+    if not days:
+        return None
+    if not day:
+        return days[-1]
+    before = [d for d in days if d <= day]
+    return before[-1] if before else days[0]
 
 
 def _clean_scale(raw, what: str) -> dict:
@@ -622,11 +662,12 @@ def _coverage_key(value, what: str) -> str:
     return "partly" if share > 0 else "not_reached"
 
 
-def _render_microplans(layer: dict, user) -> dict:
+def _render_microplans(layer: dict, user, day: str | None = None) -> dict:
     colours = {c["key"]: c for c in COVERAGE}
     counts = {c["key"]: 0 for c in COVERAGE}
     areas, points, problems = [], [], []
-    coverage = layer.get("coverage") or {}
+    shown = coverage_day(layer, day)
+    coverage = layer["coverage_by_day"][shown] if shown else layer.get("coverage") or {}
     for plan_id in layer.get("plan_ids") or []:
         try:
             from connect_labs.mcp.tools.microplans import _data_access, _require_program_access
@@ -646,7 +687,9 @@ def _render_microplans(layer: dict, user) -> dict:
         for w in plan.work_areas:
             wid = str(w.get("id"))
             props = w.get("properties") or {}
-            raw = coverage.get(f"{plan_id}:{wid}", coverage.get(wid, props.get("coverage")))
+            # A chosen day speaks for every area: one it does not name was not reached yet, so the
+            # plan's own (latest) coverage must not show through.
+            raw = coverage.get(f"{plan_id}:{wid}", coverage.get(wid, None if shown else props.get("coverage")))
             try:
                 key = _coverage_key(raw, "coverage")
             except ValidationError:
@@ -667,13 +710,15 @@ def _render_microplans(layer: dict, user) -> dict:
         "legend": legend,
         "problems": problems,
         "opacity_default": DEFAULT_OPACITY["microplans"],
+        **({"day": shown, "days": sorted(layer["coverage_by_day"])} if shown else {}),
     }
 
 
-def render(view, caller, user, *, shown_ids=None) -> dict:
+def render(view, caller, user, *, shown_ids=None, day=None) -> dict:
     """What one reader sees: the layers they may see, drawn; how many internal layers were left out.
 
     ``shown_ids`` (from ``?layers=``) chooses which start switched on; else each layer's ``visible``.
+    ``day`` (from ``?day=``) is the day a layer with ``coverage_by_day`` shows.
     """
     drawn, withheld = [], 0
     for layer in view.layers or []:
@@ -685,7 +730,7 @@ def render(view, caller, user, *, shown_ids=None) -> dict:
                 "areas": _render_areas,
                 "targeting": lambda la: _render_targeting(la, caller),
                 "respondent_area_counts": _render_counts,
-                "microplan_work_areas": lambda la: _render_microplans(la, user),
+                "microplan_work_areas": lambda la: _render_microplans(la, user, day),
             }[layer["kind"]](layer)
         except Exception:  # noqa: BLE001 -- one broken layer must not take the map down
             logger.exception("map view %s: layer %s failed", view.slug, layer.get("id"))
@@ -713,7 +758,9 @@ def render(view, caller, user, *, shown_ids=None) -> dict:
 
 def summary(layer: dict) -> dict:
     """A stored layer without its outlines (what map_view_get returns by default)."""
-    out = {k: v for k, v in layer.items() if k != "areas"}
+    out = {k: v for k, v in layer.items() if k not in ("areas", "coverage_by_day")}
+    if layer.get("coverage_by_day"):
+        out["coverage_days"] = sorted(layer["coverage_by_day"])
     if "areas" in layer:
         out["areas"] = [{k: v for k, v in a.items() if k != "geometry"} for a in layer["areas"]]
     return out

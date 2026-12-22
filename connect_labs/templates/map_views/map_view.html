@@ -26,6 +26,15 @@
     <p class="text-xs text-gray-500 mb-3" data-testid="mv-withheld">{{ withheld }} internal layer{{ withheld|pluralize }} of this map {{ withheld|pluralize:"is,are" }} not shown to you.</p>
     {% endif %}
 
+    {% if days %}
+    <nav class="mb-3 flex flex-wrap items-center gap-2 text-sm" aria-label="Day" data-testid="mv-days">
+      <span class="text-gray-600">Coverage at the end of</span>
+      {% for d in days %}
+      <a href="{{ d.url }}" data-mv-day="{{ d.iso }}"{% if d.on %} aria-current="date"{% endif %} class="rounded border px-2 py-1 {% if d.on %}border-brand-deep-purple bg-brand-deep-purple font-semibold text-white{% else %}border-gray-300 text-gray-700 hover:bg-gray-50{% endif %}">{{ d.date|date:"j M" }}</a>
+      {% endfor %}
+    </nav>
+    {% endif %}
+
     <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_20rem] gap-4">
       <div class="min-w-0" style="height: {% if present_mode %}82vh{% else %}min(44rem, 75vh){% endif %}; min-height: 22rem;">
         {% include "labs/_area_picker.html" with picker=picker height="h-full" %}
