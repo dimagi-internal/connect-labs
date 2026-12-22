@@ -34,7 +34,14 @@ test('?at= opens the map at a place, and is ignored when it is not one', () => {
     lng: 43.648,
     zoom: 15,
   });
-  for (const bad of ['', '?at=', '?at=3,43', '?at=a,b,c', '?at=99,43,5', '?at=3,,5'])
+  for (const bad of [
+    '',
+    '?at=',
+    '?at=3,43',
+    '?at=a,b,c',
+    '?at=99,43,5',
+    '?at=3,,5',
+  ])
     assert.equal(at(bad), null, bad);
 });
 
