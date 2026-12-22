@@ -13,11 +13,12 @@ AWSTemplateFormatVersion: '2010-09-09'
 # billed per second while it runs and exits when the job is done.
 #
 # Owns: one inline IAM policy on the existing ECS task role, letting the app
-#   start, list and stop its own synthetic tasks on the labs cluster; and two
-#   alarms on those tasks (below), here rather than in labs-monitoring.yml, which
+#   start, list and stop its own synthetic tasks on the labs cluster; and the
+#   log-line alarms below (two on those tasks, one on the broker, one on the Claude
+#   API key), here rather than in labs-monitoring.yml, which
 #   is at CloudFormation's 51,200-byte inline-template limit.
 # References, does NOT own: the task role, the execution role, the cluster, the
-#   worker log group, the alert topic (labs-monitoring.yml's export).
+#   worker and web log groups, the alert topic (labs-monitoring.yml's export).
 #
 # Deploy (needs CAPABILITY_NAMED_IAM; ship it before the app change turns
 # SYNTHETIC_JOBS_ON_ECS on):
@@ -48,6 +49,10 @@ Parameters:
     Type: String
     Default: /ecs/labs-jj-worker
     Description: Log group a synthetic task (and the worker's reaper) logs to.
+  WebLogGroupName:
+    Type: String
+    Default: /ecs/labs-jj-web
+    Description: Log group of the web service, which also calls Claude.
 
 Resources:
   TaskRoleSyntheticJobsPolicy:
@@ -219,6 +224,57 @@ Resources:
       EvaluationPeriods: 3
       DatapointsToAlarm: 2
       Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!ImportValue labs-jj-alert-topic-arn]
+
+  # Anthropic refused the saved Claude API key, so every AI feature is failing.
+  #
+  # 2026-12-10: the key began answering 401. Callers catch and retry their own
+  # failures, so nothing paged for twelve days, until a person's scoring run over
+  # 310 applicants saved nothing. connect_labs/ai/claude.py logs this line on every
+  # 401 or 403; test_monitoring_template.py keeps the two in step. Both tiers call
+  # Claude and both filters feed the one metric.
+  ClaudeKeyRefusedWorkerMetricFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref WorkerLogGroupName
+      FilterPattern: '"claude: Anthropic refused the saved API key"'
+      MetricTransformations:
+        - MetricNamespace: Labs/Claude
+          MetricName: KeyRefused
+          MetricValue: '1'
+          DefaultValue: 0
+
+  ClaudeKeyRefusedWebMetricFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref WebLogGroupName
+      FilterPattern: '"claude: Anthropic refused the saved API key"'
+      MetricTransformations:
+        - MetricNamespace: Labs/Claude
+          MetricName: KeyRefused
+          MetricValue: '1'
+          DefaultValue: 0
+
+  ClaudeKeyRefusedAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: labs-jj-claude-key-refused
+      AlarmDescription: >-
+        Anthropic refused the Claude API key saved for labs (HTTP 401 or 403): every AI
+        feature fails until it is replaced. FIRST, the status and when it began: aws logs
+        filter-log-events --profile labs-observe --region us-east-1 --log-group-name
+        /ecs/labs-jj-worker --filter-pattern '"refused the saved API key"' --start-time
+        <page-1h in ms>, then the same on /ecs/labs-jj-web. FIX: Dimagi staff save a
+        working key at Labs Admin > Claude API key (it is checked on save and in force at
+        once), then re-run what failed. Runbook: docs/PERFORMANCE_RUNBOOK.md §9.
+      Namespace: Labs/Claude
+      MetricName: KeyRefused
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
       ComparisonOperator: GreaterThanOrEqualToThreshold
       TreatMissingData: notBreaching
       AlarmActions: [!ImportValue labs-jj-alert-topic-arn]
