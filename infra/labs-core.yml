@@ -29,8 +29,6 @@ AWSTemplateFormatVersion: '2010-09-09'
 #
 # Known gaps this stack records rather than hides, each needing a window or a
 # decision (infra/README.md § labs-core):
-#   - Postgres StorageEncrypted: false. RDS cannot encrypt in place; it takes a
-#     snapshot -> encrypted copy -> restore -> cutover, with downtime.
 #   - Everything sits in public subnets (tasks get public IPs); the security
 #     groups below are what keep RDS/Redis/tasks unreachable from outside.
 
@@ -217,15 +215,16 @@ Resources:
       AllocatedStorage: '100'
       MaxAllocatedStorage: 500
       StorageType: gp3
-      # Known gap: false. Changing it here would REPLACE the instance -- see the
-      # header and infra/README.md § labs-core for the encryption cutover.
-      StorageEncrypted: false
+      # Encrypted since 2026-12-22 (infra/rds-bluegreen.md). Changing either of these
+      # two here would REPLACE the instance; a key change is another blue/green.
+      StorageEncrypted: true
+      KmsKeyId: !ImportValue labs-jj-rds-key-arn
       AvailabilityZone: us-east-1a
       MultiAZ: false
       PubliclyAccessible: false
       DBSubnetGroupName: !Ref DatabaseSubnetGroup
       VPCSecurityGroups: [!Ref DatabaseSecurityGroup]
-      DBParameterGroupName: default.postgres18
+      DBParameterGroupName: !ImportValue labs-jj-postgres18-parameter-group
       OptionGroupName: default:postgres-18
       CACertificateIdentifier: rds-ca-rsa2048-g1
       DeletionProtection: true

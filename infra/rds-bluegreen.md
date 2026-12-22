@@ -89,6 +89,8 @@ that is a brief I/O freeze (seconds). It is not otherwise visible.
    recovery does **not** carry over: the new instance can restore only to times after the
    green environment was created. `-old1` is read-only and holds the history before that.
    Take a final manual snapshot of it before deleting (`labs-jj-postgres-old1-final`).
+   To stop paying for it sooner, stop it once the snapshot is done: its automated
+   backups stay restorable, but RDS starts a stopped instance again after 7 days.
    The agent policy stops an agent deleting `labs-jj-postgres`, not `-old1`; deleting
    `-old1` is still a person's call. Then delete the blue/green deployment object
    (`aws rds delete-blue-green-deployment`, without `--delete-target`).
@@ -100,10 +102,23 @@ that is a brief I/O freeze (seconds). It is not otherwise visible.
       says `Remove` with no other action).
    2. Import it back with the template that matches the live instance:
       `StorageEncrypted: true`, `KmsKeyId: <labs-jj-rds-key-arn>`,
-      `DBParameterGroupName: labs-jj-postgres18`, and the output restored
-      (`--change-set-type IMPORT`, `DBInstanceIdentifier=labs-jj-postgres`).
-   3. `detect-stack-drift` must say `IN_SYNC`. Remove the "known gap" from the header
+      `DBParameterGroupName: labs-jj-postgres18` (`--change-set-type IMPORT`,
+      `DBInstanceIdentifier=labs-jj-postgres`). Leave the output out: an import cannot
+      add outputs.
+   3. Restore the `DatabaseEndpoint` output with an ordinary change set, which must list
+      no resource changes.
+   4. `detect-stack-drift` must say `IN_SYNC`. Remove the "known gap" from the header
       and README.
+
+## Record: encryption, 2026-12-22
+
+- Switchover 16:12:30 UTC, 35s from call to `SWITCHOVER_COMPLETED`. RDS reported about 2s
+  of write downtime; apps logged database errors for about 20s (16:12:31 to 16:12:52) while
+  DNS moved, some of them `verify-full` refusing the renamed `-old1`'s certificate.
+- Run it from one process that already holds its AWS credentials. An agent's credentials
+  come from canopy-web, which loses its own database during the switchover.
+- Wait out running deploys first (`gh run list --status in_progress`, all three app repos).
+- labs-core reconciled the same day by step 8.
 
 ## Rollback
 
