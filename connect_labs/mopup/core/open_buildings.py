@@ -22,11 +22,9 @@ Colab-only, single-region, Drive-upload flow:
   - No TensorFlow — the gs:// bucket is public; a plain `requests` GET
     against its HTTPS mirror (storage.googleapis.com) works with no auth
     (confirmed live).
-  - `s2sphere`, not `s2geometry` — same S2 covering math (verified: tokens
-    it computes for a real Kano-area bbox matched real files in the
-    bucket), but installs via plain pip — no `swig`/C++ toolchain, so no
-    Dockerfile.base change needed (this repo's Docker base image doesn't
-    have `swig`).
+  - `s2geometry` is Google's own S2 library, as in the notebook. It ships
+    prebuilt wheels for Linux x86_64 and macOS (none for ARM Linux), so the
+    Docker image needs no `swig`/C++ toolchain.
   - Points only (`points_s2_level_6_gzip_no_header`), not polygons — a
     single S2 level-6 shard is large (confirmed live: ~75-115MB compressed
     for real Nigeria-area cells) and this app's map only ever plots
@@ -56,7 +54,7 @@ from datetime import timedelta
 
 import pandas as pd
 import requests
-import s2sphere
+import s2geometry
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from shapely.geometry import Point
@@ -94,18 +92,17 @@ def _s2_covering_tokens(bounds: tuple[float, float, float, float]) -> list[str]:
     """S2 cell tokens (at S2_LEVEL) covering a bounding box. Raises
     `ValueError` if the covering needs more than MAX_SHARDS_PER_WARD shards."""
     minx, miny, maxx, maxy = bounds
-    rect = s2sphere.LatLngRect.from_point_pair(
-        s2sphere.LatLng.from_degrees(miny, minx),
-        s2sphere.LatLng.from_degrees(maxy, maxx),
+    rect = s2geometry.S2LatLngRect.FromPointPair(
+        s2geometry.S2LatLng.FromDegrees(miny, minx),
+        s2geometry.S2LatLng.FromDegrees(maxy, maxx),
     )
-    coverer = s2sphere.RegionCoverer()
-    coverer.min_level = S2_LEVEL
-    coverer.max_level = S2_LEVEL
+    coverer = s2geometry.S2RegionCoverer()
+    coverer.set_fixed_level(S2_LEVEL)
     # Generous relative to the hard cap below, so a genuinely oversized
     # boundary's real shard count is visible in the error rather than
     # silently truncated by the coverer itself.
-    coverer.max_cells = MAX_SHARDS_PER_WARD * 4
-    tokens = [cell_id.to_token() for cell_id in coverer.get_covering(rect)]
+    coverer.set_max_cells(MAX_SHARDS_PER_WARD * 4)
+    tokens = [cell_id.ToToken() for cell_id in coverer.GetCovering(rect)]
     if len(tokens) > MAX_SHARDS_PER_WARD:
         raise ValueError(
             f"ward boundary spans {len(tokens)} Open Buildings shards (max {MAX_SHARDS_PER_WARD}) — "

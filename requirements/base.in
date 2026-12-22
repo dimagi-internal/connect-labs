@@ -58,7 +58,7 @@ pyjwt[crypto]  # JWTs (the canopy SDK signs/verifies through it too)
 # the Docker base image has no git, and its second stage re-resolves direct URLs.
 dimagi-canopy[django,ondemand] @ https://github.com/dimagi-internal/canopy-web/releases/download/dimagi-canopy-v0.45.0/dimagi_canopy-0.45.0-py3-none-any.whl
 duckdb>=1.5.5  # Overture Maps building footprints via S3 parquet (rooftop_surveys sampling)
-s2sphere  # S2 cell covering for Google Open Buildings direct-fetch (mopup) -- pure-Python, no swig/C++ toolchain
+s2geometry>=0.14.0  # S2 cell covering for Google Open Buildings direct-fetch (mopup); the first release with Linux wheels
 scikit-learn>=1.9.0  # k-means clustering for rooftop_surveys sampling
 k_means_constrained>=0.9.1  # balanced k-means for coverage microplans (even FLW workloads)
 

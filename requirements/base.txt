@@ -192,8 +192,6 @@ fastmcp-slim[client,server]==4.2.1
     # via
     #   fastmcp
     #   pydantic-ai-slim
-future==1.0.0
-    # via s2sphere
 genai-prices==0.2.4
     # via pydantic-ai-slim
 geographiclib==2.1
@@ -521,7 +519,7 @@ rpds-py==2026.6.3
     # via
     #   jsonschema
     #   referencing
-s2sphere==0.2.5
+s2geometry==0.14.0
     # via -r requirements/base.in
 s3transfer==0.19.2
     # via boto3
