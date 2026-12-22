@@ -23,6 +23,10 @@ finding here is a reason to revise the criteria: back to step 1.
     {% endif %}
   </div>
 {% else %}
+  {% if criteria_in_analysis and summary.stale %}
+    {% comment %}The figures below count these, and this page has no version picker to tell them apart: say so.{% endcomment %}
+    <div class="text-[12.5px] text-amber-800 bg-amber-50 rounded-lg px-3 py-2 mb-4.5" data-testid="analysis-stale">{{ summary.stale }} of the {{ summary.scored }} scores below {{ summary.stale|pluralize:"was,were" }} given on earlier criteria, not the current ones. Run the AI review again before judging the criteria by these figures.</div>
+  {% endif %}
   <div class="bg-white border border-brand-border-light rounded-lg mb-4.5" data-testid="observations">
     <div class="px-4 sm:px-5 py-3.5 flex flex-wrap items-start justify-between gap-3 {% if shown_record.observations %}border-b border-brand-border-light{% endif %}">
       <div>
@@ -57,7 +61,8 @@ finding here is a reason to revise the criteria: back to step 1.
       {% endif %}
     {% endif %}
   </div>
-  {% if not comparison %}
+  {% comment %}A round with the criteria at the head of this step shows its current version alone: nothing to compare.{% endcomment %}
+  {% if not comparison and not criteria_in_analysis %}
     <div class="bg-white border border-brand-border-light rounded-lg px-4 sm:px-5 py-3 mb-4.5 flex flex-wrap items-center gap-3 text-[12.5px] text-gray-600" data-testid="no-comparison">
       {% if history|length > 1 %}
         <span>Version {{ shown_version|slice:"1:" }} on its own.</span>

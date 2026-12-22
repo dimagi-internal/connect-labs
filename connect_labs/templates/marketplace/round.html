@@ -183,6 +183,7 @@
           <input type="hidden" name="form" value="{{ form_filter }}">
           <input type="hidden" name="french" value="{{ french_filter }}">
           <input type="hidden" name="screen" value="{{ screen_filter }}">
+          <input type="hidden" name="credible" value="{{ credible_filter }}">
           <button type="submit" class="inline-flex items-center px-3.5 py-2 bg-white text-gray-700 border border-gray-300 text-[13px] font-medium rounded-lg hover:bg-gray-50"
                   title="Downloads the applicants shown, with your filters and search, as an Excel file: every answer and contact detail, follow-up forms, and any earlier applications from the same organization, marked as duplicates.">
             <i class="fa-solid fa-download mr-2 text-[11px]"></i>Export to Excel
@@ -221,9 +222,9 @@
         {# The follow-up forms each applicant answered (marketplace/followup_responses.py). #}
         <div class="flex flex-wrap items-center gap-2" data-testid="filter-row-received">
           <span class="text-[11px] font-semibold text-gray-500 uppercase tracking-wider mr-1" title="The follow-up forms applicants have answered">Follow-up received</span>
-          <a href="?{% if french_filter %}french={{ french_filter }}{% endif %}{% if screen_filter %}&screen={{ screen_filter }}{% endif %}" data-filter="form" data-value="" class="px-2.5 py-1 rounded-full text-[12px] border {% if not form_filter %}bg-indigo-600 text-white border-indigo-600{% else %}bg-white text-gray-700 border-gray-300 hover:bg-gray-100{% endif %}">All</a>
+          <a href="?{% if french_filter %}french={{ french_filter }}{% endif %}{% if screen_filter %}&screen={{ screen_filter }}{% endif %}{% if credible_filter %}&credible={{ credible_filter }}{% endif %}" data-filter="form" data-value="" class="px-2.5 py-1 rounded-full text-[12px] border {% if not form_filter %}bg-indigo-600 text-white border-indigo-600{% else %}bg-white text-gray-700 border-gray-300 hover:bg-gray-100{% endif %}">All</a>
           {% for f in followup_forms %}
-            <a href="?form={{ f.key }}{% if french_filter %}&french={{ french_filter }}{% endif %}{% if screen_filter %}&screen={{ screen_filter }}{% endif %}" data-filter="form" data-value="{{ f.key }}" data-testid="filter-{{ f.key }}" class="px-2.5 py-1 rounded-full text-[12px] border {% if form_filter == f.key %}bg-indigo-600 text-white border-indigo-600{% else %}bg-white text-gray-700 border-gray-300 hover:bg-gray-100{% endif %}">{{ f.label }} <span class="tabular-nums opacity-75">{{ f.count }}</span></a>
+            <a href="?form={{ f.key }}{% if french_filter %}&french={{ french_filter }}{% endif %}{% if screen_filter %}&screen={{ screen_filter }}{% endif %}{% if credible_filter %}&credible={{ credible_filter }}{% endif %}" data-filter="form" data-value="{{ f.key }}" data-testid="filter-{{ f.key }}" class="px-2.5 py-1 rounded-full text-[12px] border {% if form_filter == f.key %}bg-indigo-600 text-white border-indigo-600{% else %}bg-white text-gray-700 border-gray-300 hover:bg-gray-100{% endif %}">{{ f.label }} <span class="tabular-nums opacity-75">{{ f.count }}</span></a>
           {% endfor %}
         </div>
         {% endif %}
@@ -231,9 +232,9 @@
         {# The language of the form the applicant filled in. #}
         <div class="flex flex-wrap items-center gap-2" data-testid="filter-row-language">
           <span class="text-[11px] font-semibold text-gray-500 uppercase tracking-wider mr-1">Language</span>
-          <a href="?{% if form_filter %}form={{ form_filter }}{% endif %}{% if screen_filter %}&screen={{ screen_filter }}{% endif %}" data-filter="french" data-value="" class="px-2.5 py-1 rounded-full text-[12px] border {% if not french_filter %}bg-indigo-600 text-white border-indigo-600{% else %}bg-white text-gray-700 border-gray-300 hover:bg-gray-100{% endif %}">Both</a>
-          <a href="?french=yes{% if form_filter %}&form={{ form_filter }}{% endif %}{% if screen_filter %}&screen={{ screen_filter }}{% endif %}" data-filter="french" data-value="yes" data-testid="filter-french" class="px-2.5 py-1 rounded-full text-[12px] border {% if french_filter == 'yes' %}bg-indigo-600 text-white border-indigo-600{% else %}bg-white text-gray-700 border-gray-300 hover:bg-gray-100{% endif %}">French</a>
-          <a href="?french=no{% if form_filter %}&form={{ form_filter }}{% endif %}{% if screen_filter %}&screen={{ screen_filter }}{% endif %}" data-filter="french" data-value="no" class="px-2.5 py-1 rounded-full text-[12px] border {% if french_filter == 'no' %}bg-indigo-600 text-white border-indigo-600{% else %}bg-white text-gray-700 border-gray-300 hover:bg-gray-100{% endif %}">English</a>
+          <a href="?{% if form_filter %}form={{ form_filter }}{% endif %}{% if screen_filter %}&screen={{ screen_filter }}{% endif %}{% if credible_filter %}&credible={{ credible_filter }}{% endif %}" data-filter="french" data-value="" class="px-2.5 py-1 rounded-full text-[12px] border {% if not french_filter %}bg-indigo-600 text-white border-indigo-600{% else %}bg-white text-gray-700 border-gray-300 hover:bg-gray-100{% endif %}">Both</a>
+          <a href="?french=yes{% if form_filter %}&form={{ form_filter }}{% endif %}{% if screen_filter %}&screen={{ screen_filter }}{% endif %}{% if credible_filter %}&credible={{ credible_filter }}{% endif %}" data-filter="french" data-value="yes" data-testid="filter-french" class="px-2.5 py-1 rounded-full text-[12px] border {% if french_filter == 'yes' %}bg-indigo-600 text-white border-indigo-600{% else %}bg-white text-gray-700 border-gray-300 hover:bg-gray-100{% endif %}">French</a>
+          <a href="?french=no{% if form_filter %}&form={{ form_filter }}{% endif %}{% if screen_filter %}&screen={{ screen_filter }}{% endif %}{% if credible_filter %}&credible={{ credible_filter }}{% endif %}" data-filter="french" data-value="no" class="px-2.5 py-1 rounded-full text-[12px] border {% if french_filter == 'no' %}bg-indigo-600 text-white border-indigo-600{% else %}bg-white text-gray-700 border-gray-300 hover:bg-gray-100{% endif %}">English</a>
         </div>
         {% endif %}
       </div>
@@ -243,14 +244,25 @@
       {# The Screen (marketplace/screen.py). #}
       <div class="px-4 sm:px-5 py-3 border-b border-brand-border-light bg-gray-50 flex flex-wrap items-center gap-2" data-testid="screen-filters">
         <span class="text-[11px] font-semibold text-gray-500 uppercase tracking-wider mr-1">Screen</span>
-        <a href="?{% if form_filter %}&form={{ form_filter }}{% endif %}{% if french_filter %}&french={{ french_filter }}{% endif %}" data-filter="screen" data-value="" class="px-2.5 py-1 rounded-full text-[12px] border {% if not screen_filter %}bg-indigo-600 text-white border-indigo-600{% else %}bg-white text-gray-700 border-gray-300 hover:bg-gray-100{% endif %}">All <span class="tabular-nums opacity-75">{{ applicants|length }}</span></a>
-        <a href="?screen=pass{% if form_filter %}&form={{ form_filter }}{% endif %}{% if french_filter %}&french={{ french_filter }}{% endif %}" data-filter="screen" data-value="pass" data-testid="screen-filter-pass" class="px-2.5 py-1 rounded-full text-[12px] border {% if screen_filter == 'pass' %}bg-indigo-600 text-white border-indigo-600{% else %}bg-white text-gray-700 border-gray-300 hover:bg-gray-100{% endif %}">Pass <span class="tabular-nums opacity-75">{{ screen_counts.pass }}</span></a>
-        <a href="?screen=person{% if form_filter %}&form={{ form_filter }}{% endif %}{% if french_filter %}&french={{ french_filter }}{% endif %}" data-filter="screen" data-value="person" data-testid="screen-filter-person" class="px-2.5 py-1 rounded-full text-[12px] border {% if screen_filter == 'person' %}bg-indigo-600 text-white border-indigo-600{% else %}bg-white text-gray-700 border-gray-300 hover:bg-gray-100{% endif %}">A person decides <span class="tabular-nums opacity-75">{{ screen_counts.person }}</span></a>
-        <a href="?screen=fail{% if form_filter %}&form={{ form_filter }}{% endif %}{% if french_filter %}&french={{ french_filter }}{% endif %}" data-filter="screen" data-value="fail" data-testid="screen-filter-fail" class="px-2.5 py-1 rounded-full text-[12px] border {% if screen_filter == 'fail' %}bg-indigo-600 text-white border-indigo-600{% else %}bg-white text-gray-700 border-gray-300 hover:bg-gray-100{% endif %}">Fail <span class="tabular-nums opacity-75">{{ screen_counts.fail }}</span></a>
+        <a href="?{% if form_filter %}&form={{ form_filter }}{% endif %}{% if french_filter %}&french={{ french_filter }}{% endif %}{% if credible_filter %}&credible={{ credible_filter }}{% endif %}" data-filter="screen" data-value="" class="px-2.5 py-1 rounded-full text-[12px] border {% if not screen_filter %}bg-indigo-600 text-white border-indigo-600{% else %}bg-white text-gray-700 border-gray-300 hover:bg-gray-100{% endif %}">All <span class="tabular-nums opacity-75">{{ applicants|length }}</span></a>
+        <a href="?screen=pass{% if form_filter %}&form={{ form_filter }}{% endif %}{% if french_filter %}&french={{ french_filter }}{% endif %}{% if credible_filter %}&credible={{ credible_filter }}{% endif %}" data-filter="screen" data-value="pass" data-testid="screen-filter-pass" class="px-2.5 py-1 rounded-full text-[12px] border {% if screen_filter == 'pass' %}bg-indigo-600 text-white border-indigo-600{% else %}bg-white text-gray-700 border-gray-300 hover:bg-gray-100{% endif %}">Pass <span class="tabular-nums opacity-75">{{ screen_counts.pass }}</span></a>
+        <a href="?screen=person{% if form_filter %}&form={{ form_filter }}{% endif %}{% if french_filter %}&french={{ french_filter }}{% endif %}{% if credible_filter %}&credible={{ credible_filter }}{% endif %}" data-filter="screen" data-value="person" data-testid="screen-filter-person" class="px-2.5 py-1 rounded-full text-[12px] border {% if screen_filter == 'person' %}bg-indigo-600 text-white border-indigo-600{% else %}bg-white text-gray-700 border-gray-300 hover:bg-gray-100{% endif %}">A person decides <span class="tabular-nums opacity-75">{{ screen_counts.person }}</span></a>
+        <a href="?screen=fail{% if form_filter %}&form={{ form_filter }}{% endif %}{% if french_filter %}&french={{ french_filter }}{% endif %}{% if credible_filter %}&credible={{ credible_filter }}{% endif %}" data-filter="screen" data-value="fail" data-testid="screen-filter-fail" class="px-2.5 py-1 rounded-full text-[12px] border {% if screen_filter == 'fail' %}bg-indigo-600 text-white border-indigo-600{% else %}bg-white text-gray-700 border-gray-300 hover:bg-gray-100{% endif %}">Fail <span class="tabular-nums opacity-75">{{ screen_counts.fail }}</span></a>
       </div>
       {% endif %}
 
-      {% if followup_on or received_on or screen_on %}
+      {% if credible_on %}
+      {# Capability and Quality, each against its pass mark (marketplace/credibility.py). #}
+      <div class="px-4 sm:px-5 py-3 border-b border-brand-border-light bg-gray-50 flex flex-wrap items-center gap-2" data-testid="credible-filters">
+        <span class="text-[11px] font-semibold text-gray-500 uppercase tracking-wider mr-1" title="Credible: {{ credible_rule }}">Credibility</span>
+        <a href="?{% if form_filter %}&form={{ form_filter }}{% endif %}{% if french_filter %}&french={{ french_filter }}{% endif %}{% if screen_filter %}&screen={{ screen_filter }}{% endif %}" data-filter="credible" data-value="" class="px-2.5 py-1 rounded-full text-[12px] border {% if not credible_filter %}bg-indigo-600 text-white border-indigo-600{% else %}bg-white text-gray-700 border-gray-300 hover:bg-gray-100{% endif %}">All <span class="tabular-nums opacity-75">{{ applicants|length }}</span></a>
+        {% for c in credible_states %}
+          <a href="?credible={{ c.key }}{% if form_filter %}&form={{ form_filter }}{% endif %}{% if french_filter %}&french={{ french_filter }}{% endif %}{% if screen_filter %}&screen={{ screen_filter }}{% endif %}" data-filter="credible" data-value="{{ c.key }}" data-testid="credible-filter-{{ c.key }}" class="px-2.5 py-1 rounded-full text-[12px] border {% if credible_filter == c.key %}bg-indigo-600 text-white border-indigo-600{% else %}bg-white text-gray-700 border-gray-300 hover:bg-gray-100{% endif %}">{{ c.label }} <span class="tabular-nums opacity-75">{{ c.count }}</span></a>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      {% if followup_on or received_on or screen_on or credible_on %}
       <div class="px-4 sm:px-5 py-2 border-b border-brand-border-light text-[12px] text-gray-500 flex flex-wrap items-center gap-x-3 gap-y-1">
         <span data-testid="followup-shown" id="applicant-filter-shown">{{ table_rows|length }} of {{ applicants|length }} shown</span>
         <span class="text-gray-400 hidden md:inline">Scroll the table sideways for more columns.</span>
@@ -269,6 +281,9 @@
             <th data-sort="text" class="px-4 sm:px-5 py-2.5 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider" title="Pass, fail, or a person decides: a real organization, answers of its own, the right type. A person's decision outranks the checks.">Screen</th>
             {% endif %}
             <th data-sort="text" class="px-4 sm:px-5 py-2.5 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider" title="The latest person's review, else the AI's. Sorts recommended first.">Recommendation</th>
+            {% if credible_on %}
+            <th data-sort="text" class="px-4 sm:px-5 py-2.5 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider" title="Credible: {{ credible_rule }}. Each score is 1 to 5. Sorts credible first, highest scores first.">Credibility</th>
+            {% endif %}
             {% if followup_on %}
             <th data-sort="text" class="px-4 sm:px-5 py-2.5 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider" title="Every follow-up form sent to this organization, from the round's tracker sheet as of the last import.">Follow-up form sent</th>
             <th data-sort="text" class="px-4 sm:px-5 py-2.5 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider" title="The date each was sent, from the round's tracker sheet.">Date sent</th>
@@ -289,7 +304,7 @@
           {# Every applicant is drawn; those the filters leave out are hidden, so a chip filters in place. #}
           {% for a in applicants %}
             <tr class="hover:bg-gray-50 transition cursor-pointer" data-href="{% url 'solicitations:response_detail' a.response.pk %}" data-response="{{ a.response.pk }}"
-                data-received="{% if a.followups %}{% for f in a.followups %}{{ f.key }} {% endfor %}{% else %}none{% endif %}" data-french="{% if a.french %}yes{% else %}no{% endif %}" data-screen="{{ a.screen.result|default:'' }}"{% if a.response.pk not in shown_pks %} hidden{% endif %}>
+                data-received="{% if a.followups %}{% for f in a.followups %}{{ f.key }} {% endfor %}{% else %}none{% endif %}" data-french="{% if a.french %}yes{% else %}no{% endif %}" data-screen="{{ a.screen.result|default:'' }}" data-credible="{{ a.credibility.state|default:'' }}"{% if a.response.pk not in shown_pks %} hidden{% endif %}>
               <td class="px-4 sm:px-5 py-3" data-sort-value="{{ a.name|lower }}">
                 <div class="flex items-center gap-2.5">
                   <span class="w-[26px] h-[26px] rounded-md inline-flex items-center justify-center text-[10px] font-semibold shrink-0
@@ -331,6 +346,18 @@
                   <span class="text-[11.5px] text-gray-300">not reviewed</span>
                 {% endif %}
               </td>
+              {% if credible_on %}
+              {% with c=a.credibility %}
+              <td class="px-4 sm:px-5 py-3 whitespace-nowrap text-[12px]" data-sort-value="{{ c.sort }}" data-testid="applicant-credible"{% if c.stale %} title="Scored on an earlier rubric"{% endif %}>
+                {% if c.state == 'none' %}<span class="text-gray-300" title="No follow-up form answered, so not scored">—</span>
+                {% elif c.state == 'waiting' %}<span class="text-amber-700">Not scored yet</span>
+                {% else %}
+                  <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold {% if c.credible %}bg-green-100 text-green-800{% else %}bg-gray-100 text-gray-600{% endif %}">{% if c.credible %}Credible{% else %}Not credible{% endif %}</span>
+                  <div class="text-[11.5px] text-gray-500 tabular-nums mt-1">Capability {{ c.capability|floatformat:1|default:"—" }} · Quality {{ c.quality|floatformat:1|default:"—" }}</div>
+                {% endif %}
+              </td>
+              {% endwith %}
+              {% endif %}
               {% if followup_on %}
               {# One line per form sent, in step across the two columns. #}
               <td class="px-4 sm:px-5 py-3 text-[12.5px]" data-sort-value="{{ a.followup.sent.0.label|default:'~' }}" data-testid="followup-sent">
@@ -546,7 +573,7 @@ inside <head>, where `document.body` is still null.
   </script>
   <script>
     // "Who applied" narrows in place: the filter chips (follow-up received, language,
-    // screen) and the search box together decide which rows show. Searching ignores
+    // screen, credible) and the search box together decide which rows show. Searching ignores
     // case and accents, so "cote" finds "Côte d'Ivoire". A chip is a link the server
     // understands too, so the address is kept in step for sharing.
     (() => {
@@ -577,6 +604,7 @@ inside <head>, where `document.body` is still null.
         }
         if (filters.french && offered("french").has(filters.french) && row.dataset.french !== filters.french) return false;
         if (filters.screen && offered("screen").has(filters.screen) && row.dataset.screen !== filters.screen) return false;
+        if (filters.credible && offered("credible").has(filters.credible) && row.dataset.credible !== filters.credible) return false;
         return true;
       };
 

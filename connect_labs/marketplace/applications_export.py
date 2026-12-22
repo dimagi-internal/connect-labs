@@ -27,6 +27,7 @@ from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
 
+from connect_labs.marketplace.credibility import STATES
 from connect_labs.marketplace.followup_responses import _forms, _label
 from connect_labs.solicitations import past_calls
 from connect_labs.solicitations.answers import answer_text
@@ -86,6 +87,7 @@ def _applications_sheet(book, round_, submissions, link) -> None:
     screened = any("screen" in a for a, _, _ in submissions)
     recommended = any("followup" in a for a, _, _ in submissions)
     received = any("followups" in a for a, _, _ in submissions)
+    scored = any("credibility" in a for a, _, _ in submissions)
 
     # (heading, value of (applicant, submission, duplicate)). Screen, recommendation and delivery are
     # the organisation's, so they repeat on its duplicates: a filter in Excel then keeps them together.
@@ -112,6 +114,12 @@ def _applications_sheet(book, round_, submissions, link) -> None:
         ("Score", lambda a, r, dup: a["review"]["score"]),
         ("Reviewed by", lambda a, r, dup: _reviewed_by(a["review"])),
     ]
+    if scored:
+        columns += [
+            ("Credibility", lambda a, r, dup: STATES[a["credibility"]["state"]]),
+            ("Capability", lambda a, r, dup: a["credibility"]["capability"]),
+            ("Quality", lambda a, r, dup: a["credibility"]["quality"]),
+        ]
     if recommended:
         columns += [
             ("Follow-up form", lambda a, r, dup: (a["followup"] or {}).get("label", "")),

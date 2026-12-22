@@ -10,7 +10,8 @@ credible from two scores on its follow-up forms instead, so its steps are
 
     Credible -> AI Analysis (with the AI's criteria at its head) -> Human Review
 
-and AI Review is not one of them: `steps_for` says which a round has.
+and AI Review is not one of them: `steps_for` says which a round has. Such a
+round shows its current criteria version alone, with no comparison.
 
 The criteria cannot be judged until something has been scored against them,
 so the first criteria are a draft, the AI Review scores everyone on them, and
@@ -30,7 +31,7 @@ new step that needs new figures adds them to that context (or to its own
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 
 def _number(version: str) -> str:
@@ -59,6 +60,9 @@ def _ai_review_status(ctx: dict) -> str:
 def _ai_analysis_status(ctx: dict) -> str:
     if not ctx["progress"]["ai_on_current"]:
         return "Waits for the AI review"
+    if steps_for(ctx["round"]) is SCORED_STEPS:
+        # Only the current criteria are shown, so there is no version to compare with.
+        return _ai_review_status(ctx)
     previous = ctx["previous_version"]
     line = f"Compared with version {_number(previous)}" if previous else "First version: nothing to compare yet"
     current = next((v for v in ctx.get("history", []) if v.get("current")), None)
@@ -135,7 +139,12 @@ CREDIBLE = Step(
 )
 
 # A round that scores credible on its follow-ups: the AI's criteria move to the head of AI Analysis.
-SCORED_STEPS: tuple[Step, ...] = (CREDIBLE, STEPS[2], STEPS[3])
+# It shows the current criteria alone, so that step's hint promises no comparison.
+SCORED_STEPS: tuple[Step, ...] = (
+    CREDIBLE,
+    replace(STEPS[2], hint="Whether the criteria are doing their job: how each one scored."),
+    STEPS[3],
+)
 
 BY_KEY = {step.key: step for step in (*STEPS, CREDIBLE)}
 

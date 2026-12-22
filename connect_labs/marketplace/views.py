@@ -391,10 +391,13 @@ CRITERIA_ASK = (
 # What the Review tab's "Revise the criteria" button sends: the person's own
 # words are appended (round_review.js, data-ask-input). A revision is always a
 # new version, proposed for approval, and scored again before it is judged.
+_COMPARE_AFTER = " so the AI Analysis can compare it with the current version"
 REVISE_ASK = (
     "Revise this EOI round's evaluation criteria as a new version, for me to approve, "
-    "then score every response on it so the AI Analysis can compare it with the current version. The change:"
+    f"then score every response on it{_COMPARE_AFTER}. The change:"
 )
+# A round that shows its current version alone has no comparison to score towards.
+REVISE_ASK_CURRENT_ONLY = REVISE_ASK.replace(_COMPARE_AFTER, "")
 
 
 # What AI Analysis' "Discuss and act on these" sends: acting on the AI Observations is a
@@ -407,13 +410,16 @@ DISCUSS_ASK = (
 )
 
 
+_COMPARE_WORDS = "against the version before it (or on their own for a first version)"
 OBSERVE_ASK = (
     "Write the AI Observations for this EOI round's criteria version shown on this page: read its AI scores "
-    "against the version before it (or on their own for a first version), say what stands out (criteria that "
+    f"{_COMPARE_WORDS}, say what stands out (criteria that "
     "did not separate applicants, scores that track answer length, recommendations that moved and why, rules "
     "that placed nobody), each with the change to the criteria it suggests, and save them on that version for "
     "me to approve."
 )
+# A round that shows its current version alone: its observations must not bring an earlier one back.
+OBSERVE_ASK_CURRENT_ONLY = OBSERVE_ASK.replace(_COMPARE_WORDS, "on their own, with no mention of earlier versions")
 
 
 def _ai_review_button(round_):
@@ -465,9 +471,11 @@ def _table_rows(params, applicants: list[dict], *, followup_on: bool, received_o
         "form": params.get("form", "") if received_on else "",
         "french": params.get("french", "") if followup_on else "",
         "screen": params.get("screen", "") if any("screen" in a for a in applicants) else "",
+        "credible": params.get("credible", "") if any("credibility" in a for a in applicants) else "",
     }
     rows = followup_responses.filter_rows(applicants, filters["form"]) if received_on else applicants
     rows = followup.filter_rows(rows, filters["french"]) if followup_on else rows
+    rows = credibility.filter_rows(rows, filters["credible"])
     return _screen_rows(rows, filters["screen"]), filters
 
 
@@ -496,6 +504,8 @@ def round_detail(request, slug):
     if round_goals is not None:
         round_goals["can_decide_screen"] = access.can_set_round_criteria(request, round_)
     screen_on = any("screen" in a for a in applicants)
+    # Capability and Quality, on a round that reads credible from them: attached by `goals.progress`.
+    credible_on = any("credibility" in a for a in applicants)
     table_rows, filters = _table_rows(request.GET, applicants, followup_on=followup_on, received_on=received_on)
     return render(
         request,
@@ -511,13 +521,21 @@ def round_detail(request, slug):
             "screen_on": screen_on,
             "screen_filter": filters["screen"],
             "screen_counts": screen.counts(applicants) if screen_on else {},
+            "credible_on": credible_on,
+            "credible_filter": filters["credible"],
+            "credible_states": credibility.state_counts(applicants) if credible_on else [],
+            "credible_rule": credibility.rule(credibility.rubric_of(round_)) if credible_on else "",
             "followup_on": followup_on,
             "received_on": received_on,
             # Applied and answered a follow-up form: one per organisation, however many forms it sent.
             "full_applications": sum(1 for a in applicants if a["followups"]) if received_on else 0,
             "followups_not_linked": followup_responses.not_linked(round_) if received_on else [],
             # Organization, country, recommendation; the CHP RFI's three in place of "Delivery on Connect".
-            "table_cols": 3 + (3 if followup_on else 1) + (1 if received_on else 0) + (1 if screen_on else 0),
+            "table_cols": 3
+            + (3 if followup_on else 1)
+            + (1 if received_on else 0)
+            + (1 if screen_on else 0)
+            + (1 if credible_on else 0),
             "followup_forms": followup_responses.form_counts(applicants) if received_on else [],
             "sent_not_linked": followup.not_linked(round_) if followup_on else [],
             "form_filter": filters["form"],
@@ -586,6 +604,7 @@ def round_applications_export(request, slug):
     if received_on:
         followup_responses.attach(round_, applicants)
     screen.attach(round_, applicants)
+    credibility.attach(round_, applicants)
 
     rows, filters = _table_rows(request.POST, applicants, followup_on=followup_on, received_on=received_on)
     said = []
@@ -597,6 +616,8 @@ def round_applications_export(request, slug):
         said.append(f"Language: {'French' if filters['french'] == 'yes' else 'English'}")
     if filters["screen"]:
         said.append(f"Screen: {screen.LABELS.get(filters['screen'], filters['screen'])}")
+    if filters["credible"] in credibility.STATES:
+        said.append(f"Credibility: {credibility.STATES[filters['credible']]}")
     if "rows" in request.POST:
         showing = {int(pk) for pk in request.POST["rows"].split(",") if pk.isdecimal()}
         # An organisation is found by any of its submissions: an import since the page was drawn can
@@ -922,6 +943,14 @@ def review_page(request, round_, step=""):
     is_round = access.is_directory_round(round_)
 
     history = queries.version_history(round_)
+    next_version = max([queries.version_number(v["version"]) for v in history] + [0]) + 1
+    # A round that scores credible on its follow-ups shows its current criteria alone: no earlier
+    # version, no comparison, whatever the address asks for. Earlier versions stay stored.
+    current_only = steps is review_steps.SCORED_STEPS
+    # How the current version was chosen is told against the one before it, so it goes with it.
+    hide_basis = current_only and len(history) > 1
+    if current_only:
+        history = [v for v in history if v["current"]]
     names = [v["version"] for v in history]
     current_at = names.index(round_.rubric_version) if round_.rubric_version in names else len(names)
     previous = names[current_at - 1] if current_at >= 1 else None
@@ -938,7 +967,7 @@ def review_page(request, round_, step=""):
         reviewed, header_summary = step_reviewed, summary
     _applicant_hrefs(round_, applicants)
     progress = queries.review_progress(round_, applicants)
-    progress["next_version"] = max([queries.version_number(n) for n in names] + [0]) + 1
+    progress["next_version"] = next_version
 
     ctx = {
         "round": round_,
@@ -998,6 +1027,11 @@ def review_page(request, round_, step=""):
     else:
         # A round whose criteria predate kept versions: the round's own basis.
         shown_basis, shown_rules = queries.outcome_rules_of(round_.criteria_basis)
+    if hide_basis:
+        shown_basis = ""
+    if current_only and shown_record and shown_record["observations_compared_with"]:
+        # Written against an earlier version: withheld here (they stay stored) until some are written on their own.
+        shown_record = {**shown_record, "observations": "", "observations_compared_with": ""}
     ctx.update(
         {
             "step": current,
@@ -1010,7 +1044,7 @@ def review_page(request, round_, step=""):
             "shown_basis": shown_basis,
             "shown_outcome_rules": shown_rules,
             "shown_record": shown_record,
-            "observe_ask": OBSERVE_ASK,
+            "observe_ask": OBSERVE_ASK_CURRENT_ONLY if current_only else OBSERVE_ASK,
             "discuss_ask": DISCUSS_ASK,
             "shown_version": shown,
             "is_current": shown == round_.rubric_version,
@@ -1055,7 +1089,7 @@ def review_page(request, round_, step=""):
             ),
             "next_href": next((a["href"] for a in applicants if a["response"].pk == reviewed["next_pk"]), ""),
             **_ai_review_button(round_),
-            "revise_ask": REVISE_ASK,
+            "revise_ask": REVISE_ASK_CURRENT_ONLY if current_only else REVISE_ASK,
         }
     )
     if current.key == "human-review":
@@ -1076,7 +1110,7 @@ def review_page(request, round_, step=""):
     if current.key == "credible":
         ctx.update(_credible_context(request, round_, applicants, rubric))
     # On a round that scores credible on follow-ups, the AI's criteria head AI Analysis.
-    ctx["criteria_in_analysis"] = steps is review_steps.SCORED_STEPS
+    ctx["criteria_in_analysis"] = current_only
     if current.extra:
         ctx.update(current.extra(ctx))
     ctx["steps"] = review_steps.tab_bar(ctx, current)

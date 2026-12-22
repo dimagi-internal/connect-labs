@@ -76,7 +76,7 @@ Analysis), and every version so far.
 {% if can_edit and round.evaluation_criteria and is_current %}
   <div id="revise" class="bg-white border border-brand-border-light rounded-lg px-4 sm:px-5 py-3.5 mb-4.5" data-testid="revise">
     <div class="text-sm font-semibold text-brand-deep-purple">Revise the criteria</div>
-    <p class="text-[12.5px] text-gray-600 leading-snug mt-1">Say what to change. The assistant drafts version {{ progress.next_version|default:"" }} for you to approve, scores everyone on it, and AI Analysis then shows what changed from this version.</p>
+    <p class="text-[12.5px] text-gray-600 leading-snug mt-1">Say what to change. The assistant drafts version {{ progress.next_version|default:"" }} for you to approve, {% if criteria_in_analysis %}then scores everyone on it.{% else %}scores everyone on it, and AI Analysis then shows what changed from this version.{% endif %}</p>
     <div class="flex flex-wrap items-center gap-2 mt-2.5">
       <input id="revise-text" type="text" aria-label="What to change" placeholder="e.g. make cost count less; give points for named sampling steps, not length" class="border border-brand-border-light rounded-lg px-3 py-1.5 text-[13px] text-gray-800" style="flex: 1 1 22rem; min-width: 0">
       {% if canopy_panel %}
@@ -89,7 +89,7 @@ Analysis), and every version so far.
   </div>
 {% endif %}
 
-  {% if history %}
+  {% if history and not criteria_in_analysis %}
     <details open class="bg-white border border-brand-border-light rounded-lg mt-4.5 px-4 sm:px-5 py-3" data-testid="versions">
       <summary class="cursor-pointer text-[13px] font-semibold text-brand-deep-purple">Criteria versions ({{ history|length }})</summary>
       <table class="min-w-full divide-y divide-gray-100 mt-2">

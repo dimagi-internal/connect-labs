@@ -12,6 +12,7 @@ from django.core.exceptions import ValidationError
 from django.urls import reverse
 
 from connect_labs.marketplace import credibility, followup_responses, goals, queries, review_steps
+from connect_labs.marketplace.tests.round_fixtures import CRITERIA
 from connect_labs.mcp.tools import marketplace as tools
 from connect_labs.solicitations.local_models import CredibilityScore, SolicitationFollowup
 
@@ -246,6 +247,65 @@ class TestCredibleOnTheGoals:
         assert row["value"] == 0
 
 
+class TestTheRoundTable:
+    """The Credibility column and chips on "Who applied": Fenwick is scored, the other two have no follow-up."""
+
+    def _open(self, client, user, **params):
+        client.force_login(user)
+        return client.get(reverse("marketplace:round", args=["battery-2026"]), params)
+
+    def _export(self, client, user, **data):
+        client.force_login(user)
+        response = client.post(reverse("marketplace:round_applications_export", args=["battery-2026"]), data)
+        return openpyxl.load_workbook(io.BytesIO(response.content))
+
+    def test_shows_both_scores_and_a_chip_for_each_state(self, client, scored_round, member, monkeypatch):
+        monkeypatch.setattr(credibility, "read_text", _stub({"flw": 4, "plan": 3, "original": 3}))
+        credibility.run(member, scored_round)
+        page = self._open(client, member)
+        body = page.content.decode()
+        assert "Capability 4.0 · Quality 3.0" in body
+        counts = {c["key"]: c["count"] for c in page.context["credible_states"]}
+        assert counts == {"yes": 1, "no": 0, "waiting": 0, "none": 2}
+        for key in counts:
+            assert f'data-testid="credible-filter-{key}"' in body
+
+    @pytest.mark.parametrize("quality, state", [(3, "yes"), (2, "no")])
+    def test_the_chip_filters_by_state(self, client, scored_round, member, monkeypatch, quality, state):
+        monkeypatch.setattr(credibility, "read_text", _stub({"flw": 4, "plan": quality, "original": quality}))
+        credibility.run(member, scored_round)
+        shown = self._open(client, member, credible=state).context["table_rows"]
+        assert [a["name"] for a in shown] == ["Fenwick Trust"]
+        assert len(self._open(client, member, credible="none").context["table_rows"]) == 2
+        assert len(self._open(client, member, credible="bogus").context["table_rows"]) == 3
+
+    def test_an_applicant_not_scored_yet_is_waiting(self, client, scored_round, member):
+        page = self._open(client, member, credible="waiting")
+        assert [a["name"] for a in page.context["table_rows"]] == ["Fenwick Trust"]
+
+    def test_sorts_credible_first_and_higher_scores_first(self):
+        def key(state, capability=None, quality=None):
+            return credibility._sort({"state": state, "capability": capability, "quality": quality})
+
+        order = [key("yes", 5, 5), key("yes", 3, 3.5), key("no", 5, 1), key("no", 1, 1), key("waiting"), key("none")]
+        assert order == sorted(order)
+
+    def test_the_export_carries_the_scores_and_takes_the_filter(self, client, scored_round, member, monkeypatch):
+        monkeypatch.setattr(credibility, "read_text", _stub({"flw": 4, "plan": 3, "original": 3}))
+        credibility.run(member, scored_round)
+        book = self._export(client, member, credible="yes")
+        head, *rows = book["Applications"].iter_rows(values_only=True)
+        row = dict(zip(head, rows[0]))
+        assert len(rows) == 1
+        assert (row["Credibility"], row["Capability"], row["Quality"]) == ("Credible", 4, 3)
+        about = {r[0]: r[1] for r in book["About this export"].iter_rows(values_only=True)}
+        assert about["Filters"] == "Credibility: Credible"
+
+    def test_a_round_without_the_scores_has_neither(self, client, round_, member):
+        body = self._open(client, member).content.decode()
+        assert 'data-testid="credible-filters"' not in body and 'data-testid="applicant-credible"' not in body
+
+
 def _page(client, user, step, **params):
     client.force_login(user)
     return client.get(reverse("marketplace:round_review_step", args=["battery-2026", step]), params)
@@ -266,6 +326,38 @@ class TestTheCredibleStep:
     def test_ai_analysis_carries_the_criteria(self, client, scored_round, member):
         page = _page(client, member, "ai-analysis").content.decode()
         assert 'data-testid="criteria"' in page
+
+    @pytest.mark.parametrize("params", [{}, {"version": "v1"}, {"compare": "v1"}])
+    def test_ai_analysis_shows_the_current_version_alone(self, client, scored_round, scored, member, ace, params):
+        from connect_labs.solicitations.data_access import SolicitationsDataAccess
+
+        da = SolicitationsDataAccess(user=ace)
+        da.set_round_criteria("battery-2026", CRITERIA, "v2 of the v1 criteria.")
+        da.set_round_observations("battery-2026", "v2", "Cost did not separate anyone.", "v1")
+        response = _page(client, member, "ai-analysis", **params)
+        page = response.content.decode()
+        assert response.context["shown_version"] == "v2" and response.context["comparison"] is None
+        for gone in ("comparison", "no-comparison", "compare-picker", "versions", "basis", "earlier-version"):
+            assert f'data-testid="{gone}"' not in page
+        assert "version 1" not in page.lower() and "v1 criteria" not in page
+        assert response.context["progress"]["next_version"] == 3
+        assert "no mention of earlier versions" in response.context["observe_ask"]
+        assert "compare" not in response.context["revise_ask"]
+        assert "Cost did not separate anyone." not in page, "written against v1: withheld"
+        # The one AI review is still on v1, and the page says so.
+        assert response.context["summary"]["stale"] == 1 and 'data-testid="analysis-stale"' in page
+
+    def test_observations_written_on_their_own_are_shown(self, client, scored_round, scored, member, ace):
+        from connect_labs.solicitations.data_access import SolicitationsDataAccess
+
+        SolicitationsDataAccess(user=ace).set_round_observations("battery-2026", "v1", "Reach decides.")
+        page = _page(client, member, "ai-analysis").content.decode()
+        assert "Reach decides." in page and 'data-testid="analysis-stale"' not in page
+
+    def test_the_analysis_status_line_compares_with_nothing(self, scored_round):
+        scored_round.rubric_version, scored_round.evaluation_criteria = "v2", CRITERIA
+        ctx = {"round": scored_round, "progress": {"ai_on_current": 2, "applicants": 3}, "previous_version": None}
+        assert review_steps._ai_analysis_status(ctx) == "2 of 3 on version 2"
 
     def test_a_bare_review_opens_on_credible(self, client, scored_round, member):
         client.force_login(member)
