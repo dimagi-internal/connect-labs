@@ -208,6 +208,25 @@ def _fabricate_text(leaf: str, rng: random.Random) -> str:
     return rng.choice(_GENERIC_TEXT)
 
 
+def draw_answer(
+    spec: QuestionSpec, dist: Any, rng: random.Random, *, outlier: bool = False, period: int | None = None
+) -> Any:
+    """One answer to ``spec`` from its distribution, in the question's own type (never blank)."""
+    if isinstance(dist, CategoricalDistribution):
+        return _categorical_value(dist, rng)
+    raw = _outlier(dist, rng) if outlier else _draw(dist, rng, period)
+    transform = getattr(dist, "transform", None)
+    if transform:
+        return _apply_transform(raw, transform, rng)
+    if spec.kind == "int" or getattr(dist, "integer", False):
+        return int(round(raw))
+    if isinstance(dist, BinaryDistribution) and spec.kind in {"select", "multiselect", "text"}:
+        # A no-transform binary on a choice/text question renders as a
+        # yes/no choice, not a float 1.0/0.0 (ace#773).
+        return _binary_choice(spec, raw)
+    return round(float(raw), 3)
+
+
 def _default_for_kind(spec: QuestionSpec, rng: random.Random) -> Any:
     if spec.kind in {"select", "multiselect"}:
         # Draw a real option when the schema lists choices; otherwise a neutral
@@ -493,21 +512,8 @@ def fill_form_json(
             value = _default_for_kind(spec, rng)
         elif here is None and getattr(dist, "null_rate", 0.0) and rng.random() < dist.null_rate:
             continue  # omit this field — matches real missing-data rate
-        elif isinstance(dist, CategoricalDistribution):
-            value = _categorical_value(dist, rng)
         else:
-            raw = _outlier(dist, rng) if spec.json_path in anomaly_paths else _draw(dist, rng, period)
-            transform = getattr(dist, "transform", None)
-            if transform:
-                value = _apply_transform(raw, transform, rng)
-            elif spec.kind == "int" or getattr(dist, "integer", False):
-                value = int(round(raw))
-            elif isinstance(dist, BinaryDistribution) and spec.kind in {"select", "multiselect", "text"}:
-                # A no-transform binary on a choice/text question renders as a
-                # yes/no choice, not a float 1.0/0.0 (ace#773).
-                value = _binary_choice(spec, raw)
-            else:
-                value = round(float(raw), 3)
+            value = draw_answer(spec, dist, rng, outlier=spec.json_path in anomaly_paths, period=period)
         _set_nested(out, spec.json_path, value)
 
     # Write values for manifest field_distributions not covered by the HQ schema.

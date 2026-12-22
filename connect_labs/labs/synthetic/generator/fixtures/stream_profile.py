@@ -462,6 +462,7 @@ class _Profile:
                     "stddev": round(std, 3),
                     "lo": round(float(np.percentile(values, 1)), 3),
                     "hi": round(float(np.percentile(values, 99)), 3),
+                    **({"integer": True} if all(x.is_integer() for x in values) else {}),
                 }
             else:
                 out[path] = {"distribution": "uniform", "low": round(min(values), 3), "high": round(max(values), 3)}
