@@ -782,9 +782,16 @@ use the same `labs-jj-postgres`. So answer "which service?" from metrics before 
     '[{"Id":"q","Period":300,"Expression":"SELECT SUM(HandledException) FROM \"Labs/Requests\" GROUP BY route, exception ORDER BY SUM() DESC LIMIT 5"}]'
   ```
 
-  Only views that call `emit_handled_exception_metric` report (today `pipeline_rows_api`); no row
+  Only views that call `emit_handled_exception_metric` report (today `pipeline_rows_api`, the audit
+  image view and a supply page opened at a past date); no row
   for a failing route means that route's 500 is not a handled one, so the traceback is in
   `/ecs/labs-jj-web` and needs the `labs` SSO session.
+
+  **A 503 from a `supply/…` route is a past view (`?as_of=`) that could not be built.** The
+  exception names which side to fix. `PastViewLocked`: another transaction holds the program's
+  rows, so look for the request that is holding them, not at the ones that failed (`ops_db_connections`
+  shows an old `idle in transaction`). `PastViewTooLong` or `PastViewStatementTimeout`: this rewind
+  is itself the slow one. The program and date are in `/ecs/labs-jj-web`, on `past view refused:`.
 
   **A 502 from `pipeline-rows` or `pipeline-query` is labs' own answer, not a gateway error**: the
   background fill failed, and this is the reader hearing why. It is not a `HandledException`. The

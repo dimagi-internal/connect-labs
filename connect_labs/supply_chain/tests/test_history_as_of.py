@@ -11,9 +11,11 @@ that is always rolled back, so nothing it rewinds may survive the request.
 
 import datetime
 import re
+import time
 from unittest import mock
 
 import pytest
+from django.db import transaction
 from django.urls import reverse
 
 from connect_labs.labs.access.scopes import SYSTEM
@@ -457,8 +459,10 @@ class TestTheRewindIsBounded:
             cursor.execute("SHOW lock_timeout")
             assert cursor.fetchone()[0] != "2s"
 
-    @pytest.mark.parametrize("code", ["55P03", "57014"])
-    def test_a_lock_or_statement_timeout_is_a_503_busy(self, client_in_program, world, code):
+    @pytest.mark.parametrize("code, reason", [("55P03", "PastViewLocked"), ("57014", "PastViewStatementTimeout")])
+    def test_a_lock_or_statement_timeout_is_a_503_busy_that_says_which(
+        self, client_in_program, world, caplog, code, reason
+    ):
         from django.db import OperationalError
 
         from connect_labs.supply_chain.history.as_of import BUSY
@@ -472,11 +476,46 @@ class TestTheRewindIsBounded:
             raise error
 
         url = reverse("supply_chain:order_detail", args=[world["order"]["id"]])
-        with mock.patch("connect_labs.supply_chain.history.as_of.rewind", side_effect=times_out):
+        with (
+            mock.patch("connect_labs.supply_chain.history.as_of.rewind", side_effect=times_out),
+            mock.patch("connect_labs.supply_chain.history.as_of.emit_handled_exception_metric") as emit,
+        ):
             response = client_in_program.get(url, {"as_of": BETWEEN_T0_T1})
         assert response.status_code == 503
         assert BUSY in response.content.decode()
+        assert type(emit.call_args.args[1]).__name__ == reason
+        assert f"reason={reason} program={PROGRAM} as_of={BETWEEN_T0_T1}" in caplog.text
         assert Contract.objects.get(pk=world["order"]["id"]).reference == "PO-NEW"
+
+    def test_a_rewind_that_runs_too_long_in_all_stops_and_leaves_the_live_rows(
+        self, client_in_program, world, monkeypatch
+    ):
+        """No single statement is slow; there are just too many of them."""
+        from connect_labs.supply_chain.history import as_of
+
+        monkeypatch.setattr(as_of, "TOTAL_SECONDS", 0.2)
+        order_id = world["order"]["id"]
+        ran = []
+
+        def many_statements(program_id, until):
+            for n in range(500):
+                with transaction.atomic():
+                    Contract.objects.filter(pk=order_id).update(reference=f"PO-{n}")
+                ran.append(n)
+                time.sleep(0.01)
+
+        with (
+            mock.patch.object(as_of, "rewind", side_effect=many_statements),
+            mock.patch.object(as_of, "emit_handled_exception_metric") as emit,
+        ):
+            response = client_in_program.get(
+                reverse("supply_chain:order_detail", args=[order_id]), {"as_of": BETWEEN_T0_T1}
+            )
+        assert response.status_code == 503
+        assert as_of.TOO_LONG in response.content.decode()
+        assert 0 < len(ran) < 500
+        assert isinstance(emit.call_args.args[1], as_of.PastViewTooLong)
+        assert Contract.objects.get(pk=order_id).reference == "PO-NEW"
 
     def test_any_other_operational_error_still_raises(self, client_in_program, world):
         from django.db import OperationalError
