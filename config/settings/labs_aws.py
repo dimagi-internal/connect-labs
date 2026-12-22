@@ -227,6 +227,7 @@ LABS_PUBLIC_URL = env("LABS_PUBLIC_URL", default="https://labs.connect.dimagi.co
 # name there). With these defaults the task definitions carry only the secret,
 # CANOPY_SIGNING_KEY; everything else is Labs Admin › Canopy agents.
 CANOPY_BASE_URL = env("CANOPY_BASE_URL", default="https://canopy.dimagi.com")
+CANOPY_REPORT_ERRORS = env.bool("CANOPY_REPORT_ERRORS", default=True)
 
 # Add labs app
 INSTALLED_APPS.append("connect_labs.labs")
