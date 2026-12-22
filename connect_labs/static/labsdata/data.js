@@ -1559,6 +1559,41 @@
     }
   }
 
+  // The visit laid out for reading (visit_view.js), over the record it was read from.
+  function visitBody(visit) {
+    const { facts, sections } = window.LabsVisitView;
+    const pairs = (rows) =>
+      el(
+        'dl',
+        { class: 'ex-pairs' },
+        rows.map(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]).flat(),
+      );
+    return el(
+      'div',
+      { class: 'ex-visit' },
+      el(
+        'dl',
+        { class: 'ex-facts' },
+        facts(visit).map(([k, v]) =>
+          el('div', {}, el('dt', {}, k), el('dd', {}, v)),
+        ),
+      ),
+      el(
+        'div',
+        { class: 'ex-sections' },
+        sections(visit).map((s) =>
+          el('section', {}, el('h3', {}, s.title), pairs(s.rows)),
+        ),
+      ),
+      el(
+        'details',
+        {},
+        el('summary', {}, 'The record as stored'),
+        el('pre', { class: 'ex-json' }, JSON.stringify(visit, null, 2)),
+      ),
+    );
+  }
+
   // Row level: the whole visit -- every column and the full submitted form -- in a tab,
   // so a number can be checked against the visits behind it.
   async function openVisit(visitId, opportunityIds) {
@@ -1588,7 +1623,7 @@
           { class: 'ex-card' },
           el('div', { class: 'ex-bar' }, el('b', {}, `Visit ${visitId}`)),
           visit
-            ? el('pre', { class: 'ex-json' }, JSON.stringify(visit, null, 2))
+            ? visitBody(visit)
             : el(
                 'div',
                 { class: 'ex-error' },
