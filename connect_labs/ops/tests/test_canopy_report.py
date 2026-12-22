@@ -1,31 +1,37 @@
-"""labs reporting its own area usage to canopy (``ops/canopy_report.py``): exactly the contract, and never the key."""
+"""labs reporting its own area usage to canopy (``ops/canopy_report.py``): counts only, signed as labs' canopy site."""
 
 import json
 import logging
 import re
+from dataclasses import replace
 from datetime import date, timedelta
 from io import StringIO
 from unittest.mock import patch
 
-import httpx
 import pytest
+from canopy_sdk import fetch, products
+from canopy_sdk.keys import generate_private_key, private_pem
 from celery import current_app
 from django.conf import settings as django_settings
 from django.core.cache import cache
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
+from connect_labs.labs import canopy_settings
 from connect_labs.ops import area_usage, canopy_report
 from connect_labs.ops.tasks import report_to_canopy
 
 WEEK = date(2026, 11, 16)
-KEY = "cprk_test-only-not-a-key"
-URL = "https://canopy.example/api/product/v1"
+WEEKLY_USAGE = area_usage.weekly_usage
+SITE_KEY = generate_private_key("EdDSA")
+CANOPY = "https://canopy.example"
+MANIFEST, USAGE = (products.endpoint_url(CANOPY, call) for call in (products.MANIFEST, products.AREA_USAGE))
 
-# The contract as canopy checks it (its AreaUsageIn schema and vocabulary), restated: one miss refuses the report.
-TOP = {"product", "week_start", "generated_at", "source", "areas", "unmapped"}
+pytestmark = pytest.mark.django_db  # labs' site config reads the saved canopy settings
+
+# What canopy takes (its AreaUsageIn schema and vocabulary), restated: one miss refuses the report.
+TOP = {"product", "week_start", "source", "areas", "unmapped"}
 METRICS = {"requests", "actions", "people", "sessions", "errors", "error_classes", "p95_ms", "views", "top_share_pct"}
-PREFIX = re.compile(r"^/[A-Za-z0-9_./:{}*\-]*$")
 CLASS = re.compile(r"^(?:[a-z_][a-z0-9_]{0,40}\.){0,5}[A-Z][A-Za-z0-9]{1,63}$")
 
 
@@ -71,64 +77,86 @@ def _assert_contract(body):
         assert set(area["metrics"]) <= METRICS
         for name in area["metrics"]["error_classes"]:
             assert CLASS.match(name), name
-    assert set(body["unmapped"]) == {"requests", "top_prefixes"}
-    for row in body["unmapped"]["top_prefixes"]:
-        assert set(row) == {"prefix", "requests"}
-        assert PREFIX.match(row["prefix"]) and len(row["prefix"]) <= 200, row["prefix"]
+    assert set(body["unmapped"]) == {"requests"}
 
 
 class _Canopy:
-    """What was posted, and what canopy answers."""
+    """canopy's end of the wire: what was posted, checked as canopy checks it, and what it answers."""
 
     def __init__(self):
         self.posts = []
         self.status = {}
         self.error = None
 
-    def __call__(self, url, *, json, headers, timeout):
-        self.posts.append((url, json, headers))
+    def __call__(self, url, body, *, content_type, headers, **_):
+        self.posts.append((url, body, headers))
         if self.error:
             raise self.error
-        return httpx.Response(self.status.get(url.removeprefix(URL), 200), text="canopy's words")
+        status = self.status.get(url, 200)
+        answer = {"detail": "not_linked: canopy's words"} if status >= 400 else {}
+        return status, json.dumps(answer).encode(), {}
+
+    def bodies(self, url):
+        return [json.loads(body) for to, body, _ in self.posts if to == url]
 
     def weeks(self):
-        return [body["week_start"] for url, body, _ in self.posts if url.endswith("/area-usage")]
+        return [body["week_start"] for body in self.bodies(USAGE)]
 
 
 @pytest.fixture
 def canopy(settings):
-    settings.CANOPY_PRODUCT_API_URL = URL
-    settings.CANOPY_PRODUCT_KEY = KEY
+    settings.CANOPY_BASE_URL = CANOPY
+    settings.CANOPY_APP_NAME = "connect-labs"
+    settings.CANOPY_SIGNING_KEY = private_pem(SITE_KEY)
     fake = _Canopy()
     with (
-        patch.object(canopy_report.httpx, "post", fake),
+        patch.object(fetch, "post_bytes", fake),
         patch.object(area_usage, "weekly_usage", side_effect=lambda week: _document(week)),
     ):
         yield fake
 
 
-def test_the_body_is_exactly_the_contract():
-    body = canopy_report.contract_report(_document())
+def test_the_report_is_counts_and_nothing_else(canopy):
+    _run("--week", WEEK.isoformat())
 
+    (body,) = canopy.bodies(USAGE)
     _assert_contract(body)
     assert "never sent" not in json.dumps(body)
+    assert body["product"] == "connect-labs" and body["unmapped"] == {"requests": 7}
     metrics = body["areas"][0]["metrics"]
     assert metrics["requests"] == 9 and metrics["actions"] == 0 and metrics["p95_ms"] == 120
     # Two spellings of one class are one count; what is not measured is left out, not sent as 0.
     assert metrics["error_classes"] == {"UpstreamError": 4, "HTTP502": 1, "KeyerrorError": 1}
     assert "sessions" not in metrics and "views" not in metrics
-    assert body["unmapped"]["top_prefixes"] == [
-        {"prefix": "/labs/{id}/", "requests": 4},
-        {"prefix": "/mcp/mystery_tool", "requests": 2},
-        {"prefix": "/{id}/", "requests": 1},
-    ]
 
 
-@pytest.mark.django_db
-def test_a_real_week_is_the_contract_too():
+def test_a_real_week_is_the_contract_too(canopy):
     cache.clear()
-    _assert_contract(canopy_report.contract_report(area_usage.weekly_usage(WEEK)))
+    with patch.object(area_usage, "weekly_usage", WEEKLY_USAGE):
+        _run("--week", WEEK.isoformat())
     cache.clear()
+
+    (body,) = canopy.bodies(USAGE)
+    _assert_contract(body)
+    assert body["areas"]
+
+
+def test_every_request_is_signed_as_labs_site_for_its_own_url_and_body(canopy):
+    with canopy_settings.bound(replace(canopy_settings.NOTHING, workspace="connect")):
+        report_to_canopy()
+
+    assert canopy.posts
+    seen = set()
+    for url, body, headers in canopy.posts:
+        scheme, _, token = headers["Authorization"].partition(" ")
+        assert scheme == "Bearer" and not token.startswith("cprk_")
+        claims = products.verify_request(token, [SITE_KEY.public_key()], audiences=[url], body=body)
+        assert claims["iss"] == claims["product"] == "connect-labs"
+        assert claims["canopy_workspace"] == "connect"
+        seen.add(claims["jti"])
+        with pytest.raises(products.ProductError):
+            products.verify_request(token, [SITE_KEY.public_key()], audiences=[url], body=body + b" ")
+    assert len(seen) == len(canopy.posts)
 
 
 @pytest.mark.parametrize(
@@ -150,16 +178,15 @@ def test_error_classes_are_spelled_as_canopy_takes_them(name, sent):
 def test_the_weekly_job_sends_the_manifest_then_the_last_complete_weeks(canopy):
     report_to_canopy()
 
-    urls = [url for url, _, _ in canopy.posts]
-    assert urls == [f"{URL}/manifest"] + [f"{URL}/area-usage"] * canopy_report.WEEKS_PER_RUN
-    assert canopy.posts[0][1] == {"manifest": area_usage.MANIFEST_PATH.read_text()}
+    assert [url for url, _, _ in canopy.posts] == [MANIFEST] + [USAGE] * canopy_report.WEEKS_PER_RUN
+    assert canopy.bodies(MANIFEST) == [{"manifest": area_usage.MANIFEST_PATH.read_text()}]
     last = area_usage.last_complete_week()
     assert canopy.weeks() == [(last - timedelta(weeks=i)).isoformat() for i in range(canopy_report.WEEKS_PER_RUN)]
-    assert all(headers == {"Authorization": f"Bearer {KEY}"} for _, _, headers in canopy.posts)
 
 
-def test_without_a_key_the_job_logs_and_sends_nothing(canopy, settings, caplog):
-    settings.CANOPY_PRODUCT_KEY = ""
+@pytest.mark.parametrize("missing", ["CANOPY_SIGNING_KEY", "CANOPY_BASE_URL"])
+def test_where_labs_is_not_a_canopy_site_the_job_says_so_and_sends_nothing(canopy, settings, caplog, missing):
+    setattr(settings, missing, "")
     with caplog.at_level(logging.INFO, logger=canopy_report.__name__):
         assert report_to_canopy() == {}
 
@@ -169,18 +196,22 @@ def test_without_a_key_the_job_logs_and_sends_nothing(canopy, settings, caplog):
 
 @pytest.mark.parametrize(
     "error, said",
-    [(None, "422"), (httpx.LocalProtocolError(f"Illegal header value b'Bearer {KEY}'"), "LocalProtocolError")],
+    [
+        (None, "403 not_linked"),
+        (fetch.FetchError("canopy's words"), "unreachable"),
+        (RuntimeError("canopy's words, Bearer"), "RuntimeError"),
+    ],
 )
-def test_a_failure_is_logged_without_the_key_or_canopys_words(canopy, caplog, error, said):
+def test_a_failure_is_logged_without_the_request_or_canopys_words(canopy, caplog, error, said):
     canopy.error = error
-    canopy.status = {"/manifest": 422, "/area-usage": 422}
+    canopy.status = {MANIFEST: 403, USAGE: 403}
     with caplog.at_level(logging.DEBUG):
         results = report_to_canopy()
 
     assert set(results.values()) == {said}
     assert said in caplog.text
-    for secret in (KEY, "Bearer", "canopy's words"):
-        assert secret not in caplog.text and secret not in str(results)
+    for private in ("Bearer", "canopy's words"):
+        assert private not in caplog.text and private not in str(results)
 
 
 def test_a_week_that_cannot_be_counted_does_not_stop_the_others(canopy):
@@ -216,7 +247,7 @@ def test_the_command_sends_chosen_weeks(canopy):
     out = _run("--week", "2026-11-16", "--week", "2026-11-09")
 
     assert canopy.weeks() == ["2026-11-16", "2026-11-09"]
-    assert "area usage 2026-11-16: sent (200)" in out
+    assert "area usage 2026-11-16: sent (ok)" in out
 
 
 def test_the_command_backfills_from_a_week_to_the_last_complete_one(canopy):
@@ -231,16 +262,17 @@ def test_the_command_fails_loudly(canopy, settings):
     for bad in (this_week, "2026-11-17", "last week"):
         with pytest.raises(CommandError):
             _run("--week", bad)
-    canopy.status = {"/area-usage": 401}
+    canopy.status = {USAGE: 401}
     with pytest.raises(CommandError, match="1 of 2 sends failed"):
         _run()
-    settings.CANOPY_PRODUCT_KEY = ""
-    with pytest.raises(CommandError, match="not set"):
+    settings.CANOPY_SIGNING_KEY = ""
+    with pytest.raises(CommandError, match="not configured"):
         _run()
 
 
-def test_a_dry_run_shows_the_body_and_sends_nothing(canopy, settings):
-    settings.CANOPY_PRODUCT_KEY = ""
+def test_a_dry_run_shows_the_counts_and_sends_nothing(canopy, settings):
+    settings.CANOPY_SIGNING_KEY = ""
 
-    _assert_contract(json.loads(_run("--week", "2026-11-16", "--dry-run")))
+    shown = json.loads(_run("--week", "2026-11-16", "--dry-run"))
+    assert shown == json.loads(json.dumps(canopy_report.contract_report(_document())))
     assert canopy.posts == []

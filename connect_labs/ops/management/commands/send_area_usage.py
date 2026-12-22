@@ -21,7 +21,9 @@ class Command(BaseCommand):
             "--week", action="append", metavar="YYYY-MM-DD", help="A week's Monday (UTC). May be given more than once."
         )
         which.add_argument("--since", metavar="YYYY-MM-DD", help="Every complete week from this Monday on.")
-        parser.add_argument("--dry-run", action="store_true", help="Print what would be sent, and send nothing.")
+        parser.add_argument(
+            "--dry-run", action="store_true", help="Print the counts that would be sent, and send nothing."
+        )
 
     def handle(self, *args, week=None, since=None, dry_run=False, **options):
         weeks = self._weeks(week, since)
@@ -31,7 +33,7 @@ class Command(BaseCommand):
             return
         results = canopy_report.send(weeks)
         if results is None:
-            raise CommandError("Nothing was sent: CANOPY_PRODUCT_KEY is not set.")
+            raise CommandError("Nothing was sent: labs is not configured as a canopy site here.")
         for r in results:
             self.stdout.write(f"{r.what}: {'sent' if r.ok else 'NOT SENT'} ({r.detail})")
         failed = sum(not r.ok for r in results)
