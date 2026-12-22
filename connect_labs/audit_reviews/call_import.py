@@ -160,9 +160,9 @@ record_call_outcomes tool."""
 
 
 def _ask_model(agenda: list[dict], doc_name: str, text: str) -> dict:
-    import anthropic
+    from connect_labs.ai import claude
 
-    client = anthropic.Anthropic()
+    client = claude.client()
     response = client.messages.create(
         model=MODEL,
         max_tokens=4000,

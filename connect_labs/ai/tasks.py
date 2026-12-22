@@ -8,16 +8,17 @@ import logging
 
 from django.contrib.auth import get_user_model
 
+from connect_labs.ai import claude
 from connect_labs.ai.agents.pipeline_agent import (
     build_pipeline_prompt,
-    create_pipeline_agent,
     create_pipeline_agent_openai,
+    create_pipeline_agent_with_model,
 )
 from connect_labs.ai.agents.solicitation_agent import get_solicitation_agent
 from connect_labs.ai.agents.workflow_agent import (
     build_workflow_prompt,
-    create_workflow_agent,
     create_workflow_agent_openai,
+    create_workflow_agent_with_model,
 )
 
 # Coding agent is optional - only needed for "vibes" agent type
@@ -172,6 +173,9 @@ def run_agent(
         except json.JSONDecodeError:
             pass
 
+    # Resolved here, not in the coroutine: it reads the database.
+    claude_model = claude.model("anthropic:claude-sonnet-4-6")
+
     async def run_agent_task():
         # Get the agent instance based on agent parameter
         if agent == "solicitations":
@@ -182,7 +186,7 @@ def run_agent(
             if model_provider == "openai":
                 agent_instance = create_workflow_agent_openai()
             else:
-                agent_instance = create_workflow_agent()
+                agent_instance = create_workflow_agent_with_model(claude_model)
 
             # Build prompt with current workflow context (definition and render code)
             actual_prompt = build_workflow_prompt(prompt, current_definition, current_render_code)
@@ -191,7 +195,7 @@ def run_agent(
             if model_provider == "openai":
                 agent_instance = create_pipeline_agent_openai()
             else:
-                agent_instance = create_pipeline_agent()
+                agent_instance = create_pipeline_agent_with_model(claude_model)
 
             # Build prompt with current pipeline context (schema and render code)
             # For pipeline, current_definition contains the schema

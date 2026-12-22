@@ -711,9 +711,9 @@ Return a JSON array where each criterion has:
 Return ONLY the JSON array, no other text."""
 
     try:
-        import anthropic
+        from connect_labs.ai import claude
 
-        client = anthropic.Anthropic()
+        client = claude.client()
         response = client.messages.create(
             model="claude-sonnet-4-6",
             max_tokens=2000,

@@ -17,6 +17,7 @@ from django.utils.decorators import method_decorator
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 
+from connect_labs.ai import claude
 from connect_labs.ai.types import UserDependencies
 from connect_labs.labs.analysis.sse_streaming import stream_sse
 from connect_labs.utils.sandbox_guard import require_same_origin
@@ -221,6 +222,8 @@ class AIStreamView(LoginRequiredMixin, View):
         DONE_SENTINEL = object()
 
         user_deps = UserDependencies(user=user, request=None, program_id=program_id)
+        # Resolved here, not in the coroutine: it reads the database.
+        llm = claude.model(model)
 
         def run_async_in_thread():
             """Run the async agent in a separate thread with its own event loop."""
@@ -233,7 +236,7 @@ class AIStreamView(LoginRequiredMixin, View):
                         create_workflow_agent_with_model,
                     )
 
-                    agent = create_workflow_agent_with_model(model)
+                    agent = create_workflow_agent_with_model(llm)
                     deps = WorkflowAgentDeps(user_deps=user_deps)
                     full_prompt = build_workflow_prompt(
                         prompt,
@@ -249,7 +252,7 @@ class AIStreamView(LoginRequiredMixin, View):
                         create_solicitation_agent_with_model,
                     )
 
-                    agent = create_solicitation_agent_with_model(model)
+                    agent = create_solicitation_agent_with_model(llm)
                     deps = SolicitationAgentDeps(user_deps=user_deps)
                     full_prompt = prompt
 
@@ -259,7 +262,7 @@ class AIStreamView(LoginRequiredMixin, View):
                         create_fund_report_agent_with_model,
                     )
 
-                    agent = create_fund_report_agent_with_model(model)
+                    agent = create_fund_report_agent_with_model(llm)
                     fund_name = extra_body.get("fund_name", "") if extra_body else ""
                     fund_description = extra_body.get("fund_description", "") if extra_body else ""
                     deps = FundReportAgentDeps(
@@ -275,7 +278,7 @@ class AIStreamView(LoginRequiredMixin, View):
                         create_application_coach_agent_with_model,
                     )
 
-                    agent = create_application_coach_agent_with_model(model)
+                    agent = create_application_coach_agent_with_model(llm)
                     deps = ApplicationCoachAgentDeps(user_deps=user_deps)
                     full_prompt = prompt
 
@@ -286,7 +289,7 @@ class AIStreamView(LoginRequiredMixin, View):
                         create_pipeline_agent_with_model,
                     )
 
-                    agent = create_pipeline_agent_with_model(model)
+                    agent = create_pipeline_agent_with_model(llm)
                     deps = PipelineAgentDeps(user_deps=user_deps)
                     full_prompt = build_pipeline_prompt(
                         prompt,
