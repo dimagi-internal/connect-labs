@@ -1285,6 +1285,7 @@ class ComparisonView(_Base):
                 awarded=context["awarded_quote_ids"],
                 draft_anchors=draft_anchors(drafts),
                 waiver_on_file=context.get("waiver_on_file", True),
+                commodity_slug=context.get("commodity_slug"),
             )
             # The key says only what appears on this grid: a mark nobody carries is not explained.
             from connect_labs.supply_chain import moves as _rules
