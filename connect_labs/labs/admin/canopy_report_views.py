@@ -141,7 +141,7 @@ class CanopyReportsView(AdminRequiredMixin, TemplateView):
 
 
 def chosen_weeks(params) -> list[date]:
-    """The weeks ``first`` to ``last`` name, newest first. ``ValueError``, with a reason, for one labs has no data for."""
+    """The weeks ``first`` to ``last`` name, newest first. ``ValueError`` says why, for one labs has no data for."""
     available = area_usage.weeks_with_data(area_usage.recorded_since())
     if not available:
         raise ValueError("Labs has no complete week of data yet.")
