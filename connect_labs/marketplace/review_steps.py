@@ -5,6 +5,13 @@ Review is a loop and then a check:
 
     Criteria -> AI Review -> AI Analysis -> (revise: back to Criteria) ... -> Human Review
 
+A round whose goals set `credible_scores` (`marketplace.credibility`) reads
+credible from two scores on its follow-up forms instead, so its steps are
+
+    Credible -> AI Analysis (with the AI's criteria at its head) -> Human Review
+
+and AI Review is not one of them: `steps_for` says which a round has.
+
 The criteria cannot be judged until something has been scored against them,
 so the first criteria are a draft, the AI Review scores everyone on them, and
 the AI Analysis is where a person looks at what those scores did. A revision is
@@ -56,6 +63,15 @@ def _ai_analysis_status(ctx: dict) -> str:
     line = f"Compared with version {_number(previous)}" if previous else "First version: nothing to compare yet"
     current = next((v for v in ctx.get("history", []) if v.get("current")), None)
     return f"{line} · AI Observations" if current and current.get("observations") else line
+
+
+def _credible_status(ctx: dict) -> str:
+    c = ctx.get("credibility_summary") or {}
+    if not c.get("eligible"):
+        return "No follow-up forms yet"
+    if not c.get("scored"):
+        return f"{c['eligible']} to score"
+    return f"{c['credible']} credible of {c['scored']} scored"
 
 
 def _human_review_status(ctx: dict) -> str:
@@ -110,11 +126,29 @@ STEPS: tuple[Step, ...] = (
     ),
 )
 
-BY_KEY = {step.key: step for step in STEPS}
+CREDIBLE = Step(
+    "credible",
+    "Credible",
+    "marketplace/review/credible.html",
+    _credible_status,
+    "Capability and Quality, read from the follow-up forms: who passes both and is credible.",
+)
+
+# A round that scores credible on its follow-ups: the AI's criteria move to the head of AI Analysis.
+SCORED_STEPS: tuple[Step, ...] = (CREDIBLE, STEPS[2], STEPS[3])
+
+BY_KEY = {step.key: step for step in (*STEPS, CREDIBLE)}
+
+
+def steps_for(round_) -> tuple[Step, ...]:
+    """The steps this round's Review tab has."""
+    return SCORED_STEPS if (getattr(round_, "goals", None) or {}).get("credible_scores") else STEPS
 
 
 def default_step(ctx: dict) -> Step:
     """The step a bare /review/ opens on: the first one with something still to do."""
+    if steps_for(ctx["round"]) is SCORED_STEPS:
+        return CREDIBLE
     if not ctx["round"].evaluation_criteria:
         return BY_KEY["criteria"]
     progress = ctx["progress"]
@@ -137,5 +171,5 @@ def tab_bar(ctx: dict, current: Step) -> list[dict]:
             "current": step.key == current.key,
             "url": (ctx.get("review_urls") or {}).get(step.key.replace("-", "_"), ""),
         }
-        for i, step in enumerate(STEPS, 1)
+        for i, step in enumerate(steps_for(ctx["round"]), 1)
     ]

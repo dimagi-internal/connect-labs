@@ -1,0 +1,182 @@
+{% comment %}
+Review › Credible, on a round that reads credible from two scores on its
+follow-up forms (marketplace/credibility.py): a short header, then straight to
+the applicants, filtered on the server so the export takes the same rows, then
+the distinctive properties. Built by views._credible_context.
+{% endcomment %}
+{% comment %}Narrow screens: name and Credible on one line, the two scores under them; four columns from 640px.{% endcomment %}
+<style>
+  .credible-grid { grid-template-columns: minmax(0, 1fr) 5.5rem; }
+  @media (min-width: 640px) { .credible-grid { grid-template-columns: minmax(0, 1fr) 5.5rem 9rem 9rem; } }
+</style>
+{% with s=credibility_summary %}
+<div class="bg-white border border-brand-border-light rounded-lg px-4 sm:px-5 py-3.5 mb-4.5" data-testid="credible-head">
+  <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+    <div>
+      <div class="text-[17px] font-semibold text-brand-deep-purple">Credible</div>
+      <div class="text-[12.5px] text-gray-500">Answered a follow-up form, Capability {{ rubric.capability.pass|floatformat:"-1" }} or more and Quality {{ rubric.quality.pass|floatformat:"-1" }} or more. Each score is 1 to 5.</div>
+    </div>
+    <div class="flex flex-wrap items-center gap-2" data-testid="credible-counts">
+      <div class="rounded-lg bg-indigo-50 px-3 py-1.5 text-[12px] text-gray-500"><div class="text-[18px] font-semibold text-brand-deep-purple tabular-nums leading-tight">{{ s.scored }}</div>scored</div>
+      <div class="rounded-lg bg-green-50 px-3 py-1.5 text-[12px] text-gray-500"><div class="text-[18px] font-semibold text-green-700 tabular-nums leading-tight">{{ s.credible }}</div>credible</div>
+      <div class="rounded-lg bg-indigo-50 px-3 py-1.5 text-[12px] text-gray-500"><div class="text-[18px] font-semibold text-brand-deep-purple tabular-nums leading-tight">{{ s.not_credible }}</div>not credible</div>
+      {% if s.waiting %}<div class="rounded-lg bg-amber-50 px-3 py-1.5 text-[12px] text-gray-500"><div class="text-[18px] font-semibold text-amber-700 tabular-nums leading-tight">{{ s.waiting }}</div>not scored yet</div>{% endif %}
+      <div class="rounded-lg bg-gray-50 px-3 py-1.5 text-[12px] text-gray-500" title="Applicants with no follow-up form are not scored and are not counted as credible"><div class="text-[18px] font-semibold text-gray-600 tabular-nums leading-tight">{{ s.no_followup }}</div>no follow-up</div>
+      {% if can_score and s.eligible %}
+        <form method="post" action="{{ credible_run_url }}" class="inline-flex items-center gap-2 ml-1" data-testid="credible-run">
+          {% csrf_token %}
+          {% if s.scored %}<label class="text-[12px] text-gray-500 inline-flex items-center gap-1" title="Score again the applicants already scored"><input type="checkbox" name="replace" value="1" {% if not s.waiting and not s.stale %}required{% endif %}> redo scored</label>{% endif %}
+          <button type="submit" class="inline-flex items-center px-3.5 py-2 bg-indigo-600 text-white text-[13px] font-medium rounded-lg hover:bg-indigo-700">
+            <i class="fa-solid fa-wand-magic-sparkles mr-2 text-[11px]"></i>{% if s.waiting or s.stale %}Score {{ s.waiting|add:s.stale }} applicant{{ s.waiting|add:s.stale|pluralize }}{% else %}Score again{% endif %}
+          </button>
+        </form>
+      {% endif %}
+    </div>
+  </div>
+  {% if s.stale %}<div class="text-[12.5px] text-amber-800 bg-amber-50 rounded-lg px-3 py-2 mt-2" data-testid="credible-stale">{{ s.stale }} applicant{{ s.stale|pluralize }} {{ s.stale|pluralize:"was,were" }} scored on an earlier rubric. Score them again to read them on this one.</div>{% endif %}
+  <details class="mt-3 border-t border-brand-border-light pt-2" data-testid="credible-rubric">
+    <summary class="cursor-pointer text-[13px] font-semibold text-brand-indigo hover:text-brand-deep-purple">How the two scores are built</summary>
+    <p class="text-[12.5px] text-gray-500 mt-2 max-w-4xl">The AI reads each applicant's application and follow-up forms and gives every part 1 to 5, with a line on why and the applicant's own words it rests on. A score is the weighted mean of its parts, to one decimal. A part nothing the applicant was asked bears on (a follow-up question it was never sent) has no score and drops out with its weight.</p>
+    <div class="grid gap-x-8 gap-y-4 mt-3" style="grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr))">
+      {% for sc in rubric_scores %}
+        <div>
+          <div class="flex items-baseline gap-2"><span class="text-[15px] font-semibold text-brand-deep-purple">{{ sc.label }}</span><span class="text-[12px] text-gray-500">pass mark {{ sc.pass|floatformat:"-1" }}</span></div>
+          <ul class="divide-y divide-gray-100 mt-1">
+            {% for p in sc.parts %}
+              <li class="py-1.5 flex gap-3 text-[12.5px]">
+                <div class="flex-1">
+                  <span class="font-semibold text-gray-800">{{ p.name }}</span>{% if p.followup %} <span class="inline-flex px-1.5 rounded text-[10.5px] font-semibold bg-amber-50 text-amber-800">follow-up</span>{% endif %}
+                  <div class="text-gray-500">5 = {{ p.strong }}</div>
+                </div>
+                <div class="font-semibold tabular-nums text-gray-700">{{ p.weight }}%</div>
+              </li>
+            {% endfor %}
+          </ul>
+        </div>
+      {% endfor %}
+    </div>
+  </details>
+</div>
+{% endwith %}
+
+<div class="bg-white border border-brand-border-light rounded-lg mb-4.5" data-testid="credible-applicants">
+  <div class="px-4 sm:px-5 pt-3.5 flex flex-wrap items-center justify-between gap-3">
+    <span class="text-sm font-semibold text-brand-deep-purple">Applicants with a follow-up form</span>
+    <a href="{{ credible_export_url }}" class="inline-flex items-center px-3.5 py-2 bg-white text-indigo-700 border border-indigo-300 text-[13px] font-medium rounded-lg hover:bg-indigo-50" data-testid="credible-export">
+      <i class="fa-solid fa-file-arrow-down mr-2 text-[12px]"></i>Export to Excel
+    </a>
+  </div>
+  {% with f=credible_filters %}
+  <form method="get" class="px-4 sm:px-5 py-3 flex flex-wrap items-center gap-2 text-[13px]" data-testid="credible-filters">
+    <input type="search" name="q" value="{{ f.q }}" placeholder="Search" aria-label="Search organisations" class="border border-brand-border-light rounded-lg px-3 py-1.5" style="width: 13rem">
+    <select name="credible" aria-label="Credible" class="border border-brand-border-light rounded-lg py-1.5" onchange="this.form.submit()">
+      <option value="">Credible or not</option>
+      <option value="yes" {% if f.credible == "yes" %}selected{% endif %}>Credible: yes</option>
+      <option value="no" {% if f.credible == "no" %}selected{% endif %}>Credible: no</option>
+      {% if credibility_summary.waiting or f.credible == "waiting" %}<option value="waiting" {% if f.credible == "waiting" %}selected{% endif %}>Not scored yet</option>{% endif %}
+    </select>
+    <select name="short" aria-label="Short on" class="border border-brand-border-light rounded-lg py-1.5" onchange="this.form.submit()">
+      <option value="">Short on anything</option>
+      <option value="capability" {% if f.short == "capability" %}selected{% endif %}>Short on Capability</option>
+      <option value="quality" {% if f.short == "quality" %}selected{% endif %}>Short on Quality</option>
+    </select>
+    {% if credible_options.programs %}
+    <select name="program" aria-label="Program" class="border border-brand-border-light rounded-lg py-1.5" onchange="this.form.submit()">
+      <option value="">Any program</option>
+      {% for p in credible_options.programs %}<option value="{{ p.key }}" {% if f.program == p.key %}selected{% endif %}>Counts for {{ p.label }}</option>{% endfor %}
+    </select>
+    {% endif %}
+    <select name="country" aria-label="Country" class="border border-brand-border-light rounded-lg py-1.5" style="max-width: 14rem" onchange="this.form.submit()">
+      <option value="">Any country</option>
+      {% for c in credible_options.countries %}<option value="{{ c.name }}" {% if f.country == c.name %}selected{% endif %}>{{ c.name }} ({{ c.count }})</option>{% endfor %}
+    </select>
+    <select name="sort" aria-label="Sort" class="border border-brand-border-light rounded-lg py-1.5" onchange="this.form.submit()">
+      <option value="quality" {% if f.sort != "capability" and f.sort != "name" %}selected{% endif %}>Sort by Quality</option>
+      <option value="capability" {% if f.sort == "capability" %}selected{% endif %}>Sort by Capability</option>
+      <option value="name" {% if f.sort == "name" %}selected{% endif %}>Sort by name</option>
+    </select>
+    <button type="submit" class="px-3 py-1.5 border border-brand-border-light text-brand-indigo font-medium rounded-lg hover:bg-gray-50">Apply</button>
+    {% if credible_filtered %}<a href="{{ request.path }}" class="text-gray-500 hover:text-brand-indigo">Clear</a>{% endif %}
+  </form>
+  {% endwith %}
+  <div class="px-4 sm:px-5 pb-2 text-[12px] text-gray-500" data-testid="credible-shown">{{ credible_rows|length }} shown · open a row for its parts · the export takes these rows</div>
+
+  <div class="border-t border-brand-border-light">
+    <div class="hidden sm:grid credible-grid px-4 sm:px-5 py-2 text-[11px] text-gray-400 uppercase tracking-wider font-semibold">
+      <span>Organization</span><span>Credible</span><span>Capability <span class="normal-case tracking-normal font-normal">pass {{ rubric.capability.pass|floatformat:"-1" }}</span></span><span>Quality <span class="normal-case tracking-normal font-normal">pass {{ rubric.quality.pass|floatformat:"-1" }}</span></span>
+    </div>
+    {% for a in credible_rows %}
+      {% with c=a.credibility %}
+      <details class="border-t border-gray-100" data-testid="credible-row">
+        <summary class="cursor-pointer list-none grid credible-grid items-center gap-x-3 gap-y-1 px-4 sm:px-5 py-2 hover:bg-gray-50">
+          <span class="min-w-0">
+            <span class="block text-[13px] font-semibold text-gray-800 truncate">{{ a.name }}</span>
+            <span class="block text-[11.5px] text-gray-500 truncate">{{ a.home_country|default:"Country not given" }} · follow-up: {% for fu in a.followups %}{{ fu.label }}{% if not forloop.last %}, {% endif %}{% endfor %}{% if a.counts_for_labels %} · counts for {{ a.counts_for_labels|join:", " }}{% endif %}</span>
+          </span>
+          <span>
+            {% if not c.scored %}<span class="inline-flex px-2 py-0.5 rounded-full text-[11.5px] font-semibold bg-amber-50 text-amber-800">Not scored</span>
+            {% elif c.credible %}<span class="inline-flex px-2 py-0.5 rounded-full text-[11.5px] font-semibold bg-green-100 text-green-800">Yes</span>
+            {% else %}<span class="inline-flex px-2 py-0.5 rounded-full text-[11.5px] font-semibold bg-gray-100 text-gray-700" title="Short on {{ c.short_on|join:' and ' }}">No</span>{% endif %}
+          </span>
+          {% include "marketplace/review/_credible_bar.html" with value=c.capability pass_mark=rubric.capability.pass key="capability" c=c %}
+          {% include "marketplace/review/_credible_bar.html" with value=c.quality pass_mark=rubric.quality.pass key="quality" c=c %}
+        </summary>
+        <div class="px-4 sm:px-5 pb-3 pt-1 bg-gray-50 text-[12.5px]">
+          {% if c.scored %}
+            <div class="grid gap-x-8" style="grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr))">
+              {% for sc in rubric_scores %}
+                <div>
+                  <div class="text-[11px] text-gray-400 uppercase tracking-wider font-semibold mt-2 mb-1">{{ sc.label }}</div>
+                  {% for p in c.parts %}{% if p.score == sc.key %}
+                    <div class="py-1 border-t border-gray-200 first:border-0">
+                      <div class="flex justify-between gap-3"><span class="text-gray-800">{{ p.name }}</span><span class="font-semibold tabular-nums {% if p.value is None %}text-gray-400{% endif %}">{% if p.value is None %}not asked{% else %}{{ p.value }}{% endif %}</span></div>
+                      {% if p.why %}<div class="text-gray-500">{{ p.why }}</div>{% endif %}
+                      {% if p.quote %}<div class="text-gray-600 italic">“{{ p.quote }}”</div>{% endif %}
+                    </div>
+                  {% endif %}{% endfor %}
+                </div>
+              {% endfor %}
+            </div>
+            {% if c.properties %}
+              <div class="flex flex-wrap gap-1.5 mt-2">{% for p in c.properties %}<span class="inline-flex px-2 py-0.5 rounded-full text-[11.5px] {% if p.found == 'ai' %}bg-pink-50 text-pink-800{% else %}bg-indigo-50 text-brand-indigo{% endif %}" title="“{{ p.quote }}”">{{ p.label }}</span>{% endfor %}</div>
+            {% endif %}
+            <div class="text-[11.5px] text-gray-400 mt-2">Scored {{ c.scored_at|date:"j M Y" }}{% if c.stale %} on an earlier rubric{% endif %} · <a href="{{ a.href }}" class="text-brand-indigo hover:text-brand-deep-purple">Open the application →</a></div>
+          {% else %}
+            <div class="text-gray-500 pt-1">Not scored yet. <a href="{{ a.href }}" class="text-brand-indigo hover:text-brand-deep-purple">Open the application →</a></div>
+          {% endif %}
+        </div>
+      </details>
+      {% endwith %}
+    {% empty %}
+      <div class="px-4 sm:px-5 py-8 text-center text-[13px] text-gray-500" data-testid="credible-none">{% if credibility_summary.eligible %}No applicant matches these filters.{% else %}No applicant has answered a follow-up form yet.{% endif %}</div>
+    {% endfor %}
+  </div>
+</div>
+
+{% with d=distinctive %}
+{% if d.scored %}
+<div class="bg-white border border-brand-border-light rounded-lg px-4 sm:px-5 py-3.5 mb-4.5" data-testid="distinctive">
+  <div class="text-sm font-semibold text-brand-deep-purple">Distinctive properties</div>
+  <p class="text-[12.5px] text-gray-500 mt-0.5 max-w-4xl">Tags read from the answers, each with the words that show it. They never change a score. Each bar is how many of that group are credible, against {{ d.base_rate }}% of all {{ d.scored }} scored (the line).</p>
+  <div class="mt-2">
+    {% for g in d.rows %}
+      <details class="border-t border-gray-100" data-testid="distinctive-row">
+        <summary class="cursor-pointer list-none py-2 grid items-center gap-x-4 gap-y-1" style="grid-template-columns: minmax(0,1fr) minmax(8rem, 16rem) 3rem">
+          <span class="text-[13px]"><span class="font-semibold text-gray-800">{{ g.label }}</span> <span class="inline-flex px-1.5 rounded text-[10.5px] font-semibold {% if g.found == 'ai' %}bg-pink-50 text-pink-800{% else %}bg-indigo-50 text-brand-indigo{% endif %}">{% if g.found == 'ai' %}AI found{% else %}round's list{% endif %}</span> <span class="text-[12px] text-gray-500">{{ g.count }} applicant{{ g.count|pluralize }} · {{ g.credible }} credible</span></span>
+          <span class="relative h-2 rounded bg-gray-100">{% if g.count %}<span class="absolute inset-y-0 left-0 rounded bg-green-600" style="width: {{ g.rate }}%"></span>{% endif %}<span class="absolute -top-1 -bottom-1 w-0.5 bg-gray-700" style="left: {{ d.base_rate }}%" title="All scored: {{ d.base_rate }}%"></span></span>
+          <span class="text-[12.5px] font-semibold tabular-nums text-right">{% if g.count %}{{ g.rate }}%{% else %}—{% endif %}</span>
+        </summary>
+        <div class="pb-3 text-[12.5px]">
+          {% if g.means %}<div class="text-gray-500 mb-1">{{ g.means }}</div>{% endif %}
+          {% for w in g.who %}
+            <div class="py-1 border-t border-gray-100"><a href="{{ w.applicant.href }}" class="font-medium text-brand-indigo hover:text-brand-deep-purple">{{ w.applicant.name }}</a> <span class="text-gray-400">{{ w.applicant.home_country }} · {% if w.applicant.credibility.credible %}credible{% else %}not credible{% endif %}</span><div class="text-gray-600 italic">“{{ w.quote }}”</div></div>
+          {% empty %}
+            <div class="text-gray-400">No scored applicant shows it.</div>
+          {% endfor %}
+        </div>
+      </details>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+{% endwith %}

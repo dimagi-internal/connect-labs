@@ -173,6 +173,26 @@ compiled stylesheet unless some template already used it.
       {% elif row.key == 'submissions' %}
         <p>{{ row.value }} submission{{ row.value|pluralize }} from {{ row.organisations }} organization{{ row.organisations|pluralize }}{% if row.from_priority is not None %}, {{ row.from_priority }} of them working in a priority country{% endif %}.{% if row.deadline %} The deadline is {{ row.deadline|date:"j M Y" }}.{% endif %} The chart above shows when they arrived.</p>
 
+      {% elif row.key == 'credible' and goals.by_scores %}
+        <p class="mb-2" data-testid="credible-by-scores">{{ row.eligible }} applicant{{ row.eligible|pluralize }} answered a follow-up form{% if row.waiting %}, {{ row.waiting }} not scored yet{% endif %}. {{ row.value }} credible ({{ goals.credible_rule }}). {{ row.no_followup }} with no follow-up form are not scored.</p>
+        {% if row.applicants %}
+        <div class="max-h-80 overflow-y-auto">
+        <table class="min-w-full text-[12.5px]">
+          <thead><tr class="text-left text-[11px] text-gray-400 uppercase tracking-wider"><th class="py-1 pr-3 font-semibold">Organization</th><th class="py-1 pr-3 font-semibold">Country</th><th class="py-1 pr-3 font-semibold text-right">Capability</th><th class="py-1 font-semibold text-right">Quality</th></tr></thead>
+          <tbody class="divide-y divide-gray-100">
+          {% for a in row.applicants %}
+            <tr>
+              <td class="py-1 pr-3"><a href="{% url 'solicitations:response_detail' a.response.pk %}" class="text-brand-deep-purple hover:text-brand-indigo">{{ a.name }}</a></td>
+              <td class="py-1 pr-3">{{ a.country|default:"—"|truncatechars:30 }}</td>
+              <td class="py-1 pr-3 text-right tabular-nums">{{ a.credibility.capability|floatformat:1 }}</td>
+              <td class="py-1 text-right tabular-nums">{{ a.credibility.quality|floatformat:1 }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        </div>
+        {% endif %}
+
       {% elif row.key == 'credible' %}
         <p class="mb-2">{{ row.reviewed }} applicant{{ row.reviewed|pluralize }} have a review score. {{ row.value }} credible ({{ goals.credible_rule }}): {{ row.checked }} checked by a person, {{ row.ai_only }} by the AI only{% if row.ai_only %} and not yet checked{% endif %}.</p>
         {% if row.applicants %}
@@ -202,7 +222,7 @@ compiled stylesheet unless some template already used it.
               <div class="mb-1 text-gray-500" data-testid="program-rule">Counts organizations that ranked {{ p.label }} {% if p.top_choices == 1 %}1st{% else %}in their top {{ p.top_choices }}{% endif %}.{% if p.screen_failed or p.elsewhere %} Left out:{% if p.screen_failed %} {{ p.screen_failed }} failed the Screen{% endif %}{% if p.screen_failed and p.elsewhere %},{% endif %}{% if p.elsewhere %} {{ p.elsewhere }} based outside its priority countries{% endif %}.{% endif %}</div>
               {% for country, people in p.countries %}
                 <div class="mb-1"><span class="font-medium text-gray-700">{{ country }}</span> <span class="text-gray-400">({{ people|length }})</span>:
-                  {% for a in people %}<a href="{% url 'solicitations:response_detail' a.response.pk %}" class="text-brand-indigo hover:text-brand-deep-purple">{{ a.name }}</a> <span class="text-gray-400 tabular-nums">{{ a.review.score }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}
+                  {% for a in people %}<a href="{% url 'solicitations:response_detail' a.response.pk %}" class="text-brand-indigo hover:text-brand-deep-purple">{{ a.name }}</a> <span class="text-gray-400 tabular-nums" {% if goals.by_scores %}title="Capability · Quality"{% endif %}>{% if goals.by_scores %}{{ a.credibility.capability|floatformat:1 }} · {{ a.credibility.quality|floatformat:1 }}{% else %}{{ a.review.score }}{% endif %}</span>{% if not forloop.last %}, {% endif %}{% endfor %}
                 </div>
               {% empty %}
                 <div class="text-gray-400">No credible applicant counts for it yet.</div>

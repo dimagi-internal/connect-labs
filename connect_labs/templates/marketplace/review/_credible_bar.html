@@ -1,0 +1,14 @@
+{% comment %}One score on the Credible step: the figure, a 1-5 bar and a mark at the pass mark. Takes value, pass_mark, key, c.{% endcomment %}
+<span class="flex items-center gap-2">
+  {% if c.scored and value is not None %}
+    <span class="w-7 text-[13px] font-semibold tabular-nums {% if key in c.short_on %}text-gray-500{% else %}text-gray-800{% endif %}">{{ value|floatformat:1 }}</span>
+    <span class="relative flex-1 h-1.5 rounded bg-gray-100" aria-hidden="true">
+      <span class="absolute inset-y-0 left-0 rounded {% if key in c.short_on %}bg-gray-400{% else %}bg-green-600{% endif %}" style="width: {% widthratio value 5 100 %}%"></span>
+      <span class="absolute -top-1 -bottom-1 w-0.5 bg-gray-700" style="left: {% widthratio pass_mark 5 100 %}%"></span>
+    </span>
+  {% elif c.scored %}
+    <span class="text-[12px] text-gray-400">nothing to score</span>
+  {% else %}
+    <span class="text-[12px] text-gray-400">—</span>
+  {% endif %}
+</span>

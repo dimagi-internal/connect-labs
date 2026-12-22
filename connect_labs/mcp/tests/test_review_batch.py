@@ -210,6 +210,7 @@ def test_the_round_page_grants_the_review_scopes_to_its_owner_only_tools():
     assert {"marketplace:read", "reviews:read", "marketplace:review"} == set(scopes)
     assert canopy.SCOPE_TOOLS["reviews:read"] == {
         "marketplace_round_responses",
+        "marketplace_round_credibility",
         "list_reviews",
         "get_review",
         "marketplace_round_scores",

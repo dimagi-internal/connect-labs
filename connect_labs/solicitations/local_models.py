@@ -989,3 +989,61 @@ class SolicitationFollowup(models.Model):
 
     def __str__(self) -> str:
         return f"{self.org_name or 'a follow-up'} ({self.form_key}) → {self.solicitation.slug}"
+
+
+class CurrentCredibilityScores(models.Manager):
+    """Scores that stand: not replaced by a re-score."""
+
+    def get_queryset(self):
+        return super().get_queryset().filter(superseded_at__isnull=True)
+
+
+class CredibilityScore(models.Model):
+    """One applicant's Capability and Quality, read by the AI from its application and follow-ups.
+
+    Only a round whose goals set `credible_scores` has these, and only for an
+    applicant that answered a follow-up form (`marketplace.credibility`). Each
+    part of the round's rubric gets 1-5 with a reason and the answer it rests
+    on, or no score when nothing the applicant was asked bears on it; each of
+    the two scores is the weighted mean of its scored parts. Whether that is
+    credible is decided when read, from the round's pass marks, so changing a
+    pass mark needs no re-score. A re-score keeps the old one as history.
+    """
+
+    solicitation = models.ForeignKey(Solicitation, on_delete=models.CASCADE, related_name="credibility_scores")
+    # The submission scored: the organisation's latest when it was scored. Its
+    # follow-ups are its organisation's, from any of its submissions.
+    response = models.ForeignKey(SolicitationResponse, on_delete=models.CASCADE, related_name="credibility_scores")
+    capability = models.FloatField(null=True, blank=True)
+    quality = models.FloatField(null=True, blank=True)
+    # part id -> 1-5, or null when nothing the applicant was asked bears on it.
+    parts = models.JSONField(default=dict, blank=True)
+    # part id -> {"why": one line, "quote": the applicant's own words it rests on}.
+    notes = models.JSONField(default=dict, blank=True)
+    # Distinctive properties found: [{key, label, quote, found: "rubric" | "ai"}].
+    properties = models.JSONField(default=list, blank=True)
+    # The rubric scored on, as it stood (`credibility.rubric_hash`): a change asks for a re-score.
+    rubric_hash = models.CharField(max_length=64, blank=True, default="")
+    model = models.CharField(max_length=100, blank=True, default="")
+    scored_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    scored_at = models.DateTimeField(default=timezone.now)
+    superseded_at = models.DateTimeField(null=True, blank=True)
+
+    objects = CurrentCredibilityScores()
+    all_versions = models.Manager()
+
+    class Meta:
+        ordering = ["scored_at", "pk"]
+        base_manager_name = "all_versions"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["response"],
+                condition=models.Q(superseded_at__isnull=True),
+                name="uniq_standing_credibility_score",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"credibility of response {self.response_id}"

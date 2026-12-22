@@ -66,3 +66,28 @@ def refresh_open_rounds() -> dict:
             return {"skipped": "another import is running"}
         raise
     return {"rounds": (result.get("rounds") or {}).get("selected", [])}
+
+
+@celery_app.task(
+    name="connect_labs.marketplace.tasks.run_credibility", soft_time_limit=3 * 60 * 60, time_limit=3 * 60 * 60 + 120
+)
+def run_credibility(user_id: int, solicitation_id: int, replace: bool = False) -> dict:
+    """Score a round's follow-up applicants on Capability and Quality, as the person who asked.
+
+    Safe to run twice: an applicant already scored on the rubric as it stands is skipped unless `replace`.
+    """
+    from django.core.exceptions import PermissionDenied
+
+    from connect_labs.marketplace import credibility
+    from connect_labs.solicitations.local_models import Solicitation
+    from connect_labs.users.models import User
+
+    user = User.objects.filter(pk=user_id).first()
+    round_ = Solicitation.objects.filter(pk=solicitation_id).first()
+    if user is None or round_ is None:
+        return {"error": "no such user or round"}
+    try:
+        result = credibility.run(user, round_, replace=replace)
+    except (PermissionDenied, ValueError) as e:
+        return {"error": str(e)}
+    return {k: (len(v) if isinstance(v, list) else v) for k, v in result.items()}

@@ -383,6 +383,33 @@ optional `extra` that adds figures only that step draws.
   the header matches Overview. The shared round fixtures live in
   `tests/round_fixtures.py`, loaded by `tests/conftest.py`.
 
+### Credible from two scores on the follow-up forms
+
+A round whose goals set `credible_scores` (`marketplace/credibility.py`) stops
+reading "credible" from the AI review's recommendation. Every applicant that
+answered a follow-up form gets two scores, 1 to 5: **Capability** (can it run the
+work now) and **Quality** (how good its plan is), each the weighted mean of its
+rubric parts. The AI reads the application and the follow-ups and gives every part
+1-5, a reason and the applicant's own words (a quote it did not find in the
+answers is dropped), or no score when nothing the applicant was asked bears on it
+(a follow-up question it was never sent); that part drops out with its weight.
+Credible is both scores at or above their pass marks, decided when read, so a pass
+mark changes with no re-score; a change to a part or weight marks the scores stale.
+Applicants with no follow-up form are not scored and are never credible. Scores are
+`CredibilityScore` rows (a re-score keeps the old one as history).
+
+Such a round's Review tab is **Credible → AI Analysis → Human Review**
+(`review_steps.steps_for`): there is no AI Review step, and the AI's criteria head
+AI Analysis (`/review/criteria/` and `/review/ai-review/` redirect there). The
+Credible step is a short header (counts and the score button), the rubric folded
+away, the applicants (filters on the server: credible, short on, counts for a
+program, country, search, sort; open a row for every part), an Excel export of the
+rows as filtered (`/review/credible/export/`, audited), and last the **distinctive
+properties**: the rubric's list and up to three per applicant the AI found, each
+with the words that show it, never scored, with how many of each group are credible
+against everyone scored. Every goal that counts credible (the credible row and the
+per-program counts) reads the two scores.
+
 AI Observations, outcome rules as their own field and the agreement figure are
 built (§ Criteria versions, § UI routes). An agent writes the first two through
 proposals the person confirms (`mcp/tools/review_batch.py`), the same way as
@@ -463,6 +490,11 @@ Marketplace (`connect_labs/mcp/tools/marketplace.py`):
   per question, with its latest answer. It is evidence, never graded (the pill says
   "Partial"), and one tool's users are set beside everyone else only once both groups reach
   `compare.from` (30 by default).
+- `marketplace_round_goals_set` with `credible_scores`: credible from Capability and
+  Quality on the follow-up forms (§ Credible from two scores). `marketplace_round_credibility_run`
+  scores the applicants (a background job; skips those scored on the rubric as it stands
+  unless `replace`); `marketplace_round_credibility` reads the scores, with the Credible
+  step's filters, each part's reason and quote (`parts`), and the distinctive properties.
 - `marketplace_round_screen_decide`: pass or fail one submission's Screen by hand, with a reason
   (`ScreenDecision`; also a form on the Screen goal row). It outranks the checks; `clear`
   removes it.

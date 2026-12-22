@@ -39,6 +39,7 @@ from connect_labs.labs.chrome import page_chrome
 from connect_labs.labs.models import LabsOrg
 from connect_labs.marketplace import (
     applications_export,
+    credibility,
     followup,
     followup_responses,
     goals,
@@ -789,7 +790,7 @@ def _review_urls(round_) -> dict:
     from connect_labs.marketplace import review_steps
 
     is_round = access.is_directory_round(round_)
-    urls = {step.key.replace("-", "_"): _step_url(round_, step.key) for step in review_steps.STEPS}
+    urls = {step.key.replace("-", "_"): _step_url(round_, step.key) for step in review_steps.BY_KEY.values()}
     if is_round:
         urls.update(
             {
@@ -911,7 +912,11 @@ def review_page(request, round_, step=""):
     """
     from connect_labs.marketplace import review_steps
 
-    if step and step not in review_steps.BY_KEY:
+    steps = review_steps.steps_for(round_)
+    if step and step not in {s.key for s in steps}:
+        if steps is review_steps.SCORED_STEPS and step in ("criteria", "ai-review"):
+            # The criteria are at the head of AI Analysis on a round that scores credible on follow-ups.
+            return redirect(_review_url(round_, "ai-analysis", request.GET))
         raise Http404("No such step")
     slug = round_.slug
     is_round = access.is_directory_round(round_)
@@ -941,6 +946,10 @@ def review_page(request, round_, step=""):
         "previous_version": previous,
         "history": history,
     }
+    rubric = credibility.rubric_of(round_)
+    if rubric:
+        credibility.attach(round_, applicants, rubric)
+        ctx["credibility_summary"] = credibility.summary(applicants)
     if not step:
         return redirect(_review_url(round_, review_steps.default_step(ctx).key, request.GET))
     current = review_steps.BY_KEY[step]
@@ -1064,6 +1073,10 @@ def review_page(request, round_, step=""):
             for person in row["people"]:
                 person["chip"] = _outcome_chip(person["outcome"])
         ctx.update({"human_rows": rows, "human_counts": counts})
+    if current.key == "credible":
+        ctx.update(_credible_context(request, round_, applicants, rubric))
+    # On a round that scores credible on follow-ups, the AI's criteria head AI Analysis.
+    ctx["criteria_in_analysis"] = steps is review_steps.SCORED_STEPS
     if current.extra:
         ctx.update(current.extra(ctx))
     ctx["steps"] = review_steps.tab_bar(ctx, current)
@@ -1086,6 +1099,125 @@ def review_page(request, round_, step=""):
         path=request.path,
     )
     return render(request, "marketplace/round_review.html", ctx)
+
+
+def _credible_filters(round_, applicants, rubric):
+    """The Credible step's filter options: the focus programs and the countries applicants are based in."""
+    goals = round_.goals or {}
+    labels = {p["key"]: p["label"] for p in goals.get("programs", [])}
+    eligible = [a for a in applicants if a["credibility"]["eligible"]]
+    countries = Counter(a.get("home_country") or "" for a in eligible)
+    return {
+        "programs": [{"key": k, "label": labels.get(k, k.upper())} for k in goals.get("focus", [])],
+        "countries": [
+            {"name": name, "count": n} for name, n in sorted(countries.items(), key=lambda kv: (-kv[1], kv[0])) if name
+        ],
+        "labels": labels,
+    }
+
+
+def _credible_rows(request_params, round_, applicants, rubric):
+    """The rows the Credible step shows for these filters, and the filters as read."""
+    if (round_.goals or {}).get("screen") and not any("screen" in a for a in applicants):
+        screen.attach(round_, applicants)
+    filters = credibility.filters_from(request_params)
+    for a in applicants:
+        a["counts_for"] = goals.programs_counted(round_, a)
+    return credibility.table(applicants, filters, lambda a: a["counts_for"]), filters
+
+
+def _credible_context(request, round_, applicants, rubric) -> dict:
+    """What the Credible step draws: the rubric, the filtered table, the distinctive properties."""
+    rows, filters = _credible_rows(request.GET, round_, applicants, rubric)
+    options = _credible_filters(round_, applicants, rubric)
+    for a in rows:
+        a["counts_for_labels"] = [options["labels"].get(k, k.upper()) for k in a["counts_for"]]
+    from urllib.parse import urlencode
+
+    return {
+        "rubric": rubric,
+        "rubric_scores": [{"key": key, "label": label, **rubric[key]} for key, label in credibility.SCORES],
+        "credible_rule": credibility.rule(rubric),
+        "credible_rows": rows,
+        "credible_filters": filters,
+        "credible_options": options,
+        "credible_filtered": any(filters[k] for k in filters if k != "sort"),
+        "credible_export_url": reverse("marketplace:round_credible_export", args=[round_.slug])
+        + ("?" + urlencode({k: v for k, v in filters.items() if v}) if any(filters.values()) else ""),
+        "credible_run_url": reverse("marketplace:round_credible_run", args=[round_.slug]),
+        "can_score": access.can_set_round_criteria(request, round_),
+        "distinctive": credibility.properties(applicants, rubric),
+    }
+
+
+@login_required
+def round_credible_export(request, slug):
+    """Download the Credible step's table as Excel, as filtered on the page: every part, why, and their words."""
+    round_ = get_object_or_404(queries.rounds_with_counts().select_related("owner_org"), slug=slug)
+    if not access.can_read_round_responses(request, round_):
+        raise Http404("No such round")
+    rubric = credibility.rubric_of(round_)
+    if not rubric:
+        raise Http404("This round does not score credible on follow-ups")
+    applicants = queries.round_applicants(round_, queries.first_service_by_org_name())
+    credibility.attach(round_, applicants, rubric)
+    rows, filters = _credible_rows(request.GET, round_, applicants, rubric)
+    labels = _credible_filters(round_, applicants, rubric)["labels"]
+    said = [
+        f"{name}: {labels.get(filters[key], filters[key]) if key == 'program' else filters[key]}"
+        for key, name in (
+            ("q", "Search"),
+            ("credible", "Credible"),
+            ("short", "Short on"),
+            ("program", "Counts for"),
+            ("country", "Country"),
+        )
+        if filters[key]
+    ]
+    content = credibility.workbook(
+        round_,
+        rubric,
+        rows,
+        said,
+        lambda a: a["counts_for"],
+        link=lambda r: request.build_absolute_uri(reverse("solicitations:response_detail", args=[r.pk])),
+    )
+    audit_record(
+        Action.EXPORT,
+        resource_type="marketplace_round_credible",
+        resource_id=round_.slug,
+        record_count=len(rows),
+        metadata={"filters": {k: v for k, v in filters.items() if v}},
+    )
+    response = HttpResponse(content, content_type=credibility.CONTENT_TYPE)
+    filename = f"{round_.slug}-credible-{timezone.localdate():%Y-%m-%d}.xlsx"
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
+
+
+@login_required
+@require_POST
+def round_credible_run(request, slug):
+    """Queue the Capability and Quality reading of every follow-up applicant not yet scored.
+
+    Runs as the person who pressed it, through `credibility.run`, as the MCP tool does.
+    """
+    from connect_labs.marketplace.tasks import run_credibility
+
+    round_ = get_object_or_404(Solicitation, slug=slug)
+    if not access.can_set_round_criteria(request, round_) or not credibility.rubric_of(round_):
+        raise Http404("No such round")
+    from connect_labs.labs.integrations.connect.oauth import warm_user_organization_data
+
+    # The task checks access on the worker with no session: give it the org data cached (#3583).
+    warm_user_organization_data(request.user)
+    run_credibility.delay(request.user.pk, round_.pk, replace=request.POST.get("replace") == "1")
+    messages.success(
+        request,
+        "Scoring has started. Each applicant's Capability and Quality appear here as they are saved: "
+        "reload in a few minutes.",
+    )
+    return redirect(_step_url(round_, "credible"))
 
 
 @login_required
