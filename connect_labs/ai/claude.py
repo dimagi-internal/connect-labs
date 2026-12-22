@@ -5,7 +5,8 @@ laptop as on AWS. There is no fallback: with none saved, a Claude call raises `N
 particular `ANTHROPIC_API_KEY` is ignored, though the SDK and pydantic-ai would both read it.
 
 Every Claude call goes through `client()` (the plain SDK) or `model()` (pydantic-ai), which
-`ai/tests/test_claude.py` enforces.
+`ai/tests/test_claude.py` enforces. `canopy_client()` needs no key: it calls Claude through canopy,
+and only a proof command uses it.
 
 Read from the database on every use (one primary-key read), never cached: a save at Labs Admin
 is in force at once on the web and worker tiers. That makes both functions synchronous database
@@ -73,6 +74,24 @@ def client() -> anthropic.Anthropic:
     sdk = anthropic.Anthropic(api_key=api_key())
     sdk._client.event_hooks["response"].append(_log_refusal)
     return sdk
+
+
+def canopy_client() -> anthropic.Anthropic:
+    """An Anthropic SDK client that calls Claude through canopy, on canopy's Claude subscriptions.
+
+    Labs signs with its own site key (``CANOPY_SIGNING_KEY``): no Anthropic key is involved. A
+    canopy superuser turns it on for labs' site first. Only ``manage.py claude_through_canopy``
+    uses it; every other caller is on ``client()`` or ``model()``.
+    """
+    import anthropic
+    from canopy_sdk import claude
+
+    from connect_labs.messaging.canopy_bridge import conf
+
+    config = conf.host_config()
+    if config is None:
+        raise RuntimeError("Labs' canopy site is not configured (CANOPY_SIGNING_KEY, CANOPY_APP_NAME).")
+    return anthropic.Anthropic(**claude.client_options(config), max_retries=0)
 
 
 def model(name: str) -> Model | str:
