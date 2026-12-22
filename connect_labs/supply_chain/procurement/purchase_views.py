@@ -16,7 +16,7 @@ from datetime import date
 from django.http import Http404
 from django.urls import reverse
 
-from connect_labs.supply_chain import guide, purchases
+from connect_labs.supply_chain import guide, purchases, quote_cards
 from connect_labs.supply_chain.api_views import _access, has_program_context
 from connect_labs.supply_chain.procurement.services.award_orders import order_words
 from connect_labs.supply_chain.procurement.sourcing import marketplace_in_use, sourcing_rows
@@ -235,7 +235,9 @@ class PurchaseView(_Base):
 
         facts = next((f for t, f in guide.tender_facts_for(program_id) if t.pk == tender_id), {})
         steps = guide.steps_for(facts, strict=True)
-        comparison_urls = []
+        comparison_urls = [
+            {"label": "Quotes side by side", "url": reverse("supply_chain:purchase_quotes", args=[tender_id])}
+        ]
         for line in tender.get("lines") or []:
             if isinstance(line, dict) and line.get("commodity_slug"):
                 comparison_urls.append(
@@ -269,4 +271,37 @@ class PurchaseView(_Base):
             edit_url=reverse("supply_chain:procurement_tender_edit", args=[tender_id]),
             award=awards[0] if awards else None,
         )
+        return context
+
+
+class QuotesSideBySideView(_Base):
+    """Every quote on a purchase as cards, with the one that was awarded and why (`supply_chain.quote_cards`)."""
+
+    template_name = "supply_chain/purchase_quotes.html"
+
+    def get_context_data(self, tender_id, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["has_program_context"] = has_program_context(self.request)
+        tender = self.op("tender_get", tender_id=tender_id)
+        if tender is None:
+            raise Http404(f"no purchase {tender_id} in this program")
+        quotes = self.op("quote_list", tender_id=tender_id)
+        awards = self.op("award_list", tender_id=tender_id)
+        slugs = dict.fromkeys(
+            line["commodity_slug"]
+            for line in tender.get("lines") or []
+            if isinstance(line, dict) and line.get("commodity_slug")
+        )
+        blocks = []
+        for slug in slugs:
+            block = quote_cards.product_block(
+                self.op("tender_compare", tender_id=tender_id, commodity_slug=slug),
+                [q for q in quotes if q.get("commodity_slug") == slug],
+                [a for a in awards if a.get("commodity_slug") == slug],
+            )
+            block["compare_url"] = (
+                reverse("supply_chain:procurement_comparison", args=[tender_id]) + f"?commodity={slug}"
+            )
+            blocks.append(block)
+        context.update(tender=tender, blocks=blocks, purchase_url=reverse("supply_chain:purchase", args=[tender_id]))
         return context

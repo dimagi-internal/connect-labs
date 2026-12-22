@@ -259,6 +259,7 @@ TAB_FOR_VIEW = {
     "supply_chain:procurement_tender_board": "supply_chain:purchases",
     "supply_chain:orders": "supply_chain:purchases",
     "supply_chain:purchase": "supply_chain:purchases",
+    "supply_chain:purchase_quotes": "supply_chain:purchases",
     "supply_chain:purchase_outside_tender": "supply_chain:purchases",
     "supply_chain:llo_stock": "supply_chain:stock_by_llo",
     "supply_chain:llo_week": "supply_chain:this_week",

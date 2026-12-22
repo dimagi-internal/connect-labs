@@ -1,0 +1,79 @@
+{% extends 'supply_chain/base.html' %}
+{% load supply_chain_extras %}
+
+{% comment %}
+Quotes side by side: one card per quote, the awarded one marked, and why. The arranging is in
+supply_chain/quote_cards.py; the working grid with every column is one link away. Plain CSS here, so
+nothing waits on the stylesheet being rebuilt.
+{% endcomment %}
+
+{% block supply_content %}
+{% if not has_program_context %}
+  <div class="rounded-lg border border-amber-200 bg-amber-50 p-4"><h3 class="text-lg font-semibold text-blue-900">No program selected</h3></div>
+{% else %}
+<style>
+  .qc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 1rem; }
+  .qc-card { display: flex; flex-direction: column; gap: 0.9rem; padding: 1.1rem 1.25rem 1.25rem; border: 1px solid #e4e3ea; border-radius: 0.75rem; background: #fff; }
+  .qc-card--won { border: 2px solid #3843d0; box-shadow: 0 6px 20px -10px rgb(56 67 208 / 0.45); }
+  .qc-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; min-height: 3rem; }
+  .qc-name { font-size: 1rem; font-weight: 600; color: #16006d; }
+  .qc-total { font-size: 1.9rem; font-weight: 700; line-height: 1.1; color: #16006d; font-variant-numeric: tabular-nums; }
+  .qc-unknown { font-size: 1.1rem; font-weight: 600; color: #8a5a00; }
+  .qc-note { font-size: 0.8125rem; color: #5b6072; }
+  .qc-track { height: 0.5rem; border-radius: 0.25rem; background: #eef0f8; }
+  .qc-bar { height: 0.5rem; border-radius: 0.25rem; background: #a9b0d6; }
+  .qc-card--won .qc-bar { background: #3843d0; }
+  .qc-facts { display: flex; flex-direction: column; font-size: 0.875rem; }
+  .qc-facts > div { display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.45rem 0; border-top: 1px solid #efeef5; }
+  .qc-facts dt { color: #5b6072; } .qc-facts dd { margin: 0; font-weight: 600; color: #1f2333; text-align: right; }
+  .qc-award { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.75rem; margin-top: 1rem; padding: 0.9rem 1.25rem; border-radius: 0.75rem; background: #eef0ff; color: #1f2333; font-size: 0.9375rem; }
+</style>
+<nav class="mb-3 flex flex-wrap items-center gap-2 text-sm text-gray-600" aria-label="Breadcrumb">
+  <a class="text-brand-indigo hover:underline" href="{% url 'supply_chain:purchases' %}">Purchases</a><span aria-hidden="true">›</span>
+  <a class="text-brand-indigo hover:underline" href="{{ purchase_url }}">{{ tender.label }}</a><span aria-hidden="true">›</span>
+  <span>Quotes</span>
+</nav>
+{% for block in blocks %}
+<section class="mb-8" data-testid="quote-block">
+  <div class="mb-3 flex flex-wrap items-baseline justify-between gap-3">
+    <div>
+      <h2 class="text-xl font-semibold text-brand-deep-purple">Quotes for {% if block.quantity %}{{ block.quantity }}{% if block.name %} ({{ block.name }}){% endif %}{% else %}{{ block.name }}{% endif %}</h2>
+      <p class="mt-0.5 text-sm text-gray-600">Ranked on the delivered total: the price plus the freight and duties each supplier left out.</p>
+    </div>
+    <a class="text-sm text-brand-indigo hover:underline" href="{{ block.compare_url }}">Every detail of the comparison</a>
+  </div>
+  {% if block.cards %}
+  <div class="qc-grid">
+    {% for card in block.cards %}
+    <article class="qc-card{% if card.awarded %} qc-card--won{% endif %}" data-testid="quote-card">
+      <div class="qc-head"><div class="qc-name">{{ card.supplier }}</div>
+        {% if card.awarded %}<span class="status-chip status-chip--primary" data-testid="awarded">Awarded</span>{% elif card.lowest %}<span class="status-chip status-chip--neutral">Lowest</span>{% endif %}</div>
+      <div>
+        {% if card.total is not None %}<div class="qc-total">USD {{ card.total|money }}</div>
+        <div class="qc-note">delivered{% if card.above_lowest %}, USD {{ card.above_lowest|money }} above the lowest{% elif card.lowest %}, the lowest{% endif %}</div>
+        {% else %}<div class="qc-unknown">Delivered total not known yet</div><div class="qc-note">Something is still missing from this quote.</div>{% endif %}
+      </div>
+      {% if card.total is not None %}<div class="qc-track" aria-hidden="true"><div class="qc-bar" style="width: {{ card.bar }}%"></div></div>{% endif %}
+      <dl class="qc-facts">
+        <div><dt>Quoted price</dt><dd>{{ card.price|default:"—" }}</dd></div>
+        <div><dt>Freight</dt><dd>{{ card.freight }}</dd></div>
+        <div><dt>Lead time</dt><dd>{% if card.lead_time_days is not None %}{{ card.lead_time_days }} day{{ card.lead_time_days|pluralize }}{% else %}Not stated{% endif %}</dd></div>
+        <div><dt>Payment</dt><dd>{{ card.payment_terms|default:"Not stated" }}</dd></div>
+        {% if card.moq %}<div><dt>Smallest order</dt><dd>{{ card.moq }}</dd></div>{% endif %}
+      </dl>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}<p class="rounded-lg border border-gray-200 bg-white px-4 py-4 text-sm text-gray-600">No quote is in yet.</p>{% endif %}
+  {% if block.award %}
+  <div class="qc-award" data-testid="award-reason">
+    <strong>Awarded{% if block.chosen %} to {{ block.chosen.supplier }}{% endif %}{% if block.award.decided_on %} on {{ block.award.decided_on|day }}{% endif %}.</strong>
+    {% if block.award.rationale %}<span>{{ block.award.rationale }}</span>{% endif %}
+    <a class="text-brand-indigo hover:underline" href="{% url 'supply_chain:award_detail' block.award.id %}">The award</a>
+  </div>
+  {% endif %}
+</section>
+{% empty %}<p class="text-sm text-gray-600">This purchase names no product yet.</p>
+{% endfor %}
+{% endif %}
+{% endblock %}
