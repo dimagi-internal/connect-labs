@@ -139,7 +139,8 @@ With a microplan whose work areas are grouped, each group is one worker's area a
 worker walks its work areas one by one, nearest next, seeing as many children in each as
 the plan expects (`plan_walk.py`). A worker who runs out of visits leaves the last areas
 short, so coverage against the plan varies by area; the record's `plan_walk` counts the
-areas reached in full, in part and not at all.
+areas reached in full, in part and not at all. The programme's settings keep that count per
+clone, and `coverage_inside_areas` is measured against the plan's own work areas (expect 1.0).
 
 Every target reference is read **when you queue the job, as you**: the HQ app with your
 CommCare HQ login in labs, a Connect opportunity's app with your Connect login, a

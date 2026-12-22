@@ -669,12 +669,23 @@ def enforce_daily_cap(visits: list[dict], *, cap: int, start: dt.date, end: dt.d
     return {"moved": moved, "dropped": dropped}
 
 
-def coverage_check(visits: list[dict], manifest: Manifest) -> dict:
-    """Where the generated visits landed: each visit's GPS against its worker's area."""
+def coverage_check(visits: list[dict], manifest: Manifest, areas: list[dict] | None = None) -> dict:
+    """Where the generated visits landed: each visit's GPS against its worker's area.
+
+    ``areas`` are the resolved areas. One made of a microplan's work areas (``parts``) is checked
+    against those outlines: the manifest's own copy is simplified to ~100 m, coarser than a
+    25-50 m work area, so checking against it put visits standing in the plan outside it
+    (56% "inside" on programme 10264, where every visit was in a planned work area).
+    """
     from shapely.geometry import Point, shape
+    from shapely.ops import unary_union
 
     geo = manifest.geography
     shapes = {name: shape(g) for name, g in (geo.areas if geo else {}).items()}
+    for area in areas or []:
+        if area.get("parts") and area["name"] in shapes:
+            outlines = [shape(p["geometry"]) for p in area["parts"]]
+            shapes[area["name"]] = unary_union([g if g.is_valid else g.buffer(0) for g in outlines])
     per_area: dict[str, dict[str, int]] = defaultdict(lambda: {"visits": 0, "inside": 0})
     no_gps = 0
     for v in visits:
@@ -685,7 +696,8 @@ def coverage_check(visits: list[dict], manifest: Manifest) -> dict:
             continue
         lat, lon = float(loc[0]), float(loc[1])
         per_area[area]["visits"] += 1
-        if shapes[area].contains(Point(lon, lat)):
+        # covers with a ~1 m margin: a point rounded to 6 decimals may sit on the edge.
+        if shapes[area].distance(Point(lon, lat)) < 1e-5:
             per_area[area]["inside"] += 1
     total = sum(a["visits"] for a in per_area.values())
     inside = sum(a["inside"] for a in per_area.values())

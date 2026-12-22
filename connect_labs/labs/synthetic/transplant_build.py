@@ -154,7 +154,7 @@ def build_one(
         "first_day": min((v["visit_date"] for v in visits), default=None),
         "last_day": max((v["visit_date"] for v in visits), default=None),
     }
-    report["coverage"] = coverage_check(visits, manifest)
+    report["coverage"] = coverage_check(visits, manifest, areas)
     report["fidelity"] = fidelity_summary(manifest, visits, report)
     report["description"] = sentence
     fixtures.pop("image_stats", None)
@@ -268,6 +268,7 @@ def report_summary(report: dict) -> dict:
         "fields": report.get("counts"),
         "generated": report.get("generated"),
         "form_logic": report.get("form_logic"),
+        "plan_walk": report.get("plan_walk"),
         "coverage_inside_areas": (report.get("coverage") or {}).get("share_inside_worker_area"),
         "fidelity_mean_tvd": (report.get("fidelity") or {}).get("mean_tvd"),
         "description": report.get("description"),
