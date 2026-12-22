@@ -131,7 +131,7 @@ class FunderDashboardDataAccess:
         Note: this materializes all pages into memory. For very large opportunities,
         consider iterating pages directly to avoid peak memory spikes.
         """
-        from connect_labs.labs.integrations.connect.export_client import ExportAPIError
+        from connect_labs.labs.integrations.connect.export_client import ExportAPIError, export_failure_level
         from connect_labs.labs.integrations.connect.factory import get_export_client
 
         try:
@@ -142,7 +142,7 @@ class FunderDashboardDataAccess:
             ) as client:
                 return client.fetch_all(endpoint)
         except ExportAPIError as e:
-            logger.error(f"[FunderDashboard] Export API error for {endpoint}: {e}")
+            logger.log(export_failure_level(e), f"[FunderDashboard] Export API error for {endpoint}: {e}")
             return []
 
     def fetch_completed_works(self, opportunity_id: int) -> list[dict]:

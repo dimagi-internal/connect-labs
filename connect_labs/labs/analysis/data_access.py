@@ -67,7 +67,7 @@ def fetch_flw_names(
             logger.warning(f"Cache get failed for {cache_key}: {e}")
 
     # Fetch from API (v2 paginated JSON)
-    from connect_labs.labs.integrations.connect.export_client import ExportAPIError
+    from connect_labs.labs.integrations.connect.export_client import ExportAPIError, export_failure_level
     from connect_labs.labs.integrations.connect.factory import get_export_client
 
     endpoint = f"/export/opportunity/{opportunity_id}/user_data/"
@@ -81,7 +81,7 @@ def fetch_flw_names(
         ) as client:
             records = client.fetch_all(endpoint)
     except ExportAPIError as e:
-        logger.error(f"Failed to fetch FLW names for opportunity {opportunity_id}: {e}")
+        logger.log(export_failure_level(e), f"Failed to fetch FLW names for opportunity {opportunity_id}: {e}")
         raise RuntimeError(f"Connect export API error while fetching FLW names: {e}") from e
 
     logger.info(f"Fetched {len(records)} FLWs from Connect")
