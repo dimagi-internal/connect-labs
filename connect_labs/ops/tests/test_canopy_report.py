@@ -17,6 +17,7 @@ from django.core.cache import cache
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
+from connect_labs.audit_trail.models import AuditEvent
 from connect_labs.labs import canopy_settings
 from connect_labs.ops import area_usage, canopy_report
 from connect_labs.ops.tasks import report_to_canopy
@@ -343,3 +344,19 @@ def test_a_dry_run_shows_the_counts_and_sends_nothing(canopy, settings):
     shown = json.loads(_run("--week", "2026-11-16", "--dry-run"))
     assert shown == json.loads(json.dumps(canopy_report.contract_report(_document()), default=str))
     assert canopy.posts == []
+
+
+def test_the_last_send_is_never_asked_for_as_the_newest_one(django_assert_num_queries):
+    """With LIMIT, Postgres walks the whole audit trail back by date when labs never sent: the page timed out."""
+    with django_assert_num_queries(1) as asked:
+        assert canopy_report.last_run() is None
+    assert "LIMIT" not in asked.captured_queries[0]["sql"]
+
+
+def test_the_last_run_is_the_newest_send_of_several(canopy):
+    canopy_report.send_week(canopy_report.client(), WEEK - timedelta(weeks=1))
+    canopy_report.send_week(canopy_report.client(), WEEK)
+    first = AuditEvent.objects.get(resource_id=(WEEK - timedelta(weeks=1)).isoformat())
+    newest = AuditEvent.objects.get(resource_id=WEEK.isoformat())
+    assert first.occurred_at < newest.occurred_at
+    assert canopy_report.last_run().at == newest.occurred_at
