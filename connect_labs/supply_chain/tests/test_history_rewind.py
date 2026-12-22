@@ -22,7 +22,16 @@ from connect_labs.supply_chain.history.capture import _snapshot
 from connect_labs.supply_chain.history.context import capture_suspended, seed_overrides
 from connect_labs.supply_chain.history.models import Revision
 from connect_labs.supply_chain.history.rewind import _coerce, rewind
-from connect_labs.supply_chain.models import Award, Quote, Tender
+from connect_labs.supply_chain.models import (
+    Award,
+    Commodity,
+    Distribution,
+    DistributionLine,
+    Movement,
+    Quote,
+    SupplyPoint,
+    Tender,
+)
 from connect_labs.supply_chain.operations import call_operation
 
 PROGRAM = 20995
@@ -212,6 +221,50 @@ class TestRewind:
         with django_assert_max_num_queries(60):
             rewound(BETWEEN_T0_T1, lambda: _assert_equal(Tender.objects.filter(pk__in=made).count(), 0))
         assert Tender.objects.filter(pk__in=made).count() == 60
+
+    def test_stock_named_by_other_later_rows_is_undone_in_a_few_queries(
+        self, da, world, django_assert_max_num_queries
+    ):
+        """What a campaign leaves: a handout naming its movement, then visits using
+        the stock, then a visit's use put back. The movements are the
+        newest rows, but the handout line made before them still names one."""
+
+        rutf = Commodity.objects.get(slug="rutf")
+        day = datetime.date(2026, 2, 1)
+        moved = {"program_id": PROGRAM, "commodity": rutf, "quantity": Decimal("1"), "quantity_unit": "sachet"}
+        with at(T0):
+            store, worker = (
+                SupplyPoint.objects.create(program_id=PROGRAM, slug=slug, name=slug, kind=kind, source="we_recorded")
+                for slug, kind in (("store", "regional_store"), ("worker", "user_held"))
+            )
+        with at(T1):
+            issued = Movement.objects.create(
+                kind="distribution", occurred_on=day, from_supply_point=store, to_supply_point=worker, **moved
+            )
+            run = Distribution.objects.create(
+                program_id=PROGRAM, opportunity_id=PROGRAM, supply_point=store, distributed_on=day, commodity=rutf
+            )
+            DistributionLine.objects.create(
+                distribution=run, to_supply_point=worker, quantity=1, quantity_unit="sachet", movement=issued
+            )
+            used = [
+                Movement.objects.create(
+                    kind="consumption", occurred_on=day, from_supply_point=worker, visit_id=str(n), **moved
+                )
+                for n in range(40)
+            ]
+            Movement.objects.create(
+                kind="consumption", occurred_on=day, to_supply_point=worker, visit_id="0", reverses=used[0], **moved
+            )
+
+        def gone():
+            assert not Movement.objects.filter(program_id=PROGRAM).exists()
+            assert not DistributionLine.objects.filter(distribution=run).exists()
+            assert SupplyPoint.objects.filter(pk__in=[store.pk, worker.pk]).count() == 2
+
+        with django_assert_max_num_queries(60):
+            rewound(BETWEEN_T0_T1, gone)
+        assert Movement.objects.filter(program_id=PROGRAM).count() == 42
 
     def test_a_row_changed_after_it_was_created_is_still_gone(self, da, world):
         later = op(da, "tender_create", T1, data={"label": "Tender late", "delivery_point": {"city": "Kano"}})
