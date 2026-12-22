@@ -1,19 +1,22 @@
-"""Prove labs can call Claude through canopy: ``manage.py claude_through_canopy``.
+"""Example Claude calls through canopy, for Labs Admin › Claude API key.
 
-Makes a few example calls with ``ai.claude.canopy_client()`` and checks each answer: plain text,
-streaming, structured output, a tool round trip, an image, and a request Anthropic refuses. Every
-input is invented here; nothing is read from labs' data. Exits non-zero if any example fails.
+Each makes one small request (``tool`` makes two) with ``ai.claude.canopy_client()`` and checks its
+own answer. Every input is invented here; nothing is read from labs' data.
 """
 
 import base64
 import json
+import logging
 import struct
 import time
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 
-from django.core.management.base import BaseCommand, CommandError
+from django.db import connection
 
 from connect_labs.ai import claude
+
+logger = logging.getLogger(__name__)
 
 MODEL = "claude-sonnet-5-6"
 TOOL = {
@@ -122,31 +125,35 @@ def refused(client, model):
 EXAMPLES = {f.__name__: f for f in (plain, streamed, structured, tool, image, refused)}
 
 
-class Command(BaseCommand):
-    help = "Make example Claude calls through canopy, with invented inputs, and check the answers."
+def run(name: str, model: str = MODEL) -> dict:
+    """Make example ``name``; say whether its answer was right, how long it took and what it used."""
+    client = claude.canopy_client()
+    began = time.monotonic()
+    try:
+        passed, said, answer = EXAMPLES[name](client, model)
+    except Exception as exc:  # noqa: BLE001 - a failure is the answer
+        passed, said, answer = False, f"{type(exc).__name__}: {exc}", None
+    result = {
+        "example": name,
+        "passed": passed,
+        "said": said[:600],
+        "seconds": round(time.monotonic() - began, 2),
+        "input_tokens": answer.usage.input_tokens if answer else None,
+        "output_tokens": answer.usage.output_tokens if answer else None,
+    }
+    # The inputs are invented, so the answers are safe to log.
+    logger.info("claude through canopy: %s", json.dumps(result))
+    return result
 
-    def add_arguments(self, parser):
-        parser.add_argument("--model", default=MODEL)
-        parser.add_argument("--only", choices=sorted(EXAMPLES), action="append", help="run just this example")
 
-    def handle(self, *args, model, only, **options):
-        client = claude.canopy_client()
-        self.stdout.write(f"{client.base_url} · {model}")
-        failed = []
-        for name in only or EXAMPLES:
-            began = time.monotonic()
-            try:
-                good, said, answer = EXAMPLES[name](client, model)
-            except Exception as exc:  # noqa: BLE001 - every example gets its line
-                good, said, answer = False, f"{type(exc).__name__}: {exc}", None
-            took = time.monotonic() - began
-            usage = (
-                f" · {answer.model}, {answer.usage.input_tokens} in, {answer.usage.output_tokens} out"
-                if answer
-                else ""
-            )
-            self.stdout.write(f"{'PASS' if good else 'FAIL'} {name} {took:.2f}s{usage}\n     {said[:400]}")
-            if not good:
-                failed.append(name)
-        if failed:
-            raise CommandError(f"failed: {', '.join(failed)}")
+def run_all() -> list[dict]:
+    """Every example, three at a time."""
+    with ThreadPoolExecutor(3) as pool:
+        return list(pool.map(_run_and_close, EXAMPLES))
+
+
+def _run_and_close(name: str) -> dict:
+    try:
+        return run(name)
+    finally:
+        connection.close()  # a pool thread's own, which nothing else would close

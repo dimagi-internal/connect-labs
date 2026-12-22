@@ -6,7 +6,7 @@ particular `ANTHROPIC_API_KEY` is ignored, though the SDK and pydantic-ai would 
 
 Every Claude call goes through `client()` (the plain SDK) or `model()` (pydantic-ai), which
 `ai/tests/test_claude.py` enforces. `canopy_client()` needs no key: it calls Claude through canopy,
-and only a proof command uses it.
+and only `canopy_examples` uses it.
 
 Read from the database on every use (one primary-key read), never cached: a save at Labs Admin
 is in force at once on the web and worker tiers. That makes both functions synchronous database
@@ -80,8 +80,8 @@ def canopy_client() -> anthropic.Anthropic:
     """An Anthropic SDK client that calls Claude through canopy, on canopy's Claude subscriptions.
 
     Labs signs with its own site key (``CANOPY_SIGNING_KEY``): no Anthropic key is involved. A
-    canopy superuser turns it on for labs' site first. Only ``manage.py claude_through_canopy``
-    uses it; every other caller is on ``client()`` or ``model()``.
+    canopy superuser turns it on for labs' site first. Only the examples at Labs Admin › Claude
+    API key use it; every other caller is on ``client()`` or ``model()``.
     """
     import anthropic
     from canopy_sdk import claude
