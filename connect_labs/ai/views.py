@@ -223,7 +223,12 @@ class AIStreamView(LoginRequiredMixin, View):
 
         user_deps = UserDependencies(user=user, request=None, program_id=program_id)
         # Resolved here, not in the coroutine: it reads the database.
-        llm = claude.model(model)
+        try:
+            llm = claude.model(model)
+        except claude.NoClaudeKey as exc:
+            logger.error("[AI Stream] %s", exc)
+            yield send_sse_event(error=str(exc), event_type="error")
+            return
 
         def run_async_in_thread():
             """Run the async agent in a separate thread with its own event loop."""

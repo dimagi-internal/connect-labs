@@ -31,7 +31,6 @@ OCS_API_KEY={{ op://Employee/Connect Labs .env/OCS_API_KEY }}
 
 # AI API Keys
 OPENAI_API_KEY={{ op://Employee/Connect Labs .env/OPENAI_API_KEY }}
-ANTHROPIC_API_KEY={{ op://Employee/Connect Labs .env/ANTHROPIC_API_KEY }}
 
 # Safe-mode Claude Code needs NOTHING in .env — auth mode is a required
 # CLI flag on `inv safe-claude --auth=...`. See docs/SAFE_MODE.md.

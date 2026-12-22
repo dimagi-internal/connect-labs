@@ -174,7 +174,9 @@ def run_agent(
             pass
 
     # Resolved here, not in the coroutine: it reads the database.
-    claude_model = claude.model("anthropic:claude-sonnet-4-6")
+    claude_model = None
+    if agent in ("workflow", "pipeline") and model_provider != "openai":
+        claude_model = claude.model("anthropic:claude-sonnet-4-6")
 
     async def run_agent_task():
         # Get the agent instance based on agent parameter

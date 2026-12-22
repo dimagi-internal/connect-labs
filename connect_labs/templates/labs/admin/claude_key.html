@@ -24,13 +24,13 @@
 
   <div class="bg-white rounded-xl shadow-sm p-6">
     <dl class="grid grid-cols-1 md:grid-cols-3 gap-x-4 gap-y-2 text-sm mb-6">
-      <dt class="text-gray-500">In use</dt>
-      <dd class="md:col-span-2 {% if source == 'none' %}text-red-700 font-semibold{% else %}text-gray-900{% endif %}" data-testid="source">{{ source_label }}</dd>
+      <dt class="text-gray-500">Status</dt>
+      <dd class="md:col-span-2 {% if in_force %}text-gray-900{% else %}text-red-700 font-semibold{% endif %}" data-testid="status">{% if in_force %}Set{% else %}Not set: everything in labs that uses Claude fails{% endif %}</dd>
       {% if saved %}
       <dt class="text-gray-500">Saved</dt>
       <dd class="md:col-span-2 text-gray-900" data-testid="saved">
         {{ saved.updated_at|date:"Y-m-d H:i T" }}{% if saved.updated_by %} by {{ saved.updated_by.email|default:saved.updated_by.username }}{% endif %}
-        {% if unreadable %}<span class="block text-red-700">It cannot be decrypted (check <code>LABS_FIELD_ENCRYPTION_KEYS</code>). Enter it again.</span>{% endif %}
+        {% if not in_force %}<span class="block text-red-700">It cannot be decrypted (check <code>LABS_FIELD_ENCRYPTION_KEYS</code>). Enter it again.</span>{% endif %}
       </dd>
       {% endif %}
     </dl>
@@ -47,9 +47,9 @@
 
     {% if saved %}
     <form method="post" class="mt-6 border-t pt-4"
-          onsubmit="return confirm('Delete the key saved here? Labs goes back to the environment\'s key, if there is one.');">{% csrf_token %}
-      <button name="delete" value="1" class="text-red-600 text-sm font-semibold"><i class="fa-solid fa-trash mr-1"></i>Delete the saved key</button>
-      <span class="text-xs text-gray-500 ml-2">Labs then uses the environment's key, if there is one.</span>
+          onsubmit="return confirm('Delete the key? Claude features in labs stop working until a new one is saved.');">{% csrf_token %}
+      <button name="delete" value="1" class="text-red-600 text-sm font-semibold"><i class="fa-solid fa-trash mr-1"></i>Delete the key</button>
+      <span class="text-xs text-gray-500 ml-2">Claude features stop working until a new one is saved.</span>
     </form>
     {% endif %}
   </div>
