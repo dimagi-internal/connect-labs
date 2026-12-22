@@ -325,8 +325,21 @@ def _request_id(run_id: str) -> str:
     return f"celery:{run_id}"
 
 
+def _sends():
+    """Every send's audit event, as ``_send`` writes them: a handful a week."""
+    return AuditEvent.objects.filter(action=Action.SUBMIT, resource_type=RESOURCE)
+
+
 def _events(request_id: str) -> list[AuditEvent]:
-    return list(AuditEvent.objects.filter(resource_type=RESOURCE, request_id=request_id).order_by("occurred_at", "id"))
+    return list(_sends().filter(request_id=request_id).order_by("occurred_at", "id"))
+
+
+def _newest_send() -> AuditEvent | None:
+    """Found among all of them here, not with ``.first()``: for "the newest one" Postgres walks the whole
+    trail back by date until it meets one, which is minutes while labs has never sent."""
+    sends = _sends().order_by().values_list("occurred_at", "pk")
+    newest = max(sends, default=None)
+    return AuditEvent.objects.get(pk=newest[1]) if newest else None
 
 
 def _item(name: str, event: AuditEvent | None) -> Item:
@@ -347,7 +360,7 @@ def last_run() -> Run | None:
     the audit trail holds. None if labs never sent."""
     # The lock is read first: a run writes its last result and then lets go of it.
     lock, asked = cache.get(_LOCK), cache.get(_ASKED)
-    newest = AuditEvent.objects.filter(resource_type=RESOURCE).order_by("-occurred_at").first()
+    newest = _newest_send()
     if asked and (
         lock == asked["id"]
         or newest is None
