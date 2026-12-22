@@ -88,7 +88,6 @@
     "@tailwindcss/typography": "^0.5.20",
     "ai": "^7.0.116",
     "cmdk": "^1.1.1",
-    "nanoid": "^5.1.6",
     "streamdown": "^1.5.1"
   }
 }
