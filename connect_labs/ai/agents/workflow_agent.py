@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from pydantic_ai import Agent, RunContext
+from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 
 from connect_labs.ai.types import UserDependencies
@@ -107,17 +108,17 @@ class WorkflowAgentDeps:
     pipeline_schema_changed: bool = False
 
 
-def create_workflow_agent_with_model(model: str) -> Agent[WorkflowAgentDeps, str]:
+def create_workflow_agent_with_model(model: Model | str) -> Agent[WorkflowAgentDeps, str]:
     """
     Create the workflow agent with a specific model.
 
     Args:
-        model: Full model string (e.g., 'anthropic:claude-sonnet-4-6', 'openai:gpt-4o')
+        model: What `ai.claude.model()` returned for a full model string (e.g., 'anthropic:claude-sonnet-4-6')
 
     Returns:
         Agent configured with the specified model
     """
-    logger.info(f"[Workflow Agent] Creating agent with model: {model}")
+    logger.info(f"[Workflow Agent] Creating agent with model: {getattr(model, 'model_name', model)}")
 
     agent = Agent(
         model,
@@ -239,11 +240,6 @@ def create_workflow_agent_with_model(model: str) -> Agent[WorkflowAgentDeps, str
 
 
 # Convenience functions for specific models
-def create_workflow_agent() -> Agent[WorkflowAgentDeps, str]:
-    """Create the workflow agent with default Claude Sonnet 4 model."""
-    return create_workflow_agent_with_model("anthropic:claude-sonnet-4-6")
-
-
 def create_workflow_agent_openai() -> Agent[WorkflowAgentDeps, str]:
     """Create the workflow agent with GPT-4o."""
     return create_workflow_agent_with_model("openai:gpt-4o")

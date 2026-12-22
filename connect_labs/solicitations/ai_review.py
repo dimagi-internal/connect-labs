@@ -111,13 +111,13 @@ def model_name() -> str:
     return getattr(settings, "SOLICITATION_AI_REVIEW_MODEL", "") or DEFAULT_MODEL
 
 
-@lru_cache(maxsize=4)
-def _agent(model: str):
+@lru_cache(maxsize=1)
+def _agent():
     from pydantic_ai import Agent
     from pydantic_ai.settings import ModelSettings
 
+    # No model: each run is given one, on the API key in force then.
     return Agent(
-        model,
         output_type=AIReview,
         instructions=INSTRUCTIONS,
         model_settings=ModelSettings(max_tokens=2000, temperature=0),
@@ -126,7 +126,9 @@ def _agent(model: str):
 
 def score_text(prompt: str) -> AIReview:
     """One response's review. The one place that calls the model."""
-    return _agent(model_name()).run_sync(prompt).output
+    from connect_labs.ai import claude
+
+    return _agent().run_sync(prompt, model=claude.model(model_name())).output
 
 
 def build_prompt(call, response) -> str:

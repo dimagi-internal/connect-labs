@@ -19,6 +19,7 @@ import logging
 from dataclasses import dataclass
 
 from pydantic_ai import Agent, RunContext
+from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 
 from connect_labs.ai.types import UserDependencies
@@ -218,17 +219,17 @@ class PipelineAgentDeps:
     render_code_changed: bool = False
 
 
-def create_pipeline_agent_with_model(model: str) -> Agent[PipelineAgentDeps, str]:
+def create_pipeline_agent_with_model(model: Model | str) -> Agent[PipelineAgentDeps, str]:
     """
     Create the pipeline agent with a specific model.
 
     Args:
-        model: Full model string (e.g., 'anthropic:claude-sonnet-4-6', 'openai:gpt-4o')
+        model: What `ai.claude.model()` returned for a full model string (e.g., 'anthropic:claude-sonnet-4-6')
 
     Returns:
         Agent configured with the specified model
     """
-    logger.debug(f"[Pipeline Agent] Creating agent with model: {model}")
+    logger.debug(f"[Pipeline Agent] Creating agent with model: {getattr(model, 'model_name', model)}")
 
     agent = Agent(
         model,
@@ -275,11 +276,6 @@ def create_pipeline_agent_with_model(model: str) -> Agent[PipelineAgentDeps, str
 
 
 # Convenience functions for specific models
-def create_pipeline_agent() -> Agent[PipelineAgentDeps, str]:
-    """Create the pipeline agent with default Claude Sonnet 4 model."""
-    return create_pipeline_agent_with_model("anthropic:claude-sonnet-4-6")
-
-
 def create_pipeline_agent_openai() -> Agent[PipelineAgentDeps, str]:
     """Create the pipeline agent with GPT-4o."""
     return create_pipeline_agent_with_model("openai:gpt-4o")

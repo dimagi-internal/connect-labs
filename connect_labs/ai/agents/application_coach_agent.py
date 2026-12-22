@@ -13,6 +13,7 @@ import logging
 from dataclasses import dataclass
 
 from pydantic_ai import Agent
+from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 
 from connect_labs.ai.types import UserDependencies
@@ -65,9 +66,9 @@ class ApplicationCoachAgentDeps:
     user_deps: UserDependencies
 
 
-def create_application_coach_agent_with_model(model: str) -> Agent[ApplicationCoachAgentDeps, str]:
+def create_application_coach_agent_with_model(model: Model | str) -> Agent[ApplicationCoachAgentDeps, str]:
     """Create the application coach agent with a specific model."""
-    logger.info(f"[Application Coach Agent] Creating agent with model: {model}")
+    logger.info(f"[Application Coach Agent] Creating agent with model: {getattr(model, 'model_name', model)}")
 
     agent = Agent(
         model,

@@ -10,6 +10,7 @@ import logging
 from dataclasses import dataclass
 
 from pydantic_ai import Agent
+from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 
 from connect_labs.ai.types import UserDependencies
@@ -57,9 +58,9 @@ class FundReportAgentDeps:
     fund_description: str = ""
 
 
-def create_fund_report_agent_with_model(model: str) -> Agent[FundReportAgentDeps, str]:
+def create_fund_report_agent_with_model(model: Model | str) -> Agent[FundReportAgentDeps, str]:
     """Create the fund report agent with a specific model."""
-    logger.info(f"[Fund Report Agent] Creating agent with model: {model}")
+    logger.info(f"[Fund Report Agent] Creating agent with model: {getattr(model, 'model_name', model)}")
 
     agent = Agent(
         model,

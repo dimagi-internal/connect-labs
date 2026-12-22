@@ -6,7 +6,15 @@ from django.urls import include, path
 
 from connect_labs.labs.analytics_views import AnalyticsDashboardView, UmamiSSOView
 
-from . import access_cache_views, canopy_views, personalid_messaging_views, registry_views, usage_views, views
+from . import (
+    access_cache_views,
+    canopy_views,
+    claude_key_views,
+    personalid_messaging_views,
+    registry_views,
+    usage_views,
+    views,
+)
 
 app_name = "labs_admin"
 
@@ -67,6 +75,8 @@ urlpatterns = [
         personalid_messaging_views.PersonalIDMessagingView.as_view(),
         name="personalid_messaging",
     ),
+    # The Claude API key every AI feature uses
+    path("claude-key/", claude_key_views.ClaudeKeyView.as_view(), name="claude_key"),
     path("schedules/", views.ScheduleListView.as_view(), name="schedules"),
     path("schedules/<int:schedule_id>/toggle/", views.ScheduleToggleView.as_view(), name="schedule_toggle"),
     path("schedules/<int:schedule_id>/delete/", views.ScheduleDeleteView.as_view(), name="schedule_delete"),

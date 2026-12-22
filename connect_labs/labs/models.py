@@ -683,3 +683,32 @@ class CanopyAgentSettings(models.Model):
 
     def __str__(self) -> str:
         return f"canopy agents #{self.pk} by {self.changed_by} at {self.changed_at:%Y-%m-%d %H:%M}"
+
+
+class ClaudeAPIKey(models.Model):
+    """The Claude (Anthropic) API key labs calls Claude with. One row (pk 1).
+
+    Entered at Labs Admin › Claude API key and read on every use through
+    `connect_labs.ai.claude`, so a save is in force on the web and worker tiers at once.
+    Encrypted at rest and write-only: no page, log line or error shows it.
+    """
+
+    SINGLETON_PK = 1
+
+    key = EncryptedTextField()
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+
+    class Meta:
+        db_table = "labs_claude_api_key"
+        verbose_name = "Claude API key"
+        verbose_name_plural = "Claude API key"
+
+    def __str__(self) -> str:
+        return "Claude API key"
+
+    @classmethod
+    def load(cls):
+        return cls.objects.filter(pk=cls.SINGLETON_PK).first()

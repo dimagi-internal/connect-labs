@@ -14,11 +14,8 @@ API Details:
 - Provider: Anthropic Messages API, called directly and synchronously via the
   `anthropic` SDK (same package already used by automation/update_docs.py and
   automation/regenerate_confluence.py) -- no pydantic-ai, no streaming.
-- Auth: ANTHROPIC_API_KEY is already provisioned as a real AWS Secrets Manager
-  secret and wired into both the web and worker ECS task definitions
-  (deploy/task-definitions/{web,worker}.json) for pydantic-ai's own agents in
-  connect_labs/ai/agents/. The `anthropic` SDK reads it from the process
-  environment automatically -- no new secret or settings wiring needed.
+- Auth: `connect_labs.ai.claude`, the key every Claude call in labs uses (set at
+  Labs Admin > Claude API key, else ANTHROPIC_API_KEY).
 """
 
 import base64
@@ -161,11 +158,9 @@ class ORSPackCheckAgent(BaseAIReviewAgent):
             image_bytes = next(iter(context.images.values()))
 
         try:
-            import anthropic
+            from connect_labs.ai import claude
 
-            # No api_key kwarg -- the SDK reads ANTHROPIC_API_KEY from the
-            # process environment, same as automation/update_docs.py.
-            client = anthropic.Anthropic()
+            client = claude.client()
             encoded_image = base64.b64encode(image_bytes).decode("utf-8")
 
             response = client.messages.create(

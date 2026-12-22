@@ -12,6 +12,7 @@ Unlike other labs apps, the AI app has **no data_access.py** — agents call int
 | `agents/workflow_agent.py`     | Edits workflow definitions, render code, pipeline schemas via tools      |
 | `agents/pipeline_agent.py`     | Edits standalone pipeline schemas and visualizations                     |
 | `agents/solicitation_agent.py` | Queries solicitations (read-only, uses GPT-4o-mini)                      |
+| `claude.py`                    | The Claude API key in force; every Claude call in labs goes through it   |
 | `types.py`                     | `UserDependencies` dataclass — shared context for all agents             |
 | `session_store.py`             | Redis-backed message history (optional, 7-day TTL)                       |
 | `urls.py`                      | Single route: `POST /ai/stream/`                                         |
@@ -26,7 +27,7 @@ Unlike other labs apps, the AI app has **no data_access.py** — agents call int
 **Agent pattern (pydantic-ai):**
 
 ```python
-agent = Agent(model="anthropic:claude-sonnet-...", deps_type=AgentDeps)
+agent = Agent(claude.model("anthropic:claude-sonnet-..."), deps_type=AgentDeps)  # call claude.model() outside the event loop
 
 @agent.tool
 async def update_definition(ctx: RunContext[AgentDeps], definition: dict) -> str:

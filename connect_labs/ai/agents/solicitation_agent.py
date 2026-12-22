@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from asgiref.sync import sync_to_async
 from django.core.exceptions import PermissionDenied, ValidationError
 from pydantic_ai import Agent, RunContext
+from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 
 from connect_labs.ai.types import UserDependencies
@@ -88,9 +89,9 @@ def _serialize_solicitation(s) -> dict:
     }
 
 
-def create_solicitation_agent_with_model(model: str) -> Agent[SolicitationAgentDeps, str]:
+def create_solicitation_agent_with_model(model: Model | str) -> Agent[SolicitationAgentDeps, str]:
     """Create the solicitation agent with a specific model."""
-    logger.info(f"[Solicitation Agent] Creating agent with model: {model}")
+    logger.info(f"[Solicitation Agent] Creating agent with model: {getattr(model, 'model_name', model)}")
 
     agent = Agent(
         model,

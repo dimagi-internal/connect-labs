@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Claude API Key{% endblock %}
+
+{% block content %}
+<div class="container mx-auto px-4 py-8 max-w-4xl">
+  <div class="mb-6">
+    <a href="{% url 'labs_admin:index' %}" class="text-blue-600 text-sm"><i class="fa-solid fa-chevron-left mr-1"></i>Labs Admin</a>
+    <h1 class="text-3xl font-bold text-gray-900 mt-2">
+      <i class="fa-solid fa-key text-orange-600 mr-2"></i>Claude API Key
+    </h1>
+    <p class="text-gray-600 mt-1">
+      The Anthropic key behind every AI feature in labs. A change takes effect at once, with no deploy. The key is stored
+      encrypted and never shown again.
+    </p>
+  </div>
+
+  {% if messages %}
+  <div class="mb-4 space-y-2">
+    {% for message in messages %}
+    <div class="px-4 py-2 rounded text-sm {% if message.tags == 'error' %}bg-red-100 text-red-700{% elif message.tags == 'warning' %}bg-yellow-100 text-yellow-800{% else %}bg-green-100 text-green-700{% endif %}">{{ message }}</div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <div class="bg-white rounded-xl shadow-sm p-6">
+    <dl class="grid grid-cols-1 md:grid-cols-3 gap-x-4 gap-y-2 text-sm mb-6">
+      <dt class="text-gray-500">In use</dt>
+      <dd class="md:col-span-2 {% if source == 'none' %}text-red-700 font-semibold{% else %}text-gray-900{% endif %}" data-testid="source">{{ source_label }}</dd>
+      {% if saved %}
+      <dt class="text-gray-500">Saved</dt>
+      <dd class="md:col-span-2 text-gray-900" data-testid="saved">
+        {{ saved.updated_at|date:"Y-m-d H:i T" }}{% if saved.updated_by %} by {{ saved.updated_by.email|default:saved.updated_by.username }}{% endif %}
+        {% if unreadable %}<span class="block text-red-700">It cannot be decrypted (check <code>LABS_FIELD_ENCRYPTION_KEYS</code>). Enter it again.</span>{% endif %}
+      </dd>
+      {% endif %}
+    </dl>
+
+    <form method="post" class="space-y-4" autocomplete="off">{% csrf_token %}
+      <div>
+        <label for="key" class="block text-sm font-semibold text-gray-700 mb-1">{% if saved %}Replace with a new key{% else %}New key{% endif %}</label>
+        <input id="key" name="key" type="password" autocomplete="new-password" required placeholder="sk-ant-…"
+               class="w-full border border-gray-300 rounded px-3 py-2 font-mono text-sm">
+        <p class="text-xs text-gray-500 mt-1">Checked with Anthropic before it is saved.</p>
+      </div>
+      <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-4 py-2 rounded">Save</button>
+    </form>
+
+    {% if saved %}
+    <form method="post" class="mt-6 border-t pt-4"
+          onsubmit="return confirm('Delete the key saved here? Labs goes back to the environment\'s key, if there is one.');">{% csrf_token %}
+      <button name="delete" value="1" class="text-red-600 text-sm font-semibold"><i class="fa-solid fa-trash mr-1"></i>Delete the saved key</button>
+      <span class="text-xs text-gray-500 ml-2">Labs then uses the environment's key, if there is one.</span>
+    </form>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

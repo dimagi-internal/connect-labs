@@ -69,13 +69,13 @@ def model_name() -> str:
     return getattr(settings, "MARKETPLACE_AREA_CHOICE_MODEL", "") or DEFAULT_MODEL
 
 
-@lru_cache(maxsize=4)
-def _agent(model: str):
+@lru_cache(maxsize=1)
+def _agent():
     from pydantic_ai import Agent
     from pydantic_ai.settings import ModelSettings
 
+    # No model: each run is given one, on the API key in force then.
     return Agent(
-        model,
         output_type=AreaChoice,
         instructions=INSTRUCTIONS,
         model_settings=ModelSettings(max_tokens=300, temperature=0),
@@ -84,7 +84,9 @@ def _agent(model: str):
 
 def classify_text(text: str) -> AreaChoice:
     """One answer's label and reason. The one place that calls the model."""
-    return _agent(model_name()).run_sync(text).output
+    from connect_labs.ai import claude
+
+    return _agent().run_sync(text, model=claude.model(model_name())).output
 
 
 def answer_hash(text: str) -> str:
