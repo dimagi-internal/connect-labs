@@ -196,6 +196,30 @@ class TestRewind:
         assert Quote.objects.filter(pk=late_quote["id"]).exists()
         assert Award.objects.filter(pk=award["id"]).exists()
 
+    def test_many_rows_created_later_are_undone_in_a_few_queries(self, da, world, django_assert_max_num_queries):
+        # One delete per row held a big simulated programme's locks for minutes.
+        made = [
+            op(da, "tender_create", T1, data={"label": "Late", "delivery_point": {"city": "Kano"}})["id"]
+            for _ in range(30)
+        ]
+        # Create and update, over and over, is how a stock issue is recorded.
+        for n, tender_id in enumerate(made):
+            op(da, "tender_update", T1, tender_id=tender_id, data={"label": f"Later {n}"})
+            made.append(op(da, "tender_create", T1, data={"label": "Late", "delivery_point": {"city": "Kano"}})["id"])
+            if len(made) == 60:
+                break
+
+        with django_assert_max_num_queries(60):
+            rewound(BETWEEN_T0_T1, lambda: _assert_equal(Tender.objects.filter(pk__in=made).count(), 0))
+        assert Tender.objects.filter(pk__in=made).count() == 60
+
+    def test_a_row_changed_after_it_was_created_is_still_gone(self, da, world):
+        later = op(da, "tender_create", T1, data={"label": "Tender late", "delivery_point": {"city": "Kano"}})
+        op(da, "tender_update", T2, tender_id=later["id"], data={"label": "Tender later still"})
+        undone = rewound(BETWEEN_T0_T1, lambda: _assert_equal(Tender.objects.filter(pk=later["id"]).count(), 0))
+        assert undone >= 2
+        assert Tender.objects.get(pk=later["id"]).label == "Tender later still"
+
     def test_a_row_deleted_after_the_instant_is_back_with_its_types(self, da, world):
         quote_id = world["quote"]["id"]
         before = Quote.objects.get(pk=quote_id)
