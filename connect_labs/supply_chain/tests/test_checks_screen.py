@@ -218,3 +218,11 @@ def test_the_checks_page_viewed_as_of_a_past_day_ages_each_check_from_that_day(c
     client_in_programme.get(reverse("supply_chain:checks") + "?as_of=12 Mar 2026")
     client_in_programme.get(reverse("supply_chain:checks"))
     assert seen == [date(2026, 3, 12), None]
+
+
+def test_a_filter_on_a_past_day_keeps_the_day(client_in_programme):
+    """A category chip links by query alone; the script carrying `as_of` skipped it, so the page fell back to today."""
+    page = client_in_programme.get(reverse("supply_chain:checks") + "?as_of=2026-03-12").content.decode()
+    assert 'href="?category=' in page
+    assert """querySelectorAll('a[href^="/supply/"], a[href^="?"]')""" in page
+    assert "new URL(href, window.location.href)" in page

@@ -150,13 +150,14 @@ there is no document.body there yet.
     <script>
       (function () {
         var asOf = "{{ supply_as_of|date:'Y-m-d' }}";
-        document.querySelectorAll('a[href^="/supply/"]').forEach(function (a) {
+        // A filter chip links to its own page by query alone ("?category=late"): it keeps the day too.
+        document.querySelectorAll('a[href^="/supply/"], a[href^="?"]').forEach(function (a) {
           var href = a.getAttribute("href");
           // Pages that only ever show today (urls.py _LIVE_PREFIXES): handed the date, the
           // map showed today's blockers under a URL that named a past day, with no banner.
           var live = ["/supply/market", "/supply/map/", "/supply/portfolios/"];
           if (live.some(function (p) { return href.indexOf(p) === 0; }) || a.hasAttribute("data-as-of-exempt")) return;
-          var url = new URL(href, window.location.origin);
+          var url = new URL(href, window.location.href);
           url.searchParams.set("as_of", asOf);
           a.setAttribute("href", url.pathname + url.search + url.hash);
         });
