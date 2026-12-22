@@ -1199,6 +1199,9 @@ class Document(SourcedModel):
     stock_issue = models.ForeignKey(
         "supply_chain.StockIssue", null=True, blank=True, on_delete=models.CASCADE, related_name="documents"
     )
+    consignment = models.ForeignKey(
+        "supply_chain.Consignment", null=True, blank=True, on_delete=models.CASCADE, related_name="documents"
+    )
     item = models.ForeignKey(
         "supply_chain.Item", null=True, blank=True, on_delete=models.CASCADE, related_name="documents"
     )

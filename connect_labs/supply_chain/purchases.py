@@ -188,6 +188,9 @@ def stages(
     award = awards[0] if awards else None
     chosen = ((suppliers or {}).get(award.get("supplier_id")) or {}).get("name") if award else ""
 
+    # Only a split tender names its LLOs. An unsplit one for two products also ends in two orders, and those are not
+    # two LLOs.
+    split_llos = len([s for s in tender.get("partner_splits") or [] if isinstance(s, dict)])
     ordered_all = bool(orders) and len(orders) >= planned_orders
     delivered_n = sum(1 for o in orders if o["delivered"])
     paid_n = sum(1 for o in orders if o["paid"])
@@ -199,7 +202,7 @@ def stages(
             "title": "Size it",
             "done": bool(done.get("quantities")),
             "summary": (
-                _line_phrase(tender) + (f" for {planned_orders} LLOs" if planned_orders > 1 else "")
+                _line_phrase(tender) + (f" for {split_llos} LLOs" if split_llos > 1 else "")
                 if done.get("quantities")
                 else "How much to buy is not set yet."
             ),

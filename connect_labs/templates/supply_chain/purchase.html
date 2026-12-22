@@ -104,6 +104,7 @@ arranging is in supply_chain/purchases.py.
     <ul class="flex flex-col gap-1 text-sm" data-testid="delivery-rows">
       {% for o in orders %}<li>{{ o.llo|default:o.reference }}: {% if o.delivered %}delivered{% elif o.in_transit %}in transit{% if o.expected %}, expected {{ o.expected }}{% endif %}{% else %}{{ o.status }}{% endif %}</li>{% endfor %}
     </ul>
+    <a class="text-sm text-brand-indigo hover:underline" href="{% url 'supply_chain:deliveries' %}" data-testid="deliveries-link">Every delivery, on to each partner, with photos</a>
     {% elif s.key == "paid" and orders %}
     <ul class="flex flex-col gap-1 text-sm" data-testid="payment-rows">
       {% for o in orders %}<li>{{ o.llo|default:o.reference }}: {{ o.money.words }}{% if o.money.state == "owed" and o.money.owed_to == "partner" %} (the partner's invoice to us){% endif %}</li>{% endfor %}

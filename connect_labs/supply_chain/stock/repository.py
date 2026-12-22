@@ -298,6 +298,10 @@ class StockRepositoryMixin:
         consignment.save()
         return _fresh(consignment)
 
+    def get_consignment(self, consignment_id):
+        """Scoped by programme, so a photo cannot be attached to another programme's delivery."""
+        return Consignment.objects.filter(program_id=self._require_program(), pk=consignment_id).first()
+
     def list_consignments(self, status=None, supply_point_id=None):
         from django.db.models import Q
 

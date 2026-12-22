@@ -262,6 +262,8 @@ TAB_FOR_VIEW = {
     "supply_chain:purchase_outside_tender": "supply_chain:purchases",
     "supply_chain:llo_stock": "supply_chain:stock_by_llo",
     "supply_chain:llo_week": "supply_chain:this_week",
+    "supply_chain:deliveries": "supply_chain:stock_by_llo",
+    "supply_chain:consignment_photo": "supply_chain:stock_by_llo",
     # Overview at its own address, which its tab links to: /supply/ itself may
     # open on another tab (landing.py).
     "supply_chain:overview": "supply_chain:home",
