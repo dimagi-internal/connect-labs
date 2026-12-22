@@ -1,8 +1,10 @@
 {% comment %}
 Review › Credible, on a round that reads credible from two scores on its
-follow-up forms (marketplace/credibility.py): a short header, then straight to
-the applicants, filtered on the server so the export takes the same rows, then
-the distinctive properties. Built by views._credible_context.
+follow-up forms (marketplace/credibility.py): a short header, the distinctive
+properties, then the applicants in a box of their own height, filtered and
+sorted on the server so the export takes the same rows. Both sections fold, and
+stay as left while filters and sorts reload the page. Built by
+views._credible_context.
 {% endcomment %}
 {% comment %}Narrow screens: name and Credible on one line, the two scores under them; four columns from 640px.{% endcomment %}
 <style>
@@ -59,15 +61,46 @@ the distinctive properties. Built by views._credible_context.
 </div>
 {% endwith %}
 
-<div class="bg-white border border-brand-border-light rounded-lg mb-4.5" data-testid="credible-applicants">
-  <div class="px-4 sm:px-5 pt-3.5 flex flex-wrap items-center justify-between gap-3">
-    <span class="text-sm font-semibold text-brand-deep-purple">Applicants with a follow-up form</span>
-    <a href="{{ credible_export_url }}" class="inline-flex items-center px-3.5 py-2 bg-white text-indigo-700 border border-indigo-300 text-[13px] font-medium rounded-lg hover:bg-indigo-50" data-testid="credible-export">
+{% with d=distinctive %}
+{% if d.scored %}
+<details open data-fold="distinctive" class="group bg-white border border-brand-border-light rounded-lg px-4 sm:px-5 py-3.5 mb-4.5" data-testid="distinctive">
+  <summary class="cursor-pointer list-none [&::-webkit-details-marker]:hidden flex items-center gap-2 text-sm font-semibold text-brand-deep-purple"><i class="fa-solid fa-chevron-right text-xs text-gray-400 transition-transform group-open:rotate-90" aria-hidden="true"></i>Distinctive properties</summary>
+  <p class="text-[12.5px] text-gray-500 mt-0.5 max-w-4xl">Tags read from the answers, each with the words that show it. They never change a score. Each bar is how many of that group are credible, against {{ d.base_rate }}% of all {{ d.scored }} scored (the line).</p>
+  <div class="mt-2">
+    {% for g in d.rows %}
+      <details class="border-t border-gray-100" data-testid="distinctive-row">
+        <summary class="cursor-pointer list-none py-2 grid items-center gap-x-4 gap-y-1" style="grid-template-columns: minmax(0,1fr) minmax(8rem, 16rem) 3rem">
+          <span class="text-[13px]"><span class="font-semibold text-gray-800">{{ g.label }}</span> <span class="inline-flex px-1.5 rounded text-[10.5px] font-semibold {% if g.found == 'ai' %}bg-pink-50 text-pink-800{% else %}bg-indigo-50 text-brand-indigo{% endif %}">{% if g.found == 'ai' %}AI found{% else %}round's list{% endif %}</span> <span class="text-[12px] text-gray-500">{{ g.count }} applicant{{ g.count|pluralize }} · {{ g.credible }} credible</span></span>
+          <span class="relative h-2 rounded bg-gray-100">{% if g.count %}<span class="absolute inset-y-0 left-0 rounded bg-green-600" style="width: {{ g.rate }}%"></span>{% endif %}<span class="absolute -top-1 -bottom-1 w-0.5 bg-gray-700" style="left: {{ d.base_rate }}%" title="All scored: {{ d.base_rate }}%"></span></span>
+          <span class="text-[12.5px] font-semibold tabular-nums text-right">{% if g.count %}{{ g.rate }}%{% else %}—{% endif %}</span>
+        </summary>
+        <div class="pb-3 text-[12.5px]">
+          {% if g.means %}<div class="text-gray-500 mb-1">{{ g.means }}</div>{% endif %}
+          {% for w in g.who %}
+            <div class="py-1 border-t border-gray-100"><a href="{{ w.applicant.href }}" class="font-medium text-brand-indigo hover:text-brand-deep-purple">{{ w.applicant.name }}</a> <span class="text-gray-400">{{ w.applicant.home_country }} · {% if w.applicant.credibility.credible %}credible{% else %}not credible{% endif %}</span><div class="text-gray-600 italic">“{{ w.quote }}”</div></div>
+          {% empty %}
+            <div class="text-gray-400">No scored applicant shows it.</div>
+          {% endfor %}
+        </div>
+      </details>
+    {% endfor %}
+  </div>
+</details>
+{% endif %}
+{% endwith %}
+
+<div id="credible-applicants" class="relative bg-white border border-brand-border-light rounded-lg mb-4.5 scroll-mt-4" data-testid="credible-applicants">
+  {# Beside the summary, not in it, so it stays on a folded section and a click on it never folds one. #}
+  <div class="group absolute right-4 sm:right-5 top-2.5 z-20">
+    <a href="{{ credible_export_url }}" aria-describedby="credible-export-tip" class="inline-flex items-center px-3.5 py-2 bg-white text-indigo-700 border border-indigo-300 text-[13px] font-medium rounded-lg hover:bg-indigo-50" data-testid="credible-export">
       <i class="fa-solid fa-file-arrow-down mr-2 text-[12px]"></i>Export to Excel
     </a>
+    <div id="credible-export-tip" role="tooltip" class="invisible group-hover:visible group-focus-within:visible absolute right-0 top-full mt-1.5 rounded-lg bg-gray-800 text-white text-[12px] leading-snug px-3 py-2" style="width: 15rem" data-testid="credible-export-tip">Exports the {{ credible_rows|length }} applicant{{ credible_rows|length|pluralize }} shown, using the filters and sort order you've applied.</div>
   </div>
+  <details open data-fold="applicants" class="group">
+  <summary class="cursor-pointer list-none [&::-webkit-details-marker]:hidden flex items-center gap-2 pl-4 sm:pl-5 pr-44 py-4 text-sm font-semibold text-brand-deep-purple"><i class="fa-solid fa-chevron-right text-xs text-gray-400 transition-transform group-open:rotate-90" aria-hidden="true"></i><span>Applicants with a follow-up form <span class="text-[12px] font-normal text-gray-500" data-testid="credible-shown">{{ credible_rows|length }} shown</span></span></summary>
   {% with f=credible_filters %}
-  <form method="get" class="px-4 sm:px-5 py-3 flex flex-wrap items-center gap-2 text-[13px]" data-testid="credible-filters">
+  <form method="get" action="#credible-applicants" class="px-4 sm:px-5 pb-3 flex flex-wrap items-center gap-2 text-[13px]" data-testid="credible-filters">
     <input type="search" name="q" value="{{ f.q }}" placeholder="Search" aria-label="Search organisations" class="border border-brand-border-light rounded-lg px-3 py-1.5" style="width: 13rem">
     <select name="credible" aria-label="Credible" class="border border-brand-border-light rounded-lg py-1.5" onchange="this.form.submit()">
       <option value="">Credible or not</option>
@@ -90,20 +123,19 @@ the distinctive properties. Built by views._credible_context.
       <option value="">Any country</option>
       {% for c in credible_options.countries %}<option value="{{ c.name }}" {% if f.country == c.name %}selected{% endif %}>{{ c.name }} ({{ c.count }})</option>{% endfor %}
     </select>
-    <select name="sort" aria-label="Sort" class="border border-brand-border-light rounded-lg py-1.5" onchange="this.form.submit()">
-      <option value="quality" {% if f.sort != "capability" and f.sort != "name" %}selected{% endif %}>Sort by Quality</option>
-      <option value="capability" {% if f.sort == "capability" %}selected{% endif %}>Sort by Capability</option>
-      <option value="name" {% if f.sort == "name" %}selected{% endif %}>Sort by name</option>
-    </select>
+    {% if f.sort %}<input type="hidden" name="sort" value="{{ f.sort }}">{% endif %}
+    {% if f.dir %}<input type="hidden" name="dir" value="{{ f.dir }}">{% endif %}
     <button type="submit" class="px-3 py-1.5 border border-brand-border-light text-brand-indigo font-medium rounded-lg hover:bg-gray-50">Apply</button>
     {% if credible_filtered %}<a href="{{ request.path }}" class="text-gray-500 hover:text-brand-indigo">Clear</a>{% endif %}
   </form>
   {% endwith %}
-  <div class="px-4 sm:px-5 pb-2 text-[12px] text-gray-500" data-testid="credible-shown">{{ credible_rows|length }} shown · open a row for its parts · the export takes these rows</div>
-
-  <div class="border-t border-brand-border-light">
-    <div class="hidden sm:grid credible-grid px-4 sm:px-5 py-2 text-[11px] text-gray-400 uppercase tracking-wider font-semibold">
-      <span>Organization</span><span>Credible</span><span>Capability <span class="normal-case tracking-normal font-normal">pass {{ rubric.capability.pass|floatformat:"-1" }}</span></span><span>Quality <span class="normal-case tracking-normal font-normal">pass {{ rubric.quality.pass|floatformat:"-1" }}</span></span>
+  {# A box of its own height, as on Overview, so the page below stays in reach. #}
+  <div class="border-t border-brand-border-light overflow-y-auto max-h-[75vh]" data-testid="credible-scroll">
+    <div class="grid credible-grid gap-x-3 sticky top-0 z-10 bg-gray-50 px-4 sm:px-5 py-2 text-[11px] text-gray-500 uppercase tracking-wider font-semibold">
+      {% include "marketplace/review/_credible_sort.html" with sort=credible_sorts.name key="name" label="Organization" %}
+      <span>Credible</span>
+      {% include "marketplace/review/_credible_sort.html" with sort=credible_sorts.capability key="capability" label="Capability" pass_mark=rubric.capability.pass %}
+      {% include "marketplace/review/_credible_sort.html" with sort=credible_sorts.quality key="quality" label="Quality" pass_mark=rubric.quality.pass %}
     </div>
     {% for a in credible_rows %}
       {% with c=a.credibility %}
@@ -151,32 +183,20 @@ the distinctive properties. Built by views._credible_context.
       <div class="px-4 sm:px-5 py-8 text-center text-[13px] text-gray-500" data-testid="credible-none">{% if credibility_summary.eligible %}No applicant matches these filters.{% else %}No applicant has answered a follow-up form yet.{% endif %}</div>
     {% endfor %}
   </div>
+  </details>
 </div>
 
-{% with d=distinctive %}
-{% if d.scored %}
-<div class="bg-white border border-brand-border-light rounded-lg px-4 sm:px-5 py-3.5 mb-4.5" data-testid="distinctive">
-  <div class="text-sm font-semibold text-brand-deep-purple">Distinctive properties</div>
-  <p class="text-[12.5px] text-gray-500 mt-0.5 max-w-4xl">Tags read from the answers, each with the words that show it. They never change a score. Each bar is how many of that group are credible, against {{ d.base_rate }}% of all {{ d.scored }} scored (the line).</p>
-  <div class="mt-2">
-    {% for g in d.rows %}
-      <details class="border-t border-gray-100" data-testid="distinctive-row">
-        <summary class="cursor-pointer list-none py-2 grid items-center gap-x-4 gap-y-1" style="grid-template-columns: minmax(0,1fr) minmax(8rem, 16rem) 3rem">
-          <span class="text-[13px]"><span class="font-semibold text-gray-800">{{ g.label }}</span> <span class="inline-flex px-1.5 rounded text-[10.5px] font-semibold {% if g.found == 'ai' %}bg-pink-50 text-pink-800{% else %}bg-indigo-50 text-brand-indigo{% endif %}">{% if g.found == 'ai' %}AI found{% else %}round's list{% endif %}</span> <span class="text-[12px] text-gray-500">{{ g.count }} applicant{{ g.count|pluralize }} · {{ g.credible }} credible</span></span>
-          <span class="relative h-2 rounded bg-gray-100">{% if g.count %}<span class="absolute inset-y-0 left-0 rounded bg-green-600" style="width: {{ g.rate }}%"></span>{% endif %}<span class="absolute -top-1 -bottom-1 w-0.5 bg-gray-700" style="left: {{ d.base_rate }}%" title="All scored: {{ d.base_rate }}%"></span></span>
-          <span class="text-[12.5px] font-semibold tabular-nums text-right">{% if g.count %}{{ g.rate }}%{% else %}—{% endif %}</span>
-        </summary>
-        <div class="pb-3 text-[12.5px]">
-          {% if g.means %}<div class="text-gray-500 mb-1">{{ g.means }}</div>{% endif %}
-          {% for w in g.who %}
-            <div class="py-1 border-t border-gray-100"><a href="{{ w.applicant.href }}" class="font-medium text-brand-indigo hover:text-brand-deep-purple">{{ w.applicant.name }}</a> <span class="text-gray-400">{{ w.applicant.home_country }} · {% if w.applicant.credibility.credible %}credible{% else %}not credible{% endif %}</span><div class="text-gray-600 italic">“{{ w.quote }}”</div></div>
-          {% empty %}
-            <div class="text-gray-400">No scored applicant shows it.</div>
-          {% endfor %}
-        </div>
-      </details>
-    {% endfor %}
-  </div>
-</div>
-{% endif %}
-{% endwith %}
+<script>
+  // A filter or a sort reloads the page: keep each section folded or open as it was left.
+  document.querySelectorAll('details[data-fold]').forEach(function (section) {
+    var key = 'credible-fold-' + section.dataset.fold;
+    try {
+      if (sessionStorage.getItem(key) === 'closed') section.open = false;
+    } catch (e) {}
+    section.addEventListener('toggle', function () {
+      try {
+        sessionStorage.setItem(key, section.open ? 'open' : 'closed');
+      } catch (e) {}
+    });
+  });
+</script>

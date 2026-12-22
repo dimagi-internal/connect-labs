@@ -379,8 +379,25 @@ class TestTheCredibleStep:
         assert page.context["distinctive"]["rows"][0]["count"] == 1
         body = page.content.decode()
         assert "Distinctive properties" in body and "Women-led" in body
-        assert body.index('data-testid="credible-applicants"') < body.index('data-testid="distinctive"')
+        assert body.index('data-testid="distinctive"') < body.index('data-testid="credible-applicants"')
         assert not _page(client, member, "credible", country="Nowhere").context["credible_rows"]
+
+    def test_headings_sort_and_keep_the_filters(self, client, scored_round, member):
+        page = _page(client, member, "credible", short="quality", sort="capability")
+        body = page.content.decode()
+        assert 'name="short"' in body and '<select name="sort"' not in body
+        sorts = page.context["credible_sorts"]
+        assert {k: s["dir"] for k, s in sorts.items()} == {"name": "", "capability": "desc", "quality": ""}
+        assert sorts["capability"]["href"] == "?short=quality&sort=capability&dir=asc#credible-applicants"
+        assert sorts["name"]["href"] == "?short=quality&sort=name&dir=asc#credible-applicants"
+        # Filtering again keeps the sort, and the export follows both.
+        assert '<input type="hidden" name="sort" value="capability">' in body
+        assert page.context["credible_export_url"].endswith("?short=quality&sort=capability")
+        assert "using the filters and sort order you've applied" in body
+
+    def test_a_sort_alone_is_not_a_filter(self, client, scored_round, member):
+        page = _page(client, member, "credible", sort="name", dir="desc")
+        assert page.context["credible_filtered"] is False
 
     def test_the_export_takes_the_filtered_rows(self, client, scored_round, member, monkeypatch):
         monkeypatch.setattr(credibility, "read_text", _stub({"flw": 4, "plan": 4, "original": 3}))
@@ -410,6 +427,28 @@ class TestTheCredibleStep:
     def test_a_round_without_scores_keeps_its_four_steps(self, client, round_, member):
         assert review_steps.steps_for(round_) is review_steps.STEPS
         assert _page(client, member, "credible").status_code == 404
+
+
+@pytest.mark.parametrize(
+    "asked,order",
+    [
+        ({}, "bcad"),
+        ({"sort": "nonsense", "dir": "sideways"}, "bcad"),
+        ({"sort": "quality", "dir": "asc"}, "acbd"),
+        ({"sort": "capability"}, "acbd"),
+        ({"sort": "capability", "dir": "asc"}, "bcad"),
+        ({"sort": "name"}, "abcd"),
+        ({"sort": "name", "dir": "desc"}, "dcba"),
+    ],
+)
+def test_the_table_sorts_both_ways_with_the_unscored_last(asked, order):
+    scores = {"d": (None, None), "a": (4.8, 2.0), "b": (2.0, 4.9), "c": (3.0, 4.0)}
+    applicants = [
+        {"name": n, "credibility": {"eligible": True, "capability": cap, "quality": qual}}
+        for n, (cap, qual) in scores.items()
+    ]
+    rows = credibility.table(applicants, credibility.filters_from(asked), lambda a: [])
+    assert "".join(a["name"] for a in rows) == order
 
 
 def test_the_export_never_writes_a_formula(scored_round):

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import datetime
 from collections import Counter
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib import messages
@@ -1160,14 +1161,30 @@ def _credible_rows(request_params, round_, applicants, rubric):
     return credibility.table(applicants, filters, lambda a: a["counts_for"]), filters
 
 
+def _credible_sorts(filters: dict) -> dict:
+    """Each sortable heading of the Credible table: whether it is the sort now, and the link a click follows.
+
+    A click on the column sorted on reverses it; on another, sorts by it in that column's own first direction.
+    """
+    now, direction = credibility.sorted_by(filters)
+    kept = {k: v for k, v in filters.items() if v and k not in ("sort", "dir")}
+    sorts = {}
+    for key, first in credibility.SORTS.items():
+        to = ("asc" if direction == "desc" else "desc") if key == now else first
+        sorts[key] = {
+            "dir": direction if key == now else "",
+            "next": to,
+            "href": "?" + urlencode({**kept, "sort": key, "dir": to}) + "#credible-applicants",
+        }
+    return sorts
+
+
 def _credible_context(request, round_, applicants, rubric) -> dict:
     """What the Credible step draws: the rubric, the filtered table, the distinctive properties."""
     rows, filters = _credible_rows(request.GET, round_, applicants, rubric)
     options = _credible_filters(round_, applicants, rubric)
     for a in rows:
         a["counts_for_labels"] = [options["labels"].get(k, k.upper()) for k in a["counts_for"]]
-    from urllib.parse import urlencode
-
     return {
         "rubric": rubric,
         "rubric_scores": [{"key": key, "label": label, **rubric[key]} for key, label in credibility.SCORES],
@@ -1175,7 +1192,8 @@ def _credible_context(request, round_, applicants, rubric) -> dict:
         "credible_rows": rows,
         "credible_filters": filters,
         "credible_options": options,
-        "credible_filtered": any(filters[k] for k in filters if k != "sort"),
+        "credible_filtered": any(filters[k] for k in filters if k not in ("sort", "dir")),
+        "credible_sorts": _credible_sorts(filters),
         "credible_export_url": reverse("marketplace:round_credible_export", args=[round_.slug])
         + ("?" + urlencode({k: v for k, v in filters.items() if v}) if any(filters.values()) else ""),
         "credible_run_url": reverse("marketplace:round_credible_run", args=[round_.slug]),

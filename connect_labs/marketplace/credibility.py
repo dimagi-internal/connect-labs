@@ -609,11 +609,20 @@ def summary(applicants: list[dict]) -> dict:
     }
 
 
-FILTERS = ("q", "credible", "short", "program", "country", "sort")
+FILTERS = ("q", "credible", "short", "program", "country", "sort", "dir")
+# What the table sorts on, and the direction each starts in: names A to Z, scores highest first.
+SORTS = {"name": "asc", "capability": "desc", "quality": "desc"}
 
 
 def filters_from(params) -> dict:
     return {k: str(params.get(k, "") or "").strip()[:200] for k in FILTERS}
+
+
+def sorted_by(filters: dict) -> tuple[str, str]:
+    """The column and direction these filters sort on; Quality, highest first, unless asked otherwise."""
+    sort = filters.get("sort") if filters.get("sort") in SORTS else "quality"
+    direction = filters.get("dir") if filters.get("dir") in ("asc", "desc") else SORTS[sort]
+    return sort, direction
 
 
 def table(applicants: list[dict], filters: dict, counts_for) -> list[dict]:
@@ -636,18 +645,23 @@ def table(applicants: list[dict], filters: dict, counts_for) -> list[dict]:
         rows = [a for a in rows if filters["program"] in counts_for(a)]
     if filters.get("country"):
         rows = [a for a in rows if (a.get("home_country") or "") == filters["country"]]
-    sort = filters.get("sort") or "quality"
+    sort, direction = sorted_by(filters)
 
-    def value(a, key):
-        v = a["credibility"][key]
-        return -1 if v is None else v
+    def name(a):
+        return (a.get("name") or "").lower()
 
     if sort == "name":
-        rows.sort(key=lambda a: (a.get("name") or "").lower())
-    elif sort == "capability":
-        rows.sort(key=lambda a: (-value(a, "capability"), -value(a, "quality"), (a.get("name") or "").lower()))
-    else:
-        rows.sort(key=lambda a: (-value(a, "quality"), -value(a, "capability"), (a.get("name") or "").lower()))
+        rows.sort(key=name, reverse=direction == "desc")
+        return rows
+    sign = -1 if direction == "desc" else 1
+    other = "quality" if sort == "capability" else "capability"
+
+    def key(a):
+        # An applicant with no score goes last whichever way the scores run.
+        first, second = a["credibility"][sort], a["credibility"][other]
+        return (first is None, sign * (first or 0), second is None, sign * (second or 0), name(a))
+
+    rows.sort(key=key)
     return rows
 
 
