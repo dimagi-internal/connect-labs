@@ -131,7 +131,7 @@ Labs uses three frontend approaches depending on complexity:
 
 | Approach | When to use | Examples |
 |----------|-------------|---------|
-| **React/TypeScript** | Complex interactive components | Workflow runner, workflow editor (@xyflow/react), AI chat |
+| **React/TypeScript** | Complex interactive components | Workflow runner, workflow editor, AI chat |
 | **Alpine.js** | Lightweight interactivity on Django templates | Toggle buttons, dropdowns, inline editing |
 | **HTMX** | Progressive enhancement, partial page updates | Form submissions, live search, table filtering |
 
