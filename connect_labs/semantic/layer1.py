@@ -65,7 +65,7 @@ def build_visit_sql(
       4. passes `visit_filter`'s base-column keys (opportunity, worker) to the scan,
       5. joins the registry's `pipelines.lookups` (fields from another pipeline's
          own rows -- CommCare HQ forms, say -- matched on a key; see `lookups_sql`),
-      6. computes window visit columns (`previous`, `distance_from_previous`) over
+      6. computes window visit columns (`previous`, `distance_from_previous`, `near_other`) over
          the de-duplicated, filtered visits, before the row-level visit columns so
          those may read them.
 
@@ -150,14 +150,26 @@ FROM (
 
     lookup_cols, lookup_joins = lookups_sql(model.lookups, lookup_configs, opps)
     window_cols = "".join(f",\n  {window_column_sql(c)}" for c in windows)
-    return f"""SELECT
-  x.*{extra}
-FROM (
-SELECT
+    joined = f"""SELECT
   b.*{lookup_cols}{window_cols}
 FROM (
 {ex}
-) b{lookup_joins}
+) b{lookup_joins}"""
+    nears = [c for c in windows if c.kind == "near_other"]
+    if nears:
+        # A window's result cannot feed a subquery at its own level, so the rows each
+        # frame collected are measured one level up -- still below the row-level
+        # columns, which may therefore read the answer.
+        near_cols = "".join(f",\n  {near_other_sql(c)}" for c in nears)
+        joined = f"""SELECT
+  n.*{near_cols}
+FROM (
+{joined}
+) n"""
+    return f"""SELECT
+  x.*{extra}
+FROM (
+{joined}
 ) x"""
 
 
@@ -185,6 +197,8 @@ def _reads(col) -> set[str]:
         return {c for c, _w, _l in col.labels}
     if col.kind == "sql":
         return set(fragment_columns(col.sql))
+    if col.kind == "near_other":
+        return {c for c in (col.lat, col.lon, col.differs, *col.partition_by) if c}
     return {col.column} if col.column else set()
 
 
@@ -290,9 +304,10 @@ def lookups_sql(lookups, configs: dict[str, Any], opps: list[int]) -> tuple[str,
         )
         rows = extraction.replace("\n", "\n    ")
         alias = f"lk_{lk.name}"
+        near = lk.near_other
         if lk.pick in ("latest", "earliest"):
             direction = "DESC" if lk.pick == "latest" else "ASC"
-            outs = "".join(f", r.{out}" for out in values)
+            outs = "".join(f", r.{out}" for out in values) + (", r.visit_date AS near_day" if near else "")
             reduced = f"""SELECT DISTINCT ON (r.opportunity_id, r.lookup_key)
     r.opportunity_id, r.lookup_key{outs}
   FROM (
@@ -300,6 +315,8 @@ def lookups_sql(lookups, configs: dict[str, Any], opps: list[int]) -> tuple[str,
   ) r
   WHERE r.lookup_key IS NOT NULL AND r.lookup_key <> ''
   ORDER BY r.opportunity_id, r.lookup_key, r.visit_date {direction} NULLS LAST, r.visit_id {direction}"""
+            if near:
+                reduced = lookup_near_other_sql(near, reduced)
         else:
             aggs = "".join(f", {_lookup_pick_sql(lk.pick, 'r.' + out)} AS {out}" for out in values)
             reduced = f"""SELECT r.opportunity_id, r.lookup_key{aggs}
@@ -312,8 +329,65 @@ def lookups_sql(lookups, configs: dict[str, Any], opps: list[int]) -> tuple[str,
             f"\nLEFT JOIN (\n  {reduced}\n) {alias}\n"
             f"  ON {alias}.opportunity_id = b.opportunity_id AND {alias}.lookup_key = (b.{lk.on})::text"
         )
-        cols.extend(f",\n  {alias}.{out} AS {out}" for out in values)
+        cols.extend(f",\n  {alias}.{out} AS {out}" for out in (*values, *([near.name] if near else ())))
     return "".join(cols), "".join(joins)
+
+
+def _coordinate_sql(column: str) -> str:
+    return f"NULLIF(({column})::text, '')::float"
+
+
+def _near_frames_sql(values: dict[str, str], partition: str, lat: str, within_m: float, name: str) -> str:
+    """The rows close enough in LATITUDE to be within `within_m`, as one array per value.
+
+    A frame ordered by latitude and bounded in degrees keeps the comparison to a thin
+    strip of neighbours, instead of every pair in the partition. One degree of latitude
+    is at least 110,574 m, so dividing by 110,000 can only make the strip a little too
+    wide; the exact distance is measured afterwards.
+    """
+    reach = float(within_m) / 110000.0
+    frame = f"PARTITION BY {partition} ORDER BY {lat} RANGE BETWEEN {reach:.12f} PRECEDING AND {reach:.12f} FOLLOWING"
+    return ", ".join(f"ARRAY_AGG({value}) OVER ({frame}) AS {name}__{part}" for part, value in values.items())
+
+
+def near_other_sql(col) -> str:
+    """1 / 0 / NULL for a `near_other` visit column, from the frames beside it."""
+    lat, lon, who = _coordinate_sql(f"n.{col.lat}"), _coordinate_sql(f"n.{col.lon}"), f"(n.{col.differs})::text"
+    return (
+        f"CASE WHEN {lat} IS NULL OR {lon} IS NULL OR {who} IS NULL THEN NULL "
+        f"WHEN EXISTS (SELECT 1 FROM unnest(n.{col.name}__lat, n.{col.name}__lon, n.{col.name}__who) "
+        f"AS o(lat, lon, who) "
+        f"WHERE o.who <> {who} AND haversine_meters(o.lat, o.lon, {lat}, {lon}) <= {float(col.within_m)}) "
+        f"THEN 1 ELSE 0 END AS {col.name}"
+    )
+
+
+def lookup_near_other_sql(near, reduced: str) -> str:
+    """A lookup's one-row-per-key rows, each with the date another key first lay near it."""
+    lat, lon = _coordinate_sql(f"k.{near.lat}"), _coordinate_sql(f"k.{near.lon}")
+    # `where` values are validated words (compiler._WORD), written as literals.
+    out = " OR ".join(
+        [f"{lat} IS NULL", f"{lon} IS NULL", *(f"(k.{c})::text IS DISTINCT FROM '{v}'" for c, v in near.where)]
+    )
+    frames = _near_frames_sql(
+        {"lat": lat, "lon": lon, "day": "k.near_day", "who": "k.lookup_key"},
+        f"k.opportunity_id, ({out})",
+        lat,
+        near.within_m,
+        "near",
+    )
+    arrays = "unnest(m.near__lat, m.near__lon, m.near__day, m.near__who) AS o(lat, lon, day, who)"
+    mlat, mlon = _coordinate_sql(f"m.{near.lat}"), _coordinate_sql(f"m.{near.lon}")
+    return f"""SELECT m.*, CASE WHEN NOT m.near_out THEN (
+    SELECT MIN(o.day) FROM {arrays}
+    WHERE o.who <> m.lookup_key AND haversine_meters(o.lat, o.lon, {mlat}, {mlon}) <= {float(near.within_m)}
+  ) END AS {near.name}
+  FROM (
+  SELECT k.*, ({out}) AS near_out, {frames}
+  FROM (
+  {reduced}
+  ) k
+  ) m"""
 
 
 def window_column_sql(col) -> str:
@@ -345,5 +419,11 @@ def window_column_sql(col) -> str:
         return (
             f"CASE WHEN {missing} THEN NULL ELSE haversine_meters("
             f"LAG({lat}) OVER ({w}), LAG({lon}) OVER ({w}), {lat}, {lon}) END AS {col.name}"
+        )
+    if col.kind == "near_other":
+        lat, lon = _coordinate_sql(f"b.{col.lat}"), _coordinate_sql(f"b.{col.lon}")
+        partition += f", ({lat} IS NULL OR {lon} IS NULL)"
+        return _near_frames_sql(
+            {"lat": lat, "lon": lon, "who": f"(b.{col.differs})::text"}, partition, lat, col.within_m, col.name
         )
     raise ValueError(f"{col.name}: {col.kind!r} is not a window column")

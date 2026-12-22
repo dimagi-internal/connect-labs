@@ -84,7 +84,10 @@ DEFAULT_WORKER_ATTRIBUTION = "alphabetical"
 # Visit-column kinds that read NEIGHBOURING visits (a window), not the visit alone.
 # They are computed over Layer 1's own rows before the row-level kinds, so a `sql`
 # column may read them.
-WINDOW_KINDS = ("previous", "distance_from_previous")
+WINDOW_KINDS = ("previous", "distance_from_previous", "near_other")
+#: Metres a `near_other` may look around: far enough for "same compound", small enough
+#: that the rows compared stay few.
+MAX_NEAR_M = 1000
 VISIT_COLUMN_KINDS = ("word_match", "labels", "sql", "column", *WINDOW_KINDS)
 #: What an `optional` visit column reads as while the pipeline lacks its field
 #: (`null_as`); without it a plain column reads as numeric.
@@ -108,6 +111,11 @@ class VisitColumn:
     skip_null: bool = False
     lat: str | None = None
     lon: str | None = None
+    # `near_other`: 1 when ANY other row of the partition whose `differs` value is
+    # another one lies within `within_m` metres, 0 when none does, NULL when this row has
+    # no reading or no `differs` value. No order: rows before and after both count.
+    within_m: float | None = None
+    differs: str | None = None
     # `labels`: (column, word, label) -- the label is listed when the column matches
     # the word, as `word_match` tests it.
     labels: tuple[tuple[str, str, str], ...] = ()
@@ -118,6 +126,22 @@ class VisitColumn:
     # What an `optional` column reads as while the pipeline lacks its field (NULL_AS_TYPES;
     # None: by its kind, numeric for a plain column).
     null_as: str | None = None
+
+
+@dataclass(frozen=True)
+class NearOther:
+    """`near_other` on a lookup: the date from which another key's row lay within
+    `within_m` metres of this one's, NULL when none does. A date and not a flag, so a
+    report as of an earlier week can leave out rows that did not exist yet
+    (`<name> <= :as_of`). `lat`, `lon` and `where` name the lookup's own output columns;
+    with `where`, only rows holding that value take part, on either side.
+    """
+
+    name: str
+    lat: str | None
+    lon: str | None
+    within_m: float | None
+    where: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -142,6 +166,7 @@ class Lookup:
     key: str | None
     fields: dict[str, str]
     pick: str = "latest"
+    near_other: NearOther | None = None
 
 
 @dataclass(frozen=True)
@@ -197,6 +222,19 @@ def _visit_column(item: Any) -> VisitColumn:
     return dataclasses.replace(col, optional=True, null_as=null_as)
 
 
+def _near_other(spec: Any) -> NearOther | None:
+    if not isinstance(spec, dict):
+        return None
+    where = spec.get("where")
+    return NearOther(
+        name=str(spec.get("name") or ""),
+        lat=spec.get("lat"),
+        lon=spec.get("lon"),
+        within_m=spec.get("within_m"),
+        where=tuple((str(k), str(v)) for k, v in where.items()) if isinstance(where, dict) else (),
+    )
+
+
 def _visit_column_kind(item: dict) -> VisitColumn:
     name = str(item.get("name") or "")
     if isinstance(item.get("word_match"), dict):
@@ -221,6 +259,17 @@ def _visit_column_kind(item: dict) -> VisitColumn:
             lon=w.get("lon"),
             partition_by=_names(w.get("partition_by")),
             order_by=w.get("order_by"),
+        )
+    if isinstance(item.get("near_other"), dict):
+        w = item["near_other"]
+        return VisitColumn(
+            name,
+            "near_other",
+            lat=w.get("lat"),
+            lon=w.get("lon"),
+            within_m=w.get("within_m"),
+            differs=w.get("differs"),
+            partition_by=_names(w.get("partition_by")),
         )
     if isinstance(item.get("labels"), list):
         return VisitColumn(
@@ -285,6 +334,7 @@ def resolve_model(props_doc: dict[str, Any] | None, indicators_doc: dict[str, An
             key=spec.get("key"),
             fields=dict(spec["fields"]) if isinstance(spec.get("fields"), dict) else {},
             pick=str(spec.get("pick") or "latest"),
+            near_other=_near_other(spec.get("near_other")),
         )
         for lname, spec in (raw_lookups.items() if isinstance(raw_lookups, dict) else ())
         if isinstance(spec, dict)

@@ -223,7 +223,33 @@ visit_columns:
 - `distance_from_previous` gives metres from the case's previous visit with a GPS reading. Visits without a
   reading are skipped, as the pipelines' `lag_haversine` does.
 
-Both are always partitioned by opportunity as well (a case id can repeat across opportunities), and ties
+A third kind asks whether **any other** visit in the group was close by, whichever came first:
+
+```yaml
+  - name: near_another_mother
+    near_other: { lat: latitude, lon: longitude, within_m: 20, differs: mother_case_id,
+                  partition_by: [username, visit_date] }
+```
+
+- `near_other` is 1 when another visit in the group, with a different `differs` value, was within `within_m`
+  metres (at most 1,000). It is 0 when none was, and empty when the visit has no reading.
+
+A lookup can ask the same of its own rows, such as homes registered close together:
+
+```yaml
+lookups:
+  reg:
+    pipeline: registrations
+    on: mother_case_id
+    key: mother_case_id
+    fields: { home_lat: reg_lat, home_lon: reg_lon, reg_place: place }
+    near_other: { name: near_home_since, lat: home_lat, lon: home_lon, within_m: 20, where: { reg_place: home } }
+```
+
+This gives a date: when the first other row nearby was received. Compare it with `:as_of` in a property, so a
+report for an earlier week leaves out later registrations. `where` is optional.
+
+All of them are always partitioned by opportunity as well (a case id can repeat across opportunities), and ties
 on `order_by` break by visit id. The previous visit can be another worker's, so a report for one worker still
 reads every visit to that worker's cases.
 

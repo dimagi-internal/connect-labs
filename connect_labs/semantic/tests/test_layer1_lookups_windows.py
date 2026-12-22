@@ -399,3 +399,161 @@ def test_an_ordinary_transform_is_looked_up_in_sql(mbw_cache):
         props_doc=PROPS,
     )
     assert _rows(sql, "gs_score")["v1"][0] == 100
+
+
+# ── near_other: any other row close by, before or after ────────────────────────
+
+NEAR = {
+    "name": "near_v",
+    "near_other": {
+        "lat": "latitude",
+        "lon": "longitude",
+        "within_m": 20,
+        "differs": "mother_case_id",
+        "partition_by": ["username", "visit_date"],
+    },
+}
+DEG_M = 1 / 111194.93  # degrees of latitude in one metre, on haversine_meters' sphere
+
+
+def _near_sql(props=None, lookups=None, opps=(OPP,)):
+    props = props or {**PROPS, "visit_columns": [NEAR, {"name": "near_twice", "sql": "near_v * 2"}]}
+    assert model_problems(props) == []
+    return build_visit_sql(_visits_config(), list(opps), extra_fields=lookups or _lookups(), props_doc=props)
+
+
+def test_near_other_counts_visits_before_and_after_to_another_mother_only(db):
+    day = "2026-10-01"
+    _visit(OPP, "a1", "ada", day, "m1", 9.0, 7.0)
+    _visit(OPP, "a2", "ada", day, "m2", 9.5, 7.5)  # far away, and between the two close ones
+    _visit(OPP, "a3", "ada", day, "m3", 9.0 + 19 * DEG_M, 7.0)
+    _visit(OPP, "b1", "bola", day, "m4", 8.0, 6.0)  # the same mother twice is not another mother
+    _visit(OPP, "b2", "bola", day, "m4", 8.0, 6.0)
+    _visit(OPP, "b3", "bola", day, "m5", 8.0 + 21 * DEG_M, 6.0)  # just outside
+    _visit(OPP, "c1", "ada", "2026-10-02", "m6", 9.0, 7.0)  # another day
+    _visit(OPP, "c2", "ada", "2026-10-02", "m7")  # no reading
+    _visit(OPP, "c3", "bola", "2026-10-02", "m8", 9.0, 7.0)  # another worker
+    _visit(OTHER_OPP, "w1", "ada", day, "m9", 9.0, 7.0)  # another opportunity
+    got = _rows(_near_sql(opps=(OPP, OTHER_OPP)), "near_v", "near_twice")
+    assert {k: v[0] for k, v in got.items()} == {
+        "a1": 1, "a2": 0, "a3": 1, "b1": 0, "b2": 0, "b3": 0, "c1": 0, "c2": None, "c3": 0, "w1": 0,
+    }  # fmt: skip
+    assert got["a1"][1] == 2, "a row-level column may read it"
+
+
+def test_near_other_measures_longitude_too(db):
+    _visit(OPP, "a1", "ada", "2026-10-01", "m1", 9.0, 7.0)
+    _visit(OPP, "a2", "ada", "2026-10-01", "m2", 9.0, 7.001)  # the same latitude, about 110 m east
+    assert {v[0] for v in _rows(_near_sql(), "near_v").values()} == {0}
+
+
+def test_near_other_matches_comparing_every_pair(db):
+    import random
+
+    from django.db import connection
+
+    rng = random.Random(7)
+    for i in range(150):
+        _visit(
+            OPP, f"v{i:03}", rng.choice(["ada", "bola"]), f"2026-10-0{rng.randint(1, 3)}", f"m{rng.randint(1, 60)}",
+            9 + rng.random() * 0.001, 7 + rng.random() * 0.001,
+        )  # fmt: skip
+    sql = _near_sql()
+    with connection.cursor() as cur:
+        cur.execute(f"""WITH q AS ({sql}) SELECT a.visit_id, a.near_v, (SELECT COUNT(*) FROM q o
+            WHERE o.username = a.username AND o.visit_date = a.visit_date AND o.mother_case_id <> a.mother_case_id
+            AND haversine_meters(o.latitude::float, o.longitude::float, a.latitude::float, a.longitude::float) <= 20)
+            FROM q a""")
+        rows = cur.fetchall()
+    assert len(rows) == 150
+    assert [v for v, near, n in rows if near != (1 if n else 0)] == []
+    assert {near for _, near, _ in rows} == {0, 1}
+
+
+def _home_config():
+    return _hq_config(
+        REG_PIPELINE,
+        "Register Mother",
+        [F(name=n, path=f"form.{n}") for n in ("mother_case_id", "reg_lat", "reg_lon", "place")],
+    )
+
+
+def _home_props():
+    import copy
+
+    props = copy.deepcopy(PROPS)
+    props["visit_columns"] = [{"name": "clustered", "sql": "near_home_since <= CAST('2026-09-05' AS DATE)"}]
+    props["pipelines"]["lookups"] = {
+        "reg": {
+            "pipeline": "registrations",
+            "on": "mother_case_id",
+            "key": "mother_case_id",
+            "fields": {"home_lat": "reg_lat", "home_lon": "reg_lon", "reg_place": "place"},
+            "near_other": {
+                "name": "near_home_since",
+                "lat": "home_lat",
+                "lon": "home_lon",
+                "within_m": 20,
+                "where": {"reg_place": "home"},
+            },
+        }
+    }
+    return props
+
+
+def test_a_lookup_dates_the_first_other_home_nearby(db):
+    def register(mother, date, lat, place="home", visit=None):
+        _row(OPP, REG_PIPELINE, f"r-{mother}-{date}", "ada", date,
+             {"mother_case_id": mother, "reg_lat": str(lat), "reg_lon": "7.0", "place": place})  # fmt: skip
+
+    register("m1", "2026-09-01", 9.0)
+    register("m2", "2026-09-10", 9.0 + 10 * DEG_M)
+    register("m3", "2026-09-03", 9.0 - 15 * DEG_M)
+    register("m4", "2026-09-02", 9.0, place="health_facility")  # not a home: neither side counts
+    register("m5", "2026-09-01", 9.2)
+    register("m5", "2026-09-02", 9.2)  # registered twice is still one mother
+    for i in range(1, 7):
+        _visit(OPP, f"v{i}", "ada", "2026-09-20", f"m{i}", 9.0, 7.0)
+    got = _rows(_near_sql(_home_props(), {LOOKUPS_KEY: {"reg": _home_config()}}), "near_home_since", "clustered")
+    d = dt.date
+    assert got["v1"] == (d(2026, 9, 3), True), "m3 came first, m2 a week later"
+    assert got["v2"] == (d(2026, 9, 1), True), "25 m from m3, 10 m from m1"
+    assert got["v3"] == (d(2026, 9, 1), True)
+    assert got["v4"] == got["v5"] == got["v6"] == (None, None)
+
+
+@pytest.mark.parametrize(
+    "mutate, message",
+    [
+        (lambda w: w.update(within_m=0), "within_m"),
+        (lambda w: w.update(within_m="20; DROP"), "within_m"),
+        (lambda w: w.update(within_m=5000), "within_m"),
+        (lambda w: w.pop("differs"), "differs"),
+        (lambda w: w.update(order_by="visit_date"), "order_by"),
+        (lambda w: w.update(partition_by=[]), "partition_by"),
+    ],
+)
+def test_a_malformed_near_other_is_refused(mutate, message):
+    import copy
+
+    col = copy.deepcopy(NEAR)
+    mutate(col["near_other"])
+    problems = model_problems({**PROPS, "visit_columns": [col]})
+    assert any(message in p for p in problems), problems
+
+
+@pytest.mark.parametrize(
+    "mutate, message",
+    [
+        (lambda r: r["near_other"].update(lat="reg_lat"), "lat"),
+        (lambda r: r["near_other"].update(name="home_lat"), "already"),
+        (lambda r: r["near_other"].update(where={"reg_place": "a b'"}), "where"),
+        (lambda r: r.update(pick="max"), "pick"),
+        (lambda r: r["near_other"].update(within_m=True), "within_m"),
+    ],
+)
+def test_a_malformed_lookup_near_other_is_refused(mutate, message):
+    props = _home_props()
+    mutate(props["pipelines"]["lookups"]["reg"])
+    problems = model_problems(props)
+    assert any(message in p for p in problems), problems
