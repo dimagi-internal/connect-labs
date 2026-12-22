@@ -65,7 +65,8 @@ def _error(exc):
         "`layers` replaces the whole list; with `merge: true` each given layer replaces the one with its id "
         "and new ids are appended; `remove_layers` drops ids. Areas' outlines are resolved here, once. "
         "Anyone signed in may create one; only its owner or Dimagi staff change it. Returns the view and its "
-        "`url` (add ?layers=a,b to choose what is on, &present=1 to hide labs' chrome for a screenshot)."
+        "`url` (add ?layers=a,b to choose what is on, &at=lat,lng,zoom to open at a place, &present=1 to hide "
+        "labs' chrome for a screenshot)."
     ),
     input_schema={
         "type": "object",
