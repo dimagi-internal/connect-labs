@@ -1115,6 +1115,12 @@ CELERY_BEAT_SCHEDULE = {
         "task": "connect_labs.audit_trail.tasks.emit_canary_event",
         "schedule": crontab(minute="*/30"),
     },
+    # Example Claude calls through canopy, with invented inputs (ai/canopy_examples.py): is that
+    # path up from labs, and how fast. One log line each. Skips where labs is not a canopy site.
+    "claude-through-canopy-canary": {
+        "task": "connect_labs.ai.tasks.try_claude_through_canopy",
+        "schedule": crontab(minute="*/30"),
+    },
     # De-identified exports (labsdata/exports.py): delete a signed-off file once it expires
     # and withdraw one nobody signed off. Hourly, because an expiry is a promise to delete.
     "sweep-space-exports": {
