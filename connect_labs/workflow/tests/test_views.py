@@ -1342,6 +1342,53 @@ class TestResolvePipelineDefinitionCrossOpp:
         # 1973 is skipped (already tried via primary_access); 1976 misses, 1982 hits.
         assert MockPDA.call_count == 2
 
+    @staticmethod
+    def _connect_404(status_code=404):
+        """How a miss really arrives: the client raises, it does not return None."""
+        from connect_labs.labs.integrations.connect.api_client import LabsAPIError
+
+        return LabsAPIError("Failed to fetch record 5126", status_code=status_code)
+
+    def test_retries_other_opps_when_connect_answers_404(self):
+        from connect_labs.workflow.views import _resolve_pipeline_definition
+
+        primary_access = MagicMock(opportunity_id=1973, pipeline_homes={})
+        primary_access.get_definition.side_effect = self._connect_404()
+        with patch("connect_labs.workflow.views.PipelineDataAccess") as MockPDA:
+            MockPDA.return_value.get_definition.side_effect = [self._connect_404(), "found"]
+            result = _resolve_pipeline_definition(
+                primary_access, 5126, opp_ids=[1973, 1976, 1982], request=MagicMock(), access_token="t"
+            )
+
+        assert result == "found"
+
+    @pytest.mark.parametrize("opp_ids", [[1973], [1973, 1976]])
+    def test_a_pipeline_nobody_here_can_read_is_named_not_returned_as_none(self, opp_ids):
+        from connect_labs.workflow.data_access import PipelineNotReadable
+        from connect_labs.workflow.views import _resolve_pipeline_definition
+
+        primary_access = MagicMock(opportunity_id=1973, pipeline_homes={5126: {"program_id": 46}})
+        primary_access.get_definition.side_effect = self._connect_404()
+        with patch("connect_labs.workflow.views.PipelineDataAccess") as MockPDA:
+            MockPDA.return_value.get_definition.side_effect = self._connect_404()
+            with pytest.raises(PipelineNotReadable, match=r"pipeline 5126 .*lives in program 46"):
+                _resolve_pipeline_definition(
+                    primary_access, 5126, opp_ids=opp_ids, request=MagicMock(), access_token="t"
+                )
+
+    def test_any_other_upstream_failure_is_not_a_missing_pipeline(self):
+        from connect_labs.labs.integrations.connect.api_client import LabsAPIError
+        from connect_labs.workflow.data_access import PipelineNotReadable
+        from connect_labs.workflow.views import _resolve_pipeline_definition
+
+        primary_access = MagicMock(opportunity_id=1973, pipeline_homes={})
+        primary_access.get_definition.side_effect = self._connect_404(status_code=503)
+        with pytest.raises(LabsAPIError) as raised:
+            _resolve_pipeline_definition(
+                primary_access, 5126, opp_ids=[1973, 1976], request=MagicMock(), access_token="t"
+            )
+        assert not isinstance(raised.value, PipelineNotReadable)
+
     def test_returns_primary_result_without_retry_when_found(self):
         from connect_labs.workflow.views import _resolve_pipeline_definition
 

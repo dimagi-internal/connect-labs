@@ -91,6 +91,15 @@ class TestBuildSnapshotForRun:
         build_snapshot_for_run(dao, _Run())
         assert dao.calls == [("cached", ["a"])]
 
+    def test_an_unreadable_pipeline_refuses_the_build(self, declarative_definition):
+        from connect_labs.workflow.data_access import PipelineNotReadable
+
+        dao = _DAO(declarative_definition, miss=PipelineNotReadable(9, {"program_id": 46}))
+        with pytest.raises(SnapshotBuildError) as exc:
+            build_snapshot_for_run(dao, _Run())
+        assert exc.value.code == "pipeline_not_readable"
+        assert "program 46" in exc.value.message
+
     def test_a_cache_miss_is_a_typed_refusal_naming_the_pipeline(self, declarative_definition):
         from connect_labs.workflow.data_access import PipelineCacheMiss
 

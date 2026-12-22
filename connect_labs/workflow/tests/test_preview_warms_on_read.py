@@ -199,3 +199,13 @@ def test_a_reader_that_cannot_poll_is_told_to_reload(monkeypatch):
     response, _builds, _task = _call(monkeypatch, headers={"accept": "application/json"})
     assert response.status_code == 202
     assert "Reload" in json.loads(response.content)["error"]
+
+
+def test_a_pipeline_the_viewer_cannot_read_is_a_404_and_queues_nothing(monkeypatch):
+    def unreadable(*a, **k):
+        raise SnapshotBuildError("pipeline_not_readable", "pipeline 9 was not found or is not readable")
+
+    response, _, task = _call(monkeypatch, build=unreadable)
+    assert response.status_code == 404
+    assert json.loads(response.content)["code"] == "pipeline_not_readable"
+    assert not task.delay.called

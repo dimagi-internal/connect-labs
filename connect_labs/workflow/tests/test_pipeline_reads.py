@@ -479,3 +479,22 @@ class TestTheEndpoints:
         assert events[0]["message"] == "Loading workflow configuration..."
         assert events[1]["message"] == pipeline_reads.COLD_PIPELINES_MESSAGE
         assert events[-1]["data"]["pipelines"] == json_body
+
+
+@pytest.mark.parametrize("status_code, expected", [(404, 404), (503, 500)])
+def test_a_pipeline_the_viewer_cannot_read_is_their_404_not_a_500(status_code, expected):
+    """Connect's 404 for the pipeline record, through the real resolver to the response."""
+    from connect_labs.labs.integrations.connect.api_client import LabsAPIError
+
+    with (
+        patch("connect_labs.workflow.data_access.WorkflowDataAccess") as workflows,
+        patch("connect_labs.workflow.data_access.PipelineDataAccess") as pipelines,
+    ):
+        workflows.return_value.get_definition.return_value = _definition()
+        pipelines.return_value.pipeline_homes = {}
+        pipelines.return_value.get_definition.side_effect = LabsAPIError("no", status_code=status_code)
+        response = views.get_pipeline_data_api(_request(), DEF_ID)
+    assert response.status_code == expected
+    assert ("pipeline 9 was not found or is not readable" in json.loads(response.content)["error"]) == (
+        expected == 404
+    )

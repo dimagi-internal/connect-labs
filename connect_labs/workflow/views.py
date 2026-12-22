@@ -40,6 +40,7 @@ from connect_labs.workflow.cache_warm import WarmSlot, warming_progress, warming
 from connect_labs.workflow.data_access import (
     PIPELINE_LOAD_VALUES,
     PipelineDataAccess,
+    PipelineNotReadable,
     WorkflowDataAccess,
     accepted_after_completion,
     program_drive_scope,
@@ -198,19 +199,42 @@ def _resolve_pipeline_definition(pipeline_access, pipeline_id, opp_ids=None, req
     up, so "reuse an existing opportunity-owned pipeline under a new
     program-owned workflow" (the normal, recommended way to build one)
     doesn't silently 404 depending on which opp happens to own it.
+
+    Connect's 404 reaches here as a raised LabsAPIError, not as None. If every
+    scope answers that way it leaves as one `PipelineNotReadable`, never as None:
+    a caller that went on without the pipeline would show or freeze empty figures.
     """
-    definition = pipeline_access.get_definition(pipeline_id)
-    if definition or not opp_ids or len(opp_ids) <= 1 or not request or not access_token:
+    not_found = None
+
+    def read(access):
+        nonlocal not_found
+        try:
+            return access.get_definition(pipeline_id)
+        except LabsAPIError as exc:
+            if exc.status_code != 404:
+                raise
+            not_found = exc
+            return None
+
+    def give_up():
+        if not_found is not None:
+            raise PipelineNotReadable(pipeline_id, pipeline_access.pipeline_homes.get(int(pipeline_id))) from not_found
+        return None
+
+    definition = read(pipeline_access)
+    if definition:
         return definition
+    if not opp_ids or len(opp_ids) <= 1 or not request or not access_token:
+        return give_up()
     for opp_id in opp_ids:
         if opp_id == pipeline_access.opportunity_id:
             continue
         retry_access = PipelineDataAccess(request=request, access_token=access_token, opportunity_id=int(opp_id))
         retry_access.pipeline_homes = pipeline_access.pipeline_homes
-        definition = retry_access.get_definition(pipeline_id)
+        definition = read(retry_access)
         if definition:
             return definition
-    return None
+    return give_up()
 
 
 def _resolve_pipeline_sources_for_run(
@@ -2707,6 +2731,8 @@ def _snapshot_build_error_response(e):
     """Map a SnapshotBuildError onto this API's HTTP shape."""
     if e.code == "definition_not_found":
         return JsonResponse({"error": "Workflow definition not found"}, status=404)
+    if e.code == "pipeline_not_readable":
+        return JsonResponse({"error": e.message, "code": e.code}, status=404)
     if e.code == "cache_miss":
         return JsonResponse(
             {
@@ -3302,13 +3328,7 @@ def _resolve_pipeline_rows_pipeline(request, definition_id: int, params: dict, w
         if exc.status_code != 404:
             raise
         home = pipeline_access.pipeline_homes.get(pipeline_id) or record_scope
-        where = ", ".join(f"{k.removesuffix('_id')} {v}" for k, v in home.items() if k != "public" and v is not None)
-        raise PipelineRowsError(
-            f"pipeline {pipeline_id} was not found or is not readable from your account"
-            + (f" (it lives in {where})" if where else "")
-            + "; ask the workflow's owner to share that pipeline with you",
-            status=404,
-        ) from exc
+        raise PipelineRowsError(str(PipelineNotReadable(pipeline_id, home)), status=404) from exc
     if not pdef or not pdef.schema:
         raise PipelineRowsError(f"pipeline {pipeline_id} not found", status=404)
     return pipeline_id, pipeline_access._schema_to_config(pdef.schema, pipeline_id)
@@ -4855,6 +4875,8 @@ def get_pipeline_data_api(request, definition_id):
     """
     try:
         answer = read_pipeline_data(request, definition_id)
+    except PipelineNotReadable as exc:
+        return JsonResponse({"error": str(exc)}, status=404)
     except Exception:
         logger.exception("Failed to fetch pipeline data for workflow %s", definition_id)
         return JsonResponse({"error": "An internal error occurred"}, status=500)

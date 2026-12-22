@@ -167,7 +167,7 @@ def workflow_save_snapshot(
 
 def _mcp_error_for(e, run_id: int) -> MCPToolError:
     """Map a SnapshotBuildError onto the MCP error classes."""
-    if e.code in ("definition_not_found", "unknown_template"):
+    if e.code in ("definition_not_found", "pipeline_not_readable", "unknown_template"):
         return MCPToolError("NOT_FOUND", e.message)
     if e.code == "cache_miss":
         return MCPToolError("UPSTREAM_ERROR", e.message)
