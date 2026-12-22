@@ -22,17 +22,24 @@ import datetime
 import json
 from functools import cache
 
+from django.contrib.contenttypes.models import ContentType
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import connection, transaction
 from django.db.models import (
+    PROTECT,
+    RESTRICT,
+    Case,
     CheckConstraint,
     DateTimeField,
     ExpressionWrapper,
     F,
+    JSONField,
     ProtectedError,
     Q,
     RestrictedError,
     UniqueConstraint,
+    Value,
+    When,
 )
 from django.db.models.functions import Cast, Coalesce, Least
 
@@ -183,17 +190,84 @@ class _Batch:
             same.setdefault(key, (model, old, []))[2].append(pk)
         for model, old, pks in same.values():
             _put_back(model, pks, old)
-        if self.rows:
-            try:
-                with transaction.atomic():
-                    # Newest-made model first: an award leaves before the quote it PROTECTs.
-                    for model, pks in self.creates.items():
-                        model._base_manager.filter(pk__in=pks).delete()
-            except (ProtectedError, RestrictedError):
-                # Two models protect each other's rows: undo them in recorded order.
+        # Newest-made model first, but one whose rows another still names waits for it.
+        waiting = list(self.creates)
+        while waiting:
+            named = {m: any(m in _protects(other) for other in waiting if other is not m) for m in waiting}
+            for model in sorted(waiting, key=named.get):
+                try:
+                    with transaction.atomic():
+                        _delete_together(model, self.creates[model])
+                except (ProtectedError, RestrictedError):
+                    continue
+                waiting.remove(model)
+                break
+            else:
+                # What is left protects each other's rows: undo it in recorded order.
                 for model, pk in self.rows:
-                    model._base_manager.filter(pk=pk).delete()
+                    if model in waiting:
+                        model._base_manager.filter(pk=pk).delete()
+                break
         self.__init__()
+
+
+@cache
+def _protects(model):
+    """The models whose rows a row of `model` keeps from being deleted."""
+    return {
+        f.related_model
+        for f in model._meta.concrete_fields
+        if f.is_relation and f.remote_field.on_delete in (PROTECT, RESTRICT)
+    }
+
+
+@cache
+def _named_by(model):
+    """(foreign keys that name a row of `model`, whether deleting one has to go through the ORM).
+
+    It has to when the delete reaches further than the row: a foreign key that
+    cascades or is set to null, or a many-to-many table.
+    """
+    rels = [f for f in model._meta.get_fields(include_hidden=True) if f.auto_created and not f.concrete]
+    keys = [r.field for r in rels if r.one_to_many or r.one_to_one]
+    plain = (
+        len(keys) == len(rels)
+        and not model._meta.many_to_many
+        and not model._meta.private_fields
+        and not model._meta.parents
+        and all(k.remote_field.on_delete in (PROTECT, RESTRICT) for k in keys)
+    )
+    return keys, not plain
+
+
+def _delete_together(model, pks):
+    """Delete rows of one model, all of which are going.
+
+    The ORM refuses a row that another row of the same delete names (a movement
+    and the reversal that cancels it), and reads every row in full first. So
+    where deleting a row reaches nothing else, check that no row staying behind
+    names one and delete them directly; otherwise delete the rows nothing names
+    first, then the rows they named.
+    """
+    keys, through_orm = _named_by(model)
+    rows = model._base_manager
+    if not through_orm:
+        for key in keys:
+            naming = key.model._base_manager.filter(**{f"{key.name}__in": pks})
+            if key.model is model:
+                naming = naming.exclude(pk__in=pks)
+            if naming.exists():
+                raise ProtectedError(f"{key.model.__name__}.{key.name} names a row being undone", set())
+        rows.filter(pk__in=pks)._raw_delete(connection.alias)
+        return
+    own = [k.attname for k in keys if k.model is model]
+    names = {pk: set(others) - {None, pk} for pk, *others in rows.filter(pk__in=pks).values_list("pk", *own)}
+    while names:
+        named = set().union(*names.values())
+        free = [pk for pk in names if pk not in named] or list(names)
+        rows.filter(pk__in=free).delete()
+        for pk in free:
+            del names[pk]
 
 
 def _put_back(model, pks, old):
@@ -221,27 +295,31 @@ def rewind(program_id, as_of):
         Revision.objects.filter(program_id=program_id)
         .annotate(happened_at=_when(program_id))
         .filter(happened_at__gt=as_of)
-        .select_related("content_type")
+        # A create is undone by its pk alone, and there are thousands: leave its snapshot in the database.
+        .annotate(
+            before=Case(When(action="create", then=Value(None, JSONField())), default=F("changes")),
+        )
         .order_by("-happened_at", "-id")
+        .values_list("id", "recorded_at", "content_type_id", "object_id", "action", "before", named=True)
     )
     undone = 0
     batch = _Batch()
     with capture_suspended():
         for rev in later.iterator():
-            model = rev.content_type.model_class()
+            model = ContentType.objects.get_for_id(rev.content_type_id).model_class()
             if model is None:  # the model has since been removed
                 continue
             undone += 1
             if rev.action == "create":
                 batch.add_create(model, rev.object_id)
             elif rev.action == "update":
-                old = {k: old for k, (old, _new) in rev.changes.items()}
+                old = {k: old for k, (old, _new) in rev.before.items()}
                 if not batch.add_update(model, rev.object_id, old):
                     batch.undo()
                     _put_back(model, [rev.object_id], old)
             elif rev.action == "delete":
                 batch.undo()
-                values = _timestamps(model, rev, _known(model, rev.changes))
+                values = _timestamps(model, rev, _known(model, rev.before))
                 model(**values).save_base(raw=True, force_insert=True)
         batch.undo()
     return undone
