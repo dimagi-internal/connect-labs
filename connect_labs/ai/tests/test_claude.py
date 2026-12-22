@@ -84,18 +84,27 @@ def test_a_cached_agent_runs_on_the_key_in_force_now(module, call, monkeypatch):
 
 @pytest.mark.parametrize(
     "status, verdict",
-    [(200, claude.VALID), (401, claude.REJECTED), (403, claude.REJECTED), (500, claude.UNKNOWN)],
+    [
+        (200, claude.VALID),
+        (400, claude.REJECTED),
+        (401, claude.REJECTED),
+        (403, claude.REJECTED),
+        (429, claude.UNKNOWN),
+        (500, claude.UNKNOWN),
+    ],
 )
 def test_check_reads_anthropics_answer(monkeypatch, status, verdict):
     def answer(request):
         assert request.headers["x-api-key"] == SAVED and request.url.path == "/v1/models"
         body = {"data": [], "has_more": False, "first_id": None, "last_id": None}
-        return httpx2.Response(status, json=body if status == 200 else {"error": {"message": "no"}})
+        return httpx2.Response(status, json=body if status == 200 else {"error": {"message": f"no to {SAVED}"}})
 
     real = anthropic.Anthropic
     http = httpx2.Client(transport=httpx2.MockTransport(answer))
     monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: real(**{**kw, "max_retries": 0}, http_client=http))
-    assert claude.check(SAVED) == verdict
+    said = claude.check(SAVED)
+    assert said.verdict == verdict
+    assert said.reason == ("" if status == 200 else f"no to [key] (HTTP {status})")
 
 
 def test_nothing_builds_its_own_anthropic_client():

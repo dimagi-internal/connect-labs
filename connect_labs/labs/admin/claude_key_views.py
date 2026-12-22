@@ -61,9 +61,9 @@ class ClaudeKeyView(AdminRequiredMixin, TemplateView):
         if not (key.startswith("sk-ant-") and key.isascii()):
             messages.error(request, "That is not a Claude API key: they start with sk-ant-. Nothing changed.")
             return here
-        verdict = claude.check(key)
+        verdict, reason = claude.check(key)
         if verdict == claude.REJECTED:
-            messages.error(request, "Anthropic rejected that key. Nothing changed.")
+            messages.error(request, f"Anthropic refused that key, so nothing changed. It said: {reason}")
             return here
 
         # A plain save writes without reading the old row, which may not be decryptable.
@@ -72,5 +72,5 @@ class ClaudeKeyView(AdminRequiredMixin, TemplateView):
         if verdict == claude.VALID:
             messages.success(request, "Saved. Anthropic accepted the key, and labs uses it from now on.")
         else:
-            messages.warning(request, "Saved and in use, but Anthropic could not be reached to check the key.")
+            messages.warning(request, f"Saved and in use, but the key could not be checked: {reason}")
         return here

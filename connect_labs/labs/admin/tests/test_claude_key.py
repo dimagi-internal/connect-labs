@@ -37,7 +37,8 @@ def verdict(monkeypatch):
 
     said = Verdict()
     said.asked = []
-    monkeypatch.setattr(claude, "check", lambda key: said.asked.append(key) or said.value)
+    said.reason = ""
+    monkeypatch.setattr(claude, "check", lambda key: said.asked.append(key) or claude.Check(said.value, said.reason))
     return said
 
 
@@ -93,14 +94,15 @@ def test_what_is_not_a_key_changes_nothing(client, staff, verdict, bad):
 
 def test_a_key_anthropic_rejects_changes_nothing(client, staff, verdict):
     ClaudeAPIKey.objects.create(pk=1, key=KEY)
-    verdict.value = claude.REJECTED
-    assert "Anthropic rejected that key" in post(client, key="sk-ant-revoked")
+    verdict.value, verdict.reason = claude.REJECTED, "This organization is off. (HTTP 400)"
+    html = post(client, key="sk-ant-revoked")
+    assert "nothing changed" in html and "This organization is off. (HTTP 400)" in html
     assert claude.api_key().value == KEY
 
 
 def test_a_key_that_could_not_be_checked_is_saved_and_the_page_says_so(client, staff, verdict):
-    verdict.value = claude.UNKNOWN
-    assert "could not be reached" in post(client, key=KEY)
+    verdict.value, verdict.reason = claude.UNKNOWN, "APITimeoutError"
+    assert "could not be checked: APITimeoutError" in post(client, key=KEY)
     assert claude.api_key().value == KEY
 
 

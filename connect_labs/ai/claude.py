@@ -97,15 +97,32 @@ REJECTED = "rejected"
 UNKNOWN = "unknown"
 
 
-def check(value: str) -> str:
-    """Whether Anthropic accepts this key. Lists one model, so it costs no tokens."""
+class Check(NamedTuple):
+    verdict: str  # VALID | REJECTED | UNKNOWN
+    reason: str = ""  # Anthropic's own words, or the kind of failure
+
+
+def check(value: str) -> Check:
+    """Whether Anthropic accepts this key, and if not why. Lists one model, so it costs no tokens."""
     import anthropic
 
     try:
         anthropic.Anthropic(api_key=value, timeout=10, max_retries=1).models.list(limit=1)
-    except (anthropic.AuthenticationError, anthropic.PermissionDeniedError):
-        return REJECTED
-    except Exception as exc:  # Anthropic down, rate limited, no network: not the key's fault
+    except anthropic.APIStatusError as exc:
+        reason = _reason(exc).replace(value, "[key]")
+        # 408 and 429 are about timing. Any other 4xx (a disabled organisation is a 400, not a
+        # 401) means calls with this key fail.
+        rejected = 400 <= exc.status_code < 500 and exc.status_code not in (408, 429)
+        logger.warning("claude: Anthropic answered %s to a new API key: %s", exc.status_code, reason)
+        return Check(REJECTED if rejected else UNKNOWN, reason)
+    except Exception as exc:  # no answer: not the key's fault
         logger.warning("claude: could not check a new API key (%s)", type(exc).__name__)
-        return UNKNOWN
-    return VALID
+        return Check(UNKNOWN, type(exc).__name__)
+    return Check(VALID)
+
+
+def _reason(exc: anthropic.APIStatusError) -> str:
+    """The message in Anthropic's error body, with the status."""
+    error = exc.body.get("error") if isinstance(exc.body, dict) else None
+    message = error.get("message") if isinstance(error, dict) else None
+    return f"{message or 'no explanation given'} (HTTP {exc.status_code})"[:500]
