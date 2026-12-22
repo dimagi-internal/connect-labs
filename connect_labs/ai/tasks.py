@@ -8,7 +8,7 @@ import logging
 
 from django.contrib.auth import get_user_model
 
-from connect_labs.ai import claude
+from connect_labs.ai import canopy_examples, claude
 from connect_labs.ai.agents.pipeline_agent import (
     build_pipeline_prompt,
     create_pipeline_agent_openai,
@@ -32,6 +32,7 @@ except ImportError:
 from config import celery_app
 from connect_labs.ai.session_store import add_message_to_history, get_message_history
 from connect_labs.ai.types import UserDependencies
+from connect_labs.messaging.canopy_bridge import conf
 from connect_labs.utils.celery import set_task_progress
 
 logger = logging.getLogger(__name__)
@@ -338,3 +339,14 @@ Please generate React code to fulfill the user's request. The code should be com
         logger.error(f"Error running solicitation agent: {e}", exc_info=True)
         set_task_progress(self, f"Error: {str(e)}")
         raise
+
+
+@celery_app.task(ignore_result=True, soft_time_limit=300)
+def try_claude_through_canopy():
+    """Run the example calls (`ai/canopy_examples.py`); each logs its own result."""
+    if not conf.site_configured():
+        return
+    results = canopy_examples.run_all()
+    failed = [r["example"] for r in results if not r["passed"]]
+    if failed:
+        logger.warning("claude through canopy: failed: %s", ", ".join(failed))
