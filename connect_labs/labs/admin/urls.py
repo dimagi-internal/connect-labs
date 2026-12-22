@@ -8,6 +8,7 @@ from connect_labs.labs.analytics_views import AnalyticsDashboardView, UmamiSSOVi
 
 from . import (
     access_cache_views,
+    canopy_report_views,
     canopy_views,
     claude_key_views,
     personalid_messaging_views,
@@ -69,6 +70,11 @@ urlpatterns = [
     ),
     # Scheduled Workflows
     path("canopy-agents/", canopy_views.CanopyAgentsView.as_view(), name="canopy_agents"),
+    # What labs tells canopy about which of its areas are used: status, what canopy holds, send now
+    path("canopy-reports/", canopy_report_views.CanopyReportsView.as_view(), name="canopy_reports"),
+    path("canopy-reports/held/", canopy_report_views.HeldView.as_view(), name="canopy_reports_held"),
+    path("canopy-reports/preview/", canopy_report_views.PreviewView.as_view(), name="canopy_reports_preview"),
+    path("canopy-reports/last/", canopy_report_views.LastRunView.as_view(), name="canopy_reports_last"),
     # PersonalID messaging: the client id and secret connect-id issued labs
     path(
         "personalid-messaging/",
