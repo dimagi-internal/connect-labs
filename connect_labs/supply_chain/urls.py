@@ -147,6 +147,11 @@ urlpatterns = [
     path("purchases/", purchase_views.PurchasesView.as_view(), name="purchases"),
     path("purchases/<int:tender_id>/", purchase_views.PurchaseView.as_view(), name="purchase"),
     path(
+        "purchases/<int:tender_id>/quotes/",
+        purchase_views.QuotesSideBySideView.as_view(),
+        name="purchase_quotes",
+    ),
+    path(
         "purchases/outside-a-tender/",
         fulfilment_views.DirectPurchaseView.as_view(),
         name="purchase_outside_tender",
