@@ -3317,7 +3317,14 @@ class PipelineDataAccess(BaseDataAccess):
                 error_meta["auth_authorize_url"] = "/labs/commcare/initiate/"
             return {"rows": [], "metadata": error_meta}
 
-    def get_cached_pipeline_result(self, definition_id: int, opportunity_id: int, config=None) -> dict | None:
+    def get_cached_pipeline_result(
+        self,
+        definition_id: int,
+        opportunity_id: int,
+        config=None,
+        username: str | None = None,
+        limit: int | None = None,
+    ) -> dict | None:
         """Read a pipeline's processed cache without executing anything.
 
         The cache-only counterpart of `execute_pipeline`, used by run
@@ -3327,6 +3334,9 @@ class PipelineDataAccess(BaseDataAccess):
         workers). Returns the same `{"rows", "metadata"}` shape as
         `execute_pipeline` on a hit, or None when nothing usable is cached
         (caller decides how to surface the miss).
+
+        `username` and `limit` narrow the read to one worker's rows and at most that
+        many (`AnalysisPipeline.get_cached_result_only`).
         """
         from connect_labs.labs.analysis.pipeline import AnalysisPipeline
 
@@ -3341,7 +3351,7 @@ class PipelineDataAccess(BaseDataAccess):
             if config is None:
                 config = self._schema_to_config(schema, definition_id)
             pipeline = self._analysis_pipeline(AnalysisPipeline)
-            result = pipeline.get_cached_result_only(config, opportunity_id)
+            result = pipeline.get_cached_result_only(config, opportunity_id, username=username, limit=limit)
             if result is None:
                 return None
             rows = self._serialize_pipeline_rows(result)

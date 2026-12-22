@@ -298,6 +298,23 @@ def _build_visit_dict(row: dict) -> dict:
 # a page at a time is the same row the stream ships.
 
 
+def narrow_cached_rows(queryset, config: AnalysisPipelineConfig, username: str | None, limit: int | None):
+    """Only the cached rows a reader asked for: one worker's, and no more than ``limit``.
+
+    In the query, because building every row of a large opportunity to keep one worker's
+    costs a web task 10-15 s of CPU and over a gigabyte.
+
+    A pipeline may declare its own field called ``username``, which replaces the column in
+    the row a reader sees (``serialize_pipeline_row``). The column cannot answer for it, so
+    nothing is narrowed and the reader filters the rows itself.
+    """
+    if username:
+        if any(f.name == "username" for f in config.fields):
+            return queryset
+        queryset = queryset.filter(username=username)
+    return queryset[:limit] if limit else queryset
+
+
 def visit_row_from_cache(cached_row) -> VisitRow:
     """A VisitRow from one ComputedVisitCache row."""
     # Parse GPS from location string (format: "lat lon alt accuracy")
@@ -1569,6 +1586,8 @@ class SQLBackend:
         config: AnalysisPipelineConfig,
         visit_count: int,
         tolerance_pct: int = 100,
+        username: str | None = None,
+        limit: int | None = None,
     ) -> FLWAnalysisResult | None:
         """Get cached FLW result if valid."""
         cache_manager = SQLCacheManager(opportunity_id, config)
@@ -1583,7 +1602,7 @@ class SQLBackend:
         logger.info(f"[SQL] FLW cache HIT for opp {opportunity_id}")
 
         # Load FLW results from SQL cache
-        flw_qs = cache_manager.get_flw_results_queryset()
+        flw_qs = narrow_cached_rows(cache_manager.get_flw_results_queryset(), config, username, limit)
         flw_rows = [flw_row_from_cache(row) for row in flw_qs]
 
         return FLWAnalysisResult(
@@ -1644,6 +1663,8 @@ class SQLBackend:
         config: AnalysisPipelineConfig,
         visit_count: int,
         tolerance_pct: int = 100,
+        username: str | None = None,
+        limit: int | None = None,
     ) -> VisitAnalysisResult | None:
         """Get cached visit result if valid, applying filters at query time."""
         cache_manager = SQLCacheManager(opportunity_id, config)
@@ -1668,6 +1689,8 @@ class SQLBackend:
             computed_qs = filter_computed_visits(computed_qs, config.filters)
             logger.info(f"[SQL] Applied filters at read time: {list(config.filters)}")
 
+        computed_qs = narrow_cached_rows(computed_qs, config, username, limit)
+
         # Build VisitRow objects directly from ComputedVisitCache
         visit_rows = [visit_row_from_cache(cached_row) for cached_row in computed_qs]
 
@@ -1687,6 +1710,8 @@ class SQLBackend:
         config: AnalysisPipelineConfig,
         visit_count: int,
         tolerance_pct: int = 100,
+        username: str | None = None,
+        limit: int | None = None,
     ) -> EntityAnalysisResult | None:
         """Get cached entity-stage result if valid."""
         cache_manager = SQLCacheManager(opportunity_id, config)
@@ -1700,7 +1725,7 @@ class SQLBackend:
 
         logger.info(f"[SQL] Entity cache HIT for opp {opportunity_id}")
 
-        entity_qs = cache_manager.get_entity_results_queryset()
+        entity_qs = narrow_cached_rows(cache_manager.get_entity_results_queryset(), config, username, limit)
         entity_rows = [entity_row_from_cache(row) for row in entity_qs]
 
         return EntityAnalysisResult(

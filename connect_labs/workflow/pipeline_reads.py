@@ -463,8 +463,9 @@ def pipeline_rows_slot(config, cache_scope: int, token: str | None = None) -> Wa
 def read_pipeline_rows(request, definition_id: int, params: dict, pipeline_access, pipeline_id: int, config):
     """One pipeline's cached result for one opportunity, or a fill to wait on.
 
-    Answers with `{"cached": {"rows", ...}, "from_cache": bool}` as data. The caller
-    filters: a drill asks for one worker's rows, and the fill is the opportunity's.
+    Answers with `{"cached": {"rows", ...}, "from_cache": bool}` as data. The fill is the
+    whole opportunity's; the read asks the cache for one worker's rows when that is what
+    was asked. The caller still filters, by case and for what the cache could not narrow.
     """
     from connect_labs.labs.analysis.pipeline import AnalysisPipeline
 
@@ -473,7 +474,14 @@ def read_pipeline_rows(request, definition_id: int, params: dict, pipeline_acces
     slot = pipeline_rows_slot(config, AnalysisPipeline.data_scope(config, opportunity_id))
     if slot.state():
         return _waiting(slot, message)
-    cached = pipeline_access.get_cached_pipeline_result(pipeline_id, opportunity_id, config=config)
+    cached = pipeline_access.get_cached_pipeline_result(
+        pipeline_id,
+        opportunity_id,
+        config=config,
+        username=params["username"] or None,
+        # Cases are matched after the read, so a cut before it could drop the one asked for.
+        limit=None if params["case_ids"] else params["limit"],
+    )
     if cached is not None:
         return PipelineAnswer(data={"cached": cached, "from_cache": True})
     refused = unfillable_reason(config, opportunity_id)
