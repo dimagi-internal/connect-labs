@@ -1033,6 +1033,9 @@ class Receipt(SourcedModel):
     supply_point = models.ForeignKey("supply_chain.SupplyPoint", on_delete=models.PROTECT, related_name="receipts")
     reference = models.CharField(max_length=64, blank=True, default="")
     received_on = models.DateField()
+    # The person who checked the goods in and signed for them, by name. Beside `recorded_by_org`,
+    # which says whose account of it this is.
+    received_by = models.CharField(max_length=120, blank=True, default="", db_default="")
 
     class Meta:
         ordering = ["-received_on", "-created_at"]

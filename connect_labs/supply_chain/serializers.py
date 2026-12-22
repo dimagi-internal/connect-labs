@@ -390,6 +390,7 @@ def receipt(obj) -> dict:
         "supply_point_id": obj.supply_point_id,
         "reference": obj.reference,
         "received_on": _date(obj.received_on),
+        "received_by": obj.received_by,
         "lines": [
             {
                 "item_id": line.item_id,

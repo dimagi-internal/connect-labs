@@ -340,7 +340,7 @@ def _update_shipment(scope, data):
 
 def _record_receipt(scope, data):
     contract = _require(scope.received, data.get("contract"), "order")
-    point = _require(scope.supply_points, data.get("supply_point"), "RUTF stock location")
+    point = _require(scope.supply_points, data.get("supply_point"), "store")
     line = _drop_empty(
         {
             "item_id": contract.item_id,
@@ -360,13 +360,14 @@ def _record_receipt(scope, data):
             "supply_point_id": point.pk,
             "reference": data.get("reference"),
             "received_on": _iso(data.get("received_on") or timezone.localdate()),
+            "received_by": (data.get("received_by") or "").strip(),
         }
     )
     return "receipt_record", {"data": {**receipt, "lines": [line], **_provenance(scope)}}, Action.CREATE
 
 
 def _record_stock_count(scope, data):
-    point = _require(scope.supply_points, data.get("supply_point"), "RUTF stock location")
+    point = _require(scope.supply_points, data.get("supply_point"), "store")
     item = _require(scope.items, data.get("item"), "product")
     count = _drop_empty(
         {
@@ -390,7 +391,7 @@ def _record_stock_count(scope, data):
 
 
 def _record_release(scope, data):
-    source_point = _require(scope.supply_points, data.get("from_supply_point"), "RUTF stock location")
+    source_point = _require(scope.supply_points, data.get("from_supply_point"), "store")
     destination = _require(scope.supply_points, data.get("to_supply_point"), "RUTF stock location")
     if source_point.pk == destination.pk:
         raise ValueError("a release has to go somewhere else: pick a different destination")
@@ -501,9 +502,31 @@ def _attach_answer_document(link, data, result):
     )
 
 
+def _attach_receipt_photo(link, data, result):
+    """The photo taken when the goods were signed for, held against the order they arrived on."""
+    content = data.get("photo_content_base64") or ""
+    if not content or not isinstance(result, dict):
+        return
+    call_operation(
+        "document_attach",
+        link_access(link),
+        {
+            "data": {
+                "kind": "photo",
+                "title": f"Photo with {possessive(link.org.name)} goods received",
+                "filename": (data.get("photo_filename") or "photo.jpg")[:255],
+                "content_type": data.get("photo_content_type") or "application/octet-stream",
+                "content_base64": content,
+                "receipt_id": result["id"],
+                **_provenance(scope_for(link)),
+            }
+        },
+    )
+
+
 # What an action does after its one operation, when it has a second record to
 # keep. Separate from the handlers because those only describe a write.
-AFTER = {"record_answer": _attach_answer_document}
+AFTER = {"record_answer": _attach_answer_document, "record_receipt": _attach_receipt_photo}
 
 
 ACTIONS = {
@@ -542,7 +565,8 @@ def _describe_receipt(rid):
             text += f", expires {line.expiry:%-d %b %Y}"
         parts.append(text)
     ref = f"{receipt.reference}: " if receipt.reference else ""
-    return ref + "; ".join(parts) + f" at {receipt.supply_point.name}"
+    signed = f", signed for by {receipt.received_by}" if receipt.received_by else ""
+    return ref + "; ".join(parts) + f" at {receipt.supply_point.name}{signed}"
 
 
 def _describe_movement(rid):

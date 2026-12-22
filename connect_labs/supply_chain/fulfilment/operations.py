@@ -255,6 +255,8 @@ _RECEIPT_DATA = _data_with(
     commodity_slug={"type": "string", "minLength": 1},
     reference={"type": "string"},
     received_on=_DATE,
+    # The person who signed for the goods, by name.
+    received_by={"type": "string", "maxLength": 120},
     lines={
         "type": "array",
         "minItems": 1,

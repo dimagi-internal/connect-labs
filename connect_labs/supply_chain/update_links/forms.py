@@ -599,14 +599,20 @@ class UpdateShipmentForm(PublicForm):
         return self.fields["shipment"].queryset.exists()
 
 
+ANSWER_FILE_EXTENSIONS = ["pdf", "png", "jpg", "jpeg"]
+# The document store's own ceiling (fulfilment.repository.MAX_UPLOAD_BYTES),
+# said here so an oversized file is refused on the form, not after it is read.
+ANSWER_FILE_MAX_BYTES = 12 * 1024 * 1024
+
+
 class RecordReceiptForm(PublicForm):
     action = "record_receipt"
     title = _("Record goods received")
     intro = _(
-        "Goods that arrived and were checked. What you accept becomes stock at that RUTF stock location; what you "
+        "Goods that arrived and were checked. What you accept becomes stock at that store; what you "
         "reject is kept on the record with the reason, and never counts as stock."
     )
-    submit_label = _("Record receipt")
+    submit_label = _("Sign for this delivery")
     for_receivers = True
     done_noun = _("receipt")
 
@@ -641,6 +647,20 @@ class RecordReceiptForm(PublicForm):
         label=_("Batch or lot"), required=False, max_length=64, widget=forms.TextInput(attrs=INPUT)
     )
     expiry = forms.DateField(label=_("Expiry"), required=False, widget=forms.DateInput(attrs=DATE))
+    # The sign-off. The link says which organisation; only the person holding the phone can say who.
+    received_by = forms.CharField(
+        label=_("Received and checked by"),
+        max_length=120,
+        widget=forms.TextInput(attrs={**INPUT, "autocomplete": "name", "placeholder": _("Your full name")}),
+        help_text=_("Your name goes on the record as the person who signed for this delivery."),
+    )
+    # Opened and checked as a picture, so the type kept is the file's own and not what the browser called it.
+    photo = forms.ImageField(
+        label=_("Photo of the delivery (optional)"),
+        required=False,
+        validators=[FileExtensionValidator(["png", "jpg", "jpeg"])],
+        widget=forms.FileInput(attrs={"class": "text-sm", "accept": "image/jpeg,image/png"}),
+    )
 
     def limit_to_scope(self, scope):
         if scope is not None:
@@ -660,13 +680,29 @@ class RecordReceiptForm(PublicForm):
             _triple("quantity_accepted", "quantity_rejected", "unit_basis"),
             "rejection_reason",
             _pair("batch", "expiry"),
+            "photo",
+            "received_by",
         ]
 
     def clean(self):
         cleaned = super().clean()
+        photo = cleaned.get("photo")
+        if photo and photo.size > ANSWER_FILE_MAX_BYTES:
+            self.add_error("photo", _("This photo is too large. Send a smaller one."))
         if cleaned.get("quantity_rejected") and not (cleaned.get("rejection_reason") or "").strip():
             self.add_error("rejection_reason", _("Say why, so the rejection can be followed up."))
         return cleaned
+
+    def payload(self) -> dict:
+        import base64
+
+        data = {k: v for k, v in self.cleaned_data.items() if k != "photo"}
+        photo = self.cleaned_data.get("photo")
+        if photo:
+            data["photo_filename"] = photo.name
+            data["photo_content_type"] = photo.content_type
+            data["photo_content_base64"] = base64.b64encode(photo.read()).decode()
+        return data
 
     def is_available(self):
         return self.fields["contract"].queryset.exists() and self.fields["supply_point"].queryset.exists()
@@ -752,12 +788,6 @@ class RecordReleaseForm(PublicForm):
 
     def is_available(self):
         return self.fields["from_supply_point"].queryset.count() >= 2 and self.fields["item"].queryset.exists()
-
-
-ANSWER_FILE_EXTENSIONS = ["pdf", "png", "jpg", "jpeg"]
-# The document store's own ceiling (fulfilment.repository.MAX_UPLOAD_BYTES),
-# said here so an oversized file is refused on the form, not after it is read.
-ANSWER_FILE_MAX_BYTES = 12 * 1024 * 1024
 
 
 class RecordAnswerForm(PublicForm):
