@@ -19,16 +19,16 @@
 <div class="overflow-x-auto">
 <table class="w-full text-sm">
   <thead><tr class="text-gray-500 border-b">
-    <th class="py-2 text-left font-medium">Week of</th><th class="text-right font-medium">Areas reporting</th><th class="text-right font-medium">Requests</th><th class="text-right font-medium">Actions</th><th class="text-right font-medium">Errors</th>
+    <th class="py-2 text-left font-medium">Week of</th><th class="text-right font-medium">Areas reporting</th><th class="text-right font-medium">Requests by people</th><th class="text-right font-medium">By agents</th><th class="text-right font-medium">All requests</th><th class="text-right font-medium">Actions</th><th class="text-right font-medium">Errors</th>
   </tr></thead>
   <tbody>
     {% for w in held.weeks %}
     <tr class="border-b border-gray-100">
-      <td class="py-2">{{ w.week|date:"j M Y" }}</td>
+      <td class="py-2">{{ w.week|date:"j M Y" }}{% if w.partial %} <span class="text-yellow-800">(incomplete)</span>{% endif %}</td>
       {% if w.areas %}
-      <td class="text-right">{{ w.areas }}</td><td class="text-right">{{ w.requests|intcomma }}</td><td class="text-right">{{ w.actions|intcomma }}</td><td class="text-right">{{ w.errors|intcomma }}</td>
+      <td class="text-right">{{ w.areas }}</td><td class="text-right">{% if w.by_people is None %}–{% else %}{{ w.by_people|intcomma }}{% endif %}</td><td class="text-right">{% if w.by_agents is None %}–{% else %}{{ w.by_agents|intcomma }}{% endif %}</td><td class="text-right">{{ w.requests|intcomma }}</td><td class="text-right">{{ w.actions|intcomma }}</td><td class="text-right">{{ w.errors|intcomma }}</td>
       {% else %}
-      <td colspan="4" class="text-right text-gray-400">nothing received</td>
+      <td colspan="6" class="text-right text-gray-400">nothing received</td>
       {% endif %}
     </tr>
     {% endfor %}

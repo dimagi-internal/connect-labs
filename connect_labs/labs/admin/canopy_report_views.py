@@ -47,6 +47,13 @@ WHAT_TO_DO = {
         "The key labs signs with is not one canopy holds for labs. In canopy, under Host sites, update labs' public "
         "key; if labs' key was just replaced, that is why."
     ),
+    "wrong_method": "What canopy received is not what labs signed. Check what sits between labs and canopy.",
+    "wrong_query": "What canopy received is not what labs signed. Check what sits between labs and canopy.",
+    "wrong_body": "What canopy received is not what labs signed. Check what sits between labs and canopy.",
+    "ViewsUnavailable": (
+        "Labs could not read page views from Umami, so it did not send that week: sending it would have removed the "
+        "page views canopy holds for it. Try again; if it goes on, check that Umami is up."
+    ),
     "wrong_audience": "Labs calls canopy at an address canopy does not use. Check CANOPY_BASE_URL.",
     "expired": "The request was too old when it arrived: labs' clock and canopy's disagree. Try again.",
     "replayed": "Canopy had already seen that request. Send again.",
@@ -57,6 +64,27 @@ WHAT_TO_DO = {
     ),
     "not_configured": "Labs' canopy settings are incomplete. See the status above.",
 }
+
+
+#: The page's own word for each number.
+NAMES = {
+    "requests": "Requests",
+    "actions": "Actions",
+    "people": "Accounts",
+    "errors": "Errors",
+    "p95_ms": "95th percentile",
+    "views": "Page views",
+    "error_classes": "Kinds of error",
+}
+
+#: The numbers told apart by who made them, in the order shown.
+SPLIT = ("requests", "actions", "people", "errors")
+
+
+def _sides(area: dict) -> list[dict]:
+    """One area's split numbers, each as people's, agents' and the total."""
+    people, agents = (area["by_actor"][actor] for actor in (area_usage.PERSON, area_usage.AGENT))
+    return [{"people": people[name], "agents": agents[name], "all": area[name]} for name in SPLIT]
 
 
 def explain(detail: str) -> str:
@@ -109,6 +137,8 @@ class CanopyReportsView(AdminRequiredMixin, TemplateView):
             weeks=area_usage.weeks_with_data(since),
             since=since,
             sending=canopy_report.sending(),
+            meanings=[(NAMES[name], said["means"]) for name, said in area_usage.DEFINITIONS.items()]
+            + [(NAMES["error_classes"], area_usage.ERROR_CLASSES_MEANS)],
         )
         return context
 
@@ -175,21 +205,38 @@ class PreviewView(AdminRequiredMixin, TemplateView):
         at = int(at)
         week = weeks[at]
         try:
-            report = canopy_report.contract_report(area_usage.weekly_usage(week))
+            report = canopy_report.week_report(week)
+        except canopy_report.ViewsUnavailable:
+            return self.render_to_response(
+                {"error": f"The week of {week.isoformat()} was not counted. {WHAT_TO_DO['ViewsUnavailable']}"}
+            )
         except MCPToolError as e:
             return self.render_to_response({"error": f"The week of {week.isoformat()} was not counted. {e.message}"})
         names = {area.key: area.name for area in area_usage.load_manifest().areas}
-        areas = [{"name": names.get(key, key), **metrics} for key, metrics in report["areas"].items()]
-        web_since = area_usage.recorded_since().get("web")
+        areas = [{"name": names.get(key, key), "sides": _sides(area), **area} for key, area in report["areas"].items()]
+        requests = {actor: sum(a["by_actor"][actor]["requests"] for a in areas) for actor in ("person", "agent")}
+        total = sum(a["requests"] for a in areas)
+        since = area_usage.recorded_since()
+        web_since, submissions_since = since.get("web"), since.get("submissions")
+        next_week = week + timedelta(days=7)
         return self.render_to_response(
             {
                 "week": week,
                 "areas": sorted(areas, key=lambda a: (-a["requests"], a["name"])),
                 "used": sum(1 for a in areas if a["requests"]),
+                "split_names": [NAMES[name] for name in SPLIT],
                 "totals": {name: sum(a[name] for a in areas) for name in ("requests", "actions", "errors")},
+                "by_people": requests["person"],
+                "by_agents": requests["agent"],
+                "by_unknown": total - requests["person"] - requests["agent"],
                 "unmapped": report["unmapped_requests"],
-                "no_web": web_since is None or web_since >= week + timedelta(days=7),
-                "part_web": web_since if web_since and week < web_since < week + timedelta(days=7) else None,
+                "complete": report["complete"],
+                "no_web": web_since is None or web_since >= next_week,
+                "part_web": web_since if web_since and week <= web_since < next_week else None,
+                "no_submissions": submissions_since is None or submissions_since >= next_week,
+                "part_submissions": (
+                    submissions_since if submissions_since and week <= submissions_since < next_week else None
+                ),
                 "first": weeks[-1],
                 "last": weeks[0],
                 "count": len(weeks),

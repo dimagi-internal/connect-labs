@@ -206,6 +206,22 @@ def test_a_write_the_choke_point_recorded_is_not_also_a_submit(rf, user):
 
 
 @pytest.mark.django_db
+def test_a_write_that_only_fetched_from_connect_is_still_a_submit(rf, user):
+    from connect_labs.labs.integrations.connect.export_client import _record_export_audit
+
+    def view(request):
+        _record_export_audit("/export/opportunity/7/user_data/", 3, None)
+        return HttpResponse("ok")
+
+    request = rf.post("/supply/items/new/")
+    request.user = user
+    AuditTrailMiddleware(view)(request)
+
+    assert AuditEvent.objects.filter(action=Action.EXPORT).count() == 1
+    assert AuditEvent.objects.filter(action=Action.SUBMIT).count() == 1
+
+
+@pytest.mark.django_db
 def test_a_403_write_is_access_denied_only(rf, user):
     request = rf.post("/supply/items/new/")
     request.user = user

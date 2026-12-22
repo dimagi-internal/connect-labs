@@ -33,12 +33,18 @@ time: what per-area p95 latency is read from.
 `ops_area_usage` MCP tool (`connect_labs/ops/area_usage.py`) roll this table and `MCPAuditLog`
 (plus Umami page views) up per area of `.canopy/product-areas.yaml`, for canopy. Counts only:
 no user, organisation, opportunity, query string or free text leaves it. Labs Admin only.
+`by_actor` splits it into people and agents: a tool call is always an agent's; a web request is an
+agent's when its account is in `LABS_AGENT_ACCOUNT_EMAILS` or its user agent names software, a
+person's when it comes from any other browser, and otherwise only in the total. What each number
+counts is `DEFINITIONS` there: raise a metric's `version` whenever its counting changes. `complete`
+is false for a week that some log did not cover from its start.
 
 labs sends canopy the same numbers itself (`connect_labs/ops/canopy_report.py`): Mondays at
 05:25 UTC the worker posts the manifest and the last four complete weeks to canopy's product API.
 Each request is signed with the key labs already signs with as a canopy site
-(`CANOPY_SIGNING_KEY`), through `canopy_sdk.products`. Sending a week again replaces it, so a
-failed week goes with the next run. Where labs is not configured as a canopy site the job skips.
+(`CANOPY_SIGNING_KEY`), through `canopy_sdk.products`. Sending a week again replaces all of it, so a
+failed week goes with the next run, and a week whose Umami page views cannot be read is not sent
+(`ViewsUnavailable`; the worker needs `UMAMI_ADMIN_PASSWORD` for this). Where labs is not configured as a canopy site the job skips.
 Labs Admin › Reports to canopy (`/labs/admin/canopy-reports/`) shows when labs last sent, what
 canopy holds and why it refused, and sends chosen complete weeks after showing their counts; for
 operators, `manage.py send_area_usage [--week YYYY-MM-DD | --since YYYY-MM-DD] [--dry-run]` does the
