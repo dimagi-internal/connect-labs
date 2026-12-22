@@ -129,3 +129,26 @@ def test_areas_without_a_grouped_plan_are_left_alone():
     areas = _areas([3, 5], group="")
     assert all("parts" not in a for a in areas)
     assert walk_the_plan(_visits(4), _manifest(areas), areas, seed=1) is None
+
+
+def test_visits_in_planned_work_areas_count_as_inside():
+    """The worker's area is simplified to ~100 m; the check reads the plan's own 25-50 m cells."""
+    from connect_labs.labs.synthetic.transplant import coverage_check
+
+    areas = _areas([3, 5, 2])
+    manifest = _manifest(areas)
+    far = {"type": "Polygon", "coordinates": [[[50, 9], [51, 9], [51, 10], [50, 10], [50, 9]]]}
+    manifest.geography.areas = {areas[0]["name"]: far}  # a coarse outline that misses the cells
+    visits = _visits(10)
+    walk_the_plan(visits, manifest, areas, seed=1)
+    assert coverage_check(visits, manifest)["share_inside_worker_area"] == 0.0
+    assert coverage_check(visits, manifest, areas)["share_inside_worker_area"] == 1.0
+    visits[0]["location"] = "3.5 47.5 480 6"
+    assert coverage_check(visits, manifest, areas)["share_inside_worker_area"] == 0.9
+
+
+def test_the_settings_summary_says_how_much_of_the_plan_was_walked():
+    from connect_labs.labs.synthetic.transplant_build import report_summary
+
+    walked = {"planned_visits": 10, "planned_visits_met": 9}
+    assert report_summary({"plan_walk": walked})["plan_walk"] == walked
