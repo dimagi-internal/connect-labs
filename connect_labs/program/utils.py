@@ -1,9 +1,25 @@
-from connect_labs.cache import quickcache
+from django.core.cache import cache
+
 from connect_labs.program.models import ManagedOpportunity
 
+MANAGED_OPP_CACHE_SECONDS = 60 * 60 * 24
+_NOT_CACHED = object()
 
-@quickcache(vary_on=["opp_id"], timeout=60 * 60 * 24)
+
 def get_managed_opp(opp_id) -> ManagedOpportunity | None:
+    """The managed opportunity for a pk or an opportunity UUID, cached for a day.
+
+    "Not managed" (None) is cached too, so the default is a sentinel: None is an answer.
+    """
+    key = f"managed_opp:{opp_id}"
+    managed_opp = cache.get(key, _NOT_CACHED)
+    if managed_opp is _NOT_CACHED:
+        managed_opp = _find_managed_opp(opp_id)
+        cache.set(key, managed_opp, MANAGED_OPP_CACHE_SECONDS)
+    return managed_opp
+
+
+def _find_managed_opp(opp_id) -> ManagedOpportunity | None:
     queryset = ManagedOpportunity.objects.select_related("program__organization")
     if str(opp_id).isdigit():
         return queryset.filter(pk=int(opp_id)).first()
