@@ -39,8 +39,12 @@ labs sends canopy the same numbers itself (`connect_labs/ops/canopy_report.py`):
 Each request is signed with the key labs already signs with as a canopy site
 (`CANOPY_SIGNING_KEY`), through `canopy_sdk.products`. Sending a week again replaces it, so a
 failed week goes with the next run. Where labs is not configured as a canopy site the job skips.
-`manage.py send_area_usage [--week YYYY-MM-DD | --since YYYY-MM-DD] [--dry-run]` sends chosen
-weeks by hand.
+Labs Admin › Reports to canopy (`/labs/admin/canopy-reports/`) shows when labs last sent, what
+canopy holds and why it refused, and sends chosen complete weeks after showing their counts; for
+operators, `manage.py send_area_usage [--week YYYY-MM-DD | --since YYYY-MM-DD] [--dry-run]` does the
+same. Every item sent, by any of the three, is a `submit` event on `canopy_report` (the week or
+`manifest`, and canopy's status and code); a send asked for on the page is also a `create` event on
+`canopy_report_run`, by whoever asked. Deliberately there is no MCP tool that sends.
 
 MCP tool calls are additionally logged to `MCPAuditLog` (tool-level); their
 data touches flow through the same client choke points and land here too,

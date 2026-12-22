@@ -1,0 +1,28 @@
+{% comment %}The newest send: `run` (canopy_report.Run or None) and `advice` ({detail: what to do}). Polls itself while sending.{% endcomment %}
+<div {% if run.state == "sending" %}hx-get="{% url 'labs_admin:canopy_reports_last' %}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  {% if not run %}
+  Labs has no send on record.
+  {% else %}
+  {% if run.state == "sending" %}
+  <i class="fa-solid fa-spinner fa-spin mr-1 text-blue-600"></i><strong>Sending now</strong>, started {{ run.at|date:"j M Y, H:i" }} UTC.
+  {% else %}
+  {{ run.at|date:"l j F Y, H:i" }} UTC, {% if run.how == "weekly" %}by the weekly job{% elif run.how == "by_hand" %}from this page{% else %}by an operator's command{% endif %}.
+  {% if run.state == "stopped" %}<span class="text-red-700 font-semibold">It did not finish.</span> Labs' background worker stopped or did not pick it up. What is not marked as taken was not confirmed: send again.
+  {% elif not run.failures %}<span class="text-green-700 font-semibold">Canopy took all of it.</span>
+  {% elif run.taken %}<span class="text-red-700 font-semibold">Canopy took {{ run.taken }} of {{ run.items|length }}.</span>
+  {% else %}<span class="text-red-700 font-semibold">Canopy took none of it.</span>{% endif %}
+  {% endif %}
+  <ul class="mt-2 space-y-1">
+    {% for item in run.items %}
+    <li>
+      {% if not item.sent %}<i class="fa-regular fa-clock text-gray-400 w-5"></i>{% elif item.sent.ok %}<i class="fa-solid fa-check text-green-600 w-5"></i>{% else %}<i class="fa-solid fa-xmark text-red-600 w-5"></i>{% endif %}
+      {% if item.week %}Week of {{ item.week|date:"j M Y" }}{% else %}List of areas{% endif %}:
+      {% if not item.sent %}{% if run.state == "sending" %}waiting{% else %}no result{% endif %}{% elif item.sent.ok %}taken{% else %}not taken (<code>{{ item.sent.detail }}</code>){% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% for detail, what in advice.items %}
+  <p class="mt-2 rounded bg-red-50 text-red-800 px-3 py-2"><code>{{ detail }}</code>: {{ what }}</p>
+  {% endfor %}
+  {% endif %}
+</div>

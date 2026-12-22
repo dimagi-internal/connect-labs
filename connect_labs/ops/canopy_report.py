@@ -9,8 +9,12 @@ is no shared key to hand over, and nobody outside labs needs a labs token to rea
 * ``report_week``: one week of ``area_usage.weekly_usage``. Sending a week again replaces it.
 
 The manifest goes first, because canopy keeps numbers only for areas it has heard of. Both
-sends repeat safely, so nothing records what was sent: each weekly run sends the last
+sends repeat safely, so nothing tracks what is still owed: each weekly run sends the last
 ``WEEKS_PER_RUN`` complete weeks, and a week that failed goes again with the next run.
+
+``send`` is the one sender. The weekly job, Labs Admin > Reports to canopy (``queue``) and
+``manage.py send_area_usage`` all call it, and it writes one audit event per item sent
+(``RESOURCE``): that is where "when did labs last send" is read from (``last_run``).
 
 canopy refuses a whole report for one field or class name it does not take, so
 ``contract_report`` picks the counts field by field instead of forwarding the document. The
@@ -26,10 +30,15 @@ import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from uuid import uuid4
 
 from canopy_sdk.products import ProductClient, ProductError
+from django.core.cache import cache
+from django.utils import timezone
 
+from connect_labs.audit_trail import service
+from connect_labs.audit_trail.models import Action, AuditEvent, Outcome, Source
 from connect_labs.labs import canopy
 
 from . import area_usage
@@ -48,6 +57,13 @@ METRICS = ("requests", "actions", "people", "sessions", "errors", "p95_ms", "vie
 
 #: canopy keeps this many error classes per area and week, the biggest first.
 MOST_ERROR_CLASSES = 20
+
+#: ``resource_type`` of the audit event each send writes; its ``resource_id`` is ``MANIFEST`` or a week's Monday.
+RESOURCE = "canopy_report"
+MANIFEST = "manifest"
+
+#: Complete weeks of canopy's own numbers ``held`` reads back.
+HELD_WEEKS = 8
 
 _ERROR_CLASS = re.compile(r"^(?:[a-z_][a-z0-9_]{0,40}\.){0,5}[A-Z][A-Za-z0-9]{1,63}$")
 _FAILURE_ENDINGS = (
@@ -140,31 +156,45 @@ def client() -> ProductClient | None:
     return ProductClient.from_host(config, PRODUCT)
 
 
-def _send(what: str, call: Callable[[], object]) -> Sent:
+def _name(item: str) -> str:
+    return item if item == MANIFEST else f"area usage {item}"
+
+
+def _failure(e: Exception) -> str:
+    """``e`` as canopy's status and code, or its class name: never its text."""
+    if isinstance(e, ProductError):
+        return f"{e.status} {e.code}" if e.status else e.code
+    return type(e).__name__
+
+
+def _send(item: str, call: Callable[[], object]) -> Sent:
+    detail = "ok"
     try:
         call()
-    except ProductError as e:
-        return _result(what, False, f"{e.status} {e.code}" if e.status else e.code)
     except Exception as e:  # noqa: BLE001 - one send that fails must not stop the others
-        return _result(what, False, type(e).__name__)
-    return _result(what, True, "ok")
-
-
-def _result(what: str, ok: bool, detail: str) -> Sent:
-    if ok:
-        logger.info("[canopy-report] sent %s", what)
+        detail = _failure(e)
+    sent = Sent(_name(item), detail == "ok", detail)
+    if sent.ok:
+        logger.info("[canopy-report] sent %s", sent.what)
     else:
-        logger.warning("[canopy-report] %s was not sent: %s", what, detail)
-    return Sent(what, ok, detail)
+        logger.warning("[canopy-report] %s was not sent: %s", sent.what, detail)
+    service.record(
+        Action.SUBMIT,
+        resource_type=RESOURCE,
+        resource_id=item,
+        outcome=Outcome.SUCCESS if sent.ok else Outcome.FAILURE,
+        metadata={"result": detail},
+    )
+    return sent
 
 
 def send_manifest(to: ProductClient) -> Sent:
-    return _send("manifest", lambda: to.propose_areas(area_usage.MANIFEST_PATH.read_text()))
+    return _send(MANIFEST, lambda: to.propose_areas(area_usage.MANIFEST_PATH.read_text()))
 
 
 def send_week(to: ProductClient, week: date) -> Sent:
     return _send(
-        f"area usage {week.isoformat()}",
+        week.isoformat(),
         lambda: to.report_week(**contract_report(area_usage.weekly_usage(week))),
     )
 
@@ -182,3 +212,180 @@ def send(weeks: list[date]) -> list[Sent] | None:
         logger.info("[canopy-report] skipped: labs is not configured as a canopy site here")
         return None
     return [send_manifest(to), *(send_week(to, week) for week in weeks)]
+
+
+# ---------------------------------------------------------------------------
+# Sending from Labs Admin: queued, one at a time
+# ---------------------------------------------------------------------------
+
+_LOCK = "ops:canopy-report:sending"
+_ASKED = "ops:canopy-report:asked"
+
+#: How long the last send asked for at Labs Admin is remembered, so its page can show the result.
+ASKED_SECONDS = 24 * 3600
+
+
+def _lock_seconds(weeks: list[date]) -> int:
+    """How long a worker that died may block the next send: a week is counted in a few short queries."""
+    return 300 + 60 * len(weeks)
+
+
+def queue(weeks: list[date]) -> str | None:
+    """Have the worker ``send`` ``weeks`` now. The run's id, or None while another such send is running."""
+    from .tasks import send_weeks_to_canopy
+
+    run_id = str(uuid4())
+    if not cache.add(_LOCK, run_id, _lock_seconds(weeks)):
+        return None
+    items = [week.isoformat() for week in weeks]
+    cache.set(_ASKED, {"id": run_id, "at": timezone.now(), "weeks": items}, ASKED_SECONDS)
+    try:
+        send_weeks_to_canopy.apply_async([items], task_id=run_id)
+    except Exception:
+        cache.delete_many([_LOCK, _ASKED])
+        raise
+    return run_id
+
+
+def finished(run_id: str) -> None:
+    """The run is over: the next one may start."""
+    if cache.get(_LOCK) == run_id:
+        cache.delete(_LOCK)
+
+
+# ---------------------------------------------------------------------------
+# What was sent, and what canopy holds
+# ---------------------------------------------------------------------------
+
+SENDING, DONE, STOPPED = "sending", "done", "stopped"
+WEEKLY, BY_HAND, COMMAND = "weekly", "by_hand", "command"
+
+
+@dataclass(frozen=True)
+class Item:
+    """One thing a run sends: the manifest (``week`` None) or a week, and its result once there is one."""
+
+    week: date | None
+    sent: Sent | None
+
+
+@dataclass(frozen=True)
+class Run:
+    at: datetime
+    how: str
+    state: str
+    items: tuple[Item, ...]
+
+    @property
+    def taken(self) -> int:
+        return sum(bool(i.sent and i.sent.ok) for i in self.items)
+
+    @property
+    def failures(self) -> list[Sent]:
+        return [i.sent for i in self.items if i.sent and not i.sent.ok]
+
+
+def _request_id(run_id: str) -> str:
+    """The audit context id of a Celery task (``audit_trail/signals.py``)."""
+    return f"celery:{run_id}"
+
+
+def _events(request_id: str) -> list[AuditEvent]:
+    return list(AuditEvent.objects.filter(resource_type=RESOURCE, request_id=request_id).order_by("occurred_at", "id"))
+
+
+def _item(name: str, event: AuditEvent | None) -> Item:
+    week = None if name == MANIFEST else date.fromisoformat(name)
+    if event is None:
+        return Item(week, None)
+    return Item(week, Sent(_name(name), event.outcome == Outcome.SUCCESS, event.metadata.get("result", "")))
+
+
+def _how(event: AuditEvent) -> str:
+    if event.source != Source.CELERY:
+        return COMMAND
+    return WEEKLY if event.path.endswith(".report_to_canopy") else BY_HAND
+
+
+def last_run() -> Run | None:
+    """The newest send, however it was started: a send asked for at Labs Admin while it runs, else what
+    the audit trail holds. None if labs never sent."""
+    # The lock is read first: a run writes its last result and then lets go of it.
+    lock, asked = cache.get(_LOCK), cache.get(_ASKED)
+    newest = AuditEvent.objects.filter(resource_type=RESOURCE).order_by("-occurred_at").first()
+    if asked and (
+        lock == asked["id"]
+        or newest is None
+        or newest.occurred_at < asked["at"]
+        or newest.request_id == _request_id(asked["id"])
+    ):
+        got = {e.resource_id: e for e in _events(_request_id(asked["id"]))}
+        items = tuple(_item(name, got.get(name)) for name in (MANIFEST, *asked["weeks"]))
+        if all(i.sent for i in items):
+            state = DONE
+        else:
+            state = SENDING if lock == asked["id"] else STOPPED
+        return Run(asked["at"], BY_HAND, state, items)
+    if newest is None:
+        return None
+    events = _events(newest.request_id)
+    return Run(newest.occurred_at, _how(newest), DONE, tuple(_item(e.resource_id, e) for e in events))
+
+
+def sending() -> bool:
+    return cache.get(_LOCK) is not None
+
+
+@dataclass(frozen=True)
+class HeldWeek:
+    week: date
+    areas: int
+    requests: int
+    actions: int
+    errors: int
+
+
+@dataclass(frozen=True)
+class Held:
+    """What canopy holds for labs: its areas, those waiting for an owner, and recent complete weeks, newest first."""
+
+    areas: int
+    reporting: int
+    waiting: tuple[str, ...]
+    weeks: tuple[HeldWeek, ...]
+
+
+def _held(canopy_client: ProductClient) -> Held:
+    areas = [a for a in canopy_client.areas()["areas"] if a["status"] != "retired"]
+    last = area_usage.last_complete_week()
+    weeks: dict[date, list[tuple[str, dict]]] = {}
+    # One more than shown: canopy counts the week in progress too.
+    for area in canopy_client.usage(weeks=HELD_WEEKS + 1)["areas"]:
+        for held in area["weeks"]:
+            monday = date.fromisoformat(held["week_start"])
+            if monday <= last:
+                mine = weeks.setdefault(monday, [])
+                if held["metrics"] and area["status"] != "unmapped":
+                    mine.append((area["key"], held["metrics"]))
+    return Held(
+        areas=len(areas),
+        reporting=len({key for got in weeks.values() for key, _ in got}),
+        waiting=tuple(a["name"] for a in areas if a["status"] == "proposed" or a["pending"]),
+        weeks=tuple(
+            HeldWeek(
+                week=monday,
+                areas=len(got),
+                **{name: sum(m.get(name, 0) for _, m in got) for name in ("requests", "actions", "errors")},
+            )
+            for monday, got in sorted(weeks.items(), reverse=True)
+        ),
+    )
+
+
+def held() -> tuple[Held | None, str]:
+    """What canopy holds, or None and why not (as ``Sent.detail`` spells it). Not for where labs is no canopy site."""
+    try:
+        return _held(client()), ""
+    except Exception as e:  # noqa: BLE001 - the page says why, whatever it was
+        logger.warning("[canopy-report] could not read what canopy holds: %s", _failure(e))
+        return None, _failure(e)

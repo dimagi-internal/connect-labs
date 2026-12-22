@@ -150,6 +150,33 @@ def parse_week(value: str | None, now: datetime | None = None) -> date:
     return week
 
 
+def recorded_since() -> dict[str, date]:
+    """The first day (UTC) ``web`` and ``tools`` hold anything a week counts; one that holds nothing is absent."""
+    from connect_labs.audit_trail.models import AuditEvent, Source
+    from connect_labs.mcp.models import MCPAuditLog
+
+    firsts = {
+        "web": AuditEvent.objects.filter(source=Source.WEB, user__isnull=False)
+        .order_by("occurred_at")
+        .values_list("occurred_at", flat=True)
+        .first(),
+        "tools": MCPAuditLog.objects.filter(user__isnull=False)
+        .order_by("created_at")
+        .values_list("created_at", flat=True)
+        .first(),
+    }
+    return {source: first.astimezone(UTC).date() for source, first in firsts.items() if first is not None}
+
+
+def weeks_with_data(since: dict[str, date]) -> list[date]:
+    """Every complete week from the first one ``recorded_since`` reaches, newest first."""
+    if not since:
+        return []
+    first, last = min(since.values()), last_complete_week()
+    first -= timedelta(days=first.weekday())
+    return [last - timedelta(weeks=i) for i in range((last - first).days // 7 + 1)]
+
+
 def _bounds(week: date) -> tuple[datetime, datetime]:
     start = datetime.combine(week, time.min, tzinfo=UTC)
     return start, start + timedelta(days=7)

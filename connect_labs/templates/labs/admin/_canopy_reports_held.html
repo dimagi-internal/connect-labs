@@ -1,0 +1,38 @@
+{% load humanize %}
+{% if unconfigured %}
+<p class="text-sm text-gray-600">Labs cannot ask canopy until it is set up as a canopy site.</p>
+{% elif not held %}
+<div class="rounded bg-red-50 text-red-800 px-3 py-2 text-sm">
+  <p class="font-semibold">Canopy could not be read: <code>{{ detail }}</code></p>
+  <p>{{ advice }}</p>
+</div>
+{% else %}
+<p class="text-sm text-gray-900 mb-1">Of labs' {{ held.areas }} area{{ held.areas|pluralize }} in canopy, {{ held.reporting }} {{ held.reporting|pluralize:"has,have" }} numbers in the weeks below.</p>
+{% if held.waiting %}
+<details class="text-sm mb-4">
+  <summary class="cursor-pointer text-yellow-800">{{ held.waiting|length }} area{{ held.waiting|length|pluralize }} waiting for an owner to confirm in canopy</summary>
+  <p class="mt-1 text-gray-600">{{ held.waiting|join:", " }}</p>
+</details>
+{% else %}
+<p class="text-sm text-gray-600 mb-4">No area is waiting for an owner to confirm.</p>
+{% endif %}
+<div class="overflow-x-auto">
+<table class="w-full text-sm">
+  <thead><tr class="text-gray-500 border-b">
+    <th class="py-2 text-left font-medium">Week of</th><th class="text-right font-medium">Areas reporting</th><th class="text-right font-medium">Requests</th><th class="text-right font-medium">Actions</th><th class="text-right font-medium">Errors</th>
+  </tr></thead>
+  <tbody>
+    {% for w in held.weeks %}
+    <tr class="border-b border-gray-100">
+      <td class="py-2">{{ w.week|date:"j M Y" }}</td>
+      {% if w.areas %}
+      <td class="text-right">{{ w.areas }}</td><td class="text-right">{{ w.requests|intcomma }}</td><td class="text-right">{{ w.actions|intcomma }}</td><td class="text-right">{{ w.errors|intcomma }}</td>
+      {% else %}
+      <td colspan="4" class="text-right text-gray-400">nothing received</td>
+      {% endif %}
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}

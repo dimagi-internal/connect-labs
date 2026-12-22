@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import json
+from uuid import uuid4
 
 from django.core.management.base import BaseCommand, CommandError
 
+from connect_labs.audit_trail.context import audit_context
+from connect_labs.audit_trail.models import Source
 from connect_labs.ops import area_usage, canopy_report
 
 
@@ -31,7 +34,8 @@ class Command(BaseCommand):
             for monday in weeks:
                 self.stdout.write(json.dumps(canopy_report.contract_report(area_usage.weekly_usage(monday)), indent=2))
             return
-        results = canopy_report.send(weeks)
+        with audit_context(source=Source.SCRIPT, request_id=f"script:{uuid4().hex}", path="send_area_usage"):
+            results = canopy_report.send(weeks)
         if results is None:
             raise CommandError("Nothing was sent: labs is not configured as a canopy site here.")
         for r in results:

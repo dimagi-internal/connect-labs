@@ -1,0 +1,46 @@
+{% load humanize %}
+{% if error %}
+<p class="rounded bg-red-50 text-red-800 px-3 py-2 text-sm">{{ error }} Nothing can be sent.</p>
+{% else %}
+<details class="border border-gray-200 rounded mb-2 text-sm" data-testid="week">
+  <summary class="cursor-pointer px-3 py-2">
+    <strong>Week of {{ week|date:"j M Y" }}</strong>:
+    {{ totals.requests|intcomma }} requests, {{ totals.actions|intcomma }} actions, {{ totals.errors|intcomma }} errors, in {{ used }} of {{ areas|length }} areas{% if unmapped %}; {{ unmapped|intcomma }} requests in no area{% endif %}
+    {% if no_web %}<span class="block text-yellow-800">Only calls made through labs' tools: pages were not counted yet.</span>
+    {% elif part_web %}<span class="block text-yellow-800">Pages were counted only from {{ part_web|date:"j M" }}, so this week is incomplete.</span>{% endif %}
+  </summary>
+  <div class="overflow-x-auto px-3 pb-3">
+  <table class="w-full">
+    <thead><tr class="text-gray-500 border-b">
+      <th class="py-1 text-left font-medium">Area</th><th class="text-right font-medium">Requests</th><th class="text-right font-medium">Actions</th><th class="text-right font-medium">People</th><th class="text-right font-medium">Errors</th><th class="text-right font-medium">Page views</th><th class="text-right font-medium">95th percentile (ms)</th><th class="pl-4 text-left font-medium">Kinds of error</th>
+    </tr></thead>
+    <tbody>
+      {% for a in areas %}
+      <tr class="border-b border-gray-100">
+        <td class="py-1">{{ a.name }}</td>
+        <td class="text-right">{{ a.requests|intcomma }}</td><td class="text-right">{{ a.actions|intcomma }}</td><td class="text-right">{{ a.people|intcomma }}</td><td class="text-right">{{ a.errors|intcomma }}</td>
+        <td class="text-right">{% if a.views is None %}–{% else %}{{ a.views|intcomma }}{% endif %}</td><td class="text-right">{% if a.p95_ms is None %}–{% else %}{{ a.p95_ms|intcomma }}{% endif %}</td>
+        <td class="pl-4">{% for name, n in a.error_classes.items %}{{ name }} {{ n }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</details>
+{% if next_at %}
+<div hx-get="{% url 'labs_admin:canopy_reports_preview' %}?first={{ first|date:'Y-m-d' }}&amp;last={{ last|date:'Y-m-d' }}&amp;at={{ next_at }}" hx-trigger="load" hx-swap="outerHTML">
+  <p class="text-sm text-gray-500"><i class="fa-solid fa-spinner fa-spin mr-1"></i>Counting week {{ next_at|add:1 }} of {{ count }}…</p>
+</div>
+{% elif sending %}
+<p class="text-sm text-gray-600 mt-4">A send is running. You can send again when it is over.</p>
+{% elif configured %}
+<form method="post" action="{% url 'labs_admin:canopy_reports' %}" class="mt-4" data-testid="send"
+      onsubmit="this.querySelector('button').disabled = true;">{% csrf_token %}
+  <input type="hidden" name="first" value="{{ first|date:'Y-m-d' }}">
+  <input type="hidden" name="last" value="{{ last|date:'Y-m-d' }}">
+  <button type="submit" class="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-semibold px-4 py-2 rounded">
+    <i class="fa-solid fa-paper-plane mr-1"></i>Send {{ count }} week{{ count|pluralize }} to canopy
+  </button>
+</form>
+{% endif %}
+{% endif %}
