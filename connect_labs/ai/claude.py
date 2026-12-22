@@ -82,6 +82,10 @@ def canopy_client() -> anthropic.Anthropic:
     Labs signs with its own site key (``CANOPY_SIGNING_KEY``): no Anthropic key is involved. A
     canopy superuser turns it on for labs' site first. Only the examples at Labs Admin › Claude
     API key use it; every other caller is on ``client()`` or ``model()``.
+
+    Never send personal data or real field photos through it. Nothing stops you: neither canopy nor
+    this function checks what is sent, and the calls run under a subscription's data terms, not an
+    API key's.
     """
     import anthropic
     from canopy_sdk import claude
