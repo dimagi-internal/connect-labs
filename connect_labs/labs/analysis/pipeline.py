@@ -703,6 +703,8 @@ class AnalysisPipeline:
         self,
         config: AnalysisPipelineConfig,
         opportunity_id: int | None = None,
+        username: str | None = None,
+        limit: int | None = None,
     ) -> FLWAnalysisResult | VisitAnalysisResult | EntityAnalysisResult | None:
         """Read the processed cache for (opportunity, config) without executing.
 
@@ -712,6 +714,9 @@ class AnalysisPipeline:
         a web request. Visit-count drift is deliberately ignored (expected
         count 0 passes the count check unconditionally, same trick the
         cchq/ocs/filtered paths use); the cache TTL still applies.
+
+        ``username`` and ``limit`` read only that worker's rows, and at most that many
+        (``narrow_cached_rows``, which says when they do not apply).
 
         Returns the cached result for the config's terminal stage, or None
         when nothing usable is cached.
@@ -725,10 +730,10 @@ class AnalysisPipeline:
             return None  # see read_cached
         terminal_stage = config.terminal_stage
         if terminal_stage == CacheStage.AGGREGATED:
-            return self.backend.get_cached_flw_result(opp_id, config, 0)
+            return self.backend.get_cached_flw_result(opp_id, config, 0, username=username, limit=limit)
         if terminal_stage == CacheStage.ENTITY:
-            return self.backend.get_cached_entity_result(opp_id, config, 0)
-        return self.backend.get_cached_visit_result(opp_id, config, 0)
+            return self.backend.get_cached_entity_result(opp_id, config, 0, username=username, limit=limit)
+        return self.backend.get_cached_visit_result(opp_id, config, 0, username=username, limit=limit)
 
     def get_period_scoped_result_only(
         self,
