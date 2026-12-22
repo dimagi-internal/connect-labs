@@ -53,5 +53,32 @@
     </form>
     {% endif %}
   </div>
+
+  <div class="bg-white rounded-xl shadow-sm p-6 mt-6">
+    <h2 class="text-lg font-semibold text-gray-900">Claude through canopy</h2>
+    <p class="text-sm text-gray-600 mt-1 mb-4">
+      Makes six example calls on canopy's Claude subscription, without the key above. The inputs are invented. No labs
+      feature uses this path yet.
+    </p>
+    <form method="post">{% csrf_token %}
+      <button name="try_canopy" value="1" class="bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-4 py-2 rounded">Run the examples</button>
+      <span class="text-xs text-gray-500 ml-2">Takes up to a minute.</span>
+    </form>
+    {% if canopy_results %}
+    <table class="w-full text-sm mt-4" data-testid="canopy-results">
+      <thead><tr class="text-left text-gray-500"><th class="py-1 pr-4">Example</th><th class="pr-4">Result</th><th class="pr-4">Seconds</th><th>What came back</th></tr></thead>
+      <tbody>
+        {% for r in canopy_results %}
+        <tr class="border-t align-top">
+          <td class="py-2 pr-4">{{ r.example }}</td>
+          <td class="py-2 pr-4 font-semibold {% if r.passed %}text-green-700{% else %}text-red-700{% endif %}">{% if r.passed %}Passed{% else %}Failed{% endif %}</td>
+          <td class="py-2 pr-4">{{ r.seconds }}</td>
+          <td class="py-2 break-words">{{ r.said }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  </div>
 </div>
 {% endblock %}
