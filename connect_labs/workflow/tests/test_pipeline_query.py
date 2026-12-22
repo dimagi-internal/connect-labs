@@ -19,7 +19,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from django.core.cache import cache
+from django.db import connection
 from django.test import RequestFactory
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from connect_labs.labs.analysis.backends.sql.models import ComputedEntityCache, ComputedVisitCache
@@ -164,6 +166,29 @@ class TestQueries:
             assert body["total"] == 6
             seen += [r["n"] for r in body["rows"]]
         assert seen == [5, 4, 3, 2, 1, 0]
+
+    def test_rows_come_in_the_order_they_were_cached_when_no_order_is_asked(self):
+        config = _visit_config()
+        _seed_visits(config, rows=[("q", "Kebbi", str(i)) for i in range(12)])
+        _status, body = _post(config, {"alias": "answers", "limit": 11})
+        assert [r["n"] for r in body["rows"]] == list(range(11))
+
+    @pytest.mark.parametrize("filters", [{}, {"qid": "4.12"}])
+    def test_a_page_never_walks_the_whole_tables_primary_key(self, filters):
+        config = _visit_config()
+        _seed_visits(config)
+        with CaptureQueriesContext(connection) as queries:
+            _post(config, {"alias": "answers", "filters": filters, "limit": 2})
+        page = [q["sql"] for q in queries if " ORDER BY " in q["sql"] and "labs_computed_visit_cache" in q["sql"]]
+        assert len(page) == 1
+        with connection.cursor() as cursor:
+            # On a table this small any plan is cheap. Without a sort or a sequential scan
+            # to fall back on, Postgres takes the primary key whenever the order allows it.
+            cursor.execute("SET LOCAL enable_sort = off")
+            cursor.execute("SET LOCAL enable_seqscan = off")
+            cursor.execute("EXPLAIN " + page[0].replace("%", "%%"), [])
+            plan = "\n".join(row[0] for row in cursor.fetchall())
+        assert "labs_computed_visit_cache_pkey" not in plan, plan
 
     def test_entity_stage_reads_the_entity_cache(self):
         config = AnalysisPipelineConfig(

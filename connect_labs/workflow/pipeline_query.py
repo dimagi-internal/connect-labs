@@ -308,7 +308,10 @@ def run_query(config: AnalysisPipelineConfig, opportunity_id: int, query: dict, 
         else:
             expr = KeyTransform(name, stage.json_column)
         ordering.append(expr.desc(nulls_last=True) if descending else expr.asc(nulls_last=True))
-    ordering.append(F("pk").asc())  # a stable order, so pages never overlap or skip
+    # A stable order, so pages never overlap or skip. `+ 0` keeps Postgres off the primary
+    # key: with a LIMIT it may otherwise walk the whole table in id order, every
+    # opportunity's rows, until it meets this slot's, which were written last.
+    ordering.append((F("pk") + 0).asc())
 
     total = qs.count()
     page = qs.order_by(*ordering)[query["offset"] : query["offset"] + query["limit"]]

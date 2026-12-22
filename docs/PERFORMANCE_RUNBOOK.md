@@ -401,11 +401,13 @@ after a deploy is expected and needs no request-path hunt. The tell is in
 `/labs-jj/observe/alb-requests`: the slow requests all sit on the new task IPs (`target`), in the first
 minutes after they registered, and the same route was fast before the rollout and again a few
 minutes after it. Users really did wait, so it is a real page. The fix is fewer back-to-back
-deploys while people are working, or warming the new tasks, not a code path. 2026-12-11 10:59Z:
-deploys finished at 10:22, 10:40 and 10:50Z, and `/labs/workflow/api/{id}/pipeline-query/`
-(max ~2s all morning) took 30-93s seven times between 10:42 and 10:49 on the two new tasks,
-under three web users' workflow traffic. After the 10:50 deploy, 1,768 calls in 10 minutes
-peaked at 5s.
+deploys while people are working, or warming the new tasks, not a code path. **Before you blame the
+deploy, group the slow requests by `db_slowest_fp`.** 2026-12-11 10:59Z was first put down to
+three deploys, because `/labs/workflow/api/{id}/pipeline-query/` took 30-93s on two new tasks.
+That route's slowest calls share one statement (`89472214bcf8`: up to 57s on 12-08, 92s on
+12-11, and 24s on 12-22 with no deploy near it): a page of `labs_computed_visit_cache` ordered by
+`id`, for which Postgres can walk the whole table's primary key to reach one slot's rows.
+`ORDER BY id LIMIT n` on a table shared by many opportunities is the shape to look for.
 
 **Primary source — app telemetry.** CloudWatch Logs Insights on
 `/ecs/labs-jj-web`:
